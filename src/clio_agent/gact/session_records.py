@@ -20,8 +20,9 @@ every other record lives in (ARC kind ``session_records``; no other store):
   (:meth:`SessionRecords.page`), a conversation's tree (:meth:`SessionRecords.family`),
   the sessions waiting on a person and their ancestors, named rows, a title search.
   Session records are read only for the rows a view returns.
-* **writes in order, off the server loop.** Every record write goes through one
-  writer thread (the newest body per record wins). A caller off the server loop
+* **writes in order, off the server loop.** Writes to each record go through one
+  ordered writer (the newest body wins). A move, startup receipt or deletion need not
+  block unrelated records. A caller off the server loop
   waits for its write to land; a caller on the server loop does not (a clio-core
   RPC must never block the loop, ``arc.loop_guard``): its write lands with the
   writer's next batch, readers in this process see it at once, and a failed batch
@@ -113,6 +114,23 @@ class SessionRecordsNotReadyError(TranscriptNotReadyError):
 
     def __init__(self, detail: str, reason: str = NOT_BOUND_REASON) -> None:
         super().__init__("", reason, detail)
+
+
+class SessionDeleteWriteError(TimeoutError):
+    """The delete receipt timed out; compensation concerns only the row and index."""
+
+    def __init__(self, failure: TimeoutError, restore_error: TimeoutError | None = None) -> None:
+        super().__init__(str(failure))
+        self.failure = failure
+        self.restore_error = restore_error
+
+
+class SessionMoveWriteError(Exception):
+    """The store refused a move; an unconfirmed restore needs both file locations."""
+
+    def __init__(self, *, restore_unconfirmed: bool = False) -> None:
+        super().__init__("Could not confirm session workspace ownership")
+        self.restore_unconfirmed = restore_unconfirmed
 
 
 @dataclass(frozen=True)
@@ -307,6 +325,9 @@ class _Writer:
                 self._cond.notify_all()
 
 
+WriteTickets = list[tuple[_Writer, int]]
+
+
 def _on_server_loop() -> bool:
     from clio_agent.arc.loop_guard import on_server_loop  # noqa: PLC0415
 
@@ -320,6 +341,7 @@ class SessionRecords:
         self._lock = threading.RLock()
         self._memory = _MemoryRecords()
         self._writer = _Writer(self._memory, inline=True)
+        self._lifecycle_writer: _Writer | None = None
         self._bound_to: Any = None  # the store bind() was given (unprefixed)
         self._bound = threading.Event()
         self._expected = False
@@ -330,10 +352,13 @@ class SessionRecords:
         self._created: SortedList = SortedList()  # (created_at, id)
         self._children: dict[str, set[str]] = {}
         self._buckets: dict[str, set[str]] = {}
+        # One counter per bucket, including body-only updates to a moving row.
+        self._revisions: dict[str, int] = {}
         #: Rows whose extension columns were not loaded (indexed before they existed,
         #: or their bucket rewritten by an older CLIO): the column migration fills them.
         self._unfilled: set[str] = set()
         self._boot_cache_path: Optional[Path] = None
+        self._boot_write_lock = threading.Lock()
         self._boot_cache_loaded = False
         self._boot_bodies: dict[str, str] = {}
 
@@ -371,20 +396,24 @@ class SessionRecords:
         path = self._boot_cache_path
         if path is None or not self._bound.is_set():
             return
-        with self._lock:
-            rows = list(self._columns.values())
-            row_ids = [row.id for row in rows]
-            bodies = dict(self._boot_bodies)
         if populate_bodies:
-            missing = [sid for sid in row_ids if sid not in bodies]
+            with self._lock:
+                missing = [sid for sid in self._columns if sid not in self._boot_bodies]
             if missing:
                 fetched = self.bodies_for(missing)
-                bodies.update(fetched)
                 with self._lock:
-                    self._boot_bodies.update(fetched)
+                    for sid, body in fetched.items():
+                        if sid in self._columns:
+                            self._boot_bodies.setdefault(sid, body)
         from clio_agent.gact.session_boot_cache import save_boot_cache  # noqa: PLC0415
 
-        save_boot_cache(path, rows, {sid: bodies[sid] for sid in row_ids if sid in bodies})
+        # Independent acknowledgements can race. Snapshot only after acquiring
+        # the file writer, never across a clio-core read.
+        with self._boot_write_lock:
+            with self._lock:
+                rows = list(self._columns.values())
+                bodies = dict(self._boot_bodies)
+            save_boot_cache(path, rows, bodies)
 
     @property
     def bound(self) -> bool:
@@ -438,6 +467,7 @@ class SessionRecords:
             prefix = home_namespace.session_record_prefix()
             scoped = homes.PrefixedStore(store, prefix) if prefix else store
             self._writer = _Writer(scoped)
+            self._lifecycle_writer = _Writer(scoped)
             self._bound_to = store
             for number in range(INDEX_BUCKETS):
                 bucket = f"{_BUCKET}{number:02d}"
@@ -506,7 +536,11 @@ class SessionRecords:
 
     def flush(self, timeout: float = _WRITE_WAIT_SECONDS) -> bool:
         """Wait until every submitted write has landed (shutdown, tests)."""
-        return self._writer.flush(timeout)
+        deadline = time.monotonic() + timeout
+        return self._writer.flush(timeout) and (
+            self._lifecycle_writer is None
+            or self._lifecycle_writer.flush(max(0, deadline - time.monotonic()))
+        )
 
     # ---- the index ------------------------------------------------------------
 
@@ -520,13 +554,15 @@ class SessionRecords:
         self._buckets.setdefault(bucket_of(row.id), set()).add(row.id)
 
     def _unindex(self, session_id: str) -> None:
+        bucket = bucket_of(session_id)
+        self._revisions[bucket] = self._revisions.get(bucket, 0) + 1
         self._unfilled.discard(session_id)
         old = self._columns.pop(session_id, None)
         if old is None:
             return
         self._recent.discard((old.recent_at, old.id))
         self._created.discard((old.created_at, old.id))
-        self._buckets.get(bucket_of(old.id), set()).discard(old.id)
+        self._buckets.get(bucket, set()).discard(old.id)
         siblings = self._children.get(old.parent_session_id)
         if siblings is not None:
             siblings.discard(old.id)
@@ -540,9 +576,48 @@ class SessionRecords:
 
     # ---- records ------------------------------------------------------------
 
+    def _submit(self, changes: dict[str, bytes | None], *, lifecycle: bool = False) -> WriteTickets:
+        """Under the index lock, keep each name on its writer until it lands.
+
+        A slow lifecycle write must not delay Stop's own persistence. Never pass a
+        pending body, including a shared index bucket or a timed-out restore.
+        Both writers coalesce and retry in exactly the same way.
+        """
+        lane = self._lifecycle_writer
+        if lane is None or (not lifecycle and lane.flush(0)):
+            return [(self._writer, self._writer.submit(changes))]
+        normal: dict[str, bytes | None] = {}
+        isolated: dict[str, bytes | None] = {}
+        for name, data in changes.items():
+            if lane.peek(name)[0] or (lifecycle and not self._writer.peek(name)[0]):
+                isolated[name] = data
+            else:
+                normal[name] = data
+        return [
+            (writer, writer.submit(batch))
+            for writer, batch in ((self._writer, normal), (lane, isolated))
+            if batch
+        ]
+
+    def _pending(self, name: str) -> tuple[bool, bytes | None]:
+        pending = self._writer.peek(name)
+        if pending[0] or self._lifecycle_writer is None:
+            return pending
+        return self._lifecycle_writer.peek(name)
+
+    def row_pending(self, session_id: str) -> bool:
+        """Whether a reader can still be seeing an unconfirmed session body."""
+        with self._lock:
+            return self._pending(_ROW + session_id)[0]
+
     def put(self, columns: RecordColumns, body: str) -> None:
         """Write one session's record (and its index bucket when a column moved)."""
+        self.settle_write(self.submit_put(columns, body))
 
+    def submit_put(
+        self, columns: RecordColumns, body: str, *, lifecycle: bool = False
+    ) -> WriteTickets:
+        """Queue the indexed mutation under the session lock; wait only after releasing it."""
         self._ready()
         with self._lock:
             old = self._columns.get(columns.id)
@@ -555,12 +630,79 @@ class SessionRecords:
                 if old is not None and base_values(old) == base_values(columns):
                     bodies.pop(bucket)  # only extension columns moved: index/<nn> stands
                 changes.update(bodies)
-            ticket = self._writer.submit(changes)
+            ticket = self._submit(changes, lifecycle=lifecycle)
             if self._boot_cache_path is not None and self._bound.is_set():
                 self._boot_bodies[columns.id] = body
+        return ticket
+
+    def settle_write(self, ticket: WriteTickets) -> None:
+        """Confirm a queued update before returning to an off-loop caller."""
         self._settle(ticket)
         if self._boot_cache_path is not None and self._bound.is_set():
             self._persist_boot_cache()
+
+    def workspace_confirmed(self, sid: str, target: str) -> bool:
+        """A same-target retry must not trust a stale bucket or an unlanded restore."""
+        with self._lock:
+            row = self._columns.get(sid)
+            return (
+                row is not None
+                and row.workspace_id == target
+                and not self._pending(_ROW + sid)[0]
+                and not self._pending(bucket_of(sid))[0]
+            )
+
+    def submit_move(
+        self, columns: dict[str, RecordColumns], bodies: dict[str, str]
+    ) -> tuple[WriteTickets, dict[str, int]]:
+        """Queue one family, remembering which complete bucket images it was based on."""
+        if _on_server_loop():
+            raise SessionMoveWriteError
+        self._ready()
+        changes: dict[str, bytes | None] = {
+            _ROW + sid: body.encode() for sid, body in bodies.items()
+        }
+        with self._lock:
+            unfilled = self._unfilled.difference(columns)
+            if not columns.keys() <= self._columns.keys():
+                raise SessionMoveWriteError
+            buckets = {bucket_of(sid) for sid in columns}
+            revisions = {bucket: self._revisions[bucket] for bucket in buckets}
+            for bucket in revisions:
+                rows = (columns.get(sid, self._columns[sid]) for sid in self._buckets[bucket])
+                changes.update(encode_bucket(bucket, rows, unfilled))
+            return self._submit(changes, lifecycle=True), revisions
+
+    def settle_move(self, ticket: WriteTickets) -> None:
+        """Wait outside both the session and the index lock."""
+        if _on_server_loop():
+            raise SessionMoveWriteError
+        self._settle(ticket)
+
+    def submit_restore(self, originals: dict[str, str]) -> WriteTickets:
+        """Supersede even a late ticket with current source rows and current buckets."""
+        with self._lock:
+            restore: dict[str, bytes | None] = {
+                _ROW + sid: body.encode() if sid in self._columns else None
+                for sid, body in originals.items()
+            }
+            for bucket in {bucket_of(sid) for sid in originals}:
+                restore.update(self._bucket_bodies(bucket))
+            return self._submit(restore, lifecycle=True)
+
+    def publish_move(
+        self, columns: dict[str, RecordColumns], bodies: dict[str, str], revisions: dict[str, int]
+    ) -> bool:
+        """Reject a stale acknowledgement: a later write can replace a whole bucket."""
+        with self._lock:
+            if any(self._revisions[bucket] != rev for bucket, rev in revisions.items()):
+                return False
+            for row in columns.values():
+                self._index(row)
+            if self._boot_cache_path is not None and self._bound.is_set():
+                self._boot_bodies.update(bodies)
+        self._persist_boot_cache()
+        return True
 
     def reindex(self, rows: Iterable[RecordColumns], attempted: Iterable[str] = ()) -> int:
         """Rewrite the index columns of stored sessions (records untouched); returns
@@ -590,8 +732,9 @@ class SessionRecords:
                 return 0
             changes: dict[str, Optional[bytes]] = {}
             for bucket in sorted(buckets):
+                self._revisions[bucket] += 1
                 changes.update(self._bucket_bodies(bucket))
-            ticket = self._writer.submit(changes)
+            ticket = self._submit(changes)
         self._settle(ticket)
         return changed
 
@@ -626,24 +769,30 @@ class SessionRecords:
 
     def delete(self, session_id: str) -> None:
         """Remove one session's record and its index entry."""
+        self.settle_write(self.submit_delete(session_id))
+
+    def submit_delete(self, session_id: str) -> WriteTickets:
+        """Queue the row and index removal together; settle outside the session lock."""
 
         self._ready()
         with self._lock:
             self._unindex(session_id)
             self._boot_bodies.pop(session_id, None)
             bucket = bucket_of(session_id)
-            ticket = self._writer.submit({_ROW + session_id: None, **self._bucket_bodies(bucket)})
-        self._settle(ticket)
-        if self._boot_cache_path is not None and self._bound.is_set():
-            self._persist_boot_cache()
+            return self._submit(
+                {_ROW + session_id: None, **self._bucket_bodies(bucket)}, lifecycle=True
+            )
 
-    def _settle(self, ticket: int) -> None:
+    def _settle(self, tickets: WriteTickets) -> None:
         # In memory the write is done at once. Off the server loop the write is
         # committed before the caller goes on; on the loop it lands with the writer's
         # next batch (a clio-core RPC never blocks the loop).
         if self._writer.store is self._memory or _on_server_loop():
             return
-        if not self._writer.wait(ticket, _WRITE_WAIT_SECONDS):
+        deadline = time.monotonic() + _WRITE_WAIT_SECONDS
+        if not all(
+            writer.wait(ticket, max(0, deadline - time.monotonic())) for writer, ticket in tickets
+        ):
             raise TimeoutError(
                 f"{WRITE_FAILED_REASON}: a session record did not land in clio-core within "
                 f"{_WRITE_WAIT_SECONDS:.0f}s; the write keeps retrying"
@@ -658,7 +807,7 @@ class SessionRecords:
         if session_id not in self._columns:
             return None
         name = _ROW + session_id
-        pending, data = self._writer.peek(name)
+        pending, data = self._pending(name)
         if not pending:
             data = self._writer.store.get(KIND, name)
         return None if data is None else data.decode()
@@ -878,9 +1027,12 @@ __all__ = [
     "InvalidCursorError",
     "PageQuery",
     "RecordColumns",
+    "SessionDeleteWriteError",
+    "SessionMoveWriteError",
     "SessionRecords",
     "SessionRecordsNotReadyError",
     "WAITING_ON_PERSON",
+    "WriteTickets",
     "bucket_of",
     "cache_capacity",
     "decode_cursor",

@@ -32,8 +32,11 @@ from collections.abc import AsyncIterator, Callable, Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
+from clio.external import ExternalAgent
+from clio.flow import Flow
 from clio_agent.flows.budget import FlowBudget
 from clio_agent.flows.call_metadata import FlowCall, child_model
+from clio_agent.flows.call_wait import CallWaiter, join_retirement
 from clio_agent.flows.journal import FlowJournal, digest
 from clio_agent.flows.outcomes import (
     STATUS_OUTCOMES,
@@ -49,7 +52,7 @@ from clio_agent.flows.outcomes import (
 )
 from clio_agent.flows.stop import raise_if_stopped, stop_requested, stopped_ending
 from clio_agent.flows.values import CallResult, FlowWorkspace, _as_prediction, _plain, render_input
-from clio_agent.sdk.flow import Flow
+from clio_agent.plugins.resolve import peer_targets
 
 _FLOWS_PACKAGE = str(Path(__file__).resolve().parent)
 
@@ -183,12 +186,21 @@ class FlowContext:
             if not reference["id"]:
                 raise FlowTargetUnknown("a flow target needs an id")
             return "flow", reference["id"], reference
-        name = str(target or "").strip()
+        peer_class = isinstance(target, type) and issubclass(target, ExternalAgent)
+        name = target.subagent if peer_class else str(target or "").strip()
         if not name:
             raise FlowTargetUnknown("ctx.call needs a target")
-        if name == "self":
+        if name == "self" and not peer_class:
             return "agent", "self", None
         resolution = self.resolution
+        if resolution is not None:
+            peer = next((row for row in peer_targets(resolution) if row["id"] == name), None)
+            if peer and (not peer_class or peer["peer_id"] == target.id):
+                return "subagent", name, peer
+        if peer_class:
+            raise FlowTargetUnknown(
+                f"peer {target.id!r} is not a subagent of this agent's plugins", target=name
+            )
         if resolution is not None:
             if any(row["id"] == name for row in resolution.subagents):
                 return "subagent", name, None
@@ -254,6 +266,14 @@ class FlowContext:
 
         kind, name, spec = self._resolve_target(target)
         payload = self.task if input is None and kind != "tool" else input
+        if kind == "subagent" and spec is not None:
+            if isinstance(target, type) and issubclass(target, ExternalAgent):
+                text, data = target.task_input(payload)
+                payload = data if data is not None else text
+            elif not isinstance(payload, str) and not (
+                isinstance(payload, dict) and isinstance(payload.get("task"), str)
+            ):
+                raise CallRefused("A peer task needs text or a structured task", target=name)
         if kind in {"agent", "subagent", "flow"}:
             self._admit_model_call(kind, name)
         invocation = self._invocation(kind, name, payload, site=f"key={key}" if key else "")
@@ -272,6 +292,8 @@ class FlowContext:
         )
         if kind == "flow":
             call.target = spec
+        elif kind == "subagent" and spec is not None:
+            call.peer_id = spec["peer_id"]
         return call
 
     def follow_up(
@@ -386,18 +408,30 @@ class FlowContext:
                 except FlowOutcome as outcome:
                     return outcome
 
-        tasks = [asyncio.ensure_future(bounded(item)) for item in items]
+        tasks = [asyncio.create_task(bounded(item)) for item in items]
         if return_when == "any" and tasks:
             done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
             return [task.result() if task in done else None for task in tasks]
+        tools = [task for item, task in zip(items, tasks, strict=True) if item.kind == "tool"]
+        group = CallWaiter(asyncio.gather(*tasks), members=tasks, tools=tools)
         try:
-            results = list(await asyncio.gather(*tasks))
+            results = list(await group.wait())
+        except asyncio.CancelledError:
+            # Inspect cleanup errors here, not in the dispatch-failure handler:
+            # a paused peer must stay open for resume. bounded returns typed
+            # failures as values, which a cancelled gather otherwise discards.
+            for member in group.retiring:
+                if not member.cancelled() and isinstance(failure := member.result(), CallFailed):
+                    raise failure from failure.__cause__
+            raise
         except Exception:
             # A raw infrastructure exception can escape before ``gather`` has
             # received the accepted handles. Retire only this gather's calls.
             from clio_agent.flows.gather_cleanup import quiesce_gather  # noqa: PLC0415
 
-            await quiesce_gather(self, items, tasks)
+            cleanup = asyncio.create_task(quiesce_gather(self, items, tasks))
+            await join_retirement(cleanup)
+            cleanup.result()
             raise
         if merge_state:
             await self.merge_results(results)
@@ -658,9 +692,16 @@ class FlowContext:
                     follow_up=True,
                 )
             handle = await self._accept(call)
-            return await self._wait(
+            result = await self._wait(
                 handle, call.invocation, kind=call.kind, name=call.name, turn=1, follow_up=False
             )
+            if (
+                call.peer_id
+                and isinstance(call.target, type)
+                and issubclass(call.target, ExternalAgent)
+            ):
+                result.load_report(call.target)
+            return result
 
     async def _accept(self, call: FlowCall) -> str:
         from clio_agent.flows.dispatch import accept_call  # noqa: PLC0415
@@ -668,18 +709,27 @@ class FlowContext:
         return await accept_call(self, call)
 
     def _collect(self, handle: str) -> None:
-        """Retire the settled task's notice: the flow consumed its result.
+        """Retire the collected result and any waits superseded by task completion.
 
         The result reaches the model only through the flow's own return, so the
         notice must not also wake this session (``session.mail.withdrawn`` records
         it, as for an unsubscribed result). A notice already committed to a model
-        iteration stays as it is.
+        iteration stays as it is. A flow can also collect a yield or replay an
+        earlier turn of a reopened child, so only a terminal task ends its waits.
         """
+
+        from clio_agent.gact.child_wait_notice import is_waiting_notice  # noqa: PLC0415
 
         history = self.app.state.task_history
         with history.serialized():
+            task = history.task_snapshot(handle)
+            terminal = task is not None and task.terminal_at is not None
             for item in history.pending_mail(self.session_id):
-                if item.handle == handle and item.kind in {"task_result", "question_answer"}:
+                if item.handle != handle:
+                    continue
+                if item.kind in {"task_result", "question_answer"} or (
+                    terminal and is_waiting_notice(item.kind, item.episode)
+                ):
                     try:
                         history.withdraw_mail(self.session_id, item.id)
                     except (KeyError, ValueError):
@@ -943,6 +993,11 @@ class FlowContext:
                 self._state_names[key] = step_name
 
     # ------------------------------------------------------------------ run
+    async def _finish_failure(self, error: Exception) -> None:
+        """Record the original failure or the stop that caused it."""
+        ending = await stopped_ending(self.app, self.root_handle, run_ending(error))
+        await self.journal.finish(*ending)
+
     async def run(self) -> Any:
         """Run the flow's ``forward`` and record how the run ended."""
 
@@ -950,8 +1005,16 @@ class FlowContext:
             value = await self.flow.forward(self.task, self)
         except Exception as error:
             if self._opened:
-                ending = await stopped_ending(self.app, self.root_handle, run_ending(error))
-                await self.journal.finish(*ending)
+                # A concurrent Stop must not leave the last durable checkpoint running.
+                recording = asyncio.create_task(self._finish_failure(error))
+                await join_retirement(recording)
+                try:
+                    recording.result()
+                except Exception as persistence_error:
+                    raise ExceptionGroup(
+                        "Flow failed and its terminal checkpoint could not be confirmed",
+                        [error, persistence_error],
+                    ) from None
             raise
         if self._opened:
             await self.journal.finish("completed", _plain(value))

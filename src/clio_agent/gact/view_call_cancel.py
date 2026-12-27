@@ -15,14 +15,16 @@ from __future__ import annotations
 import asyncio
 import logging
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Coroutine, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any
 
-from fastapi import HTTPException
+from fastapi import HTTPException, Request
+from starlette.requests import ClientDisconnect
 
 from clio_agent.errors import CancellationError
+from clio_agent.gact.request_disconnect import while_connected
 
 logger = logging.getLogger(__name__)
 
@@ -100,6 +102,25 @@ async def _watch(request: Any, event: threading.Event) -> None:
         await asyncio.sleep(DISCONNECT_POLL_S)
 
 
+async def open_while_connected(
+    request: Request, opening: Coroutine[Any, Any, dict[str, Any]]
+) -> dict[str, Any]:
+    """Cancel just this open, including context lookup and folding, on HTTP disconnect."""
+
+    try:
+        return await while_connected(request, opening)
+    except ClientDisconnect as exc:
+        logger.info("%s reason=request_disconnected", VIEW_CALL_CANCELLED)
+        raise HTTPException(status_code=409, detail=VIEW_CALL_CANCELLED_TEXT) from exc
+
+
+def report_late_failure(work: asyncio.Future[Any]) -> None:
+    """A shielded worker can fail after the request that awaited it has gone."""
+
+    if not work.cancelled() and (error := work.exception()) is not None:
+        logger.warning("view_call_failed_after_cancellation", exc_info=error)
+
+
 async def run(app: Any, invoke: Callable[[], Any], *, request: Any = None) -> Any:
     """Run the blocking ``invoke`` on a worker thread, cancellable as described above."""
 
@@ -124,6 +145,7 @@ async def run(app: Any, invoke: Callable[[], Any], *, request: Any = None) -> An
     except asyncio.CancelledError:
         logger.info("%s reason=caller_cancelled", VIEW_CALL_CANCELLED)
         event.set()
+        work.add_done_callback(report_late_failure)
         raise
     finally:
         if watcher is not None:
@@ -139,6 +161,8 @@ __all__ = [
     "bound_here",
     "cancel_all",
     "event",
+    "open_while_connected",
+    "report_late_failure",
     "requested",
     "run",
 ]

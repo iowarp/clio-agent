@@ -10,8 +10,6 @@ confined child processes can read the token file even when ``read-anywhere`` is 
 from __future__ import annotations
 
 import json
-import os
-import tempfile
 import threading
 import weakref
 from collections.abc import Callable, Mapping
@@ -20,6 +18,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from clio_agent import paths
+from clio_agent.platform_paths import atomic_write_text
 from clio_agent.runtime import trace
 
 THEME_FILE_VAR = "CLIO_THEME_FILE"
@@ -185,17 +184,7 @@ def default_theme_snapshot() -> dict[str, Any]:
 
 
 def _atomic_write_json(target: Path, payload: Mapping[str, Any]) -> None:
-    target.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(prefix=".theme-", suffix=".json", dir=str(target.parent))
-    tmp_path = Path(tmp_name)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
-            json.dump(payload, handle, indent=2, sort_keys=True)
-            handle.write("\n")
-        os.replace(tmp_path, target)
-    except BaseException:
-        tmp_path.unlink(missing_ok=True)
-        raise
+    atomic_write_text(target, json.dumps(payload, indent=2, sort_keys=True) + "\n", file_mode=0o600)
 
 
 def ensure_theme_file() -> Path:

@@ -53,6 +53,23 @@ def merge_response_parts(
     return list(by_id.values())
 
 
+def assignment_failure(
+    history: Any, details: AssignmentDetails, error: dict[str, Any], outputs: Any
+) -> dict[str, Any]:
+    """A failed turn's error, with the tool calls the assignment made before it failed.
+
+    The error is the outcome; the calls are its work record. A child whose calls were
+    denied and that then ended without an answer (``empty_response``) is reported with
+    those calls, so its parent reads the denials, not only "no output" (#1971).
+    """
+
+    merged = assignment_outputs(history, details, outputs)
+    calls = merged.get("tools_called") if isinstance(merged, dict) else None
+    if not calls or "tools_called" in error:
+        return error
+    return {**error, "tools_called": calls}
+
+
 def assignment_outputs(history: Any, details: AssignmentDetails, outputs: Any) -> Any:
     """A turn's outputs, retaining earlier tool calls and public response parts.
 

@@ -10,9 +10,15 @@ Example:
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass, replace
-from typing import Any
+from dataclasses import dataclass, field, replace
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
+
+from clio_agent.client.provider import Provider
+from clio_agent.client.secret import Secret, reveal
+
+if TYPE_CHECKING:
+    from clio import Agent
 
 #: The variable for a bearer token set by hand.
 TOKEN_ENV = "CLIO_GACT_BEARER_TOKEN"
@@ -37,30 +43,36 @@ class ClioOptions:
 
     Attributes:
         url: Where to look for a CLIO server. Default: the configured local port.
-        token: Bearer token for that server. Default: the server's credential record
+        token: Bearer token for that server, as text or a ``Secret``. Default: the server's credential record
             for that port, then ``CLIO_GACT_BEARER_TOKEN``.
         launch: Start a local server when none answers (never for a remote ``url``).
         workspace: Folder the runs work in (on the server's machine for a remote
             ``url``). Default: the current folder.
-        agent: Agent id such as ``"factorio"`` (or ``marketplace/id``). Default: the
-            server's default agent.
-        model: ``account/model`` id, as ``list_models`` gives it. Default: the
+        agent: Agent id such as ``"factorio"`` (or ``marketplace/id``), or an
+            ``Agent`` class defined in the script itself: its spec is sent to the server,
+            which runs it as ``script/<id>``. Default: the server's default agent.
+        model: ``account/model`` id, as ``client.models.list()`` gives it. Default: the
             session default.
         max_turns: Most model turns (model steps) a run may take, over its whole
             session tree. Unset: no limit.
         max_budget_usd: Most a run may spend, over its whole session tree.
         banner: Print the one startup banner (and each plugin trusted) to stderr.
+        provider: The model provider and model the script's runs use
+            (:class:`~clio_agent.client.provider.Provider`). Every session the script
+            creates runs on it (``model``, when set, wins); a server this client starts
+            also gets it, with its key, as its default. Default: the server's model.
     """
 
     url: str = ""
-    token: str | None = None
+    token: str | Secret | None = field(default=None, repr=False)
     launch: bool = True
     workspace: str = "."
-    agent: str | None = None
+    agent: str | type[Agent] | None = None
     model: str | None = None
     max_turns: int | None = None
     max_budget_usd: float | None = None
     banner: bool = True
+    provider: Provider | None = None
 
     def __post_init__(self) -> None:
         if self.max_turns is not None and self.max_turns < 1:
@@ -69,8 +81,18 @@ class ClioOptions:
             raise ValueError(f"max_budget_usd must be positive; got {self.max_budget_usd}")
         if self.model is not None and "/" not in self.model:
             raise ValueError(
-                f"model must be an account/model id as list_models gives it; got {self.model!r}"
+                f"model must be an account/model id, such as those client.models.list() gives; "
+                f"got {self.model!r}"
             )
+
+    @property
+    def session_model(self) -> str | None:
+        """The ``account/model`` each session runs on: ``model`` when set, else the
+        ``provider``'s, else ``None`` (the server's default)."""
+
+        if self.model:
+            return self.model
+        return f"{self.provider.id}/{self.provider.model}" if self.provider else None
 
     @property
     def base_url(self) -> str:
@@ -102,7 +124,7 @@ class ClioOptions:
         servers only), else ``CLIO_GACT_BEARER_TOKEN``."""
 
         if self.token:
-            return self.token
+            return reveal(self.token)
         if self.is_local:
             recorded = _recorded_token(self.port)
             if recorded:

@@ -17,10 +17,10 @@ removal and failure is traced (``fenced_removal`` removes what fenced children m
 
 from __future__ import annotations
 
-import hashlib
 import os
 import re
 import stat
+from collections.abc import Callable
 from pathlib import Path
 
 from clio_agent import paths
@@ -32,10 +32,6 @@ WHY_TARGET_GONE = "short_root_target_gone"
 WHY_SUPERSEDED = "short_root_superseded"
 _TEMP_NAME = re.compile(r"^clio-[^-]+-([0-9a-f]{16})$")
 _LOCAL_NAME = re.compile(r"^[0-9a-f]{10}$")
-
-
-def _digest(path: str, size: int) -> str:
-    return hashlib.sha256(os.path.normcase(path).encode("utf-8")).hexdigest()[:size]
 
 
 def _owner(folder: Path) -> str:
@@ -59,7 +55,7 @@ def _remove(folder: Path, why: str, owner: str) -> bool:
     return removed
 
 
-def _sweep_local(base: Path) -> list[str]:
+def _sweep_local(base: Path, matches: Callable[[str, str], bool]) -> list[str]:
     removed: list[str] = []
     for tag in paths.WINDOWS_SHORT_ROOT_TAGS:
         root = base / tag
@@ -67,7 +63,7 @@ def _sweep_local(base: Path) -> list[str]:
             continue
         for folder in sorted(root.iterdir()):
             owner = _owner(folder) if _LOCAL_NAME.match(folder.name) else ""
-            if not owner or _digest(owner, 10) != folder.name:
+            if not matches(owner, folder.name):
                 continue
             if _gone(Path(owner).parent) and _remove(folder, WHY_HOME_GONE, owner):
                 removed.append(str(folder))
@@ -81,13 +77,14 @@ def _superseded(owner: str) -> bool:
     candidates = [paths._windows_short_path(owner_path, paths._WINDOWS_UV_CACHE_DIR, None)]
     local = os.environ.get("LOCALAPPDATA", "").strip()
     if local:
-        legacy = Path(local) / paths._WINDOWS_UV_CACHE_DIR / _digest(owner, 10)
+        digest = session_scratch.short_root_digest(owner, 10)
+        legacy = Path(local) / paths._WINDOWS_UV_CACHE_DIR / digest
         if os.path.normcase(str(legacy)) != os.path.normcase(str(candidates[0])):
             candidates.append(legacy)
     return any(session_scratch.same_path(_owner(rep), owner_path) for rep in candidates)
 
 
-def _sweep_temp(base: Path) -> list[str]:
+def _sweep_temp(base: Path, matches: Callable[[str, str], bool]) -> list[str]:
     removed: list[str] = []
     for entry in sorted(base.glob("clio-*")):
         match = _TEMP_NAME.match(entry.name)
@@ -102,7 +99,7 @@ def _sweep_temp(base: Path) -> list[str]:
                 target = os.readlink(entry).removeprefix("\\\\?\\").removeprefix("\\??\\")
             except OSError:
                 continue
-            if _digest(target.rstrip("\\/"), 16) != match.group(1) or not _gone(Path(target)):
+            if not matches(target.rstrip("\\/"), match.group(1)) or not _gone(Path(target)):
                 continue
             try:
                 if entry.is_junction():
@@ -116,7 +113,7 @@ def _sweep_temp(base: Path) -> list[str]:
             removed.append(str(entry))
             continue
         owner = _owner(entry)
-        if not owner or _digest(owner, 16) != match.group(1):
+        if not matches(owner, match.group(1)):
             continue
         why = WHY_HOME_GONE if _gone(Path(owner).parent) else ""
         why = why or (WHY_SUPERSEDED if _superseded(owner) else "")
@@ -129,6 +126,7 @@ def sweep() -> list[str]:
     """Remove this user's stale short roots on this machine; return the removed paths."""
 
     paths.shared_uv_cache_dir()  # records this home's clio-u root, superseding its stand-in
+    matches = session_scratch.short_root_owner_check()
     removed: list[str] = []
     seen_temp: set[str] = set()
     local_bases: list[Path] = []
@@ -137,7 +135,7 @@ def sweep() -> list[str]:
         key = os.path.normcase(str(base))
         if key not in seen_temp and base.is_dir():
             seen_temp.add(key)
-            removed += _sweep_temp(base)
+            removed += _sweep_temp(base, matches)
         if os.name == "nt" and base.name == ".clio-s" and key not in seen_local and base.is_dir():
             seen_local.add(key)
             local_bases.append(base)
@@ -149,7 +147,7 @@ def sweep() -> list[str]:
             seen_local.add(key)
             local_bases.append(local_path)
     for base in local_bases:
-        removed += _sweep_local(base)
+        removed += _sweep_local(base, matches)
     return removed
 
 

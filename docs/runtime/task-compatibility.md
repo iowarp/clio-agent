@@ -62,12 +62,45 @@ marker; it does not pretend a partial excerpt is the entire match. No background
 poller or mutable cursor store is added.
 
 Historical IDs resolve only when unambiguous. Result reads return pending state
-or the stored content with its exact reference. A result whose JSON is larger
-than `limits.agent_task_output_digest_chars` is not returned inline: it is
+or the stored content with its exact reference. A result too large for the
+parent's remaining context is not returned inline: it is
 written once to the reading session's spill folder (deleted with the session)
 and the read returns `result_file` (path, size, media type, typed `reason`)
 and the head of the content in `result_excerpt`, with `result: null` (#1844).
-A string result is saved as text, anything else as indented JSON. Version-1
+A string result is saved as text, anything else as indented JSON. Long multiline
+fields also get Markdown files in `result_file.text_files`. After a workspace
+move the model sees the current `path`, `text_files` and `read_with` for those
+saved results. Recorded observations retain the original paths. Ordinary file
+references and read permissions do not change. A move retires source files only
+after storage confirms the conversation and its owned sessions. A
+`503 session_move_write_failed` is retryable; `restore_unconfirmed: true`
+means both file locations are retained because storage has not confirmed
+the restore. Retry the same destination even if the conversation already
+appears there: the move checks its owned sessions and workspace index too.
+After a confirmed repair, CLIO removes leftover hard links for sessions already
+at the destination. Deletion uses each session's own workspace, even before
+repair. In other move locations it removes only matching hard links, not
+independent files with the same name or contents.
+
+Conversation and workspace deletion check for active work before erasing any
+sessions. An erase failure can still leave a partial deletion. On
+`503 transcript_erase_failed`, `503 session_erase_failed` or
+`502 mcp_app_cleanup_failed`, `details.session_id`
+identifies the failed session. When present, `details.deleted_session_ids`
+lists records already deleted by this request, in deletion order. Retrying the
+original deletion finishes the remaining work; it does not restore those
+records. Surviving sessions can accept new turns.
+
+If storage does not confirm the final session deletion, `503 session_erase_failed`
+identifies the affected session (possibly a child) and `store: session_records`.
+`restore_unconfirmed: false` confirms restoration of the session record and
+index only. With `true`, even that restoration is uncertain. Messages and
+other data may already be gone in either case. Retry deletion when storage
+is available; managed result files remain until deletion is confirmed.
+When the store reports an explicit write refusal, `clio_core_writes_refused`
+keeps its recovery instructions and includes this context under `details.session_erase`.
+
+Version-1
 `next_cursor` values from earlier releases still read paginated fragments at
 `result.preview`, identified by `chunk_field`; no new cursors are issued. Explicit
 collection is acknowledged through the recipient-input commitment used by

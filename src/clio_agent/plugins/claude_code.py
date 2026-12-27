@@ -27,6 +27,7 @@ import shlex
 from pathlib import Path
 from typing import Any
 
+from clio.versions import PluginRef, VersionRangeError, valid_plugin_id
 from clio_agent.plugins.command_text import expand_plugin_text
 from clio_agent.plugins.commands import read_commands
 from clio_agent.plugins.frontmatter import FrontmatterError, split_frontmatter
@@ -39,7 +40,6 @@ from clio_agent.plugins.records import (
     SkillRecord,
     SubagentRecord,
 )
-from clio_agent.sdk.versions import PluginRef, VersionRangeError, valid_plugin_id
 
 #: Claude Code tool name -> (CLIO tool names, the plugin that provides them).
 TOOL_MAP: dict[str, tuple[tuple[str, ...], str]] = {

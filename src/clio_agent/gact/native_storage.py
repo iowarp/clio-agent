@@ -625,11 +625,13 @@ def register_native_storage(
             latest = await asyncio.to_thread(service.get, record.source.workspace_id, source_id)
             return await asyncio.to_thread(result, latest, settled)
 
-        run_args: dict[str, Any] = {"source_id": source_id, "paths": paths}
-        if site is not None:
-            run_args["site"] = site
-        if destination_path is not None:
-            run_args["destination_path"] = destination_path
+        # Every argument, defaults included: the confirmed submission was made from the same.
+        run_args: dict[str, Any] = {
+            "source_id": source_id,
+            "paths": paths,
+            "site": site,
+            "destination_path": destination_path,
+        }
         return await work.run(
             _clio_submission,
             "connected_data_download",

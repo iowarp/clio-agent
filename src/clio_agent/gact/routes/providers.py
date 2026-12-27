@@ -46,7 +46,7 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import FastAPI, HTTPException
 
-from clio_agent.gact import shared_result, tool_host
+from clio_agent.gact import boot_timing, shared_result, tool_host
 from clio_agent.gact.agent_initialization import mark_agent_ready
 from clio_agent.gact.claude_code_auth_reprobe import (
     claude_code_overlay_verified,
@@ -54,7 +54,8 @@ from clio_agent.gact.claude_code_auth_reprobe import (
 )
 from clio_agent.gact.events import Event
 from clio_agent.gact.lm_provider_types import preset_api_key_env
-from clio_agent.gact.local_server_store import with_saved_address
+from clio_agent.gact.local_server_store import LocalServerEntry, catalog_servers, with_saved_address
+from clio_agent.gact.model_policy import configured_model, server_model_refusal
 from clio_agent.gact.model_selection import surrogate_selection_error
 from clio_agent.gact.off_loop import run_off_loop
 from clio_agent.gact.providers import response_settings
@@ -86,6 +87,11 @@ from clio_agent.gact.types import (
     LMProviderInfo,
     LMProviderPreset,
     LMProviderRequest,
+)
+from clio_agent.policy.model_providers import (
+    ProviderNotAllowed,
+    provider_refusal,
+    require_provider,
 )
 from clio_agent.providers.model_discovery import resolve_cloud_api_key
 from clio_agent.providers.support_restore import missing_support_status
@@ -512,7 +518,9 @@ def register_providers_routes(app: FastAPI, deps: "GactDeps") -> None:
             return None
         return None
 
-    def _provider_to_wire(preset: "LMProviderPreset") -> dict[str, Any]:
+    def _provider_to_wire(
+        preset: LMProviderPreset, servers: tuple[LocalServerEntry, ...]
+    ) -> dict[str, Any]:
         auth_methods, is_authed = _provider_auth_state(preset)
         cred_loc = _provider_credential_location(preset, is_authed=is_authed)
         return {
@@ -521,9 +529,10 @@ def register_providers_routes(app: FastAPI, deps: "GactDeps") -> None:
             "auth_methods": auth_methods,
             "is_authenticated": is_authed,
             "default_model": _default_model_for(preset),
-            "api_base": with_saved_address(preset).api_base,
+            "api_base": with_saved_address(preset, servers).api_base,
             "env_keys": (["CLIO_LM_API_KEY"] if preset.requires_api_key else []),
             "description": preset.description,
+            **({"refused": refusal.to_wire()} if (refusal := provider_refusal(preset.id)) else {}),
             **({"credential_location": cred_loc} if cred_loc is not None else {}),
             "metadata": {
                 "provider_kind": preset.provider,
@@ -541,14 +550,18 @@ def register_providers_routes(app: FastAPI, deps: "GactDeps") -> None:
         and decide whether to surface a "Login" affordance.
         """
 
-        # Each row probes credentials, model overlays and saved addresses on disk;
+        # The list reads saved addresses, credentials and model overlays on disk;
         # concurrent reads share one collection off the event loop
         # (:data:`PROVIDERS_FRESH_S`), and every provider write discards it
         # (:class:`ProviderWriteInvalidation`).
+        def collect() -> dict[str, Any]:
+            servers = catalog_servers()
+            return {"providers": [_provider_to_wire(p, servers) for p in _LM_PRESETS]}
+
         startup_check = getattr(app.state, "provider_catalog_startup_task", None)
         return await _provider_results(app).get(
             (startup_check is None or startup_check.done(),),
-            lambda: {"providers": [_provider_to_wire(p) for p in _LM_PRESETS]},
+            collect,
         )
 
     # GET /v1/providers/{provider_id} is registered after the literal
@@ -596,19 +609,28 @@ def register_providers_routes(app: FastAPI, deps: "GactDeps") -> None:
         update.setdefault("is_authenticated", not preset.requires_api_key)
         return preset.model_copy(update=update)
 
-    def _lm_presets_with_status() -> list[LMProviderPreset]:
+    def _lm_presets_with_status(
+        servers: tuple[LocalServerEntry, ...] | None = None,
+    ) -> list[LMProviderPreset]:
+        if servers is None:
+            servers = catalog_servers()
         return sorted(
-            (_preset_with_status(with_saved_address(preset)) for preset in _LM_PRESETS),
+            (_preset_with_status(with_saved_address(preset, servers)) for preset in _LM_PRESETS),
             key=lambda p: p.label.lower(),
         )
 
     def _lm_provider_status() -> dict[str, Any]:
-        status = getattr(app.state, "lm_config_status", None)
-        if not isinstance(status, dict):
-            return {"state": "idle"}
+        status = getattr(app.state, "lm_config_status", None)  # idle at start: agent being built
+        if not isinstance(status, dict) or status.get("state", "idle") == "idle":
+            return {"state": "configuring" if "agent" in boot_timing.readiness(app)[1] else "idle"}
         return status
 
-    def _lm_provider_info(*, presets: list[LMProviderPreset] | None = None) -> LMProviderInfo:
+    def _lm_provider_info(
+        *,
+        presets: list[LMProviderPreset] | None = None,
+        configured_choice: Any | None = None,
+        servers: tuple[LocalServerEntry, ...] | None = None,
+    ) -> LMProviderInfo:
         cfg = dict(_effective_lm_config(app))
         # Reframed read side (design §5): the GET body reports the per-app store's
         # default profile. When the live/bound config already names a provider the
@@ -642,7 +664,23 @@ def register_providers_routes(app: FastAPI, deps: "GactDeps") -> None:
             spec_transport = getattr(default_spec, "transport", None)
             if not cfg.get("transport") and spec_transport:
                 cfg["transport"] = spec_transport
+        elif configured_choice is not None:
+            # Under --no-agent, surface a verified configured choice for selection
+            # without eagerly constructing an agent or claiming an active binding.
+            if not cfg.get("provider_id"):
+                cfg["provider_id"] = configured_choice.provider_id
+            if not cfg.get("provider"):
+                cfg["provider"] = configured_choice.provider
+            if not cfg.get("model"):
+                cfg["model"] = configured_choice.model
+            if configured_choice.api_base and not cfg.get("api_base"):
+                cfg["api_base"] = configured_choice.api_base
         status = _lm_provider_status()
+        refusal = server_model_refusal(app)
+        if refusal is not None:  # say so instead of "ready": every turn on it is refused
+            status = {**status, "state": "error", "error": str(refusal), "message": str(refusal)}
+            for key, value in configured_model(app).items():
+                cfg["model" if key == "model_id" else key] = value
         state = str(status.get("state") or "idle")
         if state not in {"idle", "configuring", "ready", "error"}:
             state = "idle"
@@ -660,7 +698,8 @@ def register_providers_routes(app: FastAPI, deps: "GactDeps") -> None:
             # with "no model provider".
             state = "configuring"
         return LMProviderInfo(
-            configured=app.state.agent is not None and state != "configuring",
+            configured=app.state.agent is not None and state != "configuring" and not refusal,
+            refused=refusal.to_wire() if refusal is not None else None,
             provider_id=str(pending.get("provider_id") or cfg.get("provider_id", "")),
             provider=str(pending.get("provider") or cfg.get("provider", "")),
             api_base=str(pending.get("api_base") or cfg.get("api_base", "")),
@@ -716,7 +755,7 @@ def register_providers_routes(app: FastAPI, deps: "GactDeps") -> None:
             error=str(status.get("error") or ""),
             operation_id=str(status.get("operation_id") or ""),
             provider_options=dict(cfg.get("provider_options") or {}),
-            presets=presets if presets is not None else _lm_presets_with_status(),
+            presets=presets if presets is not None else _lm_presets_with_status(servers),
             **response_settings.echo(cfg, pending),
         )
 
@@ -731,10 +770,17 @@ def register_providers_routes(app: FastAPI, deps: "GactDeps") -> None:
         modal on connect. A Claude Code default CLIO last saw signed out is
         re-asked first, so a sign-in made in a terminal shows (#1455).
         """
+        from clio_agent.gact.providers.boot_selection import (  # noqa: PLC0415
+            resolve_configured_startup_choice,
+        )
 
         await reprobe_for_provider_list(app)
+        servers = await run_off_loop(catalog_servers)
+        configured_choice = await resolve_configured_startup_choice(app, servers=servers)
         # The preset rows read provider credentials and overlays from disk.
-        return await run_off_loop(_lm_provider_info)
+        return await run_off_loop(
+            _lm_provider_info, configured_choice=configured_choice, servers=servers
+        )
 
     async def _apply_lm_provider(req: LMProviderRequest) -> LMProviderInfo:
         """Reconfigure the LM in-place. Rebuilds DSPy + the
@@ -882,7 +928,7 @@ def register_providers_routes(app: FastAPI, deps: "GactDeps") -> None:
                     ClioAgent, verbose=False, arc=arc, provider_config=cfg
                 )
             agent.rebind_lms(cfg)  # both paths need this cfg bound; done once, unconditionally
-        except HTTPException:
+        except (HTTPException, ProviderNotAllowed):
             # Argonne auth path raises a structured 401 above; keep its
             # error code intact instead of flattening to a generic 400. No
             # process-global state was mutated, so there is nothing to restore.
@@ -1087,6 +1133,7 @@ def register_providers_routes(app: FastAPI, deps: "GactDeps") -> None:
         req = normalize_lm_provider_request(req, _LM_PRESETS, _default_model_for)
         if refused := surrogate_selection_error(app, req.provider_id or req.provider, req.model):
             raise HTTPException(status_code=422, detail=refused.model_dump(exclude_none=True))
+        require_provider(req.provider_id or req.provider, at="server_model")
         response_settings.validate_request(req)
         running_task = getattr(app.state, "lm_config_task", None)
         if running_task is not None and not running_task.done():
@@ -1189,7 +1236,7 @@ def register_providers_routes(app: FastAPI, deps: "GactDeps") -> None:
             if loop.time() >= deadline:
                 break
             await asyncio.sleep(0.2)
-        return _lm_provider_info()
+        return await run_off_loop(_lm_provider_info)
 
     @app.get("/v1/providers/{provider_id}")
     async def get_provider(provider_id: str) -> dict[str, Any]:
@@ -1208,4 +1255,4 @@ def register_providers_routes(app: FastAPI, deps: "GactDeps") -> None:
                     )
                 ).model_dump(exclude_none=True),
             )
-        return _provider_to_wire(preset)
+        return await run_off_loop(lambda: _provider_to_wire(preset, catalog_servers()))

@@ -154,6 +154,12 @@ def set_token_source(source: TokenSource | None) -> None:
         _SOURCE = source
 
 
+def has_token_source() -> bool:
+    """Return True when a CLIO-owned token source is registered for this process."""
+    with _LOCK:
+        return _SOURCE is not None
+
+
 def get_vault_copilot_credential() -> Credential | None:
     """Return the active Copilot or GitHub :class:`Credential` from the Vault, if any."""
     vault = get_vault()

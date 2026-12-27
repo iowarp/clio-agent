@@ -192,6 +192,7 @@ class SegmentStore(ScopeCache, PlainContextRestore):
         # append, dropped with the scope (a reload mints a fresh one).
         self._generations: dict[tuple[str, str], int] = {}
         self._invocation_counts: dict[str, int] = {}  # counted by the residency owner
+        self._invocation_residency_seq: dict[str, int] = {}  # monotonic sync order (#867)
 
     def set_op_logger(self, op_logger: OpLogger | None) -> None:
         """Inject (or replace) the durable-Trace op logger after construction.

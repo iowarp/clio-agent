@@ -149,8 +149,8 @@ def start_plugin_sync(app: FastAPI) -> asyncio.Task:
     loop, with bounded automatic retries on transient failure and visible status on
     ``/v1/health``. When the bundled runtime ships the matching local ``bundle.zip`` (or
     the marketplace is already installed), it adopts immediately at boot instead of
-    idling ~24 s behind the first-chat gate; remote git fetches still wait behind the
-    first-chat gate so they never compete with the first chat reply.
+    idling behind the first-chat gate. Remote fetches wait for that gate unless
+    a bootstrap session needs the marketplace to admit its first message.
     """
     from clio_agent.gact import boot_timing  # noqa: PLC0415
 
@@ -159,6 +159,8 @@ def start_plugin_sync(app: FastAPI) -> asyncio.Task:
         plugins.mark_background_sync_started()
     local_fast = _can_adopt_marketplace_locally(plugins)
     app.state.plugin_sync_local_prebuilt = local_fast
+    requested = None if local_fast else asyncio.Event()
+    app.state.plugin_sync_requested = requested
     ready_event = asyncio.Event()
     app.state.plugin_ready_event = ready_event
 
@@ -211,10 +213,21 @@ def start_plugin_sync(app: FastAPI) -> asyncio.Task:
             ready_event.set()
 
     async def _deferred_marketplace() -> None:
-        if not local_fast:
+        if requested is not None:
             from clio_agent.gact import first_chat_gate  # noqa: PLC0415
 
-            await first_chat_gate.wait_for_background_slot(app)
+            # A host can be ready while the gate still awaits other providers.
+            # Cancel only our own waiters, never the shared startup tasks.
+            async with asyncio.TaskGroup() as group:
+                background = group.create_task(first_chat_gate.wait_for_background_slot(app))
+                demand = group.create_task(requested.wait())
+                done, pending = await asyncio.wait(
+                    (background, demand), return_when=asyncio.FIRST_COMPLETED
+                )
+                for waiter in pending:
+                    waiter.cancel()
+                if background in done:
+                    background.result()
         await boot_timing.timed(
             app,
             "marketplace",
@@ -316,6 +329,23 @@ _LITELLM_PRELOAD_LOCK = threading.Lock()
 _LITELLM_PRELOADED = False
 
 
+def get_preloaded_litellm() -> Any | None:
+    """Return ``litellm`` only after initialization finishes (never a partial module)."""
+    mod = sys.modules.get("litellm")
+    if mod is None:
+        return None
+    if _LITELLM_PRELOADED:
+        return mod
+    if _LITELLM_PRELOAD_LOCK.locked():
+        return None
+    spec = getattr(mod, "__spec__", None)
+    if getattr(spec, "_initializing", False):
+        return None
+    if not callable(getattr(mod, "get_supported_openai_params", None)):
+        return None
+    return mod
+
+
 def ensure_litellm_preloaded() -> None:
     """Import ``litellm`` once behind a lock, only when a LiteLLM provider needs it.
 
@@ -329,9 +359,28 @@ def ensure_litellm_preloaded() -> None:
     with _LITELLM_PRELOAD_LOCK:
         if _LITELLM_PRELOADED:
             return
+        from clio_agent import conf  # noqa: PLC0415
+
+        defer_tiktoken = conf.resolve(
+            "lm.defer_tiktoken", env="CLIO_LM_DEFER_TIKTOKEN", default=True, cast=conf.as_bool
+        )
+        if defer_tiktoken:
+            from clio_agent.lm.lazy_tiktoken import install_lazy_cl100k  # noqa: PLC0415
+
+            install_lazy_cl100k()
+        else:
+            from clio_agent.lm.tiktoken_vendored import (  # noqa: PLC0415
+                repair_vendored_rank_files,
+            )
+
+            repair_vendored_rank_files()
         ensure_openai_preloaded()
         import litellm  # noqa: F401, PLC0415
 
+        if defer_tiktoken:
+            from clio_agent.lm.lazy_tiktoken import disable_litellm_cost_recount  # noqa: PLC0415
+
+            disable_litellm_cost_recount()
         _LITELLM_PRELOADED = True
 
 
@@ -457,10 +506,24 @@ async def await_task_runtime_ready(app: FastAPI) -> bool:
     return True
 
 
+def start_mcp_sdk_preload(app: FastAPI) -> asyncio.Future[None] | None:
+    """Overlap only shared SDK imports with real Windows server startup."""
+    if sys.platform != "win32" or not getattr(app.state, "server_boot", False):
+        return None
+    from clio_agent.gact import boot_timing  # noqa: PLC0415
+
+    def _preload() -> None:
+        with boot_timing.step(app, "task_sdk_preload"):
+            ensure_mcp_sdk_preloaded()
+
+    return asyncio.get_running_loop().run_in_executor(None, _preload)
+
+
 def start_task_runtime(
     app: FastAPI,
     readiness: asyncio.Future[None],
     runtime_stop: asyncio.Event,
+    sdk_preload: asyncio.Future[None] | None = None,
 ) -> asyncio.Task[tuple[BaseException, ...]]:
     """Import and run ``task_runtime.run_lifespan`` asynchronously after ``serving``.
 
@@ -478,10 +541,13 @@ def start_task_runtime(
         from clio_agent.gact import boot_timing  # noqa: PLC0415
 
         def _load_task_runtime() -> Any:
-            ensure_mcp_sdk_preloaded()
+            if sdk_preload is None:
+                ensure_mcp_sdk_preloaded()
             return importlib.import_module("clio_agent.gact.task_runtime")
 
         try:
+            if sdk_preload is not None:
+                await sdk_preload
             task_runtime = await boot_timing.timed(
                 app,
                 "task_runtime_import",
@@ -565,7 +631,9 @@ def _prepare_copilot_runtime_early() -> None:
         )
         from clio_agent.providers.copilot.runtime import staged_runtime_path  # noqa: PLC0415
 
-        if staged_runtime_path() is None and copilot_signed_in():
+        # Inspecting the staged runtime imports the entire Copilot SDK, including
+        # generated RPC models. A signed-out home has nothing to stage.
+        if copilot_signed_in() and staged_runtime_path() is None:
             from clio_agent.providers.dependencies import ensure_provider_support  # noqa: PLC0415
 
             ensure_provider_support("copilot")
@@ -620,6 +688,27 @@ async def stop_producers(*tasks: asyncio.Task[Any] | None) -> None:
     await asyncio.gather(*pending, return_exceptions=True)
 
 
+def report_launch_settings() -> None:
+    """Log the settings whoever started this server gave it, and which a lock overrode.
+
+    Raises:
+        LaunchSettingsUnreadable: They were given and cannot be read: the server must not
+            run without them.
+    """
+    from clio_agent.gact.attached_clients import launch_settings_view  # noqa: PLC0415
+    from clio_agent.launch_settings import LAUNCH_SETTING_LOCKED  # noqa: PLC0415
+
+    view = launch_settings_view()
+    if view["set"]:
+        logger.info("started with launch settings %s", ", ".join(view["set"]))
+    if view["locked"]:
+        logger.warning(
+            "launch settings not applied reason=%s keys=%s: the operator's policy sets them",
+            LAUNCH_SETTING_LOCKED,
+            ",".join(view["locked"]),
+        )
+
+
 def mark_real_server(app: "FastAPI") -> None:
     """Mark the app ``run_server`` serves: it attaches clio-core and runs the boot doctor
     (``server_boot``), and it owns its process (``owns_process``), so only it may be
@@ -631,6 +720,7 @@ def mark_real_server(app: "FastAPI") -> None:
     from clio_agent.runtime.log_sources import ensure_server_file_log  # noqa: PLC0415
 
     ensure_server_file_log()
+    report_launch_settings()
     from clio_agent.gact.runtime.default_network_rules import (  # noqa: PLC0415
         seed_default_network_rules,
     )

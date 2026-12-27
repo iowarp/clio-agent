@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
+from typing import Any
+
 import pytest
 
+from clio_agent.arc.task_types import CoreReference
 from clio_agent.client import ClioClient, NotFoundError, Session, UserQuestion
 
 
@@ -144,3 +149,48 @@ def test_answer_records_whether_the_recommended_option_was_accepted(client: Clio
     reply = client._request("GET", f"/v1/sessions/{sess.id}/tasks/{qid}/result").json()["result"]
     assert reply["selected_options"] == ["gzip"]
     assert reply["accepted_recommendation"] is True
+
+
+@pytest.mark.parametrize("collect", ["wait", "result"])
+def test_slow_task_content_does_not_block_another_session(
+    app: Any, client: ClioClient, monkeypatch: pytest.MonkeyPatch, collect: str
+) -> None:
+    """Other sessions can read and collect their answers while a result is still loading."""
+
+    def answered(text: str) -> tuple[str, str]:
+        sid = client.sessions.create(title=text).id
+        question = client._request(
+            "POST", f"/v1/sessions/{sid}/questions", json={"prompt": "Which site?"}
+        ).json()
+        client.sessions.answer_question(sid, question["id"], answer=text)
+        return sid, question["id"]
+
+    slow, other = answered("Oslo"), answered("Bergen")
+    held = CoreReference.model_validate(client.tasks.result(*slow)["result_reference"])
+    started, release = Event(), Event()
+    history = app.state.task_history
+    read = history.read_content
+
+    def delayed(reference: CoreReference) -> Any:
+        if reference == held:
+            started.set()
+            assert release.wait(10), "another session could not make progress"
+        return read(reference)
+
+    monkeypatch.setattr(history, "read_content", delayed)
+
+    def collect_answer() -> str:
+        if collect == "wait":
+            return client.tasks.wait(*slow).outcomes[0].result["answer"]
+        return client.tasks.result(*slow)["result"]["answer"]
+
+    with ThreadPoolExecutor(1) as pool:
+        pending = pool.submit(collect_answer)
+        try:
+            assert started.wait(5)
+            assert client.tasks.result(*other)["result"]["answer"] == "Bergen"
+            assert client.tasks.wait(*other).outcomes[0].result["answer"] == "Bergen"
+            assert not pending.done()
+        finally:
+            release.set()
+        assert pending.result() == "Oslo"

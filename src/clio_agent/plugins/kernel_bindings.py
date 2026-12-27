@@ -214,8 +214,8 @@ def _host_calls(binding: str, row: Mapping[str, Any]) -> dict[str, Any]:
     host, root = str(row.get("host") or ""), str(row.get("root") or "")
     if not host or not root:
         return {}
+    from clio.tools import HostCallSpec  # noqa: PLC0415
     from clio_agent.plugins.loader import PluginImportError, import_plugin_module  # noqa: PLC0415
-    from clio_agent.sdk.tools import HostCallSpec  # noqa: PLC0415
 
     try:
         module = import_plugin_module(Path(root), host.removeprefix(_PREFIX))

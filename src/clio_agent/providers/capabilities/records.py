@@ -228,6 +228,10 @@ class ThinkingSpec:
             ``"high"``).
         budget_range: ``(min_tokens, max_tokens)`` for ``mechanism ==
             "budget_tokens"``.
+        budget_by_level: CLIO level -> the model's own thinking token budget
+            for it, when ``mechanism == "budget_tokens"`` and the model's
+            record states a per-level schedule (e.g. an overlay's
+            ``budgetByLevel``).
         template_kwarg: The chat-template kwarg name that switches thinking
             when the model is driven through a template (e.g.
             ``"enable_thinking"``), independent of which wire control an
@@ -238,6 +242,7 @@ class ThinkingSpec:
     levels: tuple[str, ...] = ()
     effort_by_level: dict[str, str] = field(default_factory=dict)
     budget_range: tuple[int, int] | None = None
+    budget_by_level: dict[str, int] = field(default_factory=dict)
     template_kwarg: str | None = None
 
     @property

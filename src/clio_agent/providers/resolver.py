@@ -243,6 +243,7 @@ def _build_key_less_skeleton(spec: "LMSpec") -> tuple["LMProviderConfig", str]:
     the provider's default ``api_key`` placeholder for the default-ref path.
     """
     from clio_agent.config import PROVIDER_DEFAULTS, LMProviderConfig  # noqa: PLC0415
+    from clio_agent.providers.catalog import get_provider  # noqa: PLC0415
 
     provider = spec.provider
     kwargs: dict[str, Any] = {
@@ -283,8 +284,15 @@ def _build_key_less_skeleton(spec: "LMSpec") -> tuple["LMProviderConfig", str]:
     config = LMProviderConfig(**kwargs)  # type: ignore[arg-type]
     # Drop the sentinel: the skeleton is key-less by construction.
     config.api_key = ""
-    defaults = PROVIDER_DEFAULTS.get(provider, {})
-    placeholder = str(defaults.get("api_key", "") or "")
+    # Resolve the default placeholder from the resolved catalog preset so
+    # non-kind-default local presets (e.g. llama_cpp -> "llama-cpp") keep the
+    # same placeholder LMProviderConfig.__post_init__ uses.
+    preset = get_provider(config.provider_id)
+    if preset is not None:
+        placeholder = preset.api_key_default
+    else:
+        defaults = PROVIDER_DEFAULTS.get(provider, {})
+        placeholder = str(defaults.get("api_key", "") or "")
     return config, placeholder
 
 
@@ -382,10 +390,17 @@ def resolve_endpoint_and_handshake(
         skeleton, plus any structured handshake-fallback reason. Call
         :meth:`ResolvedLMSpec.materialize` to resolve the credential and get the
         runnable config.
+
+    Raises:
+        ProviderNotAllowed: The policy does not allow the provider, so it is not contacted.
     """
+    from clio_agent.policy.model_providers import require_provider  # noqa: PLC0415
     from clio_agent.providers.credentials import _account_of  # noqa: PLC0415
 
     skeleton, placeholder = _build_key_less_skeleton(spec)
+    require_provider(
+        skeleton.provider_id or skeleton.provider, server_id=skeleton.server_id, at="resolve"
+    )
     fallback = _fold_handshake(skeleton, spec, ttl_s=ttl_s, force=force)
     default_ref = _account_of(spec.credential_ref) == ""
     return ResolvedLMSpec(

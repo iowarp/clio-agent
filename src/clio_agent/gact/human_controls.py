@@ -11,6 +11,7 @@ from uuid import uuid4
 
 from clio_agent.arc.task_types import MailItem, TaskSnapshot
 from clio_agent.gact.native_work import now
+from clio_agent.gact.off_loop import run_off_loop
 from clio_agent.gact.task_access import TaskAccess, TaskCaller
 from clio_agent.gact.task_publication import task_owner_recipient
 
@@ -103,13 +104,15 @@ async def intervene(
     *,
     message: str = "",
     reason: str = "",
+    expected_turn: int | None = None,
     stop_reservation: threading.Event | None = None,
     stop_reservation_captured: bool = False,
 ) -> dict[str, Any]:
     """Apply an authenticated human action and queue its attributed parent notice."""
     history = app.state.task_history
     caller = TaskCaller("", app.state.human_principal, human_action=True)
-    current = TaskAccess(history, caller).require(handle, "control")
+    # Even an exact handle checks the alias index in Core. Keep Stop off the writer queue.
+    current = await run_off_loop(TaskAccess(history, caller).require, handle, "control")
     if action == "stop" and not stop_reservation_captured:
         stop_reservation = app.state.turn_runner.request_stop(current.owner.session_id)
     identity, stamp = "intervention_" + uuid4().hex, now()
@@ -134,7 +137,14 @@ async def intervene(
 
     if action == "cancel":
         named = replace(caller, intent=reason) if reason else caller
-        effect = (await app.state.task_operations.cancel(named, handle))["outcomes"][0]
+        if expected_turn is not None and current.turn != expected_turn:
+            raise ValueError("stale_task_turn")
+        response = await app.state.task_operations.cancel(
+            named, handle, expected_turns={handle: current.turn}
+        )
+        effect = response["outcomes"][0]
+        if effect.get("error") in {"stale_task_turn", "task_cancellation_pending"}:
+            return effect  # Rejected before admission: no intervention or parent notice.
     elif action in {"pause", "resume", "restart"}:
         effect = await getattr(app.state.conversations, action)(caller, handle)
     elif action == "stop":
@@ -147,8 +157,8 @@ async def intervene(
                 await app.state.turn_runner.stop(sid, reservation=reservation)
 
         app.state.conversations.retain_control(identity, asyncio.create_task(stop()))
-        busy = app.state.turn_runner.busy(sid)
-        still_stopping = busy and app.state.turn_runner.cancellation(sid) is reservation
+        with app.state.turn_runner.holding(sid, reservation) as still_stopping:
+            busy = app.state.turn_runner.working(sid)  # a check for pending input is not work
         effect = {
             "handle": handle,
             "turn_stop_requested": stopping,

@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from fastapi import Request
 
@@ -15,6 +15,17 @@ from clio_agent.gact.protocol.constants import (
     GACT_V2,
     GACT_V3,
 )
+
+if TYPE_CHECKING:
+    from clio_agent.gact.protocol.v3.capabilities import capabilities_to_v3
+    from clio_agent.gact.protocol.v3.event import event_to_v3, format_sse_v3
+    from clio_agent.gact.protocol.v3.message import (
+        message_to_v3,
+        part_to_v3_block,
+        transcript_entities,
+    )
+    from clio_agent.gact.protocol.v3.session import session_to_v3
+    from clio_agent.gact.protocol.v3.workspace import workspace_to_v3
 
 CONNECTION_ID = "local"
 

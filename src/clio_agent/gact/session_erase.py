@@ -10,7 +10,9 @@ each, in an order that reads what it needs before what it reads is erased.
 It runs before the conversation's record is deleted, clio-core stores first. A store
 that refuses stops the erase with the typed :class:`SessionEraseError` (served as a 503
 with ``recoverable: true``): the conversation is kept, its events are persisted again,
-and repeating the delete finishes the erase (every step is idempotent).
+and repeating the delete finishes the erase (every step is idempotent). If the
+final record write times out, only the row and index can be restored; earlier
+erasures are not undone.
 """
 
 from __future__ import annotations
@@ -26,6 +28,8 @@ from clio_agent.arc.session_erase import erase_arc_session, keep_arc_session
 from clio_agent.errors import ClioError
 from clio_agent.gact import recall_index as recall
 from clio_agent.gact.plan_mode import recorded_plan_file
+from clio_agent.gact.session_records import KIND as SESSION_RECORDS
+from clio_agent.gact.session_records import WRITE_FAILED_REASON, SessionDeleteWriteError
 from clio_agent.gact.task_index_records import (
     LOOKUP_KIND,
     handle_row,
@@ -43,26 +47,49 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["SessionEraseError", "erase_session_stores", "forget_recall_session"]
+__all__ = [
+    "SessionEraseError",
+    "erase_session_record",
+    "erase_session_stores",
+    "forget_recall_session",
+]
 
 ERASE_FAILED_REASON = "session_erase_failed"
 
 
 class SessionEraseError(TranscriptEraseError):
-    """A store did not finish erasing a conversation; the conversation was kept.
+    """A store did not confirm erasing a conversation.
 
     A :class:`TranscriptEraseError` so the delete seam's 503 handler serves it.
     """
 
     def __init__(self, session_id: str, store: str, cause: BaseException) -> None:
+        target = "session record and index" if store == SESSION_RECORDS else f"{store} records"
         ClioError.__init__(
             self,
-            f"erasing the {store} records of session {session_id!r} failed: {cause}",
+            f"erasing the {target} of session {session_id!r} failed: {cause}",
             error_type=ERASE_FAILED_REASON,
             details={"session_id": session_id, "store": store, "cause": type(cause).__name__},
         )
         self.session_id = session_id
         self.store = store
+
+
+def erase_session_record(app: "FastAPI", session_id: str) -> bool:
+    """Delete the final record off-loop, reporting only a lost storage receipt."""
+    try:
+        return app.state.sessions.delete(session_id)
+    except SessionDeleteWriteError as exc:
+        keep_arc_session(getattr(app.state, "arc", None), session_id)
+        error = SessionEraseError(session_id, SESSION_RECORDS, exc.failure)
+        error.details.update(
+            reason=WRITE_FAILED_REASON, restore_unconfirmed=exc.restore_error is not None
+        )
+        if exc.restore_error is not None:
+            error.details["restore_detail"] = str(exc.restore_error)
+        stream_audit(ERASE_FAILED_REASON, **error.details, error=str(exc.failure)[:300])
+        logger.warning("%s details=%s", ERASE_FAILED_REASON, error.details, exc_info=True)
+        raise error from exc
 
 
 def erase_session_stores(
@@ -88,6 +115,8 @@ def erase_session_stores(
         ("semantic_trace", lambda: _erase_trace(app, session_id)),
         ("plan_file", lambda: _erase_plan_files(app, session_id, session, workspace_id)),
         ("mcp_app_frames", lambda: _erase_mcp_app_frames(app, session_id)),
+        # Its schedules would go on firing into a conversation that is not there.
+        ("schedules", lambda: app.state.schedules.delete_for_session(session_id)),
     ]
     report: dict[str, Any] = {}
     for store, erase in erasers:
@@ -153,8 +182,9 @@ def _erase_task_index(app: "FastAPI", session_id: str) -> int:
         ]
         for name in closed:
             index.delete_open(name)
-        index.clear_caches()
-        history.trees.invalidate(root, session_id)
+        with history.read_view():
+            index.clear_caches()
+            history.trees.invalidate(root, session_id)
     return len(names) + len(closed)
 
 
@@ -162,6 +192,9 @@ def _erase_task_index(app: "FastAPI", session_id: str) -> int:
 
 
 def _erase_artifact_index(app: "FastAPI", session_id: str) -> int:
+    from clio_agent.gact.artifacts.change_tracking import forget_session  # noqa: PLC0415
+
+    forget_session(app, session_id)
     registry = getattr(app.state, "artifact_registry", None)
     backend = getattr(registry, "_backend", None)
     if registry is None or backend is None:

@@ -17,6 +17,7 @@ answered over a history CLIO did not choose.
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from typing import Any
 
 from dspy.lm15 import (
@@ -209,21 +210,29 @@ class NativeTurn:
 
 
 def _arguments_json(arguments: Any) -> str:
-    """The runtime's parsed arguments as JSON text (a JSON string passes through).
+    """The runtime's parsed arguments as a JSON object string (a JSON string passes through).
 
     Raises:
-        ServerError: The runtime sent a string that is not JSON (never repaired).
+        ServerError: The runtime sent arguments that are not a JSON object (never repaired).
     """
     if arguments is None:
         return "{}"
+    if isinstance(arguments, Mapping):
+        return json.dumps(dict(arguments))
     if not isinstance(arguments, str):
-        return json.dumps(arguments)
+        raise ServerError(
+            f"github copilot sdk sent non-object tool arguments: {type(arguments).__name__}"
+        )
     try:
-        json.loads(arguments)
+        parsed = json.loads(arguments)
     except ValueError as exc:
         raise ServerError(
             f"github copilot sdk sent tool arguments that are not JSON: {exc}"
         ) from exc
+    if not isinstance(parsed, dict):
+        raise ServerError(
+            f"github copilot sdk sent non-object tool arguments: {type(parsed).__name__}"
+        )
     return arguments
 
 

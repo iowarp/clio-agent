@@ -66,6 +66,28 @@ https://clio.iowarp.ai/docs/<path>/ (an `index` page is its folder).
 - `docs/examples/branched-study.md`: **A branched study**. Ask a question that needs experiments, then follow the study in the Science log as parallel branches test competing answers.
 - `docs/examples/gray-scott-study.md`: **A Gray-Scott reaction-diffusion study**. Ask which feed and kill rates produce self-replicating spots in the Gray-Scott model, then inspect how pre-declared evidence checks test solver invariants, published benchmarks, resolution, and an independent spectral solver.
 
+## CLIO from Python
+
+- `docs/python/index.md`: **CLIO from Python: start here**. Install CLIO, define an agent in a Python script, run it, and read what it did.
+- `docs/python/define-an-agent.md`: **Define an agent**. What an agent class says, how a subclass adds and drops plugins, the agents CLIO ships, and an agent with nothing added at all.
+- `docs/python/plugins-and-marketplaces.md`: **Plugins and marketplaces**. Give a Python agent CLIO's plugins, plugins from a marketplace of your own, and the addresses and keys they need.
+- `docs/python/bring-your-own.md`: **Bring your own**. Give an agent instructions, skills, MCP servers and subagents of its own from a Python script.
+- `docs/python/tools-and-hooks.md`: **Tools and hooks**. Let the agent call functions of your script, and let your script check what the agent does.
+- `docs/python/models-and-keys.md`: **Models and keys**. Choose the model an agent runs on, how hard it thinks, the models of its helpers, and where the keys come from.
+- `docs/python/run.md`: **Run**. Run an agent once or in a conversation, give it files and images, follow and steer it, limit it, and take a step back.
+- `docs/python/answer-the-agent.md`: **Answer the agent yourself**. Let a script decide what its agent may do and answer its questions, through functions you write.
+- `docs/python/results.md`: **Results**. Get a run's result as a Python object of your own type, and read the files, changes, cost and trace of a run.
+- `docs/python/settings.md`: **Settings**. Every setting of a run, where to give it, which tools an agent may call, its memory, and how settings change during a conversation.
+- `docs/python/sandbox-and-network.md`: **Sandbox and network**. Choose the folders an agent's commands may write, the environment variables they see and the hosts they reach.
+- `docs/python/data-and-compute.md`: **Data and compute**. Attach folders, buckets, repositories and accounts to a run from a Python script, and read the compute sites and jobs of the CLIO it runs on.
+- `docs/python/where-clio-runs.md`: **Where CLIO runs**. Run your script's agents on the CLIO you have open, on a server of their own, inside your script, or on another machine.
+- `docs/python/remote-ssh.md`: **Another machine over SSH**. Have a Python script use the CLIO on a Linux machine you reach with ssh, and start one there when there is none.
+- `docs/python/setup-and-secrets.md`: **Set-up, secrets and CI**. Give a Python agent its keys without writing them down, set a machine up once with clio-agent setup, and run where nobody is there, such as in CI.
+- `docs/python/manage-a-server.md`: **Manage a server**. Install plugins, list models, schedule work, set rules and reach every other part of a CLIO server from a script.
+- `docs/python/errors.md`: **Errors**. Every error a Python script can get from CLIO, what it means and what to do, before a run, during one and when reading its result.
+- `docs/python/coming-from.md`: **Coming from LangChain, Flue or pi**. The same small agent written with CLIO, LangChain, Flue and pi, and what differs between them.
+- `docs/python/reference.md`: **Reference**. Every public name of the Python module clio, with its arguments, grouped as the pages of this category are.
+
 ## Extend & build
 
 - `docs/plugins-and-connectors.md`: **Plugins, agents, and MCP connectors**. Extend CLIO with domain plugins, specialist agents, Model Context Protocol (MCP) tool servers, and external connectors.
@@ -123,7 +145,7 @@ https://clio.iowarp.ai/docs/<path>/ (an `index` page is its folder).
 - `docs/sdk/workflows.md`: **Workflows as data**. Write a procedure as a list of steps and what each waits on, let editors extend it while it runs, and start it from a flow or let the agent start it.
 - `docs/sdk/connectors.md`: **Write a connector entry and a following plugin**. The connector entry format, the plugin field that ties a plugin to a connector, and the CLIO-specific parts of an MCP App.
 - `docs/sdk/available.md`: **What's available**. The plugins built into CLIO and in the clio marketplace, the flows you can run or call, which plugin brings each tool, and the agents you can build on.
-- `docs/sdk/reference.md`: **SDK reference**. Every class and function in clio_agent.sdk, the flow runtime's ctx, call results and the typed errors a flow can see.
+- `docs/sdk/reference.md`: **SDK reference**. Every class and function in clio, the flow runtime's ctx, call results and the typed errors a flow can see.
 
 ## Security, admin & reference
 

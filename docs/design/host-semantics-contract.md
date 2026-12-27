@@ -184,8 +184,9 @@ A surface with no `owner` is CLIO's own, and keeps today's behaviour. The owner 
 at `createSurface` and never changes. Replay of an old surface whose server is gone
 renders it read-only (actions refused with `a2ui_server_unavailable`).
 
-A task-augmented tool call (MCP tasks) applies A2UI from its terminal result, when the
-task completes. Progress notifications carry no A2UI.
+A task-augmented tool call (MCP tasks) applies A2UI from its validated terminal result.
+A deliberate `isError` result can carry error UI. A result rejected by validation stays
+in the task record but updates no surface. Progress notifications carry no A2UI.
 
 ## HS2: actions on a server's surface go to that server
 
@@ -356,6 +357,12 @@ POST /v1/sessions/{sid}/plugin-tabs/{plugin}/{tab}/actions
 - `open` and `close` may race: a client that remounts sends `open`, `close`, `open` on
   separate connections, and they can arrive in any order. An `open` that answers after
   a `close` keeps the tab open and watched, so the last answer the client got holds.
+  A disconnected `open` does not count as an answer. CLIO drops just that request's
+  wait and any late read result, not the shared server startup, another open, or
+  an existing watch. Aborting a re-read leaves the current tab in place; to remove
+  it, abort the pending request and send `close`. If managed shutdown interrupts an
+  `open` waiting for server preparation, the response is `mcp_app_call_cancelled`
+  (409). Cancellation does not mark the tab unavailable.
 - `open` sends `resources/read` for the tab's resource and starts watching it for
   updates. The read result is the tab's whole state: its A2UI items replace every
   surface the tab held. The first batch must start with `createSurface`.
@@ -408,12 +415,29 @@ POST /v1/sessions/{sid}/plugin-tabs/{plugin}/{tab}/actions
   on that event. An update that does not resolve yet (not yet trusted) leaves the
   session on its copy until it does. A session that is not open moves when it is next
   opened.
-- `close` drops the tab's surfaces and, when no session still has the tab open, ends the
-  listen stream.
+- A rebind follows the plugin and tab or page id, not a server name another plugin
+  can reuse. Removing that declaration or changing its server or resource ends the
+  opening. A replacement or re-add starts with a fresh read and independent actions.
+  A click still awaiting approval or dispatch cannot move to the replacement, and
+  late results stay with their original tasks. A title change, re-read or renewed
+  subscription to the same source keeps the opening and its receipts.
+- `close` drops the tab's surfaces and ends the listen stream when no other opening
+  on that executor and server holds or is acquiring the same resource. An identical
+  URI on another executor has its own stream. Updates queued or in flight for that
+  opening cannot replace surfaces, mark the tab unavailable or publish a refusal
+  after close, even if the tab reopens.
 - Tab surfaces are not part of the transcript and are not seen by the model. They live
   in memory for the open tab; after a server restart the next `actions` or `open` reads
   the tab again. Every tab surface carries the tab
-  server's `owner`. Actions on them follow HS2; their results are applied to the tab.
+  server's `owner`. Actions on them follow HS2; their results belong to the opening
+  that sent the action, even when a task completes before its receipt arrives. Closing
+  the tab discards subsequent UI updates, not the task record. Tab updates never fall
+  through to the conversation.
+- Within one opening, identical action submissions share one approval and delivery.
+  Retries receive the same action id and, for a task, the same handle. A fresh click
+  (new timestamp) or a new opening is independent. Cancelling one request does not
+  cancel delivery for another waiting request. If all requests leave before delivery
+  finishes, a late response cannot replace a retry's receipt or publish inline UI.
 - `available: false` with a typed `reason` (`plugin_tab_server_unavailable`,
   `plugin_tab_resource_failed`) when the server is not mounted or the read failed. A read
   that returns refused A2UI opens the tab empty with the HS1 reason.
@@ -477,7 +501,9 @@ POST /v1/plugin-pages/{plugin}/{page}/actions
   come in that order. A page not opened since CLIO started is `idle` with every step
   `pending` and `elapsed_ms` 0. A failed open is `failed`, its step in progress
   `failed`, and `error` says why; the next `open` starts a new record. Opens that
-  overlap share one record. The route reads only the record, so polling is cheap.
+  overlap share one record. If all waiters disconnect or are cancelled before it settles, `status`
+  returns to the previous result (or `idle` on a first open). The route reads only
+  the record, so polling is cheap.
 
 - The list covers every installed plugin that declares a page. An untrusted plugin's
   page is `available: false, reason: "plugin_not_trusted"`, and opening it is 409 with

@@ -174,10 +174,15 @@ def register(
         _PROXIES.setdefault(key, weakref.WeakSet()).add(proxy)
 
 
+def backend_transport(proxy: Any) -> Any:
+    """The registered stdio transport shared by the proxy's client clones, if any."""
+    return getattr(proxy, _TRANSPORT, None)
+
+
 def server_cwd(proxy: Any) -> str:
     """The working directory ``proxy``'s stdio server was started in ("" if not one)."""
 
-    cwd = getattr(getattr(proxy, _TRANSPORT, None), "cwd", None)
+    cwd = getattr(backend_transport(proxy), "cwd", None)
     return os.path.abspath(cwd) if isinstance(cwd, str) and cwd else ""
 
 
@@ -344,7 +349,7 @@ def _bump(executor: Any, namespace: str, counter: str = "") -> None:
 def backend_live(proxy: Any) -> bool:
     """Whether the proxy route's kept-alive backend process is running."""
 
-    task = getattr(getattr(proxy, _TRANSPORT, None), "_connect_task", None)
+    task = getattr(backend_transport(proxy), "_connect_task", None)
     return task is not None and not task.done()
 
 
@@ -766,6 +771,7 @@ __all__ = [
     "add_view_namer",
     "adopt",
     "backend_live",
+    "backend_transport",
     "begin_call",
     "begin_proxy_call",
     "claim",

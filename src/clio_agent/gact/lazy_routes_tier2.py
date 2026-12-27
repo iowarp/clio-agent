@@ -18,6 +18,7 @@ ALL_TIER2_GROUPS: tuple[str, ...] = (
     "interactions",
     "tasks",
     "browser",
+    "voice",
     "memory_context",
     "session_extras",
 )
@@ -27,6 +28,7 @@ _TIER2_PREFIX_MAP: tuple[tuple[tuple[str, ...], str], ...] = (
         (
             "/v1/plugins",
             "/v1/plugin-pages",
+            "/v1/external-agents",
             "/v1/compute",
             "/v1/relays",
             "/v1/activity",
@@ -50,6 +52,7 @@ _TIER2_PREFIX_MAP: tuple[tuple[tuple[str, ...], str], ...] = (
     (("/v1/permissions", "/v1/interactions"), "interactions"),
     (("/v1/tasks", "/v1/questions"), "tasks"),
     (("/v1/browser",), "browser"),
+    (("/v1/voice",), "voice"),
     (
         ("/v1/memory", "/v1/context", "/v1/prompts", "/v1/trace", "/v1/provenance", "/v1/diffs"),
         "memory_context",
@@ -60,6 +63,7 @@ _TIER2_PREFIX_MAP: tuple[tuple[tuple[str, ...], str], ...] = (
             "/v1/schedules",
             "/v1/infrastructure",
             "/v1/sandbox",
+            "/v1/system/sandbox",
             "/v1/dashboard",
             "/v1/policy",
             "/v1/auth",
@@ -111,7 +115,7 @@ def tier2_groups_for_path(path: str) -> tuple[str, ...]:
         return ("composer",)
     if "/artifacts" in path or "/documents" in path:
         return ("artifacts",)
-    if "/plugin-tabs" in path:
+    if "/plugin-tabs" in path or "/external-agent" in path:
         return ("plugins",)
     if "/mcp/" in path and "/resources/" in path:
         return ("plugins",)
@@ -144,10 +148,14 @@ def mount_tier2_group(
         register_connected_storage_routes(app)
     elif group == "plugins":
         from clio_agent.gact import host_semantics_boot  # noqa: PLC0415
+        from clio_agent.gact.routes.external_agents import (  # noqa: PLC0415
+            register_external_agent_routes,
+        )
         from clio_agent.gact.routes.plugins import register_plugin_routes  # noqa: PLC0415
 
         host_semantics_boot.install(app)  # HS1 server surfaces, HS3 plugin tab routes
         register_plugin_routes(app, deps)
+        register_external_agent_routes(app, deps)
     elif group == "mcp":
         from clio_agent.gact.mcp_apps import (  # noqa: PLC0415
             install_mcp_app_runtime,
@@ -191,6 +199,10 @@ def mount_tier2_group(
         from clio_agent.gact.browser.live import register_browser_routes  # noqa: PLC0415
 
         register_browser_routes(app)
+    elif group == "voice":
+        from clio_agent.gact.routes.voice import register_voice_routes  # noqa: PLC0415
+
+        register_voice_routes(app)
     elif group == "memory_context":
         from clio_agent.gact.routes.context import register_context_routes  # noqa: PLC0415
         from clio_agent.gact.routes.diffs import register_diffs_routes  # noqa: PLC0415

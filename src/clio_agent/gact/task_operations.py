@@ -7,7 +7,8 @@ import json
 import logging
 import math
 import re
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
+from contextlib import ExitStack, contextmanager
 from datetime import datetime
 from typing import Any
 
@@ -18,14 +19,24 @@ from clio_agent.gact.assignment_input import (
     awaiting_input_outcome,
     waiting_for_input,
 )
-from clio_agent.gact.assignment_report import assignment_report, reports_work
+from clio_agent.gact.assignment_report import (
+    active_assignment_result,
+    assignment_report,
+    reports_work,
+)
 from clio_agent.gact.native_work import now
+from clio_agent.gact.off_loop import run_off_loop
+from clio_agent.gact.relay_job_runs import split_relay_job_run_handle
 from clio_agent.gact.task_access import TaskAccess, TaskAccessDenied, TaskCaller
 from clio_agent.gact.task_cursors import decode_cursor as _decode
 from clio_agent.gact.task_cursors import encode_cursor as _cursor
 from clio_agent.gact.task_forks import family_members
 from clio_agent.gact.task_history import TaskHistory
-from clio_agent.gact.task_observations import pattern_text, read_observations
+from clio_agent.gact.task_observations import (
+    pattern_text,
+    read_observations,
+    resolve_observed_target,
+)
 from clio_agent.gact.task_publication import (
     kept_refusals,
     publish_task_notice,
@@ -34,6 +45,7 @@ from clio_agent.gact.task_publication import (
 from clio_agent.gact.task_queries import query_tasks
 from clio_agent.gact.task_result_content import committed_evidence, read_cursor, result_page
 from clio_agent.gact.task_result_spill import save_task_result
+from clio_agent.gact.task_wait_signals import WaitSignals, WaitSources
 from clio_agent.gact.tool_observation import CollectedTaskResult
 from clio_agent.runtime.commitment_activity import track
 
@@ -77,6 +89,20 @@ def unfinished_state(task: TaskSnapshot) -> dict[str, Any]:
     state: dict[str, Any] = {"handle": task.handle, "status": task.status}
     if task.activity:
         state["activity"] = task.activity
+    return state
+
+
+def _unfinished_row(task: TaskSnapshot, left_open: dict[str, Any]) -> dict[str, Any]:
+    """``unfinished_state``, marked when the child yielded with nothing to wake it.
+
+    Such a child is ``waiting`` ``awaiting_input`` and carries its last report as
+    ``last_report`` when the waiter may read its result.
+    """
+    state = unfinished_state(task)
+    if task.handle in left_open:
+        state["waiting"] = AWAITING_INPUT
+        if left_open[task.handle] is not None:
+            state["last_report"] = left_open[task.handle]
     return state
 
 
@@ -179,9 +205,12 @@ class TaskOperations:
 
         ``report`` reads a finished child agent's result as its report, without its work
         record (:mod:`clio_agent.gact.assignment_report`); a selection or cursor reads
-        the record itself.
+        the active work record, excluding calls discarded by rewind. If Undo changes
+        the parent's retained turns during a read, the caller must restart the read.
+        Oversized results also check their source branch before publishing files.
         """
         value = self._read_result(caller, handle, cursor, select, report)
+        self._require_retained(value["handle"], self._rollback_discarded())
         if value.get("result_kind") == "shared_evidence":
             pin = committed_evidence(self.history, caller, value["handle"])
             if value.get("result_reference") != pin.result.model_dump(mode="json"):
@@ -189,6 +218,23 @@ class TaskOperations:
         else:
             TaskAccess(self.history, caller).require(value["handle"], "read")
         return value
+
+    def _require_retained(
+        self, handle: str, is_discarded: Callable[[TaskSnapshot], bool] | None
+    ) -> None:
+        """Apply the same source-task rollback check before reading, publishing and returning."""
+        if is_discarded is not None:
+            snap = self.history.task_snapshot(handle)
+            if snap is not None and is_discarded(snap):
+                raise TaskAccessDenied("Task is unavailable")
+
+    def _rollback_discarded(self) -> Callable[[TaskSnapshot], bool] | None:
+        """Return a scoped rollback discard predicate for live task reads/observations."""
+        if self.app is None:
+            return None
+        from clio_agent.gact.session_export_active import TaskRollbackFilter  # noqa: PLC0415
+
+        return TaskRollbackFilter(self.app, self.history).is_discarded
 
     def _read_result(
         self,
@@ -200,6 +246,7 @@ class TaskOperations:
     ) -> dict[str, Any]:
         """Capture a retained reference and read its bounded page without serializing writers."""
         canonical = self.history.resolve_handle(handle) or handle
+        self._require_retained(canonical, self._rollback_discarded())
         position = read_cursor(cursor, caller, canonical) if cursor is not None else {}
         current = None
         if position.get("mode") != "shared_evidence":
@@ -210,6 +257,7 @@ class TaskOperations:
                     raise  # A task-result continuation cannot silently change read mode.
         if current is None:
             pin = committed_evidence(self.history, caller, canonical)
+            source_task = self.history.task_snapshot(pin.handle)
             return {
                 "result_kind": "shared_evidence",
                 "handle": pin.handle,
@@ -229,8 +277,33 @@ class TaskOperations:
                     position,
                     select,
                     self._saver(caller, pin.handle),
+                    (
+                        (lambda value: active_assignment_result(value, source_task, app=self.app))
+                        if source_task is not None and reports_work(source_task)
+                        else None
+                    ),
                 ),
             }
+        recheck_turns: Callable[[], None] | None = None
+        if current.turn > 1 and current.terminal_at and self.app is not None:
+            from clio_agent.gact.assignment_rewind import retained_result
+            from clio_agent.gact.session_export_active import TaskRollbackFilter
+
+            source = current
+            discarded = TaskRollbackFilter(self.app, self.history).discarded_follow_ups(
+                source, caller.session_id
+            )
+            current = retained_result(self.history, source, discarded)
+
+            def check_history() -> None:
+                # The projected turn may be older than the handle's last admission.
+                live = TaskRollbackFilter(self.app, self.history)
+                if live.is_discarded(source) or (
+                    live.discarded_follow_ups(source, caller.session_id) != discarded
+                ):
+                    raise TaskAccessDenied("Task result history changed; restart this read")
+
+            recheck_turns = check_history
         result: dict[str, Any] = {
             "handle": current.handle,
             "status": current.status,
@@ -268,8 +341,18 @@ class TaskOperations:
                 )
             return result
         if current.result is None:
+            if recheck_turns is not None:
+                recheck_turns()
             result["result"] = None
             return result
+
+        save = self._saver(caller, current.handle, before_save=recheck_turns)
+
+        def project(value: Any) -> Any:
+            if report and save is not None and select is None and not position:
+                return assignment_report(value, current, session_id=caller.session_id, app=self.app)
+            return active_assignment_result(value, current, app=self.app)
+
         result.update(
             result_page(
                 self.history,
@@ -279,28 +362,51 @@ class TaskOperations:
                 "task_result",
                 position,
                 select,
-                self._saver(caller, current.handle),
-                (
-                    lambda value: assignment_report(
-                        value, current.handle, session_id=caller.session_id
-                    )
-                )
-                if report and reports_work(current)
-                else None,
+                save,
+                project if reports_work(current) else None,
             )
         )
+        if recheck_turns is not None:
+            recheck_turns()
         return result
 
     def _saver(
-        self, caller: TaskCaller, handle: str
+        self, caller: TaskCaller, handle: str, *, before_save: Callable[[], None] | None = None
     ) -> Callable[[Any, str], dict[str, Any]] | None:
         """Save a result too big to return whole into the caller's session (#1844)."""
         if self.app is None:
             return None
         app = self.app
-        return lambda value, encoded: save_task_result(
-            app, caller.session_id, handle, value, encoded
-        )
+
+        @contextmanager
+        def publication() -> Iterator[None]:
+            from clio_agent.gact.session_export_active import TaskRollbackFilter
+
+            sessions = app.state.sessions
+            live = TaskRollbackFilter(app, self.history)
+            self._require_retained(handle, live.is_discarded)
+            stamps = live.checked_stamps()
+            if before_save is not None:
+                if caller.session_id not in stamps:
+                    stamps[caller.session_id] = sessions.rollback_stamp(caller.session_id)
+                before_save()
+            # Shared evidence can be read outside the source tree. Guard the
+            # sessions that actually decided visibility, in a stable order.
+            with ExitStack() as guards:
+                for sid in sorted(stamps):
+                    guards.enter_context(sessions.rollback_guard(sid))
+                if any(sessions.rollback_stamp(sid) != stamp for sid, stamp in stamps.items()):
+                    raise TaskAccessDenied("Task result history changed; restart this read")
+                yield
+
+        def save(value: Any, encoded: str) -> dict[str, Any]:
+            if before_save is not None:
+                before_save()
+            return save_task_result(
+                app, caller.session_id, handle, value, encoded, publication=publication()
+            )
+
+        return save
 
     async def wait(
         self,
@@ -312,16 +418,26 @@ class TaskOperations:
         settle_awaiting_input: bool = False,
         interrupt_on_mail: bool = False,
         report: bool = False,
+        settle_stopped: bool = False,
+        include_terminal_results: bool = True,
     ) -> dict[str, Any]:
         """Await mixed owner observations; timeout/cancellation never cancels a member.
 
         ``settle_awaiting_input`` (a flow's wait) settles a child that yielded, or whose
         turn stopped, with nothing left to wake it as ``awaiting_input`` or ``stopped``
         instead of waiting on it forever (:mod:`clio_agent.gact.assignment_input`).
+        ``settle_stopped`` (an agent's wait) settles only the stopped child: a person's
+        Stop on the child alone leaves its assignment open, and nothing else would end
+        the parent's wait. The parent is told, and decides what follows. A yielded child
+        stays open and the wait goes on (the person or a message may still answer it);
+        whenever the wait returns with it unfinished, its row is marked ``waiting``
+        ``awaiting_input`` with its last report (#1971).
         ``interrupt_on_mail`` returns a truthful snapshot when authorized
         coordination/input needs the caller. It never settles or consumes a task.
         ``report`` (an agent's wait) returns a finished child agent's report without its
         work record (:mod:`clio_agent.gact.assignment_report`).
+        ``include_terminal_results=False`` observes terminal status without projecting
+        or collecting results. MCP input reads the original typed reply itself.
         A member that has not finished is listed in ``unfinished`` with its own
         recorded ``status`` and ``activity``.
         """
@@ -332,8 +448,8 @@ class TaskOperations:
                 await self.history.io.run(self._canonical_observed, caller, _handles(tasks)),
                 _timeout(timeout_s),
             )
-            deadline = None if timeout is None else asyncio.get_running_loop().time() + timeout
-            changed, loop = asyncio.Event(), asyncio.get_running_loop()
+            loop = asyncio.get_running_loop()
+            deadline = None if timeout is None else loop.time() + timeout
             # An agent's wait ends when its own conversation is stopped (the waited
             # tasks keep running): Stop retires the turn only once this call returns.
             # A cancellation is different: it cascades to the waited members, and the
@@ -344,32 +460,35 @@ class TaskOperations:
                 else await self.history.io.run(self.history.latest_assignment, caller.session_id)
             )
 
-            def wake(_revision: int) -> None:
-                loop.call_soon_threadsafe(changed.set)
-
+            signals = WaitSignals()
             watched = handles + ((own.handle,) if own is not None else ())
-            remove = self.history.listen(wake, handles=watched, recipient_session=caller.session_id)
+            remove = (
+                self.history.listen(
+                    signals.wake, handles=watched, recipient_session=caller.session_id
+                )
+                if timeout != 0
+                else None
+            )
             try:
                 while True:
-                    changed.clear()
-                    outcomes, unfinished, awaiting = await self.history.io.run(
-                        self._outcomes, caller, handles, settle_awaiting_input, wake, report
+                    signals.changed.clear()
+                    sources = WaitSources() if timeout != 0 else None
+                    # Reading a finished member's report must not occupy the FIFO writer.
+                    # _outcomes serializes its final disclosure checks separately.
+                    outcomes, unfinished, awaiting = await run_off_loop(
+                        self._outcomes,
+                        caller,
+                        handles,
+                        settle_awaiting_input,
+                        sources,
+                        report,
+                        settle_stopped,
+                        include_terminal_results,
                     )
                     pending = [row["handle"] for row in unfinished]
-                    for handle in pending:
-                        # A cancellation can end unconfirmed with no further history change.
-                        if (job := self._cancellation_job(handle)) is not None:
-                            job.get_loop().call_soon_threadsafe(
-                                job.add_done_callback, lambda _job: wake(0)
-                            )
                     if own is not None and await self.history.io.run(self._stopping, own.handle):
-                        return _wait_value(
-                            outcomes,
-                            unfinished,
-                            timed_out=False,
-                            interrupted="stopped",
-                            awaiting=awaiting,
-                        )
+                        interrupted = "stopped"
+                        break
                     uncertain = any(
                         item.get("status") == "task_state_uncertain" for item in outcomes
                     )
@@ -381,22 +500,41 @@ class TaskOperations:
                     if interrupt_on_mail and await self.history.io.run(
                         self._has_interrupting_input, caller
                     ):
-                        return _wait_value(
-                            outcomes,
-                            unfinished,
-                            timed_out=False,
-                            interrupted="mail_received",
-                            awaiting=awaiting,
-                        )
+                        interrupted = "mail_received"
+                        break
+                    if sources is not None:
+                        runner = self.app.state.conversations.runner if sources.retiring else None
+                        signals.watch(sources, runner)
                     try:
-                        await asyncio.wait_for(changed.wait(), remaining)
+                        await asyncio.wait_for(signals.changed.wait(), remaining)
                     except TimeoutError:
-                        outcomes, unfinished, awaiting = await self.history.io.run(
-                            self._outcomes, caller, handles, settle_awaiting_input, None, report
-                        )
-                        return _wait_value(outcomes, unfinished, timed_out=True, awaiting=awaiting)
+                        interrupted = ""
+                        break
+
             finally:
-                remove()
+                if remove is not None:
+                    remove()
+                signals.close()
+
+            # A yield notice or Stop can arrive after the member read, while the
+            # child is still retiring. Return the state after the interrupt.
+            outcomes, unfinished, awaiting = await run_off_loop(
+                self._outcomes,
+                caller,
+                handles,
+                settle_awaiting_input,
+                None,
+                report,
+                settle_stopped,
+                include_terminal_results,
+            )
+            return _wait_value(
+                outcomes,
+                unfinished,
+                timed_out=not interrupted,
+                interrupted=interrupted,
+                awaiting=awaiting,
+            )
 
     def _has_interrupting_input(self, caller: TaskCaller) -> bool:
         """Use the sole mailbox's authorization and delivery policy for addressed input."""
@@ -425,17 +563,24 @@ class TaskOperations:
         )
         return current.activity == "stopping" and not cancelling
 
-    def _cancellation_settling(self, current: TaskSnapshot) -> bool:
-        """A cancellation still being confirmed is progress, not an uncertain state.
-
-        Its job marks a member uncertain while descendants settle; the wait goes on
-        until the job confirms the cancellation or records it as unconfirmed.
-        """
-        return self._cancellation_job(current.handle) is not None
-
-    def _cancellation_job(self, handle: str) -> asyncio.Task[None] | None:
+    def _cancellation_job(self, current: TaskSnapshot) -> asyncio.Task[None] | None:
         conversations = getattr(getattr(self.app, "state", None), "conversations", None)
-        return conversations.cancellation_job(handle) if conversations is not None else None
+        return conversations.cancellation_job(current) if conversations is not None else None
+
+    def _observed_watch_handles(
+        self, caller: TaskCaller, handles: tuple[str, ...]
+    ) -> tuple[str, ...]:
+        """Include authorized parent handles for projected relay ``:job:`` observations."""
+        with self.history.serialized():
+            access = TaskAccess(self.history, caller)
+            watched: list[str] = list(handles)
+            for handle in handles:
+                if split_relay_job_run_handle(handle) is None:
+                    continue
+                parent, _, _, projected = resolve_observed_target(access, handle)
+                if projected and parent is not None:
+                    watched.append(parent.handle)
+            return tuple(dict.fromkeys(watched))
 
     def _canonical_observed(self, caller: TaskCaller, handles: tuple[str, ...]) -> tuple[str, ...]:
         """Authorize aliases before registering for canonical owner observations."""
@@ -454,44 +599,83 @@ class TaskOperations:
         caller: TaskCaller,
         handles: tuple[str, ...],
         settle_awaiting_input: bool = False,
-        wake: Callable[[int], None] | None = None,
+        sources: WaitSources | None = None,
         report: bool = False,
+        settle_stopped: bool = False,
+        include_terminal_results: bool = True,
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[str]]:
         outcomes: list[dict[str, Any]] = []
         pending: list[str] = []
         awaiting: list[str] = []
+        left_open: dict[str, Any] = {}
         observed: dict[str, TaskSnapshot] = {}
         checks: dict[int, tuple[str, CoordinationRight]] = {}
+        is_discarded = self._rollback_discarded()
         # Waiting on a handle waits on its forks too (task_forks): read again on every
         # pass, since a fork may be created while the wait is open.
         for handle in family_members(self.history, handles):
             access = TaskAccess(self.history, caller)
             try:
                 current = access.require(handle, "observe")
+                if is_discarded is not None and is_discarded(current):
+                    raise TaskAccessDenied("Task is unavailable")
                 own_active = (
                     not caller.human_action
                     and current.kind in {"Session", "Subagent"}
                     and current.owner.session_id == caller.session_id
                     and current.terminal_at is None
                 )
+                # A cancellation can end unconfirmed with no further history change.
+                # Keep the observed job, even if it finishes before we subscribe.
+                job = None
+                if current.terminal_at is None and not own_active:
+                    job = self._cancellation_job(current)
+                    if job is not None and sources is not None:
+                        sources.jobs.add(job)
                 waiting = (
-                    waiting_for_input(self.app, current)
-                    if settle_awaiting_input and current.terminal_at is None and not own_active
+                    waiting_for_input(
+                        self.app,
+                        current,
+                        retiring=sources.retiring if sources is not None else None,
+                    )
+                    if (settle_awaiting_input or settle_stopped)
+                    and current.terminal_at is None
+                    and not own_active
                     else ""
                 )
+                if waiting == AWAITING_INPUT and not settle_awaiting_input:
+                    # An agent's wait keeps a yielded child open (its parent can message
+                    # it) but marks it when nothing in CLIO will wake it (#1971).
+                    waiting, idle = "", True
+                else:
+                    idle = False
                 if own_active:
                     outcomes.append(
                         {"handle": current.handle, "error": "cannot_wait_for_own_active_assignment"}
                     )
                 elif waiting in {AWAITING_INPUT, STOPPED}:
-                    outcomes.append(awaiting_input_outcome(self.app, current, waiting))
+                    row = awaiting_input_outcome(self.app, current, waiting)
+                    if report and reports_work(current):
+                        row["result"] = assignment_report(
+                            row["result"], current, session_id=caller.session_id, app=self.app
+                        )
+                    outcomes.append(row)
                 elif current.terminal_at is None:
-                    if waiting == "retiring" and wake is not None:
-                        # No history change follows the release: look again once it lands.
-                        sid = current.owner.session_id
-                        self.app.state.conversations.runner.run_when_released(sid, lambda: wake(0))
                     pending.append(handle)
                     observed[handle] = current
+                    if idle:
+                        left_open[handle] = (
+                            awaiting_input_outcome(self.app, current)["result"]
+                            if "read" in access.rights(current)
+                            else None
+                        )
+                        if report and reports_work(current):
+                            left_open[handle] = assignment_report(
+                                left_open[handle],
+                                current,
+                                session_id=caller.session_id,
+                                app=self.app,
+                            )
                     if (
                         current.status == "input_required"
                         or current.activity == "waiting_for_input"
@@ -500,9 +684,12 @@ class TaskOperations:
                     if (
                         current.status == "task_state_uncertain"
                         or current.attention_episode is not None
-                    ) and not self._cancellation_settling(current):
+                    ) and job is None:
                         checks[len(outcomes)] = (handle, "observe")
                         outcomes.append({"handle": handle, "status": "task_state_uncertain"})
+                elif not include_terminal_results:
+                    checks[len(outcomes)] = (handle, "observe")
+                    outcomes.append({"handle": current.handle, "status": current.status})
                 elif "read" in access.rights(current):
                     value = self.result(caller, handle, report=report)
                     checks[len(outcomes)] = (handle, "read")
@@ -536,7 +723,7 @@ class TaskOperations:
                     row["fork_of"] = member.fork_of
         return (
             outcomes,
-            [unfinished_state(observed[handle]) for handle in pending],
+            [_unfinished_row(observed[handle], left_open) for handle in pending],
             [handle for handle in awaiting if handle in pending],
         )
 
@@ -581,6 +768,7 @@ class TaskOperations:
             )
         with track(pattern is not None and timeout_s != 0, session_id=caller.session_id):
             handles = await self.history.io.run(self._canonical_observed, caller, _handles(tasks))
+            watched = await self.history.io.run(self._observed_watch_handles, caller, handles)
             timeout, previous = _timeout(timeout_s), _decode(cursor)
             search_start = _cursor(previous) if previous else None
             scanned_pages = 0
@@ -594,7 +782,7 @@ class TaskOperations:
             def wake(revision: int) -> None:
                 loop.call_soon_threadsafe(changed.set)
 
-            remove = self.history.listen(wake, handles=handles, recipient_session=caller.session_id)
+            remove = self.history.listen(wake, handles=watched, recipient_session=caller.session_id)
             try:
                 initial: dict[str, Any] | None = await self.history.io.run(
                     self._observations,
@@ -606,7 +794,7 @@ class TaskOperations:
                     expression,
                 )
                 if self.refresh_owner is not None:
-                    for handle in handles:
+                    for handle in watched:
                         try:
                             task = await self.history.io.run(
                                 TaskAccess(self.history, caller).require, handle, "observe"
@@ -697,12 +885,31 @@ class TaskOperations:
         pattern: re.Pattern[str] | None = None,
     ) -> dict[str, Any]:
         result = read_observations(
-            self.history, caller, handles, previous, row_limit, include_state, pattern
+            self.history,
+            caller,
+            handles,
+            previous,
+            row_limit,
+            include_state,
+            pattern,
+            app=self.app,
         )
         if self.app is not None and isinstance(result, dict):
             from clio_agent.gact.relay_run_views import view_evidence  # noqa: PLC0415
 
-            views_by_handle = {h: ev for h in handles if (ev := view_evidence(self.app, h))}
+            # Frames can change even when the task cursor has not advanced.
+            views_by_handle = {}
+            access = TaskAccess(self.history, caller)
+            is_discarded = self._rollback_discarded()
+            for handle in handles:
+                if evidence := view_evidence(self.app, handle):
+                    current, _, readable, _ = resolve_observed_target(access, handle)
+                    if (
+                        readable
+                        and current is not None
+                        and (is_discarded is None or not is_discarded(current))
+                    ):
+                        views_by_handle[handle] = evidence
             if views_by_handle:
                 result["views"] = views_by_handle
         return result
@@ -716,14 +923,36 @@ class TaskOperations:
     ) -> list[dict[str, str]]:
         errors: list[dict[str, str]] = []
         every = progress_every_s if enabled else None
+        is_discarded = self._rollback_discarded()
         access = TaskAccess(self.history, caller)
+        candidates: list[tuple[str, TaskSnapshot | None, bool, bool]] = []
         with self.history.serialized():
             for handle in handles:
-                try:
-                    current = access.require(handle, "observe")
-                    access.require(handle, "read")
-                except ValueError:
+                current, _, readable, projected = resolve_observed_target(access, handle)
+                candidates.append((handle, current, readable, projected))
+        discarded_handles = {
+            handle
+            for handle, current, _, _ in candidates
+            if current is not None and is_discarded is not None and is_discarded(current)
+        }
+        with self.history.serialized():
+            for handle in handles:
+                if handle in discarded_handles:
                     errors.append({"handle": handle, "error": "task_unavailable"})
+                    continue
+                current, _, readable, projected = resolve_observed_target(access, handle)
+                if current is None or not readable:
+                    errors.append({"handle": handle, "error": "task_unavailable"})
+                    continue
+                if projected:
+                    # A subscription changes mail for a whole task, not one scheduler job.
+                    errors.append(
+                        {
+                            "handle": handle,
+                            "error": "subscription_requires_parent",
+                            "parent_handle": current.handle,
+                        }
+                    )
                     continue
                 previous = next(
                     (
@@ -770,12 +999,21 @@ class TaskOperations:
                             self.history.withdraw_mail(caller.session_id, item.id)
         return errors
 
-    async def cancel(self, caller: TaskCaller, tasks: str | list[str]) -> dict[str, Any]:
+    async def cancel(
+        self,
+        caller: TaskCaller,
+        tasks: str | list[str],
+        *,
+        expected_turns: dict[str, int] | None = None,
+    ) -> dict[str, Any]:
         """Authorize and independently request each task's owner to cancel it."""
         outcomes = []
         for handle in _handles(tasks):
             try:
                 current = TaskAccess(self.history, caller).require(handle, "control")
+                if expected_turns and expected_turns.get(handle, current.turn) != current.turn:
+                    outcomes.append({"handle": handle, "error": "stale_task_turn"})
+                    continue
                 outcomes.append(await self.cancel_owner(current, caller))
             except Exception as error:
                 logger.exception(

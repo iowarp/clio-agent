@@ -22,15 +22,22 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
+from clio.agent import CORE_PLUGIN, AgentSpec
+from clio.versions import PluginRef, VersionRangeError
+from clio_agent.flows import REACT
 from clio_agent.plugins.compose import PRODUCT_MARKETPLACES, ComposedPrompt, compose
 from clio_agent.plugins.kernel_bindings import resolution_rows as kernel_binding_rows
 from clio_agent.plugins.model_union import model_union
 from clio_agent.plugins.modes import mode_layer, mode_provenance_label
-from clio_agent.plugins.records import Diagnostic, FragmentRecord, PluginRecord, SubagentRecord
+from clio_agent.plugins.records import (
+    SCRIPT_MARKETPLACE,
+    Diagnostic,
+    FragmentRecord,
+    PluginRecord,
+    SubagentRecord,
+)
 from clio_agent.plugins.resolution_digest import resolution_digest
 from clio_agent.plugins.server_rows import server_row
-from clio_agent.sdk.agent import CORE_PLUGIN, AgentSpec
-from clio_agent.sdk.versions import PluginRef, VersionRangeError
 
 
 class ResolutionError(ValueError):
@@ -77,6 +84,9 @@ class Catalog:
     native_tools: frozenset[str]
     default_marketplace: str = ""
     generators: Mapping[str, Callable[["Resolution"], str]] = field(default_factory=dict)
+    #: The plugin a script sent with its agent, by the agent's id. It is not in
+    #: ``records``: only a ``script/<id>`` reference reaches it.
+    script_plugin: Callable[[str], PluginRecord | None] = lambda _agent_id: None
 
     def candidates(self, plugin_id: str) -> list[PluginRecord]:
         return [record for record in self.records if record.id == plugin_id]
@@ -140,6 +150,10 @@ class Resolution:
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> "Resolution":
+        """Read a pinned resolution, one of a ``bare`` agent as what it means now."""
+
+        if (data.get("agent") or {}).get("bare"):
+            data = _pinned_bare(data)
         return cls(**{key: data[key] for key in cls.__dataclass_fields__ if key in data})
 
     @property
@@ -155,6 +169,22 @@ class Resolution:
         return str(self.prompt.get("text") or "")
 
 
+def _pinned_bare(data: Mapping[str, Any]) -> dict[str, Any]:
+    """A resolution pinned for a ``bare`` agent (CLIO 0.9.7), as one with no plugins.
+
+    Such an agent resolved to ``core`` and was stripped when it ran. Its conversations
+    keep the digest they pinned, and their model keeps seeing only the conversation.
+    """
+
+    agent = {key: value for key, value in data["agent"].items() if key != "bare"}
+    nothing: dict[str, Any] = {
+        key: type(value)()
+        for key, value in data.items()
+        if isinstance(value, (list, dict)) and key not in ("agent", "model", "delta", "diagnostics")
+    }
+    return {**data, **nothing, "agent": {**agent, "role": ""}, "workflow_state": None}
+
+
 class _Builder:
     def __init__(self, catalog: Catalog, home_marketplace: str) -> None:
         self.catalog = catalog
@@ -167,9 +197,14 @@ class _Builder:
         self.diagnostics.append(Diagnostic("error", code, message, plugin))
 
     def pick(self, ref: PluginRef, wanted_by: str) -> PluginRecord | None:
+        if ref.marketplace == SCRIPT_MARKETPLACE:
+            brought = self.catalog.script_plugin(ref.id)
+            found = [brought] if brought is not None else []
+        else:
+            found = self.catalog.candidates(ref.id)
         candidates = [
             r
-            for r in self.catalog.candidates(ref.id)
+            for r in found
             if r.kind in ("plugin", "pack")
             and (not ref.marketplace or r.marketplace == ref.marketplace)
         ]
@@ -213,7 +248,24 @@ class _Builder:
     def add(self, ref: PluginRef, source: str, via: str, depth: int, *, wanted_by: str) -> None:
         if ref.id in self.entries:
             existing = self.entries[ref.id]
-            if not ref.accepts(existing.record.version):
+            markets = {ref.marketplace, existing.record.marketplace}
+            if SCRIPT_MARKETPLACE in markets and len(markets) > 1:
+                self.error(
+                    "script_plugin_name_taken",
+                    f"what the script brings itself is a plugin named {ref.id!r}, after its "
+                    f"agent, and the agent also needs another plugin of that name (needed by "
+                    f"{wanted_by}); give the agent another id",
+                    ref.id,
+                )
+            elif ref.marketplace and ref.marketplace != existing.record.marketplace:
+                held = f"{existing.record.marketplace}/{ref.id}"
+                self.error(
+                    "plugin_name_taken",
+                    f"an agent has one plugin of a name, and this one gets two: {held!r}, which it "
+                    f"carries, and {str(ref)!r}, added by {wanted_by}. Keep one of them",
+                    ref.id,
+                )
+            elif not ref.accepts(existing.record.version):
                 self.error(
                     "plugin_version_mismatch",
                     f"{wanted_by} needs {ref}, but {existing.record.version} is resolved",
@@ -239,7 +291,12 @@ def _expand_remove(builder: _Builder, removals: set[str]) -> dict[str, dict[str,
 
     removed: dict[str, dict[str, str]] = {}
     if CORE_PLUGIN in removals:
-        builder.error("core_not_removable", "every agent carries the core plugin", CORE_PLUGIN)
+        builder.error(
+            "core_not_removable",
+            "core holds CLIO's guidelines, tasks and questions, so it cannot be taken out of "
+            "an agent; only an agent's own class leaves it out (without = ['core'])",
+            CORE_PLUGIN,
+        )
         removals = removals - {CORE_PLUGIN}
     for plugin_id in sorted(removals):
         entry = builder.entries.get(plugin_id)
@@ -358,10 +415,23 @@ def _hook_dict(hook: Any) -> dict[str, Any]:
         "before": list(hook.before),
         "after": list(hook.after),
         "fail_closed": hook.fail_closed,
+        **({"offline": hook.offline} if hook.kind == "script" else {}),
     }
 
 
+def _ordered(builder: _Builder) -> list[Entry]:
+    """The resolved plugins in the order they joined; what the script brings itself comes
+    last, so its instructions follow what the agent's plugins say."""
+
+    return sorted(
+        builder.entries.values(),
+        key=lambda entry: (entry.record.marketplace == SCRIPT_MARKETPLACE, entry.order),
+    )
+
+
 def _provenance(entry: Entry) -> dict[str, str]:
+    if entry.record.marketplace == SCRIPT_MARKETPLACE:
+        return {"source": "script", "via": "script", "label": "from the script"}
     if entry.source == "core":
         return {"source": "core", "via": "core", "label": "core"}
     if entry.source == "mode":
@@ -379,6 +449,21 @@ def _provenance(entry: Entry) -> dict[str, str]:
     return {"source": "agent", "via": entry.via, "label": entry.via}
 
 
+def _with_requirements(builder: _Builder, ids: set[str]) -> set[str]:
+    """``ids`` and every installed plugin they require, directly or not."""
+
+    found: set[str] = set()
+    waiting = list(ids)
+    while waiting:
+        plugin_id = waiting.pop()
+        if plugin_id in found:
+            continue
+        found.add(plugin_id)
+        for record in builder.catalog.candidates(plugin_id):
+            waiting += _ids(record.requires)
+    return found
+
+
 def _resolve_set(
     builder: _Builder,
     selections: Sequence[tuple[PluginRef, str, str, int]],
@@ -386,6 +471,7 @@ def _resolve_set(
     user_depth: int,
     *,
     mode_selections: Sequence[tuple[PluginRef, str, int, str]] = (),
+    dropped: Sequence[str] = (),
 ) -> dict[str, dict[str, str]]:
     for ref, source, via, depth in selections:
         builder.add(ref, source, via, depth, wanted_by=f"agent level {via}")
@@ -394,7 +480,10 @@ def _resolve_set(
     for raw in delta.add:
         builder.add(PluginRef.parse(raw), "user", "user", user_depth, wanted_by="the user")
     removals = _ids(delta.remove)
-    removed = _expand_remove(builder, removals)
+    # What the agent's class dropped stays out, and so does what requires it, unless an
+    # addition is one of them or needs it.
+    left_out = set(dropped) - {CORE_PLUGIN} - _with_requirements(builder, _ids(delta.add))
+    removed = _expand_remove(builder, removals | left_out)
     # A removal that targets a plugin the set never had is reported, not ignored.
     for plugin_id in removals - set(removed):
         builder.diagnostics.append(
@@ -414,6 +503,14 @@ def _check_entries(builder: _Builder, entries: list[Entry]) -> None:
         for row in record.errors:
             builder.diagnostics.append(row)
         if record.has_executable_parts and not builder.catalog.trusted(record):
+            if record.marketplace == SCRIPT_MARKETPLACE:
+                builder.error(
+                    "plugin_untrusted",
+                    f"the script that defines {record.id!r} brings MCP servers or subagents "
+                    "that no run of it has trusted yet; run the agent from its script first",
+                    record.id,
+                )
+                continue
             builder.error(
                 "plugin_untrusted",
                 f"{record.id} from {record.marketplace} has executable parts that have not passed "
@@ -421,6 +518,20 @@ def _check_entries(builder: _Builder, entries: list[Entry]) -> None:
                 f"{record.marketplace})",
                 record.id,
             )
+
+
+def _react_row() -> dict[str, Any]:
+    """The flow of the runtime itself (:mod:`clio_agent.flows.react`): no plugin ships it."""
+
+    return {
+        "id": REACT,
+        "plugin": "",
+        "module": "",
+        "attr": "",
+        "root": "",
+        "description": "The agent's own loop: read, call tools, answer.",
+        "shape": "",
+    }
 
 
 def _collect(builder: _Builder, entries: list[Entry]) -> dict[str, Any]:
@@ -431,8 +542,8 @@ def _collect(builder: _Builder, entries: list[Entry]) -> dict[str, Any]:
     skill_owner: dict[str, str] = {}
     subagents: list[tuple[str, SubagentRecord]] = []
     sub_owner: dict[str, str] = {}
-    flows: list[dict[str, Any]] = []
-    flow_owner: dict[str, str] = {}
+    flows: list[dict[str, Any]] = [_react_row()]
+    flow_owner = {REACT: "CLIO itself"}
     catalogs: list[dict[str, Any]] = []
     commands: list[dict[str, Any]] = []
     workflow_state: tuple[str, dict[str, Any]] | None = None
@@ -468,6 +579,11 @@ def _collect(builder: _Builder, entries: list[Entry]) -> dict[str, Any]:
                     else record.disclosure.get("defer"),
                     "callers": tool.callers,
                     "permission": tool.permission,
+                    **(
+                        {"input_schema": tool.input_schema, "timeout_s": tool.timeout_s}
+                        if tool.kind == "script"
+                        else {}
+                    ),
                 }
             )
         for name, spec in record.mcp_servers.items():
@@ -496,6 +612,15 @@ def _collect(builder: _Builder, entries: list[Entry]) -> dict[str, Any]:
                     "description": skill.description,
                 }
             )
+        if peer := record.external_agent.get("subagent"):
+            alias = peer["id"]
+            if alias in sub_owner:
+                builder.error(
+                    "subagent_collision",
+                    f"subagent {alias!r} is defined by both {sub_owner[alias]} and {record.id}",
+                    record.id,
+                )
+            sub_owner[alias] = record.id
         for sub in record.subagents:
             if sub.id in sub_owner:
                 builder.error(
@@ -582,7 +707,7 @@ def _finish(
                     agent["id"],
                 )
         # The allowlist narrows what the subagent's plugins add; core's tools (task
-        # controls, questions, skills) stay, since core is never removable (D11).
+        # controls, questions, skills) stay, since every subagent carries core (D11).
         allowed = set(tool_allowlist)
         tools = [row for row in tools if row["name"] in allowed or row.get("plugin") == "core"]
     flows = collected["flows"]
@@ -617,6 +742,17 @@ def _finish(
                 "executable_digest": entry.record.executable_digest,
                 "text_digest": entry.record.text_digest,
                 "follows": entry.record.follows,
+                **(
+                    {
+                        "peer": {
+                            "id": peer["id"],
+                            "protocol": peer["protocol"],
+                            "subagent": peer.get("subagent", {}),
+                        }
+                    }
+                    if (peer := entry.record.external_agent)
+                    else {}
+                ),
             }
             for entry in entries
         ],
@@ -665,7 +801,10 @@ def _finish(
         plugins=plugin_ids,
         generators=generators,
         budget_exempt=frozenset(
-            entry.record.id for entry in entries if entry.record.marketplace in PRODUCT_MARKETPLACES
+            entry.record.id
+            for entry in entries
+            # A script's instructions are its author's own prompt, not an addition to it.
+            if entry.record.marketplace in (*PRODUCT_MARKETPLACES, SCRIPT_MARKETPLACE)
         ),
     )
     for warning in composed.warnings:
@@ -711,8 +850,9 @@ def resolve_agent(
         delta,
         user_depth=user_depth,
         mode_selections=mode_selections,
+        dropped=spec.dropped,
     )
-    entries = sorted(builder.entries.values(), key=lambda e: e.order)
+    entries = _ordered(builder)
     identity = dict(identity or {})
     agent = {
         "ref": f"{marketplace}/{spec.id}",
@@ -726,7 +866,6 @@ def resolve_agent(
         "spec_checksum": spec.checksum,
         "parent": identity.get("parent", ""),
         "kind": "agent",
-        **({"bare": True} if spec.bare else {}),  # only when set: other digests unchanged
     }
     return _finish(
         builder,
@@ -739,6 +878,16 @@ def resolve_agent(
         delta=delta,
         flow_id=str(spec.flow.get("id") or "react"),
     )
+
+
+def peer_targets(resolution: Resolution) -> list[dict[str, str]]:
+    """The peer aliases in this exact plugin selection, not every installed peer."""
+
+    return [
+        {**alias, "plugin": plugin["id"], "peer_id": plugin["peer"]["id"]}
+        for plugin in resolution.plugins
+        if (alias := plugin.get("peer", {}).get("subagent"))
+    ]
 
 
 def delegable_subagents(resolution: Resolution) -> list[dict[str, Any]]:
@@ -762,6 +911,11 @@ def resolve_subagent(catalog: Catalog, parent: Resolution, subagent_id: str) -> 
             ]
         )
     builder = _Builder(catalog, str(parent.agent.get("marketplace") or ""))
+    from_script = any(
+        plugin["id"] == row["plugin"] and plugin.get("marketplace") == SCRIPT_MARKETPLACE
+        for plugin in parent.plugins
+    )
+    owner = PluginRef(row["plugin"], marketplace=SCRIPT_MARKETPLACE if from_script else "")
     selections = [(PluginRef.parse(CORE_PLUGIN), "core", "core", 0)]
     if row.get("derive") == "caller":
         # A role derives its plugins from the agent delegating to it: exactly the
@@ -783,10 +937,10 @@ def resolve_subagent(catalog: Catalog, parent: Resolution, subagent_id: str) -> 
             if plugin["id"] != CORE_PLUGIN and plugin.get("kind") != "pack"
         ]
     else:
-        selections.append((PluginRef.parse(row["plugin"]), "agent", row["plugin"], 1))
+        selections.append((owner, "agent", row["plugin"], 1))
         selections += [(PluginRef.parse(ref), "agent", row["plugin"], 1) for ref in row["plugins"]]
     removed = _resolve_set(builder, selections, Delta(), user_depth=2)
-    entries = sorted(builder.entries.values(), key=lambda e: e.order)
+    entries = _ordered(builder)
     agent = {
         "ref": f"{parent.agent.get('ref')}#{subagent_id}",
         "id": subagent_id,

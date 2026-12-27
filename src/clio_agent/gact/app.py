@@ -73,7 +73,7 @@ from clio_agent.gact.semantic_events import (
     build_trace_backend,
 )
 from clio_agent.prompts import PromptRegistry, PromptSource
-from clio_agent.runtime import asyncio_wait_release, trace
+from clio_agent.runtime import asyncio_wait_release, own_downloads, trace
 from clio_agent.tools import request_locale
 
 logger = logging.getLogger(__name__)
@@ -116,7 +116,6 @@ from clio_agent.gact.runtime.globals import (  # noqa: E402, F401
     _iso_from_epoch,
     _llm_provider_payload,
     _new_attempt_id,
-    _new_cancellation_attempt_id,
     _new_context_frame_id,
     _new_memory_event_id,
     _new_message_id,
@@ -433,6 +432,7 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     """
 
     desktop_lifecycle.reset_for_boot()
+    own_downloads.allow()
     app.state.started_at = time.time()
     boot_timing.mark(app, "lifespan_started")
     app.state.mcp_app_loop = asyncio.get_running_loop()
@@ -450,6 +450,8 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     from clio_agent.runtime.process_tree import install_child_reaper  # noqa: PLC0415
 
     app.state.child_reaper = install_child_reaper()
+
+    sdk_preload = server_boot.start_mcp_sdk_preload(app)
 
     # #975: resolve the OS write-confinement backend (floor-first `none` + typed reason;
     # owner module runtime/sandbox.py). The boot `sandbox.state` event fires once ARC is
@@ -529,7 +531,7 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     runtime_stop = asyncio.Event()
 
-    runtime_task = server_boot.start_task_runtime(app, readiness, runtime_stop)
+    runtime_task = server_boot.start_task_runtime(app, readiness, runtime_stop, sdk_preload)
     app.state.task_runtime_lifetime = runtime_task
     try:
         if not getattr(app.state, "server_boot", False):
@@ -575,15 +577,29 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
             managed_packages_task,
             bundled_archives_task,
         )
-
-        # Settle turns and task owners while their durable stores are still alive.
+        # Downloads are independent of task custody. Stop both after their
+        # producers, and join both before flushing writers and releasing Core.
         runtime_stop.set()
-        task_cleanup_errors = await asyncio.shield(runtime_task)
+        try:
+            await asyncio.to_thread(own_downloads.end_all)
+        finally:
+            task_cleanup_errors = list(await asyncio.shield(runtime_task))
         from clio_agent.gact import highway_writer  # noqa: PLC0415
 
-        await asyncio.to_thread(highway_writer.close_app_writer, app)  # bounded; Core still up
-        # Release Core after verified worker retirement and before later executor joins.
-        await desktop_lifecycle.release_runtime_after_drain(app)
+        try:
+            await asyncio.to_thread(highway_writer.close_app_writer, app)  # bounded; Core still up
+            # Release Core after verified worker retirement and before later executor joins.
+            # External MCP subprocess teardown (zero Core I/O) runs concurrently and is
+            # joined below before process exit so no subprocess can survive shutdown.
+            await desktop_lifecycle.release_runtime_after_drain(app)
+        finally:
+            external = getattr(app.state, "external_tasks", None)
+            if external is not None:
+                try:
+                    await external.wait_subprocess_retirement()
+                except BaseException as error:
+                    logger.exception("Task runtime resource close failed method=subprocess_retire")
+                    task_cleanup_errors.append(error)
 
         # MCP Apps may own browser attachments or other remote resources. Close
         # every retained record while the exact originating MCP transports are
@@ -620,6 +636,9 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
                 _trace_close()
             except Exception:  # pragma: no cover - defensive shutdown cleanup  # noqa: BLE001,S110 - defensive shutdown cleanup
                 pass
+        from clio_agent.telemetry.exporter import stop_telemetry  # noqa: PLC0415
+
+        await asyncio.to_thread(stop_telemetry)  # a run just before the end is exported too
         provenance_wiring.close_artifact_backend(app)
         # #900: explicit clean-shutdown teardown (promoted from atexit best-effort) — close
         # the agent's MCP stdio executors + pooled SDK CLI transports now, with typed logging,
@@ -697,10 +716,12 @@ async def _construct_agent_async(app: "FastAPI") -> None:
 
     # _set_app_arc must run before the boot fold (reads app.state.arc) and before ready.
     _set_app_arc(app, agent.arc)
-    # #975: emit the boot `sandbox.state` conformance event (owner module owns the logic).
+    # #975: emit the boot `sandbox.state` conformance event off-loop so the ARC `_events`
+    # write never waits on the server event loop thread (owner module owns the emit logic).
+    from clio_agent.gact.off_loop import run_off_loop  # noqa: PLC0415
     from clio_agent.runtime import sandbox  # noqa: PLC0415
 
-    sandbox.emit_boot_state_event(app, getattr(app.state, "sandbox", None))
+    await run_off_loop(sandbox.emit_boot_state_event, app, getattr(app.state, "sandbox", None))
     # #971: boot-fold the artifact registry off-loop before ready (defects 2 + 1b; owner helper).
     from clio_agent.gact.artifacts import registry_boot  # noqa: PLC0415
 
@@ -736,7 +757,9 @@ async def _construct_agent_async(app: "FastAPI") -> None:
             exc,
         )
 
-    print("[clio-agent-gact] agent ready.", flush=True)
+    from clio_agent.gact.process_notice import process_notice  # noqa: PLC0415
+
+    process_notice(app, "agent ready.")
 
 
 # #1081 (no-accretion): scheduler_runtime symbols (_fire_schedule, _scheduler_tick,
@@ -882,7 +905,6 @@ def build_app(
     # the signal — no payload.
     app.state.cancel_flags = set()
     app.state.cancel_events = {}
-    app.state.cancel_attempts = {}
     # per-session context files. Keyed by
     # session_id, each value is an ordered dict of
     # path -> ContextFile dict.
@@ -1092,7 +1114,7 @@ def build_app(
     app.state.schedules = _SchedStore(
         path=session_store_path.with_name("schedules.json") if session_store_path else None
     )
-    initialize_session_defaults(app, sessions_path)
+    initialize_session_defaults(app, session_store_path)
     app.state.scheduler_task = None
     # iowarp/clio-agent#22: shared session tokens.
     app.state.shared_tokens = {}
@@ -1198,7 +1220,7 @@ def build_app(
         except SessionAgentUnavailable as exc:
             context["session.agent"] = f"(unavailable: {exc.reason})"
             return context
-        agent, targets = resolution.agent, _resolution.spawn_targets(resolution)
+        agent, targets = resolution.agent, list(_resolution.spawn_targets(resolution))
         context["session.agent"] = str(agent.get("ref") or agent.get("id") or "")
         context["agents.available_flat"] = (
             "\n".join(f"- {t['id']}: {t['description']}" for t in targets)
@@ -1296,13 +1318,6 @@ def build_app(
 
         return resolve_session_agent(app, agent_id, session_id=session_id)
 
-    def _lazy_cancellation_attempt_summary(*args: Any, **kwargs: Any) -> Any:
-        from clio_agent.gact.cancellation_attempts import (  # noqa: PLC0415
-            _cancellation_attempt_summary,
-        )
-
-        return _cancellation_attempt_summary(*args, **kwargs)
-
     def _lazy_active_lm_model_ref(*args: Any, **kwargs: Any) -> Any:
         from clio_agent.gact.providers.config import _active_lm_model_ref  # noqa: PLC0415
 
@@ -1347,7 +1362,6 @@ def build_app(
         delete_session_context_files=_delete_session_context_files,
         release_session_arc=_release_session_arc,
         replace_session_messages=_replace_session_messages,
-        cancellation_attempt_summary=_lazy_cancellation_attempt_summary,
         active_lm_model_ref=_lazy_active_lm_model_ref,
         unsupported_model_ref_error=_lazy_unsupported_model_ref_error,
         agent_not_available_error=agent_initialization.agent_not_available_error,

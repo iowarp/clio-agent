@@ -180,7 +180,7 @@ def _judge_signature() -> Any:
     return factory(fields, _JUDGE_INSTRUCTIONS)
 
 
-def _judge_route(app: Any) -> tuple[Any, Any]:
+def _judge_route(app: Any, session_id: str = "") -> tuple[Any, Any]:
     """Resolve the judge from the effective caller or explicit model override.
 
     ``goal.judge_model`` / ``CLIO_GOAL_JUDGE_MODEL`` names a small/cheap model for the
@@ -206,11 +206,11 @@ def _judge_route(app: Any) -> tuple[Any, Any]:
     from clio_agent.gact.fleet_settings import fleet_role_configured, fleet_settings, judge_route
 
     if fleet_role_configured("goals") or fleet_settings()["judges"]["goals"] is not None:
-        return judge_route("goals", caller, adapter)
+        return judge_route("goals", caller, adapter, session_id)
     if not model:
         from clio_agent.gact.fleet.fast_model import fast_route  # noqa: PLC0415
 
-        return fast_route(caller, adapter)
+        return fast_route(caller, adapter, session_id)
     from clio_agent.lm.secondary import (  # noqa: PLC0415
         SecondarySettings,
         resolve_secondary_lm,
@@ -223,6 +223,22 @@ def _judge_route(app: Any) -> tuple[Any, Any]:
         settings=SecondarySettings(model=model),
     )
     return route.lm, route.adapter
+
+
+def _prepare_judge_transcript(
+    app: Any, sid: str, lm: Any, condition: str, previous_progress: str
+) -> str:
+    """Build the judge transcript off the server loop.
+
+    ``_build_transcript`` walks ``open_study_checks -> ScienceLog.effective`` (which can
+    read cold branch segments from ``clio-core``) and ``judge_room``/``_fit`` resolve
+    context budgets and token counts; running either on the event loop stalls HTTP/SSE.
+    """
+
+    room = judge_room(
+        lm, other_inputs="\n".join((_JUDGE_INSTRUCTIONS, condition, previous_progress))
+    )
+    return _build_transcript(app, sid, room=room)
 
 
 async def run_llm_judge(app: Any, sid: str, goal: Mapping[str, Any]) -> "GoalJudgement":
@@ -258,16 +274,15 @@ async def run_llm_judge(app: Any, sid: str, goal: Mapping[str, Any]) -> "GoalJud
                     model_route, caller_ref["provider_id"], caller_ref["model_id"]
                 )
                 with dspy.context(lm=caller, adapter=caller_adapter):
-                    lm, adapter = await run_off_loop(_judge_route, app)
+                    lm, adapter = await run_off_loop(_judge_route, app, sid)
             else:
-                lm, adapter = await run_off_loop(_judge_route, app)
+                lm, adapter = await run_off_loop(_judge_route, app, sid)
             with dspy.context(lm=lm, adapter=adapter):
                 from clio_agent.runtime.stream_audit import stream_audit
 
-                room = judge_room(
-                    lm, other_inputs="\n".join((_JUDGE_INSTRUCTIONS, condition, previous_progress))
+                transcript = await run_off_loop(
+                    _prepare_judge_transcript, app, sid, lm, condition, previous_progress
                 )
-                transcript = _build_transcript(app, sid, room=room)
                 stream_audit(
                     "goal.judge.started",
                     goal_id=goal.get("goal_id"),

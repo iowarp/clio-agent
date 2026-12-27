@@ -16,6 +16,14 @@ def _tool_workspace_root(sid: str) -> str:
     sessions = getattr(app_state, "sessions", None)
     workspaces = getattr(app_state, "workspaces", None)
     sess = sessions.get(sid) if sessions is not None else None
+    meta = getattr(sess, "metadata", None)
+    if isinstance(meta, dict):
+        ea = meta.get("external_agent")
+        if isinstance(ea, dict):
+            for key in ("worktree_path", "cwd"):
+                bound_root = str(ea.get(key) or "").strip()
+                if bound_root:
+                    return bound_root
     workspace_id = str(getattr(sess, "workspace_id", "") or "")
     workspace = workspaces.get(workspace_id) if workspaces is not None and workspace_id else None
     return str(getattr(workspace, "root_path", "") or "")

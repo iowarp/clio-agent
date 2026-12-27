@@ -12,6 +12,9 @@ import time
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
+from clio_agent.gact import run_trace
+from clio_agent.gact.agents import typed_output
+from clio_agent.gact.artifacts.call_changes import record_turn_end_changes
 from clio_agent.gact.artifacts.cas_gc import finalize_cas_budget_check
 from clio_agent.gact.artifacts.grounding import ground_answer_artifacts
 from clio_agent.gact.artifacts.minting import clear_turn_artifacts
@@ -57,6 +60,7 @@ from clio_agent.gact.types import (
     Part,
     Tokens,
 )
+from clio_agent.gact.unattended_plan import append_plan
 from clio_agent.gact.usage import capture_reasoning_log
 from clio_agent.runtime import trace
 
@@ -103,8 +107,6 @@ def finalize_turn(
     Provider execution is already finished. Recording retry must never repeat
     grounding, artifact creation, prediction processing or tool execution.
     """
-
-    from clio_agent.gact.app import _enrich_cancellation_error_info  # noqa: PLC0415
 
     # Final user-facing text only: correct any fabricated local artifact path the
     # answer presents as produced, by grounding it against the session's REGISTERED
@@ -222,6 +224,7 @@ def finalize_turn(
         answer_part_id=answer_channel.part_id or "",
         agent_id=responder_agent_id,
     )
+    append_plan(state, responder_agent_id)
     append_turn_resource_links(
         state.app, state.sid, state.turn_id, state.transcript, agent_id=responder_agent_id
     )
@@ -234,9 +237,9 @@ def finalize_turn(
         state.app, state.sid, state.turn_id, state.transcript, agent_id=responder_agent_id
     )
 
+    record_turn_end_changes(state.app, state.sid, state.turn_id, state.trace_id)
     finalize_cas_budget_check(state.app, state.sess, state.sid)
 
-    state.error_info = _enrich_cancellation_error_info(state.app, state.sid, state.error_info)
     state.cancelled_turn = state.error_info is not None and state.error_info.error == "cancelled"
     if state.cancelled_turn:
         state.app.state.cancel_flags.discard(state.sid)
@@ -250,6 +253,9 @@ def finalize_turn(
 
         state.assistant_metadata[RESTATED_ANSWER_DROPPED] = True
     stamp_summon_outcome(state.app, state.turn_id, state.assistant_metadata)
+    if state.otel_trace_id:
+        state.assistant_metadata[run_trace.TRACE_ID_KEY] = state.otel_trace_id
+    typed_output.settle(state, pred)  # the requested output, or what its absence means
     if state.turn_agent_id:
         state.assistant_metadata["turn_agent"] = {
             "requested_agent_id": state.turn_agent_id,
@@ -371,6 +377,13 @@ def finalize_turn(
             state.app, state.sid, state.turn_cancel_event, update_retry_attempt=update_retry_attempt
         ),
     )
+
+
+def _cancellation_fields(error_info: ErrorInfo) -> dict[str, Any]:
+    """What a cancelled turn's ``session.status_changed`` says was stopped."""
+    return {
+        "execution_cancellation": error_info.details.get("execution_cancellation"),
+    }
 
 
 def settle_withdrawn_turn(
@@ -498,12 +511,11 @@ def publish_finalized_turn(
         ),
         retry=False,
     )
-    cancellation_status: dict[str, Any] = {}
-    if state.cancelled_turn and state.error_info is not None:
-        cancellation_status = {
-            "execution_cancellation": state.error_info.details.get("execution_cancellation"),
-            "cancellation_attempt": state.error_info.details.get("cancellation_attempt", {}),
-        }
+    cancellation_status = (
+        _cancellation_fields(state.error_info)
+        if state.cancelled_turn and state.error_info is not None
+        else {}
+    )
     publication_step(
         steps,
         "status",
@@ -541,7 +553,9 @@ def publish_finalized_turn(
         lambda: decision.append(dispatch_stop_for_turn(state, assistant_msg, turn_outputs(state))),
         retry=False,
     )
-    if decision and getattr(decision[0], "redrive", False):  # the client follows the queued turn
+    if decision:
+        state.stop_decision = decision[0]
+    if getattr(state.stop_decision, "redrive", False):  # the client follows the queued turn
         completed_payload = {**completed_payload, "stop_hook_redrive": True}
     publication_step(
         steps,
@@ -589,23 +603,32 @@ def settle_failed_finalize(
     turn_cancel_event: threading.Event,
     update_retry_attempt: "Callable[..., None]",
     exc: BaseException,
+    outcome: ErrorInfo | None = None,
 ) -> None:
     """Record the original finalize error and preserve already-streamed parts.
 
-    A recording outage retains this exact message. It does not create another
-    execution failure or silently discard the output.
+    ``outcome`` is what the turn had already ended on, when nothing failed here: a turn
+    stopped while it was being prepared completes ``cancelled`` with it. A recording
+    outage retains this exact message. It does not create another execution failure or
+    silently discard the output.
     """
 
     reason = getattr(exc, "settle_reason", "turn_finalize_error")
-    logger.error(
-        "turn finalize failed: reason=%s session=%s turn=%s error=%s",
-        reason,
-        sid,
-        turn_id,
-        type(exc).__name__,
-        exc_info=exc,
-    )
-    if trace.HF_ON:
+    cancelled = outcome is not None and outcome.error == "cancelled"
+    if cancelled:
+        logger.info(
+            "turn stopped before it ran: reason=%s session=%s turn=%s", reason, sid, turn_id
+        )
+    else:
+        logger.error(
+            "turn finalize failed: reason=%s session=%s turn=%s error=%s",
+            reason,
+            sid,
+            turn_id,
+            type(exc).__name__,
+            exc_info=exc,
+        )
+    if trace.HF_ON and not cancelled:
         trace.hot("TURN-FINALIZE-FAIL", "%s %s: %s", sid, type(exc).__name__, exc)
 
     asst_id, sealed_parts = failed_finalize_identity(app, sid)
@@ -620,12 +643,10 @@ def settle_failed_finalize(
 
     clear_turn_artifacts(app, sid)
 
-    sess = app.state.sessions.get(sid)
-    if sess is not None and getattr(sess, "status", "") != "running":
-        close_turn_minter(app, sid)
-        return
-
-    error_info = ErrorInfo(
+    if cancelled:
+        app.state.cancel_flags.discard(sid)
+    stop_reason = "cancelled" if cancelled else "error"
+    error_info = outcome or ErrorInfo(
         error=getattr(exc, "settle_error_code", "finalize_error"),
         message=f"turn finalize raised: {exc}",
         details={
@@ -648,13 +669,13 @@ def settle_failed_finalize(
         parts=sealed_parts,
         tokens=Tokens(**dict(turn_tokens)),
         cost_usd=turn_cost,
-        stop_reason="error",
+        stop_reason=stop_reason,
         error_info=error_info,
     )
     completed_payload: dict[str, Any] = {
         "turn_id": turn_id,
         "message_id": assistant_msg.id,
-        "stop_reason": "error",
+        "stop_reason": stop_reason,
         "tokens": dict(turn_tokens),
         "cost_usd": turn_cost,
         "error_info": error_info.model_dump(exclude_none=True),
@@ -694,6 +715,7 @@ def publish_failed_finalize(
     error_info = assistant_msg.error_info
     if error_info is None:
         raise ValueError("Failed-finalize output has no original error")
+    cancelled = assistant_msg.stop_reason == "cancelled"
     bus: EventBus = app.state.bus
     sess = app.state.sessions.get(sid)
     try:
@@ -732,10 +754,10 @@ def publish_failed_finalize(
     on_turn_failed(app, sid, turn_id, assistant_msg)
     try:
         update_retry_attempt(
-            "failed",
+            "cancelled" if cancelled else "failed",
             metadata_patch={
                 "assistant_message_id": assistant_msg.id,
-                "stop_reason": "error",
+                "stop_reason": assistant_msg.stop_reason,
             },
         )
     except Exception:  # noqa: BLE001 - retry bookkeeping degraded; keep settling
@@ -749,7 +771,12 @@ def publish_failed_finalize(
     getattr(app.state, "live_assistant_part_keys", {}).pop(sid, None)
     if sess is not None:
         app.state.sessions.update(sid, message_count=len(app.state.messages.get(sid, [])))
-    publish_turn_settled_status(app, sid, "error")
+    publish_turn_settled_status(
+        app,
+        sid,
+        "cancelled" if cancelled else "error",
+        payload_extra=_cancellation_fields(error_info) if cancelled else None,
+    )
     if app.state.cancel_events.get(sid) is turn_cancel_event:
         app.state.cancel_events.pop(sid, None)
 

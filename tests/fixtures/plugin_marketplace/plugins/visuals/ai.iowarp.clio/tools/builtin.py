@@ -1,6 +1,6 @@
 """Built-in tools claimed by this test plugin (the marketplace visuals plugin's declarations)."""
 
-from clio_agent.sdk import native_tool
+from clio import native_tool
 
 create_a2ui_surface = native_tool("create_a2ui_surface", defer=False)
 update_a2ui_components = native_tool("update_a2ui_components", defer=False)

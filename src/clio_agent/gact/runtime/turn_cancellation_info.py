@@ -87,8 +87,17 @@ def stopped_error_info(sid: str, info: Any, *, stop_requested: bool, app: Any | 
 def cancellation_outcome(
     details: dict[str, Any], *, app: Any | None = None
 ) -> tuple[str, dict[str, Any]]:
-    """The cancellation message and ``details`` (plus ``reason`` on shutdown)."""
+    """The cancellation message and ``details`` (plus ``reason`` on shutdown, or when the
+    run's wall-clock limit stopped it)."""
     if not turn_cancelled_by_shutdown(app):
+        from clio_agent.gact.run_clock import stopped_by  # noqa: PLC0415
+
+        app = app if app is not None else _ctx.active_app()
+        reached = stopped_by(app, str(details.get("session_id") or "")) if app else None
+        if reached is not None:
+            limit = {key: reached[key] for key in ("limit", "value", "observed")}
+            message = f"the run reached its {limit['limit']} limit ({limit['value']:g})"
+            return message, {**details, "reason": "run_limit_reached", **limit}
         return _CLIENT_MESSAGE, details
     from clio_agent.gact.turn_runner import DRAIN_REASON_SERVER_SHUTDOWN  # noqa: PLC0415
 

@@ -304,6 +304,8 @@ def surface_inspection(args: Mapping[str, Any], row: Mapping[str, Any]) -> dict[
                 {"ready": "Ready", "visible": "Visible", "status": "State", "error": "Error"},
             )
         )
+    if row.get("selection_notice"):
+        blocks.append(_text("selection", "Linked selection", row["selection_notice"]))
     if row.get("controls"):
         blocks.append(
             _text(

@@ -76,6 +76,18 @@ class OperationEventLog:
         self._max_events = max_events
         self._max_operations = max_operations
         self._timelines: OrderedDict[str, _Timeline] = OrderedDict()
+        self._closed = False
+
+    def close_all(self) -> int:
+        """Close all live operation-event SSE followers during server shutdown."""
+
+        self._closed = True
+        waiters = 0
+        for timeline in list(self._timelines.values()):
+            waiters += len(timeline.waiters)
+            timeline.closed = True
+            timeline.wake()
+        return waiters
 
     def _timeline(self, operation_id: str) -> _Timeline:
         timeline = self._timelines.get(operation_id)
@@ -152,12 +164,14 @@ class OperationEventLog:
                 operation_id,
                 {"reason": "log_window_exceeded", "first_retained_id": first},
             )
-        while True:
+        while not self._closed:
             for event in events:
                 cursor = event.id
                 yield event
                 if event.type == TERMINAL_EVENT:
                     return
+            if self._closed:
+                return
             timeline = self._timeline(operation_id)
             if timeline.closed and cursor >= timeline.next_id - 1:
                 return

@@ -158,7 +158,9 @@ class CliCatalogHandshake(NoOpHandshake):
         from clio_agent.providers import model_discovery  # noqa: PLC0415
 
         try:
-            wire = model_discovery.overlay_models_wire(ctx.provider_id, ctx.provider_kind)
+            wire = await asyncio.to_thread(
+                model_discovery.overlay_models_wire, ctx.provider_id, ctx.provider_kind
+            )
         except model_discovery.OverlayMalformedError as exc:
             logger.warning(
                 "cli_catalog: overlay malformed for provider=%s (falling back to the "
@@ -531,7 +533,7 @@ class CopilotCatalogHandshake(CliCatalogHandshake):
             COPILOT_SIGNED_OUT_MESSAGE,
         )
 
-        if importlib.util.find_spec("copilot") is None:
+        if await asyncio.to_thread(importlib.util.find_spec, "copilot") is None:
             return ConnectivityResult(
                 connectivity=ConnectivityState.UNREACHABLE,
                 auth=AuthState.MISSING,
@@ -544,7 +546,9 @@ class CopilotCatalogHandshake(CliCatalogHandshake):
                 error=COPILOT_SIGNED_OUT_MESSAGE,
             )
         try:
-            overlay = model_discovery.overlay_models_wire(ctx.provider_id, ctx.provider_kind)
+            overlay = await asyncio.to_thread(
+                model_discovery.overlay_models_wire, ctx.provider_id, ctx.provider_kind
+            )
         except model_discovery.OverlayMalformedError as exc:
             return ConnectivityResult(
                 connectivity=ConnectivityState.UNREACHABLE,

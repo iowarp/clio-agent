@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-from dataclasses import dataclass
+import threading
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 from uuid import uuid4
 
 from clio_agent.arc.task_types import (
@@ -16,20 +17,23 @@ from clio_agent.arc.task_types import (
     BackendReference,
     ContextBoundary,
     CoordinationGrant,
+    CoreReference,
     DeferredCompletion,
     MailItem,
     TaskOwner,
     TaskSnapshot,
     argument_digest,
 )
+from clio_agent.gact import context as gact_context
 from clio_agent.gact.assignment_pending import pending_work
-from clio_agent.gact.assignment_response import assignment_outputs
+from clio_agent.gact.assignment_response import assignment_failure, assignment_outputs
 from clio_agent.gact.fleet.child_model import warm_model_catalog
 from clio_agent.gact.fleet.guard import guard_spending
 from clio_agent.gact.native_work import now
 from clio_agent.gact.session_input import input_delivery
 from clio_agent.gact.task_access import TaskCaller
 from clio_agent.gact.task_publication import publish_task_notice
+from clio_agent.gact.turn_settle_status import publish_turn_settled_status
 
 if TYPE_CHECKING:
     from clio_agent.gact.conversations import (
@@ -48,6 +52,8 @@ class ConversationSegment:
     text: str
     context_epoch: str = ""
     context_epoch_after: str | None = None
+    #: Set once the turn itself began: from there on it settles its own outcome.
+    began: threading.Event = field(default_factory=threading.Event, compare=False)
 
 
 @dataclass(frozen=True)
@@ -59,6 +65,10 @@ class ConversationOutcome:
     context: ContextBoundary | None = None
     error: dict[str, Any] | None = None
     input_hold: str | None = None
+    waiting_for_input: bool = False
+    status_after_recording: Literal["idle", "error"] | None = None
+    error_status: Literal["failed", "cancelled"] = "failed"
+    output_run_id: str | None = None
 
 
 def note_startup_interruption(self: Conversations, sid: str) -> None:
@@ -147,6 +157,7 @@ def clear_model_context(self: Conversations, sid: str, question: str, boundary: 
                     "context_epoch_after": boundary,
                     "context": None,
                     "last_output": None,
+                    "yield_turn_id": None,
                 }
             ).model_dump(mode="json"),
         )
@@ -177,11 +188,15 @@ def observe_child_lifecycle(self: Conversations, task: TaskSnapshot, *, started:
     session = self.sessions.get(task.owner.session_id)
     workspace = self.app.state.workspaces.get(session.workspace_id) if session is not None else None
     dispatch = dispatch_subagent_start if started else dispatch_subagent_stop
-    dispatch(
-        session_id=task.owner.session_id,
-        cwd=workspace.root_path if workspace is not None else "",
-        payload={"task_id": task.handle, "status": task.status},
-    )
+    token = gact_context.set_app(self.app)  # a session's plugin hooks are the app's
+    try:
+        dispatch(
+            session_id=task.owner.session_id,
+            cwd=workspace.root_path if workspace is not None else "",
+            payload={"task_id": task.handle, "status": task.status},
+        )
+    finally:
+        gact_context.reset(token)
 
 
 def _new_assignment(
@@ -298,16 +313,58 @@ def _new_assignment(
     return task
 
 
+def _settled_turns(
+    task: TaskSnapshot,
+    details: AssignmentDetails,
+    status: str,
+    stamp: str,
+    result: CoreReference,
+    output_run_id: str | None,
+) -> tuple[AssignmentTurn, ...]:
+    """Pin the completing segment with its result before a follow-up can reopen the handle."""
+    if task.kind != "Subagent" or status != "completed":
+        output_run_id = None
+    if not output_run_id and task.turn == 1 and not details.turns:
+        return details.turns
+    entry = AssignmentTurn(
+        turn=task.turn,
+        invocation_id=details.active_turn_invocation or task.invocation_id,
+        status=status,
+        started_at=details.active_turn_started_at or task.created_at,
+        terminal_at=stamp,
+        result=result,
+        output_run_id=output_run_id,
+    )
+    return (*(prior for prior in details.turns if prior.turn != task.turn), entry)
+
+
 def _finish_segment(
     self: Conversations, segment: ConversationSegment, outcome: ConversationOutcome
-) -> None:
+) -> TaskSnapshot | None:
+    """Return this segment's confirmed observation, never a subsequent turn's snapshot."""
+
+    def settle_session(recorded: TaskSnapshot) -> None:
+        # Core can defer this write beyond slot release. Neither release nor the
+        # peer's final message alone means the assignment has been recorded.
+        status = outcome.status_after_recording
+        if status is None or recorded.turn != segment.assignment.turn:
+            return
+        if recorded.terminal_at is not None and recorded.status != (
+            "completed" if status == "idle" else "failed"
+        ):
+            return
+        publish_turn_settled_status(self.app, segment.session_id, status)
+
     with self.history.serialized():
         current = self.history.task_snapshot(segment.assignment.handle)
-        if current is not None and current.terminal_at is not None:
+        if current is None or current.turn != segment.assignment.turn:
+            return None
+        if current.terminal_at is not None:
             publish_task_notice(self.history, current)
-            return
-        if current is None or current.cancellation_requested_at is not None:
-            return
+            settle_session(current)
+            return None
+        if current.cancellation_requested_at is not None:
+            return None
         pending = pending_work(self.history, segment.session_id, current.handle)
         details = (
             AssignmentDetails.model_validate(self.history.read_content(current.details))
@@ -323,7 +380,7 @@ def _finish_segment(
                     current.model_copy(update={"activity": "yielded", "updated_at": now()}),
                     observation_id=uuid4().hex,
                 )
-            return
+            return None
         if details.execution_deadline is not None and datetime.now(
             timezone.utc
         ) >= datetime.fromisoformat(details.execution_deadline):
@@ -331,7 +388,7 @@ def _finish_segment(
                 self._loop.call_soon_threadsafe(
                     self.arm_deadline, current.handle, details.execution_deadline
                 )
-            return
+            return None
         # A veto/setup failure has not consumed its trigger. Keep that exact
         # revision pending, without letting ordinary wake signals retry it.
         # Early approval/retry may already have changed or withdrawn the input.
@@ -392,28 +449,27 @@ def _finish_segment(
             and outcome.error.get("error") == "empty_response"
             and outcome.error.get("recoverable") is True
         )
-        execution_failed = outcome.error is not None and not presentation_only
+        has_error = outcome.error is not None and not presentation_only
+        terminal_status = outcome.error_status if has_error else "completed"
         output = self.history.write_content(
             segment.session_id,
-            outcome.error or assignment_outputs(self.history, details, outcome.outputs),
+            assignment_failure(self.history, details, outcome.error, outcome.outputs)
+            if outcome.error
+            else assignment_outputs(self.history, details, outcome.outputs),
         )
         stamp = now()
         settled_terminal = (
-            not startup_error and not gated and (execution_failed or disposition == "complete")
+            not startup_error and not gated and (has_error or disposition == "complete")
         )
         updated_turns = details.turns
-        if settled_terminal and (current.turn > 1 or details.turns):
-            settled_entry = AssignmentTurn(
-                turn=current.turn,
-                invocation_id=details.active_turn_invocation or current.invocation_id,
-                status="failed" if execution_failed else "completed",
-                started_at=details.active_turn_started_at or current.created_at,
-                terminal_at=stamp,
-                result=output,
-            )
-            updated_turns = (
-                *(entry for entry in details.turns if entry.turn != current.turn),
-                settled_entry,
+        if settled_terminal:
+            updated_turns = _settled_turns(
+                current,
+                details,
+                terminal_status,
+                stamp,
+                output,
+                outcome.output_run_id if not outcome.waiting_for_input else None,
             )
         detail_ref = self.history.write_content(
             segment.session_id,
@@ -422,33 +478,47 @@ def _finish_segment(
                     "context": outcome.context or details.context,
                     "disposition": disposition,
                     "last_output": output,
+                    "yield_turn_id": segment.turn_id
+                    if current.kind == "Subagent" and disposition == "yield"
+                    else None,
                     "turns": updated_turns,
                 }
             ).model_dump(mode="json"),
         )
         updates: dict[str, Any] = {
-            "activity": "yielded",
+            "activity": "waiting_for_input" if outcome.waiting_for_input else "yielded",
             "updated_at": stamp,
             "details": detail_ref,
         }
         if startup_error:
             updates.update(
                 status="task_state_uncertain",
-                raw_status="failed" if execution_failed else current.raw_status,
+                raw_status=terminal_status if has_error else current.raw_status,
                 settlement="unknown",
                 progress=current.progress.model_copy(update={"message": startup_error}),
                 attention_episode=current.attention_episode or uuid4().hex,
             )
         elif settled_terminal:
             updates.update(
-                status="failed" if execution_failed else "completed",
-                raw_status="failed" if execution_failed else "completed",
+                status=terminal_status,
+                raw_status=terminal_status,
                 activity="",
                 settlement="confirmed",
                 terminal_at=stamp,
                 result=output,
                 supported_actions=("get_result", "message", "restart"),
             )
+            if has_error and outcome.error is not None:
+                # An unsuccessful task's progress message is its reason; without this the last
+                # live label (e.g. "Working") reaches the owner's wait as the cause.
+                error_details = outcome.error.get("details")
+                reason = str(
+                    outcome.error.get("message")
+                    or (error_details.get("reason") if isinstance(error_details, dict) else "")
+                    or outcome.error.get("error")
+                    or ""
+                )
+                updates["progress"] = current.progress.model_copy(update={"message": reason})
         observed = current.model_copy(update=updates)
         self.history.record_snapshot(observed, observation_id=uuid4().hex)
         if observed.terminal_at is not None and self._loop is not None:
@@ -458,6 +528,8 @@ def _finish_segment(
             observed,
             episode=observed.attention_episode or "" if startup_error else "",
         )
+        settle_session(observed)
+        return observed
 
 
 async def complete_deferred(
@@ -467,6 +539,7 @@ async def complete_deferred(
     *,
     context_epoch: str,
     completion: DeferredCompletion,
+    output_run_id: str = "",
 ) -> None:
     """Accept a trusted Stop-hook approval after the model worker actually retires."""
     released, loop = asyncio.Event(), asyncio.get_running_loop()
@@ -507,21 +580,31 @@ async def complete_deferred(
                         self.arm_deadline, current.handle, details.execution_deadline
                     )
                 return
+            stamp = now()
+            status = "failed" if completion.failed else "completed"
             reference = self.history.write_content(
                 sid,
                 details.model_copy(
                     update={
                         "disposition": "complete",
                         "last_output": completion.result,
+                        "yield_turn_id": None,
+                        "turns": _settled_turns(
+                            current,
+                            details,
+                            status,
+                            stamp,
+                            completion.result,
+                            output_run_id or None,
+                        ),
                         "context": completion.context or details.context,
                     }
                 ).model_dump(mode="json"),
             )
-            stamp = now()
             settled = current.model_copy(
                 update={
-                    "status": "failed" if completion.failed else "completed",
-                    "raw_status": "failed" if completion.failed else "completed",
+                    "status": status,
+                    "raw_status": status,
                     "activity": "",
                     "terminal_at": stamp,
                     "updated_at": stamp,
@@ -577,7 +660,9 @@ async def spawn(
     if not isinstance(raw_evidence, list):
         raise ValueError("Delegation evidence must be an immutable reference list")
     pins = tuple(AssignmentEvidence.model_validate(value) for value in raw_evidence)
-    await self.history.io.run(validate_assignment_evidence, self.history, caller, pins)
+    await self.history.io.run(
+        validate_assignment_evidence, self.history, caller, pins, app=self.app
+    )
     normalized_strategy = None
     if strategy is not None:
         from clio_agent.gact.agents.module_variants import strategy_module
@@ -607,7 +692,7 @@ async def spawn(
             ):
                 raise ValueError("Spawning requires an active owning assignment")
             self.require_admission(parent)
-            validate_assignment_evidence(self.history, caller, pins)
+            validate_assignment_evidence(self.history, caller, pins, app=self.app)
             return parent.handle
 
     prepared_parent = await self.history.io.run(preflight)
@@ -632,7 +717,7 @@ async def spawn(
 
     def create() -> TaskSnapshot:
         with self.history.serialized(writing=True):
-            validate_assignment_evidence(self.history, caller, pins)
+            validate_assignment_evidence(self.history, caller, pins, app=self.app)
             existing = self.history.task_snapshot(handle)
             session = None
             if existing is not None:

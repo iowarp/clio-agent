@@ -162,8 +162,16 @@ function Get-ServerPid {
     return $null
 }
 
-function Start-Server {
-    if (Test-Health) {
+function Start-Server([switch]$RequireWeb) {
+    $running = Test-Health
+    # The web mount is wired at startup. Only probe again if we stopped a
+    # headless server; a cold probe can take the full connection timeout.
+    if ($RequireWeb -and $running -and -not (Test-ServingWeb)) {
+        Say "restarting server in web mode"
+        Stop-Server
+        $running = Test-Health
+    }
+    if ($running) {
         Say "CLIO server already running on :$Port"
         return $true
     }
@@ -383,13 +391,7 @@ switch ($Command) {
             exit 1
         }
         if (-not $env:CLIO_WEB_DIR) { $env:CLIO_WEB_DIR = $WebDir }
-        # The web mount is wired at server startup, so a server already running
-        # WITHOUT the web bundle must be restarted to pick it up.
-        if ((Test-Health) -and -not (Test-ServingWeb)) {
-            Say "restarting server in web mode"
-            Stop-Server
-        }
-        if (-not (Start-Server)) { exit 1 }
+        if (-not (Start-Server -RequireWeb)) { exit 1 }
         $url = "http://127.0.0.1:$Port/"
         Say "CLIO web UI: $url"
         Open-Url $url

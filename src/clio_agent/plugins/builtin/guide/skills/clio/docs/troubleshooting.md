@@ -82,10 +82,10 @@ You opened the UI with a name other than `localhost`. Set `CLIO_GACT_ALLOWED_HOS
 
 ## clio-kit is missing
 
-Tool servers from marketplace plugins start through `clio-kit`. If the install script warned that it could not provision `clio-kit`, or those tools fail to start, install it and make sure its folder is on your `PATH`:
+Tool servers from marketplace plugins start through `clio-kit`. If the managed launcher is missing, repair the CLIO installation. A different version on your `PATH` does not replace the managed copy. For a separate launcher, use the version pinned by this release:
 
 ```sh
-uv tool install clio-kit==2.10.6
+uv tool install clio-kit==2.15.1
 uv tool dir --bin
 ```
 

@@ -101,6 +101,7 @@ def execution_view(content: dict[str, Any], calls: list[dict[str, Any]]) -> list
         question = str(direction[1].get("question") or "") if direction else ""
         if direction:
             recorded_directions.add(site)
+        turns = call.get("turns") if isinstance(call.get("turns"), list) else None
         if call.get("recovered"):
             # Lost journal receipts do not establish a gather or an execution order.
             # A detached branch preserves the known launch without claiming that
@@ -115,6 +116,8 @@ def execution_view(content: dict[str, Any], calls: list[dict[str, Any]]) -> list
                 handle=call.get("handle", ""),
                 target=call.get("target", ""),
                 kind=call.get("kind", "agent"),
+                **({"turn": int(call["turn"])} if call.get("turn") else {}),
+                **({"turns": turns} if turns else {}),
                 detail="Recovered from the exact parent assignment's task history. The flow omitted this child from its checkpoint. "
                 + (
                     "This child returned after the parent flow had stopped; cleanup did not retire it with the flow."
@@ -128,7 +131,6 @@ def execution_view(content: dict[str, Any], calls: list[dict[str, Any]]) -> list
             previous = batch or previous
             batch = []
         group = together
-        turns = call.get("turns") if isinstance(call.get("turns"), list) else None
         multi_turn = bool(turns and len(turns) >= 2)
         status = str(call.get("status") or "unknown")
         if multi_turn and turns is not None:

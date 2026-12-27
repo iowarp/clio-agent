@@ -58,7 +58,7 @@ async def spawn_child(
         # A copy of the caller runs react, never the caller's selected flow (D14).
         session_metadata["agent_flow"] = {"id": "react", "options": {}}
     pins = await app.state.task_history.io.run(
-        select_assignment_evidence, app.state.task_history, caller, input_task_ids
+        select_assignment_evidence, app.state.task_history, caller, input_task_ids, app=app
     )
     result = await app.state.conversations.spawn(
         caller,
@@ -234,6 +234,10 @@ def build_spawn_runtime_tools(
     # Internal subagents (started by their plugin's server code) are never offered.
     rows = getattr(resolution, "subagents", None) or []
     subagents = [row for row in rows if not row.get("internal")]
+    if resolution is not None:
+        from clio_agent.plugins.resolve import peer_targets  # noqa: PLC0415
+
+        subagents.extend(peer_targets(resolution))
     copy = (
         "Omit to delegate to a copy of yourself: your plugins, tools and model, starting "
         "with only the task."

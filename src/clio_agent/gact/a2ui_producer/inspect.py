@@ -6,10 +6,37 @@ import json
 from typing import Any
 
 from clio_agent.gact.a2ui_producer import _common
+from clio_agent.gact.a2ui_producer._data_reference import _TABULAR_COMPONENTS
 from clio_agent.gact.a2ui_producer._refusal import refusal
 from clio_agent.gact.agents.tool_instrumentation import native_tool
 
 MAX_DEFINITION_CHARS = 100_000
+
+
+def _selection_notice(components: list[dict[str, Any]]) -> str | None:
+    """Report only when no selection path links distinct tabular artifacts."""
+    artifacts: set[str] = set()
+    path_sources: dict[str, str] = {}
+    for component in components:
+        if component.get("component") not in _TABULAR_COMPONENTS:
+            continue
+        uri = component.get("dataUri")
+        if not isinstance(uri, str) or not uri.startswith("artifact://"):
+            continue
+        artifacts.add(uri)
+        selection = component.get("selection")
+        path = selection.get("path") if isinstance(selection, dict) else None
+        if isinstance(path, str) and path and component.get("selectionField"):
+            if path_sources.setdefault(path, uri) != uri:
+                return None
+    if len(artifacts) < 2:
+        return None
+    return (
+        "These views use different artifacts without a shared selection path. "
+        "If they show the same entities, bind selection to the same /selection/<key> "
+        "path and set selectionField to each view's entity column. "
+        "Independent views need no change."
+    )
 
 
 def build_inspect_a2ui_surface_tool() -> Any:
@@ -32,7 +59,7 @@ def build_inspect_a2ui_surface_tool() -> Any:
         app, session_id = resolved
         requested_id = surface_id.strip()
         surface: Any = None
-        report_identity: dict[str, Any] = {}
+        inspection: dict[str, Any] = {}
         if artifact_id:
             from types import SimpleNamespace
 
@@ -40,7 +67,7 @@ def build_inspect_a2ui_surface_tool() -> Any:
 
             try:
                 saved = read_dashboard_report(app, session_id, artifact_id)
-                report_identity = {
+                inspection = {
                     "artifact": {
                         "artifact_id": artifact_id,
                         "report_id": saved["id"],
@@ -60,15 +87,17 @@ def build_inspect_a2ui_surface_tool() -> Any:
                     "a2ui_surface_not_found", detail=f"A2UI surface not found: {requested_id}"
                 )
             components = _common.current_surface_components(surface)
+            inspection.update(surface_id=surface.id, revision=surface.revision)
+            notice = _selection_notice(components)
+            if notice:
+                inspection["selection_notice"] = notice
             data_model_messages = [
                 message for message in surface.messages if "updateDataModel" in message
             ]
             definition = {"components": components, "data_model_messages": data_model_messages}
             if len(json.dumps(definition, ensure_ascii=False)) > MAX_DEFINITION_CHARS:
                 return {
-                    **report_identity,
-                    "surface_id": surface.id,
-                    "revision": surface.revision,
+                    **inspection,
                     "component_count": len(components),
                     "definition_too_large": True,
                     "detail": "This definition is too large to return through a tool result.",
@@ -87,9 +116,7 @@ def build_inspect_a2ui_surface_tool() -> Any:
                 viewers.append(row)
                 viewer_chars += size
             return {
-                **report_identity,
-                "surface_id": surface.id,
-                "revision": surface.revision,
+                **inspection,
                 "catalog_id": surface.catalog_id,
                 "artifact_id": artifact_id,
                 "viewers": viewers,

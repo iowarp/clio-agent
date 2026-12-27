@@ -42,7 +42,7 @@ at, what to report, in what form, and what not to do.
 ```
 
 ```python ai.iowarp.clio/subagents/reviewer.py
-from clio_agent.sdk import PromptFile, Subagent
+from clio import PromptFile, Subagent
 
 units_reviewer = Subagent(
     "units-reviewer",

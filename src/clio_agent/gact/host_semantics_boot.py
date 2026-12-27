@@ -48,12 +48,62 @@ def start(app: Any) -> asyncio.Task[None]:
     return engine.grant_observer.start()
 
 
+def _owned_executors(app: Any) -> list[tuple[Any, asyncio.AbstractEventLoop | None]]:
+    """Return ``(async_executor, loop)`` pairs owned by ``app`` without touching peers."""
+
+    agent = getattr(getattr(app, "state", None), "agent", None)
+    if agent is None:
+        return []
+    raw: list[Any] = []
+    default_exec = getattr(agent, "tool_executor", None)
+    if default_exec is not None:
+        raw.append(default_exec)
+    ws_map = getattr(agent, "_workspace_tool_executors", None)
+    if isinstance(ws_map, dict):
+        ws_lock = getattr(agent, "_workspace_lock", None)
+        if ws_lock is not None:
+            with ws_lock:
+                raw.extend(ws_map.values())
+        else:
+            raw.extend(ws_map.values())
+    seen: set[int] = set()
+    owned: list[tuple[Any, asyncio.AbstractEventLoop | None]] = []
+    for entry in raw:
+        async_exec = getattr(entry, "_async_executor", entry)
+        if async_exec is None or id(async_exec) in seen:
+            continue
+        seen.add(id(async_exec))
+        loop = getattr(entry, "_loop", None)
+        owned.append((async_exec, loop if isinstance(loop, asyncio.AbstractEventLoop) else None))
+    return owned
+
+
+async def _quiesce_owned_executors(app: Any) -> None:
+    """Stop background MCP watches on executors owned by ``app`` before teardown."""
+
+    running = asyncio.get_running_loop()
+    for async_exec, exec_loop in _owned_executors(app):
+        if getattr(async_exec, "_closed", False):
+            continue
+        quiesce = getattr(async_exec, "quiesce_watches", None)
+        if not callable(quiesce):
+            continue
+        if exec_loop is None or exec_loop is running:
+            await quiesce()
+        elif exec_loop.is_running():
+            await asyncio.wrap_future(asyncio.run_coroutine_threadsafe(quiesce(), exec_loop))
+
+
 async def stop(app: Any) -> None:
-    """Stop the grant file sync and the plugin update follow, and wait for them to end."""
+    """Stop host-semantics watchers, grant sync, and plugin update follow on shutdown."""
 
     resources = getattr(app.state, "server_resources", None)
     if resources is not None:
         resources.shutdown()
+    tabs = getattr(app.state, "plugin_tabs", None)
+    if tabs is not None:
+        tabs.shutdown()
+    await _quiesce_owned_executors(app)
     tasks = [
         task
         for task in (

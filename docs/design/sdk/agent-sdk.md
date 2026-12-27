@@ -84,7 +84,7 @@ class Factorio(ScienceAgent):
 
 **Flow.** A flow is the agent's orchestration program, a `dspy.Module` whose `forward(task, ctx)` calls subagents, peers and tools through the runtime context. It lives in the `flows/` folder of the plugin that contributes it, and the agent selects one by id. `react` from `core` is the default. Every `ctx` call is an ordinary CLIO task, so flows get handles, Stop, cancellation and restart recovery from the task layer. The orchestration document defines the primitives and their semantics.
 
-**Bare agents.** `bare = True` makes the model see only the conversation: no system prompt (not even a placeholder), no tools or skills (not even `submit`), and none of CLIO's per-turn context injections (memory, working state, plan and todos); every reply is the answer. The agent still carries `core`, which every agent must. It is meant for experiments that need the model's input to be exactly the person's text, such as attributing an answer's attention over the prompt. The flag is part of the spec checksum only when set, so existing specs keep their checksums.
+**Agents without `core`.** `without` may name `core`. Such an agent runs the runtime's own `react` flow with its other plugins' tools, and none of core's prompt, tools or injections. With no plugins its system prompt is its identity line, and with `role = ""` too it sends no system message, so the model sees only the conversation: `clio/barebone` and a subclass of it. This replaces the `bare = True` flag of 0.9.7. Stored specs, marketplace classes and pinned resolutions that still carry it are read as an agent with no plugins and no role.
 
 A conversation call's final value and its public response are distinct.
 `result.answer` (also `result["answer"]`) remains the final value; use it for
@@ -175,7 +175,13 @@ The Sept 17 sketch let an agent own its prompt, experts, tools and skills. All o
 
 ## Settled in review
 
-- **Agents live only in marketplaces** for now; there is no inline agent for scripts or notebooks.
+- **Agents live in marketplaces, or in the script that runs them.** A script may define an
+  `Agent` subclass and pass it to the client (`ClioOptions(agent=Triage)`). The client sends
+  its frozen spec, data and never code, and the server keeps it as `script/<id>`. A
+  class that inherits from a shipped agent is sent as that agent plus its changes
+  (`extends`, `add`, `remove`), which the server resolves against its own copy. Plugins,
+  flows and hooks still come only from installed plugins, so a script agent selects
+  content but never ships it (`src/clio_agent/plugins/script_agents.py`).
 - **Hooks run from child to parent**, so pdf's hooks run before the science agent's. `before=` and `after=` can still adjust a specific pair.
 - **Fragments have a soft size budget.** The validator warns above 150 tokens per fragment to start; it is a warning, not an error.
 - **A required plugin can be removed.** Removing it also removes the plugins that require it, and the UI shows which ones go.

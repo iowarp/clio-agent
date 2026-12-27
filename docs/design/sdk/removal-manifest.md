@@ -6,7 +6,7 @@ The guard test `tests/test_plugins/test_removal_guard.py` rejects imports of eve
 
 ## Removed: the blueprint system
 
-AGENT.md parsing, `clio-pack.yaml` expert packs, the blueprint installer, sources, coordination, drafts, revisions, updates, activation and their REST routes. Replaced by the plugin loader, importer, trust store and two-stage resolver in `clio_agent/plugins/` and the SDK classes in `clio_agent/sdk/`, with plugin and agent routes in `gact/routes/plugins.py`.
+AGENT.md parsing, `clio-pack.yaml` expert packs, the blueprint installer, sources, coordination, drafts, revisions, updates, activation and their REST routes. Replaced by the plugin loader, importer, trust store and two-stage resolver in `clio_agent/plugins/` and the SDK classes in `clio/`, with plugin and agent routes in `gact/routes/plugins.py`.
 
 | Module | Production callers at `2c100d5` |
 | --- | --- |

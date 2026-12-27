@@ -7,12 +7,14 @@ result to a built agent program, once its tools are final
 
 Where a value comes from, highest first:
 
-- ``callers``: ``tools.callers`` in the configuration; the plugin's declaration (a
-  ``tool``/``native_tool`` row, else ``servers.<name>.tools.<tool>``, else
+- ``callers``: the session's own ``tools.callers``
+  (:mod:`clio_agent.gact.session_settings`); the configuration's; the plugin's
+  declaration (a ``tool``/``native_tool`` row, else ``servers.<name>.tools.<tool>``, else
   ``servers.<name>``); the built-in's own declaration where it is constructed; ``both``.
-- default permission: ``tools.permissions``; the plugin's declaration, the same way;
-  else none, and the tool's annotations and the approval mode decide (the gate's
-  layers, :mod:`clio_agent.gact.runtime.tool_permission_layers`).
+- default permission: a ``deny`` in the configuration's ``tools.permissions``; the
+  session's own ``tools.permissions``; the configuration's; the plugin's declaration, the
+  same way; else none, and the tool's annotations and the approval mode decide (the
+  gate's layers, :mod:`clio_agent.gact.runtime.tool_permission_layers`).
 
 Applying the settings to a program:
 
@@ -29,6 +31,8 @@ Applying the settings to a program:
   ``code_plan_mode_unconfined``): it is listed and may be called directly
   (:func:`unlisted_tools`, :func:`call_refusal`).
 - a ``direct`` tool has no stub; a script calling it gets the typed refusal.
+- a session that says who may call every tool (``*``) also leaves ``submit`` out of the
+  tool list when the agent's answer is plain text: a reply without a call is the answer.
 """
 
 from __future__ import annotations
@@ -38,11 +42,13 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from clio_agent.gact import session_settings
 from clio_agent.tools.tool_settings import (
     CALLERS_ATTR,
     CALLERS_BOTH,
     CALLERS_CODE,
     CALLERS_DIRECT,
+    RUN_CODE_TOOL,
     configured_callers,
     configured_permissions,
 )
@@ -50,6 +56,7 @@ from clio_agent.tools.tool_settings import (
 __all__ = [
     "TOOL_CALLERS_CODE_UNAVAILABLE",
     "TOOL_PERMISSION_DENY",
+    "TOOL_SETTING_UNMATCHED",
     "Declared",
     "apply_tool_settings",
     "call_refusal",
@@ -66,12 +73,14 @@ logger = logging.getLogger(__name__)
 TOOL_CALLERS_CODE_UNAVAILABLE = "tool_callers_code_unavailable"
 #: Typed reason: a tool is blocked by its default permission or a person's rule.
 TOOL_PERMISSION_DENY = "tool_permission_deny"
-_RUN_CODE = "run_python"
+#: Typed reason: the session's settings name a tool this agent does not have, so that
+#: entry changed nothing here.
+TOOL_SETTING_UNMATCHED = "tool_setting_unmatched"
 
 
 @dataclass(frozen=True)
 class Declared:
-    """One setting's value and where it came from (``configuration``, ``plugin``,
+    """One setting's value and where it came from (``session``, ``configuration``, ``plugin``,
     ``built-in``, ``annotations`` or ``default``)."""
 
     value: str
@@ -100,7 +109,9 @@ def plugin_declaration(resolution: Any, name: str, setting: str) -> str | None:
 
 
 def declared_callers(name: str, tool: Any, resolution: Any) -> Declared:
-    """Who may call ``name``, and from which layer."""
+    """Who may call ``name`` in the session in context, and from which layer."""
+    if chosen := session_settings.tool_entry("tools.callers", name):
+        return Declared(chosen, "session")
     configured = configured_callers().get(name)
     if configured:
         return Declared(configured, "configuration")
@@ -113,9 +124,21 @@ def declared_callers(name: str, tool: Any, resolution: Any) -> Declared:
     return Declared(CALLERS_BOTH, "default")
 
 
-def declared_permission(name: str, resolution: Any) -> Declared:
-    """``name``'s default permission (``""`` when none is declared), and its layer."""
+def declared_permission(
+    name: str, resolution: Any, *, session_id: str = "", app: Any = None
+) -> Declared:
+    """``name``'s default permission (``""`` when none is declared), and its layer.
+
+    ``session_id`` (default: the session in context) is whose own settings apply. They
+    never lift a ``deny`` of the configuration.
+    """
     configured = configured_permissions().get(name)
+    if configured != "deny" and (
+        own := session_settings.tool_entry(
+            "tools.permissions", name, session_id=session_id, app=app
+        )
+    ):
+        return Declared(own, "session")
     if configured:
         return Declared(configured, "configuration")
     declared = plugin_declaration(resolution, name, "permission")
@@ -160,6 +183,7 @@ def apply_tool_settings(program: Any, resolution: Any) -> frozenset[str]:
     tools: dict[str, Any] = getattr(program, "tools", {}) or {}
     _remember_facts(tools)  # before blocking: the tools page still shows a blocked tool's flags
     blocked: dict[str, str] = dict(getattr(program, "_clio_blocked", {}) or {})
+    _trace_unmatched({*tools, *blocked})
     for name in list(tools):
         if declared_permission(name, resolution).value == "deny" or _person_denies(name):
             blocked[name] = TOOL_PERMISSION_DENY
@@ -169,7 +193,7 @@ def apply_tool_settings(program: Any, resolution: Any) -> frozenset[str]:
     callers = {name: declared_callers(name, tool, resolution).value for name, tool in tools.items()}
     code_only = frozenset(n for n, c in callers.items() if c == CALLERS_CODE)
     direct_only = frozenset(n for n, c in callers.items() if c == CALLERS_DIRECT)
-    if code_only and _RUN_CODE not in tools:
+    if code_only and RUN_CODE_TOOL not in tools:
         trace.event(
             "TOOLS", "%s tools=%s", TOOL_CALLERS_CODE_UNAVAILABLE, ",".join(sorted(code_only))
         )
@@ -180,7 +204,28 @@ def apply_tool_settings(program: Any, resolution: Any) -> frozenset[str]:
     object.__setattr__(program, "_clio_code_only", code_only)
     object.__setattr__(program, "_clio_direct_only", direct_only)
     object.__setattr__(program, "_clio_tool_resolution", resolution)
+    if session_settings.covers_every_tool() and _answers_in_text(program):
+        unlisted = frozenset(getattr(program, "_clio_unlisted", frozenset()) or frozenset())
+        object.__setattr__(program, "_clio_unlisted", unlisted | {"submit"})
     return code_only
+
+
+def _answers_in_text(program: Any) -> bool:
+    """Whether the agent's answer is plain text, so ending a turn needs no ``submit``."""
+    fields = getattr(getattr(program, "signature", None), "output_fields", None)
+    return fields is not None and set(fields) == {"answer"}
+
+
+def _trace_unmatched(known: set[str]) -> None:
+    """Record the session's entries for tools the agent lacks: a misspelled name in a
+    ``deny`` protects nothing, and only the server's trace can show it."""
+    from clio_agent.runtime import trace  # noqa: PLC0415
+
+    for key in ("tools.permissions", "tools.callers"):
+        entries = session_settings.session_value(key) or {}
+        named = {name for name, entry in entries.items() if entry is not None}
+        if missing := sorted(named - known - {session_settings.EVERY_OTHER_TOOL}):
+            trace.event("TOOLS", "%s key=%s tools=%s", TOOL_SETTING_UNMATCHED, key, missing)
 
 
 def call_refusal(program: Any, name: str) -> str:

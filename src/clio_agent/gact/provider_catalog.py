@@ -16,9 +16,11 @@ from typing import Any
 
 from clio_agent.gact.catalog_context import context_wire
 from clio_agent.gact.modality_evidence import DOCUMENTED_MODALITY_REASONS
+from clio_agent.gact.off_loop import run_off_loop
 from clio_agent.gact.providers.working_context import model_context_controls
 from clio_agent.gact.types import LMProviderPreset
 from clio_agent.lm import dialect_wire
+from clio_agent.policy.model_providers import ProviderNotAllowed, provider_refusal
 from clio_agent.providers import model_discovery
 from clio_agent.providers.capabilities import invalidation
 from clio_agent.providers.capabilities.accepted_parameters import accepted_parameters_for
@@ -52,7 +54,7 @@ def _now_iso() -> str:
 KEYLESS_PROBE_API_KEY = "EMPTY"
 
 
-def probe_api_key(preset: LMProviderPreset) -> str:
+async def probe_api_key(preset: LMProviderPreset) -> str:
     """The API key a probe of ``preset`` sends: its stored one, else the keyless placeholder.
 
     Keyed by provider_id, never provider_kind (Part 3). A sign-in provider
@@ -61,14 +63,10 @@ def probe_api_key(preset: LMProviderPreset) -> str:
     """
     if preset.auth_method in {"oauth", "subscription"}:
         return ""
-    stored = model_discovery.resolve_cloud_api_key(preset.id)
+    stored = await run_off_loop(model_discovery.resolve_cloud_api_key, preset.id)
     if stored or preset.requires_api_key:
         return stored
     return KEYLESS_PROBE_API_KEY
-
-
-def _api_key_for(preset: LMProviderPreset) -> str:
-    return probe_api_key(preset)
 
 
 async def _ensure_codex_live_catalog(preset: LMProviderPreset) -> str:
@@ -339,8 +337,16 @@ def model_catalog_row(
         ),
         # ONLY the request settings this model accepts, each with its evidence
         # (clio_schemas.AcceptedParameter) -- the same set the request builder sends.
+        # Keep cold catalog reads off the ~8-13s first-time ``import litellm`` path;
+        # once litellm finishes warming in the background, subsequent reads include it.
         "accepted_parameters": accepted_parameters_for(
-            preset.id, preset.provider, report.provider_id, report.api_base, profile.id, effective
+            preset.id,
+            preset.provider,
+            report.provider_id,
+            report.api_base,
+            profile.id,
+            effective,
+            allow_litellm_import=False,
         ),
         "native_tool_calling": bool(effective.tools.value),
         # How the model streams: "append" (deltas) or "snapshot" (a diffusion
@@ -453,16 +459,40 @@ async def _with_last_good(
     return served, model_discovery.last_good_staleness(last_good, report)
 
 
+def _refused_record(preset: LMProviderPreset, refusal: ProviderNotAllowed) -> dict[str, Any]:
+    """The record of a provider the policy does not allow: listed, never contacted."""
+
+    now = _now_iso()
+    return {
+        "id": preset.id,
+        "name": preset.label,
+        "kind": preset.provider,
+        "endpoint": preset.api_base,
+        "auth_method": preset.auth_method,
+        "auth_label": preset.auth_label,
+        "configuration_url": f"/settings/providers?provider={preset.id}",
+        "connectivity": "skipped",
+        "auth": "deferred",
+        "health": "unavailable",
+        "freshness": {"generated_at": now, "read_at": now, "source": "unavailable"},
+        "failure": str(refusal),
+        "refused": refusal.to_wire(),
+        "models": [],
+    }
+
+
 async def discover_provider(preset: LMProviderPreset, *, refresh: bool = False) -> dict[str, Any]:
     """Run one passive handshake and return a normalized provider record."""
 
+    if (refusal := provider_refusal(preset.id)) is not None:
+        return _refused_record(preset, refusal)
     bootstrap_failure = await _ensure_codex_live_catalog(preset)
     report = await run_handshake(
         HandshakeContext(
             provider_id=preset.id,
             provider_kind=preset.provider,
             api_base=preset.api_base,
-            api_key=_api_key_for(preset),
+            api_key=await probe_api_key(preset),
             auth_mode="passive",
             allow_external_sources=True,
         ),

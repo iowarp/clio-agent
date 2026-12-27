@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.12"
 resolution-markers = [
     "python_full_version >= '3.15' and platform_python_implementation != 'PyPy' and sys_platform == 'win32'",
@@ -915,8 +915,8 @@ requires-dist = [
     { name = "adios2", marker = "sys_platform != 'win32' and extra == 'adios'", specifier = ">=2.10.0" },
     { name = "claude-agent-sdk", marker = "extra == 'claude-code'", specifier = ">=0.2.201" },
     { name = "clio-agent", extras = ["optimizers", "adios", "argonne", "claude-code", "copilot", "desktop", "flowcept", "dev"], marker = "extra == 'all'" },
-    { name = "clio-kit", specifier = "==2.15.0" },
-    { name = "clio-schemas", git = "https://github.com/iowarp/clio-schemas.git?rev=6c65c1efb7bd786d907476f888acc2b81cf2ee84" },
+    { name = "clio-kit", git = "https://github.com/iowarp/clio-kit.git?rev=ae64370b33cf87822804310aab8c132c78b2f941" },
+    { name = "clio-schemas", git = "https://github.com/iowarp/clio-schemas.git?rev=c19e3f63d1a799b947c0f591cc885149c71537e5" },
     { name = "cryptography", specifier = ">=51.0.1" },
     { name = "distlib", marker = "sys_platform == 'win32'", specifier = ">=0.4,<1" },
     { name = "dspy", specifier = "==3.4.0" },
@@ -995,7 +995,7 @@ provides-extras = ["optimizers", "adios", "argonne", "desktop", "claude-code", "
 
 [package.metadata.requires-dev]
 install-bootstrap = [
-    { name = "clio-schemas", git = "https://github.com/iowarp/clio-schemas.git?rev=6c65c1efb7bd786d907476f888acc2b81cf2ee84" },
+    { name = "clio-schemas", git = "https://github.com/iowarp/clio-schemas.git?rev=c19e3f63d1a799b947c0f591cc885149c71537e5" },
     { name = "cryptography", specifier = ">=51.0.1" },
     { name = "filelock", specifier = ">=3.12.0" },
     { name = "httpx", specifier = ">=0.28.1" },
@@ -1010,22 +1010,18 @@ install-bootstrap = [
 
 [[package]]
 name = "clio-kit"
-version = "2.15.0"
-source = { registry = "https://pypi.org/simple" }
+version = "2.15.1"
+source = { git = "https://github.com/iowarp/clio-kit.git?rev=ae64370b33cf87822804310aab8c132c78b2f941#ae64370b33cf87822804310aab8c132c78b2f941" }
 dependencies = [
     { name = "click" },
     { name = "pyyaml" },
     { name = "tomli-w" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/e7/65/0c0345bcef81cc6fe882eae9090f135c06ea87505fea593cd00b7b851165/clio_kit-2.15.0.tar.gz", hash = "sha256:f84f6f30e2aae6168b5911f9eac06a9df2935b58f51a252aa97f9e99b2b61376", size = 292449, upload-time = "2026-12-22T15:12:14.222Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/b6/9b/cc10f21efa21a7d353ed4335850e6e2b206ce89b1f4fc046dbf8a57f4ca4/clio_kit-2.15.0-py3-none-any.whl", hash = "sha256:9bff9b24ea489f6d29037bffac70eeae91cde9b3c283249a2ac0ea6dda15274a", size = 329257, upload-time = "2026-12-22T15:12:12.974Z" },
-]
 
 [[package]]
 name = "clio-schemas"
-version = "0.9.14"
-source = { git = "https://github.com/iowarp/clio-schemas.git?rev=6c65c1efb7bd786d907476f888acc2b81cf2ee84#6c65c1efb7bd786d907476f888acc2b81cf2ee84" }
+version = "0.9.15"
+source = { git = "https://github.com/iowarp/clio-schemas.git?rev=c19e3f63d1a799b947c0f591cc885149c71537e5#c19e3f63d1a799b947c0f591cc885149c71537e5" }
 dependencies = [
     { name = "annotated-types" },
     { name = "jsonschema", extra = ["format"] },

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Iterator
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -17,6 +17,9 @@ from clio_agent.gact.transcript_file import file_transcript_enabled
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
+
+    from clio_agent.gact.assignment_rewind import ExcludedFollowUps
+    from clio_agent.gact.session_export_active import ActiveBranchScope
 
 
 def _events(app: FastAPI, sid: str) -> tuple[list[dict[str, Any]], str]:
@@ -97,7 +100,7 @@ def _tool_records(
                 continue
             if row["source"] == "semantic_trace":
                 row["source"] = "mixed_history"
-            row["tool"] = part.get("name", row.get("tool", ""))
+            row["tool"] = part.get("name") or part.get("tool_name") or row.get("tool", "")
             row[key] = part.get("input") if key == "input" else part.get("result", part.get("text"))
     return list(calls.values())
 
@@ -147,8 +150,123 @@ def recorded_skills(
     return skills
 
 
-def _session_transcript(app: FastAPI, sid: str) -> dict[str, Any]:
+def _offer_result_mapping(output: Any) -> dict[str, Any] | None:
+    if isinstance(output, dict):
+        structured = output.get("structured_content")
+        if isinstance(structured, dict):
+            return structured
+        return output
+    if isinstance(output, str):
+        stripped = output.lstrip()
+        if stripped.startswith("{"):
+            try:
+                parsed = json.loads(stripped)
+            except ValueError:
+                return None
+            if isinstance(parsed, dict):
+                return parsed
+    return None
+
+
+def _missing_offer_history_issues(
+    app: FastAPI,
+    sid: str,
+    tools: list[dict[str, Any]],
+    interactions: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Report pre-fix cold-start sessions whose resolved offer card was never persisted."""
+    from collections import Counter  # noqa: PLC0415
+
+    from clio_agent.gact import unattended  # noqa: PLC0415
+
+    setup_rows = [row for row in interactions if str(row.get("kind") or "") == "connector_setup"]
+    recorded_invocations: set[str] = set()
+    unlinked_by_target: Counter[str] = Counter()
+    for row in setup_rows:
+        source = row.get("source")
+        inv_id = str(source.get("invocation_id") or "").strip() if isinstance(source, dict) else ""
+        if inv_id:
+            recorded_invocations.add(inv_id)
+            continue
+        payload = row.get("payload")
+        if isinstance(payload, dict):
+            target = str(payload.get("plugin_id") or payload.get("connector_id") or "").strip()
+            if target:
+                unlinked_by_target[target] += 1
+
+    shown_calls: list[tuple[str, str]] = []
+    is_unattended: bool | None = None
+    for row in tools:
+        if str(row.get("tool") or "") != "offer_plugin":
+            continue
+        result = _offer_result_mapping(row.get("output"))
+        if result is None:
+            continue
+        outcome = str(result.get("outcome") or "")
+        refusal = str(result.get("refusal") or "")
+        error = str(result.get("error") or "")
+        plugin_id = str(result.get("plugin") or result.get("connector") or "").strip()
+        card_shown = (
+            outcome == "plugin_offer_shown"
+            or refusal in {"plugin_offer_declined", "connector_offer_declined"}
+            or (refusal == "connector_values_declined" and "reason" in result)
+            or error in {"plugin_offer_cancelled", "connector_offer_cancelled"}
+        )
+        added_now = (
+            result.get("already_here") is False
+            or result.get("already_on") is False
+            or result.get("already") is False
+        )
+        needs_set = isinstance(result.get("needs_set"), list) and bool(result.get("needs_set"))
+        if (
+            not card_shown
+            and (added_now or needs_set)
+            and plugin_id
+            and not result.get("trusted_now")
+        ):
+            if is_unattended is None:
+                is_unattended = unattended.is_unattended(app, sid)
+            card_shown = not is_unattended
+        if not card_shown:
+            continue
+        call_id = str(row.get("call_id") or "").strip()
+        shown_calls.append((call_id, plugin_id))
+
+    # Match invocation-linked rows strictly by call_id so a retained offer for
+    # one invocation can never mask missing history for a distinct invocation
+    # of the same plugin. Unlinked legacy rows (empty invocation_id) account
+    # for at most one remaining unmatched invocation per plugin/connector.
+    unmatched = [
+        (call_id, plugin_id)
+        for call_id, plugin_id in shown_calls
+        if not (call_id and call_id in recorded_invocations)
+    ]
+
+    issues: list[dict[str, Any]] = []
+    for call_id, plugin_id in unmatched:
+        if plugin_id and unlinked_by_target[plugin_id] > 0:
+            unlinked_by_target[plugin_id] -= 1
+            continue
+        issues.append(
+            {
+                "reason": "connector_setup_history_unavailable",
+                "call_id": call_id,
+                "plugin_id": plugin_id,
+                "detail": (
+                    "An interactive plugin offer card was shown in this session before resolved "
+                    "offer history was durably persisted; the original resolved interaction "
+                    "record is unavailable on cold start."
+                ),
+            }
+        )
+    return issues
+
+
+def _session_transcript(
+    app: FastAPI, sid: str, excluded: ExcludedFollowUps | None = None
+) -> tuple[dict[str, Any], ActiveBranchScope]:
     from clio_agent.gact.routes.interactions import recorded_session_interactions
+    from clio_agent.gact.session_export_review import active_visuals
 
     session = app.state.sessions.get(sid)
     if session is None:
@@ -174,8 +292,45 @@ def _session_transcript(app: FastAPI, sid: str) -> dict[str, Any]:
                 "detail": str(exc),
             }
         )
-    messages = [m.model_dump(mode="json", exclude_none=True) for m in message_rows]
-    events, source = _events(app, sid)
+    messages = [
+        m.model_dump(mode="json", exclude_none=True)
+        for m in message_rows
+        if not excluded or m.turn_id not in excluded.turn_ids
+    ]
+    raw_events, source = _events(app, sid)
+    from clio_agent.gact.session_export_active import (  # noqa: PLC0415
+        _event_permission_id,
+        export_artifact_registry,
+        filter_session_artifact_metadata,
+        filter_session_interactions,
+        resolve_active_branch,
+        strip_export_session_metadata,
+    )
+
+    scope = resolve_active_branch(
+        app,
+        sid,
+        session=session,
+        messages=messages,
+        raw_events=raw_events,
+        excluded=excluded,
+        for_export=True,
+    )
+    messages, scope = active_visuals(app, scope, messages)
+    raw_interactions = recorded_session_interactions(app, sid)
+    interactions, interaction_issues, excluded_interaction_ids = filter_session_interactions(
+        scope, raw_interactions
+    )
+    events = list(scope.active_events)
+    if excluded_interaction_ids:
+        events = [
+            ev
+            for ev in events
+            if not (
+                str(ev.get("event_type") or "") in ("permission.requested", "permission.resolved")
+                and _event_permission_id(ev) in excluded_interaction_ids
+            )
+        ]
     tools = _tool_records(messages, events)
     skills = recorded_skills(events, tools)
     issues = message_issues + [
@@ -188,37 +343,96 @@ def _session_transcript(app: FastAPI, sid: str) -> dict[str, Any]:
         for row in skills
         if "content" not in row
     )
+    issues.extend(scope.ambiguous_issues)
+    issues.extend(interaction_issues)
+    issues.extend(_missing_offer_history_issues(app, sid, tools, interactions))
     if source == "unavailable" and messages:
         issues.append({"reason": "semantic_trace_unavailable"})
-    return {
-        "session": session.to_wire(),
-        "workspace": workspace.to_wire() if workspace else None,
-        "messages": messages,
-        "context_files": [dict(row) for row in app.state.context_files.get(sid, {}).values()],
-        "semantic_events": events,
-        "tool_records": tools,
-        "loaded_skills": skills,
-        "interactions": recorded_session_interactions(app, sid),
-        "recording": {"source": source, "issues": issues},
-    }
+    session_wire = session.to_wire()
+    binding = session_wire.get("metadata", {}).get("external_agent")
+    if isinstance(binding, dict) and "command_profile" in binding:
+        issues.append({"reason": "command_profile_not_portable"})
+    session_wire, _ = strip_export_session_metadata(session_wire)
+    if scope.has_discarded_history:
+        session_wire, _ = filter_session_artifact_metadata(
+            session_wire,
+            scope=scope,
+            registry=export_artifact_registry(app),
+        )
+    return (
+        {
+            "session": session_wire,
+            "workspace": workspace.to_wire() if workspace else None,
+            "messages": messages,
+            "context_files": [dict(row) for row in app.state.context_files.get(sid, {}).values()],
+            "semantic_events": events,
+            "tool_records": tools,
+            "loaded_skills": skills,
+            "interactions": interactions,
+            "recording": {"source": source, "issues": issues},
+        },
+        scope,
+    )
 
 
-def build_transcript(app: FastAPI, sid: str) -> dict[str, Any]:
-    """Export recorded messages, full events, tools and loaded skills, including children.
+def build_transcript_with_scopes(
+    app: FastAPI, sid: str
+) -> tuple[dict[str, Any], dict[str, ActiveBranchScope]]:
+    """Export recorded messages, full events, tools and skills plus each session's active scope."""
+    from clio_agent.gact.session_export_active import (  # noqa: PLC0415
+        is_descendant_active_for_parent,
+        is_peer_continuation,
+    )
 
-    The legacy top-level JSON shape remains importable. The archive extension is
-    versioned separately; no event or tool payload is capped for UI rendering.
-    """
-    root = _session_transcript(app, sid)
+    root, root_scope = _session_transcript(app, sid)
+    scopes: dict[str, ActiveBranchScope] = {sid: root_scope}
+    retained_rows: dict[str, dict[str, Any]] = {sid: root}
+    excluded_sessions: set[str] = set()
     walk, truncated = descendant_walk(app, sid)
     children: list[dict[str, Any]] = []
     for item in walk:
-        if app.state.sessions.get(item.session_id) is None:
+        if item.parent_session_id in excluded_sessions:
+            excluded_sessions.add(item.session_id)
+            continue
+        parent_scope = scopes.get(item.parent_session_id)
+        if parent_scope is not None and not is_descendant_active_for_parent(
+            app, item, parent_scope, retained_rows.get(item.parent_session_id)
+        ):
+            excluded_sessions.add(item.session_id)
+            continue
+        session = app.state.sessions.get(item.session_id)
+        if session is None:
             root["recording"]["issues"].append(
                 {"reason": "child_session_unavailable", "session_id": item.session_id}
             )
             continue
-        children.append({**_session_transcript(app, item.session_id), "relationship": asdict(item)})
+        if is_peer_continuation(session):
+            excluded_sessions.add(item.session_id)
+            continue
+        excluded = None
+        if item.task_id and parent_scope and parent_scope.has_discarded_history:
+            from clio_agent.gact.assignment_rewind import excluded_follow_ups
+
+            excluded = excluded_follow_ups(
+                app.state.task_history,
+                item.parent_session_id,
+                item.session_id,
+                parent_scope.discarded_turn_ids
+                | parent_scope.discarded_call_ids
+                | parent_scope.discarded_message_ids,
+            )
+        child, child_scope = _session_transcript(app, item.session_id, excluded)
+        scopes[item.session_id] = child_scope
+        retained_rows[item.session_id] = child
+        children.append({**child, "relationship": asdict(item)})
+    # A durable task edge can outlive its session. Keep the missing child's
+    # capture out of the review without changing the walk of its descendants.
+    scopes[sid] = replace(
+        root_scope,
+        excluded_descendants=frozenset(
+            item.session_id for item in walk if item.session_id not in scopes
+        ),
+    )
     if truncated:
         root["recording"]["issues"].append({"reason": "descendant_depth_limit"})
     from clio_agent.gact.routes.science_log import science_log_view  # noqa: PLC0415
@@ -234,4 +448,14 @@ def build_transcript(app: FastAPI, sid: str) -> dict[str, Any]:
     }
     if science_log.get("in_study"):
         payload["science_log"] = science_log
-    return payload
+    return payload, scopes
+
+
+def build_transcript(app: FastAPI, sid: str) -> dict[str, Any]:
+    """Export recorded messages, full events, tools and loaded skills, including children.
+
+    The legacy top-level JSON shape remains importable. The archive extension is
+    versioned separately; no event or tool payload is capped for UI rendering.
+    """
+    transcript, _ = build_transcript_with_scopes(app, sid)
+    return transcript

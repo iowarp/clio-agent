@@ -73,16 +73,21 @@ def project_committed_feedback(
 
 def pending_input_message_ids(history: "TaskHistory", session_id: str) -> set[str]:
     """Message ids of accepted person inputs not yet given to the model (nor withdrawn)."""
-    ids: set[str] = set()
+    return set(pending_input_messages(history, session_id).values())
+
+
+def pending_input_messages(history: "TaskHistory", session_id: str) -> dict[str, str]:
+    """Map pending mail keys to transcript ids, excluding unpromoted drafts."""
+    ids: dict[str, str] = {}
     for item in history.pending_mail(session_id):
         if item.kind not in {"human", "composer"} or item.delivery == "queued":
             continue
         if item.kind == "human":
-            ids.add(item.id)  # A direct message's mail item carries the message's id.
+            ids[item.id] = item.id
             continue
         content = history.read_content(item.content)
         if isinstance(content, dict) and content.get("message_id"):
-            ids.add(str(content["message_id"]))
+            ids[item.id] = str(content["message_id"])
     return ids
 
 
@@ -176,6 +181,13 @@ def _append_session_message(
     off the loop thread (the turn's minter / off-loop setup); only the in-memory ledger
     and the local message store are written here. Explicit, never inferred.
     """
+    append_confirmed_message(app, session_id, message, atoms_minted=atoms_minted)
+
+
+def append_confirmed_message(
+    app: "FastAPI", session_id: str, message: "Message", *, atoms_minted: bool = False
+) -> bool:
+    """Append through the ledger owner and distinguish a withdrawn transcript write."""
 
     from clio_agent.gact.a2ui_surface_index import tracking_write
     from clio_agent.gact.restart_interruptions import settle_restart_interruption
@@ -189,11 +201,12 @@ def _append_session_message(
     with tracking_write(app, session_id, message):
         recording = "recorded" if atoms_minted else record_message(arc, session_id, message)
         if recording == "withdrawn":
-            return
+            return False
         project_message(app, session_id, message, newly_recorded=recording == "recorded")
     from clio_agent.gact.storage.drafts import retain_message_sources
 
     retain_message_sources(app, message)
+    return True
 
 
 def restart_error_info(session_id: str, turn_id: str, *, resuming: bool = False) -> "ErrorInfo":
@@ -417,7 +430,7 @@ def _release_session_arc(app: "FastAPI", session_id: str) -> None:
     if release is None:
         return
     try:
-        release(session_id)
+        released = release(session_id)
     except Exception as exc:  # noqa: BLE001 - lifecycle cleanup must never fail a request
         trace.event(
             "SESSION-ARC",
@@ -425,6 +438,25 @@ def _release_session_arc(app: "FastAPI", session_id: str) -> None:
             session_id,
             exc,
         )
+        return
+    if isinstance(released, dict):
+        pending = int(released.get("inflight_pending", 0) or 0)
+        trace.event(
+            "SESSION-ARC",
+            "arc_released session=%s cache=%s index=%s segments=%s inflight_pending=%s",
+            session_id,
+            released.get("cache", 0),
+            released.get("index", 0),
+            released.get("segments", 0),
+            pending,
+        )
+        if pending > 0:
+            logger.warning(
+                "session_delete: release_session left inflight_pending=%d session=%s "
+                "reason=inflight_drain_timeout (#867)",
+                pending,
+                session_id,
+            )
 
 
 # ------------------------------------------------------------------------- #

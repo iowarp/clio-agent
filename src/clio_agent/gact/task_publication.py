@@ -273,7 +273,9 @@ def _publish_task_notice(
             notice = (
                 history.write_content(
                     current.owner.session_id,
-                    assignment_report(run, current.handle, session_id=recipient),
+                    # This immutable notice can predate a rewind. SessionMail scopes
+                    # failed calls to the active branch when it delivers the notice.
+                    assignment_report(run, current, session_id=recipient, app=None),
                 )
                 if isinstance(run, dict)
                 else content

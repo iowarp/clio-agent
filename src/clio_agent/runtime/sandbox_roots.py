@@ -175,6 +175,7 @@ def _platform_tool_cache_dirs() -> list[Path]:
     # create those homes, and clio-kit's own folders, so the first launch on a fresh machine
     # (or a fresh ``XDG_DATA_HOME``) can write them. Never create folders on a different
     # Windows drive than the active CLIO home (e.g. C: when CLIO runs from D:).
+    _create_granted_root(paths.kit_data_dir())
     home_drive = paths.user_data_dir().drive.lower() if sys.platform == "win32" else ""
     for owned in _launcher_homes():
         if not (home_drive and owned.drive and owned.drive.lower() != home_drive):
@@ -315,10 +316,14 @@ def effective_write_roots(
                 else FileAccessPolicy.from_env()
             )
         roots = list(policy.allowed_roots)
-    if profile == PROFILE_FLEET and scratch is not None:
+    if profile == PROFILE_FLEET:
         # The fleet is shared by every session of the workspace: one session's own scratch
-        # folder (TD56), which the advisory policy carries for that session, stays out.
-        roots = [root for root in roots if root != scratch]
+        # folder (TD56) and its run's own folders (``sandbox.write``), which the advisory
+        # policy carries for that session, stay out unless the workspace has them too.
+        from clio_agent.gact.run_sandbox import write_folders  # noqa: PLC0415
+
+        own = {scratch, *write_folders()} - set(granted_write_roots(workspace_root))
+        roots = [root for root in roots if root not in own]
 
     def _add(path: Path) -> None:
         resolved = path.expanduser()

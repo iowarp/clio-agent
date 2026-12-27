@@ -67,13 +67,17 @@ whether prior tool results are reused or recomputed.
 
 ### Retry With Different Model
 
-Users should be able to retry with a different model/provider when supported.
-The TUI must warn that this can require recomputation of provider-side KV cache,
-increase time to first token, increase cost/latency, and produce different
-reasoning/tool choices.
+`POST /v1/sessions/{sid}/messages/{message_id}/retry` with `execute: true`
+uses the requested model, otherwise the current session selection, otherwise
+the active default. The same provider, model and input checks apply as for a
+new message. A different model needs discovery evidence; an unsupported
+selection is refused rather than silently retried on the default.
 
-This should not silently mutate the original turn. It should create a new
-attempt with a clear attempt id and model/provider provenance.
+An accepted explicit selection becomes the session's model, not the global
+default. Recording an attempt (`execute: false`) or refusing execution does
+not change either selection. The original turn stays intact. The attempt
+records `metadata.effective_model` and warns that switching may recompute
+provider caches, increase latency or cost, and change reasoning or tool use.
 
 ## Backend Work In CLIO
 

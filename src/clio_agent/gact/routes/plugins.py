@@ -63,7 +63,7 @@ def _error(status: int, code: str, message: str, **details: Any) -> HTTPExceptio
 
 def _translate(exc: Exception) -> HTTPException:
     if isinstance(exc, StoreError):
-        if exc.code in {"user_agent_exists", "user_agent_cycle"}:
+        if exc.code in {"user_agent_exists", "user_agent_cycle", "marketplace_protected"}:
             return _error(409, exc.code, str(exc))
         status = (
             404 if exc.code.endswith("not_installed") or exc.code.endswith("not_found") else 422
@@ -112,7 +112,11 @@ async def _call(fn: Any, *args: Any, **kwargs: Any) -> Any:
 
 def plugin_row(record: PluginRecord, *, trusted: bool, pending: bool = False) -> dict[str, Any]:
     """A plugin or pack as the + menu lists it."""
+    from clio_agent.gact.external_agents.availability import (  # noqa: PLC0415
+        plugin_unavailable_dict,
+    )
 
+    unavailable = plugin_unavailable_dict(record, trusted=trusted)
     return {
         "id": record.id,
         "title": str(record.host.get("title") or ""),
@@ -133,6 +137,9 @@ def plugin_row(record: PluginRecord, *, trusted: bool, pending: bool = False) ->
         "commands": [row.id for row in record.commands],
         "catalogs": [row.id for row in record.catalogs],
         "fragments": [row.id for row in record.fragments],
+        "platforms": list(record.platforms),
+        "external_agent": dict(record.external_agent) if record.external_agent else None,
+        "unavailable": unavailable,
         "trusted": trusted,
         "pending_trust": pending,
         "diagnostics": [row.to_dict() for row in record.diagnostics],
@@ -191,8 +198,10 @@ def register_plugin_routes(app: FastAPI, deps: "GactDeps") -> None:
 
     register_extension_routes(app)
 
-    def installed_changed() -> None:
+    async def installed_changed() -> None:
         plugin_authoring.installed_changed(app)
+        if manager := getattr(app.state, "external_agents", None):
+            await manager.retire_changed_plugins()
 
     # ----------------------------------------------------------- plugins
     @app.get("/v1/plugins")
@@ -270,10 +279,10 @@ def register_plugin_routes(app: FastAPI, deps: "GactDeps") -> None:
         from clio_agent.plugins.sources import github_token_context  # noqa: PLC0415
 
         service = plugin_service(app)
-        token = optional_github_vault_token(app)
 
         def check_updates() -> dict[str, Any]:
             service.ready()
+            token = optional_github_vault_token(app)
             with github_token_context(token):
                 return check_all_updates(service.store, name=name)
 
@@ -308,7 +317,7 @@ def register_plugin_routes(app: FastAPI, deps: "GactDeps") -> None:
         failed = service.ready_error is not None
         await _call(service.retry_ready)
         if failed and service.ready_error is None:
-            installed_changed()
+            await installed_changed()
         return {
             "ready": service.ready_error is None,
             "default_marketplace_error": service.ready_error,
@@ -324,10 +333,10 @@ def register_plugin_routes(app: FastAPI, deps: "GactDeps") -> None:
         if not source:
             raise _error(422, "invalid_request", "source is required")
         service = plugin_service(app)
-        await _call(service.ready)
-        token = optional_github_vault_token(app)
 
         def _do_install() -> dict[str, Any]:
+            service.ready()
+            token = optional_github_vault_token(app)
             with github_token_context(token):
                 return service.store.install(
                     source,
@@ -337,14 +346,14 @@ def register_plugin_routes(app: FastAPI, deps: "GactDeps") -> None:
                 )
 
         summary = await _call(_do_install)
-        installed_changed()
+        await installed_changed()
         summary.pop("federated_pins", None)
         return summary
 
     @app.post("/v1/plugins/marketplaces/{name}/trust")
     async def trust_marketplace(name: str) -> dict[str, Any]:
         summary = await _call(plugin_service(app).store.trust, name)
-        installed_changed()
+        await installed_changed()
         return summary
 
     @app.get("/v1/plugins/{name}/review")
@@ -362,15 +371,17 @@ def register_plugin_routes(app: FastAPI, deps: "GactDeps") -> None:
         from clio_agent.gact.github_vault import optional_github_vault_token  # noqa: PLC0415
         from clio_agent.plugins.sources import github_token_context  # noqa: PLC0415
 
-        token = optional_github_vault_token(app)
+        service = plugin_service(app)
 
         def _do_update() -> dict[str, Any]:
+            service.ready()
+            token = optional_github_vault_token(app)
             with github_token_context(token):
-                return plugin_service(app).store.update(name)
+                return service.store.update(name)
 
         summary = await _call(_do_update)
-        if summary.get("updated", True):
-            installed_changed()
+        if summary.get("updated", True) or summary.get("restored"):
+            await installed_changed()
         summary.pop("federated_pins", None)
         return summary
 
@@ -385,9 +396,14 @@ def register_plugin_routes(app: FastAPI, deps: "GactDeps") -> None:
         )
         try:
             removed = await _call(plugin_service(app).store.uninstall, name)
-        finally:
-            # The state changed even when a downloaded folder could not be deleted.
-            installed_changed()
+        except HTTPException as exc:
+            detail = exc.detail if isinstance(exc.detail, Mapping) else {}
+            err = detail.get("error") if isinstance(detail, Mapping) else {}
+            if isinstance(err, Mapping) and err.get("error") == "marketplace_files_not_removed":
+                # The state changed even when a downloaded folder could not be deleted.
+                await installed_changed()
+            raise
+        await installed_changed()
         return {"uninstalled": name, "removed": removed}
 
     @app.post("/v1/plugins/check")
@@ -482,6 +498,34 @@ def register_plugin_routes(app: FastAPI, deps: "GactDeps") -> None:
         )
         return entry.to_dict()
 
+    @app.put("/v1/agents/script")
+    async def save_script_agent(request: Request) -> dict[str, Any]:
+        """Store the agent a script defined (its ``Agent.spec()``) as ``script/<id>``.
+
+        The answer is the agent's row, with ``left_out``: the plugins that go because they
+        require one the class drops."""
+
+        from clio_agent.plugins.script_agents import save_script_agent  # noqa: PLC0415
+
+        body = await json_body(request, route="PUT /v1/agents/script")
+        entry, left_out = await _call(save_script_agent, plugin_service(app), body)
+        return {**entry.to_dict(), "left_out": left_out}
+
+    @app.delete("/v1/agents/script/{agent_id}")
+    async def delete_script_agent(agent_id: str) -> dict[str, Any]:
+        from clio_agent.plugins.script_agents import delete_script_agent  # noqa: PLC0415
+
+        deps.guard_direct_destructive_action(
+            app,
+            tool_name="gact.agent.script.delete",
+            args={"agent_id": agent_id},
+            summary=f"delete script agent {agent_id}",
+            reason="user_requested_script_agent_delete",
+        )
+        if not await _call(delete_script_agent, plugin_service(app).store, agent_id):
+            raise _error(404, "script_agent_not_found", f"no script agent {agent_id!r}")
+        return {"deleted": f"script/{agent_id}"}
+
     @app.delete("/v1/agents/user/{agent_id}")
     async def delete_user_agent(agent_id: str) -> dict[str, Any]:
         deps.guard_direct_destructive_action(
@@ -508,7 +552,7 @@ def register_plugin_routes(app: FastAPI, deps: "GactDeps") -> None:
         metadata = sess.metadata if isinstance(sess.metadata, Mapping) else {}
         view = resolution_view(resolution)
         # The tools this session runs with: memory policy withholds some, each with a reason.
-        withheld = session_withheld_tools(app, sid, view["tool_names"])
+        withheld = await _call(session_withheld_tools, app, sid, view["tool_names"])
         view["tool_names"] = [name for name in view["tool_names"] if name not in withheld]
         delegated = session_is_delegated(app, sid)
         text = final_prompt_text(
@@ -534,7 +578,8 @@ def register_plugin_routes(app: FastAPI, deps: "GactDeps") -> None:
         }
         if exact:
             # What the model was last sent in this session, as the provider saw it.
-            body["exact"] = sent_prompt.exact_view(
+            body["exact"] = await _call(
+                sent_prompt.exact_view,
                 sid,
                 tool_plugins={row["name"]: row.get("plugin", "") for row in resolution.tools},
                 server_plugins={
@@ -594,9 +639,11 @@ def register_plugin_routes(app: FastAPI, deps: "GactDeps") -> None:
         # The new agent may bring plugin servers: prepare them before its next turn.
         session_warmup.start_session_warmup(app, sid, trigger="agent_changed")
         # An open plugin tab watches its server as mounted now (a re-add is a new process).
+        from clio_agent.gact import offer_detached  # noqa: PLC0415
         from clio_agent.gact.plugin_tabs import session_agent_changed  # noqa: PLC0415
 
         session_agent_changed(app, sid)
+        await _call(offer_detached.restore_pending_safely, app, sid, publish_pruned=True)
         sess = app.state.sessions.get(sid)
         current_mode = session_conversation_mode(app, sid)
         if sess is not None and current_mode != prior_mode:

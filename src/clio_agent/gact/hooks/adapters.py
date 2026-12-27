@@ -341,11 +341,13 @@ def default_adapters() -> dict[str, HookAdapter]:
 
     from clio_agent.gact.hooks.claude_code_hooks import ClaudeCodeHookAdapter  # noqa: PLC0415
     from clio_agent.gact.hooks.plugin_hooks import PythonHookAdapter  # noqa: PLC0415
+    from clio_agent.gact.hooks.script_hooks import ScriptHookAdapter  # noqa: PLC0415
 
     return {
         "command": SubprocessAdapter(),
         "claude-code": ClaudeCodeHookAdapter(),
         "python": PythonHookAdapter(),
+        "script": ScriptHookAdapter(),
         "http": _NotImplementedAdapter("http"),
         "prompt": _NotImplementedAdapter("prompt"),
     }

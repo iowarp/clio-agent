@@ -141,13 +141,17 @@ def model_context_segments(
 ) -> list[Any]:
     """Resolve confirmed input references identically for model reads and compaction.
 
+    Saved task hints follow the reading session's workspace without rewriting the record.
     With ``skill_text`` (the skill id to what a whole-skill read returns now, "" if
     unknown), each whole-skill ``load_skill`` result shows that text."""
     from types import SimpleNamespace
 
     from clio_agent.arc.task_types import CoreReference
+    from clio_agent.gact import context
     from clio_agent.gact.agents.clio_react_record import ContextReadError
+    from clio_agent.gact.task_result_spill import current_task_links
 
+    app = context.active_app()
     acknowledged = (
         history.acknowledged_notifications(session) if history is not None else frozenset()
     )
@@ -201,6 +205,24 @@ def model_context_segments(
                         "is_error": True,
                         "text": "Result recording is retained, but recipient input commitment or authorization is pending.",
                     },
+                )
+            )
+        elif (
+            segment.kind == "observation"
+            and app is not None
+            and not segment.content.get("is_error")
+            and isinstance(value := segment.content.get("text"), dict)
+            and (
+                segment.content.get("task_read_handles")
+                or value.get("result_kind") == "shared_evidence"
+            )
+            and (projected := current_task_links(app, session, value)) is not value
+        ):
+            result.append(
+                SimpleNamespace(
+                    id=segment.id,
+                    kind="observation",
+                    content={**segment.content, "text": projected},
                 )
             )
         elif (

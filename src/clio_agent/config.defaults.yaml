@@ -562,6 +562,12 @@ fleet.usage_poll_seconds: 300
 # unset, the fast model runs.
 # goal.judge_model:  # default unset; resolved in code
 
+# CLIO_PEERS  (mapping)  <- src/clio_agent/gact/external_agents/availability.py
+# Operator-only A2A bindings by peer ID. Set card to the Agent Card URL and
+# optional auth.bearer_env to a CLIO_PEER_ variable name, never to the
+# credential itself.
+# peers:  # computed at runtime: {}
+
 # CLIO_DEFAULT_MARKETPLACE  (str)  <- src/clio_agent/plugins/service.py
 # Source of the shipped default marketplace (a folder or git URL); unset
 # uses the bundled marketplace, else the pinned default URL. Point it at a
@@ -1610,8 +1616,8 @@ code.start_timeout_s: 60.0
 fs.count_bytes: 67108864
 
 # CLIO_FS_READ_LINE_CHARS  (int)  <- src/clio_agent/tools/fs_read.py
-# Characters of one line fs_read_file returns; a longer line is cut with a
-# marker giving its full length.
+# Most characters returned per line by fs_read_file. Resume longer lines
+# with the offset and char_offset in the header.
 fs.read_line_chars: 2000
 
 # CLIO_FS_READ_LINES  (int)  <- src/clio_agent/tools/fs_read.py
@@ -2406,6 +2412,12 @@ spotter.watcher_agent: "clio/spotter-ai"
 
 # CLIO_HUB_ENABLED  (bool)  <- src/clio_agent/hub/routes.py
 hub.enabled: false
+
+# CLIO_MODELS_ALLOWED_PROVIDERS  (list)  <- src/clio_agent/policy/model_providers.py
+# models.allowed_providers:  # default unset; resolved in code
+
+# CLIO_MODELS_REQUIRE_APPROVED_PROVIDERS  (bool)  <- src/clio_agent/policy/model_providers.py
+models.require_approved_providers: false
 
 # CLIO_SECRETS_ALLOW_ENV_CREDENTIAL_SEEDING  (bool)  <- src/clio_agent/policy/loader.py
 secrets.allow_env_credential_seeding: true

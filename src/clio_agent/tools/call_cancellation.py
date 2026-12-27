@@ -15,6 +15,8 @@ import asyncio
 import concurrent.futures
 import threading
 import time
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from typing import Any
 
 from clio_agent.errors import CancellationError, ClioError
@@ -23,6 +25,22 @@ _POLL_S = 0.05
 #: How long a stopped call lets its own work close (client, spawned server) before it
 #: returns anyway.
 _SETTLE_S = 3.0
+_wait_owner = threading.local()
+
+
+@contextmanager
+def shared_preparation(shutting_down: Callable[[], bool]) -> Iterator[None]:
+    """Only service shutdown stops a fleet worker's synchronous waits.
+
+    Keep this on the worker thread, not in the context copied to the executor loop
+    and its longer-lived connections.
+    """
+    previous = getattr(_wait_owner, "shutting_down", None)
+    _wait_owner.shutting_down = shutting_down
+    try:
+        yield
+    finally:
+        _wait_owner.shutting_down = previous
 
 
 def call_cancelled() -> bool:
@@ -35,6 +53,9 @@ def call_cancelled() -> bool:
     from clio_agent.runtime.cancellation import cancellation_requested  # noqa: PLC0415
     from clio_agent.tools.execution import resolved_tool_runtime  # noqa: PLC0415 - cycle
 
+    shutting_down = getattr(_wait_owner, "shutting_down", None)
+    if shutting_down is not None:
+        return shutting_down()
     try:
         if cancellation_requested():
             return True
@@ -56,7 +77,10 @@ def cancelled_error(stage: str, *, left_behind: bool = False) -> CancellationErr
     details: dict[str, Any] = {"stage": stage, "execution_cancellation": "cooperative"}
     if left_behind:
         details["left_behind"] = True
-    if cancellation_cause() == SERVER_SHUTDOWN:
+    if (
+        getattr(_wait_owner, "shutting_down", None) is not None
+        or cancellation_cause() == SERVER_SHUTDOWN
+    ):
         details["cause"] = SERVER_SHUTDOWN
         return CancellationError(
             "tool call stopped because the agent service is shutting down", details=details
@@ -136,6 +160,7 @@ async def until_cancelled(awaitable: Any, *, stage: str) -> Any:
 __all__ = [
     "call_cancelled",
     "cancelled_error",
+    "shared_preparation",
     "until_cancelled",
     "wait_event",
     "wait_future",

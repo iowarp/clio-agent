@@ -144,17 +144,19 @@ def read_file(
             description="Explain why this file is needed when requesting access outside permitted folders."
         ),
     ] = "",
+    char_offset: Annotated[
+        int, Field(ge=0, description="Unicode characters to skip on the first requested line only.")
+    ] = 0,
 ) -> ToolResult:
     """Read a text file's lines, each prefixed with its line number.
 
-    Returns whole lines from ``offset`` until ``limit`` or the room one result has in your
-    context window, after a header with the range and the file's line count; when lines
-    remain, the header ends with the offset to continue from. Read the ranges you need rather than whole large
-    files. Binary files are refused with the tool that can read them. Only files inside
-    the allowed roots are readable.
+    Reads from ``offset`` up to ``limit`` lines within the result budget. Follow the
+    header's continuation: use both ``offset`` and ``char_offset`` to resume a long
+    line, or just ``offset`` for a new line. Binary files are refused with the tool
+    that can read them. Only files inside the allowed roots are readable.
     """
 
-    return read_text_range(path, offset, limit)
+    return read_text_range(path, offset, limit, char_offset)
 
 
 @fs_server.tool(annotations={**_FILE_WRITE_ANNOTATIONS, "title": "Write file"})

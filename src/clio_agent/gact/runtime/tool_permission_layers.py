@@ -5,8 +5,8 @@ Order, highest first:
 1. **deny from any layer**: a person's rule or the tool's default permission;
 2. **the person's rules** (``/v1/policies``: the tools page, "allow for this
    session/workspace" answers, rules saved by hand);
-3. **the tool's default permission**: the deployment's ``tools.permissions``, else the
-   plugin's declaration (:mod:`clio_agent.gact.agents.tool_settings`);
+3. **the tool's default permission**: the session's own ``tools.permissions``
+   (:mod:`clio_agent.gact.session_settings`), the deployment's, else the plugin's declaration (:mod:`clio_agent.gact.agents.tool_settings`);
 4. **the approval mode** (``default_decision`` in :mod:`clio_agent.gact.permission_gate`)
    and the script grant of a ``run_code`` call.
 
@@ -103,13 +103,9 @@ def person_rule(app: Any, session: Any | None, session_id: str, name: str, path:
 def tool_default(app: Any, session_id: str, name: str) -> str:
     """``name``'s default permission for this session (``""`` when none)."""
     from clio_agent.gact.agents.tool_settings import declared_permission  # noqa: PLC0415
-    from clio_agent.tools.tool_settings import configured_permissions  # noqa: PLC0415
 
-    configured = configured_permissions().get(name)
-    if configured:
-        return configured
     resolution = _pinned(app, session_id)
-    return declared_permission(name, resolution).value if resolution is not None else ""
+    return declared_permission(name, resolution, session_id=session_id, app=app).value
 
 
 def _pinned(app: Any, session_id: str) -> Any | None:
@@ -190,7 +186,13 @@ def native_gate(tool: Any, name: str, args: Mapping[str, Any]) -> Iterator[str]:
         acts_outside,
         callable_title,
     )
+    from clio_agent.gact.run_network import refused_tool  # noqa: PLC0415
 
+    # A built-in that connects from the server: its host is decided before the call.
+    if message := refused_tool(app, sid, name, args):
+        _refused(name, args, message, "deny")
+        yield message
+        return
     context = {"kind": "native", "summary": callable_title(tool) or f"Use {name}"}
     refused: str | None
     if acts_outside(tool):

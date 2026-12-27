@@ -15,7 +15,7 @@ history) or in the transcript of a session the author delegated to; otherwise th
 entry is rejected (``lineage_call_unknown``, ``lineage_call_outside_branch``). A
 measurement may name a field of a cited call's structured result instead of a value,
 and the log copies the value (``measurement_field_unknown`` when the result has no
-such field).
+such field or its saved bytes no longer match the recorded digest).
 
 An observation that resolves a check names the verdict the same way
 (``outcome: {call, field}``): the log reads the value at that field of the cited call's
@@ -27,19 +27,28 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
+import stat
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 from clio_agent.gact.science_log.entries import EntryRejected
+from clio_agent.gact.session_tool_output import task_result_path
+from clio_agent.gact.task_result_spill import TASK_RESULT_SAVED_REASON
 from clio_agent.gact.tool_execution_projection import (
     resolve_call_structured_result,
     unwrap_call_tool_result,
 )
+from clio_agent.platform_paths import win_extended_path
+from clio_agent.tools.servers.shell_spill_store import SPILL_DIRNAME
 from clio_agent.tools.task_envelope import settled_tool_result
 
 CALL_PREFIX = "call:"
 _MAX_FILE_BYTES = 32 * 1024 * 1024
+_TASK_FILE = re.compile(
+    r"(?:r-([0-9a-f]{16})(?:-v[1-9][0-9]*)?|task-result-.*-([0-9a-f]{12}))\.(?:json|txt)"
+)
 _UNLOADED = object()
 
 
@@ -217,12 +226,57 @@ def _read_text_file(path: Path) -> str | None:
         return None
 
 
-def _read_json_file(path: Path) -> Any:
-    text = _read_text_file(path)
-    if text is None:
+def _saved_result(
+    app: Any, session_id: str, current: Mapping[str, Any], call_ref: str, *, implicit: bool = False
+) -> Any:
+    """Read the recorded spill once; a later task read may point to a different copy."""
+    saved = current.get("result_file")
+    reason = saved.get("reason") if isinstance(saved, Mapping) else None
+    if reason is not None and reason != TASK_RESULT_SAVED_REASON:
         return _UNLOADED
+    name = saved.get("path") if isinstance(saved, Mapping) else None
+    legacy = current.get("result_path")
+    if reason is None and (implicit or "result" not in current) and isinstance(legacy, str):
+        name = legacy
+    if not isinstance(name, str) or not name:
+        return _UNLOADED
+    path = Path(win_extended_path(name))
+    match = _TASK_FILE.fullmatch(path.name)
+    if not match and reason == TASK_RESULT_SAVED_REASON:
+        raise FieldLookupError(f"{call_ref} has no verifiable saved task result digest")
     try:
-        return json.loads(text)
+        if match and match[1] and Path(name).parent.parent.name == SPILL_DIRNAME:
+            owned = task_result_path(app, Path(name), session_id=session_id)
+            if owned is None:
+                raise FieldLookupError(f"The saved result for {call_ref} is outside its session")
+            path = owned
+        info = path.stat()
+        size = info.st_size
+        if not stat.S_ISREG(info.st_mode) or size > _MAX_FILE_BYTES:
+            raise FieldLookupError(
+                f"The saved result for {call_ref} is not a file within the size limit"
+            )
+        with path.open("rb") as stream:
+            data = stream.read(size + 1)
+        if len(data) != size:
+            raise FieldLookupError(f"The saved result for {call_ref} changed while being read")
+    except OSError as exc:
+        raise FieldLookupError(f"The saved result for {call_ref} could not be read") from exc
+    if match:
+        digest = match[1] or match[2]
+        recorded_size = saved.get("bytes") if isinstance(saved, Mapping) else None
+        if recorded_size is not None and recorded_size != size:
+            # Older Windows writers hashed UTF-8 before text mode expanded LF to CRLF.
+            original = data.replace(b"\r\n", b"\n")
+            if len(original) == recorded_size and original.replace(b"\n", b"\r\n") == data:
+                data = original
+        matches_size = recorded_size is None or len(data) == recorded_size
+        if not matches_size or not hashlib.sha256(data).hexdigest().startswith(digest):
+            raise FieldLookupError(
+                f"The saved task result for {call_ref} no longer matches its recorded size or digest"
+            )
+    try:
+        return json.loads(data.decode("utf-8"))
     except ValueError:
         return _UNLOADED
 
@@ -248,7 +302,9 @@ def _missing_field_error(
     )
 
 
-def _peel_mapping_envelope(current: Mapping[str, Any]) -> Any:
+def _peel_mapping_envelope(
+    app: Any, session_id: str, current: Mapping[str, Any], call_ref: str
+) -> Any:
     """Step once inside a settled CLIO/MCP task envelope when looking for an inner field."""
 
     reply = settled_tool_result({"structuredContent": current})
@@ -268,52 +324,33 @@ def _peel_mapping_envelope(current: Mapping[str, Any]) -> Any:
     if str(current.get("handle") or "").startswith("task_") and current.get("pending") is False:
         if isinstance(current.get("result"), Mapping):
             return current["result"]
-        saved_path: str | None = None
-        if isinstance(current.get("result_path"), str):
-            saved_path = current["result_path"]
-        elif isinstance(current.get("result_file"), Mapping) and isinstance(
-            current["result_file"].get("path"), str
-        ):
-            saved_path = current["result_file"]["path"]
-        if saved_path:
-            loaded = _read_json_file(Path(saved_path))
-            if loaded is not _UNLOADED:
-                return loaded
+        return _saved_result(app, session_id, current, call_ref, implicit=True)
     return _UNLOADED
 
 
-def _field(value: Any, path: str, *, call_ref: str = "") -> Any:
+def _field(app: Any, call: Mapping[str, Any], path: str, *, call_ref: str) -> Any:
     """``a.b.0.c`` (or a JSON pointer ``/a/b/0/c``) inside a parsed result."""
 
     # ``a.b.0.c``, ``/a/b/0/c`` and ``a.b[0].c`` all name the same field.
     keys = [k for k in path.replace("[", ".").replace("]", "").replace("/", ".").split(".") if k]
     if not keys:
         raise FieldLookupError("field path is empty")
-    current = value
+    current = _payload(call, call_ref=call_ref)
+    session_id = call["session"]
     walked: list[str] = []
     for idx, key in enumerate(keys):
         has_more = idx + 1 < len(keys)
         if isinstance(current, Mapping):
-            if key == "result":
-                saved_path: str | None = None
-                if "result" not in current and isinstance(current.get("result_path"), str):
-                    saved_path = current["result_path"]
-                elif (
-                    current.get("result") is None
-                    and isinstance(current.get("result_file"), Mapping)
-                    and isinstance(current["result_file"].get("path"), str)
-                ):
-                    saved_path = current["result_file"]["path"]
-                if saved_path:
-                    loaded = _read_json_file(Path(saved_path))
-                    if loaded is not _UNLOADED:
-                        current = loaded
-                        walked.append(key)
-                        continue
+            if key == "result" and current.get("result") is None:
+                loaded = _saved_result(app, session_id, current, call_ref)
+                if loaded is not _UNLOADED:
+                    current = loaded
+                    walked.append(key)
+                    continue
             for _ in range(5):
                 if not isinstance(current, Mapping) or key in current:
                     break
-                peeled = _peel_mapping_envelope(current)
+                peeled = _peel_mapping_envelope(app, session_id, current, call_ref)
                 if peeled is _UNLOADED:
                     break
                 current = peeled
@@ -420,7 +457,7 @@ def outcome_value(value: Any, field: str) -> str | None:
 
 
 def _outcome(
-    fields: dict[str, Any], author: str, calls: dict[str, dict[str, Any]]
+    app: Any, fields: dict[str, Any], author: str, calls: dict[str, dict[str, Any]]
 ) -> dict[str, Any] | None:
     """The observation's outcome with its value copied from the cited call's result."""
 
@@ -436,7 +473,7 @@ def _outcome(
             "in from_calls",
         )
     try:
-        raw = _field(_payload(call, call_ref=named["call"]), named["field"], call_ref=named["call"])
+        raw = _field(app, call, named["field"], call_ref=named["call"])
     except FieldLookupError as exc:
         raise EntryRejected("measurement_field_unknown", exc.reason) from exc
     except (KeyError, ValueError) as exc:
@@ -506,8 +543,7 @@ def observation_sources(app: Any, author: str, fields: dict[str, Any]) -> dict[s
                     f"measurement {row['metric']!r} names a call the observation does not cite",
                 )
             try:
-                parsed = _payload(call, call_ref=source["call"])
-                row = {**row, "value": _field(parsed, source["field"], call_ref=source["call"])}
+                row = {**row, "value": _field(app, call, source["field"], call_ref=source["call"])}
             except FieldLookupError as exc:
                 raise EntryRejected("measurement_field_unknown", exc.reason) from exc
             except (KeyError, ValueError) as exc:
@@ -529,7 +565,7 @@ def observation_sources(app: Any, author: str, fields: dict[str, Any]) -> dict[s
         for call_id in calls
         for artifact in _artifacts(app, call_id)
     ]
-    outcome = _outcome(fields, author, calls)
+    outcome = _outcome(app, fields, author, calls)
     return {
         **fields,
         "measurements": measurements,

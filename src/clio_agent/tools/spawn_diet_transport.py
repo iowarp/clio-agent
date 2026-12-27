@@ -65,16 +65,23 @@ class RootedStdioTransport(StdioTransport):
         self._clio_prepared_replacement = fresh
         self._clio_prepare_before_spawn = None
 
-    async def connect(self, **kwargs: Any) -> Any:
-        """Spawn (or reuse) the server, in its working directory made again if it went."""
+    async def prepare_for_spawn(self) -> None:
+        """Finish a deferred build before the caller locks the launcher cache for startup."""
 
         spawning = self._connect_task is None or self._connect_task.done()
         if spawning and self._clio_prepare_before_spawn is not None:
             import asyncio  # noqa: PLC0415
 
-            fresh = await asyncio.to_thread(self._clio_prepare_before_spawn)
-            if fresh is not None:
+            prepare = self._clio_prepare_before_spawn
+            fresh = await asyncio.to_thread(prepare)
+            if fresh is not None and self._clio_prepare_before_spawn is prepare:
                 self._apply_prepared_transport(fresh)
+
+    async def connect(self, **kwargs: Any) -> Any:
+        """Spawn (or reuse) the server, in its working directory made again if it went."""
+
+        await self.prepare_for_spawn()
+        spawning = self._connect_task is None or self._connect_task.done()
         if self.cwd and spawning:
             from clio_agent.tools.mount_failures import recreate_root  # noqa: PLC0415
 
@@ -89,7 +96,14 @@ class RootedStdioTransport(StdioTransport):
         try:
             session = await super().connect(**kwargs)
         except BaseException:
-            pipe.drain(timeout=0.5)
+            # If the subprocess is still running (e.g. cancelled mid-handshake),
+            # draining here would block the event loop while the child holds the
+            # pipe open; disconnect() drains it off-loop after the child exits.
+            if self._connect_task is None or self._connect_task.done():
+                self._clio_stderr_pipe = None
+                import asyncio  # noqa: PLC0415
+
+                await asyncio.to_thread(pipe.drain, timeout=0.5)
             raise
         finally:
             self.log_file = pipe.path
@@ -112,7 +126,9 @@ class RootedStdioTransport(StdioTransport):
             await super().disconnect()
         finally:
             if pipe is not None:
-                pipe.drain(timeout=0.5)
+                import asyncio  # noqa: PLC0415
+
+                await asyncio.to_thread(pipe.drain, timeout=0.5)
 
 
 class DietStdioTransport(RootedStdioTransport):

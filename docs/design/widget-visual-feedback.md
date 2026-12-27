@@ -41,6 +41,12 @@ bindings retain ordinary human interaction and existing linked selections.
 Neither an export link nor a server-side `rendered=true` result establishes
 agent inspection of the browser frame. Only a delivered image does.
 
+When chart, table or map views reference distinct artifacts and no selection
+path links those artifacts, inspection includes a nonblocking `selection_notice`.
+Views of the same artifact link automatically. To link different artifacts by
+entity, bind `selection` to the same `/selection/<key>` path and set each
+view's `selectionField` to its own key column. Independent views are valid.
+
 Saved dashboards remain immutable artifact versions. Review uses a temporary
 preview against a named version; deliberate definition changes publish a new
 version through the existing report tool.
@@ -116,6 +122,8 @@ and it ends that viewer's lease, so a retry goes to a viewer that is still
 reporting. A claimed request keeps its viewer's lease until it is answered, as
 before. A missed event does not lose a request. A viewer that reconnects
 reports, and that report claims anything still waiting for it.
+Every `a2ui_viewer_unavailable` refusal includes a `hint` to continue with
+`inspect_a2ui_surface` for structural checks, not visual verification.
 No headless viewer is implemented; the intended view must be open. The renderer
 is the client's bundle, which the backend serves only in Web mode
 (`CLIO_WEB_DIR`), so `clio start`, `clio-agent serve` and source installs have

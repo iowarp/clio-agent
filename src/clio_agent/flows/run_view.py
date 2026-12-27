@@ -11,19 +11,33 @@ forks (``gact/agent_fork.py``) are read from task history and drawn beside it as
 
 from __future__ import annotations
 
+from collections import Counter
 from datetime import datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from clio_agent.flows.execution_view import execution_view
 from clio_agent.flows.result_view import normalize_result
 from clio_agent.flows.workflow_fold import STALL_STEP_TIMEOUT
 
+if TYPE_CHECKING:
+    from clio_agent.flows.turn_runs import TurnRuns
+    from clio_agent.gact.session_export_active import TaskRollbackFilter
+    from clio_agent.gact.task_access import TaskAccess
+
 #: Call statuses after which the call no longer waits on anything.
 _SETTLED = frozenset({"completed", "failed", "cancelled", "task_state_uncertain"})
 
+# FlowContext.call targets that dispatch through Conversations.spawn, all as Subagent tasks.
+_SPAWN_KINDS = ("agent", "subagent", "flow")
+
 
 def flow_run(
-    history: Any, handle: str, *, reconcile_children: bool = False
+    history: Any,
+    handle: str,
+    *,
+    reconcile_children: bool = False,
+    access: TaskAccess | None = None,
+    rollback: TaskRollbackFilter | None = None,
 ) -> dict[str, Any] | None:
     """The latest flow run checkpointed under assignment ``handle``, or ``None``."""
 
@@ -36,6 +50,43 @@ def flow_run(
     calls = dict(content.get("calls") or {})
     if reconcile_children:
         calls = _confirmed_children(history, handle, content, calls)
+    runs = None
+    for invocation, row in calls.items():
+        turns = row.get("turns", [])
+        if not isinstance(turns, list):
+            continue
+        if not turns:
+            # Until the first follow-up the spawn receipt itself is turn one.
+            # A follow-up can inherit the spawn's kind, but has a different invocation key.
+            kind = row.get("kind")
+            turn = row.get("turn", 1)
+            if (
+                access is None
+                or rollback is None
+                or kind not in _SPAWN_KINDS
+                or not row.get("handle")
+                or type(turn) is not int
+                or turn != 1
+                or not invocation.startswith(f"{checkpoint.execution_id}:{kind}:")
+            ):
+                continue
+            row = {**row, "turn": turn}
+            turns = [
+                {
+                    "turn": turn,
+                    "invocation": invocation,
+                    "status": row.get("status"),
+                    "outcome": row.get("outcome"),
+                }
+            ]
+        if runs is None and access is not None and rollback is not None:
+            from clio_agent.flows.turn_runs import TurnRuns
+
+            runs = TurnRuns(access, rollback, checkpoint, content)
+        calls[invocation] = {
+            **row,
+            "turns": _project_turns(history, str(row.get("handle") or ""), turns, runs),
+        }
     events = list((content.get("events") or {}).values())
     view = content.get("view")
     if isinstance(view, dict) and isinstance(view.get("steps"), list):
@@ -67,7 +118,12 @@ def flow_run(
             "status": row.get("status", ""),
             **({"turn": int(row["turn"])} if row.get("turn") else {}),
             **(
-                {"turns": _project_turns(history, str(row.get("handle") or ""), row["turns"])}
+                {
+                    "turns": [
+                        {k: v for k, v in turn.items() if k not in ("reason", "cleanup_outcome")}
+                        for turn in row["turns"]
+                    ]
+                }
                 if isinstance(row.get("turns"), list) and row["turns"]
                 else {}
             ),
@@ -176,11 +232,13 @@ def _confirmed_children(
             or child.invocation_id in result
         ):
             continue
+        kind = child.invocation_id[len(run_id) + 1 :].partition(":")[0]
         result[child.invocation_id] = {
-            "kind": child.invocation_id[len(run_id) + 1 :].partition(":")[0],
+            "kind": kind,
             "target": child.label,
             "handle": child.handle,
             "status": child.status,
+            **({"turn": child.turn} if kind in _SPAWN_KINDS else {}),
             "recovered": True,
             "returned_after_stop": (
                 child.status == "completed"
@@ -225,23 +283,29 @@ def _forks(history: Any, step: dict[str, Any]) -> list[dict[str, Any]]:
     return rows
 
 
-def _project_turns(history: Any, handle: str, raw_turns: list[Any]) -> list[dict[str, Any]]:
-    """Project journaled follow-up turns of one handle, enriching timestamps from task details."""
+def _project_turns(
+    history: Any, handle: str, raw_turns: list[Any], runs: TurnRuns | None
+) -> list[dict[str, Any]]:
+    """Project the spawn and follow-up turns of one handle, joining authorized task evidence."""
     from clio_agent.arc.task_types import AssignmentDetails  # noqa: PLC0415
 
     recorded_by_turn: dict[int, tuple[str, str]] = {}
+    run_ids: dict[tuple[int, str], tuple[str, str | None]] = {}
     if handle:
         snapshot = history.task_snapshot(handle)
         if (
             snapshot is not None
             and snapshot.kind in {"Session", "Subagent"}
             and snapshot.details is not None
+            and (runs is None or "read" in runs.access.rights(snapshot))
         ):
             try:
                 details = AssignmentDetails.model_validate(history.read_content(snapshot.details))
             except Exception:  # noqa: BLE001 - best-effort timestamp enrichment on read-only view
                 details = None
             if details is not None:
+                if runs is not None:
+                    run_ids = runs.for_child(snapshot, details)
                 for entry in details.turns:
                     recorded_by_turn[entry.turn] = (entry.started_at, entry.terminal_at or "")
                 if snapshot.turn not in recorded_by_turn:
@@ -249,6 +313,9 @@ def _project_turns(history: Any, handle: str, raw_turns: list[Any]) -> list[dict
                         details.active_turn_started_at or snapshot.created_at,
                         snapshot.terminal_at or "",
                     )
+    turn_counts = Counter(
+        row["turn"] for row in raw_turns if isinstance(row, dict) and type(row.get("turn")) is int
+    )
     projected: list[dict[str, Any]] = []
     for entry in raw_turns:
         if not isinstance(entry, dict):
@@ -263,28 +330,44 @@ def _project_turns(history: Any, handle: str, raw_turns: list[Any]) -> list[dict
             "handle": str(entry.get("handle") or handle),
             "status": str(entry.get("status") or ""),
         }
+        # A legacy display ordinal is not evidence of the assignment turn.
+        if type(entry.get("turn")) is int and entry["turn"] > 0 and item["handle"] == handle:
+            link = run_ids.get((turn_no, item["invocation"]))
+            if link:
+                run_id, output_run_id = link
+                item["run_id"] = run_id
+                if (
+                    output_run_id
+                    and turn_counts[turn_no] == 1
+                    and item["status"] == "completed"
+                    and entry.get("outcome") != "failed"
+                ):
+                    item["output_run_id"] = output_run_id
         if started:
             item["started_at"] = started
         if completed:
             item["completed_at"] = completed
         if entry.get("outcome"):
             item["outcome"] = entry["outcome"]
+        # Existing workflow-only evidence, not part of the execution member wire.
+        for key in ("reason", "cleanup_outcome"):
+            if key in entry:
+                item[key] = entry[key]
         projected.append(item)
     return projected
 
 
 def _step(row: dict[str, Any], calls: dict[str, dict[str, Any]]) -> dict[str, Any]:
     call = calls.get(str(row.get("invocation") or "")) or {}
+    handle = row.get("handle") or call.get("handle", "")
+    matched = handle == call.get("handle")
+    turns = call.get("turns") if matched else None
     return {
-        **row,
-        "handle": row.get("handle") or call.get("handle", ""),
+        **{key: value for key, value in row.items() if key != "turns"},
+        "handle": handle,
         "task_status": call.get("status", ""),
-        **({"turn": int(call["turn"])} if call.get("turn") else {}),
-        **(
-            {"turns": call["turns"]}
-            if isinstance(call.get("turns"), list) and call["turns"]
-            else {}
-        ),
+        **({"turn": int(call["turn"])} if matched and call.get("turn") else {}),
+        **({"turns": turns} if isinstance(turns, list) and turns else {}),
     }
 
 

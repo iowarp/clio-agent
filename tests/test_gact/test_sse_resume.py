@@ -470,3 +470,120 @@ async def test_epoch_reset_reason_reaches_the_stream_audit(
     assert audited[0]["reason"] == "cursor_epoch_reset"
     assert audited[0]["requested_cursor"] == impossible
     assert audited[0]["new_timeline_head"] == events[-1].id
+
+
+async def test_managed_shutdown_closes_live_sse_streams_immediately(
+    tmp_path: Any,
+) -> None:
+    """Managed shutdown ends open SSE feeds so uvicorn does not stall before lifespan teardown."""
+
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    from clio_agent.gact import desktop_lifecycle  # noqa: PLC0415
+
+    app, sid = await asyncio.to_thread(_make_app_with_session, tmp_path)
+    fake_server = SimpleNamespace(should_exit=False)
+    app.state.uvicorn_server = fake_server
+
+    try:
+        async with _SSEConnection(app, sid, last_event_id="0") as conn:
+            await _read_preamble(conn)
+            await _wait_subscribed(app, sid)
+            outcome = desktop_lifecycle.request_managed_shutdown(app, "desktop")
+            assert outcome.exit_path == "should_exit"
+            assert conn._task is not None
+            await asyncio.wait_for(conn._task, timeout=1.0)
+            assert app.state.bus.subscriber_count(sid) == 0
+
+        # A late reconnect racing shutdown completes immediately instead of holding the server open.
+        async with _SSEConnection(app, sid, last_event_id="0") as late_conn:
+            await _read_preamble(late_conn)
+            assert late_conn._task is not None
+            await asyncio.wait_for(late_conn._task, timeout=1.0)
+    finally:
+        desktop_lifecycle.reset_for_boot()
+
+
+async def test_managed_shutdown_cancels_in_flight_provider_handshake(
+    monkeypatch: Any,
+) -> None:
+    """Managed shutdown aborts in-flight provider handshakes without caching a shutdown report."""
+
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    import httpx  # noqa: PLC0415
+
+    from clio_agent.gact import desktop_lifecycle  # noqa: PLC0415
+    from clio_agent.providers import handshake as handshake_mod  # noqa: PLC0415
+    from clio_agent.providers.handshake import cache as handshake_cache  # noqa: PLC0415
+    from clio_agent.providers.handshake.lmstudio import LMStudioHandshake  # noqa: PLC0415
+
+    started = asyncio.Event()
+    blocked = asyncio.Event()
+
+    class _BlockingHandshake(handshake_mod.ProviderHandshake):
+        async def check_connectivity(self, client: Any, ctx: Any) -> Any:
+            started.set()
+            await blocked.wait()
+            raise AssertionError("unreachable")
+
+        async def discover_models(self, client: Any, ctx: Any) -> list[dict[str, Any]]:
+            return []
+
+        async def discover_model_config(self, client: Any, ctx: Any, raw: dict[str, Any]) -> Any:
+            raise AssertionError("unreachable")
+
+    app = SimpleNamespace(state=SimpleNamespace(uvicorn_server=SimpleNamespace(should_exit=False)))
+    ctx = handshake_mod.HandshakeContext(
+        provider_id="lm_studio",
+        provider_kind="lm_studio",
+        api_base="http://127.0.0.1:19999/v1",
+        auth_mode="passive",
+        allow_external_sources=False,
+    )
+    key = handshake_cache.cache_key(ctx.provider_id, ctx.api_base)
+    handshake_cache.invalidate(key)
+    monkeypatch.setattr(
+        handshake_mod, "get_handshake_for", lambda _kind, _provider=None: _BlockingHandshake(None)
+    )
+
+    try:
+        task = asyncio.create_task(handshake_mod.run_handshake(ctx, force=True))
+        await asyncio.wait_for(started.wait(), timeout=1.0)
+        desktop_lifecycle.request_managed_shutdown(app, "serve")
+        report = await asyncio.wait_for(task, timeout=1.0)
+        assert report.error_code == "server_shutting_down"
+        assert handshake_cache.get_cached(key) is None
+    finally:
+        desktop_lifecycle.reset_for_boot()
+        handshake_cache.invalidate(key)
+
+    # Unreachable LM Studio stops after the first ConnectError instead of retrying 3 paths.
+    attempted_urls: list[str] = []
+
+    class _RefusingClient:
+        async def get(self, url: str) -> Any:
+            attempted_urls.append(url)
+            raise httpx.ConnectError("connection refused")
+
+    res = await LMStudioHandshake(None).check_connectivity(_RefusingClient(), ctx)
+    assert res.connectivity == handshake_mod.ConnectivityState.UNREACHABLE
+    assert res.error_code == "server_not_running"
+    assert attempted_urls == ["http://127.0.0.1:19999/api/v1/models"]
+
+    # HTTP 404 on native endpoints still falls back to /api/v0/models and {api_base}/models.
+    fallback_urls: list[str] = []
+
+    class _FallbackClient:
+        async def get(self, url: str) -> Any:
+            fallback_urls.append(url)
+            status = 200 if url.endswith("/v1/models") else 404
+            return SimpleNamespace(status_code=status, json=lambda: {})
+
+    ok_res = await LMStudioHandshake(None).check_connectivity(_FallbackClient(), ctx)
+    assert ok_res.connectivity == handshake_mod.ConnectivityState.OK
+    assert fallback_urls == [
+        "http://127.0.0.1:19999/api/v1/models",
+        "http://127.0.0.1:19999/api/v0/models",
+        "http://127.0.0.1:19999/v1/models",
+    ]

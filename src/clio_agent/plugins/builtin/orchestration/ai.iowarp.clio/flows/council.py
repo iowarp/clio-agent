@@ -8,7 +8,7 @@ from typing import Any
 
 import dspy
 
-from clio_agent.sdk import Flow
+from clio import Flow
 
 
 class Synthesis(dspy.Signature):

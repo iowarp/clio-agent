@@ -18,7 +18,10 @@ up with a removed workspace whose conversations survive without one.
 
 from __future__ import annotations
 
+import asyncio
 import logging
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException
@@ -27,12 +30,15 @@ from clio_agent.gact.autonomous_loop import stop_session_loop
 from clio_agent.gact.compaction import forget_system_prompts
 from clio_agent.gact.goal import stop_session_goal
 from clio_agent.gact.mcp_apps import cleanup_session_mcp_apps
-from clio_agent.gact.off_loop import run_off_loop
+from clio_agent.gact.off_loop import join_cleanup, join_off_loop, run_off_loop
+from clio_agent.gact.routes.transcript_change import drain_transcript_writers
 from clio_agent.gact.session_delete_settle import settle_held_assignments
-from clio_agent.gact.session_erase import erase_session_stores
+from clio_agent.gact.session_erase import erase_session_record, erase_session_stores
 from clio_agent.gact.session_processes import close_session_processes
 from clio_agent.gact.session_records import PageQuery
 from clio_agent.gact.session_tool_output import delete_session_tool_output
+from clio_agent.gact.side_sessions import side_session_guard
+from clio_agent.gact.transcript_file import TranscriptEraseError, erase_failure_message
 from clio_agent.gact.turn_reasoning import forget_session_reasoning
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
 from clio_agent.lm.session_clients import close_session_model_clients
@@ -90,15 +96,15 @@ async def stop_for_delete(app: Any, deps: "GactDeps", sid: str) -> tuple[bool, l
     to settle. Work that has not settled by :func:`delete_settle_s` keeps the 409, and
     the conversation's admission reopens so it is usable again.
     """
-    import asyncio  # noqa: PLC0415
-
     from clio_agent.gact.routes.session_cancellation import (  # noqa: PLC0415
         cancel_session_state_async,
     )
     from clio_agent.gact.task_access import TaskCaller  # noqa: PLC0415
 
     runner = app.state.turn_runner
-    runner.retire_admission(sid)
+    already_retired = runner.retired(sid)
+    if not already_retired:
+        runner.retire_admission(sid)
     logger.info("session_delete_stopping_work session=%s", sid)
     await cancel_session_state_async(app, deps, sid, "stop")
     loop = asyncio.get_running_loop()
@@ -116,7 +122,8 @@ async def stop_for_delete(app: Any, deps: "GactDeps", sid: str) -> tuple[bool, l
         else:
             await asyncio.sleep(min(remaining, 0.2))  # the stopped turn retires
     if blocked:
-        runner.reopen_admission(sid)
+        if not already_retired:
+            runner.reopen_admission(sid)
         logger.warning("session_delete_work_unsettled session=%s handles=%s", sid, ",".join(active))
     return blocked, active
 
@@ -159,7 +166,9 @@ async def close_workspace_fleet(app: Any, workspace_id: str, reason: str) -> str
     return outcome
 
 
-async def delete_session(app: Any, deps: "GactDeps", sid: str, workspace_id: str) -> bool:
+async def delete_session(
+    app: Any, deps: "GactDeps", sid: str, workspace_id: str, *, deleted: list[str] | None = None
+) -> bool:
     """Remove a deletable conversation and what the service holds for it.
 
     Returns whether its record existed. The caller has checked :func:`active_work`.
@@ -170,31 +179,165 @@ async def delete_session(app: Any, deps: "GactDeps", sid: str, workspace_id: str
     try:
         await cleanup_session_mcp_apps(app, sid)
     except RuntimeError as exc:
+        details: dict[str, Any] = {"session_id": sid, "reason": str(exc)}
+        if deleted:
+            details["deleted_session_ids"] = deleted
         raise _refusal(
             502,
             "mcp_app_cleanup_failed",
-            "session retained because an owned MCP App failed to close",
-            {"session_id": sid, "reason": str(exc)},
+            erase_failure_message(
+                "The session was kept because an owned MCP App failed to close.", details
+            ),
+            details,
         ) from exc
-    await run_off_loop(deps.delete_session_messages, app, sid)  # clio-core first: 503 keeps it
+    # Cancellation must not release the aside guard while a worker can still erase the parent.
+    await join_off_loop(deps.delete_session_messages, app, sid)  # clio-core first: 503 keeps it
     session = await run_off_loop(app.state.sessions.get, sid)  # its plan file, read first
+    ext_meta = getattr(session, "metadata", None) if session is not None else None
+    ext_binding = (
+        dict(ext_meta["external_agent"])
+        if isinstance(ext_meta, dict) and isinstance(ext_meta.get("external_agent"), dict)
+        else None
+    )
     # Every store keyed by the conversation, before its record: a store that refuses
     # raises the typed 503 and the conversation is kept, so a retry finishes the erase.
-    await run_off_loop(erase_session_stores, app, sid, session, workspace_id)
-    existed = await run_off_loop(app.state.sessions.delete, sid)  # trusted: off-loop only
-    if not existed:
-        return False
-    forget_session_reasoning(app, sid)
-    await run_off_loop(close_session_model_clients, app, sid)
-    deps.delete_session_context_files(app, sid)
-    await run_off_loop(forget_system_prompts, sid)
-    await run_off_loop(delete_session_tool_output, app, workspace_id, sid)
-    await run_off_loop(close_session_processes, app, sid)  # its kernels and pages (BR23)
-    await run_off_loop(deps.release_session_arc, app, sid)  # #1334: drops _events scopes
-    await run_off_loop(app.state.task_history.restore)
-    app.state.a2ui_catalogs.forget_session(sid)
-    app.state.a2ui_store.forget_session(sid)
-    return True
+    # An interrupted move can leave an owned child in a different workspace.
+    owner = session.workspace_id if session is not None else workspace_id
+    await join_off_loop(erase_session_stores, app, sid, session, owner)
+
+    async def finish_erase() -> bool:
+        if not await run_off_loop(erase_session_record, app, sid):
+            return False
+        ext_mgr = getattr(app.state, "external_agents", None)
+        if ext_mgr is not None and (ext_binding is not None or hasattr(ext_mgr, "close_session")):
+            try:
+                await ext_mgr.close_session(sid, binding_snapshot=ext_binding)
+            except Exception:  # noqa: BLE001
+                logger.warning("external_agent_session_close_failed session=%s", sid, exc_info=True)
+        forget_session_reasoning(app, sid)
+        await run_off_loop(close_session_model_clients, app, sid)
+        deps.delete_session_context_files(app, sid)
+        await run_off_loop(forget_system_prompts, sid)
+        if session is not None and session.id == sid:
+            await run_off_loop(delete_session_tool_output, app, session, workspace_id)
+        await run_off_loop(close_session_processes, app, sid)  # its kernels and pages (BR23)
+        await run_off_loop(deps.release_session_arc, app, sid)  # #1334: drops _events scopes
+        await run_off_loop(app.state.task_history.restore)
+        app.state.a2ui_catalogs.forget_session(sid)
+        app.state.a2ui_store.forget_session(sid)
+        return True
+
+    # Once the row is gone, a retry cannot find it to finish teardown. Join
+    # only this record so cancellation still stops the batch before the next.
+    return await join_cleanup(finish_erase())
+
+
+async def _settle_for_delete(
+    app: Any, deps: "GactDeps", targets: list[str], workspace_id: str
+) -> None:
+    """Settle input before counting work, then stop it and drain admitted controls."""
+    busy = {}
+    for sid in targets:
+        # A synchronous producer can still be opening an assignment. The active
+        # tree is a read view, not a barrier on Core's confirmed writer.
+        try:
+            async with asyncio.timeout(delete_settle_s()):
+                await app.state.turn_runner.drain_input_commit(sid)
+        except TimeoutError:
+            blocked, handles = True, []
+        else:
+            blocked, handles = await active_work(app, sid)
+            if blocked:
+                blocked, handles = await stop_for_delete(app, deps, sid)
+        if not blocked:
+            try:
+                async with asyncio.timeout(delete_settle_s()):
+                    await drain_transcript_writers(app, sid)
+            except TimeoutError:
+                blocked = True
+        if blocked:
+            if not workspace_id:
+                raise session_has_active_work(sid, handles)
+            busy[sid] = handles
+    if busy:
+        raise _refusal(
+            409,
+            "workspace_has_active_work",
+            "Cancel and settle the work its conversations started before removing this workspace.",
+            {"workspace_id": workspace_id, "sessions": busy},
+        )
+
+
+async def _delete_checked(
+    app: Any, deps: "GactDeps", sids: list[str], workspace_id: str
+) -> list[str]:
+    """Record only confirmed deletions from this request, in erase order."""
+    deleted: list[str] = []
+    try:
+        for sid in sids:
+            if await delete_session(app, deps, sid, workspace_id, deleted=deleted):
+                deleted.append(sid)
+    except TranscriptEraseError as exc:
+        if deleted:
+            exc.details["deleted_session_ids"] = deleted
+        raise
+    return deleted
+
+
+async def _reopen_survivors(app: Any, targets: list[str]) -> None:
+    """Reopening admission signals pending work, so never wake a removed session."""
+    if targets:
+        query = PageQuery(ids=frozenset(targets), archived=None)
+        surviving = set(await run_off_loop(app.state.sessions.ids, query))
+        for sid in targets:
+            if sid in surviving:
+                app.state.turn_runner.reopen_admission(sid)
+            else:
+                app.state.turn_runner.forget_admission(sid)
+
+
+@asynccontextmanager
+async def _guarded_targets(
+    app: Any,
+    deps: "GactDeps",
+    snapshot: Callable[[], Awaitable[list[str]]],
+    *,
+    root: str = "",
+    workspace_id: str = "",
+) -> AsyncIterator[list[str]]:
+    """Drain aside copies, then check and erase only a fresh, fully reserved snapshot."""
+    runner = app.state.turn_runner
+    targets = {root} if root else set(await snapshot())
+    while True:
+        async with side_session_guard(app, *targets):
+            current = await snapshot()
+            if targets.issuperset(current):
+                retired = []
+                erased = False
+                try:
+                    # Let existing probes settle, but admit no new work between
+                    # the final activity checks and erasure, even for idle rows.
+                    for sid in current:
+                        await runner.settle_admission(sid)
+                        runner.retire_admission(sid)
+                        retired.append(sid)
+                    await _settle_for_delete(app, deps, current, workspace_id)
+                    # A finishing turn may have added a child during settlement.
+                    settled = await snapshot()
+                    if set(current) == set(settled):
+                        yield settled
+                        erased = True
+                        return
+                finally:
+                    if erased:
+                        for sid in current:
+                            runner.forget_admission(sid)
+                    else:
+                        await join_cleanup(_reopen_survivors(app, retired))
+                current = settled
+        # Include newly discovered children without holding a partial reservation
+        # while waiting for them: another delete may overlap.
+        targets = set(current)
 
 
 async def delete_conversation(app: Any, deps: "GactDeps", sid: str, workspace_id: str) -> bool:
@@ -207,25 +350,14 @@ async def delete_conversation(app: Any, deps: "GactDeps", sid: str, workspace_id
     """
     from clio_agent.gact.session_move import owned_sessions  # noqa: PLC0415
 
-    owned = [child.id for child in await run_off_loop(owned_sessions, app, sid)]
-    stopped: list[str] = []
-    for child in owned:
-        blocked, handles = await active_work(app, child)
-        if blocked:
-            stopped.append(child)
-            blocked, handles = await stop_for_delete(app, deps, child)
-        if blocked:
-            for held in (sid, *stopped):
-                app.state.turn_runner.reopen_admission(held)
-            raise session_has_active_work(child, handles)
-    try:
-        for child in reversed(owned):  # the newest first: a child before its own parent
-            await delete_session(app, deps, child, workspace_id)
-        return await delete_session(app, deps, sid, workspace_id)
-    except BaseException:
-        for held in (sid, *owned):
-            app.state.turn_runner.reopen_admission(held)  # what is left stays usable
-        raise
+    async def family() -> list[str]:
+        if await run_off_loop(app.state.sessions.get, sid) is None:
+            return []  # Another delete finished while we waited.
+        owned = await run_off_loop(owned_sessions, app, sid)
+        return [sid, *(child.id for child in owned)]
+
+    async with _guarded_targets(app, deps, family, root=sid) as targets:
+        return sid in await _delete_checked(app, deps, targets[::-1], workspace_id)
 
 
 async def delete_workspace_sessions(app: Any, deps: "GactDeps", wid: str) -> list[str]:
@@ -235,29 +367,12 @@ async def delete_workspace_sessions(app: Any, deps: "GactDeps", wid: str) -> lis
     Returns the deleted ids, newest first (children before the parents that started them).
     """
     query = PageQuery(workspace_id=wid, archived=None)
-    sids = await run_off_loop(app.state.sessions.ids, query)
-    busy = {}
-    stopped = []
-    for sid in sids:
-        blocked, handles = await active_work(app, sid)
-        if blocked:
-            stopped.append(sid)
-            blocked, handles = await stop_for_delete(app, deps, sid)
-        if blocked:
-            busy[sid] = handles
-    if busy:
-        for sid in stopped:  # nothing is deleted: every conversation stays usable
-            app.state.turn_runner.reopen_admission(sid)
-        raise _refusal(
-            409,
-            "workspace_has_active_work",
-            "Cancel and settle the work its conversations started before removing this workspace.",
-            {"workspace_id": wid, "sessions": busy},
-        )
-    deleted = []
-    for sid in sids:
-        if await delete_session(app, deps, sid, wid):
-            deleted.append(sid)
+
+    async def workspace() -> list[str]:
+        return await run_off_loop(app.state.sessions.ids, query)
+
+    async with _guarded_targets(app, deps, workspace, workspace_id=wid) as sids:
+        deleted = await _delete_checked(app, deps, sids, wid)
     await close_workspace_fleet(app, wid, REASON_FLEET_WORKSPACE_DELETED)
     return deleted
 

@@ -96,7 +96,16 @@ def create_lm(config: LMProviderConfig) -> dspy.LM:
 
     Returns:
         Configured dspy.LM instance
+
+    Raises:
+        ProviderNotAllowed: The policy does not allow the provider. Every model CLIO runs
+            is built here, so none of a provider off the list can be.
     """
+    from clio_agent.policy.model_providers import require_provider  # noqa: PLC0415
+
+    require_provider(
+        config.provider_id or config.provider, server_id=config.server_id, at="create_lm"
+    )
     from clio_agent.lm.pool_liveness import install_pool_liveness  # noqa: PLC0415
 
     install_pool_liveness()  # pooled connections stay reusable past fd 1024

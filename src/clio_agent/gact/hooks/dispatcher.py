@@ -580,7 +580,11 @@ def dispatch_post_tool(
         tool_name=name,
         tool_input=dict(args),
         tool_annotations=_envelope_tool_annotations(name, context),
-        payload={"is_error": bool(is_error), "synthetic": bool(synthetic)},
+        payload={
+            "is_error": bool(is_error),
+            "synthetic": bool(synthetic),
+            "result": observation,
+        },
     )
     return dispatcher.dispatch(POST_TOOL_USE, envelope)
 

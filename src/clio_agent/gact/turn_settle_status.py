@@ -65,7 +65,8 @@ def publish_turn_settled_status(
         if sess is None:
             logger.info("turn settle skipped: session deleted session=%s status=%s", sid, status)
             return
-        if observed is not None and sess.status != observed:
+        # A Stop reads "stopping" only until this very settle, so it never supersedes it.
+        if observed is not None and sess.status not in {observed, "stopping"}:
             logger.info(
                 "turn settle dropped reason=%s session=%s status=%s superseded_by=%s",
                 SETTLE_SUPERSEDED_REASON,
@@ -74,12 +75,21 @@ def publish_turn_settled_status(
                 sess.status,
             )
             return
-        app.state.sessions.update(sid, status=status)
+        updated = app.state.sessions.update(sid, status=status)
+        if updated is None:
+            logger.info("turn settle skipped: session deleted session=%s status=%s", sid, status)
+            return
         app.state.bus.publish(
             Event(
                 type="session.status_changed",
                 session_id=sid,
-                payload={"session_id": sid, "status": status, "prev_status": "running", **extra},
+                payload={
+                    "session_id": sid,
+                    "status": status,
+                    "prev_status": "running",
+                    "updated_at": updated.updated_at,
+                    **extra,
+                },
             )
         )
 

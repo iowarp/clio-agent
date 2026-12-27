@@ -59,6 +59,8 @@ def _mcp_value(result: Any) -> tuple[bool, Any]:
     structured = result.get("structuredContent")
     if structured is not None:
         return True, structured
+    if not isinstance(result.get("content") or [], (list, tuple)):
+        return False, None  # a CLIO tool's own field of that name, not MCP content blocks
     texts = [
         str(block.get("text") or "")
         for block in result.get("content") or []

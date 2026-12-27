@@ -27,6 +27,7 @@ SECTIONS: list[tuple[str, tuple[str, ...], str]] = [
         (
             "agents",
             "agent_tasks",
+            "peers",
             "plugins",
             "connectors",
             "workflows",
@@ -267,6 +268,10 @@ KEY_NOTES: dict[str, str] = {
     "gact.tasks.code.concurrency": (
         "Worker slots for background run_code scripts; each running script holds one for its "
         "life. Default 10000: nothing bounds how many scripts run, the person stops them."
+    ),
+    "peers": (
+        "Operator-only A2A bindings by peer ID. Set card to the Agent Card URL and optional "
+        "auth.bearer_env to a CLIO_PEER_ variable name, never to the credential itself."
     ),
     "plugins.join_set_up": (
         "Whether a plugin the person has set up (its manifest setup.files hold a value) joins "
@@ -1627,8 +1632,8 @@ KEY_NOTES: dict[str, str] = {
         "result size and names the offset to continue from. Read when the fs server starts."
     ),
     "fs.read_line_chars": (
-        "Characters of one line fs_read_file returns; a longer line is cut with a marker "
-        "giving its full length."
+        "Most characters returned per line by fs_read_file. Resume longer lines "
+        "with the offset and char_offset in the header."
     ),
     "fs.count_bytes": (
         "File size above which fs_read_file stops counting lines once its range is filled, so "

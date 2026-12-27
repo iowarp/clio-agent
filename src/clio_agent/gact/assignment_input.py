@@ -13,29 +13,43 @@ A child whose turn stopped (Stop, or a recoverable error such as a provider time
 also keeps its assignment open for a retry, and held a flow the same way (live: a
 deep-research critic's model call stalled, the no-progress bound ended its turn, and
 the flow waited on it for good). It settles as :data:`STOPPED` with what its turn
-recorded, the error included. A child whose own cancellation is underway is not
-settled here: its cancellation ends it, and the flow sees it cancelled.
+recorded, the error included. A react parent's wait settles a stopped child the same
+way (a person's Stop on the child alone left the parent waiting with nothing to wake
+it). A yielded child stays pending there, since the parent can message it; when the
+wait returns with it unfinished, its row carries its last report (#1971). A child
+whose own cancellation is underway is not settled here: its cancellation ends it,
+and the flow sees it cancelled.
 """
 
 from __future__ import annotations
 
-from typing import Any, Final, Literal
+from typing import TYPE_CHECKING, Any, Final, Literal
 
 from clio_agent.arc.task_types import AssignmentDetails, TaskSnapshot
+from clio_agent.gact.assignment_report import active_assignment_result
+
+if TYPE_CHECKING:
+    from clio_agent.gact.turn_runner import TurnHandle
 
 AWAITING_INPUT: Final = "awaiting_input"
 STOPPED: Final = "stopped"
 
 Waiting = Literal["awaiting_input", "stopped", "retiring", ""]
 
-_SETTLED: dict[str, Waiting] = {"yielded": AWAITING_INPUT, "stopped": STOPPED}
+_SETTLED: dict[str, Waiting] = {
+    "yielded": AWAITING_INPUT,
+    "waiting_for_input": AWAITING_INPUT,
+    "stopped": STOPPED,
+}
 _REASONS: dict[str, str] = {
     AWAITING_INPUT: "the child ended its turn waiting for input that nothing will send",
     STOPPED: "the child's turn stopped and nothing will resume it",
 }
 
 
-def waiting_for_input(app: Any, task: TaskSnapshot) -> Waiting:
+def waiting_for_input(
+    app: Any, task: TaskSnapshot, *, retiring: dict[str, TurnHandle] | None = None
+) -> Waiting:
     """``awaiting_input`` when ``task`` yielded and nothing in CLIO will wake it.
 
     ``stopped`` when its turn stopped and nothing will resume it. ``retiring`` when it
@@ -52,9 +66,11 @@ def waiting_for_input(app: Any, task: TaskSnapshot) -> Waiting:
         return ""
     history, conversations = app.state.task_history, app.state.conversations
     sid = task.owner.session_id
-    if conversations.cancelling(task) or conversations.cancellation_job(task.handle):
+    if conversations.cancelling(task) or conversations.cancellation_job(task):
         return ""
-    if conversations.runner.busy(sid):
+    if (turn := conversations.runner.handle(sid)) is not None:
+        if retiring is not None:
+            retiring[sid] = turn
         return "retiring"
     session = app.state.sessions.get(sid)
     if session is not None and session.metadata.get("execution_gate"):
@@ -87,7 +103,12 @@ def awaiting_input_outcome(
     with history.serialized():
         details = _details(history, task)
         last = history.read_content(details.last_output) if details.last_output else None
-    return {"handle": task.handle, "status": status, "reason": _REASONS[status], "result": last}
+    return {
+        "handle": task.handle,
+        "status": status,
+        "reason": _REASONS[status],
+        "result": active_assignment_result(last, task, app=app),
+    }
 
 
 def _details(history: Any, task: TaskSnapshot) -> AssignmentDetails:

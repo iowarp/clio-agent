@@ -37,6 +37,7 @@ from clio_agent.gact.routes.interaction_surface_projection import (
 from clio_agent.gact.routes.interaction_surface_projection import (
     _task_id_for_owner as _task_id_for_owner,
 )
+from clio_agent.gact.routes.interaction_surface_projection import interaction_surface_issues
 from clio_agent.gact.routes.plan_interactions import is_plan_exit_question, plan_exit_payload
 from clio_agent.gact.routes.session_question_helpers import (
     answer_question_response,
@@ -262,16 +263,7 @@ def _a2ui_interactions(
         surfaces, quarantined = app.state.a2ui_store.list_wire_with_degradations(owner)
     except ClioError as error:
         return [], [{"reason": error.error_type, "owner_session_id": owner, "detail": str(error)}]
-    # The store's quarantine rows are ``{code, reason}``; this route's rows are
-    # ``{reason, detail}`` like every other degradation it returns.
-    quarantined = [
-        {
-            **row,
-            "reason": str(row.get("code") or row.get("reason")),
-            "detail": str(row.get("reason")),
-        }
-        for row in quarantined
-    ]
+    quarantined = interaction_surface_issues(quarantined)
     rows: list[PendingInteraction] = []
     if not surfaces:
         return rows, quarantined
@@ -488,8 +480,19 @@ def project_pending_interactions(
             row = _permission_interaction(app, permission)
             (pending if row.status == "pending" else resolved).append(row)
     agent_needs.ensure_card_safely(app, root_session_id)  # after a restart (LZ-D2)
-    for row in connector_setup.projected(app, owners):
+    from clio_agent.gact import offer_detached  # noqa: PLC0415
+
+    for owner in owners:
+        offer_detached.restore_pending_safely(app, owner)
+    live_setup_rows = connector_setup.projected(app, owners)
+    for row in live_setup_rows:
         (pending if row.status == "pending" else resolved).append(row)
+    if include_recent_resolved:
+        resolved.extend(
+            connector_setup.projected_resolved_history(
+                app, owners, exclude_ids={row.id for row in live_setup_rows}
+            )
+        )
     ordered_owners = _owners_newest_first(app, owners)
     limit = interactions_projection_limit()
     if limit > 0 and len(ordered_owners) > limit:
@@ -506,6 +509,39 @@ def project_pending_interactions(
         degradations.extend(reasons)
         for row in surfaces:
             (pending if row.status == "pending" else resolved).append(row)
+    if include_recent_resolved and resolved:
+        from clio_agent.gact.session_export import _events  # noqa: PLC0415
+        from clio_agent.gact.session_export_active import (  # noqa: PLC0415
+            filter_pending_interaction_models,
+            resolve_active_branch,
+        )
+
+        scopes: dict[str, Any] = {}
+        filtered_resolved: list[PendingInteraction] = []
+        for row in resolved:
+            if row.kind not in ("permission", "question", "connector_setup"):
+                filtered_resolved.append(row)
+                continue
+            owner_sid = row.owner_session_id
+            scope = scopes.get(owner_sid)
+            if scope is None:
+                sess = app.state.sessions.get(owner_sid)
+                if sess is None:
+                    filtered_resolved.append(row)
+                    continue
+                msg_rows = app.state.messages.get(owner_sid, [])
+                raw_events, _ = _events(app, owner_sid)
+                scope = resolve_active_branch(
+                    app,
+                    owner_sid,
+                    session=sess,
+                    messages=msg_rows,
+                    raw_events=raw_events,
+                )
+                scopes[owner_sid] = scope
+            if filter_pending_interaction_models(scope, [row], preserve_live_pending=True):
+                filtered_resolved.append(row)
+        resolved = filtered_resolved
     if include_recent_resolved:
         resolved.sort(key=lambda row: (row.revision, row.id), reverse=True)
         pending.extend(resolved[:resolved_limit])
@@ -553,7 +589,16 @@ def recorded_session_interactions(app: FastAPI, session_id: str) -> list[dict[st
         for permission in app.state.permissions.values()
         if str(permission.get("session_id") or "") == session_id
     )
-    rows.extend(connector_setup.projected(app, {session_id}))
+    from clio_agent.gact import offer_detached  # noqa: PLC0415
+
+    offer_detached.restore_pending_safely(app, session_id)
+    live_setup_rows = connector_setup.projected(app, {session_id})
+    rows.extend(live_setup_rows)
+    rows.extend(
+        connector_setup.projected_resolved_history(
+            app, {session_id}, exclude_ids={row.id for row in live_setup_rows}
+        )
+    )
     surfaces, _ = _a2ui_interactions(app, session_id)
     rows.extend(surfaces)
     rows.sort(key=lambda row: (row.created_at, row.id))
@@ -659,7 +704,8 @@ def register_interaction_routes(app: FastAPI, deps: "GactDeps") -> None:
             action = request.action or "answer"
             if action == "cancel":
                 await intervene(app, question.id, "cancel")
-            elif action == "answer":
+            elif action in ("answer", "decline"):
+                # A decline carries its reason in ``answer``, as an unattended run's does.
                 await run_in_threadpool(
                     answer_question_response,
                     app,
@@ -674,10 +720,14 @@ def register_interaction_routes(app: FastAPI, deps: "GactDeps") -> None:
                         # named schema fields inside answer metadata.
                         metadata=dict(request.metadata),
                         responder_human=app.state.human_principal,
+                        by_script=request.answered_by == "script",
+                        action="accept" if action == "answer" else "decline",
                     ),
                 )
             else:
-                raise _error(422, "validation_error", "question action must be answer or cancel")
+                raise _error(
+                    422, "validation_error", "question action must be answer, decline or cancel"
+                )
             updated = await run_in_threadpool(question_row, app, question.id)
             return {"interaction": _interaction_wire(_question_interaction(app, updated))}
 

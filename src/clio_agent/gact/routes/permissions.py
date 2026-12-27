@@ -21,6 +21,9 @@ surfaces the gact-tui attention lane polls, plus the policy CRUD behind them:
   ``GET /v1/policies`` lists them; ``PUT /v1/policies`` atomically replaces the
   whole list (matching the gact-tui ``PutPolicies`` shape), validating every row
   before persisting so a typoed deny rule can never be silently dropped.
+  ``POST /v1/policies`` adds one rule and ``DELETE /v1/policies/{rule_id}`` removes one,
+  so a script changes its own rule without racing another writer of the list
+  (:mod:`clio_agent.gact.runtime.policy_rules`). Every rule is served with its ``id``.
 
 The data layer (validation, load/flush, resolution-derived policy) lives in
 :mod:`clio_agent.gact.runtime.permission_policies` so this module and the
@@ -49,9 +52,11 @@ from clio_agent.gact.runtime.permission_actions import STANDARD_ANSWERS, offered
 from clio_agent.gact.runtime.permission_policies import (
     _PERMISSION_POLICY_ACTIONS,
     _PERMISSION_POLICY_SCOPES,
+    POLICY_LOCK,
     _flush_permission_policies,
     _validate_permission_policies,
 )
+from clio_agent.gact.runtime.policy_rules import InvalidRule, add_rule, remove_rule, rule_view
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
 
 if TYPE_CHECKING:
@@ -205,7 +210,7 @@ def register_permissions_routes(app: FastAPI, deps: "GactDeps") -> None:
 
     @app.get("/v1/policies")
     async def list_policies() -> dict[str, Any]:
-        return {"policies": list(app.state.permission_policies)}
+        return {"policies": [rule_view(row) for row in app.state.permission_policies]}
 
     @app.put("/v1/policies")
     async def put_policies(request: Request) -> dict[str, Any]:
@@ -224,32 +229,81 @@ def register_permissions_routes(app: FastAPI, deps: "GactDeps") -> None:
             )
         clean, errors = _validate_permission_policies(policies)
         if errors:
-            raise HTTPException(
-                status_code=422,
-                detail=ErrorEnvelope(
-                    error=ErrorInfo(
-                        error="invalid_request",
-                        message=("invalid permission policies; no policy changes were applied"),
-                        details={
-                            "policy_errors": errors,
-                            "allowed_scopes": sorted(_PERMISSION_POLICY_SCOPES),
-                            "allowed_actions": sorted(_PERMISSION_POLICY_ACTIONS),
-                        },
-                        recoverable=True,
-                    )
-                ).model_dump(exclude_none=True),
+            raise _invalid_policies(
+                "invalid permission policies; no policy changes were applied", errors
             )
+        for row in clean:
+            row.pop("id", None)  # served, computed from the rule, never stored
         # Materialize the priority band on the whole list before persisting (P0.1 #1059): rows
         # that omit ``priority`` gain a unique DESCENDING priority by insertion index (first row
         # highest), so the stored order is the resolver's highest-wins band order and reload is a
         # no-op. Explicit priorities the client sent are preserved verbatim.
         migrate_priorities(clean)
+        with POLICY_LOCK:
+            before = list(app.state.permission_policies)
+            app.state.permission_policies = clean
+            _flush_permission_policies(app)
+        _read_rules_changed(before, clean)
+        return {"policies": [rule_view(row) for row in clean]}
+
+    @app.post("/v1/policies", status_code=201)
+    async def add_policy(request: Request, response: Response) -> dict[str, Any]:
+        """Add one rule: 201 with the rule and its ``id``, or 200 when it was there."""
+
+        body = await json_body(request, route="POST /v1/policies")
         before = list(app.state.permission_policies)
-        app.state.permission_policies = clean
-        _flush_permission_policies(app)
+        try:
+            rule, created = await run_off_loop(add_rule, app, body)
+        except InvalidRule as exc:
+            raise _invalid_policies(str(exc), exc.errors) from exc
+        _read_rules_changed(before, [*before, rule])
+        if not created:
+            response.status_code = 200
+        return {"policy": rule_view(rule), "created": created}
+
+    @app.delete("/v1/policies/{rule_id}")
+    async def remove_policy(rule_id: str) -> dict[str, Any]:
+        """Remove one rule by its ``id``."""
+
+        before = list(app.state.permission_policies)
+        removed = await run_off_loop(remove_rule, app, rule_id)
+        if not removed:
+            raise HTTPException(
+                status_code=404,
+                detail=ErrorEnvelope(
+                    error=ErrorInfo(
+                        error="not_found",
+                        message=f"no permission rule {rule_id!r}; GET /v1/policies lists each "
+                        "rule with its id",
+                        details={"rule_id": rule_id},
+                        recoverable=False,
+                    )
+                ).model_dump(exclude_none=True),
+            )
+        _read_rules_changed(before, [row for row in before if row not in removed])
+        return {"removed": [rule_view(row) for row in removed]}
+
+    def _read_rules_changed(before: list[Any], after: list[Any]) -> None:
         from clio_agent.gact.runtime.default_read_rules import (  # noqa: PLC0415
             restart_fleets_on_read_change,
         )
 
-        restart_fleets_on_read_change(app, before, clean)
-        return {"policies": clean}
+        restart_fleets_on_read_change(app, before, after)
+
+
+def _invalid_policies(message: str, errors: list[dict[str, Any]]) -> HTTPException:
+    return HTTPException(
+        status_code=422,
+        detail=ErrorEnvelope(
+            error=ErrorInfo(
+                error="invalid_request",
+                message=message,
+                details={
+                    "policy_errors": errors,
+                    "allowed_scopes": sorted(_PERMISSION_POLICY_SCOPES),
+                    "allowed_actions": sorted(_PERMISSION_POLICY_ACTIONS),
+                },
+                recoverable=True,
+            )
+        ).model_dump(exclude_none=True),
+    )

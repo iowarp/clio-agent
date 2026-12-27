@@ -111,6 +111,29 @@ def win_extended_path(path: str | Path) -> str:
     return text
 
 
+def _plain_windows_path(text: str) -> str:
+    """Return ordinary drive and UNC aliases, leaving other device namespaces alone."""
+    if text.lower().startswith(_UNC_PREFIX.lower()):
+        return "\\\\" + text[len(_UNC_PREFIX) :]
+    if (
+        text.startswith(_EXTENDED_PREFIX)
+        and len(text) >= 7
+        and text[4].isascii()
+        and text[4].isalpha()
+        and text[5:7] == ":\\"
+    ):
+        return text[len(_EXTENDED_PREFIX) :]
+    return text
+
+
+def resolve_existing_path(path: Path) -> Path:
+    """Resolve links strictly, keeping Windows I/O prefixes out of policy and display paths."""
+    if sys.platform != "win32":
+        return path.resolve(strict=True)
+    resolved = os.path.realpath(win_extended_path(os.path.abspath(path)), strict=True)
+    return Path(_plain_windows_path(resolved))
+
+
 def path_is_within(path: PurePath, root: PurePath) -> bool:
     r"""Compare resolved paths across Windows DOS and extended namespaces.
 
@@ -120,22 +143,9 @@ def path_is_within(path: PurePath, root: PurePath) -> bool:
     other device namespaces remain distinct. This performs no filesystem access.
     """
 
-    def comparable(value: PureWindowsPath) -> PureWindowsPath:
-        text = str(value)
-        if text.lower().startswith(_UNC_PREFIX.lower()):
-            return PureWindowsPath("\\\\" + text[len(_UNC_PREFIX) :])
-        if (
-            text.startswith(_EXTENDED_PREFIX)
-            and len(text) >= 7
-            and text[4].isascii()
-            and text[4].isalpha()
-            and text[5:7] == ":\\"
-        ):
-            return PureWindowsPath(text[len(_EXTENDED_PREFIX) :])
-        return value
-
     if isinstance(path, PureWindowsPath) and isinstance(root, PureWindowsPath):
-        path, root = comparable(path), comparable(root)
+        path = PureWindowsPath(_plain_windows_path(str(path)))
+        root = PureWindowsPath(_plain_windows_path(str(root)))
     return path.is_relative_to(root)
 
 
@@ -415,6 +425,7 @@ __all__ = [
     "rename_extended",
     "TreeRemovalError",
     "remove_tree",
+    "resolve_existing_path",
     "rmtree_extended",
     "short_stage_name",
     "tree_files",

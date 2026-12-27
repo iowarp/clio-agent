@@ -1,6 +1,6 @@
 """The guide's reader for broad questions: many docs pages, read in its own context."""
 
-from clio_agent.sdk import Prefers, PromptFile, Subagent
+from clio import Prefers, PromptFile, Subagent
 
 clio_guide = Subagent(
     "clio-guide",

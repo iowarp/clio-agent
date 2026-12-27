@@ -32,7 +32,13 @@ from clio_agent.gact.workflow_state.schema import (
     WorkflowStateSchema,
 )
 from clio_agent.plugins.modes import ConversationMode, normalize_conversation_mode
-from clio_agent.plugins.resolve import Delta, Resolution, ResolutionError, delegable_subagents
+from clio_agent.plugins.resolve import (
+    Delta,
+    Resolution,
+    ResolutionError,
+    delegable_subagents,
+    peer_targets,
+)
 from clio_agent.plugins.service import DEFAULT_AGENT, PluginService
 
 if TYPE_CHECKING:
@@ -101,14 +107,24 @@ def session_conversation_mode(app: Any, session_id: str) -> ConversationMode:
 
 
 def resolve_for_session(
-    app: Any, ref: str, delta: Delta | None = None, *, mode: str | None = None
+    app: Any,
+    ref: str,
+    delta: Delta | None = None,
+    *,
+    mode: str | None = None,
+    session_id: str = "",
 ) -> Resolution:
-    """Resolve an agent for a session without touching any session."""
+    """Resolve an agent for a session without touching any session.
 
+    With ``session_id`` the connectors a script brought to that session are on.
+    """
+
+    from clio_agent.gact.session_inputs import connectors_on  # noqa: PLC0415
     from clio_agent.plugins.service import AgentNotFound  # noqa: PLC0415
 
     try:
-        return plugin_service(app).resolve(ref, delta=delta or Delta(), mode=mode)
+        with connectors_on(app, session_id):
+            return plugin_service(app).resolve(ref, delta=delta or Delta(), mode=mode)
     except AgentNotFound as exc:
         raise SessionAgentUnavailable(
             ref, exc.reason, [{"code": exc.reason, "message": str(exc)}]
@@ -186,7 +202,7 @@ def pin_session_agent(
         if conversation_mode is not None
         else session_conversation_mode(app, session_id)
     )
-    resolution = resolve_for_session(app, chosen, applied, mode=chosen_mode)
+    resolution = resolve_for_session(app, chosen, applied, mode=chosen_mode, session_id=session_id)
     patch = resolution_metadata(resolution, ref=chosen, delta=applied)
     app.state.sessions.update(
         session_id,
@@ -302,13 +318,30 @@ def session_resolution(app: Any, session_id: str) -> Resolution:
         and svc.has_installed_default_agent()
     ):
         return _upgrade_bootstrap_session(app, session_id, digest)
+    if metadata.get(SUBAGENT_KEY):
+        return resolution
     from clio_agent.connectors.follow import drifted  # noqa: PLC0415
+    from clio_agent.gact.session_inputs import connectors_on  # noqa: PLC0415
 
-    if not metadata.get(SUBAGENT_KEY) and drifted(resolution):
+    with connectors_on(app, session_id):
+        moved = drifted(resolution)
+    if moved:
         # A connector whose plugin this conversation has was turned off, or on again.
         from clio_agent.gact.connector_follow import follow_connectors  # noqa: PLC0415
 
         return follow_connectors(app, session_id)
+    from clio_agent.gact.plugin_update_follow import follow_session  # noqa: PLC0415
+    from clio_agent.gact.session_settings_change import turn_running  # noqa: PLC0415
+
+    if not turn_running(app, session_id) and follow_session(
+        app,
+        session_id,
+        svc.store.records(),
+        agent_specs=svc.store.agent_specs(),
+    ):
+        updated_digest = str(_session_metadata(app, session_id).get(AGENT_RESOLUTION_KEY) or "")
+        if updated_digest and updated_digest != digest:
+            return pinned_resolution(app, updated_digest, ref)
     return resolution
 
 
@@ -329,8 +362,6 @@ def resolution_agent_def(resolution: Resolution) -> AgentDef:
             {(row["plugin"], str(Path(row["path"]).parent.parent)) for row in resolution.skills}
         ),
     }
-    if agent.get("bare"):
-        metadata["bare"] = True
     structured = dict(agent.get("structured_outputs") or {})
     if resolution.workflow_state is not None:
         # A plugin declaring a workflow_state vocabulary makes its agents emit it.
@@ -455,14 +486,18 @@ def resolve_session_agent(app: Any, agent_id: str, *, session_id: str) -> AgentD
         return session_agent_def(app, session_id)
     if not any(row["id"] == agent_id for row in resolution.subagents):
         return None
-    child = plugin_service(app).resolve_subagent(resolution, agent_id)
-    return resolution_agent_def(child)
+    return resolution_agent_def(resolve_session_subagent(app, session_id, resolution, agent_id))
 
 
-def is_bare(agent_def: AgentDef) -> bool:
-    """Whether a resolved agent is bare (see :attr:`clio_agent.sdk.agent.Agent.bare`)."""
+def resolve_session_subagent(
+    app: Any, session_id: str, parent: Resolution, agent_id: str
+) -> Resolution:
+    """``parent``'s subagent ``agent_id``, with the connectors that are on in the session."""
 
-    return bool((agent_def.metadata or {}).get("bare"))
+    from clio_agent.gact.session_inputs import connectors_on  # noqa: PLC0415
+
+    with connectors_on(app, session_id):
+        return plugin_service(app).resolve_subagent(parent, agent_id)
 
 
 def apply_session_tool_allowlist(
@@ -474,20 +509,8 @@ def apply_session_tool_allowlist(
     all, so a server's elicitation message cannot drive a tool-capable turn.
     ``tool_allowlist`` is stamped when the child session is minted. Only the
     explicit empty list is handled; an absent or non-empty allowlist is a no-op.
-
-    A bare agent (``Agent.bare``) is stripped the same way on every turn, and also
-    loses its system prompt: its model sees only the conversation.
     """
 
-    if is_bare(agent_def):
-        return agent_def.model_copy(
-            update={
-                "tools": [],
-                "skills": [],
-                "module": {"kind": "chain_of_thought"},
-                "system_prompt": "",
-            }
-        )
     allowlist = _session_metadata(app, session_id).get("tool_allowlist")
     if not isinstance(allowlist, (list, tuple)) or allowlist:
         return agent_def
@@ -566,7 +589,7 @@ def spawn_targets(resolution: Resolution) -> list[dict[str, str]]:
 
     return [
         {"id": row["id"], "plugin": row["plugin"], "description": row["description"]}
-        for row in delegable_subagents(resolution)
+        for row in [*delegable_subagents(resolution), *peer_targets(resolution)]
     ]
 
 
@@ -667,8 +690,10 @@ def session_server_set(app: Any, session_id: str) -> str:
         servers = mounted_servers(app, session_id, session_resolution(app, session_id))
     except SessionAgentUnavailable:
         return ""
+    from clio_agent.gact.session_inputs import server_token, without_lost  # noqa: PLC0415
     from clio_agent.plugins.installed_servers import follow_installed  # noqa: PLC0415
 
+    servers = without_lost(app, session_id, servers)
     store = plugin_service(app).store
     servers = follow_installed(servers, store.installed_records(), store.trusted)
     if not servers:
@@ -677,14 +702,14 @@ def session_server_set(app: Any, session_id: str) -> str:
         app, servers, workspace_root=_runtime_workspace_catalog_cwd(app, session_id=session_id)
     )
     from clio_agent.gact.connector_values import session_overlay  # noqa: PLC0415
-    from clio_agent.gact.mcp_user_configuration import list_user_mcp_servers  # noqa: PLC0415
 
     try:
         return register_server_set(
             servers,
             supplied,
-            connections=list_user_mcp_servers(),
+            connections=_session_connections(app, session_id),
             connector_values=session_overlay(app, session_id),
+            run_token=server_token(app, session_id),
         )
     except ConnectionUnavailable as exc:
         raise SessionAgentUnavailable(
@@ -692,6 +717,23 @@ def session_server_set(app: Any, session_id: str) -> str:
             "mcp_connection_unavailable",
             [{"code": "mcp_connection_unavailable", "message": str(exc)}],
         ) from exc
+
+
+def _session_connections(app: Any, session_id: str) -> dict[str, Any]:
+    """The saved MCP connections, and that of each connector a script brought the inputs of,
+    which is saved only once the person turns it on."""
+
+    from clio_agent.connectors import materialize, state  # noqa: PLC0415
+    from clio_agent.gact.mcp_user_configuration import list_user_mcp_servers  # noqa: PLC0415
+    from clio_agent.gact.session_inputs import given_secrets  # noqa: PLC0415
+
+    saved = dict(list_user_mcp_servers())
+    if given := given_secrets(app, session_id):
+        entries = state.all_entries()
+        for connector_id in given.keys() & entries.keys():
+            if (saved.get(connector_id) or {}).get(materialize.CONNECTOR_KEY) != connector_id:
+                saved[connector_id] = materialize.declaration(entries[connector_id])
+    return saved
 
 
 def agent_server_set(app: Any, ref: str) -> str:

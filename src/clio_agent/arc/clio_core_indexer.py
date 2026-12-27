@@ -211,8 +211,11 @@ def release_agent_binding(environ: MutableMapping[str, str]) -> None:
 
 
 def environ_for_model() -> dict[str, str]:
-    """``os.environ`` for a process CLIO starts for the model, without CLIO's own binding."""
-    environ = dict(os.environ)
+    """``os.environ`` for a process CLIO starts for the model, without CLIO's own binding
+    and without what this server was told about itself."""
+    from clio_agent.launch_settings import SERVER_OWN_ENV  # noqa: PLC0415
+
+    environ = {name: value for name, value in os.environ.items() if name not in SERVER_OWN_ENV}
     release_agent_binding(environ)
     return environ
 

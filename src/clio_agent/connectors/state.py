@@ -33,6 +33,9 @@ class Choice:
 
     enabled: bool = False
     values: Mapping[str, str] = field(default_factory=dict)
+    #: The secrets a script gave for one conversation, by need key
+    #: (``gact.connector_values.session_choice``); never a value, never saved.
+    given: frozenset[str] = frozenset()
 
 
 def state_path() -> Path:

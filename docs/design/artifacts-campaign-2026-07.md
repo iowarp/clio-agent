@@ -82,6 +82,13 @@ visible, never silent.
 
 ## Deviations honestly recorded
 
+- **The change feed came late.** The design's `change-feed` mechanism (hashes before and
+  after a call) was declared in the record model (S1) and never captured: S5 noted a
+  command's written files as `unminted_output_candidate` and dropped them.
+  `gact/artifacts/change_tracking.py` (2026-12) captures it for the files a call names and
+  the files its session knows, including deletions, as `file_change` notes on the
+  TransformRecord. No file system is watched and no workspace is scanned.
+
 - **Grounding keeps a schema-derived extension vocabulary.** A purely
   registry-derived vocabulary cannot flag a fabricated deliverable type on a
   data-blocked run whose registry is empty (the honest neutralize case). Grounding

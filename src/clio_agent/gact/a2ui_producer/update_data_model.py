@@ -193,7 +193,11 @@ def _control_saved_view(
             view_revision=view_revision,
             path=path,
             value=value,
-            stopped=make_cancellation_checker(app),  # no time limit; Stop ends the wait
+            conversation_open=_common.conversation_open_probe(app, sid),
+            last_connected_ago=_common.last_connected_ago_probe(app, sid),
+            stopped=make_cancellation_checker(
+                app
+            ),  # Stop ends the wait; WORK_LEASE bounds claimed work
         )
     except (ValueError, VisualFeedbackError) as exc:
         return refusal(getattr(exc, "reason", "a2ui_view_control_unavailable"), detail=str(exc))

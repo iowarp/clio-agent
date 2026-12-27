@@ -630,13 +630,10 @@ def running_provisions() -> tuple[Any, ...]:
         return tuple(_RUNNING.values())
 
 
-def _run_provision(
-    namespace: str, plan: ProvisionPlan, env: dict[str, str], cwd: str
-) -> dict[str, Any] | None:
-    """Run ``plan`` while its process tree works (typed failure otherwise).
-
-    Returns the ``clio-kit.mcp-prepare.v1`` result of a ``--prepare`` plan (else ``None``).
-    """
+def _run_provision_process(
+    namespace: str, plan: ProvisionPlan, env: dict[str, str], cwd: str, deadline: float
+) -> tuple[int, str, str]:
+    """Run one provisioning process while its tree works, within the build deadline."""
 
     from clio_agent.runtime.progress import ProcessTreeWork, progressed  # noqa: PLC0415
     from clio_agent.tools.mcp_server_progress import mcp_no_progress_s  # noqa: PLC0415
@@ -679,21 +676,21 @@ def _run_provision(
     for reader in readers:
         reader.start()
     tree = ProcessTreeWork(process.pid)
-    window, ceiling = mcp_no_progress_s(), provision_max_wait_s()
+    window = mcp_no_progress_s()
     started = last_check = time.monotonic()
     last = tree.sample()
     with _RUNNING_LOCK:
         _RUNNING[process.pid] = tree
     try:
-        while process.poll() is None:
+        while (code := process.poll()) is None:
             time.sleep(_POLL_S)
             now = time.monotonic()
-            if now - last_check < window:
+            if now - last_check < window and now < deadline:
                 continue
             work = tree.sample()
-            if not progressed(work, last) or now - started >= ceiling:
+            if not progressed(work, last) or now >= deadline:
                 _kill_tree(process)
-                why = "no progress" if now - started < ceiling else "ceiling reached"
+                why = "no progress" if now < deadline else "ceiling reached"
                 raise PrepareError(
                     PROVISION_NO_PROGRESS, f"{label} {why} after {now - started:.0f}s"
                 )
@@ -706,22 +703,49 @@ def _run_provision(
         confined.release()
     stdout = b"".join(output).decode("utf-8", errors="replace").strip()
     stderr = b"".join(errors).decode("utf-8", errors="replace").strip()
+    return code, stdout, stderr
+
+
+def _run_provision(
+    namespace: str, plan: ProvisionPlan, env: dict[str, str], cwd: str
+) -> dict[str, Any] | None:
+    """Run ``plan`` and return the kit prepare result, or raise a typed failure."""
+
+    started = time.monotonic()
+    deadline = started + provision_max_wait_s()
+    code, stdout, stderr = _run_provision_process(namespace, plan, env, cwd, deadline)
+    # Only uv's environment-only warm-up is safe to repeat, never the server or its tools.
+    if (
+        os.name == "nt"
+        and code == 2
+        and plan.argv[-3:] == ("python", "-c", "pass")
+        and "failed to rename file" in stdout
+        and "(os error 32)" in stdout
+        and time.monotonic() + 0.5 < deadline
+    ):
+        trace.event(
+            "TOOLS",
+            "mcp_prepare_provision_retry namespace=%s reason=uv_cache_rename_sharing_violation "
+            "winerror=32 attempt=2",
+            namespace,
+        )
+        time.sleep(0.5)
+        code, stdout, stderr = _run_provision_process(namespace, plan, env, cwd, deadline)
+    label = _plan_label(plan)
     if plan.kit_prepare:
         result = kit_prepare_result(stdout)
-        if process.returncode == 0:
+        if code == 0:
             return result
         detail = str((result or {}).get("detail") or "") or (stderr or stdout)[-1500:]
         raise PrepareError(
-            kit_prepare_reason(process.returncode, result, f"{stderr}\n{stdout}"),
-            f"{label} exited {process.returncode}: {detail}",
+            kit_prepare_reason(code, result, f"{stderr}\n{stdout}"),
+            f"{label} exited {code}: {detail}",
         )
-    if process.returncode != 0:
+    if code != 0:
         text = stdout
-        if plan.unsupported_exit and process.returncode == plan.unsupported_exit:
+        if plan.unsupported_exit and code == plan.unsupported_exit:
             raise _UnsupportedLauncher(text[-500:])
-        raise PrepareError(
-            _failure_reason(text), f"{label} exited {process.returncode}: {text[-1500:]}"
-        )
+        raise PrepareError(_failure_reason(text), f"{label} exited {code}: {text[-1500:]}")
     if phases := _UV_PHASE_LINE.findall(stdout):
         trace.event(
             "TOOLS",

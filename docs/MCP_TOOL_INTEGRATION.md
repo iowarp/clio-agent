@@ -285,6 +285,14 @@ nothing is deferred and the trace records `tools_deferral_unavailable`;
 `tools.deferral: false` lists every tool. Inside `run_code`, deferred tools have stubs
 like any other, so a script needs no search first.
 
+A plugin may also limit how its own server is used, in the same `servers.<name>` entry
+(`plugins/server_limits.py`): `offered_tools` (only these of the server's tools reach an
+agent), `required` (a server that does not start fails the turn before the model is asked
+anything, with the reason `required_mcp_server_failed`; otherwise the agent is told it is
+missing) and `start_timeout_s` (how long a turn waits for a required server). How long one
+call may take is `timeout_s`, in the same entry. The servers a Python script defines
+(`McpServer`) are `required` unless the script says `optional=True`.
+
 ### 5. Result size and spill
 
 One tool result is shown whole when it fits the room one result has in the calling
@@ -309,6 +317,14 @@ Tools that size their own result (`fs_read_file`, `fs_search_text`, the shell) f
 same room and say how to continue. `tools.full_result` names tools whose whole result is
 the point of the call (`load_skill`). `recall_context` uses a fixed size instead,
 `tools.recall_result_chars` (16,000 characters), with the same file and note past it.
+
+`fs_read_file` numbers lines from 1. If a line exceeds `fs.read_line_chars` or
+cannot fit in one result, the page stops partway through that line, even at EOF.
+For example, `continue with offset=3, char_offset=2000` resumes line 3 after
+2,000 Unicode characters, not bytes. The skip applies only to that first line.
+While `truncated` is true, pass `next_offset` as `offset` and, when present,
+`next_char_offset` as `char_offset`. Omit `char_offset` when advancing to a new
+line. The numbered text contains no synthetic cut marker.
 
 ---
 

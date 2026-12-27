@@ -25,6 +25,7 @@ from clio_agent.arc.task_types import (
     TaskSnapshot,
 )
 from clio_agent.gact import (
+    child_yield_notice,
     context,
     conversation_assignments,
     conversation_controls,
@@ -46,6 +47,7 @@ from clio_agent.gact.session_input import (
     describe_wake_trigger,
     harness_wake_text,
     input_delivery,
+    settle_held_inputs,
 )
 from clio_agent.gact.session_mail import WRITTEN_INPUT_KINDS, SessionMail, StagedInput
 from clio_agent.gact.sessions import SessionStore
@@ -90,12 +92,13 @@ class Conversations:
         self.prepare_child, self.execution_gate = prepare_child, execution_gate
         self.runner = app.state.turn_runner
         self.runner.admit = self._admit
-        self.mail = SessionMail(history, self.eligible, self._input_committed)
+        self.mail = SessionMail(history, self.eligible, self._input_committed, app=app)
         self._loop: asyncio.AbstractEventLoop | None = None
         self._unlisten: Callable[[], None] | None = None
         self._controls: dict[str, asyncio.Task[None]] = {}
         self._cancel_watches: dict[str, Callable[[], None]] = {}
         self._control_holds: set[str] = set()
+        self._pending_task_cancels: set[str] = set()
         self._closed_spawn_invocations: set[tuple[str, str]] = set()
         self._model_recording: dict[str, set[str]] = {}
         self._paused: dict[str, str] = {}
@@ -171,8 +174,17 @@ class Conversations:
         session = self.sessions.get(sid)
         if session is None or self.model_paused(sid):
             return False
+        rollback_filter = None
+        if item.handle or item.episode:
+            from clio_agent.gact.session_export_active import TaskRollbackFilter
+
+            rollback_filter = TaskRollbackFilter(self.app, self.history)
+            if rollback_filter.is_mail_discarded(item):
+                return False
         if conversation_stop_hold.holds(self.sessions, self.history, sid, item):
             return False  # stopped by the person: waits for their next message
+        if child_yield_notice.is_stale(self.app, item):
+            return False
         if conversation_restart_hold.holds(
             self.app,
             self.sessions,
@@ -190,6 +202,17 @@ class Conversations:
                 return False
             if delegated.cancellation_requested_at or delegated.handle in self._control_holds:
                 return False  # A stale launch cannot create a successor assignment.
+            if rollback_filter is not None:
+                from clio_agent.gact.assignment_evidence import delegation_evidence_discarded
+
+                payload = self.history.read_content(item.content)
+                if delegation_evidence_discarded(
+                    self.history,
+                    item.handle,
+                    payload if isinstance(payload, dict) else None,
+                    rollback_filter,
+                ):
+                    return False
         if item.kind == "composer" and item.automatic_promotion:
             from clio_agent.gact.composer_runtime import session_autostart_suspended
 
@@ -302,25 +325,8 @@ class Conversations:
                 if self.sessions.get(sid) is None:
                     return None  # deleted: what it left (mail, an obligation) wakes nothing
                 caller = self.caller(sid)
-                # Trusted retry withdrawal precedes releasing the stopped trigger.
-                staged = self.mail.stage(caller)
-                if staged.items:
-                    for item in self.history.pending_mail(sid):
-                        if (
-                            item.delivery == "held"
-                            and item.held_reason == "stopped_before_input_commit"
-                        ):
-                            source = (
-                                self.history.task_snapshot(item.admission.assignment_id)
-                                if item.admission is not None
-                                else None
-                            )
-                            if source is not None and source.cancellation_requested_at is not None:
-                                continue
-                            self.history.update_mail(
-                                input_delivery(item, held=False),
-                                expected_revision=item.revision,
-                            )
+                # Staging applies a retry's withdrawal, so it precedes what was held.
+                settle_held_inputs(self.history, sid, self.mail.stage(caller).items)
                 staged = self.mail.stage(caller)
                 latest = self.history.latest_assignment(sid)
                 trigger = admission_trigger(sid, staged.items, latest, self.history.read_content)
@@ -495,29 +501,48 @@ class Conversations:
             }
 
     def record_progress(
-        self, handle: str, source: CoreReference, tools: tuple[str, ...], step: int
+        self,
+        handle: str,
+        source: CoreReference | None,
+        tools: tuple[str, ...],
+        step: int,
+        *,
+        chunk_id: str | None = None,
     ) -> None:
         """Index public iteration output by reference; progress creates no mailbox wake."""
+        if source is not None:
+            if not source.content_id:
+                raise ValueError("Progress output source requires a non-empty content_id")
+            identity = source.content_id
+        else:
+            identity = chunk_id or ""
+            if not identity:
+                raise ValueError("Tool-only progress chunk requires a non-empty chunk_id")
 
         def record() -> None:
             with self.history.serialized():
                 task = self.history.task_snapshot(handle)
                 if task is None or task.terminal_at is not None:
                     return
+                if source is not None:
+                    if source.session_id != task.owner.session_id:
+                        raise ValueError("Progress output source must belong to the task owner")
+                    self.history.read_content(source)
                 previous = task.progress.output
                 if previous is not None:
                     old = self.history.read_content(previous)
-                    if isinstance(old, dict) and old.get("chunk_id") == source.content_id:
+                    if isinstance(old, dict) and old.get("chunk_id") == identity:
                         return
-                reference = self.history.write_output(
-                    task.handle,
-                    {
-                        "chunk_id": source.content_id,
-                        "output_source": source.model_dump(mode="json"),
-                        "tools": list(tools),
-                        "previous": previous.model_dump(mode="json") if previous else None,
-                    },
-                )
+                payload: dict[str, Any] = {
+                    "chunk_id": identity,
+                    "previous": previous.model_dump(mode="json") if previous else None,
+                }
+                if source is not None:
+                    payload["output_source"] = source.model_dump(mode="json")
+                    payload["tools"] = list(tools)
+                else:
+                    payload["output"] = {"text": "", "tools": list(tools)}
+                reference = self.history.write_output(task.handle, payload)
                 observed = task.model_copy(
                     update={
                         "updated_at": now(),
@@ -529,12 +554,12 @@ class Conversations:
                         ),
                     }
                 )
-                self.history.record_snapshot(
-                    observed, observation_id="progress:" + source.content_id
-                )
+                self.history.record_snapshot(observed, observation_id="progress:" + identity)
 
         try:
             record()
+        except ValueError:
+            raise
         except Exception:
             if self._loop is None:
                 raise
@@ -543,16 +568,16 @@ class Conversations:
                 await self.history.io.run(record)
 
             self._loop.call_soon_threadsafe(
-                self.recovery.defer, "conversation-progress:" + source.content_id, confirm
+                self.recovery.defer, "conversation-progress:" + identity, confirm
             )
 
     def cancelling(self, task: TaskSnapshot) -> bool:
         """Whether ``task`` is being cancelled, including before the request is recorded."""
         return task.cancellation_requested_at is not None or task.handle in self._control_holds
 
-    def cancellation_job(self, handle: str) -> asyncio.Task[None] | None:
-        """The job still confirming ``handle``'s cancellation, if one is running."""
-        job = self._controls.get(handle)
+    def cancellation_job(self, task: TaskSnapshot) -> asyncio.Task[None] | None:
+        """The job still confirming this assignment turn's cancellation, if running."""
+        job = self._controls.get(conversation_controls.cancellation_key(task))
         return job if job is not None and not job.done() else None
 
     def require_admission(self, task: TaskSnapshot) -> None:
@@ -589,6 +614,8 @@ class Conversations:
             parent = self.history.task_snapshot(task.owner.parent_handle)
             if parent is None:
                 raise ValueError("Assignment ancestry is unavailable")
+            if task.kind == "Subagent":
+                parent = conversation_follow_up.live_parent(self.history, parent)
             task = parent
 
     def set_inference_capacity(self, capacity: int) -> None:
@@ -761,10 +788,12 @@ class Conversations:
             )
 
         async def finish() -> None:
-            await _confirm_segment_write(
+            recorded = await _confirm_segment_write(
                 self.history,
                 lambda: conversation_assignments._finish_segment(self, segment, outcome),
             )
+            if recorded is not None and recorded.kind == "Subagent":
+                child_yield_notice.report_yield(self, recorded, segment.turn_id)
             self._recording_confirmed(sid, "finish:" + segment.turn_id)
 
         try:
@@ -820,9 +849,11 @@ class Conversations:
     resume = on_owner_loop(conversation_controls.resume)
 
     cancel = on_owner_loop(conversation_controls.cancel)
+    cancel_task = on_owner_loop(conversation_controls.cancel_task)
 
     spawn = conversation_assignments.spawn
     follow_up = conversation_follow_up.follow_up
+    submit_follow_up = conversation_follow_up.submit_follow_up
 
     restart = on_owner_loop(to_latest_flow_assignment(conversation_controls.restart))
 

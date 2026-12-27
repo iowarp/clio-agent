@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any, Optional, cast
 from clio_agent.gact import approval_wait_timing as _wait_timing
 from clio_agent.gact import context as _ctx
 from clio_agent.gact import view_call_transcript
+from clio_agent.gact.artifacts.change_tracking import begin_call
 from clio_agent.gact.artifacts.ingest_edges import join_call_to_serving_child
 from clio_agent.gact.artifacts.observer_bridge import report_observer_call
 from clio_agent.gact.artifacts.observer_provenance import tool_provenance_metadata
@@ -520,6 +521,7 @@ def _make_tool_observer(app: "FastAPI"):
             # B5 #979.7 (deferred B4 WRITER): join call_id → confined FLEET child (no-op on the
             # floor / built-in namespaces → the egress mint abstains). See ingest_edges.
             join_call_to_serving_child(app, sid, name, call_id)
+            begin_call(app, sid, name, args, call_id)  # its files as they are before it
             _emit_live_tool_route_context(app, sid, name)
             # Shared by the semantic event + the dedicated bus event below (safe:
             # _build_semantic_event copies rather than mutating it).
@@ -680,6 +682,7 @@ def _make_tool_observer(app: "FastAPI"):
                         "call_id": call_id,
                         "args": bounded_tool_call_input(name, args),
                         "ok": ok,
+                        **({"outcome": outcome} if outcome else {}),
                         **call_timing_fields,
                         "cached": False,
                         "telemetry_source": "live_observer",
@@ -823,8 +826,10 @@ def _sanitize_tools_called_metadata(rows: list[dict[str, Any]]) -> list[dict[str
                 continue
             if field_name not in existing or existing[field_name] in (None, "", [], {}):
                 existing[field_name] = value
-            elif field_name in {"duration_ms", "cached", "ok", "error"}:
+            elif field_name in {"duration_ms", "cached", "ok", "error", "outcome"}:
                 existing[field_name] = value
+        if row.get("ok") is True:
+            existing.pop("outcome", None)  # the latest equivalent call succeeded
     if rows and (dropped_internal or merged_duplicates or len(cleaned) != len(rows)):
         trace.HF_ON and trace.hot(
             "STREAM-SSE",

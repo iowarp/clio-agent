@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Literal, Optional
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 # The desktop's Deep Research execution mode is a product-level overlay.  Keep
 # the marketplace artifact id at the message-contract boundary so every client
@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field, model_validator
 DEEP_RESEARCH_AGENT = "clio/deep-researcher"
 
 from clio_agent.gact.types import ModelRef, Part
+from clio_agent.traceparent import parse_traceparent
 
 
 class MessageBehavior(BaseModel):
@@ -30,8 +31,17 @@ class MessageBehavior(BaseModel):
     plan_reasoning_effort: Optional[
         Literal["off", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"]
     ] = None
-    execution_mode: Literal["execute", "plan", "deep_research"] = "execute"
-    confirmation_policy: Literal["ask", "auto-edits", "bypass", "ai-review", "spotter-ai"] = "ask"
+    execution_mode: Literal["execute", "plan", "deep_research"] = Field(
+        default="execute",
+        description="deep_research runs this turn as the deep-research agent. plan labels the "
+        "message in the transcript and changes nothing about the turn: the session's mode "
+        "decides whether it plans.",
+    )
+    confirmation_policy: Literal["ask", "auto-edits", "bypass", "ai-review", "spotter-ai"] = Field(
+        default="ask",
+        description="What the sender's composer showed, kept with the message. It decides "
+        "nothing: the session's approval_mode does.",
+    )
 
 
 def continued_behavior(messages: Any) -> dict[str, Any]:
@@ -52,6 +62,17 @@ def continued_behavior(messages: Any) -> dict[str, Any]:
     return {}
 
 
+class OutputRequest(BaseModel):
+    """The typed result a message asks for (:mod:`clio_agent.gact.agents.typed_output`)."""
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    #: The JSON Schema (Draft 2020-12) the agent's output must match; ``schema`` on the wire.
+    json_schema: dict[str, Any] = Field(alias="schema")
+    #: How many times the agent may correct an output that does not match.
+    retries: int = Field(default=3, ge=0)
+
+
 class PostMessageRequest(BaseModel):
     """Typed user message submission with explicit delivery intent."""
 
@@ -63,6 +84,20 @@ class PostMessageRequest(BaseModel):
     idempotency_key: str = ""
     delivery: Literal["start", "steer", "auto"] = "auto"
     behavior: MessageBehavior = Field(default_factory=MessageBehavior)
+    output: Optional[OutputRequest] = None
+    #: The most seconds the run this message starts may take, everything it starts
+    #: included (``gact.run_clock``). Ignored on a message that steers a running turn.
+    timeout_s: Optional[float] = Field(default=None, gt=0, allow_inf_nan=False)
+    #: The W3C trace context of the program that sends the message: the spans of the run it
+    #: starts are exported under it (``gact.run_trace``). Ignored on a steering message.
+    traceparent: Optional[str] = None
+
+    @field_validator("traceparent")
+    @classmethod
+    def _w3c_traceparent(cls, value: str | None) -> str | None:
+        if value is not None:
+            parse_traceparent(value)
+        return value
 
     @model_validator(mode="before")
     @classmethod

@@ -9,7 +9,9 @@ right after install or on first server launch.
 The worker runs as a detached child process running
 ``python -m clio_agent.runtime.document_install --background-worker``, so:
 - It owns its own ``CLIO_ALLOWED_ROOTS`` without widening the running server's policy.
-- It survives server restarts instead of leaving an interrupted cache.
+- It runs beside the server and never holds a request up. A server that stops ends the
+  worker it started (:mod:`clio_agent.runtime.own_downloads`), and its next start begins
+  the preparation again; one the installer started runs to its end.
 - ``package_preparation.current()`` tracks its exact PID and live per-component progress
   for ``/v1/health``, document tools, and PDF renditions.
 """
@@ -25,13 +27,13 @@ import sys
 import threading
 import time
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
 from clio_agent import paths
-from clio_agent.runtime import package_preparation, trace
+from clio_agent.runtime import own_downloads, package_preparation, trace
 from clio_agent.runtime.document_install_receipt import reuse_install_receipt
+from clio_agent.runtime.document_stack.process import cancellable_pool, is_terminating
 
 # Release-plan capability line (scripts/release_install_plan.py) telling installers that
 # this release supports deferring heavy optional packages to a background worker.
@@ -94,6 +96,8 @@ def spawn_background_preparation(
             "pid": active.get("pid"),
             "already_running": True,
         }
+    if own_downloads.is_stopping():
+        return {"status": "skipped", "reason": own_downloads.REASON_SERVER_STOPPING}
     if not force and is_installed(target, cache_root=cache_root) and not provider_support.strip():
         return {"status": "ready", "reason": "managed_packages_present"}
 
@@ -122,7 +126,7 @@ def spawn_background_preparation(
     if provider_support.strip():
         command.extend(["--provider-support", provider_support.strip()])
     with log_path.open("ab") as log_file:
-        process = subprocess.Popen(  # noqa: S603 - pinned interpreter invoking clio_agent module
+        process = own_downloads.start(  # the pinned interpreter running a clio_agent module
             command,
             stdin=subprocess.DEVNULL,
             stdout=log_file,
@@ -334,6 +338,8 @@ def run_background_worker(
                     timings=installation_timings,
                 )
             except (DocumentRuntimeError, OSError) as exc:
+                if is_terminating():
+                    raise
                 last_exc = exc
                 if attempt >= max_attempts:
                     raise
@@ -354,7 +360,7 @@ def run_background_worker(
         assert last_exc is not None  # pragma: no cover
         raise last_exc
 
-    with ThreadPoolExecutor(max_workers=3, thread_name_prefix="clio-bg-packages") as bg:
+    with cancellable_pool(max_workers=3, thread_name_prefix="clio-bg-packages") as bg:
         browser = bg.submit(prepare_browser, args.reuse_installed, emit)
         providers = bg.submit(di._prepare_provider_support, args, emit)
         result = di._timed(installation_timings, "seconds", _install_with_retry)

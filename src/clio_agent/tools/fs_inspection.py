@@ -10,6 +10,7 @@ import stat
 from pathlib import Path
 from typing import Any
 
+from clio_agent.platform_paths import win_extended_path
 from clio_agent.runtime.sandbox_stubs import is_sandbox_mount_stub
 from clio_agent.tools.file_policy import (
     FileAccessPolicy,
@@ -33,7 +34,7 @@ def list_directory(path: str, limit: int = 200) -> dict[str, Any]:
     directory = FileAccessPolicy.from_env().validate_read_directory(path)
     entries: list[dict[str, str]] = []
     truncated = False
-    with os.scandir(directory) as iterator:
+    with os.scandir(win_extended_path(directory)) as iterator:
         for entry in iterator:
             if is_sandbox_mount_stub(Path(entry.path)):
                 continue
@@ -45,7 +46,7 @@ def list_directory(path: str, limit: int = 200) -> dict[str, Any]:
                 if _is_link(entry)
                 else ("directory" if entry.is_dir(follow_symlinks=False) else "file")
             )
-            entries.append({"name": entry.name, "path": str(Path(entry.path)), "type": kind})
+            entries.append({"name": entry.name, "path": str(directory / entry.name), "type": kind})
     return {
         "path": str(directory),
         "entries": sorted(entries, key=lambda item: item["name"]),

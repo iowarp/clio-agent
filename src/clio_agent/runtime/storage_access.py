@@ -94,6 +94,13 @@ def _read_source_records() -> list[dict]:
     return list(records)
 
 
+def source_providers() -> dict[str, str]:
+    """Each connected source's id and what it is on (``local``, ``s3``, ``github``, ...)."""
+
+    sources = [row["source"] for row in _source_records()]
+    return {str(source.get("id") or ""): str(source.get("provider") or "") for source in sources}
+
+
 def materialized_read_roots(workspace_root: Path) -> tuple[Path, ...]:
     """Grant read access to approved copies for this workspace without granting writes."""
     return once(

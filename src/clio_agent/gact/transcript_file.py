@@ -75,12 +75,10 @@ class TranscriptNotReadyError(ClioError):
 
 
 class TranscriptEraseError(ClioError):
-    """clio-core could not erase a session's transcript; nothing else was removed.
+    """A transcript erase failed before removing this session's record.
 
-    Raised by the delete seam (``DELETE /v1/sessions/{id}``, ``/clear``) before the
-    session row, the in-memory ledger or the file copy is touched, so the session
-    stays and repeating the request finishes the erase (every step is idempotent).
-    Served as a 503 with ``recoverable: true``.
+    Other sessions in the request may already be gone. Repeating the request
+    finishes the erase (every step is idempotent). Served as a recoverable 503.
     """
 
     def __init__(self, session_id: str, cause: BaseException) -> None:
@@ -93,6 +91,15 @@ class TranscriptEraseError(ClioError):
             details=details,
         )
         self.session_id = session_id
+
+
+def erase_failure_message(message: str, details: dict[str, Any]) -> str:
+    """Distinguish records already deleted in this request from the failed session."""
+    if not (deleted := details.get("deleted_session_ids")):
+        return message
+    count = len(deleted)
+    removed = "1 session was" if count == 1 else f"{count} sessions were"
+    return f"{removed} already deleted by this request. {message}"
 
 
 def resolve_transcript_file() -> bool:
@@ -375,7 +382,8 @@ def install_transcript_error_handler(app: "FastAPI") -> None:
     retryable 503 when the conversation is unchanged, and a non-retryable 500 when
     the change landed but the old copy is still there (repeating it would apply it
     twice); the message says which, in plain words. A failed erase
-    (:class:`TranscriptEraseError`) is always a retryable 503: the session was kept.
+    (:class:`TranscriptEraseError`) is a 503. A record restore does not undo
+    earlier erasures, including the message ledger.
     """
 
     from fastapi.responses import JSONResponse  # noqa: PLC0415
@@ -401,15 +409,37 @@ def install_transcript_error_handler(app: "FastAPI") -> None:
 
     @app.exception_handler(TranscriptEraseError)
     async def _transcript_erase_failed(_request: object, exc: TranscriptEraseError) -> JSONResponse:
-        kept = (
-            "it, so the session was kept. Retry to finish."
-            if exc.error_type == "session_erase_failed"
-            else "it, so the session was kept and nothing else was deleted. Retry to finish."
-        )
+        if exc.error_type == "session_erase_failed" and "restore_unconfirmed" in exc.details:
+            from clio_agent.gact import core_write_refusal  # noqa: PLC0415
+
+            if exc.__cause__ is not None and (
+                refused := core_write_refusal.unhandled_refusal(
+                    exc.__cause__, getattr(_request, "scope", {}), erase_details=exc.details
+                )
+            ):
+                return refused
+            record = (
+                "CLIO could not confirm deletion or restoration of the session record."
+                if exc.details["restore_unconfirmed"]
+                else "CLIO could not confirm deletion and restored the session record."
+            )
+            message = (
+                f"{record} Messages and other data may already have been removed. "
+                "Retry deletion when storage is available."
+            )
+        elif exc.error_type == "session_erase_failed":
+            message = (
+                "CLIO kept the session record, but messages and other data may already "
+                "have been removed. Retry deletion when storage is available."
+            )
+        else:
+            message = (
+                "CLIO could not finish erasing the transcript. The session record was kept. "
+                "Retry to finish."
+            )
         info = ErrorInfo(
             error=exc.error_type,
-            message="The conversation could not be removed: clio-core did not finish erasing "
-            + kept,
+            message=erase_failure_message(message, exc.details),
             details={**exc.details, "detail": exc.message},
             recoverable=True,
         )

@@ -19,17 +19,20 @@ from __future__ import annotations
 import importlib.util
 from typing import Any
 
+from clio_agent.gact.off_loop import run_off_loop
 from clio_agent.gact.provider_catalog_snapshot import invalidate_provider
 from clio_agent.gact.types import LMProviderPreset
 
 __all__ = [
     "copilot_handshake_gate",
     "copilot_readiness",
+    "copilot_readiness_async",
     "copilot_vault_connected",
     "install_copilot_token_source",
 ]
 
 _GITHUB = "github"
+_Readiness = tuple[str, str, bool, str]
 
 
 def _github_grant_changed() -> None:
@@ -41,10 +44,14 @@ def _github_grant_changed() -> None:
     """
     from datetime import datetime, timezone  # noqa: PLC0415
 
+    from clio_agent.gact.external_agents.proxy_session import (  # noqa: PLC0415
+        invalidate_all_proxy_grants,
+    )
     from clio_agent.providers.copilot.sessions import SESSION_POOL  # noqa: PLC0415
     from clio_agent.providers.model_discovery.overlay import update_entry_fields  # noqa: PLC0415
 
     SESSION_POOL.release_all()
+    invalidate_all_proxy_grants()
     update_entry_fields("copilot", {"account_changed_at": datetime.now(timezone.utc).isoformat()})
 
 
@@ -91,7 +98,7 @@ def install_copilot_token_source(service: Any) -> None:
             return cred.secret.token.strip(), max(1, rem)
 
         # Prefer an explicit vaulted Copilot credential first, then CLIO's linked
-        # GitHub vault account, and finally the machine's gh CLI sign-in.
+        # GitHub vault account (never fall back to external CLI credentials).
         if vault.posture().locked and (
             vault.list(provider=_GITHUB) or vault.list(provider="copilot")
         ):
@@ -107,10 +114,6 @@ def install_copilot_token_source(service: Any) -> None:
             cred = auth.get_vault_copilot_credential()
             if cred is not None and isinstance(cred.secret, Bearer) and cred.secret.token.strip():
                 return cred.secret.token.strip(), 86400
-        if not service.auth.account_connected(service.principal, service.store.clio_id, _GITHUB):
-            cli_tok = auth.gh_cli_token()
-            if cli_tok:
-                return cli_tok, 86400
         # The one GitHub link; an unusable one raises its typed reason (a PermissionError).
         return link.credential(COPILOT, refresh_within=auth.TOKEN_REFRESH_LEAD_S)
 
@@ -159,7 +162,7 @@ def copilot_vault_connected(app: Any) -> bool:
     return any(entry.rejected_at is None for entry in entries)
 
 
-def copilot_readiness(app: Any, *, ignore_startup: bool = False) -> tuple[str, str, bool, str]:
+def copilot_readiness(app: Any, *, ignore_startup: bool = False) -> _Readiness:
     """``(status, message, verified, default_model)`` for the Copilot row.
 
     Ready only when CLIO is signed in to GitHub AND a ``list_models()`` read under
@@ -167,8 +170,18 @@ def copilot_readiness(app: Any, *, ignore_startup: bool = False) -> tuple[str, s
     seat (or with the CLI policy off) never shows as ready. Reads only local
     state, never the network.
     """
+    return _read_copilot_state(app) or _unverified_readiness(app, ignore_startup)
+
+
+async def copilot_readiness_async(app: Any, *, ignore_startup: bool = False) -> _Readiness:
+    """Read local state off-loop, then inspect the startup task on its owning loop."""
+    result = await run_off_loop(_read_copilot_state, app)
+    return result or _unverified_readiness(app, ignore_startup)
+
+
+def _read_copilot_state(app: Any) -> _Readiness | None:
+    """Return None only for a signed-in account awaiting model verification."""
     from clio_agent.providers import model_discovery  # noqa: PLC0415
-    from clio_agent.providers.copilot import auth as copilot_auth  # noqa: PLC0415
     from clio_agent.providers.copilot.errors import COPILOT_SIGNED_OUT_MESSAGE  # noqa: PLC0415
     from clio_agent.providers.support_restore import missing_support_status  # noqa: PLC0415
     from clio_agent.vault import get_vault  # noqa: PLC0415
@@ -183,7 +196,7 @@ def copilot_readiness(app: Any, *, ignore_startup: bool = False) -> tuple[str, s
             False,
             "",
         )
-    if not copilot_vault_connected(app) and not copilot_auth.gh_cli_token():
+    if not copilot_vault_connected(app):
         return "auth_required", COPILOT_SIGNED_OUT_MESSAGE, False, ""
     try:
         overlay = model_discovery.overlay_models_wire("copilot", "copilot")
@@ -196,6 +209,10 @@ def copilot_readiness(app: Any, *, ignore_startup: bool = False) -> tuple[str, s
             True,
             str(overlay.get("default_model") or ""),
         )
+    return None
+
+
+def _unverified_readiness(app: Any, ignore_startup: bool) -> _Readiness:
     startup_check = getattr(app.state, "provider_catalog_startup_task", None)
     if not ignore_startup and startup_check is not None and not startup_check.done():
         return "auth_check_required", "GitHub Copilot models are being checked", False, ""
@@ -239,7 +256,7 @@ async def copilot_handshake_gate(
         contains_copilot_dependency_error,
     )
 
-    status, message, verified, _ = copilot_readiness(app)
+    status, message, verified, _ = await copilot_readiness_async(app)
     if refresh and status not in {"auth_required", "install_required", "support_restoring"}:
         provider = get_provider(preset.id)
         results = await model_discovery.refresh_all(presets=[provider]) if provider else []
@@ -258,7 +275,7 @@ async def copilot_handshake_gate(
                 auth="rejected" if refused else "deferred",
                 at=str(result.get("generated_at") or ""),
             )
-        status, message, verified, _ = copilot_readiness(app, ignore_startup=True)
+        status, message, verified, _ = await copilot_readiness_async(app, ignore_startup=True)
     if verified:
         return None
     return _unverified_handshake(

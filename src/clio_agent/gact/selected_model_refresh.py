@@ -1,6 +1,6 @@
 """Refresh discovery for a pinned model the active LM does not serve, before accepting.
 
-A session (or one message) pinned to a provider/model other than the active
+A native session (or one message) pinned to a provider/model other than the active
 global LM runs on that pin only when the provider catalog holds discovery
 evidence for that exact model (``message_submission`` gate). The catalog is a
 snapshot: a managed deployment redeployed with another model, or a saved
@@ -39,6 +39,7 @@ async def refresh_for_selected_model(app: "FastAPI", sid: str, req: "PostMessage
         EVIDENCED_MODALITY_SOURCES,
         live_model_modalities,
     )
+    from clio_agent.gact.off_loop import run_off_loop  # noqa: PLC0415
     from clio_agent.gact.provider_catalog_snapshot import (  # noqa: PLC0415
         UnknownCatalogProviderError,
         read_catalog,
@@ -50,6 +51,9 @@ async def refresh_for_selected_model(app: "FastAPI", sid: str, req: "PostMessage
     if ref is None or _model_ref_matches_active(ref, app):
         return
     if live_model_modalities(app, ref).evidence in EVIDENCED_MODALITY_SOURCES:
+        return
+    peers = getattr(app.state, "external_agents", None)
+    if peers is not None and await run_off_loop(peers.resolves_session_model, sid, ref):
         return
     try:
         await read_catalog(app, refresh=True, provider_id=ref.provider_id)

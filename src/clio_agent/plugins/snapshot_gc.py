@@ -6,7 +6,8 @@ update with new content makes a new digest and the old copy stays, so snapshots 
 with every upgrade. This module removes the copies nothing can read again:
 
 * a snapshot is **kept** while ``state.json`` names a path inside it (a marketplace's
-  current snapshot, an active or pending plugin record, a git plugin's copy) or while
+  current snapshot, an active or pending plugin record, a git plugin's copy), while a
+  script's agent brings that content (:mod:`clio_agent.plugins.script_content`), or while
   any pinned session resolution (``resolved/<digest>.json``) does -- a conversation
   resolved against an older snapshot keeps reading its skills and servers from there;
 * a snapshot (or an install's ``.partial-*`` staging folder) younger than the grace
@@ -34,6 +35,7 @@ from typing import Any
 from filelock import FileLock
 
 from clio_agent.platform_paths import remove_tree
+from clio_agent.plugins.script_content import stored_files
 from clio_agent.runtime import trace
 
 __all__ = [
@@ -99,7 +101,7 @@ def _referenced(store_root: Path) -> set[tuple[str, str]]:
         rather than deleting a snapshot an unread record may name.
     """
     marker = _normalized(str((store_root / "snapshots").absolute())) + "/"
-    documents = [store_root / "state.json"]
+    documents = [store_root / "state.json", *stored_files(store_root)]
     resolved = store_root / "resolved"
     if resolved.is_dir():
         documents.extend(sorted(resolved.glob("*.json")))

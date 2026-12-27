@@ -7,17 +7,22 @@ import hashlib
 import json
 import logging
 import threading
+import weakref
 from collections.abc import Awaitable, Callable, Mapping
 from contextlib import suppress
 from dataclasses import dataclass
 from typing import Any, Protocol, cast
 from urllib.parse import urlsplit
 
-from clio_agent.tools import mcp_stderr, namespace_instances, shared_direct_connections, task_scope
-from clio_agent.tools.launcher_cache_lock import (
-    aacquire_launcher_cache_lock,
-    uses_shared_launcher_cache,
+from clio_agent.plugins.server_limits import offers
+from clio_agent.tools import (
+    declared_timeouts,
+    mcp_stderr,
+    namespace_instances,
+    shared_direct_connections,
+    task_scope,
 )
+from clio_agent.tools.launcher_cache_lock import launcher_for_connect
 from clio_agent.tools.mcp_client_lifecycle import (
     CLIENT_CLOSE_S,
     SERVER_CLOSE_S,
@@ -344,6 +349,8 @@ class AsyncMCPToolExecutor(AsyncNamespacePreparationMixin):
         self._namespace_locks: dict[str, asyncio.Lock] = {}
         self._started = False
         self._closed = False
+        self._watches_quiesced = False
+        self._quiesced_watch_namespaces: set[str] = set()
         #: HS3 resource watches, by ``(namespace, uri)`` (:meth:`set_resource_subscription`).
         self._resource_watches: dict[tuple[str, str], asyncio.Task[None]] = {}
         # #1201: per-server runtime record of the negotiated protocol era.
@@ -444,6 +451,10 @@ class AsyncMCPToolExecutor(AsyncNamespacePreparationMixin):
 
         from clio_agent.gact import context
 
+        named, _, _bare = name.partition("_")
+        limits = getattr(self, "_clio_namespace_specs", {}).get(named)
+        if not offers(named, limits, name):
+            raise ValueError(f"unknown tool {name!r}: its plugin does not offer it")
         try:
             app = context.active_app()
             loop = getattr(getattr(app, "state", None), "mcp_app_loop", None)
@@ -526,19 +537,24 @@ class AsyncMCPToolExecutor(AsyncNamespacePreparationMixin):
                         HARNESS_QUIET_CALL,
                     )
 
+                    limit = self._declared_limit(name, args)
                     try:
-                        result = await app.state.external_tasks.call(
-                            server,
-                            configured,
-                            tool,
-                            dict(args),
-                            auth_scope=auth_scope,
-                            progress_handler=progress_handler,
-                            pool_owner=pool_owner,
-                            stopped_under=stopped_under,
-                            on_connected=_mark_connected_stderr,
-                            quiet=bool(captured.get(HARNESS_QUIET_CALL, False)),
-                        )
+                        async with declared_timeouts.call_limit(name, limit):
+                            result = await app.state.external_tasks.call(
+                                server,
+                                configured,
+                                tool,
+                                dict(args),
+                                auth_scope=auth_scope,
+                                progress_handler=progress_handler,
+                                pool_owner=pool_owner,
+                                stopped_under=stopped_under,
+                                on_connected=_mark_connected_stderr,
+                                quiet=bool(captured.get(HARNESS_QUIET_CALL, False)),
+                            )
+                    except declared_timeouts.CallTimedOut:
+                        safe = self._tool_timeout_is_retry_safe(name)
+                        result = declared_timeouts.call_result(name, limit or 0, retry_safe=safe)
                     except Exception as error:
                         self._namespace_call_failed(namespace if proxy is not None else None, error)
                         from clio_agent.gact.connector_setup import retry_after_setup
@@ -666,10 +682,12 @@ class AsyncMCPToolExecutor(AsyncNamespacePreparationMixin):
             if direct_client is not None and hold is None:
                 # No host holder on this loop (CLI, tests): this executor owns the connection.
                 logger.info("mcp_direct_namespace_unshared namespace=%s", namespace)
-            if spec is not None and uses_shared_launcher_cache(spec):
-                async with aacquire_launcher_cache_lock(namespace, spec=spec):
-                    client, ctx = await self._enter_namespace(namespace, proxy, ctx, spec, hold)
-            else:
+            transport = (
+                getattr(direct_client, "transport", None)
+                if direct_client is not None
+                else namespace_instances.backend_transport(proxy)
+            )
+            async with launcher_for_connect(namespace, spec, transport):
                 client, ctx = await self._enter_namespace(namespace, proxy, ctx, spec, hold)
         except Exception:
             spawn_diet.spawn_failed(namespace)
@@ -710,7 +728,16 @@ class AsyncMCPToolExecutor(AsyncNamespacePreparationMixin):
         if hold is None:
             return await enter_connection(ctx), ctx
         auth_scope = task_scope.server_scope(namespace, spec)
-        client, release = await hold(namespace, auth_scope, proxy, ctx)
+        executor_ref = weakref.ref(self)
+
+        async def _quiesce_held_namespace() -> None:
+            executor = executor_ref()
+            if executor is not None and not executor._closed:
+                await executor.quiesce_watches(namespace)
+
+        client, release = await hold(
+            namespace, auth_scope, proxy, ctx, on_shutdown=_quiesce_held_namespace
+        )
         return client, shared_direct_connections.HeldConnection(release)
 
     async def _route(self, name: str) -> tuple[Any, str, str | None]:
@@ -730,15 +757,32 @@ class AsyncMCPToolExecutor(AsyncNamespacePreparationMixin):
         client = await self._namespace_client(namespace, proxy)
         return client, bare, namespace
 
+    def _declared_timeout(self, name: str) -> float | None:
+        """The limit declared for ``name`` (``declared_timeouts``), if any."""
+
+        namespace, _, bare = name.partition("_")
+        spec = (getattr(self, "_clio_namespace_specs", None) or {}).get(namespace)
+        return declared_timeouts.server_tool_timeout(spec, namespace, bare) if spec else None
+
+    def _declared_limit(self, name: str, args: Mapping[str, Any]) -> float | None:
+        """The limit of one product call: only a declared one, never the global."""
+
+        if self._declared_timeout(name) is None:
+            return None
+        return self._timeout_budget_for_call(name, args).seconds
+
     def _timeout_for_tool(self, name: str) -> float:
         """Return the effective timeout for a single tool invocation."""
 
-        return self._tool_timeouts.get(name, self._timeout)
+        declared = self._declared_timeout(name)
+        return self._tool_timeouts.get(name, declared if declared is not None else self._timeout)
 
     def _timeout_budget_for_call(self, name: str, args: Mapping[str, Any]) -> _ToolTimeoutBudget:
         """Timeout floor of >= any explicit budget; unbounded for a commitment (#1225)."""
         base = self._timeout_for_tool(name)
-        configured_explicitly = name in self._tool_timeouts
+        configured_explicitly = (
+            name in self._tool_timeouts or self._declared_timeout(name) is not None
+        )
         tool = self._mcp_tools.get(name)
         declared = _explicit_tool_timeout_seconds(tool, args)
         if declared is not None:
@@ -748,7 +792,7 @@ class AsyncMCPToolExecutor(AsyncNamespacePreparationMixin):
         # Retain the component's declared duration floor for ordinary CLI calls.
         properties = _mapping_value(_tool_input_schema(tool).get("properties")) or {}
         component = component_declared_timeout_seconds(properties)
-        if component is not None and component > base:
+        if component is not None and component > base and self._declared_timeout(name) is None:
             return _ToolTimeoutBudget(component, explicitly_declared=True)
         return _ToolTimeoutBudget(base, explicitly_declared=configured_explicitly)
 

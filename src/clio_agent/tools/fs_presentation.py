@@ -119,9 +119,12 @@ def _read(args: Mapping[str, Any], result: Any, snapshot: Any) -> dict[str, Any]
         return {"subject": "file-link", "summary": summary, "blocks": [link]}
     of = f"of {total:,}" if total is not None else "of a large file"
     summary = f"Lines {start:,}–{end:,} {of}"
+    char_offset = row.get("char_offset")
+    if char_offset:
+        summary += f", starting at character {char_offset + 1:,} of line {start:,}"
     blocks: list[dict[str, Any]] = [link]
     suffix = path.suffix.lower()
-    if suffix in {".md", ".markdown"} and start == 1:
+    if suffix in {".md", ".markdown"} and start == 1 and not char_offset:
         metadata, content = _frontmatter(content)
         blocks += [*metadata, {"id": "file", "type": "markdown", "text": content}]
     else:
@@ -129,7 +132,12 @@ def _read(args: Mapping[str, Any], result: Any, snapshot: Any) -> dict[str, Any]
         block = {"id": "file", "type": kind, "text": content, "start_line": start}
         blocks.append(block | ({"language": _language(path)} if kind == "code" else {}))
     if row.get("truncated"):
-        more = f"More lines follow; the next read starts at line {row.get('next_offset'):,}."
+        following, next_char = row["next_offset"], row.get("next_char_offset")
+        more = (
+            f"Line {following:,} continues at character {next_char + 1:,}."
+            if next_char is not None
+            else f"More lines follow; the next read starts at line {following:,}."
+        )
         blocks.append({"id": "continues", "type": "text", "severity": "info", "text": more})
     return {"subject": "file-link", "summary": summary, "blocks": blocks}
 

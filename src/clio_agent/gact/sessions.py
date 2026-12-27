@@ -21,15 +21,20 @@ import uuid
 import weakref
 from collections import OrderedDict
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import asdict, dataclass, field, fields
+from contextlib import ExitStack, nullcontext
+from dataclasses import asdict, dataclass, field, fields, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Optional, get_args
 
+from clio_agent.errors import ClioError
 from clio_agent.gact.message_marks import merge_session_metadata
 from clio_agent.gact.session_records import (
     PageQuery,
+    SessionDeleteWriteError,
+    SessionMoveWriteError,
     SessionRecords,
+    WriteTickets,
     cache_capacity,
     record_columns,
 )
@@ -41,6 +46,8 @@ from clio_agent.plugins.modes import (
 )
 
 logger = logging.getLogger(__name__)
+
+_MOVE_ERRORS = (ClioError, OSError, RuntimeError, ValueError, SessionMoveWriteError)
 
 # Keep session ids namespaced so log scraping (and humans) can tell
 # them apart from e.g. message ids at a glance.
@@ -92,10 +99,13 @@ def _default_store_path() -> Path:
         return Path(override).expanduser()
     from clio_agent import paths  # noqa: PLC0415 - avoid import cycle at module load
 
-    legacy = Path.cwd() / ".clio" / "agent" / "sessions.json"
-    if legacy.is_file():
-        logger.warning("Using legacy sessions at %s; migrate-paths relocates this store", legacy)
-        return legacy
+    if paths.allow_legacy_store_fallback("state"):
+        legacy = Path.cwd() / ".clio" / "agent" / "sessions.json"
+        if legacy.is_file():
+            logger.warning(
+                "Using legacy sessions at %s; migrate-paths relocates this store", legacy
+            )
+            return legacy
     return paths.server_state_dir() / "sessions.json"
 
 
@@ -153,6 +163,31 @@ def normalize_stored_status(status: str) -> str:
     """
 
     return status if status in SESSION_STATUSES else UNKNOWN_STATUS_FALLBACK
+
+
+#: Server-owned session metadata keys persisted for internal restart/history
+#: machinery that must never appear in public wire views, exports, or snapshots.
+PRIVATE_WIRE_METADATA_KEYS: frozenset[str] = frozenset(
+    {
+        "pending_detached_offers",
+        "resolved_connector_offers",
+        "transcript_cleared_at",
+    }
+)
+
+
+def strip_private_session_metadata(session_wire: Mapping[str, Any]) -> tuple[dict[str, Any], bool]:
+    """Return a copy of ``session_wire`` with server-private metadata keys removed."""
+
+    raw_meta = session_wire.get("metadata")
+    if not isinstance(raw_meta, Mapping) or not any(
+        key in raw_meta for key in PRIVATE_WIRE_METADATA_KEYS
+    ):
+        return dict(session_wire), False
+    cleaned_meta = {
+        key: value for key, value in raw_meta.items() if key not in PRIVATE_WIRE_METADATA_KEYS
+    }
+    return {**session_wire, "metadata": cleaned_meta}, True
 
 
 @dataclass
@@ -256,7 +291,45 @@ class Session:
         # unknown here too, matching the v3 projection's cost_known check).
         if not wire.pop("cost_known", False):
             wire["cost_usd"] = None
+        metadata = wire.get("metadata")
+        if isinstance(metadata, dict):
+            for key in PRIVATE_WIRE_METADATA_KEYS:
+                metadata.pop(key, None)
         return wire
+
+
+_ROLLBACK_STAMP_CAP = 4096
+
+
+def session_rollback_stamp(session: Any) -> tuple[int, str, str, int] | None:
+    """Return an immutable rollback stamp from ``session.metadata``, or None if unrewound."""
+    meta = getattr(session, "metadata", None)
+    if not isinstance(meta, Mapping) and isinstance(session, Mapping):
+        meta = session.get("metadata")
+    if not isinstance(meta, Mapping):
+        return None
+    rb_history = meta.get("rollback_history")
+    last_rb = meta.get("last_rollback")
+    if not rb_history and not last_rb:
+        return None
+    rb_count = len(rb_history) if isinstance(rb_history, list) else (1 if last_rb else 0)
+    # Peer recovery explicitly restores None after a first interrupted rewind.
+    # Only legacy rows missing the key should reuse the audit tail's discard stamp.
+    if "last_rollback" not in meta and isinstance(rb_history, list) and rb_history:
+        tail = rb_history[-1]
+        if isinstance(tail, Mapping):
+            last_rb = tail
+    if not isinstance(last_rb, Mapping):
+        return (rb_count, "", "", 0)
+    occurred_at = str(last_rb.get("occurred_at") or "")
+    target_id = str(last_rb.get("target_message_id") or "")
+    raw_count = last_rb.get("restored_message_count")
+    restored_count = int(raw_count) if isinstance(raw_count, int) else 0
+    return (rb_count, occurred_at, target_id, restored_count)
+
+
+def _session_bodies(rows: Mapping[str, Session]) -> dict[str, str]:
+    return {sid: json.dumps(asdict(row), sort_keys=True) for sid, row in rows.items()}
 
 
 class SessionStore:
@@ -272,6 +345,7 @@ class SessionStore:
     def __init__(self, path: Optional[Path] = None, *, store: Any = None) -> None:
         self._path = path
         self._lock = threading.RLock()
+        self._move_lock = threading.Lock()
         self._records = SessionRecords()
         if store is not None:
             self._records.bind(store)
@@ -287,11 +361,18 @@ class SessionStore:
         self._cache_cap = cache_capacity()
         self._lifecycle_observer: Callable[[str, Session], None] | None = None
         self._initializing: set[str] = set()
+        self._deleting: set[str] = set()
         # Bumped by every row write/forget (under ``self._lock``); ``_written`` keeps
         # each session's latest stamp so an unlocked row read can tell whether a
         # write raced it (:meth:`_load_rows`).
         self._write_stamp = 0
         self._written: dict[str, int] = {}
+        # Lightweight rollback stamp per seen session so evicted sessions need no
+        # cold re-read to check whether they have rewound history.
+        self._rollback_stamps: OrderedDict[str, tuple[int, str, str, int] | None] = OrderedDict()
+        self._rollback_guards: weakref.WeakValueDictionary[str, threading.RLock] = (
+            weakref.WeakValueDictionary()
+        )
 
     # ---- lifecycle ----------------------------------------------------
 
@@ -322,12 +403,21 @@ class SessionStore:
             note_unreadable(sid, exc)
             return None
 
+    def _record_rollback_stamp(self, session: Session) -> tuple[int, str, str, int] | None:
+        stamp = session_rollback_stamp(session)
+        self._rollback_stamps[session.id] = stamp
+        self._rollback_stamps.move_to_end(session.id)
+        while len(self._rollback_stamps) > _ROLLBACK_STAMP_CAP:
+            self._rollback_stamps.popitem(last=False)
+        return stamp
+
     def _remember(self, session: Session) -> Session:
         self._identity[session.id] = session
         self._cache[session.id] = session
         self._cache.move_to_end(session.id)
         while len(self._cache) > self._cache_cap:
             self._cache.popitem(last=False)
+        self._record_rollback_stamp(session)
         return session
 
     def _sessions(self, ids: "builtins.list[str]") -> "builtins.list[Session]":
@@ -338,6 +428,7 @@ class SessionStore:
             held = self._cache.get(sid) or self._identity.get(sid)
             if held is None and sid in bodies and (held := self._decode(sid, bodies[sid])):
                 self._identity[sid] = held
+                self._record_rollback_stamp(held)
             if held is not None:
                 rows.append(held)
         return rows
@@ -368,6 +459,7 @@ class SessionStore:
                         held = self._row(sid)
                     elif (held := decoded.get(sid)) is not None:
                         self._identity[sid] = held
+                        self._record_rollback_stamp(held)
                 if held is not None:
                     rows.append(held)
             return rows
@@ -398,20 +490,88 @@ class SessionStore:
         session = None if body is None else self._decode(sid, body)
         return None if session is None else self._remember(session)
 
-    def _persist(self, session: Session) -> None:
-        """Write this one session's record; on failure the next read reloads it."""
+    def _queue(self, session: Session, *, lifecycle: bool = False) -> WriteTickets:
+        """Update the resident row and order its storage write under the same lock."""
         self._mark_written(session.id)
         try:
-            self._records.put(record_columns(session), json.dumps(asdict(session), sort_keys=True))
+            tickets = self._records.submit_put(
+                record_columns(session),
+                json.dumps(asdict(session), sort_keys=True),
+                lifecycle=lifecycle,
+            )
         except BaseException:
             self._forget(session.id)
             raise
         self._remember(session)
+        return tickets
+
+    def _persist(
+        self, session: Session, *, after_unlock: ExitStack, lifecycle: bool = False
+    ) -> None:
+        """Confirm this write after releasing the registry lock, before the next effect."""
+        tickets = self._queue(session, lifecycle=lifecycle)
+        after_unlock.callback(self._confirm, session.id, self._write_stamp, tickets)
+
+    def _confirm(self, sid: str, stamp: int, tickets: WriteTickets) -> None:
+        try:
+            self._records.settle_write(tickets)
+        except BaseException:
+            with self._lock:
+                if self._written.get(sid) == stamp:
+                    self._forget(sid)
+            raise
 
     def _forget(self, sid: str) -> None:
         self._mark_written(sid)
         self._cache.pop(sid, None)
         self._identity.pop(sid, None)
+        self._rollback_stamps.pop(sid, None)
+
+    def peek_rollback_stamp(self, sid: str) -> tuple[bool, tuple[int, str, str, int] | None]:
+        """Return ``(known, stamp)`` purely from memory without reading clio-core."""
+        with self._lock:
+            held = self._cache.get(sid) or self._identity.get(sid)
+            if held is not None:
+                return True, self._record_rollback_stamp(held)
+            if sid in self._rollback_stamps:
+                self._rollback_stamps.move_to_end(sid)
+                return True, self._rollback_stamps[sid]
+            return False, None
+
+    def peek_parent_chain(self, sid: str, *, max_hops: int = 16) -> tuple[bool, tuple[str, ...]]:
+        """Return ``(known, ancestors)`` from resident rows only, without clio-core I/O."""
+        with self._lock:
+            ancestors: list[str] = []
+            seen = {sid}
+            cur_sid = sid
+            while len(ancestors) < max_hops:
+                held = self._cache.get(cur_sid) or self._identity.get(cur_sid)
+                if held is None:
+                    return False, ()
+                parent_sid = held.parent_session_id
+                if not parent_sid or parent_sid in seen:
+                    break
+                seen.add(parent_sid)
+                ancestors.append(parent_sid)
+                cur_sid = parent_sid
+            return True, tuple(ancestors)
+
+    def rollback_guard(self, sid: str) -> threading.RLock:
+        """Order final publication against rollback metadata changes for this session only."""
+        with self._lock:
+            return self._rollback_guards.setdefault(sid, threading.RLock())
+
+    def rollback_stamp(self, sid: str) -> tuple[int, str, str, int] | None:
+        """Return ``sid``'s rollback stamp using cached state or one point read."""
+        with self._lock:
+            held = self._cache.get(sid) or self._identity.get(sid)
+            if held is not None:
+                return self._record_rollback_stamp(held)
+            if sid in self._rollback_stamps:
+                self._rollback_stamps.move_to_end(sid)
+                return self._rollback_stamps[sid]
+            session = self._row(sid)
+            return None if session is None else self._rollback_stamps.get(sid)
 
     # ---- CRUD ---------------------------------------------------------
 
@@ -489,7 +649,9 @@ class SessionStore:
             creation_digest=creation_digest,
             creation_hook_state="pending" if creation_id else "unknown",
         )
-        with self._lock:
+        with ExitStack() as after_unlock, self._lock:
+            if sid in self._deleting:
+                raise RuntimeError("Session deletion is still running")
             existing = self._row(sid)
             if existing is not None:
                 if (
@@ -503,10 +665,8 @@ class SessionStore:
                     raise ValueError("Session creation identity was reused with different work")
                 # Reconfirm the original address, then resume only initialization
                 # that is known unfinished. Completed work is never repeated.
-                self._persist(existing)
                 sess = existing
-            else:
-                self._persist(sess)
+            self._persist(sess, after_unlock=after_unlock)
         if defer_initialization:
             return sess
         if creation_id:
@@ -520,18 +680,22 @@ class SessionStore:
         fails immediately instead of blocking a shared worker or repeating effects.
         """
         _require_creation_worker()
-        with self._lock:
+        with ExitStack() as after_unlock, self._lock:
             sess = self._row(sid)
             if sess is None:
                 raise ValueError("Prepared session is unavailable")
             if not sess.creation_digest:
                 return sess
+            # A terminal state can already be queued but not yet confirmed.
+            if sid in self._initializing:
+                raise RuntimeError("Session initialization is already running")
             if sess.creation_hook_state in {"completed", "interrupted"}:
                 if not sess.creation_lifecycle_confirmed:
                     raise ValueError("Session initialization receipts are inconsistent")
+                # A timed-out receipt can still be in the retrying writer's read overlay.
+                if self._records.row_pending(sid):
+                    self._persist(sess, after_unlock=after_unlock, lifecycle=True)
                 return sess
-            if sid in self._initializing:
-                raise RuntimeError("Session initialization is already running")
             self._initializing.add(sid)
         try:
             return self._finish_creation(sess, cancel_event=cancel_event)
@@ -554,18 +718,16 @@ class SessionStore:
                     raise RuntimeError("Trusted session creation requires its lifecycle observer")
                 self._observe_lifecycle("session.created", sess)
                 if trusted:
-                    with self._lock:
+                    with ExitStack() as after_unlock, self._lock:
                         sess.creation_lifecycle_confirmed = True
-                        self._persist(sess)
+                        self._persist(sess, after_unlock=after_unlock, lifecycle=True)
         except BaseException:
             # Trusted task creation can already have a confirmed Core event
             # whose reply was lost. Retain its stable address for reconciliation.
             if trusted:
                 raise
             # No session exists that clio-core has no record of.
-            with self._lock:
-                self._records.delete(sid)
-                self._forget(sid)
+            self._remove(sid, rollback_creation=True)
             raise
         # Reuse known-unattempted initialization. An admitted hook with no
         # completion receipt is uncertain and must never be replayed by reuse.
@@ -573,21 +735,23 @@ class SessionStore:
             raise HookCancelled("session-start")
         # No hook can run: no 'started' receipt, so a crash here leaves 'pending' (re-run).
         receipted = not trusted or hooks.session_start_may_run_hooks(sid)
-        if trusted:
-            with self._lock:
-                if sess.creation_hook_state != "pending":
-                    raise RuntimeError(
-                        f"SessionStart effects are unconfirmed for {sid}; inspect before retrying"
-                    )
-                try:
-                    if receipted:
-                        sess.creation_hook_state = "started"
-                        self._persist(sess)
-                except BaseException:
-                    # This process knows the hook was never called. A restart
-                    # seeing a persisted 'started' receipt remains uncertain.
-                    sess.creation_hook_state = "pending"
-                    raise
+        if trusted and sess.creation_hook_state != "pending":
+            raise RuntimeError(
+                f"SessionStart effects are unconfirmed for {sid}; inspect before retrying"
+            )
+        if trusted and receipted:
+            try:
+                with ExitStack() as after_unlock, self._lock:
+                    sess.creation_hook_state = "started"
+                    self._persist(sess, after_unlock=after_unlock, lifecycle=True)
+            except BaseException:
+                # No dispatch happened. Order the correction after any late 'started'
+                # write; a restart that sees only 'started' still refuses replay.
+                with self._lock:
+                    current = self._identity.get(sid, sess)
+                    current.creation_hook_state = "pending"
+                    self._queue(current, lifecycle=True)
+                raise
         try:
             hooks.dispatch_session_start(
                 session_id=sid,
@@ -602,16 +766,16 @@ class SessionStore:
             )
         except HookCancelled as error:
             if trusted and error.cleanup_confirmed:
-                with self._lock:
+                with ExitStack() as after_unlock, self._lock:
                     sess.creation_hook_state = (
                         "pending" if error.invocation_started is False else "interrupted"
                     )
-                    self._persist(sess)
+                    self._persist(sess, after_unlock=after_unlock, lifecycle=True)
             raise
         if trusted:
-            with self._lock:
+            with ExitStack() as after_unlock, self._lock:
                 sess.creation_hook_state = "completed"
-                self._persist(sess)
+                self._persist(sess, after_unlock=after_unlock, lifecycle=True)
         return sess
 
     def get(self, sid: str) -> Optional[Session]:
@@ -685,22 +849,113 @@ class SessionStore:
             sid = self._records.most_recent_id()
             return None if sid is None else self._row(sid)
 
-    def delete(self, sid: str) -> bool:
+    def _remove(self, sid: str, *, rollback_creation: bool = False) -> Session | None:
+        """Hide the queued deletion from writers, retaining its row for a failed erase."""
         with self._lock:
             existing = self._row(sid)
-            existed = existing is not None
-            if existed:
-                self._records.delete(sid)
+            if existing is None:
+                return None
+            if sid in self._initializing:
+                raise RuntimeError("Session initialization is still running")
+            tickets = self._records.submit_delete(sid)
+            self._deleting.add(sid)
             self._forget(sid)
-        if existed:
+        try:
+            self._records.settle_write(tickets)
+        except BaseException as exc:
+            if rollback_creation:
+                raise
+            # Supersede even a late delete with the original row and current bucket.
+            # A queued restore is visible to readers but is not a storage receipt.
+            with self._lock:
+                restore = self._queue(existing, lifecycle=True)
+            if not isinstance(exc, TimeoutError):
+                raise
+            try:
+                self._records.settle_write(restore)
+            except TimeoutError as rollback:
+                raise SessionDeleteWriteError(exc, rollback) from rollback
+            raise SessionDeleteWriteError(exc) from exc
+        finally:
+            with self._lock:
+                self._deleting.discard(sid)
+        return existing
+
+    def delete(self, sid: str) -> bool:
+        existing = self._remove(sid)
+        if existing is not None:
+            from clio_agent import run_secrets  # noqa: PLC0415
+
+            run_secrets.forget(sid)  # what a script gave this conversation ends with it
             # P2.3 SessionEnd lifecycle hook (observation): fires exactly once, only
             # when a session actually existed and was removed.
             from clio_agent.gact.hooks import dispatch_session_end  # noqa: PLC0415
 
             dispatch_session_end(session_id=sid)
-            assert existing is not None
             self._observe_lifecycle("session.deleted", existing)
-        return existed
+        return existing is not None
+
+    def move_workspace(
+        self, target: str, moves: Mapping[str, dict[str, Any] | None]
+    ) -> builtins.list[Session]:
+        """Publish the staged family's workspace changes together, off the server loop."""
+        if not target or not moves:
+            raise ValueError("Expected a workspace and sessions to move")
+        with self._move_lock:
+            # Keep the source objects resident until confirmation. Ordinary edits
+            # still update them while the move waits for storage.
+            with self._lock:
+                current: dict[str, Session] = {}
+                for sid in moves:
+                    row = self._row(sid)
+                    if row is None:
+                        raise SessionMoveWriteError
+                    current[sid] = row
+            try:
+                # Rebase once on a concurrent edit. Under continued contention
+                # restore the latest source state and return a retryable failure.
+                for _ in range(2):
+                    with self._lock:
+                        updated = current.copy()
+                        for sid, move in moves.items():
+                            row = current[sid]
+                            prior = move["from_workspace_id"] if move is not None else target
+                            if row.workspace_id != prior or self._identity.get(sid) is not row:
+                                raise SessionMoveWriteError
+                            if move is None:
+                                continue
+                            updated[sid] = replace(
+                                row,
+                                workspace_id=target,
+                                metadata=merge_session_metadata(
+                                    row.metadata, {"last_workspace_move": move}
+                                ),
+                                updated_at=_utcnow_iso(),
+                            )
+                        columns = {sid: record_columns(row) for sid, row in updated.items()}
+                        bodies = _session_bodies(updated)
+                        ticket, revisions = self._records.submit_move(columns, bodies)
+                    self._records.settle_move(ticket)
+                    with self._lock:
+                        if not self._records.publish_move(columns, bodies, revisions):
+                            continue
+                        for sid, row in current.items():
+                            row.metadata = updated[sid].metadata
+                            row.workspace_id = target
+                            row.updated_at = updated[sid].updated_at
+                            self._mark_written(sid)
+                            self._remember(row)
+                        return [row for sid, row in current.items() if moves[sid] is not None]
+                raise SessionMoveWriteError
+            except _MOVE_ERRORS as exc:
+                try:
+                    with self._lock:
+                        latest = {sid: self._identity.get(sid, row) for sid, row in current.items()}
+                        restore = self._records.submit_restore(_session_bodies(latest))
+                    self._records.settle_move(restore)
+                except _MOVE_ERRORS as rollback:
+                    raise SessionMoveWriteError(restore_unconfirmed=True) from rollback
+                raise SessionMoveWriteError from exc
 
     def update(
         self,
@@ -744,7 +999,11 @@ class SessionStore:
         finalized turn to retry a failed flush without accumulating twice.
         """
 
-        with self._lock:
+        changes_branch = metadata_patch is not None and (
+            "last_rollback" in metadata_patch or "rollback_history" in metadata_patch
+        )
+        guard = self.rollback_guard(sid) if changes_branch else nullcontext()
+        with guard, ExitStack() as after_unlock, self._lock:
             sess = self._row(sid)
             if sess is None:
                 return None
@@ -822,7 +1081,7 @@ class SessionStore:
             if message_count is not None:
                 sess.last_interaction_at = now
             sess.updated_at = now
-            self._persist(sess)
+            self._persist(sess, after_unlock=after_unlock)
             return sess
 
     def sessions_without_interaction_time(self) -> "builtins.list[Session]":
@@ -844,12 +1103,12 @@ class SessionStore:
         A row that gained a real interaction time meanwhile (a new message) keeps it.
         """
 
-        with self._lock:
-            for sid, when in times.items():
+        for sid, when in times.items():
+            with ExitStack() as after_unlock, self._lock:
                 session = self._row(sid)
                 if session is not None and not session.last_interaction_at and when:
                     session.last_interaction_at = when
-                    self._persist(session)
+                    self._persist(session, after_unlock=after_unlock)
 
     # ---- introspection hooks (for /v1/memory/stats + tests) ----------
 

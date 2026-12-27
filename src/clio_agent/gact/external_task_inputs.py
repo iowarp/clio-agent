@@ -116,6 +116,7 @@ def _record_reply(
     accepted: AcceptedNativeCall,
     reply: ClientGetTaskResult,
 ) -> None:
+    surface_result = None
     with self.history.serialized():
         current = self.history.task_snapshot(accepted.submission.handle)
         if (
@@ -178,6 +179,11 @@ def _record_reply(
             except ValueError as error:
                 status = "failed"
                 updates["progress"] = TaskProgress(message=str(error))
+            else:
+                # A valid isError result can carry deliberate error UI. A rejected
+                # envelope stays in the task record but cannot update any surface.
+                if reply.status == "completed":
+                    surface_result = reply.result
             updates.update(
                 status=status,
                 activity="",
@@ -207,7 +213,7 @@ def _record_reply(
             reply,
             failed=observed.status != "completed",
         )
-    if observed.terminal_at is not None and reply.status == "completed" and reply.result:
+    if surface_result:
         from clio_agent.gact.server_surfaces import apply_task_result  # noqa: PLC0415
 
         apply_task_result(
@@ -216,7 +222,8 @@ def _record_reply(
             host.backend.server,
             current.tool or "",
             observed.handle,
-            reply.result,
+            surface_result,
+            tab_opening=accepted.submission.tab_opening,
         )
     from clio_agent.gact.relay_run_views import observe_task  # noqa: PLC0415
 
@@ -603,7 +610,9 @@ async def _input(self: ExternalTasks, host: ExternalConnection, params: Any, req
 
     if shared:
         caller = self.app.state.conversations.caller(task.owner.session_id)
-        waiting = asyncio.ensure_future(self.app.state.task_operations.wait(caller, qid))
+        waiting = asyncio.ensure_future(
+            self.app.state.task_operations.wait(caller, qid, include_terminal_results=False)
+        )
     else:
         waiting = asyncio.ensure_future(
             await_question_input(

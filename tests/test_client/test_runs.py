@@ -7,14 +7,17 @@ from typing import Any
 import httpx
 import pytest
 
+import clio_agent
 from clio_agent.client import (
     ClioClient,
     ClioOptions,
-    ProviderNotConfigured,
     ServerStartFailed,
     ServerUnavailable,
 )
 from clio_agent.client import connection as conn
+
+#: What the version check reads of a server of this package's own version.
+CAPABILITIES = {"capabilities": {}, "versions": {"clio_agent": clio_agent.__version__}}
 
 # --------------------------------------------------------------------------- #
 # options
@@ -94,6 +97,8 @@ def test_a_server_that_cannot_start_raises_with_its_reason(
 def _api(provider: dict[str, Any], seen: list[str]) -> httpx.Client:
     def handle(request: httpx.Request) -> httpx.Response:
         seen.append(f"{request.method} {request.url.path}")
+        if request.url.path == "/v1/capabilities":
+            return httpx.Response(200, json=CAPABILITIES)
         if request.url.path == "/v1/server/clients":
             return httpx.Response(201, json={"client_id": "client_1", "attached": 1})
         if request.url.path.startswith("/v1/server/clients/"):
@@ -103,16 +108,15 @@ def _api(provider: dict[str, Any], seen: list[str]) -> httpx.Client:
     return httpx.Client(base_url="http://127.0.0.1:9", transport=httpx.MockTransport(handle))
 
 
-def test_no_provider_raises_and_releases(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_server_without_a_model_is_connected_to(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The run's own model is what matters, and it is checked per run (test_connect.py).
     monkeypatch.setattr(conn, "_answers", lambda *_a: True)
-    seen: list[str] = []
-    http = _api({"configured": False, "state": "idle", "error": "no provider"}, seen)
-    with pytest.raises(ProviderNotConfigured, match="CLIO_LM_PROVIDER"):
-        conn.open_connection(ClioOptions(url="http://127.0.0.1:9", banner=False), http)
-    assert seen[-1] == "DELETE /v1/server/clients/client_1"  # nothing stays registered
+    http = _api({"configured": False, "state": "idle", "error": "no provider"}, [])
+    opened = conn.open_connection(ClioOptions(url="http://127.0.0.1:9"), http)
+    assert opened.client_id == "client_1"
 
 
-def test_attached_server_is_never_stopped(monkeypatch: pytest.MonkeyPatch, capsys: Any) -> None:
+def test_attached_server_is_never_stopped(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(conn, "_answers", lambda *_a: True)
     import clio_agent.serve_exit as serve_exit
 
@@ -121,9 +125,6 @@ def test_attached_server_is_never_stopped(monkeypatch: pytest.MonkeyPatch, capsy
     http = _api({"configured": True, "provider": "claude_code", "model": "m"}, seen)
     opened = conn.open_connection(ClioOptions(url="http://127.0.0.1:9"), http)
     assert opened.started is False and opened.client_id == "client_1"
-    banner = capsys.readouterr().err
-    assert "attached to the CLIO server at http://127.0.0.1:9" in banner
-    assert "nothing will be asked: every permission is granted" in banner
     assert conn.close_connection(opened, http)["stopped"] is None
 
 

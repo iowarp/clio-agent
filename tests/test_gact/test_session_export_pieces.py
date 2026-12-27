@@ -9,8 +9,31 @@ import io
 import json
 import re
 import zipfile
+from collections.abc import Iterator, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from pathlib import Path
+from threading import Event
+from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock, Mock
 
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from clio_agent.arc.batch_put import PutRecord
+from clio_agent.arc.schema import Segment
+from clio_agent.gact import context
+from clio_agent.gact.agents.context_reader import model_context_segments
+from clio_agent.gact.agents.native_presenters import native_presentation
+from clio_agent.gact.events import EventBus
+from clio_agent.gact.legacy_transcript_bound import bound_legacy_chunk_segments
+from clio_agent.gact.routes.deps import GactDeps
+from clio_agent.gact.routes.session_move import register_session_move_route
+from clio_agent.gact.routes.sessions import register_sessions_routes
+from clio_agent.gact.routes.workspaces import register_workspaces_routes
+from clio_agent.gact.session_export_archive import include_tool_outputs
 from clio_agent.gact.session_export_pieces import (
     ARCHIVE_PIECES_FORMAT,
     BLOB_STRING_MIN_CHARS,
@@ -21,6 +44,391 @@ from clio_agent.gact.session_export_pieces import (
     viewer_loader_script,
 )
 from clio_agent.gact.session_export_viewer import write_archive_review
+from clio_agent.gact.session_records import PageQuery
+from clio_agent.gact.sessions import SessionStore
+from clio_agent.gact.task_access import TaskAccessDenied
+from clio_agent.gact.task_result_spill import save_task_result
+from clio_agent.tools.servers.shell_spill_store import spill_directory
+
+
+def test_archive_distinguishes_inline_sessions_from_missing_child_outputs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CLIO_AGENT_STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.setenv("CLIO_AGENT_DATA_DIR", str(tmp_path / "data"))
+    app = FastAPI()
+    app.state.workspaces = {"ws": SimpleNamespace(root_path=str(tmp_path))}
+    store = spill_directory(tmp_path, session_id="sess_child")
+    payload = store / "search" / "results.json"
+    transcript = {
+        "session": {"id": "sess_root", "workspace_id": "ws"},
+        "children": [{"session": {"id": "sess_child", "workspace_id": "ws"}}],
+        "messages": [
+            _make_message(
+                "m",
+                "assistant",
+                "tool-output/sess_root/not-a-reference",
+                extra_parts=[
+                    {
+                        "type": "tool_result",
+                        "structured_content": {
+                            "payload_file": str(payload),
+                            "stdout": '{"status":"spilled","path":"tool-output/sess_root/fake"}',
+                        },
+                    }
+                ],
+            )
+        ],
+    }
+
+    def export() -> tuple[list[dict[str, Any]], dict[str, bytes]]:
+        manifest: dict[str, Any] = {"files": [], "omissions": []}
+        with zipfile.ZipFile(io.BytesIO(), "w") as archive:
+            include_tool_outputs(archive, app, transcript, manifest)
+            return manifest["omissions"], {key: archive.read(key) for key in archive.namelist()}
+
+    omissions, files = export()
+    assert not files
+    assert [(item["session_id"], item["reason"]) for item in omissions] == [
+        ("sess_child", "tool_output_store_unavailable")
+    ]
+    payload.parent.mkdir(parents=True)
+    omissions, files = export()
+    assert not files
+    assert [(item["session_id"], item["reason"]) for item in omissions] == [
+        ("sess_child", "tool_output_missing")
+    ]
+    payload.write_bytes(b'{"hits":[]}')
+    assert export() == ([], {"tool-output/sess_child/search/results.json": b'{"hits":[]}'})
+
+
+def test_saved_task_links_open_only_in_the_owning_workspace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CLIO_AGENT_STATE_DIR", str(tmp_path / "state"))
+    root = tmp_path / "project"
+    root.mkdir()
+    app = FastAPI()
+    app.state.workspaces = {wid: SimpleNamespace(root_path=str(root)) for wid in ("ws", "other")}
+    app.state.sessions = {"sess_root": SimpleNamespace(workspace_id="ws")}
+    register_workspaces_routes(app, Mock(spec=GactDeps))
+    value = {"score": 42}
+
+    def save_link() -> Path:
+        result = save_task_result(app, "sess_root", "task", value, json.dumps(value))
+        presentation = native_presentation("task_output", {"handle": "task"}, result, result)
+        return Path(next(b["uri"] for b in presentation["blocks"] if b.get("target") == "file"))
+
+    with TestClient(app) as client:
+        read = "/v1/workspaces/ws/files/read"
+        first = save_link()
+        response = client.get(
+            read, params={"path": first.as_posix()}, headers={"Range": "bytes=0-524288"}
+        )
+        assert response.status_code == 206 and response.json() == value
+        first.write_text("user edit", encoding="utf-8")
+        current = save_link()
+        assert current != first
+        assert client.get(read, params={"path": str(current)}).json() == value
+        other = "/v1/workspaces/other/files/read"
+        assert client.get(other, params={"path": str(current)}).status_code == 403
+        staging = first.parent.parent / ".partial-example"
+        staging.write_bytes(b"pending")
+        assert client.get(read, params={"path": str(staging)}).status_code == 403
+        app.state.sessions.clear()
+        assert client.get(read, params={"path": str(current)}).status_code == 403
+
+
+def test_saved_result_follows_session_without_overwriting_a_conflict(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CLIO_AGENT_STATE_DIR", str(tmp_path / "state"))
+    app = FastAPI()
+    app.state.bus = EventBus()
+    app.state.sessions = SessionStore()
+    app.state.workspaces = {}
+    for wid in ("before", "after"):
+        (tmp_path / wid).mkdir()
+        app.state.workspaces[wid] = SimpleNamespace(root_path=str(tmp_path / wid))
+    register_session_move_route(app)
+    register_workspaces_routes(app, Mock(spec=GactDeps))
+    sid = app.state.sessions.create(workspace_id="before").id
+    result = save_task_result(app, sid, "task", "original", '"original"')
+    value = {"detail": "line\n" * 500}
+    report = save_task_result(app, sid, "report", value, json.dumps(value))
+    sidecar = Path(report["result_file"]["text_files"]["detail"])
+    sidecar.write_text("edited", encoding="utf-8")
+    report = save_task_result(app, sid, "report", value, json.dumps(value))
+    recorded = json.dumps(report)
+    path = Path(result["result_file"]["path"])
+    target = spill_directory(tmp_path / "after", session_id=sid) / path.name
+    target.parent.mkdir(parents=True)
+    target.write_bytes(b"modified")
+    move = f"/v1/sessions/{sid}/move"
+    with TestClient(app) as client:
+        refused = client.post(move, json={"workspace_id": "after"})
+        assert refused.status_code == 409
+        session = app.state.sessions.get(sid)
+        assert session is not None and session.workspace_id == "before"
+        assert path.read_bytes() == b"original" and target.read_bytes() == b"modified"
+        target.unlink()
+        assert client.post(move, json={"workspace_id": "after"}).status_code == 200
+        assert not path.exists() and target.read_bytes() == b"original"
+        params = {"path": path.as_posix()}
+        assert client.get("/v1/workspaces/after/files/read", params=params).content == b"original"
+        assert client.get("/v1/workspaces/before/files/read", params=params).status_code == 403
+
+        observation = SimpleNamespace(
+            id="obs",
+            kind="observation",
+            content={"call_id": "call", "task_read_handles": ["report"], "text": report},
+        )
+        history = Mock()
+        history.committed_observations.return_value = {"obs"}
+        token = context.set_app(app)
+        try:
+            shown = model_context_segments([observation], history, sid, "main")[0]
+            history.committed_observations.return_value = set()
+            assert model_context_segments([observation], history, sid, "main")[0].content[
+                "is_error"
+            ]
+        finally:
+            context.reset(token)
+        saved = shown.content["text"]["result_file"]
+        current = Path(saved["text_files"]["detail"])
+        assert (
+            current.parent == target.parent
+            and current.read_text(encoding="utf-8") == value["detail"]
+        )
+        assert str(current) in saved["read_with"]
+        assert json.loads(Path(saved["path"]).read_bytes()) == value
+        assert json.dumps(observation.content["text"]) == recorded
+
+
+def test_partial_family_move_preserves_outputs_and_retries_after_reopen(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CLIO_AGENT_STATE_DIR", str(tmp_path / "state"))
+    records: dict[str, bytes] = {}
+    refused = ""
+    delayed = ""
+    entered, release = Event(), Event()
+
+    def put_many(kind: str, batch: Sequence[PutRecord]) -> None:
+        for item in batch:
+            if delayed and item.name.endswith(delayed):
+                entered.set()
+                release.wait(5)
+            if (
+                refused
+                and item.name.endswith(refused)
+                and json.loads(item.data)["workspace_id"] == "b"
+            ):
+                raise OSError("child write refused after parent landed")
+            records[item.name] = item.data
+
+    store = SimpleNamespace(get=lambda kind, name: records.get(name), put_many=put_many)
+    app = FastAPI()
+    app.state.bus = EventBus()
+    app.state.workspaces = {}
+    for wid in ("a", "b"):
+        (tmp_path / wid).mkdir()
+        app.state.workspaces[wid] = SimpleNamespace(root_path=str(tmp_path / wid))
+    register_session_move_route(app)
+    sessions = app.state.sessions = SessionStore(store=store)
+    parent = sessions.create(workspace_id="a")
+    child = sessions.create(
+        workspace_id="a", parent_session_id=parent.id, metadata={"side_session": True}
+    )
+    outputs = {
+        row.id: Path(
+            save_task_result(app, row.id, "task", row.id, json.dumps(row.id))["result_file"]["path"]
+        )
+        for row in (parent, child)
+    }
+    move = f"/v1/sessions/{parent.id}/move"
+    with TestClient(app) as client:
+        refused = f"row/{child.id}"
+        with monkeypatch.context() as patch:
+            patch.setattr("clio_agent.gact.session_records._WRITE_WAIT_SECONDS", 0.25)
+            response = client.post(move, json={"workspace_id": "b"})
+        refused = ""
+        assert response.status_code == 503 and sessions.flush(5)
+        reopened = app.state.sessions = SessionStore(store=store)
+        assert set(reopened.index.select(PageQuery(workspace_id="a"))) == set(outputs)
+        for sid, path in outputs.items():
+            row = reopened.get(sid)
+            assert row and row.workspace_id == "a" and "last_workspace_move" not in row.metadata
+            assert path.read_bytes() == sid.encode()
+        other = reopened.create(workspace_id="a")
+        delayed = f"row/{parent.id}"
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            retry = pool.submit(client.post, move, json={"workspace_id": "b"})
+            try:
+                assert entered.wait(5)
+                # Stop persists this non-indexed edit even while a move is stalled.
+                updated = reopened.update(other.id, metadata_patch={"composer_queue_paused": True})
+                assert updated and updated.metadata["composer_queue_paused"]
+                assert not retry.done() and not reopened.flush(0)
+                assert all(path.exists() for path in outputs.values())
+            finally:
+                release.set()
+            assert retry.result().status_code == 200
+        reopened = SessionStore(store=store)
+        saved = reopened.get(other.id)
+        assert saved and saved.metadata["composer_queue_paused"] and saved.workspace_id == "a"
+        assert set(reopened.index.select(PageQuery(workspace_id="b"))) == set(outputs)
+        for sid, path in outputs.items():
+            row = reopened.get(sid)
+            assert row and row.workspace_id == "b" and not path.exists()
+            target = spill_directory(tmp_path / "b", session_id=sid) / path.name
+            assert target.read_bytes() == sid.encode()
+
+
+@pytest.mark.parametrize("repair", [False, True])
+def test_delete_split_family_retires_only_managed_links(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, repair: bool
+) -> None:
+    monkeypatch.setenv("CLIO_AGENT_STATE_DIR", str(tmp_path / "state"))
+    app = FastAPI()
+    app.state.bus = EventBus()
+    app.state.workspaces = {
+        wid: SimpleNamespace(root_path=str(tmp_path / wid)) for wid in ("a", "b")
+    }
+    sessions = app.state.sessions = SessionStore()
+    register_session_move_route(app)
+    register_sessions_routes(app, Mock())
+    parent = sessions.create(workspace_id="a")
+    original = spill_directory(tmp_path / "a", session_id=parent.id) / "result.txt"
+    original.parent.mkdir(parents=True)
+    original.write_bytes(b"parent")
+    url = f"/v1/sessions/{parent.id}"
+    with TestClient(app) as client:
+        assert client.post(url + "/move", json={"workspace_id": "b"}).status_code == 200
+        # Cold snapshot: the parent row landed, the lookup row did not, and
+        # both workspaces still have the staged names.
+        child = sessions.create(
+            workspace_id="a", parent_session_id=parent.id, metadata={"side_session": True}
+        )
+        current = spill_directory(tmp_path / "b", session_id=parent.id) / original.name
+        original.parent.mkdir(exist_ok=True)
+        original.hardlink_to(current)
+        replacement = original.with_name("replacement.txt")
+        replacement.write_bytes(b"same bytes")
+        current.with_name(replacement.name).write_bytes(replacement.read_bytes())
+        source = spill_directory(tmp_path / "a", session_id=child.id) / "result.txt"
+        staged = spill_directory(tmp_path / "b", session_id=child.id) / source.name
+        source.parent.mkdir()
+        staged.parent.mkdir()
+        source.write_bytes(b"lookup")
+        staged.hardlink_to(source)
+        if repair:
+            assert client.post(url + "/move", json={"workspace_id": "b"}).status_code == 200
+            assert not original.exists() and not source.exists()
+            assert current.read_bytes() == b"parent" and staged.read_bytes() == b"lookup"
+        else:
+            staged.with_name("decoy").write_bytes(b"unrelated")
+
+        app.state.turn_runner = Mock(settle_admission=AsyncMock(), busy=Mock(return_value=False))
+        app.state.task_history = Mock(tree_handles=Mock(return_value=[]))
+        app.state.a2ui_catalogs = app.state.a2ui_store = Mock()
+        monkeypatch.setattr("clio_agent.gact.routes.session_delete.erase_session_stores", Mock())
+        assert client.delete(url).status_code == 204
+        assert sessions.get(parent.id) is None and sessions.get(child.id) is None
+        assert not any(path.exists() for path in (original, current, source, staged))
+        assert replacement.read_bytes() == b"same bytes"
+        if not repair:
+            assert staged.with_name("decoy").read_bytes() == b"unrelated"
+
+
+def test_export_preserves_distinct_task_reports_and_exact_line_endings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CLIO_AGENT_STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.setenv("CLIO_AGENT_DATA_DIR", str(tmp_path / "data"))
+    app = FastAPI()
+    app.state.workspaces = {"ws": SimpleNamespace(root_path=str(tmp_path))}
+    app.state.sessions = {"sess_root": SimpleNamespace(workspace_id="ws")}
+    prefix = "a shared report prefix longer than 24 characters"
+    fields = {
+        key: f"{key}\n" + "report \u2603\r\n" * 240
+        for key in ("a:b", "a?b", "Summary", "summary", prefix + "1", prefix + "2")
+    }
+
+    def save(value: dict[str, str] | str) -> dict[str, Any]:
+        return save_task_result(app, "sess_root", "task", value, json.dumps(value, sort_keys=True))
+
+    report = save(fields)
+    links = report["result_file"]["text_files"]
+    assert links == save(dict(reversed(fields.items())))["result_file"]["text_files"]
+    plain = save(fields["Summary"])
+    edited = {}
+    for path in (report["result_file"]["path"], links["a:b"], plain["result_file"]["path"]):
+        target = Path(path)
+        original = target.read_bytes()
+        edited[target] = original.replace(b"report", b"edited")
+        target.write_bytes(edited[target])
+    report = save(fields)
+    plain = save(fields["Summary"])
+    assert save(fields) == report
+    assert save(fields["Summary"]) == plain
+    assert {path: path.read_bytes() for path in edited} == edited
+    assert report["result_file"]["text_files"]["summary"] == links["summary"]
+    links = report["result_file"]["text_files"]
+    transcript = {
+        "session": {"id": "sess_root", "workspace_id": "ws"},
+        "tool_records": [{"output": report}, {"output": plain}],
+    }
+    manifest: dict[str, Any] = {"files": [], "omissions": []}
+    with zipfile.ZipFile(io.BytesIO(), "w") as archive:
+        include_tool_outputs(archive, app, transcript, manifest)
+        assert not manifest["omissions"]
+
+        def exported(path: str) -> bytes:
+            return archive.read(f"tool-output/sess_root/{Path(path).name}")
+
+        for key, text in fields.items():
+            assert exported(links[key]) == text.encode()
+        for row in (report, plain):
+            saved = row["result_file"]
+            assert len(exported(saved["path"])) == saved["bytes"]
+        assert json.loads(exported(report["result_file"]["path"])) == fields
+        assert exported(plain["result_file"]["path"]) == fields["Summary"].encode()
+
+
+def test_refused_task_publication_leaves_only_previously_saved_reports(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CLIO_AGENT_STATE_DIR", str(tmp_path / "state"))
+    app = FastAPI()
+    app.state.workspaces = {"ws": SimpleNamespace(root_path=str(tmp_path))}
+    app.state.sessions = {"sess_root": SimpleNamespace(workspace_id="ws")}
+    folder = spill_directory(tmp_path, session_id="sess_root")
+
+    @contextmanager
+    def publication(allowed: bool) -> Iterator[None]:
+        if not allowed:
+            assert set(folder.iterdir()) == set(prior)
+            raise TaskAccessDenied("Task result history changed")
+        yield
+
+    retained = {"body": "retained\n" * 500}
+    save_task_result(
+        app, "sess_root", "task", retained, json.dumps(retained), publication=publication(True)
+    )
+    prior = {file: file.read_bytes() for file in folder.iterdir()}
+    assert len(prior) == 2
+    discarded = {"body": "discarded\n" * 500}
+    with pytest.raises(TaskAccessDenied):
+        save_task_result(
+            app,
+            "sess_root",
+            "task",
+            discarded,
+            json.dumps(discarded),
+            publication=publication(False),
+        )
+    assert {file: file.read_bytes() for file in folder.parent.rglob("*") if file.is_file()} == prior
 
 
 def _make_message(
@@ -200,6 +608,91 @@ def _make_session_row(
     if relationship is not None:
         row["relationship"] = relationship
     return row
+
+
+def test_compacted_tool_lists_recover_offline_and_report_missing_sources(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CLIO_AGENT_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("CLIO_AGENT_STATE_DIR", str(tmp_path / "state"))
+    app = FastAPI()
+    app.state.workspaces = {"ws_test": SimpleNamespace(root_path=str(tmp_path))}
+    sid = "sess_study"
+    counts = [92, 59, 29, 28]
+    row = _make_session_row(sid, "Study", message_count=4, large_payload="inline")
+    originals = [
+        [{"name": "read", "index": i, "detail": "x" * 2500} for i in range(n)] for n in counts
+    ]
+    segments = []
+    for i, (message, calls) in enumerate(zip(row["messages"], originals, strict=True)):
+        message["metadata"] = {"tools_called": calls}
+        segments.append(
+            Segment(
+                scope="_events/m",
+                kind="observation",
+                session_id=sid,
+                step=i,
+                logical_time=i,
+                order=float(i),
+                content={"message_id": message["id"], "message": message},
+            )
+        )
+    compacted, _, _ = bound_legacy_chunk_segments(segments, session_id=sid)
+    row["messages"] = [segment.content["message"] for segment in compacted]
+    metadata = [message["metadata"] for message in row["messages"]]
+    paths = [Path(item["tools_called_spill_path"]) for item in metadata]
+    transcript = {"version": "1", "mode": "transcript", "children": [], **row}
+
+    def export() -> tuple[dict[str, Any], bytes]:
+        manifest: dict[str, Any] = {
+            "session_id": sid,
+            "files": [],
+            "omissions": [],
+            "delivery": "single_html",
+            "artifacts": [],
+            "skill_files": [],
+            "workspace_folders": [],
+            "mode": "transcript",
+        }
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as archive:
+            include_tool_outputs(archive, app, transcript, manifest)
+            write_archive_review(
+                archive,
+                transcript,
+                manifest,
+                {"javascript": "void 0;", "stylesheet": "", "snapshot": {}},
+            )
+        return manifest, buf.getvalue()
+
+    manifest, data = export()
+    assert not manifest["omissions"]
+    assert len(manifest["tool_output_files"]) == 4
+    for path in paths:
+        path.unlink()
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        offline = reconstruct_export_from_html(archive.read("index.html").decode())
+        for path, calls in zip(paths, originals, strict=True):
+            raw = archive.read(f"tool-output/{sid}/legacy-spill/{path.name}")
+            assert raw == offline["spilled_outputs"][str(path)]
+            assert json.loads(raw) == calls
+
+    # A surviving sentinel can locate the list without the metadata pointer.
+    del metadata[0]["tools_called_spill_path"]
+    omissions = export()[0]["omissions"]
+    assert {item["path"] for item in omissions if item["reason"] == "tool_output_missing"} == {
+        str(path) for path in paths
+    }
+    paths[0].parent.rmdir()
+    metadata[0]["tools_called"] = [{"name": "_omitted"}]
+    metadata[0]["tools_called_truncated"] = True
+    metadata[2]["tools_called_spill_path"] = str(tmp_path / "unmanaged.json")
+    omissions = export()[0]["omissions"]
+    assert {item["reason"] for item in omissions} == {
+        "tools_called_spill_path_missing",
+        "tool_output_outside_session_store",
+        "tool_output_store_unavailable",
+    }
 
 
 def test_blob_collector_is_strict_bijection() -> None:

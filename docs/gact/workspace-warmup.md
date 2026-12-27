@@ -20,10 +20,23 @@ Content-Type: application/json
 is ready. `disabled` means `tools.mcp.session_warmup` /
 `CLIO_MCP_SESSION_WARMUP` is off. `unavailable` means the agent executor is not
 available yet. Unknown workspaces return 404; unavailable roots return 409.
+An unreadable MCP configuration also returns 409. If a required saved connection
+is missing, explicit preparation returns 422 `agent_unavailable` with
+`error.details.reason` set to `mcp_connection_unavailable`. Automatic preparation
+logs that failure without failing a saved workspace, a defaults change or launch.
+
+`mcp.yaml` must be a UTF-8 YAML mapping. Empty and comment-only files are valid;
+an explicit scalar (including `null`) or a list is not an empty configuration.
+Discovery skips an unreadable file, reports it in `clio doctor` and keeps valid
+servers from other scopes. Settings will not overwrite the unreadable file.
 
 The connected agent resolves its registered workspace root and the persisted
 session-default agent (the session defaults' `agent_ref`, else `clio/standard`),
-without pinning a session. It prepares that agent's plugin MCP servers and
+without pinning a session. The request waits for root validation and server-set
+resolution on workers, not for server startup or listing. Resolution and fleet
+preparation share one runtime revision. If the workspace root, default selection
+or agent changes during resolution, the service can return `unavailable` rather
+than start a stale fleet. It prepares that agent's plugin MCP servers and
 always-load services concurrently, using the same workspace fleet as later
 sessions: a server with no listing is started once to list its tools, and a
 server already listed only has its environment built. A server process otherwise

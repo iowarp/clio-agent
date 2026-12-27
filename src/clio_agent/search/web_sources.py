@@ -343,12 +343,13 @@ async def search(
 ) -> SourceAnswer:
     """Ask ``source`` for ``query``; a failure is a typed :class:`SourceError`."""
 
-    if source == "service":
-        return await _service(query, key, timeout, base_url=service_url)
-    adapter = _ADAPTERS.get(source)
-    if adapter is None:
-        raise SourceError(source, http.FAILED, "unknown source")
-    return await adapter(query, key, timeout)
+    async with http.source_timeout(source, timeout):
+        if source == "service":
+            return await _service(query, key, timeout, base_url=service_url)
+        adapter = _ADAPTERS.get(source)
+        if adapter is None:
+            raise SourceError(source, http.FAILED, "unknown source")
+        return await adapter(query, key, timeout)
 
 
 # ------------------------------------------------------------- hosted readers
@@ -357,11 +358,55 @@ async def search(
 READERS = ("keenable", "exa", "parallel")
 
 
-async def read_page(
-    source: str, url: str, *, key: str = "", timeout: float = 30.0
-) -> tuple[str, str]:
+def _parallel_page(text: str) -> tuple[str, str]:
+    """Unwrap Parallel's extraction response without treating JSON pages as envelopes."""
+
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return "", text
+    if not isinstance(data, dict) or ("results" not in data and "errors" not in data):
+        return "", text
+
+    rows = data.get("results")
+    errors = data.get("errors")
+    row = rows[0] if isinstance(rows, list) and rows and isinstance(rows[0], dict) else {}
+    error = errors[0] if isinstance(errors, list) and errors and isinstance(errors[0], dict) else {}
+    # A JSON document can have its own results. Only unwrap extraction records
+    # or an empty response, not arbitrary rows in the document.
+    extraction = "extract_id" in data or "full_content" in row or "excerpts" in row
+    refused = "error_type" in error or "http_status_code" in error
+    empty = (rows == [] and len(data) == 1) or (
+        isinstance(rows, list) and isinstance(errors, list) and (not row or "url" in row)
+    )
+    if not (extraction or refused or empty):
+        return "", text
+
+    body = row.get("full_content")
+    if not isinstance(body, str) or not body.strip():
+        excerpts = row.get("excerpts")
+        parts = excerpts if isinstance(excerpts, list) else []
+        body = "\n\n".join(part for part in parts if isinstance(part, str) and part.strip())
+    if body:
+        return str(row.get("title") or ""), body
+
+    # A target page can refuse extraction even when the reader itself is healthy.
+    kind = error.get("error_type")
+    detail = kind[:100] if isinstance(kind, str) and kind else "no readable content"
+    status = error.get("http_status_code")
+    if isinstance(status, int) and 100 <= status <= 599:
+        detail = f"{detail} (HTTP {status})"
+    raise SourceError("parallel", http.REFUSED, detail)
+
+
+async def read_page(source: str, url: str, *, key: str = "", timeout: float) -> tuple[str, str]:
     """Read ``url`` through ``source``'s hosted reader; return ``(title, text)``."""
 
+    async with http.source_timeout(source, timeout):
+        return await _read_page(source, url, key, timeout)
+
+
+async def _read_page(source: str, url: str, key: str, timeout: float) -> tuple[str, str]:
     if source == "keenable":
         path = "/v1/fetch" if key else "/v1/fetch/public"
         headers = {"X-API-KEY": key} if key else {"X-Keenable-Title": http.APP_TITLE}
@@ -387,17 +432,7 @@ async def read_page(
             {"urls": [url], "objective": "Read the full page", "full_content": True},
             headers=headers, keyed=bool(key),
         )  # fmt: skip
-        text = http.mcp_text(result)
-        try:
-            data = json.loads(text)
-        except ValueError:
-            return "", text
-        rows = data.get("results") if isinstance(data, dict) else None
-        if isinstance(rows, list) and rows and isinstance(rows[0], dict):
-            row = rows[0]
-            body = row.get("full_content") or "\n\n".join(row.get("excerpts") or [])
-            return str(row.get("title") or ""), str(body or "")
-        return "", text
+        return _parallel_page(http.mcp_text(result))
     raise SourceError(source, http.FAILED, "no hosted reader")
 
 

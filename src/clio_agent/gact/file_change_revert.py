@@ -3,7 +3,9 @@
 Undo puts the file back as it was before the write: it restores the recorded previous
 text, or deletes a file the write created. It runs only when the file on disk is still
 exactly what the write produced (its sha256 equals the recorded after-hash), so a later
-change, by the agent or by the person, is never overwritten. Every refusal is a typed
+change, by the agent or by the person, is never overwritten. A file tool's write is undone
+from the live ledger; what a command did, and anything after a restart, from the artifact
+record (:mod:`~clio_agent.gact.session_changes`), which also puts a deleted file back. Every refusal is a typed
 :class:`FileChangeRefusal` the route turns into an error envelope:
 
 * ``file_change_not_found`` (404) -- no recorded change with that id in the session;
@@ -26,12 +28,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from clio_agent.gact import session_changes
 from clio_agent.gact.events import Event
 from clio_agent.gact.file_changes import file_change_rows, file_change_to_wire
 from clio_agent.gact.runtime.retention import ledger_guard
 from clio_agent.tools.execution import tool_workspace_context
 from clio_agent.tools.file_policy import FilePolicyError, validate_write_path
-from clio_agent.tools.fs_write import write_text_with_policy
+from clio_agent.tools.fs_edit import UNDO_PREVIOUS_UNREADABLE
+from clio_agent.tools.fs_write import write_bytes_with_policy, write_text_with_policy
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -53,16 +57,13 @@ class FileChangeRefusal(Exception):
         return f"{self.code}: {self.message}"
 
 
-def _find_change(app: "FastAPI", sid: str, change_id: str) -> dict[str, Any]:
+def _live_change(app: "FastAPI", sid: str, change_id: str) -> dict[str, Any] | None:
+    """The file tools' own row, which still holds the text a write replaced."""
+
     for row in file_change_rows(app, sid):
         if change_id in {row.get("id"), row.get("part_id")}:
             return row
-    raise FileChangeRefusal(
-        "file_change_not_found",
-        f"no recorded file change {change_id!r} in session {sid}",
-        404,
-        {"session_id": sid, "id": change_id},
-    )
+    return None
 
 
 def _bounded_target(app: "FastAPI", session: Any, path: str) -> tuple[Path, str | None]:
@@ -132,37 +133,33 @@ def _current_sha256(target: Path) -> str:
         return ""
 
 
-def revert_file_change(app: "FastAPI", session: Any, change_id: str) -> dict[str, Any]:
-    """Undo one recorded change; return its wire row. Raises :class:`FileChangeRefusal`."""
-
-    row = _find_change(app, session.id, change_id)
+def _refuse_unless_applied(row: dict[str, Any]) -> None:
     if row.get("status") == "reverted":
         raise FileChangeRefusal(
             "already_reverted", f"the change to {row['path']} was already undone"
         )
-    created = bool(row.get("created"))
-    previous = row.get("previous_content")
-    if not created and previous is None:
-        reason = str(row.get("undo_unavailable_reason") or "")
-        raise FileChangeRefusal(
-            "undo_unavailable",
-            f"the previous content of {row['path']} was not kept ({reason})",
-            details={"path": row["path"], "reason": reason},
+
+
+def _undo_unavailable(row: dict[str, Any]) -> FileChangeRefusal:
+    reason = str(row.get("undo_unavailable_reason") or "")
+    return FileChangeRefusal(
+        "undo_unavailable",
+        f"the change to {row['path']} can not be undone ({reason})",
+        details={"path": row["path"], "reason": reason},
+    )
+
+
+def _announce(app: "FastAPI", session: Any, wire: dict[str, Any], *, deleted: bool) -> None:
+    app.state.bus.publish(
+        Event(
+            type="file.diff.reverted",
+            session_id=session.id,
+            payload={"session_id": session.id, "deleted": deleted, "diff": wire},
         )
-    target, workspace_root = _bounded_target(app, session, str(row["path"]))
-    args = {"path": str(target), "revert_of": row["id"], "delete": created}
-    _check_policy(app, session, target, args)
-    current = _current_sha256(target)
-    if current != row["sha256_after"]:
-        raise FileChangeRefusal(
-            "file_changed_since_write",
-            f"{target} changed after the agent wrote it; undo would overwrite that change",
-            details={
-                "path": str(target),
-                "expected_sha256": row["sha256_after"],
-                "sha256": current,
-            },
-        )
+    )
+
+
+def _audit(app: "FastAPI", session: Any, target: Path, args: dict[str, Any], what: str) -> None:
     from clio_agent.gact.permission_gate import _record_resolved_permission  # noqa: PLC0415
 
     _record_resolved_permission(
@@ -172,9 +169,37 @@ def revert_file_change(app: "FastAPI", session: Any, change_id: str) -> dict[str
         args=args,
         status="auto_approved",
         action="allow",
-        summary=f"undo: {'delete' if created else 'restore'} {target}",
+        summary=f"undo: {what} {target}",
         reason="user_requested_revert",
     )
+
+
+def _changed_since(target: Path, **details: Any) -> FileChangeRefusal:
+    return FileChangeRefusal(
+        "file_changed_since_write",
+        f"{target} changed after the agent wrote it; undo would overwrite that change",
+        details={"path": str(target), **details},
+    )
+
+
+def revert_file_change(app: "FastAPI", session: Any, change_id: str) -> dict[str, Any]:
+    """Undo one recorded change; return its wire row. Raises :class:`FileChangeRefusal`."""
+
+    row = _live_change(app, session.id, change_id)
+    if row is None:
+        return _revert_recorded(app, session, change_id)
+    _refuse_unless_applied(row)
+    created = bool(row.get("created"))
+    previous = row.get("previous_content")
+    if not created and previous is None:
+        raise _undo_unavailable(row)
+    target, workspace_root = _bounded_target(app, session, str(row["path"]))
+    args = {"path": str(target), "revert_of": row["id"], "delete": created}
+    _check_policy(app, session, target, args)
+    current = _current_sha256(target)
+    if current != row["sha256_after"]:
+        raise _changed_since(target, expected_sha256=row["sha256_after"], sha256=current)
+    _audit(app, session, target, args, "delete" if created else "restore")
     if created:
         target.unlink()
     else:
@@ -188,13 +213,48 @@ def revert_file_change(app: "FastAPI", session: Any, change_id: str) -> dict[str
         row["reverted_at"] = datetime.now(timezone.utc).isoformat()
         row["previous_content"] = None  # restored; never needed again
     wire = file_change_to_wire(row)
-    app.state.bus.publish(
-        Event(
-            type="file.diff.reverted",
-            session_id=session.id,
-            payload={"session_id": session.id, "deleted": created, "diff": wire},
+    _announce(app, session, wire, deleted=created)
+    session_changes.record_revert(app, session, row, row["reverted_at"])
+    return wire
+
+
+def _revert_recorded(app: "FastAPI", session: Any, change_id: str) -> dict[str, Any]:
+    """Undo a change the artifact record holds: a command's, or any after a restart."""
+
+    row = session_changes.find_change(app, session, change_id)
+    if row is None:
+        raise FileChangeRefusal(
+            "file_change_not_found",
+            f"no recorded file change {change_id!r} in session {session.id}",
+            404,
+            {"session_id": session.id, "id": change_id},
         )
-    )
+    _refuse_unless_applied(row)
+    if not row["undo_available"]:
+        raise _undo_unavailable(row)
+    delete = row["kind"] == "created"
+    target, workspace_root = _bounded_target(app, session, str(row["path"]))
+    args = {"path": str(target), "revert_of": row["id"], "delete": delete}
+    _check_policy(app, session, target, args)
+    if not session_changes.is_as_changed(row, target):
+        raise _changed_since(target)
+    kept = None if delete else session_changes.earlier_content(app, session, row)
+    data = kept.read_bytes() if kept is not None else b""
+    if not delete and hashlib.sha256(data).hexdigest() != row["before"]["sha256"]:
+        raise _undo_unavailable({**row, "undo_unavailable_reason": UNDO_PREVIOUS_UNREADABLE})
+    _audit(app, session, target, args, "delete" if delete else "restore")
+    if delete:
+        target.unlink()
+    else:
+        with tool_workspace_context(workspace_root):
+            written = write_bytes_with_policy(str(target), data)
+        from clio_agent.gact.artifacts.minting import mint_harness_write  # noqa: PLC0415
+
+        mint_harness_write(app, session, str(target), written, tool="diffs.revert")
+    at = datetime.now(timezone.utc).isoformat()
+    session_changes.record_revert(app, session, row, at)
+    wire = {**row, "status": "reverted", "undo_available": False, "reverted_at": at}
+    _announce(app, session, wire, deleted=delete)
     return wire
 
 

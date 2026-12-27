@@ -345,6 +345,56 @@ def _entry_progress_message(
     return f"{head} ({', '.join(details)})" if details else head
 
 
+RELAY_JOB_HANDLE_MARKER = ":job:"
+
+
+class ProjectedRelayJob(dict[str, Any]):
+    """A server-generated view whose disclosure is authorized by its parent task."""
+
+
+def split_relay_job_run_handle(handle: str) -> tuple[str, str] | None:
+    """Split a projected relay job-run handle ``<parent_handle>:job:<suffix>``.
+
+    Returns ``None`` when ``handle`` does not carry the projected-job marker.
+    Callers must still authorize ``parent_handle`` and verify an exact row match
+    via :func:`resolve_relay_job_run` rather than treating the parent as the job.
+    """
+    parent_handle, sep, suffix = handle.rpartition(RELAY_JOB_HANDLE_MARKER)
+    if not sep or not parent_handle or not suffix:
+        return None
+    return parent_handle, suffix
+
+
+def resolve_relay_job_run(
+    task_view: Mapping[str, Any],
+    handle: str,
+    *,
+    active_only: bool = False,
+    underway_only: bool = False,
+    status_filter: str | None = None,
+    updated_since_raw: str | None = None,
+    updated_since_dt: datetime | None = None,
+) -> dict[str, Any] | None:
+    """Resolve an exact projected relay job-run row from its parent ``task_view``.
+
+    Reuses :func:`expand_relay_job_runs` so the projected row's handle, job ID,
+    status, metadata, and progress match ``/tasks/query`` identically. Returns
+    ``None`` unless ``handle`` exactly matches one of the parent task's real
+    projected job rows.
+    """
+    for row in expand_relay_job_runs(
+        task_view,
+        active_only=active_only,
+        underway_only=underway_only,
+        status_filter=status_filter,
+        updated_since_raw=updated_since_raw,
+        updated_since_dt=updated_since_dt,
+    ):
+        if row.get("handle") == handle:
+            return row
+    return None
+
+
 def expand_relay_job_runs(
     task_view: Mapping[str, Any],
     *,
@@ -361,7 +411,7 @@ def expand_relay_job_runs(
     if not isinstance(meta, Mapping):
         return []
     card = meta.get(RELAY_JOB_META)
-    if not isinstance(card, Mapping):
+    if not isinstance(card, Mapping) or _str(card.get("outcome")) in NOT_A_JOB_OUTCOMES:
         return []
     raw_jobs = card.get("jobs")
     if not isinstance(raw_jobs, list) or not raw_jobs:
@@ -378,6 +428,11 @@ def expand_relay_job_runs(
         if not isinstance(entry, Mapping):
             continue
         job_id = _str(entry.get("job_id"))
+        # Assign identities before filtering, even when a scheduler reuses an ID.
+        child_handle = f"{parent_handle}{RELAY_JOB_HANDLE_MARKER}{job_id or idx + 1}"
+        while child_handle in seen_handles:
+            child_handle = f"{child_handle}:{idx + 1}"
+        seen_handles.add(child_handle)
         entry_kind = _str(entry.get("kind")) or _str(card.get("kind")) or "run"
         status, activity, terminal_at = _entry_task_state(entry, task_view)
         if active_only and terminal_at is not None:
@@ -405,14 +460,6 @@ def expand_relay_job_runs(
                     continue
             elif updated_at <= updated_since_raw:
                 continue
-
-        base_handle = (
-            f"{parent_handle}:job:{job_id}" if job_id else f"{parent_handle}:job:{idx + 1}"
-        )
-        child_handle = (
-            base_handle if base_handle not in seen_handles else f"{base_handle}:{idx + 1}"
-        )
-        seen_handles.add(child_handle)
 
         duration_s = _duration_s(started_at, ended_at)
         label = _str(entry.get("label")) or (
@@ -460,36 +507,38 @@ def expand_relay_job_runs(
             else None
         )
         rows.append(
-            {
-                "handle": child_handle,
-                "kind": "MCP",
-                "owner": child_owner,
-                "invocation_id": task_view.get("invocation_id", ""),
-                "tool": task_view.get("tool", ""),
-                "label": label,
-                "description": label,
-                "description_missing": False,
-                "status": status,
-                "raw_status": _str(entry.get("native_state")) or phase,
-                "activity": activity,
-                "progress": {
-                    "completed": None,
-                    "total": None,
-                    "unit": "",
-                    "message": progress_msg,
-                },
-                "created_at": created_at,
-                "updated_at": updated_at,
-                "terminal_at": terminal_at,
-                "settlement": "external_acknowledged" if terminal_at else "open",
-                "connection_freshness": task_view.get("connection_freshness", "fresh"),
-                "backend": child_backend,
-                "metadata": {RELAY_JOB_META: child_card},
-                "supported_actions": [],
-                "cancellation_requested_at": None,
-                "result": None,
-                "details": None,
-            }
+            ProjectedRelayJob(
+                {
+                    "handle": child_handle,
+                    "kind": "MCP",
+                    "owner": child_owner,
+                    "invocation_id": task_view.get("invocation_id", ""),
+                    "tool": task_view.get("tool", ""),
+                    "label": label,
+                    "description": label,
+                    "description_missing": False,
+                    "status": status,
+                    "raw_status": _str(entry.get("native_state")) or phase,
+                    "activity": activity,
+                    "progress": {
+                        "completed": None,
+                        "total": None,
+                        "unit": "",
+                        "message": progress_msg,
+                    },
+                    "created_at": created_at,
+                    "updated_at": updated_at,
+                    "terminal_at": terminal_at,
+                    "settlement": "external_acknowledged" if terminal_at else "open",
+                    "connection_freshness": task_view.get("connection_freshness", "fresh"),
+                    "backend": child_backend,
+                    "metadata": {RELAY_JOB_META: child_card},
+                    "supported_actions": [],
+                    "cancellation_requested_at": None,
+                    "result": None,
+                    "details": None,
+                }
+            )
         )
     return rows
 

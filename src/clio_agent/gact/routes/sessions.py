@@ -1,7 +1,8 @@
 """Session lifecycle routes for the GACT server (#714); turn retry lives in turn_retry.
 
 * CRUD creates, lists, patches, and permission-gates session deletion.
-* Undo/rewind drop trailing messages and publish their lifecycle events.
+* Undo/rewind reserve the session through transcript replacement and publication.
+  Peer checkpoint rewinds also hold it through preparation and recovery.
 * Fork/import/export provide branching and portable JSON transfer.
 * Compaction retains the transcript; ``gact.compaction`` shrinks model-facing context.
 * Cancel cooperatively stops an in-flight turn and publishes its status.
@@ -11,8 +12,7 @@ Shared route dependencies travel on :class:`GactDeps`.
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
-from datetime import datetime, timezone
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Optional
 
 from fastapi import FastAPI, HTTPException, Request, Response
@@ -26,13 +26,25 @@ from clio_agent.gact.context_rollback import follow_rollback
 from clio_agent.gact.events import Event
 from clio_agent.gact.message_marks import validated_session_metadata
 from clio_agent.gact.message_submission_errors import session_not_found
-from clio_agent.gact.off_loop import join_off_loop, run_off_loop
+from clio_agent.gact.metrics_counters import conversation_count
+from clio_agent.gact.model_policy import require_model_ref
+from clio_agent.gact.off_loop import join_cleanup, join_off_loop, run_off_loop
 from clio_agent.gact.protocol_v3 import project_for_request, session_to_v3
 from clio_agent.gact.routes._body import NonObjectBodyError, json_body
 from clio_agent.gact.routes.session_a2ui_preservation import preserve_a2ui, split_preserved_a2ui
 from clio_agent.gact.routes.session_creation import register_session_creation_route
+from clio_agent.gact.routes.session_import import register_session_import_route
 from clio_agent.gact.routes.session_list import register_session_list_route
 from clio_agent.gact.routes.side_sessions import register_side_session_routes
+from clio_agent.gact.routes.transcript_change import transcript_change, transcript_slot
+from clio_agent.gact.session_kind import session_kind
+from clio_agent.gact.side_sessions import (
+    is_read_only_side_session,
+    is_report_writer_side_session,
+    same_report_writer,
+    side_session_guard,
+)
+from clio_agent.gact.turn_runner import TurnAdmissionError
 from clio_agent.gact.types import (
     ErrorEnvelope,
     ErrorInfo,
@@ -40,10 +52,11 @@ from clio_agent.gact.types import (
     Session,
     UpdateSessionRequest,
 )
-from clio_agent.gact.usage import reported_cost_total
 
 if TYPE_CHECKING:
+    from clio_agent.gact.external_agents.manager import ExternalAgentManager
     from clio_agent.gact.routes.deps import GactDeps
+    from clio_agent.gact.sessions import Session as StoredSession
 
 logger = logging.getLogger(__name__)
 
@@ -82,6 +95,7 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
         prior_conversation_mode = normalize_conversation_mode(
             getattr(prior, "conversation_mode", None)
         )
+        require_model_ref(req.model, at="session_model")
         sess = app.state.sessions.update(
             sid,
             title=req.title,
@@ -183,6 +197,40 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
         sess = app.state.sessions.get(sid)
         if sess is None:
             raise session_not_found(sid)
+        if (
+            is_report_writer_side_session(sess)
+            and sess.parent_session_id
+            and session_kind(sess) == "lookup"
+        ):
+            # The store publishes this row before the creation worker returns its ID.
+            async with side_session_guard(app, sess.parent_session_id):
+                current = await run_off_loop(app.state.sessions.get, sid)
+                if current is None or not same_report_writer(current, sess):
+                    raise session_not_found(sid)
+                return await delete_record(sid, current)
+        if (
+            is_read_only_side_session(sess)
+            and sess.parent_session_id
+            and session_kind(sess) == "lookup"
+        ):
+            async with side_session_guard(app, sess.parent_session_id):
+                return await join_cleanup(delete_aside(sid, expected=sess))
+        return await delete_record(sid, sess)
+
+    async def delete_aside(sid: str, *, expected: StoredSession | None = None) -> Response:
+        """Already under the parent guard. Never redirect a stale close to its successor."""
+        sess = app.state.sessions.get(sid)
+        if (
+            sess is None
+            or sess.id != sid
+            or not is_read_only_side_session(sess)
+            or session_kind(sess) != "lookup"
+            or (expected is not None and sess.created_at != expected.created_at)
+        ):
+            raise session_not_found(sid)
+        return await delete_record(sid, sess)
+
+    async def delete_record(sid: str, sess: StoredSession) -> Response:
         deps.guard_direct_destructive_action(
             app,
             session_id=sid,
@@ -194,25 +242,13 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
         )
         from clio_agent.gact.routes.session_delete import (  # noqa: PLC0415
             REASON_FLEET_SESSION_DELETED,
-            active_work,
             close_workspace_fleet,
-            session_has_active_work,
-            stop_for_delete,
         )
         from clio_agent.gact.routes.session_delete import (  # noqa: PLC0415
             delete_conversation as delete_session_record,
         )
 
-        blocked, active = await active_work(app, sid)
-        if blocked:
-            blocked, active = await stop_for_delete(app, deps, sid)
-        if blocked:
-            raise session_has_active_work(sid, active)
-        try:
-            existed = await delete_session_record(app, deps, sid, sess.workspace_id)
-        except BaseException:
-            app.state.turn_runner.reopen_admission(sid)  # it stays: usable again
-            raise
+        existed = await delete_session_record(app, deps, sid, sess.workspace_id)
         if not existed:
             raise HTTPException(
                 status_code=404,
@@ -232,10 +268,11 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
         """Deep-copy ``src``'s messages (to + including ``at``) and context files into ``dst``."""
         from clio_agent.gact.conversation_copy import copy_conversation  # noqa: PLC0415
 
-        return await run_off_loop(copy_conversation, app, src, dst, at)
+        # A cancelled open must not erase the aside while the copy can still write to it.
+        return await join_off_loop(copy_conversation, app, src, dst, at)
 
     register_side_session_routes(
-        app, copy_context=copy_session_context, delete_session=delete_session
+        app, copy_context=copy_session_context, delete_session=delete_aside
     )
 
     # ---- Rollback (undo / rewind) -----------------------------------
@@ -295,6 +332,46 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
             )
         )
 
+    def _publish_peer_rewind(
+        sid: str, mode: str, prior_metadata: dict[str, Any], prior_count: int
+    ) -> None:
+        """Notify other views of the settled checkpoint, even on interruption."""
+        current = app.state.sessions.get(sid)
+        if current is None:
+            return
+        was_pending = bool(prior_metadata["external_agent"].get("pending_rewind"))
+        pending = bool(current.metadata["external_agent"].get("pending_rewind"))
+        record = current.metadata.get("last_rollback")
+        transcript_changed = record != prior_metadata.get("last_rollback")
+        if mode == "recover":
+            # The transcript can already be restored when file recovery fails.
+            # Never replay deletions from the previous rollback we just restored.
+            transcript_changed = (
+                transcript_changed
+                or prior_count != current.message_count
+                or (was_pending and not pending)
+            )
+            record = {}
+        if not transcript_changed and was_pending == pending:
+            return
+
+        # The legacy event and replay log must not carry the peer's continuation or seed.
+        metadata = session_to_v3(current).get("metadata", {})
+        payload = Session(**replace(current, metadata=metadata).to_wire()).model_dump(
+            exclude_none=True
+        )
+        if transcript_changed:
+            _publish_rollback_events(
+                sid,
+                operation="rewind",
+                deleted_ids=record.get("deleted_message_ids", []),
+                target_message_id=record.get("target_message_id", ""),
+                include_target=record.get("include_target", False),
+                session_payload=payload,
+            )
+        else:
+            app.state.bus.publish(Event(type="session.updated", session_id=sid, payload=payload))
+
     async def _commit_rollback(  # #1334: awaited; the ledger replace is store RPCs
         sid: str,
         *,
@@ -303,6 +380,8 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
         deleted_messages: list[Message],
         target_message_id: str = "",
         include_target: bool = False,
+        memory_scope: str = "gact_visible_transcript_only",
+        publish: bool = True,
     ) -> dict[str, Any]:
         from clio_agent.gact.session_input import withdraw_message_inputs
 
@@ -312,43 +391,62 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
         # The agents' context follows the ledger: rolled-back turns leave it too.
         await run_off_loop(follow_rollback, app, sid, deleted_messages, replacement_messages)
         deleted_ids = [m.id for m in deleted_messages]
+        from clio_agent.gact.session_export_active import (  # noqa: PLC0415
+            append_rollback_metadata_patch,
+            build_rollback_record,
+            record_rollback_event,
+        )
+
+        rollback_record = build_rollback_record(
+            sid,
+            operation=operation,
+            deleted_messages=deleted_messages,
+            kept_messages=replacement_messages,
+            target_message_id=target_message_id,
+            include_target=include_target,
+            memory_scope=memory_scope,
+        )
+        current_sess = app.state.sessions.get(sid)
+        metadata_patch = append_rollback_metadata_patch(
+            getattr(current_sess, "metadata", None),
+            rollback_record,
+        )
+        count = conversation_count(replacement_messages)
         updated = app.state.sessions.update(
             sid,
-            message_count=len(replacement_messages),
+            message_count=count,
             status="idle",
-            metadata_patch={
-                "message_marks": dict.fromkeys(deleted_ids, False),
-                "last_rollback": {
-                    "operation": operation,
-                    "deleted_message_ids": deleted_ids,
-                    "target_message_id": target_message_id,
-                    "include_target": include_target,
-                    "memory_scope": "gact_visible_transcript_only",
-                    "occurred_at": datetime.now(timezone.utc).isoformat(),
-                },
-            },
+            metadata_patch=metadata_patch,
         )
         if updated is None:
             raise session_not_found(sid)
+        await run_off_loop(record_rollback_event, app, sid, rollback_record)
         session_payload = Session(**updated.to_wire()).model_dump(exclude_none=True)
-        _publish_rollback_events(
-            sid,
-            operation=operation,
-            deleted_ids=deleted_ids,
-            session_payload=session_payload,
-            target_message_id=target_message_id,
-            include_target=include_target,
-        )
+        if publish:
+            _publish_rollback_events(
+                sid,
+                operation=operation,
+                deleted_ids=deleted_ids,
+                session_payload=session_payload,
+                target_message_id=target_message_id,
+                include_target=include_target,
+            )
         return {
             "session_id": sid,
             "operation": operation,
             "deleted_message_ids": deleted_ids,
             "deleted_messages": deleted_ids,
             "reverted_message_ids": deleted_ids,
-            "message_count": len(replacement_messages),
-            "memory_scope": "gact_visible_transcript_only",
+            "message_count": count,
+            "memory_scope": memory_scope,
             "session": session_payload,
         }
+
+    def _require_undoable(sess: StoredSession) -> None:
+        if (sess.metadata.get("external_agent") or {}).get("checkpoints"):
+            raise HTTPException(
+                status_code=409, detail="Use a peer checkpoint to rewind this session"
+            )
 
     @app.post("/v1/sessions/{sid}/undo")
     async def undo_session(sid: str, request: Request) -> dict[str, Any]:
@@ -356,6 +454,7 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
         if sess is None:
             raise session_not_found(sid)
         _reject_rollback_while_active(sid, sess)
+        _require_undoable(sess)
         # Malformed/``null`` body is ``{}`` (traced); a non-object JSON payload is a
         # 422 -- undo is destructive and must not proceed on a coerced body.
         try:
@@ -391,24 +490,28 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
                     )
                 ).model_dump(exclude_none=True),
             )
-        messages, carried = split_preserved_a2ui(list(app.state.messages.get(sid, [])))
-        deleted = messages[-count:]
-        kept = [*messages[: max(0, len(messages) - count)], *carried]
-        deps.guard_direct_destructive_action(
-            app,
-            session_id=sid,
-            workspace_id=sess.workspace_id,
-            tool_name="gact.session.undo",
-            args={"session_id": sid, "count": count},
-            summary=f"undo last {count} message(s) in session {sid}",
-            reason="user_requested_session_undo",
-        )
-        return await _commit_rollback(
-            sid,
-            operation="undo",
-            kept_messages=kept,
-            deleted_messages=deleted,
-        )
+        async with transcript_change(app, sid) as current:
+            _require_undoable(current)
+            messages, carried = split_preserved_a2ui(list(app.state.messages.get(sid, [])))
+            deleted = messages[-count:]
+            kept = [*messages[: max(0, len(messages) - count)], *carried]
+            deps.guard_direct_destructive_action(
+                app,
+                session_id=sid,
+                workspace_id=current.workspace_id,
+                tool_name="gact.session.undo",
+                args={"session_id": sid, "count": count},
+                summary=f"undo last {count} message(s) in session {sid}",
+                reason="user_requested_session_undo",
+            )
+            return await join_cleanup(
+                _commit_rollback(
+                    sid,
+                    operation="undo",
+                    kept_messages=kept,
+                    deleted_messages=deleted,
+                )
+            )
 
     @app.post("/v1/sessions/{sid}/rewind")
     async def rewind_session(sid: str, request: Request) -> dict[str, Any]:
@@ -457,6 +560,61 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
                 ).model_dump(exclude_none=True),
             )
         include_target = bool(body.get("include_target", False))
+        manager = getattr(app.state, "external_agents", None)
+        binding = manager.session_binding(sid) if manager else None
+        mode = str(body.get("mode") or "")
+        if manager is None or not binding or not mode:
+            async with transcript_change(app, sid) as current:
+                if manager is not None and manager.session_binding(sid) != binding:
+                    raise TurnAdmissionError(sid)
+                return await _rewind_to_message(
+                    sid,
+                    current,
+                    target_message_id,
+                    include_target,
+                    mode,
+                    manager if binding else None,
+                )
+
+        from clio_agent.gact.external_agents.types import ExternalAgentError
+        from clio_agent.gact.routes.external_agents import _http_error
+
+        try:
+            async with transcript_slot(app, sid):
+                sess = app.state.sessions.get(sid)
+                if sess is None:
+                    raise session_not_found(sid)
+                if (
+                    sess.status in {"running", "stopping", "waiting_permission", "waiting_user"}
+                    or manager.session_binding(sid) != binding
+                ):
+                    raise TurnAdmissionError(sid)
+                # The peer's intent is temporary until the final binding write. Keep
+                # the session slot through publication, including joined cancellation.
+                prior_metadata, prior_count = sess.metadata, sess.message_count
+                try:
+                    return await _rewind_to_message(
+                        sid, sess, target_message_id, include_target, mode, manager
+                    )
+                finally:
+                    await join_off_loop(
+                        _publish_peer_rewind, sid, mode, prior_metadata, prior_count
+                    )
+        except TurnAdmissionError as exc:
+            raise _http_error(
+                ExternalAgentError("Rewind requires an idle session", reason="session_busy")
+            ) from exc
+        except ExternalAgentError as exc:
+            raise _http_error(exc) from exc
+
+    async def _rewind_to_message(
+        sid: str,
+        sess: StoredSession,
+        target_message_id: str,
+        include_target: bool,
+        mode: str,
+        manager: ExternalAgentManager | None,
+    ) -> dict[str, Any]:
         messages = list(app.state.messages.get(sid, []))
         target_index = next(
             (index for index, message in enumerate(messages) if message.id == target_message_id),
@@ -477,6 +635,12 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
         keep_end = target_index if include_target else target_index + 1
         kept = messages[:keep_end]
         deleted = messages[keep_end:]
+        if (
+            manager is not None
+            and not mode
+            and (manager.session_binding(sid) or {}).get("checkpoints")
+        ):
+            raise HTTPException(status_code=422, detail="Choose paired, files or summary rewind")
         deps.guard_direct_destructive_action(
             app,
             session_id=sid,
@@ -486,17 +650,45 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
                 "session_id": sid,
                 "message_id": target_message_id,
                 "include_target": include_target,
+                **({"mode": mode} if mode else {}),
             },
-            summary=f"rewind session {sid} to message {target_message_id}",
+            summary=f"rewind session {sid} to message {target_message_id}"
+            + (f" ({mode})" if mode else ""),
             reason="user_requested_session_rewind",
         )
-        return await _commit_rollback(
-            sid,
-            operation="rewind",
-            kept_messages=kept,
-            deleted_messages=deleted,
-            target_message_id=target_message_id,
-            include_target=include_target,
+        if manager is not None and mode:
+            async with manager.rewind(sid, kept, mode) as rewind:
+                if mode == "recover":
+                    return {
+                        "session_id": sid,
+                        "memory_scope": "restored_continuation",
+                        **rewind,
+                    }
+                if mode == "files":
+                    return {"session_id": sid, "memory_scope": "files_only", **rewind}
+                result = await join_cleanup(
+                    _commit_rollback(
+                        sid,
+                        operation="rewind",
+                        kept_messages=kept,
+                        deleted_messages=deleted,
+                        target_message_id=target_message_id,
+                        include_target=include_target,
+                        memory_scope="peer_and_transcript",
+                        publish=False,
+                    )
+                )
+            result["session"] = app.state.sessions.get(sid).to_wire()
+            return {**result, **rewind}
+        return await join_cleanup(
+            _commit_rollback(
+                sid,
+                operation="rewind",
+                kept_messages=kept,
+                deleted_messages=deleted,
+                target_message_id=target_message_id,
+                include_target=include_target,
+            )
         )
 
     # ---- /v1/sessions/{sid}/compact ----------------------------------
@@ -509,6 +701,8 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
         body = await json_body(request, route="POST /v1/sessions/{sid}/compact")
         focus = (body.get("focus") or "").strip()
         compact = compact_session_context
+        # The check for pending input that a turn's release starts is not a running turn.
+        await app.state.turn_runner.settle_admission(sid)
         try:
             return await run_off_loop(
                 lambda: compact(app, sid, trigger="manual", focus=focus, scope=scope)
@@ -521,57 +715,7 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
     # Session export, dashboard reports, fork, move, and turn-retry routes are
     # mounted lazily by ``lazy_routes.DeferredRoutes.mount_all()``.
 
-    @app.post("/v1/sessions/import", response_model=Session)
-    async def import_session(blob: dict[str, Any]) -> Session:
-        """Restore a session from an export blob. Creates a fresh
-        session in ws_default (or the workspace named in the blob
-        if it exists locally) and re-plays the messages as already-
-        settled rows. Returns the new Session row.
-        """
-
-        sess_data = blob.get("session", {})
-        title = sess_data.get("title") or "imported"
-        wid = "ws_default"
-        if blob.get("workspace") and app.state.workspaces.get(blob["workspace"].get("id", "")):
-            wid = blob["workspace"]["id"]
-        new_sess = app.state.sessions.create(
-            workspace_id=wid,
-            title=title,
-            metadata=sess_data.get("metadata") or {},
-        )
-        msg_rows: list[Message] = []
-        for m in blob.get("messages", []):
-            try:
-                msg = Message(**{**m, "session_id": new_sess.id})
-                msg_rows.append(msg)
-            except Exception:  # noqa: BLE001 - malformed message row skipped during rewind copy
-                continue
-        await run_off_loop(deps.replace_session_messages, app, new_sess.id, msg_rows)
-        context_files: dict[str, dict[str, Any]] = {}
-        for row in blob.get("context_files", []):
-            if not isinstance(row, Mapping):
-                continue
-            path = str(row.get("path") or "").strip()
-            if not path:
-                continue
-            context_files[path] = dict(row)
-        if context_files:
-            app.state.context_files[new_sess.id] = context_files
-        in_total = sum(
-            int((m.get("tokens") or {}).get("input", 0) or 0) for m in blob.get("messages", [])
-        )
-        out_total = sum(
-            int((m.get("tokens") or {}).get("output", 0) or 0) for m in blob.get("messages", [])
-        )
-        app.state.sessions.update(
-            new_sess.id,
-            message_count=len(msg_rows),
-            add_tokens_input=in_total,
-            add_tokens_output=out_total,
-            add_cost_usd=reported_cost_total(blob.get("messages", [])),
-        )
-        refreshed = app.state.sessions.get(new_sess.id)
-        return Session(**refreshed.to_wire())
+    register_session_import_route(app, deps)
 
     # Turn-retry routes are mounted lazily by ``lazy_routes.DeferredRoutes``.
 

@@ -199,7 +199,9 @@ class TaskHistory:
             raise ValueError("Task content failed integrity validation")
         return value
 
-    def record_snapshot(self, snapshot: TaskSnapshot, *, observation_id: str) -> None:
+    def record_snapshot(
+        self, snapshot: TaskSnapshot, *, observation_id: str, notify_progress: bool = True
+    ) -> None:
         """Record an owner's observation without imposing cross-owner transitions."""
         assert_store_write_off_loop("task.observation")
         snapshot = TaskSnapshot.model_validate(snapshot)
@@ -246,8 +248,11 @@ class TaskHistory:
             task_history_group.after_commit(
                 self, lambda: task_history_group.observation_hint(self, snapshot)
             )
-            if snapshot.terminal_at is None and snapshot.progress.message != (
-                previous.progress.message if previous is not None else ""
+            if (
+                notify_progress
+                and snapshot.terminal_at is None
+                and snapshot.progress.message
+                != (previous.progress.message if previous is not None else "")
             ):
                 from clio_agent.gact.task_progress import publish_task_progress  # noqa: PLC0415
 
@@ -513,6 +518,16 @@ class TaskHistory:
         with self._view_lock:
             return state._tasks.get(handle)
 
+    def follow_up_output(
+        self, handle: str, content_id: str
+    ) -> tuple[int, CoreReference | None] | None:
+        """Resolve a follow-up chunk's turn and preceding head from confirmed observations."""
+        state = self._handle_state(handle)
+        if state is None:
+            raise ValueError("Task output history is unavailable")
+        with self._view_lock:
+            return state._follow_up_outputs.get((handle, content_id))
+
     def resolve_handle(self, value: str) -> str | None:
         """Resolve an exact public handle or an unambiguous historical alias only."""
         handles = {row.handle for row in self.aliases(value)}
@@ -765,6 +780,12 @@ class TaskHistory:
                 else state._workflow_latest.get(root)
             )
             return state._workflow_executions.get((root, binding.execution_id)) if binding else None
+
+    def workflow_execution(self, root: str, execution_id: str) -> WorkflowCheckpoint | None:
+        """Resolve the original run of a flow call, even after another run began."""
+        with self._lock:
+            state = self._handle_state(root)
+            return state._workflow_executions.get((root, execution_id)) if state else None
 
     @contextmanager
     def _writing(self) -> Iterator[None]:

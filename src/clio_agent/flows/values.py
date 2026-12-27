@@ -8,8 +8,10 @@ from pathlib import Path
 from typing import Any
 
 import dspy
+from pydantic import TypeAdapter, ValidationError
 
-from clio_agent.flows.outcomes import CallRefused
+from clio.external import ExternalAgent
+from clio_agent.flows.outcomes import CallFailed, CallRefused
 
 
 def _as_prediction(value: Any) -> Any:
@@ -76,6 +78,7 @@ class CallResult(Mapping[str, Any]):
         forks: list[dict[str, Any]] | None = None,
     ) -> None:
         self._value = value
+        self._report: Any = None
         self.handle = handle
         #: The wait's outcome for each fork of this call's task, in fork order
         #: (``handle``, ``status``, ``result``): whoever waits on a task waits on its forks.
@@ -85,6 +88,23 @@ class CallResult(Mapping[str, Any]):
         self.target = target
         self.kind = kind
         self.index = index
+
+    def load_report(self, peer: type[ExternalAgent]) -> None:
+        """Validate the peer's actual evidence without replacing the durable wire value."""
+
+        if self.outputs.get("external_agent_id") != peer.id:
+            raise CallFailed(f"Unexpected result for peer {peer.id!r}", handle=self.handle)
+        if peer.report_type is None:
+            return
+        raw = self.outputs.get("report", self.outputs.get("code"))
+        try:
+            self._report = TypeAdapter(peer.report_type).validate_python(raw)
+        except ValidationError as exc:
+            raise CallFailed(
+                f"Missing or invalid report from {peer.id!r}",
+                handle=self.handle,
+                reason_code="invalid_peer_report",
+            ) from exc
 
     @property
     def value(self) -> Any:
@@ -127,6 +147,8 @@ class CallResult(Mapping[str, Any]):
     def __getattr__(self, name: str) -> Any:
         if name.startswith("_"):
             raise AttributeError(name)
+        if name in {"report", "code"} and self._report is not None:
+            return self._report
         outputs = self.outputs
         if name in outputs:
             return outputs[name]

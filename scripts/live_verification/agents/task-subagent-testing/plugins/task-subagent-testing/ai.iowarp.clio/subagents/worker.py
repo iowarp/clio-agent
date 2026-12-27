@@ -1,6 +1,6 @@
 """The qualification worker: a defined subagent of task-subagent-testing."""
 
-from clio_agent.sdk import PromptFile, Subagent
+from clio import PromptFile, Subagent
 
 worker = Subagent(
     "worker",

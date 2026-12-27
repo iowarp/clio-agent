@@ -37,6 +37,7 @@ def _not_found(error: str, message: str, details: dict[str, Any]) -> HTTPExcepti
 def reconnect_session_server(app: Any, sid: str, namespace: str) -> dict[str, Any]:
     """Restart ``namespace``'s preparation in ``sid``'s workspace fleet (blocking)."""
 
+    from clio_agent.gact import tool_host  # noqa: PLC0415
     from clio_agent.gact.mcp_background_prepare import prepare_in_background  # noqa: PLC0415
     from clio_agent.gact.runtime.globals import (  # noqa: PLC0415
         _gact_app_context,
@@ -44,7 +45,7 @@ def reconnect_session_server(app: Any, sid: str, namespace: str) -> dict[str, An
     )
     from clio_agent.tools import mcp_prepare  # noqa: PLC0415
 
-    agent = getattr(app.state, "agent", None)
+    agent = tool_host.fleet_host(app)
     resolve = getattr(agent, "_active_tool_executor", None)
     if not callable(resolve):
         raise HTTPException(status_code=503, detail="The agent is not ready yet")

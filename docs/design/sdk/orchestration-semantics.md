@@ -176,6 +176,15 @@ Three rules follow. Predictor calls inside `forward()` may run again after a cra
 
 **The journal is also the trace.** Task history already holds every call as a task with its parent, invocation and result, so the Work and Runs views can draw a flow's executed graph and provenance reads the same records. No declared graph is needed to visualize a run.
 
+In `GET /v1/sessions/{sid}/tasks/{handle}/flow`, calls, workflow steps and execution members share the same `turns[]` projection. A child spawn with a handle has `turn: 1` and a single `turns[]` entry even without a follow-up. This includes `agent` (`self` or an installed agent), `subagent` (declared or peer) and `flow` (nested flow). The projection reads the spawn receipt, not an extra journal entry. Questions, tools and in-process steps do not spawn child turns.
+
+The optional IDs match v3 `message.run_id` within the child session, not the flow execution ID:
+
+- `run_id` identifies the segment that consumed the delegated prompt.
+- `output_run_id` identifies the confirmed assistant segment that completed the assignment turn. It is present even when equal to `run_id`. If the first segment yields and a later one completes the turn, the IDs differ.
+
+Never infer an output from the prompt ID, an `end_turn` message, or transcript position. A waiting, yielded or failed turn has no output link. A veto, rewind, shared input or older record without confirmation can leave gaps.
+
 **Examples.** A sequence that replaces today's declared workflow:
 
 ```python

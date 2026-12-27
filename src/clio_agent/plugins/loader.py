@@ -4,9 +4,10 @@ Reads ``plugin.json`` against Agent Plugins 1.0.0 plus the ``ai.iowarp.clio``
 extension, then the folder conventions::
 
     plugin.json, skills/, mcp.json
-    ai.iowarp.clio/plugin.py, tools/, hooks/, subagents/, commands/, flows/, prompt/, a2ui/
+    ai.iowarp.clio/plugin.py, tools/, hooks/, subagents/, peers/, commands/, flows/, prompt/, a2ui/
 
-Python in ``ai.iowarp.clio/`` is imported only when the plugin is trusted. An
+A subagent may also be data, ``subagents/<id>.json`` (:mod:`.subagent_files`), which needs
+no import. Python in ``ai.iowarp.clio/`` is imported only when the plugin is trusted. An
 untrusted plugin still loads its text parts and digests, so the trust step can
 show what it would run.
 """
@@ -30,6 +31,12 @@ from collections.abc import Iterable, Iterator, Mapping, Sequence
 from pathlib import Path, PurePath, PurePosixPath
 from typing import Any, Literal
 
+from clio.external import ExternalAgent
+from clio.hooks import HOOK_EVENTS, HookSpec
+from clio.plugin import declaration_of
+from clio.subagent import Subagent
+from clio.tools import NativeToolRef, ToolSpec
+from clio.versions import PluginRef
 from clio_agent.platform_paths import win_extended_path
 from clio_agent.plugins.commands import read_commands
 from clio_agent.plugins.frontmatter import FrontmatterError, split_frontmatter
@@ -48,6 +55,7 @@ from clio_agent.plugins.records import (
     FRAGMENT_SECTIONS,
     FRAGMENT_SESSIONS,
     FRAGMENT_WHEN_KEYS,
+    SCRIPT_MARKETPLACE,
     CatalogRecord,
     Diagnostic,
     FlowRecord,
@@ -58,15 +66,12 @@ from clio_agent.plugins.records import (
     SubagentRecord,
     ToolRecord,
 )
+from clio_agent.plugins.script_declarations import read_script_declarations
+from clio_agent.plugins.skill_rules import skill_identity, skill_problem
+from clio_agent.plugins.subagent_files import read_subagents
 from clio_agent.plugins.workflows import read_workflows
-from clio_agent.sdk.hooks import HOOK_EVENTS, HookSpec
-from clio_agent.sdk.plugin import declaration_of
-from clio_agent.sdk.subagent import Subagent
-from clio_agent.sdk.tools import NativeToolRef, ToolSpec
-from clio_agent.sdk.versions import PluginRef
 
-_SKILL_NAME_RE = re.compile(r"^[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9]))*$")
-_PYTHON_DIRS = ("tools", "hooks", "subagents", "flows")
+_PYTHON_DIRS = ("tools", "hooks", "subagents", "flows", "peers")
 #: Files whose change needs the trust step again (design: executable parts).
 _EXECUTABLE_GLOBS = ("mcp.json", ".mcp.json", "hooks/hooks.json", f"{NAMESPACE}/**/*.py")
 #: Files that only describe or instruct: a change to them applies without the trust
@@ -193,7 +198,7 @@ def tree_digests(
     for path in sorted(package_files(root)):
         relative = path.relative_to(root).as_posix()
         text = path.suffix.lower() in _TEXT_SUFFIXES or relative in _TEXT_FILES
-        target = exec_hash if path.resolve() in named or not text else text_hash
+        target = exec_hash if not text or (named and path.resolve() in named) else text_hash
         target.update(relative.encode("utf-8") + b"\0")
         target.update(file_digest(path))
     return exec_hash.hexdigest(), text_hash.hexdigest()
@@ -232,11 +237,14 @@ def file_digest(path: Path) -> bytes:
     if memo is None:
         with open(ext, "rb") as fh:
             return hashlib.sha256(fh.read()).digest()
-    stat = os.stat(ext)
     known = memo.get(key)
-    if known is not None and known[:2] == (stat.st_size, stat.st_mtime_ns):
-        return known[2]
+    if known is not None:
+        stat = os.stat(ext)
+        if known[:2] == (stat.st_size, stat.st_mtime_ns):
+            return known[2]
     with open(ext, "rb") as fh:
+        # On a cold read, get metadata from the file we hash, not a second path lookup.
+        stat = os.fstat(fh.fileno())
         digest = hashlib.sha256(fh.read()).digest()
     memo[key] = (stat.st_size, stat.st_mtime_ns, digest)
     return digest
@@ -259,7 +267,7 @@ def carry_digests(source: Path, copy: Path) -> None:
             continue
         copied = os.path.join(target, key[len(prefix) :])
         try:
-            now, there = os.stat(key), os.stat(copied)
+            now, there = os.stat(win_extended_path(key)), os.stat(win_extended_path(copied))
         except OSError:
             continue
         if (now.st_size, now.st_mtime_ns) == (size, mtime) == (there.st_size, there.st_mtime_ns):
@@ -368,20 +376,11 @@ def _skills(
                 Diagnostic("warning", "skill_invalid", f"skill {child.name}: {exc}", plugin)
             )
             continue
-        meta = meta or {}
-        name = str(meta.get("name") or "")
-        description = str(meta.get("description") or "").strip()
-        problem = ""
-        if not name:
-            problem = "SKILL.md has no name"
-        elif name != child.name and child.resolve() != root.resolve():
-            # A skill installed on its own is the plugin's root, held in a folder
-            # named by its content digest: only skills under skills/ match a folder.
-            problem = f"name {name!r} does not match its directory {child.name!r}"
-        elif len(name) > 64 or not _SKILL_NAME_RE.match(name):
-            problem = f"name {name!r} must be lowercase letters, digits and single hyphens"
-        elif not description:
-            problem = "SKILL.md has no description"
+        name, description = skill_identity(meta)
+        # A skill installed on its own is the plugin's root, held in a folder
+        # named by its content digest: only skills under skills/ match a folder.
+        own_root = child.resolve() == root.resolve()
+        problem = skill_problem(name, description, folder=None if own_root else child.name)
         if problem:
             diagnostics.append(
                 Diagnostic("warning", "skill_invalid", f"skill {child.name}: {problem}", plugin)
@@ -492,6 +491,7 @@ class _PythonParts:
         self.tools: list[ToolRecord] = []
         self.hooks: list[HookRecord] = []
         self.subagents: list[SubagentRecord] = []
+        self.peers: list[dict[str, Any]] = []
         self.flows: list[FlowRecord] = []
         self.diagnostics: list[Diagnostic] = []
 
@@ -511,16 +511,17 @@ def _defined_here(module: types.ModuleType) -> list[tuple[str, Any]]:
 def _flow_base() -> type[Any] | None:
     """``Flow``, once some flow module has imported it; ``None`` while none has.
 
-    A flow subclasses ``Flow``, so a module defining one has imported
-    ``clio_agent.sdk.flow`` (and its engine) itself: a plugin without flows never loads it.
+    A flow subclasses ``Flow``, so a module defining one has imported ``clio.flow`` (and
+    its engine) itself: a plugin without flows never loads it.
     """
 
-    module = sys.modules.get("clio_agent.sdk.flow")
+    module = sys.modules.get("clio.flow")
     return getattr(module, "Flow", None)
 
 
-#: Where a flow module may take ``Flow`` from, for :func:`_static_flows`.
-_FLOW_HOMES = frozenset({"clio_agent.sdk", "clio_agent.sdk.flow"})
+#: For :func:`_static_flows`: ``Flow``'s modules (and their earlier names); CLIO's packages.
+_FLOW_HOMES = frozenset({"clio", "clio.flow", "clio_agent.sdk", "clio_agent.sdk.flow"})
+_CLIO_PACKAGES = frozenset({"clio", "clio_agent"})
 #: Names whose use may bind module globals at import: their module is imported instead.
 _DYNAMIC_NAMES = frozenset({"globals", "vars", "locals", "exec", "eval", "setattr", "__import__"})
 #: Builtins an import-time call may not reach: each can make a class of the module.
@@ -655,13 +656,12 @@ def _static_flows(path: Path, relative: str, plugin: str) -> _PythonParts | None
     """The flows module ``path`` declares, read from its source without importing it.
 
     Importing a flows module runs its imports (DSPy and the flow engine, through
-    ``clio_agent.sdk.flow``) only to read each flow's ``id``, ``description`` and
+    ``clio.flow``) only to read each flow's ``id``, ``description`` and
     ``shape``; the class itself is imported when the flow runs (``flows.runner``).
     Only a module whose flows its source states plainly is read here:
 
-    * flows are top-level classes, bound once, extending ``Flow`` (imported from
-      ``clio_agent.sdk``) or one such class of the module, with no decorator or
-      keyword, and literal fields;
+    * flows are top-level classes, bound once, extending ``Flow`` (imported from ``clio``)
+      or one such class of the module, with no decorator or keyword, and literal fields;
     * no code reaches a module namespace (``global``, ``globals()``,
       ``sys.modules``, ``f_globals``...) or assigns a flow field as an attribute;
     * module-level code calls only builtins other than ``type`` and names imported
@@ -695,7 +695,7 @@ def _static_flows(path: Path, relative: str, plugin: str) -> _PythonParts | None
     import builtins  # noqa: PLC0415
 
     # What each module-level name is bound to: "flow" (Flow itself), "other" (imported
-    # from outside clio_agent), "function", a ClassDef of this module, or _UNKNOWN.
+    # from outside CLIO's packages), "function", a ClassDef of this module, or _UNKNOWN.
     bound: dict[str, Any] = {}
     counts: dict[str, int] = {}
     classes: list[ast.ClassDef] = []
@@ -708,11 +708,11 @@ def _static_flows(path: Path, relative: str, plugin: str) -> _PythonParts | None
         if isinstance(stmt, ast.Import):
             for alias in stmt.names:
                 local = alias.asname or alias.name.partition(".")[0]
-                external = alias.name.partition(".")[0] != "clio_agent"
+                external = alias.name.partition(".")[0] not in _CLIO_PACKAGES
                 bind(local, "other" if external else _UNKNOWN)
         elif isinstance(stmt, ast.ImportFrom):
             source = stmt.module or ""
-            external = not stmt.level and source.partition(".")[0] != "clio_agent"
+            external = not stmt.level and source.partition(".")[0] not in _CLIO_PACKAGES
             for alias in stmt.names:
                 local = alias.asname or alias.name
                 if not stmt.level and source in _FLOW_HOMES and alias.name == "Flow":
@@ -906,13 +906,25 @@ def _python_parts(root: Path, plugin: str, texts: dict[str, str]) -> _PythonPart
                             tools=value.tools,
                             before=_qualify(plugin, value.before),
                             after=_qualify(plugin, value.after),
-                            fail_closed=value.fail_closed,
+                            fail_closed=bool(value.fail_closed),
                         )
                     )
                 elif folder == "subagents" and isinstance(value, Subagent):
                     record = _subagent_record(value, texts, root, plugin, parts)
                     if record is not None:
                         parts.subagents.append(record)
+                elif (
+                    folder == "peers"
+                    and isinstance(value, type)
+                    and issubclass(value, ExternalAgent)
+                    and value.__module__ == module.__name__
+                ):
+                    try:
+                        parts.peers.append(value.declaration())
+                    except (TypeError, ValueError) as exc:
+                        parts.diagnostics.append(
+                            Diagnostic("error", "peer_invalid", f"{relative}:{attr}: {exc}", plugin)
+                        )
                 elif (
                     flow is not None
                     and isinstance(value, type)
@@ -1040,6 +1052,7 @@ class _StaticParts:
     commands: tuple[Any, ...]
     workflows: tuple[Any, ...]
     file_hooks: tuple[HookRecord, ...]
+    subagents: tuple[SubagentRecord, ...]
     diagnostics: tuple[Diagnostic, ...]
     has_python: bool
 
@@ -1116,8 +1129,12 @@ def _read_static_parts(root: Path) -> _StaticParts:
 
     file_hooks, hook_diags, _scripts = hooks_file(root, plugin)
     diagnostics += skill_diags + server_diags + fragment_diags + command_diags + hook_diags
+    declared, subagent_diags = read_subagents(clio_dir, plugin)
+    parts = _PythonParts()
+    records = [_subagent_record(row, texts, root, plugin, parts) for row in declared]
+    diagnostics += subagent_diags + parts.diagnostics
     has_python = (
-        any((clio_dir / name).is_dir() for name in _PYTHON_DIRS)
+        any(_python_files(clio_dir, name) for name in _PYTHON_DIRS)
         or (clio_dir / "plugin.py").is_file()
     )
     return _StaticParts(
@@ -1134,6 +1151,7 @@ def _read_static_parts(root: Path) -> _StaticParts:
         commands=tuple(commands),
         workflows=tuple(workflows),
         file_hooks=tuple(file_hooks),
+        subagents=tuple(record for record in records if record is not None),
         diagnostics=tuple(diagnostics),
         has_python=has_python,
     )
@@ -1156,9 +1174,23 @@ def load_plugin(root: Path, *, marketplace: str = "", trusted: bool) -> PluginRe
     has_python = static.has_python
     clio_dir = root / NAMESPACE
     parts = _PythonParts()
+    script_tools: tuple[ToolRecord, ...] = ()
+    script_hooks: tuple[HookRecord, ...] = ()
+    if marketplace == SCRIPT_MARKETPLACE:  # only a script has functions to answer with
+        script_tools, script_hooks, script_diags = read_script_declarations(clio_dir, plugin)
+        diagnostics += script_diags
     if trusted:
         parts = _python_parts(root, plugin, texts)
         diagnostics += parts.diagnostics
+        if _python_files(clio_dir, "peers") and len(parts.peers) != 1:
+            diagnostics.append(
+                Diagnostic(
+                    "error",
+                    "peer_invalid",
+                    f"peers/ must define one external agent, found {len(parts.peers)}",
+                    plugin,
+                )
+            )
     elif has_python:
         diagnostics.append(
             Diagnostic(
@@ -1241,9 +1273,9 @@ def load_plugin(root: Path, *, marketplace: str = "", trusted: bool) -> PluginRe
         prefers=dict(declaration.get("prefers") or ext.get("prefers") or {}),
         skills=tuple(skills),
         mcp_servers=servers,
-        tools=tuple(parts.tools),
-        hooks=(*parts.hooks, *file_hooks),
-        subagents=tuple(parts.subagents),
+        tools=(*parts.tools, *script_tools),
+        hooks=(*parts.hooks, *file_hooks, *script_hooks),
+        subagents=(*static.subagents, *parts.subagents),
         flows=tuple(parts.flows),
         fragments=tuple(fragments),
         commands=tuple(commands),
@@ -1263,6 +1295,8 @@ def load_plugin(root: Path, *, marketplace: str = "", trusted: bool) -> PluginRe
         disclosure={key: ext[key] for key in ("defer", "servers") if key in ext},
         follows=str(ext.get("follows") or ""),
         host=host,
+        platforms=tuple(str(p) for p in ext.get("platforms") or ()),
+        external_agent=parts.peers[0] if len(parts.peers) == 1 else {},
     )
     if kind == "pack":
         content = [
@@ -1273,6 +1307,7 @@ def load_plugin(root: Path, *, marketplace: str = "", trusted: bool) -> PluginRe
                 ("tools", record.tools),
                 ("hooks", record.hooks),
                 ("subagents", record.subagents),
+                ("peers", record.external_agent),
                 ("flows", record.flows),
             )
             if present

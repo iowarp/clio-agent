@@ -5,7 +5,7 @@ under ``skills/clio/docs/`` and the captures under ``assets/captures/`` are writ
 ``site/scripts/export-docs-markdown.mjs``; do not edit them by hand.
 """
 
-from clio_agent.sdk import Plugin
+from clio import Plugin
 
 
 class Guide(Plugin):

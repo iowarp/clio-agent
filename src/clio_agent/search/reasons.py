@@ -29,6 +29,7 @@ SEARCH_REASONS: dict[str, str] = {
     "search_all_sources_unavailable": "Every enabled source is cooling down or failed.",
     "search_filters_approximate": "A filter the source cannot apply was applied to its results.",
     "search_payload_not_saved": "The full source answer could not be saved to a file.",
+    "egress_not_allowed": "This conversation may not reach the host.",
     "fetch_failed": "The page could not be read.",
     "fetch_hosted_reader": "The page was read through a hosted reader after a local fetch failed.",
     "fetch_private_url": "A hosted reader was not used because the URL is private.",

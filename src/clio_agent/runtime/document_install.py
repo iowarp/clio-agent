@@ -3,20 +3,20 @@
 from __future__ import annotations
 
 import argparse
+import atexit
 import json
 import logging
 import os
 import sys
 import time
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from pathlib import Path
 from threading import Lock
-from typing import Any
+from typing import Any, NoReturn
 
 from clio_agent import paths
-from clio_agent.runtime import package_preparation
+from clio_agent.runtime import own_downloads, package_preparation
 from clio_agent.runtime.codex_desktop_setup import prepare_existing_windows_fence
 from clio_agent.runtime.codex_windows_helpers import ensure_bundled_codex_windows_helpers
 from clio_agent.runtime.document_install_receipt import (
@@ -31,7 +31,13 @@ from clio_agent.runtime.document_runtime import (
     prepare_document_runtime,
     prepare_office_runtime,
 )
-from clio_agent.runtime.document_stack.process import end_on_termination
+from clio_agent.runtime.document_stack.process import (
+    allow_cleanup_commands_on_current_thread,
+    cancellable_pool,
+    end_on_termination,
+    is_terminating,
+    kill_active_children,
+)
 from clio_agent.runtime.execution_environment import (
     protect_bundled_runtime,
     publish_environment,
@@ -42,6 +48,8 @@ from clio_agent.runtime.install_tool_servers import (
     _prefetch_server_python,
     _prepare_tool_servers,
 )
+from clio_agent.runtime.prewarm import prewarm_runtime_files
+from clio_agent.runtime.prewarm import prewarm_runtime_if_cold as prewarm_runtime_if_cold
 from clio_agent.runtime.ripgrep import ensure_ripgrep
 from clio_agent.runtime.tectonic import ensure_tectonic
 
@@ -133,7 +141,7 @@ def prepare_managed_packages(
             report(message)
             tracker.update("packages", "preparing", detail="Setting up document tools...")
 
-        with ThreadPoolExecutor(max_workers=4, thread_name_prefix="clio-install") as workers:
+        with cancellable_pool(max_workers=4, thread_name_prefix="clio-install") as workers:
             office_job = workers.submit(_timed, timings, "office", prepare_office)
             tool_specs = (
                 ("gh", "GitHub command-line tool", ensure_github_cli),
@@ -226,7 +234,7 @@ def install_document_runtime(
                 with progress_lock:
                     progress(message)
 
-        with ThreadPoolExecutor(max_workers=1, thread_name_prefix="clio-protection") as checking:
+        with cancellable_pool(max_workers=1, thread_name_prefix="clio-protection") as checking:
             protection_job = checking.submit(
                 _timed,
                 timings,
@@ -356,6 +364,20 @@ def _report_warnings() -> None:
     logging.getLogger("clio_agent.runtime.document_stack.office_fetch").setLevel(logging.INFO)
 
 
+def _cleanup_and_exit_on_termination(code: int) -> NoReturn:
+    """Kill active children, run registered exit cleanup handlers, and exit without thread hangs."""
+    own_downloads.end_all(grace_s=0.0)
+    kill_active_children()
+    allow_cleanup_commands_on_current_thread()
+    atexit._run_exitfuncs()
+    try:
+        sys.stdout.flush()
+        sys.stderr.flush()
+    except OSError:
+        pass
+    os._exit(code)
+
+
 def main() -> None:
     """Run the installer step; a failed step exits 1 with its message, not a traceback."""
     end_on_termination()
@@ -363,8 +385,15 @@ def main() -> None:
     try:
         _main()
     except DocumentRuntimeError as error:
+        if is_terminating():
+            _cleanup_and_exit_on_termination(143)
         print(f"CLIO runtime setup failed: {error}", file=sys.stderr, flush=True)
         raise SystemExit(1) from None
+    except BaseException as exc:
+        if is_terminating():
+            code = exc.code if isinstance(exc, SystemExit) and isinstance(exc.code, int) else 143
+            _cleanup_and_exit_on_termination(code)
+        raise
 
 
 def _main() -> None:
@@ -436,7 +465,7 @@ def _main() -> None:
 
     if args.prefetch_only:
         # The full step that follows finds all three ready and only checks them.
-        with ThreadPoolExecutor(max_workers=3, thread_name_prefix="clio-prefetch") as fetching:
+        with cancellable_pool(max_workers=3, thread_name_prefix="clio-prefetch") as fetching:
             browser = fetching.submit(
                 managed_packages_bg.prepare_browser, args.reuse_installed, print
             )
@@ -502,7 +531,7 @@ def _main() -> None:
 
     adopt_prelaid_python()
     # on the marketplace, so it is installed from the start.
-    with ThreadPoolExecutor(max_workers=7, thread_name_prefix="clio-packages") as installing:
+    with cancellable_pool(max_workers=7, thread_name_prefix="clio-packages") as installing:
         browser = installing.submit(managed_packages_bg.prepare_browser, args.reuse_installed, emit)
         server_python = installing.submit(_prefetch_server_python, args, emit)
         marketplace = installing.submit(_prepare_default_marketplace, args, emit)
@@ -614,46 +643,6 @@ def _prepare_default_marketplace(
     return {"status": "ready", "seconds": seconds}
 
 
-_PREWARM_SUFFIXES = (".pyd", ".dll", ".so", ".dylib", ".zip", ".exe")
-# The files a server start opens, recorded by scripts/record_server_imports.py: one path
-# per line, relative to the import-path folder that holds it, with "/" separators.
-SERVER_IMPORTS = Path(__file__).with_name("server_imports.txt")
-
-
-def _server_import_files(import_path: list[str]) -> list[str] | None:
-    """The files of ``SERVER_IMPORTS`` found on ``import_path``, or ``None`` without it.
-
-    Each line is looked up in the most specific import-path folder first. A ``.py``
-    module brings its compiled ``.pyc`` (the checked-hash bytecode is read with its
-    source). Lines that match nothing here (another platform's native libraries, a
-    module this install lacks) are skipped.
-    """
-    try:
-        lines = SERVER_IMPORTS.read_text(encoding="utf-8").splitlines()
-    except OSError:
-        return None
-    entries = [line.strip() for line in lines if line.strip() and not line.startswith("#")]
-    if not entries:
-        return None
-    suffix = f".{sys.implementation.cache_tag}.pyc"
-    folders = sorted({p for p in import_path if os.path.isdir(p)}, key=len, reverse=True)
-    files: list[str] = []
-    for entry in entries:
-        parts = entry.split("/")
-        for folder in folders:
-            path = os.path.join(folder, *parts)
-            if not os.path.isfile(path):
-                continue
-            files.append(path)
-            if path.endswith(".py"):
-                stem = os.path.splitext(parts[-1])[0]
-                compiled = os.path.join(os.path.dirname(path), "__pycache__", stem + suffix)
-                if os.path.isfile(compiled):
-                    files.append(compiled)
-            break
-    return files
-
-
 def _prepare_provider_support(
     args: argparse.Namespace, emit: Callable[[str], None]
 ) -> dict[str, Any]:
@@ -695,164 +684,11 @@ def _prepare_provider_support(
     return {"status": "failed" if failed else "ready", "providers": outcomes}
 
 
-def _core_runtime_binaries() -> list[str]:
-    """Return ``clio-run`` / ``iowarp_core/bin`` and bundled Copilot binaries to prewarm."""
-    import importlib.util  # noqa: PLC0415
-
-    files: list[str] = []
-    spec = importlib.util.find_spec("iowarp_core")
-    roots: list[str] = []
-    if spec and spec.submodule_search_locations:
-        roots.extend(os.path.join(loc, "bin") for loc in spec.submodule_search_locations)
-    for root in roots:
-        if not os.path.isdir(root):
-            continue
-        for name in os.listdir(root):
-            path = os.path.join(root, name)
-            if os.path.isfile(path):
-                files.append(path)
-    copilot_dir = os.path.join(os.path.dirname(sys.prefix), "copilot-runtime")
-    if os.path.isdir(copilot_dir):
-        for folder, _, names in os.walk(copilot_dir):
-            for name in names:
-                if name.endswith((".exe", ".node", ".dll", ".so", ".dylib")):
-                    files.append(os.path.join(folder, name))
-    return files
-
-
-def _runtime_code_files() -> list[str]:
-    """The files a server start opens: ``SERVER_IMPORTS``, or else the whole runtime.
-
-    Opening every module of a fully compiled environment (about 31,000 files for a
-    source install laid from its prebuilt dependencies) takes far longer than the
-    server's own import set (about 5,000), so the recorded set is used when it ships.
-    Without it the runtime's shipped bytecode, each module's source and its native
-    libraries are opened. The shipped ``.pyc`` files are checked hash-based, so an
-    import opens both the bytecode and its source. The roots are this interpreter's
-    import path, outermost first, so a folder inside another (site-packages inside
-    Lib) is walked once. Only entries inside the interpreter's own prefixes count:
-    ``python -m`` puts the caller's working directory first on the path, and an
-    installer run from a home directory must not walk the whole home.
-    """
-    import_path = [os.path.abspath(p) for p in sys.path if p]
-    listed = _server_import_files(import_path)
-    if listed is not None:
-        return [p for p in import_path if os.path.isfile(p)] + listed + _core_runtime_binaries()
-    tag = sys.implementation.cache_tag
-    suffix = f".{tag}.pyc"
-    prefixes = {
-        os.path.normcase(os.path.realpath(p))
-        for p in (sys.prefix, sys.base_prefix, sys.exec_prefix, sys.base_exec_prefix)
-        if p
-    }
-
-    def _inside_runtime(entry: str) -> bool:
-        real = os.path.normcase(os.path.realpath(entry))
-        return any(real == p or real.startswith(p.rstrip(os.sep) + os.sep) for p in prefixes)
-
-    roots: list[str] = []
-    files: list[str] = []
-    for entry in sorted({os.path.abspath(p) for p in sys.path if p}, key=len):
-        if not _inside_runtime(entry):
-            continue
-        if os.path.isfile(entry):
-            files.append(entry)
-        elif os.path.isdir(entry) and not any(entry.startswith(root + os.sep) for root in roots):
-            roots.append(entry)
-    for root in roots:
-        for folder, dirs, names in os.walk(root):
-            dirs[:] = [d for d in dirs if d != "node_modules"]
-            if os.path.basename(folder) == "__pycache__":
-                parent = os.path.dirname(folder)
-                for name in names:
-                    if name.endswith(suffix):
-                        files.append(os.path.join(folder, name))
-                        files.append(os.path.join(parent, name[: -len(suffix)] + ".py"))
-                continue
-            files.extend(os.path.join(folder, n) for n in names if n.endswith(_PREWARM_SUFFIXES))
-    return files
-
-
-def _open_once(path: str) -> bool:
-    try:
-        with open(path, "rb") as handle:
-            handle.read(1)
-    except OSError:
-        return False
-    return True
-
-
-def _prewarm_marker_path() -> Path:
-    """Per-runtime marker in user cache so each installed runtime prewarms once."""
-    import hashlib  # noqa: PLC0415
-
-    from clio_agent import paths  # noqa: PLC0415
-
-    prefix = os.path.normcase(os.path.realpath(sys.prefix))
-    runtime_json = Path(prefix).parent / "runtime.json"
-    stamp = ""
-    try:
-        st = runtime_json.stat()
-        stamp = f":{st.st_mtime_ns}:{st.st_size}"
-    except OSError:
-        pass
-    digest = hashlib.sha256(f"{prefix}{stamp}".encode("utf-8")).hexdigest()[:16]
-    return paths.user_cache_dir() / f"prewarm-{digest}.done"
-
-
-def prewarm_runtime_if_cold() -> None:
-    """Parallel-open server import files on Windows if this runtime wasn't prewarmed yet.
-
-    Standalone installers (``install.ps1``) already call ``_prewarm_runtime_files``
-    during install and write the marker, so this returns immediately. A Desktop NSIS
-    install unpacks the runtime directly without running ``document_install``; doing
-    an 8-thread parallel read here turns a 30-42 s single-threaded Defender scan on
-    first launch into ~3 s, and never runs again for that runtime.
-    """
-    if sys.platform != "win32":
-        return
-    marker = _prewarm_marker_path()
-    if marker.is_file():
-        return
-    files = _runtime_code_files()
-    with ThreadPoolExecutor(max_workers=8, thread_name_prefix="clio-prewarm") as opening:
-        for _ in opening.map(_open_once, files):
-            pass
-    try:
-        marker.parent.mkdir(parents=True, exist_ok=True)
-        marker.write_text("ok\n", encoding="utf-8")
-    except OSError:
-        pass
-
-
 def _prewarm_runtime_files(args: argparse.Namespace) -> dict[str, Any]:
-    """Open the runtime's code files once, in parallel, during an install.
-
-    An on-access scanner (Windows Defender) scans a file the installer just wrote the
-    first time anything opens it. The server's first start opened about 5,000 of them
-    one import at a time: on Windows its import took 33 s cold and 7 s once they were
-    opened. A per-launch check skips this; a file that cannot be opened is only counted.
-    """
+    """Skip existing installations; otherwise warm the same files as first launch."""
     if args.reuse_installed:
         return {"status": "skipped", "reason": "reuse_installed"}
-    import time  # noqa: PLC0415
-
-    started = time.monotonic()
-    files = _runtime_code_files()
-    with ThreadPoolExecutor(max_workers=8, thread_name_prefix="clio-prewarm") as opening:
-        opened = sum(opening.map(_open_once, files))
-    marker = _prewarm_marker_path()
-    try:
-        marker.parent.mkdir(parents=True, exist_ok=True)
-        marker.write_text("ok\n", encoding="utf-8")
-    except OSError:
-        pass
-    return {
-        "status": "done",
-        "files": opened,
-        "unreadable": len(files) - opened,
-        "seconds": round(time.monotonic() - started, 1),
-    }
+    return prewarm_runtime_files()
 
 
 def _run_store_migrations(

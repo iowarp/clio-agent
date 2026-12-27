@@ -5,10 +5,9 @@ number, as text content, plus a small structured result for programs (``run_code
 scripts, the UI): path, the line range, the file's line count and the next offset.
 
 A read sizes itself to the room one result has in the model's context window
-(:mod:`clio_agent.tools.result_room`): it returns up to ``limit`` whole lines that fit,
-and when lines remain its header names the offset to continue from (and, when the room
-stopped it, how big one result may be), so a read never spills into a file that only
-this tool could page. Very long lines are cut with a marker.
+(:mod:`clio_agent.tools.result_room`). A page ends on a whole line where possible.
+If a line does not fit, the header names the same line and the number of Unicode
+characters to skip on that line. Continuation instructions never enter the file text.
 Binary files are refused with a typed error naming the tool that can read them.
 """
 
@@ -24,7 +23,7 @@ from mcp.types import TextContent
 from clio_agent import conf
 from clio_agent.platform_paths import win_extended_path
 from clio_agent.tools.file_policy import validate_non_empty_string, validate_read_path
-from clio_agent.tools.result_room import ResultRoom, result_room
+from clio_agent.tools.result_room import result_room
 
 __all__ = ["count_bytes", "read_line_chars", "read_lines", "read_text_range"]
 
@@ -52,7 +51,7 @@ def read_lines() -> int:
 
 
 def read_line_chars() -> int:
-    """A longer line is cut, with a marker giving its full length."""
+    """Maximum characters returned from any one line per read."""
     return _at_least_one("fs.read_line_chars", "CLIO_FS_READ_LINE_CHARS", 2000)
 
 
@@ -71,17 +70,13 @@ def _binary_error(path: Path) -> ToolError:
     return ToolError(f"fs_read_binary_file: {path} is not a text file; {hint}.")
 
 
-def _numbered(number: int, line: str, max_chars: int) -> str:
-    text = line.rstrip("\n").rstrip("\r")
-    if len(text) > max_chars:
-        text = f"{text[:max_chars]}… [line cut: {len(text):,} characters]"
-    return f"{number:>6}\t{text}"
-
-
-def read_text_range(target: str, offset: int = 1, limit: int = 0) -> ToolResult:
+def read_text_range(
+    target: str, offset: int = 1, limit: int = 0, char_offset: int = 0
+) -> ToolResult:
     """Read up to ``limit`` lines from line ``offset`` (1-based), sized to the result's room.
 
-    ``limit`` 0 reads up to :func:`read_lines` lines.
+    ``limit`` 0 reads up to :func:`read_lines` lines. ``char_offset`` skips Unicode
+    characters on the first requested line only.
     """
 
     validate_non_empty_string(target, field="path")
@@ -98,34 +93,64 @@ def read_text_range(target: str, offset: int = 1, limit: int = 0) -> ToolResult:
     room = result_room()
     budget = room.chars - _HEADER_RESERVE
     lines: list[str] = []
-    used, end, total, full = 0, offset - 1, 0, False
+    used, total, full = 0, 0, False
+    next_char: int | None = None
     counted_all = True
     with opened.open("r", encoding="utf-8", errors="replace", newline="") as handle:
         for number, line in enumerate(handle, start=1):
             total = number
             if number < offset:
                 continue
-            if not full:
-                row = _numbered(number, line, line_chars)
-                if len(lines) < limit and (used + len(row) + 1 <= budget or not lines):
+            if not full and len(lines) < limit:
+                skip = char_offset if number == offset else 0
+                value = line.rstrip("\r\n")
+                if skip and not 0 < skip < len(value):
+                    raise ToolError(
+                        f"fs_read_invalid_char_offset: line {number} has {len(value)} characters."
+                    )
+                piece = value[skip : skip + line_chars]
+                row = f"{number:>6}\t{piece}"
+                if used + len(row) + 1 <= budget or not lines:
                     lines.append(row)
                     used += len(row) + 1
-                    end = number
+                    if skip + len(piece) < len(value):
+                        next_char = skip + len(piece)
+                        full = True
                     continue
                 full = True
             if size > count_limit:
                 counted_all = False
                 break
     counted = total if counted_all else None
-    more = total > end if counted_all else True
-    by_room = more and len(lines) < limit
-    text = "\n".join([_header(path, size, offset, end, counted, more, room, by_room), *lines])
-    # The model's tokenizer can count more than four characters a token: keep what fits.
-    while len(lines) > 1 and not room.fits(text):
-        keep = len(lines) * room.tokens // max(1, room.measure(text))
-        lines = lines[: max(1, min(len(lines) - 1, keep))]
-        end, more, by_room = offset + len(lines) - 1, True, True
-        text = "\n".join([_header(path, size, offset, end, counted, more, room, by_room), *lines])
+    while True:
+        end = offset + len(lines) - 1
+        more = next_char is not None or not counted_all or total > end
+        following = end if next_char is not None else end + 1
+        header = _header(path, size, offset, end, counted)
+        if char_offset and lines:
+            header += f"; line {offset} starts at char_offset={char_offset}"
+        if more:
+            header += f"; continue with offset={following}"
+            if next_char is not None:
+                header += f", char_offset={next_char}"
+            elif len(lines) < limit:
+                header += f" (one result holds about {room.tokens:,} tokens)"
+        text = "\n".join([header, *lines])
+        if room.fits(text):
+            break
+        # Tokenization can cost more than the character estimate. Only the last
+        # row can be partial, so dropping it also drops its same-line cursor.
+        if len(lines) > 1:
+            keep = len(lines) * room.tokens // max(1, room.measure(text))
+            del lines[max(1, min(len(lines) - 1, keep)) :]
+            next_char = None
+        else:
+            prefix, _, piece = lines[0].partition("\t") if lines else ("", "", "")
+            if len(piece) <= 1:
+                raise ToolError("fs_read_result_too_small: no room for a file read and its header.")
+            keep = len(piece) // 2
+            lines[0] = f"{prefix}\t{piece[:keep]}"
+            next_char = char_offset + keep
     structured: dict[str, Any] = {
         "path": str(path),
         "size_bytes": size,
@@ -133,8 +158,12 @@ def read_text_range(target: str, offset: int = 1, limit: int = 0) -> ToolResult:
         "end_line": end if lines else None,
         "total_lines": counted,
         "truncated": more,
-        "next_offset": end + 1 if more else None,
+        "next_offset": following if more else None,
     }
+    if char_offset:
+        structured["char_offset"] = char_offset
+    if next_char is not None:
+        structured["next_char_offset"] = next_char
     return ToolResult(content=[TextContent(type="text", text=text)], structured_content=structured)
 
 
@@ -144,17 +173,10 @@ def _header(
     offset: int,
     end: int,
     total: int | None,
-    more: bool,
-    room: ResultRoom,
-    by_room: bool,
 ) -> str:
     count = f"{total:,}" if total is not None else "an uncounted number of"
     if total == 0:
         return f"{path}  empty file ({size:,} bytes)"
     if end < offset:
         return f"{path}  offset {offset:,} is past the end; the file has {count} lines"
-    head = f"{path}  lines {offset:,}-{end:,} of {count}  ({size:,} bytes)"
-    if not more:
-        return head
-    reason = f" (one result holds about {room.tokens:,} tokens)" if by_room else ""
-    return f"{head}; continue with offset={end + 1}{reason}"
+    return f"{path}  lines {offset:,}-{end:,} of {count}  ({size:,} bytes)"

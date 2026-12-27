@@ -123,10 +123,6 @@ def _list_one_namespace(
         mcp_task_routing,  # noqa: PLC0415
     )
     from clio_agent.tools.gateway import _list_declared_tools  # noqa: PLC0415
-    from clio_agent.tools.launcher_cache_lock import (  # noqa: PLC0415
-        acquire_launcher_cache_lock,
-        uses_shared_launcher_cache,
-    )
     from clio_agent.tools.mcp_probe_hardening import probe_server_context  # noqa: PLC0415
 
     cacheable = spec.transport == "stdio" and bool(spec.command)
@@ -138,11 +134,7 @@ def _list_one_namespace(
     if listed is None:
         try:
             with probe_server_context(namespace, timeout_retries=spec.probe_timeout_retries):
-                if uses_shared_launcher_cache(spec):
-                    with acquire_launcher_cache_lock(namespace, spec=spec):
-                        listed = _list_declared_tools(spec, attempt_key=attempt_key)
-                else:
-                    listed = _list_declared_tools(spec, attempt_key=attempt_key)
+                listed = _list_declared_tools(spec, attempt_key=attempt_key)
         except Exception as exc:
             from clio_agent.connectors import listing  # noqa: PLC0415
 

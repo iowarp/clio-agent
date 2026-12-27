@@ -18,11 +18,12 @@ Timestamp Consistency:
 See docs/ARC_MEMORY_LAYER.md for detailed schema specifications.
 """
 
-import time
 import uuid
 from typing import Any, Dict, List, Literal, Optional
 
 import msgspec
+
+from clio_agent.arc.clock import wall_time
 
 
 class Message(msgspec.Struct):
@@ -173,7 +174,7 @@ class Segment(msgspec.Struct):
     status: SegmentStatus = "live"
     tombstoned_at: int = 0  # logical_time of tombstoning; 0 = live (for as-of-T reads)
     trace_ref: str = ""
-    created_at: float = msgspec.field(default_factory=lambda: time.time())
+    created_at: float = msgspec.field(default_factory=wall_time)
     # Trajectory-correlation span ids (additive, optional, msgspec back-compatible:
     # records written before these fields existed decode with the "" defaults). The
     # live-atom phase will populate them; this phase only makes the schema carry them.
@@ -184,7 +185,7 @@ class Segment(msgspec.Struct):
 
 def recorded_at(created_at: float | None) -> float:
     """A new atom's ``created_at``: the source's time a copy passes, else now."""
-    return time.time() if created_at is None else created_at
+    return wall_time() if created_at is None else created_at
 
 
 def segment_text(seg: "Segment") -> str:
@@ -264,8 +265,8 @@ class Conversation(msgspec.Struct):
     session_id: str
     user_id: str
     created_at: float
-    updated_at: float = msgspec.field(default_factory=lambda: time.time())
-    last_accessed: float = msgspec.field(default_factory=lambda: time.time())
+    updated_at: float = msgspec.field(default_factory=wall_time)
+    last_accessed: float = msgspec.field(default_factory=wall_time)
     status: str = "active"  # "active", "completed", "abandoned"
     messages: List[Message] = msgspec.field(default_factory=list)
     routing_decisions: List[RoutingDecision] = msgspec.field(default_factory=list)
@@ -378,8 +379,8 @@ class Invocation(msgspec.Struct):
     input: Dict[str, Any]
     output: Dict[str, Any]
     # Optional fields with defaults
-    started_at: float = msgspec.field(default_factory=lambda: time.time())
-    completed_at: float = msgspec.field(default_factory=lambda: time.time())
+    started_at: float = msgspec.field(default_factory=wall_time)
+    completed_at: float = msgspec.field(default_factory=wall_time)
     tools_called: List[ToolCall] = msgspec.field(default_factory=list)
     nanoagents_spawned: List[NanoagentSpawn] = msgspec.field(default_factory=list)
     performance: Dict[str, Any] = msgspec.field(default_factory=dict)
@@ -506,8 +507,8 @@ class LearnedPattern(msgspec.Struct):
     pattern_data: Dict[str, Any]
     # Statistical confidence in pattern validity
     confidence: float
-    # Timestamp from time.time() for temporal ordering and retrieval
-    learned_at: float = msgspec.field(default_factory=lambda: time.time())
+    # Timestamp from wall_time() for temporal ordering and retrieval
+    learned_at: float = msgspec.field(default_factory=wall_time)
 
 
 class Context(msgspec.Struct):
@@ -532,8 +533,8 @@ class Context(msgspec.Struct):
     """
 
     domain: str
-    created_at: float = msgspec.field(default_factory=lambda: time.time())
-    updated_at: float = msgspec.field(default_factory=lambda: time.time())
+    created_at: float = msgspec.field(default_factory=wall_time)
+    updated_at: float = msgspec.field(default_factory=wall_time)
     retrieved_docs: List[RetrievedDoc] = msgspec.field(default_factory=list)
     cached_tool_results: Dict[str, CachedToolResult] = msgspec.field(default_factory=dict)
     learned_patterns: List[LearnedPattern] = msgspec.field(default_factory=list)
@@ -581,7 +582,7 @@ class VariantRecord(msgspec.Struct):
 
     variant_id: str
     agent_id: str
-    created_at: float = msgspec.field(default_factory=lambda: time.time())
+    created_at: float = msgspec.field(default_factory=wall_time)
     training_examples: int = 0
     before_score: float = 0.0
     after_score: float = 0.0

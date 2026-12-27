@@ -244,7 +244,11 @@ The same model is in the design document; it is repeated here so this plan reads
   - The same deep-home rule covers first-run provisioning beyond MCP builds. A new plugin
     store (`paths.plugin_store_dir()`) goes to `%LOCALAPPDATA%\clio-p\<hash>` when
     `<config>\plugins` is longer than 80 characters, so the default marketplace can be
-    cloned and its agents installed. Managed services on this machine
+    cloned and its agents installed. For a config on a different drive the short store
+    lives at `<drive>:\.clio-s\clio-p\<hash>`. On upgrade, CLIO copies a matching
+    `owner.txt`-identified store from the old local path before first use and rebases
+    its snapshot and session pins. It does not merge existing stores or delete the
+    old copy. Managed services on this machine
     (`paths.service_data_root()`, for example SearXNG) go to `%LOCALAPPDATA%\clio-s\<hash>`
     when the data root is longer than 72 characters. A store or `services` folder that
     already exists at the long root stays where it is. Plugin git fetches pass

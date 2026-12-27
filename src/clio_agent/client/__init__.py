@@ -13,21 +13,41 @@ Example:
     ...     print(result.text)
 """
 
-from clio_agent.client.aio import AsyncClioClient, AsyncRunSession
+from clio_agent.client.aio import (
+    AsyncClioClient,
+    AsyncRunHandle,
+    AsyncRunSession,
+    AsyncRunStream,
+)
+from clio_agent.client.attended import (
+    Allow,
+    AskedInput,
+    AskedPermission,
+    AskedQuestion,
+    Attended,
+    Deny,
+)
 from clio_agent.client.client import (
     ClioClient,
     DocumentsAPI,
     MessagesAPI,
     PermissionsAPI,
+    ResourcesAPI,
     SessionsAPI,
     WorkspacesAPI,
 )
 from clio_agent.client.connection import (
+    MissingModel,
+    ModelNotReachable,
     ProviderNotConfigured,
     ServerSetupError,
     ServerStartFailed,
     ServerUnavailable,
+    SettingRefused,
+    VersionMismatch,
 )
+from clio_agent.client.control import Context, RunHandle, RunStream
+from clio_agent.client.deploy import connect, use
 from clio_agent.client.errors import (
     ClioAPIError,
     ClioConnectionError,
@@ -35,35 +55,76 @@ from clio_agent.client.errors import (
     ConflictError,
     InternalServerError,
     InvalidRequestError,
+    ModelCannotSeeImages,
     NotFoundError,
+    NothingRunning,
     PermissionDeniedError,
+    ResultUnavailable,
+    RetryRefused,
+    RunFailed,
+    RunInFlight,
     ServiceUnavailableError,
     UnsupportedError,
+    UploadFailed,
 )
 from clio_agent.client.events import (
     EventStream,
+    FileDiffApplied,
+    FileDiffReverted,
+    LMProviderFailed,
+    McpServerError,
+    McpServerReconnected,
+    MessageCanvas,
     MessageCompleted,
     MessageCreated,
     MessageDeleted,
     MessagePartAdded,
     MessagePartCompleted,
     MessagePartDelta,
+    MessagePartUpdated,
     PermissionRequested,
     PermissionResolved,
     ServerConnected,
     ServerHeartbeat,
+    SessionCleared,
     SessionSnapshot,
     SessionStatusChanged,
     SessionUpdated,
     StreamEvent,
+    TaskUpdated,
     ToolCallCompleted,
+    ToolCallProgress,
     ToolCallStarted,
+    TurnRetryRequested,
+    UserQuestionAnswered,
+    UserQuestionCancelled,
+    UserQuestionCreated,
+    UserQuestionExpired,
+    UserQuestionUpdated,
 )
+from clio_agent.client.launch import Telemetry
+from clio_agent.client.model_check import ModelUse, ProviderNotAllowed
+from clio_agent.client.names import Access, Action, ChangeKind, Status
 from clio_agent.client.options import ClioOptions
-from clio_agent.client.run import Artifact, RunResult, TaskSettled, TaskStarted
+from clio_agent.client.provider import Provider, ProviderParseError
+from clio_agent.client.providers import *  # noqa: F403 - generated from the provider catalog
+from clio_agent.client.providers import __all__ as _provider_classes
+from clio_agent.client.results import (
+    Artifact,
+    Change,
+    OutputUnavailable,
+    RunResult,
+    RunTask,
+    TraceEvent,
+    Usage,
+)
+from clio_agent.client.run import TaskSettled, TaskStarted
 from clio_agent.client.run_api import AgentNotAvailable, RunSession
+from clio_agent.client.secret import Secret, SecretUnavailable
+from clio_agent.client.ssh import ServerClaimFailed, SshUnavailable
 from clio_agent.client.types import (
-    Agent,
+    Agent,  # noqa: F401 - AgentInfo's name through 0.9.7.1, importable but not exported
+    AgentInfo,
     ArtifactReview,
     Capabilities,
     DocumentAnchor,
@@ -93,13 +154,19 @@ from clio_agent.client.types import (
     Workspace,
 )
 
+# ``Agent`` (``AgentInfo``'s name through 0.9.7.1) still imports from here, but is not
+# exported: in ``clio`` that name is the SDK's agent class.
 __all__ = [
-    "Agent",
+    "Access",
+    "Action",
+    "AgentInfo",
     "AgentNotAvailable",
     "Artifact",
     "AsyncClioClient",
     "AsyncRunSession",
     "ClioOptions",
+    "Provider",
+    "ProviderParseError",
     "ProviderNotConfigured",
     "RunResult",
     "RunSession",
@@ -158,6 +225,7 @@ __all__ = [
     "SessionStatusChanged",
     "SessionUpdated",
     "SessionsAPI",
+    "Status",
     "StreamEvent",
     "Tokens",
     "Tool",
@@ -168,4 +236,59 @@ __all__ = [
     "UserQuestionOption",
     "Workspace",
     "WorkspacesAPI",
+    "AsyncRunHandle",
+    "AsyncRunStream",
+    "Change",
+    "ChangeKind",
+    "Context",
+    "FileDiffApplied",
+    "FileDiffReverted",
+    "LMProviderFailed",
+    "McpServerError",
+    "McpServerReconnected",
+    "MessageCanvas",
+    "MessagePartUpdated",
+    "MissingModel",
+    "ModelCannotSeeImages",
+    "ModelNotReachable",
+    "ProviderNotAllowed",
+    "ModelUse",
+    "NothingRunning",
+    "ResourcesAPI",
+    "ResultUnavailable",
+    "RetryRefused",
+    "RunFailed",
+    "RunHandle",
+    "RunInFlight",
+    "RunStream",
+    "RunTask",
+    "Allow",
+    "AskedInput",
+    "AskedPermission",
+    "AskedQuestion",
+    "Attended",
+    "Deny",
+    "OutputUnavailable",
+    "Secret",
+    "ServerClaimFailed",
+    "SettingRefused",
+    "Telemetry",
+    "SshUnavailable",
+    "SecretUnavailable",
+    "SessionCleared",
+    "TaskUpdated",
+    "ToolCallProgress",
+    "TraceEvent",
+    "TurnRetryRequested",
+    "UploadFailed",
+    "Usage",
+    "UserQuestionAnswered",
+    "UserQuestionCancelled",
+    "UserQuestionCreated",
+    "UserQuestionExpired",
+    "UserQuestionUpdated",
+    "VersionMismatch",
+    "connect",
+    "use",
 ]
+__all__ += _provider_classes

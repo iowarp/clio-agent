@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping
 
+from clio_agent.platform_paths import resolve_existing_path, win_extended_path
 from clio_agent.runtime import trace
 
 DEFAULT_MAX_FILE_SIZE_BYTES = 1 << 30
@@ -155,6 +156,13 @@ def _granted_roots_for(workspace: Path | None) -> tuple[Path, ...]:
         return ()
 
 
+def _run_write_folders() -> tuple[Path, ...]:
+    """The folders the active conversation's run may write (``sandbox.write``)."""
+    from clio_agent.gact.run_sandbox import write_folders  # noqa: PLC0415
+
+    return write_folders()
+
+
 def _active_scratch_root() -> Path | None:
     """The active session's own scratch folder (TD56), ``None`` off-session or on failure."""
     try:
@@ -167,8 +175,8 @@ def _active_scratch_root() -> Path | None:
 
 
 def _with_active_workspace(resolved: list[Path]) -> tuple[Path, ...]:
-    """Prepend the active workspace root, its recorded root grants and the session's
-    scratch folder (deduped) when bound."""
+    """Prepend the active workspace root, its recorded root grants, the run's own folders
+    and the session's scratch folder (deduped) when bound."""
     workspace = _active_workspace_root()
     extra: list[Path] = []
     if workspace is not None and workspace not in resolved:
@@ -182,7 +190,7 @@ def _with_active_workspace(resolved: list[Path]) -> tuple[Path, ...]:
                 paths.workspace_cache_dir(workspace).resolve(),
             ]
         )
-    for granted in _granted_roots_for(workspace):
+    for granted in (*_granted_roots_for(workspace), *_run_write_folders()):
         if granted not in resolved and granted not in extra:
             extra.append(granted)
     scratch = _active_scratch_root()
@@ -329,7 +337,7 @@ class FileAccessPolicy:
         search) holds only what it returns and may read a file of any size.
         """
         resolved = self._validate_read_location(path, field=field)
-        if not resolved.is_file():
+        if not os.path.isfile(win_extended_path(resolved)):
             raise self._error(
                 code="not_a_file",
                 message=f"Path is not a regular file: {resolved}",
@@ -339,7 +347,7 @@ class FileAccessPolicy:
             )
         if not loads_whole_file:
             return resolved
-        size = resolved.stat().st_size
+        size = os.stat(win_extended_path(resolved)).st_size
         if size > self.max_file_size_bytes:
             raise self._error(
                 code="file_too_large",
@@ -362,7 +370,7 @@ class FileAccessPolicy:
     def validate_read_directory(self, path: str, *, field: str = "path") -> Path:
         """Validate directory inspection through the same read roots and link policy."""
         resolved = self._validate_read_location(path, field=field)
-        if not resolved.is_dir():
+        if not os.path.isdir(win_extended_path(resolved)):
             raise self._error(
                 code="not_a_directory",
                 message=f"Path is not a directory: {resolved}",
@@ -393,7 +401,7 @@ class FileAccessPolicy:
             )
 
         try:
-            resolved = raw_path.resolve(strict=True)
+            resolved = resolve_existing_path(raw_path)
         except FileNotFoundError as exc:
             raise self._error(
                 code="file_not_found",
@@ -402,6 +410,10 @@ class FileAccessPolicy:
                 path=str(raw_path),
                 next_action="Provide an existing file inside an allowed root.",
             ) from exc
+
+        # Non-strict Windows resolution in the first check may stop before a deep link.
+        if sys.platform == "win32" and resolved != raw_path:
+            self._check_connected_storage(resolved, field=field)
 
         # The person's read rules (runtime.read_rules) decide, as the OS fence does for a
         # shell command, so a tool and a command get one answer. Blocked paths were
@@ -438,7 +450,7 @@ class FileAccessPolicy:
         resolved = path.resolve(strict=False)
         # Installed plugin content (its commands and skills name its own files) is
         # readable, never writable: snapshots are content-addressed copies.
-        if resolved.is_relative_to((plugin_store_root() / "snapshots").resolve()):
+        if resolved.is_relative_to((plugin_store_root(provision=False) / "snapshots").resolve()):
             return True
         return any(
             resolved.is_relative_to(approved)
@@ -786,7 +798,9 @@ def _has_symlink(path: Path) -> bool:
     current = Path(path.anchor)
     for part in path.parts[1:]:
         current = current / part
-        if current.exists() and current.is_symlink():
+        # Windows verbatim paths require dot segments to be normalized before prefixing.
+        entry = win_extended_path(os.path.normpath(current)) if sys.platform == "win32" else current
+        if os.path.exists(entry) and os.path.islink(entry):
             return True
     return False
 

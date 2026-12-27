@@ -40,6 +40,10 @@ answer as an explicit parameter.**
   already ended while its children ran on, each open child is cancelled
   instead. The intervention is recorded with `reason: "conversation_stop"`.
 
+A message the model had not read when the person stopped is cancelled with the turn.
+Their next message withdraws it; only their Resume or Restart, or a retry, runs it
+(`gact/session_input.py` `settle_held_inputs`).
+
 With either choice, the stopped turn's own in-flight MCP call (one the server
 answers inline, not a task it accepted) is cancelled on the wire with
 `notifications/cancelled`. Its record is typed `mcp_call_cancelled_by_stop`: the
@@ -82,7 +86,13 @@ agents never depend on a hidden default.
 **Settlement.** Every task in a stopped subtree settles `cancelled` with
 `settlement: confirmed` (or `task_state_uncertain` when an external server
 cannot confirm, which is a typed outcome, never `active`). The assignment's
-`cancellation_members` record which tasks the stop covered; the intervention
+`cancellation_members` and `cancellation_turns` record which tasks and turns
+the stop covered. A retry or recovery uses the same turns, including in nested
+cascades. A follow-up on a reused handle is not a target of the earlier Stop.
+If an older record cannot identify the turn, settlement stays unconfirmed.
+New follow-ups check the child's ancestry as well as the caller's. Consecutive
+linked restarts can carry a finished child forward. An intervening ordinary
+input breaks that chain, even if its own assignment is restarted. The intervention
 record carries `action: cancel`, `reason: conversation_stop` and the actor. The
 cancellation notices are retained for the conversation's next deliberate
 input; they do not wake the stopped parent (`Conversations.eligible`), so Stop
@@ -122,7 +132,7 @@ restart with a recorded `restart` outcome `not_started` and its reason.
 
 | What | After Stop or cancel | After a server crash |
 | --- | --- | --- |
-| Child agent task | Restart opens a linked assignment in the same child conversation with a control notice: inspect the last confirmed operations, do not replay accepted operations. | Not resumed: its parent decides. Recovery records the assignment `stopped` with the "service restarted" notice, holds its undelivered input as a Stop does, and notifies the parent, which can message it to continue, restart it or cancel it. |
+| Child agent task | Restart opens a linked assignment in the same child conversation with a control notice: inspect the last confirmed operations, do not replay accepted operations. | Not resumed: its parent decides. Recovery records the assignment `stopped` with the "service restarted" notice, holds its undelivered input for the next message it receives, and notifies the parent, which can message it to continue, restart it or cancel it. |
 | Flow (`run_flow`) | Restart resumes every earlier run of that flow in the session (`_earlier_runs`). Calls whose tasks completed return their stored results; cancelled or failed calls run again under new occurrence ids; nothing finished runs twice. | A flow is a child task: it is stopped and its parent decides. Restarting it resumes its earlier runs as after a Stop. |
 | Workflow (`run_workflow`) | Same as a flow: finished steps keep their handles, the rest run. | Same as a flow. |
 | The conversation itself | Restart of its assignment opens a linked assignment; the model sees the cancelled tasks and decides what to restart. | Resumes in place, with the notices of its stopped children. |

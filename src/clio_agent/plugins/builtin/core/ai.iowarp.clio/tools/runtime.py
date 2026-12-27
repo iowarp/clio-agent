@@ -1,6 +1,6 @@
 """Conversation runtime tools every agent has: tasks, questions, planning state."""
 
-from clio_agent.sdk import native_tool
+from clio import native_tool
 
 # Shared task controls (query, observe, wait, cancel, collect) and agent controls. The
 # controls an agent reaches for rarely are deferred: named in the prompt, loaded with

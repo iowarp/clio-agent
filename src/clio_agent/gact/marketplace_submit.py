@@ -24,6 +24,7 @@ from typing import Any
 import httpx
 from fastapi import FastAPI
 
+from clio.versions import valid_plugin_id
 from clio_agent.gact.agents.resolution import plugin_service
 from clio_agent.gact.github_vault import github_vault_account, github_vault_token
 from clio_agent.gact.local_publish import PublishError
@@ -33,7 +34,6 @@ from clio_agent.plugins.check import check as check_plugin_tree
 from clio_agent.plugins.local import PRIVATE_MARKETPLACE
 from clio_agent.plugins.manifest import _EXTENSION_FIELDS, NAMESPACE, within
 from clio_agent.plugins.store import PluginStore
-from clio_agent.sdk.versions import valid_plugin_id
 
 PUBLIC_MARKETPLACE_REPO = "iowarp/clio-agent-marketplace"
 PUBLIC_MARKETPLACE_BASE_BRANCH = "develop"

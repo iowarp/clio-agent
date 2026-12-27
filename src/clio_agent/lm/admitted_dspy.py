@@ -85,7 +85,8 @@ class AdmittedLM(dspy.LM):
         elif isinstance(cred.secret, Bearer):
             token = cred.secret.token.strip()
         if token:
-            call_kwargs["api_key"] = token
+            # Both call forms read client settings from the LM. An explicit
+            # Request rejects api_key among its per-call generation options.
             self.kwargs["api_key"] = token
         return cred
 

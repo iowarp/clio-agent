@@ -488,10 +488,11 @@ def _forget_ephemeral_duplicates(app: FastAPI, name: str) -> None:
 async def _refresh_agent_tool_gateway(app: FastAPI) -> None:
     """Apply a saved user MCP change to new turns without restarting CLIO."""
 
+    from clio_agent.gact import tool_host  # noqa: PLC0415
     from clio_agent.gact.routes.mcp import invalidate_mcp_inventory  # noqa: PLC0415
 
     invalidate_mcp_inventory(app)  # the declared half: the saved mcp.yaml
-    agent = getattr(app.state, "agent", None)
+    agent = tool_host.fleet_host(app)
     refresh = getattr(agent, "refresh_declared_mcp_servers", None)
     if not callable(refresh):
         return

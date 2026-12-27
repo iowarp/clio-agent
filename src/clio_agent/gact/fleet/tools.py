@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from clio.model import Requires
 from clio_agent.gact import context
 from clio_agent.gact.agents.tool_instrumentation import native_tool
 from clio_agent.gact.fleet.entries import FleetEntry
@@ -17,7 +18,6 @@ from clio_agent.gact.fleet.read import Fleet, read_fleet
 from clio_agent.gact.fleet.selection import unmet_requirements
 from clio_agent.gact.fleet.spend import tree_spend
 from clio_agent.providers.usage.snapshot import UsageSnapshot
-from clio_agent.sdk.model import Requires
 
 
 def _app() -> Any:

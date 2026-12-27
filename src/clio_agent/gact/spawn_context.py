@@ -66,7 +66,7 @@ def with_plugins(
     )
     from clio_agent.plugins.resolve import Delta  # noqa: PLC0415
 
-    if pin.get(SUBAGENT_KEY):
+    if pin.get(SUBAGENT_KEY) or pin.get("external_agent"):
         raise ValueError(
             "a defined subagent's plugins are fixed by its plugin; give the plugins to a "
             "copy of yourself (agent omitted) or to an installed agent instead"
@@ -108,9 +108,15 @@ def resolve_child_agent(
         SessionAgentUnavailable,
         plugin_service,
         resolve_for_session,
+        resolve_session_subagent,
         session_resolution,
     )
-    from clio_agent.plugins.resolve import ResolutionError, delegable_subagents  # noqa: PLC0415
+    from clio_agent.gact.run_trust import trust_child  # noqa: PLC0415
+    from clio_agent.plugins.resolve import (  # noqa: PLC0415
+        ResolutionError,
+        delegable_subagents,
+        peer_targets,
+    )
 
     if agent_id.startswith(FORK_TARGET):
         # A fork runs its source's exact resolution, delta, role and flow.
@@ -137,7 +143,7 @@ def resolve_child_agent(
         return parent, {**pin, AGENT_RESOLUTION_KEY: parent.digest}
     if any(row["id"] == agent_id for row in delegable_subagents(parent)):
         try:
-            child = plugin_service(app).resolve_subagent(parent, agent_id)
+            child = resolve_session_subagent(app, parent_id, parent, agent_id)
         except ResolutionError as exc:
             raise ValueError(f"subagent {agent_id!r} cannot resolve: {exc}") from exc
         return child, {
@@ -146,8 +152,34 @@ def resolve_child_agent(
             AGENT_RESOLUTION_KEY: child.digest,
             SUBAGENT_KEY: agent_id,
         }
+    peer = next((row for row in peer_targets(parent) if row["id"] == agent_id), None)
+    if peer is not None:
+        from clio_agent.gact.external_agents.binding import peer_binding  # noqa: PLC0415
+
+        parent_session = app.state.sessions.get(parent_id)
+        if parent_session is None:
+            raise ValueError("Parent session is unavailable")
+        metadata = parent_session.metadata
+        binding = peer_binding(
+            app,
+            parent,
+            peer["peer_id"],
+            parent_session.workspace_id,
+            alias=agent_id,
+            cwd=str(metadata.get("cwd") or ""),
+        )
+        return parent, {
+            **{
+                key: metadata[key]
+                for key in (AGENT_REF_KEY, AGENT_DELTA_KEY, SUBAGENT_KEY)
+                if key in metadata
+            },
+            AGENT_RESOLUTION_KEY: parent.digest,
+            "external_agent": binding,
+        }
+    trust_child(app, parent_id, agent_id)
     try:
-        child = resolve_for_session(app, agent_id)
+        child = resolve_for_session(app, agent_id, session_id=parent_id)
     except SessionAgentUnavailable as exc:
         owners = _plugins_defining(plugin_service(app), agent_id)
         if owners:
@@ -211,6 +243,13 @@ def prepare_child_session(
     launch = _launch_context(parent)
     digest = argument_digest(launch)
     child, pin = resolve_child_agent(app, parent_id, agent_id)
+    if target_scope and "peer_id" in target_scope:
+        binding = pin.get("external_agent")
+        if not binding or binding["id"] != target_scope["peer_id"]:
+            raise ValueError(f"Peer binding for {agent_id!r} changed before acceptance")
+        if "peer_task" in target_scope:
+            binding["peer_task"] = target_scope["peer_task"]
+        target_scope = {k: v for k, v in target_scope.items() if k not in {"peer_id", "peer_task"}}
     if plugins and (plugins.get("add") or plugins.get("remove")):
         child, pin = with_plugins(app, child, pin, plugins)
     source = (
@@ -233,12 +272,17 @@ def prepare_child_session(
         explicit=model,
         same_agent=agent_id == "self" or source is not None,
         chooser="person" if is_person_choice(app, parent, agent_id, model) else "explicit",
+        target=agent_id,
     )
     pin = {**pin, "spawn_target": agent_id, MODEL_CHOICE_KEY: choice.to_dict()}
     title = (
         f"{source.title} (fork)"
         if source is not None
-        else str(child.agent.get("name") or child.agent["id"])
+        else str(
+            (pin.get("external_agent") or {}).get("title")
+            or child.agent.get("name")
+            or child.agent["id"]
+        )
     )
     # A role declared ``effects="read"`` runs under the side sessions' read-only
     # profile: the same gate, the same typed deny reason, no spawn or workflow tools.

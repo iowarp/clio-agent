@@ -32,7 +32,7 @@ from __future__ import annotations
 import asyncio
 import threading
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -45,6 +45,11 @@ if TYPE_CHECKING:
 DECLINED = "connector_declined"
 VALUES_SET_FOR_CONVERSATION = "connector_values_set_for_conversation"
 PREFIX = "connector:"
+#: Server-owned session metadata key storing sanitized resolved card history (never pending/secrets).
+RESOLVED_OFFERS_KEY = "resolved_connector_offers"
+_MAX_RESOLVED_OFFERS = 100
+_RESOLVED_LOCK = threading.Lock()
+_RESOLVED_STATUSES = frozenset({"submitted", "declined", "cancelled"})
 #: A setup row's status as its pending interaction reads it.
 _INTERACTION_STATUS: dict[str, Literal["pending", "answered", "denied"]] = {
     "pending": "pending",
@@ -115,6 +120,7 @@ def wait_for_card(app: Any, row: dict[str, Any]) -> bool:
             while not event.wait(0.1):
                 if cancelled is not None and cancelled.is_set():
                     row.update(status="cancelled", updated_at=_now())
+                    persist_resolved(app, row)
                     _publish(app, "connector.setup.resolved", row)
                     return True
     finally:
@@ -252,15 +258,151 @@ def with_connector_setup(app: Any, gate: Callable[..., Any] | None) -> Callable[
 # ----------------------------------------------------------- the interaction
 
 
-def projected(app: Any, owners: set[str]) -> list[Any]:
-    """The connector setup rows of ``owners`` as pending interactions."""
+def _sanitized_resolved_record(row: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Minimal sanitized resolved card record persisted in session metadata.
 
-    from clio_agent.gact import agent_needs  # noqa: PLC0415
+    Never stores secrets, form inputs, offered values, missing-field rows, or live waiters.
+    """
+
+    status = str(row.get("status") or "")
+    row_id = str(row.get("id") or "").strip()
+    session_id = str(row.get("session_id") or "").strip()
+    intent = str(row.get("intent") or "").strip()
+    if status not in _RESOLVED_STATUSES or not row_id or not session_id:
+        return None
+    if intent == "agent_needs":
+        return None
+    return {
+        "id": row_id,
+        "session_id": session_id,
+        "intent": intent,
+        "status": status,
+        "connector_id": str(row.get("connector_id") or ""),
+        "connector_name": str(row.get("connector_name") or ""),
+        "plugin_id": str(row.get("plugin_id") or ""),
+        "plugin_ref": str(row.get("plugin_ref") or ""),
+        "description": str(row.get("description") or ""),
+        "reason": str(row.get("reason") or ""),
+        "agent_ref": str(row.get("agent_ref") or ""),
+        "agent_name": str(row.get("agent_name") or ""),
+        "tool_name": str(row.get("tool_name") or ""),
+        "invocation_id": str(row.get("invocation_id") or ""),
+        "asks_sign_in": bool(row.get("asks_sign_in")),
+        "connector_enabled": bool(row.get("connector_enabled")),
+        **({"detached": True} if row.get("detached") else {}),
+        "created_at": str(row.get("created_at") or _now()),
+        "updated_at": str(row.get("updated_at") or row.get("created_at") or _now()),
+    }
+
+
+def persist_resolved(app: Any, row: Mapping[str, Any]) -> None:
+    """Durably record a resolved setup/offer card in its owning session's metadata."""
+
+    record = _sanitized_resolved_record(row)
+    if record is None:
+        return
+    session_id = record["session_id"]
+    with _RESOLVED_LOCK:
+        sessions = getattr(getattr(app, "state", None), "sessions", None)
+        if sessions is None:
+            return
+        session = sessions.get(session_id)
+        if session is None:
+            return
+        meta = session.metadata if isinstance(session.metadata, Mapping) else {}
+        current = meta.get(RESOLVED_OFFERS_KEY)
+        existing = (
+            [dict(item) for item in current if isinstance(item, Mapping)]
+            if isinstance(current, list)
+            else []
+        )
+        updated = [item for item in existing if str(item.get("id") or "") != record["id"]]
+        updated.append(record)
+        if len(updated) > _MAX_RESOLVED_OFFERS:
+            updated = updated[-_MAX_RESOLVED_OFFERS:]
+        if updated != current:
+            sessions.update(session_id, metadata_patch={RESOLVED_OFFERS_KEY: updated})
+
+
+def _project_row(
+    app: Any, row: Mapping[str, Any], *, force_resolved: bool = False
+) -> PendingInteraction:
+    """Project one live or persisted connector setup row to a ``PendingInteraction``."""
+
     from clio_agent.gact.interaction_types import (  # noqa: PLC0415
         PendingInteraction,
         PendingInteractionSource,
     )
     from clio_agent.gact.permission_delivery import attended_session_id  # noqa: PLC0415
+
+    raw_status = str(row.get("status") or "")
+    pending = (not force_resolved) and raw_status == "pending"
+    status: Literal["pending", "answered", "denied", "cancelled"] = (
+        _INTERACTION_STATUS.get(raw_status) or "cancelled"
+    )
+    if force_resolved and status == "pending":
+        status = "cancelled"
+    # The agent's offer: of a connector (``enable``) or of a plugin (``add_plugin``).
+    offer = row.get("intent") in OFFER_INTENTS
+    missing = row.get("missing") if isinstance(row.get("missing"), list) else []
+    owner_sid = str(row["session_id"])
+    row_id = str(row["id"])
+    connector_id = str(row.get("connector_id") or "")
+    connector_name = str(row.get("connector_name") or row.get("plugin_id") or "")
+    tool_name = str(row.get("tool_name") or "")
+    created_at = str(row.get("created_at") or "")
+    return PendingInteraction(
+        id=PREFIX + row_id,
+        kind="connector_setup",
+        owner_session_id=owner_sid,
+        attended_session_id=attended_session_id(app, owner_sid),
+        status=status,
+        title=_offer_title(row) if offer else f"Set up {connector_name}",
+        prompt=f"The agent offers {connector_name}: {row.get('reason') or ''}".strip()
+        if offer
+        else f"{tool_name} waits for {connector_name} to be set up.",
+        requires_human_response=pending,
+        source=PendingInteractionSource(
+            protocol="mcp",
+            tool_name=tool_name,
+            invocation_id=str(row.get("invocation_id") or ""),
+        ),
+        created_at=created_at,
+        revision=str(row.get("updated_at") or created_at),
+        payload={
+            "interaction_id": PREFIX + row_id,
+            "connector_id": connector_id,
+            "connector_name": connector_name,
+            **_logo_urls(connector_id),
+            "missing": missing,
+            "tool_name": tool_name,
+            # Connector discovery (CD-1 to CD-8): the agent offers to add a
+            # connector to this conversation; the card adds it, turning it on
+            # first when it is off (``connector_offer``).
+            **(
+                {
+                    "intent": row["intent"],
+                    **_plugin_fields(row),
+                    **({"detached": True} if row.get("detached") else {}),
+                    "description": row.get("description") or "",
+                    "reason": row.get("reason") or "",
+                    "agent_ref": row.get("agent_ref") or "",
+                    "agent_name": row.get("agent_name") or "",
+                    "asks_sign_in": bool(row.get("asks_sign_in")),
+                    "connector_enabled": bool(row.get("connector_enabled")),
+                }
+                if offer
+                else {}
+            ),
+        },
+        actions=["submit", "decline"] if pending else [],
+    )
+
+
+def projected(app: Any, owners: set[str]) -> list[Any]:
+    """The connector setup rows of ``owners`` as pending interactions."""
+
+    from clio_agent.gact import agent_needs  # noqa: PLC0415
 
     out = []
     for row in list(_rows(app).values()):
@@ -269,62 +411,59 @@ def projected(app: Any, owners: set[str]) -> list[Any]:
         if row.get("intent") == agent_needs.INTENT:  # the agent-load card (LZ-D2)
             out.append(agent_needs.interaction(app, row))
             continue
-        pending = row["status"] == "pending"
-        # The agent's offer: of a connector (``enable``) or of a plugin (``add_plugin``).
-        offer = row.get("intent") in OFFER_INTENTS
-        out.append(
-            PendingInteraction(
-                id=PREFIX + row["id"],
-                kind="connector_setup",
-                owner_session_id=row["session_id"],
-                attended_session_id=attended_session_id(app, row["session_id"]),
-                status=_INTERACTION_STATUS.get(row["status"], "cancelled"),
-                title=_offer_title(row) if offer else f"Set up {row['connector_name']}",
-                prompt=f"The agent offers {row['connector_name']}: {row.get('reason') or ''}".strip()
-                if offer
-                else f"{row['tool_name']} waits for {row['connector_name']} to be set up.",
-                requires_human_response=pending,
-                source=PendingInteractionSource(
-                    protocol="mcp",
-                    tool_name=row["tool_name"],
-                    invocation_id=str(row.get("invocation_id") or ""),
-                ),
-                created_at=row["created_at"],
-                revision=str(row.get("updated_at") or row["created_at"]),
-                payload={
-                    "interaction_id": PREFIX + row["id"],
-                    "connector_id": row["connector_id"],
-                    "connector_name": row["connector_name"],
-                    **_logo_urls(row["connector_id"]),
-                    "missing": row["missing"],
-                    "tool_name": row["tool_name"],
-                    # Connector discovery (CD-1 to CD-8): the agent offers to add a
-                    # connector to this conversation; the card adds it, turning it on
-                    # first when it is off (``connector_offer``).
-                    **(
-                        {
-                            "intent": row["intent"],
-                            **_plugin_fields(row),
-                            "description": row.get("description") or "",
-                            "reason": row.get("reason") or "",
-                            "agent_ref": row.get("agent_ref") or "",
-                            "agent_name": row.get("agent_name") or "",
-                            "asks_sign_in": bool(row.get("asks_sign_in")),
-                            "connector_enabled": bool(row.get("connector_enabled")),
-                        }
-                        if offer
-                        else {}
-                    ),
-                },
-                actions=["submit", "decline"] if pending else [],
-            )
-        )
+        out.append(_project_row(app, row))
+    return out
+
+
+def projected_resolved_history(
+    app: Any,
+    owners: set[str],
+    *,
+    exclude_ids: Collection[str] = (),
+) -> list[Any]:
+    """Read-only projection of persisted resolved setup/offer cards across restarts.
+
+    Never inserts into ``app.state.connector_setups``, never re-offers, and never
+    replays side effects. Enforces strict owning-session checks and deduplicates
+    against ``exclude_ids``.
+    """
+
+    sessions = getattr(getattr(app, "state", None), "sessions", None)
+    if sessions is None:
+        return []
+    seen: set[str] = set(exclude_ids)
+    out: list[Any] = []
+    for sid in sorted(owners):
+        session = sessions.get(sid)
+        meta = getattr(session, "metadata", None) if session is not None else None
+        raw_rows = meta.get(RESOLVED_OFFERS_KEY) if isinstance(meta, Mapping) else None
+        if not isinstance(raw_rows, list):
+            continue
+        for item in raw_rows:
+            if not isinstance(item, Mapping):
+                continue
+            row_id = str(item.get("id") or "").strip()
+            owner_sid = str(item.get("session_id") or "").strip()
+            status = str(item.get("status") or "")
+            if not row_id or owner_sid != sid or status not in _RESOLVED_STATUSES:
+                continue
+            interaction_id = PREFIX + row_id
+            if interaction_id in seen:
+                continue
+            seen.add(interaction_id)
+            out.append(_project_row(app, item, force_resolved=True))
     return out
 
 
 def _offer_title(row: Mapping[str, Any]) -> str:
     if row.get("intent") == "values":
-        labels = ", ".join(str(need.get("label") or need.get("key")) for need in row["missing"])
+        raw_missing = row.get("missing")
+        missing = raw_missing if isinstance(raw_missing, list) else []
+        labels = ", ".join(
+            str(need.get("label") or need.get("key"))
+            for need in missing
+            if isinstance(need, Mapping)
+        )
         return f"{row['connector_name']}: add {labels}?"
     return f"Add {row['connector_name']} to this conversation"
 
@@ -365,83 +504,109 @@ async def respond(
     """
 
     from clio_agent.gact import connectors_service as service  # noqa: PLC0415
+    from clio_agent.gact import offer_detached  # noqa: PLC0415
 
-    row = _rows(app).get(interaction_id.removeprefix(PREFIX))
+    row_id = interaction_id.removeprefix(PREFIX)
+    existing = _rows(app).get(row_id)
+    eligible = False
+    if existing is None or existing.get("detached"):
+        for owner in sorted(scope):
+            if existing is not None and existing["session_id"] != owner:
+                continue
+            restored = await asyncio.to_thread(offer_detached.restore_pending_safely, app, owner)
+            if any(item["id"] == row_id for item in restored):
+                eligible = True
+                break
+    row = _rows(app).get(row_id)
     if row is None or row["session_id"] not in scope:
         raise SetupResponseError(404, "not_found", f"interaction not found: {interaction_id}")
-    if row["status"] != "pending":
+    if row["status"] != "pending" or row.get("responding"):
         raise SetupResponseError(409, "interaction_resolved", "interaction is already resolved")
-    if row.get("intent") in ("enable", "add_plugin") and action == "submit":
-        from clio_agent.gact.agents.turn_rebuild import apply_mode  # noqa: PLC0415
-
-        try:  # how the plugin joins the running turn (now, compact or note)
-            row["apply"] = apply_mode(metadata)
-        except ValueError as exc:
-            raise SetupResponseError(422, "validation_error", str(exc)) from None
-    if row.get("intent") == "agent_needs":
-        from clio_agent.gact import agent_needs  # noqa: PLC0415
-
-        await agent_needs.answer(app, row, action, values, metadata or {})
-    elif row.get("intent") in ("enable", "values"):  # "values": connector_needs_offer
-        from clio_agent.gact.connector_offer import answer  # noqa: PLC0415
-
-        await answer(app, row, action, values, metadata or {})
-    elif row.get("intent") == "add_plugin":
-        from clio_agent.gact import plugin_offer  # noqa: PLC0415
-
-        await plugin_offer.answer(app, row, action)
-    elif action == "decline":
-        row.update(status="declined", updated_at=_now())
-    elif action == "submit":
-        from clio_agent.gact.connector_outside import ask_in_conversation  # noqa: PLC0415
-        from clio_agent.gact.connector_values import (  # noqa: PLC0415
-            default_keys,
-            session_choice,
-            session_fleet,
-            set_session_values,
+    if row.get("detached") and action == "submit" and not eligible:
+        raise SetupResponseError(
+            409, "plugin_offer_unconfirmed", "The offer could not be verified. Refresh and retry."
         )
+    row["responding"] = True
+    try:
+        if row.get("intent") in ("enable", "add_plugin") and action == "submit":
+            from clio_agent.gact.agents.turn_rebuild import apply_mode  # noqa: PLC0415
 
-        sid = str(row["session_id"])
-        found = service.entry(row["connector_id"])
-        absent = await asyncio.to_thread(service.missing, found, session_choice(app, sid, found))
-        # The server first starts from this answer: where it runs is asked first, once.
-        await asyncio.to_thread(ask_in_conversation, app, sid, found.id, "turn_on")
-        if values:
-            try:
-                plain, _secret = service.check_values(found, values, by_agent=False)
-                defaults = default_keys(metadata, plain)
-                updated = await set_session_values(
-                    app, sid, found.id, values, by_agent=False, save_as_default=list(defaults)
-                )
-            except service.ConnectorError as exc:
-                raise SetupResponseError(exc.status, exc.code, str(exc)) from None
-            if updated.get("moved"):  # values of its own: another fleet serves it now
-                row["moved_fleet"] = await asyncio.to_thread(session_fleet, app, sid)
+            try:  # how the plugin joins the running turn (now, compact or note)
+                row["apply"] = apply_mode(metadata)
+            except ValueError as exc:
+                raise SetupResponseError(422, "validation_error", str(exc)) from None
+        if row.get("intent") == "agent_needs":
+            from clio_agent.gact import agent_needs  # noqa: PLC0415
+
+            await agent_needs.answer(app, row, action, values, metadata or {})
+        elif row.get("intent") in ("enable", "values"):  # "values": connector_needs_offer
+            from clio_agent.gact.connector_offer import answer  # noqa: PLC0415
+
+            await answer(app, row, action, values, metadata or {})
+        elif row.get("intent") == "add_plugin":
+            from clio_agent.gact import plugin_offer  # noqa: PLC0415
+
+            await plugin_offer.answer(app, row, action)
+        elif action == "decline":
+            row.update(status="declined", updated_at=_now())
+        elif action == "submit":
+            from clio_agent.gact.connector_outside import ask_in_conversation  # noqa: PLC0415
+            from clio_agent.gact.connector_values import (  # noqa: PLC0415
+                default_keys,
+                session_choice,
+                session_fleet,
+                set_session_values,
+            )
+
+            sid = str(row["session_id"])
+            found = service.entry(row["connector_id"])
             absent = await asyncio.to_thread(
                 service.missing, found, session_choice(app, sid, found)
             )
-        elif not absent:
-            # Signed in through the sign-in flow: the waiting call's fleet reconnects to it
-            # (a connection that failed for want of a sign-in is not reused).
-            await service.apply(app, found)
-        if absent:
-            raise SetupResponseError(
-                422,
-                "connector_setup_incomplete",
-                f"{found.name} still needs: {', '.join(need.label for need in absent)}",
-                missing=[need.key for need in absent],
+            # The server first starts from this answer: where it runs is asked first, once.
+            await asyncio.to_thread(ask_in_conversation, app, sid, found.id, "turn_on")
+            if values:
+                try:
+                    plain, _secret = service.check_values(found, values, by_agent=False)
+                    defaults = default_keys(metadata, plain)
+                    updated = await set_session_values(
+                        app, sid, found.id, values, by_agent=False, save_as_default=list(defaults)
+                    )
+                except service.ConnectorError as exc:
+                    raise SetupResponseError(exc.status, exc.code, str(exc)) from None
+                if updated.get("moved"):  # values of its own: another fleet serves it now
+                    row["moved_fleet"] = await asyncio.to_thread(session_fleet, app, sid)
+                absent = await asyncio.to_thread(
+                    service.missing, found, session_choice(app, sid, found)
+                )
+            elif not absent:
+                # Signed in through the sign-in flow: the waiting call's fleet reconnects to it
+                # (a connection that failed for want of a sign-in is not reused).
+                await service.apply(app, found)
+            if absent:
+                raise SetupResponseError(
+                    422,
+                    "connector_setup_incomplete",
+                    f"{found.name} still needs: {', '.join(need.label for need in absent)}",
+                    missing=[need.key for need in absent],
+                )
+            row.update(status="submitted", updated_at=_now())
+        else:
+            raise SetupResponseError(422, "validation_error", "action must be submit or decline")
+        if row["status"] != "pending":
+            await asyncio.to_thread(persist_resolved, app, row)
+        if row.get("detached") and row["status"] != "pending":
+            await asyncio.to_thread(
+                offer_detached.clear_pending, app, str(row["session_id"]), str(row["id"])
             )
-        row.update(status="submitted", updated_at=_now())
-    else:
-        raise SetupResponseError(422, "validation_error", "action must be submit or decline")
-    _publish(app, "connector.setup.resolved", row)
-    event = _events(app).get(row["id"])
-    if event is not None:
-        event.set()
-    if row.get("detached"):  # nobody waits: the agent hears of it through its mail
-        from clio_agent.gact.offer_detached import tell_agent  # noqa: PLC0415
-
-        await asyncio.to_thread(tell_agent, app, row)
-    return next(
-        item for item in projected(app, {row["session_id"]}) if item.id == PREFIX + row["id"]
-    )
+        _publish(app, "connector.setup.resolved", row)
+        event = _events(app).get(row["id"])
+        if event is not None:
+            event.set()
+        if row.get("detached"):  # nobody waits: the agent hears of it through its mail
+            await asyncio.to_thread(offer_detached.tell_agent, app, row)
+        return next(
+            item for item in projected(app, {row["session_id"]}) if item.id == PREFIX + row["id"]
+        )
+    finally:
+        row.pop("responding", None)

@@ -200,6 +200,28 @@ _CLIO_CMDLINE_MARKERS: tuple[str, ...] = (
 )
 
 
+def _is_daemon_log_pump(node: ProcessNode) -> bool:
+    """True when ``node.cmdline`` is the detached clio-core daemon log pump.
+
+    ``runtime_log_pump.py`` drains the shared ``clio-run`` daemon's stdout/stderr
+    pipe and exits on EOF when that daemon stops. When the server that spawned both
+    exits while another client still holds the daemon lease, the pump intentionally
+    outlives its spawning parent; its ``--log`` / ``--pidfile`` arguments match
+    ``clio-run`` in :data:`_CLIO_CMDLINE_MARKERS`, so without this exemption the
+    next server boot's orphan reap kills a live shared daemon's log pump.
+    """
+    if not node.cmdline:
+        return False
+    lowered = [arg.lower() for arg in node.cmdline]
+    has_script = any(
+        arg == "runtime_log_pump.py"
+        or arg.endswith("/runtime_log_pump.py")
+        or arg.endswith("\\runtime_log_pump.py")
+        for arg in lowered
+    )
+    return has_script and "--pidfile" in lowered
+
+
 def _has_clio_product_evidence(node: ProcessNode) -> bool:
     """True when ``node.cmdline`` names a clio entry point (#1303 reap evidence gate).
 
@@ -521,6 +543,15 @@ def reap_orphaned_processes(
             _record_skip("never_reap_kind")
             continue
         node = by_pid.get(row.pid)
+        if node is not None and _is_daemon_log_pump(node):
+            logger.debug(
+                "orphan_reap_skipped pid=%s name=%s kind=%s reason=daemon_log_pump",
+                row.pid,
+                row.name,
+                row.kind,
+            )
+            _record_skip("daemon_log_pump")
+            continue
         if node is None or not _has_clio_product_evidence(node):
             # #1303: name+dead-parent alone is NOT ownership evidence. No cmdline
             # marker match -> report-only, never a kill candidate (mirrors the

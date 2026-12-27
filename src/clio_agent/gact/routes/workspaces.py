@@ -60,8 +60,12 @@ from clio_agent.gact.types import (
     ListWorkspacesResponse,
     Workspace,
 )
-from clio_agent.gact.workspace_roots import WorkspaceRootConflict
-from clio_agent.gact.workspace_warmup import start_workspace_warmup
+from clio_agent.gact.workspace_roots import (
+    GRANTED_ROOTS_CONFIG_KEY,
+    WorkspaceRootConflict,
+    same_root,
+)
+from clio_agent.gact.workspace_warmup import start_workspace_warmup_async
 from clio_agent.runtime import trace
 
 if TYPE_CHECKING:
@@ -118,15 +122,18 @@ def _grant_workspace_domain(app: FastAPI, workspace_id: str, host: str) -> dict[
             next_append_priority,
         )
         from clio_agent.gact.runtime.permission_policies import (  # noqa: PLC0415
+            POLICY_LOCK,
             _flush_permission_policies,
         )
 
         # A sticky runtime append must be its own strictly-lowest priority band, or it can
         # collide with a migrated legacy row's priority and wrongly trigger the most-restrictive
         # tie-break (P0.1 #1059 follow-up) -- see next_append_priority's docstring.
-        policy["priority"] = next_append_priority(policies)
-        policies.append(policy)
-        _flush_permission_policies(app)
+        with POLICY_LOCK:
+            policies = app.state.permission_policies
+            policy["priority"] = next_append_priority(policies)
+            policies.append(policy)
+            _flush_permission_policies(app)
     grants.emit_boundary_granted(
         app,
         kind=grants.KIND_DOMAIN,
@@ -167,24 +174,26 @@ def _grant_workspace_tool(
         decision = "allow"
     scope = str(body.get("scope") or SCOPE_WORKSPACE)
     scope_id = str(body.get("scope_id") or (workspace_id if scope == SCOPE_WORKSPACE else ""))
-    policies = getattr(app.state, "permission_policies", None)
-    priority = next_append_priority(policies) if isinstance(policies, list) else None
-    rec = GrantRecord(
-        kind=KIND_TOOL,
-        pattern=pattern,
-        decision=decision,
-        scope=scope,
-        scope_id=scope_id,
-        grantor=_GRANTOR_USER,
-        priority=priority,
+    from clio_agent.gact.runtime.permission_policies import (  # noqa: PLC0415
+        POLICY_LOCK,
+        _flush_permission_policies,
     )
-    if isinstance(policies, list):
-        policies.append(rec.to_policy_row())
-        from clio_agent.gact.runtime.permission_policies import (  # noqa: PLC0415
-            _flush_permission_policies,
-        )
 
-        _flush_permission_policies(app)
+    with POLICY_LOCK:
+        policies = getattr(app.state, "permission_policies", None)
+        priority = next_append_priority(policies) if isinstance(policies, list) else None
+        rec = GrantRecord(
+            kind=KIND_TOOL,
+            pattern=pattern,
+            decision=decision,
+            scope=scope,
+            scope_id=scope_id,
+            grantor=_GRANTOR_USER,
+            priority=priority,
+        )
+        if isinstance(policies, list):
+            policies.append(rec.to_policy_row())
+            _flush_permission_policies(app)
     return {"granted": True, "kind": KIND_TOOL, "pattern": pattern, "decision": decision}
 
 
@@ -317,7 +326,9 @@ def register_workspaces_routes(app: FastAPI, deps: "GactDeps") -> None:
                 lambda: _emit_boundary_root(app, ws.id, ws.root_path, grantor=_GRANTOR_USER)
             )
             # Its default-agent servers start now, off this request (and are reaped idle).
-            start_workspace_warmup(app, ws.root_path)
+            await start_workspace_warmup_async(
+                app, ws.root_path, workspace_id=ws.id, best_effort=True
+            )
         return project_for_request(
             request,
             v3=lambda: JSONResponse(content=workspace_to_v3(ws), status_code=201),
@@ -377,14 +388,18 @@ def register_workspaces_routes(app: FastAPI, deps: "GactDeps") -> None:
                 ).model_dump(exclude_none=True),
             )
         prior_root = prior.root_path
+        prior_grants = tuple(prior.config.get(GRANTED_ROOTS_CONFIG_KEY) or [])
         new_root = root_path.strip() if isinstance(root_path, str) and root_path.strip() else None
         # Repointing a root carries the same guarantee create does: the pinned root
         # exists on disk before the workspace advertises it (and before the boundary
         # event below records a grant over it).
-        if new_root is not None and new_root != prior_root:
-            require_idle_workspace(app, wid)
+        if new_root is not None:
             refuse_taken_root(app.state.workspaces, new_root, current=prior)
-            materialize_workspace_root(new_root)
+            if same_root(new_root, prior_root):
+                new_root = None
+            else:
+                require_idle_workspace(app, wid)
+                materialize_workspace_root(new_root)
         # Route the mutation through the store so it serialises under the
         # WorkspaceStore lock (no torn write / flush racing a concurrent
         # create) and bumps ``updated_at`` — never mutate the live object
@@ -417,8 +432,8 @@ def register_workspaces_routes(app: FastAPI, deps: "GactDeps") -> None:
             )
         # B5 #979.2: a root_path change is an effective write-territory boundary change —
         # emit revoked(old)→granted(new) so the mutation is on the record, not silent.
-        if new_root is not None and new_root != prior_root:
-            rebind_workspace_root_grants(app, ws, prior_root)
+        if new_root is not None:
+            rebind_workspace_root_grants(app, ws, prior_root, prior_grants)
             if prior_root:
                 await run_off_loop(
                     lambda: _emit_boundary_root(
@@ -734,7 +749,9 @@ def register_workspaces_routes(app: FastAPI, deps: "GactDeps") -> None:
         file policy's max_file_size_bytes.
         """
 
-        target = await asyncio.to_thread(readable_workspace_file, app, wid, path)
+        target = await asyncio.to_thread(
+            readable_workspace_file, app, wid, path, allow_task_result=True
+        )
         try:
             media_type = await asyncio.to_thread(workspace_file_media_type, target)
         except OSError as exc:

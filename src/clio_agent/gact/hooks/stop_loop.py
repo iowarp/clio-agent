@@ -359,10 +359,14 @@ def dispatch_stop_for_turn(state: Any, assistant_msg: Any, outputs: Any) -> Stop
 
     ``turn_finalize`` publishes ``message.completed`` after this decision, marked
     ``stop_hook_redrive`` when the gate queued one more turn, so a client waiting
-    for the run's end (``clio-agent -q``) follows that turn instead of returning.
+    for the run's end (``clio-agent -q``) follows that turn instead of returning. A turn
+    sent back for its typed output is queued the same way, before any Stop hook is asked.
     """
+    from clio_agent.gact.agents import typed_output  # noqa: PLC0415
     from clio_agent.gact.conversation_assignments import ConversationOutcome  # noqa: PLC0415
 
+    if (sent_back := typed_output.send_back(state)) is not None:
+        return sent_back
     error = state.error_info
     return dispatch_stop_at_finalize(
         state.app,

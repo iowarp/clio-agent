@@ -18,28 +18,45 @@ the HTTP contract; this module owns what moves with the conversation.
   workspace/project memory belong to the workspace and stay. References to them in
   the transcript are not rewritten; the next turn runs with the target workspace's
   root, grants, policies and project memory (a ``run_code`` kernel restarts there).
+* **Conflicts:** a different file at the same managed name refuses the move before
+  changing any owner. Recorded links stay intact and resolve in the current store.
 """
 
 from __future__ import annotations
 
 import logging
-import shutil
+import os
+import stat
+from contextlib import ExitStack
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 from clio_agent.gact.session_kind import session_kind
+from clio_agent.gact.session_records import PageQuery, SessionMoveWriteError
+from clio_agent.gact.session_tool_output import (
+    output_directory_exists,
+    output_stat,
+    prior_output_keys,
+    retire_output_links,
+)
+from clio_agent.paths import workspace_key
 from clio_agent.platform_paths import win_extended_path
 from clio_agent.runtime import trace
+from clio_agent.tools.servers.shell_spill_store import spill_directory
 
 logger = logging.getLogger(__name__)
 
 __all__ = [
     "MOVABLE_KINDS",
     "OWNED_KINDS",
+    "TOOL_OUTPUT_RELOCATE_FAILED_REASON",
     "MoveResult",
+    "ToolOutputMoveError",
     "active_work",
     "move_session",
+    "needs_move",
     "owned_sessions",
 ]
 
@@ -77,11 +94,23 @@ def owned_sessions(app: Any, sid: str) -> list[Any]:
                 continue
             seen.add(child_id)
             child = app.state.sessions.get(child_id)
-            if child is None or session_kind(child) not in OWNED_KINDS:
+            if child is None:
+                query = PageQuery(ids=frozenset({child_id}), kinds=OWNED_KINDS, archived=None)
+                if app.state.sessions.index.select(query):
+                    raise SessionMoveWriteError
+                continue
+            if session_kind(child) not in OWNED_KINDS:
                 continue
             owned.append(child)
             frontier.append(child_id)
     return owned
+
+
+def needs_move(app: Any, row: Any, target: str) -> bool:
+    """Check both the session body and the listing used to reopen it."""
+    return row.workspace_id != target or not app.state.sessions.index.workspace_confirmed(
+        row.id, target
+    )
 
 
 def active_work(app: Any, sessions: list[Any]) -> dict[str, list[str]]:
@@ -110,27 +139,96 @@ def _workspace_root(app: Any, workspace_id: str) -> str:
     return str(getattr(workspace, "root_path", "") or "")
 
 
-def _relocate_tool_output(sid: str, old_root: str, new_root: str) -> bool:
-    """Move ``sid``'s tool-output folder between workspace states; ``True`` if moved."""
-    from clio_agent.tools.servers.shell_spill_store import spill_directory  # noqa: PLC0415
+class ToolOutputMoveError(Exception):
+    """The destination cannot safely receive the session's outputs."""
 
+
+def _same_output(source: Path, target: Path) -> bool:
+    """Compare actual bytes, not sizes, timestamps or cached comparisons."""
+    if source.samefile(target):
+        return True
+    with source.open("rb") as left, target.open("rb") as right:
+        while chunk := left.read(65536):
+            if right.read(len(chunk)) != chunk:
+                return False
+        return not right.read(1)
+
+
+def _undo_link(entry: Path, destination: Path) -> None:
+    """Only undo a link we created, never a subsequent replacement."""
+    try:
+        if stat.S_ISREG(output_stat(destination).st_mode) and entry.samefile(destination):
+            destination.unlink()
+    except OSError as exc:
+        logger.warning("session move link rollback incomplete path=%s error=%r", destination, exc)
+
+
+def _undo_directory(destination: Path) -> None:
+    """A subsequent arrival must survive without masking a storage failure."""
+    try:
+        destination.rmdir()
+    except OSError as exc:
+        logger.warning(
+            "session move directory rollback incomplete path=%s error=%r", destination, exc
+        )
+
+
+def _stage_tool_output(
+    sid: str, old_root: str, new_root: str, undo: ExitStack
+) -> list[tuple[Path, Path]]:
+    """Publish without replacement, retaining every source until all sessions are ready."""
     if not old_root or not new_root:
-        return False
-    source = spill_directory(old_root, session_id=sid)
-    target = spill_directory(new_root, session_id=sid)
-    if source.resolve() == target.resolve() or not source.is_dir():
-        return False
-    target.mkdir(parents=True, exist_ok=True)
-    for entry in sorted(source.rglob("*")):
-        if not entry.is_file():
-            continue
-        destination = target / entry.relative_to(source)
-        if destination.exists():
-            continue  # content-addressed snapshots; an existing file is the same bytes
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(win_extended_path(entry), win_extended_path(destination))
-    shutil.rmtree(win_extended_path(source), ignore_errors=True)
-    return True
+        return []
+    source = Path(win_extended_path(spill_directory(old_root, session_id=sid)))
+    target = Path(win_extended_path(spill_directory(new_root, session_id=sid)))
+    if source == target:
+        return []
+    if source.name != sid:
+        raise OSError("Invalid tool output session")
+    if not output_directory_exists(source):
+        return []
+    output_directory_exists(target)
+
+    entries = [(source, target)]
+    for entry, destination in entries:
+        mode = output_stat(entry).st_mode
+        if stat.S_ISDIR(mode):
+            try:
+                destination.mkdir(parents=True)
+            except FileExistsError:
+                if not stat.S_ISDIR(output_stat(destination).st_mode):
+                    raise
+            else:
+                undo.callback(_undo_directory, destination)
+            entries.extend((child, destination / child.name) for child in entry.iterdir())
+        elif stat.S_ISREG(mode):
+            try:
+                # Both stores are under the same managed state root. A hard link
+                # publishes atomically without copying or replacing a competing file.
+                os.link(entry, destination)
+            except FileExistsError:
+                if not stat.S_ISREG(output_stat(destination).st_mode) or not _same_output(
+                    entry, destination
+                ):
+                    raise FileExistsError(
+                        f"Different tool output already exists: {destination}"
+                    ) from None
+            else:
+                undo.callback(_undo_link, entry, destination)
+        else:
+            raise OSError(f"Not a regular tool output: {entry}")
+    return entries
+
+
+def _retire_tool_output(entries: list[tuple[Path, Path]]) -> None:
+    """Never recursively remove late arrivals or a source whose duplicate changed."""
+    for entry, destination in reversed(entries):
+        if stat.S_ISDIR(output_stat(entry).st_mode):
+            entry.rmdir()
+        elif stat.S_ISREG(output_stat(destination).st_mode) and _same_output(entry, destination):
+            entry.unlink()
+        else:
+            raise OSError(f"Tool output changed during move: {entry}")
 
 
 def move_session(
@@ -145,38 +243,59 @@ def move_session(
     from_workspace_id = session.workspace_id
     moved_at = datetime.now(timezone.utc).isoformat()
     result = MoveResult(session=session, from_workspace_id=from_workspace_id)
-    old_root = _workspace_root(app, from_workspace_id)
     new_root = _workspace_root(app, target_workspace_id)
     owned = owned_sessions(app, session.id) if owned is None else owned
-    for row in [session, *owned]:
-        prior = row.workspace_id
-        if prior == target_workspace_id:
-            continue
-        updated = app.state.sessions.update(
-            row.id,
-            workspace_id=target_workspace_id,
-            metadata_patch={
-                "last_workspace_move": {
-                    "from_workspace_id": prior,
+    rows = [row for row in [session, *owned] if needs_move(app, row, target_workspace_id)]
+    if not rows:
+        return result
+    staged: dict[str, list[tuple[Path, Path]]] = {}
+    moves: dict[str, dict[str, Any] | None] = {}
+    try:
+        with ExitStack() as undo:
+            for row in rows:
+                if row.workspace_id == target_workspace_id:
+                    moves[row.id] = None
+                    continue
+                prior_root = _workspace_root(app, row.workspace_id)
+                staged[row.id] = _stage_tool_output(row.id, prior_root, new_root, undo)
+                keys = prior_output_keys(app, row)
+                if staged[row.id]:
+                    keys.add(workspace_key(prior_root))
+                moves[row.id] = {
+                    "from_workspace_id": row.workspace_id,
                     "to_workspace_id": target_workspace_id,
                     "moved_at": moved_at,
+                    "tool_output_keys": sorted(keys),
                     **({} if row.id == session.id else {"with_session_id": session.id}),
                 }
-            },
+            try:
+                result.moved = app.state.sessions.move_workspace(target_workspace_id, moves)
+            except SessionMoveWriteError as exc:
+                if exc.restore_unconfirmed:
+                    # Either location may be authoritative after a cold restart.
+                    undo.pop_all()
+                raise
+            undo.pop_all()
+    except OSError as exc:
+        logger.warning(
+            "session move refused reason=%s error=%r", TOOL_OUTPUT_RELOCATE_FAILED_REASON, exc
         )
-        if updated is None:
-            continue
-        result.moved.append(updated)
-        if updated.id == session.id:
-            result.session = updated
-        prior_root = old_root if prior == from_workspace_id else _workspace_root(app, prior)
+        raise ToolOutputMoveError from exc
+    # A cold retry can confirm an already-published row without staging it again.
+    for row in [session, *owned]:
+        if new_root and row.id not in staged:
+            retire_output_links(app, row, new_root)
+    for row in result.moved:
+        if row.id == session.id:
+            result.session = row
         try:
-            if _relocate_tool_output(row.id, prior_root, new_root):
+            if staged[row.id]:
+                _retire_tool_output(staged[row.id])
                 result.relocated_tool_output.append(row.id)
         except OSError as exc:
-            # The row already moved; its earlier spills stay readable at their old path.
+            # Publication succeeded; leave unconfirmed source bytes intact.
             logger.warning(
-                "session move tool output not relocated reason=%s session=%s error=%r",
+                "session move source cleanup incomplete reason=%s session=%s error=%r",
                 TOOL_OUTPUT_RELOCATE_FAILED_REASON,
                 row.id,
                 exc,

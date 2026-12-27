@@ -44,21 +44,21 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-_SHUTDOWN_SIGNAL_DELAY_SECONDS = 0.1
+_SHUTDOWN_SIGNAL_DELAY_SECONDS = 0.05
 
 # uvicorn's Server.shutdown() waits (up to this budget) for in-flight HTTP
 # connections to close BEFORE running the ASGI lifespan shutdown -- and the
-# desktop WebView always holds an open per-session SSE stream
-# (gact/routes/misc.py), which never closes on its own. Left at uvicorn's
-# default (None = wait forever), that wait never ends, the lifespan teardown
-# (turn drain + release_runtime_after_drain + atexit) never runs, and the
-# Rust supervisor's 30s GRACEFUL_SHUTDOWN_STALL force-kills the process,
-# leaking the shared clio-core daemon. Budget arithmetic against that 30s
-# window: 0.1s call_later delay + this 3s connection grace + the turn drain
-# (bounded by cooperative cancellation, not this) + the clean-stop loop's 15s
-# no-progress stretch (arc.liveness.stop_no_progress_s) + agent-task executor
-# joins must all land under 30s; 3s leaves ample headroom for the rest.
-_DESKTOP_GRACEFUL_TIMEOUT_S = 3  # uvicorn types this as int | None
+# desktop WebView holds open SSE streams (/v1/events, /v1/sessions/{sid}/events)
+# that never close on their own unless signalled. The desktop supervisor's
+# GRACEFUL_SHUTDOWN_STALL is 3s (gact-tui/desktop/src-tauri/src/supervisor_shutdown.rs):
+# spending 3s here burned the entire stall budget before lifespan shutdown even
+# started, causing Desktop to TerminateProcess Python mid-lifespan and fall back
+# to hard-killing clio-core on last-client quit. request_managed_shutdown() now
+# closes active SSE feeds immediately so uvicorn finishes connection drain in
+# milliseconds; keeping this cap at 1s ensures even a lingering non-SSE request
+# leaves ~2s inside the 3s stall window for lifespan teardown, clio-core release,
+# and clean process exit.
+_DESKTOP_GRACEFUL_TIMEOUT_S = 1  # uvicorn types this as int | None
 
 
 @dataclass(frozen=True)
@@ -102,10 +102,11 @@ def request_managed_shutdown(app: "FastAPI", owner: ShutdownOwner) -> ShutdownRe
 
     Called by the authenticated ``POST /v1/desktop/shutdown`` (desktop) or
     ``POST /v1/server/shutdown`` (``clio_agent.serve``) route once the caller's
-    bearer token is verified. Three signals, in order: latch the
+    bearer token is verified. Latch the
     runtime against late reacquisition (synchronous, so it closes the race
     immediately), wake any blocked LM Studio discovery retry so it cannot add
-    its window to Desktop Quit, then ask uvicorn to exit after this response
+    its window to Desktop Quit, cancel pending pooled MCP handshakes, then
+    ask uvicorn to exit after this response
     has had a chance to flush.
 
     This function does NOT call ``release_runtime_client``. Doing so from the
@@ -125,6 +126,7 @@ def request_managed_shutdown(app: "FastAPI", owner: ShutdownOwner) -> ShutdownRe
         response body.
     """
     from clio_agent.arc import storage  # noqa: PLC0415
+    from clio_agent.providers.handshake import request_handshake_shutdown  # noqa: PLC0415
     from clio_agent.providers.lmstudio_discovery import (  # noqa: PLC0415
         request_discovery_shutdown,
     )
@@ -135,15 +137,47 @@ def request_managed_shutdown(app: "FastAPI", owner: ShutdownOwner) -> ShutdownRe
     # (it happens later, in release_runtime_after_drain).
     storage.prepare_runtime_shutdown()
     request_discovery_shutdown()
+    cancelled_handshakes = request_handshake_shutdown()
+    # Let cold MCP launches unwind alongside the request and turn drain. The
+    # task owner still joins them before releasing Core.
+    external = getattr(app.state, "external_tasks", None)
+    if external is not None:
+        external.stop_handshakes()
 
-    # Resolve the server ONCE, here, and hand that same object to the delayed
+    # Close active SSE feeds immediately so uvicorn's pre-lifespan connection
+    # wait finishes in milliseconds instead of burning the desktop supervisor's
+    # 3s GRACEFUL_SHUTDOWN_STALL before lifespan teardown even starts.
+    closed_streams = 0
+    bus = getattr(app.state, "bus", None)
+    close_bus = getattr(bus, "close", None)
+    if callable(close_bus):
+        closed_streams += int(close_bus() or 0)
+    infra_runtime = getattr(app.state, "infrastructure_runtime", None)
+    infra_events = getattr(infra_runtime, "events", None)
+    close_infra = getattr(infra_events, "close_all", None)
+    if callable(close_infra):
+        closed_streams += int(close_infra() or 0)
+
+    # Resolve the server ONCE, here, and hand that same object to the scheduled
     # callback -- rather than letting it re-read ``app.state.uvicorn_server``
     # later -- so the ``exit_path`` reported back over HTTP always matches
     # what the callback actually does.
     server = getattr(app.state, "uvicorn_server", None)
     exit_path: Literal["should_exit", "sigint"] = "should_exit" if server is not None else "sigint"
+    logger.info(
+        "managed.shutdown_requested owner=%s exit_path=%s closed_sse_streams=%d cancelled_handshakes=%d",
+        owner,
+        exit_path,
+        closed_streams,
+        cancelled_handshakes,
+    )
     loop = asyncio.get_running_loop()
-    loop.call_later(_SHUTDOWN_SIGNAL_DELAY_SECONDS, _request_server_exit, server)
+    if server is not None:
+        # Uvicorn drains the request before entering lifespan shutdown. Let its
+        # next tick see the signal rather than waiting through another tick.
+        loop.call_soon(_request_server_exit, server)
+    else:
+        loop.call_later(_SHUTDOWN_SIGNAL_DELAY_SECONDS, _request_server_exit, server)
     return ShutdownRequestOutcome(exit_path=exit_path)
 
 
@@ -190,6 +224,7 @@ def serve_foreground(app: "FastAPI", *, host: str, port: int) -> None:
         )
     )
     app.state.uvicorn_server = server
+    app.state.served_port = port
     from clio_agent.gact.server_credentials import (  # noqa: PLC0415
         prune_stale_server_credentials,
         publish_server_credentials,
@@ -314,8 +349,9 @@ def terminate_process_after_cleanup(app: "FastAPI") -> Literal["not_managed"]:
 
     ``asyncio.run`` waits for default-executor workers during normal interpreter
     shutdown. A provider call already abandoned by the turn drain can therefore
-    keep the hidden desktop process resident until the native supervisor's
-    30-second force-kill, even though the runtime and child processes are gone.
+    keep the hidden desktop process resident past the native supervisor's
+    3-second ``GRACEFUL_SHUTDOWN_STALL`` escalation (or ``clio stop``'s 30-second
+    force-kill), even though the runtime and child processes are gone.
     The desktop lifespan explicitly closes every owned resource before calling
     this seam, so bypass the redundant executor/atexit wait at that point only.
 
@@ -327,6 +363,16 @@ def terminate_process_after_cleanup(app: "FastAPI") -> Literal["not_managed"]:
     if owner is None:
         return "not_managed"
 
+    served_port = getattr(app.state, "served_port", None)
+    if isinstance(served_port, int):
+        from clio_agent.gact.server_credentials import remove_server_credentials  # noqa: PLC0415
+
+        try:
+            remove_server_credentials(served_port)
+        except OSError as exc:
+            logger.warning(
+                "gact_credential_record_remove_failed port=%s error=%r", served_port, exc
+            )
     logger.info("managed.shutdown_complete owner=%s outcome=exit", owner)
     logging.shutdown()
     for stream in (sys.stdout, sys.stderr):
@@ -347,10 +393,12 @@ def reset_for_boot() -> None:
     the shared clio-core runtime again after the first Quit latched it.
     """
     from clio_agent.arc.storage import reset_runtime_shutdown  # noqa: PLC0415
+    from clio_agent.providers.handshake import reset_handshake_shutdown  # noqa: PLC0415
     from clio_agent.providers.lmstudio_discovery import reset_discovery_shutdown  # noqa: PLC0415
 
     reset_runtime_shutdown()
     reset_discovery_shutdown()
+    reset_handshake_shutdown()
 
 
 def wake_for_shutdown() -> None:
@@ -361,6 +409,8 @@ def wake_for_shutdown() -> None:
     exit. Waking provider discovery before cancelling the task ensures a missing
     LM Studio instance cannot add its entire retry window to Desktop Quit.
     """
+    from clio_agent.providers.handshake import request_handshake_shutdown  # noqa: PLC0415
     from clio_agent.providers.lmstudio_discovery import request_discovery_shutdown  # noqa: PLC0415
 
     request_discovery_shutdown()
+    request_handshake_shutdown()

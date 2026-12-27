@@ -30,9 +30,11 @@ from clio_agent.providers.claude_code_safety_refusal import safety_refusal_from_
 
 __all__ = [
     "ClaudeCodeModelRejectedError",
+    "ClaudeCodeStructuredOutputError",
     "CLAUDE_CODE_AUTH_FAILED",
     "CLAUDE_CODE_AUTH_STATUS",
     "CLAUDE_CODE_REJECTION_STATUS",
+    "CLAUDE_CODE_STRUCTURED_OUTPUT_FAILED",
     "raise_classified_result_error",
     "result_error_detail",
 ]
@@ -50,12 +52,19 @@ CLAUDE_CODE_AUTH_FAILED = "authentication_failed"
 #: The HTTP status the API answers a refused credential with.
 CLAUDE_CODE_AUTH_STATUS = 401
 
+#: The SDK's typed ``ResultMessage.subtype`` when structured output failed validation.
+CLAUDE_CODE_STRUCTURED_OUTPUT_FAILED = "error_max_structured_output_retries"
+
 
 class ClaudeCodeModelRejectedError(RuntimeError):
     """The account definitively rejected the model (404): never retried.
 
     ``str()`` is the provider's own rejection text, so the reason reaches the user.
     """
+
+
+class ClaudeCodeStructuredOutputError(RuntimeError):
+    """The SDK failed to return schema-conforming structured output: never retried."""
 
 
 def result_error_detail(msg: Any) -> str:
@@ -105,6 +114,10 @@ def raise_classified_result_error(msg: Any, *, model: str, assistant_error: str 
         raise ClaudeCodeModelRejectedError(
             f"claude_code rejected model {model!r} (api_error_status={status}): "
             f"{getattr(msg, 'result', '') or 'model not available'}"
+        )
+    if getattr(msg, "subtype", None) == CLAUDE_CODE_STRUCTURED_OUTPUT_FAILED:
+        raise ClaudeCodeStructuredOutputError(
+            f"claude_code structured output failed for model={model!r}: {result_error_detail(msg)}"
         )
     detail = result_error_detail(msg)
     if PROMPT_TOO_LONG in detail.lower():

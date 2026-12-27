@@ -30,11 +30,12 @@ def _todos(session: Any) -> dict[str, Any]:
 
 
 def _session(session: Any, session_id: str) -> dict[str, Any]:
-    metadata = getattr(session, "metadata", None) or {}
+    from clio_agent.gact.session_kind import session_kind  # noqa: PLC0415
+
     return {
         "id": session_id,
         "workspace": str(getattr(session, "workspace_root", "") or ""),
-        "delegated": bool(metadata.get("parent_session_id") or metadata.get("parent_id")),
+        "delegated": session_kind(session) == "agent",
     }
 
 

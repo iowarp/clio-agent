@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
-from clio_agent.sdk.model import Prefers, Requires
+from clio.model import Prefers, Requires
 
 if TYPE_CHECKING:
     from clio_agent.plugins.resolve import Entry

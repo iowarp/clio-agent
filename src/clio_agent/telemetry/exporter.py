@@ -24,6 +24,7 @@ from clio_agent.telemetry.config import (
 from clio_agent.telemetry.local_store import OperationalRollupStore
 from clio_agent.telemetry.otel_mapping import OtelBatchAccumulator
 from clio_agent.telemetry.spool import OtelDiskSpool, OtelSignalKind
+from clio_agent.traceparent import TraceParent
 
 logger = logging.getLogger(__name__)
 
@@ -82,14 +83,27 @@ class TelemetryService:
             self._flush_thread.start()
 
     def stop(self) -> None:
-        """Stop the background flush loop and perform one final best-effort flush."""
+        """End the periodic flush, and send what was recorded since the last one.
+
+        What cannot be sent is kept in the spool, for the next server on this home.
+        """
         self._stop_event.set()
         try:
             self.flush_now()
-        except Exception:
-            pass
-        if self._flush_thread is not None and self._flush_thread.is_alive():
-            self._flush_thread.join(timeout=2.0)
+        except Exception as exc:  # noqa: BLE001 - telemetry never fails a shutdown
+            logger.warning(
+                "the last telemetry was not exported reason=telemetry_final_flush_failed error=%r",
+                exc,
+            )
+        with self._lock:
+            thread, self._flush_thread, self._started = self._flush_thread, None, False
+        if thread is not None and thread.is_alive():
+            thread.join(timeout=2.0)
+
+    def join_trace(self, turn_id: str, parent: TraceParent) -> None:
+        """Export the spans of ``turn_id`` in ``parent``'s trace."""
+        with self._lock:
+            self._accumulator.join_trace(turn_id, parent)
 
     def _flush_loop(self) -> None:
         while not self._stop_event.is_set():
@@ -238,10 +252,12 @@ class TelemetryService:
 
         exported = 0
         spooled = 0
+        behind = drain_res["failed"] > 0
         for signal, body in payloads.items():
             sig = cast(OtelSignalKind, signal)
-            # If spool already has a failed batch ahead of us, enqueue to preserve order
-            if drain_res["failed"] > 0:
+            # A batch that failed is ahead of this one: enqueue to preserve order, and do
+            # not wait out the collector's timeout again.
+            if behind:
                 self._spool.enqueue(sig, body)
                 self._spooled_batches += 1
                 spooled += 1
@@ -249,6 +265,7 @@ class TelemetryService:
             if self._send_otlp(cfg, sig, body):
                 exported += 1
             else:
+                behind = True
                 self._spool.enqueue(sig, body)
                 self._spooled_batches += 1
                 spooled += 1
@@ -388,3 +405,10 @@ def get_telemetry_service() -> TelemetryService:
         if _SERVICE_SINGLETON is None:
             _SERVICE_SINGLETON = TelemetryService()
         return _SERVICE_SINGLETON
+
+
+def stop_telemetry() -> None:
+    """:meth:`TelemetryService.stop`, for a process that has one."""
+    service = _SERVICE_SINGLETON
+    if service is not None:
+        service.stop()

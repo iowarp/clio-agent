@@ -282,11 +282,14 @@ These resolve through `clio_agent.conf`: a value under the dotted key in `config
 | `CLIO_MCP_SPAWN_DIET_TTL_H` | `tools.mcp.spawn_diet_ttl_h` | float | `24.0` | `src/clio_agent/tools/spawn_diet.py` |
 | `CLIO_MCP_WORKSPACE_MAX_RESIDENT` | `tools.mcp.workspace_max_resident` | int | `2` | `src/clio_agent/tools/reaper.py` |
 | `CLIO_MCP_WORKSPACE_TTL_S` | `tools.mcp.workspace_ttl_s` | float | `120.0` | `src/clio_agent/tools/reaper.py` |
+| `CLIO_MODELS_ALLOWED_PROVIDERS` | `models.allowed_providers` | list | _(unset)_ | `src/clio_agent/policy/model_providers.py` |
+| `CLIO_MODELS_REQUIRE_APPROVED_PROVIDERS` | `models.require_approved_providers` | bool | `false` | `src/clio_agent/policy/model_providers.py` |
 | `CLIO_MODEL_CATALOG` | `paths.model_catalog` | str | _(unset)_ | `src/clio_agent/providers/model_discovery/overlay.py` |
 | `CLIO_MODEL_CATALOG_TTL_S` | `providers.model_catalog_ttl_s` | float | `86400.0` | `src/clio_agent/providers/model_discovery/overlay.py` |
 | `CLIO_MODEL_DB` | `paths.model_db` | str | _(unset)_ | `src/clio_agent/providers/handshake/sources/db.py` |
 | `CLIO_NATIVE_ARTIFACT_STORE` | `provenance.artifacts.native.storage` | str | `file` | `src/clio_agent/gact/artifacts/provenance/factory.py` |
 | `CLIO_OBLIGATION_CONCURRENCY` | `agent_tasks.obligation_concurrency` | int | `4` | `src/clio_agent/gact/obligations.py` |
+| `CLIO_PEERS` | `peers` | mapping | `{}` _(computed)_ | `src/clio_agent/gact/external_agents/availability.py` |
 | `CLIO_PLAN_REVIEW_CHARS` | `limits.plan_review_chars` | int | `256000` | `src/clio_agent/gact/plan_review.py` |
 | `CLIO_PLUGINS_JOIN_SET_UP` | `plugins.join_set_up` | bool | `true` | `src/clio_agent/gact/plugin_join.py` |
 | `CLIO_PLUGINS_OFFER_LISTED` | `plugins.offer_listed` | int | `20` | `src/clio_agent/gact/plugin_offer.py` |
@@ -489,6 +492,7 @@ These deliberately bypass the config store (a shared file must not be able to re
 | `CLIO_GACT_CAPABILITIES_REFRESH_S` | unmigrated | `src/clio_agent/gact/capabilities_snapshot.py` |
 | `CLIO_GIT` | unmigrated | `src/clio_agent/runtime/git_executable.py` |
 | `CLIO_HOME_IMPORT_EXPORTER` | unmigrated | `src/clio_agent/arc/home_import.py` |
+| `CLIO_HOME_VAULT_DIR` | bootstrap | `src/clio_agent/client/deploy.py`, `src/clio_agent/paths.py`, `src/clio_agent/vault/paths_internal.py` |
 | `CLIO_HOST_STATE_DIR` | unmigrated | `src/clio_agent/paths.py` |
 | `CLIO_HUB_ENROLLMENT_TOKEN` | unmigrated | `src/clio_agent/policy/loader.py` |
 | `CLIO_HUB_INGEST_TOKEN` | unmigrated | `src/clio_agent/hub/routes.py` |
@@ -497,10 +501,15 @@ These deliberately bypass the config store (a shared file must not be able to re
 | `CLIO_INSTALL_DOWNLOADS` | unmigrated | `src/clio_agent/runtime/document_stack/office.py` |
 | `CLIO_INSTALL_KIT_READY` | unmigrated | `src/clio_agent/runtime/install_tool_servers.py` |
 | `CLIO_KIT_CACHE_DIR` | unmigrated | `src/clio_agent/connectors/kit_readiness.py`, `src/clio_agent/runtime/disk_gc.py`, `src/clio_agent/runtime/fleet_runtime_paths.py`, `src/clio_agent/runtime/sandbox_roots.py`, `src/clio_agent/tools/desktop_mcp_runtime.py`, `src/clio_agent/tools/mcp_environment.py`, `src/clio_agent/tools/mcp_environment_relocation.py` |
+| `CLIO_KIT_DATA_DIR` | unmigrated | `src/clio_agent/tools/mcp_environment.py` |
+| `CLIO_KIT_LEGACY_DATA_FALLBACK` | unmigrated | `src/clio_agent/tools/mcp_environment.py` |
+| `CLIO_LAUNCH_SETTINGS` | unmigrated | `src/clio_agent/launch_settings.py` |
+| `CLIO_LINGER_S` | unmigrated | `src/clio_agent/gact/attached_clients.py` |
 | `CLIO_LM_API_KEY` | secret | `src/clio_agent/config.py`, `src/clio_agent/gact/routes/providers.py`, `src/clio_agent/providers/model_discovery/overlay.py`, `src/clio_agent/runtime/status.py` |
-| `CLIO_LOG` | unmigrated | `src/clio_agent/runtime/log_sources.py` |
+| `CLIO_LOG` | unmigrated | `src/clio_agent/client/server_log.py`, `src/clio_agent/runtime/log_sources.py` |
 | `CLIO_MANAGED_POLICY_PATH` | unmigrated | `src/clio_agent/policy/loader.py` |
 | `CLIO_MCP_APP_MAX_KEPT_FRAMES` | unmigrated | `src/clio_agent/gact/mcp_app_closed_views.py` |
+| `CLIO_MODEL_PROXY_URL` | unmigrated | `src/clio_agent/gact/external_agents/acp.py` |
 | `CLIO_PERMISSION_POLICIES` | unmigrated | `src/clio_agent/runtime/read_rules.py` |
 | `CLIO_PERSON_GIT_SSH` | unmigrated | `src/clio_agent/runtime/net_git_ssh.py` |
 | `CLIO_PERSON_GIT_SSH_COMMAND` | unmigrated | `src/clio_agent/runtime/net_git_ssh.py` |
@@ -514,7 +523,7 @@ These deliberately bypass the config store (a shared file must not be able to re
 | `CLIO_RELAY_SITES` | unmigrated | `src/clio_agent/gact/relay_carrier.py` |
 | `CLIO_RELAY_STATE_DIR` | unmigrated | `src/clio_agent/gact/relay_carrier.py` |
 | `CLIO_REMOTE_PYTHON` | unmigrated | `src/clio_agent/remote_deploy/orchestrator.py` |
-| `CLIO_RUNTIME_STATE_DIR` | unmigrated | `src/clio_agent/arc/clio_core_config.py`, `src/clio_agent/arc/clio_core_effective_runtime.py`, `src/clio_agent/arc/home_runtime.py` |
+| `CLIO_RUNTIME_STATE_DIR` | unmigrated | `src/clio_agent/arc/clio_core_config.py`, `src/clio_agent/arc/clio_core_effective_runtime.py`, `src/clio_agent/arc/home_runtime.py`, `src/clio_agent/paths.py` |
 | `CLIO_SANDBOX_MODE` | unmigrated | `src/clio_agent/gact/routes/boot_doctor_cache.py`, `src/clio_agent/gact/sandbox_setup.py` |
 | `CLIO_SECRET_STORE` | unmigrated | `src/clio_agent/vault/store/__init__.py`, `src/clio_agent/vault/vault.py` |
 | `CLIO_SECRET_VARIABLES` | unmigrated | `src/clio_agent/gact/infrastructure/node_service.py` |

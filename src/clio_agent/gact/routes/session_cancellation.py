@@ -10,6 +10,7 @@ it started), recorded with ``reason: conversation_stop``. See
 from __future__ import annotations
 
 import asyncio
+import threading
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
@@ -125,57 +126,86 @@ async def cancel_session_state_async(
     from clio_agent.gact.session_warmup import release_session_fleet  # noqa: PLC0415
 
     release_session_fleet(sid)
+    if stopping:
+        app.state.conversations.retain_control(
+            "stop-reservation:" + sid,
+            asyncio.create_task(_let_go_when_stopped(app, sid, reservation)),
+        )
     if assignment is None:
-        effect = {
+        effect: dict[str, Any] = {
             "status": "stopping" if stopping else "idle",
             "accepted_tasks_continue": True,
-            "composer_autostart": composer,
-            "children": children,
         }
         if children == "stop":  # what it started outlives no assignment either
             effect.update(await _stop_children(app, sid, None), accepted_tasks_continue=False)
-        await app.state.task_history.io.run(app.state.sessions.update, sid, status=effect["status"])
-
-        async def retire() -> None:
-            await runner.stop(sid, reservation=reservation)
-
-            def project_idle() -> None:
-                with app.state.task_history.serialized():
-                    if runner.busy(sid):
-                        return
-                    app.state.sessions.update(sid, status="idle")
-                    app.state.bus.publish(
-                        Event(
-                            type="session.status_changed",
-                            session_id=sid,
-                            payload={"status": "idle"},
-                        )
-                    )
-
-            await app.state.task_history.io.run(project_idle)
-
-        if stopping:
-            app.state.conversations.retain_control(
-                "stop-reservation:" + sid, asyncio.create_task(retire())
-            )
-        app.state.bus.publish(
-            Event(
-                type="session.status_changed", session_id=sid, payload={"session_id": sid, **effect}
-            )
+    else:
+        effect = await intervene(
+            app,
+            assignment.handle,
+            "stop",
+            stop_reservation=reservation,
+            stop_reservation_captured=True,
         )
-        return {"session_id": sid, **effect}
-    effect = await intervene(
-        app, assignment.handle, "stop", stop_reservation=reservation, stop_reservation_captured=True
-    )
-    effect = {**effect, "composer_autostart": composer, "children": children}
-    if children == "stop":
-        await app.state.task_history.io.run(conversation_stop_hold.stop, app.state.sessions, sid)
-        effect.update(await _stop_children(app, sid, assignment), accepted_tasks_continue=False)
-    await app.state.task_history.io.run(app.state.sessions.update, sid, status=effect["status"])
-    app.state.bus.publish(
-        Event(type="session.status_changed", session_id=sid, payload={"session_id": sid, **effect})
-    )
-    return {"session_id": sid, **effect}
+        if children == "stop":
+            await app.state.task_history.io.run(
+                conversation_stop_hold.stop, app.state.sessions, sid
+            )
+            effect.update(await _stop_children(app, sid, assignment), accepted_tasks_continue=False)
+    effect.update(composer_autostart=composer, children=children)
+    return await app.state.task_history.io.run(_project_stop, app, sid, reservation, effect)
+
+
+def _project_stop(
+    app: Any, sid: str, reservation: threading.Event | None, effect: dict[str, Any]
+) -> dict[str, Any]:
+    """Show ``stopping`` while the stopped turn still holds the session, and only then.
+
+    The turn settles by itself, often before this request is done, and its terminal status
+    is the last word: written after it, ``stopping`` would never be cleared.
+    """
+    shown = {"session_id": sid, **effect}
+
+    def show(status: str) -> None:
+        shown["status"] = status
+        app.state.sessions.update(sid, status=status)
+        app.state.bus.publish(
+            Event(type="session.status_changed", session_id=sid, payload=dict(shown))
+        )
+
+    with app.state.turn_runner.holding(sid, reservation) as held:
+        if held:
+            show("stopping")
+    if held:
+        return shown
+    if reservation is None:
+        show(effect["status"])
+    else:
+        settled = app.state.sessions.get(sid)
+        shown["status"] = settled.status if settled is not None else "idle"
+    return shown
+
+
+async def _let_go_when_stopped(app: Any, sid: str, reservation: threading.Event) -> None:
+    """Once the stop is over, end a ``stopping`` that no turn settled (none was admitted)."""
+    runner = app.state.turn_runner
+    released = asyncio.Event()
+    with runner.holding(sid, reservation) as held:
+        if held:
+            runner.run_when_released(sid, released.set)
+        else:
+            released.set()
+    await released.wait()
+
+    def project_idle() -> None:
+        session = app.state.sessions.get(sid)
+        if session is None or session.status != "stopping" or runner.working(sid):
+            return
+        app.state.sessions.update(sid, status="idle")
+        app.state.bus.publish(
+            Event(type="session.status_changed", session_id=sid, payload={"status": "idle"})
+        )
+
+    await app.state.task_history.io.run(project_idle)
 
 
 def cancel_session_state(

@@ -54,7 +54,7 @@ def main() -> None:
         else [f"python {shlex.quote(str(python))}", "pnpm --version", "node --version"]
     )
     for command in commands:
-        shell = _shell_argv(command, prepared_environment=result["shell_environment"])
+        shell = _shell_argv(command, cwd=root, prepared_environment=environment)
         subprocess.run(shell, cwd=root, env=environment, check=True)
 
 

@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from fastapi import FastAPI, HTTPException
 
+from clio_agent.gact import run_trace
 from clio_agent.gact.a2ui_capabilities import (
     A2UI_CLIENT_CAPABILITIES_METADATA_KEY,
     A2UI_CLIENT_CAPABILITIES_WIRE_KEY,
@@ -17,6 +18,7 @@ from clio_agent.gact.a2ui_capabilities import (
     A2UICapabilitiesError,
     apply_client_metadata_guards,
 )
+from clio_agent.gact.agents import typed_output
 from clio_agent.gact.claude_code_auth_reprobe import reprobe_for_message
 from clio_agent.gact.context_reference_delivery import (
     context_reference_deliveries,
@@ -25,14 +27,12 @@ from clio_agent.gact.context_reference_delivery import (
 from clio_agent.gact.context_references import authorize_context_reference_parts_sync
 from clio_agent.gact.events import Event
 from clio_agent.gact.human_controls import relay_confirmed_human_input
+from clio_agent.gact.message_commit import message_commit, require_input_session
 from clio_agent.gact.message_submission_errors import (
     a2ui_client_metadata_error as _a2ui_client_metadata_error,
 )
 from clio_agent.gact.message_submission_errors import (
     bootstrap_syncing as _bootstrap_syncing,
-)
-from clio_agent.gact.message_submission_errors import (
-    session_not_found as _session_not_found,
 )
 from clio_agent.gact.messaging import _user_message_parts, raise_on_reserved_metadata
 from clio_agent.gact.modality_evidence import (
@@ -40,6 +40,7 @@ from clio_agent.gact.modality_evidence import (
     image_input_capability,
     live_model_modalities,
 )
+from clio_agent.gact.model_policy import require_message_model
 from clio_agent.gact.parts import Part
 from clio_agent.gact.providers.config import (
     _active_lm_supports_vision,
@@ -283,10 +284,10 @@ def _validate_provider_and_payload(
     req: PostMessageRequest,
     *,
     prepared: PreparedReferences | None = None,
+    override_source: str = "per_message",
+    unsupported_details: dict[str, Any] | None = None,
 ) -> tuple[Session, ModelRef, str, list[Part], list[Part]]:
-    sess = app.state.sessions.get(sid)
-    if sess is None:
-        raise _session_not_found(sid)
+    sess = require_input_session(app, sid)
 
     raise_on_reserved_metadata(sid, req.metadata)
     _apply_a2ui_client_metadata_guards(app, sid, req.metadata)
@@ -327,6 +328,7 @@ def _validate_provider_and_payload(
                 )
             ).model_dump(exclude_none=True),
         )
+    require_message_model(app, req.model, sess.model)
     if app.state.agent is None:
         raise HTTPException(
             status_code=503,
@@ -336,7 +338,7 @@ def _validate_provider_and_payload(
         raise _bootstrap_syncing(sid)
 
     selected_model = _selected_model(app, deps, sess, req)
-    _source = "per_message" if req.model is not None else "session"
+    _source = override_source if req.model is not None else "session"
     bare_kind_error = _bare_provider_kind_error(selected_model, session_id=sid, source=_source)
     if bare_kind_error is not None:
         raise HTTPException(status_code=400, detail=bare_kind_error.model_dump(exclude_none=True))
@@ -347,23 +349,22 @@ def _validate_provider_and_payload(
     # A surrogate chat model or a thinking level the model does not offer: typed 422s.
     raise_if_selection_unusable(app, selected_model, req.behavior.reasoning_effort, sid)
     if not _model_ref_matches_active(selected_model, app):
-        # A selection the ACTIVE global LM does not serve is executable only when
-        # the provider catalog holds real discovery EVIDENCE for that exact
-        # provider/model -- this run's probe, or a persisted discovery run for a
-        # provider with no HTTP models surface. Anything weaker is a typed 501
-        # naming which layer asked for it -- a mismatch is explicit and never
-        # silently falls back to the active model (the session ref in particular
-        # is preserved, not cleared).
-        if live_model_modalities(app, selected_model).evidence not in EVIDENCED_MODALITY_SOURCES:
-            raise HTTPException(
-                status_code=501,
-                detail=deps.unsupported_model_ref_error(
-                    session_id=sid,
-                    source=_source,
-                    model_ref=selected_model,
-                    active_model=deps.active_lm_model_ref(app),
-                ).model_dump(exclude_none=True),
+        # The native LM needs catalog evidence. A peer that owns this exact pin
+        # resolves its provider independently at launch and on every resumed turn.
+        peers = getattr(app.state, "external_agents", None)
+        evidence = live_model_modalities(app, selected_model).evidence
+        if evidence not in EVIDENCED_MODALITY_SOURCES and not (
+            peers is not None and peers.resolves_session_model(sid, selected_model)
+        ):
+            envelope = deps.unsupported_model_ref_error(
+                session_id=sid,
+                source=_source,
+                model_ref=selected_model,
+                active_model=deps.active_lm_model_ref(app),
             )
+            if unsupported_details:
+                envelope.error.details.update(unsupported_details)
+            raise HTTPException(status_code=501, detail=envelope.model_dump(exclude_none=True))
 
     text = req.extract_text()
     images = req.image_parts()
@@ -601,9 +602,7 @@ def _expand_comments(
 async def prepare_references(app: FastAPI, sid: str, req: PostMessageRequest) -> PreparedReferences:
     """Off-loop entry point for the async producers (POST /messages, promote)."""
 
-    session = app.state.sessions.get(sid)
-    if session is None:
-        raise _session_not_found(sid)
+    session = require_input_session(app, sid)
     return await asyncio.to_thread(prepare_references_sync, app, session, req)
 
 
@@ -659,6 +658,8 @@ def accepted_message_metadata(
             "behavior": req.behavior.model_dump(exclude_none=True),
             "client_message_id": req.client_message_id,
             "effective_model": effective_model.model_dump(),
+            **typed_output.request_metadata(req),
+            **({run_trace.TRACEPARENT_KEY: req.traceparent} if req.traceparent else {}),
         }
     )
     reference_deliveries = context_reference_deliveries(parts)
@@ -671,6 +672,25 @@ def accepted_message_metadata(
     if busy:
         metadata["pending_steer"] = True
     return metadata
+
+
+def open_assignment(owner: Any, sid: str, text: str, identity: str) -> Any:
+    """The assignment an accepted input belongs to: the open one, or one made for it.
+
+    Called with the task history held (``owner.history.serialized()``), before the input
+    itself is recorded, so whoever accepted it can name its run (:mod:`run_clock`).
+    """
+
+    assignment = owner.history.latest_assignment(sid)
+    if assignment is not None and assignment.terminal_at is None:
+        return assignment
+    return owner._new_assignment(
+        sid,
+        text,
+        owner.caller(sid).human_id,
+        predecessor=assignment,
+        invocation_id=identity,
+    )
 
 
 def accept_message(
@@ -691,9 +711,7 @@ def accept_message(
     if owner is None:
         raise HTTPException(status_code=503, detail="Core conversation runtime is not ready")
     if prepared is None:
-        source_session = app.state.sessions.get(sid)
-        if source_session is None:
-            raise _session_not_found(sid)
+        source_session = require_input_session(app, sid)
         prepared = prepare_references_sync(app, source_session, req)
     if internal_model_text is not None:
         prepared = replace(prepared, model_text=internal_model_text)
@@ -701,7 +719,7 @@ def accept_message(
         app, deps, sid, req, prepared=prepared
     )
     identity = _message_identity(sid, req)
-    with owner.history.serialized():
+    with message_commit(app, sid):
         previous = next(
             (row for row in app.state.messages.get(sid, []) if row.id == identity), None
         )
@@ -763,15 +781,7 @@ def accept_message(
             from clio_agent.gact.composer_runtime import resume_session_composer_autostart
 
             resume_session_composer_autostart(app, sid)
-        assignment = owner.history.latest_assignment(sid)
-        if assignment is None or assignment.terminal_at is not None:
-            assignment = owner._new_assignment(
-                sid,
-                text,
-                owner.caller(sid).human_id,
-                predecessor=assignment,
-                invocation_id=identity,
-            )
+        assignment = open_assignment(owner, sid, text, identity)
         metadata = accepted_message_metadata(req, session, selected, parts, busy=busy)
         metadata.update(server_metadata or {})
         message = _start_background_user_turn(
@@ -800,6 +810,14 @@ def accept_message(
         ), 202
 
 
+async def prepare_message_runtime(app: FastAPI, sid: str, req: PostMessageRequest) -> None:
+    """Prepare the host and provider evidence before admission of a message or retry."""
+    await ensure_host_agent(app, sid, req)
+    await await_toolset_upgrade(app, sid)
+    await reprobe_for_message(app, sid, req)
+    await refresh_for_selected_model(app, sid, req)
+
+
 async def accept_message_async(
     app: FastAPI,
     deps: "GactDeps",
@@ -818,11 +836,10 @@ async def accept_message_async(
     from clio_agent.gact import summon
     from clio_agent.gact.off_loop import join_off_loop
 
+    typed_output.request_metadata(req)  # a schema that cannot be used: a typed 422
+    require_input_session(app, sid)
     summons = await summon.plan_for_request(app, sid, req)
-    await ensure_host_agent(app, sid, req)
-    await await_toolset_upgrade(app, sid)
-    await reprobe_for_message(app, sid, req)
-    await refresh_for_selected_model(app, sid, req)
+    await prepare_message_runtime(app, sid, req)
     prepared = await prepare_references(app, sid, req)
     if summons:
         server_metadata = {**(server_metadata or {}), summon.SUMMONS_KEY: summons.metadata()}
@@ -842,6 +859,7 @@ __all__ = [
     "PreparedReferences",
     "accept_message",
     "accept_message_async",
+    "open_assignment",
     "prepare_references",
     "prepare_references_sync",
 ]

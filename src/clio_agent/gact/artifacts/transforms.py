@@ -377,12 +377,14 @@ def record_transform(
     agent_id: str = "",
     serving_child_id: str = "",
     used_edges: list[ProvEdge] | None = None,
+    change_notes: list[dict[str, Any]] | None = None,
 ) -> Optional[TransformRecord]:
     """Build, emit (trace-only), and fold one :class:`TransformRecord` (owner #966.6).
 
     ``minted`` are the generated versions the mint seam produced this call (for
     ``generated`` edges). Used edges are detected from ``args`` unless the caller
-    supplies authoritative ``used_edges``; authority edges
+    supplies authoritative ``used_edges``; ``change_notes`` are the file changes the
+    call showed (:mod:`~clio_agent.gact.artifacts.change_tracking`); authority edges
     from ``result``. The record is emitted as ``artifact.transform.recorded``
     (TRACE-ONLY — NOT on the SSE wire, per the S2 split) and folded into the
     registry projection. Returns the record, or ``None`` when it cannot be keyed.
@@ -429,7 +431,15 @@ def record_transform(
         app, tool_name=tool_name, args=args, workspace_id=workspace_id
     )
     used = [*used_scan.edges, *authority_scan.edges, *declared_scan.edges]
-    notes = [*used_scan.notes, *authority_scan.notes, *declared_scan.notes]
+    changed_paths = {note.get("path") for note in change_notes or ()}
+    # A written file the scan met is no longer an unexplained one once its change is known.
+    scanned = [
+        note
+        for note in used_scan.notes
+        if note.get("reason") != "unminted_output_candidate"
+        or note.get("path") not in changed_paths
+    ]
+    notes = [*scanned, *authority_scan.notes, *declared_scan.notes, *(change_notes or ())]
     # B4 (#978): join in-window ``net.egress`` records onto the used edges as
     # ``used web:<domain>@<time>`` — enriching a staged-download/catalog URL edge whose host
     # the chokepoint observed (step 1, one edge two evidence bases), or minting one fresh web
@@ -571,6 +581,7 @@ def observe_tool_transform(
     """
     try:
         from clio_agent.gact import context as _ctx  # noqa: PLC0415
+        from clio_agent.gact.artifacts.call_changes import observe_changes  # noqa: PLC0415
         from clio_agent.gact.artifacts.minting import (  # noqa: PLC0415
             _observer_call_started_at,
             _session_workspace_id,
@@ -580,6 +591,18 @@ def observe_tool_transform(
         workspace_id = _session_workspace_id(app, sid)
         turn_id = _ctx.active_turn_id()
         trace_id = _ctx.active_trace_id()
+        # Before the declared outputs are registered: a file's earlier version comes first.
+        changed = observe_changes(
+            app,
+            sid,
+            tool_name,
+            effective_args,
+            call_id,
+            result,
+            contended=bool(_contended_candidates(app, workspace_id, sid)),
+            turn_id=turn_id,
+            trace_id=trace_id,
+        )
         started = call_started_at if call_started_at is not None else _observer_call_started_at()
         minted = mint_tool_declared_outputs(
             app,
@@ -628,7 +651,8 @@ def observe_tool_transform(
             call_id=call_id,
             ok=ok,
             result=result,
-            minted=minted,
+            minted=[*minted, *changed.minted],
+            change_notes=changed.notes(app, sid, minted),
             workspace_id=workspace_id,
             turn_id=turn_id,
             trace_id=trace_id,
@@ -636,6 +660,7 @@ def observe_tool_transform(
             agent_id=_ctx.active_react_scope() or "",
             serving_child_id=resolve_serving_child_id(app, call_id),
         )
+        changed.follow(app, sid, record)
         # B2 (#976): on a FENCED platform, a denied (or fence-escaping) out-of-root write is a
         # typed ``policy_violation`` — the enforced-tier variant of #966's ``gap`` node. No-op
         # on the floor (the write succeeds → honest gap). Guarded above with the record.

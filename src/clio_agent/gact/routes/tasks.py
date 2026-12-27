@@ -5,12 +5,14 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+from collections.abc import Coroutine
 from typing import Annotated, Any, Literal
 from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
+from starlette.requests import ClientDisconnect
 
 from clio_agent.arc.task_types import (
     CoordinationGrant,
@@ -27,7 +29,9 @@ from clio_agent.gact.fleet.child_model import recorded_choice
 from clio_agent.gact.human_controls import intervene
 from clio_agent.gact.native_work import now
 from clio_agent.gact.off_loop import run_off_loop
+from clio_agent.gact.permission_evidence import pending_approval_assignments, waiting_for_approval
 from clio_agent.gact.question_surface import question_view
+from clio_agent.gact.request_disconnect import while_connected
 from clio_agent.gact.routes.session_question_helpers import (
     answer_question_response,
     normalize_question_options,
@@ -42,6 +46,14 @@ class SelectedTasks(BaseModel):
     """Shared per-handle selection; a failed member never affects its neighbors."""
 
     tasks: str | list[str]
+
+
+class CancelRequest(SelectedTasks):
+    """Optionally bind each cancellation to the turn the person confirmed."""
+
+    expected_turns: dict[str, Annotated[int, Field(strict=True, gt=0)]] = Field(
+        default_factory=dict
+    )
 
 
 class ObserveRequest(SelectedTasks):
@@ -239,43 +251,70 @@ def register_task_routes(app: FastAPI) -> None:
         query: str | None = None,
         message_after: str | None = None,
         message_before: str | None = None,
-        order: Literal["oldest", "newest"] = "oldest",
+        order: Literal["oldest", "newest", "finished"] = "oldest",
     ) -> dict[str, Any]:
         """Page the authenticated human's indexed work across sessions without joins.
 
-        ``order=newest`` lists the most recently created work first, so a fresh client
-        on a busy home reaches recent tasks (for example ended MCP tasks it never followed).
+        ``oldest`` and ``newest`` use creation time. ``finished`` returns only terminal
+        work, by terminal time then handle descending. Keep the same order across pages.
         """
-        return await tasks(
-            "",
-            kind=kind,
-            active_only=active_only,
-            cursor=cursor,
-            limit=limit,
-            scope="authorized",
-            query=query,
-            message_after=message_after,
-            message_before=message_before,
-            order=order,
-        )
+        try:
+            return await run_off_loop(
+                app.state.task_operations.query,
+                caller(""),
+                kind=kind,
+                active_only=active_only,
+                underway_only=active_only,
+                cursor=cursor,
+                limit=limit,
+                scope="authorized",
+                query=query,
+                message_after=message_after,
+                message_before=message_before,
+                order=order,
+            )
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from error
+
+    async def task_observation(
+        request: Request, operation: Coroutine[Any, Any, dict[str, Any]], *, blocking: bool
+    ) -> dict[str, Any]:
+        try:
+            if blocking:
+                return await while_connected(request, operation)
+            return await operation
+        except ClientDisconnect as error:
+            raise HTTPException(
+                499,
+                detail={
+                    "error": {
+                        "error": "client_disconnected",
+                        "message": "The client disconnected while waiting for tasks.",
+                        "recoverable": True,
+                    }
+                },
+            ) from error
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from error
 
     @app.post("/v1/sessions/{sid}/tasks/observe")
-    async def observe(sid: str, body: ObserveRequest) -> dict[str, Any]:
-        try:
+    async def observe(sid: str, body: ObserveRequest, request: Request) -> dict[str, Any]:
+        async def observation() -> dict[str, Any]:
             return await app.state.task_operations.observe(
                 await app.state.task_history.io.run(caller, sid), **body.model_dump()
             )
-        except ValueError as error:
-            raise HTTPException(400, str(error)) from error
+
+        blocking = body.view == "progress" and body.pattern is not None and body.timeout_s != 0
+        return await task_observation(request, observation(), blocking=blocking)
 
     @app.post("/v1/sessions/{sid}/tasks/wait")
-    async def wait(sid: str, body: WaitRequest) -> dict[str, Any]:
-        try:
+    async def wait(sid: str, body: WaitRequest, request: Request) -> dict[str, Any]:
+        async def observation() -> dict[str, Any]:
             return await app.state.task_operations.wait(
                 await app.state.task_history.io.run(caller, sid), **body.model_dump()
             )
-        except ValueError as error:
-            raise HTTPException(400, str(error)) from error
+
+        return await task_observation(request, observation(), blocking=body.timeout_s != 0)
 
     @app.get("/v1/sessions/{sid}/tasks/{handle}/result")
     async def result(
@@ -285,9 +324,10 @@ def register_task_routes(app: FastAPI) -> None:
         select: Annotated[list[str] | None, Query()] = None,
     ) -> dict[str, Any]:
         try:
-            return await app.state.task_history.io.run(
+            # Like query, a historical page must not queue behind another task's report.
+            return await run_off_loop(
                 app.state.task_operations.result,
-                await app.state.task_history.io.run(caller, sid),
+                await run_off_loop(caller, sid),
                 handle,
                 cursor,
                 select,
@@ -300,10 +340,19 @@ def register_task_routes(app: FastAPI) -> None:
         """The flow run checkpointed under this task: the live plan, calls, events, outcome."""
         from clio_agent.flows.run_view import flow_run, restarted_as
         from clio_agent.gact.fleet.run_usage import call_models, run_spend
+        from clio_agent.gact.session_export_active import TaskRollbackFilter
 
         def read() -> tuple[str, dict[str, Any] | None]:
-            task = TaskAccess(app.state.task_history, caller(sid)).require(handle, "read")
-            run = flow_run(app.state.task_history, task.handle, reconcile_children=True)
+            history = app.state.task_history
+            access = TaskAccess(history, caller(sid))
+            task = access.require(handle, "read")
+            run = flow_run(
+                history,
+                task.handle,
+                reconcile_children=True,
+                access=access,
+                rollback=TaskRollbackFilter(app, history),
+            )
             if run is not None:
                 successor = restarted_as(app.state.task_history, task.handle)
                 if successor:
@@ -405,11 +454,24 @@ def register_task_routes(app: FastAPI) -> None:
         updated_since: str | None = None,
     ) -> Response:
         """Project retained work; the Work pane explicitly requests direct children."""
+        from clio_agent.gact.session_export_active import (  # noqa: PLC0415
+            peek_rollback_etag_signature,
+            rollback_etag_signature,
+        )
+
+        rb_hit, rb_tag = peek_rollback_etag_signature(
+            app, sid, include_descendants=include_descendants
+        )
+        if not rb_hit:
+            rb_tag = await app.state.task_history.io.run(
+                lambda: rollback_etag_signature(app, sid, include_descendants=include_descendants)
+            )
         rev = app.state.task_history.revision
         sig = hashlib.sha256(
             json.dumps(
                 [
                     rev,
+                    rb_tag,
                     sid,
                     cursor,
                     limit,
@@ -423,7 +485,12 @@ def register_task_routes(app: FastAPI) -> None:
         ).hexdigest()[:16]
         etag = f'"rev-{rev}-{sig}"'
         if_none_match = request.headers.get("if-none-match")
-        if if_none_match and any(tag.strip() in {etag, "*"} for tag in if_none_match.split(",")):
+        # Live approvals change independently of the durable history revision.
+        if (
+            if_none_match
+            and not app.state.permission_events
+            and any(tag.strip() in {etag, "*"} for tag in if_none_match.split(","))
+        ):
             return Response(status_code=304, headers={"ETag": etag})
 
         page = await tasks(
@@ -443,12 +510,15 @@ def register_task_routes(app: FastAPI) -> None:
             }
 
         body = await app.state.task_history.io.run(project)
+        if any(row["activity"] == "waiting_permission" for row in page["tasks"]):
+            return JSONResponse(content=body, headers={"Cache-Control": "no-store"})
         body_rev = body.get("revision", rev)
         if body_rev != rev:
             sig = hashlib.sha256(
                 json.dumps(
                     [
                         body_rev,
+                        rb_tag,
                         sid,
                         cursor,
                         limit,
@@ -479,6 +549,8 @@ def register_task_routes(app: FastAPI) -> None:
     @app.get("/v1/agent-tasks/{handle}")
     async def agent_task(handle: str) -> dict[str, Any]:
         def project() -> dict[str, Any]:
+            from clio_agent.gact.session_export_active import TaskRollbackFilter  # noqa: PLC0415
+
             access = TaskAccess(
                 app.state.task_history,
                 TaskCaller("", app.state.human_principal, human_action=True),
@@ -486,7 +558,13 @@ def register_task_routes(app: FastAPI) -> None:
             task = access.require(handle, "read")
             if task.kind not in {"Session", "Subagent"}:
                 raise ValueError("Task is unavailable for this operation")
-            return agent_task_view(app, access.view(task))
+            rollback_filter = TaskRollbackFilter(app, app.state.task_history)
+            if rollback_filter.is_discarded(task):
+                raise ValueError("Task is unavailable for this operation")
+            view = access.view(task)
+            if waiting_for_approval(task, pending_approval_assignments(app)):
+                view["activity"] = "waiting_permission"
+            return agent_task_view(app, view)
 
         try:
             return await app.state.task_history.io.run(project)
@@ -495,13 +573,15 @@ def register_task_routes(app: FastAPI) -> None:
 
     @app.post("/v1/sessions/{sid}/tasks/cancel")
     @app.post("/v1/sessions/{sid}/async-tasks/cancel")
-    async def cancel(sid: str, body: SelectedTasks) -> dict[str, Any]:
+    async def cancel(sid: str, body: CancelRequest) -> dict[str, Any]:
         caller(sid)
         selected = [body.tasks] if isinstance(body.tasks, str) else body.tasks
         results, errors = [], []
         for handle in selected:
             try:
-                effect = await intervene(app, handle, "cancel")
+                effect = await intervene(
+                    app, handle, "cancel", expected_turn=body.expected_turns.get(handle)
+                )
                 if "error" in effect:
                     errors.append({"handle": handle, "error": effect["error"]})
                 else:

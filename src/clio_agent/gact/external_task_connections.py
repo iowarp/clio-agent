@@ -26,7 +26,12 @@ from clio_agent.gact import (
 )
 from clio_agent.gact.native_work import now
 from clio_agent.runtime import net_refusals
-from clio_agent.tools import fleet_close_listeners, namespace_instances, shared_direct_connections
+from clio_agent.tools import (
+    declared_timeouts,
+    fleet_close_listeners,
+    namespace_instances,
+    shared_direct_connections,
+)
 from clio_agent.tools.mcp_runtime import enter_connection
 from clio_agent.tools.mcp_stderr import format_failure_reason, uncertain_fields  # noqa: F401
 from clio_agent.tools.namespace_holders import add_holder
@@ -94,7 +99,7 @@ async def connection(
     from clio_agent.gact.external_tasks import ExternalConnection
 
     if self._closing:
-        raise ValueError("External task observation is closing")
+        raise shared_direct_connections.ConnectionClosing("External task observation is closing")
     isolated = isinstance(configured.transport, (StdioTransport, SSETransport))
     pool = (
         pool_key(server, auth_scope, pool_owner)
@@ -128,6 +133,10 @@ async def connection(
     if opening is None:
 
         async def open_client() -> ExternalConnection:
+            if self._closing or (pool is not None and self._handshakes_stopped):
+                raise shared_direct_connections.ConnectionClosing(
+                    "External task observation is closing"
+                )
             host = ExternalConnection(
                 original.model_copy(update={"task_id": ""})
                 if original is not None
@@ -233,12 +242,31 @@ async def connection(
             )
             try:
                 # The connection outlives the turn whose call opened it (enter_connection).
-                host.client = await enter_connection(client)
+                # A pooled handshake has not submitted anything. Once connected,
+                # this opener can retire an older host with accepted work.
+                if pool is not None:
+                    if self._handshakes_stopped:
+                        raise shared_direct_connections.ConnectionClosing(
+                            "External task observation is closing"
+                        )
+                    self._handshakes.add(key)
+                try:
+                    host.client = await enter_connection(client)
+                finally:
+                    self._handshakes.discard(key)
                 host.tools = None
                 host.stack.push_async_exit(client)
-            except BaseException:
+            except BaseException as exc:
                 await host.stack.aclose()
                 await client.close()
+                if (
+                    pool is not None
+                    and self._handshakes_stopped
+                    and isinstance(exc, asyncio.CancelledError)
+                ):
+                    raise shared_direct_connections.ConnectionClosing(
+                        "External task observation is closing"
+                    ) from None
                 raise
             self.connections[key] = host
             await _retire_superseded(self, host)
@@ -501,7 +529,13 @@ async def refresh_instructions(
 
 
 async def hold(
-    self: ExternalTasks, server: str, auth_scope: str, owner: Any, configured: Client
+    self: ExternalTasks,
+    server: str,
+    auth_scope: str,
+    owner: Any,
+    configured: Client,
+    *,
+    on_shutdown: Callable[[], Awaitable[None]] | None = None,
 ) -> tuple[Any, Callable[[], Awaitable[None]]]:
     """Hold the fleet's kept-alive direct connection to ``server`` for an executor.
 
@@ -511,10 +545,13 @@ async def hold(
     function releasing the hold; the connection itself stays until its fleet closes
     (:func:`retire_connection`).
     """
+    hold_token = object()
     pool = pool_key(server, auth_scope, owner)
     async with self._pool_locks.setdefault(pool, asyncio.Lock()):
         host = await _pooled(self, server, configured, auth_scope, owner, "holder")
         host.holders += 1
+        if on_shutdown is not None:
+            host.shutdown_callbacks[hold_token] = on_shutdown
     released = False
 
     async def release_hold() -> None:
@@ -522,6 +559,7 @@ async def hold(
         if released:
             return
         released = True
+        host.shutdown_callbacks.pop(hold_token, None)
         host.holders = max(0, host.holders - 1)
         if not host.holders:
             await retire_connection(self, host)
@@ -545,8 +583,10 @@ SCRIPT_CALL_CANCELLED_TEXT = (
 
 
 def _cut_off_text(self: ExternalTasks, sid: str) -> str:
-    """Why a plain call is cut off now: its view's request went, its turn stopped, or
-    the script that made it was stopped."""
+    """Why a plain call is cut off now: its view's request went, its turn stopped, the
+    script that made it was stopped, or it passed the limit its plugin declares."""
+    if limit := declared_timeouts.expired_text():
+        return limit
     if view_call_cancel.requested():
         return view_call_cancel.VIEW_CALL_CANCELLED_TEXT
     from clio_agent.gact.cancellation_check import turn_stop_requested  # noqa: PLC0415
@@ -771,12 +811,17 @@ def share_direct_connections(self: ExternalTasks) -> None:
         return tasks is not None and not tasks._closing
 
     async def held(
-        server: str, auth_scope: str, proxy: Any, configured: Any
+        server: str,
+        auth_scope: str,
+        proxy: Any,
+        configured: Any,
+        *,
+        on_shutdown: Callable[[], Awaitable[None]] | None = None,
     ) -> tuple[Any, Callable[[], Awaitable[None]]]:
         tasks = owner()
         if tasks is None or tasks._closing:
             raise RuntimeError("External task observation is closing")
-        return await hold(tasks, server, auth_scope, proxy, configured)
+        return await hold(tasks, server, auth_scope, proxy, configured, on_shutdown=on_shutdown)
 
     self._unshare_direct = shared_direct_connections.register(loop, held, available)
 
@@ -871,15 +916,39 @@ async def retire_connection(
         host.drivers.clear()
 
 
-async def close_connections(self: ExternalTasks) -> None:
-    """Finish acceptance, then close observation without cancelling external server jobs."""
+async def _quiesce_holders(self: ExternalTasks) -> None:
+    """Stop watches registered by holders of THIS app's connections before closing them."""
+    callbacks: list[Callable[[], Awaitable[None]]] = []
+    for host in tuple(self.connections.values()):
+        if host.shutdown_callbacks:
+            callbacks.extend(host.shutdown_callbacks.values())
+            host.shutdown_callbacks.clear()
+    if callbacks:
+        await asyncio.gather(*(cb() for cb in callbacks), return_exceptions=True)
+
+
+async def quiesce_for_core_release(self: ExternalTasks) -> None:
+    """Finish Core-visible acceptance/RPCs and start retiring MCP subprocesses."""
     self._closing = True
+    self.stop_handshakes()
+    # Quiesce watches ONLY on executors holding connections owned by this ExternalTasks
+    # before unsharing/retiring them so shutdown never disturbs unrelated executors on
+    # the same event loop.
+    await _quiesce_holders(self)
     if unwatch := getattr(self, "_unwatch_fleets", None):
         unwatch()
     if unshare := getattr(self, "_unshare_direct", None):
         unshare()
-    if self._opening:
-        await asyncio.shield(asyncio.gather(*tuple(self._opening.values()), return_exceptions=True))
+    # Pooled handshakes cancelled by stop_handshakes() never finished MCP initialize
+    # and hold no accepted calls or Core writes; let their subprocesses finish unwinding
+    # concurrently with Core release while non-cancelled openers settle first.
+    stopped_handshakes = {
+        task for task in getattr(self, "_stopped_handshake_tasks", ()) if not task.done()
+    }
+    other_opening = tuple(task for task in self._opening.values() if task not in stopped_handshakes)
+    if other_opening:
+        await asyncio.shield(asyncio.gather(*other_opening, return_exceptions=True))
+    await _quiesce_holders(self)
     hosts = tuple(self.connections.values())
     rpcs = tuple(rpc for host in hosts for rpc in host.rpcs)
     if rpcs:
@@ -887,11 +956,49 @@ async def close_connections(self: ExternalTasks) -> None:
     drivers = [driver for host in hosts for driver in host.drivers.values()]
     for driver in drivers:
         driver.cancel()
-    await asyncio.gather(*drivers, return_exceptions=True)
+    if drivers:
+        await asyncio.gather(*drivers, return_exceptions=True)
+    # Pre-shutdown retire_connection(shutdown=False) tasks may still inspect Core
+    # snapshots via history.io, so let them settle before Core is released.
     if self._retiring:
         await asyncio.shield(asyncio.gather(*tuple(self._retiring)))
-    for host in tuple(self.connections.values()):
-        await retire_connection(self, host, shutdown=True)
+    handshake_tasks = tuple(stopped_handshakes)
+    live_hosts = tuple(self.connections.values())
+
+    async def _retire_subprocesses() -> None:
+        work: list[Awaitable[Any]] = []
+        if handshake_tasks:
+            work.append(asyncio.shield(asyncio.gather(*handshake_tasks, return_exceptions=True)))
+        for host in live_hosts:
+            work.append(retire_connection(self, host, shutdown=True))
+        if work:
+            await asyncio.gather(*work)
+        remaining = tuple(self.connections.values())
+        if remaining:
+            await asyncio.gather(
+                *(retire_connection(self, host, shutdown=True) for host in remaining)
+            )
+
+    self._subprocess_retirement_task = asyncio.create_task(
+        _retire_subprocesses(), name="clio-external-mcp-retire"
+    )
+
+
+async def finish_subprocess_retirement(self: ExternalTasks) -> None:
+    """Await completion of all external MCP subprocess retirements."""
+    task = getattr(self, "_subprocess_retirement_task", None)
+    self._subprocess_retirement_task = None
+    if task is not None:
+        await asyncio.shield(task)
+    stopped = getattr(self, "_stopped_handshake_tasks", None)
+    if stopped is not None:
+        stopped.clear()
+
+
+async def close_connections(self: ExternalTasks) -> None:
+    """Finish acceptance, then close observation without cancelling external server jobs."""
+    await quiesce_for_core_release(self)
+    await finish_subprocess_retirement(self)
 
 
 async def plain_call_started(self: ExternalTasks, handle: str, written_ahead: bool) -> None:

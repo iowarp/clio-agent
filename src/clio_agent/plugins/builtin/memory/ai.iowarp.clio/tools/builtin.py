@@ -1,6 +1,6 @@
 """Long-term memory tools, and recall of past sessions' transcripts."""
 
-from clio_agent.sdk import native_tool
+from clio import native_tool
 
 # Long-term memory: search, read and create are listed directly; rare edits stay deferred.
 memory_search = native_tool("memory_search", defer=False)

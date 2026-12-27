@@ -24,7 +24,7 @@ class ObsidianSync:
 
     def __init__(self, account: ObsidianAccount | None = None) -> None:
         self.account = account or ObsidianAccount(
-            paths.user_config_dir() / "storage-auth" / "obsidian",
+            paths.secret_store_dir() / "obsidian",
             paths.user_data_dir() / "knowledge-vaults",
         )
         self._processes: dict[str, subprocess.Popen[bytes]] = {}

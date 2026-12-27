@@ -32,11 +32,16 @@ validator would refuse it anyway with a hint about schemas, not media.
 from __future__ import annotations
 
 import copy
+import hashlib
+import os
+import re
+import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 from urllib.request import url2pathname
 
+from clio_agent import paths
 from clio_agent.file_urls import file_url_path
 from clio_agent.gact.a2ui_catalogs.media_sources import (
     external_url_notice,
@@ -51,12 +56,33 @@ from clio_agent.gact.a2ui_catalogs.validation import (
     media_url_field,
 )
 from clio_agent.gact.a2ui_producer._refusal import refusal
+from clio_agent.platform_paths import path_is_within
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
 
 #: The producer designation stamped on artifacts minted at this boundary.
 A2UI_EXPORT_DESIGNATION = "a2ui-export"
+
+_SAFE_SEGMENT_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+_SAFE_NAME_CHARS_RE = re.compile(r"[^A-Za-z0-9_-]+")
+_SAFE_SUFFIX_RE = re.compile(r"^\.[A-Za-z0-9]{1,16}$")
+_COPY_CHUNK_BYTES = 1024 * 1024
+
+
+def _safe_session_segment(session_id: str) -> str:
+    if _SAFE_SEGMENT_RE.fullmatch(session_id):
+        return session_id
+    return "session-" + hashlib.sha256(session_id.encode("utf-8")).hexdigest()[:24]
+
+
+def _safe_staged_filename(digest: str, publish_rel: str) -> str:
+    raw_name = Path(publish_rel).name
+    suffix = Path(raw_name).suffix
+    safe_suffix = suffix.lower() if _SAFE_SUFFIX_RE.fullmatch(suffix) else ""
+    raw_stem = Path(raw_name).stem if safe_suffix else raw_name
+    safe_stem = _SAFE_NAME_CHARS_RE.sub("_", raw_stem).strip("_")[:64] or "export"
+    return f"{digest[:16]}-{safe_stem}{safe_suffix}"
 
 
 def _path_candidate(value: str) -> str | None:
@@ -114,6 +140,7 @@ class _Exporter:
         self.exported: list[dict[str, Any]] = []
         self.external: list[dict[str, Any]] = []
         self._minted: dict[Path, dict[str, Any]] = {}
+        self._publish_rel: dict[Path, str] = {}
 
     def resolve(self, raw: str, path: str, *, where: str = "") -> Path | dict[str, Any]:
         """Return the contained existing file for ``path``, or a typed refusal.
@@ -122,16 +149,46 @@ class _Exporter:
         """
 
         from clio_agent.gact.artifacts.minting import _contained  # noqa: PLC0415
+        from clio_agent.runtime.session_scratch import (  # noqa: PLC0415
+            is_in_session_scratch,
+            resolve_session_publish_file,
+            session_publish_dir,
+        )
 
+        publish_root = session_publish_dir(self.session_id, create=False)
         if self.root is not None:
             candidate = Path(path).expanduser()
-            if not candidate.is_absolute():
-                candidate = self.root / candidate
-            if _contained(candidate, self.root):
-                resolved = candidate.resolve(strict=False)
+            ws_candidate = candidate if candidate.is_absolute() else self.root / candidate
+            if _contained(ws_candidate, self.root):
+                resolved = ws_candidate.resolve(strict=False)
                 if resolved.is_file():
                     return resolved
-            where_root = f"this session's workspace ({self.root})"
+            if candidate.is_absolute():
+                published = resolve_session_publish_file(self.session_id, candidate)
+                if published is not None and publish_root is not None:
+                    self._publish_rel[published] = published.relative_to(publish_root).as_posix()
+                    return published
+                if is_in_session_scratch(self.session_id, candidate):
+                    publish_hint = (
+                        f" or in this session's publishable view-output folder ({publish_root})"
+                        if publish_root is not None
+                        else ""
+                    )
+                    return refusal(
+                        "a2ui_url_unresolved",
+                        detail=(
+                            f"{where + ': ' if where else ''}"
+                            f"{raw!r} is inside this session's private scratch folder, which "
+                            "is never exported to viewers. Save generated files meant for a "
+                            f"view in this session's workspace ({self.root}){publish_hint}."
+                        ),
+                    )
+            where_root = (
+                f"this session's workspace ({self.root}) or its publishable view-output "
+                f"folder ({publish_root})"
+                if publish_root is not None
+                else f"this session's workspace ({self.root})"
+            )
         else:
             where_root = "this session's workspace (none is bound, so nothing can be exported)"
         return refusal(
@@ -141,11 +198,61 @@ class _Exporter:
                 f"{raw!r} is neither a URL the viewer can fetch nor an existing file "
                 f"inside {where_root}. A surface is rendered by a viewer that may run on "
                 "another machine, so it cannot read paths on this service's disk: a "
-                "file inside the workspace is exported as an artifact when referenced "
-                "by its path, and anything else needs an https: URL or an artifact:, "
-                "resource: or plugin-asset: reference."
+                "file inside the workspace (or the session's publishable output folder) "
+                "is exported as an artifact when referenced by its path, and anything "
+                "else needs an https: URL or an artifact:, resource: or plugin-asset: "
+                "reference."
             ),
         )
+
+    def _stage_publish_file(self, source: Path, publish_rel: str) -> Path:
+        """Copy an explicitly published session file into workspace-managed state.
+
+        Never leaves a private scratch path on the minted artifact, survives ephemeral
+        scratch deletion and server restarts, and remains servable through the standard
+        CAS / workspace-state artifact ladder without writing into the user's workspace.
+        """
+
+        from clio_agent.runtime.session_scratch import resolve_session_publish_file  # noqa: PLC0415
+
+        if self.root is None:
+            raise ValueError("session workspace root is unresolvable")
+        verified = resolve_session_publish_file(self.session_id, source)
+        if verified is None:
+            raise ValueError("source is no longer inside this session's publishable output folder")
+        state_root = paths.workspace_state_dir(self.root).resolve(strict=False)
+        export_dir = (state_root / "a2ui-exports" / _safe_session_segment(self.session_id)).resolve(
+            strict=False
+        )
+        if not path_is_within(export_dir, state_root):
+            raise ValueError("staged export directory escapes managed workspace state")
+        export_dir.mkdir(parents=True, exist_ok=True)
+        hasher = hashlib.sha256()
+        tmp_path: Path | None = None
+        try:
+            with (
+                verified.open("rb") as src,
+                tempfile.NamedTemporaryFile(
+                    dir=export_dir, prefix=".tmp-export-", delete=False
+                ) as tmp,
+            ):
+                tmp_path = Path(tmp.name)
+                while chunk := src.read(_COPY_CHUNK_BYTES):
+                    hasher.update(chunk)
+                    tmp.write(chunk)
+            digest = hasher.hexdigest()
+            target = (export_dir / _safe_staged_filename(digest, publish_rel)).resolve(strict=False)
+            if not path_is_within(target, state_root):
+                raise ValueError("staged export path escapes managed workspace state")
+            if target.is_file():
+                tmp_path.unlink(missing_ok=True)
+            else:
+                os.replace(tmp_path, target)
+            tmp_path = None
+            return target
+        finally:
+            if tmp_path is not None:
+                tmp_path.unlink(missing_ok=True)
 
     def mint(
         self, resolved: Path, *, raw: str, component_id: str, prop: str, live: bool = False
@@ -161,24 +268,40 @@ class _Exporter:
         from clio_agent.gact.artifacts.records import Mechanism  # noqa: PLC0415
         from clio_agent.gact.artifacts.storage import ingest_artifact_identity  # noqa: PLC0415
 
+        publish_rel = self._publish_rel.get(resolved)
         cached = self._minted.get(resolved)
         if cached is None:
             try:
-                ingested = ingest_artifact_identity(self.app, resolved, workspace_root=self.root)
+                if publish_rel is not None:
+                    staged = self._stage_publish_file(resolved, publish_rel)
+                    mint_path = staged
+                    logical_name = (
+                        f"a2ui-publish/{_safe_session_segment(self.session_id)}/{publish_rel}"
+                    )
+                    producer: dict[str, Any] = {
+                        "designation": A2UI_EXPORT_DESIGNATION,
+                        "session_id": self.session_id,
+                        "source": "session_publish",
+                    }
+                else:
+                    mint_path = resolved
+                    logical_name = artifact_name_for_path(resolved)
+                    producer = {
+                        "designation": A2UI_EXPORT_DESIGNATION,
+                        "session_id": self.session_id,
+                    }
+                ingested = ingest_artifact_identity(self.app, mint_path, workspace_root=self.root)
                 version = mint_artifact(
                     self.app,
                     self.session_id,
-                    name=artifact_name_for_path(resolved),
+                    name=logical_name,
                     workspace_id=self.workspace_id,
                     evidence=ingested.evidence,
-                    kind=kind_for_path(resolved),
+                    kind=kind_for_path(mint_path),
                     mechanism=Mechanism.HARNESS,
-                    producer={
-                        "designation": A2UI_EXPORT_DESIGNATION,
-                        "session_id": self.session_id,
-                    },
+                    producer=producer,
                     custody=ingested.custody,
-                    path=str(resolved),
+                    path=str(mint_path),
                     ingested=ingested,
                     not_ingested_size=ingested.not_ingested_size,
                 )
@@ -195,11 +318,12 @@ class _Exporter:
             cached = {
                 "artifact_id": version.artifact_id,
                 "uri": artifact_id_uri(version.artifact_id),
-                "name": artifact_name_for_path(resolved),
+                "name": logical_name,
                 "version": version.version,
             }
             self._minted[resolved] = cached
-        entry = {"component_id": component_id, "property": prop, "path": raw, **cached}
+        reported_path = f"publish/{publish_rel}" if publish_rel is not None else raw
+        entry = {"component_id": component_id, "property": prop, "path": reported_path, **cached}
         if live:
             from urllib.parse import quote  # noqa: PLC0415
 

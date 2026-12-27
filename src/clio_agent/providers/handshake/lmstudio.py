@@ -40,7 +40,16 @@ class LMStudioHandshake(ProviderHandshake):
 
     async def check_connectivity(self, client: Any, ctx: HandshakeContext) -> ConnectivityResult:
         """Reachable if either native endpoint answers; else the generic OpenAI fallback."""
-        _rows, schema = await lm_studio_dialect.fetch_rows(client, ctx.api_base)
+        try:
+            _rows, schema = await lm_studio_dialect.fetch_rows(client, ctx.api_base)
+        except Exception as exc:  # noqa: BLE001 - transport failure captured in the result
+            code, reason = unreachable_reason(ctx.provider_id, ctx.api_base, exc)
+            return ConnectivityResult(
+                connectivity=ConnectivityState.UNREACHABLE,
+                auth=AuthState.NOT_REQUIRED,
+                error=reason,
+                error_code=code,
+            )
         if schema:
             return ConnectivityResult(
                 connectivity=ConnectivityState.OK, auth=AuthState.NOT_REQUIRED

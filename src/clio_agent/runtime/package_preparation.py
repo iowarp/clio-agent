@@ -220,6 +220,20 @@ def preparing(
         try:
             yield tracker
         except BaseException as error:
+            if isinstance(error, (SystemExit, KeyboardInterrupt)):
+                try:
+                    _write(
+                        path,
+                        {
+                            "state": "interrupted",
+                            "reason": REASON_INTERRUPTED,
+                            "started_at": started,
+                            "finished_at": time.time(),
+                        },
+                    )
+                except OSError:
+                    pass
+                raise
             _write(
                 path,
                 {

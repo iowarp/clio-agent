@@ -47,6 +47,7 @@ __all__ = [
     "LocalServerEntry",
     "LocalServerStoreError",
     "add_server",
+    "catalog_servers",
     "get_server",
     "list_servers",
     "normalize_server_address",
@@ -194,19 +195,34 @@ def list_servers() -> list[LocalServerEntry]:
         return _entries(_read_document(user_config_path()))
 
 
+def catalog_servers() -> tuple[LocalServerEntry, ...]:
+    """Read one request's saved addresses and custom servers, falling back to presets."""
+    try:
+        return tuple(list_servers())
+    except (LocalServerStoreError, paths.HomeDirectoryUnavailable) as exc:
+        logger.warning("saved_servers_unreadable reason=%s -- catalog lists no saved servers", exc)
+        return ()
+
+
 def get_server(server_id: str) -> LocalServerEntry | None:
     """The saved server with ``server_id``, or ``None``."""
     return next((entry for entry in list_servers() if entry.id == server_id), None)
 
 
-def saved_address_for_preset(preset_id: str) -> str | None:
+def saved_address_for_preset(
+    preset_id: str, servers: tuple[LocalServerEntry, ...] | None = None
+) -> str | None:
     """The saved address of a catalog runtime (its own entry), or ``None``.
 
     Never raises: a malformed config file is reported by the routes that edit
     it, and discovery then simply uses the preset's own address.
     """
     try:
-        entry = get_server(preset_id)
+        entry = (
+            get_server(preset_id)
+            if servers is None
+            else next((item for item in servers if item.id == preset_id), None)
+        )
     except (LocalServerStoreError, paths.HomeDirectoryUnavailable) as exc:
         # No readable config (or no user config directory at all, e.g. a
         # service user with no home): there is no saved address to honour.
@@ -219,13 +235,15 @@ def saved_address_for_preset(preset_id: str) -> str | None:
     return entry.address if entry is not None and not entry.custom else None
 
 
-def with_saved_address(preset: PresetT) -> PresetT:
+def with_saved_address(
+    preset: PresetT, servers: tuple[LocalServerEntry, ...] | None = None
+) -> PresetT:
     """``preset`` at the address saved for it on Settings > Providers, if any.
 
     One helper for every reader (the provider list and discovery), so a
     runtime moved to another port or host is reported and probed THERE.
     """
-    saved = saved_address_for_preset(preset.id)
+    saved = saved_address_for_preset(preset.id, servers)
     return preset.model_copy(update={"api_base": saved}) if saved else preset
 
 

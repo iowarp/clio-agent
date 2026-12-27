@@ -258,6 +258,12 @@ def _read_sites(app: FastAPI) -> dict[str, Any]:
         "page": "compute",
         "server_ready": False,
         "sites": sites,
+        # Where relay's own command finds itself and its sites, for a client on this
+        # machine that adds one (``client.compute.add_site``).
+        "relay": {
+            "project": str(Path(record.root) / "server"),
+            "config_dir": str(sites_file().parent),
+        },
     }
 
 

@@ -49,6 +49,11 @@ _NOT_IN_CATALOG_RE = re.compile(r"A2UI component is not in catalog [^:]+: (\S+)$
 #: correct next step for a model reading this result, not a retry of the
 #: identical call.
 _DEFAULT_HINTS: dict[str, str] = {
+    "a2ui_viewer_unavailable": (
+        "Use inspect_a2ui_surface with the same surface or "
+        "artifact ID to check the definition, data bindings and available viewers. "
+        "Structural inspection cannot verify the rendered appearance."
+    ),
     "a2ui_capture_failed": (
         "read the failure detail. For an oversized whole report, capture its visible "
         "Frame/Row components separately using their inspected component_id values. "
@@ -146,9 +151,12 @@ _DEFAULT_HINTS: dict[str, str] = {
     ),
     "a2ui_url_unresolved": (
         "reference an existing file inside this session's workspace by its path "
-        "(download a web file there first with your shell or fetch tool) or an "
-        "artifact://<artifact-id> a tool result returned; an https: URL is shown "
-        "to viewers only as a link, never loaded"
+        "(download a web file there first with your shell or fetch tool), a file "
+        "written inside this session's publishable view-output folder "
+        "(CLIO_PUBLISH_DIR, when the workspace is read-only such as Plan mode), "
+        "or an artifact://<artifact-id> a tool result returned; private session "
+        "scratch files outside the publish folder are never exported, and an "
+        "https: URL is shown to viewers only as a link, never loaded"
     ),
     "a2ui_url_export_failed": (
         "the file could not be read to register it as an artifact; check that it "

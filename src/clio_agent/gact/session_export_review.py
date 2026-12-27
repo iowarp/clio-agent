@@ -1,50 +1,145 @@
-"""Small visual-capture input derived from the actual recorded transcript."""
+"""Visual review capture and reconciliation against the export's recorded transcript."""
 
 from __future__ import annotations
 
+import json
+import re
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
+from urllib.parse import parse_qs, quote, unquote
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
 
+    from clio_agent.gact.session_export_active import ActiveBranchScope
 
-def review_summary(app: FastAPI, transcript: dict[str, Any]) -> dict[str, Any]:
-    """Project saved A2UI parts using the production validator, without reading ARC again."""
+
+def _project(
+    app: FastAPI, sid: str, messages: list[dict[str, Any]], *, live: Sequence[Any] | None = None
+) -> tuple[dict[str, dict[str, Any]], list[dict[str, str]]]:
     from clio_agent.gact.a2ui import project_a2ui_parts
+    from clio_agent.gact.a2ui_actions.record import fold_action_records
     from clio_agent.gact.a2ui_catalogs.activation import session_catalog_resolver
     from clio_agent.gact.types import Part
 
-    def summary(row: dict[str, Any]) -> dict[str, Any]:
-        parts = [
-            Part.model_validate(
-                {**part, "metadata": {"message_id": message["id"], **(part.get("metadata") or {})}}
-            )
-            for message in row["messages"]
-            for part in message["parts"]
-            if part["type"] == "a2ui"
-        ]
+    parts = [
+        Part.model_validate(
+            {**part, "metadata": {"message_id": message["id"], **(part.get("metadata") or {})}}
+        )
+        for message in messages
+        for part in message["parts"]
+        if part["type"] == "a2ui" or (live is not None and part["type"] == "a2ui_action")
+    ]
+    if live is not None:
+        parts.extend(live)
+
+    def ordered(kind: str) -> list[Any]:
         stamped: list[tuple[str, int, Any]] = []
         carried = ""
         seen: set[str] = set()
         for part in parts:
-            if part.id in seen:
+            if part.type != kind or (part.id and part.id in seen):
                 continue
             seen.add(part.id)
             carried = str((part.metadata or {}).get("recorded_at") or carried)
             stamped.append((carried, len(stamped), part))
-        ordered = [part for _, _, part in sorted(stamped, key=lambda item: (item[0], item[1]))]
-        surfaces, degradations = (
-            project_a2ui_parts(
-                ordered,
-                row["session"]["id"],
-                catalogs=session_catalog_resolver(app, row["session"]["id"]),
-            )
-            if ordered
-            else ({}, [])
-        )
+        return [part for _, _, part in sorted(stamped, key=lambda item: (item[0], item[1]))]
+
+    batches = ordered("a2ui")
+    surfaces, degradations = (
+        project_a2ui_parts(batches, sid, catalogs=session_catalog_resolver(app, sid))
+        if batches
+        else ({}, [])
+    )
+    if live is not None:
+        degradations.extend(fold_action_records(ordered("a2ui_action"), sid, surfaces))
+    return {record.id: record.to_wire() for record in surfaces.values()}, degradations
+
+
+def active_visuals(
+    app: FastAPI, scope: ActiveBranchScope, messages: list[dict[str, Any]]
+) -> tuple[list[dict[str, Any]], ActiveBranchScope]:
+    """Replay the export ledger, not the capture's pre-rollback merged component tree."""
+    if not scope.has_discarded_history:
+        return messages, scope
+    from clio_agent.gact.routes.session_a2ui_preservation import PRESERVATION_MARKER
+
+    sid = scope.session_id
+    live = [
+        part
+        for part in (getattr(app.state, "live_assistant_parts", None) or {}).get(sid, ())
+        if part.type in ("a2ui", "a2ui_action")
+    ]
+    # A carrier alone proves nothing. Only a recorded owner can invalidate a batch.
+    discarded: set[str] = set()
+    actions: list[dict[str, Any]] = []
+    for message in messages:
+        carried = (message.get("metadata") or {}).get("synthetic") == PRESERVATION_MARKER
+        for part in message["parts"]:
+            if part["type"] not in {"a2ui", "a2ui_action"}:
+                continue
+            if carried and part["id"] in scope.discarded_visual_parts:
+                discarded.add(part["id"])
+            if part["type"] == "a2ui_action":
+                actions.append(part)
+            elif scope.discarded_visual_owner(part.get("metadata") or {}):
+                discarded.add(part["id"])
+    for candidate in live:
+        if candidate.type == "a2ui_action":
+            actions.append(candidate.to_wire())
+        elif scope.discarded_visual_owner(candidate.metadata):
+            discarded.add(candidate.id)
+
+    # Delivery can add a message id to an already recorded click. Do not expose
+    # its earlier received snapshot (same envelope) as a new pending action.
+    dropped_actions: set[str] = set()
+    for part in actions:
+        record = part.get("a2ui_action_record") or {}
+        owner = record.get("correlation")
+        if part["id"] in discarded or (
+            isinstance(owner, Mapping)
+            and (scope.discarded_visual_owner(owner) or str(owner.get("part_id")) in discarded)
+        ):
+            discarded.add(part["id"])
+            if record.get("id"):
+                dropped_actions.add(str(record["id"]))
+    discarded.update(
+        part["id"]
+        for part in actions
+        if str((part.get("a2ui_action_record") or {}).get("id")) in dropped_actions
+    )
+    retained = []
+    for message in messages:
+        parts = [
+            part
+            for part in message["parts"]
+            if part["type"] not in {"a2ui", "a2ui_action"} or part.get("id") not in discarded
+        ]
+        if len(parts) == len(message["parts"]):
+            retained.append(message)
+        elif parts:
+            retained.append({**message, "parts": parts})
+    surfaces, issues = _project(
+        app, sid, retained, live=[part for part in live if part.id not in discarded]
+    )
+    load_issue = getattr(getattr(app.state, "a2ui_store", None), "load_degradation", None)
+    return retained, replace(
+        scope,
+        export_surfaces=surfaces,
+        export_visual_issues=(load_issue, *issues) if load_issue else tuple(issues),
+        ambiguous_issues=(*scope.ambiguous_issues, *issues),
+    )
+
+
+def review_summary(app: FastAPI, transcript: dict[str, Any]) -> dict[str, Any]:
+    """Project saved A2UI parts using the production validator, without reading ARC again."""
+
+    def summary(row: dict[str, Any]) -> dict[str, Any]:
+        surfaces, degradations = _project(app, row["session"]["id"], row["messages"])
         return {
             "session": row["session"],
-            "surfaces": [surface.to_wire() for surface in surfaces.values()],
+            "surfaces": list(surfaces.values()),
             "degradations": degradations,
             "messages": [
                 {
@@ -60,3 +155,391 @@ def review_summary(app: FastAPI, transcript: dict[str, Any]) -> dict[str, Any]:
         }
 
     return {**summary(transcript), "children": [summary(row) for row in transcript["children"]]}
+
+
+def retained_science_log_response(
+    app: FastAPI | None,
+    sid: str,
+    source_sid: str,
+    source: Any,
+    scopes: Mapping[str, ActiveBranchScope],
+) -> dict[str, Any]:
+    """Replace an orphaned Science log alias with a verified read or an offline coverage gap."""
+    from clio_agent.errors import ClioError
+
+    message = "The shared Science log could not be verified for this branch."
+    if app is not None:
+        try:
+            view = _retained_science_log(app, sid, source_sid, source, scopes)
+        except (ClioError, KeyError, OSError, ValueError):
+            message = "The Science log could not be read for this branch during export."
+        else:
+            if view is not None:
+                return {"json": view}
+    return {"error": {"code": "archive_content_unavailable", "status": 404, "message": message}}
+
+
+def _retained_science_log(
+    app: FastAPI,
+    sid: str,
+    source_sid: str,
+    source: Any,
+    scopes: Mapping[str, ActiveBranchScope],
+) -> dict[str, Any] | None:
+    """Rebuild a lost Web alias from the retained writer, never from the excluded payload."""
+    from clio_agent.gact.routes.science_log import science_log_view
+    from clio_agent.gact.science_log.lineage import parse_reference
+    from clio_agent.gact.science_log.store import science_log
+
+    if not isinstance(source, Mapping) or "same_as" in source or "error" in source:
+        return None
+    captured = source.get("json")
+    if not isinstance(captured, Mapping) or captured.get("in_study") is not True:
+        return None
+    study = captured.get("study")
+    branches = captured.get("branches")
+    if (
+        not isinstance(study, str)
+        or not study
+        or captured.get("session_id") != source_sid
+        or not isinstance(branches, list)
+        or not any(isinstance(row, Mapping) and row.get("session_id") == sid for row in branches)
+        or app.state.sessions.get(sid) is None
+    ):
+        return None
+
+    # A reader can inherit a study without writing to it. Web aliases the
+    # *other* branches, which must be writers. Status and link entries are
+    # folded across writers, so filtering their finished rows is not safe.
+    log = science_log(app)
+    if log.study_of(sid) != study or log.study_of(source_sid) != study:
+        return None
+    if not any(
+        entry.get("study") == study and entry.get("branch") == sid
+        for entry in log.session_entries(sid)
+    ):
+        return None
+    writers = set(log.study_sessions(study))
+    if sid not in writers or any(
+        owner not in scopes or scopes[owner].has_discarded_history for owner in writers
+    ):
+        return None
+    view = science_log_view(app, sid)
+    if (
+        view.get("study") != study
+        or view.get("root_session_id") != captured.get("root_session_id")
+        or {row["session_id"] for row in view["branches"]} != writers
+        or not any(row["id"] == study and row["type"] == "question" for row in view["entries"])
+        or view["builds_on"]
+        or view["report"].get("error")
+    ):
+        return None
+    # Retained authors may still cite delegated calls or another study.
+    for row in view["entries"]:
+        owner = row["branch"]
+        if owner not in writers or row.get("status_branch", owner) not in writers:
+            return None
+        if any(link["relation"] == "builds_on" for link in row["links"]):
+            return None
+        # A bare from_calls reference may have resolved in a delegate, not
+        # the author. The recorded lineage names the actual holder.
+        fields = row["fields"]
+        lineage = fields.get("lineage", [])
+        if fields.get("from_calls") and not lineage:
+            return None
+        calls = [(item["session"], item["call_id"]) for item in lineage]
+        calls.extend(parse_reference(run["call"], owner) for run in row.get("runs", ()))
+        for caller, call_id in calls:
+            scope = scopes.get(caller)
+            if (
+                scope is None
+                or scope.has_discarded_history
+                or call_id not in scope.retained_call_ids
+            ):
+                return None
+    return view
+
+
+def _references(value: Any) -> set[str]:
+    """The whole-value reference forms captured by session-export-snapshot.ts."""
+    found: set[str] = set()
+    pending = [value]
+    while pending:
+        item = pending.pop()
+        if isinstance(item, Mapping):
+            pending.extend(item.values())
+        elif isinstance(item, list):
+            pending.extend(item)
+        elif isinstance(item, str) and item.startswith(
+            ("artifact:", "artifact_", "resource:", "res_", "study://")
+        ):
+            found.add(item)
+    return found
+
+
+@dataclass(frozen=True)
+class SharedVisualReads:
+    """Recorded reads used by both a discarded and a retained view."""
+
+    artifact_ids: frozenset[str] = frozenset()
+    paths: frozenset[str] = frozenset()
+
+
+def reconcile_review_snapshot(
+    snapshot: dict[str, Any],
+    transcript: dict[str, Any],
+    scopes: Mapping[str, ActiveBranchScope],
+    excluded_sessions: frozenset[str],
+) -> tuple[dict[str, Any], SharedVisualReads]:
+    """Reconcile captured views and message links with the retained export family."""
+    if not excluded_sessions and not any(
+        scope.export_surfaces is not None for scope in scopes.values()
+    ):
+        return snapshot, SharedVisualReads()
+    from clio_agent.gact.routes.interaction_surface_projection import interaction_surface_issues
+
+    candidates: set[tuple[str, str]] = set()
+    kept: set[tuple[str, str]] = set()
+
+    def reconcile(sid: str, rows: list[Any]) -> list[Any]:
+        if sid in excluded_sessions:
+            candidates.update((sid, uri) for uri in _references(rows))
+            return []
+        scope = scopes.get(sid)
+        current = scope.export_surfaces if scope else None
+        result = []
+        for row in rows:
+            if not isinstance(row, Mapping) or current is None or scope is None:
+                result.append(row)
+                continue
+            # Creation IDs stay fixed through updates; even an unchanged creation
+            # can carry a merged tree or action from an entirely different turn.
+            active = current.get(str(row.get("id") or ""))
+            if active is not None and (
+                not row.get("part_id") or row["part_id"] == active.get("part_id")
+            ):
+                result.append(active)
+            elif not (
+                row.get("part_id")
+                or scope.discarded_visual_owner(row)
+                or (
+                    row.get("message_id")
+                    and str(row["message_id"]) not in scope.retained_message_ids
+                )
+                or (row.get("run_id") and str(row["run_id"]) not in scope.retained_turn_ids)
+            ):
+                result.append(row)
+                continue
+            candidates.update((sid, uri) for uri in _references(row))
+        kept.update((sid, uri) for uri in _references(result))
+        return result
+
+    updated = dict(snapshot)
+    diagnostics: dict[str, list[dict[str, str]]] = {}
+    sessions = snapshot.get("sessions")
+    if isinstance(sessions, Mapping):
+        updated["sessions"] = {
+            sid: reconcile(sid, rows) if isinstance(rows, list) else rows
+            for sid, rows in sessions.items()
+        }
+    responses = snapshot.get("responses")
+    if isinstance(responses, Mapping):
+        cleaned = dict(responses)
+        for key, entry in responses.items():
+            if not isinstance(entry, Mapping):
+                continue
+            path, _, query = key.removeprefix("GET ").partition("?")
+            match = re.fullmatch(r"/v1/sessions/([^/]+)/a2ui/surfaces", path)
+            payload = entry.get("json")
+            if match and isinstance(payload, Mapping):
+                sid = unquote(match[1])
+                refreshed = dict(payload)
+                if isinstance(payload.get("surfaces"), list):
+                    refreshed["surfaces"] = reconcile(sid, payload["surfaces"])
+                scope = scopes.get(sid)
+                if scope and scope.export_surfaces is not None:
+                    # A current store notice may include a local path. Never add
+                    # it to a capture that did not already contain that notice.
+                    captured = payload.get("degradations")
+                    diagnostics[sid] = [
+                        issue
+                        for issue in scope.export_visual_issues
+                        if "part_id" in issue or (isinstance(captured, list) and issue in captured)
+                    ]
+                    refreshed["degradations"] = diagnostics[sid]
+                cleaned[key] = {**entry, "json": refreshed}
+            elif match := re.fullmatch(r"/v1/sessions/([^/]+)/interactions", path):
+                scope = scopes.get(unquote(match[1]))
+                if not scope or scope.export_surfaces is None or not isinstance(payload, Mapping):
+                    continue
+                warnings = payload.get("degradations")
+                if not isinstance(warnings, list) or payload.get("include_children"):
+                    continue
+                other = [
+                    item
+                    for item in warnings
+                    if not (
+                        isinstance(item, Mapping)
+                        and "code" in item
+                        and "part_id" in item
+                        and item.get("owner_session_id", scope.session_id) == scope.session_id
+                    )
+                ]
+                current = interaction_surface_issues(
+                    issue for issue in scope.export_visual_issues if "part_id" in issue
+                )
+                cleaned[key] = {**entry, "json": {**payload, "degradations": other + current}}
+            elif dashboard := re.fullmatch(r"/v1/sessions/([^/]+)/dashboards/[^/]+", path):
+                sid = unquote(dashboard[1])
+                refs = candidates if sid in excluded_sessions else kept
+                refs.update((sid, uri) for uri in _references(payload))
+            elif resolution := re.fullmatch(r"/v1/sessions/([^/]+)/references/resolve", path):
+                # Web resolves the union of views, dashboards and message links,
+                # even for an empty surface list. Only consider this lookup stale
+                # after subtracting all retained uses below.
+                sid = unquote(resolution[1])
+                scope = scopes.get(sid)
+                if sid in excluded_sessions or (
+                    scope is not None
+                    and scope.export_surfaces is not None
+                    and isinstance(sessions, Mapping)
+                    and isinstance(sessions.get(sid), list)
+                    and key.startswith("GET ")
+                    and query.startswith("uri=")
+                    and "&" not in query
+                ):
+                    candidates.update((sid, uri) for uri in parse_qs(query).get("uri", ()))
+        updated["responses"] = cleaned
+    # Web stores both a concatenated fallback notice and individual serialized
+    # failures at this exact path. Neither is a reliable source of part ownership.
+    failures = snapshot.get("failures")
+    remaining = []
+    for failure in failures if isinstance(failures, list) else []:
+        path = str(failure.get("path") or "") if isinstance(failure, Mapping) else ""
+        match = re.fullmatch(r"/v1/sessions/([^/]+)/a2ui/surfaces", path)
+        scope = scopes.get(unquote(match[1])) if match else None
+        if scope is None or scope.export_surfaces is None:
+            remaining.append(failure)
+        elif scope.session_id not in diagnostics:
+            diagnostics[scope.session_id] = [
+                issue for issue in scope.export_visual_issues if "part_id" in issue
+            ]
+    if diagnostics:
+        for sid, issues in diagnostics.items():
+            path = f"/v1/sessions/{quote(sid, safe='')}/a2ui/surfaces"
+            remaining.extend({"path": path, "message": json.dumps(issue)} for issue in issues)
+        updated["failures"] = remaining
+    if candidates - kept:
+        for row in [transcript, *transcript.get("children", [])]:
+            sid = row["session"]["id"]
+            for message in row["messages"]:
+                # Match the export-review wire, not arbitrary tool or producer
+                # metadata that happens to mention the same immutable ID.
+                for part in message["parts"]:
+                    if part["type"] == "image" and part.get("url"):
+                        kept.add((sid, part["url"]))
+                    elif part["type"] == "text":
+                        links = re.findall(r"""artifact://[^\s)<>"']+""", part.get("text") or "")
+                        kept.update((sid, uri) for uri in links)
+        if stale := candidates - kept:
+            return updated, _prune_visual_references(updated, stale, kept)
+    return updated, SharedVisualReads()
+
+
+def _prune_visual_references(
+    snapshot: dict[str, Any], removed: set[tuple[str, str]], kept: set[tuple[str, str]]
+) -> SharedVisualReads:
+    """Prune recorded edges only. Never read a path or resolve today's alias."""
+    from clio_agent.gact.artifacts.references import ARTIFACT_ID_PATTERN
+
+    responses = snapshot.get("responses")
+    responses = responses if isinstance(responses, Mapping) else {}
+    stale_keys: set[str] = set()
+    stale_tables: set[str] = set()
+    live_tables: set[str] = set()
+    stale_paths: set[str] = set()
+    live_paths: set[str] = set()
+    for refs, tables in ((removed, stale_tables), (kept, live_tables)):
+        for _, uri in refs:
+            aid = uri.removeprefix("artifact:").removeprefix("//")
+            if ARTIFACT_ID_PATTERN.fullmatch(aid):
+                tables.add(aid)
+            elif uri.startswith("study://"):
+                tables.add(uri)
+    for key, entry in responses.items():
+        if not isinstance(entry, Mapping):
+            continue
+        match = re.fullmatch(r"(?:GET )?/v1/sessions/([^/]+)/references/resolve\?(.+)", key)
+        if not match:
+            continue
+        uri = parse_qs(match[2]).get("uri", [""])[0]
+        ref = (unquote(match[1]), uri)
+        stale = ref in removed
+        if stale:
+            stale_keys.add(key)
+        else:
+            kept.add(ref)
+        payload = entry.get("json")
+        if not isinstance(payload, Mapping):
+            continue
+        if aid := payload.get("artifact_id"):
+            (stale_tables if stale else live_tables).add(str(aid))
+        paths = stale_paths if stale else live_paths
+        stream = payload.get("stream")
+        if isinstance(stream, Mapping) and stream.get("content_path"):
+            paths.add(str(stream["content_path"]))
+        if payload.get("fetch_path"):
+            paths.add(str(payload["fetch_path"]))
+
+    for tables, paths in ((stale_tables, stale_paths), (live_tables, live_paths)):
+        paths.update(f"/v1/artifacts/{aid}/bytes" for aid in tables if aid.startswith("artifact_"))
+        for path in tuple(paths):
+            entry = responses.get(f"GET {path}")
+            error = entry.get("error") if isinstance(entry, Mapping) else None
+            details = error.get("details") if isinstance(error, Mapping) else None
+            if (
+                isinstance(error, Mapping)
+                and error.get("code") == "custody_not_cas"
+                and isinstance(details, Mapping)
+                and str(details.get("fetch_via")).startswith("/v1/")
+            ):
+                paths.add(str(details["fetch_via"]))
+    shared = SharedVisualReads(
+        artifact_ids=frozenset(
+            aid for aid in stale_tables & live_tables if aid.startswith("artifact_")
+        ),
+        paths=frozenset(stale_paths & live_paths),
+    )
+    stale_tables -= live_tables
+    stale_paths -= live_paths
+    for key in responses:
+        path = key.removeprefix("GET ")
+        if path in stale_paths:
+            stale_keys.add(key)
+        elif match := re.fullmatch(r"POST /v1/artifacts/([^/]+)/table-query .+", key):
+            if unquote(match[1]) in stale_tables:
+                stale_keys.add(key)
+        elif match := re.fullmatch(r"POST /v1/studies/([^/]+)/table-query (.+)", key):
+            try:
+                body = json.loads(match[2])
+            except ValueError as exc:
+                raise ValueError("Invalid captured study query") from exc
+            if (
+                isinstance(body, Mapping)
+                and f"study://{unquote(match[1])}/{body.get('source')}" in stale_tables
+            ):
+                stale_keys.add(key)
+    if stale_keys:
+        snapshot["responses"] = {k: v for k, v in responses.items() if k not in stale_keys}
+    captured_tables = snapshot.get("tables")
+    if isinstance(captured_tables, Mapping):
+        snapshot["tables"] = {k: v for k, v in captured_tables.items() if k not in stale_tables}
+    failures = snapshot.get("failures")
+    if isinstance(failures, list):
+        stale_uris = {uri for _, uri in removed} - {uri for _, uri in kept}
+        snapshot["failures"] = [
+            row
+            for row in failures
+            if not isinstance(row, Mapping) or str(row.get("path")) not in stale_uris
+        ]
+    return shared

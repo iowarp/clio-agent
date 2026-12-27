@@ -15,7 +15,11 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from clio_agent.vault.paths_internal import Platform, default_user_config_dir
+from clio_agent.vault.paths_internal import (
+    Platform,
+    default_user_config_dir,
+    home_vault_override,
+)
 from clio_agent.vault.store.windows_acl import write_private_text
 
 __all__ = [
@@ -28,6 +32,7 @@ __all__ = [
 
 DEFAULT_SERVICE = "ai.iowarp.clio"
 HOME_SCOPE_FILE = "home_scope.json"
+_HOME_OVERRIDES = ("CLIO_AGENT_HOME", "CLIO_USER_DIR", "CLIO_AGENT_CONFIG_DIR")
 
 
 @dataclass(frozen=True)
@@ -65,14 +70,26 @@ def resolve_home_scope(
     env: Mapping[str, str] | None = None,
     platform: str | None = None,
 ) -> HomeScope:
-    """Compute the deterministic ``HomeScope`` for the current or given config dir."""
+    """Compute the deterministic ``HomeScope`` for the current or given config dir.
+
+    A vault shared from another home (``CLIO_HOME_VAULT_DIR``) keeps the scope of the home
+    it belongs to, so its secrets are found under the service name they were saved with.
+    """
     source = os.environ if env is None else env
+    plat_arg = _platform_arg(platform)
+    shared = home_vault_override(source, platform=plat_arg)
+    if shared is not None and (
+        config_dir is None
+        or _canonical_path_key(config_dir, platform=platform)
+        == _canonical_path_key(shared.expanduser().resolve().parent, platform=platform)
+    ):
+        config_dir = shared.expanduser().resolve().parent
+        source = {name: value for name, value in source.items() if name not in _HOME_OVERRIDES}
     has_override = bool(
         source.get("CLIO_AGENT_HOME", "").strip()
         or source.get("CLIO_USER_DIR", "").strip()
         or source.get("CLIO_AGENT_CONFIG_DIR", "").strip()
     )
-    plat_arg = _platform_arg(platform)
 
     if config_dir is None:
         resolved_config = default_user_config_dir(env=source, platform=plat_arg)

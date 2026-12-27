@@ -21,7 +21,13 @@ from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, Optional
 
-from clio_agent.gact.workspace_roots import WorkspaceRootConflict, canonical_root, same_root
+from clio_agent.gact.workspace_roots import (
+    GRANTED_ROOTS_CONFIG_KEY,
+    WorkspaceRootConflict,
+    additional_roots,
+    canonical_root,
+    same_root,
+)
 from clio_agent.gact.workspace_scope import resolve_workspace_storage_root
 
 _WORKSPACE_ID_PREFIX = "ws_"
@@ -252,6 +258,7 @@ class WorkspaceStore:
             data = json.loads(self._path.read_text(encoding="utf-8-sig"))
         except Exception:  # noqa: BLE001 - unreadable workspaces store ignored
             return
+        repaired = False
         for row in data.get("workspaces", []):
             try:
                 if isinstance(row, dict):
@@ -260,20 +267,37 @@ class WorkspaceStore:
                 self._workspaces[ws.id] = ws
             except Exception:  # noqa: BLE001 - malformed workspace row skipped
                 continue
+            # Repair before boot replays grants. The config is shared with the raw
+            # JSON row, so unrelated rows and fields survive this migration verbatim.
+            if not isinstance(ws.config, dict) or not isinstance(ws.root_path, str):
+                continue
+            roots = ws.config.get(GRANTED_ROOTS_CONFIG_KEY)
+            if isinstance(roots, list) and all(isinstance(path, str) for path in roots):
+                distinct = additional_roots(ws.root_path, roots)
+                if roots != distinct:
+                    ws.config[GRANTED_ROOTS_CONFIG_KEY] = distinct
+                    repaired = True
+        if repaired:
+            self._write_data(data)
 
     def _flush(self) -> None:
+        if self._path is None:
+            return
+        # Persist the RECORD, never ``to_wire()``: the wire projection overwrites
+        # ``display_name`` with the derived label, which reloads as a deliberately
+        # configured one and freezes every later rename.
+        rows = [asdict(w) for w in self._workspaces.values()]
+        self._write_data({"workspaces": rows})
+
+    def _write_data(self, data: dict[str, Any]) -> None:
         if self._path is None:
             return
         import json
 
         self._path.parent.mkdir(parents=True, exist_ok=True)
-        # Persist the RECORD, never ``to_wire()``: the wire projection overwrites
-        # ``display_name`` with the derived label, which reloads as a deliberately
-        # configured one and freezes every later rename.
-        rows = [asdict(w) for w in self._workspaces.values()]
         tmp = self._path.with_suffix(self._path.suffix + ".tmp")
         tmp.write_text(
-            json.dumps({"workspaces": rows}, indent=2),
+            json.dumps(data, indent=2),
             encoding="utf-8",
         )
         tmp.replace(self._path)
@@ -447,6 +471,9 @@ class WorkspaceStore:
             if display_name is not None:
                 ws.display_name = display_name
             if root_path is not None:
+                roots = ws.config.get(GRANTED_ROOTS_CONFIG_KEY)
+                if roots:
+                    ws.config[GRANTED_ROOTS_CONFIG_KEY] = additional_roots(root_path, roots)
                 ws.root_path = root_path
             if storage_root is not None:
                 if storage_root:

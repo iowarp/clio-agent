@@ -49,6 +49,6 @@ def fragment(plugin_id: str, name: str, section: str, body: str, when: str = "")
 
 
 def tools_module(*names: str) -> str:
-    lines = ["from clio_agent.sdk import native_tool"]
+    lines = ["from clio import native_tool"]
     lines += [f"{n} = native_tool({n!r})" for n in names]
     return "\n".join(lines) + "\n"

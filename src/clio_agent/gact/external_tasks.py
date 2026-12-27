@@ -142,6 +142,8 @@ class ExternalConnection:
     #: Finished calls whose records may still be landing (retire_connection waits for them).
     settling: list[SubmissionContext] = field(default_factory=list)
     holders: int = 0  # executors using it for their namespace (shared_direct_connections)
+    # Per-hold callbacks invoked before shutdown retires this connection (exact ownership).
+    shutdown_callbacks: dict[object, Callable[[], Awaitable[None]]] = field(default_factory=dict)
     broken: bool = False  # its transport failed under a call: never leased again
     #: How often its stdio server was started again after its process exited (server_exit).
     relaunches: int = 0
@@ -154,6 +156,10 @@ class ExternalTasks:
         self.app, self.history, self.recovery = app, app.state.task_history, app.state.task_recovery
         self.connections: dict[tuple[str, str, str], ExternalConnection] = {}
         self._opening: dict[tuple[str, str, str], asyncio.Task[ExternalConnection]] = {}
+        self._handshakes: set[tuple[str, str, str]] = set()
+        self._handshakes_stopped = False
+        self._stopped_handshake_tasks: set[asyncio.Task[Any]] = set()
+        self._subprocess_retirement_task: asyncio.Task[None] | None = None
         self._pool_locks: dict[tuple[str, str, str], asyncio.Lock] = {}
         self._pool_opening: dict[tuple[str, str, str], tuple[asyncio.Task[Any], Any]] = {}
         self._retiring: set[asyncio.Task[None]] = set()
@@ -268,6 +274,7 @@ class ExternalTasks:
                     submission.tool_version,
                     submission.output_schema,
                     submission.argument_digest,
+                    tab_opening=str(submission.attribution.get("tab_opening", "")),
                 )
                 assert host.client is not None
                 existing = AcceptedNativeCall(
@@ -555,6 +562,7 @@ class ExternalTasks:
             submission.output_schema,
             submission.argument_digest,
             caller=tree_root(self.app, sid),
+            tab_opening=str(submission.attribution.get("tab_opening", "")),
         )
 
         heard = [asyncio.get_running_loop().time()]  # sent, or last progress (stall watch)
@@ -1033,8 +1041,32 @@ class ExternalTasks:
 
         return await cancel(self, handle, caller=caller)
 
-    async def close(self) -> None:
-        """Retire observation without claiming surviving external jobs were cancelled."""
+    def stop_handshakes(self) -> None:
+        """Signal pending pooled launches only, never registered hosts or their RPCs."""
+        if self._handshakes_stopped:
+            return
+        self._handshakes_stopped = True
+        for key in tuple(self._handshakes):
+            logger.info("external_mcp_open_cancelled server=%s reason=server_shutdown", key[0])
+            task = self._opening.get(key)
+            if task is not None:
+                self._stopped_handshake_tasks.add(task)
+                task.cancel()
+
+    async def close(self, *, defer_subprocess_retirement: bool = False) -> None:
+        """Retire observation without claiming surviving external jobs were cancelled.
+
+        When ``defer_subprocess_retirement`` is ``True``, every Core-visible outcome,
+        RPC, driver, and pre-shutdown retirement settles before returning so Core can
+        be released concurrently while MCP subprocesses finish tearing down; the caller
+        must then await :meth:`wait_subprocess_retirement` before process exit.
+        """
         await self.outcomes.recorded()  # replies already returned; their records land
-        await external_task_connections.close_connections(self)
+        await external_task_connections.quiesce_for_core_release(self)
         await self.outcomes.recorded()  # calls that answered while closing
+        if not defer_subprocess_retirement:
+            await self.wait_subprocess_retirement()
+
+    async def wait_subprocess_retirement(self) -> None:
+        """Join MCP subprocess teardown started during :meth:`close`."""
+        await external_task_connections.finish_subprocess_retirement(self)

@@ -37,7 +37,7 @@
 #   CLIO_PREFIX        install root           (default: <agent data>\app)
 #   CLIO_BIN_DIR       launcher location      (default: ...\WindowsApps)
 #   CLIO_INSTALLER_REF pin launcher scripts   (default: the installed release's tag)
-#   CLIO_KIT_PACKAGE   local candidate wheel/base spec (default: released 2.14.0)
+#   CLIO_KIT_PACKAGE   candidate launcher wheel or package spec (default: release pin)
 #   CLIO_GIT_PROTOCOL  https | ssh            (default: https; source mode only)
 #   CLIO_INSTALL_PROGRESS human | json        (default: human; -Desktop only)
 #   CLIO_LONG_PATHS    ask | enable | skip    (default: ask; see -EnableLongPaths)
@@ -2096,12 +2096,9 @@ $KitJob = $null
 $WebJob = $null
 $WebJobUnpacks = $false
 if (-not $ClioKitPackage) {
-    $ClioKitSpec = 'clio-kit==2.15.0'
-} elseif ($ClioKitPackage.Contains('==')) {
-    $ClioKitParts = $ClioKitPackage.Split('==', 2)
-    $ClioKitSpec = "$($ClioKitParts[0])[science]==$($ClioKitParts[1])"
+    $ClioKitSpec = 'clio-kit==2.15.1'
 } else {
-    $ClioKitSpec = "$ClioKitPackage[science]"
+    $ClioKitSpec = $ClioKitPackage
 }
 # A CLIO with its own prefix, home, data or user folder keeps clio-kit in uv tool
 # folders inside its prefix, so it never replaces the user's own clio-kit; the launcher
@@ -2673,7 +2670,7 @@ if ($KitJob -or $KitKept -or (Have uv)) {
     if (-not $ClioKitPackage) {
         Say "Provisioning released clio-kit launcher ($ClioKitSpec)"
     } else {
-        Say "Provisioning candidate shared clio-kit science runtime ($ClioKitSpec)"
+        Say "Provisioning candidate clio-kit launcher ($ClioKitSpec)"
     }
     if ($KitToolDirs.Count) { Say "clio-kit goes in this installation's own tool folder: $($KitToolDirs.UV_TOOL_DIR)" }
     if (-not $KitJob -and -not $KitKept) {
@@ -2828,11 +2825,19 @@ Write-Host ""
 Write-Host "Installed to:   $Prefix"
 Write-Host "Launcher:       $Launcher"
 Write-Host "clio-agent:     $clioSrc"
-Write-Host "Frontend:       Web (release installs); Desktop is available with -Desktop"
+if ($OptSource) {
+    Write-Host "Frontend:       none (source install)"
+} else {
+    Write-Host "Frontend:       Web (release installs); Desktop is available with -Desktop"
+}
 Write-Host ""
 Write-Host "Next steps:"
 Write-Host "  1. Make sure $BinDir is on your PATH (it usually is on Win 10/11)."
-Write-Host "  2. Run:   clio (Web), or clio start (headless service)"
+if ($OptSource) {
+    Write-Host "  2. Run:   clio start (headless service); for clio web set CLIO_WEB_DIR to a built web dist"
+} else {
+    Write-Host "  2. Run:   clio (Web), or clio start (headless service)"
+}
 Write-Host "  3. Manage the server: clio status | clio restart | clio logs"
 Write-Host "  4. Tab-completion:    clio completion powershell >> `$PROFILE"
 Write-Host "  5. Uninstall:         clio uninstall   (add -Purge to drop config)"

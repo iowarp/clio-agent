@@ -404,7 +404,11 @@ def execute_script(
     if kernel.replaced:  # the scope's earlier kernel, and its variables, are gone
         outcome["new_kernel"], kernel.replaced = kernel.replaced, ""
     if kernel.read_only:  # plan mode: a write elsewhere is refused by the fence
+        from clio_agent.runtime.session_scratch import session_publish_dir  # noqa: PLC0415
+
         outcome["write_roots"] = [str(root) for root in kernel.write_roots]
+        if publish := session_publish_dir(session, create=False):
+            outcome["publish_dir"] = str(publish)
     trace.event(
         "CODE",
         "run_code status=%s calls=%d failed=%d ms=%d",
@@ -602,7 +606,12 @@ def model_text(outcome: Mapping[str, Any]) -> str:
     parts.append(f"({status}; {count}.)")
     if "write_roots" in outcome:
         roots = " and ".join(f"`{root}`" for root in outcome["write_roots"]) or "nowhere"
-        parts.append(f"(Plan mode: this script may write only in {roots}.)")
+        publish_note = (
+            f" Write files meant for views (`create_a2ui_surface`) in `{outcome['publish_dir']}`."
+            if outcome.get("publish_dir")
+            else ""
+        )
+        parts.append(f"(Plan mode: this script may write only in {roots}.{publish_note})")
     if attached := outcome.get("attached_media"):
         shown = len(attached)
         what = "1 image/PDF" if shown == 1 else f"{shown} images/PDFs"

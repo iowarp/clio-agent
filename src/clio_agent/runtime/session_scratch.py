@@ -44,6 +44,10 @@ REMOVED_REASON = "session_scratch_removed"
 REMOVE_FAILED_REASON = "session_scratch_remove_failed"
 #: Typed reason: a session's scratch folder could not be created.
 CREATE_FAILED_REASON = "session_scratch_create_failed"
+#: Typed reason: a session's publishable view-output folder could not be created.
+PUBLISH_CREATE_FAILED_REASON = "session_scratch_publish_create_failed"
+#: Explicit per-session subdirectory for generated files meant for viewer export.
+PUBLISH_SUBDIR = "publish"
 #: Typed reason: a session id is not a single safe path segment; no folder is named.
 UNSAFE_ID_REASON = "session_scratch_unsafe_session_id"
 #: Typed reason: the machine name sanitized to nothing; the stand-in segment is used.
@@ -178,6 +182,121 @@ def active_scratch_dir(*, create: bool = False) -> Path | None:
     return session_scratch_dir(sid, create=create) if sid else None
 
 
+def _is_link(path: Path) -> bool:
+    """True when ``path`` itself is a symlink or Windows junction."""
+
+    try:
+        if path.is_symlink():
+            return True
+        is_junction = getattr(path, "is_junction", None)
+        return bool(is_junction()) if callable(is_junction) else False
+    except OSError:
+        return True
+
+
+def _has_link_below(root: Path, candidate: Path) -> bool:
+    """True when ``candidate`` or any parent strictly below ``root`` is a link."""
+
+    resolved_root = root.resolve(strict=False)
+    cur = candidate
+    while True:
+        try:
+            if cur.resolve(strict=False) == resolved_root:
+                return False
+        except OSError:
+            return True
+        if _is_link(cur):
+            return True
+        parent = cur.parent
+        if parent == cur:
+            return False
+        cur = parent
+
+
+def session_publish_dir(session_id: str | None, *, create: bool = True) -> Path | None:
+    """Explicit per-session folder for generated files meant to be exported to viewers.
+
+    Sits inside the session's own scratch folder (already writable under a read-only Plan
+    fence without expanding write roots), while remaining strictly separate from private
+    scratch files and service handoffs in the scratch root.
+    """
+
+    scratch = session_scratch_dir(session_id, create=create)
+    if scratch is None:
+        return None
+    folder = scratch / PUBLISH_SUBDIR
+    if not create:
+        return folder.resolve(strict=False)
+    if _is_link(folder):
+        trace.event(
+            "SCRATCH",
+            "%s session=%s path=%s link=true",
+            PUBLISH_CREATE_FAILED_REASON,
+            session_id,
+            folder,
+        )
+        return None
+    try:
+        _make_folder(folder, fenced=True)
+        if _host_os() != "windows":
+            folder.chmod(_FOLDER_MODE)
+    except OSError as exc:
+        logger.warning(
+            "session publish folder not created reason=%s session=%s path=%s error=%r",
+            PUBLISH_CREATE_FAILED_REASON,
+            session_id,
+            folder,
+            exc,
+        )
+        trace.event(
+            "SCRATCH", "%s session=%s path=%s", PUBLISH_CREATE_FAILED_REASON, session_id, folder
+        )
+        return None
+    return folder.resolve()
+
+
+def resolve_session_publish_file(session_id: str | None, candidate: Path) -> Path | None:
+    """Resolve an existing regular file strictly inside ``session_id``'s publish folder.
+
+    Returns ``None`` for private scratch files outside ``publish/``, other sessions'
+    folders, missing files, directories, symlinks/junctions inside ``publish/``, or any
+    path escape.
+    """
+
+    from clio_agent.platform_paths import path_is_within  # noqa: PLC0415
+
+    publish_root = session_publish_dir(session_id, create=False)
+    if publish_root is None or not publish_root.is_dir() or _is_link(publish_root):
+        return None
+    expanded = candidate.expanduser()
+    if _is_link(expanded):
+        return None
+    try:
+        resolved = expanded.resolve(strict=True)
+    except OSError:
+        return None
+    if resolved == publish_root or not path_is_within(resolved, publish_root):
+        return None
+    if _has_link_below(publish_root, expanded):
+        return None
+    return resolved if resolved.is_file() else None
+
+
+def is_in_session_scratch(session_id: str | None, candidate: Path) -> bool:
+    """True when ``candidate`` resolves inside ``session_id``'s scratch folder."""
+
+    from clio_agent.platform_paths import path_is_within  # noqa: PLC0415
+
+    scratch = session_scratch_dir(session_id, create=False)
+    if scratch is None:
+        return False
+    try:
+        resolved = candidate.expanduser().resolve(strict=False)
+    except OSError:
+        return False
+    return path_is_within(resolved, scratch)
+
+
 SOCKET_LIMIT = "socket"
 PATH_LIMIT = "path"
 SHEBANG_LIMIT = "shebang"
@@ -209,11 +328,14 @@ SHORT_UV_CACHE_FAILED_REASON = "session_scratch_short_uv_cache_failed"
 #: Typed reason: the short folder for clio-core's IPC sockets could not be made.
 SHORT_CORE_IPC_FAILED_REASON = "session_scratch_short_core_ipc_failed"
 
-#: Where a short root may sit, tried in order: ``/tmp`` (POSIX only), the system temp, and
-#: ``%LOCALAPPDATA%`` (Windows only, for when the system temp is itself deep).
+#: Where a short root may sit, tried in order: ``/tmp`` (POSIX only), the system temp,
+#: ``%LOCALAPPDATA%`` (Windows only, for when the system temp is itself deep), and
+#: ``<drive>:\.clio-s`` on the target's Windows drive when same-drive temp/local bases are
+#: still too deep.
 POSIX_TMP = "tmp"
 SYSTEM_TEMP = "system-temp"
 LOCAL_APP_DATA = "local-app-data"
+SAME_DRIVE_ROOT = "same-drive-root"
 
 
 @dataclass(frozen=True)
@@ -229,6 +351,8 @@ class ShortRootRole:
     bases: tuple[str, ...] = (SYSTEM_TEMP,)
     #: Used by fenced children: a root in the system temp only while the fence grants it.
     fenced: bool = True
+    #: Child folder returned beneath a :data:`STAND_IN` root, counted toward the budget.
+    stand_in_child: str = ""
 
 
 #: ``TMPDIR``/``TEMP``/``TMP``: a ``mkdtemp`` folder and a socket name need about 44 bytes
@@ -255,15 +379,17 @@ UV_CACHE_ROLE = ShortRootRole(
 #: ``CLIO_MEMFD_DIR``: clio-core's per-user folder holds its IPC sockets, the longest
 #: ``clio_zmq_<port + 3>.ipc`` (18 bytes for any port); 20 adds the separator and the NUL.
 #: clio-core refuses a link there (``SystemInfo::CheckMemfdDir`` lstats it), so it gets a
-#: real folder. The daemon and its clients are not fenced. Its default sits under the
-#: system temp on Windows, so ``%LOCALAPPDATA%`` follows when that temp is itself deep.
+#: real folder with an ``m`` child (keeping ``owner.txt`` in the parent). The daemon and its
+#: clients are not fenced. Its default sits under the system temp on Windows, so
+#: ``%LOCALAPPDATA%`` and ``<drive>:\.clio-s`` follow when same-drive temp folders are deep.
 CORE_IPC_ROLE = ShortRootRole(
     "core-ipc",
     ((SOCKET_LIMIT, 20),),
     STAND_IN,
     SHORT_CORE_IPC_FAILED_REASON,
-    (POSIX_TMP, SYSTEM_TEMP, LOCAL_APP_DATA),
+    (POSIX_TMP, SYSTEM_TEMP, LOCAL_APP_DATA, SAME_DRIVE_ROOT),
     fenced=False,
+    stand_in_child="m",
 )
 
 
@@ -298,6 +424,16 @@ def short_root_budget(role: ShortRootRole) -> int:
     return min(limits[name] - room for name, room in role.limits if name in limits)
 
 
+def _path_bytes(path: Path | str) -> int:
+    """Encoded UTF-8 byte length (matches OS ``sun_path`` and path-byte limits)."""
+
+    return len(str(path).encode("utf-8"))
+
+
+def _effective_short_path(short: Path, role: ShortRootRole) -> Path:
+    return short / role.stand_in_child if role.stand_in_child else short
+
+
 def _windows_drive(path: Path) -> str:
     """Return normalized Windows drive like ``'D:'`` (stripping verbatim ``\\\\?\\``), or ``''``."""
 
@@ -308,6 +444,13 @@ def _windows_drive(path: Path) -> str:
         if drive.startswith(prefix):
             drive = drive[len(prefix) :]
     return drive if len(drive) == 2 and drive[1] == ":" else ""
+
+
+def _windows_drive_short_base(target: Path | None) -> Path | None:
+    if _host_os() != "windows" or target is None:
+        return None
+    drive = _windows_drive(target)
+    return Path(f"{drive}\\") / ".clio-s" if drive else None
 
 
 def _same_drive_base(base: Path, target: Path | None) -> Path:
@@ -335,19 +478,32 @@ def _base_dir(kind: str, target: Path | None = None) -> Path | None:
         if same_drive != base:
             return same_drive
         return base if local else None
+    if kind == SAME_DRIVE_ROOT:
+        return _windows_drive_short_base(target)
     return _same_drive_base(Path(tempfile.gettempdir()), target)
 
 
-def _short_path(target: Path, role: ShortRootRole) -> Path:
+def short_root_digest(target: str, size: int) -> str:
+    """Return the path identity used by short-root writers and both startup sweeps."""
     import hashlib  # noqa: PLC0415
 
-    digest = hashlib.sha256(os.path.normcase(str(target)).encode("utf-8")).hexdigest()[:16]
+    return hashlib.sha256(os.path.normcase(target).encode("utf-8")).hexdigest()[:size]
+
+
+def _short_path(target: Path, role: ShortRootRole) -> Path:
+    digest = short_root_digest(str(target), 16)
     owner = os.getuid() if hasattr(os, "getuid") else "w"
     bases = [base for kind in role.bases if (base := _base_dir(kind, target)) is not None]
     fallback = _same_drive_base(Path(tempfile.gettempdir()), target)
     shorts = [base / f"clio-{owner}-{digest}" for base in bases or [fallback]]
     budget = short_root_budget(role)
-    return next((short for short in shorts if len(str(short)) <= budget), shorts[0])
+    fitting = (
+        short for short in shorts if _path_bytes(_effective_short_path(short, role)) <= budget
+    )
+    return next(
+        fitting,
+        min(shorts, key=lambda short: _path_bytes(_effective_short_path(short, role))),
+    )
 
 
 def _same_path(left: str, right: Path) -> bool:
@@ -369,13 +525,18 @@ def _windows_drive_short_bases() -> list[Path]:
 
     if _host_os() != "windows":
         return []
-    candidates = (
+    candidates: list[Path] = [
         paths.user_cache_dir(),
         paths.user_config_dir(),
         paths.user_data_dir(),
         paths.user_state_dir(),
+        paths.host_state_dir(),
         scratch_root(),
-    )
+        Path(tempfile.gettempdir()),
+    ]
+    runtime_override = os.environ.get("CLIO_RUNTIME_STATE_DIR", "").strip()
+    if runtime_override:
+        candidates.append(Path(runtime_override).expanduser())
     seen: set[str] = set()
     bases: list[Path] = []
     for candidate in candidates:
@@ -535,13 +696,17 @@ def short_root(target: Path, role: ShortRootRole) -> Path:
     """
 
     target = _role_target(target, role)
-    if len(str(target)) <= short_root_budget(role):
+    budget = short_root_budget(role)
+    if _path_bytes(target) <= budget:
         return target
     in_system_temp = role.mechanism == STAND_IN or _host_os() == "windows"
     if role.fenced and in_system_temp and not allow_system_temp():
         return target
     short = _short_path(target, role)
-    if len(str(short)) >= len(str(target)):
+    effective = _effective_short_path(short, role)
+    if _path_bytes(effective) >= _path_bytes(target):
+        return target
+    if role.stand_in_child and _path_bytes(effective) > budget:
         return target
     if _owns_short_root(short, target, role):
         _inherit_parent_grants(short, role)
@@ -594,7 +759,7 @@ def socket_safe_temp(environment: dict[str, str]) -> dict[str, str]:
     changed: dict[str, str] = {}
     for key in ("TMPDIR", "TEMP", "TMP"):
         current = environment.get(key, "")
-        if len(current) <= short_root_budget(SOCKET_ROLE) or not Path(current).is_dir():
+        if _path_bytes(current) <= short_root_budget(SOCKET_ROLE) or not Path(current).is_dir():
             continue
         short = str(socket_safe_dir(Path(current)))
         if short != current:
@@ -606,11 +771,14 @@ def short_root_path(folder: Path, role: ShortRootRole) -> Path:
     """Path :func:`short_root` would choose for ``folder``, without creating it."""
 
     budget = short_root_budget(role)
-    if len(str(folder)) <= budget:
+    if _path_bytes(folder) <= budget:
         return folder
     target = _role_target(folder, role)
     short = _short_path(target, role)
-    return short if len(str(short)) < len(str(folder)) else folder
+    effective = _effective_short_path(short, role)
+    if role.stand_in_child and _path_bytes(effective) > budget:
+        return folder
+    return short if _path_bytes(effective) < _path_bytes(folder) else folder
 
 
 def short_uv_cache(cache: Path) -> Path:
@@ -626,14 +794,29 @@ def short_core_ipc_dir(folder: Path) -> Path | None:
     too deep and no short folder could be made; that is logged, and ``folder`` stays.
     ``folder`` is judged as written: a socket's ``sun_path`` is the name clio-core binds, so
     a short name through a link (macOS ``/tmp``) fits and a running daemon keeps it.
+
+    clio-core clears unrecognized files inside ``CLIO_MEMFD_DIR``, so the returned folder is
+    an ``m`` child of the stand-in while ``owner.txt`` stays in the stand-in parent for
+    ownership reuse and :mod:`clio_agent.runtime.short_root_sweep`.
     """
 
     budget = short_root_budget(CORE_IPC_ROLE)
-    if len(str(folder)) <= budget:
+    if _path_bytes(folder) <= budget:
         return None
+    target = _role_target(folder, CORE_IPC_ROLE)
     short = short_root(folder, CORE_IPC_ROLE)
-    if len(str(short)) <= budget:
-        return short
+    if short != target:
+        ipc = _effective_short_path(short, CORE_IPC_ROLE)
+        if _path_bytes(ipc) <= budget:
+            try:
+                _make_folder(ipc, fenced=CORE_IPC_ROLE.fenced)
+                info = ipc.lstat()
+                if stat.S_ISDIR(info.st_mode) and not ipc.is_junction() and _mine(info):
+                    return ipc
+            except OSError as exc:
+                trace.event(
+                    "SCRATCH", "%s path=%s error=%r", SHORT_CORE_IPC_FAILED_REASON, ipc, exc
+                )
     logger.warning(
         "clio-core IPC folder too deep reason=%s path=%s budget=%d",
         SHORT_CORE_IPC_FAILED_REASON,
@@ -707,7 +890,52 @@ def sweep(last_activity: Callable[[str], float | None], *, now: float | None = N
     return removed
 
 
-def _orphaned(short: Path) -> bool:
+def short_root_owner_check() -> Callable[[str, str], bool]:
+    """Match an ownership record to its name and, for isolated launches, to this home."""
+    from clio_agent.arc import home_runtime  # noqa: PLC0415
+    from clio_agent.platform_paths import path_is_within  # noqa: PLC0415
+
+    pinned = home_runtime.pinned_state_dir()
+    default = home_runtime.desktop_managed() or (
+        paths.allow_legacy_host_state()
+        and not paths.has_explicit_root("data")
+        and not paths.has_explicit_root("cache")
+        and not paths.has_explicit_root("config")
+    )
+    roots: set[Path] = set()
+    if pinned is not None or not default:
+        roots = {
+            paths.user_config_dir(),
+            paths.user_data_dir(),
+            paths.user_state_dir(),
+            paths.user_cache_dir(),
+            scratch_root(),
+        }
+        if pinned is not None:
+            roots.add(pinned)
+    resolved = {root.resolve() for root in roots}
+    roots.update(resolved)
+
+    def matches(owner: str, digest: str) -> bool:
+        if not owner or short_root_digest(owner, len(digest)) != digest:
+            return False
+        if not roots:
+            return True
+        target = Path(owner)
+        # Reject foreign names before probing their targets, then exclude junction escapes.
+        if ".." in target.parts or not any(path_is_within(target, root) for root in roots):
+            return False
+        try:
+            real = target.resolve()
+        except (OSError, RuntimeError, ValueError) as exc:
+            trace.event("SCRATCH", "short_root_owner_unresolved path=%s error=%r", target, exc)
+            return False
+        return any(path_is_within(real, root) for root in resolved)
+
+    return matches
+
+
+def _orphaned(short: Path, matches: Callable[[str, str], bool]) -> bool:
     """Whether ``short`` is this user's short root and the folder it serves is gone.
 
     A link serves its target. A stand-in's target may not exist yet (a cache is named before
@@ -718,17 +946,18 @@ def _orphaned(short: Path) -> bool:
         info = short.lstat()
         if not _mine(info):
             return False
+        digest = short.name.rsplit("-", 1)[1]
         if stat.S_ISLNK(info.st_mode) or short.is_junction():
             target = os.readlink(short)
             for prefix in ("\\\\?\\", "\\??\\"):
                 target = target.removeprefix(prefix)
-            return not os.path.lexists(target)
+            return matches(target.rstrip("\\/"), digest) and not os.path.lexists(target)
         if not stat.S_ISDIR(info.st_mode):
             return False
         owner = (short / _OWNER_FILE).read_text(encoding="utf-8").strip()
     except OSError:
         return False
-    return bool(owner) and not Path(owner).parent.exists()
+    return matches(owner, digest) and not Path(owner).parent.exists()
 
 
 def sweep_short_roots() -> list[Path]:
@@ -741,6 +970,7 @@ def sweep_short_roots() -> list[Path]:
 
     owner = os.getuid() if hasattr(os, "getuid") else "w"
     name = re.compile(rf"clio-{re.escape(str(owner))}-[0-9a-f]{{16}}")
+    matches = short_root_owner_check()
     bases = set(short_root_bases())
     removed: list[Path] = []
     for base in sorted(bases):
@@ -749,7 +979,7 @@ def sweep_short_roots() -> list[Path]:
         except OSError:
             continue
         for short in entries:
-            if not name.fullmatch(short.name) or not _orphaned(short):
+            if not name.fullmatch(short.name) or not _orphaned(short, matches):
                 continue
             try:
                 if short.is_junction():
@@ -787,6 +1017,8 @@ __all__ = [
     "short_root",
     "short_root_bases",
     "short_root_budget",
+    "short_root_digest",
+    "short_root_owner_check",
     "short_uv_cache",
     "socket_safe_dir",
     "socket_safe_temp",

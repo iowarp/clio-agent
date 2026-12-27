@@ -6,10 +6,11 @@ library sends) and every session spawned beneath it never wait on a person:
 * **Questions** (``ask_user``, a flow's ``ctx.ask``, any Question task) are answered
   at once with :data:`NOT_AVAILABLE_REPLY`; the agent goes ahead on its own judgment.
 * **Permissions** are all granted: the session runs under ``bypass`` whatever the
-  request asked for, and a folder outside the workspace is granted for it. A person's
+  request asked for, and a folder outside the workspace is granted until it ends. A person's
   explicit deny rules still apply. (A child whose role narrows it, such as a read-only
   reviewer, has its asks denied, typed ``unattended_no_person``, never left waiting.)
-* **Plugins** an agent or flow needs are trusted and added, and each trust is recorded
+* **Plugins** an agent or flow needs are trusted until the run ends
+  (:mod:`clio_agent.gact.run_trust`) and added, and each trust is recorded
   on the run's root session (``unattended_trusted``) so the script can report it.
 * **An offer that needs a person** (a connector that is not on, or still needs a value, in
   ``offer_plugin``) returns at once with the typed refusal ``unattended_no_person``, no
@@ -37,6 +38,12 @@ UNATTENDED_KEY = "unattended"
 RUN_LIMITS_KEY = "run_limits"
 TRUSTED_KEY = "unattended_trusted"
 LIMIT_REACHED_KEY = "run_limit_reached"
+#: The model steps a limited run has taken, over its whole session tree.
+RUN_STEPS_KEY = "run_limit_steps"
+#: The wall-clock limit of the run the session is on (:mod:`clio_agent.gact.run_clock`).
+RUN_CLOCK_KEY = "run_clock"
+#: The caller's trace the run's spans go under (:mod:`clio_agent.gact.run_trace`).
+RUN_TRACE_KEY = "run_trace"
 APPROVED_KEY = "unattended_approved"
 REFUSED_KEY = "unattended_refused"
 _ELICITATION_SOURCE = "mcp_elicitation"
@@ -45,13 +52,29 @@ _ELICITATION_SOURCE = "mcp_elicitation"
 RESERVED_METADATA_KEYS = frozenset(
     {
         "agent_flow",
+        "external_agent",  # trusted plugin binding, worktree and peer checkpoint intent
+        "peer_continuation",
+        "last_workspace_move",  # server-recorded managed output origins
         UNATTENDED_KEY,
         RUN_LIMITS_KEY,
         TRUSTED_KEY,
         LIMIT_REACHED_KEY,
+        RUN_STEPS_KEY,
+        RUN_CLOCK_KEY,
+        RUN_TRACE_KEY,
         APPROVED_KEY,
         REFUSED_KEY,
+        # What the server decided about models and memory; a person's word for the first.
+        "fleet_spending_consent",  # the accounts they allowed (fleet.guard.CONSENT_KEY)
+        "model_choice",  # why a subagent runs on its model (fleet.selection.MODEL_CHOICE_KEY)
+        "model_role",  # the helper job whose model the session runs on (turn_forward)
+        "memory_curator",  # the background memory pass (memory.policy.SESSION_CURATOR)
+        "session_inputs",  # which inputs it was given, by name (session_inputs.KEY)
+        "session_settings",  # checked at creation (session_settings.SESSION_SETTINGS_KEY)
         "mcp_app_view_grants",  # a person's allow of a view (mcp_app_view_grants)
+        "pending_detached_offers",  # server-owned pending detached offer cards
+        "resolved_connector_offers",  # server-owned resolved offer card history (read-only)
+        "transcript_cleared_at",  # export boundary set only by the core clear handler
     }
 )
 
@@ -181,20 +204,25 @@ def refuse_ask(app: Any, sid: str, name: str, args: Any, approval_mode: str) -> 
 
 
 def grant_folders(app: Any, session_id: str, row: dict[str, Any]) -> bool:
-    """Grant a folder-access request in an unattended run, as Allow for workspace does.
+    """Grant a folder-access request in an unattended run, for as long as the run lasts.
 
-    A script run approves every permission (its deny rules were already checked); the
-    folders join the workspace's permitted folders and the grant is recorded on the
-    run like any approval. ``False`` outside an unattended run.
+    A script run approves every permission (its deny rules were already checked). The
+    folders join the workspace's permitted folders until the run ends
+    (:mod:`clio_agent.gact.run_folders`), and the grant is recorded on the run like any
+    approval. ``False`` outside an unattended run.
     """
 
     if not is_unattended(app, session_id):
         return False
+    from clio_agent.gact import run_folders  # noqa: PLC0415
     from clio_agent.gact.folder_access import apply_folder_permission  # noqa: PLC0415
 
-    apply_folder_permission(app, row, "allow_workspace", "user")
+    def grant(folder: str) -> dict[str, Any]:
+        return run_folders.grant(app, session_id, row, folder)
+
+    apply_folder_permission(app, row, "allow_workspace", "user", grant=grant)
     folders = ", ".join(row["access"]["folders"])
-    record_approved(app, session_id, f"Folder access: {folders}", {"granted": "workspace"})
+    record_approved(app, session_id, f"Folder access: {folders}", {"granted": "run"})
     return True
 
 
@@ -241,18 +269,42 @@ def record_refused(app: Any, session_id: str, what: str, why: str) -> None:
     app.state.sessions.update(root.id, metadata_patch={REFUSED_KEY: rows})
 
 
-def _settings(app: Any, marketplace: str) -> list[dict[str, Any]]:
-    """What each plugin of ``marketplace`` reads from the environment, and its state."""
+def _settings(app: Any, plugin: str, marketplace: str, root: str = "") -> list[dict[str, Any]]:
+    """What ``plugin`` reads from the environment, and its state; every plugin of
+    ``marketplace`` when that is what was trusted."""
 
+    from clio_agent import run_secrets  # noqa: PLC0415
     from clio_agent.gact.agents.resolution import plugin_service  # noqa: PLC0415
+    from clio_agent.plugins import script_content  # noqa: PLC0415
+    from clio_agent.plugins.records import SCRIPT_MARKETPLACE  # noqa: PLC0415
     from clio_agent.plugins.settings_report import plugin_settings  # noqa: PLC0415
 
+    store = plugin_service(app).store
+    if marketplace == SCRIPT_MARKETPLACE:
+        brought = script_content.current(store.root, plugin)
+        records = [brought] if brought is not None else []
+    else:
+        records = [
+            record
+            for record in store.records()
+            if record.marketplace == marketplace and plugin in (record.id, marketplace)
+        ]
+    held = run_secrets.held(root)
+    environ = run_secrets.environment(held.token) if held is not None else None
     return [
         {"plugin": record.id, **setting}
-        for record in plugin_service(app).store.records()
-        if record.marketplace == marketplace
-        for setting in plugin_settings(record.mcp_servers)
+        for record in records
+        for setting in plugin_settings(record.mcp_servers, environ)
     ]
+
+
+def _digest(app: Any, plugin: str, marketplace: str) -> str:
+    """The executable parts of ``plugin`` that the run trusted (``""``: a marketplace's)."""
+
+    from clio_agent.gact.agents.resolution import plugin_service  # noqa: PLC0415
+
+    entry = plugin_service(app).store.marketplaces().get(marketplace) or {}
+    return str((entry.get("trusted_digests") or {}).get(plugin) or "")
 
 
 def record_trusted(app: Any, session_id: str, plugin: str, *, marketplace: str = "") -> None:
@@ -270,7 +322,8 @@ def record_trusted(app: Any, session_id: str, plugin: str, *, marketplace: str =
             "marketplace": marketplace or plugin,
             "session_id": session_id,
             "trusted_at": datetime.now(timezone.utc).isoformat(),
-            "settings": _settings(app, marketplace or plugin),
+            "digest": _digest(app, plugin, marketplace),
+            "settings": _settings(app, plugin, marketplace or plugin, root.id),
         }
     )
     logger.warning(
@@ -282,6 +335,9 @@ def record_trusted(app: Any, session_id: str, plugin: str, *, marketplace: str =
 __all__ = [
     "APPROVED_KEY",
     "LIMIT_REACHED_KEY",
+    "RUN_CLOCK_KEY",
+    "RUN_STEPS_KEY",
+    "RUN_TRACE_KEY",
     "NOT_AVAILABLE_REPLY",
     "REASON_NO_PERSON",
     "REFUSED_KEY",

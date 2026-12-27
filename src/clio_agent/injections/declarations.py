@@ -17,8 +17,10 @@ injection::
 The body is a sandboxed Jinja template (:mod:`clio_agent.injections.template`). Keys may
 carry the ``x_`` prefix the Reminders tab writes (``x_kind``, ``x_active``,
 ``x_variables``, ``x_param_<name>``, ``x_required``, ``x_trigger``). ``x_required``
-counts only for core's injections. A core injection's event is its own name unless it
-says otherwise: the code that fires it is the event.
+counts only for core's injections. Core's fire only for a session whose agent carries
+``core``: an injection belongs to its plugin, so an agent without ``core`` gets none of
+core's. A core injection's event is its own name unless it says otherwise: the code that
+fires it is the event.
 """
 
 from __future__ import annotations

@@ -28,8 +28,9 @@ LEVEL_ORDER: tuple[str, ...] = ("off", "minimal", "low", "medium", "high", "xhig
 THINKING_LEVELS: frozenset[str] = frozenset(LEVEL_ORDER)
 
 #: Canonical token budget ladder for a model whose ``ThinkingSpec`` reports
-#: ``budget_tokens`` with no model-specific ``budget_range`` of its own. An
-#: explicit ``thinking_budget`` override always wins over this default.
+#: ``budget_tokens`` with no per-level ``budget_by_level`` of its own (kept
+#: inside the model's ``budget_range`` when it reports one). An explicit
+#: ``thinking_budget`` override always wins over this default.
 LEVEL_BUDGET: dict[str, int] = {"low": 2048, "medium": 8192, "high": 24576}
 
 

@@ -15,6 +15,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from clio.agent import AgentSpec, PluginSelection
+from clio.versions import PluginRef
 from clio_agent.injections.check import injection_diagnostics
 from clio_agent.plugins.commands import BUILTIN_ROOT, command_diagnostics
 from clio_agent.plugins.kernel_bindings import diagnostics as kernel_binding_diagnostics
@@ -23,8 +25,6 @@ from clio_agent.plugins.marketplace import read_marketplace
 from clio_agent.plugins.records import Diagnostic, PluginRecord
 from clio_agent.plugins.resolve import ResolutionError, resolve_agent
 from clio_agent.plugins.service import PluginService
-from clio_agent.sdk.agent import AgentSpec, PluginSelection
-from clio_agent.sdk.versions import PluginRef
 
 
 @dataclass

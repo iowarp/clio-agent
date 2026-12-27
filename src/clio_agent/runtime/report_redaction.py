@@ -61,6 +61,7 @@ SENSITIVE_NAMES = (
     "authorization",
     "cookie",
     "x_api_key",
+    "xi_api_key",
     "credential",
     "credentials",
 )
@@ -80,7 +81,7 @@ _PRIVATE_KEY = re.compile(
 )
 # ``Authorization: Bearer x`` as a header line, or the same pair in a JSON / repr mapping.
 _HEADER_NAMES = (
-    r"authorization|proxy-authorization|cookie|set-cookie|x-api-key|api-key|"
+    r"authorization|proxy-authorization|cookie|set-cookie|x-api-key|xi-api-key|api-key|"
     r"x-goog-api-key|x-auth-token|anthropic-api-key|openai-api-key"
 )
 _HEADER_LINE = re.compile(rf"(?im)\b((?:{_HEADER_NAMES}))(\s*:\s*)(?![\"'])([^\r\n]+)")
@@ -258,6 +259,7 @@ def stored_secrets(config_dir: Path) -> set[str]:
     """Secrets saved in CLIO's token vault, legacy JSON stores, Obsidian, and ``config.yaml``."""
 
     found: set[str] = set()
+    secret_dirs = [config_dir / "storage-auth"]
 
     # 1. Active token Vault (OS keyring, encrypted vault, or owner-only file) — including
     # every OAuth bundle, S3/SFTP key, provider key, MCP secret, and Hub/OTel token.
@@ -271,6 +273,8 @@ def stored_secrets(config_dir: Path) -> set[str]:
             active_config_dir = None
 
         if active_config_dir is not None and config_dir.resolve() == active_config_dir:
+            # ``CLIO_HOME_VAULT_DIR`` may put this home's secret store in another home.
+            secret_dirs = list(dict.fromkeys([*secret_dirs, paths.secret_store_dir()]))
             found.update(get_vault().secret_strings())
         else:
             for candidate_dir in (config_dir / "vault", config_dir / "storage-auth"):
@@ -285,7 +289,7 @@ def stored_secrets(config_dir: Path) -> set[str]:
 
     # 2. Legacy plaintext JSON vaults (including the previously-missed credentials.json).
     # The secret store (``storage-auth``), and the config root where older releases kept them.
-    for folder in (config_dir / "storage-auth", config_dir):
+    for folder in (*secret_dirs, config_dir):
         for name in _LEGACY_SECRET_FILES:
             try:
                 data = json.loads((folder / name).read_text(encoding="utf-8"))
@@ -294,7 +298,11 @@ def stored_secrets(config_dir: Path) -> set[str]:
             found.update(_walk_secret_values(data))
 
     # 3. Managed Obsidian Headless CLI token file (kept outside SecretStore by ob CLI).
-    for obs_token_path in _obsidian_token_paths(config_dir):
+    for obs_token_path in dict.fromkeys(
+        secret_dir / "obsidian" / folder / "auth_token"
+        for secret_dir in secret_dirs
+        for folder in ("config/obsidian-headless", "home/.obsidian-headless")
+    ):
         try:
             obs_text = obs_token_path.read_text(encoding="utf-8").strip()
         except OSError:

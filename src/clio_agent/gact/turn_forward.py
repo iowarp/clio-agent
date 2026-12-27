@@ -44,6 +44,7 @@ from clio_agent.gact.runtime.globals import (
     _tool_session_context,
 )
 from clio_agent.gact.turn_reasoning import apply_turn_reasoning, record_turn_reasoning
+from clio_agent.gact.turn_sampling import apply_turn_sampling
 from clio_agent.gact.turn_watchdog import await_turn_work, cancel_requested
 
 if TYPE_CHECKING:
@@ -93,6 +94,8 @@ async def _run_turn_setup_off_loop(state: "TurnState", function: Callable[[], An
             deadline = loop.time() + teardown_timeout_s()
             while thread.is_alive() and loop.time() < deadline:
                 await asyncio.sleep(0.005)
+            if result.done():
+                result.exception()  # a stop has no other reader of how the setup ended
 
     return await await_turn_work(state, wait_setup(), phase="setup")
 
@@ -228,6 +231,7 @@ async def _forward_turn_leased(state: "TurnState") -> Any:
                 state.app,
                 state.turn_agent_id,
                 mode=session_conversation_mode(state.app, state.sid),
+                session_id=state.sid,
             )
             if state.turn_agent_id
             else session_resolution(state.app, state.sid)
@@ -270,11 +274,12 @@ async def _forward_turn_leased(state: "TurnState") -> Any:
     _refresh_argonne_lm_token(state.app.state.agent)
 
     dynamic_agent = _apply_turn_model_selection(state, dynamic_agent)
-    # The message's own reasoning effort overrides the configured level for
-    # this turn only (a local agent copy; see gact.turn_reasoning).
+    # The message's own reasoning effort, else the session's, overrides the configured
+    # level for this turn only (a local agent copy; see gact.turn_reasoning).
     dynamic_agent = apply_turn_reasoning(
         state.user_msg, dynamic_agent, app=state.app, session=state.sess
     )
+    dynamic_agent = apply_turn_sampling(dynamic_agent, app=state.app, session_id=state.sid)
     state.prompt_resolution = dict(dynamic_agent.metadata.get("prompt_resolution") or {})
     state.dynamic_agent_used = dynamic_agent
     execution_mode = f"flow_{(resolution.agent.get('flow') or {}).get('id') or 'react'}"
@@ -308,6 +313,7 @@ async def _forward_turn_leased(state: "TurnState") -> Any:
 
         with timer.phase("agent.build"):
             module = await _run_turn_setup_off_loop(state, build_module)
+        state.turn_provider_config = getattr(module, "_provider_config", None)
         built = list(getattr(module, "tools", None) or ())
         unlisted = unlisted_tool_names(dynamic_agent.metadata, (t.name for t in built))
         if unlisted:

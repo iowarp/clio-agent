@@ -85,14 +85,38 @@ def live_session(load: Callable[[], FoldSession]) -> Iterator[FoldSession]:
 
 
 def retire(
-    sessions: dict[str, FoldSession], sessions_lock: threading.Lock, session_id: str
-) -> None:
+    sessions: dict[str, FoldSession],
+    sessions_lock: threading.Lock,
+    session_id: str,
+    *,
+    abort_if_pinned: bool = False,
+) -> bool:
     """Drop a session's state once no other thread pins it (lock order: state, registry)."""
     with sessions_lock:
         state = sessions.get(session_id)
     if state is None:
-        return
+        return True
     me = threading.get_ident()
+    if abort_if_pinned:
+        # ``live_session`` holds ``state.lock`` across its entire body; a blocking
+        # acquire would stall until the active body exits and then retire the
+        # reactivated fold once its pin drops.
+        if not state.lock.acquire(blocking=False):
+            return False
+        try:
+            if state.dropped:
+                return True
+            if state.retired or (state.pins.keys() - {me}):
+                return False
+            state.retired = True
+            with sessions_lock:
+                if sessions.get(session_id) is state:
+                    del sessions[session_id]
+            state.dropped = True
+            state.settled.notify_all()
+            return True
+        finally:
+            state.lock.release()
     with state.lock:
         state.retired = True
         state.settled.wait_for(lambda: not state.pins.keys() - {me})
@@ -101,3 +125,4 @@ def retire(
                 del sessions[session_id]
         state.dropped = True
         state.settled.notify_all()
+    return True

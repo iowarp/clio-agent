@@ -42,6 +42,16 @@ def hash_max_file_bytes() -> int:
     )
 
 
+def metadata_hash(size_bytes: int | None, mtime: float | None) -> str:
+    """The version identity of a file too large to hash: a sha256 of its size and mtime.
+
+    It is a function of what a ``stat-pinned`` evidence already records, so it needs no
+    field of its own and holds for versions recorded before it existed. Equal values mean
+    no change was seen, which is weaker than equal content.
+    """
+    return hashlib.sha256(f"size={size_bytes};mtime={mtime!r}".encode()).hexdigest()
+
+
 @dataclass(frozen=True)
 class _StatHash:
     """A designated path's stat + (optional) streamed sha256."""

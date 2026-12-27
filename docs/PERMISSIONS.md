@@ -11,6 +11,8 @@ auto-resolve paths work.
 | `/v1/permissions` | GET | List pending + recent permission rows |
 | `/v1/permissions/{pid}` | POST | Resolve one (`{"action": "allow"}`, `"deny"`, `"allow_session"`, or `"allow_workspace"`) |
 | `/v1/policies` | GET/PUT | List or replace declarative allow/deny/ask policy rules |
+| `/v1/policies` | POST | Add one rule (the body is the rule); 201 `{"policy", "created"}`, 200 when it was there |
+| `/v1/policies/{id}` | DELETE | Remove one rule by the `id` the list serves |
 
 Each row carries `id`, `session_id`, `tool_call.{tool_name, input}`,
 `summary`, `created_at`, `status`, `action`, optional `resolved_at` +
@@ -43,6 +45,12 @@ Policy updates are atomic. `PUT /v1/policies` rejects malformed rows with a
 structured `422 invalid_request` and leaves the previous policy set unchanged;
 the backend never silently drops typoed scopes/actions or stores rules that it
 cannot enforce.
+
+`POST` and `DELETE` change one rule without racing another writer of the list. A rule's
+`id` is computed from what it says (scope, action, patterns, modes), not from its
+priority or who granted it, so it is the same after a restart and is never stored.
+Without a `priority` of its own, an added `deny` goes above every rule and an added
+`allow` or `ask` below every rule, so adding one never loosens what is in force.
 
 ## What triggers the gate
 
@@ -100,9 +108,14 @@ The gate decides in this order:
    fence blocks paths, not parts of files, so every stored secret lives under
    the secret store `storage-auth` (`paths.secret_store_dir()`): the connected
    storage vault (the GitHub account Copilot signs in with), provider API keys,
-   CLIO's Codex sign-in and MCP sign-ins. `:stored_secrets` expands to that
-   folder plus the Globus and Obsidian sign-ins CLIO relies on. A credential
-   written inline in the user `mcp.yaml` (an `env` or `headers` value under a
+   CLIO's Codex sign-in and MCP sign-ins. `:stored_secrets` covers both the
+   local `storage-auth` and any `CLIO_HOME_VAULT_DIR` override, token vaults,
+   and the Globus and Obsidian sign-ins CLIO relies on. On Windows, discovering
+   these paths leaves their permissions unchanged. Accessing the stores still
+   applies their private ACLs. Checking tool read access does not provision
+   Windows short paths for caches, plugins or services.
+
+   A credential written inline in the user `mcp.yaml` (an `env` or `headers` value under a
    key, token or `Authorization` name) is moved into the store on every write
    and once at boot over an existing file, and the declaration keeps
    `${secret.<key>}`, filled only when the server starts
@@ -359,7 +372,7 @@ person gave.
 
 Each successful write is recorded as an applied `file_diff`: a part in the turn's
 transcript where the change happened, and a row on the session's change ledger
-listed by `GET /v1/sessions/{sid}/diffs`. The diff panel shows that list with an
+(`diffs`) listed by `GET /v1/sessions/{sid}/diffs`. The diff panel shows that list with an
 Undo action, `POST /v1/sessions/{sid}/diffs/revert` with body `{"id": ...}`. Undo
 restores the previous content (or deletes a file the write created) only while the
 file is still exactly what the agent wrote. It goes through the same boundary as
@@ -377,8 +390,28 @@ an audited permission row (`reason: user_requested_revert`) and publishes
 | `path_outside_workspace`, `file_policy`, `policy_denied` | 403 | The write boundary refused the restore |
 
 The previous content is captured at the call boundary and kept on the server, not
-in the tool result the model reads. The ledger lives in memory: after a server
-restart the transcript still shows each change, but it can no longer be undone.
+in the tool result the model reads. That ledger (`diffs`) lives in memory and covers the
+two file tools only.
+
+The same response has `changes`, the whole record: created, modified and deleted files,
+whichever tool or command changed them. It is kept with the session's artifact record, so
+it outlives a restart. Nothing scans the workspace: CLIO looks at the files a call names
+and at the files the session already knows, before and after each call. A row has the
+`diffs` fields and:
+
+| Field | Meaning |
+|---|---|
+| `kind` | `created`, `modified` or `deleted` |
+| `detected_by` | `content_hash`, or `metadata_hash` (size and modification time) for a file over `artifacts.hash_max_file_bytes` (64 MiB) |
+| `made_by` | `agent`, or `unknown` when a known file changed while no call of the session ran, or while another session was working in the same workspace |
+| `before`, `after` | The file's versions: `sha256` or `metadata_hash`, `size_bytes`, `mtime`, and `artifact_id` when the version is registered. `null` when there was no file |
+
+Undo takes the `id` of either list. It can undo a command's change, a deletion included,
+and works after a restart, when the earlier bytes are in the artifact store: the file was
+an artifact, or is of an artifact type and was at most 256 KiB. Otherwise the row has
+`undo_available: false` and says why: `previous_content_too_large`,
+`previous_content_not_captured`, `earlier_version_unknown` (registered after the fact) or
+`not_made_by_this_session`.
 
 To see the interactive path, ask the agent to edit a file in a session in `ask`
 mode:
@@ -414,7 +447,9 @@ and `clio restart` print a security warning once the server has resolved its
 backend. On an interactive terminal they ask
 `Continue without protected execution? [y/N]`; anything but yes stops a server
 the command started and exits 1. Runs without a terminal only warn, and
-`CLIO_ACCEPT_UNSANDBOXED=1` acknowledges without the prompt. Desktop and Web
+`CLIO_ACCEPT_UNSANDBOXED=1` acknowledges without the prompt. A Python script that
+asks for `sandbox=False` gets a server of its own started without the fence, with
+that variable set; a server that already runs refuses it (`SettingRefused`). Desktop and Web
 show the same verdict as a banner.
 
 `GET /v1/system/sandbox` carries the verdict. It answers during start-up,
@@ -423,8 +458,8 @@ before the other `/v1` routes stop returning 503:
 | Field | Type | Meaning |
 |---|---|---|
 | `active` | bool | Agent tools run inside an OS write fence now. False on the floor, and while a just-activated fence still needs a restart. |
-| `resolved` | bool | A server boot has resolved the backend. Until it is true, wait and ask again; do not warn yet. |
-| `mechanism` | string or null | `codex`, `landlock` or `none`; null until resolved. |
+| `resolved` | bool | The backend verdict is final. While Windows automatically rechecks a missing or stale verification receipt, this is false. Wait and ask again; do not warn yet. |
+| `mechanism` | string or null | `codex`, `landlock` or `none`; null before backend selection. |
 | `reason` | string | Typed reason token, for example `codex_not_installed` or `sandbox_fence_pending_restart`. |
 | `acknowledgement_required` | bool | `resolved and not active`: show the warning and require acknowledgement. |
 | `warning` | string or null | Banner text, present exactly when `acknowledgement_required` is true. |
@@ -434,7 +469,8 @@ before the other `/v1` routes stop returning 503:
 
 The same row in `GET /v1/health` `integrations[]` (`name: "sandbox"`) carries
 `active`, `acknowledgement_required`, `warning`, `reason`, `summary` and
-`next_action`; those three new fields are null on every other row.
+`next_action`. When present, the sandbox row reflects current verification and
+setup state even if the rest of the doctor report is cached.
 
 ### Windows preparation and progress
 
@@ -444,6 +480,12 @@ qualifies native MXC or checks existing restricted accounts without requesting
 UAC. Packaged installation and explicit **Set up protected execution** can request
 administrator approval for first-time legacy account creation. Missing or failed
 verification stays degraded; protection is never inferred from account presence.
+
+For the elevated Windows backend, CLIO requests a writable folder only once
+when nested folders already inherit that grant. This avoids concurrent setup
+rewriting the same cache subtree. Read and deny rules, separate folders, and
+folders behind junctions or protected permissions keep their own entries.
+This does not change the workspace's saved grants or which account owns files.
 
 MXC refuses to launch packaged (MSIX) apps, so CLIO cannot qualify it while it
 runs on Microsoft Store Python, including a virtual environment built on it. Setup
@@ -519,8 +561,11 @@ short-root sweep removes any of these:
   (`short_root_owner_gone`, `short_root_target_gone`);
 - an old temp stand-in that a home's `clio-u` root replaced (`short_root_superseded`).
 
-A root whose hash doesn't match the path it names isn't CLIO's, and the sweep leaves
-it alone.
+A root whose hash doesn't match the path it names isn't CLIO's, and both startup
+sweeps leave it alone. A separate CLIO home or a private `CLIO_RUNTIME_STATE_DIR`
+limits cleanup to roots representing that instance's configuration, data, state,
+cache, scratch and pinned runtime directories. The default install (including
+Desktop with its normal host pin) still retires stale roots for deleted homes.
 
 ### Network chokepoint + deny mode (#978/#979)
 
@@ -755,7 +800,9 @@ that is discarded on the next launch (uv failed there with *Access is denied*). 
 them before the container starts breaks MXC's own bootstrap, so the child runs under a
 small in-fence shim (`runtime/fence_container_env.py`) that sets them inside: to the
 child's cache folder under `CLIO_AGENT_HOME` (`cache/sandbox/<hash>`, `Temp` beneath it),
-which is granted and the same on every launch. A fenced shell keeps its session scratch
+which is granted and the same on every launch. On Windows, a confined stdio peer gets
+only its first write root's disposable cache for this purpose, not the whole cache or
+user profile. A fenced shell keeps its session scratch
 `TEMP`. `APPDATA` stays the real roaming folder, which holds uv's tools, Pythons and
 credentials and other tools' settings: a fenced child reads it but does not write it, as
 `~/.config` elsewhere. Python's `platformdirs` asks Windows' Known Folder API rather than
@@ -987,6 +1034,42 @@ binds `tcp://*` (all interfaces) and ignores `CLIO_BIND_ADDR`
 It needs an upstream clio-core fix to use the same bind address; until then, a host
 firewall is the only control for that port.
 
+### One run's folders, variables and hosts
+
+A session may narrow or widen its own sandbox with three session settings
+(`gact/session_settings.py`), sent when it is created and kept for its whole tree. The
+Python SDK writes them as `Sandbox(write=, env=, network=)`.
+
+- **`sandbox.write`** (`gact/run_sandbox.py`): folders that join the conversation's
+  permitted folders for its shell commands, `run_code` scripts and file tools. They do not
+  reach the workspace's shared MCP servers. A folder holding CLIO's own settings, one a
+  Block read rule protects and one a person's `fs_root` rule denies are refused, and a
+  managed lock on `tools.file_policy.allowed_roots` refuses them all.
+- **`sandbox.env`** (`runtime/command_environment.py`): the variables commands and scripts
+  see besides the basic ones. In every session, listed or not, a command sees none of
+  CLIO's own credentials, and by default none of the model providers' key variables. A
+  person who wants a command to use `OPENAI_API_KEY` from the server's environment has to
+  give it another way, since only a session created with `sandbox.env` can name it.
+- **`sandbox.network`** (`gact/run_network.py`): the only hosts the session reaches. It is
+  decided before the workspace's rules and never lifts one. A shared server's connection
+  counts for every conversation with a call running on it, so the strictest list wins.
+
+The tools that connect from the server ask the same gate before connecting: web search and
+fetch, the literature tools, the browser's pages and MCP servers given by address. So a
+person's host rules and deny mode hold for them in every session. A tool whose hosts CLIO
+cannot know beforehand (connected data, remote CLIO) is refused to a session with a list.
+
+**An unattended run never waits.** Where the gate would ask a person, the connection is
+refused at once. That refusal, and every host outside a list, has the reason
+`egress_not_allowed`.
+
+**A folder granted to an unattended run ends with it** (`gact/run_folders.py`): it is held
+in the server's process, never written to the workspace, and revoked once no turn of the
+run's session tree is running (`boundary.revoked`).
+
+`GET /v1/system/sandbox` reports `network: {enforced, mechanism}`: whether a program can go
+around these rules on this machine (`proxy`, `proxy-external`, `env-cooperative`, `none`).
+
 ### Grants on the record (#979)
 
 A grant is a **user/model decision** (never a clio heuristic), recorded as a
@@ -1018,13 +1101,22 @@ data, cache and tool folders (`UV_TOOL_DIR` when set), the npm cache and clio-ki
 folders before granting them, so a fresh machine or a fresh `XDG_DATA_HOME` starts a
 plugin server on its first try.
 
+On Windows, CLIO finishes a deferred environment build before taking the shared
+launcher cache lock for server startup. The build takes that same lock itself.
+Listing tools and connecting for a call both follow this order; neither changes
+the server's sandbox permissions. If Windows reports a sharing violation while
+uv renames the staged tool environment, CLIO retries the environment-only build
+once under the same lock and deadline. The trace records `mcp_prepare_provision_retry`;
+this does not retry server commands or tool calls.
+
 **Boundary feedback in the result (#1905).** A denial is diagnosed once, in the
 confinement layer (`runtime/sandbox_diagnosis.py`): a per-platform denial signature
 in stderr (PowerShell "Access to the path … is denied", `UnauthorizedAccessException`,
 `WinError 5`, `0x80070005`, errno 13/30/1, "Read-only file system", "Operation not
-permitted"; numeric codes match localized text), the denied paths from the denial
-lines or the command, and the territory check against the write roots that seam gave
-its fence. The shell and `run_code` attach it to their result as a typed `boundary`
+permitted"; numeric codes match localized text), any paths named in those denial
+lines, and the territory check against the write roots that seam gave its fence.
+Command text alone never identifies a denied path or a folder to request.
+The shell and `run_code` attach the diagnosis to their result as a typed `boundary`
 field (`kind`, `confidence`, `mechanism`, `paths`, `request_roots`, `message`,
 `signature`) only when there is one, and the model reads its `message`: the folder
 (nearest existing parent) and the retry with `access_paths` + `access_reason`.

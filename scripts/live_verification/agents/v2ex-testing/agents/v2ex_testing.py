@@ -1,6 +1,6 @@
 """V2EX Testing Agent: a live-verification testing agent."""
 
-from clio_agent.sdk import Agent
+from clio import Agent
 
 
 class V2exTesting(Agent):

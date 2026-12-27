@@ -84,12 +84,14 @@ def prepare_desktop_stdio(
 
     from clio_agent.tools.mcp_environment import stdio_environment
 
-    resolved_args = [str(value) for value in args]
-    launcher = bundled_module_launcher(command, resolved_args)
+    raw_command = command
+    raw_args = [str(value) for value in args]
+    resolved_args = list(raw_args)
+    launcher = bundled_module_launcher(command, raw_args)
     launcher_env: dict[str, str] = {}
     if launcher is not None:
         command, resolved_args, launcher_env = launcher
-    child_env = stdio_environment(dict(env) if env else {}, command=command, args=resolved_args)
+    child_env = stdio_environment(dict(env) if env else {}, command=raw_command, args=raw_args)
     child_env.update(launcher_env)
     if "CLIO_KIT_CACHE_DIR" in launcher_env:
         from clio_agent.tools.mcp_environment_relocation import (  # noqa: PLC0415

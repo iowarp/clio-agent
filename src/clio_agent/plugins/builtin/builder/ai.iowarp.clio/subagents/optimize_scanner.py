@@ -1,6 +1,6 @@
 """One session's scan for /optimize: findings with evidence, run on the optimize role."""
 
-from clio_agent.sdk import Prefers, PromptFile, Subagent
+from clio import Prefers, PromptFile, Subagent
 
 optimize_scanner = Subagent(
     "optimize-scanner",

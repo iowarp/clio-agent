@@ -8,6 +8,7 @@ holding everything the source returned, which it can read when it wants more.
 from __future__ import annotations
 
 import json
+import os
 import re
 import time
 import uuid
@@ -16,6 +17,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+from clio_agent.platform_paths import win_extended_path
 from clio_agent.runtime import trace
 
 _SPACE = re.compile(r"\s+")
@@ -138,10 +140,10 @@ def save_payload(kind: str, source: str, payload: Any, *, directory: Path | None
     name = f"{stamp}-{kind}-{source}-{uuid.uuid4().hex[:8]}.json"
     try:
         target = (directory or payload_directory()) / name
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(
-            json.dumps(payload, ensure_ascii=False, indent=1, default=str), encoding="utf-8"
-        )
+        os.makedirs(win_extended_path(target.parent), exist_ok=True)
+        text = json.dumps(payload, ensure_ascii=False, indent=1, default=str)
+        with open(win_extended_path(target), "w", encoding="utf-8") as stream:
+            stream.write(text)
     except OSError as exc:
         trace.event("SEARCH", "search_payload_not_saved %s", exc)
         return ""

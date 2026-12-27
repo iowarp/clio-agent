@@ -19,8 +19,9 @@ import asyncio
 import importlib
 import logging
 import threading
+import time
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from fastapi import Request
 
@@ -80,6 +81,7 @@ _DEFERRED_SUBPATH_MARKERS: tuple[str, ...] = (
     "/references",
     "/agent",
     "/agent-tasks",
+    "/external-agent",
     "/async-processes",
     "/a2ui",
     "/composer",
@@ -139,15 +141,6 @@ LAZY_APP_REEXPORTS: dict[str, tuple[str, str]] = {
     ),
     "resolve_session_agent": ("clio_agent.gact.agents.resolution", "resolve_session_agent"),
     "session_resolution": ("clio_agent.gact.agents.resolution", "session_resolution"),
-    # gact/cancellation_attempts.py
-    "_cancellation_attempt_summary": (
-        "clio_agent.gact.cancellation_attempts",
-        "_cancellation_attempt_summary",
-    ),
-    "_enrich_cancellation_error_info": (
-        "clio_agent.gact.cancellation_attempts",
-        "_enrich_cancellation_error_info",
-    ),
     # gact/delegation.py
     "_coerce_expert_handoff_rows": (
         "clio_agent.gact.delegation",
@@ -304,6 +297,7 @@ _BOOT_READ_EXACT_PATHS: frozenset[str] = frozenset(
         "/v1/sessions",
         "/v1/workspaces",
         "/v1/capabilities",
+        "/v1/system/sandbox",
     }
 )
 
@@ -345,123 +339,101 @@ _BOOT_SHIM_NAMES: frozenset[str] = frozenset(
 
 
 def register_boot_health_route(app: FastAPI) -> None:
-    """Register lightweight Tier-0 boot routes active until chat-core mounts."""
+    """Register the sandbox read and the Tier-0 shims replaced when chat-core mounts."""
     from fastapi.responses import JSONResponse  # noqa: PLC0415
 
     from clio_agent import __version__  # noqa: PLC0415
+    from clio_agent.gact.capabilities_snapshot import inputs_for  # noqa: PLC0415
     from clio_agent.gact.protocol.v3 import project_for_request  # noqa: PLC0415
     from clio_agent.gact.protocol.v3.capabilities import capabilities_to_v3  # noqa: PLC0415
-    from clio_agent.gact.protocol.v3.session import session_to_v3  # noqa: PLC0415
     from clio_agent.gact.protocol.v3.workspace import workspace_to_v3  # noqa: PLC0415
+    from clio_agent.gact.routes.session_list import register_session_list_route  # noqa: PLC0415
     from clio_agent.gact.runtime.constants import (  # noqa: PLC0415
         CONTRACT_VERSION,
         GACT_BACKEND_VERSION,
     )
-    from clio_agent.gact.session_records import PageQuery  # noqa: PLC0415
     from clio_agent.gact.types import (  # noqa: PLC0415
         AuthInfo,
         BackendInfo,
         Capabilities,
         CapabilityFlags,
-        ListSessionsResponse,
+        HealthResponse,
         ListWorkspacesResponse,
         TransportFlags,
         Workspace,
     )
     from clio_agent.gact.version_info import build_version_info  # noqa: PLC0415
 
-    @app.get("/v1/health", name="_clio_boot_health")
-    async def _boot_health() -> dict[str, Any]:
+    # Fence selection precedes serving. Keep this read independent of chat and
+    # deferred route mounts; FastAPI runs the sync handler's cold imports off-loop.
+    @app.get("/v1/system/sandbox")
+    def get_sandbox_row() -> dict[str, Any]:
+        """The ``sandbox`` doctor row, wire-projected the same way ``/v1/health`` does, plus
+        three desktop-panel conveniences the shared health projection drops (it has no ``sandbox``-
+        specific shape): ``setup_in_progress`` (the setup lock, so the button can show a spinner
+        instead of racing a concurrent run), ``reason`` (the doctor row's typed reason token,
+        lifted out of ``details`` so the panel need not parse ``summary``), and ``codex_source``
+        (``bundled``/``path``/``None`` from codex detection)."""
+        from clio_agent.gact.routes.sandbox_setup import sandbox_row_wire  # noqa: PLC0415
+        from clio_agent.gact.sandbox_setup import current_sandbox_row  # noqa: PLC0415
+
+        return sandbox_row_wire(current_sandbox_row(app))
+
+    @app.get("/v1/health", name="_clio_boot_health", response_model=HealthResponse)
+    async def _boot_health() -> JSONResponse:
         from clio_agent.gact import boot_timing  # noqa: PLC0415
 
         readiness, pending = boot_timing.readiness(app)
-        failure = boot_timing.startup_failure(app)
-        payload: dict[str, Any] = {
-            "status": (
-                "ok" if readiness == "ready" else ("error" if readiness == "failed" else "starting")
-            ),
-            "overall_status": (
-                "healthy"
-                if readiness == "ready"
-                else ("unhealthy" if readiness == "failed" else "degraded")
-            ),
-            "readiness": readiness,
-            "starting": pending,
+        overall: Literal["ready", "degraded", "unavailable"]
+        if readiness == "failed":
+            overall, status = "unavailable", "error"
+        elif readiness == "starting":
+            overall, status = "degraded", "starting"
+        else:
+            overall, status = "ready", "ok"
+        health = HealthResponse(
+            healthy=overall != "unavailable",
+            uptime_s=max(0, int(time.time() - app.state.started_at)),
+            overall_status=overall,
+            integrations=[],
+            tool_hooks_installed=getattr(app.state, "tool_hooks_installed", None),
+            readiness=readiness,
+            starting=pending,
+            failure=boot_timing.startup_failure(app),
+        )
+        # Keep the boot-only fields for callers that predate the shared health contract.
+        payload = {
+            **health.model_dump(mode="json", exclude_none=True),
+            "tool_hooks_installed": health.tool_hooks_installed,
+            "status": status,
             "version": __version__,
             "api_version": GACT_BACKEND_VERSION,
             "contract_version": CONTRACT_VERSION,
-            "integrations": [],
         }
-        if failure is not None:
-            payload["startup_failure"] = failure
-        return payload
+        if health.failure is not None:
+            payload["startup_failure"] = health.failure
+        return JSONResponse(status_code=200 if health.healthy else 503, content=payload)
 
-    @app.get("/v1/sessions", name="_clio_boot_sessions")
-    async def _boot_sessions(
-        request: Request,
-        workspace_id: str | None = None,
-        include_all_workspaces: bool = False,
-        archived: bool | None = None,
-        parent_session_id: str | None = None,
-        kinds: str | None = None,
-        ids: str | None = None,
-        q: str | None = None,
-        limit: int | None = None,
-        cursor: str | None = None,
-    ) -> Any:
-        store = app.state.sessions
-        all_workspaces = include_all_workspaces or bool(ids)
-        effective_workspace_id = workspace_id or (None if all_workspaces else "ws_default")
-        parsed_kinds = (
-            frozenset(part.strip() for part in kinds.split(",") if part.strip()) if kinds else None
-        )
-        query = PageQuery(
-            workspace_id=effective_workspace_id,
-            archived=bool(archived),
-            kinds=parsed_kinds,
-            parent_session_id=parent_session_id or None,
-            ids=frozenset(part for part in (ids or "").split(",") if part) if ids else None,
-            search=(q or "").strip() or None,
-            limit=limit or 50,
-            cursor=cursor,
-        )
-        from clio_agent.gact.routes.session_rows import rows_to_wire
-
-        next_cursor: str | None = None
-        total: int | None = None
-        if limit is not None or cursor is not None:
-            rows, next_cursor, total = store.page(query)
-        else:
-            rows = store.select(query)
-        return project_for_request(
-            request,
-            v3=lambda: JSONResponse(
-                content={
-                    "sessions": [session_to_v3(row) for row in rows],
-                    "next_cursor": next_cursor,
-                    "total": total,
-                }
-            ),
-            v2=lambda: ListSessionsResponse(
-                sessions=rows_to_wire(rows), next_cursor=next_cursor, total=total
-            ),
-        )
+    register_session_list_route(app, name="_clio_boot_sessions")
 
     @app.get("/v1/workspaces", name="_clio_boot_workspaces")
     async def _boot_workspaces(request: Request) -> Any:
         rows = app.state.workspaces.list()
         return project_for_request(
             request,
-            v3=lambda: JSONResponse(
-                content={"workspaces": [workspace_to_v3(r.to_wire()) for r in rows]}
-            ),
+            v3=lambda: JSONResponse(content={"workspaces": [workspace_to_v3(r) for r in rows]}),
             v2=lambda: ListWorkspacesResponse(workspaces=[Workspace(**r.to_wire()) for r in rows]),
         )
 
     @app.get("/v1/capabilities", name="_clio_boot_capabilities")
     async def _boot_capabilities(request: Request) -> Any:
         bearer_enabled = bool(getattr(app.state, "bearer_token", None))
-        versions = build_version_info(include_marketplace=False)
+        snapshot = inputs_for(app).snapshot
+        versions = (
+            snapshot.versions.model_copy(update={"marketplace": None})
+            if snapshot is not None
+            else build_version_info(include_marketplace=False)
+        )
         response = Capabilities(
             contract_version=CONTRACT_VERSION,
             versions=versions,

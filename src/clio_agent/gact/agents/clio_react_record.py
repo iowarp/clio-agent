@@ -249,7 +249,9 @@ class StepRecorder:
                 if item.kind == "delegation" and isinstance(payload, dict) and item.handle:
                     from clio_agent.gact.assignment_evidence import render_delegation
 
-                    rendered[notification] = render_delegation(owner.history, item.handle, payload)
+                    rendered[notification] = render_delegation(
+                        owner.history, item.handle, payload, app=app
+                    )
                 elif item.kind == "question_answer" and item.handle:
                     from clio_agent.gact.question_surface import render_answer_input
 
@@ -287,7 +289,7 @@ class StepRecorder:
             scope=self.scope,
             logical_time=max((row.logical_time for row in segments), default=0),
         )
-        owner.mail.commit(
+        confirmed = owner.mail.commit(
             caller,
             staged,
             assignment_id=assignment,
@@ -301,6 +303,8 @@ class StepRecorder:
         for source, text in staged.injections:
             if source != "steer":
                 for notification in text.notification_ids:
+                    if notification not in confirmed.notification_ids:
+                        continue
                     value = rendered[notification]
                     emit_injection(source, str(value.get("text", "")), agent_id=self.expert_id)
 
@@ -619,17 +623,32 @@ class StepRecorder:
             from clio_agent.arc.task_types import CoreReference
             from clio_agent.gact.task_history import _encoded
 
-            owner.record_progress(
-                context.active_assignment_handle(),
-                CoreReference(
-                    session_id=self.session,
-                    scope=self.scope,
-                    content_id=thought_id,
-                    sha256=hashlib.sha256(_encoded(thought)).hexdigest(),
-                ),
-                tuple(call.name for call in calls),
-                step,
-            )
+            if has_thought:
+                if thought_id:
+                    owner.record_progress(
+                        context.active_assignment_handle(),
+                        CoreReference(
+                            session_id=self.session,
+                            scope=self.scope,
+                            content_id=thought_id,
+                            sha256=hashlib.sha256(_encoded(thought)).hexdigest(),
+                        ),
+                        tuple(call.name for call in calls),
+                        step,
+                    )
+            elif calls:
+                step_chunk_id = (
+                    ids[0]
+                    if (ids and ids[0])
+                    else f"step:{self.turn_id}:{self.expert_span_id}:{span}:{step}"
+                )
+                owner.record_progress(
+                    context.active_assignment_handle(),
+                    None,
+                    tuple(call.name for call in calls),
+                    step,
+                    chunk_id=step_chunk_id,
+                )
         mark("record_progress")
         _emit_react_step_event(
             expert_id=self.expert_id,

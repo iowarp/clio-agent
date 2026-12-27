@@ -35,7 +35,13 @@ import httpx
 from pydantic import Field
 
 from clio_agent.client.errors import ClioConnectionError, error_from_response
-from clio_agent.client.types import ErrorInfo, Message, PermissionRequest, _WireModel
+from clio_agent.client.types import (
+    ErrorInfo,
+    Message,
+    PermissionRequest,
+    UserQuestion,
+    _WireModel,
+)
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from clio_agent.client.client import ClioClient
@@ -116,6 +122,10 @@ class MessagePartAdded(StreamEvent):
     def part(self) -> dict[str, Any]:
         part = self.payload.get("part")
         return part if isinstance(part, dict) else {}
+
+
+class MessagePartUpdated(MessagePartAdded):
+    """``message.part.updated`` — a part already on the message, replaced whole."""
 
 
 class MessagePartDelta(StreamEvent):
@@ -224,6 +234,187 @@ class ToolCallCompleted(StreamEvent):
         return bool(self.payload.get("ok", False))
 
 
+class ToolCallProgress(StreamEvent):
+    """``tool.call.progress`` — a running call reported progress or wrote output."""
+
+    @property
+    def tool(self) -> str:
+        return str(self.payload.get("tool", ""))
+
+    @property
+    def call_id(self) -> str:
+        return str(self.payload.get("call_id", ""))
+
+    @property
+    def progress(self) -> float | None:
+        """How far the call is, out of :attr:`total` when it knows one."""
+        value = self.payload.get("progress")
+        return float(value) if isinstance(value, int | float) else None
+
+    @property
+    def total(self) -> float | None:
+        value = self.payload.get("total")
+        return float(value) if isinstance(value, int | float) else None
+
+    @property
+    def message(self) -> str:
+        """What the tool says it is doing (empty for plain output)."""
+        return str(self.payload.get("progress_message", ""))
+
+    @property
+    def output_append(self) -> str:
+        """The output this event adds, for a call that streams its output."""
+        delta = self.payload.get("presentation_delta")
+        return str(delta.get("text", "")) if isinstance(delta, dict) else ""
+
+
+class TaskUpdated(StreamEvent):
+    """``task.updated`` — a hint that a task changed; it names the task, not its state.
+
+    During a run, :class:`~clio_agent.client.run.TaskStarted` and
+    :class:`~clio_agent.client.run.TaskSettled` carry the state of the run's subagents.
+    """
+
+    @property
+    def handle(self) -> str:
+        return str(self.payload.get("handle", ""))
+
+    @property
+    def kind(self) -> str:
+        return str(self.payload.get("kind", ""))
+
+    @property
+    def owner_session_id(self) -> str:
+        return str(self.payload.get("owner_session_id", ""))
+
+
+class FileDiffApplied(StreamEvent):
+    """``file.diff.applied`` — the agent changed a file."""
+
+    @property
+    def change(self) -> dict[str, Any]:
+        """The change as ``GET /v1/sessions/{sid}/diffs`` lists it."""
+        row = self.payload.get("diff")
+        return row if isinstance(row, dict) else {}
+
+    @property
+    def path(self) -> str:
+        return str(self.change.get("path", ""))
+
+    @property
+    def diff(self) -> str:
+        return str(self.change.get("unified_diff", ""))
+
+
+class FileDiffReverted(FileDiffApplied):
+    """``file.diff.reverted`` — a change was undone; ``deleted`` when that removed the file."""
+
+    @property
+    def deleted(self) -> bool:
+        return bool(self.payload.get("deleted", False))
+
+
+class UserQuestionUpdated(StreamEvent):
+    """``user_question.updated``, and the base of the question events."""
+
+    @property
+    def question(self) -> UserQuestion:
+        return UserQuestion.model_validate(self.payload)
+
+
+class UserQuestionCreated(UserQuestionUpdated):
+    """``user_question.created`` — the agent asked a question."""
+
+
+class UserQuestionAnswered(UserQuestionUpdated):
+    """``user_question.answered``."""
+
+
+class UserQuestionCancelled(UserQuestionUpdated):
+    """``user_question.cancelled``."""
+
+
+class UserQuestionExpired(UserQuestionUpdated):
+    """``user_question.expired`` — nobody answered in time."""
+
+
+class McpServerError(StreamEvent):
+    """``mcp.server.error`` — a tool server failed. Sent to every session's stream."""
+
+    @property
+    def server_id(self) -> str:
+        return str(self.payload.get("server_id", ""))
+
+    @property
+    def name(self) -> str:
+        return str(self.payload.get("name", ""))
+
+    @property
+    def error(self) -> str:
+        return str(self.payload.get("error", ""))
+
+
+class McpServerReconnected(StreamEvent):
+    """``mcp.server.reconnected`` — a tool server answers again."""
+
+    @property
+    def server_id(self) -> str:
+        return str(self.payload.get("server_id", ""))
+
+    @property
+    def name(self) -> str:
+        return str(self.payload.get("name", ""))
+
+    @property
+    def tools(self) -> list[str]:
+        return [str(name) for name in self.payload.get("tools") or []]
+
+
+class LMProviderFailed(StreamEvent):
+    """``lm.provider.failed`` — the server could not switch to a model provider."""
+
+    @property
+    def provider_id(self) -> str:
+        return str(self.payload.get("provider_id", ""))
+
+    @property
+    def model(self) -> str:
+        return str(self.payload.get("model", ""))
+
+    @property
+    def error(self) -> str:
+        """The typed reason."""
+        return str(self.payload.get("error", ""))
+
+    @property
+    def message(self) -> str:
+        return str(self.payload.get("message", ""))
+
+
+class TurnRetryRequested(StreamEvent):
+    """``turn.retry_requested`` — someone asked for a turn to run again."""
+
+    @property
+    def attempt_id(self) -> str:
+        return str(self.payload.get("id", ""))
+
+    @property
+    def source_message_id(self) -> str:
+        return str(self.payload.get("source_message_id", ""))
+
+    @property
+    def status(self) -> str:
+        return str(self.payload.get("status", ""))
+
+
+class SessionCleared(StreamEvent):
+    """``session.cleared`` — the conversation's messages were removed."""
+
+    @property
+    def session_id(self) -> str:
+        return str(self.payload.get("session_id", ""))
+
+
 class PermissionRequested(StreamEvent):
     """``permission.requested`` — payload IS the flat permission row."""
 
@@ -253,6 +444,7 @@ _EVENT_TYPES: dict[str, type[StreamEvent]] = {
     "session.updated": SessionUpdated,
     "message.created": MessageCreated,
     "message.part.added": MessagePartAdded,
+    "message.part.updated": MessagePartUpdated,
     "message.part.delta": MessagePartDelta,
     "message.part.completed": MessagePartCompleted,
     "message.canvas": MessageCanvas,
@@ -262,6 +454,20 @@ _EVENT_TYPES: dict[str, type[StreamEvent]] = {
     "tool.call.completed": ToolCallCompleted,
     "permission.requested": PermissionRequested,
     "permission.resolved": PermissionResolved,
+    "tool.call.progress": ToolCallProgress,
+    "task.updated": TaskUpdated,
+    "file.diff.applied": FileDiffApplied,
+    "file.diff.reverted": FileDiffReverted,
+    "user_question.created": UserQuestionCreated,
+    "user_question.updated": UserQuestionUpdated,
+    "user_question.answered": UserQuestionAnswered,
+    "user_question.cancelled": UserQuestionCancelled,
+    "user_question.expired": UserQuestionExpired,
+    "mcp.server.error": McpServerError,
+    "mcp.server.reconnected": McpServerReconnected,
+    "lm.provider.failed": LMProviderFailed,
+    "turn.retry_requested": TurnRetryRequested,
+    "session.cleared": SessionCleared,
 }
 
 

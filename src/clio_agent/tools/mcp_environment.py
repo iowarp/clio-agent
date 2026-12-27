@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import logging
 import os
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 __all__ = ["stdio_environment"]
+
+logger = logging.getLogger(__name__)
 
 # A FastMCP server's start-up banner fetches pypi.org to check for updates -- a
 # network round trip on every server start, between a message and its first tool.
@@ -35,6 +38,27 @@ def stdio_environment(
         # CLIO_AGENT_HOME gets a short build root for the same reason.
         if not env.get("CLIO_KIT_CACHE_DIR"):
             env["CLIO_KIT_CACHE_DIR"] = str(paths.mcp_build_cache_dir() / "mcp-runtime")
+        explicit_data_dir = (env.get("CLIO_KIT_DATA_DIR") or "").strip()
+        if explicit_data_dir:
+            env["CLIO_KIT_DATA_DIR"] = explicit_data_dir
+            if "CLIO_KIT_LEGACY_DATA_FALLBACK" not in spec_env:
+                env.pop("CLIO_KIT_LEGACY_DATA_FALLBACK", None)
+        else:
+            kit_data = paths.kit_data_dir(env=env)
+            env["CLIO_KIT_DATA_DIR"] = str(kit_data)
+            try:
+                kit_data.mkdir(parents=True, exist_ok=True)
+            except OSError as exc:
+                logger.warning(
+                    "reason=kit_data_dir_create_failed path=%s error=%s",
+                    kit_data,
+                    type(exc).__name__,
+                )
+            if paths.allow_legacy_store_fallback("data", env=env):
+                if not (env.get("CLIO_KIT_LEGACY_DATA_FALLBACK") or "").strip():
+                    env["CLIO_KIT_LEGACY_DATA_FALLBACK"] = "1"
+            elif "CLIO_KIT_LEGACY_DATA_FALLBACK" not in spec_env:
+                env.pop("CLIO_KIT_LEGACY_DATA_FALLBACK", None)
         from clio_agent.tools.mcp_environment_relocation import (  # noqa: PLC0415
             remove_stale_environments,
         )

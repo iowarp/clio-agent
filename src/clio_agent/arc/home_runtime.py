@@ -91,10 +91,13 @@ def host_runtime_dir(*, create: bool = True) -> Path:
     from clio_agent.arc.clio_core_config import host_key  # noqa: PLC0415 - cycle
 
     state = paths.host_state_dir() / "core-hosts" / host_key()
-    legacy = Path.home() / ".clio" / "hosts" / host_key()
-    if legacy.exists() and not state.exists():
-        logger.warning("Using legacy Core supervision records; migrate paths after stopping CLIO")
-        state = legacy
+    if paths.allow_legacy_host_state():
+        legacy = Path.home() / ".clio" / "hosts" / host_key()
+        if legacy.exists() and not state.exists():
+            logger.warning(
+                "Using legacy Core supervision records; migrate paths after stopping CLIO"
+            )
+            state = legacy
     if create:
         state.mkdir(parents=True, exist_ok=True)
     return state

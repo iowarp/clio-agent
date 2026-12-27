@@ -400,10 +400,8 @@ def prepare_session_memory(app: Any, sid: str, session: Any, turn_id: str) -> st
     return memory_snapshot_text(app, sid, session, turn_id)
 
 
-def system_prompt_memory(agent_def: Any) -> str:
+def system_prompt_memory() -> str:
     """Return the active session's ``## Memory`` block for ``self.system_prompt``."""
-    if (getattr(agent_def, "metadata", None) or {}).get("bare"):
-        return ""
     from clio_agent.gact import context  # noqa: PLC0415
 
     app = context.active_app()

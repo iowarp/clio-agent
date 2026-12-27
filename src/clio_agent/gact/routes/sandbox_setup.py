@@ -4,7 +4,8 @@ Two loopback-only routes (no extra auth, matching the rest of the GACT ``/v1`` s
 ``routes/system.py``'s ``/v1/health``) backing the desktop's Infrastructure > Agent "Protected
 execution" row:
 
-* ``GET /v1/system/sandbox`` — the ``sandbox`` doctor row alone, projected through the SAME
+* ``GET /v1/system/sandbox`` (registered at boot in ``lazy_routes``) — the ``sandbox``
+  doctor row alone, projected through the same
   :func:`~clio_agent.gact.routes.health_projection.integration_to_wire` helper ``/v1/health``
   uses (no divergent wire shape).
 * ``POST /v1/system/sandbox/setup`` — fires the "Set up protected execution" button: runs the
@@ -27,15 +28,17 @@ from typing import Any
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 
+from clio_agent.gact import run_network
 from clio_agent.gact.routes.health_projection import integration_to_wire
 from clio_agent.gact.sandbox_setup import (
     SandboxSetupConflict,
+    current_sandbox_row,
     run_sandbox_setup,
     setup_in_progress,
 )
 from clio_agent.gact.sandbox_setup_progress import setup_progress
 from clio_agent.runtime import sandbox_cli
-from clio_agent.runtime.sandbox_doctor import probe_sandbox, sandbox_acknowledgement
+from clio_agent.runtime.sandbox_doctor import sandbox_acknowledgement
 
 
 def current_platform() -> str:
@@ -66,7 +69,9 @@ def sandbox_row_wire(row: Any) -> dict[str, Any]:
     lifted out of ``details``), ``codex_source`` (``bundled``/``path``/``None``) and the
     start-up acknowledgement verdict from
     :func:`~clio_agent.runtime.sandbox_doctor.sandbox_acknowledgement` (``active``,
-    ``resolved``, ``mechanism``, ``acknowledgement_required``, ``warning``). A single
+    ``resolved``, ``mechanism``, ``acknowledgement_required``, ``warning``), and ``network``
+    (:func:`~clio_agent.gact.run_network.enforcement`: whether a program CLIO starts can go
+    around its network rules here). A single
     projection means the client never sees a row that lacks a field another route emits.
     """
 
@@ -77,6 +82,7 @@ def sandbox_row_wire(row: Any) -> dict[str, Any]:
     wire["setup_in_progress"] = setup_in_progress()
     wire["setup_progress"] = setup_progress()
     wire["reason"] = str(details.get("reason", ""))
+    wire["network"] = run_network.enforcement()
     wire["codex_source"] = (
         (codex_details.get("source") or None) if isinstance(codex_details, dict) else None
     )
@@ -84,18 +90,7 @@ def sandbox_row_wire(row: Any) -> dict[str, Any]:
 
 
 def register_sandbox_setup_routes(app: FastAPI) -> None:
-    """Register the ``sandbox`` row GET and the setup-trigger POST. Loopback-only, no extra auth."""
-
-    @app.get("/v1/system/sandbox")
-    async def get_sandbox_row() -> dict[str, Any]:
-        """The ``sandbox`` doctor row, wire-projected the same way ``/v1/health`` does, plus
-        three desktop-panel conveniences the shared health projection drops (it has no ``sandbox``-
-        specific shape): ``setup_in_progress`` (the setup lock, so the button can show a spinner
-        instead of racing a concurrent run), ``reason`` (the doctor row's typed reason token,
-        lifted out of ``details`` so the panel need not parse ``summary``), and ``codex_source``
-        (``bundled``/``path``/``None`` from codex detection)."""
-
-        return sandbox_row_wire(probe_sandbox())
+    """Register the setup-trigger POST. The read-only verdict is available during boot."""
 
     @app.post("/v1/system/sandbox/setup")
     async def post_sandbox_setup() -> JSONResponse:
@@ -114,7 +109,7 @@ def register_sandbox_setup_routes(app: FastAPI) -> None:
                     "status": sandbox_cli.STATUS_NOT_WINDOWS,
                     "reason": REASON_SETUP_UNSUPPORTED,
                     "elevated": False,
-                    "row": sandbox_row_wire(probe_sandbox()),
+                    "row": sandbox_row_wire(current_sandbox_row(app)),
                 },
             )
         try:
@@ -127,7 +122,7 @@ def register_sandbox_setup_routes(app: FastAPI) -> None:
                     "status": exc.reason,
                     "reason": exc.reason,
                     "elevated": False,
-                    "row": sandbox_row_wire(probe_sandbox()),
+                    "row": sandbox_row_wire(current_sandbox_row(app)),
                 },
             )
         return JSONResponse(

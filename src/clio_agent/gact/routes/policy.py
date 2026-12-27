@@ -27,8 +27,10 @@ from clio_agent.policy.loader import (
     lock_reason,
     locked_keys,
     managed_defaults,
+    recent_policy_violations,
     reload_managed_policy,
 )
+from clio_agent.policy.model_providers import ALLOWED_KEY, REQUIRE_KEY, provider_rule
 from clio_agent.provenance_config import configured_agentic_store
 from clio_agent.runtime.report_redaction import Redactor
 
@@ -105,6 +107,7 @@ def register_policy_routes(app: FastAPI) -> None:
         envelope = active_managed_policy()
         store = conf.store()
         effective: dict[str, dict[str, Any]] = {}
+        rule = provider_rule()
         for key, env_var, default_val in _GOVERNANCE_KEYS:
             value = store.resolve(key, env=env_var, default=default_val)
             source = store.source(key, env=env_var)
@@ -115,6 +118,9 @@ def register_policy_routes(app: FastAPI) -> None:
                 "locked": source == "managed",
                 "reason": reason or None,
             }
+        # What is enforced, so that the page and the refusals never disagree.
+        effective[REQUIRE_KEY]["value"] = rule.required
+        effective[ALLOWED_KEY]["value"] = list(rule.allowed)
         return {
             "managed": envelope is not None,
             "source_path": active_managed_policy_source_path() or None,
@@ -122,6 +128,7 @@ def register_policy_routes(app: FastAPI) -> None:
             "locked": locked_keys(),
             "defaults": managed_defaults(),
             "effective": effective,
+            "violations": recent_policy_violations(),
         }
 
     @app.get("/v1/policy/template")

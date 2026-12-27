@@ -5,7 +5,8 @@ a layer of plugins that joins whatever agent the conversation runs:
 
 * ``science`` adds ``scientific-method`` and ``science-log`` (plus anything they
   require). Agents that already carry them (such as ``ScienceAgent`` subclasses)
-  keep their own agent-layer provenance without duplicates.
+  keep their own agent-layer provenance without duplicates. An agent defined with no
+  plugins at all (``clio/barebone``) stays without any, whatever the mode.
 * ``coding`` carries no plugin layer yet; the registry stays open so a coding
   layer can be added later without changing the resolution or session model.
 """

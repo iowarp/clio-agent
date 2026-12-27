@@ -495,6 +495,7 @@ def _agent_keeps_a_science_log(app: Any, session_id: str) -> bool:
     makes this agent a science agent: a general agent in Science mode may still be asked
     for ordinary work.
     """
+    from clio.versions import PluginRef  # noqa: PLC0415
     from clio_agent.gact.agents.resolution import (  # noqa: PLC0415
         AGENT_REF_KEY,
         AGENT_RESOLUTION_KEY,
@@ -503,7 +504,6 @@ def _agent_keeps_a_science_log(app: Any, session_id: str) -> bool:
         pinned_resolution,
     )
     from clio_agent.gact.science_log.tools import SCIENCE_LOG_TOOLS  # noqa: PLC0415
-    from clio_agent.sdk.versions import PluginRef  # noqa: PLC0415
 
     metadata = _session_metadata(app, session_id)
     digest = str(metadata.get(AGENT_RESOLUTION_KEY) or "")

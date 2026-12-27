@@ -72,16 +72,18 @@ def narrowed_write_roots(node: Path, workspace: Path | None) -> tuple[Path, ...]
 
     The scratch is the session's own scratch folder (its ``TMPDIR``), the platform temp
     dir unless ``paths.allow_system_temp`` is off, and the workspace's own generated
-    state, cache and document scratch (``<workspace>/.tmp``). None of it is another
-    node's output.
+    state, cache and document scratch (``<workspace>/.tmp``), and the folders the whole
+    run may write (``sandbox.write``). None of it is another node's output.
     """
 
+    from clio_agent.gact.run_sandbox import write_folders  # noqa: PLC0415
     from clio_agent.runtime.session_scratch import (  # noqa: PLC0415 - avoid import cycle
         active_scratch_dir,
         system_temp_roots,
     )
 
-    roots = [node, *(root.resolve() for root in system_temp_roots())]
+    # The folders the run states (``sandbox.write``) are its nodes' too.
+    roots = [node, *(root.resolve() for root in system_temp_roots()), *write_folders()]
     # The session's own scratch folder (TD56). This tuple is the file policy's narrowed
     # ``write_roots``, which the shell fence's narrowed branch
     # (:func:`clio_agent.runtime.sandbox_roots.effective_write_roots`) starts from.

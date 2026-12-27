@@ -47,6 +47,7 @@ def _normalize_tool_call_row(call: Mapping[str, Any]) -> dict[str, Any]:
         "startups",
         "cached",
         "error",
+        "outcome",
         "telemetry_source",
     ):
         if key in call:
@@ -131,8 +132,18 @@ def _merge_tool_call_rows(
                 continue
             if field_name not in existing or existing[field_name] in (None, "", [], {}):
                 existing[field_name] = value
-            elif field_name in {"duration_ms", "cached", "telemetry_source", "ok", "error"}:
+            elif field_name in {
+                "duration_ms",
+                "cached",
+                "telemetry_source",
+                "ok",
+                "error",
+                "outcome",
+            }:
                 existing[field_name] = value
+        if supplemental.get("ok") is True and "outcome" not in supplemental:
+            # A later success supersedes the refusal or failure this row recorded.
+            existing.pop("outcome", None)
         new_key = _tool_call_event_key(existing)
         if new_key != old_key and candidate_index not in by_key.get(new_key, []):
             by_key.setdefault(new_key, []).append(candidate_index)

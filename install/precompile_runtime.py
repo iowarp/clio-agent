@@ -17,6 +17,7 @@ every parameterless GET route the way the desktop does on first launch, and comp
 every module the server then had in ``sys.modules``. ``build_app()`` alone misses
 the lifespan, uvicorn and route-time imports: about 1,400 third-party modules (dspy,
 fastmcp, mcp, beartype, uvicorn, ...) that otherwise compile on every launch.
+On Windows also compile the LiteLLM modules loaded by a local provider's first bind.
 ``-X importtime`` is not a substitute: it omits ``importlib.import_module`` loads.
 """
 
@@ -151,6 +152,22 @@ def precompile_stdlib(python_root: Path) -> tuple[int, int]:
     return compiled, skipped
 
 
+def _local_provider_sources(root: Path) -> list[Path]:
+    """Trace the first bind at build time, without selecting a model or starting a turn."""
+
+    from clio_agent.gact.server_boot import ensure_litellm_preloaded
+    from clio_agent.lm.lazy_tiktoken import install_lazy_cl100k
+
+    install_lazy_cl100k()
+    ensure_litellm_preloaded()
+    # Compile only the imported graph, not every optional provider in the wheel.
+    package = root / "Lib" / "site-packages" / "litellm"
+    sources = _loaded_runtime_sources(package)
+    if not sources:
+        raise RuntimeError(f"First bind loaded no Python sources under {package}")
+    return sources
+
+
 def precompile_launch_path(python_root: Path, timeout: float = 300.0) -> int:
     """Boot the real server, read its API, and compile every module it imported."""
 
@@ -169,6 +186,8 @@ def precompile_launch_path(python_root: Path, timeout: float = 300.0) -> int:
         source = Path(name).resolve()
         if source.is_relative_to(root) and source.is_file():
             sources.add(source)
+    if sys.platform == "win32":
+        sources.update(_local_provider_sources(root))
     for source in sorted(sources):
         _compile(source, root)
     return len(sources)

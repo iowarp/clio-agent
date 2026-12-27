@@ -19,7 +19,9 @@ import subprocess
 from collections.abc import Callable
 
 import pytest
-from conftest import Clio
+from conftest import MODEL_ID, Clio, wait_for
+
+from clio_agent.client import Message
 
 pytestmark = pytest.mark.e2e
 
@@ -50,12 +52,27 @@ def test_update_keeps_the_conversation(own_clio: Callable[..., Clio]) -> None:
     old = own_clio("store", python=python)
     old.model.play([{"when": {"user": "remember the code"}, "reply": {"text": "Noted."}}])
     old.start()
-    with old.client() as client:
-        conversation = client.session(title="Update journey")
-        first = conversation.run(f"Please remember the code {code}.")
-        assert first.status == "completed", f"{first.error}{old.explain()}"
-        sid = conversation.id
-        before = {m.id: m.text() for m in client.messages.list(sid)}
+    # The current SDK requires a matching server. Naming the scripted model on the
+    # old wire API also makes the first message wait for the host being built at boot.
+    sid = old.post(
+        "/v1/sessions",
+        {
+            "workspace_id": "ws_default",
+            "title": "Update journey",
+            "unattended": True,
+            "model": {"provider_id": "lm_studio", "model_id": MODEL_ID},
+        },
+    )["id"]
+    endpoint = f"/v1/sessions/{sid}/messages"
+    old.post(endpoint, {"parts": [{"type": "text", "text": f"Please remember the code {code}."}]})
+
+    def saved_messages() -> list[Message]:
+        rows = [Message.model_validate(row) for row in old.get(endpoint)["messages"]]
+        return rows if any(m.role == "assistant" and m.stop_reason for m in rows) else []
+
+    saved = wait_for(saved_messages, 180, "the earlier release's reply")
+    before = {m.id: m.text() for m in saved}
+    assert "Noted." in before.values(), f"{before}{old.explain()}"
     old.stop()
 
     new = own_clio("store")

@@ -85,6 +85,14 @@ def setup_in_progress() -> bool:
     return _SETUP_LOCK.locked()
 
 
+def current_sandbox_row(app: Any) -> IntegrationStatus:
+    """Read the live fence, distinguishing automatic verification from manual setup."""
+    # Sample the task first: it publishes the new fence before completing. A
+    # pre-verification row must not become final just as the worker finishes.
+    task = getattr(app.state, "sandbox_boot_task", None)
+    return probe_sandbox(verification_pending=task is not None and not task.done())
+
+
 def _protected_execution_stamp_path() -> Path:
     from clio_agent import paths  # noqa: PLC0415
 
@@ -337,6 +345,7 @@ __all__ = [
     "REASON_SETUP_IN_PROGRESS",
     "SandboxSetupConflict",
     "SandboxSetupResult",
+    "current_sandbox_row",
     "run_sandbox_setup",
     "setup_in_progress",
 ]

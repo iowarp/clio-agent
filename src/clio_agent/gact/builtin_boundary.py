@@ -534,23 +534,35 @@ class BuiltinBoundary:
 
         original = copy.copy(tool)
 
-        def owner() -> tuple[BuiltinBoundary, asyncio.AbstractEventLoop]:
+        def owner() -> tuple[Any, asyncio.AbstractEventLoop]:
             app = context.active_app()
-            boundary = getattr(getattr(app, "state", None), "builtin_boundary", None)
-            if boundary is None:
-                task = getattr(getattr(app, "state", None), "native_tools_task", None)
-                if task is not None and not task.done():
-                    from clio_agent.gact.task_runtime import (  # noqa: PLC0415
-                        ensure_native_tools_ready,
-                    )
+            state = getattr(app, "state", None)
+            boundary = getattr(state, "builtin_boundary", None)
+            if boundary is not None and boundary._loop is not None:
+                return app, boundary._loop
+            ready = getattr(state, "native_tools_ready", None)
+            if ready is None:
+                raise RuntimeError("Built-in MCP transport is not ready")
+            return app, ready.get_loop()
 
-                    asyncio.run_coroutine_threadsafe(
-                        ensure_native_tools_ready(app), task.get_loop()
-                    ).result(timeout=30.0)
-                    boundary = getattr(getattr(app, "state", None), "builtin_boundary", None)
+        async def dispatch(
+            app: Any, arguments: dict[str, Any], captured: contextvars.Context
+        ) -> Any:
+            from clio_agent.runtime.cancellation import cancellation_requested
+
+            boundary = getattr(app.state, "builtin_boundary", None)
+            if boundary is None:
+                from clio_agent.gact.task_runtime import ensure_native_tools_ready
+
+                async with asyncio.timeout(30):
+                    await ensure_native_tools_ready(app)
+                boundary = getattr(app.state, "builtin_boundary", None)
             if boundary is None or boundary._loop is None:
                 raise RuntimeError("Built-in MCP transport is not ready")
-            return boundary, boundary._loop
+            # Readiness can win the race with the dispatcher's next Stop poll.
+            if captured.run(cancellation_requested):
+                raise asyncio.CancelledError
+            return await boundary.call(original, arguments, captured)
 
         def unpack(result: Any) -> Any:
             if isinstance(result, PresentedToolResult):
@@ -560,19 +572,17 @@ class BuiltinBoundary:
 
         @functools.wraps(tool.func)
         def invoke(**arguments: Any) -> Any:
-            boundary, loop = owner()
+            app, loop = owner()
             return unpack(
-                call_on_application(
-                    loop, boundary.call(original, arguments, contextvars.copy_context())
-                )
+                call_on_application(loop, dispatch(app, arguments, contextvars.copy_context()))
             )
 
         @functools.wraps(tool.func)
         async def invoke_async(**arguments: Any) -> Any:
-            boundary, loop = owner()
+            app, loop = owner()
             return unpack(
                 await await_on_application(
-                    loop, boundary.call(original, arguments, contextvars.copy_context())
+                    loop, dispatch(app, arguments, contextvars.copy_context())
                 )
             )
 

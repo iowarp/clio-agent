@@ -19,6 +19,36 @@ logger = logging.getLogger(__name__)
 Role = Literal["config", "data", "state", "cache", "runtime"]
 Platform = Literal["linux", "macos", "windows"]
 _APP = "clio-agent"
+_EXPLICIT_HOME_ENV_KEYS = ("CLIO_AGENT_HOME", "CLIO_USER_DIR")
+
+
+def has_explicit_root(role: Role | None = None, *, env: Mapping[str, str] | None = None) -> bool:
+    """Whether an explicit CLIO home or role directory override is configured."""
+    source = os.environ if env is None else env
+    keys = (
+        (*_EXPLICIT_HOME_ENV_KEYS, f"CLIO_AGENT_{role.upper()}_DIR")
+        if role is not None
+        else _EXPLICIT_HOME_ENV_KEYS
+    )
+    return any(source.get(key, "").strip() for key in keys)
+
+
+def allow_legacy_store_fallback(role: Role, *, env: Mapping[str, str] | None = None) -> bool:
+    """Whether transitional legacy stores (pre-XDG or cwd ``.clio/agent``) may shadow ``role``.
+
+    Preserves the legacy fallback only when no explicit home or role override was configured.
+    """
+    return not has_explicit_root(role, env=env)
+
+
+def allow_legacy_host_state(env: Mapping[str, str] | None = None) -> bool:
+    """Whether legacy ``~/.clio/hosts/<host>`` supervision records may be adopted."""
+    source = os.environ if env is None else env
+    if source.get("CLIO_HOST_STATE_DIR", "").strip():
+        return False
+    if source.get("CLIO_RUNTIME_STATE_DIR", "").strip():
+        return False
+    return allow_legacy_store_fallback("state", env=source)
 
 
 class HomeDirectoryUnavailable(RuntimeError):
@@ -139,10 +169,7 @@ def _resolved_root(
     if root is None:
         raise ValueError("runtime requires a private instance directory")
     result = Path(root)
-    if legacy and not any(
-        source.get(key, "").strip()
-        for key in ("CLIO_AGENT_HOME", "CLIO_USER_DIR", f"CLIO_AGENT_{role.upper()}_DIR")
-    ):
+    if legacy and allow_legacy_store_fallback(role, env=source):
         # Continue an existing user store until the explicit migration retires it.
         # In particular Windows/macOS previously used the XDG spelling too.
         legacy_config = Path(source.get("XDG_CONFIG_HOME") or base_home / ".config")
@@ -173,30 +200,36 @@ def user_config_dir_for(home: Path, env: Mapping[str, str]) -> Path:
     return _root("config", home=home, env=env)
 
 
-def vault_dir() -> Path:
-    """Return the home CLIO token vault directory (``<user_config_dir>/vault``)."""
-    target = user_config_dir() / "vault"
+def vault_path() -> Path:
+    """Locate the home token vault without changing its permissions."""
+    return user_config_dir() / "vault"
+
+
+def site_vault_path() -> Path:
+    """Locate the local site token vault without changing its permissions."""
+    return user_config_dir() / "site-vault"
+
+
+def _private_store_dir(target: Path, failure_reason: str) -> Path:
+    """Harden an existing Windows store on access, never during policy discovery."""
     if os.name == "nt" and target.is_dir():
         from clio_agent.vault.store.windows_acl import restrict_to_current_user  # noqa: PLC0415
 
         try:
             restrict_to_current_user(target)
         except OSError as exc:
-            logger.warning("reason=vault_dir_acl_failed path=%s error=%s", target, exc)
+            logger.warning("reason=%s path=%s error=%s", failure_reason, target, exc)
     return target
+
+
+def vault_dir() -> Path:
+    """Return the home CLIO token vault directory for access."""
+    return _private_store_dir(vault_path(), "vault_dir_acl_failed")
 
 
 def site_vault_dir() -> Path:
-    """Return the local site token vault directory (``<user_config_dir>/site-vault``)."""
-    target = user_config_dir() / "site-vault"
-    if os.name == "nt" and target.is_dir():
-        from clio_agent.vault.store.windows_acl import restrict_to_current_user  # noqa: PLC0415
-
-        try:
-            restrict_to_current_user(target)
-        except OSError as exc:
-            logger.warning("reason=site_vault_dir_acl_failed path=%s error=%s", target, exc)
-    return target
+    """Return the local site token vault directory for access."""
+    return _private_store_dir(site_vault_path(), "site_vault_dir_acl_failed")
 
 
 def active_vault_dir() -> Path:
@@ -207,27 +240,30 @@ def active_vault_dir() -> Path:
     return vault_dir()
 
 
-def secret_store_dir() -> Path:
-    """Return the folder every stored sign-in token and API key lives in (``storage-auth``).
+def secret_store_path() -> Path:
+    """Locate the secret store without changing its permissions.
 
-    One folder, so one read rule (``read-stored-secrets``) keeps every secret from tools.
+    ``CLIO_HOME_VAULT_DIR`` puts it elsewhere, for a home that uses another home's vault
+    (:func:`clio_agent.vault.default_home_vault_dir` is the standalone twin).
     """
-    target = user_config_dir() / "storage-auth"
-    if os.name == "nt" and target.is_dir():
-        from clio_agent.vault.store.windows_acl import restrict_to_current_user  # noqa: PLC0415
+    shared = None
+    if os.environ.get("CLIO_HOME_VAULT_DIR", "").strip():
+        from clio_agent.vault.paths_internal import home_vault_override  # noqa: PLC0415
 
-        try:
-            restrict_to_current_user(target)
-        except OSError as exc:
-            logger.warning("reason=secret_dir_acl_failed path=%s error=%s", target, exc)
-    return target
+        shared = home_vault_override()
+    return shared or user_config_dir() / "storage-auth"
+
+
+def secret_store_dir() -> Path:
+    """Return the folder for stored sign-in tokens and API keys (``storage-auth``) for access."""
+    return _private_store_dir(secret_store_path(), "secret_dir_acl_failed")
 
 
 def secret_file(name: str) -> Path:
     """Return the secret file ``name`` in :func:`secret_store_dir`, moving it there in place
     from the config root, where releases before the read rules kept it."""
     target = secret_store_dir() / name
-    legacy = user_config_dir() / name
+    legacy = secret_store_dir().parent / name
     if not target.exists() and legacy.is_file():
         try:
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -261,6 +297,11 @@ def secret_file(name: str) -> Path:
 def user_data_dir(env: Mapping[str, str] | None = None) -> Path:
     """Return the durable Agent data root."""
     return _root("data", env=env)
+
+
+def kit_data_dir(env: Mapping[str, str] | None = None) -> Path:
+    """Return the private durable clio-kit data root inside the Agent data directory."""
+    return user_data_dir(env=env) / "clio-kit"
 
 
 def user_state_dir() -> Path:
@@ -319,6 +360,19 @@ def user_cache_dir() -> Path:
     return _root("cache")
 
 
+def runtime_prewarm_marker_path() -> Path:
+    """Return the marker shared by the installer and server for this runtime revision."""
+    prefix = os.path.normcase(os.path.realpath(sys.prefix))
+    try:
+        st = (Path(prefix).parent / "runtime.json").stat()
+    except OSError:
+        stamp = ""
+    else:
+        stamp = f":{st.st_mtime_ns}:{st.st_size}"
+    digest = hashlib.sha256(f"{prefix}{stamp}".encode("utf-8")).hexdigest()[:16]
+    return user_cache_dir() / f"prewarm-{digest}.done"
+
+
 #: Longest cache root MCP environment builds may sit under on Windows. With short
 #: ``mcp\<12-hex>`` and ``uv`` cache folders, deepest package files sit ~130 characters
 #: below the cache root; longer roots redirect to ``%LOCALAPPDATA%\clio-m\<hash>`` so
@@ -345,11 +399,15 @@ def _windows_drive(path: Path) -> str:
     return drive if len(drive) == 2 and drive[1] == ":" else ""
 
 
-def _windows_short_path(long_root: Path, tag: str, env: Mapping[str, str] | None) -> Path:
-    """Short folder per long root, staying on ``long_root``'s drive when it differs from LOCALAPPDATA."""
+def _windows_local_base(env: Mapping[str, str] | None) -> Path:
     source = os.environ if env is None else env
     local = source.get("LOCALAPPDATA", "").strip()
-    base = Path(local) if local else Path.home() / "AppData" / "Local"
+    return Path(local) if local else Path.home() / "AppData" / "Local"
+
+
+def _windows_short_path(long_root: Path, tag: str, env: Mapping[str, str] | None) -> Path:
+    """Short folder per long root, staying on ``long_root``'s drive when it differs from LOCALAPPDATA."""
+    base = _windows_local_base(env)
     target_drive = _windows_drive(long_root)
     base_drive = _windows_drive(base)
     if target_drive and target_drive.lower() != base_drive.lower():
@@ -359,15 +417,17 @@ def _windows_short_path(long_root: Path, tag: str, env: Mapping[str, str] | None
 
 
 def _windows_short_root(
-    long_root: Path, tag: str, env: Mapping[str, str] | None = None
+    long_root: Path, tag: str, env: Mapping[str, str] | None = None, *, provision: bool
 ) -> Path | None:
     """The short folder standing in for ``long_root``, or ``None`` when it is not shorter.
 
-    An ``owner.txt`` inside it names ``long_root``, the folder it stands in for.
+    Only provision the folder and its ``owner.txt`` on use, not for read-rule discovery.
     """
     short = _windows_short_path(long_root, tag, env)
     if len(str(short)) >= len(str(long_root)):
         return None
+    if not provision:
+        return short
     owner = short / "owner.txt"
     if not owner.is_file():
         try:
@@ -379,7 +439,7 @@ def _windows_short_root(
     return short
 
 
-def mcp_build_cache_dir(env: Mapping[str, str] | None = None) -> Path:
+def mcp_build_cache_dir(env: Mapping[str, str] | None = None, *, provision: bool = True) -> Path:
     """Return the root MCP server environments are built under (uv caches, venvs).
 
     This is :func:`user_cache_dir` except on Windows when that root is longer than
@@ -390,24 +450,30 @@ def mcp_build_cache_dir(env: Mapping[str, str] | None = None) -> Path:
     cache = _root("cache", env=env) if env is not None else user_cache_dir()
     if _platform() != "windows" or len(str(cache)) <= WINDOWS_MCP_BUILD_ROOT_MAX:
         return cache
-    return _windows_short_root(cache, _WINDOWS_MCP_BUILD_DIR, env) or cache
+    return _windows_short_root(cache, _WINDOWS_MCP_BUILD_DIR, env, provision=provision) or cache
 
 
-def plugin_store_dir(env: Mapping[str, str] | None = None) -> Path:
+def plugin_store_dir(env: Mapping[str, str] | None = None, *, provision: bool = True) -> Path:
     """Return the default plugin store, ``<config>/plugins``, kept within MAX_PATH on Windows.
 
     On Windows a ``<config>\\plugins`` longer than :data:`WINDOWS_PLUGIN_STORE_ROOT_MAX`
     cannot hold a marketplace checkout (WinError 206), so a new store goes to
-    ``%LOCALAPPDATA%\\clio-p\\<hash>`` (``owner.txt`` names the folder it stands in for).
-    A store that already exists at ``<config>\\plugins`` stays there.
+    a short root on the config drive. A store already at ``<config>\\plugins`` stays
+    there. Preserve an older off-drive short store before starting a fresh one.
     """
     store = (_root("config", env=env) if env is not None else user_config_dir()) / "plugins"
     if _platform() != "windows" or len(str(store)) <= WINDOWS_PLUGIN_STORE_ROOT_MAX:
         return store
     short = _windows_short_path(store, _WINDOWS_PLUGIN_STORE_DIR, env)
-    if not (short / "state.json").is_file() and (store / "state.json").is_file():
-        return store
-    return _windows_short_root(store, _WINDOWS_PLUGIN_STORE_DIR, env) or store
+    if not (short / "state.json").is_file():
+        if (store / "state.json").is_file():
+            return store
+        previous = _windows_local_base(env) / _WINDOWS_PLUGIN_STORE_DIR / short.name
+        if provision and previous != short and (previous / "state.json").is_file():
+            from clio_agent.plugins.store_relocation import adopt_short_store  # noqa: PLC0415
+
+            adopt_short_store(previous, short, store)
+    return _windows_short_root(store, _WINDOWS_PLUGIN_STORE_DIR, env, provision=provision) or store
 
 
 #: Longest data root that keeps local managed services (``services\<host>\<name>``) in place
@@ -416,7 +482,7 @@ WINDOWS_SERVICE_DATA_ROOT_MAX = 72
 _WINDOWS_SERVICE_DATA_DIR = "clio-s"
 
 
-def service_data_root(env: Mapping[str, str] | None = None) -> Path:
+def service_data_root(env: Mapping[str, str] | None = None, *, provision: bool = True) -> Path:
     """Return the root this machine's managed services install under (``services\\...``).
 
     This is :func:`user_data_dir` except on Windows when that root is longer than
@@ -430,7 +496,7 @@ def service_data_root(env: Mapping[str, str] | None = None) -> Path:
     short = _windows_short_path(data, _WINDOWS_SERVICE_DATA_DIR, env)
     if not (short / "services").is_dir() and (data / "services").is_dir():
         return data
-    return _windows_short_root(data, _WINDOWS_SERVICE_DATA_DIR, env) or data
+    return _windows_short_root(data, _WINDOWS_SERVICE_DATA_DIR, env, provision=provision) or data
 
 
 def server_state_dir() -> Path:
@@ -443,13 +509,18 @@ def mcp_logs_dir() -> Path:
     return user_state_dir() / "logs" / "mcp"
 
 
-def arc_data_dir() -> Path:
-    """Keep an existing working-directory ARC active until explicit migration."""
-    legacy = Path.cwd() / ".clio" / "agent" / "arc"
-    if legacy.is_dir():
-        logger.warning("Using legacy ARC at %s; migrate-paths relocates this store", legacy)
-        return legacy
-    return user_data_dir() / "arc"
+def arc_data_dir(env: Mapping[str, str] | None = None) -> Path:
+    """Keep an existing working-directory ARC active until explicit migration.
+
+    An explicit home or data-root override isolates the instance from any
+    unrelated working-directory ``.clio/agent/arc`` store.
+    """
+    if allow_legacy_store_fallback("data", env=env):
+        legacy = Path.cwd() / ".clio" / "agent" / "arc"
+        if legacy.is_dir():
+            logger.warning("Using legacy ARC at %s; migrate-paths relocates this store", legacy)
+            return legacy
+    return user_data_dir(env=env) / "arc"
 
 
 def workspace_key(root: str | Path) -> str:
@@ -468,7 +539,7 @@ def workspace_cache_dir(root: str | Path) -> Path:
     return user_cache_dir() / "sandbox" / workspace_key(root)
 
 
-def shared_uv_cache_dir() -> Path:
+def shared_uv_cache_dir(*, provision: bool = True) -> Path:
     """Return the one uv cache every workspace's shells share.
 
     A sibling of the per-workspace ``sandbox`` caches, never the cache root itself: a
@@ -481,7 +552,7 @@ def shared_uv_cache_dir() -> Path:
     shared = user_cache_dir() / "uv-shared"
     if _platform() != "windows" or len(str(shared)) <= WINDOWS_MCP_BUILD_ROOT_MAX:
         return shared
-    return _windows_short_root(shared, _WINDOWS_UV_CACHE_DIR) or shared
+    return _windows_short_root(shared, _WINDOWS_UV_CACHE_DIR, provision=provision) or shared
 
 
 def shared_uv_python_dir() -> Path:

@@ -132,6 +132,7 @@ class ScopeCache:
     _generations: dict[tuple[str, str], int]
     _search_indexed: Optional[Callable[[str], bool]]
     _invocation_counts: dict[str, int]
+    _invocation_residency_seq: dict[str, int]
     _residency: Optional[ScopeResidency] = None
     _write_observer: Optional[ScopeWriteObserver] = None
 
@@ -377,9 +378,53 @@ class ScopeCache:
         with self._registry_lock:
             count = self._invocation_counts.get(session_id, 0) + 1
             self._invocation_counts[session_id] = count
-        residency.scope_resident(
-            session_id, INVOCATION_INDEX_SCOPE, count * _INVOCATION_ENTRY_BYTES
-        )
+            residency.scope_resident(
+                session_id, INVOCATION_INDEX_SCOPE, count * _INVOCATION_ENTRY_BYTES
+            )
+
+    def sync_invocation_residency(
+        self,
+        session_id: str,
+        count: int,
+        seq: int,
+        *,
+        keep_floor: bool = False,
+    ) -> None:
+        """Apply an ordered invocation-index count update from ``ARCMemory`` (#867).
+
+        Serialized under ``_registry_lock`` with monotonic ``seq`` captured under
+        ``ARCMemory._lock`` so out-of-order ``store_invocation`` and ``release_session``
+        residency notifications can neither drop a reactivated count nor leave a
+        phantom entry for an evicted index.
+        """
+        residency = self._residency
+        with self._registry_lock:
+            if seq < self._invocation_residency_seq.get(session_id, 0):
+                return
+            if count > 0:
+                self._invocation_residency_seq[session_id] = seq
+                self._invocation_counts[session_id] = count
+                if residency is not None:
+                    residency.scope_resident(
+                        session_id, INVOCATION_INDEX_SCOPE, count * _INVOCATION_ENTRY_BYTES
+                    )
+            else:
+                if keep_floor:
+                    self._invocation_residency_seq[session_id] = seq
+                else:
+                    self._invocation_residency_seq.pop(session_id, None)
+                had = self._invocation_counts.pop(session_id, None)
+                if had is not None and residency is not None:
+                    residency.scope_dropped(session_id, INVOCATION_INDEX_SCOPE)
+
+    def clear_invocation_residency_floor(self, session_id: str, floor_seq: int) -> None:
+        """Drop a residual ``keep_floor`` sequence entry once all in-flight writes exit (#867)."""
+        with self._registry_lock:
+            if (
+                session_id not in self._invocation_counts
+                and self._invocation_residency_seq.get(session_id) == floor_seq
+            ):
+                self._invocation_residency_seq.pop(session_id, None)
 
     # ---- listing by prefix ----------------------------------------------
 
@@ -409,7 +454,14 @@ class ScopeCache:
 
     # ---- release -------------------------------------------------------
 
-    def release(self, session_id: str) -> int:
+    def release(
+        self,
+        session_id: str,
+        *,
+        should_abort: Optional[Callable[[], bool]] = None,
+        drop_invocations: bool = True,
+        on_abort: Optional[Callable[[], None]] = None,
+    ) -> int:
         """Drop a session's in-memory scopes (write-through, nothing lost) and their
         locks; returns how many cached scopes were released.
 
@@ -420,10 +472,24 @@ class ScopeCache:
         waits. The keys come from the lock registry, a superset of the cached keys
         (a cached scope's lock stays registered). A scope first locked while the
         release runs is dropped by a further pass; one visited already and loaded again
-        stays cached, and counted."""
+        stays cached, and counted.
+
+        When ``should_abort`` is supplied (eviction path), it is re-checked ONLY
+        outside scope locks (preserving strict lock ordering with any caller-side busy
+        locks), and each scope lock is acquired non-blockingly with a pre/post-lock
+        snapshot check so contended or freshly mutated scopes abort eviction cleanly.
+        If eviction aborts at any point and ``on_abort`` is supplied, ``on_abort()``
+        is invoked outside scope locks. When ``drop_invocations`` is ``False``, the
+        caller (``ARCMemory``) manages ``INVOCATION_INDEX_SCOPE`` via
+        :meth:`sync_invocation_residency`.
+        """
         released = 0
+        aborted = False
         visited: set[tuple[str, str]] = set()
         while True:
+            if should_abort is not None and should_abort():
+                aborted = True
+                break
             keys = [
                 key
                 for key in self._scope_locks.keys(session_id)
@@ -433,21 +499,55 @@ class ScopeCache:
                 break
             for key in keys:
                 visited.add(key)
-                with self._lock_for(*key):
-                    if key in self._loaded:
-                        released += 1
-                        self._discard_scope(*key)
-        with self._registry_lock:
-            invocations = self._invocation_counts.pop(session_id, None)
-        if invocations is not None and self._residency is not None:
-            self._residency.scope_dropped(session_id, INVOCATION_INDEX_SCOPE)
-        logger.info("segments: release session=%s scopes=%d", session_id, released)
+                if should_abort is not None:
+                    segs_before = self._scopes.get(key)
+                    mark_before = self._chunk_marks.get(key)
+                    if should_abort():
+                        aborted = True
+                        break
+                    lock = self._lock_for(*key)
+                    if not lock.acquire(blocking=False):
+                        aborted = True
+                        break
+                    try:
+                        if (
+                            self._scopes.get(key) is not segs_before
+                            or self._chunk_marks.get(key) is not mark_before
+                        ):
+                            aborted = True
+                            break
+                        if key in self._loaded:
+                            released += 1
+                            self._discard_scope(*key)
+                    finally:
+                        lock.release()
+                else:
+                    with self._lock_for(*key):
+                        if key in self._loaded:
+                            released += 1
+                            self._discard_scope(*key)
+            if aborted:
+                break
+        if aborted and on_abort is not None:
+            on_abort()
+        if drop_invocations and not aborted:
+            with self._registry_lock:
+                invocations = self._invocation_counts.pop(session_id, None)
+                self._invocation_residency_seq.pop(session_id, None)
+                if invocations is not None and self._residency is not None:
+                    self._residency.scope_dropped(session_id, INVOCATION_INDEX_SCOPE)
+        logger.info(
+            "segments: release session=%s scopes=%d aborted=%s",
+            session_id,
+            released,
+            aborted,
+        )
         return released
 
     def clear(self) -> None:
         """Drop ALL in-memory scope state (store untouched): every session is released
         as :meth:`release` does (same locking)."""
         with self._registry_lock:
-            counted = set(self._invocation_counts)
+            counted = set(self._invocation_counts) | set(self._invocation_residency_seq)
         for session_id in sorted({key[0] for key in self._scope_locks.keys()} | counted):
             self.release(session_id)

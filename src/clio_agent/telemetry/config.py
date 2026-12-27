@@ -361,7 +361,9 @@ def load_telemetry_config() -> TelemetryConfig:
         collector_source = "policy"
     elif conf_collector_url:
         collector_url = conf_collector_url
-        collector_source = "environment" if conf_collector_src == "env" else "hub_enrollment"
+        collector_source = (
+            "environment" if conf_collector_src in ("environment", "launch") else "hub_enrollment"
+        )
     elif (env_base_ep or env_traces_ep or env_metrics_ep or env_logs_ep) and (
         envelope is None or allow_external
     ):

@@ -24,6 +24,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
+from clio.agent import Agent, AgentDefinitionError, AgentSpec, from_bare
 from clio_agent.plugins.claude_code import import_claude_plugin
 from clio_agent.plugins.library import is_library_manifest
 from clio_agent.plugins.loader import (
@@ -34,7 +35,6 @@ from clio_agent.plugins.loader import (
 )
 from clio_agent.plugins.manifest import within
 from clio_agent.plugins.records import Diagnostic, PluginRecord
-from clio_agent.sdk.agent import Agent, AgentDefinitionError, AgentSpec
 
 NATIVE_INDEX = Path("ai.iowarp.clio") / "marketplace.json"
 CLAUDE_INDEX = Path(".claude-plugin") / "marketplace.json"
@@ -248,9 +248,13 @@ def load_agent_specs(root: Path, marketplace: str) -> tuple[list[AgentSpec], lis
                 and value is not Agent
                 and value.__module__ == module.__name__
                 and value.__dict__.get("id")
+                # A helper base class has an id only because every class derives one.
+                and not value.__dict__.get("__derived_id__")
             ):
                 try:
                     spec = value.spec()
+                    if getattr(value, "bare", False):  # written for CLIO 0.9.7
+                        spec = from_bare(spec)
                 except AgentDefinitionError as exc:
                     diagnostics.append(
                         Diagnostic(

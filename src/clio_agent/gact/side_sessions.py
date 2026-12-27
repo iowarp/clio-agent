@@ -21,16 +21,21 @@ never change it:
   not pass through the gate (spawn and workflow control, parent messaging) are
   not offered to the aside at all (:func:`is_read_only_side_session` is the
   predicate the tool assembly consults).
-* **Ephemeral.** One aside per parent: opening a new one retires the previous
-  one through the ordinary session-delete path, and the client deletes it when
-  its panel closes. It is marked ``metadata.side_session.ephemeral`` so it is
-  never mistaken for a conversation the person started.
+* **Ephemeral.** One aside per parent: the server orders opens and closes for
+  that parent across clients, including deletion of its family or workspace.
+  Opening a new one retires the previous one
+  through the ordinary session-delete path. The server retires an aside
+  that fails to open; the client deletes it when its panel closes.
+  Its ``metadata.side_session.ephemeral`` marker distinguishes it from a
+  conversation the person started.
 """
 
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable, Mapping
+import logging
+from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Mapping
+from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
 
 from clio_agent.runtime import trace
@@ -38,7 +43,9 @@ from clio_agent.runtime import trace
 if TYPE_CHECKING:
     from fastapi import FastAPI
 
-    from clio_agent.gact.sessions import Session
+    from clio_agent.gact.sessions import Session, SessionStore
+
+logger = logging.getLogger(__name__)
 
 #: Server-owned approval profile of a read-only side session.
 READ_ONLY_SIDE_PROFILE = "read-only-side"
@@ -69,6 +76,16 @@ def is_report_writer_side_session(session: Any) -> bool:
     """True when ``session`` is an ephemeral study-report side session."""
 
     return str(getattr(session, "approval_profile", "") or "") == REPORT_WRITER_SIDE_PROFILE
+
+
+def same_report_writer(current: "Session", expected: "Session") -> bool:
+    """Match a persisted writer after a wait or a failed write evicted the original."""
+    return (
+        current.id == expected.id
+        and current.created_at == expected.created_at
+        and current.parent_session_id == expected.parent_session_id
+        and is_report_writer_side_session(current)
+    )
 
 
 def policy_mode(session: Any) -> str:
@@ -190,6 +207,72 @@ def side_sessions_of(app: "FastAPI", parent_session_id: str) -> list["Session"]:
     ]
 
 
+@asynccontextmanager
+async def side_session_guard(app: "FastAPI", *parent_ids: str) -> AsyncIterator[None]:
+    """Reserve all affected parents together on the app loop.
+
+    An open can retire its previous aside while holding the parent. A workspace
+    delete must not hold the aside while waiting for that parent, or vice versa.
+    """
+    guards: dict[str, asyncio.Event] | None = getattr(app.state, "side_session_guards", None)
+    if guards is None:
+        guards = app.state.side_session_guards = {}
+    parents = set(parent_ids)
+    while (busy := next((guards[sid] for sid in parents if sid in guards), None)) is not None:
+        await busy.wait()
+    # No await between checking the whole set and claiming it.
+    released = asyncio.Event()
+    guards.update(dict.fromkeys(parents, released))
+    try:
+        yield
+    finally:
+        for sid in parents:
+            del guards[sid]
+        released.set()
+
+
+async def _retire_aside(
+    app: "FastAPI", side: "Session", retire: Callable[[str], Awaitable[Any]], *, reason: str
+) -> None:
+    """Retire this creation only, tolerating a confirmed prior deletion."""
+    from fastapi import HTTPException  # noqa: PLC0415
+
+    from clio_agent.gact.message_submission_errors import session_not_found  # noqa: PLC0415
+    from clio_agent.gact.off_loop import run_off_loop  # noqa: PLC0415
+
+    async def still_present() -> Session | None:
+        current = await run_off_loop(app.state.sessions.get, side.id)
+        if current is None:
+            missing = session_not_found(side.id)
+            if missing.status_code != 404:
+                raise missing
+        return current
+
+    current = await still_present()
+    if current is None:
+        return
+    # A failed update can evict the resident object; compare the persisted identity.
+    if (
+        current.id != side.id
+        or current.created_at != side.created_at
+        or current.parent_session_id != side.parent_session_id
+        or not is_read_only_side_session(current)
+    ):
+        raise RuntimeError("Side session identity changed before cleanup")
+    try:
+        await retire(side.id)
+    except HTTPException as error:
+        if error.status_code != 404 or await still_present() is not None:
+            raise
+    trace.event(
+        "SIDE-SESSION",
+        "side_session_retired parent=%s side=%s reason=%s",
+        side.parent_session_id,
+        side.id,
+        reason,
+    )
+
+
 async def open_side_session(
     app: "FastAPI",
     parent: "Session",
@@ -206,21 +289,47 @@ async def open_side_session(
         selection: ``{"text", "message_id"}`` the aside was opened on.
         copy_context: Copies the parent's messages and context files into the
             new session (the same copy a fork makes); returns the message count.
-        retire: Deletes a previous aside through the ordinary delete path.
+        retire: Deletes a superseded or failed aside through the ordinary delete path.
 
     Returns:
         The new aside session.
     """
 
-    # The asides' rows are clio-core reads: off the server loop.
-    for previous in await asyncio.to_thread(side_sessions_of, app, parent.id):
-        trace.event(
-            "SIDE-SESSION",
-            "side_session_retired parent=%s side=%s reason=superseded",
-            parent.id,
-            previous.id,
+    from clio_agent.gact.message_submission_errors import session_not_found  # noqa: PLC0415
+    from clio_agent.gact.off_loop import join_cleanup, run_off_loop  # noqa: PLC0415
+
+    async def current_parent() -> Session:
+        current = await run_off_loop(app.state.sessions.get, parent.id)
+        if current is None or current.id != parent.id or current.created_at != parent.created_at:
+            raise session_not_found(parent.id)
+        refuse_side_session_write(current, "open another side conversation")
+        return current
+
+    async with side_session_guard(app, parent.id):
+        await current_parent()
+        for previous in await run_off_loop(side_sessions_of, app, parent.id):
+            await join_cleanup(_retire_aside(app, previous, retire, reason="superseded"))
+        return await _create_aside(
+            app,
+            await current_parent(),
+            selection=selection,
+            copy_context=copy_context,
+            retire=retire,
         )
-        await retire(previous.id)
+
+
+async def _create_aside(
+    app: "FastAPI",
+    parent: "Session",
+    *,
+    selection: Any,
+    copy_context: Callable[[str, str], Awaitable[int]],
+    retire: Callable[[str], Awaitable[Any]],
+) -> "Session":
+    """Keep creation, context copying and any rollback inside the parent's guard."""
+    from clio_agent.gact.message_submission_errors import session_not_found  # noqa: PLC0415
+    from clio_agent.gact.off_loop import join_cleanup  # noqa: PLC0415
+
     chosen = _selection(selection)
     side = app.state.sessions.create(
         workspace_id=parent.workspace_id,
@@ -238,8 +347,23 @@ async def open_side_session(
         },
         approval_profile=READ_ONLY_SIDE_PROFILE,
     )
-    count = await copy_context(parent.id, side.id)
-    app.state.sessions.update(side.id, message_count=count)
+    try:
+        count = await copy_context(parent.id, side.id)
+        initialized = app.state.sessions.update(side.id, message_count=count)
+        if initialized is None:
+            raise session_not_found(side.id)
+    except (Exception, asyncio.CancelledError) as error:
+
+        async def rollback(original: BaseException) -> None:
+            try:
+                await _retire_aside(app, side, retire, reason="initialization_failed")
+            except (Exception, asyncio.CancelledError) as cleanup_error:
+                reason = "side_session_cleanup_failed"
+                original.add_note(f"{reason} side={side.id} error={type(cleanup_error).__name__}")
+                logger.exception("%s parent=%s side=%s", reason, parent.id, side.id)
+
+        await join_cleanup(rollback(error))
+        raise
     trace.event(
         "SIDE-SESSION",
         "side_session_opened parent=%s side=%s messages=%d",
@@ -247,7 +371,7 @@ async def open_side_session(
         side.id,
         count,
     )
-    return app.state.sessions.get(side.id) or side
+    return initialized
 
 
 def report_side_sessions_of(
@@ -271,56 +395,88 @@ def report_side_sessions_of(
     return out
 
 
+@asynccontextmanager
 async def open_report_side_session(
     app: "FastAPI",
     parent: "Session",
     *,
     study: str,
     copy_context: Callable[[str, str], Awaitable[int]],
-    retire: Callable[[str], Awaitable[Any]],
-) -> "Session":
-    """Retire any prior study-report side session and open a fresh one with parent context."""
+    retire: Callable[["Session"], Coroutine[Any, Any, None]],
+) -> AsyncIterator["Session"]:
+    """Reserve the parent through writer input staging, not the model turn."""
 
-    from clio_agent.gact.off_loop import run_off_loop  # noqa: PLC0415
+    from clio_agent.gact.message_submission_errors import session_not_found  # noqa: PLC0415
+    from clio_agent.gact.off_loop import join_cleanup, join_off_loop, run_off_loop  # noqa: PLC0415
 
-    for previous in await asyncio.to_thread(report_side_sessions_of, app, parent.id, study=study):
-        trace.event(
-            "SIDE-SESSION",
-            "report_side_session_retired parent=%s side=%s study=%s reason=superseded",
-            parent.id,
-            previous.id,
-            study,
+    sessions: SessionStore = app.state.sessions
+    created: Session | None = None
+
+    async def create(owner: Session) -> Session:
+        # Keep the receipt even if join_cleanup raises the caller's cancellation.
+        nonlocal created
+        created = await run_off_loop(
+            sessions.create,
+            workspace_id=owner.workspace_id,
+            title=f"Study report: {owner.title[:60]}",
+            parent_session_id=owner.id,
+            model=dict(owner.model or {}),
+            agent=dict(owner.agent or {}) or None,
+            metadata={
+                SIDE_SESSION_METADATA_KEY: {
+                    "parent_session_id": owner.id,
+                    "read_only": False,
+                    "posture": "study_report",
+                    "study": study,
+                    "ephemeral": True,
+                }
+            },
+            approval_profile=REPORT_WRITER_SIDE_PROFILE,
         )
-        await retire(previous.id)
-    side = await run_off_loop(
-        app.state.sessions.create,
-        workspace_id=parent.workspace_id,
-        title=f"Study report: {parent.title[:60]}",
-        parent_session_id=parent.id,
-        model=dict(parent.model or {}),
-        agent=dict(parent.agent or {}) or None,
-        metadata={
-            SIDE_SESSION_METADATA_KEY: {
-                "parent_session_id": parent.id,
-                "read_only": False,
-                "posture": "study_report",
-                "study": study,
-                "ephemeral": True,
-            }
-        },
-        approval_profile=REPORT_WRITER_SIDE_PROFILE,
-    )
-    count = await copy_context(parent.id, side.id)
-    await run_off_loop(app.state.sessions.update, side.id, message_count=count)
-    trace.event(
-        "SIDE-SESSION",
-        "report_side_session_opened parent=%s side=%s study=%s messages=%d",
-        parent.id,
-        side.id,
-        study,
-        count,
-    )
-    return app.state.sessions.get(side.id) or side
+        return created
+
+    async def rollback(original: BaseException) -> None:
+        if created is not None:
+            try:
+                await retire(created)
+            except (Exception, asyncio.CancelledError) as cleanup_error:
+                original.add_note(f"report_side_retire_failed: {type(cleanup_error).__name__}")
+                logger.exception("report_side_retire_failed side=%s", created.id)
+
+    async with side_session_guard(app, parent.id):
+        owner = await run_off_loop(sessions.get, parent.id)
+        if owner is None or owner.id != parent.id or owner.created_at != parent.created_at:
+            raise session_not_found(parent.id)
+        for previous in await run_off_loop(report_side_sessions_of, app, parent.id, study=study):
+            await join_cleanup(retire(previous))
+            trace.event(
+                "SIDE-SESSION",
+                "report_side_session_retired parent=%s side=%s study=%s reason=superseded",
+                parent.id,
+                previous.id,
+                study,
+            )
+        try:
+            side = await join_cleanup(create(owner))
+            count = await copy_context(parent.id, side.id)
+            if await join_off_loop(sessions.update, side.id, message_count=count) is None:
+                raise session_not_found(side.id)
+            initialized = await run_off_loop(sessions.get, side.id)
+            if initialized is None or not same_report_writer(initialized, side):
+                raise session_not_found(side.id)
+            trace.event(
+                "SIDE-SESSION",
+                "report_side_session_opened parent=%s side=%s study=%s messages=%d",
+                parent.id,
+                side.id,
+                study,
+                count,
+            )
+            yield initialized
+        except (Exception, asyncio.CancelledError) as error:
+            # Internal retirement reserves only the writer, not this parent.
+            await join_cleanup(rollback(error))
+            raise
 
 
 __all__ = [
@@ -339,5 +495,7 @@ __all__ = [
     "policy_mode",
     "refuse_side_session_write",
     "report_side_sessions_of",
+    "same_report_writer",
+    "side_session_guard",
     "side_sessions_of",
 ]

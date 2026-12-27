@@ -81,8 +81,17 @@ def _safe_token(value: Any, fallback: str = "item") -> str:
     return text[:64] if text else fallback
 
 
-def _legacy_spill_dir(session_id: str) -> Path:
-    return user_data_dir() / "tool-output" / _safe_token(session_id, "session") / "legacy-spill"
+LEGACY_SPILL_SUBDIR = "legacy-spill"
+LEGACY_TEXT_SPILL_RE = re.compile(
+    r"\n\[Full legacy output \([\d,]+ chars\) saved to ([^\r\n]+)\]\Z"
+)
+
+
+def legacy_spill_dir(session_id: str) -> Path:
+    """Return the data-store directory used by legacy transcript compaction."""
+    return (
+        user_data_dir() / "tool-output" / _safe_token(session_id, "session") / LEGACY_SPILL_SUBDIR
+    )
 
 
 def _write_spill_text(spill_dir: Path, stem: str, ext: str, text: str) -> Path:
@@ -467,7 +476,7 @@ def bound_legacy_chunk_segments(
     """Return ``(segments, changed, spilled_fields)`` with legacy oversized atoms bounded."""
     text_limit = transcript_tool_result_chars()
     struct_limit = tool_structured_bytes()
-    resolved_dir = spill_dir or _legacy_spill_dir(session_id)
+    resolved_dir = spill_dir or legacy_spill_dir(session_id)
 
     changed = False
     spilled_total = 0
@@ -597,6 +606,9 @@ def compact_legacy_chunk_if_needed(
 __all__ = [
     "LEGACY_CHUNK_COMPACTED_EVENT",
     "LEGACY_CHUNK_REWRITE_FAILED_EVENT",
+    "LEGACY_SPILL_SUBDIR",
+    "LEGACY_TEXT_SPILL_RE",
     "bound_legacy_chunk_segments",
     "compact_legacy_chunk_if_needed",
+    "legacy_spill_dir",
 ]

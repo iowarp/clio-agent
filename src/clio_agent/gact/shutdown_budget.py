@@ -11,9 +11,13 @@ cancellation, a native settlement waiting on a stuck process, an executor join a
 interpreter exit), the watchdog logs ``reason=shutdown_budget_exceeded`` with every
 thread's stack and ends the process with :data:`EXIT_BUDGET_EXCEEDED`.
 
-The default budget sits under the 30 seconds that the desktop supervisor, the sidecar
-launcher and ``clio stop`` give a server before forcing it, so the server always ends
-itself, with a reason, before anything kills it. ``CLIO_SHUTDOWN_BUDGET_S`` overrides it.
+The default budget sits under the 30 seconds that ``clio stop`` and the sidecar launcher
+give a server before forcing it, so a server that stalls on a flushing daemon or wedged
+worker ends itself with a reason before those callers kill it. Native Desktop escalates
+earlier (``GRACEFUL_SHUTDOWN_STALL = 3s`` in ``gact-tui/desktop/src-tauri/src/supervisor_shutdown.rs``),
+so ordinary desktop Quits stay under 3 s by avoiding serialized teardown delays rather than
+shrinking this watchdog and prematurely killing a legitimately flushing daemon.
+``CLIO_SHUTDOWN_BUDGET_S`` overrides it.
 """
 
 from __future__ import annotations

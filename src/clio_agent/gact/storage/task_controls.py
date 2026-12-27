@@ -8,6 +8,7 @@ from uuid import uuid4
 from fastapi import HTTPException
 
 from clio_agent.arc.task_types import TaskOwner, TaskSnapshot
+from clio_agent.gact.assignment_anchor import anchor_assignment
 from clio_agent.gact.storage.models import TransferOperation
 from clio_agent.gact.task_migration_storage import source_operation_identity
 from clio_agent.gact.task_publication import HUMAN_SOURCE_INVOCATION
@@ -44,22 +45,14 @@ async def submit_source_action(
     app: Any, workspace_id: str, session_id: str, tool: str, arguments: dict[str, Any]
 ) -> dict[str, Any]:
     """Submit once through the same independent native storage root as agent calls."""
+    action = "Index " if tool == "connected_data_index" else "Download "
 
     def prepare() -> tuple[Any, Any, Any, dict[str, Any]]:
         validate_task_owner(app, workspace_id, session_id)
         record = app.state.connected_storage.get(workspace_id, arguments["source_id"])
-        history, conversations = app.state.task_history, app.state.conversations
-        with history.serialized():
-            assignment = history.latest_assignment(session_id)
-            if assignment is None or assignment.terminal_at is not None:
-                assignment = conversations._new_assignment(
-                    session_id,
-                    ("Index " if tool == "connected_data_index" else "Download ")
-                    + record.source.label,
-                    app.state.human_principal,
-                    predecessor=assignment,
-                    invocation_id=HUMAN_SOURCE_INVOCATION + uuid4().hex,
-                )
+        # No turn runs for this work, so the conversation's assignment is not reopened: one
+        # opened here would settle only with a turn, and hold the conversation until then.
+        assignment = anchor_assignment(app, session_id, action + record.source.label)
         workspace = app.state.workspaces.get(workspace_id)
         return assignment, record, workspace, permission_snapshot(app, session_id)
 
@@ -88,8 +81,7 @@ async def submit_source_action(
         confinement={},
         execution_limits={},
         attribution={"human_action": True, "source_identity": source_submission_identity(record)},
-        description=("Index " if tool == "connected_data_index" else "Download ")
-        + record.source.label,
+        description=action + record.source.label,
     )
     task = app.state.task_history.task_snapshot(receipt["handle"])
     view = await app.state.task_history.io.run(operation_view, app, task, record.source.id)

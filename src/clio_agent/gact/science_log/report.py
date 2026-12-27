@@ -5,8 +5,8 @@ workspace, registered and versioned in the workspace's ``ArtifactRegistry`` so
 repeated runs advance ``v1 -> v2 -> ...`` and ``WorkspaceFileComments`` attaches
 comments to the exact ``(artifact_id, version)``.
 
-The report writer runs in an ephemeral ``study-report-side`` session with a copy
-of the parent's conversation context. Its ACL allows read-only tools plus the
+The report writer runs in an ephemeral ``study-report-side`` session with the
+parent's user messages and context files. Its ACL allows read-only tools plus the
 single write tool :func:`write_study_report`, never touching the parent transcript
 or the ``ScienceLog``. Regardless of what prose the model produces, the server
 compiles the ``## Checks`` table directly from ``study://<study>/checks`` and
@@ -32,11 +32,14 @@ from clio_agent.gact.side_sessions import (
     SIDE_SESSION_METADATA_KEY,
     is_report_writer_side_session,
     open_report_side_session,
+    same_report_writer,
 )
 from clio_agent.runtime import trace
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
+
+    from clio_agent.gact.sessions import Session
 
 #: Tool name exposed ONLY to study-report side sessions.
 WRITE_STUDY_REPORT_TOOL_NAME = "write_study_report"
@@ -987,7 +990,8 @@ async def generate_study_report(app: "FastAPI", session_id: str) -> dict[str, An
     """Run an ephemeral report-writer side turn and return the updated report status."""
 
     from clio_agent.gact.conversation_copy import copy_conversation  # noqa: PLC0415
-    from clio_agent.gact.off_loop import join_off_loop, run_off_loop  # noqa: PLC0415
+    from clio_agent.gact.message_submission_errors import session_not_found  # noqa: PLC0415
+    from clio_agent.gact.off_loop import join_cleanup, join_off_loop, run_off_loop  # noqa: PLC0415
     from clio_agent.gact.routes.session_delete import delete_conversation  # noqa: PLC0415
 
     parent = app.state.sessions.get(session_id)
@@ -1025,7 +1029,42 @@ async def generate_study_report(app: "FastAPI", session_id: str) -> dict[str, An
                 )
             )
 
-    side_id = ""
+    async def _retire(expected: Session) -> None:
+        target = await run_off_loop(app.state.sessions.get, expected.id)
+        if target is None:
+            missing = session_not_found(expected.id)
+            if missing.status_code != 404:
+                raise missing
+            return
+        meta = (target.metadata or {}).get(SIDE_SESSION_METADATA_KEY) or {}
+        if (
+            not same_report_writer(target, expected)
+            or target.parent_session_id != session_id
+            or meta.get("study") != study
+        ):
+            raise RuntimeError("Study report session identity changed before cleanup")
+        await delete_conversation(app, app.state.gact_deps, target.id, target.workspace_id)
+
+    retirement_error: Exception | None = None
+
+    async def finish_writer(writer: Session) -> None:
+        nonlocal retirement_error
+        try:
+            await _retire(writer)
+        except Exception as exc:  # noqa: BLE001
+            # Defer the error so it cannot replace a writer failure or cancellation.
+            retirement_error = exc
+            trace.event(
+                "SCIENCE-REPORT",
+                "report_side_retire_failed session=%s side=%s error=%s",
+                session_id,
+                writer.id,
+                exc,
+            )
+
+    started: Session | None = None
+    saved: dict[str, Any] | None = None
+    failure: str | None = None
     try:
         publish(await run_off_loop(report_status, app, session_id, study))
         try:
@@ -1033,33 +1072,29 @@ async def generate_study_report(app: "FastAPI", session_id: str) -> dict[str, An
             deps = app.state.gact_deps
 
             async def _copy(src: str, dst: str) -> int:
-                nonlocal side_id
-                side_id = dst
                 attempt.phase = "copying"
                 return await join_off_loop(
                     copy_conversation, app, src, dst, user_messages_only=True
                 )
 
-            async def _retire(target_id: str) -> Any:
-                target = app.state.sessions.get(target_id)
-                ws_id = target.workspace_id if target is not None else parent.workspace_id
-                return await delete_conversation(app, deps, target_id, ws_id)
-
-            side = await open_report_side_session(
+            async with open_report_side_session(
                 app,
                 parent,
                 study=study,
                 copy_context=_copy,
                 retire=_retire,
-            )
-            side_id = side.id
-            attempt.side_id = side_id
-            attempt.phase = "reading"
-            _SIDE_TURN_RESULTS.pop(side_id, None)
-            copied_ids = {str(getattr(m, "id", "")) for m in app.state.messages.get(side_id, [])}
+            ) as side:
+                attempt.side_id = side.id
+                attempt.phase = "reading"
+                _SIDE_TURN_RESULTS.pop(side.id, None)
+                copied_ids = {
+                    str(getattr(m, "id", "")) for m in app.state.messages.get(side.id, [])
+                }
+                prompt = build_report_prompt(study)
+                await join_off_loop(deps.start_background_user_turn, side.id, side, prompt)
 
-            prompt = build_report_prompt(study)
-            await join_off_loop(deps.start_background_user_turn, side_id, side, prompt)
+            started = side
+            side_id = side.id
             await app.state.turn_runner.run_pending(side_id)
 
             side_messages = [
@@ -1102,7 +1137,10 @@ async def generate_study_report(app: "FastAPI", session_id: str) -> dict[str, An
                     side_id,
                     study,
                 )
-                saved = await run_off_loop(save_study_report, app, session_id, study, fallback_text)
+                # Keep the study claimed until both the file write and version mint settle.
+                saved = await join_off_loop(
+                    save_study_report, app, session_id, study, fallback_text
+                )
 
             entries_after = len(await run_off_loop(log.study_entries, study))
             if entries_after != entries_before:
@@ -1115,38 +1153,47 @@ async def generate_study_report(app: "FastAPI", session_id: str) -> dict[str, An
                     entries_after,
                 )
         finally:
-            _SIDE_TURN_RESULTS.pop(side_id, None)
-            if side_id:
-                try:
-                    target = app.state.sessions.get(side_id)
-                    ws_id = target.workspace_id if target is not None else parent.workspace_id
-                    await delete_conversation(app, app.state.gact_deps, side_id, ws_id)
-                except Exception as exc:  # noqa: BLE001
-                    trace.event(
-                        "SCIENCE-REPORT",
-                        "report_side_retire_failed session=%s side=%s error=%s",
-                        session_id,
-                        side_id,
-                        exc,
-                    )
-
-        attempt.phase = "complete"
+            try:
+                if started is not None:
+                    await join_cleanup(finish_writer(started))
+            finally:
+                _SIDE_TURN_RESULTS.pop(attempt.side_id, None)
     except (Exception, asyncio.CancelledError) as exc:
-        attempt.error = (
+        failure = (
             "Report writing was cancelled."
             if isinstance(exc, asyncio.CancelledError)
             else str(exc) or type(exc).__name__
         )
-        attempt.phase = "failed"
+        if retirement_error is not None:
+            exc.add_note(f"report_side_retire_failed: {type(retirement_error).__name__}")
+            failure += " Cleanup of the temporary writer session also failed."
         raise
+    else:
+        if retirement_error is not None:
+            failure = "The report was saved, but the temporary writer could not be closed."
+            raise RuntimeError(failure) from retirement_error
     finally:
+        # report_status looks up the current attempt. Keep this one claimed through
+        # the read, then release and publish together without yielding to a retry.
+        final_status = dict(saved or {})
         try:
-            final_status = await run_off_loop(report_status, app, session_id, study)
-        except Exception as exc:  # noqa: BLE001
+            final_status = await join_off_loop(report_status, app, session_id, study)
+        except (Exception, asyncio.CancelledError) as exc:
             trace.event("SCIENCE-REPORT", "report_status_failed study=%s error=%s", study, exc)
-            publish({"writing": False, "error": attempt.error or str(exc)})
-            raise
-        publish(final_status)
+            if failure is None:
+                failure = (
+                    "The report was saved, but its status could not be refreshed."
+                    if saved is not None
+                    else "The report status could not be refreshed."
+                )
+                raise
+        finally:
+            attempt.error = failure
+            attempt.phase = "failed" if failure is not None else "complete"
+            final_status.update(
+                writing=False, phase=attempt.phase, error=failure, started_at=attempt.started_at
+            )
+            publish(final_status)
     return final_status
 
 

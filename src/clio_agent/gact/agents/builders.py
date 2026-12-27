@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any, Literal, Optional, cast
 from clio_agent.flows.call_metadata import active_workflow_step, maybe_append_outcome_field
 from clio_agent.gact import context as _ctx
 from clio_agent.gact.agents import skill_runtime as _skill_runtime
-from clio_agent.gact.agents import toolset_inventory
+from clio_agent.gact.agents import toolset_inventory, typed_output
 from clio_agent.gact.agents.agent_prompt import final_agent_prompt
 from clio_agent.gact.agents.live_tool_refresh import (
     LiveToolScope,
@@ -51,6 +51,7 @@ from clio_agent.gact.agents.tool_recording import (
 )
 from clio_agent.gact.memory.snapshot import system_prompt_memory
 from clio_agent.gact.plan_reasoning import TURN_PLAN_EFFORT_KEY
+from clio_agent.gact.required_servers import start_required_servers
 from clio_agent.gact.runtime.context_tokens import _resolve_expert_context_window
 from clio_agent.gact.runtime.globals import (
     _emit_semantic_event,
@@ -62,8 +63,10 @@ from clio_agent.gact.runtime.type_parsing import (
     _parse_field_annotation,
     _structured_output_enabled,
 )
+from clio_agent.gact.session_inputs import with_required
 from clio_agent.gact.spawn_tools import build_spawn_runtime_tools
 from clio_agent.lm.session_clients import session_model
+from clio_agent.policy.model_providers import turn_on_provider
 from clio_agent.runtime import trace
 
 logger = logging.getLogger(__name__)
@@ -163,17 +166,27 @@ def _gateway_and_namespace_tools(
 def _python_tools(resolution: "Resolution", sources: dict[str, str]) -> list[Any]:
     """The plugins' own Python tools as DSPy tools."""
 
+    from clio_agent.gact.agents.script_tools import script_tool  # noqa: PLC0415
     from clio_agent.gact.agents.tool_instrumentation import plugin_tool  # noqa: PLC0415
     from clio_agent.plugins.loader import load_attribute  # noqa: PLC0415
+    from clio_agent.tools.declared_timeouts import limited  # noqa: PLC0415
 
     tools = []
     for row in resolution.tools:
+        if row["kind"] == "script":  # its function is in the script that runs the agent
+            tools.append(script_tool(row))
+            toolset_inventory.register_tool_source(sources, row["name"], f"plugin:{row['plugin']}")
         if row["kind"] != "python":
             continue
         spec = load_attribute(row["root"], row["module"], row["attr"])
         tools.append(
             plugin_tool(
-                spec.function,
+                limited(
+                    spec.function,
+                    row["name"],
+                    getattr(spec, "timeout", None),
+                    read_only=bool(row.get("read_only")),
+                ),
                 name=row["name"],
                 desc=row["description"] or None,
                 read_only=bool(row.get("read_only")),
@@ -234,6 +247,11 @@ def _agent_tools(
             )
         with _build_phase("tools.refresh"):
             refresh_executor_tools(tool_executor)  # a server's tools/list_changed since last turn
+        with _build_phase("tools.required_servers"):
+            sid = _ctx.active_session_id() or ""
+            start_required_servers(
+                tool_executor, with_required(_ctx.active_app(), sid, resolution.mcp_servers)
+            )
         with _build_phase("tools.gateway"):
             picked, mount_failures = _gateway_and_namespace_tools(
                 tool_executor, gateway_names, namespaces
@@ -451,6 +469,7 @@ def _agent_signature(
         if _structured_output_enabled(structured.get(name, False)) and name not in _declared:
             outputs.append((name, desc, field_type))
     maybe_append_outcome_field(outputs, _declared)
+    outputs = typed_output.with_output_field(outputs)
 
     # #948 S4: an agent with defined subagents routes by CALLING
     # the spawn-runtime tools (spawn_agent_task / wait_agent_tasks), not by emitting a
@@ -676,11 +695,6 @@ def build_agent_module(base_agent: Any, agent_def: "AgentDef", resolution: "Reso
                 "_clio_unlisted",
                 unlisted_tool_names(agent_def.metadata, getattr(self.program, "tools", {})),
             )
-            if agent_def.metadata.get("bare"):
-                # A bare agent's request carries no system prompt and lists no tools at
-                # all, not even ``submit``: a reply without tool calls is the answer.
-                object.__setattr__(self.program, "_clio_bare", True)
-                object.__setattr__(self.program, "_clio_unlisted", frozenset({"submit"}))
             with _build_phase("build.deferred"):
                 deferred_entry = _deferred_tools_entry(
                     self.program, resolution, self.config, live.person_servers
@@ -690,11 +704,12 @@ def build_agent_module(base_agent: Any, agent_def: "AgentDef", resolution: "Reso
             if strategy is not None:
                 self.program = _module_variants.wrap_strategy(self.program, agent_def.id, strategy)
             # Progressive disclosure (#919): react agents get skill metadata and
-            # load_skill; a tool-less agent gets the bodies.
+            # load_skill; one without that tool (no tools, or no core) gets the bodies.
+            loads = any(row["name"] == "load_skill" for row in resolution.tools)
             skills_context = (
-                skill_rt.prompt_block if self.kind == "react" else skill_rt.bodies_block
+                skill_rt.prompt_block if self.kind == "react" and loads else skill_rt.bodies_block
             )
-            memory_context = system_prompt_memory(agent_def)
+            memory_context = system_prompt_memory()
             with _build_phase("build.prompt"):
                 agent_prompt = final_agent_prompt(
                     agent_def,
@@ -749,6 +764,10 @@ def build_agent_module(base_agent: Any, agent_def: "AgentDef", resolution: "Reso
                 forward_config = self._resolved_spec.materialize(self._cred_resolver)
                 try:
                     with (
+                        turn_on_provider(
+                            forward_config.provider_id or forward_config.provider,
+                            server_id=forward_config.server_id,
+                        ),
                         session_model(forward_config, self.agent_def.id, session_id) as lm,
                         dspy.track_usage(),
                         dspy.context(lm=lm),
@@ -791,6 +810,7 @@ def build_agent_module(base_agent: Any, agent_def: "AgentDef", resolution: "Reso
                 termination_reason=getattr(result, "termination_reason", ""),
                 variant_selection=getattr(result, "variant_selection", None),
                 error_info=getattr(result, "error_info", None),
+                **typed_output.carried(self.signature, result),
             )
 
         def _run_flow(self, kwargs: dict[str, Any]) -> Any:

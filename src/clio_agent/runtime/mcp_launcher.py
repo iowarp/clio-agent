@@ -10,12 +10,13 @@ the same reality *before* the first spawn, from the doctor, with an actionable
 remediation.
 
 The canonical clio-kit tool launcher (``clio-kit mcp-server <name>``) is provisioned by
-``uv tool install clio-kit==2.15.0``; when that launcher is the one missing, the
-remediation names that exact command plus the ``uv tool dir --bin`` PATH step.
+the installer; when that launcher is missing, the remediation names the pinned
+version and distinguishes a managed copy from a standalone tool on PATH.
 """
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -33,10 +34,11 @@ WhichChecker = Callable[[str], str | None]
 # install/install.sh + install/install.ps1 (which run this same ``uv tool install``) and
 # the marketplace plugins that launch ``clio-kit mcp-server <name>``.
 _CLIO_KIT_LAUNCHER = "clio-kit"
-CLIO_KIT_INSTALL_COMMAND = "uv tool install clio-kit==2.15.0"
+CLIO_KIT_INSTALL_COMMAND = "uv tool install clio-kit==2.15.1"
 _CLIO_KIT_REMEDIATION = (
-    f"{CLIO_KIT_INSTALL_COMMAND}, then ensure the directory reported by "
-    "`uv tool dir --bin` is on PATH for the clio-agent process."
+    "Repair the CLIO installation if its managed launcher is missing. "
+    f"For a separate launcher, run {CLIO_KIT_INSTALL_COMMAND}, then ensure the directory "
+    "reported by `uv tool dir --bin` is on PATH for the clio-agent process."
 )
 
 
@@ -59,18 +61,22 @@ def discover_declared_mcp_servers(
     Returns:
         A ``{name: MCPServerSpec}`` mapping of every declared server.
     """
-    from clio_agent.gact.mcp_user_configuration import list_user_mcp_servers
+    from clio_agent.gact.mcp_user_configuration import (
+        McpUserConfigurationError,
+        list_user_mcp_servers,
+    )
     from clio_agent.plugins.servers import server_declarations
     from clio_agent.plugins.service import PluginService
     from clio_agent.tools.mcp_config import load_mcp_servers
 
     if records is None:
         records = PluginService().store.records()
-    saved_connections = {
-        str(name): dict(entry)
-        for name, entry in list_user_mcp_servers().items()
-        if isinstance(entry, Mapping)
-    }
+    try:
+        saved_connections = list_user_mcp_servers()
+    except McpUserConfigurationError as exc:
+        # Still run the per-file merge below so doctor records the bad scope.
+        logging.getLogger(__name__).warning("reason=mcp_connections_unavailable error=%s", exc)
+        saved_connections = {}
     rows = {
         name: {"plugin": record.id, "root": record.root, "spec": spec}
         for record in records

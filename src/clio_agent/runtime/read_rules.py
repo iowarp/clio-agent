@@ -231,12 +231,14 @@ def secret_roots() -> tuple[Path, ...]:
 
     roots: list[Path] = []
     try:
-        roots.append(paths.secret_store_dir())
-        roots.append(paths.vault_dir())
+        roots.append(paths.secret_store_path())
+        # This home's own folder too, when it uses another home's vault.
+        roots.append(paths.user_config_dir() / "storage-auth")
+        roots.append(paths.vault_path())
     except (paths.HomeDirectoryUnavailable, ValueError):
         pass
     try:
-        roots.append(paths.site_vault_dir())
+        roots.append(paths.site_vault_path())
         roots.append(Path.home() / ".config" / "clio" / "vault")
     except (RuntimeError, ValueError):
         pass
@@ -390,10 +392,11 @@ def runtime_read_roots() -> tuple[Path, ...]:
         resolved_sources = resolve_storage_root(default_sources)
         keep += [
             paths.user_cache_dir(),
-            paths.mcp_build_cache_dir(),
-            paths.shared_uv_cache_dir(),
-            paths.plugin_store_dir(),
-            paths.service_data_root() / "services",
+            paths.mcp_build_cache_dir(provision=False),
+            paths.shared_uv_cache_dir(provision=False),
+            paths.plugin_store_dir(provision=False),
+            paths.kit_data_dir(),
+            paths.service_data_root(provision=False) / "services",
             default_sources,
             *([] if resolved_sources == default_sources else [resolved_sources]),
         ]

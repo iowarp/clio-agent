@@ -109,11 +109,14 @@ def question_view(app: Any, task: TaskSnapshot) -> dict[str, Any]:
 
 
 def _answered_by(app: Any, task: TaskSnapshot, answer: QuestionReply) -> str | None:
-    """Who produced the answer: an agent, the run itself (nobody watching), or a person."""
+    """Who produced the answer: an agent, a script's function, the run itself (nobody
+    watching), or a person."""
     if task.raw_status != "answered":
         return None
     if answer.responder_session:
         return "agent"
+    if answer.by_script:
+        return "script"
     from clio_agent.gact.unattended import is_unattended  # noqa: PLC0415
 
     # An unattended run answers every Question the moment it is posted.

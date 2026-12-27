@@ -38,8 +38,10 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 
 import yaml
 
+from clio_agent import run_secrets
 from clio_agent.connectors.materialize import connector_spec, fill_declaration
 from clio_agent.errors import MCP_YAML_DECLARATION_UNREADABLE
+from clio_agent.plugins.server_limits import with_limits
 from clio_agent.tools import desktop_mcp_runtime as dmr
 from clio_agent.tools.mcp_cache import _mcp_uv_cache_dir
 from clio_agent.tools.mcp_command_line import split_command
@@ -65,6 +67,7 @@ __all__ = [
     "expand_env",
     "spec_from_declaration",
     "specs_from_mapping",
+    "read_mcp_document",
     "load_mcp_servers",
     "transport_for",
     "transport_from_spec",
@@ -191,6 +194,8 @@ class MCPServerSpec:
     connector: str = ""  # the connector this connection was saved for
     #: Takes the place of a session plugin's same-named server (``mcp_person_precedence``).
     replaces_plugin_server: bool = False
+    #: The plugin's own limits on this server (``plugins.server_limits``).
+    offered_tools: tuple[str, ...] = ()
 
     @property
     def usable(self) -> bool:
@@ -383,7 +388,7 @@ def _spec_from_mapping(
     except MCPConfigError as exc:
         errors.append(str(exc))
 
-    timeout_ms = optional_int(entry, "timeout", errors, unit=" (milliseconds)")
+    timeout_ms = optional_int(entry, "timeout", errors, minimum=0, unit=" (milliseconds)")
     probe_timeout_retries = optional_int(entry, "probe_timeout_retries", errors, minimum=0)
 
     return MCPServerSpec(
@@ -413,7 +418,14 @@ def spec_from_declaration(
     source: str = "",
     env: Mapping[str, str] | None = None,
 ) -> MCPServerSpec:
-    """Normalize one ``mcp_servers`` value (string command/url, or mapping)."""
+    """Normalize one ``mcp_servers`` value (string command/url, or mapping).
+
+    A server of a script's conversation starts with the variables and secrets that
+    conversation was given (``run_secrets.RUN_KEY`` in the declaration names them).
+    """
+    run = str(value.get(run_secrets.RUN_KEY) or "") if isinstance(value, Mapping) else ""
+    if run and env is None:
+        env = run_secrets.environment(run)
     if isinstance(value, Mapping) and value.get("connector"):  # needs left unfilled (CV-D2)
         value = fill_declaration(value)
     if isinstance(value, str):
@@ -430,9 +442,10 @@ def spec_from_declaration(
             ),
         )
     if isinstance(value, Mapping) and value.get("connector"):  # its secrets (CN8)
-        spec = connector_spec(spec, str(value["connector"]))
+        spec = connector_spec(spec, str(value["connector"]), run)
     elif spec.env or spec.headers:  # ``${secret.<key>}`` references
         spec = fill_secrets(name, spec)
+    spec = with_limits(spec, value)
     name_error = _validate_server_name(name)
     if name_error:
         spec = replace(spec, validation_errors=(name_error, *spec.validation_errors))
@@ -452,19 +465,40 @@ def specs_from_mapping(
     }
 
 
-def _read_mcp_yaml(path: Path) -> dict[str, Any]:
-    """Read one ``mcp.yaml`` file. Missing -> ``{}`` (normal); unreadable/malformed
-    -> raises :class:`MCPConfigError` (#1201: no longer folded into the same ``{}``
-    as "no servers"). :func:`load_mcp_servers` catches it per-file and warns loud
-    rather than crash boot over a config typo (RULE 2)."""
+def read_mcp_document(path: Path) -> dict[str, Any]:
+    """Read a complete MCP mapping without disclosing YAML excerpts in diagnostics."""
     if not path.is_file():
         return {}
     try:
-        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    except (OSError, yaml.YAMLError) as exc:
-        raise MCPConfigError(f"could not read MCP declaration file {path}: {exc}") from exc
-    servers = data.get("mcp_servers") if isinstance(data, Mapping) else None
-    return {str(k): v for k, v in servers.items()} if isinstance(servers, Mapping) else {}
+        loader = yaml.SafeLoader(path.read_text(encoding="utf-8"))
+        try:
+            # Only an omitted root (e.g. bare "---") has a zero-width scalar.
+            node = loader.get_single_node()
+            if node is None or (
+                isinstance(node, yaml.ScalarNode) and node.start_mark.index == node.end_mark.index
+            ):
+                return {}
+            data = loader.construct_document(node)
+        finally:
+            loader.dispose()
+    except UnicodeDecodeError:
+        raise MCPConfigError("mcp.yaml is not valid UTF-8.") from None
+    except OSError as exc:
+        raise MCPConfigError(f"Could not read mcp.yaml ({type(exc).__name__}).") from None
+    except (yaml.YAMLError, ValueError, OverflowError):
+        raise MCPConfigError("mcp.yaml is not valid YAML.") from None
+    if not isinstance(data, Mapping):
+        raise MCPConfigError("mcp.yaml must contain a YAML mapping.")
+    servers = data.get("mcp_servers")
+    if servers is not None and not isinstance(servers, Mapping):
+        raise MCPConfigError("mcp.yaml mcp_servers must be a mapping.")
+    return dict(data)
+
+
+def _read_mcp_yaml(path: Path) -> dict[str, Any]:
+    """Read one scope's servers; the merge reports and skips malformed files."""
+    servers = read_mcp_document(path).get("mcp_servers")
+    return {str(k): v for k, v in servers.items()} if servers is not None else {}
 
 
 #: #1201: paths that failed to read/parse during the LAST load_mcp_servers()

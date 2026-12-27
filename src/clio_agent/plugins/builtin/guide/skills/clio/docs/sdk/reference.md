@@ -1,17 +1,17 @@
 ---
 title: "SDK reference"
-description: "Every class and function in clio_agent.sdk, the flow runtime's ctx, call results and the typed errors a flow can see."
+description: "Every class and function in clio, the flow runtime's ctx, call results and the typed errors a flow can see."
 source: https://clio.iowarp.ai/docs/sdk/reference/
 ---
 
 # SDK reference
 
-Every class and function in clio_agent.sdk, the flow runtime's ctx, call results and the typed errors a flow can see.
+Every class and function in clio, the flow runtime's ctx, call results and the typed errors a flow can see.
 
 Signatures as they are in the source, with a line on each. The guides explain how they fit together: [Build your first plugin](docs/sdk/build-a-plugin.md), [Write a flow](docs/sdk/flows.md) and [Workflows as data](docs/sdk/workflows.md).
 
 ```python
-from clio_agent.sdk import (
+from clio import (
     Agent, AgentSpec, AgentDefinitionError, Flow, Workflow, Step, WorkflowError,
     Plugin, Pack, PluginRef, Requires, Prefers, Subagent, PromptFile,
     tool, native_tool, host_call, hook, HookEvent, HOOK_EVENTS,
@@ -26,17 +26,18 @@ Base class for agents. Set the class attributes; see [Agent reference](docs/sdk/
 
 | Attribute | Type | Default |
 |---|---|---|
-| `id` | `str` | Required |
+| `id` | `str` | The class name in kebab case |
 | `version` | `str` | `"0.0.0"` |
 | `name` | `str` | The `id` |
-| `role` | `str` | `""` |
+| `role` | `str` | The first sentence of the docstring |
 | `description` | `str` | The docstring |
 | `flow` | `str`, a `Flow` class, or `Flow(id, **options)` | `"react"` |
-| `plugins` | `list[str]` of plugin references | `["core", "memory"]` |
+| `plugins` | plugin references or plugin objects, added to what the parent class carries | `Agent` carries `core`, `memory`, `guide` and `builder` |
+| `without` | plugin references or plugin objects, dropped from what the parent class carries | `[]` |
 | `requires` | `Requires` | `Requires()` |
 | `prefers` | `Prefers` | `Prefers()` |
 
-`Agent.spec() -> AgentSpec` flattens the class chain into a frozen description. It raises `AgentDefinitionError` when the id is empty, `core` is missing, a reference does not parse, or one class lists a plugin twice.
+`Agent.spec() -> AgentSpec` flattens the class chain into a frozen description. It raises `AgentDefinitionError` when no id can be made from the class name, a reference does not parse, or one class lists a plugin twice. `core` may be dropped with `without`.
 
 ### `AgentSpec`
 
@@ -74,7 +75,7 @@ PluginRef.parse("clio/pdf@^1.2")   # PluginRef(id="pdf", range="^1.2", marketpla
 ref.accepts("1.4.0")               # True
 ```
 
-Raises `VersionRangeError` (from `clio_agent.sdk.versions`) for an invalid id or range. See [Plugin references](docs/sdk/agents.md#plugin-references) for the range grammar.
+Raises `VersionRangeError` (from `clio.versions`) for an invalid id or range. See [Plugin references](docs/sdk/agents.md#plugin-references) for the range grammar.
 
 ### `tool` and `native_tool`
 
@@ -144,7 +145,7 @@ class MyFlow(Flow):
 | Member | What it does |
 |---|---|
 | `Flow(id, **options)` | A selection of the flow `id` with options, for an agent's `flow` or a `ctx.call` target. |
-| `MyFlow.checked_options(options)` | Checks options against the class's annotations and returns them converted. Raises `FlowOptionsInvalid` (from `clio_agent.sdk.flow`), whose `problems` names each bad option. |
+| `MyFlow.checked_options(options)` | Checks options against the class's annotations and returns them converted. Raises `FlowOptionsInvalid` (from `clio.flow`), whose `problems` names each bad option. |
 | `reference()` | The selection as `{"id", "options"}`. |
 | `limits()` | The four limits after options. |
 

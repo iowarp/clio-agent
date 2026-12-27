@@ -231,6 +231,7 @@ logger = logging.getLogger(__name__)
 
 _PROJECTION_FIELDS = (
     "_tasks",
+    "_follow_up_outputs",
     "_aliases",
     "_mail",
     "_pending",
@@ -313,6 +314,22 @@ def _project(
             raise ValueError("Task projection requires its prepared confirmed snapshot")
         prior_task = self._tasks.get(snapshot.handle)
         known = prior_task is not None
+        output = snapshot.progress.output
+        if snapshot.kind == "Subagent" and snapshot.turn > 1 and output is not None:
+            prior_output = prior_task.progress.output if prior_task else None
+            if prior_output != output:
+                # Reopening inherits the previous head. Only a newly published chunk
+                # belongs to this turn; every chunk in it shares the same skip link.
+                boundary = (
+                    self._follow_up_outputs.get((snapshot.handle, prior_output.content_id))
+                    if prior_output
+                    else None
+                )
+                self._follow_up_outputs[snapshot.handle, output.content_id] = (
+                    boundary
+                    if boundary and boundary[0] == snapshot.turn
+                    else (snapshot.turn, prior_output)
+                )
         self._tasks[snapshot.handle] = snapshot
         if (
             self._replaying
@@ -348,6 +365,9 @@ def _project(
                 self._deduplicated.pop(key, None)
         if not self._replaying:
             _index_task_order(self, snapshot, known=known)
+            finished = self.history.index.finished.get(snapshot.owner.human_id)
+            if finished is not None:
+                finished.update(snapshot, prior_task)
     elif event_type in {"session.mail.accepted", "session.mail.updated"}:
         item = MailItem.model_validate(payload)
         previous = self._mail.get(item.recipient_session, {}).get(item.id)

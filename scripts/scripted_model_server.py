@@ -55,8 +55,8 @@ inside each call's ``arguments``:
 ``delay_s`` holds the reply, which keeps a turn in flight for interrupt and restart journeys.
 
 Control routes: ``GET /__scripted/journal`` lists every request (path, matched rule, the
-last message and the offered tool names); ``POST /__scripted/script`` replaces the script;
-``POST /__scripted/reset`` clears the journal.
+model asked for, messages and the offered tool names); ``POST /__scripted/script``
+replaces the script; ``POST /__scripted/reset`` clears the journal.
 """
 
 from __future__ import annotations
@@ -207,6 +207,7 @@ class Script:
     def __init__(self, data: dict[str, Any]) -> None:
         self.lock = threading.Lock()
         self.journal: list[dict[str, Any]] = []
+        self.expected_authorization: str | None = None
         self.data = data
 
     def choose(self, convo: Conversation) -> tuple[str, dict[str, Any], list[dict[str, Any]]]:
@@ -230,6 +231,8 @@ class Script:
 
     def record(self, entry: dict[str, Any]) -> None:
         with self.lock:
+            if self.expected_authorization is not None:
+                entry["authorized"] = entry.pop("authorization") == self.expected_authorization
             self.journal.append(entry)
 
 
@@ -483,6 +486,9 @@ class Handler(BaseHTTPRequestHandler):
             {
                 "at": time.time(),
                 "rule": label,
+                "model": str(body.get("model") or ""),
+                "authorization": self.headers.get("Authorization") or "",
+                "user_agent": self.headers.get("User-Agent") or "",
                 "step": convo.step,
                 "user": convo.user[:500],
                 "after_tool": convo.after_tool,
@@ -490,6 +496,12 @@ class Handler(BaseHTTPRequestHandler):
                 "offered": convo.offered,
                 "calls": calls,
                 "stream": bool(body.get("stream")),
+                # The whole request, as (role, start of the text).
+                "messages": [
+                    (str(m.get("role")), _text_of(m.get("content"))[:500])
+                    for m in body.get("messages") or []
+                    if isinstance(m, dict)
+                ],
             }
         )
         delay = float(reply.get("delay_s") or self.srv.delay_s or 0)

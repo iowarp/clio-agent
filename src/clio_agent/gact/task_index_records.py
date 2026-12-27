@@ -32,11 +32,14 @@ import threading
 from collections import OrderedDict
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from clio_agent.arc.blob_frame import BlobDecodeError
 from clio_agent.arc.store_protocol import ARCStore
 from clio_agent.runtime import trace
+
+if TYPE_CHECKING:
+    from clio_agent.gact.task_finished import FinishedIndex
 
 LOOKUP_KIND = "task_lookup"
 OPEN_KIND = "task_open"
@@ -178,6 +181,7 @@ class TaskIndex:
         self._handles = _Lru()
         self._sessions = _Lru()
         self._lists = _Lru()
+        self.finished: dict[str, FinishedIndex] = {}
         self._open: dict[str, dict[str, Any]] | None = None
         self._open_lock = threading.Lock()
         self.open_listings = 0
@@ -194,6 +198,7 @@ class TaskIndex:
         self._handles.clear()
         self._sessions.clear()
         self._lists.clear()
+        self.finished.clear()
         with self._open_lock:
             self._open = None
 

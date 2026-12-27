@@ -552,7 +552,8 @@ def forward_error_info(state: Any, exc: BaseException, partial_answer: str) -> A
         partial_answer: Answer text the turn already showed ("" when none).
 
     Returns:
-        ``cancelled`` with ``reason=server_shutdown`` when the server is stopping; a
+        ``cancelled`` with ``reason=server_shutdown`` when the server is stopping;
+        ``provider_not_allowed`` when the policy refuses the model's provider; a
         ``provider_error`` for a refused sign-in, a known CLI-provider failure or
         a provider HTTP error (in the provider's own words); ``agent_error`` for
         anything else.
@@ -570,6 +571,10 @@ def forward_error_info(state: Any, exc: BaseException, partial_answer: str) -> A
         "original_error": type(exc).__name__,
         "partial_output": bool(partial_answer),
     }
+    from clio_agent.gact.model_policy import refusal_in, refusal_info  # noqa: PLC0415
+
+    if (refusal := refusal_in(exc)) is not None:
+        return refusal_info(refusal, **details)
     grant_err = _grant_error_info(exc, provider_id=provider_id, details=details)
     if grant_err is not None:
         return grant_err

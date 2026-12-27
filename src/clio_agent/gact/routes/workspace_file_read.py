@@ -18,13 +18,28 @@ from clio_agent.runtime import trace
 from clio_agent.tools.file_policy import FileAccessPolicy
 
 
+def _managed_task_result(app: FastAPI, workspace_id: str, path: str) -> Path | None:
+    from clio_agent.gact.session_tool_output import task_result_path
+
+    try:
+        return task_result_path(app, Path(path), workspace_id=workspace_id)
+    except FileNotFoundError:
+        return None
+
+
 def readable_workspace_file(
-    app: FastAPI, workspace_id: str, path: str, *, whole_file: bool = True
+    app: FastAPI,
+    workspace_id: str,
+    path: str,
+    *,
+    whole_file: bool = True,
+    allow_task_result: bool = False,
 ) -> Path:
     """Resolve an existing file with the same ownership, redaction and size policy as previews.
 
     ``whole_file=False`` is for callers that read a bounded piece of the file (the HDF5
     viewer's slices); they skip the whole-file size cap and bound each response instead.
+    Only the read-only file preview may open a saved task result outside the project.
     """
 
     def refuse(status: int, code: str, message: str) -> NoReturn:
@@ -46,9 +61,11 @@ def readable_workspace_file(
     from clio_agent.runtime.workspace_folders import resolve_folder_location
 
     try:
-        additional = resolve_folder_location(root, path)
+        result = _managed_task_result(app, workspace_id, path) if allow_task_result else None
+        additional = None if result else resolve_folder_location(root, path)
         managed = (
-            additional
+            result
+            or additional
             or resolve_managed_input(app, workspace_id, root, path)
             or resolve_workspace_plan_file(root, path)
         )

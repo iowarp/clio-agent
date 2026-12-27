@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 from starlette.types import Receive, Scope, Send
 
 from clio_agent.gact.routes.content_disposition import content_disposition
-from clio_agent.gact.session_export import build_transcript
+from clio_agent.gact.session_export import build_transcript, build_transcript_with_scopes
 from clio_agent.gact.session_export_archive import (
     ExportMode,
     build_session_export,
@@ -96,9 +96,13 @@ def register_session_export_routes(app: FastAPI) -> None:
         if app.state.sessions.get(sid) is None:
             raise _error(404, "not_found", f"session not found: {sid}")
         try:
-            transcript = await asyncio.to_thread(build_transcript, app, sid)
+            transcript, scopes = await asyncio.to_thread(build_transcript_with_scopes, app, sid)
             return await asyncio.to_thread(
-                preview_session_document_omissions, app, transcript, mode
+                preview_session_document_omissions,
+                app,
+                transcript,
+                mode,
+                active_scopes=scopes,
             )
         except (OSError, ValueError) as exc:
             raise _error(409, "session_export_failed", str(exc)) from exc
@@ -130,7 +134,7 @@ def register_session_export_routes(app: FastAPI) -> None:
             raise _error(404, "not_found", f"session not found: {sid}")
         omit = bool(body.omit_document_content or body.omit_document_renders)
         try:
-            transcript = await asyncio.to_thread(build_transcript, app, sid)
+            transcript, scopes = await asyncio.to_thread(build_transcript_with_scopes, app, sid)
             path, document_omissions = await asyncio.to_thread(
                 build_session_export_with_summary,
                 app,
@@ -138,6 +142,7 @@ def register_session_export_routes(app: FastAPI) -> None:
                 body.mode,
                 body.visual_review.model_dump(),
                 omit_document_content=omit,
+                active_scopes=scopes,
             )
             name = str(transcript["session"].get("title") or sid)
             name = "".join(c if c.isalnum() or c in "._-" else "-" for c in name).strip(".-") or sid
@@ -163,7 +168,7 @@ def register_session_export_routes(app: FastAPI) -> None:
             raise _error(404, "not_found", f"session not found: {sid}")
         omit = bool(omit_document_content or omit_document_renders)
         try:
-            transcript = await asyncio.to_thread(build_transcript, app, sid)
+            transcript, scopes = await asyncio.to_thread(build_transcript_with_scopes, app, sid)
             if mode is None:
                 if omit:
 
@@ -181,6 +186,7 @@ def register_session_export_routes(app: FastAPI) -> None:
                 transcript,
                 mode,
                 omit_document_content=omit,
+                active_scopes=scopes,
             )
         except (OSError, ValueError) as exc:
             raise _error(409, "session_export_failed", str(exc)) from exc
@@ -205,7 +211,7 @@ def register_session_export_routes(app: FastAPI) -> None:
             raise _error(404, "not_found", f"session not found: {sid}")
         omit = bool(body.omit_document_content or body.omit_document_renders)
         try:
-            transcript = await asyncio.to_thread(build_transcript, app, sid)
+            transcript, scopes = await asyncio.to_thread(build_transcript_with_scopes, app, sid)
             path = await asyncio.to_thread(
                 build_session_export,
                 app,
@@ -213,6 +219,7 @@ def register_session_export_routes(app: FastAPI) -> None:
                 body.mode,
                 body.visual_review.model_dump(),
                 omit_document_content=omit,
+                active_scopes=scopes,
             )
         except (OSError, ValueError) as exc:
             raise _error(409, "session_export_failed", str(exc)) from exc

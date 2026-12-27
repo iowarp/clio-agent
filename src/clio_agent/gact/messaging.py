@@ -86,9 +86,14 @@ RESERVED_CLIENT_METADATA_KEYS: frozenset[str] = frozenset(
         "plan_exit_result",  # plan_mode.py — plan-exit outcome
         "plan_exit_mode",  # plan_mode.py — approved plan-exit mode
         "plan_exit_context_cleared",  # plan_mode.py — plan-exit context-clear marker
+        "output_request",  # agents/typed_output.py — the message's typed-result schema
+        "output_correction",  # agents/typed_output.py — an agent sent back for its output
+        "traceparent",  # run_trace.py — the trace of the program that sent the message
+        "steer_requested",  # agents/typed_output.py — sent to add to the running turn
         "plan_reminder",  # plan_reminder.py — open-plan reminder at turn end
         "stop_defer_redrive",  # hooks/defer.py — Stop-defer redrive
         "recipient_input",  # derived from confirmed Core input; never a client claim
+        "external_command_receipt",  # trusted command dispatch, not a client assertion
         "goal_redrive",  # goal.py (P4) — goal redrive
         "goal_id",  # goal.py (P4)
         "goal_iters",  # goal.py (P4)

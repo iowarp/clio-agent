@@ -8,12 +8,13 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import uuid4
 
-from clio_agent.arc.task_types import QuestionDefinition, TaskOwner
-from clio_agent.gact import context
+from clio_agent.arc.task_types import MailItem, QuestionDefinition, TaskOwner
+from clio_agent.gact import context, conversation_stop_hold
 from clio_agent.gact.agents.tool_instrumentation import native_tool
 from clio_agent.gact.child_report_fit import report_room
 from clio_agent.gact.off_loop import join_off_loop
 from clio_agent.gact.read_only_outcomes import outcomes_recorded
+from clio_agent.gact.relay_job_runs import ProjectedRelayJob
 from clio_agent.gact.task_access import TaskAccess
 from clio_agent.gact.task_tool_collection import collected as _collected
 from clio_agent.gact.tool_observation import CollectedTaskResult
@@ -82,10 +83,16 @@ def _task_read(value: dict[str, Any]) -> CollectedTaskResult:
     rows = [row for row in value.get("tasks", ()) if row.get("handle") and not row.get("error")]
     reads = value.read_handles if isinstance(value, CollectedTaskResult) else ()
     observations = value.observe_handles if isinstance(value, CollectedTaskResult) else ()
+    # Session mail rechecks real Core identities before the agent sees this page.
+    disclosed = (
+        row["owner"]["parent_handle"] if isinstance(row, ProjectedRelayJob) else row["handle"]
+        for row in rows
+        if "owner" in row
+    )
     return CollectedTaskResult(
         value,
         (),
-        tuple(dict.fromkeys((*reads, *(row["handle"] for row in rows if "owner" in row)))),
+        tuple(dict.fromkeys((*reads, *disclosed))),
         observe_handles=tuple(
             dict.fromkeys((*observations, *(row["handle"] for row in rows if "owner" not in row)))
         ),
@@ -208,6 +215,7 @@ def build_task_tools() -> list[Any]:
                 timeout_s,
                 interrupt_on_mail=interrupt_on_mail,
                 report=True,
+                settle_stopped=True,
             )
             return await app.state.task_history.io.run(_collected, app, caller, value)
 
@@ -233,7 +241,7 @@ def build_task_tools() -> list[Any]:
 
         invocation = TASK_CALL.get().invocation_id
 
-        def send() -> dict[str, Any]:
+        def send() -> tuple[MailItem, bool, bool]:
             resolved = app.state.task_history.resolve_handle(target)
             task = app.state.task_history.task_snapshot(resolved) if resolved is not None else None
             recipient = task.owner.session_id if task is not None else target
@@ -250,9 +258,50 @@ def build_task_tools() -> list[Any]:
             mail = app.state.conversations.mail.peer(
                 caller, target, message, invocation_id=invocation, reply_to=reply_to
             )
-            return {"message_id": mail.id, "session_id": mail.recipient_session, "accepted": True}
+            # Read-only for agent mail: only the person's own message clears their Stop.
+            held = conversation_stop_hold.holds(
+                app.state.sessions, app.state.task_history, mail.recipient_session, mail
+            )
+            # A cancelled assignment cannot be resumed (``Conversations.resume``): only the
+            # person's message in that conversation carries what waited.
+            latest = app.state.task_history.latest_assignment(mail.recipient_session)
+            ended = held and latest is not None and latest.terminal_at is not None
+            return mail, held, ended
 
-        return await app.state.task_history.io.run(send)
+        mail, held, ended = await app.state.task_history.io.run(send)
+        result: dict[str, Any] = {
+            "message_id": mail.id,
+            "session_id": mail.recipient_session,
+            "accepted": True,
+        }
+        if held:
+            # Kept, not delivered: the person stopped that conversation, and agent mail
+            # waits until they resume it or write in it (conversation_stop_hold).
+            result.update(
+                delivery="held",
+                reason="stopped_by_person",
+                message=(
+                    "The person stopped that agent and its work ended. Your message is kept "
+                    "and is delivered when they write in its conversation."
+                    if ended
+                    else "The person stopped that agent. Your message is kept and is "
+                    "delivered when they resume it or write in its conversation."
+                ),
+            )
+            return result
+        result["delivery"] = mail.delivery
+        manager = getattr(app.state, "external_agents", None)
+        if manager is not None:
+            receipt = await manager.steer_peer_mail(mail, message)
+            if receipt:
+                result.update(
+                    {
+                        key: receipt[key]
+                        for key in ("accepted", "delivery", "reason", "message")
+                        if key in receipt
+                    }
+                )
+        return result
 
     tools = [
         _tool(
@@ -312,7 +361,7 @@ def build_task_tools() -> list[Any]:
                 "timeout_s": _TIMEOUT,
                 "interrupt_on_mail": {"type": "boolean", "default": True},
             },
-            "Collect independent task outcomes. Tasks that have not finished are listed in unfinished with their own recorded status, such as running or queued, and activity; they continue. With return_when='any', a member error is an available outcome; other handles stay in unfinished. task_state_uncertain requires inspection, not repeated waits for the same receipt. Default wait is unbounded; zero snapshots; positive expiry or Stop ends only this waiter. By default, authorized messages or answers return interrupted=mail_received with the unfinished tasks so you can coordinate before waiting again. Set interrupt_on_mail=false to wait only for task outcomes; task-result notices alone do not interrupt all.",
+            "Collect independent task outcomes. Tasks that have not finished are listed in unfinished with their own recorded status, such as running or queued, and activity; they continue. With return_when='any', a member error is an available outcome; other handles stay in unfinished. task_state_uncertain requires inspection, not repeated waits for the same receipt. A child whose turn was stopped, with nothing left to resume it, returns as status=stopped with its last output; it stays open, so you can message it to continue. A child that yielded stays open and the wait goes on; whenever the wait returns with it unfinished, it is listed with waiting=awaiting_input and its last_report, including any failed_tool_calls. Message it to continue it. Default wait is unbounded; zero snapshots; positive expiry or Stop ends only this waiter. By default, authorized messages or answers return interrupted=mail_received with the unfinished tasks so you can coordinate before waiting again. Set interrupt_on_mail=false to wait only for task outcomes; task-result notices alone do not interrupt all.",
             read=True,
             bookkeeping=True,
         ),
@@ -350,7 +399,7 @@ def build_task_tools() -> list[Any]:
             send_agent_message,
             "send_agent_message",
             {"target": {"type": "string"}, "message": {"type": "string"}, "reply_to": _STRING},
-            "Message an exact authorized task/session. Busy recipients receive it next iteration; eligible idle recipients wake. A terminal agent handle addresses its stable session and may start a linked continuation; messaging alone needs no restart_agent call. Use reply_to only for an actual peer message from that recipient. Omit it for a new message or a response to task results or human controls. Messaging conveys no control rights.",
+            "Message an exact authorized task/session. Busy recipients receive it next iteration; eligible idle recipients wake. A terminal agent handle addresses its stable session and may start a linked continuation; messaging alone needs no restart_agent call. Use reply_to only for an actual peer message from that recipient. Omit it for a new message or a response to task results or human controls. Messaging conveys no control rights. A receipt with delivery 'held' means the person stopped the recipient: the message is kept and delivered when they resume it or write in its conversation.",
             bookkeeping=True,
         ),
     ]

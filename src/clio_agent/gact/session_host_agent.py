@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING, Any
 
 from clio_agent.gact import agent_initialization
 from clio_agent.gact.server_boot import process_arc_off_loop
+from clio_agent.policy.model_providers import provider_refusal
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -126,8 +127,8 @@ async def ensure_host_agent(app: "FastAPI", sid: str, req: "PostMessageRequest")
     if app.state.agent is not None:
         return
     ref = selected_ref(app, sid, req)
-    if ref is None:
-        return
+    if ref is None or provider_refusal(ref.provider_id) is not None:
+        return  # a provider the policy refuses builds no host; acceptance says why
     async with _lock(app):
         boot = getattr(app.state, "agent_construction_task", None)
         if boot is not None and not boot.done():

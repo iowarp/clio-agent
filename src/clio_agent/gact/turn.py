@@ -30,7 +30,7 @@ from clio_agent.gact.messaging import (
     _image_part_summaries,
     _user_message_parts,
 )
-from clio_agent.gact.off_loop import emit_semantic_event_async
+from clio_agent.gact.off_loop import emit_semantic_event_async, join_off_loop
 from clio_agent.gact.permission_delivery import publish_permission_event
 from clio_agent.gact.runtime import bringup_timing
 from clio_agent.gact.runtime.globals import (
@@ -55,7 +55,11 @@ from clio_agent.gact.turn_cancellation import settle_asyncio_cancellation
 from clio_agent.gact.turn_forward import _run_turn_setup_off_loop, forward_turn
 from clio_agent.gact.turn_prologue_guard import run_finalize_or_settle_prologue_gap
 from clio_agent.gact.turn_start_offloop import prepare_turn_off_loop
-from clio_agent.gact.turn_state import DeferredTranscriptJob, new_turn_state
+from clio_agent.gact.turn_state import (
+    DeferredTranscriptJob,
+    TurnCancelledDuringPrologue,
+    new_turn_state,
+)
 from clio_agent.gact.turn_stream import bind_live_emitter, settle_turn_transcript
 from clio_agent.gact.turn_usage import roll_up_usage
 from clio_agent.gact.turn_watchdog import make_turn_cancel_event
@@ -67,7 +71,7 @@ from clio_agent.tools.mcp_runtime import wire_value
 # NOTE (#714): every turn helper above is imported from its true *leaf* owner,
 # not from ``clio_agent.gact.app``. The turn loop originally lived in ``app.py``
 # and resolved these through the ``app`` re-export shims; only the agent-builder
-# seams + ``_enrich_cancellation_error_info`` (the "danger set" that tests
+# seams (the "danger set" that tests
 # monkeypatch on ``clio_agent.gact.app``) are still read back through ``app`` at call time — via a function-local import at
 # their single call site — to preserve that monkeypatch contract with zero test
 # edits (``stage_intent_user_message`` keeps that contract for the user-message
@@ -122,7 +126,7 @@ async def _apply_turn_prediction(
         if pred_error_info.error == "cancelled":
             pred_error_info.details.setdefault("session_id", state.sid)
         state.error_info = pred_error_info
-        if not state.error_info.details.get("partial", False):
+        if not pred_error_info.details.get("partial", False):
             state.answer_text = ""
     # Ordinary Questions are immediate tools. Plan exit retains its explicit
     # human approval gate and yields through the same conversation owner.
@@ -161,7 +165,8 @@ async def _apply_turn_prediction(
                 "visibility": "hidden",
             },
         )
-        await asyncio.to_thread(_mint_pack_declared_artifacts, state, top_level_workflow_state)
+        # Stop must not release the session while a pack can still publish a version.
+        await join_off_loop(_mint_pack_declared_artifacts, state, top_level_workflow_state)
     raw_handoffs = getattr(state.pred, "expert_handoffs", None) or []
     if not state.expert_handoffs:
         state.expert_handoffs = _coerce_expert_handoff_rows(raw_handoffs)
@@ -195,6 +200,7 @@ async def _apply_turn_prediction(
         row = {
             "id": pid,
             "session_id": state.sid,
+            "turn_id": state.turn_id,
             "tool_call": src.get("tool_call") or {},
             "summary": src.get("summary", ""),
             "created_at": datetime.now(timezone.utc).isoformat(),
@@ -421,7 +427,7 @@ async def _run_turn_in_background(
         state.error_info = exc.error_info
         state.answer_text = ""
         state.tools_called = []
-    except asyncio.CancelledError:
+    except (asyncio.CancelledError, TurnCancelledDuringPrologue):
         settle_asyncio_cancellation(state)
     except _TurnTimedOut as exc:
         partial_answer = state.transcript.raw_streamed_text()
@@ -579,7 +585,7 @@ async def _run_turn_in_background(
     # crashing on an unset field) and keeps the #756 envelope for an ordinary
     # finalize-region crash.
     try:
-        await run_finalize_or_settle_prologue_gap(
+        output_run_id = await run_finalize_or_settle_prologue_gap(
             state,
             drain_observed_tool_calls=_drain_observed_tool_calls,
             update_retry_attempt=_update_retry_attempt,
@@ -591,6 +597,7 @@ async def _run_turn_in_background(
 
     return ConversationOutcome(
         outputs=turn_outputs(state),
+        output_run_id=output_run_id,
         disposition=getattr(state.pred, "assignment_disposition", None),
         context=getattr(state.pred, "clio_context_boundary", None),
         error=state.error_info.model_dump(mode="json") if state.error_info is not None else None,
@@ -601,16 +608,16 @@ def _stop_wins(state: Any) -> None:
     """A stop asked for this turn is its outcome, over an error that lands after it.
 
     The person's Stop sets the turn's cancel event; a provider error the model call
-    raises afterwards (or a flow outcome, or a timeout) would otherwise settle the run
-    ``failed``. The error stays in the log and in the cancellation's details.
+    raises afterwards (or a flow outcome) would otherwise settle the run ``failed``. The
+    error stays in the log and in the cancellation's details. A turn that timed out was
+    stopped by nobody, even while a worker that could not be ended keeps its token set.
     """
     from clio_agent.gact.runtime.turn_cancellation_info import (  # noqa: PLC0415
         stopped_error_info,
     )
 
-    event = getattr(state, "turn_cancel_event", None)
-    requested = bool(event is not None and event.is_set()) or (
-        state.sid in state.app.state.cancel_flags
+    requested = (
+        state.app.state.turn_runner.stopped(state.sid) or state.sid in state.app.state.cancel_flags
     )
     info = stopped_error_info(state.sid, state.error_info, stop_requested=requested, app=state.app)
     if info is None:
@@ -650,10 +657,11 @@ def _start_background_user_turn(
     if owner is None:
         raise RuntimeError("Core conversation admission is not ready")
     from clio_agent.arc.task_types import MailItem
+    from clio_agent.gact.message_commit import message_commit
 
     # This finite request boundary persists input only. TurnRunner owns the
     # decision to inject it into a busy segment or admit an idle session.
-    with owner.history.serialized():
+    with message_commit(app, sid):
         from clio_agent.gact.session_input import capture_retry_input
 
         retry_binding = capture_retry_input(

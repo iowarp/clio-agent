@@ -5,14 +5,18 @@ Resolution order when a child session starts (design:
 
 1. an explicit ``model`` on the call (``spawn_agent_task(..., model=)``,
    ``ctx.call(..., model=)``, a workflow step's ``model``);
-2. the target's preferences: the subagent or agent, then its plugins;
-3. the caller's model, which is what children got before selection existed.
+2. what the session's settings name for the target (``fleet.subagents``,
+   :mod:`clio_agent.gact.session_settings`): a model, or the caller's own;
+3. the target's preferences: the subagent or agent, then its plugins;
+4. the caller's model, which is what children got before selection existed.
 
-Every candidate is checked against the target's effective
-:class:`~clio_agent.sdk.model.Requires` and the fleet's ``available`` flag. An
+Every candidate is checked against the providers the policy allows
+(:mod:`clio_agent.policy.model_providers`), the target's effective
+:class:`~clio.model.Requires` and the fleet's ``available`` flag. An
 explicit model that fails is a typed refusal returned to the caller so its
-model can choose another; a failing preference moves down the order and the
-child records why. Nothing picks a model the caller did not name: the agent
+model can choose another; a failing setting or preference moves down the order and
+the child records why. (A setting's model the fleet does not list runs, recorded as
+unchecked.) Nothing picks a model the caller did not name: the agent
 chooses by calling ``list_models`` and passing ``model``.
 
 A requirement on a fact the fleet does not know (a context size no source
@@ -24,10 +28,12 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from typing import Any, Literal
 
-from clio_agent.gact.fleet.entries import FleetEntry
-from clio_agent.sdk.model import Requires
+from clio.model import Requires
+from clio_agent.gact.fleet.entries import FleetEntry, account_provider
+from clio_agent.gact.session_settings import MAIN_MODEL
+from clio_agent.policy.model_providers import PROVIDER_NOT_ALLOWED, provider_refusal
 
-ChoiceSource = Literal["explicit", "prefers", "inherited", "person"]
+ChoiceSource = Literal["explicit", "prefers", "inherited", "person", "script"]
 
 #: The session-metadata key a child's choice is recorded under.
 MODEL_CHOICE_KEY = "model_choice"
@@ -144,6 +150,18 @@ def unmet_requirements(
     return unmet, unverified
 
 
+def _refuse_provider(account: str) -> None:
+    """Refuse ``account`` when the policy does not allow its provider.
+
+    Raises:
+        ModelSelectionRefused: ``provider_not_allowed``, with the allowed providers.
+    """
+
+    refusal = provider_refusal(account) if account_provider(account) is not None else None
+    if refusal is not None:
+        raise ModelSelectionRefused(refusal.code, str(refusal), **refusal.details())
+
+
 def check_candidate(
     entries: list[FleetEntry],
     candidate: Candidate,
@@ -155,11 +173,17 @@ def check_candidate(
     """The entry ``candidate`` names, if it can run a target with ``requires``.
 
     Raises:
-        ModelSelectionRefused: ``model_unknown``, ``model_unavailable`` or
-            ``model_requirement_unmet``, each naming what to do instead.
+        ModelSelectionRefused: ``provider_not_allowed``, ``model_unknown``,
+            ``model_unavailable`` or ``model_requirement_unmet``, each naming what to do instead.
     """
 
-    entry = resolve_reference(entries, candidate.ref, caller_account=caller_account)
+    try:
+        entry = resolve_reference(entries, candidate.ref, caller_account=caller_account)
+    except ModelSelectionRefused:
+        # An account off the list may serve nothing the fleet shows: its models are not read.
+        _refuse_provider(_split(candidate.ref)[0])
+        raise
+    _refuse_provider(entry.account)
     if not entry.available:
         raise ModelSelectionRefused(
             "model_unavailable",
@@ -195,6 +219,9 @@ def choose_model(
     attribution: dict[str, list[str]],
     inherited: dict[str, str],
     explicit_source: ChoiceSource = "explicit",
+    setting: dict[str, str] | str | None = None,
+    session_id: str = "",
+    app: Any = None,
 ) -> ModelChoice:
     """Choose the model a child runs on (the order in the module docstring).
 
@@ -202,7 +229,9 @@ def choose_model(
     caller runs on the server's active model, which a child then shares.
     ``explicit_source`` records who named ``explicit``: ``"person"`` when the
     person picked it in settings (a SPOTTER watcher's model), which the
-    spending guard treats as already consented.
+    spending guard treats as already consented. ``setting`` is what the settings of the
+    caller's session (``session_id``) name for this target: ``{provider_id, model_id}``,
+    or ``"main"`` for the caller's model whatever the target prefers.
 
     Raises:
         ModelSelectionRefused: An explicit model, or the inherited one, cannot
@@ -230,9 +259,37 @@ def choose_model(
             caller_account=caller_account,
         )
         return _choice(explicit, entry, candidate, reasons)
-    for preference in prefers_chain:
+    follows_caller = setting == MAIN_MODEL
+    if isinstance(setting, dict):
+        ref = f"{setting['provider_id']}/{setting['model_id']}"
+        candidate = Candidate(ref, "script", origin="the session's settings", effort=effort)
+        try:
+            entry = check_candidate(
+                entries,
+                candidate,
+                requires=requires,
+                attribution=attribution,
+                caller_account=caller_account,
+            )
+        except ModelSelectionRefused as refusal:
+            if refusal.code == "model_unknown":
+                # The catalog has not listed it. The person named it, so it runs, as the
+                # caller's own unlisted model does below, and that is recorded.
+                reasons.append(f"setting {ref} from {candidate.origin} not checked: {refusal}")
+                return ModelChoice(
+                    asked=ref,
+                    ran=dict(setting),
+                    source="script",
+                    reasons=tuple(reasons),
+                    effort=effort,
+                )
+            reasons.append(f"setting {ref} from {candidate.origin} not used: {refusal}")
+        else:
+            return _choice(ref, entry, candidate, reasons)
+    inherited_source: ChoiceSource = "script" if follows_caller else "inherited"
+    for preference in [] if follows_caller else prefers_chain:
         ref = str(preference.get("model") or "") or _role_model(
-            preference, reasons, entries, caller_account
+            preference, reasons, entries, caller_account, session_id, app
         )
         if not ref:
             continue
@@ -260,9 +317,9 @@ def choose_model(
     provider_id, model_id = caller_account, str(inherited.get("model_id") or "")
     if not provider_id or not model_id:
         return ModelChoice(
-            asked="", ran={}, source="inherited", reasons=tuple(reasons), effort=effort
+            asked="", ran={}, source=inherited_source, reasons=tuple(reasons), effort=effort
         )
-    candidate = Candidate(f"{provider_id}/{model_id}", "inherited", effort=effort)
+    candidate = Candidate(f"{provider_id}/{model_id}", inherited_source, effort=effort)
     try:
         entry = check_candidate(
             entries,
@@ -272,14 +329,14 @@ def choose_model(
             caller_account=caller_account,
         )
     except ModelSelectionRefused as refusal:
-        if refusal.code != "model_requirement_unmet":
+        if refusal.code not in {"model_requirement_unmet", PROVIDER_NOT_ALLOWED}:
             # The caller's own model is not in the fleet's view (a model the
             # catalog has not listed): it keeps running there, and that is recorded.
             reasons.append(f"inherited model not checked: {refusal}")
             return ModelChoice(
                 asked="",
                 ran={"provider_id": provider_id, "model_id": model_id},
-                source="inherited",
+                source=inherited_source,
                 reasons=tuple(reasons),
                 effort=effort,
             )
@@ -292,6 +349,8 @@ def _role_model(
     reasons: list[str],
     entries: list[FleetEntry],
     caller_account: str,
+    session_id: str,
+    app: Any,
 ) -> str:
     """The ``account/model`` a preference's fleet role names, or "" when it names none.
 
@@ -309,7 +368,7 @@ def _role_model(
     choice = fleet_settings()["judges"].get(role) if role in ROLES else None
     if choice:
         return f"{choice['provider_id']}/{choice['model_id']}"
-    fast, why = fast_ref(entries, caller_account) if role in ROLES else ("", "")
+    fast, why = fast_ref(entries, caller_account, session_id, app) if role in ROLES else ("", "")
     if fast:
         reasons.append(f"fleet role {role} is not set; {why} {fast} runs")
         return fast

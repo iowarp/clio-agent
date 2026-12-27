@@ -71,6 +71,7 @@ def _worker() -> None:
         if not future.set_running_or_notify_cancel():  # pragma: no cover - never cancelled
             with _ready:
                 _idle += 1
+            del fn, future
             continue
         result: object = None
         error: BaseException | None = None
@@ -86,6 +87,8 @@ def _worker() -> None:
             future.set_exception(error)
         else:
             future.set_result(result)
+        # A parked worker must not pin the last caller's context, store or native result.
+        del fn, future, result, error
 
 
 def run_on_native_thread(fn: Callable[[], T]) -> T:

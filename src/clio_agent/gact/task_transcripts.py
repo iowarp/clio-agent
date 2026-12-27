@@ -11,6 +11,7 @@ from fastapi import HTTPException
 
 from clio_agent.arc.task_types import TaskSnapshot
 from clio_agent.gact.assignment_report import assignment_report, reports_work
+from clio_agent.gact.assignment_rewind import retained_result, visible_task
 from clio_agent.gact.task_access import TaskAccess, TaskCaller
 from clio_agent.gact.task_cursors import decode_cursor, encode_cursor
 from clio_agent.gact.tool_observation import CollectedTaskResult
@@ -29,6 +30,8 @@ def _timestamp(value: str) -> datetime:
 
 def task_messages(app: Any, caller: TaskCaller, task: TaskSnapshot, history: str) -> list[Any]:
     """Select original assignment rows; session history requires stable read rights."""
+    from clio_agent.gact.session_export_active import TaskRollbackFilter
+
     access = TaskAccess(app.state.task_history, caller)
     access.require(task.handle, "read")
     if task.kind not in {"Session", "Subagent"}:
@@ -47,6 +50,16 @@ def task_messages(app: Any, caller: TaskCaller, task: TaskSnapshot, history: str
     # An unfinished frame is mutable even when its message header is retained.
     # Keep it outside the continuation cursor until its owner seals the frame.
     rows = [row for row in rows if row.id != live_id]
+    if history == "session" or task.turn > 1:
+        excluded = TaskRollbackFilter(app, app.state.task_history).excluded_child_turns(
+            caller.session_id, task.owner.session_id
+        )
+        if excluded:
+            rows = [
+                row
+                for row in rows
+                if row.turn_id not in excluded.turn_ids and row.id not in excluded.mail_ids
+            ]
     if history == "session":
         return rows
     start = _timestamp(task.created_at)
@@ -163,7 +176,7 @@ def _summary_rows(
                 "kind": "recorded_assignment_outcome",
                 "handle": task.handle,
                 "result_reference": task.result.model_dump(mode="json"),
-                "result": assignment_report(outcome, task.handle, session_id=reader)
+                "result": assignment_report(outcome, task, session_id=reader, app=app)
                 if reports_work(task)
                 else outcome,
                 "whole_session": False,
@@ -306,10 +319,11 @@ def _page(
 
 
 def _live_preview(
-    app: Any, task: TaskSnapshot, history: str, limit: int, bound: int | None
+    app: Any, task: TaskSnapshot, history: str, limit: int, bound: int | None, caller: TaskCaller
 ) -> dict[str, Any] | None:
     """Peek at the current frame without putting mutable parts in a durable cursor."""
     from clio_agent.gact.live_edge import overlay_in_flight_part
+    from clio_agent.gact.session_export_active import TaskRollbackFilter
 
     sid = task.owner.session_id
     current = app.state.task_history.latest_assignment(sid)
@@ -318,6 +332,9 @@ def _live_preview(
         or current.terminal_at is not None
         or (history == "assignment" and current.handle != task.handle)
     ):
+        return None
+    rollback = TaskRollbackFilter(app, app.state.task_history)
+    if current.turn in rollback.discarded_follow_ups(current, caller.session_id):
         return None
     identity = getattr(app.state, "live_assistant_message_ids", {}).get(sid)
     parts = list(getattr(app.state, "live_assistant_parts", {}).get(sid, ()))
@@ -379,19 +396,33 @@ def read_task_context(
         key not in handles or not isinstance(value, dict) for key, value in positions.items()
     ):
         raise ValueError("Task context cursor positions are invalid")
+    from clio_agent.gact.session_export_active import TaskRollbackFilter  # noqa: PLC0415
+
+    rollback_filter = TaskRollbackFilter(app, app.state.task_history)
     # A page is one result in the reading model's context (at least a character, so a
     # cursor always advances); the transcript preview bound is not the model's.
     bound = max(1, result_room().chars)
-    pages, readable, more = [], [], False
+    pages: list[dict[str, object]] = []
+    readable: list[str] = []
+    more = False
     remaining: int | None = bound
     for handle in handles:
         try:
             task = TaskAccess(app.state.task_history, caller).require(handle, "read")
+            if rollback_filter.is_discarded(task):
+                pages.append({"handle": handle, "error": "task_unavailable"})
+                continue
             messages = task_messages(app, caller, task, history)
+            discarded = rollback_filter.discarded_follow_ups(task, caller.session_id)
+            visible = visible_task(app.state.task_history, task, discarded)
+            if view == "summary" and task.turn in discarded and task.terminal_at:
+                outcome = retained_result(app.state.task_history, task, discarded)
+            else:
+                outcome = visible
             rows = (
                 [message.to_wire() for message in messages]
                 if view == "transcript"
-                else _summary_rows(app, task, messages, caller.session_id)
+                else _summary_rows(app, outcome, messages, caller.session_id)
                 if view == "summary"
                 else _artifact_rows(app, task, messages)
             )
@@ -429,7 +460,7 @@ def read_task_context(
                 if remaining is not None:
                     remaining = max(0, remaining - len(json.dumps(page, ensure_ascii=False)))
             live = (
-                _live_preview(app, task, history, limit, remaining)
+                _live_preview(app, task, history, limit, remaining, caller)
                 if view == "transcript"
                 else None
             )
@@ -448,10 +479,16 @@ def read_task_context(
                 )
             for source in sources:
                 TaskAccess(app.state.task_history, caller).require(source, "read")
+            current_filter = TaskRollbackFilter(app, app.state.task_history)
+            if (
+                current_filter.is_discarded(task)
+                or current_filter.discarded_follow_ups(task, caller.session_id) != discarded
+            ):
+                raise ValueError("Task context source changed; restart this view")
             positions[handle] = position
             pages.append(
                 {
-                    **TaskAccess(app.state.task_history, caller).view(task),
+                    **TaskAccess(app.state.task_history, caller).view(visible),
                     "view": view,
                     "items": page,
                     "has_more": pending,

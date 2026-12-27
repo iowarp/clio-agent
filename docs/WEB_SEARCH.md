@@ -60,7 +60,11 @@ key moves to the front of the order unless the person keeps the order.
 
 **Results.** The model sees a compact list (title, URL, date, a snippet of
 `search.snippet_chars`). The source's full answer is saved under the session's
-tool-output folder and named in `payload_file`.
+tool-output folder and named in `payload_file`. Use `fs_read_file` with that
+path to read the full JSON, including on Windows with long folder names.
+If a web search, literature search or literature lookup cannot save the file,
+it still returns the compact result with a `search_payload_not_saved` note
+instead of a file path.
 
 ## Reading pages
 
@@ -69,6 +73,9 @@ blocked (401/403/429/5xx), empty or script-only, or the page is a PDF, an approv
 web source's hosted reader (Keenable, Exa, Parallel) reads it instead, only for a
 public URL: never a private address, an intranet name, a URL with credentials or a
 signed/token query. A PDF is also saved locally (`pdf_path`) for `view_pdf`.
+Reader failures appear in `notes` even when another reader succeeds. An empty or
+failed Parallel extraction is not page content. If no reader returns text and
+there is no readable local content, `web_fetch` reports `ok: false`.
 
 ## Literature sources
 
@@ -84,7 +91,9 @@ Crossref (ChemRxiv's DOI prefix `10.26434`); those requests share Crossref's que
 terms. bioRxiv and medRxiv preprints arrive through Europe PMC.
 
 Works are merged across sources by DOI, arXiv id or PMID, and works found by more
-sources come first; `found_in` names them. `literature_lookup` follows one work's
+sources come first; `found_in` names them. An arXiv id can come from an identifier,
+an arXiv abstract, PDF or HTML link, or a `10.48550/arXiv.` DOI. A similar-looking
+path on another repository does not identify a preprint. `literature_lookup` follows one work's
 references and citing works (OpenAlex, then OpenCitations) and its preprint and
 published versions. OpenAlex without a key has a small daily budget per network;
 Settings can request a free OpenAlex key for the person's email (it works after they
@@ -105,6 +114,11 @@ provider, CLIO is one well-behaved client, however many researchers run.
   without a key, $1 with a free key (a search $0.001, a list $0.0001, one work free);
   Keenable 1,000 an hour; You.com 100 a day. A paid key has no CLIO allowance.
 - **Fair turns.** Sessions take turns; within a session, first come first served.
+- **Request time.** Each `web_search` source attempt and each hosted `web_fetch`
+  reader attempt has `search.request_timeout_s` (default 20 s) for the entire
+  exchange, including MCP setup, redirects and response chunks.
+  Network permission decisions pause that clock. A retry gets a fresh request
+  limit. Queue wait notes count time in line, not prior requests or retry pauses.
 - **Push-back.** Too-many-requests pauses the provider for everyone (its
   `Retry-After`, else a backoff from 2 s doubling to 60 s), lets one fewer request
   run at once until 20 answers in a row, and puts the request back at the head of

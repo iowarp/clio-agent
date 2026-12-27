@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -121,6 +121,9 @@ class LMProviderInfo(BaseModel):
     state: Literal["idle", "configuring", "ready", "error"] = "idle"
     status_message: str = ""
     error: str = ""
+    #: Set when the policy does not allow this model's provider: the typed refusal's facts
+    #: (``provider_not_allowed``). The model stays as configured and runs nothing.
+    refused: dict[str, Any] | None = None
     operation_id: str = ""
     provider_options: dict[str, str] = Field(default_factory=dict)
     presets: list[LMProviderPreset] = Field(default_factory=list)

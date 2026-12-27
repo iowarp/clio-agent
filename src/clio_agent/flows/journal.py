@@ -19,6 +19,9 @@ import asyncio
 import copy
 import hashlib
 import json
+from collections import Counter
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 from uuid import uuid4
 
@@ -85,6 +88,7 @@ class FlowJournal:
         #: record wins), so only what never completed runs again.
         self.resume_from: list[tuple[str, str]] = []
         self._lock = asyncio.Lock()
+        self._reserved_follow_ups: Counter[str] = Counter()
 
     async def open(self) -> None:
         """Load an existing run (replay) or confirm a new one."""
@@ -173,9 +177,11 @@ class FlowJournal:
     # ------------------------------------------------------------- entries
     def call(self, invocation: str) -> dict[str, Any] | None:
         direct = self.content["calls"].get(invocation)
-        if direct is not None:
+        if direct is not None and not invocation.startswith(f"{self.run_id}:follow_up:"):
             return direct
-        for origin_invocation, row in self.content["calls"].items():
+        # Without a local spawn, the first follow-up also keys the latest-turn summary.
+        rows = ((invocation, direct),) if direct is not None else self.content["calls"].items()
+        for origin_invocation, row in rows:
             for entry in row.get("turns") or ():
                 if isinstance(entry, dict) and entry.get("invocation") == invocation:
                     return {
@@ -186,7 +192,10 @@ class FlowJournal:
                         "origin_invocation": origin_invocation,
                         "follow_up": True,
                     }
-        return None
+        # A restart can retain later completed turns but drop this unfinished one.
+        if direct and direct.get("turns"):
+            return None
+        return direct
 
     def find_call_by_handle(self, handle: str) -> tuple[str, dict[str, Any]] | None:
         """Locate the journaled call row owning ``handle``, if recorded in this run."""
@@ -203,6 +212,23 @@ class FlowJournal:
         self.content["calls"][invocation] = row
         await self.save()
 
+    @contextmanager
+    def reserve_follow_up(self, invocation: str) -> Iterator[None]:
+        """Hold capacity across owner admission without checkpointing an unused slot."""
+        if self.call(invocation) is not None:
+            yield
+            return
+        if invocation not in self._reserved_follow_ups:
+            self._require_capacity()
+        self._reserved_follow_ups[invocation] += 1
+        try:
+            yield
+        finally:
+            if self._reserved_follow_ups[invocation] > 1:
+                self._reserved_follow_ups[invocation] -= 1
+            else:
+                self._reserved_follow_ups.pop(invocation, None)
+
     async def record_follow_up(
         self,
         handle: str,
@@ -216,8 +242,11 @@ class FlowJournal:
         completed_at: str = "",
         target: str = "",
         kind: str = "subagent",
+        cleanup_outcome: list[dict[str, Any]] | None = None,
     ) -> None:
         """Journal a follow-up turn under the existing child call row (same handle)."""
+        # Consume the slot and count the actual entry before the first await.
+        self._reserved_follow_ups.pop(invocation, None)
         found = self.find_call_by_handle(handle)
         if found is None:
             origin_inv = invocation
@@ -235,7 +264,7 @@ class FlowJournal:
         turns: list[dict[str, Any]] = [
             dict(entry) for entry in (row.get("turns") or ()) if isinstance(entry, dict)
         ]
-        if not turns:
+        if not turns and found is not None:
             turn_one: dict[str, Any] = {
                 "turn": 1,
                 "invocation": origin_inv,
@@ -256,7 +285,7 @@ class FlowJournal:
             None,
         )
         if existing is None:
-            self._count(True)
+            self._count(found is not None)
             entry_dict: dict[str, Any] = {
                 "turn": turn,
                 "invocation": invocation,
@@ -272,6 +301,7 @@ class FlowJournal:
             if reason:
                 entry_dict["reason"] = reason
             turns.append(entry_dict)
+            existing = entry_dict
         else:
             existing["status"] = status
             if started_at and not existing.get("started_at"):
@@ -286,6 +316,8 @@ class FlowJournal:
                 existing["reason"] = reason
             else:
                 existing.pop("reason", None)
+        if cleanup_outcome is not None:
+            existing["cleanup_outcome"] = cleanup_outcome
         turns.sort(key=lambda item: int(item.get("turn") or 0))
         row["turns"] = turns
         latest = turns[-1]
@@ -329,13 +361,16 @@ class FlowJournal:
     def _count(self, new: bool) -> None:
         if not new:
             return
-        if self.content["entries"] >= MAX_ENTRIES:
+        self._require_capacity()
+        self.content["entries"] += 1
+
+    def _require_capacity(self) -> None:
+        if self.content["entries"] + len(self._reserved_follow_ups) >= MAX_ENTRIES:
             raise FlowCheckpointLimit(
                 f"flow run {self.run_id} reached its {MAX_ENTRIES}-entry checkpoint limit",
                 run_id=self.run_id,
                 entries=self.content["entries"],
             )
-        self.content["entries"] += 1
 
     # ---------------------------------------------------------------- save
     async def save(self) -> None:

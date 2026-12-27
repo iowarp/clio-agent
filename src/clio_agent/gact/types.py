@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Any, Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from clio_agent.arc.schema import SegmentKind
 from clio_agent.gact.context_frame_types import ContextFrame as ContextFrame
@@ -441,6 +441,7 @@ class CreateSessionRequest(RunRequestFields):
     title: str = ""
     model: Optional[ModelRef] = None
     agent: Optional[AgentRef] = None
+    external_agent_id: str = ""
     mode: Literal["plan", "edit", "architect"] = "edit"  # P1.1 #1063: no ``chat`` (422 rejects it)
     conversation_mode: Literal["science", "coding"] = "science"
     edit_mode: Literal["diff", "whole", "patch"] = "diff"
@@ -695,6 +696,19 @@ class RetryTurnRequest(BaseModel):
     provider_id: str = ""
     model_id: str = ""
     metadata: dict[str, Any] = Field(default_factory=dict)
+    #: The most seconds the retried turn may take, as ``timeout_s`` of a message is.
+    timeout_s: Optional[float] = Field(default=None, gt=0, allow_inf_nan=False)
+    #: The caller's trace, as ``traceparent`` of a message is.
+    traceparent: Optional[str] = None
+
+    @field_validator("traceparent")
+    @classmethod
+    def _w3c_traceparent(cls, value: str | None) -> str | None:
+        from clio_agent.traceparent import parse_traceparent  # noqa: PLC0415
+
+        if value is not None:
+            parse_traceparent(value)
+        return value
 
 
 class TurnAttempt(BaseModel):

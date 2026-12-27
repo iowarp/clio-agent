@@ -84,7 +84,7 @@ def _sign_in_storage(found: Entry, values: Mapping[str, str]) -> Any:
 
 def has_value(found: Entry, choice: state.Choice, need: Need) -> bool:
     if need.kind == "secret":
-        return secrets.has(found.id, need.key)
+        return need.key in choice.given or secrets.has(found.id, need.key)
     if need.kind == "sign-in":
         return _sign_in_storage(found, choice.values).has_tokens()
     return bool(materialize.need_value(found, choice.values, need.key))

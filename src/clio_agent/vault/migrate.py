@@ -30,7 +30,7 @@ from .mcp import (
     mcp_secret_index_key,
     mcp_secret_item_key,
 )
-from .paths_internal import atomic_write_text, default_user_config_dir
+from .paths_internal import atomic_write_text, default_home_vault_dir, default_user_config_dir
 from .store.encrypted_file import EncryptedFileStore
 from .store.os_keyring import OSKeyringStore
 
@@ -955,7 +955,10 @@ def migrate_to_vault(
             return MigrationReport(already_migrated=True)
 
         report = MigrationReport()
-        cfg = config_dir or default_user_config_dir()
+        # A home vault's legacy secrets are those of the home it belongs to, which
+        # ``CLIO_HOME_VAULT_DIR`` may put outside this process's own home.
+        own = vault.identity.role == "home"
+        cfg = config_dir or (default_home_vault_dir().parent if own else default_user_config_dir())
         now = datetime.now(UTC)
 
         legacy_entries, legacy_files, legacy_store_keys = _collect_legacy_entries(vault, cfg)

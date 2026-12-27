@@ -59,7 +59,9 @@ def _error(code: str, message: str, path: str, **details: Any) -> ToolFailure:
     )
 
 
-def _diff_counts(diff: str) -> tuple[int, int]:
+def diff_counts(diff: str) -> tuple[int, int]:
+    """How many lines a unified diff adds and removes."""
+
     lines = diff.splitlines()
     added = sum(1 for ln in lines if ln.startswith("+") and not ln.startswith("+++"))
     removed = sum(1 for ln in lines if ln.startswith("-") and not ln.startswith("---"))
@@ -72,7 +74,7 @@ def _write_change(path: Path, before: bytes | None, after: str) -> dict[str, Any
     written = write_text_with_policy(str(path), after)
     before_text = before.decode("utf-8", errors="replace") if before is not None else ""
     diff = unified_file_diff(before_text, after, path.name)
-    added, removed = _diff_counts(diff)
+    added, removed = diff_counts(diff)
     return {
         **written,
         "created": before is None,
@@ -208,6 +210,7 @@ __all__ = [
     "UNDO_CAPTURE_MAX_BYTES",
     "PreviousContent",
     "capture_previous_content",
+    "diff_counts",
     "edit_file",
     "write_file",
 ]

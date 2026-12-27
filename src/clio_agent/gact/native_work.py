@@ -120,6 +120,8 @@ class NativeWork:
         stream_audit("native.work", handle=admitted.handle, phase="admitted")
 
         async def execute() -> dict[str, Any]:
+            from clio_agent.gact import run_sandbox  # noqa: PLC0415
+            from clio_agent.tools.caller_scope import tool_caller_context  # noqa: PLC0415
             from clio_agent.tools.write_scope import (  # noqa: PLC0415
                 tool_read_only_context,
                 tool_write_root_context,
@@ -135,6 +137,11 @@ class NativeWork:
                     tool_workspace_context(submission.workspace),
                     tool_write_root_context(node),
                     tool_read_only_context(bool(submission.confinement.get("read_only"))),
+                    run_sandbox.submitted(submission.confinement),
+                    # Its network connections are this conversation's, not the newest one's.
+                    tool_caller_context(
+                        submission.owner.session_id, str(submission.confinement.get("root") or "")
+                    ),
                     pinned_room(room),
                 ):
                     return await body(submission, evidence)

@@ -8,9 +8,10 @@ import logging
 import threading
 import time
 from collections.abc import Awaitable, Callable, Coroutine, Iterator
+from concurrent.futures import Future
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from clio_agent.gact.owner_loop import on_owner_loop
 from clio_agent.gact.turn_revision_gate import TurnRevisionGate
@@ -60,6 +61,7 @@ DRAIN_REASON_SERVER_SHUTDOWN = "server_shutdown"
 # overwriting the first (which orphaned it, uncancellable, both writing the same
 # session + ARC).
 BUSY_ERROR_CODE = "session_busy"
+InputRefusal = Literal["session_deleting", "transcript_changing"]
 
 
 @dataclass(frozen=True)
@@ -86,6 +88,7 @@ class _TurnResources:
     handle: TurnHandle
     stop: threading.Event = field(default_factory=threading.Event)
     task: asyncio.Task[Any] | None = None
+    cancel_scheduled: bool = False
     thread: threading.Thread | None = None
     worker_exit: asyncio.Task[None] | None = None
     before_release: Callable[[bool], Awaitable[None]] | None = None
@@ -98,6 +101,11 @@ class _TurnResources:
     # The pump holds the slot while it checks for pending input; nothing runs yet.
     probing: bool = False
     probed: asyncio.Event = field(default_factory=asyncio.Event)
+    replacing_transcript: bool = False
+
+
+def _was_stopped(resources: _TurnResources) -> bool:
+    return resources.stop.is_set() and not resources.timed_out
 
 
 AdmitSegment = Callable[[str], Awaitable[tuple[str, Coroutine[Any, Any, Any]] | None]]
@@ -123,6 +131,7 @@ class TurnRunner:
         self._closing = False
         #: Sessions being deleted: nothing admits a turn for them (a wake, an outcome).
         self._retired: set[str] = set()
+        self._input_commits: dict[str, Future[None]] = {}
         self._released: dict[str, list[Callable[[], None]]] = {}
 
     @property
@@ -144,10 +153,50 @@ class TurnRunner:
         if self._loop is not None:  # what arrived meanwhile is admitted now
             self._loop.call_soon_threadsafe(self._signal, sid)
 
+    def forget_admission(self, sid: str) -> None:
+        """Drop a deleted row's temporary gate without signalling a missing conversation."""
+        with self._lock:
+            self._retired.discard(sid)
+            self._signals.pop(sid, None)
+
     def retired(self, sid: str) -> bool:
         """Whether ``sid``'s admission is closed for its deletion."""
         with self._lock:
             return sid in self._retired
+
+    @contextmanager
+    def input_commit(self, sid: str) -> Iterator[InputRefusal | None]:
+        """Register a Core input writer or yield the reason it cannot commit.
+
+        Enter only after preflight. Core's reentrant writer means an existing
+        registration here is this same acceptance staging its message, even if
+        deletion closed admission after it opened the assignment.
+        """
+        with self.app.state.task_history.serialized():
+            with self._lock:
+                nested = sid in self._input_commits
+                resources = self._turns.get(sid)
+                refusal: InputRefusal | None = None
+                if not nested and sid in self._retired:
+                    refusal = "session_deleting"
+                elif resources is not None and resources.replacing_transcript:
+                    refusal = "transcript_changing"
+                elif not nested:
+                    self._input_commits[sid] = Future()
+            try:
+                yield refusal
+            finally:
+                if refusal is None and not nested:
+                    with self._lock:
+                        done = self._input_commits.pop(sid)
+                    done.set_result(None)
+
+    async def drain_input_commit(self, sid: str) -> None:
+        """After retirement, wait only for this conversation's admitted input."""
+        with self._lock:
+            done = self._input_commits.get(sid)
+        if done is not None:
+            await asyncio.shield(asyncio.wrap_future(done))
 
     def bind_loop(self, loop: asyncio.AbstractEventLoop) -> None:
         """Bind application-owned admission before producers can signal work."""
@@ -235,7 +284,7 @@ class TurnRunner:
                     try:
                         if resources.before_release is not None:
                             reconcile, resources.before_release = resources.before_release, None
-                            stopped = resources.stop.is_set() and not resources.timed_out
+                            stopped = _was_stopped(resources)
                             recording = asyncio.ensure_future(reconcile(stopped))
                             while not recording.done():
                                 try:
@@ -443,16 +492,25 @@ class TurnRunner:
             await asyncio.sleep(0)  # let the pump release or admit before re-checking
 
     @contextmanager
-    def session_change(self, sid: str) -> Iterator[None]:
+    def session_change(self, sid: str, *, replace_transcript: bool = False) -> Iterator[None]:
         """Reserve the existing session slot while a finite runtime change settles.
 
         Stop/shutdown waits for release. Callers must join any off-loop mutation
         before leaving this boundary, including when their HTTP waiter is cancelled.
+        Only a transcript replacement excludes input commits in both directions:
+        other empty reservations still accept mail, as do live turns.
         """
         with self._lock:
-            if self._closing or sid in self._turns:
+            if (
+                self._closing
+                or sid in self._turns
+                or sid in self._retired
+                or (replace_transcript and sid in self._input_commits)
+            ):
                 raise TurnAdmissionError(sid)
-            resources = _TurnResources(TurnHandle(sid, "", time.time()))
+            resources = _TurnResources(
+                TurnHandle(sid, "", time.time()), replacing_transcript=replace_transcript
+            )
             self._turns[sid] = resources
         try:
             yield
@@ -495,6 +553,27 @@ class TurnRunner:
             resources = self._turns.get(sid)
             return resources is not None and resources.stop.is_set()
 
+    def stopped(self, sid: str) -> bool:
+        """Whether someone stopped the segment, as opposed to its own timeout.
+
+        A timed-out worker that could not be ended keeps the token set so it unwinds when
+        it can (:meth:`end_timeout_stop`); that is still a timeout.
+        """
+        with self._lock:
+            resources = self._turns.get(sid)
+            return resources is not None and _was_stopped(resources)
+
+    @contextmanager
+    def holding(self, sid: str, reservation: threading.Event | None) -> Iterator[bool]:
+        """Whether the segment behind ``reservation`` still holds ``sid``'s slot, kept so
+        for the block: its release, and the terminal status that follows it, come after.
+        Only for a short write; the block may not wait on this runner."""
+        with self._lock:
+            resources = self._turns.get(sid)
+            yield (
+                reservation is not None and resources is not None and resources.stop is reservation
+            )
+
     def run_when_released(self, sid: str, callback: Callable[[], None]) -> None:
         """Publish passive idle status only after the session's real worker exits."""
         with self._lock:
@@ -502,6 +581,28 @@ class TurnRunner:
                 self._released.setdefault(sid, []).append(callback)
                 return
         callback()
+
+    def listen_release(self, turn: TurnHandle, callback: Callable[[], None]) -> Callable[[], None]:
+        """Watch only the observed slot, waking immediately if it has already changed."""
+        sid = turn.sid
+
+        def released() -> None:
+            callback()
+
+        def remove() -> None:
+            with self._lock:
+                callbacks = self._released.get(sid)
+                if callbacks and released in callbacks:
+                    callbacks.remove(released)
+                    if not callbacks:
+                        self._released.pop(sid)
+
+        with self._lock:
+            if self.handle(sid) is turn:
+                self._released.setdefault(sid, []).append(released)
+                return remove
+        callback()
+        return lambda: None
 
     def begin_timeout_stop(self, sid: str) -> bool:
         """Trip the cooperative token for the turn's own no-progress timeout.
@@ -526,6 +627,10 @@ class TurnRunner:
     def end_timeout_stop(self, sid: str) -> bool:
         """Withdraw the timeout's token after its worker retired, unless a real stop came.
 
+        The token stays set while the worker thread is still alive, so a worker that
+        outlived the teardown bound still unwinds at its next check instead of starting
+        new model calls for a turn that already timed out. ``worker_detached`` alone
+        cannot say that: the watchdog's bound expires before :meth:`_retire` marks it.
         The provider connection of a timed-out call is released like a failed one.
         Returns True when the segment now settles as a timeout, not a stop.
         """
@@ -536,7 +641,9 @@ class TurnRunner:
             resources.timeout_stop = False
             resources.timed_out = True
             resources.failed = True
-            if not resources.worker_detached:
+            thread = resources.thread
+            worker_alive = thread is not None and thread.is_alive()
+            if not resources.worker_detached and not worker_alive:
                 resources.stop.clear()
             return True
 
@@ -547,9 +654,14 @@ class TurnRunner:
         resources.timeout_stop = False  # a real stop owns the token from here on
         resources.timed_out = False
         resources.stop.set()
+        # request_stop() signals immediately; stop() later joins the same reservation.
+        # A second Task.cancel() would interrupt the worker's asynchronous cleanup.
+        if resources.cancel_scheduled:
+            return
         abort_session_streams(resources.handle.sid)
         if self._loop is not None and resources.task is not None and not resources.task.done():
             self._loop.call_soon_threadsafe(resources.task.cancel)
+            resources.cancel_scheduled = True
 
     def request_stop(self, sid: str) -> threading.Event | None:
         """Synchronously close a reserved segment, including asynchronous admission preflight."""

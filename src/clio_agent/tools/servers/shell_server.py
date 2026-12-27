@@ -24,7 +24,6 @@ from fastmcp import Context, FastMCP
 from pydantic import Field
 
 from clio_agent import conf
-from clio_agent.arc.clio_core_indexer import environ_for_model
 from clio_agent.paths import workspace_state_dir
 from clio_agent.runtime import trace
 from clio_agent.tools.builtin_annotations import (
@@ -295,21 +294,29 @@ def _windows_shell_backend() -> str:
     return normalized if normalized in {"powershell", "bash", "cmd"} else "powershell"
 
 
-def _shell_argv(command: str, *, prepared_environment: dict[str, str] | None = None) -> list[str]:
-    """Return a platform-appropriate shell invocation from the shared backend resolver."""
+def _shell_argv(command: str, *, cwd: Path, prepared_environment: dict[str, str]) -> list[str]:
+    """Prepare the shell invocation and any bindings its preamble needs."""
 
     resolved = resolve_shell_backend()
     if os.name == "nt":
         if resolved.kind == "bash":
             return [resolved.executable, "-lc", _translate_windows_paths_for_bash(command)]
         if resolved.kind == "powershell":
+            # A fenced PowerShell can start its own location at the system drive root
+            # despite CreateProcess's cwd. Pass the validated path as data, never script.
+            prepared_environment["CLIO_SHELL_CWD"] = str(cwd)
             return [
                 resolved.executable,
                 "-NoLogo",
                 "-NoProfile",
                 "-NonInteractive",
                 "-Command",
-                POWERSHELL_PREAMBLE + command,
+                POWERSHELL_PREAMBLE
+                + "Set-Location -LiteralPath $env:CLIO_SHELL_CWD -ErrorAction Stop;"
+                + "if($PWD.ProviderPath -ne $env:CLIO_SHELL_CWD){"
+                + "throw 'PowerShell could not enter the requested working directory'};"
+                + "Remove-Item Env:CLIO_SHELL_CWD;"
+                + command,
             ]
         return [resolved.executable, "/d", "/s", "/c", command]
     if prepared_environment:
@@ -646,7 +653,7 @@ async def execute_shell(
 
         # Off the app loop, which every other call's timers and exit callbacks share.
         prepared = await asyncio.to_thread(shell_environment, _spill_root(safe_cwd))
-        argv = _shell_argv(command, prepared_environment=prepared)
+        argv = _shell_argv(command, cwd=safe_cwd, prepared_environment=prepared)
     except FilePolicyError as exc:
         _log_shell_phase(call_id, "environment", phase_started, outcome="denied")
         return exc.to_result()
@@ -674,12 +681,12 @@ async def execute_shell(
         run_argv = [confined.command, *confined.args]
         if os.name == "nt" and (launch_error := windows_launch_error(run_argv, command)):
             return launch_error
-        run_env = {**environ_for_model(), **prepared, "PYTHONUTF8": "1", **confined.env_overlay}
-        # The model's shell is not the authenticated human control channel.
-        for internal_credential in ("CLIO_AUTH_TOKEN", "CLIO_GACT_BEARER_TOKEN"):
-            run_env.pop(internal_credential, None)
-        # Secrets meant for plugin servers (``${CLIO_SECRET_*}``) never reach the shell.
-        run_env = {k: v for k, v in run_env.items() if not k.startswith("CLIO_SECRET_")}
+        from clio_agent.gact.run_sandbox import environment_list
+        from clio_agent.runtime.command_environment import command_environ
+
+        # No credential of CLIO's or a model provider's; a run may list what it needs.
+        visible = command_environ(environment_list())
+        run_env = {**visible, **prepared, "PYTHONUTF8": "1", **confined.env_overlay}
         # Prepared scratch (the session's own folder) is already writable territory.
         run_env.update({key: prepared[key] for key in ("TEMP", "TMP", "TMPDIR") if key in prepared})
         # Skills run in isolated uv environments and cannot import this resolver.

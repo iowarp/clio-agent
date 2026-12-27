@@ -36,7 +36,9 @@ def require_idle_workspace(app: FastAPI, workspace_id: str) -> None:
         )
 
 
-def rebind_workspace_root_grants(app: FastAPI, workspace: Workspace, prior_root: str) -> None:
+def rebind_workspace_root_grants(
+    app: FastAPI, workspace: Workspace, prior_root: str, prior_grants: tuple[str, ...]
+) -> None:
     """Rebind this workspace's additional folders after its primary path changes.
 
     The registry and resident fleets are keyed by primary path. Preserve grants
@@ -49,20 +51,13 @@ def rebind_workspace_root_grants(app: FastAPI, workspace: Workspace, prior_root:
         revoke_write_root_grant,
     )
 
-    previous = Path(prior_root).expanduser().resolve()
-    current = Path(workspace.root_path).expanduser().resolve()
-    if current == previous:
-        return
-    retained = {
-        Path(path).expanduser().resolve()
-        for row in app.state.workspaces.list()
-        if row.id != workspace.id and Path(row.root_path).expanduser().resolve() == previous
-        for path in row.config.get(grants.GRANTED_ROOTS_CONFIG_KEY, []) or []
-    }
-    for path in workspace.config.get(grants.GRANTED_ROOTS_CONFIG_KEY, []) or []:
-        resolved = register_write_root_grant(workspace.root_path, path)
-        if resolved not in retained:
+    # The post-move list no longer contains the promoted folder. Retire its
+    # old grant too, or the next workspace at the old path inherits access.
+    for path in prior_grants:
+        if not grants.workspace_keeps(app, prior_root, Path(path)):
             revoke_write_root_grant(prior_root, path)
+    for path in workspace.config.get(grants.GRANTED_ROOTS_CONFIG_KEY, []) or []:
+        register_write_root_grant(workspace.root_path, path)
     # Also retire a warmed executor at the old cwd. A fleet for the destination
     # might already exist (another workspace uses it), so refresh its territory.
     grants._request_fleet_restart(app, prior_root, widened=True)

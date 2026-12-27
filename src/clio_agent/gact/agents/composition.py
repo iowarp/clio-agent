@@ -129,7 +129,14 @@ def _session_scratch_lines(app: Any, session_id: str) -> list[str | None]:
     if is_unattended(app, session_id):
         lines.append(injections.render("session_facts_unattended", {}, **where))
     if folder := session_scratch.session_scratch_dir(session_id):
-        lines.append(injections.render("session_facts_scratch", {"folder": folder}, **where))
+        publish_folder = session_scratch.session_publish_dir(session_id)
+        lines.append(
+            injections.render(
+                "session_facts_scratch",
+                {"folder": folder, "publish_folder": publish_folder or ""},
+                **where,
+            )
+        )
     return lines
 
 

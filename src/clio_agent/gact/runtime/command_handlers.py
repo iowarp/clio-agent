@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException
 
+from clio_agent.arc.clock import utcnow_iso
 from clio_agent.gact.events import Event
 from clio_agent.gact.off_loop import run_off_loop
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
@@ -46,8 +47,24 @@ async def _clear(app: "FastAPI", deps: "GactDeps", sess: "Session", body: Mappin
         summary=f"clear session messages for {sid}",
         reason="user_requested_session_clear",
     )
-    await run_off_loop(deps.delete_session_messages, app, sid)
-    app.state.sessions.update(sid, message_count=0)
+
+    def clear_messages() -> None:
+        from clio_agent.gact.session_input import withdraw_message_inputs
+        from clio_agent.gact.session_store import pending_input_message_ids
+
+        # Don't load an evicted transcript just to clear it when no input can reappear.
+        pending = pending_input_message_ids(app.state.task_history, sid)
+        removed = (
+            [m.id for m in app.state.messages.get(sid, []) if m.id in pending] if pending else []
+        )
+        deps.delete_session_messages(app, sid)
+        withdraw_message_inputs(app, sid, removed)
+
+    await run_off_loop(clear_messages)
+    # An export boundary, not a rollback: the live assignment and context survive.
+    app.state.sessions.update(
+        sid, message_count=0, metadata_patch={"transcript_cleared_at": utcnow_iso()}
+    )
     app.state.bus.publish(
         Event(type="session.cleared", session_id=sid, payload={"session_id": sid})
     )

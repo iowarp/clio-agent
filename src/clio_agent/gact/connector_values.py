@@ -104,13 +104,22 @@ def session_fleet_variant(app: Any, sid: str, root: str) -> str:
 
 
 def session_choice(app: Any, sid: str, found: Entry) -> state.Choice:
-    """The person's choice for ``found`` with this conversation's values over it."""
+    """The person's choice for ``found`` with this conversation's values over it.
+
+    A connector whose inputs a script brought to this conversation is on here
+    (:mod:`clio_agent.gact.session_inputs`).
+    """
 
     choice = state.choice(found.id)
-    own = session_overlay(app, sid).get(found.id) if sid else None
-    if not own:
+    if not sid:
         return choice
-    return dataclasses.replace(choice, values={**choice.values, **own})
+    from clio_agent.gact.session_inputs import choice_with, given_secrets  # noqa: PLC0415
+
+    own = session_overlay(app, sid).get(found.id) or {}
+    given = given_secrets(app, sid)
+    if found.id in given:  # a script brings its inputs: it is on here
+        return choice_with(choice, own, given[found.id])
+    return dataclasses.replace(choice, values={**choice.values, **own}) if own else choice
 
 
 def choice_in_effect(found: Entry) -> state.Choice:
@@ -370,7 +379,7 @@ async def set_session_values(
         await service.apply(app, found)  # every fleet that follows the defaults
     moved = after != before
     status: dict[str, Any] = {"status": "ready", "tool_count": None, "reason": None}
-    if moved and state.choice(found.id).enabled:
+    if moved and session_choice(app, sid, found).enabled:
         status = await asyncio.to_thread(move_session_fleet, app, sid, found, move_turn=move_turn)
     row = await asyncio.to_thread(session_row, app, sid, found)
     if row["state"]["status"] == "ready" and status["status"] == "unreachable":

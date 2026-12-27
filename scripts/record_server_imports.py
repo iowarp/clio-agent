@@ -7,8 +7,8 @@ Run it with an installed CLIO environment's interpreter, against a scratch home:
 It starts ``clio-agent serve`` in that home, waits until ``/v1/health`` reports ready,
 then has the server list every imported module's file and every native library it has
 mapped. The paths are written relative to the import-path folder holding them to
-``src/clio_agent/runtime/server_imports.txt``, which ``document_install`` opens once
-during an install so an on-access scanner has seen them before the first start. The
+``src/clio_agent/runtime/server_imports.txt``, which ``runtime.prewarm`` uses during
+install or on first Windows start to prime the on-access scanner. The
 server and the processes it started are stopped afterwards.
 """
 
@@ -135,7 +135,7 @@ def main() -> int:
     entries = _relative(dump["files"], dump["path"])
     header = (
         "# Files a CLIO server start opens, relative to their import-path folder.\n"
-        "# Written by scripts/record_server_imports.py; read by runtime/document_install.\n"
+        "# Written by scripts/record_server_imports.py; read by runtime/prewarm.\n"
     )
     args.out.write_text(header + "\n".join(entries) + "\n", encoding="utf-8")
     print(f"{len(entries)} entries -> {args.out}")

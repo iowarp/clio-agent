@@ -10,6 +10,8 @@ from uuid import uuid4
 
 from clio_agent.arc.task_types import MailItem, TaskSnapshot, argument_digest
 from clio_agent.gact import task_history_queries
+from clio_agent.gact.conversation_cancel_members import MemberTurns, member_state
+from clio_agent.gact.conversation_controls import cancellation_key
 from clio_agent.gact.native_work import now
 from clio_agent.gact.task_access import TaskAccess, TaskCaller
 from clio_agent.gact.task_publication import publish_control_outcome
@@ -192,15 +194,21 @@ async def prepare_terminal_restart(
 ) -> tuple[asyncio.Task[None] | None, Callable[[], Awaitable[None]] | None]:
     """Cancel and verify only confirmed descendants of an already terminal assignment."""
     handle = assignment.handle
-    cancellation = owner._controls.get(handle)
+    key = cancellation_key(assignment)
+    cancellation = owner._controls.get(key)
     if assignment.terminal_at is None:
         return cancellation, None
 
+    def capture_descendants() -> MemberTurns:
+        with owner.history.serialized():
+            tree = task_history_queries.descendant_handles(owner.history, handle)
+            return {
+                member: task.turn if (task := owner.history.task_snapshot(member)) else None
+                for member in sorted(tree - {handle})
+            }
+
     owner._control_holds.add(handle)
-    descendants_index = await owner.history.io.run(
-        task_history_queries.descendant_handles, owner.history, handle
-    )
-    descendants = tuple(sorted(descendants_index - {handle}))
+    descendants = await owner.history.io.run(capture_descendants)
     if not descendants:
         owner._control_holds.discard(handle)
         return cancellation, None
@@ -221,8 +229,8 @@ async def prepare_terminal_restart(
 
     def settled() -> bool:
         return all(
-            member in exempt or _member_settled(owner.history.task_snapshot(member))
-            for member in descendants
+            member in exempt or _member_settled(member_state(owner.history, member, turn))
+            for member, turn in descendants.items()
         )
 
     if await owner.history.io.run(settled):
@@ -233,7 +241,7 @@ async def prepare_terminal_restart(
         from clio_agent.gact.conversation_controls import _cancel_subtree
 
         cancellation = asyncio.create_task(_cancel_subtree(owner, assignment, members=descendants))
-        owner.retain_control(handle, cancellation)
+        owner.retain_control(key, cancellation)
 
     async def verify_settled() -> None:
         if not await owner.history.io.run(settled):

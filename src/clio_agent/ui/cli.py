@@ -819,29 +819,12 @@ def run_serve(
     # Bundled runtimes omit __pycache__ to keep unpack small; skip writing ~2,000
     # .pyc files on the first-launch import path (synchronous writes + AV scans).
     sys.dont_write_bytecode = True
-    # Pre-zipped runtimes already ship compiled bytecode in clio-pure.zip; avoid
-    # importing document_install (and its document/office graph) on every serve.
+    # Pre-zipped runtimes already ship compiled bytecode in clio-pure.zip.
     if sys.platform == "win32" and not any(p.endswith("clio-pure.zip") for p in sys.path):
-        import hashlib  # noqa: PLC0415
-        import os  # noqa: PLC0415
-        from pathlib import Path  # noqa: PLC0415
-
         from clio_agent import paths  # noqa: PLC0415
 
-        _prefix = os.path.normcase(os.path.realpath(sys.prefix))
-        _runtime_json = Path(_prefix).parent / "runtime.json"
-        _stamp = ""
-        try:
-            _st = _runtime_json.stat()
-            _stamp = f":{_st.st_mtime_ns}:{_st.st_size}"
-        except OSError:
-            pass
-        _key = hashlib.sha256(f"{_prefix}{_stamp}".encode()).hexdigest()[:16]
-        _marker = paths.user_cache_dir() / f"runtime-prewarm-{_key}.stamp"
-        if not _marker.is_file():
-            from clio_agent.runtime.document_install import (  # noqa: PLC0415
-                prewarm_runtime_if_cold,
-            )
+        if not paths.runtime_prewarm_marker_path().is_file():
+            from clio_agent.runtime.prewarm import prewarm_runtime_if_cold  # noqa: PLC0415
 
             prewarm_runtime_if_cold()
     from clio_agent.gact.app import run_server
@@ -876,6 +859,7 @@ def run_query(
         )
         with ClioClient(options) as client:
             result = client.session(title=session_title).run(query)
+            artifacts = [artifact.path for artifact in result.artifacts]
     except (ClioSDKError, ValueError) as exc:
         if json_output:
             print(json.dumps({"error": str(exc), "status": "failed"}))
@@ -890,7 +874,7 @@ def run_query(
             "status": result.status,
             "session_id": result.session_id,
             "error_info": error,
-            "artifacts": [artifact.path for artifact in result.artifacts],
+            "artifacts": artifacts,
             "trusted": result.trusted,
             "usage": result.usage,
             "duration_ms": (time.time() - started) * 1000.0,
@@ -902,8 +886,8 @@ def run_query(
             console.print(Panel(Markdown(str(error.get("message") or "")), title="CLIO Error"))
         else:
             console.print(Panel(Markdown(result.text or "_(no answer)_"), title="CLIO"))
-        for artifact in result.artifacts:
-            console.print(f"[dim]artifact:[/dim] {escape(artifact.path)}")
+        for path in artifacts:
+            console.print(f"[dim]artifact:[/dim] {escape(path)}")
         if verbose:
             console.print(f"[dim]session {result.session_id}; usage {result.usage}[/dim]")
     return 0 if result.status == "completed" else 1

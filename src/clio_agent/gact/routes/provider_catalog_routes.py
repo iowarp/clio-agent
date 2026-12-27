@@ -10,12 +10,17 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from clio_agent.gact.local_server_store import saved_address_for_preset
+from clio_agent.gact.off_loop import run_off_loop
 from clio_agent.gact.provider_catalog import probe_api_key
 from clio_agent.gact.provider_catalog_snapshot import invalidate_provider
 from clio_agent.gact.routes._body import json_body
 from clio_agent.gact.routes.provider_auth import handle_auth_action
-from clio_agent.gact.routes.provider_auth_copilot import copilot_handshake_gate, copilot_readiness
+from clio_agent.gact.routes.provider_auth_copilot import (
+    copilot_handshake_gate,
+    copilot_readiness_async,
+)
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo, LMProviderPreset
+from clio_agent.policy.model_providers import require_provider
 from clio_agent.providers.dependencies import (
     ProviderDependencyInstallError,
     ProviderExtraNotInstallableError,
@@ -146,9 +151,11 @@ def register_provider_catalog_routes(
         # silently returned the FIRST such preset (by catalog order) rather
         # than the one actually configured. A saved custom server is its own
         # provider (``server-<slug>``), as in the catalog and a pinned conversation.
-        preset = next((p for p in _LM_PRESETS if p.id == provider_id), None) or (
-            saved_server_preset(provider_id)
-        )
+        preset = next((p for p in _LM_PRESETS if p.id == provider_id), None)
+        if preset is None:
+            preset = await run_off_loop(saved_server_preset, provider_id)
+            if preset is not None:
+                api_base = api_base or preset.api_base
         if preset is None:
             raise HTTPException(
                 status_code=404,
@@ -162,16 +169,19 @@ def register_provider_catalog_routes(
                 ).model_dump(exclude_none=True),
             )
 
+        require_provider(provider_id, at="provider_models")
         if preset.provider in {"codex", "claude_code", "copilot"}:
             _, message, verified, _ = (
                 _codex_readiness()
                 if preset.provider == "codex"
-                else copilot_readiness(app)
+                else await copilot_readiness_async(app)
                 if preset.provider == "copilot"
                 else _claude_code_readiness()
             )
             try:
-                overlay = model_discovery.overlay_models_wire(preset.id, preset.provider)
+                overlay = await run_off_loop(
+                    model_discovery.overlay_models_wire, preset.id, preset.provider
+                )
             except model_discovery.OverlayMalformedError as exc:
                 raise HTTPException(
                     status_code=500,
@@ -226,8 +236,13 @@ def register_provider_catalog_routes(
             provider_id=preset.id,
             provider_kind=preset.provider,
             # The address saved on Settings > Providers, when there is one.
-            api_base=(api_base or saved_address_for_preset(preset.id) or preset.api_base or ""),
-            api_key=probe_api_key(preset),
+            api_base=(
+                api_base
+                or await run_off_loop(saved_address_for_preset, preset.id)
+                or preset.api_base
+                or ""
+            ),
+            api_key=await probe_api_key(preset),
             auth_mode="passive",
             allow_external_sources=True,
         )
@@ -362,6 +377,7 @@ def register_provider_catalog_routes(
                     )
                 ).model_dump(exclude_none=True),
             )
+        require_provider(provider_id, at="handshake")
         if refresh:
             # An explicit check is new evidence: the catalog snapshot must not keep
             # serving what the provider looked like before it.
@@ -455,8 +471,13 @@ def register_provider_catalog_routes(
             provider_id=preset.id,
             provider_kind=preset.provider,
             # The address saved on Settings > Providers, when there is one.
-            api_base=(api_base or saved_address_for_preset(preset.id) or preset.api_base or ""),
-            api_key=probe_api_key(preset),
+            api_base=(
+                api_base
+                or await run_off_loop(saved_address_for_preset, preset.id)
+                or preset.api_base
+                or ""
+            ),
+            api_key=await probe_api_key(preset),
             auth_mode="passive",
             allow_external_sources=True,
         )

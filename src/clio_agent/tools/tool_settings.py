@@ -15,7 +15,8 @@ permission=)``, ``plugin.json`` server and tool entries); a CLIO built-in may de
 its own ``callers`` where it is constructed. The deployment's values resolve through
 :mod:`clio_agent.conf` as ``tools.callers`` and ``tools.permissions`` (mappings from
 tool name; ``CLIO_TOOLS_CALLERS`` / ``CLIO_TOOLS_PERMISSIONS`` as JSON) and win over
-every declaration. The words themselves are protocol vocabulary and stay in code.
+every declaration. One conversation may set its own on top
+(:mod:`clio_agent.gact.session_settings`). The words themselves are protocol vocabulary and stay in code.
 
 This module is a leaf: it imports nothing from ``gact``, so the SDK, the plugin
 loader and the gate can all share it.
@@ -36,6 +37,7 @@ __all__ = [
     "CALLERS_CODE",
     "CALLERS_DIRECT",
     "PERMISSIONS",
+    "RUN_CODE_TOOL",
     "SELF_GATED_ATTR",
     "TOOL_SETTINGS_VALUE_INVALID",
     "annotation_permission",
@@ -55,6 +57,8 @@ CALLERS_BOTH = "both"
 CALLERS = (CALLERS_DIRECT, CALLERS_CODE, CALLERS_BOTH)
 #: A tool's default permission.
 PERMISSIONS = ("allow", "ask", "deny")
+#: The tool that runs the model's scripts, and so what a ``code`` tool needs.
+RUN_CODE_TOOL = "run_python"
 #: Attribute a CLIO built-in's callable carries when it declares its own ``callers``.
 CALLERS_ATTR = "_clio_callers"
 #: Attribute a CLIO built-in's callable carries when the tool asks the permission gate
@@ -107,8 +111,8 @@ def _read(read: Callable[[], Mapping[str, Any]], key: str) -> Mapping[str, Any]:
 
 def _with_legacy_aliases(mapping: dict[str, str]) -> dict[str, str]:
     """Preserve saved settings written under a tool's legacy name (``run_code`` -> ``run_python``)."""
-    if "run_code" in mapping and "run_python" not in mapping:
-        return {**mapping, "run_python": mapping["run_code"]}
+    if "run_code" in mapping and RUN_CODE_TOOL not in mapping:
+        return {**mapping, RUN_CODE_TOOL: mapping["run_code"]}
     return mapping
 
 

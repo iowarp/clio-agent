@@ -13,6 +13,9 @@ import json
 import re
 import threading
 import time
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any
 
@@ -28,6 +31,7 @@ ALLOWANCE_USED = "allowance_used"  # free allowance used up until it resets
 KEY_REJECTED = "key_rejected"  # the person's key was refused
 FAILED = "failed"  # network, server error or an answer CLIO cannot read
 REFUSED = "refused"  # the source refused this one request as invalid; it is not down
+NOT_ALLOWED = "not_allowed"  # the calling run may not reach the source's host
 
 #: Statuses that refuse one request, not the source: the next source may take it.
 REQUEST_REFUSED_STATUSES = frozenset({400, 413, 414, 422})
@@ -39,6 +43,7 @@ DEFAULT_COOLDOWN_S = {
     KEY_REJECTED: 0.0,
     FAILED: 30.0,
     REFUSED: 0.0,
+    NOT_ALLOWED: 0.0,
 }
 #: A Retry-After longer than this means the allowance is used up, not a burst limit.
 ALLOWANCE_THRESHOLD_S = 900.0
@@ -62,6 +67,59 @@ class SourceError(Exception):
         if self.retry_after_s is not None and self.retry_after_s > 0:
             return self.retry_after_s
         return DEFAULT_COOLDOWN_S[self.kind]
+
+
+class HostNotAllowed(Exception):
+    """The conversation that asked may not reach this host; the text says why."""
+
+
+_SOURCE_LIMIT: ContextVar[asyncio.Timeout | None] = ContextVar("search_source_limit", default=None)
+
+
+@asynccontextmanager
+async def source_timeout(source: str, seconds: float) -> AsyncIterator[None]:
+    """Bound one source attempt, including redirects, MCP setup and all response chunks."""
+
+    # HTTPX timeouts alone restart on each read, so a trickling body can run indefinitely.
+    limit = asyncio.timeout(seconds)
+    try:
+        async with limit:
+            token = _SOURCE_LIMIT.set(limit)
+            try:
+                yield
+            finally:
+                _SOURCE_LIMIT.reset(token)
+    except TimeoutError as exc:
+        if not limit.expired():
+            raise
+        raise SourceError(source, FAILED, f"search request timed out after {seconds:g}s") from exc
+
+
+async def _allowed_host(request: httpx.Request) -> None:
+    """Ask the network rules about a request before it is sent, and about each redirect.
+
+    Raises:
+        HostNotAllowed: The rules refuse its host to the calling conversation.
+    """
+
+    from clio_agent.gact.run_network import current_refusal  # noqa: PLC0415 - search is a leaf
+
+    port = request.url.port or (80 if request.url.scheme == "http" else 443)
+    # A person's decision is not provider time. Resume with the remaining budget,
+    # not a fresh one, when this request (or redirect) is approved.
+    limit = _SOURCE_LIMIT.get()
+    deadline = limit.when() if limit is not None else None
+    loop = asyncio.get_running_loop()
+    paused = loop.time()
+    if limit is not None and deadline is not None:
+        limit.reschedule(None)
+    try:
+        refused = await asyncio.to_thread(current_refusal, request.url.host, port)
+    finally:
+        if limit is not None and deadline is not None:
+            limit.reschedule(deadline + (loop.time() - paused))
+    if refused:
+        raise HostNotAllowed(refused)
 
 
 def retry_after_seconds(value: str | None) -> float | None:
@@ -132,6 +190,7 @@ def client() -> httpx.AsyncClient:
                 headers={"User-Agent": USER_AGENT},
                 follow_redirects=True,
                 timeout=httpx.Timeout(20.0, connect=10.0),
+                event_hooks={"request": [_allowed_host]},
             )
             _CLIENTS[loop_id] = current
         return current
@@ -150,6 +209,8 @@ async def request(
 
     try:
         response = await client().request(method, url, timeout=timeout, **kwargs)
+    except HostNotAllowed as exc:
+        raise SourceError(source, NOT_ALLOWED, str(exc)) from exc
     except httpx.HTTPError as exc:
         raise SourceError(source, FAILED, f"{type(exc).__name__}: {exc}"[:300]) from exc
     _learn(source, response)
@@ -214,11 +275,17 @@ def _rpc_payload(source: str, response: httpx.Response) -> dict[str, Any]:
 async def _mcp_post(
     source: str, url: str, body: dict[str, Any], headers: dict[str, str], *, keyed: bool
 ) -> httpx.Response:
+    # Do not cap slower networks at the HTTP default or restart the clock on
+    # each MCP handshake, tool call or session refresh.
+    limit = _SOURCE_LIMIT.get()
+    deadline = limit.when() if limit is not None else None
+    remaining = max(0.0, deadline - asyncio.get_running_loop().time()) if deadline else 20.0
     return await request(
         source,
         "POST",
         url,
         keyed=keyed,
+        timeout=remaining,
         json=body,
         headers={"accept": _MCP_ACCEPT, "content-type": "application/json", **headers},
     )
@@ -322,9 +389,11 @@ __all__ = [
     "APP_TITLE",
     "FAILED",
     "KEY_REJECTED",
+    "NOT_ALLOWED",
     "RATE_LIMITED",
     "REFUSED",
     "REQUEST_REFUSED_STATUSES",
+    "HostNotAllowed",
     "SourceError",
     "classify",
     "client",
@@ -334,4 +403,5 @@ __all__ = [
     "request",
     "reset_for_tests",
     "retry_after_seconds",
+    "source_timeout",
 ]

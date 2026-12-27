@@ -1,4 +1,4 @@
-"""Durable, minimized receipts for tool permission decisions, never access grants."""
+"""Assignment ownership of live permission waits and durable decision receipts."""
 
 from __future__ import annotations
 
@@ -10,7 +10,13 @@ from collections.abc import Mapping
 from typing import Any
 
 from clio_agent.arc.loop_guard import on_server_loop
-from clio_agent.gact.context import active_app, active_assignment_handle, active_session_id
+from clio_agent.arc.task_types import TaskSnapshot
+from clio_agent.gact.context import (
+    active_app,
+    active_assignment_handle,
+    active_session_id,
+    active_turn_id,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -21,12 +27,13 @@ def permission_identity(app: Any, session_id: str) -> dict[str, str]:
 
     sessions = getattr(app.state, "sessions", None)
     session = sessions.get(session_id) if sessions is not None else None
+    same_turn = active_app() is app and active_session_id() == session_id
     identity = {
-        "assignment_id": active_assignment_handle()
-        if active_app() is app and active_session_id() == session_id
-        else "",
+        "assignment_id": active_assignment_handle() if same_turn else "",
         "workspace_id": str(getattr(session, "workspace_id", "") or ""),
     }
+    if same_turn and (tid := active_turn_id()):
+        identity["turn_id"] = tid
     task = active_background_task()
     if task is not None:  # the question is the background script's, shown as its task's
         identity["task_handle"] = task.handle
@@ -35,6 +42,38 @@ def permission_identity(app: Any, session_id: str) -> dict[str, str]:
     if owner_task_id:
         identity["task_id"] = owner_task_id
     return identity
+
+
+def pending_approval_assignments(app: Any) -> dict[str, set[str]]:
+    """Group open permission gates by their owning session and assignment.
+
+    Read only parked calls, not historical decisions, standalone cards or a
+    background script's own permission. Several calls may hold one assignment.
+    """
+    waiting: dict[str, set[str]] = {}
+    if app is None:
+        return waiting
+    state = app.state
+    for pid in tuple(getattr(state, "permission_events", ())):
+        row = state.permissions.get(pid)
+        if not row or row.get("status") != "pending" or row.get("task_handle"):
+            continue
+        sid, handle = row.get("session_id"), row.get("assignment_id")
+        if sid and handle:
+            waiting.setdefault(sid, set()).add(handle)
+    return waiting
+
+
+def waiting_for_approval(task: TaskSnapshot | None, approvals: dict[str, set[str]]) -> bool:
+    """Only a live, executing assignment can be parked by one of its own calls."""
+    return (
+        task is not None
+        and task.kind in {"Session", "Subagent"}
+        and task.terminal_at is None
+        and not task.cancellation_requested_at
+        and task.activity in {"busy", "executing"}
+        and task.handle in approvals.get(task.owner.session_id, ())
+    )
 
 
 def emit_permission_resolution(app: Any, row: Mapping[str, Any]) -> None:
@@ -51,11 +90,14 @@ def emit_permission_resolution(app: Any, row: Mapping[str, Any]) -> None:
     policy = row.get("policy")
     policy = policy if isinstance(policy, Mapping) else {}
     reason = str(row.get("reason") or "")
+    turn_id = str(row.get("turn_id") or "")
+    call_id = str(tool.get("call_id") or row.get("call_id") or "")
     payload = {
         "permission_id": str(row.get("id") or ""),
         "assignment_id": str(row.get("assignment_id") or ""),
         "workspace_id": str(row.get("workspace_id") or ""),
         "tool_name": str(tool.get("tool_name") or ""),
+        **({"call_id": call_id} if call_id else {}),
         "kind": str(row.get("kind") or "tool"),
         "action": str(row.get("action") or ""),
         "decision_status": str(row.get("status") or ""),
@@ -70,6 +112,12 @@ def emit_permission_resolution(app: Any, row: Mapping[str, Any]) -> None:
         "policy_scope_id": str(policy.get("scope_id") or ""),
         "resource_restricted": bool(policy.get("path_pattern") or policy.get("host_pattern")),
     }
+    subject: dict[str, Any] = {
+        "permission_id": payload["permission_id"],
+        "action": payload["action"],
+    }
+    if call_id:
+        subject["call_id"] = call_id
 
     def record() -> None:
         try:
@@ -77,10 +125,11 @@ def emit_permission_resolution(app: Any, row: Mapping[str, Any]) -> None:
                 app,
                 str(row.get("session_id") or ""),
                 "permission.resolved",
+                turn_id=turn_id,
                 status="completed",
                 summary=f"Permission {payload['permission_id']} resolved: {payload['action']}.",
                 actor={"role": payload["grantor"]},
-                subject={"permission_id": payload["permission_id"], "action": payload["action"]},
+                subject=subject,
                 payload=payload,
             )
         except Exception:  # noqa: BLE001 - recording cannot alter the decision

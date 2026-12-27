@@ -6,6 +6,20 @@ TUI/HTTP surface aren't tracked here.
 
 ## Unreleased
 
+### Added
+
+- `GET /v1/sessions/{sid}/diffs` also returns `changes`: every file the session created,
+  modified or deleted, whichever tool or command did it, with how the change was detected
+  (`content_hash` or `metadata_hash`), who made it and the file's version before and
+  after. It is read from the artifact record and outlives a restart.
+  `POST .../diffs/revert` accepts the `id` of these rows and can put a deleted file back.
+
+### Changed
+
+- A data, report, image or similar file that a shell command names and writes is
+  registered as an artifact, and a file's earlier version is registered before the first
+  change to it. Neither is attached to the turn's answer.
+
 ## [0.9.7.8] - 2026-12-14
 
 ### Fixed

@@ -58,7 +58,12 @@ def script_ended(session_id: str, handle: str) -> None:
 
 
 def close_session_processes(app: Any, session_id: str) -> None:
-    """Stop a deleted session's kernels and streams and close its browser pages."""
+    """Stop a deleted session's kernels, streams, and browser pages.
+
+    External-agent session disposal is owned by ``routes/session_delete.py``
+    (which snapshots the session's ``external_agent`` binding before the
+    session row is erased and awaits ``external_agents.close_session`` once).
+    """
     from clio_agent.gact.browser import service as browser  # noqa: PLC0415
     from clio_agent.gact.code_mode import kernels  # noqa: PLC0415
 
@@ -68,6 +73,7 @@ def close_session_processes(app: Any, session_id: str) -> None:
     streams = getattr(app.state, "streams", None)
     stopped = streams.stop_session(session_id) if streams is not None else 0
     closed = browser.close_session(session_id)
+
     trace.event(
         "SESSION",
         "session processes closed session=%s pages=%d streams=%d",

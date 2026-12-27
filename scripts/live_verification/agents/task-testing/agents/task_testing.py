@@ -1,6 +1,6 @@
 """Asynchronous Task Qualification: a live-verification testing agent."""
 
-from clio_agent.sdk import Agent
+from clio import Agent
 
 
 class TaskTesting(Agent):

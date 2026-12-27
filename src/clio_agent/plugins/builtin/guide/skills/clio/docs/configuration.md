@@ -111,6 +111,43 @@ These are the settings most people need. Each is read when the backend starts.
 
 By default the file tools can use the workspace folder, the folder CLIO was started in, and your system's temp folder. A path outside the allowed folders fails with `outside_allowed_roots`.
 
+## Settings an organization fixes
+
+An administrator can fix some settings for every person on a computer, with a managed policy. A fixed setting comes before every `config.yaml` and every variable, and the app shows it as locked. The policy is a YAML or JSON file that only an administrator can write, or it comes from device management:
+
+| System | File |
+|---|---|
+| macOS | `/Library/Application Support/IOWarp/CLIO/policy.yaml` |
+| Linux | `/etc/clio-agent/policy.yaml` |
+| Windows | `%ProgramData%\IOWarp\CLIO\policy.yaml` |
+
+CLIO reads it when it starts. `GET /v1/policy/effective?reload=true` reads it again, and answers what is in force.
+
+### Allowed model providers
+
+```yaml
+profile_id: our-lab
+name: Our lab
+version: "1"
+reason: Approved by the data office
+models:
+  require_approved_providers: true
+  allowed_providers: [anthropic, vllm]
+```
+
+- **`allowed_providers`** lists the providers your organization approved, by id: `anthropic`, `claude_code`, `copilot`, `openai`, `vllm`, `argonne_sophia` and so on. `argonne` stands for every ALCF endpoint. A model server a person saved is allowed when `vllm` is, since it is reached as one.
+- **`require_approved_providers`** makes the list a rule. Without it the list is information and refuses nothing.
+
+With the rule on, CLIO runs no model of another provider: not for a conversation, a subagent, a title or any other helper work. It does not contact such a provider, and nobody can sign in to it, save its key or choose one of its models. Each of these is refused with the reason `provider_not_allowed`, which names the provider, the allowed ones and your `reason`.
+
+What was chosen before the policy came:
+
+- **A turn that runs is finished.** The next one is refused.
+- **CLIO's own model** stays as it was set and runs nothing. `GET /v1/health` and `GET /v1/providers/lm` say that its provider is not allowed, until somebody chooses another.
+- **A subagent or a helper role** with a model of such a provider goes on to the next model it would use, if that one is allowed. The conversation's trace records why.
+
+The list covers providers, not addresses. An allowed provider can still be pointed at another address, so allow `vllm` and other local servers only where people may choose the server.
+
 ## Other files
 
 | File | Purpose |

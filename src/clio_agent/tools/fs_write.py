@@ -36,9 +36,9 @@ def write_text_with_policy(path: str, new_content: str) -> dict[str, Any]:
     ``fs_edit_file`` tools and the person's ``/diffs/revert`` (Undo). Callers
     may add their own permission prompts or audit records before invoking it.
 
-    The bytes on disk are the author's bytes, verbatim. ``newline=""`` disables
-    Python's text-mode newline translation, which under its default
-    ``newline=None`` rewrites every ``\\n`` to ``os.linesep`` — i.e. to ``\\r\\n``
+    The bytes on disk are the author's bytes, verbatim: they are written in binary
+    mode. Python's text-mode newline translation, under its default
+    ``newline=None``, rewrites every ``\\n`` to ``os.linesep`` — i.e. to ``\\r\\n``
     on Windows. That translation is silent corruption for any consumer that is
     not Windows: observed live (p5run2) when a compute expert authored a POSIX
     shell script here, the file's bytes were staged to a Linux cluster, and
@@ -54,21 +54,28 @@ def write_text_with_policy(path: str, new_content: str) -> dict[str, Any]:
     ``artifact.created`` record from it (#966 S1 seam b).
     """
 
+    body = new_content if isinstance(new_content, str) else str(new_content)
+    return write_bytes_with_policy(path, body.encode("utf-8"))
+
+
+def write_bytes_with_policy(path: str, data: bytes) -> dict[str, Any]:
+    """Write ``data`` as it is, through the same policy and with the same result as
+    :func:`write_text_with_policy`."""
+
     validate_non_empty_string(path, field="path")
     policy = FileAccessPolicy.from_env()
     target = policy.validate_write(path, field="path")
     if policy.allow_symlinks and target.is_symlink():
         # The policy checked the link's folder, not where the link points.
         target = policy.validate_write(str(target.resolve()), field="path")
-    body = new_content if isinstance(new_content, str) else str(new_content)
     if _DESCRIPTOR_WRITES:
-        on_disk = _write_no_follow(target, body.encode("utf-8"))
+        on_disk = _write_no_follow(target, data)
     else:
         # A validated parent directory can still be short enough to pass policy
         # while the full target path (parent + filename) exceeds Windows' 260-char
         # ``MAX_PATH`` -- win_extended_path is a no-op off win32.
-        with open(win_extended_path(target), "w", encoding="utf-8", newline="") as handle:
-            handle.write(body)
+        with open(win_extended_path(target), "wb") as handle:
+            handle.write(data)
         with open(win_extended_path(target), "rb") as handle:
             on_disk = handle.read()
     return {

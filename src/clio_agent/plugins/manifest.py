@@ -15,8 +15,9 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
+from clio.versions import PluginRef, VersionRangeError, valid_plugin_id
 from clio_agent.plugins.records import Diagnostic
-from clio_agent.sdk.versions import PluginRef, VersionRangeError, valid_plugin_id
+from clio_agent.plugins.server_limits import SERVER_LIMIT_FIELDS, limits_problem
 
 PLUGIN_SCHEMA = "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"
 MCP_SCHEMA = "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json"
@@ -55,7 +56,9 @@ _EXTENSION_FIELDS = (
     "title",
     "navigation",
     "setup",
+    "platforms",
 )
+SUPPORTED_PLATFORMS = ("linux", "darwin", "windows")
 #: Providers a plugin may ask account grants from (HS4); CLIO's own sign-in covers each.
 ACCOUNT_PROVIDERS = ("github", "google_drive", "globus", "ndp")
 _TAB_FIELDS = {"id", "title", "titles", "icon", "server", "resource"}
@@ -66,7 +69,17 @@ _HTTPS_ORIGIN = re.compile(r"^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?$")
 #: ``elicitation.audience``: the plugin's servers ask the person, never an agent helper.
 ELICITATION_AUDIENCE = "person"
 #: What one ``servers.<name>`` entry may set.
-_SERVER_FIELDS = ("defer", "description", "callers", "permission", "tools")
+_SERVER_FIELDS = (
+    "defer",
+    "description",
+    "callers",
+    "permission",
+    "timeout_s",
+    "tools",
+    *SERVER_LIMIT_FIELDS,
+)
+#: What one ``servers.<name>.tools.<tool>`` entry may set.
+_SERVER_TOOL_FIELDS = ("callers", "permission", "timeout_s")
 _STDIO_FIELDS = {"type", "command", "args", "env", "cwd"}
 _REMOTE_FIELDS = {"type", "url", "headers"}
 _RESERVED_ENV = {"PLUGIN_ROOT", "PLUGIN_DATA"}
@@ -181,14 +194,17 @@ def validate_manifest(
 def _check_disclosure(ext: Mapping[str, Any], plugin: str) -> None:
     """``defer`` is a boolean; ``servers`` maps MCP server names to ``defer``,
     ``description`` (what the server is for, shown beside its deferred tool names),
-    ``callers`` and ``permission`` (the server's tool defaults) and ``tools`` (one MCP
-    tool's ``callers`` and ``permission``, by the server's own tool name)."""
+    ``callers``, ``permission`` and ``timeout_s`` (the server's tool defaults),
+    ``tools`` (the same three for one MCP tool, by the server's own tool name) and the
+    limits of :mod:`.server_limits`."""
+    from clio_agent.tools.declared_timeouts import check_timeout  # noqa: PLC0415
     from clio_agent.tools.tool_settings import check_callers, check_permission  # noqa: PLC0415
 
     def settings(row: Mapping[str, Any], where: str) -> None:
         try:
             check_callers(row.get("callers"), where)
             check_permission(row.get("permission"), where)
+            check_timeout(row.get("timeout_s"), f"{where}.timeout_s")
         except ValueError as exc:
             raise ManifestError(str(exc)) from exc
 
@@ -206,12 +222,16 @@ def _check_disclosure(ext: Mapping[str, Any], plugin: str) -> None:
         if "description" in row and not isinstance(row["description"], str):
             raise ManifestError(f"{where}.description must be text")
         settings(row, where)
+        if problem := limits_problem(row):
+            raise ManifestError(f"{where}.{problem}")
         tools = row.get("tools", {})
         if not isinstance(tools, dict):
             raise ManifestError(f"{where}.tools must map tool names to objects")
         for tool, entry in tools.items():
-            if not isinstance(entry, dict) or set(entry) - {"callers", "permission"}:
-                raise ManifestError(f"{where}.tools.{tool} may set only callers and permission")
+            if not isinstance(entry, dict) or set(entry) - set(_SERVER_TOOL_FIELDS):
+                raise ManifestError(
+                    f"{where}.tools.{tool} may set only {', '.join(_SERVER_TOOL_FIELDS)}"
+                )
             settings(entry, f"{where}.tools.{tool}")
 
 
@@ -450,6 +470,11 @@ def clio_extension(manifest: Mapping[str, Any], plugin: str) -> dict[str, Any]:
             raise ManifestError(f"{plugin}: {NAMESPACE}.{key} must be an object")
     _check_disclosure(ext, plugin)
     _check_host_semantics(ext, plugin)
+    platforms = ext.get("platforms", [])
+    if not isinstance(platforms, list) or any(p not in SUPPORTED_PLATFORMS for p in platforms):
+        raise ManifestError(
+            f"{plugin}: {NAMESPACE}.platforms must list only {', '.join(SUPPORTED_PLATFORMS)}"
+        )
     if kind == "pack" and not ext.get("members"):
         raise ManifestError(f"{plugin}: a pack must list its members")
     return ext

@@ -12,8 +12,10 @@ from pydantic import BaseModel
 from clio_agent.arc.task_types import CoreReference, MailItem, argument_digest
 from clio_agent.gact.context_references import authorize_context_reference_parts_sync
 from clio_agent.gact.events import Event
+from clio_agent.gact.message_commit import SessionInputBusy, message_commit, require_input_session
 from clio_agent.gact.native_work import now
 from clio_agent.gact.off_loop import join_off_loop
+from clio_agent.gact.session_input import HELD_BY_STOP
 from clio_agent.gact.types import (
     ErrorEnvelope,
     ErrorInfo,
@@ -89,6 +91,8 @@ def pending_steers(app: Any, sid: str) -> list[dict[str, Any]]:
     for item in history.pending_mail(sid):
         if item.kind not in {"human", "composer"} or item.delivery == "queued":
             continue
+        if item.delivery == "held" and item.held_reason == HELD_BY_STOP:
+            continue  # cancelled by the person: nothing will read it unless they Resume
         content = history.read_content(item.content)
         if not isinstance(content, dict) or "message" not in content:
             continue
@@ -157,12 +161,12 @@ def promote(
 
     history, owner = app.state.task_history, app.state.conversations
     with history.serialized():
+        session = require_input_session(app, sid)
         item = next((item for item in queued(app, sid) if item.id == identity), None)
         if item is None or item.revision != revision:
             raise HTTPException(status_code=409, detail="Queued message revision changed")
         value = history.read_content(item.content)
         request = PostMessageRequest.model_validate(value["request"])
-        session = app.state.sessions.get(sid)
         message_id = request.client_message_id or item.id
         _require_available_message_id(app, sid, message_id, queue_id=item.id)
     prepared = prepare_references_sync(app, session, request)
@@ -172,13 +176,12 @@ def promote(
     parts, deliveries = _plan_resource_parts(
         app, workspace_id=session.workspace_id, message_id=message_id, parts=parts, model=model
     )
-    with history.serialized():
+    with message_commit(app, sid) as current_session:
         current = next((entry for entry in queued(app, sid) if entry.id == identity), None)
         if current != item:
             raise HTTPException(status_code=409, detail="Queued message changed during preflight")
         _require_available_message_id(app, sid, message_id, queue_id=item.id)
-        current_session = app.state.sessions.get(sid)
-        if current_session is None or current_session.workspace_id != session.workspace_id:
+        if current_session.workspace_id != session.workspace_id:
             raise HTTPException(status_code=409, detail="Queued message workspace changed")
         if automatic and (
             session_autostart_suspended(app, sid)
@@ -242,25 +245,30 @@ def promote_next(app: Any, sid: str) -> None:
         return
     try:
         promote(app, sid, item.id, item.revision, automatic=True)
+    except SessionInputBusy:
+        return  # A temporary refusal must not mark a queued item invalid.
     except HTTPException as error:
         history = app.state.task_history
-        value = history.read_content(item.content)
-        reason = {"status_code": error.status_code, "detail": error.detail}
-        if value.get("promotion_error") == reason:
-            return
-        content = history.write_content(
-            sid, {**value, "promotion_error": reason, "updated_at": now()}
-        )
-        history.update_mail(
-            item.model_copy(
-                update={
-                    "content": content,
-                    "delivery": "queued" if error.status_code >= 500 else "held",
-                    "revision": item.revision + 1,
-                }
-            ),
-            expected_revision=item.revision,
-        )
+        with app.state.turn_runner.input_commit(sid) as refusal:
+            if refusal is not None or app.state.sessions.get(sid) is None:
+                return
+            value = history.read_content(item.content)
+            reason = {"status_code": error.status_code, "detail": error.detail}
+            if value.get("promotion_error") == reason:
+                return
+            content = history.write_content(
+                sid, {**value, "promotion_error": reason, "updated_at": now()}
+            )
+            history.update_mail(
+                item.model_copy(
+                    update={
+                        "content": content,
+                        "delivery": "queued" if error.status_code >= 500 else "held",
+                        "revision": item.revision + 1,
+                    }
+                ),
+                expected_revision=item.revision,
+            )
 
 
 def register_mailbox_routes(app: FastAPI) -> None:
@@ -317,7 +325,7 @@ def register_mailbox_routes(app: FastAPI) -> None:
 
         def withdraw() -> None:
             history = app.state.task_history
-            with history.serialized():
+            with message_commit(app, sid):
                 item = history.mail_item(sid, message_id)
                 if item is None or item.kind not in {"human", "composer"}:
                     raise HTTPException(status_code=404, detail="Pending steer not found")
@@ -337,11 +345,11 @@ def register_mailbox_routes(app: FastAPI) -> None:
                 messages = [row for row in app.state.messages.get(sid, []) if row.id != message_id]
                 app.state.gact_deps.replace_session_messages(app, sid, messages)
                 app.state.sessions.update(sid, message_count=len(messages))
+                for event_type in ("message.cancelled", "pending_steer.cancelled"):
+                    app.state.bus.publish(Event(type=event_type, session_id=sid, payload=payload))
 
-        await app.state.task_history.io.run(withdraw)
         payload = {"message_id": message_id, "session_id": sid}
-        for event_type in ("message.cancelled", "pending_steer.cancelled"):
-            app.state.bus.publish(Event(type=event_type, session_id=sid, payload=payload))
+        await app.state.task_history.io.run(withdraw)
         return payload
 
     @app.get("/v1/sessions/{sid}/queued-messages")
@@ -367,7 +375,7 @@ def register_mailbox_routes(app: FastAPI) -> None:
         digest = argument_digest(submitted)
 
         def existing() -> dict[str, Any] | None:
-            with history.serialized():
+            with message_commit(app, sid):
                 item = history.mail_item(sid, identity)
                 if item is None:
                     return None
@@ -400,7 +408,7 @@ def register_mailbox_routes(app: FastAPI) -> None:
         prepared = body.model_copy(update={"parts": parts})
 
         def accept() -> dict[str, Any]:
-            with history.serialized():
+            with message_commit(app, sid):
                 previous = existing()
                 if previous is not None:
                     return previous
@@ -440,7 +448,7 @@ def register_mailbox_routes(app: FastAPI) -> None:
 
         def apply() -> dict[str, Any]:
             history = app.state.task_history
-            with history.serialized():
+            with message_commit(app, sid):
                 items = {item.id: item for item in queued(app, sid)}
                 selected = body.get("items")
                 if selected is None:
@@ -509,7 +517,7 @@ def register_mailbox_routes(app: FastAPI) -> None:
 
         def apply() -> dict[str, Any]:
             history = app.state.task_history
-            with history.serialized():
+            with message_commit(app, sid):
                 # A conversation deleted meanwhile is gone (404), not a revision conflict:
                 # its erase also removed the queued item (session_erase).
                 recheck_scope(sid, scope)
@@ -546,7 +554,7 @@ def register_mailbox_routes(app: FastAPI) -> None:
         require_session(sid)
 
         def apply() -> None:
-            with app.state.task_history.serialized():
+            with message_commit(app, sid):
                 item = next((item for item in queued(app, sid) if item.id == identity), None)
                 if item is None or item.revision != revision:
                     raise HTTPException(status_code=409, detail="Queued message revision changed")

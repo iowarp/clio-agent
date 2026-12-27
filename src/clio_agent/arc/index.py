@@ -200,12 +200,13 @@ class BTreeIndex:
         """
         return len(self._index)
 
-    def __contains__(self, key: Tuple[str, float]) -> bool:
+    def __contains__(self, key: Tuple[str, float] | Tuple[str, float, str]) -> bool:
         """
         Check if key exists in index.
 
         Args:
-            key: Composite key (session_id, timestamp)
+            key: Composite key ``(session_id, timestamp)`` or
+                ``(session_id, timestamp, tie_breaker)``.
 
         Returns:
             True if key exists, False otherwise

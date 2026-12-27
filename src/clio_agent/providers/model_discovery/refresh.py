@@ -6,10 +6,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import threading
 from collections.abc import Awaitable, Callable
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
+from clio_agent.policy.model_providers import provider_refusal
 from clio_agent.providers.catalog import Provider, iter_providers
 from clio_agent.providers.handshake.base import describe_exception
 from clio_agent.providers.model_discovery.claude_code import (
@@ -83,20 +85,48 @@ async def refresh_subscription_catalogs_at_startup(
     await asyncio.gather(_run_presets(), _run_online())
 
 
+_ONLINE_CATALOG_WARM_LOCK = threading.Lock()
+_ONLINE_CATALOG_WARMING = False
+
+
+def ensure_online_catalogs_warming() -> None:
+    """Start at most one background thread to populate cold online catalog disk caches."""
+    global _ONLINE_CATALOG_WARMING  # noqa: PLW0603
+    with _ONLINE_CATALOG_WARM_LOCK:
+        if _ONLINE_CATALOG_WARMING:
+            return
+        _ONLINE_CATALOG_WARMING = True
+
+    def _run() -> None:
+        global _ONLINE_CATALOG_WARMING  # noqa: PLW0603
+        try:
+            refresh_online_catalogs()
+        except Exception:  # noqa: BLE001 - best-effort background warmup
+            logger.debug("background online catalog warmup failed", exc_info=True)
+        finally:
+            with _ONLINE_CATALOG_WARM_LOCK:
+                _ONLINE_CATALOG_WARMING = False
+
+    threading.Thread(target=_run, name="clio-online-catalog-warm", daemon=True).start()
+
+
 def refresh_online_catalogs() -> dict[str, str]:
     """Fetch the online catalogs that hot paths read offline; return ``{name: failure}``.
 
     Model lookups read these catalogs' disk caches only (never the network on a
     hot path), so this startup fetch is what makes a fresh install learn them:
-    CLIO's own ``model-overlay`` and ``model-limits`` (raw GitHub) and the
-    LiteLLM community cost map. A fetch inside the TTL is a no-op. A failure
-    keeps the previous disk copy (typed stale); with none, CLIO's own catalogs
-    are in the typed ``catalog_unavailable_offline`` state (never a packaged
-    CLIO copy), while LiteLLM falls back to its own wheel-packaged map.
+    CLIO's own ``model-overlay`` and ``model-limits`` (raw GitHub), models.dev,
+    and the LiteLLM community cost map. A fetch inside the TTL is a no-op. A
+    failure keeps the previous disk copy (typed stale); with none, CLIO's own
+    catalogs are in the typed ``catalog_unavailable_offline`` state (never a
+    packaged CLIO copy), while LiteLLM falls back to its own wheel-packaged map.
     """
     from clio_agent.providers.fetched_catalog import FetchedCatalogUnavailable  # noqa: PLC0415
     from clio_agent.providers.handshake.sources import db as model_limits_db  # noqa: PLC0415
-    from clio_agent.providers.handshake.sources import litellm_catalog  # noqa: PLC0415
+    from clio_agent.providers.handshake.sources import (  # noqa: PLC0415
+        litellm_catalog,
+        models_dev,
+    )
     from clio_agent.providers.model_discovery.model_overlay_catalog import (  # noqa: PLC0415
         ModelOverlayCatalogError,
         load_model_overlay_catalog,
@@ -112,6 +142,13 @@ def refresh_online_catalogs() -> dict[str, str]:
     def _fetch_limits() -> tuple[str, str | None]:
         return ("model-limits", model_limits_db.refresh_model_limits_seed())
 
+    def _fetch_models_dev() -> tuple[str, str | None]:
+        try:
+            models_dev.refresh_models_dev_cache()
+            return ("models-dev", None)
+        except FetchedCatalogUnavailable as exc:
+            return ("models-dev", str(exc))
+
     def _fetch_litellm() -> tuple[str, str | None]:
         try:
             # Disk only: hot paths read the disk cache; nothing at startup needs the parsed
@@ -122,8 +159,11 @@ def refresh_online_catalogs() -> dict[str, str]:
             return ("litellm-model-cost-map", str(exc))
 
     failures: dict[str, str] = {}
-    with ThreadPoolExecutor(max_workers=3, thread_name_prefix="clio-catalog") as pool:
-        futs = [pool.submit(fn) for fn in (_fetch_overlay, _fetch_limits, _fetch_litellm)]
+    with ThreadPoolExecutor(max_workers=4, thread_name_prefix="clio-catalog") as pool:
+        futs = [
+            pool.submit(fn)
+            for fn in (_fetch_overlay, _fetch_limits, _fetch_models_dev, _fetch_litellm)
+        ]
         for fut in futs:
             name, failure = fut.result()
             if failure:
@@ -231,7 +271,9 @@ async def refresh_all(
     """
     all_presets = list(presets) if presets is not None else list(iter_providers())
     if presets is None and only_configured:
-        all_presets = [p for p in all_presets if is_provider_configured(p)]
+        all_presets = [
+            p for p in all_presets if provider_refusal(p.id) is None and is_provider_configured(p)
+        ]
 
     explicit_presets = presets is not None
 
@@ -257,6 +299,10 @@ async def refresh_all(
         return await discover_http(preset, api_key=resolve_cloud_api_key(preset.id))
 
     async def _one(preset: Provider) -> ProviderDiscoveryResult:
+        if (refusal := provider_refusal(preset.id)) is not None:  # never contacted
+            return ProviderDiscoveryResult(
+                provider=preset.id, discovered=[], source="error", failed_reason=str(refusal)
+            )
         try:
             return await asyncio.wait_for(
                 _discover(preset), timeout=REFRESH_PER_PROVIDER_DEADLINE_S

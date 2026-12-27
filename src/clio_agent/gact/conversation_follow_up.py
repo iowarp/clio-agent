@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 from typing import TYPE_CHECKING, Any
 
@@ -21,7 +22,10 @@ from clio_agent.gact.native_work import now
 from clio_agent.gact.task_access import TaskAccess, TaskAccessDenied, TaskCaller
 
 if TYPE_CHECKING:
+    from concurrent.futures import Future
+
     from clio_agent.gact.conversations import Conversations
+    from clio_agent.gact.task_history import TaskHistory
 
 
 class FollowUpError(ValueError):
@@ -40,6 +44,34 @@ class FollowUpError(ValueError):
         self.message = message
         self.handle = handle
         self.status = status
+
+
+def live_parent(history: TaskHistory, parent: TaskSnapshot) -> TaskSnapshot:
+    """Follow a linked restart for a carried child, never an unrelated session input."""
+    if parent.terminal_at is None:
+        return parent
+    latest = history.latest_assignment(parent.owner.session_id)
+    if latest is None or latest.handle == parent.handle or latest.terminal_at is not None:
+        return parent
+    seen: set[str] = set()
+    current: TaskSnapshot | None = latest
+    while current is not None and current.handle not in seen:
+        if (
+            current.owner.session_id != parent.owner.session_id
+            or current.owner.human_id != parent.owner.human_id
+        ):
+            break
+        if current.handle == parent.handle:
+            return latest
+        # Ordinary input also links to a predecessor, but does not resume its children.
+        if not current.invocation_id.startswith(("restart:", "restart-child:")):
+            return parent
+        seen.add(current.handle)
+        if current.details is None:
+            break
+        details = AssignmentDetails.model_validate(history.read_content(current.details))
+        current = history.task_snapshot(details.predecessor) if details.predecessor else None
+    raise ValueError("Assignment restart lineage is unavailable")
 
 
 def _merge_evidence(
@@ -87,6 +119,11 @@ def _wake_summary(message: str) -> str:
     return f"Follow-up: {first[:70]}…" if len(first) > 70 else f"Follow-up: {first}"
 
 
+def follow_up_mail_id(session_id: str, invocation_id: str) -> str:
+    """Return the durable delegation address for this parent invocation."""
+    return "followup_" + hashlib.sha256((session_id + "\0" + invocation_id).encode()).hexdigest()
+
+
 async def follow_up(
     self: Conversations,
     caller: TaskCaller,
@@ -99,9 +136,26 @@ async def follow_up(
     """Send a follow-up turn to an existing Subagent handle in its same conversation and model.
 
     Never creates a new child or successor assignment. Raises :class:`FollowUpError` (or
-    :class:`AdmissionClosed` when the caller's own lineage is stopping/out of time) whenever
+    :class:`AdmissionClosed` when the caller's or child's lineage is stopping/out of time) whenever
     the target handle cannot accept another turn.
     """
+    receipt = await self.submit_follow_up(
+        caller, handle, message, invocation_id=invocation_id, input_task_ids=input_task_ids
+    )
+    return await asyncio.wrap_future(receipt)
+
+
+async def submit_follow_up(
+    self: Conversations,
+    caller: TaskCaller,
+    handle: str,
+    message: str,
+    *,
+    invocation_id: str,
+    input_task_ids: list[str] | None = None,
+    parent_handle: str | None = None,
+) -> Future[dict[str, Any]]:
+    """Expose the CoreIO receipt so a flow can distinguish queued from committing work."""
     if not isinstance(handle, str) or not handle.strip():
         raise FollowUpError("invalid_handle", "Follow-up requires a child task handle")
     if not isinstance(message, str) or not message.strip():
@@ -115,15 +169,12 @@ async def follow_up(
     if input_task_ids is not None:
         try:
             new_pins = await self.history.io.run(
-                select_assignment_evidence, self.history, caller, input_task_ids
+                select_assignment_evidence, self.history, caller, input_task_ids, app=self.app
             )
         except (TaskAccessDenied, ValueError) as error:
             raise FollowUpError("invalid_evidence", str(error), handle=handle) from error
 
-    mail_id = (
-        "followup_"
-        + hashlib.sha256((caller.session_id + "\0" + invocation_id).encode("utf-8")).hexdigest()
-    )
+    mail_id = follow_up_mail_id(caller.session_id, invocation_id)
 
     def admit() -> dict[str, Any]:
         with self.history.serialized(writing=True):
@@ -221,6 +272,22 @@ async def follow_up(
                     "reused": True,
                 }
 
+            if (parent_handle is not None and caller_parent.handle != parent_handle) or (
+                caller_parent.handle,
+                invocation_id,
+            ) in self._closed_spawn_invocations:
+                raise FollowUpError(
+                    "admission_closed",
+                    "Follow-up invocation was closed before acceptance",
+                    handle=task.handle,
+                )
+            if task.handle in self._pending_task_cancels:
+                raise FollowUpError(
+                    "child_busy",
+                    f"Child task {task.handle!r} has a cancellation in progress",
+                    handle=task.handle,
+                    status=task.status,
+                )
             if (
                 task.status == "cancelled"
                 or task.cancellation_requested_at is not None
@@ -282,9 +349,12 @@ async def follow_up(
                     status=task.status,
                 )
 
+            # A caller can be a grandparent. Check the target's intervening
+            # assignments too, but do not refuse replay of already accepted mail.
+            self.require_admission(task)
             if new_pins:
                 try:
-                    validate_assignment_evidence(self.history, caller, new_pins)
+                    validate_assignment_evidence(self.history, caller, new_pins, app=self.app)
                 except (TaskAccessDenied, ValueError) as error:
                     raise FollowUpError(
                         "invalid_evidence", str(error), handle=task.handle, status=task.status
@@ -306,6 +376,7 @@ async def follow_up(
                     "active_turn_started_at": stamp,
                     "disposition": "yield",
                     "last_output": None,
+                    "yield_turn_id": None,
                     "input_evidence": merged_pins,
                     "evidence_assignment": (
                         task.handle if merged_pins else details.evidence_assignment
@@ -373,4 +444,4 @@ async def follow_up(
                 "reused": False,
             }
 
-    return await self.history.io.run(admit)
+    return self.history.io.submit(admit)

@@ -82,6 +82,7 @@ from clio_agent.arc.clio_core_memfd import ensure_core_memfd_dir
 from clio_agent.arc.clio_core_spawn_preflight import require_spawnable
 from clio_agent.arc.clio_core_writes import SEARCH_SUFFIX, ClioCoreWrites
 from clio_agent.arc.companion_write import companion_sizes
+from clio_agent.arc.loop_guard import audit_store_read_on_loop
 from clio_agent.arc.native_threads import run_on_native_thread
 from clio_agent.arc.pid_identity import pid_alive as _pid_alive  # noqa: F401 - census seam
 from clio_agent.arc.pid_identity import pidfile_live_pid
@@ -680,6 +681,7 @@ class ClioCoreStore(ClioCoreWrites):
         """Record names of ``kind`` fully matching ``name_re`` (``""``: all), asked of
         clio-core by pattern (``BlobQuery``); search companions are skipped. ``limit``
         bounds how many names clio-core returns (``0``: all)."""
+        audit_store_read_on_loop("scan", name=name_re or kind)
         self._live()
         tag = self.tag(kind)
 

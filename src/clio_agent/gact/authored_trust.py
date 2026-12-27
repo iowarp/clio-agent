@@ -98,12 +98,15 @@ def _ask(
     )
 
 
-def trust_plugin(store: Any, row: dict[str, Any], *, reason: str) -> None:
+def trust_plugin(store: Any, row: dict[str, Any], *, reason: str, run: str = "") -> None:
+    """Trust the plugin of a :func:`trust_row`, until ``run`` ends when one is named."""
+
     store.trust(
         row["marketplace"],
         reason=reason,
         snapshot=row["snapshot"],
         plugins=frozenset({row["plugin"]}),
+        run=run,
     )
 
 

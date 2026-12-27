@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from clio_agent import paths
+from clio_agent.plugins.server_limits import narrow
 from clio_agent.runtime import trace
 
 
@@ -147,12 +148,15 @@ def _name(tool: Any) -> str:
 def cached_offered(namespace: str, spec: Any) -> list[Any] | None:
     """A stdio server's cached listing, narrowed to its connector's ``tools`` (if any).
 
-    The fleet preloads cached listings before any server starts; a connector's entry
-    may offer only some of its server's tools, and the preload must not offer more.
+    The fleet preloads cached listings before any server starts; a connector's entry,
+    or a plugin about its own server, may offer only some of that server's tools, and the
+    preload must not offer more.
     """
 
     from clio_agent.tools import listing_cache  # noqa: PLC0415
 
     listed = listing_cache.load_listing(namespace, spec.command, tuple(spec.args), spec.env)
     connector = str(getattr(spec, "connector", "") or "")
-    return offered(connector, list(listed)) if listed and connector else listed
+    if listed and connector:
+        listed = offered(connector, list(listed))
+    return narrow(namespace, spec, list(listed)) if listed else listed

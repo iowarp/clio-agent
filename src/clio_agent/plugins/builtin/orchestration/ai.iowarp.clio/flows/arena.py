@@ -7,8 +7,8 @@ from typing import Any
 
 import dspy
 
+from clio import Flow
 from clio_agent.flows.outcomes import FlowStall
-from clio_agent.sdk import Flow
 
 
 class Verdict(dspy.Signature):

@@ -11,6 +11,24 @@ from clio_agent.errors import ClioError
 from clio_agent.gact.native_work import now
 from clio_agent.gact.task_history import TaskHistory
 
+#: Held: the person's Stop landed before the model read this input.
+HELD_BY_STOP = "stopped_before_input_commit"
+#: Held: a restart cut off the subagent this input was sent to, before its model read it.
+HELD_BY_RESTART = "restarted_before_input_commit"
+
+#: Inputs that ask for work in words of their own. A Stop cancels such a request.
+_REQUEST_KINDS = frozenset({"human", "composer", "goal", "loop", "schedule"})
+
+#: The held inputs a retry of the same message replaces.
+_RETRYABLE_HOLDS = frozenset(
+    {
+        "hook_blocked",
+        "execution_failed_before_input_commit",
+        HELD_BY_STOP,
+        HELD_BY_RESTART,
+    }
+)
+
 
 def capture_retry_input(
     history: TaskHistory,
@@ -30,11 +48,7 @@ def capture_retry_input(
             and admission.input_revision == source.revision
             and admission.content == source.content
         )
-        held = source.delivery == "held" and source.held_reason in {
-            "hook_blocked",
-            "execution_failed_before_input_commit",
-            "stopped_before_input_commit",
-        }
+        held = source.delivery == "held" and source.held_reason in _RETRYABLE_HOLDS
         if not held and not (stopping and source.delivery == "eligible" and current_admission):
             return None
         return {
@@ -75,7 +89,7 @@ def apply_retry_supersession(history: TaskHistory, item: MailItem) -> None:
                 and (
                     source.delivery == "eligible"
                     or source.delivery == "held"
-                    and source.held_reason == "stopped_before_input_commit"
+                    and source.held_reason == HELD_BY_STOP
                 )
             )
         if (
@@ -84,12 +98,7 @@ def apply_retry_supersession(history: TaskHistory, item: MailItem) -> None:
             and (
                 same_admission
                 or source.delivery == "held"
-                and source.held_reason
-                in {
-                    "hook_blocked",
-                    "execution_failed_before_input_commit",
-                    "stopped_before_input_commit",
-                }
+                and source.held_reason in _RETRYABLE_HOLDS
                 and source.revision == binding.get("revision")
             )
             and source.content.model_dump(mode="json") == binding.get("content")
@@ -119,6 +128,45 @@ def input_delivery(item: MailItem, *, held: bool, reason: str = "") -> MailItem:
     )
 
 
+def settle_held_inputs(
+    history: TaskHistory, session_id: str, arrivals: tuple[MailItem, ...]
+) -> None:
+    """Decide what the inputs an interruption held become, now that others arrived.
+
+    A request the person stopped before the model read it is cancelled. It goes on only
+    when they Resume or Restart the conversation; their next message withdraws it, and
+    nothing else that arrives touches it. Releasing it with any arrival made the
+    cancelled request the new turn's trigger, so it ran after all.
+
+    Everything else held (a delegation, a task's result, the input of a subagent that a
+    restart cut off) was not cancelled and is delivered with what arrived.
+    """
+    if not arrivals:
+        return
+    with history.serialized():
+        continues = any(
+            item.kind == "control" and item.id.startswith(_PERSON_CONTROLS) for item in arrivals
+        )
+        spoke = any(item.kind in {"human", "composer"} for item in arrivals)
+        for item in history.pending_mail(session_id):
+            if item.delivery != "held" or item.held_reason not in {HELD_BY_STOP, HELD_BY_RESTART}:
+                continue
+            source = (
+                history.task_snapshot(item.admission.assignment_id)
+                if item.admission is not None
+                else None
+            )
+            if source is not None and source.cancellation_requested_at is not None:
+                continue
+            cancelled = item.held_reason == HELD_BY_STOP and item.kind in _REQUEST_KINDS
+            if not cancelled or continues:
+                history.update_mail(
+                    input_delivery(item, held=False), expected_revision=item.revision
+                )
+            elif spoke:
+                history.withdraw_mail(session_id, item.id)
+
+
 def withdraw_assignment_input(history: TaskHistory, session_id: str, handle: str) -> None:
     """Withdraw only exact, uncommitted admitted inputs of the cancelled assignment."""
     with history.serialized():
@@ -135,13 +183,16 @@ def withdraw_assignment_input(history: TaskHistory, session_id: str, handle: str
 
 def withdraw_message_inputs(app: Any, session_id: str, message_ids: list[str]) -> None:
     """Withdraw only pending human/composer inputs removed by an explicit human edit."""
+    from clio_agent.gact.session_store import pending_input_messages
+
+    removed = set(message_ids)
+    if not removed:
+        return
     history = app.state.task_history
     with history.serialized():
-        pending = {item.id: item for item in history.pending_mail(session_id)}
-        for identity in message_ids:
-            item = pending.get(identity)
-            if item is not None and item.kind in {"human", "composer"}:
-                history.withdraw_mail(session_id, identity)
+        for mail_id, message_id in pending_input_messages(history, session_id).items():
+            if message_id in removed:
+                history.withdraw_mail(session_id, mail_id)
 
 
 def coalesce_pending_inputs(history: TaskHistory, session_id: str) -> None:

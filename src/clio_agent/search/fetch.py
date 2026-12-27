@@ -13,12 +13,14 @@ when the URL is public an approved hosted reader also returns its text.
 from __future__ import annotations
 
 import asyncio
+import os
 import re
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import httpx
 
+from clio_agent.platform_paths import win_extended_path
 from clio_agent.search import http
 from clio_agent.search.reasons import SearchNote, note
 from clio_agent.search.records import payload_directory
@@ -94,12 +96,10 @@ def _save_pdf(body: bytes, url: str) -> str:
     import hashlib  # noqa: PLC0415
 
     name = hashlib.sha256(url.encode()).hexdigest()[:16] + ".pdf"
-    try:
-        target = payload_directory() / name
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(body)
-    except OSError:
-        return ""
+    target = payload_directory() / name
+    os.makedirs(win_extended_path(target.parent), exist_ok=True)
+    with open(win_extended_path(target), "wb") as stream:
+        stream.write(body)
     return str(target)
 
 
@@ -152,7 +152,11 @@ async def web_fetch(url: str, max_chars: int = MAX_CHARS) -> dict[str, Any]:
         )
     limit = max(1000, min(int(max_chars), MAX_CHARS))
     settings = load_search_settings()
-    response, body, problem = await _download(url, settings.request_timeout_s)
+    try:
+        response, body, problem = await _download(url, settings.request_timeout_s)
+    except http.HostNotAllowed as exc:  # no hosted reader either: it would fetch it for the run
+        refused = note("egress_not_allowed", detail=str(exc)).as_dict()
+        return ToolFailure({"ok": False, "url": url, "error": refused})
     notes: list[SearchNote] = []
     status = response.status_code if response is not None else 0
     final_url = str(response.url) if response is not None else url
@@ -171,7 +175,12 @@ async def web_fetch(url: str, max_chars: int = MAX_CHARS) -> dict[str, Any]:
     elif 200 <= status < 300:
         is_pdf = ctype == "application/pdf" or body[:5] == b"%PDF-"
         if is_pdf:
-            pdf_path = _save_pdf(body, final_url)
+            try:
+                pdf_path = _save_pdf(body, final_url)
+            except OSError as exc:
+                notes.append(
+                    note("search_payload_not_saved", "web_fetch", f"PDF: {exc.strerror or exc}")
+                )
             why = "PDF"
         elif ctype.startswith(_TEXT_TYPES):
             content = (
@@ -189,7 +198,7 @@ async def web_fetch(url: str, max_chars: int = MAX_CHARS) -> dict[str, Any]:
                 if len(content.strip()) < MIN_TEXT_CHARS:
                     why = "page has no readable text (script-only or empty)"
     if why:
-        hosted = await hosted_read(final_url, settings, why)
+        hosted = await hosted_read(final_url, settings, why, failures=notes)
         if hosted is not None and "text" in hosted:
             notes.append(hosted["note"])
             return _ok(

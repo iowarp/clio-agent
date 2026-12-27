@@ -20,18 +20,22 @@ compacts its context first if the report pushes it past the threshold.
 A string result is saved as text; any other result as indented JSON whose parse
 equals the result, and each long multi-line text field in it (a child's report) is
 also saved beside it as its own text file, so the report reads as written instead of
-as one escaped JSON line. The file name carries the handle and a digest of the
-content, so reading the same result again reuses the file; the handle is in the trace.
+as one escaped JSON line. A digest names each result, but only byte-identical files
+are reused. Edited files stay in place; the original gets a numbered name. New files are
+staged together before the parent's retained history is checked for publication.
 """
 
 from __future__ import annotations
 
+import filecmp
 import hashlib
 import json
 import os
 import re
+import stat
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from contextlib import AbstractContextManager, ExitStack, nullcontext
 from pathlib import Path
 from typing import Any
 
@@ -47,8 +51,6 @@ TASK_RESULT_SAVE_FAILED_REASON = "task_result_save_failed"
 #: Characters of the result's head returned beside the file.
 RESULT_EXCERPT_CHARS = 2000
 
-_UNSAFE = re.compile(r"[^A-Za-z0-9_.-]+")
-
 
 def _workspace_root(app: Any, session_id: str) -> Path:
     """The reading session's workspace root, else the folder shell spills fall back to."""
@@ -60,37 +62,146 @@ def _workspace_root(app: Any, session_id: str) -> Path:
     return Path(root) if root else spill_root(Path.cwd())
 
 
-def _write_once(path: Path, text: str) -> None:
-    target = win_extended_path(path)  # a deep home passes MAX_PATH; no-op off win32
-    if os.path.isfile(target):
-        return
-    folder = win_extended_path(path.parent)
-    os.makedirs(folder, exist_ok=True)
-    handle, temporary = tempfile.mkstemp(dir=folder, prefix=".partial-")
-    try:
-        with os.fdopen(handle, "w", encoding="utf-8") as stream:
-            stream.write(text)
-        os.replace(temporary, target)
-    except BaseException:
-        Path(temporary).unlink(missing_ok=True)
-        raise
-
-
-def _text_fields(path: Path, value: Any) -> dict[str, str]:
+def _text_fields(path: Path, value: Any, stage: Callable[[Path, bytes], Path]) -> dict[str, str]:
     """Write each long multi-line text field of a mapping result beside its JSON file."""
     if not isinstance(value, Mapping):
         return {}
+    # Use the key's position in the canonical JSON, independent of selection order
+    # and which fields meet the spill threshold. Keep read_with in caller order.
+    # The dash keeps these distinct from legacy <stem>.<sanitized-key>.md links.
+    positions = {key: i for i, key in enumerate(sorted(value))}
     texts: dict[str, str] = {}
     for key, field in value.items():
         if isinstance(field, str) and "\n" in field and len(field) > RESULT_EXCERPT_CHARS:
-            target = path.with_name(f"{path.stem}.{_UNSAFE.sub('_', str(key))[:24]}.md")
-            _write_once(target, field)
-            texts[str(key)] = str(target)
+            target = path.with_name(f"{path.stem}-{positions[key]}.md")
+            texts[str(key)] = str(stage(target, field.encode("utf-8")))
     return texts
 
 
+def _matches(target: str, content: bytes) -> bool:
+    """Compare without loading a second copy of a potentially large report."""
+    expected = memoryview(content)
+    chunk = 64 * 1024
+    with open(target, "rb") as stream:
+        for offset in range(0, len(content), chunk):
+            if stream.read(chunk) != expected[offset : offset + chunk]:
+                return False
+        return not stream.read(1)
+
+
+def _write_once(
+    path: Path, data: bytes, value: Any, publication: AbstractContextManager[None] | None
+) -> tuple[Path, dict[str, str]]:
+    """Stage the entire result outside the session's exportable folder before disclosure."""
+    pending: list[tuple[str, str]] = []
+    with ExitStack() as cleanup:
+
+        def stage(destination: Path, content: bytes) -> Path:
+            candidate = destination
+            version = 0
+            while True:
+                target = win_extended_path(candidate)
+                try:
+                    info = os.lstat(target)
+                except FileNotFoundError:
+                    break
+                if not stat.S_ISREG(info.st_mode):
+                    raise FileExistsError(f"Not a regular task result file: {candidate}")
+                if info.st_size == len(content) and _matches(target, content):
+                    return candidate
+                version += 1
+                candidate = destination.with_stem(f"{destination.stem}-v{version}")
+            if not pending:
+                os.makedirs(win_extended_path(path.parent), exist_ok=True)
+            handle, temporary = tempfile.mkstemp(
+                dir=win_extended_path(path.parent.parent), prefix=".partial-"
+            )
+            cleanup.callback(Path(temporary).unlink, missing_ok=True)
+            with os.fdopen(handle, "wb") as stream:
+                stream.write(content)
+            pending.append((temporary, target))
+            return candidate
+
+        primary = stage(path, data)
+        texts = _text_fields(path, value, stage)
+        if pending:
+            races: list[tuple[str, str]] = []
+            with publication if publication is not None else nullcontext():
+                for temporary, target in pending:
+                    # Publish without replacing a file created during staging.
+                    try:
+                        if os.name == "nt":
+                            os.rename(temporary, target)
+                        else:
+                            os.link(temporary, target)
+                    except FileExistsError:
+                        races.append((temporary, target))
+            # Concurrent readers may have published the same result. Compare
+            # their files only after releasing the history guards.
+            for temporary, target in races:
+                if not stat.S_ISREG(os.lstat(target).st_mode) or not filecmp.cmp(
+                    temporary, target, shallow=False
+                ):
+                    raise FileExistsError(f"Task result changed during publication: {target}")
+        return primary, texts
+
+
+def _read_hint(path: str) -> str:
+    return f'fs_read_file(path="{path}", offset=1)'
+
+
+def _moved_row(app: Any, session_id: str, row: Any) -> Any:
+    from clio_agent.gact.session_tool_output import task_result_location
+
+    saved = row.get("result_file") if isinstance(row, dict) else None
+    if not isinstance(saved, dict) or saved.get("reason") != TASK_RESULT_SAVED_REASON:
+        return row
+    original = Path(str(saved.get("path") or ""))
+    current = task_result_location(app, original, session_id=session_id)
+    if current is None or current == original:
+        return row
+    # Sidecars are versioned independently of the JSON. Keep the exact field
+    # selected by the producer even if persistence reordered the mapping.
+    moved = {**saved, "path": str(current), "read_with": _read_hint(str(current))}
+    texts = saved.get("text_files")
+    if isinstance(texts, dict) and original.suffix == ".json":
+        digest = original.stem.split("-v", 1)[0]
+        moved["text_files"] = dict(texts)
+        for key, name in texts.items():
+            path = Path(str(name))
+            if path.parent == original.parent and re.fullmatch(
+                rf"{digest}-[0-9]+(?:-v[1-9][0-9]*)?\.md", path.name
+            ):
+                target = str(current.with_name(path.name))
+                moved["text_files"][key] = target
+                if saved.get("read_with") == _read_hint(str(path)):
+                    moved["read_with"] = _read_hint(target)
+    return {**row, "result_file": moved}
+
+
+def current_task_links(app: Any, session_id: str, value: dict[str, Any]) -> dict[str, Any]:
+    """Project only saved task links, never paths inside a task's own payload."""
+    sessions = getattr(app.state, "sessions", None)
+    session = sessions.get(session_id) if sessions is not None else None
+    if not getattr(session, "metadata", {}).get("last_workspace_move"):
+        return value
+    for key in ("outcomes", "results"):  # wait_tasks and its compatibility name
+        rows = value.get(key)
+        if isinstance(rows, list):
+            moved = [_moved_row(app, session_id, row) for row in rows]
+            if any(new is not old for new, old in zip(moved, rows, strict=True)):
+                return {**value, key: moved}
+    return _moved_row(app, session_id, value)
+
+
 def save_task_result(
-    app: Any, session_id: str, handle: str, value: Any, encoded: str
+    app: Any,
+    session_id: str,
+    handle: str,
+    value: Any,
+    encoded: str,
+    *,
+    publication: AbstractContextManager[None] | None = None,
 ) -> dict[str, Any]:
     """Save ``value`` for ``session_id`` and return the fields that replace the result.
 
@@ -100,6 +211,7 @@ def save_task_result(
         handle: The task handle, traced with the file.
         value: The (selected) result.
         encoded: ``value`` as the compact JSON the size bound was measured on.
+        publication: Revalidate the read after staging and guard only final publication.
 
     Returns:
         ``result`` (``None``), ``result_file`` (path, size, reason) and
@@ -113,25 +225,25 @@ def save_task_result(
         if isinstance(value, str)
         else (json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True), ".json")
     )
-    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+    data = text.encode("utf-8")
+    digest = hashlib.sha256(data).hexdigest()[:16]
     name = f"r-{digest}{suffix}"
     path = spill_directory(_workspace_root(app, session_id), session_id=session_id) / name
-    size = len(text.encode("utf-8"))
     saved: dict[str, Any] = {
         "path": str(path),
-        "bytes": size,
+        "bytes": len(data),
         "chars": len(encoded),
         "media_type": "text/plain" if suffix == ".txt" else "application/json",
         "reason": TASK_RESULT_SAVED_REASON,
     }
     try:
-        _write_once(path, text)
-        texts = _text_fields(path, value)
+        primary, texts = _write_once(path, data, value, publication)
+        saved["path"] = str(primary)
         if texts:
             saved["text_files"] = texts
         # A report reads as written from its own text file; JSON is written line by line.
-        first = next(iter(texts.values()), str(path))
-        saved["read_with"] = f'fs_read_file(path="{first}", offset=1)'
+        first = next(iter(texts.values()), saved["path"])
+        saved["read_with"] = _read_hint(first)
     except OSError as exc:
         saved = {**saved, "reason": TASK_RESULT_SAVE_FAILED_REASON, "error": str(exc)}
     trace.event(
@@ -182,6 +294,7 @@ def saved_result_block(row: Mapping[str, Any], index: int) -> dict[str, Any] | N
 __all__ = [
     "RESULT_EXCERPT_CHARS",
     "TASK_RESULT_SAVED_REASON",
+    "current_task_links",
     "TASK_RESULT_SAVE_FAILED_REASON",
     "save_task_result",
     "saved_result_block",

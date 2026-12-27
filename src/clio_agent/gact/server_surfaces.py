@@ -48,6 +48,11 @@ class ServerScope:
     namespace: str
     host: Mapping[str, Any] = field(default_factory=dict)
 
+    @classmethod
+    def from_mount(cls, namespace: str, row: Mapping[str, Any]) -> ServerScope:
+        """Bind the owner and host metadata from one mounted plugin server."""
+        return cls(str(row["plugin"]), namespace, namespace, dict(row.get("host") or {}))
+
     @property
     def owner(self) -> dict[str, str]:
         owner = {
@@ -183,12 +188,7 @@ def server_scope(app: Any, session_id: str, namespace: str) -> ServerScope | Non
     row = rows.get(namespace)
     if not isinstance(row, Mapping) or not row.get("plugin"):
         return None
-    return ServerScope(
-        plugin=str(row["plugin"]),
-        server=str(namespace),
-        namespace=str(namespace),
-        host=dict(row.get("host") or {}),
-    )
+    return ServerScope.from_mount(str(namespace), row)
 
 
 def publish_refusal(
@@ -313,14 +313,22 @@ def _make_result_observer(app: Any) -> Callable[[str, Any, str], list[str] | Non
 
 
 def apply_task_result(
-    app: Any, session_id: str, namespace: str, tool: str, handle: str, result: Any
+    app: Any,
+    session_id: str,
+    namespace: str,
+    tool: str,
+    handle: str,
+    result: Any,
+    *,
+    tab_opening: str = "",
 ) -> None:
     """Apply A2UI from a task's terminal result (HS1), once per task."""
 
     try:
-        from clio_agent.gact import plugin_tabs  # noqa: PLC0415
+        if tab_opening:
+            from clio_agent.gact import plugin_tabs  # noqa: PLC0415
 
-        if plugin_tabs.apply_task_result(app, handle, result):
+            plugin_tabs.apply_task_result(app, session_id, tab_opening, result)
             return
         apply_result(app, session_id, namespace, tool, result, part_prefix=f"a2ui_{handle}")
     except Exception:  # noqa: BLE001 - recording the task's outcome must not fail on its UI

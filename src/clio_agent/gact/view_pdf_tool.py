@@ -25,6 +25,7 @@ from typing import Any
 
 from clio_agent.gact import viewed_media
 from clio_agent.gact.resource_mime import detect_media_type
+from clio_agent.platform_paths import resolve_existing_path, win_extended_path
 from clio_agent.providers.native_attachment_bounds import (
     NativeAttachmentTooLargeError,
     check_block_bytes,
@@ -98,7 +99,7 @@ def _workspace_root() -> Path:
             "view_pdf requires an active CLIO workspace.",
         )
     try:
-        return Path(raw).resolve(strict=True)
+        return resolve_existing_path(Path(raw))
     except FileNotFoundError as exc:
         raise ViewPdfError(
             "view_pdf_workspace_unavailable",
@@ -264,16 +265,22 @@ def _workspace_pdf(path: str, pages: str) -> tuple[Path, Path, bytes, int, bytes
     try:
         relative = resolved.relative_to(root)
     except ValueError as exc:
-        raise ViewPdfError(
-            "view_pdf_outside_workspace",
-            "view_pdf can only inspect files inside the active CLIO workspace.",
-        ) from exc
+        from clio_agent.search.records import payload_directory  # noqa: PLC0415
+
+        # web_fetch saves PDFs in this session's managed storage, not the authored tree.
+        if resolved.parent != payload_directory() or resolved.suffix.lower() != ".pdf":
+            raise ViewPdfError(
+                "view_pdf_outside_workspace",
+                "view_pdf can only inspect workspace PDFs or this session's fetched PDFs.",
+            ) from exc
+        relative = resolved
 
     # Cheap stat() before any bytes are read or parsed -- refuses a
     # pathologically large source without paying for the read + pypdf parse,
     # even though only the (usually much smaller) requested-page SLICE is
     # checked against the sent-bytes ceiling below.
-    source_size = resolved.stat().st_size
+    source = Path(win_extended_path(resolved))
+    source_size = source.stat().st_size
     source_max = view_pdf_source_max_bytes()
     if source_size > source_max:
         raise ViewPdfError(
@@ -283,7 +290,7 @@ def _workspace_pdf(path: str, pages: str) -> tuple[Path, Path, bytes, int, bytes
             "this large. Split or otherwise shrink the file before attaching it.",
         )
 
-    data = resolved.read_bytes()
+    data = source.read_bytes()
     media_type, _source = detect_media_type(resolved.name, data[:4096])
     if media_type != VIEW_PDF_MEDIA_TYPE:
         raise ViewPdfError(
@@ -307,7 +314,7 @@ def _descriptor(path: str, pages: str) -> dict[str, Any]:
         "snapshot": snapshot_path,
         "snapshot_sha256": snapshot_sha256,
         "type": VIEW_PDF_DESCRIPTOR_TYPE,
-        "path": relative.as_posix(),
+        "path": str(relative) if relative.is_absolute() else relative.as_posix(),
         "pages": pages.strip(),
         "page_count": page_count,
         "media_type": VIEW_PDF_MEDIA_TYPE,
@@ -370,7 +377,7 @@ def build_view_pdf_tool() -> Any:
     from clio_agent.gact.agents.tool_instrumentation import native_tool  # noqa: PLC0415
 
     def view_pdf(path: str, pages: str = "") -> dict[str, Any]:
-        """Attach a workspace PDF (optionally a page range) to the next model step.
+        """Attach a workspace PDF or this session's web_fetch PDF to the next model step.
 
         Use this to read or verify a PDF natively — for a long document, read it
         a page range at a time (``pages="1-100"``) rather than the whole file in

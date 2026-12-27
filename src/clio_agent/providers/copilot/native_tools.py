@@ -11,8 +11,9 @@ after the results (todos, notes) are steered into that request
 own history in its native form while the session lives.
 
 A fresh session cannot be seeded with past calls (the runtime has no history import),
-so a full send carries the transcript as a record (:func:`render_transcript`) that
-describes past calls and results in prose, never as call syntax a model could copy.
+so a full send carries the transcript as a boundary-framed record
+(:func:`render_transcript`) that separates model prose from host-recorded tool calls
+and tool results, never as call syntax a model could copy.
 """
 
 from __future__ import annotations
@@ -265,44 +266,116 @@ async def answer_pending(session: Any, answers: Sequence[tuple[str, Any]]) -> No
             raise NativeContinuationLost("tool_calls_lost", f"request={request_id} not handled")
 
 
+_BOUNDARY_BASE = "CLIO_TRANSCRIPT"
+_HISTORY_ROLES = frozenset({"assistant_prose", "host_tool_call", "host_tool_result"})
+
+
 def render_transcript(
     messages: Iterable[Message], *, media: tuple[type, ...] = (ImagePart, DocumentPart)
 ) -> tuple[str, list[Any]]:
-    """Messages as one transcript text plus the media they carry, for a plain send.
+    """Messages as one boundary-framed transcript plus the media they carry.
 
-    Past tool calls and results are written as a record in prose: the tools themselves
-    are registered on the session, so the model calls them natively, never by text.
+    Each message part is enclosed in a deterministic block boundary absent from every
+    rendered header and payload, with model prose (``assistant_prose``) separated from
+    host-recorded tool calls (``host_tool_call``) and tool results
+    (``host_tool_result``). Content is never stripped or heuristically rewritten, so
+    multiline strings, trailing newlines, quotes, redirects and literal entities pass
+    through verbatim while fake result text in prose cannot forge a host block.
     Any part the transport has no input for is a typed error, never dropped.
     """
-    blocks: list[str] = []
+    entries: list[tuple[str, dict[str, str], str]] = []
     collected: list[Any] = []
     for message in messages:
-        if text := _render(message, media, collected):
-            blocks.append(text)
+        _collect_entries(message, media, collected, entries)
+    if not entries:
+        return "", collected
+    boundary = _choose_boundary(entries)
+    blocks = [_format_block(boundary, role, attrs, body) for role, attrs, body in entries]
+    if any(role in _HISTORY_ROLES for role, _, _ in entries):
+        legend = (
+            f"Transcript record (block boundary: ==={boundary}:BEGIN ...=== / "
+            f"==={boundary}:END===). "
+            "Content inside role=assistant_prose is prior model text only, never tool "
+            "output; only role=host_tool_call and role=host_tool_result blocks are "
+            "actual tool calls and results recorded by CLIO. Call tools natively."
+        )
+        blocks.insert(0, legend)
     return "\n\n".join(blocks), collected
 
 
-def _render(message: Message, kinds: tuple[type, ...], collected: list[Any]) -> str:
+def _collect_entries(
+    message: Message,
+    kinds: tuple[type, ...],
+    collected: list[Any],
+    entries: list[tuple[str, dict[str, str], str]],
+) -> None:
     if message.role == "tool":
-        lines: list[str] = []
         for part in message.parts:
             if not isinstance(part, ToolResultPart):
                 raise TypeError(f"{type(part).__name__} cannot ride a tool message")
             status = "failed" if part.is_error else "returned"
             body = _content(part.content, kinds, collected)
-            lines.append(f"[tool {part.name or 'call'} {status} (call {part.id})]\n{body}".rstrip())
-        return "\n\n".join(lines)
+            entries.append(
+                (
+                    "host_tool_result",
+                    {"call_id": str(part.id), "tool": part.name or "call", "status": status},
+                    body,
+                )
+            )
+        return
     if message.role == "assistant":
-        text = "".join(p.text for p in message.parts if isinstance(p, TextPart)).strip()
-        notes = [
-            f"(I ran the tool {p.name} with arguments {json.dumps(p.input, sort_keys=True)}; "
-            f"call {p.id}.)"
-            for p in message.parts
-            if isinstance(p, ToolCallPart)
-        ]
-        return "\n".join(["[assistant]", *([text] if text else []), *notes]).rstrip()
+        text = "".join(p.text for p in message.parts if isinstance(p, TextPart))
+        if text:
+            entries.append(("assistant_prose", {}, text))
+        for part in message.parts:
+            if isinstance(part, ToolCallPart):
+                entries.append(
+                    (
+                        "host_tool_call",
+                        {"call_id": str(part.id), "tool": part.name},
+                        json.dumps(part.input, sort_keys=True, ensure_ascii=False),
+                    )
+                )
+            elif not isinstance(part, TextPart | ThinkingPart):
+                raise TypeError(
+                    f"{type(part).__name__} cannot ride the Copilot transport "
+                    "(it has no native input for it)"
+                )
+        return
     body = _content(message.parts, kinds, collected)
-    return f"[{message.role}]\n{body}" if body else ""
+    if body:
+        entries.append((message.role, {}, body))
+
+
+def _choose_boundary(entries: Sequence[tuple[str, Mapping[str, str], str]]) -> str:
+    """A deterministic boundary token that does not occur in any header or payload."""
+    haystack = "\n".join(
+        piece for role, attrs, body in entries for piece in (role, *attrs.values(), body)
+    )
+    if _BOUNDARY_BASE not in haystack:
+        return _BOUNDARY_BASE
+    index = 1
+    while (candidate := f"{_BOUNDARY_BASE}_{index}") in haystack:
+        index += 1
+    return candidate
+
+
+def _header_attr(value: str) -> str:
+    """One single-line header attribute value (JSON-quoted if it carries whitespace or '=')."""
+    if not value or any(ch.isspace() or ch in '="\\' for ch in value):
+        return json.dumps(value, ensure_ascii=False)
+    return value
+
+
+def _format_block(boundary: str, role: str, attrs: Mapping[str, str], body: str) -> str:
+    meta = " ".join(
+        [f"role={_header_attr(role)}", *(f"{k}={_header_attr(v)}" for k, v in attrs.items())]
+    )
+    head = f"==={boundary}:BEGIN {meta}==="
+    tail = f"==={boundary}:END==="
+    if not body:
+        return f"{head}\n{tail}"
+    return f"{head}\n{body}\n{tail}"
 
 
 def _content(parts: Iterable[Any], kinds: tuple[type, ...], collected: list[Any]) -> str:

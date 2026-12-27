@@ -72,8 +72,11 @@ def runtime_state_path(env: Mapping[str, str] | None = None) -> Path:
     from clio_agent import paths  # noqa: PLC0415
 
     current = paths.host_state_dir(source) / "core-hosts" / clio_core_config.host_key()
-    legacy = Path.home() / ".clio" / "hosts" / clio_core_config.host_key()
-    return legacy if legacy.exists() and not current.exists() else current
+    if paths.allow_legacy_host_state(source):
+        legacy = Path.home() / ".clio" / "hosts" / clio_core_config.host_key()
+        if legacy.exists() and not current.exists():
+            return legacy
+    return current
 
 
 def requested_config(store: conf.ConfigStore) -> tuple[str, str]:

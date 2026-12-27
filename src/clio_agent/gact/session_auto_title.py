@@ -230,7 +230,7 @@ def _resolve_cached_fast_title_model(
     from clio_agent.gact.fleet.child_model import fleet_entries  # noqa: PLC0415
     from clio_agent.gact.fleet.fast_model import configured_fast  # noqa: PLC0415
 
-    explicit = configured_fast()
+    explicit = configured_fast(session_id, app)
     if explicit and explicit.get("provider_id") and explicit.get("model_id"):
         return "", (str(explicit["provider_id"]), str(explicit["model_id"])), True
 

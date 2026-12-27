@@ -12,6 +12,8 @@ from itertools import islice
 from typing import TYPE_CHECKING, Any, get_args
 
 from clio_agent.arc.task_types import TaskKind, TaskSnapshot
+from clio_agent.gact.assignment_rewind import visible_task
+from clio_agent.gact.permission_evidence import pending_approval_assignments, waiting_for_approval
 from clio_agent.gact.task_access import TaskAccess, TaskAccessDenied, TaskCaller
 from clio_agent.gact.task_cursors import decode_cursor as _decode
 from clio_agent.gact.task_cursors import encode_cursor as _cursor
@@ -65,8 +67,7 @@ def _ordered_before(
         yield ordering[index]
 
 
-#: Page orders a task query accepts: by creation, oldest or newest first.
-TASK_QUERY_ORDERS = frozenset({"oldest", "newest"})
+TASK_QUERY_ORDERS = frozenset({"oldest", "newest", "finished"})
 
 
 #: Activities of open work that is queued, running or waiting for input or approval.
@@ -82,6 +83,7 @@ _UNDERWAY_ACTIVITIES = frozenset(
         "queued",
         "pending",
         "waiting_for_input",
+        "waiting_permission",
         "input_required",
         "paused",
     }
@@ -109,6 +111,37 @@ def _direct_child(history: TaskHistory, task: TaskSnapshot, session_id: str) -> 
         and parent.kind in {"Session", "Subagent"}
         and parent.owner.session_id == session_id
     )
+
+
+def _human_session_ids(history: TaskHistory, human_id: str) -> set[str]:
+    """Return session ids associated with ``human_id`` using indexes only (no tree loads)."""
+    global_state = history._global
+    if global_state is not None:
+        with history.read_view():
+            return set(global_state._session_tasks.keys())
+    roots = {history.index.session_root(root) for root in history.index.rows("hum.", human_id)}
+    sids: set[str] = set()
+    for root in roots:
+        sids.add(root)
+        sids.update(history.index.members(root))
+    return sids
+
+
+def _count_discarded_in_order(
+    ordering: Sequence[tuple[str, str]],
+    discarded_snapshots: dict[str, TaskSnapshot],
+) -> int:
+    """Count discarded handles present in sorted ``ordering`` in O(|discarded| log N)."""
+    if not ordering or not discarded_snapshots:
+        return 0
+    hits = 0
+    n = len(ordering)
+    for snap in discarded_snapshots.values():
+        target = (snap.created_at, snap.handle)
+        idx = bisect_left(ordering, target)
+        if idx < n and ordering[idx] == target:
+            hits += 1
+    return hits
 
 
 def query_tasks(
@@ -141,7 +174,7 @@ def query_tasks(
     if limit < 1:
         raise ValueError("limit must be positive")
     if order not in TASK_QUERY_ORDERS:
-        raise ValueError("Task query order must be oldest or newest")
+        raise ValueError("Task query order must be oldest, newest or finished")
     newest = order == "newest"
     if relation not in {"tree", "direct"}:
         raise ValueError("Task relation must be tree or direct")
@@ -174,7 +207,7 @@ def query_tasks(
         filters["relation"] = relation
     if underway_only:
         filters["underway_only"] = True
-    if newest:  # oldest-first cursors keep their released signature
+    if order != "oldest":  # oldest-first cursors keep their released signature
         filters["order"] = order
     if updated_since is not None:
         filters["updated_since"] = updated_since
@@ -202,6 +235,89 @@ def query_tasks(
         ),
         kind or "",
     )
+    anchor = (after[0], after[1]) if after else None
+    if order == "finished":
+        from clio_agent.gact.task_finished import finished_page  # noqa: PLC0415
+
+        if (
+            not caller.human_action
+            or caller.session_id
+            or scope != "authorized"
+            or any(value is not None for value in (handle, status, tool, agent, updated_since))
+        ):
+            raise ValueError("Finished order requires the human's global task query")
+        return finished_page(
+            self,
+            access,
+            signature,
+            anchor,
+            limit,
+            canonical_kind,
+            active_only or underway_only,
+            query,
+            start,
+            end,
+        )
+    from clio_agent.gact.session_export_active import TaskRollbackFilter  # noqa: PLC0415
+
+    rollback_filter = TaskRollbackFilter(self.app, self.history) if self.app is not None else None
+    discarded_handles: frozenset[str] | None = frozenset()
+    discarded_snapshots: dict[str, TaskSnapshot] = {}
+    check_per_candidate = False
+    unfiltered_total_eligible = (
+        status is None
+        and tool is None
+        and agent is None
+        and updated_since is None
+        and not content_filter
+        and handle is None
+    )
+    if rollback_filter is not None:
+        if handle is not None:
+            check_per_candidate = True
+        elif caller.session_id:
+            if scope == "tree" and rollback_filter.is_session_excluded(caller.session_id):
+                return {
+                    "tasks": [],
+                    "total": 0 if unfiltered_total_eligible else None,
+                    "cursor": None,
+                    "revision": self.history.revision,
+                    "latest_updated_at": updated_since,
+                }
+            scope_sids = (
+                {caller.session_id}
+                if relation == "direct"
+                else (
+                    {caller.session_id}
+                    | self.history.session_tree_ids(caller.session_id, human_id=caller.human_id)
+                )
+            )
+            rewound_sids = rollback_filter.rewound_sessions_among(scope_sids)
+            if rewound_sids:
+                discarded_handles = rollback_filter.discarded_handles_for_sessions(rewound_sids)
+                discarded_snapshots = {
+                    h: snap
+                    for h in discarded_handles
+                    if (snap := self.history.task_snapshot(h)) is not None
+                }
+            if scope == "authorized":
+                check_per_candidate = True
+        elif caller.human_action and scope == "authorized":
+            human_sids = _human_session_ids(self.history, caller.human_id)
+            rewound_sids = rollback_filter.rewound_sessions_among(human_sids, max_cold_reads=256)
+            if rewound_sids is None:
+                discarded_handles = None
+                check_per_candidate = True
+            elif rewound_sids:
+                discarded_handles = rollback_filter.discarded_handles_for_sessions(rewound_sids)
+                discarded_snapshots = {
+                    h: snap
+                    for h in discarded_handles
+                    if (snap := self.history.task_snapshot(h)) is not None
+                }
+        else:
+            check_per_candidate = True
+
     with self.history.read_view():
         orders = (
             (
@@ -219,35 +335,55 @@ def query_tasks(
             )
         )
         total: int | None = (
-            len(orders[0])
-            if len(orders) == 1
-            and status is None
-            and tool is None
-            and agent is None
-            and updated_since is None
-            and not content_filter
-            else None
+            len(orders[0]) if len(orders) == 1 and unfiltered_total_eligible else None
         )
-        if total is not None and underway_only:  # open orderings are small; count what shows
-            total = sum(
-                1
-                for _, key in orders[0]
-                if (task := self.history.task_snapshot(key)) is not None and underway(task)
-            )
+        if total is not None:
+            if discarded_handles is None:
+                total = None
+            elif underway_only:  # open orderings are small; count what shows
+                total = sum(
+                    1
+                    for _, key in orders[0]
+                    if key not in discarded_handles
+                    and (task := self.history.task_snapshot(key)) is not None
+                    and underway(task)
+                )
+            elif discarded_snapshots:
+                total = max(0, total - _count_discarded_in_order(orders[0], discarded_snapshots))
+        projected_job_handle: str | None = None
         if handle is not None:
             resolved = self.history.resolve_handle(handle)
+            if resolved is None and not self.history.aliases(handle):
+                from clio_agent.gact.relay_job_runs import (  # noqa: PLC0415
+                    split_relay_job_run_handle,
+                )
+
+                split = split_relay_job_run_handle(handle)
+                if split is not None:
+                    parent_resolved = self.history.resolve_handle(split[0])
+                    if parent_resolved == split[0]:
+                        resolved = parent_resolved
+                        projected_job_handle = handle
             task = self.history.task_snapshot(resolved) if resolved is not None else None
             orders = (((task.created_at, task.handle),),) if task is not None else ((),)
             total = None
-        anchor = (after[0], after[1]) if after else None
         walk = _ordered_before if newest else _ordered_after
         streams = (walk(ordering, anchor) for ordering in orders)
         scan_limit = max(200, limit * 4)
         # Copy only this bounded candidate page while the orderings are
         # protected. Transcript hydration must not hold the writer's lock.
         candidates = list(islice(merge(*streams, reverse=newest), scan_limit + 1))
+
+    def _is_discarded_task(task_obj: TaskSnapshot) -> bool:
+        if discarded_handles is not None and task_obj.handle in discarded_handles:
+            return True
+        if check_per_candidate and rollback_filter is not None:
+            return rollback_filter.is_discarded(task_obj)
+        return False
+
     page, previous, last = [], None, None
-    last_readable, scanned = False, 0
+    last_visible: tuple[str, str] | None = None
+    last_visible_readable, scanned = False, 0
     updated_since_dt = _parse_iso_ts(updated_since) if updated_since is not None else None
     for key in candidates[:scan_limit]:
         scanned += 1
@@ -265,8 +401,27 @@ def query_tasks(
                 continue
             raise ValueError("Task query visibility changed; restart the query")
         last = key
-        last_readable = "read" in access.rights(current)
-        if (
+        if _is_discarded_task(current):
+            if handle is not None:
+                total = 0
+            continue
+        last_visible = key
+        last_visible_readable = "read" in access.rights(current)
+        if projected_job_handle is not None:
+            matched = (
+                relation != "direct"
+                and (kind is None or current.kind.casefold() == kind.casefold())
+                and (tool is None or current.tool == tool)
+                and (
+                    agent is None
+                    or current.owner.session_id == agent
+                    or current.owner.assignment_id == agent
+                )
+                and not content_filter
+            )
+            if matched:
+                page.append(current)
+        elif (
             (relation == "direct" and not _direct_child(self.history, current, caller.session_id))
             or (kind is not None and current.kind.casefold() != kind.casefold())
             or (status is not None and current.status != status)
@@ -298,6 +453,25 @@ def query_tasks(
         if len(page) >= limit:
             break
     exhausted = scanned == len(candidates)
+    has_rollback_filter = bool(discarded_handles) or check_per_candidate
+    if (
+        not exhausted
+        and has_rollback_filter
+        and len(page) >= limit
+        and len(candidates) <= scan_limit
+    ):
+        exhausted = not any(
+            (discarded_handles is None or rem_key not in discarded_handles)
+            and (
+                not check_per_candidate
+                or rollback_filter is None
+                or (
+                    (snap := self.history.task_snapshot(rem_key)) is not None
+                    and not rollback_filter.is_discarded(snap)
+                )
+            )
+            for _, rem_key in candidates[scanned:]
+        )
     next_cursor = (
         _cursor({"filter": signature, "after": list(last)})
         if not exhausted and last is not None
@@ -313,11 +487,38 @@ def query_tasks(
             raise TaskAccessDenied("Task query visibility changed; restart the query")
     latest_updated_at = max((task.updated_at for task in page), default=updated_since)
     projected: list[dict[str, Any]] = []
-    from clio_agent.gact.relay_job_runs import expand_relay_job_runs  # noqa: PLC0415
+    from clio_agent.gact.relay_job_runs import (  # noqa: PLC0415
+        expand_relay_job_runs,
+        resolve_relay_job_run,
+    )
 
     expand_runs = handle is None and relation != "direct"
+    approvals = pending_approval_assignments(self.app)
     for task in page:
-        task_view = access.view(task)
+        discarded = (
+            rollback_filter.discarded_follow_ups(task, caller.session_id)
+            if rollback_filter
+            else set()
+        )
+        task_view = access.view(visible_task(self.history, task, discarded))
+        if task.turn in discarded:
+            task_view.pop("wake_trigger", None)
+            task_view.pop("result", None)
+        if waiting_for_approval(task, approvals):
+            task_view["activity"] = "waiting_permission"
+        if projected_job_handle is not None:
+            job_row = resolve_relay_job_run(
+                task_view,
+                projected_job_handle,
+                active_only=active_only,
+                underway_only=underway_only,
+                status_filter=status,
+                updated_since_raw=updated_since,
+                updated_since_dt=updated_since_dt,
+            )
+            if job_row is not None:
+                projected.append(job_row)
+            continue
         projected.append(task_view)
         if expand_runs:
             projected.extend(
@@ -330,6 +531,11 @@ def query_tasks(
                     updated_since_dt=updated_since_dt,
                 )
             )
+    if projected_job_handle is not None:
+        total = len(projected)
+        latest_updated_at = projected[0]["updated_at"] if projected else updated_since
+        if not projected:
+            last_visible = None
     value = {
         "tasks": projected,
         "total": total,
@@ -340,7 +546,9 @@ def query_tasks(
     return CollectedTaskResult(
         value,
         (),
-        (last[1],) if last is not None and last_readable else (),
-        observe_handles=(last[1],) if last is not None and not last_readable else (),
+        (last_visible[1],) if last_visible is not None and last_visible_readable else (),
+        observe_handles=(
+            (last_visible[1],) if last_visible is not None and not last_visible_readable else ()
+        ),
         collect=False,
     )

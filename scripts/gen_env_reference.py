@@ -102,6 +102,7 @@ BOOTSTRAP_VARS: frozenset[str] = frozenset(
     {
         "CLIO_USER_DIR",
         "CLIO_ENV_FILE",
+        "CLIO_HOME_VAULT_DIR",
         "CLIO_VAULT_DIR",
         "CLIO_VAULT_STORE",
         "CLIO_AGENT_HOME",

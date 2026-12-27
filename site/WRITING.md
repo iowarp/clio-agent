@@ -19,6 +19,11 @@ Rules for every page on the public site: the overview, the docs, and the tutoria
 - If you cannot verify a fact, leave it out. Do not guess.
 - Platform paths differ. User configuration lives in `~/.config/clio-agent` on Linux, `~/Library/Application Support/clio-agent` on macOS, and under `%LOCALAPPDATA%` on Windows. `CLIO_USER_DIR` overrides all three.
 
+## CLIO from Python
+
+- `docs/python/reference` is generated: edit `scripts/sdk_reference_groups.py` or the docstring, then run `uv run python scripts/gen_sdk_reference.py`.
+- A `python` block on a page of that category is an excerpt of a script in `examples/sdk/`, which a journey in `e2e/` runs. A short fragment that shows one argument is a `py` block. `gen_sdk_reference.py --check` checks both, and CI runs it.
+
 ## Starlight components
 
 Import them from `@astrojs/starlight/components` in `.mdx` files:

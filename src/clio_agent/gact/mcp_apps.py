@@ -739,7 +739,13 @@ def _bound_executor(app: FastAPI, sid: str, record: Any = None) -> Any:
 
 
 async def _run_bound(
-    app: FastAPI, sid: str, operation: Any, *, request: Any = None, record: Any = None
+    app: FastAPI,
+    sid: str,
+    operation: Any,
+    *,
+    request: Any = None,
+    record: Any = None,
+    join_host_start: bool = False,
 ) -> Any:
     """Run a blocking executor operation in the exact session context.
 
@@ -757,7 +763,14 @@ async def _run_bound(
 
     from clio_agent.gact.session_host_agent import ensure_session_host  # noqa: PLC0415
 
-    await ensure_session_host(app, sid)
+    if join_host_start and tool_host.fleet_host(app) is None:
+        # A cold host belongs to the app. Do not abandon its constructor or
+        # release its lock to a second open while the first worker still runs.
+        from clio_agent.gact.off_loop import join_cleanup  # noqa: PLC0415
+
+        await join_cleanup(ensure_session_host(app, sid))
+    else:
+        await ensure_session_host(app, sid)
 
     def invoke() -> Any:
         token = gact_context.set_session_id(sid)

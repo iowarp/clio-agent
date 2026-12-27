@@ -13,6 +13,8 @@ from dataclasses import asdict, dataclass, field
 from typing import Any, Literal
 
 Severity = Literal["error", "warning"]
+#: The marketplace of what scripts define: their agents, and the plugin each brings.
+SCRIPT_MARKETPLACE = "script"
 FRAGMENT_SECTIONS = ("guidelines", "rendering", "capabilities", "domain")
 #: A fragment's ``when.session``: empty (every session), ``root`` or ``delegated``.
 FRAGMENT_SESSIONS = frozenset({"", "root", "delegated"})
@@ -46,10 +48,11 @@ class SkillRecord:
 
 @dataclass(frozen=True)
 class ToolRecord:
-    """A tool the plugin contributes: a CLIO built-in it claims, or a Python tool."""
+    """A tool the plugin contributes: a CLIO built-in it claims, a Python tool, or one
+    whose function stays in the script that brought the plugin."""
 
     name: str
-    kind: Literal["native", "python"]
+    kind: Literal["native", "python", "script"]
     module: str = ""
     attr: str = ""
     description: str = ""
@@ -60,15 +63,19 @@ class ToolRecord:
     callers: str | None = None
     #: Declared default permission ``allow`` / ``ask`` / ``deny``; None: not declared.
     permission: str | None = None
+    #: A script's tool only: its arguments' JSON schema, and the most seconds a call may take.
+    input_schema: dict[str, Any] | None = None
+    timeout_s: float | None = None
 
 
 @dataclass(frozen=True)
 class HookRecord:
-    """A hook: an SDK ``@hook`` function, or a command from an imported hooks file."""
+    """A hook: an SDK ``@hook`` function, a command from an imported hooks file, or a
+    function that stays in the script that brought the plugin."""
 
     id: str
     event: str
-    kind: Literal["python", "command"]
+    kind: Literal["python", "command", "script"]
     module: str = ""
     attr: str = ""
     command: str = ""
@@ -80,6 +87,8 @@ class HookRecord:
     fail_closed: bool = False
     #: ``claude-code``: a ``hooks/hooks.json`` command, run on Claude Code's wire.
     dialect: str = ""
+    #: A script's hook only: ``refuse`` or ``skip`` when the script is not running.
+    offline: str = ""
 
 
 @dataclass(frozen=True)
@@ -154,7 +163,7 @@ class WorkflowRecord:
     path: str
     #: ``{"name", "description", "required"}`` per input the steps' ``{name}`` use.
     inputs: tuple[dict[str, Any], ...] = ()
-    #: The steps as :class:`clio_agent.sdk.workflow.Workflow` validates them.
+    #: The steps as :class:`clio.workflow.Workflow` validates them.
     steps: tuple[dict[str, Any], ...] = ()
 
 
@@ -225,11 +234,17 @@ class PluginRecord:
     #: Host semantics from the ``ai.iowarp.clio`` extension, normalized: ``tabs``
     #: (each naming its server), ``accounts`` and ``elicitation``. Empty when none.
     host: dict[str, Any] = field(default_factory=dict)
+    #: Host OS platforms this plugin supports (empty = all platforms).
+    platforms: tuple[str, ...] = ()
+    #: Optional external agent declaration (``protocol``: ``acp`` | ``a2a``).
+    external_agent: dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         # A plugin whose one server is a known clio-kit server follows that server's
         # connector (LZ-D8): shown once with it, mounted only while it is on.
-        if not self.follows and self.mcp_servers:
+        # A server a script brings is the script's own, whatever program it runs.
+        own = self.marketplace == SCRIPT_MARKETPLACE
+        if not own and not self.follows and self.mcp_servers:
             from clio_agent.connectors.kit_entries import kit_follow  # noqa: PLC0415
 
             object.__setattr__(self, "follows", kit_follow(self.mcp_servers))
@@ -245,10 +260,14 @@ class PluginRecord:
     @property
     def has_executable_parts(self) -> bool:
         # Native packages declare tools, subagents and flows in imported Python.
+        # A script's tools and hooks run in the script: the server runs nothing of them.
+        tools = [tool for tool in self.tools if tool.kind != "script"]
+        hooks = [hook for hook in self.hooks if hook.kind != "script"]
+        # A kernel binding is Python too, although it is read as text and runs in the kernel.
         python = self.format == "agent-plugins" and bool(
-            self.tools or self.subagents or self.python_pending
+            tools or self.subagents or self.kernel_bindings or self.python_pending
         )
-        return bool(self.mcp_servers or self.hooks or self.flows or python)
+        return bool(self.mcp_servers or hooks or self.flows or python or self.external_agent)
 
     def tool_names(self) -> list[str]:
         return [tool.name for tool in self.tools]
@@ -316,4 +335,6 @@ class PluginRecord:
             disclosure=dict(data.get("disclosure") or {}),
             follows=str(data.get("follows") or ""),
             host=dict(data.get("host") or {}),
+            platforms=tuple(data.get("platforms") or ()),
+            external_agent=dict(data.get("external_agent") or {}),
         )

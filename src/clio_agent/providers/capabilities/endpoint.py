@@ -21,9 +21,10 @@ LiteLLM covers it.
 from __future__ import annotations
 
 import logging
+import threading
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Literal
+from typing import Any, Literal
 
 from clio_agent.providers.capabilities.records import (
     EndpointCapabilities,
@@ -173,6 +174,7 @@ STRUCTURED_OUTPUT_MODES_BY_DIALECT: dict[str, frozenset[str]] = {
     "openrouter": frozenset({"json_schema"}),
     "openai": frozenset({"json_schema", "json_object_schema"}),
     "anthropic": frozenset(),
+    "claude_code": frozenset({"json_schema"}),
     "inception": frozenset({"json_schema"}),
 }
 
@@ -221,8 +223,141 @@ def dialect_for_provider(provider_kind: str, litellm_prefix: str, provider_id: s
     return litellm_prefix or provider_kind or "openai"
 
 
+_LITELLM_WARMUP_LOCK = threading.Lock()
+_LITELLM_WARMUP_IN_FLIGHT = False
+_DEFERRED_ENDPOINTS: dict[tuple[str, str], tuple[EndpointCapabilities, dict[str, Any]]] = {}
+LITELLM_WARMING_DETAIL = "litellm_warming: LiteLLM parameter catalog is warming in the background"
+
+
+def _get_ready_litellm() -> Any | None:
+    """Return ``litellm`` only after initialization finishes (never a partial module)."""
+    from clio_agent.gact.server_boot import get_preloaded_litellm  # noqa: PLC0415
+
+    return get_preloaded_litellm()
+
+
+def _flush_deferred_endpoints() -> None:
+    """Upgrade still-current warming endpoint records once ``litellm`` finishes initializing."""
+    if _get_ready_litellm() is None:
+        return
+    from clio_agent.providers.capabilities import accessor, invalidation  # noqa: PLC0415
+
+    upgraded_any = False
+    while True:
+        with _LITELLM_WARMUP_LOCK:
+            if not _DEFERRED_ENDPOINTS:
+                break
+            pending = list(_DEFERRED_ENDPOINTS.values())
+            _DEFERRED_ENDPOINTS.clear()
+        for expected_caps, item in pending:
+            key = (expected_caps.provider_id, expected_caps.api_base)
+            if invalidation.get_endpoint_capabilities(key) is not expected_caps:
+                continue
+            try:
+                caps = build_endpoint_capabilities(
+                    expected_caps.provider_id,
+                    expected_caps.api_base,
+                    expected_caps.dialect,
+                    item["model_id"],
+                    custom_llm_provider=item["custom_llm_provider"],
+                    multi_model=item["multi_model"],
+                    server_version=expected_caps.server_version,
+                    fingerprint=expected_caps.fingerprint,
+                    allow_litellm_import=True,
+                )
+                if invalidation.replace_endpoint_capabilities_if_current(expected_caps, caps):
+                    upgraded_any = True
+            except Exception:  # noqa: BLE001 - best-effort upgrade of deferred capability records
+                logger.debug(
+                    "capabilities.endpoint: deferred refresh failed provider_id=%s",
+                    expected_caps.provider_id,
+                    exc_info=True,
+                )
+    if upgraded_any:
+        accessor.clear_cache()
+
+
+def _ensure_litellm_warming() -> None:
+    """Start at most one background thread to preload ``litellm`` without stalling callers."""
+    global _LITELLM_WARMUP_IN_FLIGHT  # noqa: PLW0603
+    if _get_ready_litellm() is not None:
+        return
+    with _LITELLM_WARMUP_LOCK:
+        if _LITELLM_WARMUP_IN_FLIGHT or _get_ready_litellm() is not None:
+            return
+        _LITELLM_WARMUP_IN_FLIGHT = True
+
+    def _warm() -> None:
+        global _LITELLM_WARMUP_IN_FLIGHT  # noqa: PLW0603
+        loaded = False
+        try:
+            from clio_agent.gact.server_boot import ensure_litellm_preloaded  # noqa: PLC0415
+
+            ensure_litellm_preloaded()
+            loaded = _get_ready_litellm() is not None
+        except Exception:  # noqa: BLE001 - logged; flag resets so later callers can retry
+            logger.warning("capabilities.endpoint: background litellm warmup failed", exc_info=True)
+        finally:
+            with _LITELLM_WARMUP_LOCK:
+                _LITELLM_WARMUP_IN_FLIGHT = False
+        if loaded:
+            _flush_deferred_endpoints()
+
+    threading.Thread(target=_warm, name="clio-litellm-warmup", daemon=True).start()
+
+
+def queue_deferred_endpoint_refresh(
+    caps: EndpointCapabilities,
+    *,
+    model_id: str,
+    custom_llm_provider: str,
+    multi_model: bool = False,
+) -> None:
+    """Queue a recorded warming ``EndpointCapabilities`` for in-place upgrade once ready.
+
+    Must be called after ``invalidation.record_endpoint_capabilities(caps)``.
+    Upgrades immediately if ``litellm`` finished initializing before queueing;
+    never supersedes newer endpoint records or re-inserts invalidated providers.
+    """
+    with _LITELLM_WARMUP_LOCK:
+        _DEFERRED_ENDPOINTS[(caps.provider_id, caps.api_base)] = (
+            caps,
+            {
+                "model_id": model_id,
+                "custom_llm_provider": custom_llm_provider,
+                "multi_model": multi_model,
+            },
+        )
+        ready = _get_ready_litellm() is not None
+    if ready:
+        _flush_deferred_endpoints()
+    else:
+        _ensure_litellm_warming()
+
+
+def _load_litellm(*, allow_import: bool) -> Any | None:
+    """Return initialized ``litellm``; otherwise load (if allowed) or start warming."""
+    loaded = _get_ready_litellm()
+    if loaded is not None:
+        return loaded
+    if not allow_import:
+        _ensure_litellm_warming()
+        return None
+    from clio_agent.gact.server_boot import ensure_litellm_preloaded  # noqa: PLC0415
+
+    ensure_litellm_preloaded()
+    loaded = _get_ready_litellm()
+    if loaded is not None and _DEFERRED_ENDPOINTS:
+        _flush_deferred_endpoints()
+    return loaded
+
+
 def resolve_accepted_params(
-    dialect: str, model_id: str, *, custom_llm_provider: str
+    dialect: str,
+    model_id: str,
+    *,
+    custom_llm_provider: str,
+    allow_litellm_import: bool = True,
 ) -> Fact[frozenset[str]]:
     """Resolve the accepted-parameter set for one endpoint (brief 5.2 steps 2-3).
 
@@ -232,6 +367,9 @@ def resolve_accepted_params(
             answers are model-sensitive).
         custom_llm_provider: LiteLLM's own provider name for this dialect --
             :mod:`clio_agent.providers.catalog`'s ``litellm_prefix``.
+        allow_litellm_import: When ``False`` and ``litellm`` is not yet imported,
+            starts a background preload and returns an honest warming ``unknown``
+            fact instead of stalling a discovery or catalog request for ~8-13s.
 
     Returns:
         A ``Fact`` whose value is the accepted parameter set, or unknown when
@@ -248,9 +386,11 @@ def resolve_accepted_params(
             # not depend on what ran (or was reset) earlier in the process.
             params = None
         else:
-            import litellm  # noqa: PLC0415
+            litellm_mod = _load_litellm(allow_import=allow_litellm_import)
+            if litellm_mod is None:
+                return unknown(LITELLM_WARMING_DETAIL)
 
-            params = litellm.get_supported_openai_params(
+            params = litellm_mod.get_supported_openai_params(
                 model=model_id, custom_llm_provider=custom_llm_provider
             )
     except Exception as exc:  # noqa: BLE001 - a broken litellm call degrades to unknown, logged
@@ -305,6 +445,7 @@ def build_endpoint_capabilities(
     multi_model: bool = False,
     server_version: Fact[str] | None = None,
     fingerprint: str = "",
+    allow_litellm_import: bool = True,
 ) -> EndpointCapabilities:
     """Build one :class:`EndpointCapabilities` for ``(provider_id, api_base)``.
 
@@ -313,7 +454,12 @@ def build_endpoint_capabilities(
     """
 
     observed_at = _now_iso()
-    accepted = resolve_accepted_params(dialect, model_id, custom_llm_provider=custom_llm_provider)
+    accepted = resolve_accepted_params(
+        dialect,
+        model_id,
+        custom_llm_provider=custom_llm_provider,
+        allow_litellm_import=allow_litellm_import,
+    )
     thinking = THINKING_CONTROLS_BY_DIALECT.get(dialect, frozenset())
     structured = STRUCTURED_OUTPUT_MODES_BY_DIALECT.get(dialect, frozenset())
     tool_calling = TOOL_CALLING_BY_DIALECT.get(dialect)
@@ -343,12 +489,14 @@ def build_endpoint_capabilities(
 
 
 __all__ = [
+    "LITELLM_WARMING_DETAIL",
     "STRUCTURED_OUTPUT_MODES_BY_DIALECT",
     "SUPPLEMENT_TABLE",
     "THINKING_CONTROLS_BY_DIALECT",
     "SupplementRow",
     "build_endpoint_capabilities",
     "dialect_for_provider",
+    "queue_deferred_endpoint_refresh",
     "resolve_accepted_params",
     "supplement_for",
 ]
