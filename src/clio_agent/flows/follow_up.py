@@ -94,6 +94,14 @@ async def accept_follow_up(ctx: FlowContext, call: FlowCall) -> tuple[str, int, 
             reason_code="empty_input",
         )
 
+    with ctx.journal.reserve_follow_up(call.invocation):
+        return await _admit_follow_up(ctx, call, handle, prompt)
+
+
+async def _admit_follow_up(
+    ctx: FlowContext, call: FlowCall, handle: str, prompt: str
+) -> tuple[str, int, str, str]:
+    """Submit only after the journal can hold the accepted turn."""
     conversations = ctx.app.state.conversations
     try:
         accepted = await conversations.follow_up(

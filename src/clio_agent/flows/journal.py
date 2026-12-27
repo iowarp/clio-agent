@@ -19,6 +19,9 @@ import asyncio
 import copy
 import hashlib
 import json
+from collections import Counter
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 from uuid import uuid4
 
@@ -85,6 +88,7 @@ class FlowJournal:
         #: record wins), so only what never completed runs again.
         self.resume_from: list[tuple[str, str]] = []
         self._lock = asyncio.Lock()
+        self._reserved_follow_ups: Counter[str] = Counter()
 
     async def open(self) -> None:
         """Load an existing run (replay) or confirm a new one."""
@@ -203,6 +207,23 @@ class FlowJournal:
         self.content["calls"][invocation] = row
         await self.save()
 
+    @contextmanager
+    def reserve_follow_up(self, invocation: str) -> Iterator[None]:
+        """Hold capacity across owner admission without checkpointing an unused slot."""
+        if self.call(invocation) is not None:
+            yield
+            return
+        if invocation not in self._reserved_follow_ups:
+            self._require_capacity()
+        self._reserved_follow_ups[invocation] += 1
+        try:
+            yield
+        finally:
+            if self._reserved_follow_ups[invocation] > 1:
+                self._reserved_follow_ups[invocation] -= 1
+            else:
+                self._reserved_follow_ups.pop(invocation, None)
+
     async def record_follow_up(
         self,
         handle: str,
@@ -219,6 +240,8 @@ class FlowJournal:
         cleanup_outcome: list[dict[str, Any]] | None = None,
     ) -> None:
         """Journal a follow-up turn under the existing child call row (same handle)."""
+        # Consume the slot and count the actual entry before the first await.
+        self._reserved_follow_ups.pop(invocation, None)
         found = self.find_call_by_handle(handle)
         if found is None:
             origin_inv = invocation
@@ -236,7 +259,7 @@ class FlowJournal:
         turns: list[dict[str, Any]] = [
             dict(entry) for entry in (row.get("turns") or ()) if isinstance(entry, dict)
         ]
-        if not turns:
+        if not turns and found is not None:
             turn_one: dict[str, Any] = {
                 "turn": 1,
                 "invocation": origin_inv,
@@ -257,7 +280,7 @@ class FlowJournal:
             None,
         )
         if existing is None:
-            self._count(True)
+            self._count(found is not None)
             entry_dict: dict[str, Any] = {
                 "turn": turn,
                 "invocation": invocation,
@@ -333,13 +356,16 @@ class FlowJournal:
     def _count(self, new: bool) -> None:
         if not new:
             return
-        if self.content["entries"] >= MAX_ENTRIES:
+        self._require_capacity()
+        self.content["entries"] += 1
+
+    def _require_capacity(self) -> None:
+        if self.content["entries"] + len(self._reserved_follow_ups) >= MAX_ENTRIES:
             raise FlowCheckpointLimit(
                 f"flow run {self.run_id} reached its {MAX_ENTRIES}-entry checkpoint limit",
                 run_id=self.run_id,
                 entries=self.content["entries"],
             )
-        self.content["entries"] += 1
 
     # ---------------------------------------------------------------- save
     async def save(self) -> None:
