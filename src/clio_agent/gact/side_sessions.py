@@ -22,7 +22,8 @@ never change it:
   not offered to the aside at all (:func:`is_read_only_side_session` is the
   predicate the tool assembly consults).
 * **Ephemeral.** One aside per parent: the server orders opens and closes for
-  that parent across clients. Opening a new one retires the previous one
+  that parent across clients, including deletion of its family or workspace.
+  Opening a new one retires the previous one
   through the ordinary session-delete path. The server retires an aside
   that fails to open; the client deletes it when its panel closes.
   Its ``metadata.side_session.ephemeral`` marker distinguishes it from a
@@ -33,8 +34,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import weakref
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
+from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
 
 from clio_agent.runtime import trace
@@ -196,15 +197,28 @@ def side_sessions_of(app: "FastAPI", parent_session_id: str) -> list["Session"]:
     ]
 
 
-def side_session_guard(app: "FastAPI", parent_id: str) -> asyncio.Lock:
-    """Order one parent's aside operations on the app loop, only while in use."""
-    guards: weakref.WeakValueDictionary[str, asyncio.Lock] | None = getattr(
-        app.state, "side_session_guards", None
-    )
+@asynccontextmanager
+async def side_session_guard(app: "FastAPI", *parent_ids: str) -> AsyncIterator[None]:
+    """Reserve all affected parents together on the app loop.
+
+    An open can retire its previous aside while holding the parent. A workspace
+    delete must not hold the aside while waiting for that parent, or vice versa.
+    """
+    guards: dict[str, asyncio.Event] | None = getattr(app.state, "side_session_guards", None)
     if guards is None:
-        guards = app.state.side_session_guards = weakref.WeakValueDictionary()
-    # Both the holder and queued callers keep the same lock alive across handoff.
-    return guards.setdefault(parent_id, asyncio.Lock())
+        guards = app.state.side_session_guards = {}
+    parents = set(parent_ids)
+    while (busy := next((guards[sid] for sid in parents if sid in guards), None)) is not None:
+        await busy.wait()
+    # No await between checking the whole set and claiming it.
+    released = asyncio.Event()
+    guards.update(dict.fromkeys(parents, released))
+    try:
+        yield
+    finally:
+        for sid in parents:
+            del guards[sid]
+        released.set()
 
 
 async def _retire_aside(
