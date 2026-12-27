@@ -45,6 +45,7 @@ from clio_agent.gact.task_publication import (
 from clio_agent.gact.task_queries import query_tasks
 from clio_agent.gact.task_result_content import committed_evidence, read_cursor, result_page
 from clio_agent.gact.task_result_spill import save_task_result
+from clio_agent.gact.task_wait_signals import WaitSignals, WaitSources
 from clio_agent.gact.tool_observation import CollectedTaskResult
 from clio_agent.runtime.commitment_activity import track
 
@@ -447,8 +448,8 @@ class TaskOperations:
                 await self.history.io.run(self._canonical_observed, caller, _handles(tasks)),
                 _timeout(timeout_s),
             )
-            deadline = None if timeout is None else asyncio.get_running_loop().time() + timeout
-            changed, loop = asyncio.Event(), asyncio.get_running_loop()
+            loop = asyncio.get_running_loop()
+            deadline = None if timeout is None else loop.time() + timeout
             # An agent's wait ends when its own conversation is stopped (the waited
             # tasks keep running): Stop retires the turn only once this call returns.
             # A cancellation is different: it cascades to the waited members, and the
@@ -459,14 +460,19 @@ class TaskOperations:
                 else await self.history.io.run(self.history.latest_assignment, caller.session_id)
             )
 
-            def wake(_revision: int) -> None:
-                loop.call_soon_threadsafe(changed.set)
-
+            signals = WaitSignals()
             watched = handles + ((own.handle,) if own is not None else ())
-            remove = self.history.listen(wake, handles=watched, recipient_session=caller.session_id)
+            remove = (
+                self.history.listen(
+                    signals.wake, handles=watched, recipient_session=caller.session_id
+                )
+                if timeout != 0
+                else None
+            )
             try:
                 while True:
-                    changed.clear()
+                    signals.changed.clear()
+                    sources = WaitSources() if timeout != 0 else None
                     # Reading a finished member's report must not occupy the FIFO writer.
                     # _outcomes serializes its final disclosure checks separately.
                     outcomes, unfinished, awaiting = await run_off_loop(
@@ -474,7 +480,7 @@ class TaskOperations:
                         caller,
                         handles,
                         settle_awaiting_input,
-                        wake,
+                        sources,
                         report,
                         settle_stopped,
                         include_terminal_results,
@@ -496,33 +502,39 @@ class TaskOperations:
                     ):
                         interrupted = "mail_received"
                         break
+                    if sources is not None:
+                        runner = self.app.state.conversations.runner if sources.retiring else None
+                        signals.watch(sources, runner)
                     try:
-                        await asyncio.wait_for(changed.wait(), remaining)
+                        await asyncio.wait_for(signals.changed.wait(), remaining)
                     except TimeoutError:
                         interrupted = ""
                         break
 
-                # A yield notice or Stop can arrive after the member read, while the
-                # child is still retiring. Return the state after the interrupt.
-                outcomes, unfinished, awaiting = await run_off_loop(
-                    self._outcomes,
-                    caller,
-                    handles,
-                    settle_awaiting_input,
-                    None,
-                    report,
-                    settle_stopped,
-                    include_terminal_results,
-                )
-                return _wait_value(
-                    outcomes,
-                    unfinished,
-                    timed_out=not interrupted,
-                    interrupted=interrupted,
-                    awaiting=awaiting,
-                )
             finally:
-                remove()
+                if remove is not None:
+                    remove()
+                signals.close()
+
+            # A yield notice or Stop can arrive after the member read, while the
+            # child is still retiring. Return the state after the interrupt.
+            outcomes, unfinished, awaiting = await run_off_loop(
+                self._outcomes,
+                caller,
+                handles,
+                settle_awaiting_input,
+                None,
+                report,
+                settle_stopped,
+                include_terminal_results,
+            )
+            return _wait_value(
+                outcomes,
+                unfinished,
+                timed_out=not interrupted,
+                interrupted=interrupted,
+                awaiting=awaiting,
+            )
 
     def _has_interrupting_input(self, caller: TaskCaller) -> bool:
         """Use the sole mailbox's authorization and delivery policy for addressed input."""
@@ -587,7 +599,7 @@ class TaskOperations:
         caller: TaskCaller,
         handles: tuple[str, ...],
         settle_awaiting_input: bool = False,
-        wake: Callable[[int], None] | None = None,
+        sources: WaitSources | None = None,
         report: bool = False,
         settle_stopped: bool = False,
         include_terminal_results: bool = True,
@@ -614,16 +626,18 @@ class TaskOperations:
                     and current.terminal_at is None
                 )
                 # A cancellation can end unconfirmed with no further history change.
-                # Watch the observed turn before checking whether it is still settling.
+                # Keep the observed job, even if it finishes before we subscribe.
                 job = None
                 if current.terminal_at is None and not own_active:
                     job = self._cancellation_job(current)
-                    if job is not None and wake is not None:
-                        job.get_loop().call_soon_threadsafe(
-                            job.add_done_callback, lambda _job: wake(0)
-                        )
+                    if job is not None and sources is not None:
+                        sources.jobs.add(job)
                 waiting = (
-                    waiting_for_input(self.app, current)
+                    waiting_for_input(
+                        self.app,
+                        current,
+                        retiring=sources.retiring if sources is not None else None,
+                    )
                     if (settle_awaiting_input or settle_stopped)
                     and current.terminal_at is None
                     and not own_active
@@ -647,10 +661,6 @@ class TaskOperations:
                         )
                     outcomes.append(row)
                 elif current.terminal_at is None:
-                    if waiting == "retiring" and wake is not None:
-                        # No history change follows the release: look again once it lands.
-                        sid = current.owner.session_id
-                        self.app.state.conversations.runner.run_when_released(sid, lambda: wake(0))
                     pending.append(handle)
                     observed[handle] = current
                     if idle:

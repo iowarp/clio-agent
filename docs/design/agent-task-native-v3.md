@@ -39,6 +39,8 @@ Authorize before lookup disclosure, filtering, counts and pagination. Default sc
 
 Query and observe do not consume completion. Mixed waits return individual outcomes and `unfinished` members, each with its recorded status and activity; one failure never cancels other members. Waits are unbounded by default; zero is a snapshot and positive expiry ends only the waiter. Reuse native result driving instead of adding another polling implementation. notify=True subscribes the caller to the exact handle, False removes that subscription, and omission leaves it unchanged. Owner notifications are automatic; peer collection never consumes them.
 
+Snapshot waits install no listeners. A blocking wait watches each outstanding cancellation job and retiring segment at most once, since either can finish without a history write. These wake hints belong to the waiter, not the task: exiting the wait detaches them without changing the work or another waiter's subscriptions.
+
 ## 2. Execution, context and recovery
 
 Persist a submission with its opaque public handle, immutable owner/assignment identity, invocation, workspace, permissions, confinement, attribution, tool arguments and explicit execution limits before invoking the backend. Public acceptance follows native acceptance and confirmed persistence of the full backend identity. A confirmed pre-acceptance failure is a submission error. Failure to record identity after native acceptance is accepted-but-recording-unconfirmed; loss of the submission reply is acceptance-uncertain. Return the existing public handle and the distinction, never a clean retryable submission error. Preserve this recovery evidence and never blindly submit again.

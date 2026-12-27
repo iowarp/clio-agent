@@ -529,6 +529,28 @@ class TurnRunner:
                 return
         callback()
 
+    def listen_release(self, turn: TurnHandle, callback: Callable[[], None]) -> Callable[[], None]:
+        """Watch only the observed slot, waking immediately if it has already changed."""
+        sid = turn.sid
+
+        def released() -> None:
+            callback()
+
+        def remove() -> None:
+            with self._lock:
+                callbacks = self._released.get(sid)
+                if callbacks and released in callbacks:
+                    callbacks.remove(released)
+                    if not callbacks:
+                        self._released.pop(sid)
+
+        with self._lock:
+            if self.handle(sid) is turn:
+                self._released.setdefault(sid, []).append(released)
+                return remove
+        callback()
+        return lambda: None
+
     def begin_timeout_stop(self, sid: str) -> bool:
         """Trip the cooperative token for the turn's own no-progress timeout.
 
