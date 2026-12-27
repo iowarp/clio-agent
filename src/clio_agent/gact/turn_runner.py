@@ -149,6 +149,12 @@ class TurnRunner:
         if self._loop is not None:  # what arrived meanwhile is admitted now
             self._loop.call_soon_threadsafe(self._signal, sid)
 
+    def forget_admission(self, sid: str) -> None:
+        """Drop a deleted row's temporary gate without signalling a missing conversation."""
+        with self._lock:
+            self._retired.discard(sid)
+            self._signals.pop(sid, None)
+
     def retired(self, sid: str) -> bool:
         """Whether ``sid``'s admission is closed for its deletion."""
         with self._lock:
@@ -455,7 +461,7 @@ class TurnRunner:
         before leaving this boundary, including when their HTTP waiter is cancelled.
         """
         with self._lock:
-            if self._closing or sid in self._turns:
+            if self._closing or sid in self._turns or sid in self._retired:
                 raise TurnAdmissionError(sid)
             resources = _TurnResources(TurnHandle(sid, "", time.time()))
             self._turns[sid] = resources

@@ -23,6 +23,12 @@ def _transcript_lock(app: FastAPI, sid: str) -> asyncio.Lock:
     return locks.setdefault(sid, asyncio.Lock())
 
 
+async def drain_transcript_writers(app: FastAPI, sid: str) -> None:
+    """After admission closes, wait for an already accepted control's publication."""
+    async with _transcript_lock(app, sid):
+        return
+
+
 @asynccontextmanager
 async def transcript_slot(app: FastAPI, sid: str) -> AsyncIterator[None]:
     """Exclude turns and drain in-turn command writers before taking a snapshot."""
