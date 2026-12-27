@@ -36,6 +36,7 @@ from clio.external import ExternalAgent
 from clio.flow import Flow
 from clio_agent.flows.budget import FlowBudget
 from clio_agent.flows.call_metadata import FlowCall, child_model
+from clio_agent.flows.call_wait import CallWaiter, join_retirement
 from clio_agent.flows.journal import FlowJournal, digest
 from clio_agent.flows.outcomes import (
     STATUS_OUTCOMES,
@@ -407,18 +408,30 @@ class FlowContext:
                 except FlowOutcome as outcome:
                     return outcome
 
-        tasks = [asyncio.ensure_future(bounded(item)) for item in items]
+        tasks = [asyncio.create_task(bounded(item)) for item in items]
         if return_when == "any" and tasks:
             done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
             return [task.result() if task in done else None for task in tasks]
+        tools = [task for item, task in zip(items, tasks, strict=True) if item.kind == "tool"]
+        group = CallWaiter(asyncio.gather(*tasks), members=tasks, tools=tools)
         try:
-            results = list(await asyncio.gather(*tasks))
+            results = list(await group.wait())
+        except asyncio.CancelledError:
+            # Inspect cleanup errors here, not in the dispatch-failure handler:
+            # a paused peer must stay open for resume. bounded returns typed
+            # failures as values, which a cancelled gather otherwise discards.
+            for member in group.retiring:
+                if not member.cancelled() and isinstance(failure := member.result(), CallFailed):
+                    raise failure from failure.__cause__
+            raise
         except Exception:
             # A raw infrastructure exception can escape before ``gather`` has
             # received the accepted handles. Retire only this gather's calls.
             from clio_agent.flows.gather_cleanup import quiesce_gather  # noqa: PLC0415
 
-            await quiesce_gather(self, items, tasks)
+            cleanup = asyncio.create_task(quiesce_gather(self, items, tasks))
+            await join_retirement(cleanup)
+            cleanup.result()
             raise
         if merge_state:
             await self.merge_results(results)

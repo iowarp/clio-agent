@@ -7,6 +7,7 @@ import logging
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
+from clio_agent.flows.call_wait import cancel_pending
 from clio_agent.gact.conversation_dispatch_fence import (
     close_spawn_invocations,
     release_spawn_invocations,
@@ -19,7 +20,7 @@ logger = logging.getLogger(__name__)
 
 
 async def quiesce_gather(
-    ctx: FlowContext, calls: list[FlowCall], tasks: Sequence[asyncio.Future[Any]]
+    ctx: FlowContext, calls: list[FlowCall], tasks: Sequence[asyncio.Task[Any]]
 ) -> None:
     """Cancel and confirm only accepted direct children of a failed all-gather."""
     history = ctx.app.state.task_history
@@ -41,9 +42,7 @@ async def quiesce_gather(
         # Unconfirmed fence: children without a receipt are recorded cleanup_uncertain.
         logger.exception("gather cleanup reason=gather_fence_unconfirmed root=%s", ctx.root_handle)
         confirmed_children = {}
-    for task in tasks:
-        if not task.done():
-            task.cancel()
+    cancel_pending(tasks)
     _, pending_calls = await asyncio.wait(tasks, timeout=5)
 
     caller = ctx.caller
