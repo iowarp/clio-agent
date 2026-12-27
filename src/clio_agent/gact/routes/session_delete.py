@@ -29,7 +29,7 @@ from clio_agent.gact.autonomous_loop import stop_session_loop
 from clio_agent.gact.compaction import forget_system_prompts
 from clio_agent.gact.goal import stop_session_goal
 from clio_agent.gact.mcp_apps import cleanup_session_mcp_apps
-from clio_agent.gact.off_loop import join_off_loop, run_off_loop
+from clio_agent.gact.off_loop import join_cleanup, join_off_loop, run_off_loop
 from clio_agent.gact.session_delete_settle import settle_held_assignments
 from clio_agent.gact.session_erase import erase_session_record, erase_session_stores
 from clio_agent.gact.session_processes import close_session_processes
@@ -201,27 +201,32 @@ async def delete_session(
     # An interrupted move can leave an owned child in a different workspace.
     owner = session.workspace_id if session is not None else workspace_id
     await join_off_loop(erase_session_stores, app, sid, session, owner)
-    existed = await join_off_loop(erase_session_record, app, sid)
-    if not existed:
-        return False
-    ext_mgr = getattr(app.state, "external_agents", None)
-    if ext_mgr is not None and (ext_binding is not None or hasattr(ext_mgr, "close_session")):
-        try:
-            await ext_mgr.close_session(sid, binding_snapshot=ext_binding)
-        except Exception:  # noqa: BLE001
-            logger.warning("external_agent_session_close_failed session=%s", sid, exc_info=True)
-    forget_session_reasoning(app, sid)
-    await run_off_loop(close_session_model_clients, app, sid)
-    deps.delete_session_context_files(app, sid)
-    await run_off_loop(forget_system_prompts, sid)
-    if session is not None and session.id == sid:
-        await run_off_loop(delete_session_tool_output, app, session, workspace_id)
-    await run_off_loop(close_session_processes, app, sid)  # its kernels and pages (BR23)
-    await run_off_loop(deps.release_session_arc, app, sid)  # #1334: drops _events scopes
-    await run_off_loop(app.state.task_history.restore)
-    app.state.a2ui_catalogs.forget_session(sid)
-    app.state.a2ui_store.forget_session(sid)
-    return True
+
+    async def finish_erase() -> bool:
+        if not await run_off_loop(erase_session_record, app, sid):
+            return False
+        ext_mgr = getattr(app.state, "external_agents", None)
+        if ext_mgr is not None and (ext_binding is not None or hasattr(ext_mgr, "close_session")):
+            try:
+                await ext_mgr.close_session(sid, binding_snapshot=ext_binding)
+            except Exception:  # noqa: BLE001
+                logger.warning("external_agent_session_close_failed session=%s", sid, exc_info=True)
+        forget_session_reasoning(app, sid)
+        await run_off_loop(close_session_model_clients, app, sid)
+        deps.delete_session_context_files(app, sid)
+        await run_off_loop(forget_system_prompts, sid)
+        if session is not None and session.id == sid:
+            await run_off_loop(delete_session_tool_output, app, session, workspace_id)
+        await run_off_loop(close_session_processes, app, sid)  # its kernels and pages (BR23)
+        await run_off_loop(deps.release_session_arc, app, sid)  # #1334: drops _events scopes
+        await run_off_loop(app.state.task_history.restore)
+        app.state.a2ui_catalogs.forget_session(sid)
+        app.state.a2ui_store.forget_session(sid)
+        return True
+
+    # Once the row is gone, a retry cannot find it to finish teardown. Join
+    # only this record so cancellation still stops the batch before the next.
+    return await join_cleanup(finish_erase())
 
 
 async def _settle_for_delete(
