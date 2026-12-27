@@ -157,6 +157,109 @@ def review_summary(app: FastAPI, transcript: dict[str, Any]) -> dict[str, Any]:
     return {**summary(transcript), "children": [summary(row) for row in transcript["children"]]}
 
 
+def retained_science_log_response(
+    app: FastAPI | None,
+    sid: str,
+    source_sid: str,
+    source: Any,
+    scopes: Mapping[str, ActiveBranchScope],
+) -> dict[str, Any]:
+    """Replace an orphaned Science log alias with a verified read or an offline coverage gap."""
+    from clio_agent.errors import ClioError
+
+    message = "The shared Science log could not be verified for this branch."
+    if app is not None:
+        try:
+            view = _retained_science_log(app, sid, source_sid, source, scopes)
+        except (ClioError, KeyError, OSError, ValueError):
+            message = "The Science log could not be read for this branch during export."
+        else:
+            if view is not None:
+                return {"json": view}
+    return {"error": {"code": "archive_content_unavailable", "status": 404, "message": message}}
+
+
+def _retained_science_log(
+    app: FastAPI,
+    sid: str,
+    source_sid: str,
+    source: Any,
+    scopes: Mapping[str, ActiveBranchScope],
+) -> dict[str, Any] | None:
+    """Rebuild a lost Web alias from the retained writer, never from the excluded payload."""
+    from clio_agent.gact.routes.science_log import science_log_view
+    from clio_agent.gact.science_log.lineage import parse_reference
+    from clio_agent.gact.science_log.store import science_log
+
+    if not isinstance(source, Mapping) or "same_as" in source or "error" in source:
+        return None
+    captured = source.get("json")
+    if not isinstance(captured, Mapping) or captured.get("in_study") is not True:
+        return None
+    study = captured.get("study")
+    branches = captured.get("branches")
+    if (
+        not isinstance(study, str)
+        or not study
+        or captured.get("session_id") != source_sid
+        or not isinstance(branches, list)
+        or not any(isinstance(row, Mapping) and row.get("session_id") == sid for row in branches)
+        or app.state.sessions.get(sid) is None
+    ):
+        return None
+
+    # A reader can inherit a study without writing to it. Web aliases the
+    # *other* branches, which must be writers. Status and link entries are
+    # folded across writers, so filtering their finished rows is not safe.
+    log = science_log(app)
+    if log.study_of(sid) != study or log.study_of(source_sid) != study:
+        return None
+    if not any(
+        entry.get("study") == study and entry.get("branch") == sid
+        for entry in log.session_entries(sid)
+    ):
+        return None
+    writers = set(log.study_sessions(study))
+    if sid not in writers or any(
+        owner not in scopes or scopes[owner].has_discarded_history for owner in writers
+    ):
+        return None
+    view = science_log_view(app, sid)
+    if (
+        view.get("study") != study
+        or view.get("root_session_id") != captured.get("root_session_id")
+        or {row["session_id"] for row in view["branches"]} != writers
+        or not any(row["id"] == study and row["type"] == "question" for row in view["entries"])
+        or view["builds_on"]
+        or view["report"].get("error")
+    ):
+        return None
+    # Retained authors may still cite delegated calls or another study.
+    for row in view["entries"]:
+        owner = row["branch"]
+        if owner not in writers or row.get("status_branch", owner) not in writers:
+            return None
+        if any(link["relation"] == "builds_on" for link in row["links"]):
+            return None
+        # A bare from_calls reference may have resolved in a delegate, not
+        # the author. The recorded lineage names the actual holder.
+        fields = row["fields"]
+        lineage = fields.get("lineage", [])
+        if fields.get("from_calls") and not lineage:
+            return None
+        calls = [(item["session"], item["call_id"]) for item in lineage]
+        calls.extend(parse_reference(run["call"], owner) for run in row.get("runs", ()))
+        for caller, call_id in calls:
+            scope = scopes.get(caller)
+            if (
+                scope is None
+                or scope.has_discarded_history
+                or call_id not in scope.retained_call_ids
+            ):
+                return None
+    return view
+
+
 def _references(value: Any) -> set[str]:
     """The whole-value reference forms captured by session-export-snapshot.ts."""
     found: set[str] = set()

@@ -1590,6 +1590,115 @@ def _record_task_snapshot(
     return snap
 
 
+def test_rewind_recovers_only_verified_sibling_science_log_aliases(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A reader disappears, but an independent writer and a nonmember remain in the family."""
+    from io import BytesIO
+
+    from clio_agent.arc.clock import utcnow_iso
+    from clio_agent.gact.science_log.store import science_log
+
+    monkeypatch.setenv("CLIO_AGENT_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("CLIO_RUNTIME_STATE_DIR", str(tmp_path / "state"))
+    app = build_app(sessions_path=tmp_path / "sessions.json", agent=None)
+    with TestClient(app) as client:
+        sessions = app.state.sessions
+        root = sessions.create(workspace_id="ws_default", title="Parent").id
+        reader = sessions.create(
+            workspace_id="ws_default", title=REMOVED_MARKER, parent_session_id=root
+        ).id
+        writer = sessions.create(
+            workspace_id="ws_default", title="Writer", parent_session_id=root
+        ).id
+        other = sessions.create(workspace_id="ws_default", title="Other", parent_session_id=root).id
+        log = science_log(app)
+        question = log.write(writer, "question", {"statement": KEPT_AFTER_MARKER}, [], "q")
+        sessions.update(reader, metadata_patch={"side_session": {"study": question["study"]}})
+        _record_task_snapshot(app, handle="root", sid=root, kind="Session")
+        _record_task_snapshot(
+            app,
+            handle="reader",
+            sid=reader,
+            kind="Subagent",
+            parent_handle="root",
+            parent_turn_id="drop",
+        )
+        app.state.gact_deps.replace_session_messages(
+            app,
+            root,
+            [
+                _msg(root, mid, "user", mid, turn_id=mid, created_at=utcnow_iso())
+                for mid in ("keep", "drop")
+            ],
+        )
+
+        def key(sid: str) -> str:
+            return f"GET /v1/sessions/{sid}/science-log"
+
+        captured = client.get(key(reader).removeprefix("GET ")).json()
+        assert writer in {row["session_id"] for row in captured["branches"]}
+        assert REMOVED_MARKER in json.dumps(captured)
+        # Even a captured roster claiming membership is not authority to read a study.
+        captured["branches"].append({"session_id": other})
+        responses = {
+            key(reader): {"json": captured},
+            key(writer): {"same_as": key(reader)},
+            key(other): {"same_as": key(reader)},
+        }
+        snapshot = {
+            "sessions": {sid: [] for sid in (root, reader, writer, other)},
+            "responses": responses,
+        }
+        review = {"javascript": "/*v*/", "stylesheet": "", "snapshot": snapshot}
+        prefix = f"/v1/sessions/{root}"
+        rewind = client.post(
+            f"{prefix}/rewind", json={"message_id": "drop", "include_target": True}
+        )
+        assert rewind.status_code == 200
+        expected = client.get(key(writer).removeprefix("GET ")).json()
+        assert expected["session_id"] == writer and expected["study"] == question["study"]
+
+        def export_snapshot(mode: str) -> dict[str, Any]:
+            ticket = client.post(
+                f"{prefix}/export-download", json={"mode": mode, "visual_review": review}
+            )
+            assert ticket.status_code == 200
+            download = client.get(ticket.json()["download_path"])
+            assert download.status_code == 200
+            if mode == "transcript":
+                html = download.text
+            else:
+                with zipfile.ZipFile(BytesIO(download.content)) as archive:
+                    html = archive.read("index.html").decode()
+            pieces = parse_pieces_from_html(html)
+            return json.loads(pieces["archive-index"])["snapshot"]
+
+        for mode in ("transcript", "effects"):
+            saved = export_snapshot(mode)
+            assert key(reader) not in saved["responses"]
+            assert saved["responses"][key(writer)] == {"json": expected}
+            assert saved["responses"][key(other)]["error"]["code"] == "archive_content_unavailable"
+            assert [failure["path"] for failure in saved["failures"]] == [
+                key(other).removeprefix("GET ")
+            ]
+            assert REMOVED_MARKER not in json.dumps(saved)
+        assert client.get(key(reader).removeprefix("GET ")).json()["in_study"]
+
+        source = responses.pop(key(reader))
+        unverified = export_snapshot("transcript")["responses"][key(writer)]
+        assert unverified["error"]["code"] == "archive_content_unavailable"
+        responses[key(reader)] = source
+
+        # The reader can write after capture. Its entry would now be folded
+        # into the writer's view, so neither the old nor the new body is safe.
+        log.write(reader, "question", {"statement": REMOVED_MARKER}, [], "q2")
+        assert REMOVED_MARKER in json.dumps(client.get(key(writer).removeprefix("GET ")).json())
+        missing = export_snapshot("transcript")
+        assert missing["responses"][key(writer)]["error"]["code"] == "archive_content_unavailable"
+        assert key(writer).removeprefix("GET ") in {row["path"] for row in missing["failures"]}
+
+
 def test_retained_assignment_result_and_wait_follow_child_rewind(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

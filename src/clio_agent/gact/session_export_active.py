@@ -43,7 +43,7 @@ from clio_agent.gact.child_wait_notice import (
 )
 from clio_agent.gact.legacy_transcript_bound import legacy_spill_dir
 from clio_agent.gact.session_descendants import AGENT_TASK_ATTRIBUTION, SessionDescendant
-from clio_agent.gact.session_export_review import SharedVisualReads
+from clio_agent.gact.session_export_review import SharedVisualReads, retained_science_log_response
 from clio_agent.gact.session_export_tool_outputs import (
     ReferencedToolOutputs,
     referenced_tool_outputs,
@@ -4103,17 +4103,36 @@ def filter_snapshot_for_active_branch(
                                 retained_paths_by_wid.setdefault(wid, set()).add(rel)
 
     updated_responses: dict[str, Any] = {}
+    missing_logs: list[dict[str, str]] = []
 
     for key, entry in raw_responses.items():
         if not isinstance(key, str) or not isinstance(entry, Mapping):
             updated_responses[key] = entry
             continue
         url_sid = _snapshot_url_session_id(key)
-        if url_sid in excluded_session_ids or (
-            isinstance(alias := entry.get("same_as"), str)
-            and _snapshot_url_session_id(alias) in excluded_session_ids
+        if url_sid in excluded_session_ids:
+            changed = True
+            continue
+        alias = entry.get("same_as")
+        if (
+            isinstance(alias, str)
+            and (source_sid := _snapshot_url_session_id(alias)) in excluded_session_ids
         ):
             changed = True
+            if url_sid in scopes and key == f"GET /v1/sessions/{url_sid}/science-log":
+                source_key = f"GET /v1/sessions/{source_sid}/science-log"
+                response = retained_science_log_response(
+                    app,
+                    url_sid,
+                    source_sid,
+                    raw_responses.get(alias) if alias == source_key else None,
+                    scopes,
+                )
+                updated_responses[key] = response
+                if "error" in response:
+                    missing_logs.append(
+                        {"path": key.removeprefix("GET "), "message": response["error"]["message"]}
+                    )
             continue
         payload = entry.get("json")
         if not isinstance(payload, Mapping):
@@ -4295,6 +4314,12 @@ def filter_snapshot_for_active_branch(
             updated_responses[key] = {**entry, "json": updated_payload}
         else:
             updated_responses[key] = entry
+
+    if missing_logs:
+        prior_failures = updated_snapshot.get("failures")
+        updated_snapshot["failures"] = (
+            prior_failures + missing_logs if isinstance(prior_failures, list) else missing_logs
+        )
 
     # Compute exact per-workspace discarded-only file paths (discarded minus any retained version
     # or active context file, so legitimate files are never hidden).
