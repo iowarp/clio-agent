@@ -980,8 +980,14 @@ def build_archive_with_summary(
 ) -> tuple[Path, dict[str, Any]]:
     """Write an archive to a temporary file and return ``(path, document_omissions)``."""
     from clio_agent.gact.session_export_active import resolve_export_scopes  # noqa: PLC0415
+    from clio_agent.gact.session_export_review import reconcile_review_snapshot
 
     scopes = resolve_export_scopes(app, transcript, active_scopes=active_scopes)
+    if visual_review and isinstance(visual_review.get("snapshot"), dict):
+        visual_review = {
+            **visual_review,
+            "snapshot": reconcile_review_snapshot(visual_review["snapshot"], transcript, scopes),
+        }
     registry = get_registry(app)
     ids, transforms = (
         _effects(app, transcript, active_scopes=scopes) if mode != "transcript" else (set(), [])

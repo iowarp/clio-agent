@@ -318,6 +318,16 @@ class ActiveBranchScope:
     cleared_artifact_ids: frozenset[str] = frozenset()
     # Set only on a completed export walk, not on independently resolved session rows.
     excluded_descendants: frozenset[str] | None = None
+    export_surfaces: Mapping[str, dict[str, Any]] | None = None
+    discarded_visual_parts: frozenset[str] = frozenset()
+
+    def discarded_visual_owner(self, owner: Mapping[str, Any]) -> bool:
+        """Check explicit surface correlation, including a rollback whose trace expired."""
+        mid = str(owner.get("message_id") or "")
+        if mid in self.discarded_message_ids:
+            return True
+        run = str(owner.get("run_id") or owner.get("turn_id") or "")
+        return run in self.discarded_turn_ids or run in self.unobserved_discarded_turn_ids
 
 
 def _parse_iso_ts(value: Any) -> float | None:
@@ -438,6 +448,28 @@ def extract_message_call_ids(sid: str, messages: Sequence[Any]) -> set[str]:
     return call_ids
 
 
+def _deleted_visual_parts(messages: Sequence[Any]) -> dict[str, list[str]]:
+    """Remember turn-owned batches before preservation moves them to a shared carrier."""
+    visual_parts: dict[str, list[str]] = {}
+    for message in messages:
+        mid = _msg_field(message, "id")
+        if (
+            not mid
+            or _msg_field(message, "role") != "assistant"
+            or not _msg_field(message, "turn_id")
+        ):
+            continue
+        ids = [
+            str(pid)
+            for part in _msg_field(message, "parts") or []
+            if _msg_field(part, "type") in {"a2ui", "a2ui_action"}
+            and (pid := _msg_field(part, "id"))
+        ]
+        if ids:
+            visual_parts[str(mid)] = ids
+    return visual_parts
+
+
 def build_rollback_record(
     sid: str,
     *,
@@ -475,10 +507,12 @@ def build_rollback_record(
 
     kept_call_ids = extract_message_call_ids(sid, kept_messages)
     deleted_call_ids = extract_message_call_ids(sid, deleted_messages) - kept_call_ids
+    visual_parts = _deleted_visual_parts(deleted_messages)
 
     return {
         "operation": operation,
         "deleted_message_ids": deleted_ids,
+        **({"deleted_visual_parts": visual_parts} if visual_parts else {}),
         "deleted_turn_ids": sorted(deleted_turns),
         "deleted_assistant_turn_ids": sorted(deleted_asst_turns),
         "deleted_call_ids": sorted(deleted_call_ids),
@@ -721,7 +755,9 @@ def _event_tool_signature(ev: Mapping[str, Any]) -> tuple[str, str] | None:
 def _collect_rollback_records(
     session: Any,
     raw_events: Sequence[Mapping[str, Any]],
-) -> tuple[bool, set[str], set[str], set[str], set[str]]:
+    *,
+    retained_mids: set[str],
+) -> tuple[bool, set[str], set[str], set[str], set[str], set[str]]:
     metadata = getattr(session, "metadata", None)
     if not isinstance(metadata, Mapping) and isinstance(session, Mapping):
         metadata = session.get("metadata")
@@ -744,7 +780,13 @@ def _collect_rollback_records(
     deleted_tids: set[str] = set()
     deleted_asst_tids: set[str] = set()
     deleted_cids: set[str] = set()
+    deleted_visual_parts: set[str] = set()
     for rec in records:
+        visuals = rec.get("deleted_visual_parts")
+        if isinstance(visuals, Mapping):
+            for mid, ids in visuals.items():
+                if mid not in retained_mids and isinstance(ids, list):
+                    deleted_visual_parts.update(str(pid) for pid in ids if pid)
         for key, target in (
             ("deleted_message_ids", deleted_mids),
             ("deleted_turn_ids", deleted_tids),
@@ -754,7 +796,14 @@ def _collect_rollback_records(
             vals = rec.get(key)
             if isinstance(vals, list):
                 target.update(str(v) for v in vals if v)
-    return bool(records), deleted_mids, deleted_tids, deleted_asst_tids, deleted_cids
+    return (
+        bool(records),
+        deleted_mids,
+        deleted_tids,
+        deleted_asst_tids,
+        deleted_cids,
+        deleted_visual_parts,
+    )
 
 
 def _msg_field(msg: Any, key: str) -> Any:
@@ -943,7 +992,8 @@ def resolve_active_branch(
         explicit_deleted_tids,
         explicit_deleted_asst_tids,
         explicit_deleted_cids,
-    ) = _collect_rollback_records(session, raw_events)
+        deleted_visual_parts,
+    ) = _collect_rollback_records(session, raw_events, retained_mids=retained_mids)
     # Runtime task queries also call this resolver. Never turn /clear into a
     # task rollback, even when the session had an earlier Undo.
     cutoff, receipt_index = (
@@ -1752,6 +1802,7 @@ def resolve_active_branch(
         discarded_question_ids=frozenset(discarded_qids),
         discarded_task_handles=frozenset(discarded_task_handles),
         cleared_artifact_ids=cleared_artifact_ids,
+        discarded_visual_parts=frozenset(deleted_visual_parts),
         # Only supplement input attribution where events have expired. Recovery
         # restores assistant rows without erasing the rollback audit; a retained
         # prompt alone, however, does not undo an assistant-only deletion.
@@ -1827,8 +1878,32 @@ def _classify_interaction_row(
     payload = row.get("payload")
     payload = payload if isinstance(payload, Mapping) else {}
 
-    # A2UI surfaces are already derived from app.state.messages[sid].
     if kind == "a2ui":
+        if scope.export_surfaces is not None:
+            if row.get("owner_session_id") and row["owner_session_id"] != scope.session_id:
+                return "active"
+            source = row.get("source")
+            if isinstance(source, Mapping) and (surface_id := source.get("surface_id")):
+                surface = scope.export_surfaces.get(str(surface_id))
+                if surface is None or surface.get("state") == "deleted":
+                    return "discarded"
+                invocation = str(source.get("invocation_id") or "")
+                if invocation and invocation != (
+                    surface.get("run_id") or surface.get("message_id")
+                ):
+                    return "discarded"
+                revision = payload.get("revision")
+                if revision is not None and revision != surface.get("revision"):
+                    return "discarded"
+                last = payload.get("last_action")
+                if isinstance(last, Mapping):
+                    from clio_agent.gact.a2ui_actions.record import last_action_wire
+
+                    actions = surface.get("actions") or []
+                    if not actions or last_action_wire(actions[-1]) != last:
+                        return "discarded"
+            if scope.discarded_visual_owner(payload):
+                return "discarded"
         mid = str(payload.get("message_id") or "")
         tid = str(payload.get("turn_id") or "")
         if mid and mid in scope.discarded_message_ids:
@@ -2217,15 +2292,16 @@ def is_descendant_active_for_parent(
 def scope_for_session_row(app: Any, row: Mapping[str, Any]) -> ActiveBranchScope:
     """Recompute the active-branch scope for an exported transcript row."""
     from clio_agent.gact.session_export import _events  # noqa: PLC0415
+    from clio_agent.gact.session_export_review import active_visuals  # noqa: PLC0415
 
     raw_session = row.get("session")
     session_wire: Mapping[str, Any] = raw_session if isinstance(raw_session, Mapping) else {}
     sid = str(session_wire.get("id") or "")
     session = getattr(getattr(app, "state", None), "sessions", {}).get(sid) or session_wire
     raw_messages = row.get("messages")
-    messages: Sequence[Mapping[str, Any]] = raw_messages if isinstance(raw_messages, list) else []
+    messages: list[dict[str, Any]] = raw_messages if isinstance(raw_messages, list) else []
     raw_events, _ = _events(app, sid)
-    return resolve_active_branch(
+    scope = resolve_active_branch(
         app,
         sid,
         session=session,
@@ -2233,6 +2309,7 @@ def scope_for_session_row(app: Any, row: Mapping[str, Any]) -> ActiveBranchScope
         raw_events=raw_events,
         for_export=True,
     )
+    return active_visuals(app, scope, messages)[1]
 
 
 def resolve_export_scopes(

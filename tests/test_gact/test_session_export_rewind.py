@@ -975,6 +975,151 @@ def test_peer_recovery_is_not_parent_export_history(
         assert REMOVED_MARKER in json.dumps(build_transcript(app, copy_id)["messages"])
 
 
+def test_visual_capture_before_rewind_and_clear_uses_export_time_surfaces(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Both review caches follow the retained component fold and its shared dependencies."""
+    from urllib.parse import quote
+
+    from clio_agent.arc.clock import utcnow_iso
+    from clio_agent.gact.a2ui_actions.record import ActionRecord
+    from clio_agent.gact.a2ui_catalogs.builtin import workspace_catalog_id
+    from clio_agent.gact.types import Part
+
+    monkeypatch.setenv("CLIO_AGENT_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("CLIO_RUNTIME_STATE_DIR", str(tmp_path / "state"))
+    app = build_app(sessions_path=tmp_path / "sessions.json", agent=None)
+    with TestClient(app) as client:
+        sid = app.state.sessions.create(workspace_id="ws_default", title="Review").id
+        prefix = f"/v1/sessions/{sid}"
+        store = app.state.a2ui_store
+
+        def create(name: str) -> dict[str, Any]:
+            return {
+                "version": "v0.9.1",
+                "createSurface": {"surfaceId": name, "catalogId": workspace_catalog_id()},
+            }
+
+        def text(value: str) -> dict[str, Any]:
+            return {
+                "version": "v0.9.1",
+                "updateComponents": {
+                    "surfaceId": "kept",
+                    "components": [{"id": "root", "component": "Text", "text": value}],
+                },
+            }
+
+        store.apply_batch(sid, [create("kept"), text(KEPT_BEFORE_MARKER)])
+        owner = _msg(sid, "owner", "assistant", "answer", turn_id="run", created_at=utcnow_iso())
+
+        def persist_tool_batch(part: Part) -> bool:
+            owner.parts.append(part)
+            app.state.gact_deps.replace_session_messages(
+                app, sid, [*app.state.messages[sid], owner]
+            )
+            return True
+
+        store.apply_batch(sid, [text(REMOVED_MARKER)], persist_part=persist_tool_batch)
+        store.apply_batch(sid, [create("independent")])
+        store.persist_action_part(
+            sid,
+            ActionRecord(id="kept_action", session_id=sid, surface_id="kept").to_part(),
+        )
+        click = ActionRecord(
+            id="old_action",
+            session_id=sid,
+            surface_id="kept",
+            envelope={"action": {"context": {"value": REMOVED_MARKER}}},
+        )
+        store.persist_action_part(sid, click.to_part())
+        delivered = click.transition(state="delivered", correlation={"message_id": "owner"})
+        store.persist_action_part(sid, delivered.to_part())
+        store.apply_batch(sid, [create("run_owned")], run_id="run")
+        stale_uri = "artifact://ws_default/old@latest"
+        shared_uri = "artifact://artifact_shared"
+        study_uri = "study://study_one/measurements"
+        store.apply_batch(
+            sid,
+            [
+                create("dropped"),
+                {
+                    "version": "v0.9.1",
+                    "updateDataModel": {
+                        "surfaceId": "dropped",
+                        "value": {"dataUri": stale_uri, "image": shared_uri, "study": study_uri},
+                    },
+                },
+            ],
+            message_id="owner",
+        )
+        captured = client.get(f"{prefix}/a2ui/surfaces").json()
+        assert REMOVED_MARKER in json.dumps(captured)
+        key = f"GET {prefix}/a2ui/surfaces"
+        dashboard = f"GET {prefix}/dashboards/artifact_report"
+        snapshot = {
+            "sessions": {sid: captured["surfaces"]},
+            "responses": {
+                key: {"json": captured},
+                dashboard: {"json": {"surface": {"dataUri": shared_uri}}},
+                f"GET {prefix}/references/resolve?uri={quote(stale_uri, safe='')}": {
+                    "json": {"uri": stale_uri, "artifact_id": "artifact_old"}
+                },
+                "POST /v1/artifacts/artifact_old/table-query {}": {"json": [REMOVED_MARKER]},
+                'POST /v1/studies/study_one/table-query {"source":"measurements"}': {
+                    "json": [REMOVED_MARKER]
+                },
+                "GET /v1/artifacts/artifact_old/bytes": {"bytes": "QUJD"},
+            },
+            "tables": {
+                "artifact_old": {"rows": [REMOVED_MARKER]},
+                study_uri: {"rows": [REMOVED_MARKER]},
+                "artifact_shared": {"rows": [1]},
+            },
+        }
+        review = {"javascript": "/*v*/", "stylesheet": "", "snapshot": snapshot}
+        response = client.post(
+            f"{prefix}/rewind", json={"message_id": "owner", "include_target": True}
+        )
+        assert response.status_code == 200
+        for mode in ("transcript", "effects"):
+            if mode == "effects":
+                assert client.post(f"{prefix}/commands/clear", json={}).status_code == 200
+            transcript, scopes = session_export_mod.build_transcript_with_scopes(app, sid)
+            assert REMOVED_MARKER not in json.dumps(transcript)
+            path, _ = build_session_export_with_summary(
+                app,
+                transcript,
+                mode,
+                review,
+                active_scopes=scopes if mode == "transcript" else None,
+            )
+            try:
+                if mode == "transcript":
+                    html = path.read_text(encoding="utf-8")
+                else:
+                    with zipfile.ZipFile(path) as archive:
+                        html = archive.read("index.html").decode()
+                        assert KEPT_BEFORE_MARKER.encode() not in archive.read("transcript.json")
+                pieces = parse_pieces_from_html(html)
+                saved = json.loads(pieces["archive-index"])["snapshot"]
+                rows = saved["sessions"][sid]
+                assert rows == saved["responses"][key]["json"]["surfaces"]
+                if mode == "transcript":
+                    assert {row["id"] for row in rows} == {"kept", "independent"}
+                    assert KEPT_BEFORE_MARKER in json.dumps(rows)
+                    assert "kept_action" in json.dumps(rows)
+                    assert REMOVED_MARKER in json.dumps(store.list_wire(sid))
+                else:
+                    assert rows == []
+                assert dashboard in saved["responses"]
+                assert saved["tables"] == {"artifact_shared": {"rows": [1]}}
+                assert "artifact_old" not in json.dumps(saved)
+                assert not any(REMOVED_MARKER.encode() in piece for piece in pieces.values())
+            finally:
+                path.unlink(missing_ok=True)
+        assert REMOVED_MARKER in json.dumps(snapshot)
+
+
 def test_excluded_follow_up_requires_input_turn_attribution() -> None:
     """A prepared locator cannot establish which turn consumed an input on its own."""
     excluded = ExcludedFollowUps(turn_ids={"removed"})

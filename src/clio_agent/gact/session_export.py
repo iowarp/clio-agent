@@ -266,6 +266,7 @@ def _session_transcript(
     app: FastAPI, sid: str, excluded: ExcludedFollowUps | None = None
 ) -> tuple[dict[str, Any], ActiveBranchScope]:
     from clio_agent.gact.routes.interactions import recorded_session_interactions
+    from clio_agent.gact.session_export_review import active_visuals
 
     session = app.state.sessions.get(sid)
     if session is None:
@@ -315,6 +316,7 @@ def _session_transcript(
         excluded=excluded,
         for_export=True,
     )
+    messages, scope = active_visuals(app, scope, messages)
     raw_interactions = recorded_session_interactions(app, sid)
     interactions, interaction_issues, excluded_interaction_ids = filter_session_interactions(
         scope, raw_interactions
