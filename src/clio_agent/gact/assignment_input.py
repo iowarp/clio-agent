@@ -61,7 +61,7 @@ def waiting_for_input(app: Any, task: TaskSnapshot) -> Waiting:
         return ""
     history, conversations = app.state.task_history, app.state.conversations
     sid = task.owner.session_id
-    if conversations.cancelling(task) or conversations.cancellation_job(task.handle):
+    if conversations.cancelling(task) or conversations.cancellation_job(task):
         return ""
     if conversations.runner.busy(sid):
         return "retiring"

@@ -338,7 +338,8 @@ async def _restore_assignment(self: Conversations, handle: str) -> None:
     self.arm_deadline(handle, details.execution_deadline)
     if task.cancellation_requested_at is not None:
         self.retain_control(
-            handle, asyncio.create_task(conversation_controls._cancel_subtree(self, task))
+            conversation_controls.cancellation_key(task),
+            asyncio.create_task(conversation_controls._cancel_subtree(self, task)),
         )
         return
     if (

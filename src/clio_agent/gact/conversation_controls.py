@@ -318,6 +318,11 @@ async def cancel_task(
             self._pending_task_cancels.discard(handle)
 
 
+def cancellation_key(assignment: TaskSnapshot) -> str:
+    """Keep each turn's cancellation alive while earlier descendants settle."""
+    return f"conversation-cancel:{assignment.handle}:{assignment.turn}"
+
+
 async def cancel(
     self: Conversations, caller: TaskCaller, handle: str, *, cascade: bool = False
 ) -> dict[str, Any]:
@@ -380,11 +385,12 @@ async def cancel(
             )
             self._control_holds.discard(handle)  # the confirmed cancellation now closes admission
 
-    self.recovery.defer_recording("conversation-cancel:" + handle, request)
-    job = self._controls.get(handle)
+    key = cancellation_key(current)
+    self.recovery.defer_recording(key, request)
+    job = self._controls.get(key)
     if job is None or job.done():
         self.retain_control(
-            handle,
+            key,
             asyncio.create_task(
                 _cancel_subtree(self, current, members=members, confirm_request=request)
             ),
@@ -429,7 +435,8 @@ async def _cancel_subtree(
 ) -> None:
     self.require_execution_owner(assignment)
     sid = assignment.owner.session_id
-    previous_watch = self._cancel_watches.pop(assignment.handle, None)
+    key = cancellation_key(assignment)
+    previous_watch = self._cancel_watches.pop(key, None)
     if previous_watch is not None:
         previous_watch()
 
@@ -463,10 +470,17 @@ async def _cancel_subtree(
     )
 
     async def stop_selected() -> None:
-        # A delayed cascade or watcher may reach the runner after a follow-up.
+        # request_stop signals immediately, before the reservation protects the join.
         with self.history.read_view():
-            current = self.history.task_snapshot(assignment.handle)
-            if current is not None and current.turn != assignment.turn:
+            current = self.history.latest_assignment(sid)
+            if (
+                current is None
+                or current.handle != assignment.handle
+                or current.turn != assignment.turn
+            ):
+                return
+            # A probe after completion can admit the successor, not this assignment.
+            if current.terminal_at is not None and not self.runner.working(sid):
                 return
             reservation = self.runner.request_stop(sid)
         if reservation is not None:
@@ -521,7 +535,7 @@ async def _cancel_subtree(
                     return handle not in errors
 
                 self.recovery.defer(
-                    "conversation-cancel-request:" + assignment.handle + ":" + handle,
+                    f"{key}:request:{handle}",
                     retry_recording,
                 )
 
@@ -530,6 +544,35 @@ async def _cancel_subtree(
 
     def wake(_revision: int) -> None:
         loop.call_soon_threadsafe(changed.set)
+
+    def watch_unconfirmed() -> None:
+        def recheck() -> None:
+            if self._closing or self._cancel_watches.get(key) is not remove_watch:
+                return
+            job = self._controls.get(key)
+            if job is not None and not job.done():
+                job.add_done_callback(lambda _done: recheck())
+                return
+            self.retain_control(
+                key,
+                asyncio.create_task(
+                    _cancel_subtree(
+                        self,
+                        assignment,
+                        members=handles,
+                        request_members=False,
+                        confirm_request=confirm_request,
+                    )
+                ),
+            )
+
+        def observed(_revision: int) -> None:
+            loop.call_soon_threadsafe(recheck)
+
+        remove_watch = self.history.listen(observed, handles=handles)
+        self._cancel_watches[key] = remove_watch
+        if changed.is_set():
+            loop.call_soon(recheck)
 
     remove = self.history.listen(
         wake,
@@ -660,47 +703,15 @@ async def _cancel_subtree(
                         "Task boundary reason=cancel_attention_recording_unconfirmed error_type=%s",
                         type(error).__name__,
                     )
-                    self.recovery.defer(
-                        "conversation-cancel-attention:" + assignment.handle,
-                        record_cancellation_state,
-                    )
+                    self.recovery.defer(f"{key}:attention", record_cancellation_state)
                 if retired_cleanly and all(
                     task is None or task.handle in uncertain or task.terminal_at is not None
                     for task in states
                 ):
                     # Unknown evidence cannot be obtained by keeping a waiter
                     # suspended. Recheck only when an owner records a change.
-                    def recheck() -> None:
-                        if self._closing:
-                            return
-                        job = self._controls.get(assignment.handle)
-                        if job is not None and not job.done():
-                            job.add_done_callback(lambda _done: recheck())
-                            return
-                        if assignment.handle not in self._cancel_watches:
-                            return
-                        self.retain_control(
-                            assignment.handle,
-                            asyncio.create_task(
-                                _cancel_subtree(
-                                    self,
-                                    assignment,
-                                    members=tuple(handles),
-                                    request_members=False,
-                                    confirm_request=confirm_request,
-                                )
-                            ),
-                        )
-
-                    def observed(_revision: int) -> None:
-                        loop.call_soon_threadsafe(recheck)
-
                     if not self._closing:
-                        self._cancel_watches[assignment.handle] = self.history.listen(
-                            observed, handles=tuple(handles)
-                        )
-                        if changed.is_set():
-                            loop.call_soon(recheck)
+                        watch_unconfirmed()
                     return
             await changed.wait()
 
@@ -818,6 +829,6 @@ async def _cancel_subtree(
         except Exception:
             if not self.history.requires_recovery:
                 raise
-            self.recovery.defer("conversation-cancel-final:" + assignment.handle, confirm_finish)
+            self.recovery.defer(f"{key}:final", confirm_finish)
     finally:
         remove()

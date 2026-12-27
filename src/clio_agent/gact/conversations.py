@@ -575,9 +575,9 @@ class Conversations:
         """Whether ``task`` is being cancelled, including before the request is recorded."""
         return task.cancellation_requested_at is not None or task.handle in self._control_holds
 
-    def cancellation_job(self, handle: str) -> asyncio.Task[None] | None:
-        """The job still confirming ``handle``'s cancellation, if one is running."""
-        job = self._controls.get(handle)
+    def cancellation_job(self, task: TaskSnapshot) -> asyncio.Task[None] | None:
+        """The job still confirming this assignment turn's cancellation, if running."""
+        job = self._controls.get(conversation_controls.cancellation_key(task))
         return job if job is not None and not job.done() else None
 
     def require_admission(self, task: TaskSnapshot) -> None:

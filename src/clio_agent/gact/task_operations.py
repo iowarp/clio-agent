@@ -480,12 +480,6 @@ class TaskOperations:
                         include_terminal_results,
                     )
                     pending = [row["handle"] for row in unfinished]
-                    for handle in pending:
-                        # A cancellation can end unconfirmed with no further history change.
-                        if (job := self._cancellation_job(handle)) is not None:
-                            job.get_loop().call_soon_threadsafe(
-                                job.add_done_callback, lambda _job: wake(0)
-                            )
                     if own is not None and await self.history.io.run(self._stopping, own.handle):
                         interrupted = "stopped"
                         break
@@ -557,17 +551,9 @@ class TaskOperations:
         )
         return current.activity == "stopping" and not cancelling
 
-    def _cancellation_settling(self, current: TaskSnapshot) -> bool:
-        """A cancellation still being confirmed is progress, not an uncertain state.
-
-        Its job marks a member uncertain while descendants settle; the wait goes on
-        until the job confirms the cancellation or records it as unconfirmed.
-        """
-        return self._cancellation_job(current.handle) is not None
-
-    def _cancellation_job(self, handle: str) -> asyncio.Task[None] | None:
+    def _cancellation_job(self, current: TaskSnapshot) -> asyncio.Task[None] | None:
         conversations = getattr(getattr(self.app, "state", None), "conversations", None)
-        return conversations.cancellation_job(handle) if conversations is not None else None
+        return conversations.cancellation_job(current) if conversations is not None else None
 
     def _observed_watch_handles(
         self, caller: TaskCaller, handles: tuple[str, ...]
@@ -627,6 +613,15 @@ class TaskOperations:
                     and current.owner.session_id == caller.session_id
                     and current.terminal_at is None
                 )
+                # A cancellation can end unconfirmed with no further history change.
+                # Watch the observed turn before checking whether it is still settling.
+                job = None
+                if current.terminal_at is None and not own_active:
+                    job = self._cancellation_job(current)
+                    if job is not None and wake is not None:
+                        job.get_loop().call_soon_threadsafe(
+                            job.add_done_callback, lambda _job: wake(0)
+                        )
                 waiting = (
                     waiting_for_input(self.app, current)
                     if (settle_awaiting_input or settle_stopped)
@@ -679,7 +674,7 @@ class TaskOperations:
                     if (
                         current.status == "task_state_uncertain"
                         or current.attention_episode is not None
-                    ) and not self._cancellation_settling(current):
+                    ) and job is None:
                         checks[len(outcomes)] = (handle, "observe")
                         outcomes.append({"handle": handle, "status": "task_state_uncertain"})
                 elif not include_terminal_results:

@@ -60,7 +60,7 @@ def _current_yield(app: Any, task: TaskSnapshot | None, episode: str) -> bool:
         or task.activity not in {"yielded", "waiting_for_input"}
         or task.terminal_at is not None
         or app.state.conversations.cancelling(task)
-        or app.state.conversations.cancellation_job(task.handle)
+        or app.state.conversations.cancellation_job(task)
     ):
         return False
     session = app.state.sessions.get(task.owner.session_id)
