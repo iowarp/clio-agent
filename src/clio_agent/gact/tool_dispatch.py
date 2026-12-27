@@ -7,7 +7,6 @@ import logging
 import threading
 from collections.abc import Callable, Coroutine
 from concurrent.futures import Future
-from concurrent.futures import TimeoutError as FutureTimeout
 from typing import Any
 
 import anyio
@@ -130,24 +129,20 @@ def call_on_application(loop: asyncio.AbstractEventLoop, work: Coroutine[Any, An
 
     result, retired, request_cancel = _start_application_call(loop, work)
     stopped = False
-    while True:
-        try:
-            value = result.result(timeout=0.1)
-            if stopped:
-                raise _turn_cancelled()
-            return value
-        except FutureTimeout:
-            if cancellation_requested() and not stopped:
-                stopped = True
-                request_cancel()
-        except BaseException as error:
-            # ConcurrentFuture.cancel() acknowledges cancellation before the
-            # application coroutine unwinds. Its actual exit is the boundary.
-            while not retired.wait(0.1):
-                pass
-            if stopped:
-                raise _turn_cancelled() from error
-            raise
+    # Poll retirement, not result(): the work itself can raise TimeoutError.
+    while not retired.wait(0.1):
+        if not stopped and cancellation_requested():
+            stopped = True
+            request_cancel()
+    try:
+        value = result.result()
+    except BaseException as error:
+        if stopped or (isinstance(error, asyncio.CancelledError) and cancellation_requested()):
+            raise _turn_cancelled() from error
+        raise
+    if stopped:
+        raise _turn_cancelled()
+    return value
 
 
 async def await_on_application(
