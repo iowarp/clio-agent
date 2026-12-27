@@ -16,7 +16,7 @@ read/search/delete views over a session's stored messages.
   substring search with a crude recency-biased ranking.
 * Delete -- ``DELETE /v1/sessions/{sid}/messages/{message_id}`` (session-scoped)
   and ``DELETE /v1/messages/{message_id}`` (global, optionally session-hinted);
-  both are permission-gated and republish ``message.deleted``.
+  both are permission-gated and reserve the target through ``message.deleted`` publication.
 
 The module imports only leaf packages (events, providers/config read helpers,
 types, stdlib) and never loads :mod:`clio_agent.gact.app`. The cross-concern
@@ -36,11 +36,14 @@ from fastapi import BackgroundTasks, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 
 from clio_agent.gact import run_clock, session_warmup
+from clio_agent.gact.conversation_copy import stored_messages
 from clio_agent.gact.events import Event
 from clio_agent.gact.message_wire import normalize_thought_ownership
-from clio_agent.gact.off_loop import join_off_loop, run_off_loop
+from clio_agent.gact.metrics_counters import conversation_count
+from clio_agent.gact.off_loop import join_cleanup, join_off_loop, run_off_loop
 from clio_agent.gact.protocol_v3 import project_for_request, transcript_entities
 from clio_agent.gact.routes.response_feedback import register_response_feedback_routes
+from clio_agent.gact.routes.transcript_change import transcript_change
 from clio_agent.gact.types import (
     ErrorEnvelope,
     ErrorInfo,
@@ -121,68 +124,77 @@ def register_messages_routes(app: FastAPI, deps: "GactDeps") -> None:
             ).model_dump(exclude_none=True),
         )
 
-    async def _delete_message_from_session(sid: str, message_id: str) -> bool:
-        msgs = app.state.messages.get(sid, [])
-        for i, message in enumerate(msgs):
-            if message.id != message_id:
-                continue
-            sess = app.state.sessions.get(sid)
+    def _message_owner(message_id: str) -> str | None:
+        """Discover a candidate without reserving or rehydrating unrelated sessions."""
+        from clio_agent.gact.transcript_reads import read_transcript
+
+        for sid in list(app.state.messages):
+            if any(m.session_id == sid and m.id == message_id for m in read_transcript(app, sid)):
+                return sid
+        return None
+
+    async def _delete_message_from_session(sid: str, message_id: str) -> Response:
+        if app.state.sessions.get(sid) is None:
+            raise _session_not_found(sid)
+        async with transcript_change(app, sid) as sess:
+            # Edit only a private snapshot; replacement owns the live ledger.
+            messages = await join_off_loop(stored_messages, app, sid)
+            for index, message in enumerate(messages):
+                if message.session_id == sid and message.id == message_id:
+                    removed = messages.pop(index)
+                    break
+            else:
+                raise _message_not_found(message_id, session_id=sid)
             deps.guard_direct_destructive_action(
                 app,
                 session_id=sid,
-                workspace_id=getattr(sess, "workspace_id", ""),
+                workspace_id=sess.workspace_id,
                 tool_name="gact.message.delete",
                 args={"message_id": message_id, "session_id": sid},
                 summary=f"delete message {message_id} from session {sid}",
                 reason="user_requested_message_delete",
             )
-            # A2UI surfaces are transcript-owned: dropping the message that
-            # carries their parts would delete a live surface as a side effect
-            # of a prose edit, with no lifecycle event. Preserve them the way
-            # compaction and rollback do (routes/session_a2ui_preservation.py).
-            from clio_agent.gact.session_input import withdraw_message_inputs
+            await join_cleanup(_commit_message_delete(sid, removed, messages))
+        return Response(status_code=204)
 
-            await run_off_loop(withdraw_message_inputs, app, sid, [message_id])
-            removed = msgs.pop(i)
-            from clio_agent.gact.routes.session_a2ui_preservation import (  # noqa: PLC0415
-                preserve_a2ui,
+    async def _commit_message_delete(sid: str, removed: Message, messages: list[Message]) -> None:
+        from clio_agent.gact.routes.session_a2ui_preservation import preserve_a2ui
+        from clio_agent.gact.session_export_active import (
+            append_rollback_metadata_patch,
+            build_rollback_record,
+            record_rollback_event,
+        )
+        from clio_agent.gact.session_input import withdraw_message_inputs
+
+        retained = preserve_a2ui(sid, messages, [removed], "message_delete")
+        await run_off_loop(withdraw_message_inputs, app, sid, [removed.id])
+        await run_off_loop(deps.replace_session_messages, app, sid, retained)
+        record = build_rollback_record(
+            sid,
+            operation="message_delete",
+            deleted_messages=[removed],
+            kept_messages=retained,
+            target_message_id=removed.id,
+            include_target=True,
+        )
+        current = app.state.sessions.get(sid)
+        if current is None:
+            raise _session_not_found(sid)
+        updated = app.state.sessions.update(
+            sid,
+            message_count=conversation_count(retained),
+            metadata_patch=append_rollback_metadata_patch(current.metadata, record),
+        )
+        if updated is None:
+            raise _session_not_found(sid)
+        await run_off_loop(record_rollback_event, app, sid, record)
+        app.state.bus.publish(
+            Event(
+                type="message.deleted",
+                session_id=sid,
+                payload={"message_id": removed.id, "session_id": sid},
             )
-
-            retained = preserve_a2ui(sid, msgs, [removed], "message_delete")
-            await run_off_loop(deps.replace_session_messages, app, sid, retained)  # #1334
-            if sess is not None:
-                from clio_agent.gact.session_export_active import (  # noqa: PLC0415
-                    append_rollback_metadata_patch,
-                    build_rollback_record,
-                    record_rollback_event,
-                )
-
-                rollback_record = build_rollback_record(
-                    sid,
-                    operation="message_delete",
-                    deleted_messages=[removed],
-                    kept_messages=retained,
-                    target_message_id=message_id,
-                    include_target=True,
-                )
-                app.state.sessions.update(
-                    sid,
-                    message_count=len(retained),
-                    metadata_patch=append_rollback_metadata_patch(
-                        getattr(sess, "metadata", None),
-                        rollback_record,
-                    ),
-                )
-                await run_off_loop(record_rollback_event, app, sid, rollback_record)
-            app.state.bus.publish(
-                Event(
-                    type="message.deleted",
-                    session_id=sid,
-                    payload={"message_id": message_id, "session_id": sid},
-                )
-            )
-            return True
-        return False
+        )
 
     def _live_assistant_message(sid: str) -> Message | None:
         """Return the in-flight assistant projection for reload parity."""
@@ -824,31 +836,12 @@ def register_messages_routes(app: FastAPI, deps: "GactDeps") -> None:
 
     @app.delete("/v1/sessions/{sid}/messages/{message_id}")
     async def delete_session_message(sid: str, message_id: str) -> Response:
-        if app.state.sessions.get(sid) is None:
-            raise _session_not_found(sid)
-        if await _delete_message_from_session(sid, message_id):
-            return Response(status_code=204)
-        raise _message_not_found(message_id, session_id=sid)
+        return await _delete_message_from_session(sid, message_id)
 
     @app.delete("/v1/messages/{message_id}")
     async def delete_message(message_id: str, session_id: str = "") -> Response:
-        if session_id:
-            if app.state.sessions.get(session_id) is None:
-                raise _session_not_found(session_id)
-            if await _delete_message_from_session(session_id, message_id):
-                return Response(status_code=204)
-            raise _message_not_found(message_id, session_id=session_id)
-        for sid in list(app.state.messages):
-            if await _delete_message_from_session(sid, message_id):
-                return Response(status_code=204)
-        raise HTTPException(
-            status_code=404,
-            detail=ErrorEnvelope(
-                error=ErrorInfo(
-                    error="not_found",
-                    message=f"message not found: {message_id}",
-                    details={"message_id": message_id},
-                    recoverable=False,
-                )
-            ).model_dump(exclude_none=True),
-        )
+        # Forks can share message ids. Never retarget a stale lookup to another copy.
+        sid = session_id or await run_off_loop(_message_owner, message_id)
+        if sid is None:
+            raise _message_not_found(message_id)
+        return await _delete_message_from_session(sid, message_id)
