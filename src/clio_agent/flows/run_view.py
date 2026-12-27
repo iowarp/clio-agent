@@ -11,6 +11,7 @@ forks (``gact/agent_fork.py``) are read from task history and drawn beside it as
 
 from __future__ import annotations
 
+from collections import Counter
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
@@ -259,7 +260,7 @@ def _project_turns(
     from clio_agent.arc.task_types import AssignmentDetails  # noqa: PLC0415
 
     recorded_by_turn: dict[int, tuple[str, str]] = {}
-    run_ids: dict[tuple[int, str], str] = {}
+    run_ids: dict[tuple[int, str], tuple[str, str | None]] = {}
     if handle:
         snapshot = history.task_snapshot(handle)
         if (
@@ -282,6 +283,9 @@ def _project_turns(
                         details.active_turn_started_at or snapshot.created_at,
                         snapshot.terminal_at or "",
                     )
+    turn_counts = Counter(
+        row["turn"] for row in raw_turns if isinstance(row, dict) and type(row.get("turn")) is int
+    )
     projected: list[dict[str, Any]] = []
     for entry in raw_turns:
         if not isinstance(entry, dict):
@@ -298,9 +302,17 @@ def _project_turns(
         }
         # A legacy display ordinal is not evidence of the assignment turn.
         if type(entry.get("turn")) is int and entry["turn"] > 0 and item["handle"] == handle:
-            run_id = run_ids.get((turn_no, item["invocation"]))
-            if run_id:
+            link = run_ids.get((turn_no, item["invocation"]))
+            if link:
+                run_id, output_run_id = link
                 item["run_id"] = run_id
+                if (
+                    output_run_id
+                    and turn_counts[turn_no] == 1
+                    and item["status"] == "completed"
+                    and entry.get("outcome") != "failed"
+                ):
+                    item["output_run_id"] = output_run_id
         if started:
             item["started_at"] = started
         if completed:

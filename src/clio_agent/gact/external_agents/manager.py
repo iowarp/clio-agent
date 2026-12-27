@@ -48,7 +48,7 @@ from clio_agent.gact.external_agents.types import (
 )
 from clio_agent.gact.native_work import now
 from clio_agent.gact.off_loop import join_cleanup, join_off_loop, run_off_loop
-from clio_agent.gact.session_store import _append_session_message
+from clio_agent.gact.session_store import append_confirmed_message
 from clio_agent.gact.transcript import TurnTranscript
 from clio_agent.gact.types import ErrorInfo, Message, ModelRef
 
@@ -1547,7 +1547,7 @@ class ExternalAgentManager:
                 if isinstance(evidence.get("code"), Mapping):
                     assistant_msg.metadata["external_agent"]["report"] = evidence["code"]
 
-        await run_off_loop(_append_session_message, self._app, sid, assistant_msg)
+        recorded = await run_off_loop(append_confirmed_message, self._app, sid, assistant_msg)
         completed_payload: dict[str, Any] = {
             "turn_id": assistant_msg.turn_id,
             "message_id": assistant_msg.id,
@@ -1615,6 +1615,7 @@ class ExternalAgentManager:
             )
         return ConversationOutcome(
             outputs=outputs,
+            output_run_id=assistant_msg.turn_id if recorded and outcome.ok else None,
             status_after_recording="idle",
         )
 

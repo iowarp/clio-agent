@@ -176,6 +176,13 @@ def _append_session_message(
     off the loop thread (the turn's minter / off-loop setup); only the in-memory ledger
     and the local message store are written here. Explicit, never inferred.
     """
+    append_confirmed_message(app, session_id, message, atoms_minted=atoms_minted)
+
+
+def append_confirmed_message(
+    app: "FastAPI", session_id: str, message: "Message", *, atoms_minted: bool = False
+) -> bool:
+    """Append through the ledger owner and distinguish a withdrawn transcript write."""
 
     from clio_agent.gact.a2ui_surface_index import tracking_write
     from clio_agent.gact.restart_interruptions import settle_restart_interruption
@@ -189,11 +196,12 @@ def _append_session_message(
     with tracking_write(app, session_id, message):
         recording = "recorded" if atoms_minted else record_message(arc, session_id, message)
         if recording == "withdrawn":
-            return
+            return False
         project_message(app, session_id, message, newly_recorded=recording == "recorded")
     from clio_agent.gact.storage.drafts import retain_message_sources
 
     retain_message_sources(app, message)
+    return True
 
 
 def restart_error_info(session_id: str, turn_id: str, *, resuming: bool = False) -> "ErrorInfo":

@@ -165,8 +165,8 @@ async def run_finalize_or_settle_prologue_gap(
     *,
     drain_observed_tool_calls: Callable[[list[dict[str, Any]]], list[dict[str, Any]]],
     update_retry_attempt: Callable[..., Any],
-) -> None:
-    """The single choke point between the forward except-chain and finalize.
+) -> str | None:
+    """Return the confirmed output run only when normal finalization succeeded.
 
     Branches on :attr:`~clio_agent.gact.turn_state.TurnState.prologue_phase` (see
     the module docstring for the full rationale of each branch):
@@ -187,7 +187,7 @@ async def run_finalize_or_settle_prologue_gap(
     phase = state.prologue_phase
     if phase == PROLOGUE_COMPLETED:
         try:
-            await finalize_turn_async(
+            return await finalize_turn_async(
                 state,
                 state.pred,
                 drain_observed_tool_calls=drain_observed_tool_calls,
@@ -197,7 +197,7 @@ async def run_finalize_or_settle_prologue_gap(
             await settle_finalize_crash(
                 state, update_retry_attempt=update_retry_attempt, exc=finalize_exc
             )
-        return
+        return None
 
     ended = state.error_info
     if ended is not None and ended.error == "cancelled":
@@ -217,14 +217,14 @@ async def run_finalize_or_settle_prologue_gap(
             exc=TurnCancelledDuringPrologue(state.turn_id),
             outcome=ended,
         )
-        return
+        return None
 
     if phase == PROLOGUE_FAILED:
         exc: BaseException = state.prologue_error or RuntimeError(
             f"turn {state.turn_id} prologue failed with no captured exception"
         )
         await settle_finalize_crash(state, update_retry_attempt=update_retry_attempt, exc=exc)
-        return
+        return None
 
     if phase == PROLOGUE_RUNNING:
         stream_audit(
@@ -239,7 +239,7 @@ async def run_finalize_or_settle_prologue_gap(
             exc=TurnCancelledDuringPrologue(state.turn_id),
             outcome=ended,
         )
-        return
+        return None
 
     # PROLOGUE_NOT_STARTED (the default): the prologue callable never began running.
     stream_audit(
@@ -253,6 +253,7 @@ async def run_finalize_or_settle_prologue_gap(
         update_retry_attempt=update_retry_attempt,
         exc=_TurnPrologueNeverRan(state.turn_id),
     )
+    return None
 
 
 __all__ = [

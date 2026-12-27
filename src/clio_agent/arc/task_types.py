@@ -486,6 +486,8 @@ class AssignmentTurn(TaskRecord):
     started_at: str
     terminal_at: str | None = None
     result: CoreReference | None = None
+    #: Confirmed assistant segment that supplied the result, not the admission segment.
+    output_run_id: str | None = None
 
 
 class DeferredCompletion(TaskRecord):

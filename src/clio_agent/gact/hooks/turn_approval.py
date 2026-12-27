@@ -434,6 +434,7 @@ def resolve(app: Any, task: TaskSnapshot) -> None:
                         captured.assignment,
                         context_epoch=captured.context_epoch,
                         completion=captured.completion,
+                        output_run_id=captured.turn_id,
                     )
                 if await history.io.run(_completion_applied, app, captured, sid):
                     from clio_agent.gact.goal import dispatch_goal_at_finalize

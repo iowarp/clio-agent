@@ -584,7 +584,7 @@ async def _run_turn_in_background(
     # crashing on an unset field) and keeps the #756 envelope for an ordinary
     # finalize-region crash.
     try:
-        await run_finalize_or_settle_prologue_gap(
+        output_run_id = await run_finalize_or_settle_prologue_gap(
             state,
             drain_observed_tool_calls=_drain_observed_tool_calls,
             update_retry_attempt=_update_retry_attempt,
@@ -596,6 +596,7 @@ async def _run_turn_in_background(
 
     return ConversationOutcome(
         outputs=turn_outputs(state),
+        output_run_id=output_run_id,
         disposition=getattr(state.pred, "assignment_disposition", None),
         context=getattr(state.pred, "clio_context_boundary", None),
         error=state.error_info.model_dump(mode="json") if state.error_info is not None else None,

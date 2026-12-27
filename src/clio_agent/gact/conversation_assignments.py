@@ -17,6 +17,7 @@ from clio_agent.arc.task_types import (
     BackendReference,
     ContextBoundary,
     CoordinationGrant,
+    CoreReference,
     DeferredCompletion,
     MailItem,
     TaskOwner,
@@ -67,6 +68,7 @@ class ConversationOutcome:
     waiting_for_input: bool = False
     status_after_recording: Literal["idle", "error"] | None = None
     error_status: Literal["failed", "cancelled"] = "failed"
+    output_run_id: str | None = None
 
 
 def note_startup_interruption(self: Conversations, sid: str) -> None:
@@ -311,6 +313,31 @@ def _new_assignment(
     return task
 
 
+def _settled_turns(
+    task: TaskSnapshot,
+    details: AssignmentDetails,
+    status: str,
+    stamp: str,
+    result: CoreReference,
+    output_run_id: str | None,
+) -> tuple[AssignmentTurn, ...]:
+    """Pin the completing segment with its result before a follow-up can reopen the handle."""
+    if task.kind != "Subagent" or status != "completed":
+        output_run_id = None
+    if not output_run_id and task.turn == 1 and not details.turns:
+        return details.turns
+    entry = AssignmentTurn(
+        turn=task.turn,
+        invocation_id=details.active_turn_invocation or task.invocation_id,
+        status=status,
+        started_at=details.active_turn_started_at or task.created_at,
+        terminal_at=stamp,
+        result=result,
+        output_run_id=output_run_id,
+    )
+    return (*(prior for prior in details.turns if prior.turn != task.turn), entry)
+
+
 def _finish_segment(
     self: Conversations, segment: ConversationSegment, outcome: ConversationOutcome
 ) -> TaskSnapshot | None:
@@ -435,18 +462,14 @@ def _finish_segment(
             not startup_error and not gated and (has_error or disposition == "complete")
         )
         updated_turns = details.turns
-        if settled_terminal and (current.turn > 1 or details.turns):
-            settled_entry = AssignmentTurn(
-                turn=current.turn,
-                invocation_id=details.active_turn_invocation or current.invocation_id,
-                status=terminal_status,
-                started_at=details.active_turn_started_at or current.created_at,
-                terminal_at=stamp,
-                result=output,
-            )
-            updated_turns = (
-                *(entry for entry in details.turns if entry.turn != current.turn),
-                settled_entry,
+        if settled_terminal:
+            updated_turns = _settled_turns(
+                current,
+                details,
+                terminal_status,
+                stamp,
+                output,
+                outcome.output_run_id if not outcome.waiting_for_input else None,
             )
         detail_ref = self.history.write_content(
             segment.session_id,
@@ -516,6 +539,7 @@ async def complete_deferred(
     *,
     context_epoch: str,
     completion: DeferredCompletion,
+    output_run_id: str = "",
 ) -> None:
     """Accept a trusted Stop-hook approval after the model worker actually retires."""
     released, loop = asyncio.Event(), asyncio.get_running_loop()
@@ -556,6 +580,8 @@ async def complete_deferred(
                         self.arm_deadline, current.handle, details.execution_deadline
                     )
                 return
+            stamp = now()
+            status = "failed" if completion.failed else "completed"
             reference = self.history.write_content(
                 sid,
                 details.model_copy(
@@ -563,15 +589,22 @@ async def complete_deferred(
                         "disposition": "complete",
                         "last_output": completion.result,
                         "yield_turn_id": None,
+                        "turns": _settled_turns(
+                            current,
+                            details,
+                            status,
+                            stamp,
+                            completion.result,
+                            output_run_id or None,
+                        ),
                         "context": completion.context or details.context,
                     }
                 ).model_dump(mode="json"),
             )
-            stamp = now()
             settled = current.model_copy(
                 update={
-                    "status": "failed" if completion.failed else "completed",
-                    "raw_status": "failed" if completion.failed else "completed",
+                    "status": status,
+                    "raw_status": status,
                     "activity": "",
                     "terminal_at": stamp,
                     "updated_at": stamp,

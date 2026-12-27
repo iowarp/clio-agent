@@ -1,4 +1,4 @@
-"""Read-only joins from a flow's child turns to confirmed transcript runs."""
+"""Read-only joins from a flow's child turns to confirmed prompt and output runs."""
 
 from __future__ import annotations
 
@@ -8,7 +8,12 @@ from typing import TYPE_CHECKING, Any
 from clio_agent.gact.conversation_follow_up import follow_up_mail_id
 
 if TYPE_CHECKING:
-    from clio_agent.arc.task_types import AssignmentDetails, TaskSnapshot, WorkflowCheckpoint
+    from clio_agent.arc.task_types import (
+        AssignmentDetails,
+        AssignmentTurn,
+        TaskSnapshot,
+        WorkflowCheckpoint,
+    )
     from clio_agent.gact.session_export_active import TaskRollbackFilter
     from clio_agent.gact.task_access import TaskAccess
 
@@ -66,7 +71,7 @@ class TurnRuns:
 
     def for_child(
         self, child: TaskSnapshot, details: AssignmentDetails
-    ) -> dict[tuple[int, str], str]:
+    ) -> dict[tuple[int, str], tuple[str, str | None]]:
         """Index exact assignment turns, omitting shared runs and conflicting evidence."""
         if (
             not self.sources
@@ -77,9 +82,14 @@ class TurnRuns:
         ):
             return {}
         invocations = {1: child.invocation_id}
+        settled: dict[int, AssignmentTurn | None] = {}
+        output_counts: Counter[str] = Counter()
         for row in details.turns:
             if invocations.setdefault(row.turn, row.invocation_id) != row.invocation_id:
                 invocations[row.turn] = ""
+            settled[row.turn] = None if row.turn in settled else row
+            if row.output_run_id:
+                output_counts[row.output_run_id] += 1
         active = details.active_turn_invocation
         if active and invocations.setdefault(child.turn, active) != active:
             invocations[child.turn] = ""
@@ -104,7 +114,19 @@ class TurnRuns:
             if run and run not in discarded and identity not in discarded:
                 matches[turn, self.execution + ":" + suffix] = run
         counts = Counter(matches.values())
-        return {key: run for key, run in matches.items() if counts[run] == 1}
+        links: dict[tuple[int, str], tuple[str, str | None]] = {}
+        for key, run in matches.items():
+            if counts[run] != 1:
+                continue
+            output = _settled_output(child, settled.get(key[0]))
+            if output and (
+                output in discarded
+                or output_counts[output] != 1
+                or (output != run and output in counts)
+            ):
+                output = None
+            links[key] = run, output
+        return links
 
     def _confirmed(self, child: TaskSnapshot, identity: str) -> str | None:
         sid = child.owner.session_id
@@ -137,3 +159,25 @@ class TurnRuns:
                 if item is None or item.kind == "delegation":
                     return None
         return receipt.turn_id
+
+
+def _settled_output(child: TaskSnapshot, row: AssignmentTurn | None) -> str | None:
+    """The archive owns earlier turns; the current one must agree with its live snapshot."""
+    if (
+        row is None
+        or row.status != "completed"
+        or not row.terminal_at
+        or row.result is None
+        or row.result.session_id != child.owner.session_id
+        or not row.output_run_id
+        or not row.output_run_id.strip()
+    ):
+        return None
+    if row.turn == child.turn and (
+        child.status != "completed"
+        or child.settlement != "confirmed"
+        or child.terminal_at != row.terminal_at
+        or child.result != row.result
+    ):
+        return None
+    return row.output_run_id

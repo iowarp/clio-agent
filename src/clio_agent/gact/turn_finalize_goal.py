@@ -47,8 +47,8 @@ async def finalize_turn_async(
     *,
     drain_observed_tool_calls: Callable[..., Any],
     update_retry_attempt: Callable[..., Any],
-) -> None:
-    """Finalize off-loop, apply output stops, then await the independent goal judge."""
+) -> str | None:
+    """Finalize off-loop and return the recorded assistant run eligible for settlement."""
 
     from clio_agent.gact.transcript_recording import TranscriptRecordingPending, resume_recording
     from clio_agent.gact.turn_stream import settle_turn_transcript
@@ -63,17 +63,20 @@ async def finalize_turn_async(
         )
         if not confirmed:
             await join_off_loop(settle_turn_transcript, state)
-            return  # Match deferred withdrawal: no goal/hook continuation.
+            return None  # Match deferred withdrawal: no goal/hook continuation.
     except TranscriptRecordingPending as pending:
         if not await resume_recording(state.app, pending):
             await join_off_loop(settle_turn_transcript, state)
-            return  # An intentional clear/rewind withdrew this exact output.
+            return None  # An intentional clear/rewind withdrew this exact output.
     from clio_agent.gact.autonomy_output import observe_control_output
     from clio_agent.gact.goal_control import pause_failed_goal, retain_shutdown_goal
 
+    stop_decision = getattr(state, "stop_decision", None)
+    held = getattr(stop_decision, "redrive", False) or getattr(stop_decision, "deferred", False)
+    output_run_id = None if held or state.cancelled_turn or state.error_info else state.turn_id
     if getattr(getattr(state.app.state, "uvicorn_server", None), "should_exit", False):
         await join_off_loop(retain_shutdown_goal, state.app, state.sid)
-        return  # Recovery inspects retained effects; shutdown must not judge or redrive.
+        return output_run_id  # Shutdown must not judge or redrive.
 
     if getattr(state, "error_info", None) is not None:
         await join_off_loop(pause_failed_goal, state.app, state.sid, "goal_turn_failed")
@@ -89,8 +92,7 @@ async def finalize_turn_async(
     # A Stop hook denial (or typed-output send-back / defer) holds this turn open: its
     # correction turn is already queued (or awaiting approval), so goal judgement waits
     # until a turn actually settles without burning max_goal_iters or clearing early.
-    stop_decision = getattr(state, "stop_decision", None)
-    if not (getattr(stop_decision, "redrive", False) or getattr(stop_decision, "deferred", False)):
+    if not held:
         await dispatch_goal_at_finalize(
             state.app,
             session_id=state.sid,
@@ -108,6 +110,7 @@ async def finalize_turn_async(
         state.turn_id,
         failed=getattr(state, "error_info", None) is not None,
     )
+    return output_run_id
 
 
 __all__ = ["finalize_turn_async"]
