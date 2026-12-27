@@ -993,6 +993,11 @@ class FlowContext:
                 self._state_names[key] = step_name
 
     # ------------------------------------------------------------------ run
+    async def _finish_failure(self, error: Exception) -> None:
+        """Record the original failure or the stop that caused it."""
+        ending = await stopped_ending(self.app, self.root_handle, run_ending(error))
+        await self.journal.finish(*ending)
+
     async def run(self) -> Any:
         """Run the flow's ``forward`` and record how the run ended."""
 
@@ -1000,8 +1005,10 @@ class FlowContext:
             value = await self.flow.forward(self.task, self)
         except Exception as error:
             if self._opened:
-                ending = await stopped_ending(self.app, self.root_handle, run_ending(error))
-                await self.journal.finish(*ending)
+                # A concurrent Stop must not leave the last durable checkpoint running.
+                recording = asyncio.create_task(self._finish_failure(error))
+                await join_retirement(recording)
+                recording.result()
             raise
         if self._opened:
             await self.journal.finish("completed", _plain(value))
