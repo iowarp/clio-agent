@@ -126,7 +126,7 @@ async def _apply_turn_prediction(
         if pred_error_info.error == "cancelled":
             pred_error_info.details.setdefault("session_id", state.sid)
         state.error_info = pred_error_info
-        if not state.error_info.details.get("partial", False):
+        if not pred_error_info.details.get("partial", False):
             state.answer_text = ""
     # Ordinary Questions are immediate tools. Plan exit retains its explicit
     # human approval gate and yields through the same conversation owner.
