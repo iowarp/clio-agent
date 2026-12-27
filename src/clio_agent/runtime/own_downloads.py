@@ -68,6 +68,42 @@ def allow() -> None:
         _STOP_EVENT.clear()
 
 
+def run(
+    command: list[str],
+    *,
+    timeout: float | None = None,
+    **options: Any,
+) -> subprocess.CompletedProcess[Any]:
+    """Run ``command`` under this server's download ownership and return its output.
+
+    Registers the child in ``_OWN`` so :func:`end_all` kills its tree on shutdown
+    instead of leaving installer/updater subprocesses alive past Quit. Preserves
+    ``subprocess.run(..., capture_output=True, check=False)`` semantics when the
+    server is not stopping; raises ``OSError`` with :data:`REASON_SERVER_STOPPING`
+    if refused or interrupted by shutdown.
+    """
+
+    from clio_agent.runtime.document_stack.process import kill_tree  # noqa: PLC0415
+
+    process = start(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **options)
+    try:
+        stdout, stderr = process.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        kill_tree(process)
+        raise
+    except BaseException:
+        if process.poll() is None:
+            kill_tree(process)
+        raise
+    finally:
+        with _LOCK:
+            _OWN.discard(process)
+    returncode = process.returncode if process.returncode is not None else 1
+    if returncode != 0 and is_stopping():
+        raise OSError(f"stopped: CLIO is stopping reason={REASON_SERVER_STOPPING}")
+    return subprocess.CompletedProcess(command, returncode, stdout, stderr)
+
+
 def _snapshot_children(pid: int) -> list[Any]:
     try:
         import psutil  # noqa: PLC0415
@@ -178,4 +214,12 @@ def end_all(*, grace_s: float = _GRACEFUL_SHUTDOWN_S) -> int:
     return len(running)
 
 
-__all__ = ["REASON_SERVER_STOPPING", "allow", "end_all", "is_stopping", "start", "wait_stopping"]
+__all__ = [
+    "REASON_SERVER_STOPPING",
+    "allow",
+    "end_all",
+    "is_stopping",
+    "run",
+    "start",
+    "wait_stopping",
+]

@@ -213,27 +213,30 @@ def start_plugin_sync(app: FastAPI) -> asyncio.Task:
             ready_event.set()
 
     async def _deferred_marketplace() -> None:
-        if requested is not None:
-            from clio_agent.gact import first_chat_gate  # noqa: PLC0415
+        try:
+            if requested is not None:
+                from clio_agent.gact import first_chat_gate  # noqa: PLC0415
 
-            # A host can be ready while the gate still awaits other providers.
-            # Cancel only our own waiters, never the shared startup tasks.
-            async with asyncio.TaskGroup() as group:
-                background = group.create_task(first_chat_gate.wait_for_background_slot(app))
-                demand = group.create_task(requested.wait())
-                done, pending = await asyncio.wait(
-                    (background, demand), return_when=asyncio.FIRST_COMPLETED
-                )
-                for waiter in pending:
-                    waiter.cancel()
-                if background in done:
-                    background.result()
-        await boot_timing.timed(
-            app,
-            "marketplace",
-            _run_with_retries(),
-            lambda _: (plugins.ready_error or {}).get("reason", "ok"),
-        )
+                # A host can be ready while the gate still awaits other providers.
+                # Cancel only our own waiters, never the shared startup tasks.
+                async with asyncio.TaskGroup() as group:
+                    background = group.create_task(first_chat_gate.wait_for_background_slot(app))
+                    demand = group.create_task(requested.wait())
+                    done, pending = await asyncio.wait(
+                        (background, demand), return_when=asyncio.FIRST_COMPLETED
+                    )
+                    for waiter in pending:
+                        waiter.cancel()
+                    if background in done:
+                        background.result()
+            await boot_timing.timed(
+                app,
+                "marketplace",
+                _run_with_retries(),
+                lambda _: (plugins.ready_error or {}).get("reason", "ok"),
+            )
+        finally:
+            ready_event.set()
 
     task = asyncio.create_task(_deferred_marketplace(), name="clio-marketplace-sync")
     app.state.plugin_sync_task = task
@@ -519,6 +522,44 @@ def start_mcp_sdk_preload(app: FastAPI) -> asyncio.Future[None] | None:
     return asyncio.get_running_loop().run_in_executor(None, _preload)
 
 
+def _discard_abandoned_result(fut: asyncio.Future[Any]) -> None:
+    if not fut.cancelled():
+        fut.exception()
+
+
+async def _await_or_stop(future_or_task: asyncio.Future[Any], runtime_stop: asyncio.Event) -> bool:
+    """Wait for ``future_or_task`` unless ``runtime_stop`` fires first.
+
+    Returns ``True`` when shutdown fired (the caller must abort startup without
+    launching task runtime resources), ``False`` when ``future_or_task`` finished.
+    """
+    from contextlib import suppress  # noqa: PLC0415
+
+    if runtime_stop.is_set():
+        if not future_or_task.done():
+            future_or_task.add_done_callback(_discard_abandoned_result)
+            future_or_task.cancel()
+        else:
+            _discard_abandoned_result(future_or_task)
+        return True
+    stop_waiter = asyncio.create_task(runtime_stop.wait())
+    try:
+        await asyncio.wait({future_or_task, stop_waiter}, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        if not stop_waiter.done():
+            stop_waiter.cancel()
+            with suppress(asyncio.CancelledError):
+                await stop_waiter
+    if runtime_stop.is_set():
+        if not future_or_task.done():
+            future_or_task.add_done_callback(_discard_abandoned_result)
+            future_or_task.cancel()
+        else:
+            _discard_abandoned_result(future_or_task)
+        return True
+    return False
+
+
 def start_task_runtime(
     app: FastAPI,
     readiness: asyncio.Future[None],
@@ -531,7 +572,8 @@ def start_task_runtime(
     ``lifespan`` yields lets uvicorn bind and serve ``/v1/health`` immediately.
     Any failure before ``run_lifespan`` settles ``readiness`` so waiters never
     hang forever and ``/v1/health`` + API refusals report the failure in plain
-    words.
+    words. If ``runtime_stop`` is set before startup completes, abort immediately
+    without starting task-runtime services.
     """
     app.state.task_runtime_readiness = readiness
 
@@ -546,13 +588,37 @@ def start_task_runtime(
             return importlib.import_module("clio_agent.gact.task_runtime")
 
         try:
+            if runtime_stop.is_set():
+                if not readiness.done():
+                    readiness.cancel()
+                return ()
             if sdk_preload is not None:
-                await sdk_preload
-            task_runtime = await boot_timing.timed(
-                app,
-                "task_runtime_import",
-                asyncio.to_thread(_load_task_runtime),
+                if await _await_or_stop(sdk_preload, runtime_stop):
+                    if not readiness.done():
+                        readiness.cancel()
+                    return ()
+                sdk_preload.result()
+            if runtime_stop.is_set():
+                if not readiness.done():
+                    readiness.cancel()
+                return ()
+            import_task = asyncio.create_task(
+                boot_timing.timed(
+                    app,
+                    "task_runtime_import",
+                    asyncio.to_thread(_load_task_runtime),
+                ),
+                name="clio-task-runtime-import",
             )
+            if await _await_or_stop(import_task, runtime_stop):
+                if not readiness.done():
+                    readiness.cancel()
+                return ()
+            task_runtime = import_task.result()
+            if runtime_stop.is_set():
+                if not readiness.done():
+                    readiness.cancel()
+                return ()
             return await task_runtime.run_lifespan(app, readiness, runtime_stop)
         except asyncio.CancelledError:
             if not readiness.done():

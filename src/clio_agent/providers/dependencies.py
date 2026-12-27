@@ -258,25 +258,22 @@ def _bounded_install_error(result: subprocess.CompletedProcess[str]) -> str:
 #: runner (``monkeypatch.setattr(dependencies, "_run_install_command", ...)``)
 #: instead of ever spawning a real ``pip``/``uv`` process.
 def _run_install_command(command: list[str]) -> subprocess.CompletedProcess[str]:
+    from clio_agent.runtime import own_downloads  # noqa: PLC0415
     from clio_agent.runtime.tool_isolation import uv_process_env  # noqa: PLC0415
 
     env = uv_process_env()
     if os.name == "nt":
-        return subprocess.run(  # noqa: S603
+        return own_downloads.run(
             command,
-            capture_output=True,
             text=True,
             timeout=_INSTALL_TIMEOUT_SECONDS,
-            check=False,
             env=env,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
-    return subprocess.run(  # noqa: S603
+    return own_downloads.run(
         command,
-        capture_output=True,
         text=True,
         timeout=_INSTALL_TIMEOUT_SECONDS,
-        check=False,
         env=env,
     )
 

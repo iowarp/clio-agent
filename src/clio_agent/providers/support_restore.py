@@ -219,10 +219,18 @@ class SupportRestorer:
                 returns its ``UpdateJob``.
             on_settled: Called after each job reaches a terminal state.
         """
+        from clio_agent.runtime import own_downloads  # noqa: PLC0415
+
         try:
             for job in jobs:
+                if own_downloads.is_stopping():
+                    job.state = "failed"
+                    job.error_code = own_downloads.REASON_SERVER_STOPPING
+                    job.error = "stopped: CLIO is stopping"
+                    job.finished_at = _now()
+                    continue
                 self._execute_one(job, install=install, update=update)
-                if on_settled is not None:
+                if on_settled is not None and not own_downloads.is_stopping():
                     try:
                         on_settled(job)
                     except Exception:  # noqa: BLE001 - a notification hook must not hide the result

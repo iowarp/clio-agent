@@ -467,7 +467,9 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     server_boot.start(app)
     await server_boot.prepare_protection(app, windows=sys.platform == "win32")
     server_boot.wire_egress_policy(app)  # before any agent path can spawn a fenced child
-    server_boot.start_plugin_sync(app)  # the shipped default marketplace, off the loop
+    plugin_sync_task = server_boot.start_plugin_sync(
+        app
+    )  # the shipped default marketplace, off the loop
 
     task: Optional[asyncio.Task] = None
     if getattr(app.state, "schedules", None) is not None:
@@ -566,9 +568,12 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         browser_task = getattr(app.state, "browser_prepare_task", None)
         managed_packages_task = getattr(app.state, "managed_packages_prepare_task", None)
         bundled_archives_task = getattr(app.state, "bundled_archives_task", None)
+        plugin_prebuild_task = getattr(app.state, "plugin_prebuild_deferred_task", None)
         await server_boot.stop_producers(
             task,
             post_ready_task,
+            plugin_sync_task,
+            plugin_prebuild_task,
             agent_task,
             lm_config_task,
             provider_catalog_task,
