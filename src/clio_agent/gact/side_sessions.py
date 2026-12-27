@@ -22,14 +22,16 @@ never change it:
   not offered to the aside at all (:func:`is_read_only_side_session` is the
   predicate the tool assembly consults).
 * **Ephemeral.** One aside per parent: opening a new one retires the previous
-  one through the ordinary session-delete path, and the client deletes it when
-  its panel closes. It is marked ``metadata.side_session.ephemeral`` so it is
-  never mistaken for a conversation the person started.
+  one through the ordinary session-delete path. The server retires an aside
+  that fails to open; the client deletes it when its panel closes.
+  Its ``metadata.side_session.ephemeral`` marker distinguishes it from a
+  conversation the person started.
 """
 
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import Awaitable, Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
@@ -39,6 +41,8 @@ if TYPE_CHECKING:
     from fastapi import FastAPI
 
     from clio_agent.gact.sessions import Session
+
+logger = logging.getLogger(__name__)
 
 #: Server-owned approval profile of a read-only side session.
 READ_ONLY_SIDE_PROFILE = "read-only-side"
@@ -190,6 +194,47 @@ def side_sessions_of(app: "FastAPI", parent_session_id: str) -> list["Session"]:
     ]
 
 
+async def _retire_failed_aside(
+    app: "FastAPI", side: "Session", retire: Callable[[str], Awaitable[Any]]
+) -> None:
+    """Retire this creation only; a concurrent open may already have superseded it."""
+    from fastapi import HTTPException  # noqa: PLC0415
+
+    from clio_agent.gact.message_submission_errors import session_not_found  # noqa: PLC0415
+    from clio_agent.gact.off_loop import run_off_loop  # noqa: PLC0415
+
+    async def still_present() -> Session | None:
+        current = await run_off_loop(app.state.sessions.get, side.id)
+        if current is None:
+            missing = session_not_found(side.id)
+            if missing.status_code != 404:
+                raise missing
+        return current
+
+    current = await still_present()
+    if current is None:
+        return
+    # A failed update can evict the resident object; compare the persisted identity.
+    if (
+        current.id != side.id
+        or current.created_at != side.created_at
+        or current.parent_session_id != side.parent_session_id
+        or not is_read_only_side_session(current)
+    ):
+        raise RuntimeError("Side session identity changed before cleanup")
+    try:
+        await retire(side.id)
+    except HTTPException as error:
+        if error.status_code != 404 or await still_present() is not None:
+            raise
+    trace.event(
+        "SIDE-SESSION",
+        "side_session_retired parent=%s side=%s reason=initialization_failed",
+        side.parent_session_id,
+        side.id,
+    )
+
+
 async def open_side_session(
     app: "FastAPI",
     parent: "Session",
@@ -206,11 +251,14 @@ async def open_side_session(
         selection: ``{"text", "message_id"}`` the aside was opened on.
         copy_context: Copies the parent's messages and context files into the
             new session (the same copy a fork makes); returns the message count.
-        retire: Deletes a previous aside through the ordinary delete path.
+        retire: Deletes a superseded or failed aside through the ordinary delete path.
 
     Returns:
         The new aside session.
     """
+
+    from clio_agent.gact.message_submission_errors import session_not_found  # noqa: PLC0415
+    from clio_agent.gact.off_loop import join_cleanup  # noqa: PLC0415
 
     # The asides' rows are clio-core reads: off the server loop.
     for previous in await asyncio.to_thread(side_sessions_of, app, parent.id):
@@ -238,8 +286,23 @@ async def open_side_session(
         },
         approval_profile=READ_ONLY_SIDE_PROFILE,
     )
-    count = await copy_context(parent.id, side.id)
-    app.state.sessions.update(side.id, message_count=count)
+    try:
+        count = await copy_context(parent.id, side.id)
+        initialized = app.state.sessions.update(side.id, message_count=count)
+        if initialized is None:
+            raise session_not_found(side.id)
+    except (Exception, asyncio.CancelledError) as error:
+
+        async def rollback(original: BaseException) -> None:
+            try:
+                await _retire_failed_aside(app, side, retire)
+            except (Exception, asyncio.CancelledError) as cleanup_error:
+                reason = "side_session_cleanup_failed"
+                original.add_note(f"{reason} side={side.id} error={type(cleanup_error).__name__}")
+                logger.exception("%s parent=%s side=%s", reason, parent.id, side.id)
+
+        await join_cleanup(rollback(error))
+        raise
     trace.event(
         "SIDE-SESSION",
         "side_session_opened parent=%s side=%s messages=%d",
@@ -247,7 +310,7 @@ async def open_side_session(
         side.id,
         count,
     )
-    return app.state.sessions.get(side.id) or side
+    return initialized
 
 
 def report_side_sessions_of(

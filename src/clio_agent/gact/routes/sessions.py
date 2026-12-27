@@ -225,7 +225,8 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
         """Deep-copy ``src``'s messages (to + including ``at``) and context files into ``dst``."""
         from clio_agent.gact.conversation_copy import copy_conversation  # noqa: PLC0415
 
-        return await run_off_loop(copy_conversation, app, src, dst, at)
+        # A cancelled open must not erase the aside while the copy can still write to it.
+        return await join_off_loop(copy_conversation, app, src, dst, at)
 
     register_side_session_routes(
         app, copy_context=copy_session_context, delete_session=delete_session
