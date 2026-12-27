@@ -8,7 +8,7 @@ from collections.abc import Mapping
 from datetime import datetime, timezone
 from typing import Any, Literal, get_args
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, StrictInt, model_validator
 
 TaskKind = Literal[
     "Shell", "Download", "Indexing", "Code", "MCP", "Session", "Subagent", "Question"
@@ -519,6 +519,8 @@ class AssignmentDetails(TaskRecord):
     execution_deadline: str | None = None
     inference_concurrency: int | None = Field(default=None, ge=1)
     cancellation_members: tuple[str, ...] | None = None
+    #: Same-handle follow-ups must not inherit an earlier subtree Stop.
+    cancellation_turns: dict[str, StrictInt | None] | None = None
     #: Who asked to cancel: ``person`` (an owner's control), ``agent`` (a model's
     #: ``cancel_tasks``) or ``parent`` (an ancestor's cancellation reaching this one).
     cancellation_by: Literal["person", "agent", "parent"] | None = None

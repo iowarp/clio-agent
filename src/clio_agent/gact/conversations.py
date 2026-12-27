@@ -614,6 +614,8 @@ class Conversations:
             parent = self.history.task_snapshot(task.owner.parent_handle)
             if parent is None:
                 raise ValueError("Assignment ancestry is unavailable")
+            if task.kind == "Subagent":
+                parent = conversation_follow_up.live_parent(self.history, parent)
             task = parent
 
     def set_inference_capacity(self, capacity: int) -> None:

@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from concurrent.futures import Future
 
     from clio_agent.gact.conversations import Conversations
+    from clio_agent.gact.task_history import TaskHistory
 
 
 class FollowUpError(ValueError):
@@ -43,6 +44,36 @@ class FollowUpError(ValueError):
         self.message = message
         self.handle = handle
         self.status = status
+
+
+def live_parent(history: TaskHistory, parent: TaskSnapshot) -> TaskSnapshot:
+    """Follow a linked restart for a carried child, never an unrelated session input."""
+    if parent.terminal_at is None:
+        return parent
+    latest = history.latest_assignment(parent.owner.session_id)
+    if (
+        latest is None
+        or latest.handle == parent.handle
+        or latest.terminal_at is not None
+        or not latest.invocation_id.startswith(("restart:", "restart-child:"))
+    ):
+        return parent
+    seen: set[str] = set()
+    current: TaskSnapshot | None = latest
+    while current is not None and current.handle not in seen:
+        if (
+            current.owner.session_id != parent.owner.session_id
+            or current.owner.human_id != parent.owner.human_id
+        ):
+            break
+        if current.handle == parent.handle:
+            return latest
+        seen.add(current.handle)
+        if current.details is None:
+            break
+        details = AssignmentDetails.model_validate(history.read_content(current.details))
+        current = history.task_snapshot(details.predecessor) if details.predecessor else None
+    raise ValueError("Assignment restart lineage is unavailable")
 
 
 def _merge_evidence(
@@ -107,7 +138,7 @@ async def follow_up(
     """Send a follow-up turn to an existing Subagent handle in its same conversation and model.
 
     Never creates a new child or successor assignment. Raises :class:`FollowUpError` (or
-    :class:`AdmissionClosed` when the caller's own lineage is stopping/out of time) whenever
+    :class:`AdmissionClosed` when the caller's or child's lineage is stopping/out of time) whenever
     the target handle cannot accept another turn.
     """
     receipt = await self.submit_follow_up(
@@ -320,6 +351,9 @@ async def submit_follow_up(
                     status=task.status,
                 )
 
+            # A caller can be a grandparent. Check the target's intervening
+            # assignments too, but do not refuse replay of already accepted mail.
+            self.require_admission(task)
             if new_pins:
                 try:
                     validate_assignment_evidence(self.history, caller, new_pins, app=self.app)
