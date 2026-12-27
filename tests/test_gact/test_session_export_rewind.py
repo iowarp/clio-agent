@@ -793,35 +793,42 @@ def test_clear_separates_unfinished_history_from_active_export(
             "/v1/sessions", json={"title": "Clear history", "workspace_id": wid}
         ).json()["id"]
         before = utcnow_iso()
-        output = workspace / "unfinished.txt"
-        raw = REMOVED_MARKER.encode()
-        output.write_bytes(raw)
         registry = get_registry(app)
-        version = registry.mint(
-            workspace_id=wid,
-            name=output.name,
-            event_id="ev_unfinished",
-            kind=ArtifactKind.OTHER,
-            custody=Custody.WORKSPACE_REFERENCED,
-            mechanism=Mechanism.HARNESS,
-            evidence=IdentityEvidence(
-                evidence_class=EvidenceClass.HASHED_AT_USE,
-                sha256=hashlib.sha256(raw).hexdigest(),
-                size_bytes=len(raw),
-            ),
-            producer={"session_id": sid, "turn_id": "unfinished"},
-            path=str(output),
-            created_at=before,
-            annotation="pack output",
-            session_id=sid,
-        ).version
-        patch_session_index(app, sid, registry, wid)
+
+        def mint(turn_id: str, created_at: str) -> str:
+            output = workspace / f"{turn_id}.txt"
+            raw = turn_id.encode()
+            output.write_bytes(raw)
+            return registry.mint(
+                workspace_id=wid,
+                name=output.name,
+                event_id=f"ev_{turn_id}",
+                kind=ArtifactKind.OTHER,
+                custody=Custody.WORKSPACE_REFERENCED,
+                mechanism=Mechanism.HARNESS,
+                evidence=IdentityEvidence(
+                    evidence_class=EvidenceClass.HASHED_AT_USE,
+                    sha256=hashlib.sha256(raw).hexdigest(),
+                    size_bytes=len(raw),
+                ),
+                producer={"session_id": sid, "turn_id": turn_id, "designation": "pack-declared"},
+                path=str(output),
+                created_at=created_at,
+                annotation="pack output",
+                session_id=sid,
+            ).version.artifact_id
+
+        expired = mint("expired", before)
         app.state.messages[sid] = [
             _msg(sid, "pending", "user", REMOVED_MARKER, turn_id="pending", created_at=before)
         ]
         assert client.post(f"/v1/sessions/{sid}/commands/clear", json={}).status_code == 200
         receipt = build_transcript(app, sid)["messages"][-1]
         assert receipt["metadata"]["command"] == "/clear"
+        after = utcnow_iso()
+        late = mint("unfinished", after)
+        fresh = mint("fresh", after)
+        patch_session_index(app, sid, registry, wid)
         audit = [
             {
                 "event_type": "session.mail.accepted",
@@ -841,6 +848,11 @@ def test_clear_separates_unfinished_history_from_active_export(
                 "payload": {"record": {"kind": "task_result", "id": "late", "handle": "old_task"}},
             },
             {"event_type": "session.mail.accepted", "payload": {"record": {"id": "new"}}},
+            {
+                "event_type": "artifact.created",
+                "turn_id": "unfinished",
+                "subject": {"artifact_id": late},
+            },
         ]
         path = _write_trace(
             app,
@@ -861,14 +873,19 @@ def test_clear_separates_unfinished_history_from_active_export(
         assert not transcript["tool_records"]
         assert "old_call" in scopes[sid].discarded_call_ids
         assert REMOVED_MARKER not in json.dumps(transcript)
-        assert version.artifact_id not in json.dumps(transcript)
+        assert expired not in json.dumps(transcript)
+        assert late not in json.dumps(transcript)
+        assert fresh in json.dumps(transcript["session"]["metadata"]["artifacts"])
         archive, _ = build_archive_with_summary(app, transcript, "effects")
         try:
             with zipfile.ZipFile(archive) as exported:
-                assert version.artifact_id not in exported.read("manifest.json").decode()
+                manifest = json.loads(exported.read("manifest.json"))
+                assert [item["artifact_id"] for item in manifest["artifacts"]] == [fresh]
         finally:
             archive.unlink(missing_ok=True)
-        assert registry.get_by_artifact_id(version.artifact_id) is not None
+        assert registry.get_by_artifact_id(expired) is not None
+        assert registry.get_by_artifact_id(late) is not None
+        assert late in path.read_text(encoding="utf-8")
         assert REMOVED_MARKER in path.read_text(encoding="utf-8")
         assert "last_rollback" not in app.state.sessions.get(sid).metadata
 

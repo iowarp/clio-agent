@@ -874,21 +874,23 @@ def export_artifact_registry(app: Any) -> Any:
 
 
 def _cleared_artifacts(
-    app: Any, sid: str, session: Any, cutoff: float | None
+    app: Any, sid: str, session: Any, cutoff: float | None, cleared_turns: set[str]
 ) -> tuple[set[str], frozenset[str]]:
     """Recover producers even if the trace expired. Pack outputs can lack a call ID."""
     wid = _msg_field(session, "workspace_id")
     calls: set[str] = set()
     versions: set[str] = set()
-    if cutoff is not None and wid and (registry := export_artifact_registry(app)) is not None:
+    if wid and (registry := export_artifact_registry(app)) is not None:
         for artifact in registry.list_for_workspace(wid):
             for version in artifact.versions:
                 producer = version.producer or {}
                 if producer.get("session_id") != sid:
                     continue
-                created = _parse_iso_ts(version.created_at)
-                if created is None or created >= cutoff:
-                    continue
+                # Older Stop paths could finish minting after the clear receipt.
+                if str(producer.get("turn_id") or "") not in cleared_turns:
+                    created = _parse_iso_ts(version.created_at)
+                    if cutoff is None or created is None or created >= cutoff:
+                        continue
                 if producer.get("call_id"):
                     calls.add(str(producer["call_id"]))
                 elif producer.get("turn_id"):
@@ -947,10 +949,9 @@ def resolve_active_branch(
     )
     cleared = cutoff is not None or receipt_index >= 0
     cleared_indices: set[int] = set()
+    cleared_turns: set[str] = set()
     cleared_artifact_ids: frozenset[str] = frozenset()
     if cleared:
-        cleared_calls, cleared_artifact_ids = _cleared_artifacts(app, sid, session, cutoff)
-        explicit_deleted_cids.update(cleared_calls)
         for i, ev in enumerate(raw_events):
             ts = _event_ts(ev)
             before_clear = i < receipt_index or (
@@ -962,7 +963,7 @@ def resolve_active_branch(
             explicit_deleted_mids.update(_event_message_ids(ev))
             explicit_deleted_cids.update(_event_call_ids(ev))
             if ev.get("turn_id"):
-                explicit_deleted_tids.add(str(ev["turn_id"]))
+                cleared_turns.add(str(ev["turn_id"]))
             if ev.get("event_type") in _MAIL_EVENTS:
                 payload = ev.get("payload")
                 record = payload.get("record") if isinstance(payload, Mapping) else None
@@ -972,6 +973,7 @@ def resolve_active_branch(
                     and record.get("delivery") != "queued"
                 ):
                     explicit_deleted_mids.add(str(record["id"]))
+        explicit_deleted_tids.update(cleared_turns)
     explicit_deleted_mids -= retained_mids
     explicit_deleted_cids -= retained_call_ids
     if excluded:
@@ -988,7 +990,7 @@ def resolve_active_branch(
     turn_terminal: set[str] = set()
     all_event_turns: set[str] = set()
 
-    for ev in raw_events:
+    for i, ev in enumerate(raw_events):
         etype = str(ev.get("event_type") or "")
         if etype == ROLLBACK_EVENT_TYPE:
             continue
@@ -1016,6 +1018,10 @@ def resolve_active_branch(
         qids = _event_question_ids(ev)
         if qids:
             turn_question_ids.setdefault(tid, set()).update(qids)
+        # Late evidence belongs to the old turn, but must not stretch its time
+        # window over unrelated, unturned mail accepted after the clear.
+        if tid in cleared_turns and i not in cleared_indices:
+            continue
         ts = _event_ts(ev)
         if ts is not None:
             bounds = turn_ts_bounds.get(tid)
@@ -1074,6 +1080,11 @@ def resolve_active_branch(
             active_turns.add(tid)
 
     # Expand retained/discarded ID sets from classified turns.
+    if cleared:
+        cleared_calls, cleared_artifact_ids = _cleared_artifacts(
+            app, sid, session, cutoff, cleared_turns & discarded_turns
+        )
+        explicit_deleted_cids.update(cleared_calls - retained_call_ids)
     discarded_mids = set(explicit_deleted_mids)
     discarded_cids = set(explicit_deleted_cids)
     active_cids = set(retained_call_ids)

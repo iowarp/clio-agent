@@ -30,7 +30,7 @@ from clio_agent.gact.messaging import (
     _image_part_summaries,
     _user_message_parts,
 )
-from clio_agent.gact.off_loop import emit_semantic_event_async
+from clio_agent.gact.off_loop import emit_semantic_event_async, join_off_loop
 from clio_agent.gact.permission_delivery import publish_permission_event
 from clio_agent.gact.runtime import bringup_timing
 from clio_agent.gact.runtime.globals import (
@@ -165,7 +165,8 @@ async def _apply_turn_prediction(
                 "visibility": "hidden",
             },
         )
-        await asyncio.to_thread(_mint_pack_declared_artifacts, state, top_level_workflow_state)
+        # Stop must not release the session while a pack can still publish a version.
+        await join_off_loop(_mint_pack_declared_artifacts, state, top_level_workflow_state)
     raw_handoffs = getattr(state.pred, "expert_handoffs", None) or []
     if not state.expert_handoffs:
         state.expert_handoffs = _coerce_expert_handoff_rows(raw_handoffs)
