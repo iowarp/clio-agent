@@ -90,8 +90,9 @@ cannot confirm, which is a typed outcome, never `active`). The assignment's
 the stop covered. A retry or recovery uses the same turns, including in nested
 cascades. A follow-up on a reused handle is not a target of the earlier Stop.
 If an older record cannot identify the turn, settlement stays unconfirmed.
-New follow-ups check the child's ancestry as well as the caller's; a linked
-restart can carry a finished child forward. The intervention
+New follow-ups check the child's ancestry as well as the caller's. Consecutive
+linked restarts can carry a finished child forward. An intervening ordinary
+input breaks that chain, even if its own assignment is restarted. The intervention
 record carries `action: cancel`, `reason: conversation_stop` and the actor. The
 cancellation notices are retained for the conversation's next deliberate
 input; they do not wake the stopped parent (`Conversations.eligible`), so Stop

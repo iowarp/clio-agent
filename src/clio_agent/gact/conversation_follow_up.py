@@ -51,12 +51,7 @@ def live_parent(history: TaskHistory, parent: TaskSnapshot) -> TaskSnapshot:
     if parent.terminal_at is None:
         return parent
     latest = history.latest_assignment(parent.owner.session_id)
-    if (
-        latest is None
-        or latest.handle == parent.handle
-        or latest.terminal_at is not None
-        or not latest.invocation_id.startswith(("restart:", "restart-child:"))
-    ):
+    if latest is None or latest.handle == parent.handle or latest.terminal_at is not None:
         return parent
     seen: set[str] = set()
     current: TaskSnapshot | None = latest
@@ -68,6 +63,9 @@ def live_parent(history: TaskHistory, parent: TaskSnapshot) -> TaskSnapshot:
             break
         if current.handle == parent.handle:
             return latest
+        # Ordinary input also links to a predecessor, but does not resume its children.
+        if not current.invocation_id.startswith(("restart:", "restart-child:")):
+            return parent
         seen.add(current.handle)
         if current.details is None:
             break
