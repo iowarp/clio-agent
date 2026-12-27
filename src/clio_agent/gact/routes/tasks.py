@@ -315,10 +315,19 @@ def register_task_routes(app: FastAPI) -> None:
         """The flow run checkpointed under this task: the live plan, calls, events, outcome."""
         from clio_agent.flows.run_view import flow_run, restarted_as
         from clio_agent.gact.fleet.run_usage import call_models, run_spend
+        from clio_agent.gact.session_export_active import TaskRollbackFilter
 
         def read() -> tuple[str, dict[str, Any] | None]:
-            task = TaskAccess(app.state.task_history, caller(sid)).require(handle, "read")
-            run = flow_run(app.state.task_history, task.handle, reconcile_children=True)
+            history = app.state.task_history
+            access = TaskAccess(history, caller(sid))
+            task = access.require(handle, "read")
+            run = flow_run(
+                history,
+                task.handle,
+                reconcile_children=True,
+                access=access,
+                rollback=TaskRollbackFilter(app, history),
+            )
             if run is not None:
                 successor = restarted_as(app.state.task_history, task.handle)
                 if successor:

@@ -3014,6 +3014,14 @@ class TaskRollbackFilter:
             self._follow_ups[key] = follow_ups(self._history, task, sid)
         return self._follow_ups[key]
 
+    def discarded_input_ids(self, sid: str) -> frozenset[str]:
+        """Include explicit rewind tombstones even if the turn's events have expired."""
+        summary = self._summary(sid)
+        if summary is None or self._sessions is None:
+            return frozenset()
+        _, messages, turns, assistants, _ = _collect_rollback_records(self._sessions.get(sid), ())
+        return summary.discarded_invocations.union(messages, turns, assistants)
+
     def discarded_follow_ups(self, task: Any, sid: str) -> set[int]:
         """Return only the child turns discarded by this specific parent."""
         if not sid or getattr(task, "turn", 1) <= 1 or task.kind != "Subagent":

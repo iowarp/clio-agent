@@ -176,6 +176,8 @@ Three rules follow. Predictor calls inside `forward()` may run again after a cra
 
 **The journal is also the trace.** Task history already holds every call as a task with its parent, invocation and result, so the Work and Runs views can draw a flow's executed graph and provenance reads the same records. No declared graph is needed to visualize a run.
 
+In `GET /v1/sessions/{sid}/tasks/{handle}/flow`, a child call's `turns[]` may include `run_id`, the child transcript's v3 `message.run_id` (not the flow execution ID). Workflow steps and execution members use the same projection. Match within that child session by exact ID only. A veto, rewind, shared input or missing confirmation can leave gaps; never pair turns and messages by position.
+
 **Examples.** A sequence that replaces today's declared workflow:
 
 ```python
