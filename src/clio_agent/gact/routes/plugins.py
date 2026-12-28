@@ -64,11 +64,11 @@ def _error(status: int, code: str, message: str, **details: Any) -> HTTPExceptio
 def _translate(exc: Exception) -> HTTPException:
     if isinstance(exc, StoreError):
         if exc.code in {"user_agent_exists", "user_agent_cycle", "marketplace_protected"}:
-            return _error(409, exc.code, str(exc))
+            return _error(409, exc.code, str(exc), **exc.details)
         status = (
             404 if exc.code.endswith("not_installed") or exc.code.endswith("not_found") else 422
         )
-        return _error(status, exc.code, str(exc))
+        return _error(status, exc.code, str(exc), **exc.details)
     if isinstance(exc, AgentNotFound):
         return _error(404, exc.reason, str(exc), ref=exc.ref)
     if isinstance(exc, ResolutionError):

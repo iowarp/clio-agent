@@ -285,11 +285,13 @@ def _native_index(root: Path, name_hint: str) -> MarketplaceContents:
     index: dict[str, Any] = {}
     if (root / NATIVE_INDEX).is_file():
         index = json.loads((root / NATIVE_INDEX).read_text(encoding="utf-8"))
+    meta = index.get("metadata")
+    meta_min = meta.get("min_clio_version") if isinstance(meta, dict) else None
     contents = MarketplaceContents(
         name=str(name_hint or index.get("name") or root.name),
         format="agent-plugins",
         description=str(index.get("description") or ""),
-        min_clio_version=str(index.get("min_clio_version") or "").strip(),
+        min_clio_version=str(index.get("min_clio_version") or meta_min or "").strip(),
     )
     # A package kept in another repository is listed in the index, pinned by commit,
     # in the same shape a Claude Code marketplace uses ({"source": "git-subdir", ...}).

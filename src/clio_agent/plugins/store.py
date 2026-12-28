@@ -92,9 +92,16 @@ READER_VERSION = 3
 class StoreError(RuntimeError):
     """An install, trust, update or user-agent operation was refused."""
 
-    def __init__(self, code: str, message: str) -> None:
+    def __init__(
+        self,
+        code: str,
+        message: str,
+        *,
+        details: dict[str, Any] | None = None,
+    ) -> None:
         super().__init__(message)
         self.code = code
+        self.details = dict(details) if details else {}
 
 
 def _now() -> str:
@@ -339,6 +346,19 @@ class PluginStore:
         if not default:
             # Checked again under the lock; this only spares a refused install its fetches.
             self._check_name_free(self.read_state(), market, fetched.url, parent)
+        if not default and not commit and probe.min_clio_version:
+            running = marketplace_updates.current_clio_version()
+            if not marketplace_updates.clio_version_compatible(probe.min_clio_version, running):
+                raise StoreError(
+                    "clio_version_too_old",
+                    f"marketplace {market!r} requires CLIO {probe.min_clio_version} "
+                    f"(running {running})",
+                    details={
+                        "marketplace": market,
+                        "required_clio_version": probe.min_clio_version,
+                        "clio_version": running,
+                    },
+                )
         prefetch = _Prefetch(probe.git_plugins, self.root / "sources")
         try:
             return self._install_snapshot(
