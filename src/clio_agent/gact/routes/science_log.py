@@ -128,12 +128,14 @@ def _waiting_questions(app: Any, branch_ids: list[str]) -> list[dict[str, Any]]:
     """The questions from this study's conversations that wait on the person."""
 
     from clio_agent.arc.task_types import QuestionDefinition  # noqa: PLC0415
+    from clio_agent.gact.session_export_active import TaskRollbackFilter  # noqa: PLC0415
 
     history = getattr(app.state, "task_history", None)
     if history is None or not branch_ids:
         return []
     human = getattr(app.state, "human_principal", "")
     branch_set = set(branch_ids)
+    rollback_filter = TaskRollbackFilter(app, history)
     index = getattr(history, "index", None)
     roots = list(
         dict.fromkeys(
@@ -158,6 +160,7 @@ def _waiting_questions(app: Any, branch_ids: list[str]) -> list[dict[str, Any]]:
                 or task.owner.session_id not in branch_set
                 or task.raw_status != "pending"
                 or task.details is None
+                or rollback_filter.is_discarded(task)
             ):
                 continue
             seen.add(handle)

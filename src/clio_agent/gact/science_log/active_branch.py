@@ -170,6 +170,53 @@ def session_discarded_science_state(
     return frozenset(discarded), frozenset(retained), clear_cutoff
 
 
+def is_discarded_science_branch(
+    app: Any,
+    session_id: str,
+    *,
+    rollback_filter: Any | None = None,
+) -> bool:
+    """Return True when ``session_id`` belongs to a branch discarded by an ancestor rewind."""
+    if not session_id:
+        return False
+    rb_filter = rollback_filter
+    if rb_filter is None:
+        from clio_agent.gact.session_export_active import TaskRollbackFilter  # noqa: PLC0415
+
+        state = getattr(app, "state", None)
+        history = getattr(state, "task_history", None)
+        rb_filter = TaskRollbackFilter(app, history)
+    return bool(rb_filter.is_session_excluded(session_id))
+
+
+def active_science_branches(
+    app: Any,
+    session_ids: Sequence[str],
+    *,
+    rollback_filter: Any | None = None,
+) -> tuple[list[str], frozenset[str]]:
+    """Split ``session_ids`` into active branches and ancestor-discarded branches."""
+    if not session_ids:
+        return [], frozenset()
+    rb_filter = rollback_filter
+    if rb_filter is None:
+        from clio_agent.gact.session_export_active import TaskRollbackFilter  # noqa: PLC0415
+
+        state = getattr(app, "state", None)
+        history = getattr(state, "task_history", None)
+        rb_filter = TaskRollbackFilter(app, history)
+    active: list[str] = []
+    excluded: set[str] = set()
+    for sid in session_ids:
+        if not sid:
+            continue
+        if rb_filter.is_session_excluded(sid):
+            excluded.add(sid)
+        else:
+            active.append(sid)
+    return active, frozenset(excluded)
+
+
 def _in_windows(ts: float, windows: Sequence[tuple[float, float]]) -> bool:
     return any(start <= ts <= end for start, end in windows)
 
@@ -352,7 +399,7 @@ def active_science_log_view(
     if study is None:
         return {"session_id": sid, "in_study": False}, []
 
-    study_branches = log.study_sessions(study)
+    study_branches = log.study_sessions(study, include_discarded=True)
     needs_scope_filter = bool(excluded_sessions & set(study_branches)) or any(
         b in scopes and scopes[b].has_discarded_history for b in (*study_branches, sid)
     )
@@ -376,7 +423,7 @@ def active_science_log_view(
             clear_by_branch[branch] = clear_ts
     raw_entries.sort(key=lambda e: (str(e.get("created_at")), str(e.get("id"))))
 
-    kept, dropped_ids = filter_active_science_entries(
+    kept, _ = filter_active_science_entries(
         raw_entries,
         discarded_calls_by_branch=discarded_by_branch,
         retained_calls_by_branch=retained_by_branch,
@@ -415,12 +462,6 @@ def active_science_log_view(
     ]
 
     report = report_status(app, sid, study, kept)
-    if dropped_ids and str(report.get("last_entry_id") or "") in dropped_ids:
-        report = {
-            **report,
-            "last_entry_id": None,
-            **({"out_of_date": True} if report.get("exists") else {}),
-        }
 
     return (
         {
