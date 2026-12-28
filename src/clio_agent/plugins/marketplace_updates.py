@@ -652,14 +652,17 @@ def resolve_compatible_commit(
     max_lookback: int = MAX_COMPAT_LOOKBACK,
     floor_commit: str = "",
 ) -> UpdateCandidate:
-    """Determine whether ``remote_commit`` (or a recent ancestor) is compatible with CLIO.
+    """Determine whether ``remote_commit`` is compatible with CLIO.
 
-    Walks back at most ``max_lookback`` first-parent commits when the branch tip
-    declares a ``min_clio_version`` newer than ``running_version``. When
-    ``floor_commit`` is given, candidates that do not descend from ``floor_commit``
-    are refused (fail-closed if ancestry cannot be verified).
+    One ``min_clio_version`` governs the whole marketplace release: when the
+    branch tip declares a ``min_clio_version`` newer than ``running_version``,
+    CLIO keeps the installed working marketplace instead of walking back to an
+    intermediate commit. When ``floor_commit`` is given, candidates that do not
+    descend from ``floor_commit`` are refused (fail-closed if ancestry cannot be
+    verified).
     """
 
+    del max_lookback  # Retained for caller compatibility; tip-only policy never walks back.
     running = running_version if running_version is not None else current_clio_version()
     if remote_commit == installed_commit:
         return UpdateCandidate(
@@ -730,49 +733,6 @@ def resolve_compatible_commit(
             lookback_checked=1,
         )
 
-    # Tip requires a newer CLIO: look back up to max_lookback first-parent commits.
-    checked = 1
-    try:
-        with _locked_check_repo(cache, url, ref) as repo:
-            _ensure_check_repo(repo, url, ref, depth=max_lookback)
-            rev_out = _git(
-                ["rev-list", "--first-parent", "-n", str(max_lookback), "FETCH_HEAD"],
-                cwd=repo,
-                timeout=15,
-            )
-            commits = [line.strip() for line in rev_out.splitlines() if line.strip()]
-            for sha in commits[1:]:
-                if sha == installed_commit:
-                    break
-                if floor_commit and sha != floor_commit:
-                    anc = _git_is_ancestor(repo, floor_commit, sha)
-                    if anc is None:
-                        _ensure_ancestry_repo(repo, url, ref, descendant=sha)
-                        anc = _git_is_ancestor(repo, floor_commit, sha)
-                    if anc is not True:
-                        break
-                checked += 1
-                min_ver = _git_show_min_clio_version(repo, sha)
-                if clio_version_compatible(min_ver, running):
-                    return UpdateCandidate(
-                        status="update_available",
-                        candidate_commit=sha,
-                        remote_commit=remote_commit,
-                        min_clio_version=min_ver,
-                        required_clio_version=tip_min,
-                        reason="tip_requires_newer_clio",
-                        lookback_checked=checked,
-                    )
-                if floor_commit and sha == floor_commit:
-                    break
-    except (SourceError, GitMissingError) as exc:
-        logger.info(
-            "marketplace compatibility lookback unavailable url=%s ref=%s error=%s",
-            url,
-            ref,
-            exc,
-        )
-
     return UpdateCandidate(
         status="incompatible",
         candidate_commit="",
@@ -780,7 +740,7 @@ def resolve_compatible_commit(
         min_clio_version="",
         required_clio_version=tip_min,
         reason="clio_version_too_old",
-        lookback_checked=checked,
+        lookback_checked=1,
     )
 
 
