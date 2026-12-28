@@ -2,15 +2,18 @@
 
     python coding_peer.py ~/src/app "Fix the failing duration parser" --check "pytest -q"
     python coding_peer.py ~/src/app "Fix the failing duration parser" --land
-    python coding_peer.py ~/src/app "The duration parser fails on '90'. Fix it." --delegate
+    python coding_peer.py ~/src/app "The duration parser fails on '90'. Fix it." --delegate \
+        --model claude_code/claude-sonnet-5-5 --coder-model ollama/qwen3
 
 The first two run the coder by itself; ``--land`` puts its committed work on the branch it
 started from. ``--delegate`` gives the same request to a general agent that may hand it to
 the coder. The run is unattended, so use a repository you trust.
 
-The coder calls its model over HTTP with CLIO's sign-in for that provider. Give one it can
-use with ``--model`` (``openai/...``, ``openrouter/...``, ``lm_studio/...``, ``ollama/...``):
-it cannot use Claude Code, Codex, or a key sent in a header of its own.
+The coder calls its model over HTTP with CLIO's sign-in for that provider, so it needs one
+it can use (``openai/...``, ``openrouter/...``, ``lm_studio/...``, ``ollama/...``): not Claude
+Code, Codex, or a key sent in a header of its own. ``--model`` is the model of the run. When
+a general agent delegates, the coder uses the agent's model unless ``--coder-model`` names
+another.
 """
 
 from __future__ import annotations
@@ -74,8 +77,8 @@ def alone(args: argparse.Namespace) -> int:
 def delegated(args: argparse.Namespace) -> int:
     """Give the request to a general agent, which decides whether the coder does it."""
 
-    settings = {"subagent_models": {ClioCoder: args.model}} if args.model else {}
-    result = Maintainer.run(args.task, workspace=args.repository, **settings)
+    settings = {"subagent_models": {ClioCoder: args.coder_model}} if args.coder_model else {}
+    result = Maintainer.run(args.task, workspace=args.repository, model=args.model, **settings)
     print(result.text)
     for task in result.tasks:
         print(f"  {task.kind}: {task.label} ({task.status})")
@@ -92,6 +95,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--land", action="store_true", help="land the coder's branch")
     parser.add_argument("--delegate", action="store_true", help="ask a general agent instead")
     parser.add_argument("--model", type=Provider.parse, metavar="PROVIDER/MODEL")
+    parser.add_argument("--coder-model", type=Provider.parse, metavar="PROVIDER/MODEL")
     args = parser.parse_args(argv)
     return delegated(args) if args.delegate else alone(args)
 

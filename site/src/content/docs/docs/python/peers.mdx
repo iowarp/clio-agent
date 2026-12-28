@@ -69,8 +69,8 @@ class Maintainer(Standard):
 def delegated(args: argparse.Namespace) -> int:
     """Give the request to a general agent, which decides whether the coder does it."""
 
-    settings = {"subagent_models": {ClioCoder: args.model}} if args.model else {}
-    result = Maintainer.run(args.task, workspace=args.repository, **settings)
+    settings = {"subagent_models": {ClioCoder: args.coder_model}} if args.coder_model else {}
+    result = Maintainer.run(args.task, workspace=args.repository, model=args.model, **settings)
     print(result.text)
     for task in result.tasks:
         print(f"  {task.kind}: {task.label} ({task.status})")

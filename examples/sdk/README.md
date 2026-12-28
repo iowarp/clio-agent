@@ -34,7 +34,7 @@ Run each from the root of a checkout, as [below](#run-them). The commands here l
 | [`chain.py`](chain.py) | a chain: survey, draft and edit agents write release notes from git history | `python examples/sdk/chain.py` | git | $0.42 |
 | [`graph.py`](graph.py) | a graph: routes a request to a bug, feature or question branch, reviews in parallel, revises until approved | `python examples/sdk/graph.py` | git | $0.13 for a question, $0.23 for a bug |
 
-- **The model.** `coding_peer.py` uses the server's model unless given `--model`.
+- **The model.** `coding_peer.py` uses the server's model unless given `--model`; with `--delegate`, `--coder-model` is the coder's.
   Choose a provider that CLIO Coder supports directly and sign in through CLIO if required.
   The coding engine uses that sign-in, not CLIO's model proxy.
   `remote_ssh.py` uses Claude Sonnet with a key. The others that run an agent
