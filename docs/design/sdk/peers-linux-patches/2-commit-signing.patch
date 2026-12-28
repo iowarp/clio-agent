@@ -1,0 +1,164 @@
+diff --git a/e2e/test_coder_package.py b/e2e/test_coder_package.py
+index 2b62fc16f..7d515b34e 100644
+--- a/e2e/test_coder_package.py
++++ b/e2e/test_coder_package.py
+@@ -479,6 +479,13 @@ def test_installed_coder_repo_path(coding_server: Clio) -> None:
+         ]
+     )
+     source = clio.workspace
++    # The person signs commits with a signer the fenced engine cannot run.
++    for key, value in {
++        "commit.gpgsign": "true",
++        "gpg.format": "openpgp",
++        "gpg.program": "clio-e2e-missing-signer",
++    }.items():
++        subprocess.run(["git", "config", key, value], cwd=source, check=True)
+     head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=source)
+     with clio.client() as client:
+         created = clio.post(
+@@ -513,6 +520,7 @@ def test_installed_coder_repo_path(coding_server: Clio) -> None:
+         landed = clio.post(f"/v1/sessions/{sid}/external-agent/land", {"strategy": "ff_only"})
+         assert landed["landed"] and landed["base_after"] == resumed["head_commit"], landed
+         assert (source / "receipt.txt").read_text() == receipt + "\n"
++        assert "unsigned" in landed["message"], landed
+ 
+ 
+ # These journeys start fresh servers so an early REST failure cannot hide SDK failures.
+diff --git a/src/clio_coder/README.md b/src/clio_coder/README.md
+index 7d087c6d5..a32e02726 100644
+--- a/src/clio_coder/README.md
++++ b/src/clio_coder/README.md
+@@ -75,6 +75,12 @@ clean branch, POST `{"strategy":"ff_only"}` to
+ `/v1/sessions/{sid}/external-agent/land`. With `auto`, a conflicting merge
+ returns `landed: false` and the conflicting paths without changing the base.
+ 
++The worker commits unsigned, also when your Git signs commits: its fence may
++not reach your key, agent or signing helper. Landing runs outside the fence
++and signs the squash or merge commit when `commit.gpgsign` is on; if the
++signer fails, nothing lands and the reason is `land_signing_failed`. Commits
++landed as they are (`ff_only`, `auto`) stay unsigned, and `messages` says so.
++
+ A completed reply's `external_agent.checkpoint` metadata records which
+ rewind modes are available. `paired` restores files and a fork of native
+ history; `files` keeps the conversation; `summary` starts a new engine session
+diff --git a/src/clio_coder/git_ops.py b/src/clio_coder/git_ops.py
+index eb009838e..c1bb9f520 100644
+--- a/src/clio_coder/git_ops.py
++++ b/src/clio_coder/git_ops.py
+@@ -905,6 +905,45 @@ def worktree_diff(
+     )
+ 
+ 
++def _signs_commits(repo_root: Path) -> bool:
++    """Return whether the person's Git signs commits made in this repository."""
++    rc, out, _err = _run_git(repo_root, ["config", "--type=bool", "--get", "commit.gpgsign"])
++    return rc == 0 and _decode(out) == "true"
++
++
++def _landing_commit(wt_root: Path, tree: str, parents: Sequence[str], text: str) -> str:
++    """Create the squash or merge commit, signed when the person's Git signs commits."""
++    signing = ["-S"] if _signs_commits(wt_root) else []
++    rc, out, err = _run_git(wt_root, ["commit-tree", *signing, tree, *parents, "-m", text])
++    if rc == 0:
++        return _decode(out)
++    detail = _decode(err)
++    if signing:
++        raise CoderError(
++            "Nothing was landed: your Git signs commits (commit.gpgsign) and could not create "
++            f"the signed landing commit. Unlock or repair the signer, then land again. {detail[-500:]}",
++            reason="land_signing_failed",
++            stderr=detail,
++        )
++    raise CoderError("commit-tree failed", reason="land_commit_failed", stderr=detail)
++
++
++def _unsigned_notes(wt_root: Path, revisions: str) -> list[str]:
++    """Say when commits that land as they are lack the signature the person's Git adds."""
++    if not _signs_commits(wt_root):
++        return []
++    out = _git_checked(
++        wt_root, ["log", "--format=%G?", revisions], "git_log_failed", "git log failed"
++    )
++    marks = _decode(out).split()
++    if not (unsigned := marks.count("N")):
++        return []
++    return [
++        f"{unsigned} of {len(marks)} landed commits are unsigned, although your Git signs "
++        "commits. The squash strategy lands one signed commit instead."
++    ]
++
++
+ def _rev(cwd: Path, ref: str) -> str:
+     rc, out, _ = _run_git(cwd, ["rev-parse", "-q", "--verify", f"{ref}^{{commit}}"])
+     return _decode(out) if rc == 0 else ""
+@@ -1001,13 +1040,7 @@ def land_branch(
+ 
+     new_tip = head
+     if parents:
+-        out_c = _git_checked(
+-            wt_root,
+-            ["commit-tree", tree, *parents, "-m", text],
+-            "land_commit_failed",
+-            "commit-tree failed",
+-        )
+-        new_tip = _decode(out_c)
++        new_tip = _landing_commit(wt_root, tree, parents, text)
+ 
+     checkout = next(
+         (r.path for r in _list_worktrees(wt_root) if r.branch == base_branch and not r.bare), None
+@@ -1051,6 +1084,9 @@ def land_branch(
+         outcome=outcome,
+         landed=True,
+         base_after=_rev(wt_root, f"refs/heads/{base_branch}"),
++        messages=[]
++        if outcome == "squashed"
++        else _unsigned_notes(wt_root, f"{base_before}..{head}"),
+         updated_checkout=str(checkout) if checkout else "",
+         thread_head=_rev(wt_root, "HEAD"),
+     )
+diff --git a/src/clio_coder/launcher.py b/src/clio_coder/launcher.py
+index 2b3b86fad..0c945030a 100644
+--- a/src/clio_coder/launcher.py
++++ b/src/clio_coder/launcher.py
+@@ -441,7 +441,13 @@ class CoderLauncher:
+         )
+         # Only ACP may supply servers; never trust a worker-written machine profile.
+         (_fx_home / "mcp.json").unlink(missing_ok=True)
+-        env = {**_runtime_env(), **(extra_env or {}), **fx_env, **objects}
++        env = {
++            **_runtime_env(),
++            **(extra_env or {}),
++            **fx_env,
++            **objects,
++            **object_store.UNSIGNED_COMMITS,
++        }
+         return self._coder_plan(
+             {
+                 "cwd": cwd,
+@@ -548,6 +554,7 @@ class CoderLauncher:
+             raw_env.update(
+                 {key: windows_to_wsl_path(value, probe.distro) for key, value in objects.items()}
+             )
++            raw_env.update(object_store.UNSIGNED_COMMITS)
+             raw_env["CLIO_CODER_WORKSPACE"] = json.dumps(
+                 {
+                     "repo_root": windows_to_wsl_path(workspace["repo_root"], probe.distro),
+diff --git a/src/clio_coder/object_store.py b/src/clio_coder/object_store.py
+index ed02f41a1..a6f449a68 100644
+--- a/src/clio_coder/object_store.py
++++ b/src/clio_coder/object_store.py
+@@ -10,6 +10,14 @@ from tempfile import TemporaryFile
+ from clio_coder import git_ops
+ from clio_coder.types import CoderError
+ 
++#: The engine commits unsigned. Its fence may not reach the person's signing key, agent or
++#: helper, and then every commit would fail; :func:`git_ops.land_branch` signs outside it.
++UNSIGNED_COMMITS = {
++    "GIT_CONFIG_COUNT": "1",
++    "GIT_CONFIG_KEY_0": "commit.gpgsign",
++    "GIT_CONFIG_VALUE_0": "false",
++}
++
+ 
+ def object_environment(worktree: Path, repo: Path, *, branch: str) -> dict[str, str]:
+     """Check the linked worktree in both directions before granting its admin directory."""

@@ -1,0 +1,32 @@
+diff --git a/src/clio_coder/checkpoints.py b/src/clio_coder/checkpoints.py
+index f54fd2c35..7e6212d11 100644
+--- a/src/clio_coder/checkpoints.py
++++ b/src/clio_coder/checkpoints.py
+@@ -122,9 +122,14 @@ def _capture(root: Path, ref: str) -> None:
+ def _move_snapshot(
+     git: partial[str], source: str, destination: str, *, head: tuple[str, str] | None = None
+ ) -> None:
+-    """Claim or retire a snapshot in the same transaction as any final HEAD update."""
+-    tip = git("rev-parse", "--verify", source)
+-    commands = f"create {destination} {tip}\ndelete {source} {tip}\n"
++    """Claim or retire a snapshot in the same transaction as any final HEAD update.
++
++    The used ref is pointed at an empty blob, not deleted: Git locks the repository's shared
++    ``packed-refs`` for any deletion, and the fence keeps that directory read-only.
++    """
++    tip = git("rev-parse", "--verify", f"{source}^{{commit}}")
++    used = git("hash-object", "-w", "--stdin", data=b"")
++    commands = f"create {destination} {tip}\nupdate {source} {used} {tip}\n"
+     if head is not None:
+         commands += f"update HEAD {head[0]} {head[1]}\n"
+     git("update-ref", "--stdin", data=commands.encode())
+@@ -255,7 +260,8 @@ class Checkpoints:
+         # An ACP reply can be lost even for a pre-write refusal. On recovery, retire
+         # that unused snapshot without overwriting newer edits, including on retry.
+         prepared, retired = target + "-prepared", target + "-retired"
+-        refs = git("for-each-ref", "--format=%(refname)", prepared, retired).splitlines()
++        listed = git("for-each-ref", "--format=%(objecttype) %(refname)", prepared, retired)
++        refs = [r.removeprefix("commit ") for r in listed.splitlines() if r.startswith("commit ")]
+         if prepared in refs:
+             _move_snapshot(git, prepared, retired)
+             return before

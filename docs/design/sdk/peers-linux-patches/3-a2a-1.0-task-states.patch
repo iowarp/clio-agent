@@ -1,0 +1,174 @@
+diff --git a/e2e/test_external_agent.py b/e2e/test_external_agent.py
+index bc42ac73a..695886d25 100644
+--- a/e2e/test_external_agent.py
++++ b/e2e/test_external_agent.py
+@@ -31,6 +31,13 @@ class Weather:
+         self.tasks: dict[str, str] = {}
+         self.cancelled: list[str] = []
+         self.forecast = f"Rain at station {uuid4().hex}"
++        #: Name task states as protocol 1.0 does (``TASK_STATE_COMPLETED``).
++        self.protocol_1_0 = False
++
++    def status(self, state: str, **more: Any) -> dict[str, Any]:
++        if self.protocol_1_0:
++            state = "TASK_STATE_" + state.replace("-", "_").upper()
++        return {"state": state, **more}
+ 
+     def rpc(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
+         if method == "tasks/get":
+@@ -39,7 +46,7 @@ class Weather:
+                 "kind": "task",
+                 "id": task,
+                 "contextId": self.tasks.pop(task),
+-                "status": {"state": "completed"},
++                "status": self.status("completed"),
+                 "artifacts": [
+                     {"artifactId": "forecast", "parts": [{"kind": "text", "text": self.forecast}]}
+                 ],
+@@ -52,7 +59,7 @@ class Weather:
+                 "kind": "task",
+                 "id": task,
+                 "contextId": context,
+-                "status": {"state": "canceled"},
++                "status": self.status("canceled"),
+             }
+         if method != "message/send":
+             raise ValueError(method)
+@@ -75,7 +82,7 @@ class Weather:
+                 "kind": "task",
+                 "id": task,
+                 "contextId": context,
+-                "status": {"state": "working"},
++                "status": self.status("working"),
+             }
+         task, context = uuid4().hex, uuid4().hex
+         self.tasks[task] = context
+@@ -83,15 +90,15 @@ class Weather:
+             "kind": "task",
+             "id": task,
+             "contextId": context,
+-            "status": {
+-                "state": "input-required",
+-                "message": {
++            "status": self.status(
++                "input-required",
++                message={
+                     "kind": "message",
+                     "role": "agent",
+                     "messageId": uuid4().hex,
+                     "parts": [{"kind": "text", "text": "Which city?"}],
+                 },
+-            },
++            ),
+         }
+ 
+ 
+@@ -382,6 +389,7 @@ def test_weather_sdk(weather_server: Clio, weather: Weather) -> None:
+             assert child_task["task_id"] in result.text
+             assert len(weather.messages) == 2 and len(clio.model.requests()) == before
+         with Forecast(on=target, workspace=clio.workspace, banner=False).session() as chat:
++            weather.protocol_1_0 = True
+             question = chat.stream("Get a forecast", timeout=60).finish()
+             assert question.status == Status.input_required and not question.completed
+             assert question.error is None and "Which city?" in question.text
+diff --git a/src/clio_agent/gact/external_agents/a2a.py b/src/clio_agent/gact/external_agents/a2a.py
+index ec0973d9f..f10b7f4cb 100644
+--- a/src/clio_agent/gact/external_agents/a2a.py
++++ b/src/clio_agent/gact/external_agents/a2a.py
+@@ -62,6 +62,15 @@ def _settings_list(result: Mapping[str, Any]) -> list[Any]:
+     return options
+ 
+ 
++def _task_state(task: Mapping[str, Any]) -> str:
++    """The state of ``task`` as protocol 0.x writes it: ``input-required``.
++
++    Protocol 1.0 names the same states ``TASK_STATE_INPUT_REQUIRED`` and so on.
++    """
++    state = str(as_mapping(task.get("status")).get("state") or "")
++    return state.strip().lower().replace("_", "-").removeprefix("task-state-")
++
++
+ @dataclass
+ class _A2aSession:
+     session_id: str
+@@ -377,7 +386,7 @@ class A2aExternalAgent(ExternalAgent):
+             )
+             self._mark_uncertain(rec)
+             return
+-        self._settle_task(rec, str(as_mapping(result.get("status")).get("state") or ""))
++        self._settle_task(rec, _task_state(result))
+ 
+     def has_live_session(self, session_id: str) -> bool:
+         return session_id in self._sessions
+@@ -515,22 +524,21 @@ class A2aExternalAgent(ExternalAgent):
+ 
+     def _settle_task(self, rec: _A2aSession, state: str) -> tuple[ExternalAgentTurnStatus, str]:
+         """Keep a continuation only for an explicit pause, not for loss of visibility."""
+-        normalized = state.strip().lower().replace("_", "-")
+-        if normalized == "input-required":
++        if state == "input-required":
+             return "waiting", "input_required"
+-        if normalized == "auth-required":
++        if state == "auth-required":
+             return "waiting", "auth_required"
+-        if normalized in ("completed", "done"):
++        if state in ("completed", "done"):
+             rec.active_task_id = ""
+             return "completed", "end_turn"
+-        if normalized in ("canceled", "cancelled"):
++        if state in ("canceled", "cancelled"):
+             rec.active_task_id = ""
+             return "cancelled", "cancelled"
+-        if normalized in ("failed", "rejected"):
++        if state in ("failed", "rejected"):
+             rec.active_task_id = ""
+-            return "failed", normalized
++            return "failed", state
+         self._mark_uncertain(rec)
+-        return "failed", f"incomplete_{normalized or 'empty'}"
++        return "failed", f"incomplete_{state or 'empty'}"
+ 
+     @staticmethod
+     def _mark_uncertain(rec: _A2aSession) -> None:
+@@ -578,7 +586,7 @@ class A2aExternalAgent(ExternalAgent):
+                     )
+                 )
+                 deadline = asyncio.get_running_loop().time() + _STREAM_TIMEOUT_S
+-                while as_mapping(result.get("status")).get("state") in ("submitted", "working"):
++                while _task_state(result) in ("submitted", "working"):
+                     self._retain_task(rec, result)
+                     active_id = rec.active_task_id
+                     if asyncio.get_running_loop().time() >= deadline:
+@@ -622,11 +630,7 @@ class A2aExternalAgent(ExternalAgent):
+             is_direct_message = str(result.get("kind") or "").lower() == "message" or (
+                 str(result.get("role") or "").lower() == "agent" and "status" not in result
+             )
+-            state_str = (
+-                "completed"
+-                if is_direct_message
+-                else str(as_mapping(result.get("status")).get("state") or "")
+-            )
++            state_str = "completed" if is_direct_message else _task_state(result)
+             status, stop_reason = self._settle_task(rec, state_str)
+             reply = self._extract_text(result)
+             if reply and on_event is not None:
+@@ -793,9 +797,7 @@ class A2aExternalAgent(ExternalAgent):
+                         str(result.get("role") or "").lower() == "agent" and "status" not in result
+                     ):
+                         saw_direct_message = True
+-                    status_obj = as_mapping(result.get("status"))
+-                    if status_obj.get("state"):
+-                        final_state = str(status_obj["state"])
++                    final_state = _task_state(result) or final_state
+         except (httpx.HTTPError, ExternalAgentError) as exc:
+             err_dict: dict[str, Any] = (
+                 exc.to_error_dict()
+@@ -870,7 +872,7 @@ class A2aExternalAgent(ExternalAgent):
+             if (
+                 result.get("id") != task_id
+                 or result.get("contextId") != context_id
+-                or as_mapping(result.get("status")).get("state") != "canceled"
++                or _task_state(result) != "canceled"
+             ):
+                 return {"cancelled": False, "reason": "a2a_cancellation_unconfirmed"}
+             if (rec.active_task_id, rec.context_id) == (task_id, context_id):
