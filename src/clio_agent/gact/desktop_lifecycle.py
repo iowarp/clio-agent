@@ -372,12 +372,26 @@ async def finalize_desktop_shutdown(app: "FastAPI", agent: object) -> None:
 
     await asyncio.to_thread(close_session_model_clients, app)
     await asyncio.to_thread(shutdown_child_processes, agent)
-    await asyncio.to_thread(clio_core_native_preflight.join_draining_preflights)
+    drain_error: BaseException | None = None
+    try:
+        await asyncio.to_thread(clio_core_native_preflight.join_draining_preflights)
+    except clio_core_native_preflight.PreflightTerminationError as exc:
+        drain_error = exc
+        logger.error(
+            "managed.shutdown_drain_failed owner=%s reason=%s error=%s",
+            getattr(app.state, "managed_shutdown_owner", None),
+            exc.degradation_reason,
+            exc,
+        )
     loop_guard.unregister_server_loop(app.state.mcp_app_loop)
-    terminate_process_after_cleanup(app)
+    result = terminate_process_after_cleanup(app, exit_code=1 if drain_error is not None else 0)
+    if result == "not_managed" and drain_error is not None:
+        raise drain_error
 
 
-def terminate_process_after_cleanup(app: "FastAPI") -> Literal["not_managed"]:
+def terminate_process_after_cleanup(
+    app: "FastAPI", *, exit_code: int = 0
+) -> Literal["not_managed"]:
     """Exit an owner-stopped server after its explicit cleanup has completed.
 
     ``asyncio.run`` waits for default-executor workers during normal interpreter
@@ -406,14 +420,21 @@ def terminate_process_after_cleanup(app: "FastAPI") -> Literal["not_managed"]:
             logger.warning(
                 "gact_credential_record_remove_failed port=%s error=%r", served_port, exc
             )
-    logger.info("managed.shutdown_complete owner=%s outcome=exit", owner)
+    if exit_code == 0:
+        logger.info("managed.shutdown_complete owner=%s outcome=exit", owner)
+    else:
+        logger.error(
+            "managed.shutdown_complete owner=%s outcome=exit_error exit_code=%s",
+            owner,
+            exit_code,
+        )
     logging.shutdown()
     for stream in (sys.stdout, sys.stderr):
         try:
             stream.flush()
         except (AttributeError, OSError):
             pass
-    os._exit(0)
+    os._exit(exit_code)
 
 
 def reset_for_boot() -> None:

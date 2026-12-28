@@ -89,8 +89,61 @@ class NativePreflightResult:
 Runner = Callable[[list[str], Mapping[str, str], float], tuple[int | None, str]]
 
 
+#: Typed reason recorded when a stalled preflight child cannot be terminated.
+CLIO_CORE_NATIVE_PREFLIGHT_KILL_FAILED = "clio_core_native_preflight_kill_failed"
+
+
+class PreflightTerminationError(RuntimeError):
+    """A stalled native-preflight child could not be terminated during cleanup."""
+
+    degradation_reason = CLIO_CORE_NATIVE_PREFLIGHT_KILL_FAILED
+
+
 _draining_lock = threading.Lock()
 _draining_preflights: set[threading.Event] = set()
+_draining_errors: list[BaseException] = []
+
+
+def _terminate_unfinished_child(
+    proc: subprocess.Popen[str],
+    waiter: threading.Thread,
+    reader: threading.Thread,
+    *,
+    waited_s: float,
+    reason: str,
+) -> None:
+    """Terminate and reap an unfinished preflight child, surfacing real kill failures."""
+
+    if proc.poll() is not None:
+        waiter.join()
+        reader.join()
+        return
+    logger.error(
+        "clio-core native preflight child pid=%d unfinished after %.0fs (wait=%s); killing it",
+        proc.pid,
+        waited_s,
+        reason,
+    )
+    try:
+        proc.kill()
+    except OSError as exc:
+        if proc.poll() is not None:
+            waiter.join()
+            reader.join()
+            return
+        logger.error(
+            "clio-core native preflight child pid=%d termination failed (reason=%s, wait=%s): %s",
+            proc.pid,
+            CLIO_CORE_NATIVE_PREFLIGHT_KILL_FAILED,
+            reason,
+            exc,
+        )
+        raise PreflightTerminationError(
+            f"failed to terminate stalled clio-core native preflight child pid={proc.pid}: {exc}"
+        ) from exc
+    proc.wait()
+    waiter.join()
+    reader.join()
 
 
 def _detach_draining_child(
@@ -119,21 +172,19 @@ def _detach_draining_child(
                 ceiling_s=ceiling_s,
             )
             if not outcome.done:
-                logger.error(
-                    "clio-core native preflight child pid=%d unfinished after %.0fs "
-                    "(wait=%s); killing it",
-                    proc.pid,
-                    outcome.waited_s,
-                    outcome.reason,
+                _terminate_unfinished_child(
+                    proc,
+                    waiter,
+                    reader,
+                    waited_s=outcome.waited_s,
+                    reason=outcome.reason,
                 )
-                if proc.poll() is None:
-                    try:
-                        proc.kill()
-                    except OSError:
-                        pass
-                proc.wait()
-            waiter.join()
-            reader.join()
+            else:
+                waiter.join()
+                reader.join()
+        except BaseException as exc:
+            with _draining_lock:
+                _draining_errors.append(exc)
         finally:
             with _draining_lock:
                 _draining_preflights.discard(done)
@@ -148,23 +199,36 @@ def _detach_draining_child(
         _draining_preflights.add(done)
     try:
         drainer.start()
-    except BaseException:
-        with _draining_lock:
-            _draining_preflights.discard(done)
-        done.set()
-        raise
+    except BaseException as exc:
+        logger.warning(
+            "clio-core native preflight drain thread start failed for pid=%d; draining inline: %r",
+            proc.pid,
+            exc,
+        )
+        _drain()
+        if not isinstance(exc, Exception):
+            raise
 
 
 def join_draining_preflights() -> None:
-    """Wait cleanly for any detached native-preflight children before process exit."""
+    """Wait cleanly for any detached native-preflight children before process exit.
+
+    Raises:
+        PreflightTerminationError: If a stalled preflight child could not be terminated.
+    """
 
     while True:
         with _draining_lock:
             pending = list(_draining_preflights)
         if not pending:
-            return
+            break
         for done in pending:
             done.wait()
+    with _draining_lock:
+        errors = list(_draining_errors)
+        _draining_errors.clear()
+    if errors:
+        raise errors[0]
 
 
 def _run_child(
@@ -254,16 +318,16 @@ def _run_child(
         )
         raise runtime_stop.RuntimeShutdownInProgress("clio-core runtime is shutting down")
     if not outcome.done:
-        logger.error(
-            "clio-core native preflight child pid=%d unfinished after %.0fs (wait=%s); killing it",
-            proc.pid,
-            outcome.waited_s,
-            outcome.reason,
+        _terminate_unfinished_child(
+            proc,
+            waiter,
+            reader,
+            waited_s=outcome.waited_s,
+            reason=outcome.reason,
         )
-        proc.kill()
-        proc.wait()
-    waiter.join()
-    reader.join()
+    else:
+        waiter.join()
+        reader.join()
     return (proc.returncode if outcome.done else None), "".join(chunks)
 
 
