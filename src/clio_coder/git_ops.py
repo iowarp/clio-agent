@@ -151,7 +151,7 @@ def resolve_repo_root(path: Path | str) -> Path:
     if not target.is_dir():
         raise CoderError(
             f"Path does not exist or is not a directory: {p}",
-            reason="not_a_git_repo",
+            reason="path_not_found",
             path=str(p),
         )
     rc, out, err = _run_git(target, ["rev-parse", "--show-toplevel"])
@@ -211,8 +211,36 @@ def _list_worktrees(repo_root: Path) -> list[WorktreeRecord]:
     return _parse_worktree_porcelain(out.decode("utf-8", errors="replace"))
 
 
-def inspect_repo(path: Path | str) -> RepoInspection:
-    repo_root = resolve_repo_root(path)
+def inspect_repo(path: Path | str, *, allow_non_git: bool = False) -> RepoInspection:
+    from clio_coder.git_publish import list_remotes  # noqa: PLC0415
+
+    raw = Path(str(path).strip()).expanduser()
+    target = raw.parent if raw.is_file() else raw
+    if not target.is_dir():
+        raise CoderError(
+            f"Path does not exist or is not a directory: {raw}",
+            reason="path_not_found",
+            path=str(raw),
+        )
+    resolved_target = target.resolve()
+    try:
+        repo_root = resolve_repo_root(resolved_target)
+    except CoderError as exc:
+        if allow_non_git and exc.reason == "not_a_git_repo":
+            return RepoInspection(
+                repo_root=resolved_target,
+                head_commit="",
+                branch="",
+                dirty=False,
+                branches=[],
+                worktrees=[],
+                is_git_repo=False,
+                path=resolved_target,
+                detached=False,
+                remotes=[],
+                reason="not_a_git_repo",
+            )
+        raise
     rc_h, out_h, _ = _run_git(repo_root, ["rev-parse", "--verify", "HEAD"])
     head_commit = _decode(out_h) if rc_h == 0 else ""
     rc_b, out_b, _ = _run_git(repo_root, ["symbolic-ref", "--short", "-q", "HEAD"])
@@ -238,6 +266,11 @@ def inspect_repo(path: Path | str) -> RepoInspection:
         dirty=bool(out_s),
         branches=branches,
         worktrees=_list_worktrees(repo_root),
+        is_git_repo=True,
+        path=resolved_target,
+        detached=bool(head_commit and not branch),
+        remotes=list_remotes(repo_root),
+        reason="",
     )
 
 
@@ -872,15 +905,24 @@ def worktree_diff(
     worktree_path: Path | str,
     *,
     base_commit: str | None = None,
+    path: str | None = None,
+    against_base: bool = True,
     include_untracked: bool = True,
     max_bytes: int = 512_000,
 ) -> WorktreeDiff:
+    from clio_coder.git_publish import validate_worktree_relpath  # noqa: PLC0415
+
     wt_root = resolve_repo_root(worktree_path)
+    rel_filter = validate_worktree_relpath(wt_root, path) if path else None
     rc_h, _, _ = _run_git(wt_root, ["rev-parse", "--verify", "HEAD"])
-    base_ref = base_commit if base_commit is not None else ("HEAD" if rc_h == 0 else "")
+    effective_base = base_commit if against_base else None
+    base_ref = effective_base if effective_base is not None else ("HEAD" if rc_h == 0 else "")
     args = ["diff", *([base_ref] if base_ref else [])]
+    if rel_filter:
+        args.extend(["--", rel_filter])
     out_diff = _git_checked(wt_root, args, "git_diff_failed", "git diff failed")
-    files = worktree_status(wt_root, base_commit=base_commit).files
+    all_files = worktree_status(wt_root, base_commit=effective_base).files
+    files = [f for f in all_files if f.path == rel_filter] if rel_filter else all_files
     chunks = [out_diff] if out_diff else []
     total = len(out_diff)
     if include_untracked:

@@ -267,7 +267,16 @@ async def read_search_source(
     max_lines: int = 120,
 ) -> dict[str, Any]:
     """Read a bounded source using verified IDs or the shared workspace file policy."""
-    if app.state.workspaces.get(workspace_id) is None:
+    from clio_agent.gact.routes.workspace_file_scope import (  # noqa: PLC0415
+        is_session_file_scope,
+        resolve_workspace_file_scope,
+    )
+
+    if is_session_file_scope(workspace_id):
+        if session_id:
+            raise ValueError("Session-scoped worktrees support file passages only")
+        resolve_workspace_file_scope(app, workspace_id)
+    elif app.state.workspaces.get(workspace_id) is None:
         raise ValueError("Unknown workspace")
     if bool(path) == bool(session_id):
         raise ValueError("Supply a file path or a session identity, exactly one source at a time.")

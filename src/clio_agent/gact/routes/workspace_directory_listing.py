@@ -253,6 +253,7 @@ async def collect_workspace_directory(
     offset: int,
     include_hidden: bool,
     exclude_service_storage: bool,
+    worktree: bool = False,
 ) -> dict[str, Any]:
     """Return one deterministic page; closed descendants and off-page files are never read."""
     directory = directory.replace("\\", "/")
@@ -268,37 +269,10 @@ async def collect_workspace_directory(
     def collect() -> dict[str, Any]:
         from clio_agent.runtime.workspace_folders import folder_locations, resolve_folder_location
 
-        try:
-            additional = resolve_folder_location(root, directory)
-        except PermissionError as exc:
-            raise HTTPException(status_code=403, detail=str(exc)) from exc
         rows: Iterable[dict[str, Any]]
         sniff_root: Path | None = None
         sniff_prefix = ""
-        if additional is not None:
-            from clio_agent.tools.file_policy import FileAccessPolicy
-
-            FileAccessPolicy.from_env()._check_connected_storage(additional, field="directory")
-            folders = folder_locations(root)
-            prefix = next(p for p in folders if directory == p or directory.startswith(p + "/"))
-            sniff_root = folders[prefix]
-            sniff_prefix = prefix
-            rows = (
-                {**row, "path": f"{prefix}/{row['path']}"}
-                for row in _local_children(
-                    folders[prefix],
-                    directory[len(prefix) :].strip("/"),
-                    include_hidden=include_hidden,
-                    exclude_service_storage=exclude_service_storage,
-                )
-            )
-        elif directory == ".clio-agent/inputs":
-            rows = _uploads(app, workspace_id, root)
-        elif any(
-            directory == group or directory.startswith(group + "/") for group in list(_GROUPS)[:2]
-        ):
-            rows = _sources(app, workspace_id, directory)
-        else:
+        if worktree:
             sniff_root = root
             rows = _local_children(
                 root,
@@ -306,23 +280,60 @@ async def collect_workspace_directory(
                 include_hidden=include_hidden,
                 exclude_service_storage=exclude_service_storage,
             )
-            if not directory:
-                from itertools import chain
+        else:
+            try:
+                additional = resolve_folder_location(root, directory)
+            except PermissionError as exc:
+                raise HTTPException(status_code=403, detail=str(exc)) from exc
+            if additional is not None:
+                from clio_agent.tools.file_policy import FileAccessPolicy
 
-                groups = [
-                    _directory(path, label)
-                    for path, label in _GROUPS.items()
-                    if (
-                        _uploads(app, workspace_id, root)
-                        if path.endswith("inputs")
-                        else _sources(app, workspace_id, path)
+                FileAccessPolicy.from_env()._check_connected_storage(additional, field="directory")
+                folders = folder_locations(root)
+                prefix = next(p for p in folders if directory == p or directory.startswith(p + "/"))
+                sniff_root = folders[prefix]
+                sniff_prefix = prefix
+                rows = (
+                    {**row, "path": f"{prefix}/{row['path']}"}
+                    for row in _local_children(
+                        folders[prefix],
+                        directory[len(prefix) :].strip("/"),
+                        include_hidden=include_hidden,
+                        exclude_service_storage=exclude_service_storage,
                     )
-                ]
-                additional_groups = [
-                    _directory(prefix, f"{folder.name} (additional folder)")
-                    for prefix, folder in folder_locations(root).items()
-                ]
-                rows = chain(rows, groups, additional_groups)
+                )
+            elif directory == ".clio-agent/inputs":
+                rows = _uploads(app, workspace_id, root)
+            elif any(
+                directory == group or directory.startswith(group + "/")
+                for group in list(_GROUPS)[:2]
+            ):
+                rows = _sources(app, workspace_id, directory)
+            else:
+                sniff_root = root
+                rows = _local_children(
+                    root,
+                    directory,
+                    include_hidden=include_hidden,
+                    exclude_service_storage=exclude_service_storage,
+                )
+                if not directory:
+                    from itertools import chain
+
+                    groups = [
+                        _directory(path, label)
+                        for path, label in _GROUPS.items()
+                        if (
+                            _uploads(app, workspace_id, root)
+                            if path.endswith("inputs")
+                            else _sources(app, workspace_id, path)
+                        )
+                    ]
+                    additional_groups = [
+                        _directory(prefix, f"{folder.name} (additional folder)")
+                        for prefix, folder in folder_locations(root).items()
+                    ]
+                    rows = chain(rows, groups, additional_groups)
         page = heapq.nsmallest(
             offset + DIRECTORY_PAGE_SIZE + 1,
             rows,

@@ -142,6 +142,24 @@ def _publish(
     return PreparedPdf(pdf, pdf_sha256, converter, run_dir / "manifest.json")
 
 
+def _preview_cache_root(workspace_id: str, resolved_root: Path, *, create: bool = False) -> Path:
+    """Keep preview scratch outside Git worktrees so previews never dirty git status."""
+    from clio_agent.gact.routes.workspace_file_scope import (  # noqa: PLC0415
+        extract_scoped_session_id,
+    )
+
+    session_id = extract_scoped_session_id(workspace_id)
+    if session_id is None:
+        return resolved_root
+    from clio_agent.paths import user_cache_dir  # noqa: PLC0415
+
+    safe_sid = "".join(c if c.isalnum() or c in "._-" else "_" for c in session_id)
+    target = user_cache_dir() / "code-previews" / safe_sid
+    if create:
+        target.mkdir(parents=True, exist_ok=True)
+    return target
+
+
 def preview_file(app: "FastAPI", workspace_id: str, path: str) -> FilePreview:
     """Render ``path`` in ``workspace_id`` to PDF, reusing an existing render of its bytes.
 
@@ -151,6 +169,7 @@ def preview_file(app: "FastAPI", workspace_id: str, path: str) -> FilePreview:
         RenditionError: the conversion failed.
     """
     root, absolute = _resolve(app, workspace_id, path)
+    cache_root = _preview_cache_root(workspace_id, root, create=True)
     name = absolute.name
     row = document_format(name, source=absolute)
     if "pdf" not in row.rendition_formats:
@@ -165,8 +184,8 @@ def preview_file(app: "FastAPI", workspace_id: str, path: str) -> FilePreview:
             "LaTeX projects build their PDF inside a conversation",
         )
     sha = sha256_file(absolute)
-    with _lock(root, sha):
-        prepared = find_prepared_pdf(root, sha)
+    with _lock(cache_root, sha):
+        prepared = find_prepared_pdf(cache_root, sha)
         reused = prepared is not None
         if prepared is None:
 
@@ -176,10 +195,10 @@ def preview_file(app: "FastAPI", workspace_id: str, path: str) -> FilePreview:
                 return staged
 
             prepared = convert_staged(
-                root,
+                cache_root,
                 stage,
                 lambda staged, rendered, converter: _publish(
-                    root, absolute, staged, rendered, converter, sha
+                    cache_root, absolute, staged, rendered, converter, sha
                 ),
             )
     relative = absolute.relative_to(root).as_posix()
@@ -200,14 +219,29 @@ def preview_file(app: "FastAPI", workspace_id: str, path: str) -> FilePreview:
 
 def preview_pdf(app: "FastAPI", workspace_id: str, source_sha256: str) -> PreparedPdf:
     """The verified PDF preview of the bytes ``source_sha256`` in ``workspace_id``."""
+    from fastapi import HTTPException  # noqa: PLC0415
+
     from clio_agent.gact.artifacts.minting import _workspace_root  # noqa: PLC0415
+    from clio_agent.gact.routes.workspace_file_scope import (  # noqa: PLC0415
+        http_error_parts,
+        is_session_file_scope,
+        resolve_workspace_file_scope,
+    )
 
     if len(source_sha256) != 64 or any(c not in "0123456789abcdef" for c in source_sha256):
         raise FilePreviewError(422, "invalid_sha256", "source_sha256 is not a SHA-256 hex digest")
-    root = _workspace_root(app, workspace_id)
+    if is_session_file_scope(workspace_id):
+        try:
+            root: Path | None = resolve_workspace_file_scope(app, workspace_id).root
+        except HTTPException as exc:
+            status, code, msg = http_error_parts(exc)
+            raise FilePreviewError(status, code, msg) from exc
+    else:
+        root = _workspace_root(app, workspace_id)
     if root is None:
         raise FilePreviewError(404, "workspace_not_found", f"workspace not found: {workspace_id}")
-    prepared = find_prepared_pdf(Path(root).resolve(), source_sha256)
+    cache_root = _preview_cache_root(workspace_id, Path(root).resolve())
+    prepared = find_prepared_pdf(cache_root, source_sha256)
     if prepared is None:
         raise FilePreviewError(404, "preview_not_found", "no preview of these bytes exists")
     return prepared
