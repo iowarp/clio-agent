@@ -33,6 +33,7 @@ import logging
 import os
 import signal
 import subprocess
+import threading
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -176,10 +177,40 @@ class StopOutcome:
 
 
 _runtime_shutdown_requested = False  # desktop Quit forbids late runtime reacquisition
+_runtime_shutdown_event = threading.Event()
+_shutdown_waiters_lock = threading.Lock()
+_shutdown_waiters: set[threading.Event] = set()
 
 
 class RuntimeShutdownInProgress(RuntimeError):
     """Raised when a caller tries to (re)acquire the shared runtime mid-shutdown."""
+
+
+def register_shutdown_waiter(event: threading.Event) -> None:
+    """Register ``event`` to be set immediately when runtime shutdown is requested."""
+
+    with _shutdown_waiters_lock:
+        if _runtime_shutdown_requested:
+            event.set()
+            return
+        _shutdown_waiters.add(event)
+
+
+def unregister_shutdown_waiter(event: threading.Event) -> None:
+    """Remove a previously registered shutdown waiter event."""
+
+    with _shutdown_waiters_lock:
+        _shutdown_waiters.discard(event)
+
+
+def wait_runtime_shutdown(timeout: float) -> bool:
+    """Wait up to ``timeout`` seconds for runtime shutdown; return True if latched."""
+
+    if _runtime_shutdown_requested:
+        return True
+    if timeout <= 0:
+        return False
+    return _runtime_shutdown_event.wait(timeout) or _runtime_shutdown_requested
 
 
 def prepare_runtime_shutdown() -> None:
@@ -192,7 +223,12 @@ def prepare_runtime_shutdown() -> None:
     """
 
     global _runtime_shutdown_requested
-    _runtime_shutdown_requested = True
+    with _shutdown_waiters_lock:
+        _runtime_shutdown_requested = True
+        _runtime_shutdown_event.set()
+        waiters = list(_shutdown_waiters)
+    for waiter in waiters:
+        waiter.set()
 
 
 def reset_runtime_shutdown() -> None:
@@ -206,7 +242,9 @@ def reset_runtime_shutdown() -> None:
     """
 
     global _runtime_shutdown_requested
-    _runtime_shutdown_requested = False
+    with _shutdown_waiters_lock:
+        _runtime_shutdown_requested = False
+        _runtime_shutdown_event.clear()
 
 
 def kill_daemon_pidfile() -> None:
@@ -553,12 +591,13 @@ def stop_runtime_daemon(
         )
         stopped = False
         path = "error_kill"
-    # Confirm the port actually freed; fall back to a direct kill if not.
-    alive, probe_reason = runtime_socket_status(
-        _resolve_runtime_port(config_path), probe=_runtime_alive
-    )
-    if not stopped or alive or probe_reason is not None:
-        storage._kill_daemon_pidfile()
+    if not stopped:
+        # Confirm the port actually freed; fall back to a direct kill if not.
+        alive, probe_reason = runtime_socket_status(
+            _resolve_runtime_port(config_path), probe=_runtime_alive
+        )
+        if not stopped or alive or probe_reason is not None:
+            storage._kill_daemon_pidfile()
     with contextlib.suppress(OSError):
         storage._daemon_pidfile().unlink()
     outcome = StopOutcome(stopped=stopped, path=path)

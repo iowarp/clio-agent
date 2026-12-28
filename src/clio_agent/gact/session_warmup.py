@@ -59,6 +59,12 @@ def session_warmup_enabled() -> bool:
     )
 
 
+def _stopping(app: Any) -> bool:
+    """Return True once managed shutdown has been requested for ``app``."""
+
+    return getattr(getattr(app, "state", None), "managed_shutdown_owner", None) is not None
+
+
 def start_session_warmup(
     app: Any, sid: str, *, trigger: str
 ) -> threading.Thread | asyncio.Task[None] | None:
@@ -71,7 +77,7 @@ def start_session_warmup(
             ``agent_changed`` / ``page_prestart``), for the log.
     """
 
-    if not session_warmup_enabled():
+    if _stopping(app) or not session_warmup_enabled():
         return None
     from clio_agent.gact import tool_host  # noqa: PLC0415
 
@@ -100,6 +106,8 @@ def start_deferred_warmups(app: Any) -> None:
 
     with _inflight_lock:
         pending = _deferred.pop(id(app), {})
+    if _stopping(app):
+        return
     for sid, trigger in pending.items():
         start_session_warmup(app, sid, trigger=trigger)
 
@@ -111,6 +119,8 @@ def _release(sid: str) -> None:
 
 def _warm_and_release(app: Any, sid: str, trigger: str) -> None:
     try:
+        if _stopping(app):
+            return
         _warm(app, sid, trigger)
     finally:
         _release(sid)

@@ -449,6 +449,8 @@ class ClioCoreStore(ClioCoreWrites):
     _namespace = ""  # the default (bare-tag) namespace; set per instance in __init__
     _kinds: tuple[str, ...] = ARC_KINDS  # the kinds clear() and prewarm cover
     _attach_verified = False  # the post-attach probe ran (once per process attach)
+    _attach_published = False  # at least one verified store was handed out live
+    _pending_inits = 0  # constructors between _ensure_runtime and publication/abort
     _instances: "weakref.WeakSet[ClioCoreStore]" = weakref.WeakSet()
 
     _initialized = False  # process-global init guard (the runtime inits exactly once)
@@ -464,69 +466,79 @@ class ClioCoreStore(ClioCoreWrites):
         namespace: str = "",
         kinds: Sequence[str] = ARC_KINDS,
     ) -> None:
-        config_path, newly_attached = self._ensure_runtime(
+        config_path, _newly_attached = self._ensure_runtime(
             config_path, log_level, init_settle_s
         )  # effective
-        import clio_cte_core_ext as cte  # noqa: PLC0415
+        published = False
+        try:
+            import clio_cte_core_ext as cte  # noqa: PLC0415
 
-        self._cte = cte
-        # Built on a process-lived thread: the runtime keeps per-thread resources.
-        self._client = run_on_native_thread(cte.get_cte_client)
-        type(self)._instances.add(self)
-        # Records of one namespace live under ``<namespace>/<kind>`` tags; the default
-        # (empty) namespace keeps the bare ``<kind>`` tags every deployment already has.
-        self._namespace = namespace
-        self._kinds = tuple(kinds)  # what clear() and the tag prewarm cover
-        self._tag_ids = TagIds(cte, self.tag)  # Tag(name) blocks with the GIL: once per kind
-        self._config_path = config_path
-        self._log_level = log_level
-        # 905: search needs the indexer composed AND this client bound to a pool above it.
-        self._indexer_present = bool(indexer_pool(config_path) and _client_pool)
-        # Liveness gate (#892): every op below routes through this before the native
-        # binding, so a dead daemon raises ClioCoreRuntimeLostError instead of AV-ing the
-        # host process (clio-core#722). See clio_agent.arc.clio_core_liveness.
-        # Native CTE tag/read calls hold the GIL. After this client sees daemon
-        # loss, rebuilding its binding in-process can freeze unrelated HTTP work.
-        # Daemon loss/replacement still requires process restart. A stalled but
-        # verified identical daemon may recover through a GIL-free RPC on this
-        # existing client; that path must not rebuild its native binding.
-        # The socket probe is trusted for ``arc.clio_core.liveness_ttl_s``: probing on
-        # every op opened a TCP connection per store call under the gate lock (P7:
-        # about a fifth of the server's active time, 2026-11-02).
-        self._gate = LivenessGate(
-            config_path=config_path,
-            log_level=log_level,
-            auto_recover=False,
-            attached_identity=type(self)._attached_runtime_identity,
-        )
-        # Verify each fresh process attach once. Re-probing a later namespace
-        # could release the shared client; subsequent loss belongs to the gate.
-        with type(self)._init_lock:
-            if runtime_stop._runtime_shutdown_requested:
+            self._cte = cte
+            # Built on a process-lived thread: the runtime keeps per-thread resources.
+            self._client = run_on_native_thread(cte.get_cte_client)
+            type(self)._instances.add(self)
+            # Records of one namespace live under ``<namespace>/<kind>`` tags; the default
+            # (empty) namespace keeps the bare ``<kind>`` tags every deployment already has.
+            self._namespace = namespace
+            self._kinds = tuple(kinds)  # what clear() and the tag prewarm cover
+            self._tag_ids = TagIds(cte, self.tag)  # Tag(name) blocks with the GIL: once per kind
+            self._config_path = config_path
+            self._log_level = log_level
+            # 905: search needs the indexer composed AND this client bound to a pool above it.
+            self._indexer_present = bool(indexer_pool(config_path) and _client_pool)
+            # Liveness gate (#892): every op below routes through this before the native
+            # binding, so a dead daemon raises ClioCoreRuntimeLostError instead of AV-ing the
+            # host process (clio-core#722). See clio_agent.arc.clio_core_liveness.
+            # Native CTE tag/read calls hold the GIL. After this client sees daemon
+            # loss, rebuilding its binding in-process can freeze unrelated HTTP work.
+            # Daemon loss/replacement still requires process restart. A stalled but
+            # verified identical daemon may recover through a GIL-free RPC on this
+            # existing client; that path must not rebuild its native binding.
+            # The socket probe is trusted for ``arc.clio_core.liveness_ttl_s``: probing on
+            # every op opened a TCP connection per store call under the gate lock (P7:
+            # about a fifth of the server's active time, 2026-11-02).
+            self._gate = LivenessGate(
+                config_path=config_path,
+                log_level=log_level,
+                auto_recover=False,
+                attached_identity=type(self)._attached_runtime_identity,
+            )
+            # Verify each fresh process attach once. Publication flips atomically under
+            # _init_lock so an earlier constructor waking after shutdown cannot drop a
+            # shared client another constructor already verified and handed out live.
+            with type(self)._init_lock:
+                if runtime_stop._runtime_shutdown_requested:
+                    raise RuntimeShutdownInProgress("clio-core runtime is shutting down")
+                if not type(self)._attach_verified:
+                    # The first RPC opens the daemon's shared memory, named by this home's USER.
+                    with home_runtime.core_user_pinned():
+                        clio_core_attach.verify_post_attach(
+                            self,
+                            on_failure=lambda: runtime_stop.release_failed_attach(
+                                config_path, log_level
+                            ),
+                        )
+                    type(self)._attach_verified = True
+                if runtime_stop._runtime_shutdown_requested:
+                    raise RuntimeShutdownInProgress("clio-core runtime is shutting down")
+                type(self)._attach_published = True
+                type(self)._pending_inits = max(0, type(self)._pending_inits - 1)
+                published = True
+        except BaseException:
+            if not published:
                 type(self)._instances.discard(self)
-                if newly_attached:
-                    release_runtime_client(config_path, log_level)
-                    type(self)._initialized = False
-                    type(self)._attach_verified = False
-                raise RuntimeShutdownInProgress("clio-core runtime is shutting down")
-            if not type(self)._attach_verified:
-                # The first RPC opens the daemon's shared memory, named by this home's USER.
-                with home_runtime.core_user_pinned():
-                    clio_core_attach.verify_post_attach(
-                        self,
-                        on_failure=lambda: runtime_stop.release_failed_attach(
-                            config_path, log_level
-                        ),
-                    )
-                type(self)._attach_verified = True
-        if runtime_stop._runtime_shutdown_requested:
-            type(self)._instances.discard(self)
-            if newly_attached:
                 with type(self)._init_lock:
-                    release_runtime_client(config_path, log_level)
-                    type(self)._initialized = False
-                    type(self)._attach_verified = False
-            raise RuntimeShutdownInProgress("clio-core runtime is shutting down")
+                    type(self)._pending_inits = max(0, type(self)._pending_inits - 1)
+                    if (
+                        type(self)._initialized
+                        and not type(self)._attach_published
+                        and type(self)._pending_inits == 0
+                    ):
+                        release_runtime_client(config_path, log_level)
+                        type(self)._initialized = False
+                        type(self)._attach_verified = False
+                        type(self)._attach_published = False
+            raise
         self._tag_ids.prewarm(self._kinds)
         logger.info(
             "ClioCoreStore active: clio-core is the ARC backend (shared daemon runtime). "
@@ -568,6 +580,9 @@ class ClioCoreStore(ClioCoreWrites):
             if cls._initialized:
                 if runtime_stop._runtime_shutdown_requested:
                     raise RuntimeShutdownInProgress("clio-core runtime is shutting down")
+                if cls._attach_verified and cls._pending_inits == 0:
+                    cls._attach_published = True
+                cls._pending_inits += 1
                 return _active_config_path, False
             os.environ.setdefault("CTP_LOG_LEVEL", log_level)
             # Import order is load-bearing: iowarp_core does the RTLD_GLOBAL .so
@@ -607,6 +622,9 @@ class ClioCoreStore(ClioCoreWrites):
                 original_identity if original_identity == _daemon_identity(config_path) else None
             )
             cls._initialized = True
+            cls._attach_verified = False
+            cls._attach_published = False
+            cls._pending_inits = 1
 
             # Application drain and atexit share the same idempotent release.
             _active_config_path = config_path
