@@ -29,7 +29,7 @@ from fastapi.responses import JSONResponse
 
 from clio_agent.gact.events import Event
 from clio_agent.gact.message_submission_errors import session_not_found
-from clio_agent.gact.off_loop import join_off_loop
+from clio_agent.gact.off_loop import join_off_loop, run_off_loop
 from clio_agent.gact.protocol_v3 import project_for_request, session_to_v3
 from clio_agent.gact.session_kind import session_kind
 from clio_agent.gact.session_move import (
@@ -132,7 +132,7 @@ def register_session_move_route(app: FastAPI) -> None:
                         # the slot without running anything, so wait it out, not refuse.
                         for row in rows:
                             await runner.settle_admission(row.id, max(0.0, deadline - loop.time()))
-                    busy = active_work(app, rows)
+                    busy = await run_off_loop(active_work, app, rows)
                     if busy:
                         raise _active_work_error(sid, busy)
                     if runner is None:
@@ -149,7 +149,11 @@ def register_session_move_route(app: FastAPI) -> None:
                         raise _active_work_error(sid, {exc.session_id: []}) from exc
                     break
                 # A task can start between the first check and taking the slots.
-                busy = {key: handles for key, handles in active_work(app, rows).items() if handles}
+                busy = {
+                    key: handles
+                    for key, handles in (await run_off_loop(active_work, app, rows)).items()
+                    if handles
+                }
                 if busy:
                     raise _active_work_error(sid, busy)
                 try:
