@@ -1003,7 +1003,8 @@ async def generate_study_report(app: "FastAPI", session_id: str) -> dict[str, An
         raise ValueError(f"session {session_id} has no workspace directory")
 
     log = science_log(app)
-    study = await run_off_loop(log.study_of, session_id)
+    # Before a study can be claimed, Core I/O owns the lookup through shutdown.
+    study = await app.state.task_history.io.run(log.study_of, session_id)
     if not study:
         raise ValueError(f"session {session_id} is not in a study")
 
@@ -1069,9 +1070,9 @@ async def generate_study_report(app: "FastAPI", session_id: str) -> dict[str, An
     saved: dict[str, Any] | None = None
     failure: str | None = None
     try:
-        publish(await run_off_loop(report_status, app, session_id, study))
+        publish(await join_off_loop(report_status, app, session_id, study))
         try:
-            entries_before = len(await run_off_loop(log.study_entries, study))
+            entries_before = len(await join_off_loop(log.study_entries, study))
             deps = app.state.gact_deps
 
             async def _copy(src: str, dst: str) -> int:
@@ -1145,7 +1146,7 @@ async def generate_study_report(app: "FastAPI", session_id: str) -> dict[str, An
                     save_study_report, app, session_id, study, fallback_text
                 )
 
-            entries_after = len(await run_off_loop(log.study_entries, study))
+            entries_after = len(await join_off_loop(log.study_entries, study))
             if entries_after != entries_before:
                 trace.event(
                     "SCIENCE-REPORT",

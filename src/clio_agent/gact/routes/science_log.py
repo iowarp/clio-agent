@@ -228,7 +228,7 @@ def register_science_log_routes(app: FastAPI) -> None:
                 "A workspace directory is required to write a study report.",
                 sid,
             )
-        study = await run_off_loop(lambda: science_log(app).study_of(sid))
+        study = await app.state.task_history.io.run(science_log(app).study_of, sid)
         if not study:
             raise _error(
                 409,
