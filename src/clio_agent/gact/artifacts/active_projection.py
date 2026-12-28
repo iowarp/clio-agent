@@ -41,19 +41,19 @@ from clio_agent.gact.session_export_active import (
     ActiveBranchScope,
     _authoritative_child_links,
     _export_clear_boundary,
-    _parse_iso_ts,
+    artifact_version_is_discarded,
     extract_message_call_ids,
     is_descendant_active_for_parent,
     is_peer_continuation,
     resolve_active_branch,
+    scope_discarded_artifact_ids,
+    scope_discarded_turn_ids,
 )
 from clio_agent.gact.sessions import session_clear_stamp, session_rollback_stamp
 from clio_agent.gact.transcript_file import file_transcript_enabled
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
-
-_CREATED_EVENT_TYPES = frozenset({"artifact.created", "artifact.versioned", "artifact.minted"})
 
 
 @dataclass(frozen=True)
@@ -438,17 +438,12 @@ def resolve_active_artifact_tree(
     for s, sc in scopes.items():
         if not sc.has_discarded_history:
             continue
-        discarded_artifact_ids.update(sc.cleared_artifact_ids)
-        active_created = _event_artifact_ids(sc.active_events, event_types=_CREATED_EVENT_TYPES)
-        discarded_created = _event_artifact_ids(
-            sc.discarded_events, event_types=_CREATED_EVENT_TYPES
-        )
-        discarded_artifact_ids.update(discarded_created - active_created)
+        discarded_artifact_ids.update(scope_discarded_artifact_ids(sc))
 
         if sc.discarded_call_ids:
             discarded_calls_by_sid[s] = sc.discarded_call_ids
             all_discarded_calls.update(sc.discarded_call_ids)
-        turns = sc.discarded_turn_ids | sc.unobserved_discarded_turn_ids
+        turns = scope_discarded_turn_ids(sc)
         if turns:
             discarded_turns_by_sid[s] = turns
             all_discarded_turns.update(turns)
@@ -478,38 +473,21 @@ def resolve_active_artifact_tree(
 
 def _version_is_discarded(version: ArtifactVersion, tree: ActiveArtifactTree) -> bool:
     """Return whether ``version`` belongs to a discarded branch or pre-clear history."""
-    if version.artifact_id in tree.discarded_artifact_ids:
-        return True
-    producer = version.producer or {}
-    producer_sid = str(producer.get("session_id") or "")
-    if producer_sid and producer_sid in tree.discarded_sessions:
-        return True
-
-    call_id = str(producer.get("call_id") or "")
-    turn_id = str(producer.get("turn_id") or "")
-
-    if producer_sid:
+    producer_sid = str((version.producer or {}).get("session_id") or "")
+    if producer_sid and producer_sid not in tree.discarded_sessions:
         scope = tree.scopes.get(producer_sid)
         if scope is None or not scope.has_discarded_history:
-            return False
-        if call_id and call_id in tree.discarded_calls_by_sid.get(producer_sid, frozenset()):
-            return True
-        if turn_id and turn_id in tree.discarded_turns_by_sid.get(producer_sid, frozenset()):
-            return True
-        # Pre-/clear artifacts without a call_id/turn_id (e.g., user-pinned files).
-        if not call_id and not turn_id:
-            cutoff = tree.clear_cutoffs.get(producer_sid)
-            if cutoff is not None:
-                created = _parse_iso_ts(version.created_at)
-                if created is not None and created < cutoff:
-                    return True
-        return False
-
-    if call_id and call_id in tree.all_discarded_calls:
-        return True
-    if turn_id and turn_id in tree.all_discarded_turns:
-        return True
-    return False
+            return version.artifact_id in tree.discarded_artifact_ids
+    return artifact_version_is_discarded(
+        version,
+        discarded_artifact_ids=tree.discarded_artifact_ids,
+        discarded_calls_by_sid=tree.discarded_calls_by_sid,
+        all_discarded_calls=tree.all_discarded_calls,
+        discarded_turns_by_sid=tree.discarded_turns_by_sid,
+        all_discarded_turns=tree.all_discarded_turns,
+        excluded_sessions=tree.discarded_sessions,
+        clear_cutoffs=tree.clear_cutoffs,
+    )
 
 
 def _project_record(
