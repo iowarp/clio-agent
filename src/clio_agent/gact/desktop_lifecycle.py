@@ -35,6 +35,7 @@ import logging
 import os
 import signal
 import sys
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
@@ -290,13 +291,23 @@ def _app_owns_runtime_client(app: "FastAPI") -> bool:
     return isinstance(store, ClioCoreStore)
 
 
-async def prepare_runtime_release_after_drain(app: "FastAPI") -> bool:
+@dataclass(frozen=True)
+class RuntimeReleasePreparation:
+    """Outcome of Core-still-up shutdown preparation before stopping clio-core."""
+
+    owns_runtime: bool
+    errors: tuple[BaseException, ...] = ()
+
+
+async def prepare_runtime_release_after_drain(app: "FastAPI") -> RuntimeReleasePreparation:
     """Wait for boot attach and flush Core-dependent stores before stopping Core.
 
-    Returns ``True`` when this app owns a CTE-backed runtime client that must be
-    released via :func:`stop_owned_runtime_client`, or ``False`` when no client
-    is owned.
+    Returns whether this app owns a CTE-backed runtime client that must be
+    released via :func:`stop_owned_runtime_client`, together with any real
+    flush/close errors (including an unflushed session store) so callers never
+    silently declare a partial flush clean while still stopping an owned daemon.
     """
+    errors: list[BaseException] = []
     # A stop that lands while the boot clio-core attach is still running (it runs on a
     # worker thread and cannot be cancelled) must not read "not owned": the attach may
     # already have registered this process as a client. Let it finish -- it waits only
@@ -309,16 +320,35 @@ async def prepare_runtime_release_after_drain(app: "FastAPI") -> bool:
     from clio_agent.gact.recall_index import close_recall_index  # noqa: PLC0415
 
     # Recall digest maintenance stops while its store is up (dirty sessions keep markers).
-    await asyncio.to_thread(close_recall_index, app)
+    try:
+        await asyncio.to_thread(close_recall_index, app)
+    except asyncio.CancelledError:
+        raise
+    except BaseException as exc:
+        logger.exception("runtime.release_after_drain reason=recall_index_close_failed")
+        errors.append(exc)
+
     if not _app_owns_runtime_client(app):
         logger.info("runtime.release_after_drain outcome=not_owned")
-        return False
+        return RuntimeReleasePreparation(owns_runtime=False, errors=tuple(errors))
 
     # Session writes made on the loop land before clio-core is released (bounded).
     sessions = getattr(app.state, "sessions", None)
-    if sessions is not None and not await asyncio.to_thread(sessions.flush, 30.0):
-        logger.error("runtime.release_after_drain reason=session_records_unflushed")
-    return True
+    if sessions is not None:
+        try:
+            flushed = await asyncio.to_thread(sessions.flush, 30.0)
+        except asyncio.CancelledError:
+            raise
+        except BaseException as exc:
+            logger.exception("runtime.release_after_drain reason=session_records_flush_failed")
+            errors.append(exc)
+        else:
+            if not flushed:
+                logger.error("runtime.release_after_drain reason=session_records_unflushed")
+                errors.append(
+                    RuntimeError("Session records did not flush before clio-core release")
+                )
+    return RuntimeReleasePreparation(owns_runtime=True, errors=tuple(errors))
 
 
 async def stop_owned_runtime_client(app: "FastAPI") -> Literal["released", "not_owned"]:
@@ -379,9 +409,15 @@ async def release_runtime_after_drain(
         ``"released"`` after the idempotent runtime-client release has run, or
         ``"not_owned"`` when this app never acquired a CTE-backed ARC.
     """
-    if not await prepare_runtime_release_after_drain(app):
-        return "not_owned"
-    return await stop_owned_runtime_client(app)
+    prep = await prepare_runtime_release_after_drain(app)
+    outcome: Literal["released", "not_owned"] = "not_owned"
+    if prep.owns_runtime:
+        outcome = await stop_owned_runtime_client(app)
+    if prep.errors:
+        if len(prep.errors) == 1:
+            raise prep.errors[0]
+        raise BaseExceptionGroup("Runtime release preparation failed", list(prep.errors))
+    return outcome
 
 
 async def join_draining_preflights_for_shutdown(app: "FastAPI") -> BaseException | None:
@@ -407,6 +443,7 @@ async def finalize_desktop_shutdown(
     *,
     children_closed: bool = False,
     preflight_error: BaseException | None = None,
+    cleanup_errors: Sequence[BaseException] = (),
 ) -> None:
     """Reap owned children, unregister the loop, and finish desktop exit."""
 
@@ -414,19 +451,41 @@ async def finalize_desktop_shutdown(
     from clio_agent.lm.session_clients import close_session_model_clients
     from clio_agent.runtime.process_tree import shutdown_child_processes
 
-    drain_error: BaseException | None = preflight_error
+    errors: list[BaseException] = []
+    cancellations: list[asyncio.CancelledError] = []
+
+    def _record(item: BaseException | None) -> None:
+        if item is None:
+            return
+        if isinstance(item, asyncio.CancelledError):
+            cancellations.append(item)
+        else:
+            errors.append(item)
+
+    for err in cleanup_errors:
+        _record(err)
+    _record(preflight_error)
+
     if not children_closed:
-        _, _, joined_error = await asyncio.gather(
+        leg_results = await asyncio.gather(
             asyncio.to_thread(close_session_model_clients, app),
             asyncio.to_thread(shutdown_child_processes, agent),
             join_draining_preflights_for_shutdown(app),
+            return_exceptions=True,
         )
-        if drain_error is None:
-            drain_error = joined_error
+        for leg_result in leg_results:
+            if isinstance(leg_result, BaseException):
+                _record(leg_result)
+
     loop_guard.unregister_server_loop(app.state.mcp_app_loop)
-    result = terminate_process_after_cleanup(app, exit_code=1 if drain_error is not None else 0)
-    if result == "not_managed" and drain_error is not None:
-        raise drain_error
+    result = terminate_process_after_cleanup(app, exit_code=1 if errors else 0)
+    if result == "not_managed":
+        if len(errors) == 1:
+            raise errors[0]
+        if len(errors) > 1:
+            raise BaseExceptionGroup("Shutdown cleanup failed", errors)
+        if cancellations:
+            raise cancellations[0]
 
 
 def terminate_process_after_cleanup(

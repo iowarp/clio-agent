@@ -602,18 +602,23 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
             if capabilities_stop_task is not None:
                 try:
                     await capabilities_stop_task
-                except BaseException as error:
+                except asyncio.CancelledError:
+                    # Normal cancellation of a stopped background task is not a failure.
+                    return
+                except BaseException:
                     logger.exception("Capabilities refresher stop failed")
-                    task_cleanup_errors.append(error)
+                    raise
 
         async def _retire_external_subprocesses() -> None:
             external = getattr(app.state, "external_tasks", None)
             if external is not None:
                 try:
                     await external.wait_subprocess_retirement()
-                except BaseException as error:
+                except asyncio.CancelledError:
+                    raise
+                except BaseException:
                     logger.exception("Task runtime resource close failed method=subprocess_retire")
-                    task_cleanup_errors.append(error)
+                    raise
 
         async def _close_mcp_apps_then_agent_children() -> None:
             # MCP Apps may own browser attachments or other remote resources. Close
@@ -659,15 +664,33 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
             await asyncio.to_thread(stop_telemetry)  # a run just before the end is exported too
             await asyncio.to_thread(provenance_wiring.close_artifact_backend, app)
 
+        cleanup_errors: list[BaseException] = [
+            err for err in task_cleanup_errors if not isinstance(err, asyncio.CancelledError)
+        ]
+        outer_cancellation: asyncio.CancelledError | None = None
         owns_runtime = False
         phase_a_completed = False
-        preflight_error: BaseException | None = None
         try:
             # Phase A (Core still up): flush highway writer, wait for any in-flight boot
             # attach, stop recall digest maintenance, and flush session writes before Core stops.
-            await asyncio.to_thread(highway_writer.close_app_writer, app)  # bounded; Core still up
-            owns_runtime = await desktop_lifecycle.prepare_runtime_release_after_drain(app)
-            phase_a_completed = True
+            try:
+                await asyncio.to_thread(highway_writer.close_app_writer, app)  # bounded; Core up
+            except asyncio.CancelledError as exc:
+                outer_cancellation = exc
+            except BaseException as error:
+                logger.exception("Highway writer close failed")
+                cleanup_errors.append(error)
+            if outer_cancellation is None:
+                try:
+                    prep = await desktop_lifecycle.prepare_runtime_release_after_drain(app)
+                    owns_runtime = prep.owns_runtime
+                    cleanup_errors.extend(prep.errors)
+                    phase_a_completed = True
+                except asyncio.CancelledError as exc:
+                    outer_cancellation = exc
+                except BaseException as error:
+                    logger.exception("Runtime release preparation failed")
+                    cleanup_errors.append(error)
         finally:
             # Phase B (Core flushed; zero Core I/O in the sibling legs): stop the owned
             # clio-core daemon concurrently with non-Core child/client/telemetry teardown so
@@ -677,38 +700,49 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
                 if owns_runtime or not phase_a_completed:
                     await desktop_lifecycle.stop_owned_runtime_client(app)
 
-            phase_b_results = await asyncio.gather(
-                _stop_core_if_owned(),
-                _close_capabilities(),
-                _retire_external_subprocesses(),
-                _close_mcp_apps_then_agent_children(),
-                asyncio.to_thread(close_all_processes),  # kernels and browsers (BR23)
-                _close_lm_studio(),
-                asyncio.to_thread(close_session_model_clients, app),
-                _close_traces_telemetry_and_provenance(),
-                desktop_lifecycle.join_draining_preflights_for_shutdown(app),
-                return_exceptions=True,
-            )
+            phase_b_tasks = [
+                asyncio.create_task(_stop_core_if_owned()),
+                asyncio.create_task(_close_capabilities()),
+                asyncio.create_task(_retire_external_subprocesses()),
+                asyncio.create_task(_close_mcp_apps_then_agent_children()),
+                asyncio.create_task(asyncio.to_thread(close_all_processes)),
+                asyncio.create_task(_close_lm_studio()),
+                asyncio.create_task(asyncio.to_thread(close_session_model_clients, app)),
+                asyncio.create_task(_close_traces_telemetry_and_provenance()),
+                asyncio.create_task(desktop_lifecycle.join_draining_preflights_for_shutdown(app)),
+            ]
+            try:
+                phase_b_results = await asyncio.gather(*phase_b_tasks, return_exceptions=True)
+            except asyncio.CancelledError as exc:
+                if outer_cancellation is None:
+                    outer_cancellation = exc
+                phase_b_results = await asyncio.gather(*phase_b_tasks, return_exceptions=True)
+
             preflight_result = phase_b_results[-1]
-            if isinstance(preflight_result, BaseException):
-                preflight_error = preflight_result
+            if isinstance(preflight_result, BaseException) and not isinstance(
+                preflight_result, asyncio.CancelledError
+            ):
+                cleanup_errors.append(preflight_result)
             for leg_result in phase_b_results[:-1]:
+                if isinstance(leg_result, asyncio.CancelledError):
+                    continue
                 if isinstance(leg_result, BaseException):
                     logger.exception(
                         "Shutdown teardown leg failed",
                         exc_info=(type(leg_result), leg_result, leg_result.__traceback__),
                     )
-                    task_cleanup_errors.append(leg_result)
+                    cleanup_errors.append(leg_result)
 
         server_boot.unwire_egress_policy(app)
+        final_errors: list[BaseException] = list(cleanup_errors)
+        if outer_cancellation is not None:
+            final_errors.append(outer_cancellation)
         await desktop_lifecycle.finalize_desktop_shutdown(
             app,
             _agent,
             children_closed=True,
-            preflight_error=preflight_error,
+            cleanup_errors=final_errors,
         )
-        if task_cleanup_errors:
-            raise BaseExceptionGroup("Task runtime cleanup failed", list(task_cleanup_errors))
 
 
 async def _construct_agent_async(app: "FastAPI") -> None:
