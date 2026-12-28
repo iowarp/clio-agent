@@ -107,25 +107,77 @@ def _message_field(message: Any, key: str) -> Any:
     return getattr(message, key, None)
 
 
+_MEDIA_BLOCK_TYPES = frozenset(
+    {
+        "image_url",
+        "input_image",
+        "image",
+        "document",
+        "input_file",
+        "file",
+        "input_audio",
+        "audio",
+        "video",
+    }
+)
+_MEDIA_PAYLOAD_KEYS = frozenset({"image_url", "input_audio", "inline_data", "file_data", "source"})
+# Bounded non-text token allowances (OpenAI low-detail 85-token base, 1-tile 255-token
+# default) so inline base64 images/documents never inflate counts as raw text.
+_LOW_DETAIL_MEDIA_TOKENS = 85
+_DEFAULT_MEDIA_BLOCK_TOKENS = 255
+_MAX_UNKNOWN_BLOCK_CHARS = 512
+
+
+def _media_block_tokens(block: Mapping[str, Any]) -> int:
+    detail = block.get("detail")
+    if detail is None and isinstance(block.get("image_url"), Mapping):
+        detail = block["image_url"].get("detail")
+    if str(detail or "").strip().lower() == "low":
+        return _LOW_DETAIL_MEDIA_TOKENS
+    return _DEFAULT_MEDIA_BLOCK_TOKENS
+
+
+def _looks_like_data_uri(value: Any) -> bool:
+    return isinstance(value, str) and value.startswith("data:") and ";base64," in value[:80]
+
+
+def _count_content_block(enc: Any, block: Any) -> int:
+    if isinstance(block, str):
+        if _looks_like_data_uri(block):
+            return _DEFAULT_MEDIA_BLOCK_TOKENS
+        return _encode_len(enc, block)
+    if isinstance(block, Mapping):
+        block_type = str(block.get("type") or "").strip().lower()
+        if block_type in _MEDIA_BLOCK_TYPES or any(key in block for key in _MEDIA_PAYLOAD_KEYS):
+            return _media_block_tokens(block)
+        text = block.get("text")
+        if isinstance(text, str):
+            return _encode_len(enc, text)
+        nested = block.get("content")
+        if isinstance(nested, (str, list, tuple)):
+            return _count_content_tokens(enc, nested)
+        if any(_looks_like_data_uri(val) for val in block.values()):
+            return _DEFAULT_MEDIA_BLOCK_TOKENS
+        # Unknown non-text structured block: bound fallback so binary fields never explode.
+        summary = json.dumps(block, default=str)[:_MAX_UNKNOWN_BLOCK_CHARS]
+        return _encode_len(enc, summary)
+    if block is None:
+        return 0
+    text_attr = getattr(block, "text", None)
+    if isinstance(text_attr, str):
+        return _encode_len(enc, text_attr)
+    if getattr(block, "media_type", None) or getattr(block, "data", None) is not None:
+        return _DEFAULT_MEDIA_BLOCK_TOKENS
+    return _encode_len(enc, str(block)[:_MAX_UNKNOWN_BLOCK_CHARS])
+
+
 def _count_content_tokens(enc: Any, content: Any) -> int:
     if isinstance(content, str):
         return _encode_len(enc, content)
     if isinstance(content, (list, tuple)):
-        total = 0
-        for block in content:
-            if isinstance(block, str):
-                total += _encode_len(enc, block)
-            elif isinstance(block, Mapping):
-                text = block.get("text")
-                if isinstance(text, str):
-                    total += _encode_len(enc, text)
-                else:
-                    total += _encode_len(enc, json.dumps(block, default=str))
-            elif block is not None:
-                total += _encode_len(enc, str(block))
-        return total
+        return sum(_count_content_block(enc, block) for block in content)
     if content is not None:
-        return _encode_len(enc, str(content))
+        return _count_content_block(enc, content)
     return 0
 
 
