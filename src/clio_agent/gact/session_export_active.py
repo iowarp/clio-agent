@@ -20,12 +20,12 @@ import logging
 import os
 import re
 import stat
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol, runtime_checkable
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from clio_agent.gact.assignment_report import outcome_turn
@@ -3470,13 +3470,39 @@ def discarded_task_call_ids(app: Any, sid: str) -> frozenset[str]:
     return summary.discarded_call_ids if summary is not None else frozenset()
 
 
+@runtime_checkable
+class _ClearStampPeeker(Protocol):
+    def peek_clear_stamp(self, sid: str, /) -> tuple[bool, str | None]: ...
+
+
+@runtime_checkable
+class _SessionMailReader(Protocol):
+    def session_mail(self, session_id: str, /) -> Iterable[object]: ...
+
+
+def _peek_clear_stamp_fn(sessions: Any) -> Callable[[str], tuple[bool, str | None]] | None:
+    if isinstance(sessions, _ClearStampPeeker):
+        peek = sessions.peek_clear_stamp
+        if callable(peek):
+            return peek
+    return None
+
+
+def _session_mail_fn(history: Any) -> Callable[[str], Iterable[object]] | None:
+    if isinstance(history, _SessionMailReader):
+        fn = history.session_mail
+        if callable(fn):
+            return fn
+    return None
+
+
 def peek_clear_etag_signature(app: Any, sid: str) -> tuple[bool, str | None]:
     """Return ``(hit, transcript_cleared_at)`` from in-memory session state only."""
     sessions = _sessions_registry(app)
     if sessions is None or not sid:
         return True, None
-    peek = getattr(sessions, "peek_clear_stamp", None)
-    if callable(peek):
+    peek = _peek_clear_stamp_fn(sessions)
+    if peek is not None:
         known, stamp = peek(sid)
         return bool(known), stamp
     from clio_agent.gact.sessions import session_clear_stamp  # noqa: PLC0415
@@ -3595,8 +3621,8 @@ def _post_clear_continuation_windows(
     owner_obj = getattr(task, "owner", None)
     child_sid = str(getattr(owner_obj, "session_id", "") or "")
     task_handle = str(getattr(task, "handle", "") or "")
-    session_mail_fn = getattr(history, "session_mail", None)
-    if child_sid and task_handle and callable(session_mail_fn):
+    session_mail_fn = _session_mail_fn(history)
+    if child_sid and task_handle and session_mail_fn is not None:
         summary = rb_filter._summary(sid)
         discarded_invs = (
             summary.discarded_invocations
