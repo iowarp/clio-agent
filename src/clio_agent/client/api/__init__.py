@@ -30,6 +30,7 @@ from clio_agent.client.api.interactions import Interactions
 from clio_agent.client.api.mcp import Mcp
 from clio_agent.client.api.memory import Memory
 from clio_agent.client.api.models import Models
+from clio_agent.client.api.peers import Peers
 from clio_agent.client.api.plugins import Agents, Marketplaces, Plugins
 from clio_agent.client.api.policies import Policies
 from clio_agent.client.api.schedules import Schedules, schedule
@@ -64,6 +65,7 @@ NAMESPACES = (
     "memory",
     "messages",
     "models",
+    "peers",
     "plugins",
     "policies",
     "schedules",
@@ -131,6 +133,12 @@ class ServerAPI:
         """The agents the server can run; called, the list of them."""
 
         return Agents(self._self)
+
+    @cached_property
+    def peers(self) -> Peers:
+        """The external agents, and the work of their conversations."""
+
+        return Peers(self._self)
 
     @cached_property
     def plugins(self) -> Plugins:
