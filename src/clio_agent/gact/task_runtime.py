@@ -617,9 +617,13 @@ async def start(app: Any, *, stopping: asyncio.Event | None = None) -> None:
         app.state.obligations = obligations
 
         async def _run_obligations() -> None:
-            if getattr(app.state, "server_boot", False):
-                await obligations.wait_for_slot()
-            await boot_timing.timed(app, "obligations", obligations.run())
+            try:
+                if getattr(app.state, "server_boot", False):
+                    await obligations.wait_for_slot()
+                await boot_timing.timed(app, "obligations", obligations.run())
+            except BaseException as error:
+                obligations.abort(error)
+                raise
 
         app.state.obligations_task = asyncio.create_task(
             _run_obligations(), name="clio-obligations"
