@@ -1,8 +1,8 @@
 """Order accepted input and command receipts with replacement of the visible transcript."""
 
 import asyncio
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Iterable
+from contextlib import AsyncExitStack, asynccontextmanager
 from weakref import WeakValueDictionary
 
 from fastapi import FastAPI, HTTPException
@@ -27,6 +27,16 @@ async def drain_transcript_writers(app: FastAPI, sid: str) -> None:
     """After admission closes, wait for an already accepted control's publication."""
     async with _transcript_lock(app, sid):
         return
+
+
+@asynccontextmanager
+async def transcript_write_locks(app: FastAPI, session_ids: Iterable[str]) -> AsyncIterator[None]:
+    """Acquire transcript locks for ``session_ids`` in sorted order to prevent deadlock."""
+    ordered = sorted({sid for sid in session_ids if sid})
+    async with AsyncExitStack() as stack:
+        for sid in ordered:
+            await stack.enter_async_context(_transcript_lock(app, sid))
+        yield
 
 
 @asynccontextmanager
