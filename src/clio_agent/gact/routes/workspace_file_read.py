@@ -13,6 +13,7 @@ from clio_agent.gact.routes.workspace_file_listing import (
     resolve_workspace_plan_file,
 )
 from clio_agent.gact.routes.workspace_file_policy import workspace_read_redaction_reason
+from clio_agent.gact.routes.workspace_file_scope import resolve_workspace_file_scope
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
 from clio_agent.runtime import trace
 from clio_agent.tools.file_policy import FileAccessPolicy
@@ -54,22 +55,28 @@ def readable_workspace_file(
             ).model_dump(exclude_none=True),
         )
 
-    workspace = app.state.workspaces.get(workspace_id)
-    if workspace is None:
-        refuse(404, "not_found", f"workspace not found: {workspace_id}")
-    root = Path(workspace.root_path or os.getcwd()).expanduser().resolve()
+    scope = resolve_workspace_file_scope(app, workspace_id)
+    root = scope.root
     from clio_agent.runtime.workspace_folders import resolve_folder_location
 
+    additional: Path | None = None
+    managed: Path | None = None
     try:
-        result = _managed_task_result(app, workspace_id, path) if allow_task_result else None
-        additional = None if result else resolve_folder_location(root, path)
-        managed = (
-            result
-            or additional
-            or resolve_managed_input(app, workspace_id, root, path)
-            or resolve_workspace_plan_file(root, path)
-        )
-        target = managed or (root / path).resolve()
+        if scope.worktree:
+            requested = Path(path)
+            if requested.is_absolute():
+                refuse(403, "path_outside_workspace", f"path escapes worktree: {path}")
+            target = (root / requested).resolve()
+        else:
+            result = _managed_task_result(app, workspace_id, path) if allow_task_result else None
+            additional = None if result else resolve_folder_location(root, path)
+            managed = (
+                result
+                or additional
+                or resolve_managed_input(app, workspace_id, root, path)
+                or resolve_workspace_plan_file(root, path)
+            )
+            target = managed or (root / path).resolve()
     except PermissionError as exc:
         refuse(403, "folder_access_denied", str(exc))
     except (OSError, ValueError, RuntimeError):
@@ -93,7 +100,13 @@ def readable_workspace_file(
         )
     if not target.is_file():
         refuse(404, "not_found", f"file not found: {path}")
-    if additional:
+    if scope.worktree:
+        policy = FileAccessPolicy.from_mapping(os.environ)
+        from clio_agent.tools.file_policy import _has_symlink
+
+        if not policy.allow_symlinks and (_has_symlink(root / Path(path)) or _has_symlink(target)):
+            refuse(403, "symlink_denied", "Symlink files are excluded")
+    elif additional:
         policy = FileAccessPolicy.from_mapping(os.environ)
         policy._check_connected_storage(target, field="path")
         from clio_agent.tools.file_policy import _has_symlink
