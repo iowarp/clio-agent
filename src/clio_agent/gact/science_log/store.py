@@ -61,8 +61,8 @@ class ScienceLog:
         self._lock = threading.RLock()
 
     # ------------------------------------------------------------- reading
-    def session_entries(self, session_id: str) -> list[dict[str, Any]]:
-        """The entries ``session_id`` wrote, in order (loaded from its event log once)."""
+    def _raw_session_entries(self, session_id: str) -> list[dict[str, Any]]:
+        """Append-only entries ``session_id`` wrote, in order (loaded from ARC once)."""
 
         with self._lock:
             cached = self._entries.get(session_id)
@@ -81,18 +81,45 @@ class ScienceLog:
             self._entries.setdefault(session_id, rows)
             return list(self._entries[session_id])
 
+    def session_entries(self, session_id: str) -> list[dict[str, Any]]:
+        """Active-branch entries ``session_id`` wrote, excluding rewound/cleared calls."""
+
+        from clio_agent.gact.science_log.active_branch import (  # noqa: PLC0415
+            filter_active_science_entries,
+            session_discarded_science_state,
+        )
+
+        raw = self._raw_session_entries(session_id)
+        if not raw:
+            return raw
+        discarded, retained, clear_ts = session_discarded_science_state(self.app, session_id)
+        if not discarded and clear_ts is None:
+            return raw
+        kept, _ = filter_active_science_entries(
+            raw,
+            discarded_calls_by_branch={session_id: discarded} if discarded else {},
+            retained_calls_by_branch={session_id: retained} if retained else {},
+            clear_cutoff_by_branch={session_id: clear_ts} if clear_ts is not None else {},
+        )
+        return kept
+
     def study_of(self, session_id: str, *, _seen: frozenset[str] = frozenset()) -> str | None:
         """The study ``session_id`` belongs to, or ``None``."""
 
         if not session_id or session_id in _seen:
             return None
-        own = self.session_entries(session_id)
-        if own:
-            return str(own[0]["study"])
+        for entry in self.session_entries(session_id):
+            candidate = str(entry.get("study") or "").strip()
+            if candidate and any(
+                row.get("id") == candidate for row in self.study_entries(candidate)
+            ):
+                return candidate
         index = self.history.index
         rows = index.rows(_SESSION_ROW, session_id)
-        if rows:
-            return str(rows[0])
+        for row in rows:
+            candidate = str(row)
+            if any(entry.get("id") == candidate for entry in self.study_entries(candidate)):
+                return candidate
         root = index.session_root(session_id)
         if root != session_id:
             found = self.study_of(root, _seen=_seen | {session_id})
@@ -103,7 +130,9 @@ class ScienceLog:
         side = meta.get("side_session")
         if isinstance(side, dict):
             side_study = str(side.get("study") or "").strip()
-            if side_study:
+            if side_study and any(
+                entry.get("id") == side_study for entry in self.study_entries(side_study)
+            ):
                 return side_study
             parent_sid = str(side.get("parent_session_id") or "").strip()
             if parent_sid:
@@ -120,15 +149,42 @@ class ScienceLog:
         return list(dict.fromkeys(rows))
 
     def study_entries(self, study: str) -> list[dict[str, Any]]:
-        """Every entry of the study, in the order each branch wrote them."""
+        """Every active-branch entry of the study, in the order each branch wrote them."""
 
-        entries = [
-            entry
-            for session_id in self.study_sessions(study)
-            for entry in self.session_entries(session_id)
-            if entry.get("study") == study
-        ]
-        return sorted(entries, key=lambda e: (str(e.get("created_at")), str(e.get("id"))))
+        from clio_agent.gact.science_log.active_branch import (  # noqa: PLC0415
+            filter_active_science_entries,
+            session_discarded_science_state,
+        )
+
+        branches = self.study_sessions(study)
+        raw: list[dict[str, Any]] = []
+        discarded_by_branch: dict[str, frozenset[str]] = {}
+        retained_by_branch: dict[str, frozenset[str]] = {}
+        clear_by_branch: dict[str, float] = {}
+        for session_id in branches:
+            raw.extend(
+                entry
+                for entry in self._raw_session_entries(session_id)
+                if entry.get("study") == study
+            )
+            d_cids, r_cids, clear_ts = session_discarded_science_state(self.app, session_id)
+            if d_cids:
+                discarded_by_branch[session_id] = d_cids
+            if r_cids:
+                retained_by_branch[session_id] = r_cids
+            if clear_ts is not None:
+                clear_by_branch[session_id] = clear_ts
+        raw.sort(key=lambda e: (str(e.get("created_at")), str(e.get("id"))))
+        if not discarded_by_branch and not clear_by_branch:
+            return raw
+        kept, _ = filter_active_science_entries(
+            raw,
+            discarded_calls_by_branch=discarded_by_branch,
+            retained_calls_by_branch=retained_by_branch,
+            clear_cutoff_by_branch=clear_by_branch,
+            study_id=study,
+        )
+        return kept
 
     def effective(
         self, study: str, *, entries: list[dict[str, Any]] | None = None
@@ -836,7 +892,11 @@ class ScienceLog:
         found: dict[str, None] = {}
         for member in sessions.ids(PageQuery(workspace_id=str(own), archived=None)):
             for study in index.rows(_SESSION_ROW, member):
-                found.setdefault(str(study))
+                candidate = str(study)
+                if candidate not in found and any(
+                    entry.get("id") == candidate for entry in self.study_entries(candidate)
+                ):
+                    found[candidate] = None
         return sorted(found, key=lambda study: self._study_started(study))
 
     def _study_started(self, study: str) -> str:
