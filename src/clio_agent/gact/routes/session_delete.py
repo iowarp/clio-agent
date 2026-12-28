@@ -62,13 +62,18 @@ def _refusal(status_code: int, code: str, message: str, details: dict[str, Any])
     )
 
 
-async def active_work(app: Any, sid: str) -> tuple[bool, list[str]]:
+async def active_work(
+    app: Any, sid: str, *, settle_timeout: float | None = None
+) -> tuple[bool, list[str]]:
     """Whether work still blocks deleting the conversation, and its active task handles.
 
     Settles first what is not running work: an admission check in flight and the
     assignment Stop held. A running turn blocks deletion even with no active task.
     """
-    await app.state.turn_runner.settle_admission(sid)  # an input check is not work
+    if settle_timeout is None:
+        await app.state.turn_runner.settle_admission(sid)  # an input check is not work
+    else:
+        await app.state.turn_runner.settle_admission(sid, settle_timeout)
     await settle_held_assignments(app, sid)  # Stop's held assignment is not running work
     active = sorted(app.state.task_history.tree_handles(sid, active_only=True))
     return bool(active) or app.state.turn_runner.busy(sid), active
@@ -110,7 +115,9 @@ async def stop_for_delete(app: Any, deps: "GactDeps", sid: str) -> tuple[bool, l
     loop = asyncio.get_running_loop()
     deadline = loop.time() + delete_settle_s()
     while True:
-        blocked, active = await active_work(app, sid)
+        blocked, active = await active_work(
+            app, sid, settle_timeout=max(0.0, deadline - loop.time())
+        )
         remaining = deadline - loop.time()
         if not blocked or remaining <= 0:
             break
@@ -237,16 +244,20 @@ async def _settle_for_delete(
 ) -> None:
     """Settle input before counting work, then stop it and drain admitted controls."""
     busy = {}
+    loop = asyncio.get_running_loop()
     for sid in targets:
         # A synchronous producer can still be opening an assignment. The active
         # tree is a read view, not a barrier on Core's confirmed writer.
+        deadline = loop.time() + delete_settle_s()
         try:
-            async with asyncio.timeout(delete_settle_s()):
+            async with asyncio.timeout(max(0.0, deadline - loop.time())):
                 await app.state.turn_runner.drain_input_commit(sid)
         except TimeoutError:
             blocked, handles = True, []
         else:
-            blocked, handles = await active_work(app, sid)
+            blocked, handles = await active_work(
+                app, sid, settle_timeout=max(0.0, deadline - loop.time())
+            )
             if blocked:
                 blocked, handles = await stop_for_delete(app, deps, sid)
         if not blocked:
@@ -315,10 +326,10 @@ async def _guarded_targets(
                 retired = []
                 erased = False
                 try:
-                    # Let existing probes settle, but admit no new work between
-                    # the final activity checks and erasure, even for idle rows.
+                    # Close admission for every target before waiting so new
+                    # inputs, commands, or probes cannot open work while
+                    # deletion drains in-flight commits and settles work.
                     for sid in current:
-                        await runner.settle_admission(sid)
                         runner.retire_admission(sid)
                         retired.append(sid)
                     await _settle_for_delete(app, deps, current, workspace_id)
