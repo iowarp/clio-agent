@@ -29,6 +29,8 @@ def _record_intervention(
     effect: dict[str, Any] | None = None,
 ) -> None:
     with history.serialized():
+        if history.confirmed_snapshot(current.handle) is None:
+            return
         history.record_intervention(
             current.owner.session_id,
             intent["id"] + ":" + phase,

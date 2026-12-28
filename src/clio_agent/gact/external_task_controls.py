@@ -37,9 +37,9 @@ async def cancel(
 
     def intent() -> None:
         with owner.history.serialized():
-            selected = owner.history.task_snapshot(handle)
+            selected = owner.history.confirmed_snapshot(handle)
             if selected is None:
-                raise ValueError("External task is unavailable")
+                return
             if selected.cancellation_requested_at is None:
                 owner.history.record_snapshot(
                     selected.model_copy(
@@ -87,8 +87,10 @@ async def cancel(
 
             def close_inputs() -> None:
                 with owner.history.serialized():
-                    current = owner.history.task_snapshot(handle)
-                    if current is None or current.backend != latest.backend:
+                    current = owner.history.confirmed_snapshot(handle)
+                    if current is None:
+                        return
+                    if current.backend != latest.backend:
                         raise ValueError("Input cancellation differs from its accepted owner")
                     close_input_questions(owner, current)
 
@@ -101,6 +103,8 @@ async def cancel(
             return True
 
         async def retry_delivery() -> None:
+            if await owner.history.io.run(owner.history.confirmed_snapshot, handle) is None:
+                return
             await deliver()
 
         try:

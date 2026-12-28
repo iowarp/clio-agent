@@ -518,6 +518,20 @@ class TaskHistory:
         with self._view_lock:
             return state._tasks.get(handle)
 
+    def confirmed_snapshot(self, handle: str) -> TaskSnapshot | None:
+        """Read ``handle``; return ``None`` only when absence is confirmed by reconciled Core.
+
+        A cached live snapshot stays readable during an outage so in-flight owner
+        cancellation can deliver without making Core a prerequisite. When the
+        snapshot is absent while ``requires_recovery`` is set, raise
+        :class:`RecordingUnconfirmed` so real recovery retry is never mistaken for erasure.
+        """
+        with self._lock:
+            snapshot = self.task_snapshot(handle)
+            if snapshot is None and self.requires_recovery:
+                raise RecordingUnconfirmed("Core observations require reconciliation")
+            return snapshot
+
     def follow_up_output(
         self, handle: str, content_id: str
     ) -> tuple[int, CoreReference | None] | None:

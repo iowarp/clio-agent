@@ -119,9 +119,11 @@ async def pause(self: Conversations, caller: TaskCaller, handle: str) -> dict[st
 
     def confirm_pause() -> None:
         with self.history.serialized():
+            current_task = self.history.confirmed_snapshot(handle)
             latest = self.history.latest_assignment(current.owner.session_id)
             if (
                 self._pause_tokens.get(current.owner.session_id) != token
+                or current_task is None
                 or latest is None
                 or latest.handle != handle
                 or latest.terminal_at is not None
@@ -351,9 +353,10 @@ async def cancel(
 
     def request() -> None:
         with self.history.serialized():
-            current = self.history.task_snapshot(handle)
+            current = self.history.confirmed_snapshot(handle)
             if current is None:
-                raise ValueError("Cancellation assignment is unavailable")
+                self._control_holds.discard(handle)
+                return
             # Recovery and subtree completion can confirm in either order. A
             # follow-up may already own the handle and its own cancellation hold.
             if current.turn != selected_turn:

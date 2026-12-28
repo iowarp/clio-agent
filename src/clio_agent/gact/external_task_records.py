@@ -29,8 +29,8 @@ def attention(
 ) -> None:
     """Mark the call's state uncertain and open (or keep) one attention episode."""
     with history.serialized():
-        current = history.task_snapshot(handle)
-        if current.terminal_at is not None:
+        current = history.confirmed_snapshot(handle)
+        if current is None or current.terminal_at is not None:
             return
         if (
             current.status == "task_state_uncertain"
@@ -174,8 +174,8 @@ def disowned(history: Any, handle: str, text: str) -> None:
 def rejected(history: Any, handle: str, reason: str) -> None:
     """Settle a call the server refused before it started."""
     with history.serialized():
-        current = history.task_snapshot(handle)
-        if current.terminal_at is not None:
+        current = history.confirmed_snapshot(handle)
+        if current is None or current.terminal_at is not None:
             return
         result = history.write_content(
             current.owner.session_id, {"error": reason, "acceptance": "rejected"}
