@@ -111,7 +111,7 @@ def register_session_creation_route(app: FastAPI) -> None:
                         resolution,
                         req.external_agent_id,
                         wid,
-                        cwd=str(metadata.get("cwd") or ""),
+                        cwd=metadata.get("cwd"),
                     )
                 except ValueError as exc:
                     reason = exc.code if isinstance(exc, PeerUnavailable) else "peer_unavailable"
