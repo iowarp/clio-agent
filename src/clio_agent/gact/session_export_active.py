@@ -4980,6 +4980,22 @@ def filter_snapshot_for_active_branch(
         if not isinstance(payload, Mapping):
             updated_responses[key] = entry
             continue
+        if (
+            url_sid in scopes
+            and key == f"GET /v1/sessions/{url_sid}/science-log"
+            and (rewound_scopes or excluded_session_ids)
+        ):
+            from clio_agent.gact.science_log.active_branch import (  # noqa: PLC0415
+                active_science_log_view,
+            )
+
+            refreshed_log, _ = active_science_log_view(
+                app, url_sid, scopes, excluded_sessions=excluded_session_ids
+            )
+            if refreshed_log != payload:
+                changed = True
+                updated_responses[key] = {**entry, "json": refreshed_log}
+                continue
         updated_payload, entry_changed = _strip_private_metadata_from_snapshot_payload(
             payload, excluded_session_ids
         )
