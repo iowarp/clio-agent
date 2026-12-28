@@ -363,14 +363,19 @@ def revert_files(
         if xy == "??":
             continue
         norm_rel = validate_worktree_relpath(wt_root, rel)
-        norm_orig = validate_worktree_relpath(wt_root, orig) if orig is not None else None
-        tracked_entries.append((xy, norm_rel, norm_orig))
+        # Only a rename pairs its source path with the entry; a copy (`C`) leaves
+        # its source independent so reverting the copy never touches the source.
+        paired_orig = (
+            validate_worktree_relpath(wt_root, orig) if orig is not None and "R" in xy else None
+        )
+        tracked_entries.append((xy, norm_rel, paired_orig))
         dirty_tracked_paths.add(norm_rel)
-        if norm_orig is not None:
-            dirty_tracked_paths.add(norm_orig)
+        if paired_orig is not None:
+            dirty_tracked_paths.add(paired_orig)
     all_dirty_paths = untracked_set | dirty_tracked_paths
     has_head = bool(_rev(wt_root, "HEAD"))
 
+    selected_set: set[str] = set()
     if paths is None:
         target_tracked = list(tracked_entries)
         target_untracked = sorted(untracked_set) if include_untracked else []
@@ -399,7 +404,8 @@ def revert_files(
         ]
         target_untracked = sorted(p for p in selected_set if p in untracked_set)
 
-    # Reject any directory target up front before mutating the index or working tree.
+    # Reject any directory target or excluded untracked-replacement clobber up front
+    # before mutating the index or working tree.
     index_paths_set: set[str] = set()
     for _xy, rel, orig in target_tracked:
         index_paths_set.add(rel)
@@ -415,7 +421,27 @@ def revert_files(
         else:
             added_only.append(rel)
 
-    for rel in [*added_only, *target_untracked]:
+    # A path reported as both `D`/`R`-source and `??` has an untracked replacement
+    # sitting at the same path. When untracked files are excluded and the user did
+    # not explicitly select that path, refuse rather than silently clobbering it.
+    if not include_untracked:
+        clobbered = [
+            rel
+            for rel in in_head
+            if rel in untracked_set and (paths is None or rel not in selected_set)
+        ]
+        if clobbered:
+            raise CoderError(
+                "Reverting would overwrite untracked replacement file(s): " + ", ".join(clobbered),
+                reason="revert_failed",
+                paths=clobbered,
+            )
+
+    # Reconcile overlaps: a path restored from HEAD (or handled via index_paths)
+    # must stay restored and must never be unlinked afterward as an untracked file.
+    pure_untracked = [rel for rel in target_untracked if rel not in index_paths_set]
+
+    for rel in [*added_only, *pure_untracked]:
         target = wt_root / Path(*rel.split("/"))
         if target.is_dir() and not target.is_symlink():
             raise CoderError(
@@ -459,7 +485,7 @@ def revert_files(
         _remove_single_file(wt_root, rel)
         reverted.append(rel)
 
-    for rel in target_untracked:
+    for rel in pure_untracked:
         if _is_git_ignored(wt_root, rel):
             raise CoderError(
                 f"Refusing to remove ignored file {rel!r}",
