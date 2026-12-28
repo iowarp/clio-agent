@@ -91,16 +91,24 @@ def descendant_walk(
         for child in dict.fromkeys(children.get(parent, ())):
             if child in visited:
                 continue
+            handle = delegated.get((parent, child), "")
             if not include_peer_continuations and sessions is not None:
                 child_row = sessions.get(child)
-                if child_row is not None and is_peer_continuation(child_row):
+                if child_row is None:
+                    # Without the session row, a parent_session_id-only edge cannot
+                    # distinguish an ordinary fork from a peer_continuation copy.
+                    # Fail closed here while still letting durable task edges walk
+                    # through a deleted intermediate delegate.
+                    if not handle:
+                        visited.add(child)
+                        continue
+                elif is_peer_continuation(child_row):
                     visited.add(child)
                     continue
             if max_depth is not None and depth >= max_depth:
                 truncated = True
                 continue
             visited.add(child)
-            handle = delegated.get((parent, child), "")
             rows.append(
                 SessionDescendant(
                     child,

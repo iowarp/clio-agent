@@ -300,6 +300,8 @@ def resolve_active_provenance_tree(
                 continue
             child_session = app.state.sessions.get(item.session_id)
             if child_session is None:
+                if not item.task_id:
+                    excluded_sessions.add(item.session_id)
                 continue
             if is_peer_continuation(child_session):
                 excluded_sessions.add(item.session_id)
