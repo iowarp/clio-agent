@@ -44,6 +44,29 @@ needs a provider it can use (OpenAI, OpenRouter, Gemini, Copilot, or a local ser
 Not run: A2A with a real remote agent; the coder with a real model; the `coding-claude`
 peer (Claude Code over ACP), whose adapter is not installed here; macOS and Windows.
 
+## The run that is still owed: the coder on a real model
+
+Not done, because no provider the coder can use was available in the session that did this
+work. An Anthropic key can serve: Anthropic's API has an OpenAI-compatible endpoint that
+takes the key as a bearer token, so CLIO's `openai` provider pointed there looks to the
+coder like any OpenAI-style server. This is untried; the first request will tell. With the
+key in a variable (here `CLAUDE_KEY`; it is never printed or written to a file):
+
+```bash
+export CLIO_LM_PROVIDER=openai CLIO_LM_API_BASE=https://api.anthropic.com/v1 \
+       CLIO_LM_MODEL=claude-sonnet-5-5 OPENAI_API_KEY="$CLAUDE_KEY"
+# The coder alone, on a Git repository with tests, landing its branch:
+python examples/sdk/coding_peer.py <repository> "<a real bug to fix>" --check "pytest -q" --land
+# A general agent that may hand the work to it:
+python examples/sdk/coding_peer.py <repository> "<a plain request>" --delegate
+```
+
+What to record from it: whether the engine reaches the endpoint from inside the fence (it
+goes through the container's proxy; the workspace must allow `api.anthropic.com`), whether
+the coder's change is correct, what its commands returned, and the cost. Remember finding
+2 below: on a machine whose Git signs commits through an agent or a helper, the coder's
+commits fail inside the fence.
+
 ## Findings for the owners of the coder and the server
 
 Nothing below was changed in the product. The first three have a proposed patch beside
@@ -104,7 +127,10 @@ this file, in `peers-linux-patches/`.
     server with a home of its own reports `fx_binary_missing` although the engine is
     installed, unless `CLIO_CODER_CACHE_DIR` is set. The coder's journeys run in CI only
     when started by hand, so none of this is seen on a pull request.
-12. **Smaller ones.** A delegated coder session is listed among the Code page's recent
+12. **Smaller ones.** Once a run settles, the app folds the delegate rows into one group
+    ("Called 1 tool, delegated 1 task, thought once"), so the hand-over to the coder is
+    one click further away; the task's link there does open the coder's own conversation,
+    which has a way back to the parent. A delegated coder session is listed among the Code page's recent
     sessions under the title "CLIO Coder". In an ordinary conversation the delegate row
     reads "Background task", not the coder's name. A steering message to a peer is handed
     over and not kept in the conversation. In an unattended run a peer's declined question

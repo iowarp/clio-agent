@@ -658,6 +658,83 @@ run (`conversation`); that setting is removed, with its `Conversation` name.
   plugins, neither science plugin, and is shown as coding; a `Science` subclass ran with
   25, both science plugins, and is shown as science. Both completed (37 s together).
 
+## After the code integration: peers (2026-12-28)
+
+`develop` now carries the coding-agent integration: the coder (`clio_coder`), reached over
+ACP, and an A2A client for other outside agents. The SDK calls both *peers*. The other
+team added `clio.external` (`ClioCoder`, `CodeTask`, `CodeReport`) and
+`examples/sdk/coding_peer.py`. This section is what the SDK's lead changed on top, in the
+SDK only. What was verified of the coder, ACP and A2A themselves, and what was found there
+for their owners, is in `peers-linux-ledger.md`.
+
+### What changed
+
+| What | Before | Now |
+| --- | --- | --- |
+| A setting a peer cannot honour | `max_turns`, `max_budget_usd`, `effort`, `instructions`, `images=` and others were accepted for `ClioCoder` and did nothing | Refused before the session is made, each with what to do instead (`clio/peer_settings.py`) |
+| A peer's conversation title | Always the peer's display title | The request, unless `title=` is given |
+| A peer's name on the wire | "AcpExternalAgent", "a trusted local ACP command or launcher" | Its own title and description |
+| A peer's question | Went to the optional `Attended(input=)`; refused without it | A question of one value reaches `Attended(question=)`, with its choices |
+| Steering a peer | Posted an ordinary message, which waited for the next turn | Reaches an ACP peer's running turn; an A2A peer raises `SteeringRefused` |
+| A peer that waits | `RunFailed`: "The run ended input_required" | Says the peer is waiting and to continue the same session |
+| `run()` and a task | Typed `str | CodeTask` | Any peer's declared task type |
+| Fixed words in the peer types | `CodeTask.approval_mode` text, `create_worktree: Literal[True]`, `CodeFile.status` git letters, `CodeCommand.status` text | `Approval`, gone, `ChangeKind`, `CommandStatus`; `CodeReport.status` is a `Status`. A task that allows more than its run is refused when it is sent |
+| A2A peer with `task_type` or `report_type` | Accepted; ended in `structured_task_unsupported` or `output_missing` | Refused when the class is defined |
+| Report element types | `CodeFile`, `CodeCommand`, `CodeCommit` not exported, attributes undescribed | Exported, in the reference, each attribute described |
+| Letting an agent use a peer | `plugins = [coding]`: knowing which plugin brings which peer | `peers = [ClioCoder]`; `subagent_models = {ClioCoder: ...}` gives it a model |
+| The rest of a server's peers | HTTP only | `client.peers`: `list`, `get`, `availability`, `sessions`, `settings`, `set`, `diff`, `land`, `cancel`; `chat.land()` on a session; `LandStrategy` |
+| More names from the "still text" list | `RunTask.kind` and `.status`, `Missing.kind`, `AskedInput.kind`, `tasks.query(order=)` as text | `TaskKind`, `TaskStatus`, `MissingKind`, `InputKind`, `TaskOrder` |
+| The reference page | Said every name may also be given "as text" | No longer says so |
+
+- **Pages and example:** a new page, "The coder and other peers"; `coding_peer.py` runs the
+  coder alone, lands its branch, and with `--delegate` lets a general agent decide.
+- **Not built, the owner's decision:** a peer defined by the script itself (`Peer.acp(...)`,
+  `Peer.a2a(...)`). Today only an installed, trusted plugin declares a peer and only the
+  server's operator binds an A2A address, on purpose. Offering a CLIO agent over A2A or ACP
+  is also absent, on the server.
+- **Found in the SDK, not fixed:** a hook that returns `Deny(...)` lets the call through:
+  hooks need `hook.deny(...)`, and `Deny` is for `Attended`. `quickstart.py` runs its agent
+  when imported.
+
+### Also on this branch, outside the SDK
+
+With the owner's approval ("go and fix it"), so that `develop`'s own checks pass: twelve
+type errors, the stale environment reference, and nine contract tests that had fallen
+behind deliberate product changes or used a fixture that recorded less than a real turn
+does. No product behaviour changed. The marketplace pin moved to the marketplace's
+`develop`, which already has the fix for the one failing marketplace test. One product gap
+turned up and was left: `is_descendant_active_for_parent`
+(`gact/session_export_active.py`) can keep a subagent of a rewound turn in an export when
+the parent's trace no longer holds that turn.
+
+### What was run
+
+- **Static:** `ruff check`, `ruff format --check` and `mypy src/` (2,356 files) are clean;
+  every generated-file check passes, with the reference page and the markdown export
+  regenerated.
+- **Contract suite, whole, with CI's flags:** 1,293 passed, 9 skipped, none failed. On
+  untouched `develop` the marketplace step failed first and hid nine more failures.
+- **Journeys:** the two new ones (`e2e/test_script_peers.py`: an agent with
+  `peers = [ClioCoder]` delegates, the script reads the diff and lands the branch, and a
+  script reads and changes a peer's settings; `e2e/test_script_peer_answers.py`: a peer's
+  question reaches the script's `question` function and steering reaches its running turn)
+  pass, as do `test_external_agent.py` (2), `test_acp_peer.py` (1 passed, 1 skipped as on
+  `develop`), and the SDK's own journeys run again (20 cases). `test_coder_package.py`:
+  3 passed, 2 failed, the same two as on untouched `develop`, for the two reasons in
+  `peers-linux-ledger.md` (commit signing in this container, and rewind under the fence).
+  All of these use the scripted model: mechanism.
+- **Live, plain requests, Claude as the agent and the coder on the scripted model:**
+  `peers = [ClioCoder]` with `subagent_models = {ClioCoder: ...}`: the agent handed the
+  work to the coder and reported the branch (21 to 27 s); `client.peers` listed the peers,
+  read the diff and landed a clean branch as one commit, after which the project's tests
+  pass on `main`; a text strategy is refused with the name to write. `coding_peer.py` ran
+  all three ways: alone with `--land` (15 s), `--delegate` with a model for the coder
+  (27 s), and `--delegate` without one, where the coder's task failed for its model and
+  the agent said so and did the work itself (43 s).
+- **Not run:** the coder on a real model (see `peers-linux-ledger.md` for how); steering
+  against the real coder (run against the fake ACP peer); an A2A peer that is not a test
+  double.
+
 ## Notes from the lead for the work after this
 
 - **`core` is one plugin and should be several.** An agent without `core` that still has
