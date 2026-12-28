@@ -348,7 +348,7 @@ def resolve_active_artifact_tree(
         retained_rows[sid] = root_row
     clear_cutoffs: dict[str, float | None] = {sid: root_cutoff}
     discarded_sessions: set[str] = set()
-    peer_continuations: set[str] = set()
+    excluded_subtrees: set[str] = set()
     active_child_ids: list[str] = []
 
     # When include_children=False, versions produced by children are already
@@ -366,8 +366,8 @@ def resolve_active_artifact_tree(
             if item.parent_session_id in discarded_sessions:
                 discarded_sessions.add(item.session_id)
                 continue
-            if item.parent_session_id in peer_continuations:
-                peer_continuations.add(item.session_id)
+            if item.parent_session_id in excluded_subtrees:
+                excluded_subtrees.add(item.session_id)
                 continue
             parent_scope = scopes.get(item.parent_session_id)
             if (
@@ -381,10 +381,15 @@ def resolve_active_artifact_tree(
                 continue
             child_session = sessions.get(item.session_id)
             if child_session is None:
-                discarded_sessions.add(item.session_id)
+                # Match session_export.build_transcript_with_scopes: keep the
+                # missing session itself out, fail closed on unavailable
+                # non-task edges (e.g. recovery copies), and let durable task
+                # edges continue walking to retained descendants.
+                if not item.task_id:
+                    excluded_subtrees.add(item.session_id)
                 continue
             if is_peer_continuation(child_session):
-                peer_continuations.add(item.session_id)
+                excluded_subtrees.add(item.session_id)
                 continue
 
             excluded = None
@@ -396,6 +401,7 @@ def resolve_active_artifact_tree(
                     item.parent_session_id,
                     item.session_id,
                     parent_scope.discarded_turn_ids
+                    | parent_scope.unobserved_discarded_turn_ids
                     | parent_scope.discarded_call_ids
                     | parent_scope.discarded_message_ids,
                 )
