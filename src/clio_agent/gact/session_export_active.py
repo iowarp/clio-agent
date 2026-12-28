@@ -817,6 +817,72 @@ def _collect_rollback_records(
     )
 
 
+def _collect_admitted_segment_turns(
+    raw_events: Sequence[Mapping[str, Any]],
+    *,
+    cleared_indices: set[int],
+) -> tuple[dict[str, set[str]], set[str]]:
+    """Map authoritative segment ``turn_id`` values to their admitted message IDs.
+
+    Direct external/ACP root turns historically emitted ``session.mail.updated``,
+    ``session.input.committed``, ``arc.op``, and ``permission.resolved`` under
+    the conversation segment's ``turn_<uuid>`` while recording the user and
+    assistant messages under ``msg_user_*``.  Using only the structured
+    mail-admission and input-commit records lets active-branch resolution bind
+    those two identities without admitting unknown turns or resurrecting
+    rewound, undone, or cleared segments.
+
+    Returns ``(admitted_turn_mids, superseded_turns)`` where ``superseded_turns``
+    collects segment turns whose admitted message ID was rolled back later in the
+    stream so a post-undo retry cannot resurrect an earlier attempt's segment turn.
+    """
+    admitted: dict[str, set[str]] = {}
+    superseded: set[str] = set()
+    for i, ev in enumerate(raw_events):
+        if i in cleared_indices:
+            continue
+        etype = str(ev.get("event_type") or "")
+        payload = ev.get("payload")
+        if not isinstance(payload, Mapping):
+            continue
+        if etype == ROLLBACK_EVENT_TYPE:
+            rb_ids: set[str] = set()
+            for key in ("deleted_message_ids", "deleted_turn_ids", "deleted_assistant_turn_ids"):
+                vals = payload.get(key)
+                if isinstance(vals, list):
+                    rb_ids.update(str(v) for v in vals if v)
+            if rb_ids:
+                for seg_tid, mids in list(admitted.items()):
+                    if seg_tid in rb_ids or mids & rb_ids:
+                        mids -= rb_ids
+                        if not mids or seg_tid in rb_ids:
+                            admitted.pop(seg_tid, None)
+                            superseded.add(seg_tid)
+            continue
+        if etype in _MAIL_EVENTS:
+            rec = payload.get("record")
+            rec_map = rec if isinstance(rec, Mapping) else payload
+            rec_id = str(rec_map.get("id") or "")
+            admission = rec_map.get("admission")
+            adm_tid = str(admission.get("turn_id") or "") if isinstance(admission, Mapping) else ""
+            if adm_tid and rec_id and adm_tid not in superseded:
+                admitted.setdefault(adm_tid, set()).add(rec_id)
+        elif etype in _INPUT_EVENTS:
+            rec = payload.get("record")
+            rec_map = rec if isinstance(rec, Mapping) else payload
+            rec_tid = str(rec_map.get("turn_id") or "")
+            raw_notifs = rec_map.get("notification_ids")
+            if (
+                rec_tid
+                and rec_tid not in superseded
+                and isinstance(raw_notifs, (list, tuple, set, frozenset))
+            ):
+                notifs = {str(x) for x in raw_notifs if isinstance(x, str) and x}
+                if notifs:
+                    admitted.setdefault(rec_tid, set()).update(notifs)
+    return admitted, superseded
+
+
 def _msg_field(msg: Any, key: str) -> Any:
     if isinstance(msg, Mapping):
         return msg.get(key)
@@ -1030,18 +1096,27 @@ def resolve_active_branch(
             if ev.get("event_type") in _MAIL_EVENTS:
                 payload = ev.get("payload")
                 record = payload.get("record") if isinstance(payload, Mapping) else None
-                if (
-                    isinstance(record, Mapping)
-                    and record.get("id")
-                    and record.get("delivery") != "queued"
-                ):
-                    explicit_deleted_mids.add(str(record["id"]))
+                if isinstance(record, Mapping):
+                    if record.get("id") and record.get("delivery") != "queued":
+                        explicit_deleted_mids.add(str(record["id"]))
+                    admission = record.get("admission")
+                    if isinstance(admission, Mapping) and admission.get("turn_id"):
+                        cleared_turns.add(str(admission["turn_id"]))
+            elif ev.get("event_type") in _INPUT_EVENTS:
+                payload = ev.get("payload")
+                record = payload.get("record") if isinstance(payload, Mapping) else None
+                if isinstance(record, Mapping) and record.get("turn_id"):
+                    cleared_turns.add(str(record["turn_id"]))
         explicit_deleted_tids.update(cleared_turns)
     explicit_deleted_mids -= retained_mids
     explicit_deleted_cids -= retained_call_ids
     if excluded:
         explicit_deleted_mids.update(excluded.mail_ids)
         explicit_deleted_tids.update(excluded.turn_ids)
+    admitted_turn_mids, superseded_admitted_turns = _collect_admitted_segment_turns(
+        raw_events, cleared_indices=cleared_indices
+    )
+    explicit_deleted_tids.update(superseded_admitted_turns)
 
     # Index every turn seen in raw_events.
     turn_completed_mids: dict[str, set[str]] = {}
@@ -1130,6 +1205,26 @@ def resolve_active_branch(
             else:
                 active_turns.add(tid)
             continue
+
+        # Authoritative mail-admission / input-commit linkage for historical external turns
+        # where segment events carried segment.turn_id while messages carried msg_user_*.
+        linked_mids = admitted_turn_mids.get(tid)
+        if linked_mids:
+            if (linked_mids & retained_asst_turns) or (linked_mids & live_turns):
+                active_turns.add(tid)
+                retained_turns.add(tid)
+                continue
+            if (
+                (linked_mids & retained_user_turns)
+                and not (linked_mids & explicit_deleted_asst_tids)
+                and not (linked_mids & explicit_deleted_tids)
+            ):
+                if has_rollback_meta and t_cids and not (t_cids & retained_call_ids):
+                    discarded_turns.add(tid)
+                else:
+                    active_turns.add(tid)
+                    retained_turns.add(tid)
+                continue
 
         # Turn ID does not belong to any retained message.
         if messages:

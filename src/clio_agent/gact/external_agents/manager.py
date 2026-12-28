@@ -20,6 +20,7 @@ from typing import Any, Literal
 
 from clio_agent import paths
 from clio_agent.arc.task_types import MailItem
+from clio_agent.gact import context as _ctx
 from clio_agent.gact.agents.resolution import plugin_service
 from clio_agent.gact.assignment_response import response_parts
 from clio_agent.gact.conversation_assignments import ConversationOutcome, ConversationSegment
@@ -48,6 +49,7 @@ from clio_agent.gact.external_agents.types import (
 )
 from clio_agent.gact.native_work import now
 from clio_agent.gact.off_loop import join_cleanup, join_off_loop, run_off_loop
+from clio_agent.gact.runtime.globals import _semantic_trace_id
 from clio_agent.gact.session_store import append_confirmed_message
 from clio_agent.gact.transcript import TurnTranscript
 from clio_agent.gact.types import ErrorInfo, Message, ModelRef
@@ -1150,6 +1152,33 @@ class ExternalAgentManager:
         """Execute one conversation segment on the session's bound external agent."""
         sid = segment.session_id
         turn_id = str(user_message.turn_id or user_message.id or segment.turn_id)
+        admitted = _ctx.current_turn()
+        _ctx.set_turn_identity(
+            app=self._app,
+            session_id=sid,
+            turn_id=turn_id,
+            trace_id=_semantic_trace_id(turn_id),
+            assignment_handle=(
+                admitted.assignment_handle
+                if admitted.session_id == sid
+                else str(getattr(getattr(segment, "assignment", None), "handle", "") or "")
+            ),
+            input_notification_id=(
+                admitted.input_notification_id
+                if admitted.session_id == sid
+                else str(getattr(getattr(segment, "trigger", None), "id", "") or "")
+            ),
+            context_epoch=(
+                admitted.context_epoch
+                if admitted.session_id == sid
+                else str(getattr(segment, "context_epoch", "") or "")
+            ),
+            context_epoch_after=(
+                admitted.context_epoch_after
+                if admitted.session_id == sid
+                else getattr(segment, "context_epoch_after", None)
+            ),
+        )
         binding = self.session_binding(sid) or {}
         agent_id = str(binding.get("id") or "")
         try:
@@ -1217,7 +1246,9 @@ class ExternalAgentManager:
                     turn_id=turn_id,
                     on_event=on_event,
                     on_settings=on_settings,
-                    on_permission=partial(relay_permission, self._app, segment=segment),
+                    on_permission=partial(
+                        relay_permission, self._app, segment=segment, turn_id=turn_id
+                    ),
                 )
                 self._require_owner(agent)
                 logger.info(

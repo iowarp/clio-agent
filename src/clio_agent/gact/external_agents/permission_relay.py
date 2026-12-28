@@ -29,6 +29,7 @@ from clio_agent.gact import permission_gate
 from clio_agent.gact.external_agents.tool_presentation import ACP_KIND_VERBS
 from clio_agent.gact.external_agents.types import as_mapping
 from clio_agent.gact.hooks.intercept import take_pre_tool_intercept
+from clio_agent.gact.runtime.globals import _semantic_trace_id
 from clio_agent.tools import tool_path_contract
 from clio_agent.tools.execution import tool_workspace_context
 from clio_agent.tools.write_scope import tool_write_root_context
@@ -172,6 +173,7 @@ async def relay_permission(
     params: Mapping[str, Any],
     *,
     segment: ConversationSegment,
+    turn_id: str = "",
 ) -> dict[str, Any]:
     """Evaluate a permission request through CLIO's shared ``PermissionGate``."""
     session = app.state.sessions.get(session_id)
@@ -241,14 +243,19 @@ async def relay_permission(
     context["permission_title"] = tc.get("tool_title") or ACP_KIND_VERBS.get(kind)
     context["permission_invocation_id"] = args["tool_call_id"]
 
+    effective_turn_id = str(turn_id or segment.turn_id)
+
     def _evaluate() -> tuple[Any, Any]:
         # The long-lived ACP reader may have been started before this assignment.
         _ctx.set_turn_identity(
             app=app,
             session_id=session_id,
-            turn_id=segment.turn_id,
-            trace_id=segment.turn_id,
+            turn_id=effective_turn_id,
+            trace_id=_semantic_trace_id(effective_turn_id),
             assignment_handle=segment.assignment.handle,
+            input_notification_id=str(getattr(getattr(segment, "trigger", None), "id", "") or ""),
+            context_epoch=str(getattr(segment, "context_epoch", "") or ""),
+            context_epoch_after=getattr(segment, "context_epoch_after", None),
         )
         tool_tok = _ctx.set_tool_session_id(session_id)
         prev_call = tool_path_contract._CALL.get()
