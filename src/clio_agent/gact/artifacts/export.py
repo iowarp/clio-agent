@@ -566,7 +566,7 @@ def build_session_bundle(
     if include_children:
         from clio_agent.gact.session_descendants import descendant_session_ids  # noqa: PLC0415
 
-        for child in descendant_session_ids(app, sid):
+        for child in descendant_session_ids(app, sid, include_peer_continuations=False):
             session_ids.append(child)
             child_ws = _session_workspace_id(app, child)
             if child_ws and child_ws not in workspaces:

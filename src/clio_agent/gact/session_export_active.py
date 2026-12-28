@@ -1674,6 +1674,29 @@ def resolve_active_branch(
     finally:
         _RESOLVING_ROLLBACK_SIDS.reset(token)
     obs_prev_state: dict[str, tuple[bool, Mapping[str, Any] | None]] = {}
+    committed_inputs: dict[str, tuple[str, set[str], str]] = {}
+    for ev in raw_events:
+        if str(ev.get("event_type") or "") != "session.input.committed":
+            continue
+        raw_payload = ev.get("payload")
+        if not isinstance(raw_payload, Mapping):
+            continue
+        rec = raw_payload.get("record")
+        rec_map = rec if isinstance(rec, Mapping) else raw_payload
+        rec_id = str(rec_map.get("id") or "")
+        if not rec_id:
+            continue
+        raw_notifs = rec_map.get("notification_ids")
+        c_notifs = (
+            {str(x) for x in raw_notifs if isinstance(x, str) and x}
+            if isinstance(raw_notifs, (list, tuple, set, frozenset))
+            else set()
+        )
+        committed_inputs[rec_id] = (
+            str(rec_map.get("turn_id") or ""),
+            c_notifs,
+            str(rec_map.get("assignment_id") or ""),
+        )
 
     for index, ev in enumerate(raw_events):
         etype = str(ev.get("event_type") or "")
@@ -1809,14 +1832,32 @@ def resolve_active_branch(
                     continue
             else:
                 rec_tid = str(rec_map.get("turn_id") or "")
-                if excluded and not rec_tid and rec_map.get("id"):
+                rec_id = str(rec_map.get("id") or "")
+                raw_notifs = rec_map.get("notification_ids")
+                notifs = (
+                    {str(x) for x in raw_notifs if isinstance(x, str) and x}
+                    if isinstance(raw_notifs, (list, tuple, set, frozenset))
+                    else set()
+                )
+                rec_assignment_id = str(rec_map.get("assignment_id") or "")
+                if not rec_tid and rec_id:
                     # A prepared input names a receipt, not the turn that admitted it.
-                    receipt = (
-                        history.recipient_input(sid, str(rec_map["id"]))
-                        if history is not None
-                        else None
-                    )
-                    if not receipt or not receipt.turn_id:
+                    receipt = history.recipient_input(sid, rec_id) if history is not None else None
+                    if receipt is not None:
+                        rec_tid = str(getattr(receipt, "turn_id", "") or "")
+                        if not notifs:
+                            r_notifs = getattr(receipt, "notification_ids", None)
+                            if isinstance(r_notifs, (list, tuple, set, frozenset)):
+                                notifs = {str(x) for x in r_notifs if isinstance(x, str) and x}
+                        if not rec_assignment_id:
+                            rec_assignment_id = str(getattr(receipt, "assignment_id", "") or "")
+                    if not rec_tid and rec_id in committed_inputs:
+                        rec_tid, c_notifs, c_asgn = committed_inputs[rec_id]
+                        if not notifs:
+                            notifs = set(c_notifs)
+                        if not rec_assignment_id:
+                            rec_assignment_id = c_asgn
+                    if excluded and not rec_tid:
                         dropped_events.append(ev)
                         issues.append(
                             {
@@ -1827,17 +1868,10 @@ def resolve_active_branch(
                             }
                         )
                         continue
-                    if receipt.turn_id in discarded_turns:
-                        dropped_events.append(ev)
-                        continue
-                raw_notifs = rec_map.get("notification_ids")
-                notifs = (
-                    {str(x) for x in raw_notifs if isinstance(x, str) and x}
-                    if isinstance(raw_notifs, (list, tuple, set, frozenset))
-                    else set()
-                )
-                if (rec_tid and rec_tid in discarded_turns) or (
-                    notifs and notifs <= discarded_mids
+                if (
+                    (rec_tid and rec_tid in discarded_turns)
+                    or (notifs and notifs <= discarded_mids)
+                    or (rec_assignment_id and rec_assignment_id in discarded_task_handles)
                 ):
                     dropped_events.append(ev)
                     continue
@@ -2546,8 +2580,11 @@ def discarded_tool_outputs(scope: ActiveBranchScope) -> ReferencedToolOutputs:
 
 def is_peer_continuation(session: Any) -> bool:
     """Identify checkpoint recovery copies, not user branches or merely archived chats."""
-    metadata = getattr(session, "metadata", None)
-    return isinstance(metadata, Mapping) and isinstance(metadata.get("peer_continuation"), Mapping)
+    from clio_agent.gact.session_descendants import (  # noqa: PLC0415
+        is_peer_continuation as _is_peer_continuation,
+    )
+
+    return _is_peer_continuation(session)
 
 
 def excluded_descendant_ids(
@@ -4117,23 +4154,52 @@ def _filter_artifact_list(
     return kept, changed
 
 
+_EXPORT_PRIVATE_METADATA_KEYS: frozenset[str] = frozenset(
+    {
+        "last_rollback",
+        "rollback_history",
+    }
+)
+_EXPORT_PRIVATE_EXTERNAL_AGENT_KEYS: frozenset[str] = frozenset(
+    {
+        "command_profile",
+        "rewind_seed",
+        "last_rewind",
+        "pending_rewind",
+    }
+)
+
+
 def strip_export_session_metadata(session_wire: Mapping[str, Any]) -> tuple[dict[str, Any], bool]:
-    """Keep local peer commands and conversation excerpts out of portable session records."""
+    """Keep local peer commands, rewind pointers, and rollback logs out of portable exports."""
     from clio_agent.gact.sessions import strip_private_session_metadata  # noqa: PLC0415
 
     updated, changed = strip_private_session_metadata(session_wire)
     metadata = updated.get("metadata")
     if not isinstance(metadata, Mapping):
         return updated, changed
-    binding = metadata.get("external_agent")
-    private = {"command_profile", "rewind_seed"}
-    if not isinstance(binding, Mapping) or private.isdisjoint(binding):
-        return updated, changed
-    updated["metadata"] = {
-        **metadata,
-        "external_agent": {key: value for key, value in binding.items() if key not in private},
-    }
-    return updated, True
+    next_meta: dict[str, Any] | None = None
+    if not _EXPORT_PRIVATE_METADATA_KEYS.isdisjoint(metadata):
+        next_meta = {
+            key: value
+            for key, value in metadata.items()
+            if key not in _EXPORT_PRIVATE_METADATA_KEYS
+        }
+        changed = True
+    current_meta = next_meta if next_meta is not None else metadata
+    binding = current_meta.get("external_agent")
+    if isinstance(binding, Mapping) and not _EXPORT_PRIVATE_EXTERNAL_AGENT_KEYS.isdisjoint(binding):
+        base = dict(current_meta)
+        base["external_agent"] = {
+            key: value
+            for key, value in binding.items()
+            if key not in _EXPORT_PRIVATE_EXTERNAL_AGENT_KEYS
+        }
+        next_meta = base
+        changed = True
+    if next_meta is not None:
+        updated["metadata"] = next_meta
+    return updated, changed
 
 
 def _strip_private_metadata_from_session_list(

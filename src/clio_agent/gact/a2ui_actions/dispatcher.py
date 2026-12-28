@@ -518,7 +518,7 @@ async def _deliver_permission(
             "(context.action must be one of allow/deny/allow_session/allow_workspace)",
         )
     pending = app.state.permissions.get(permission_id)
-    scope = {sid, *descendant_session_ids(app, sid)}
+    scope = {sid, *descendant_session_ids(app, sid, include_peer_continuations=False)}
     if pending is not None and str(pending.get("session_id") or "") not in scope:
         app.state.a2ui_catalogs.record_session_reason(
             sid, "a2ui_permission_out_of_scope", permission_id=permission_id

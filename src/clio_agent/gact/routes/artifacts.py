@@ -364,7 +364,7 @@ def register_artifacts_routes(app: FastAPI, deps: "GactDeps") -> None:
         else:
             from clio_agent.gact.session_descendants import descendant_session_ids  # noqa: PLC0415
 
-            child_ids = descendant_session_ids(app, sid)
+            child_ids = descendant_session_ids(app, sid, include_peer_continuations=False)
             workspaces = [workspace_id]
             for child in child_ids:
                 child_ws = _session_workspace_id(app, child)

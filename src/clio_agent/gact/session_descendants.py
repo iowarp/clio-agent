@@ -9,8 +9,9 @@ it does not create tasks or decide their lifecycle.
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -58,11 +59,22 @@ def _session_store_index(app: "FastAPI") -> dict[str, list[str]]:
     return sessions.child_ids_by_parent()
 
 
+def is_peer_continuation(session: Any) -> bool:
+    """Identify checkpoint recovery copies, not user branches or merely archived chats."""
+    metadata = getattr(session, "metadata", None)
+    return isinstance(metadata, Mapping) and isinstance(metadata.get("peer_continuation"), Mapping)
+
+
 def descendant_walk(
-    app: "FastAPI", root_session_id: str, *, max_depth: int | None = _DEFAULT_DESCENDANT_DEPTH
+    app: "FastAPI",
+    root_session_id: str,
+    *,
+    max_depth: int | None = _DEFAULT_DESCENDANT_DEPTH,
+    include_peer_continuations: bool = True,
 ) -> tuple[list[SessionDescendant], bool]:
     """Read delegated Core lineage and independent session-fork topology."""
     history = app.state.task_history
+    sessions = getattr(app.state, "sessions", None)
     children = _session_store_index(app)
     delegated: dict[tuple[str, str], str] = {}
     for handle in history.tree_handles(root_session_id):
@@ -79,6 +91,11 @@ def descendant_walk(
         for child in dict.fromkeys(children.get(parent, ())):
             if child in visited:
                 continue
+            if not include_peer_continuations and sessions is not None:
+                child_row = sessions.get(child)
+                if child_row is not None and is_peer_continuation(child_row):
+                    visited.add(child)
+                    continue
             if max_depth is not None and depth >= max_depth:
                 truncated = True
                 continue
@@ -98,15 +115,28 @@ def descendant_walk(
 
 
 def descendant_sessions(
-    app: "FastAPI", root_session_id: str, *, max_depth: int | None = _DEFAULT_DESCENDANT_DEPTH
+    app: "FastAPI",
+    root_session_id: str,
+    *,
+    max_depth: int | None = _DEFAULT_DESCENDANT_DEPTH,
+    include_peer_continuations: bool = True,
 ) -> list[SessionDescendant]:
     """The rows-only view of :func:`descendant_walk`."""
 
-    return descendant_walk(app, root_session_id, max_depth=max_depth)[0]
+    return descendant_walk(
+        app,
+        root_session_id,
+        max_depth=max_depth,
+        include_peer_continuations=include_peer_continuations,
+    )[0]
 
 
 def descendant_session_ids(
-    app: "FastAPI", root_session_id: str, *, max_depth: int | None = _DEFAULT_DESCENDANT_DEPTH
+    app: "FastAPI",
+    root_session_id: str,
+    *,
+    max_depth: int | None = _DEFAULT_DESCENDANT_DEPTH,
+    include_peer_continuations: bool = True,
 ) -> list[str]:
     """The id-only view of :func:`descendant_sessions`, in the same order.
 
@@ -116,5 +146,11 @@ def descendant_session_ids(
     """
 
     return [
-        row.session_id for row in descendant_sessions(app, root_session_id, max_depth=max_depth)
+        row.session_id
+        for row in descendant_sessions(
+            app,
+            root_session_id,
+            max_depth=max_depth,
+            include_peer_continuations=include_peer_continuations,
+        )
     ]
