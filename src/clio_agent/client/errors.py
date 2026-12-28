@@ -118,6 +118,13 @@ class ModelCannotSeeImages(UnsupportedError):
 # --------------------------------------------------------------------------- #
 
 
+#: The statuses of a run that has not failed: its agent, an external one, waits for this.
+_WAITS_FOR: dict[str, str] = {
+    "input_required": "for an answer",
+    "auth_required": "for a sign-in",
+}
+
+
 class RunFailed(ClioSDKError):
     """A run did not complete (from ``result.raise_for_status()``).
 
@@ -127,9 +134,14 @@ class RunFailed(ClioSDKError):
 
     def __init__(self, result: RunResult) -> None:
         self.result = result
-        detail = ""
+        detail = "."
         if result.error is not None:
             detail = f" ({result.error.code}): {result.error.message}"
+        elif waits := _WAITS_FOR.get(result.status):
+            detail = (
+                f": the agent is waiting {waits}. Its question is in result.text. Continue the "
+                "same session to answer: chat.run(...), or session(id=...) with the id below."
+            )
         where = f" Session: {result.session_id}." if result.session_id else ""
         super().__init__(f"The run ended {result.status}{detail}{where}")
 
@@ -140,6 +152,17 @@ class RunInFlight(ClioSDKError):
 
 class NothingRunning(ClioSDKError):
     """``steer()`` was called on a session that is not running a turn."""
+
+
+class SteeringRefused(ClioSDKError):
+    """An external agent did not take a message while it worked; ``reason`` is why.
+
+    ``a2a_steer_unsupported`` and ``steering_unsupported``: it never takes one.
+    """
+
+    def __init__(self, reason: str, message: str) -> None:
+        super().__init__(message)
+        self.reason = reason
 
 
 class RetryRefused(ClioSDKError):

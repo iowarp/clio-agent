@@ -148,10 +148,11 @@ class Attended:
     called ``run``; one must not call ``run`` on the session that is asking.
 
     Attributes:
-        question: Answers the agent's question with text or one of its options.
+        question: Answers the agent's question with text or one of its options. An external
+            agent's question that asks for one value is one too.
         permission: Answers a permission request with :class:`Allow` or :class:`Deny`.
-        input: Answers a tool's own form or a connector's set-up. Without it they are
-            declined.
+        input: Answers a tool's or an external agent's form of several fields, a link to
+            open, or a connector's set-up. Without it they are declined.
         timeout: Seconds a function may take before it counts as a refusal.
     """
 
@@ -453,7 +454,8 @@ class Attendant:
                 self._record(row, refused)
             self._undelivered[row["id"]] = body
         own = row["kind"] == "question" and row["owner_session_id"] == self._root
-        if own and not _is_input(row):
+        # An external agent waits for its answer, which so has no turn of its own.
+        if own and not _is_input(row) and _peer_field(row) is None:
             self._questions.add(row["payload"]["question_id"])
         try:
             self._post(row, body)
@@ -514,6 +516,8 @@ class Attendant:
                 for item in bundle["questions"]
             }
             return {"action": "answer", "metadata": {"answers": answers}}
+        if (value := _peer_field(row)) is not None:
+            return {"action": "answer", **self._ask(_peer_question(row, value), flight)}
         return {
             "action": "answer",
             **self._ask(_question(str(row.get("prompt") or ""), payload, owner), flight),
@@ -579,8 +583,35 @@ def _is_input(row: dict[str, Any]) -> bool:
 
     source = row.get("source") or {}
     return row["kind"] == "connector_setup" or (
-        row["kind"] == "question" and source.get("protocol") == "mcp"
+        row["kind"] == "question" and source.get("protocol") == "mcp" and _peer_field(row) is None
     )
+
+
+def _peer_field(row: dict[str, Any]) -> dict[str, Any] | None:
+    """The one value an external agent asks for, else ``None``.
+
+    An ACP peer asks with a form, as a tool does, and has no other way to ask. A form with
+    one field that takes one value is therefore its question; any other stays a form.
+    """
+
+    payload = row.get("payload") or {}
+    if row["kind"] != "question" or payload.get("namespace") != "acp":
+        return None
+    fields = payload.get("fields") or []
+    if payload.get("mode") != "form" or len(fields) != 1 or fields[0].get("multi"):
+        return None
+    return dict(fields[0])
+
+
+def _peer_question(row: dict[str, Any], asked: dict[str, Any]) -> AskedQuestion:
+    """The question of an external agent, with what it says of the value it wants."""
+
+    prompt, more = str(row.get("prompt") or ""), str(asked.get("description") or "")
+    if more and more not in prompt:
+        prompt = f"{prompt}\n{more}"
+    options = (row.get("payload") or {}).get("options") or []
+    # The server takes no other answer to a field with choices.
+    return _question(prompt, {"options": options}, row["owner_session_id"])
 
 
 def _takes_answer(row: dict[str, Any]) -> bool:

@@ -32,6 +32,7 @@ from clio_agent.client.errors import (
     NotFoundError,
     NothingRunning,
     RetryRefused,
+    SteeringRefused,
 )
 from clio_agent.client.model_check import ProviderNotAllowed
 from clio_agent.client.names import Status
@@ -94,6 +95,11 @@ MEMORY_OFF = "memory_off"
 #: How long closing a session waits for the run it cancelled to be let go of.
 _CLOSE_WAIT_S = 10.0
 _SETTLE_WAIT_S = 30.0
+#: How long an external agent may take to say that it has a steering message.
+_PEER_STEER_S = 120.0
+#: The server's answers to steering a peer that does not work yet, or not any more.
+_PEER_STARTING = "session_not_running"
+_PEER_IDLE = frozenset({"no_active_turn", "turn_ended"})
 
 
 def model_ref(model: str | Provider | None) -> str | None:
@@ -324,12 +330,16 @@ class RunSession:
         """Add ``text`` to the turn that is running; the agent reads it at its next step.
 
         A message the turn ends without reading gets a turn of its own, and the run ends
-        after that one.
+        after that one. An external agent is handed the text while it works instead: it is
+        not a message of the conversation, so the acknowledgement has no ``message_id``.
 
         Raises:
             NothingRunning: No turn is running; use :meth:`run`.
+            SteeringRefused: The external agent takes no message while it works.
         """
 
+        if self.session.metadata.get("external_agent"):
+            return self._steer_peer(text)
         flight = self._engine.flight
         if flight is not None:
             flight.posted.wait()
@@ -338,13 +348,50 @@ class RunSession:
                     ack = self._send_steer(text)
                     flight.steers.append(ack.message_id)
                     return ack
+        self._require_turn()
+        return self._send_steer(text)
+
+    def _require_turn(self) -> None:
+        """Raise :class:`NothingRunning` when the server runs no turn of the session."""
+
         status = self.client.sessions.get(self.id).status
         if status not in BUSY_STATUSES:
             raise NothingRunning(
                 f"Session {self.id} is not running a turn (it is {status}), so there is "
                 "nothing to steer. Use run() to give it the message."
             )
-        return self._send_steer(text)
+
+    def _steer_peer(self, text: str) -> PostMessageAck:
+        """Hand ``text`` to the external agent that works on the session's turn.
+
+        A message of the conversation would wait until the peer is done. A turn begins
+        before its peer does, which may still have to start: it is asked again until then.
+        """
+
+        if not text.strip():
+            raise ValueError("steer() needs a text")
+        flight = self._engine.flight
+        if flight is not None:
+            flight.posted.wait()
+        path = f"/v1/sessions/{self.id}/external-agent/steer"
+        while True:
+            if flight is None or flight.over.is_set():
+                self._require_turn()
+            reason = ""
+            try:
+                answer = self.client._request(
+                    "POST", path, json={"text": text}, timeout=_PEER_STEER_S
+                ).json()
+            except ClioAPIError as exc:
+                if exc.error != _PEER_STARTING:
+                    raise
+            else:
+                if answer.get("accepted"):
+                    return PostMessageAck(message_id="", state=str(answer.get("delivery") or ""))
+                reason = str(answer.get("reason") or "")
+                if reason not in _PEER_IDLE:
+                    raise SteeringRefused(reason, _steering_refusal(reason, answer))
+            time.sleep(0.2)
 
     def _send_steer(self, text: str) -> PostMessageAck:
         key = f"sdk-{uuid.uuid4().hex}"
@@ -562,6 +609,8 @@ class RunAPI:
         :meth:`run` sends one. Takes :meth:`run_flow`'s keywords except ``options``.
         """
 
+        for step in workflow.steps:
+            _refuse_peer(step.target, "a step of a workflow")
         steps = [
             dataclasses.replace(step, target=self._agent_ref(step.target) or "")
             if isinstance(step.target, type)
@@ -612,6 +661,7 @@ class RunAPI:
         """
 
         client: ClioClient = self  # type: ignore[assignment]
+        _refuse_peer(agent, "client.session() and client.run()")
         name = " ".join(title.split())[:80]
         if id is not None:
             fixed = {
@@ -832,6 +882,33 @@ def _refuse_fixed(session_id: str, given: list[str]) -> None:
             f"{', '.join(given)} can only be set when a session is made, and {session_id} "
             "exists. Leave it out, or start a new session (without id=)."
         )
+
+
+def _refuse_peer(agent: Any, where: str) -> None:
+    """An external agent has settings and tasks of its own, which only its class handles.
+
+    Raises:
+        TypeError: ``agent`` is the class of one.
+    """
+
+    from clio.external import ExternalAgent  # noqa: PLC0415 - imports nothing heavy
+
+    if isinstance(agent, type) and issubclass(agent, ExternalAgent):
+        name = agent.__name__
+        raise TypeError(
+            f"{name} is an external agent, which {where} cannot run: use {name}.run(...) or "
+            f"{name}.session(...)"
+        )
+
+
+def _steering_refusal(reason: str, answer: dict[str, Any]) -> str:
+    if reason in ("a2a_steer_unsupported", "steering_unsupported"):
+        return (
+            "The external agent takes no message while it works. Wait for the run's result and "
+            "send the message with run(), or cancel() the run first."
+        )
+    said = str(answer.get("message") or reason or "it gave no reason")
+    return f"The external agent did not confirm that it took the message: {said}"
 
 
 def _agent_fix(agent: str | None, exc: ClioAPIError) -> str:
