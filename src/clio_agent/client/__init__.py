@@ -65,6 +65,7 @@ from clio_agent.client.errors import (
     RunFailed,
     RunInFlight,
     ServiceUnavailableError,
+    SteeringRefused,
     UnsupportedError,
     UploadFailed,
 )
@@ -239,6 +240,7 @@ __all__ = [
     "SessionUpdated",
     "SessionsAPI",
     "Status",
+    "SteeringRefused",
     "StreamEvent",
     "Tokens",
     "Tool",

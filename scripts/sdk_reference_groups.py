@@ -188,7 +188,7 @@ SECTIONS: tuple[Section, ...] = (
                 "DataSourceUnavailable SecretNotDelivered SessionAttended SettingRefused "
                 "ServerUnavailable ServerStartFailed VersionMismatch SshUnavailable "
                 "ServerClaimFailed AgentDefinitionError ProviderParseError SecretUnavailable "
-                "RunFailed OutputUnavailable ResultUnavailable RunInFlight NothingRunning "
+                "RunFailed OutputUnavailable ResultUnavailable RunInFlight NothingRunning SteeringRefused "
                 "RetryRefused UploadFailed ModelCannotSeeImages ClioConnectionError ClioAPIError "
                 "NotFoundError InvalidRequestError ConflictError PermissionDeniedError "
                 "UnsupportedError ServiceUnavailableError InternalServerError WorkflowError"
@@ -355,6 +355,7 @@ SAYS: dict[str, str] = {
     "ResultUnavailable": "Part of a result is read after the connection closed, or too early",
     "RunInFlight": "A conversation is asked to run while it runs",
     "NothingRunning": "`steer()` on a conversation that is not running",
+    "SteeringRefused": "A peer takes no message while it works; `.reason` says why",
     "RetryRefused": "The server did not run a turn again; `.reason` says why",
     "UploadFailed": "A file could not be given to the run",
     "ModelCannotSeeImages": "Images were given to a model that takes none",

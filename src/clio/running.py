@@ -29,8 +29,9 @@ from clio.banner import print_run
 from clio.external import ExternalAgent
 from clio.run_settings import Run, _session
 from clio.script_plugin import secrets_with_session, server_env
-from clio.settings import SettingValue, check_settings, known_settings, resolve
+from clio.settings import Approval, SettingValue, check_settings, known_settings, resolve
 from clio_agent.client.aio import AsyncRunSession, AsyncRunStream, _finish
+from clio_agent.client.api.peers import Landing, LandStrategy
 from clio_agent.client.connection import SettingRefused, print_connection
 from clio_agent.client.deploy import Local, Remote, default_target, shared_client
 from clio_agent.client.errors import ClioSDKError
@@ -103,7 +104,8 @@ def stream(
 ) -> RunStream:
     """:func:`run`, as an iterator of the run's typed events that ends with the result."""
 
-    title, _task = _task_input(type(agent), prompt, files=files, images=images)
+    asks = _asks_about(agent, settings) if isinstance(agent, ExternalAgent) else ""
+    title, _task = _task_input(type(agent), prompt, files=files, images=images, approval=asks)
     opened = _open(agent, settings, title=title)
     events = opened.stream(prompt, files=files, images=images)
     complete = events.on_result
@@ -204,6 +206,22 @@ class AgentSession(RunSession):
         self._read_server()
         return self._shown(self._setup.settings)
 
+    def land(
+        self,
+        *,
+        strategy: LandStrategy = LandStrategy.squash,
+        message: str | None = None,
+        target: str | None = None,
+    ) -> Landing:
+        """Put a peer's committed work on another branch (:meth:`Peers.land`).
+
+        For a conversation with a peer that works in its own checkout, such as the coder:
+        its change is in the report of each run (``result.output``), and this lands the
+        branch once the change is committed there.
+        """
+
+        return self.client.peers.land(self.id, strategy=strategy, message=message, target=target)
+
     def change(self, **settings: Any) -> None:
         """Change settings of this session, for the rest of the conversation.
 
@@ -272,7 +290,10 @@ class AgentSession(RunSession):
 
         chosen = self._for_run(settings)
         message: dict[str, Any] = {"fields": run_settings.fields("message_fields", chosen)}
-        text, task = _task_input(self._setup.agent, prompt, files=files, images=images)
+        asks = str(getattr(self.session, "approval_mode", "") or "")
+        text, task = _task_input(
+            self._setup.agent, prompt, files=files, images=images, approval=asks
+        )
         if task is not None:
             message["metadata"] = {"peer_task": task}
         if issubclass(self._setup.agent, ExternalAgent):
@@ -424,6 +445,19 @@ class AgentSession(RunSession):
 class AsyncAgentSession(AsyncRunSession):
     """:class:`AgentSession` for async code: the same methods, as coroutines."""
 
+    async def land(
+        self,
+        *,
+        strategy: LandStrategy = LandStrategy.squash,
+        message: str | None = None,
+        target: str | None = None,
+    ) -> Landing:
+        """See :meth:`AgentSession.land`."""
+
+        assert isinstance(self.sync, AgentSession)
+        land = functools.partial(self.sync.land, strategy=strategy, message=message, target=target)
+        return await asyncio.to_thread(land)
+
     async def change(self, **settings: Any) -> None:
         """See :meth:`AgentSession.change`."""
 
@@ -522,26 +556,39 @@ def _open(
     return result
 
 
+def _asks_about(agent: Agent, settings: dict[str, Any]) -> str:
+    """What a new conversation of ``agent`` will ask about, as the server names it."""
+
+    chosen = {name: row.value for name, row in _checked(agent, settings).items()}
+    if chosen.get("attended") is None:
+        return "bypass"
+    return str(chosen.get("approval") or Approval.ask)
+
+
 def _task_input(
     cls: type[Agent],
     prompt: Any,
     *,
     files: Sequence[FileArg] | None,
     images: Sequence[FileArg] | None,
+    approval: str = "",
 ) -> tuple[str, dict[str, Any] | None]:
     """The text of ``prompt``, and its data when it is a structured task.
 
+    ``approval`` is what the conversation asks about, where it is known: a task that would
+    allow more than that is refused.
+
     Raises:
         TypeError: It is no text, and ``cls`` declares no type of task.
-        ValueError: The task does not match the type, or the message holds what a peer is
-            not sent.
+        ValueError: The task does not match the type, allows more than its conversation, or
+            the message holds what a peer is not sent.
     """
 
     if not issubclass(cls, ExternalAgent):
         if isinstance(prompt, str):
             return prompt, None
         raise TypeError("Structured tasks need an external agent")
-    text, task = cls.task_input(prompt)
+    text, task = cls.task_input(prompt, approval=approval)
     peer_settings.check_message(cls, files=files, images=images, structured=task is not None)
     return text, task
 

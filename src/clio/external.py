@@ -253,7 +253,10 @@ def _word[Word: StrEnum](cls: type, attribute: str, words: type[Word]) -> None:
 
 
 class ExternalAgent(Agent):
-    """A plugin-owned peer, runnable with the same settings and sessions as an Agent.
+    """A plugin-owned peer, run and continued like an Agent.
+
+    A peer takes fewer settings than an agent: :mod:`clio.peer_settings` refuses the ones it
+    cannot honour before a session is made.
 
     Declare one concrete subclass in ``ai.iowarp.clio/peers``. ``subagent`` is its
     optional alias for delegation. Scripts select a peer, never send a launcher,
