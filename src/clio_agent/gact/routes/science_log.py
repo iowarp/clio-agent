@@ -8,11 +8,12 @@ A session that is in no study gets ``{"in_study": false}``, and the tab stays hi
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 from fastapi import FastAPI, HTTPException
 
-from clio_agent.gact.off_loop import run_off_loop
+from clio_agent.gact.off_loop import join_off_loop
 
 
 def _branch(app: Any, session_id: str, root: str) -> dict[str, Any]:
@@ -210,9 +211,23 @@ def register_science_log_routes(app: FastAPI) -> None:
 
     @app.get("/v1/sessions/{sid}/science-log")
     async def get_science_log(sid: str) -> dict[str, Any]:
-        if app.state.sessions.get(sid) is None:
-            raise HTTPException(status_code=404, detail=f"session not found: {sid}")
-        return await run_off_loop(science_log_view, app, sid)
+        def read() -> dict[str, Any]:
+            if app.state.sessions.get(sid) is None:
+                raise HTTPException(status_code=404, detail=f"session not found: {sid}")
+            return science_log_view(app, sid)
+
+        # Register before yielding: shutdown must see the reader even if the
+        # HTTP task is cancelled while the worker is still using Core.
+        reads: set[asyncio.Event] | None = app.state.science_log_reads
+        if reads is None:
+            raise _error(503, "server_stopping", "The server is stopping.", sid)
+        settled = asyncio.Event()
+        reads.add(settled)
+        try:
+            return await join_off_loop(read)
+        finally:
+            reads.remove(settled)
+            settled.set()
 
     @app.post("/v1/sessions/{sid}/science-log/report")
     async def post_science_log_report(sid: str) -> dict[str, Any]:
@@ -228,7 +243,7 @@ def register_science_log_routes(app: FastAPI) -> None:
                 "A workspace directory is required to write a study report.",
                 sid,
             )
-        study = await run_off_loop(lambda: science_log(app).study_of(sid))
+        study = await app.state.task_history.io.run(science_log(app).study_of, sid)
         if not study:
             raise _error(
                 409,
