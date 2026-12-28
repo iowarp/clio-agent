@@ -82,6 +82,14 @@ def _live_events(app: Any) -> set[threading.Event]:
     return events
 
 
+def _late_workers(app: Any) -> set[asyncio.Future[Any]]:
+    workers = getattr(app.state, "view_call_late_workers", None)
+    if not isinstance(workers, set):
+        workers = set()
+        app.state.view_call_late_workers = workers
+    return workers
+
+
 def cancel_all(app: Any) -> int:
     """Cancel every view call in flight (CLIO is shutting down). Returns how many."""
 
@@ -115,10 +123,19 @@ async def open_while_connected(
 
 
 def report_late_failure(work: asyncio.Future[Any]) -> None:
-    """A shielded worker can fail after the request that awaited it has gone."""
+    """Report a late worker failure after the request that awaited it has gone.
 
-    if not work.cancelled() and (error := work.exception()) is not None:
-        logger.warning("view_call_failed_after_cancellation", exc_info=error)
+    Cooperative :class:`~clio_agent.errors.CancellationError` after cancellation is the
+    expected outcome of stopping the worker; consuming it here prevents an unretrieved
+    task-exception diagnostic without logging a warning.
+    """
+
+    if work.cancelled():
+        return
+    error = work.exception()
+    if error is None or isinstance(error, CancellationError):
+        return
+    logger.warning("view_call_failed_after_cancellation", exc_info=error)
 
 
 async def run(app: Any, invoke: Callable[[], Any], *, request: Any = None) -> Any:
@@ -135,7 +152,10 @@ async def run(app: Any, invoke: Callable[[], Any], *, request: Any = None) -> An
     work = asyncio.ensure_future(asyncio.to_thread(call))
     watcher = asyncio.ensure_future(_watch(request, event)) if request is not None else None
     try:
-        return await asyncio.shield(work)
+        # ``asyncio.wait`` leaves ``work`` uncancelled when this task is cancelled
+        # without installing ``asyncio.shield``'s exception-logging hook on ``work``.
+        await asyncio.wait({work})
+        return work.result()
     except CancellationError as exc:
         # The request that asked went away: answer it typed, not as an unhandled error
         # (nobody reads the answer, but the server's log and the error path stay typed).
@@ -145,6 +165,9 @@ async def run(app: Any, invoke: Callable[[], Any], *, request: Any = None) -> An
     except asyncio.CancelledError:
         logger.info("%s reason=caller_cancelled", VIEW_CALL_CANCELLED)
         event.set()
+        workers = _late_workers(app)
+        workers.add(work)
+        work.add_done_callback(workers.discard)
         work.add_done_callback(report_late_failure)
         raise
     finally:
