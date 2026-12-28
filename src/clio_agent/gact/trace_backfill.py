@@ -168,6 +168,7 @@ def semantic_event_from_trace_dict(line: dict[str, Any]) -> SemanticEvent:
         re-minted), so the reconstruction is pure.
     """
     return SemanticEvent(
+        event_id=str(line.get("event_id", "") or ""),
         event_type=str(line.get("event_type", "") or ""),
         session_id=str(line.get("session_id", "") or ""),
         trace_id=str(line.get("trace_id", "") or ""),

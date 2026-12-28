@@ -58,9 +58,13 @@ def _events(app: FastAPI, sid: str) -> tuple[list[dict[str, Any]], str]:
 
         for segment in session_log_segments(app.state.arc, sid):  # task events: their lane
             event = semantic_event_from_events_content(
-                segment.content, session_id=sid, turn_id=str(segment.turn_id or "")
+                segment.content,
+                session_id=sid,
+                turn_id=str(segment.turn_id or ""),
+                event_id=str(segment.id),
             ).to_dict("full")
-            event["event_id"] = event["span_id"] = str(segment.id)
+            if not event.get("span_id"):
+                event["span_id"] = str(segment.id)
             events[str(event["event_id"])] = event
     return list(events.values()), "arc" if events else "unavailable"
 

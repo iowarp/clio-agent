@@ -100,6 +100,7 @@ def _native_events(
                 segment.content,
                 session_id=session_id,
                 turn_id=str(segment.turn_id or ""),
+                event_id=str(getattr(segment, "id", "") or ""),
             )
             events.append(event.to_dict())
     return events, degradations
