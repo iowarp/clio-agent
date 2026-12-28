@@ -540,7 +540,10 @@ class StoreBackend:
         """Add ``artifact_id`` to ``session_id``'s USE set."""
         key = index_key("x", session_id)
         body = self._body(key, _decode_plain) or {"ids": [], "pending": {}}
-        body["ids"] = [*body.get("ids", []), artifact_id]
+        ids: list[str] = list(body.get("ids") or ())
+        if artifact_id not in ids:
+            ids.append(artifact_id)
+        body["ids"] = ids
         self._mark_pending(key, body, pending, {"op": "used", "artifact_id": artifact_id})
         self._write(key, body)
 
