@@ -329,7 +329,11 @@ def test_delete_split_family_retires_only_managed_links(
         else:
             staged.with_name("decoy").write_bytes(b"unrelated")
 
-        app.state.turn_runner = Mock(settle_admission=AsyncMock(), busy=Mock(return_value=False))
+        app.state.turn_runner = Mock(
+            settle_admission=AsyncMock(),
+            drain_input_commit=AsyncMock(),
+            busy=Mock(return_value=False),
+        )
         app.state.task_history = Mock(tree_handles=Mock(return_value=[]))
         app.state.a2ui_catalogs = app.state.a2ui_store = Mock()
         monkeypatch.setattr("clio_agent.gact.routes.session_delete.erase_session_stores", Mock())
