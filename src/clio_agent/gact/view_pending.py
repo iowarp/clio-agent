@@ -199,6 +199,7 @@ class _Pending:
     route: str
     lease: _Lease
     done_at: float | None = field(default=None)
+    expiry: asyncio.TimerHandle | None = field(default=None)
 
 
 def _registry(app: FastAPI) -> dict[str, _Pending]:
@@ -208,6 +209,56 @@ def _registry(app: FastAPI) -> dict[str, _Pending]:
     return pending
 
 
+def _cancelling(app: FastAPI) -> set[asyncio.Future[Any]]:
+    cancelling = getattr(app.state, "view_calls_cancelling", None)
+    if not isinstance(cancelling, set):
+        cancelling = app.state.view_calls_cancelling = set()
+    return cancelling
+
+
+def _cancel_expiry(entry: _Pending) -> None:
+    handle = entry.expiry
+    if handle is not None:
+        entry.expiry = None
+        handle.cancel()
+
+
+def _consume_exception(task: asyncio.Future[Any]) -> None:
+    if task.done() and not task.cancelled():
+        task.exception()  # retrieved: an uncollected failure is not "never retrieved"
+
+
+def _discard(app: FastAPI, pid: str, entry: _Pending) -> None:
+    pending = _registry(app)
+    if pending.get(pid) is entry:
+        pending.pop(pid, None)
+    _cancel_expiry(entry)
+    _consume_exception(entry.task)
+
+
+def _arm_expiry(app: FastAPI, pid: str, entry: _Pending, delay: float) -> None:
+    _cancel_expiry(entry)
+    loop = entry.task.get_loop()
+    if loop.is_closed():
+        _discard(app, pid, entry)
+        return
+    entry.expiry = loop.call_later(max(delay, 0.0), _expire, app, pid)
+
+
+def _expire(app: FastAPI, pid: str) -> None:
+    entry = _registry(app).get(pid)
+    if entry is None:
+        return
+    entry.expiry = None
+    if entry.done_at is None:
+        return
+    remaining = LEASE_S - (time.monotonic() - entry.done_at)
+    if remaining > 0:
+        _arm_expiry(app, pid, entry, remaining)
+        return
+    _discard(app, pid, entry)
+
+
 def _sweep(app: FastAPI) -> None:
     """Drop answers nobody collected within a lease (the page went away)."""
 
@@ -215,9 +266,7 @@ def _sweep(app: FastAPI) -> None:
     pending = _registry(app)
     for pid, entry in list(pending.items()):
         if entry.done_at is not None and now - entry.done_at > LEASE_S:
-            pending.pop(pid, None)
-            if not entry.task.cancelled():
-                entry.task.exception()  # retrieved: an uncollected failure is not "never retrieved"
+            _discard(app, pid, entry)
 
 
 def _location(sid: str, pid: str) -> str:
@@ -346,11 +395,21 @@ async def respond(
     entry = _Pending(task=task, session_id=sid, route=route, lease=lease)
     lease.detach()
 
-    def settled(_: asyncio.Future[Any]) -> None:
+    def settled(done_task: asyncio.Future[Any]) -> None:
+        _cancelling(app).discard(done_task)
+        pending = _registry(app)
+        if pending.get(pid) is not entry:
+            _cancel_expiry(entry)
+            _consume_exception(done_task)
+            return
+        if entry.lease.cancelled:
+            _discard(app, pid, entry)
+            return
         entry.done_at = time.monotonic()
+        _arm_expiry(app, pid, entry, LEASE_S)
 
-    task.add_done_callback(settled)
     _registry(app)[pid] = entry
+    task.add_done_callback(settled)
     logger.info("%s route=%s session=%s id=%s", PENDING_KEY, route, sid, pid)
     return _pending_answer(sid, pid, route)
 
@@ -383,26 +442,45 @@ def register_view_pending_routes(app: FastAPI) -> None:
         if not entry.task.done():
             return _pending_answer(sid, pid, entry.route)
         _registry(app).pop(pid, None)
+        _cancel_expiry(entry)
         return entry.task.result()  # its error raises here, as the original would have
 
     @app.delete("/v1/sessions/{sid}/mcp-apps/pending/{pid}")
     async def cancel_pending_view_call(sid: str, pid: str) -> dict[str, Any]:
+        _sweep(app)
         entry = entry_of(sid, pid)
         entry.lease.cancelled = True  # the call is cancelled as a dropped request's call
         if entry.task.done():
+            _discard(app, pid, entry)
+        else:
             _registry(app).pop(pid, None)
+            _cancel_expiry(entry)
+            _cancelling(app).add(entry.task)
         return {"id": pid, "cancelled": True}
 
 
 def cancel_all(app: FastAPI) -> int:
     """Cancel every pending view call (CLIO is shutting down)."""
 
-    entries = list(_registry(app).values())
+    pending = _registry(app)
+    entries = list(pending.values())
+    pending.clear()
     for entry in entries:
         entry.lease.cancelled = True
-        entry.task.cancel()
-    _registry(app).clear()
-    return len(entries)
+        _cancel_expiry(entry)
+        if entry.task.done():
+            _consume_exception(entry.task)
+        else:
+            entry.task.cancel()
+    cancelling = _cancelling(app)
+    in_flight = list(cancelling)
+    cancelling.clear()
+    for task in in_flight:
+        if task.done():
+            _consume_exception(task)
+        else:
+            task.cancel()
+    return len(entries) + len(in_flight)
 
 
 __all__ = [
