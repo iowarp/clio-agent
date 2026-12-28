@@ -65,7 +65,10 @@ def _retire_catalog_evidence(app: "FastAPI", job: RestoreJob) -> None:
     """Mark every catalog provider of the restored kind for re-discovery (on the app loop)."""
     from clio_agent.gact.provider_catalog_snapshot import invalidate_provider  # noqa: PLC0415
     from clio_agent.providers.catalog import iter_providers  # noqa: PLC0415
+    from clio_agent.runtime import own_downloads  # noqa: PLC0415
 
+    if own_downloads.is_stopping():
+        return
     _retire_runtime_evidence(app)
     ids = [p.id for p in iter_providers() if p.provider_kind == job.provider_kind]
     loop = getattr(app.state, "mcp_app_loop", None)
@@ -137,9 +140,14 @@ def claim_at_boot(app: "FastAPI") -> list[RestoreJob]:
 
 def run_claimed(app: "FastAPI") -> None:
     """Start the background thread for jobs claimed by :func:`claim_at_boot`."""
+    from clio_agent.runtime import own_downloads  # noqa: PLC0415
+
     jobs: list[RestoreJob] = list(getattr(app.state, "pending_provider_restore_jobs", ()) or ())
     app.state.pending_provider_restore_jobs = []
     if not jobs:
+        return
+    if own_downloads.is_stopping():
+        RESTORER.execute(jobs, install=_install, update=_update)
         return
     thread = threading.Thread(
         target=RESTORER.execute,

@@ -56,12 +56,33 @@ def authorization_mode(tool_name: str, args: Any, *, session_mode: str, human_ac
     return session_mode
 
 
+class _StartupAbortedByShutdown(Exception):
+    """Internal control flow: shutdown arrived while ``start(app)`` was still running."""
+
+
+def _abort_if_stopping(stopping: asyncio.Event | None) -> None:
+    if stopping is not None and stopping.is_set():
+        raise _StartupAbortedByShutdown()
+
+
 async def run_lifespan(
     app: Any, readiness: asyncio.Future[None], stopping: asyncio.Event
 ) -> tuple[BaseException, ...]:
     """Own SDK entry and exit in one task while health can serve during Core attachment."""
+    if stopping.is_set():
+        logger.info("Task runtime startup skipped reason=server_stopping")
+        if not readiness.done():
+            readiness.cancel()
+        return ()
     try:
-        await start(app)
+        await start(app, stopping=stopping)
+    except _StartupAbortedByShutdown:
+        logger.info(
+            "Task runtime startup aborted reason=server_stopping; settling partial resources"
+        )
+        if not readiness.done():
+            readiness.cancel()
+        return await close(app, defer_external_subprocesses=True)
     except BaseException as error:
         logger.exception("Task runtime unavailable reason=startup_failed; settling owned resources")
         try:
@@ -88,11 +109,12 @@ async def run_lifespan(
     return await close(app, defer_external_subprocesses=True)
 
 
-async def start(app: Any) -> None:
+async def start(app: Any, *, stopping: asyncio.Event | None = None) -> None:
     """Attach one confirmed Core writer before exposing durable task acceptance."""
     from clio_agent.gact import lazy_routes  # noqa: PLC0415
     from clio_agent.gact.server_boot import process_arc_off_loop
 
+    _abort_if_stopping(stopping)
     session_store: SessionStore = app.state.sessions
     # Warm Tier-1 chat-core routes off-loop without gating task_runtime_ready;
     # LazyRoutesMiddleware also mounts on demand if a request arrives first.
@@ -101,6 +123,7 @@ async def start(app: Any) -> None:
         name="clio-mount-chat-core",
     )
     arc = await process_arc_off_loop(app)
+    _abort_if_stopping(stopping)
     if arc is None:
         raise RuntimeError("Durable tasks require clio-core; History mode cannot accept them")
     history = getattr(app.state, "task_history", None)
@@ -108,11 +131,13 @@ async def start(app: Any) -> None:
         history = TaskHistory(arc)
         app.state.task_history = history  # Startup failure still owns and retires this writer.
         await boot_timing.timed(app, "task_history_restore", history.io.run(history.restore))
+    _abort_if_stopping(stopping)
     # Before any tree loads; normally `clio-agent migrate` copied it (one marker read).
     from clio_agent.gact.store_migrations import ensure_at_boot
 
     await history.io.run(ensure_at_boot, app, "task_event_lane")
     await history.io.run(ensure_at_boot, app, "task_lane_reads")  # after the lane copy
+    _abort_if_stopping(stopping)
     recovery = CoreRecovery(history)
     app.state.task_history, app.state.task_recovery = history, recovery
     connected_storage = getattr(app.state, "connected_storage", None)
@@ -133,6 +158,7 @@ async def start(app: Any) -> None:
     # the build's full replay, then the derived task records are written. Boot reads
     # the marker; later boots replay nothing.
     await history.io.run(ensure_at_boot, app, "task_index_build")
+    _abort_if_stopping(stopping)
     app.state.questions = QuestionCommands(history)
     app.state.question_events = QuestionEvents(app)
     app.state.questions.on_change = app.state.question_events.changed
@@ -573,10 +599,12 @@ async def start(app: Any) -> None:
             return (error,)
         return ()
 
+    _abort_if_stopping(stopping)
     native_tools_task = asyncio.create_task(_run_native_tools(), name="clio-native-tools")
     app.state.native_tools_task = native_tools_task
     if not getattr(app.state, "server_boot", False):
         await asyncio.shield(native_ready)
+    _abort_if_stopping(stopping)
     # Native and external work left open is reattached per conversation by the
     # obligations lane (conversation_recovery.restore_session), not at startup.
     conversations.start()
@@ -585,6 +613,7 @@ async def start(app: Any) -> None:
         # hold some wait, and it resumes in the background once startup is done.
         obligations = Obligations(conversations)
         await boot_timing.timed(app, "obligations_held", obligations.hold())
+        _abort_if_stopping(stopping)
         app.state.obligations = obligations
 
         async def _run_obligations() -> None:
@@ -601,6 +630,9 @@ async def close(
     app: Any, *, defer_external_subprocesses: bool = False
 ) -> tuple[BaseException, ...]:
     """Retire effects first; return independent cleanup errors for final lifespan reporting."""
+    chat_core_mount_task = getattr(app.state, "chat_core_mount_task", None)
+    if chat_core_mount_task is not None and not chat_core_mount_task.done():
+        chat_core_mount_task.cancel()
     conversations = getattr(app.state, "conversations", None)
     if conversations is not None:
         conversations.close_admission()

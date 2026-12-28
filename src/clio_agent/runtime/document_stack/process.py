@@ -220,21 +220,23 @@ def kill_tree(process: subprocess.Popen[Any]) -> None:
     signalling the group, and ``process`` itself is always killed.
     """
     group = _own_group(process)
+    children: list[Any] = []
+    psutil_mod: Any = None
     try:
-        import psutil
+        import psutil as psutil_mod
 
         try:
-            children = psutil.Process(process.pid).children(recursive=True)
-        except (psutil.Error, OSError):
+            children = psutil_mod.Process(process.pid).children(recursive=True)
+        except (psutil_mod.Error, OSError):
             children = []
         for child in reversed(children):
             try:
                 child.kill()
-            except (psutil.Error, OSError):
+            except (psutil_mod.Error, OSError):
                 pass
     except ImportError:
         pass
-    if group is not None:
+    if os.name != "nt" and group is not None:
         try:
             os.killpg(group, signal.SIGKILL)
         except OSError:
@@ -247,6 +249,11 @@ def kill_tree(process: subprocess.Popen[Any]) -> None:
         process.communicate(timeout=30)
     except (subprocess.TimeoutExpired, ValueError, OSError):
         pass
+    if children and psutil_mod is not None:
+        try:
+            psutil_mod.wait_procs(children, timeout=5.0)
+        except (psutil_mod.Error, OSError):
+            pass
 
 
 def wait_process(

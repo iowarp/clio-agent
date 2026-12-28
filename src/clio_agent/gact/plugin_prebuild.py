@@ -233,14 +233,22 @@ def schedule_prebuilt_at_boot(app: Any) -> threading.Thread | None:
         return None
 
     def run() -> None:
+        from clio_agent.runtime import own_downloads  # noqa: PLC0415
+
+        if own_downloads.is_stopping():
+            return
         try:
             records = _pending(app, prebuilt_only=True)
         except (ClioError, OSError, RuntimeError, ValueError) as exc:
             logger.warning("plugin prebuilt boot not started error=%r", exc)
             return
         for record in records:
+            if own_downloads.is_stopping():
+                return
             if not _built(prebuild(app, record)):
                 continue
+            if own_downloads.is_stopping():
+                return
             try:
                 prestart(app, record)
             except (ClioError, OSError, RuntimeError, ValueError) as exc:
@@ -277,9 +285,12 @@ def schedule_once(app: Any) -> threading.Thread | None:
                 await first_chat_gate.wait_for_background_slot(app)
                 schedule(app)
 
-            loop.call_soon_threadsafe(
-                lambda: loop.create_task(_deferred(), name="clio-plugin-prebuild-deferred")
-            )
+            def _spawn() -> None:
+                app.state.plugin_prebuild_deferred_task = loop.create_task(
+                    _deferred(), name="clio-plugin-prebuild-deferred"
+                )
+
+            loop.call_soon_threadsafe(_spawn)
             return None
     return schedule(app)
 
@@ -295,14 +306,22 @@ def schedule(app: Any) -> threading.Thread | None:
         return None
 
     def run() -> None:
+        from clio_agent.runtime import own_downloads  # noqa: PLC0415
+
+        if own_downloads.is_stopping():
+            return
         try:
             records = _pending(app)
         except (ClioError, OSError, RuntimeError, ValueError) as exc:  # never fails an install
             logger.warning("plugin prebuild not started error=%r", exc)
             return
         for record in records:
+            if own_downloads.is_stopping():
+                return
             if not _built(prebuild(app, record)):
                 continue
+            if own_downloads.is_stopping():
+                return
             try:
                 prestart(app, record)
             except (ClioError, OSError, RuntimeError, ValueError) as exc:  # first open starts it
