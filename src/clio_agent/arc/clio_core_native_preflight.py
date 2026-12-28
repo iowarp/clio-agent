@@ -90,25 +90,54 @@ Runner = Callable[[list[str], Mapping[str, str], float], tuple[int | None, str]]
 
 
 _draining_lock = threading.Lock()
-_draining_preflights: set[threading.Thread] = set()
+_draining_preflights: set[threading.Event] = set()
 
 
 def _detach_draining_child(
     proc: subprocess.Popen[str],
     waiter: threading.Thread,
     reader: threading.Thread,
+    finished: threading.Event,
+    *,
+    no_progress_s: float,
+    ceiling_s: float,
+    work: Callable[[], float | None],
 ) -> None:
-    """Let an already-started preflight child finish cleanly in parallel with shutdown."""
+    """Let an already-started preflight child finish in parallel under the progress policy."""
+
+    from clio_agent.arc.daemon_progress import wait_while_progressing  # noqa: PLC0415 - cycle
+
+    done = threading.Event()
 
     def _drain() -> None:
         try:
-            waiter.join()
-            if proc.poll() is None:
+            outcome = wait_while_progressing(
+                finished.wait,
+                slice_s=no_progress_s,
+                op_name="native_preflight",
+                work=work,
+                ceiling_s=ceiling_s,
+            )
+            if not outcome.done:
+                logger.error(
+                    "clio-core native preflight child pid=%d unfinished after %.0fs "
+                    "(wait=%s); killing it",
+                    proc.pid,
+                    outcome.waited_s,
+                    outcome.reason,
+                )
+                if proc.poll() is None:
+                    try:
+                        proc.kill()
+                    except OSError:
+                        pass
                 proc.wait()
+            waiter.join()
             reader.join()
         finally:
             with _draining_lock:
-                _draining_preflights.discard(threading.current_thread())
+                _draining_preflights.discard(done)
+            done.set()
 
     drainer = threading.Thread(
         target=_drain,
@@ -116,8 +145,14 @@ def _detach_draining_child(
         daemon=True,
     )
     with _draining_lock:
-        _draining_preflights.add(drainer)
-    drainer.start()
+        _draining_preflights.add(done)
+    try:
+        drainer.start()
+    except BaseException:
+        with _draining_lock:
+            _draining_preflights.discard(done)
+        done.set()
+        raise
 
 
 def join_draining_preflights() -> None:
@@ -125,11 +160,11 @@ def join_draining_preflights() -> None:
 
     while True:
         with _draining_lock:
-            threads = list(_draining_preflights)
-        if not threads:
+            pending = list(_draining_preflights)
+        if not pending:
             return
-        for thread in threads:
-            thread.join()
+        for done in pending:
+            done.wait()
 
 
 def _run_child(
@@ -141,12 +176,15 @@ def _run_child(
     waited for while the child's own CPU/I/O advances; a whole ``no_progress_s`` window
     without progress, or the ``arc.liveness.max_wait_s`` ceiling, ends it (killed, and
     reported by the caller as a typed attach failure -- never silently). If runtime
-    shutdown latches while the child is already running, detach it for parallel clean
-    exit (joined before process exit) and raise ``RuntimeShutdownInProgress`` instead
-    of serializing daemon stop behind it.
+    shutdown latches while the child is already running, detach it for parallel exit
+    under the same progress/ceiling policy (joined before process exit) and raise
+    ``RuntimeShutdownInProgress`` instead of serializing daemon stop behind it.
     """
     from clio_agent.arc import runtime_stop  # noqa: PLC0415 - cycle
-    from clio_agent.arc.daemon_progress import wait_while_progressing  # noqa: PLC0415 - cycle
+    from clio_agent.arc.daemon_progress import (  # noqa: PLC0415 - cycle
+        max_wait_s,
+        wait_while_progressing,
+    )
     from clio_agent.runtime.progress import ProcessTreeWork  # noqa: PLC0415
 
     if runtime_stop._runtime_shutdown_requested:
@@ -185,6 +223,7 @@ def _run_child(
     )
     runtime_stop.register_shutdown_waiter(wake)
     waiter.start()
+    work_sampler = ProcessTreeWork(proc.pid).sample
 
     def done_within(timeout: float) -> bool:
         if finished.is_set() or runtime_stop._runtime_shutdown_requested:
@@ -197,13 +236,22 @@ def _run_child(
             done_within,
             slice_s=no_progress_s,
             op_name="native_preflight",
-            work=ProcessTreeWork(proc.pid).sample,
+            work=work_sampler,
         )
     finally:
         runtime_stop.unregister_shutdown_waiter(wake)
 
     if runtime_stop._runtime_shutdown_requested and not finished.is_set():
-        _detach_draining_child(proc, waiter, reader)
+        remaining_ceiling = max(0.0, max_wait_s() - outcome.waited_s)
+        _detach_draining_child(
+            proc,
+            waiter,
+            reader,
+            finished,
+            no_progress_s=no_progress_s,
+            ceiling_s=remaining_ceiling,
+            work=work_sampler,
+        )
         raise runtime_stop.RuntimeShutdownInProgress("clio-core runtime is shutting down")
     if not outcome.done:
         logger.error(
