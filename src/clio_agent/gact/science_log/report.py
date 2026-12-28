@@ -18,7 +18,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -85,6 +85,7 @@ class _ReportWrite:
     phase: str = "starting"
     side_id: str = ""
     error: str | None = None
+    settled: asyncio.Event = field(default_factory=asyncio.Event)
 
     @property
     def writing(self) -> bool:
@@ -1002,7 +1003,8 @@ async def generate_study_report(app: "FastAPI", session_id: str) -> dict[str, An
         raise ValueError(f"session {session_id} has no workspace directory")
 
     log = science_log(app)
-    study = await run_off_loop(log.study_of, session_id)
+    # Before a study can be claimed, Core I/O owns the lookup through shutdown.
+    study = await app.state.task_history.io.run(log.study_of, session_id)
     if not study:
         raise ValueError(f"session {session_id} is not in a study")
 
@@ -1010,6 +1012,8 @@ async def generate_study_report(app: "FastAPI", session_id: str) -> dict[str, An
 
     # Claim the study on the event loop, before yielding. A second click in
     # another tab must not enqueue a second version of the same report.
+    if app.state.turn_runner.closing:
+        raise ValueError("Cannot start a study report during shutdown.")
     previous = _attempt(app, study)
     if previous and previous.writing:
         raise ValueError("A report is already being written for this study.")
@@ -1066,9 +1070,9 @@ async def generate_study_report(app: "FastAPI", session_id: str) -> dict[str, An
     saved: dict[str, Any] | None = None
     failure: str | None = None
     try:
-        publish(await run_off_loop(report_status, app, session_id, study))
+        publish(await join_off_loop(report_status, app, session_id, study))
         try:
-            entries_before = len(await run_off_loop(log.study_entries, study))
+            entries_before = len(await join_off_loop(log.study_entries, study))
             deps = app.state.gact_deps
 
             async def _copy(src: str, dst: str) -> int:
@@ -1142,7 +1146,7 @@ async def generate_study_report(app: "FastAPI", session_id: str) -> dict[str, An
                     save_study_report, app, session_id, study, fallback_text
                 )
 
-            entries_after = len(await run_off_loop(log.study_entries, study))
+            entries_after = len(await join_off_loop(log.study_entries, study))
             if entries_after != entries_before:
                 trace.event(
                     "SCIENCE-REPORT",
@@ -1193,7 +1197,10 @@ async def generate_study_report(app: "FastAPI", session_id: str) -> dict[str, An
             final_status.update(
                 writing=False, phase=attempt.phase, error=failure, started_at=attempt.started_at
             )
-            publish(final_status)
+            try:
+                publish(final_status)
+            finally:
+                attempt.settled.set()
     return final_status
 
 

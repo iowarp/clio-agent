@@ -444,10 +444,10 @@ async def open_report_side_session(
                 logger.exception("report_side_retire_failed side=%s", created.id)
 
     async with side_session_guard(app, parent.id):
-        owner = await run_off_loop(sessions.get, parent.id)
+        owner = await join_off_loop(sessions.get, parent.id)
         if owner is None or owner.id != parent.id or owner.created_at != parent.created_at:
             raise session_not_found(parent.id)
-        for previous in await run_off_loop(report_side_sessions_of, app, parent.id, study=study):
+        for previous in await join_off_loop(report_side_sessions_of, app, parent.id, study=study):
             await join_cleanup(retire(previous))
             trace.event(
                 "SIDE-SESSION",
@@ -461,7 +461,7 @@ async def open_report_side_session(
             count = await copy_context(parent.id, side.id)
             if await join_off_loop(sessions.update, side.id, message_count=count) is None:
                 raise session_not_found(side.id)
-            initialized = await run_off_loop(sessions.get, side.id)
+            initialized = await join_off_loop(sessions.get, side.id)
             if initialized is None or not same_report_writer(initialized, side):
                 raise session_not_found(side.id)
             trace.event(
