@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import threading
+from collections.abc import Callable
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
@@ -107,6 +108,7 @@ async def intervene(
     message: str = "",
     reason: str = "",
     expected_turn: int | None = None,
+    cancel_allowed: Callable[[], bool] | None = None,
     stop_reservation: threading.Event | None = None,
     stop_reservation_captured: bool = False,
 ) -> dict[str, Any]:
@@ -141,8 +143,12 @@ async def intervene(
         named = replace(caller, intent=reason) if reason else caller
         if expected_turn is not None and current.turn != expected_turn:
             raise ValueError("stale_task_turn")
+        if cancel_allowed is not None and not cancel_allowed():
+            raise ValueError("stale_task_turn")
         response = await app.state.task_operations.cancel(
-            named, handle, expected_turns={handle: current.turn}
+            named,
+            handle,
+            expected_turns={handle: expected_turn if expected_turn is not None else current.turn},
         )
         effect = response["outcomes"][0]
         if effect.get("error") in {"stale_task_turn", "task_cancellation_pending"}:

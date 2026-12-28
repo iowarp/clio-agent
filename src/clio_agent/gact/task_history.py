@@ -110,7 +110,7 @@ class TaskHistory:
         self._handle_listeners: dict[str, set[Callable[[int], None]]] = {}
         self._recipient_listeners: dict[str, set[Callable[[int], None]]] = {}
         self._mail_listeners: set[Callable[[str], None]] = set()
-        self._creation_listeners: set[Callable[[TaskSnapshot], None]] = set()
+        self._creation_listeners: dict[str, set[Callable[[TaskSnapshot], None]]] = {}
         self._listener_lock = threading.RLock()
 
     @property
@@ -245,12 +245,32 @@ class TaskHistory:
                 "task.observed", snapshot.owner.session_id, observation_id, stored, lane=lane
             )
             if previous is None:
-                # Notify creation listeners before projecting into the read view so any
-                # concurrent Stop excludes post-entry tasks before stop_scope can see them.
+                # Notify session-scoped creation listeners before projecting into the
+                # read view so any concurrent Stop excludes post-entry tasks before
+                # latest_assignment or stop_scope can see them without touching
+                # unrelated sessions.
                 with self._listener_lock:
-                    creation_listeners = tuple(self._creation_listeners)
-                for listener in creation_listeners:
-                    listener(snapshot)
+                    has_listeners = bool(self._creation_listeners)
+                if has_listeners:
+                    relevant_sessions = {snapshot.owner.session_id}
+                    if snapshot.owner.parent_handle or snapshot.owner.assignment_id:
+                        with self._view_lock:
+                            for ref in (
+                                snapshot.owner.parent_handle,
+                                snapshot.owner.assignment_id,
+                            ):
+                                if ref and (parent_task := state._tasks.get(ref)) is not None:
+                                    relevant_sessions.add(parent_task.owner.session_id)
+                    with self._listener_lock:
+                        creation_listeners = tuple(
+                            {
+                                listener
+                                for target in relevant_sessions
+                                for listener in self._creation_listeners.get(target, ())
+                            }
+                        )
+                    for listener in creation_listeners:
+                        listener(snapshot)
             self._project(state, "task.observed", stored)
             task_index_writes.close_task(self, previous, snapshot)
             task_history_group.after_commit(
@@ -646,23 +666,32 @@ class TaskHistory:
     run_grouped = task_history_group.run_grouped
 
     @contextmanager
-    def observe_new_tasks(self, listener: Callable[[TaskSnapshot], None]) -> Iterator[None]:
-        """Observe newly recorded task identities before they enter the read projection."""
+    def observe_new_tasks(
+        self, session_id: str, listener: Callable[[TaskSnapshot], None]
+    ) -> Iterator[None]:
+        """Observe newly recorded task identities for one session before view projection."""
         with self._listener_lock:
-            self._creation_listeners.add(listener)
+            self._creation_listeners.setdefault(session_id, set()).add(listener)
         try:
             yield
         finally:
             with self._listener_lock:
-                self._creation_listeners.discard(listener)
+                listeners = self._creation_listeners.get(session_id)
+                if listeners is not None:
+                    listeners.discard(listener)
+                    if not listeners:
+                        self._creation_listeners.pop(session_id, None)
 
     def latest_assignment(
-        self, session_id: str, *, exclude: Collection[str] = ()
+        self,
+        session_id: str,
+        *,
+        exclude: Collection[str] | Callable[[], Collection[str]] = (),
     ) -> TaskSnapshot | None:
         """Resolve a stable session's latest finite assignment from its passive Core index."""
         state = self._session_state(session_id)
-        excluded = set(exclude) if exclude else ()
         with self._view_lock:
+            excluded = set(exclude() if callable(exclude) else exclude)
             handle = state._assignments.get(session_id)
             if handle is None:
                 return None

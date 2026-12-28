@@ -35,19 +35,17 @@ class StopRequest(BaseModel):
     children: StopChildren = "keep"
 
 
-def stop_scope(
+def _collect_stop_targets(
     app: Any,
     sid: str,
+    assignment: Any,
     *,
+    include_current: bool | Callable[[], bool] = True,
     exclude: Collection[str] | Callable[[], Collection[str]] = (),
-) -> list[dict[str, Any]]:
-    """The open work Stop can reach: the conversation's own tasks and direct children.
-
-    The conversation's own assignments are the turn itself and are not listed; a
-    child's descendants are covered by cancelling the child.
-    """
+) -> tuple[list[dict[str, Any]], list[tuple[str, int, bool]]]:
+    """Atomically read open stop scope and pin each target handle to its observed turn."""
     history = app.state.task_history
-    rows: list[dict[str, Any]] = []
+    entries: list[tuple[dict[str, Any], int]] = []
     with history.read_view():
         handles = history.tree_handles(sid)
         excluded = set(exclude() if callable(exclude) else exclude)
@@ -62,19 +60,51 @@ def stop_scope(
                 continue
             if task.owner.session_id != sid and task.owner.parent_handle not in own:
                 continue
-            rows.append(
-                {
-                    "handle": task.handle,
-                    "kind": task.kind,
-                    "label": task.label,
-                    "description": task.description or "",
-                    "status": task.status,
-                    "activity": task.activity,
-                    "session_id": task.owner.session_id,
-                    "created_at": task.created_at,
-                }
+            entries.append(
+                (
+                    {
+                        "handle": task.handle,
+                        "kind": task.kind,
+                        "label": task.label,
+                        "description": task.description or "",
+                        "status": task.status,
+                        "activity": task.activity,
+                        "session_id": task.owner.session_id,
+                        "created_at": task.created_at,
+                    },
+                    task.turn,
+                )
             )
-    return sorted(rows, key=lambda row: row["created_at"])
+        entries.sort(key=lambda item: item[0]["created_at"])
+        scope = [row for row, _ in entries]
+        targets: list[tuple[str, int, bool]] = [
+            (row["handle"], turn, False) for row, turn in entries
+        ]
+        should_include = include_current() if callable(include_current) else include_current
+        if should_include and assignment is not None and scope:
+            current = history.task_snapshot(assignment.handle)
+            if (
+                current is not None
+                and current.terminal_at is None
+                and current.turn == assignment.turn
+            ):
+                targets.insert(0, (current.handle, assignment.turn, True))
+    return scope, targets
+
+
+def stop_scope(
+    app: Any,
+    sid: str,
+    *,
+    exclude: Collection[str] | Callable[[], Collection[str]] = (),
+) -> list[dict[str, Any]]:
+    """The open work Stop can reach: the conversation's own tasks and direct children.
+
+    The conversation's own assignments are the turn itself and are not listed; a
+    child's descendants are covered by cancelling the child.
+    """
+    scope, _ = _collect_stop_targets(app, sid, None, include_current=False, exclude=exclude)
+    return scope
 
 
 async def _stop_children(
@@ -86,34 +116,47 @@ async def _stop_children(
     exclude: Collection[str] | Callable[[], Collection[str]] = (),
 ) -> dict[str, Any]:
     """Cancel what the conversation started; every request names ``conversation_stop``."""
-    scope = await app.state.task_history.io.run(lambda: stop_scope(app, sid, exclude=exclude))
-    should_include = include_current() if callable(include_current) else include_current
-    current = (
-        await app.state.task_history.io.run(app.state.task_history.task_snapshot, assignment.handle)
-        if should_include and assignment is not None
-        else None
+    scope, targets = await app.state.task_history.io.run(
+        lambda: _collect_stop_targets(
+            app,
+            sid,
+            assignment,
+            include_current=include_current,
+            exclude=exclude,
+        )
     )
-    if callable(include_current) and not include_current():
-        current = None
-    # Everything open, each by its own handle: a turn's cancel does not reach a tool call
-    # the turn is waiting on (that call outlives the reply on "Stop reply only").
-    targets = [row["handle"] for row in scope]
-    if current is not None and current.terminal_at is None and scope:
-        targets.insert(0, current.handle)
+    # Everything open, each by its own handle and pinned turn: a turn's cancel does not
+    # reach a tool call the turn is waiting on (that call outlives the reply on
+    # "Stop reply only"), and a follow-up or continued turn on the same handle must not
+    # be cancelled by an earlier Stop.
     requests: list[dict[str, Any]] = []
-    for handle in targets:
+    for handle, expected_turn, is_current in targets:
+        if is_current and callable(include_current) and not include_current():
+            continue
         try:
-            effect = await intervene(app, handle, "cancel", reason=CONVERSATION_STOP)
+            effect = await intervene(
+                app,
+                handle,
+                "cancel",
+                reason=CONVERSATION_STOP,
+                expected_turn=expected_turn,
+                cancel_allowed=(
+                    include_current if (is_current and callable(include_current)) else None
+                ),
+            )
         except ValueError as error:
             requests.append({"handle": handle, "error": str(error)})
         else:
-            requests.append(
-                {
-                    "handle": handle,
-                    "cancellation_requested": bool(effect.get("cancellation_requested")),
-                    "status": effect.get("status", "cancellation_requested"),
-                }
-            )
+            if "error" in effect:
+                requests.append({"handle": handle, "error": str(effect["error"])})
+            else:
+                requests.append(
+                    {
+                        "handle": handle,
+                        "cancellation_requested": bool(effect.get("cancellation_requested")),
+                        "status": effect.get("status", "cancellation_requested"),
+                    }
+                )
     return {"stopped_children": scope, "cancellations": requests}
 
 
@@ -171,19 +214,26 @@ async def cancel_session_state_async(
             opened = new_assignment_opened
         return opened or runner.turn_superseded(sid, reservation, entry_admitted)
 
-    with app.state.task_history.observe_new_tasks(_observe_created):
+    with app.state.task_history.observe_new_tasks(sid, _observe_created):
 
         def _load_stop_target() -> tuple[Any, Any]:
             session = app.state.sessions.get(sid)
             if session is None:
                 return None, None
             return session, app.state.task_history.latest_assignment(
-                sid, exclude=_snapshot_excluded()
+                sid, exclude=_snapshot_excluded
             )
 
         session, assignment = await run_off_loop(_load_stop_target)
         if session is None:
             raise HTTPException(status_code=404, detail="Session unavailable")
+
+        def _assignment_advanced() -> bool:
+            if assignment is None:
+                return False
+            live = app.state.task_history.task_snapshot(assignment.handle)
+            return live is not None and live.turn != assignment.turn
+
         await app.state.task_history.io.run(stop_session_loop, app, sid)
         await app.state.task_history.io.run(stop_session_goal, app, sid)
         composer = await app.state.task_history.io.run(stop_session_composer_autostart, app, sid)
@@ -219,7 +269,7 @@ async def cancel_session_state_async(
             if children == "stop":
 
                 def _arm_stop_hold() -> None:
-                    if not _superseded():
+                    if not _superseded() and not _assignment_advanced():
                         conversation_stop_hold.stop(app.state.sessions, sid)
 
                 await app.state.task_history.io.run(_arm_stop_hold)
@@ -235,7 +285,13 @@ async def cancel_session_state_async(
                 )
         effect.update(composer_autostart=composer, children=children)
         return await app.state.task_history.io.run(
-            _project_stop, app, sid, reservation, effect, _superseded()
+            _project_stop,
+            app,
+            sid,
+            reservation,
+            effect,
+            _superseded,
+            _assignment_advanced,
         )
 
 
@@ -244,7 +300,8 @@ def _project_stop(
     sid: str,
     reservation: threading.Event | None,
     effect: dict[str, Any],
-    superseded: bool = False,
+    superseded: bool | Callable[[], bool] = False,
+    assignment_advanced: Callable[[], bool] | None = None,
 ) -> dict[str, Any]:
     """Show ``stopping`` while the stopped turn still holds the session, and only then.
 
@@ -260,13 +317,15 @@ def _project_stop(
             Event(type="session.status_changed", session_id=sid, payload=dict(shown))
         )
 
+    advanced = assignment_advanced() if assignment_advanced is not None else False
     with app.state.turn_runner.holding(sid, reservation) as held:
         busy = app.state.turn_runner.working(sid)
+        is_superseded = advanced or (superseded() if callable(superseded) else superseded)
         if held:
             show("stopping")
-        elif reservation is None and not busy and not superseded:
+        elif reservation is None and not busy and not is_superseded:
             show(effect["status"])
-    if held or (reservation is None and not busy and not superseded):
+    if held or (reservation is None and not busy and not is_superseded):
         return shown
     settled = app.state.sessions.get(sid)
     shown["status"] = settled.status if settled is not None else ("running" if busy else "idle")

@@ -292,6 +292,8 @@ async def cancel_task(
         else:
             current = TaskAccess(self.history, caller).require(handle, "control")
             self.require_execution_owner(current)
+            if current.handle != handle or current.turn != selected.turn:
+                return {"handle": handle, "error": "stale_task_turn"}
         if current.terminal_at is not None:
             return {"handle": handle, "cancellation_requested": False, "status": current.status}
         if flow_invocation is not None or cascade_turns is not None:
@@ -305,7 +307,7 @@ async def cancel_task(
                     "handle": handle,
                     "error": result.get("reason") or "a2a_cancellation_unconfirmed",
                 }
-        return await self.cancel(caller, handle)
+        return await self.cancel(caller, handle, expected_turn=selected.turn)
     finally:
         if reserved:
             self._pending_task_cancels.discard(handle)
@@ -323,6 +325,7 @@ async def cancel(
     *,
     cascade: bool = False,
     cascade_turns: MemberTurns | None = None,
+    expected_turn: int | None = None,
 ) -> dict[str, Any]:
     """Close admission and acknowledge cancellation before awaiting actual subtree settlement.
 
@@ -334,6 +337,8 @@ async def cancel(
     with self.history.read_view():
         current = TaskAccess(self.history, caller).require(handle, "control")
         self.require_execution_owner(current)
+        if expected_turn is not None and current.turn != expected_turn:
+            return {"handle": handle, "error": "stale_task_turn"}
         if cascade_turns is not None and cascade_turns.get(current.handle) != current.turn:
             return {"handle": handle, "error": "stale_task_turn"}
         if current.kind not in {"Session", "Subagent"}:
