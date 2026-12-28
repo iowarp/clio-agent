@@ -406,18 +406,22 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
             include_target=include_target,
             memory_scope=memory_scope,
         )
-        current_sess = app.state.sessions.get(sid)
-        metadata_patch = append_rollback_metadata_patch(
-            getattr(current_sess, "metadata", None),
-            rollback_record,
-        )
         count = conversation_count(replacement_messages)
-        updated = app.state.sessions.update(
-            sid,
-            message_count=count,
-            status="idle",
-            metadata_patch=metadata_patch,
-        )
+
+        def persist_rollback_session() -> StoredSession | None:
+            current_sess = app.state.sessions.get(sid)
+            metadata_patch = append_rollback_metadata_patch(
+                getattr(current_sess, "metadata", None),
+                rollback_record,
+            )
+            return app.state.sessions.update(
+                sid,
+                message_count=count,
+                status="idle",
+                metadata_patch=metadata_patch,
+            )
+
+        updated = await run_off_loop(persist_rollback_session)
         if updated is None:
             raise session_not_found(sid)
         await run_off_loop(record_rollback_event, app, sid, rollback_record)

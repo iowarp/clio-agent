@@ -57,14 +57,14 @@ async def _clear(app: "FastAPI", deps: "GactDeps", sess: "Session", body: Mappin
         removed = (
             [m.id for m in app.state.messages.get(sid, []) if m.id in pending] if pending else []
         )
-        deps.delete_session_messages(app, sid)
         withdraw_message_inputs(app, sid, removed)
+        deps.delete_session_messages(app, sid)
+        # An export boundary, not a rollback: the live assignment and context survive.
+        app.state.sessions.update(
+            sid, message_count=0, metadata_patch={"transcript_cleared_at": utcnow_iso()}
+        )
 
     await run_off_loop(clear_messages)
-    # An export boundary, not a rollback: the live assignment and context survive.
-    app.state.sessions.update(
-        sid, message_count=0, metadata_patch={"transcript_cleared_at": utcnow_iso()}
-    )
     app.state.bus.publish(
         Event(type="session.cleared", session_id=sid, payload={"session_id": sid})
     )
@@ -113,16 +113,23 @@ async def _dump_trace(
     return thinking.text if thinking is not None else "no thinking trace on the last turn"
 
 
+async def _run_on_task_io(app: "FastAPI", fn: Any, *args: Any) -> Any:
+    history = getattr(app.state, "task_history", None)
+    if history is not None:
+        return await history.io.run(fn, *args)
+    return await run_off_loop(fn, *args)
+
+
 async def _loop(app: "FastAPI", deps: "GactDeps", sess: "Session", body: Mapping[str, Any]) -> str:
     from clio_agent.gact.autonomous_loop import run_loop_command  # noqa: PLC0415
 
-    return run_loop_command(app, sess.id, dict(body))
+    return await _run_on_task_io(app, run_loop_command, app, sess.id, dict(body))
 
 
 async def _goal(app: "FastAPI", deps: "GactDeps", sess: "Session", body: Mapping[str, Any]) -> str:
     from clio_agent.gact.goal import run_goal_command  # noqa: PLC0415
 
-    return await app.state.task_history.io.run(run_goal_command, app, sess.id, dict(body))
+    return await _run_on_task_io(app, run_goal_command, app, sess.id, dict(body))
 
 
 async def _goal_after(app: "FastAPI", sid: str, message: "Message") -> None:
@@ -135,7 +142,7 @@ async def _goal_after(app: "FastAPI", sid: str, message: "Message") -> None:
 async def _cron(app: "FastAPI", deps: "GactDeps", sess: "Session", body: Mapping[str, Any]) -> str:
     from clio_agent.gact.cron_tools import run_cron_command  # noqa: PLC0415
 
-    return run_cron_command(app, sess.id, dict(body))
+    return await _run_on_task_io(app, run_cron_command, app, sess.id, dict(body))
 
 
 HANDLERS: dict[str, CommandHandler] = {
