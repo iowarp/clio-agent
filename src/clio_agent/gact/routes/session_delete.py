@@ -181,8 +181,8 @@ async def delete_session(
     Returns whether its record existed. The caller has checked :func:`active_work`.
     """
     # P4.1 #1079 cancel-both: a deleted session must not orphan its loop wakeup.
-    stop_session_loop(app, sid)
-    stop_session_goal(app, sid)
+    await join_off_loop(stop_session_loop, app, sid)
+    await join_off_loop(stop_session_goal, app, sid)
     try:
         await cleanup_session_mcp_apps(app, sid)
     except RuntimeError as exc:
