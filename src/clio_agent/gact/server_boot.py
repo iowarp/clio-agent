@@ -29,6 +29,7 @@ import logging
 import sys
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -391,7 +392,7 @@ _MCP_SDK_PRELOAD_LOCK = threading.Lock()
 _MCP_SDK_PRELOADED = False
 
 
-def ensure_mcp_sdk_preloaded() -> None:
+def ensure_mcp_sdk_preloaded(*, should_stop: Callable[[], bool] | None = None) -> bool:
     """Import ``mcp``, ``mcp.client`` submodules, and ``fastmcp`` once under a lock.
 
     ``mcp`` 2.x eagerly imports ``mcp.client`` and its submodules from package
@@ -400,22 +401,34 @@ def ensure_mcp_sdk_preloaded() -> None:
     points, Python's per-module ``_ModuleLock`` raises ``_DeadlockError``.
     Serializing the first import under a normal lock completes the package
     graph once before any concurrent worker touches it.
+
+    When ``should_stop`` is supplied (background boot preload) and returns
+    ``True`` before all modules finish loading, stops at the next import
+    boundary and leaves the preload flag unset so a later live caller still
+    completes the remaining imports.
     """
     global _MCP_SDK_PRELOADED  # noqa: PLW0603
     if _MCP_SDK_PRELOADED:
-        return
+        return True
+    if should_stop is not None and should_stop():
+        return False
     with _MCP_SDK_PRELOAD_LOCK:
         if _MCP_SDK_PRELOADED:
-            return
+            return True
+        if should_stop is not None and should_stop():
+            return False
         for attempt in range(1, _MCP_SDK_IMPORT_ATTEMPTS + 1):
             try:
-                _import_mcp_sdk()
+                if not _import_mcp_sdk(should_stop=should_stop):
+                    return False
                 break
             except _IMPORT_DEADLOCK as exc:
                 # A thread outside this lock imported an ``mcp`` submodule first and holds
                 # its module lock while it waits for the package this import is running.
                 # Python breaks that cycle by failing this side; the other import then
                 # completes, and importing again finds the modules it loaded.
+                if should_stop is not None and should_stop():
+                    return False
                 if attempt == _MCP_SDK_IMPORT_ATTEMPTS:
                     raise
                 logger.warning(
@@ -427,6 +440,7 @@ def ensure_mcp_sdk_preloaded() -> None:
                 time.sleep(0.05 * attempt)
 
         _MCP_SDK_PRELOADED = True
+        return True
 
 
 _MCP_SDK_IMPORT_ATTEMPTS = 5
@@ -434,18 +448,29 @@ _MCP_SDK_IMPORT_ATTEMPTS = 5
 _IMPORT_DEADLOCK: type[BaseException] = getattr(
     sys.modules["importlib._bootstrap"], "_DeadlockError", RuntimeError
 )
+# Import ``mcp`` top-down before ``fastmcp`` so dependency locks complete in one
+# order and early shutdown can abort before entering ``fastmcp``'s larger graph.
+_MCP_SDK_MODULES: tuple[str, ...] = (
+    "mcp",
+    "mcp.client",
+    "mcp.client._probe",
+    "mcp.client.auth",
+    "mcp.client.auth.oauth2",
+    "mcp.client.session",
+    "mcp.client.stdio",
+    "fastmcp",
+    "fastmcp.client.client",
+)
 
 
-def _import_mcp_sdk() -> None:
-    import fastmcp  # noqa: F401, PLC0415
-    import fastmcp.client.client  # noqa: F401, PLC0415
-    import mcp  # noqa: F401, PLC0415
-    import mcp.client  # noqa: F401, PLC0415
-    import mcp.client._probe  # noqa: F401, PLC0415
-    import mcp.client.auth  # noqa: F401, PLC0415
-    import mcp.client.auth.oauth2  # noqa: F401, PLC0415
-    import mcp.client.session  # noqa: F401, PLC0415
-    import mcp.client.stdio  # noqa: F401, PLC0415
+def _import_mcp_sdk(*, should_stop: Callable[[], bool] | None = None) -> bool:
+    import importlib  # noqa: PLC0415
+
+    for module_name in _MCP_SDK_MODULES:
+        if should_stop is not None and should_stop():
+            return False
+        importlib.import_module(module_name)
+    return True
 
 
 _DSPY_PRELOAD_LOCK = threading.Lock()
@@ -513,11 +538,14 @@ def start_mcp_sdk_preload(app: FastAPI) -> asyncio.Future[None] | None:
     """Overlap only shared SDK imports with real Windows server startup."""
     if sys.platform != "win32" or not getattr(app.state, "server_boot", False):
         return None
+    from clio_agent.arc import runtime_stop as arc_runtime_stop  # noqa: PLC0415
     from clio_agent.gact import boot_timing  # noqa: PLC0415
 
     def _preload() -> None:
+        if arc_runtime_stop.is_runtime_shutdown_requested():
+            return
         with boot_timing.step(app, "task_sdk_preload"):
-            ensure_mcp_sdk_preloaded()
+            ensure_mcp_sdk_preloaded(should_stop=arc_runtime_stop.is_runtime_shutdown_requested)
 
     return asyncio.get_running_loop().run_in_executor(None, _preload)
 
@@ -580,15 +608,23 @@ def start_task_runtime(
     async def _run() -> tuple[BaseException, ...]:
         import importlib  # noqa: PLC0415
 
+        from clio_agent.arc import runtime_stop as arc_runtime_stop  # noqa: PLC0415
         from clio_agent.gact import boot_timing  # noqa: PLC0415
 
+        def _shutting_down() -> bool:
+            return runtime_stop.is_set() or arc_runtime_stop.is_runtime_shutdown_requested()
+
         def _load_task_runtime() -> Any:
-            if sdk_preload is None:
-                ensure_mcp_sdk_preloaded()
+            if _shutting_down():
+                return None
+            if sdk_preload is None and not ensure_mcp_sdk_preloaded(should_stop=_shutting_down):
+                return None
+            if _shutting_down():
+                return None
             return importlib.import_module("clio_agent.gact.task_runtime")
 
         try:
-            if runtime_stop.is_set():
+            if _shutting_down():
                 if not readiness.done():
                     readiness.cancel()
                 return ()
@@ -598,7 +634,7 @@ def start_task_runtime(
                         readiness.cancel()
                     return ()
                 sdk_preload.result()
-            if runtime_stop.is_set():
+            if _shutting_down():
                 if not readiness.done():
                     readiness.cancel()
                 return ()
@@ -615,7 +651,7 @@ def start_task_runtime(
                     readiness.cancel()
                 return ()
             task_runtime = import_task.result()
-            if runtime_stop.is_set():
+            if task_runtime is None or _shutting_down():
                 if not readiness.done():
                     readiness.cancel()
                 return ()

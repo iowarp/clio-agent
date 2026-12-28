@@ -95,6 +95,9 @@ def begin(app: Any, *, exit_process: Any = os._exit) -> threading.Event | None:
     state.shutdown_watchdog = done
     budget = budget_seconds()
     state.shutdown_deadline = time.monotonic() + budget
+    from clio_agent.arc import runtime_stop  # noqa: PLC0415
+
+    runtime_stop.set_shutdown_daemon_ceiling(lambda: daemon_stop_ceiling(app))
 
     def watch() -> None:
         if done.wait(budget):

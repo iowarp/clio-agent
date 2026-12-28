@@ -40,6 +40,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Literal
 
+import psutil
+
 from clio_agent.errors import ClioError
 
 logger = logging.getLogger(__name__)
@@ -75,8 +77,6 @@ class ClioCoreForeignDaemonError(ClioError):
 
 def listener_belongs_to(pid: int, port: int) -> bool | None:
     """Whether ``pid`` or a descendant listens on TCP ``port`` (``None``: unreadable)."""
-    import psutil  # noqa: PLC0415
-
     try:
         root = psutil.Process(pid)
         processes = [root, *root.children(recursive=True)]
