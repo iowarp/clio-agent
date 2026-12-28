@@ -358,14 +358,25 @@ def attach_native_client(
         ClioCoreAttachError: If the native client init reports failure, or would exit.
     """
     from clio_agent.arc import clio_core_native_preflight as preflight  # noqa: PLC0415
+    from clio_agent.arc import runtime_stop  # noqa: PLC0415
 
+    if runtime_stop._runtime_shutdown_requested:
+        on_failure()
+        raise runtime_stop.RuntimeShutdownInProgress("clio-core runtime is shutting down")
     client_init = getattr(cte, "clio_init", None) or cte.chimaera_init  # type: ignore[attr-defined]
     mode = (getattr(cte, "RuntimeMode", None) or cte.ChimaeraMode).kClient  # type: ignore[attr-defined]
     window = attach_window_s()
     preflight.remove_embedded_runtime_env(os.environ)
-    check = preflight.preflight_native_client(
-        cte, config_path=config_path, no_progress_s=preflight.preflight_window_s(window)
-    )
+    try:
+        check = preflight.preflight_native_client(
+            cte, config_path=config_path, no_progress_s=preflight.preflight_window_s(window)
+        )
+    except runtime_stop.RuntimeShutdownInProgress:
+        on_failure()
+        raise
+    if runtime_stop._runtime_shutdown_requested:
+        on_failure()
+        raise runtime_stop.RuntimeShutdownInProgress("clio-core runtime is shutting down")
     if not check.returned:
         on_failure()
         reason = (
@@ -505,8 +516,12 @@ def attach_and_initialize(
     finished attaching releases its registration (and, as the last live client, the
     daemon) instead of leaving it behind (#1401).
     """
+    from clio_agent.arc import runtime_stop  # noqa: PLC0415
+
     attach_native_client(cte, config_path=config_path, port=port, on_failure=on_failure)
-    time.sleep(settle_s)  # let the client handshake settle
+    if runtime_stop.wait_runtime_shutdown(settle_s):
+        on_failure()
+        raise runtime_stop.RuntimeShutdownInProgress("clio-core runtime is shutting down")
     try:
         _initialize_cte_while_daemon_progresses(cte, config_path=config_path, port=port)
     except BaseException:

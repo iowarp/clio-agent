@@ -82,8 +82,17 @@ class _LazyA2UIState(State):
 
 
 def install_lazy_a2ui_store(app: FastAPI, state_root: Path) -> None:
-    """Wrap ``app.state`` so A2UI state initializes lazily on first access."""
-    existing = dict(getattr(app.state, "_state", {}))
+    """Wrap ``app.state`` so A2UI state initializes lazily on first access.
+
+    Share the existing ``State._state`` dict instead of copying it so
+    middlewares that captured ``app.state`` earlier (such as
+    ``BearerAuthMiddleware`` and ``OriginGuardMiddleware``) continue to observe
+    attributes registered later on ``app.state`` (for example
+    ``session_export_downloads`` mounted lazily).
+    """
+    existing = getattr(app.state, "_state", None)
+    if not isinstance(existing, dict):
+        existing = {}
     app.state = _LazyA2UIState(app, state_root, existing)
 
 

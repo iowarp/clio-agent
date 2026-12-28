@@ -119,15 +119,23 @@ def _capture(root: Path, ref: str) -> None:
     git("update-ref", ref, tip, "")
 
 
-def _move_snapshot(
-    git: partial[str], source: str, destination: str, *, head: tuple[str, str] | None = None
+def _transition_snapshot(
+    git: partial[str],
+    source: str,
+    destination: str,
+    *,
+    absent: str = "",
+    head: tuple[str, str] | None = None,
 ) -> None:
-    """Claim or retire a snapshot in the same transaction as any final HEAD update."""
+    """Advance a per-worktree snapshot without deleting refs (which locks shared packed-refs)."""
     tip = git("rev-parse", "--verify", source)
-    commands = f"create {destination} {tip}\ndelete {source} {tip}\n"
+    lines = [f"verify {source} {tip}"]
+    if absent:
+        lines.append(f"verify {absent} {'0' * len(tip)}")
+    lines.append(f"create {destination} {tip}")
     if head is not None:
-        commands += f"update HEAD {head[0]} {head[1]}\n"
-    git("update-ref", "--stdin", data=commands.encode())
+        lines.append(f"update HEAD {head[0]} {head[1]}")
+    git("update-ref", "--stdin", data=("\n".join(lines) + "\n").encode())
 
 
 def _prepare_restore(work: partial[str], current: str, target: str) -> None:
@@ -255,11 +263,13 @@ class Checkpoints:
         # An ACP reply can be lost even for a pre-write refusal. On recovery, retire
         # that unused snapshot without overwriting newer edits, including on retry.
         prepared, retired = target + "-prepared", target + "-retired"
-        refs = git("for-each-ref", "--format=%(refname)", prepared, retired).splitlines()
-        if prepared in refs:
-            _move_snapshot(git, prepared, retired)
-            return before
+        refs = set(
+            git("for-each-ref", "--format=%(refname)", target, prepared, retired).splitlines()
+        )
         if retired in refs:
+            return before
+        if prepared in refs and target not in refs:
+            _transition_snapshot(git, prepared, retired, absent=target)
             return before
         git("rev-parse", "--verify", f"{target}^^")
         pending = current + "-prepared"
@@ -285,14 +295,14 @@ class Checkpoints:
                         reason="checkpoint_checkout_changed",
                     )
                 # Publish recovery intent before read-tree -u can change even one file.
-                _move_snapshot(git, pending, current)
+                _transition_snapshot(git, pending, current, absent=current + "-retired")
                 write_started = True
                 work("read-tree", "-m", "-u", current, target)
             git("read-tree", f"{target}^")
             restored_head = git("rev-parse", f"{target}^^")
             if recovering:
                 # A lost acknowledgement must not replay a completed recovery over new edits.
-                _move_snapshot(git, target, retired, head=(restored_head, expected_head))
+                _transition_snapshot(git, target, retired, head=(restored_head, expected_head))
             else:
                 git("update-ref", "HEAD", restored_head, expected_head)
         except CHECKPOINT_ERRORS as exc:

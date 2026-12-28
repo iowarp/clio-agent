@@ -35,6 +35,7 @@ import logging
 import os
 import signal
 import sys
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
@@ -126,23 +127,58 @@ def request_managed_shutdown(app: "FastAPI", owner: ShutdownOwner) -> ShutdownRe
         response body.
     """
     from clio_agent.arc import storage  # noqa: PLC0415
+    from clio_agent.gact import capabilities_snapshot  # noqa: PLC0415
+    from clio_agent.gact.external_agents.coder_windows import (  # noqa: PLC0415
+        request_probe_shutdown,
+    )
     from clio_agent.providers.handshake import request_handshake_shutdown  # noqa: PLC0415
     from clio_agent.providers.lmstudio_discovery import (  # noqa: PLC0415
         request_discovery_shutdown,
     )
 
     app.state.managed_shutdown_owner = owner
+    # Wake requests already parked inside LazyRoutesMiddleware so they return
+    # the existing 503 server_shutting_down envelope immediately instead of
+    # waiting for uvicorn's graceful-shutdown task cancellation (HTTP 500).
+    deferred_routes = getattr(app.state, "deferred_routes", None)
+    if deferred_routes is not None:
+        deferred_routes.signal_shutdown()
     # This synchronous flag write closes late-reacquisition races immediately;
     # the potentially slower last-client daemon stop stays off the event loop
     # (it happens later, in release_runtime_after_drain).
     storage.prepare_runtime_shutdown()
     request_discovery_shutdown()
     cancelled_handshakes = request_handshake_shutdown()
-    # Let cold MCP launches unwind alongside the request and turn drain. The
-    # task owner still joins them before releasing Core.
+    # Unblock /v1/capabilities waiters and stop future read-only refresh passes immediately.
+    capabilities_snapshot.signal_stop(app)
+    # Let cold MCP launches and read-only external-agent probes unwind alongside
+    # the request and turn drain. The task owner still joins them before releasing Core.
     external = getattr(app.state, "external_tasks", None)
     if external is not None:
         external.stop_handshakes()
+    external_agents = getattr(app.state, "external_agents", None)
+    if external_agents is not None:
+        external_agents.stop_availability_checks()
+    cancelled_probes = request_probe_shutdown()
+    # Cancel read-only boot/discovery/scheduler producers immediately so they do not
+    # start fresh work or contend on imports during the request drain; lifespan
+    # teardown still joins them before exiting.
+    cancelled_discovery = 0
+    for attr in (
+        "scheduler_task",
+        "post_ready_task",
+        "provider_catalog_startup_task",
+        "provider_catalog_reprobe_task",
+        "health_boot_task",
+        "browser_prepare_task",
+        "managed_packages_prepare_task",
+        "bundled_archives_task",
+        "plugin_prebuild_deferred_task",
+        "openapi_warm_task",
+    ):
+        bg_task = getattr(app.state, attr, None)
+        if bg_task is not None and not bg_task.done() and bg_task.cancel():
+            cancelled_discovery += 1
 
     # Close active SSE feeds immediately so uvicorn's pre-lifespan connection
     # wait finishes in milliseconds instead of burning the desktop supervisor's
@@ -165,11 +201,14 @@ def request_managed_shutdown(app: "FastAPI", owner: ShutdownOwner) -> ShutdownRe
     server = getattr(app.state, "uvicorn_server", None)
     exit_path: Literal["should_exit", "sigint"] = "should_exit" if server is not None else "sigint"
     logger.info(
-        "managed.shutdown_requested owner=%s exit_path=%s closed_sse_streams=%d cancelled_handshakes=%d",
+        "managed.shutdown_requested owner=%s exit_path=%s closed_sse_streams=%d "
+        "cancelled_handshakes=%d cancelled_probes=%d cancelled_discovery_tasks=%d",
         owner,
         exit_path,
         closed_streams,
         cancelled_handshakes,
+        cancelled_probes,
+        cancelled_discovery,
     )
     loop = asyncio.get_running_loop()
     if server is not None:
@@ -258,6 +297,133 @@ def _app_owns_runtime_client(app: "FastAPI") -> bool:
     return isinstance(store, ClioCoreStore)
 
 
+@dataclass(frozen=True)
+class RuntimeReleasePreparation:
+    """Outcome of Core-still-up shutdown preparation before stopping clio-core."""
+
+    owns_runtime: bool
+    errors: tuple[BaseException, ...] = ()
+
+
+async def prepare_runtime_release_after_drain(app: "FastAPI") -> RuntimeReleasePreparation:
+    """Wait for boot attach and flush Core-dependent stores before stopping Core.
+
+    Returns whether this app owns a CTE-backed runtime client that must be
+    released via :func:`stop_owned_runtime_client`, together with any real
+    flush/close errors (including an unflushed session store) so callers never
+    silently declare a partial flush clean while still stopping an owned daemon.
+    """
+    errors: list[BaseException] = []
+    # A stop that lands while the boot clio-core attach is still running (it runs on a
+    # worker thread and cannot be cancelled) must not read "not owned": the attach may
+    # already have registered this process as a client. Let it finish -- it waits only
+    # while the daemon progresses, and the shutdown latch refuses any attach that has
+    # not registered yet -- so a registered client is always released here.
+    boot: asyncio.Task[object] | None = getattr(app.state, "arc_boot_task", None)
+    if boot is not None and not boot.done():
+        logger.info("runtime.release_after_drain waiting=boot_attach")
+        await asyncio.wait({boot})
+    from clio_agent.gact.recall_index import close_recall_index  # noqa: PLC0415
+
+    # Recall digest maintenance stops while its store is up (dirty sessions keep markers).
+    try:
+        await asyncio.to_thread(close_recall_index, app)
+    except asyncio.CancelledError:
+        raise
+    except BaseException as exc:
+        logger.exception("runtime.release_after_drain reason=recall_index_close_failed")
+        errors.append(exc)
+
+    if not _app_owns_runtime_client(app):
+        logger.info("runtime.release_after_drain outcome=not_owned")
+        return RuntimeReleasePreparation(owns_runtime=False, errors=tuple(errors))
+
+    # Session writes made on the loop land before clio-core is released (bounded).
+    sessions = getattr(app.state, "sessions", None)
+    if sessions is not None:
+        try:
+            flushed = await asyncio.to_thread(sessions.flush, 30.0)
+        except asyncio.CancelledError:
+            raise
+        except BaseException as exc:
+            logger.exception("runtime.release_after_drain reason=session_records_flush_failed")
+            errors.append(exc)
+        else:
+            if not flushed:
+                logger.error("runtime.release_after_drain reason=session_records_unflushed")
+                errors.append(
+                    RuntimeError("Session records did not flush before clio-core release")
+                )
+    return RuntimeReleasePreparation(owns_runtime=True, errors=tuple(errors))
+
+
+async def stop_owned_runtime_client(app: "FastAPI") -> Literal["released", "not_owned"]:
+    """Stop this app's owned clio-core client after Core-dependent flushes finished."""
+    if not _app_owns_runtime_client(app):
+        logger.info("runtime.release_after_drain outcome=not_owned")
+        return "not_owned"
+
+    from clio_agent.arc import runtime_stop  # noqa: PLC0415
+    from clio_agent.arc.storage import release_runtime_client  # noqa: PLC0415
+    from clio_agent.gact import shutdown_budget  # noqa: PLC0415
+
+    # The daemon stop fits inside the shutdown budget, so a slow daemon is stopped by
+    # its owner instead of outliving a process the budget watchdog ended.
+    ceiling_s = shutdown_budget.daemon_stop_ceiling(app)
+    if ceiling_s is None:
+        release_outcome = await asyncio.to_thread(release_runtime_client)
+    else:
+        release_outcome = await asyncio.to_thread(release_runtime_client, ceiling_s=ceiling_s)
+    if (
+        not isinstance(release_outcome, runtime_stop.ReleaseRuntimeOutcome)
+        or not release_outcome.confirmed
+    ):
+        stop_outcome = (
+            release_outcome.stop_outcome
+            if isinstance(release_outcome, runtime_stop.ReleaseRuntimeOutcome)
+            else None
+        )
+        owner = getattr(app.state, "managed_shutdown_owner", None)
+        reason = (
+            stop_outcome.reason
+            if stop_outcome is not None and stop_outcome.reason is not None
+            else runtime_stop.DAEMON_KILL_FAILED
+        )
+        error_detail = (
+            stop_outcome.error
+            if stop_outcome is not None and stop_outcome.error is not None
+            else f"unexpected release_runtime_client return: {type(release_outcome).__name__}"
+            if not isinstance(release_outcome, runtime_stop.ReleaseRuntimeOutcome)
+            else None
+        )
+        logger.error(
+            "runtime.release_after_drain outcome=stop_failed owner=%s path=%s pid=%s "
+            "reason=%s error=%s",
+            owner,
+            stop_outcome.path if stop_outcome is not None else None,
+            stop_outcome.daemon_pid if stop_outcome is not None else None,
+            reason,
+            error_detail,
+        )
+        detail = (
+            f" (path={stop_outcome.path} pid={stop_outcome.daemon_pid} error={error_detail})"
+            if stop_outcome is not None
+            else f" ({error_detail})"
+            if error_detail
+            else ""
+        )
+        raise runtime_stop.DaemonStopError(
+            f"Failed to confirm clio-core daemon exit during runtime release{detail}",
+            stop_outcome=stop_outcome,
+        )
+    logger.info(
+        "runtime.release_after_drain outcome=released release_status=%s owner=%s",
+        release_outcome.status,
+        getattr(app.state, "managed_shutdown_owner", None),
+    )
+    return "released"
+
+
 async def release_runtime_after_drain(
     app: "FastAPI",
 ) -> Literal["released", "not_owned"]:
@@ -293,58 +459,105 @@ async def release_runtime_after_drain(
         ``"released"`` after the idempotent runtime-client release has run, or
         ``"not_owned"`` when this app never acquired a CTE-backed ARC.
     """
-    # A stop that lands while the boot clio-core attach is still running (it runs on a
-    # worker thread and cannot be cancelled) must not read "not owned": the attach may
-    # already have registered this process as a client. Let it finish -- it waits only
-    # while the daemon progresses, and the shutdown latch refuses any attach that has
-    # not registered yet -- so a registered client is always released here.
-    boot: asyncio.Task[object] | None = getattr(app.state, "arc_boot_task", None)
-    if boot is not None and not boot.done():
-        logger.info("runtime.release_after_drain waiting=boot_attach")
-        await asyncio.wait({boot})
-    from clio_agent.gact.recall_index import close_recall_index  # noqa: PLC0415
-
-    # Recall digest maintenance stops while its store is up (dirty sessions keep markers).
-    await asyncio.to_thread(close_recall_index, app)
-    if not _app_owns_runtime_client(app):
-        logger.info("runtime.release_after_drain outcome=not_owned")
-        return "not_owned"
-
-    from clio_agent.arc.storage import release_runtime_client  # noqa: PLC0415
-    from clio_agent.gact import shutdown_budget  # noqa: PLC0415
-
-    # Session writes made on the loop land before clio-core is released (bounded).
-    sessions = getattr(app.state, "sessions", None)
-    if sessions is not None and not await asyncio.to_thread(sessions.flush, 30.0):
-        logger.error("runtime.release_after_drain reason=session_records_unflushed")
-    # The daemon stop fits inside the shutdown budget, so a slow daemon is stopped by
-    # its owner instead of outliving a process the budget watchdog ended.
-    ceiling_s = shutdown_budget.daemon_stop_ceiling(app)
-    if ceiling_s is None:
-        await asyncio.to_thread(release_runtime_client)
-    else:
-        await asyncio.to_thread(release_runtime_client, ceiling_s=ceiling_s)
-    logger.info(
-        "runtime.release_after_drain outcome=released owner=%s",
-        getattr(app.state, "managed_shutdown_owner", None),
-    )
-    return "released"
+    prep = await prepare_runtime_release_after_drain(app)
+    outcome: Literal["released", "not_owned"] = "not_owned"
+    stop_error: BaseException | None = None
+    if prep.owns_runtime:
+        try:
+            outcome = await stop_owned_runtime_client(app)
+        except asyncio.CancelledError:
+            raise
+        except BaseException as exc:
+            stop_error = exc
+    errors = list(prep.errors)
+    if stop_error is not None:
+        errors.append(stop_error)
+    if errors:
+        if len(errors) == 1:
+            raise errors[0]
+        raise BaseExceptionGroup("Runtime release failed", errors)
+    return outcome
 
 
-async def finalize_desktop_shutdown(app: "FastAPI", agent: object) -> None:
+async def join_draining_preflights_for_shutdown(app: "FastAPI") -> BaseException | None:
+    """Join detached native preflight drains, returning any termination failure."""
+    from clio_agent.arc import clio_core_native_preflight  # noqa: PLC0415
+
+    try:
+        await asyncio.to_thread(clio_core_native_preflight.join_draining_preflights)
+    except clio_core_native_preflight.PreflightTerminationError as exc:
+        logger.error(
+            "managed.shutdown_drain_failed owner=%s reason=%s error=%s",
+            getattr(app.state, "managed_shutdown_owner", None),
+            exc.degradation_reason,
+            exc,
+        )
+        return exc
+    except BaseExceptionGroup as exc:
+        logger.error(
+            "managed.shutdown_drain_failed owner=%s reason=%s error=%s",
+            getattr(app.state, "managed_shutdown_owner", None),
+            clio_core_native_preflight.CLIO_CORE_NATIVE_PREFLIGHT_KILL_FAILED,
+            exc,
+        )
+        return exc
+    return None
+
+
+async def finalize_desktop_shutdown(
+    app: "FastAPI",
+    agent: object,
+    *,
+    children_closed: bool = False,
+    preflight_error: BaseException | None = None,
+    cleanup_errors: Sequence[BaseException] = (),
+) -> None:
     """Reap owned children, unregister the loop, and finish desktop exit."""
 
     from clio_agent.arc import loop_guard
     from clio_agent.lm.session_clients import close_session_model_clients
     from clio_agent.runtime.process_tree import shutdown_child_processes
 
-    await asyncio.to_thread(close_session_model_clients, app)
-    await asyncio.to_thread(shutdown_child_processes, agent)
+    errors: list[BaseException] = []
+    cancellations: list[asyncio.CancelledError] = []
+
+    def _record(item: BaseException | None) -> None:
+        if item is None:
+            return
+        if isinstance(item, asyncio.CancelledError):
+            cancellations.append(item)
+        else:
+            errors.append(item)
+
+    for err in cleanup_errors:
+        _record(err)
+    _record(preflight_error)
+
+    if not children_closed:
+        leg_results = await asyncio.gather(
+            asyncio.to_thread(close_session_model_clients, app),
+            asyncio.to_thread(shutdown_child_processes, agent),
+            join_draining_preflights_for_shutdown(app),
+            return_exceptions=True,
+        )
+        for leg_result in leg_results:
+            if isinstance(leg_result, BaseException):
+                _record(leg_result)
+
     loop_guard.unregister_server_loop(app.state.mcp_app_loop)
-    terminate_process_after_cleanup(app)
+    result = terminate_process_after_cleanup(app, exit_code=1 if errors else 0)
+    if result == "not_managed":
+        if len(errors) == 1:
+            raise errors[0]
+        if len(errors) > 1:
+            raise BaseExceptionGroup("Shutdown cleanup failed", errors)
+        if cancellations:
+            raise cancellations[0]
 
 
-def terminate_process_after_cleanup(app: "FastAPI") -> Literal["not_managed"]:
+def terminate_process_after_cleanup(
+    app: "FastAPI", *, exit_code: int = 0
+) -> Literal["not_managed"]:
     """Exit an owner-stopped server after its explicit cleanup has completed.
 
     ``asyncio.run`` waits for default-executor workers during normal interpreter
@@ -373,14 +586,21 @@ def terminate_process_after_cleanup(app: "FastAPI") -> Literal["not_managed"]:
             logger.warning(
                 "gact_credential_record_remove_failed port=%s error=%r", served_port, exc
             )
-    logger.info("managed.shutdown_complete owner=%s outcome=exit", owner)
+    if exit_code == 0:
+        logger.info("managed.shutdown_complete owner=%s outcome=exit", owner)
+    else:
+        logger.error(
+            "managed.shutdown_complete owner=%s outcome=exit_error exit_code=%s",
+            owner,
+            exit_code,
+        )
     logging.shutdown()
     for stream in (sys.stdout, sys.stderr):
         try:
             stream.flush()
         except (AttributeError, OSError):
             pass
-    os._exit(0)
+    os._exit(exit_code)
 
 
 def reset_for_boot() -> None:
@@ -393,12 +613,16 @@ def reset_for_boot() -> None:
     the shared clio-core runtime again after the first Quit latched it.
     """
     from clio_agent.arc.storage import reset_runtime_shutdown  # noqa: PLC0415
+    from clio_agent.gact.external_agents.coder_windows import (  # noqa: PLC0415
+        reset_probe_shutdown,
+    )
     from clio_agent.providers.handshake import reset_handshake_shutdown  # noqa: PLC0415
     from clio_agent.providers.lmstudio_discovery import reset_discovery_shutdown  # noqa: PLC0415
 
     reset_runtime_shutdown()
     reset_discovery_shutdown()
     reset_handshake_shutdown()
+    reset_probe_shutdown()
 
 
 def wake_for_shutdown() -> None:
@@ -409,8 +633,12 @@ def wake_for_shutdown() -> None:
     exit. Waking provider discovery before cancelling the task ensures a missing
     LM Studio instance cannot add its entire retry window to Desktop Quit.
     """
+    from clio_agent.gact.external_agents.coder_windows import (  # noqa: PLC0415
+        request_probe_shutdown,
+    )
     from clio_agent.providers.handshake import request_handshake_shutdown  # noqa: PLC0415
     from clio_agent.providers.lmstudio_discovery import request_discovery_shutdown  # noqa: PLC0415
 
     request_discovery_shutdown()
     request_handshake_shutdown()
+    request_probe_shutdown()

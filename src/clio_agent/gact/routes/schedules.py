@@ -495,7 +495,13 @@ def register_schedules_routes(app: FastAPI, deps: "GactDeps") -> None:
         from clio_agent.gact.session_host_agent import ensure_host_agent
         from clio_agent.gact.types import PostMessageRequest
 
-        sch = app.state.schedules.get(schedule_id)
+        def _load_schedule_and_session() -> tuple[Any, Any]:
+            found = app.state.schedules.get(schedule_id)
+            if found is None:
+                return None, None
+            return found, app.state.sessions.get(found.session_id)
+
+        sch, session = await run_off_loop(_load_schedule_and_session)
         if sch is None:
             raise HTTPException(
                 status_code=404,
@@ -507,7 +513,7 @@ def register_schedules_routes(app: FastAPI, deps: "GactDeps") -> None:
                     )
                 ).model_dump(exclude_none=True),
             )
-        if app.state.sessions.get(sch.session_id) is None:
+        if session is None:
             raise HTTPException(
                 status_code=404,
                 detail=ErrorEnvelope(
@@ -521,8 +527,6 @@ def register_schedules_routes(app: FastAPI, deps: "GactDeps") -> None:
         await ensure_host_agent(app, sch.session_id, PostMessageRequest(text=sch.question))
 
         def _fire_manual() -> tuple[str, Any]:
-            conversation_stop_hold.resume(app.state.sessions, sch.session_id)
-            conversation_restart_hold.release(app.state.sessions, sch.session_id)
             accepted_id = accept_session_input(
                 app,
                 sch.session_id,
@@ -535,6 +539,8 @@ def register_schedules_routes(app: FastAPI, deps: "GactDeps") -> None:
                 },
                 steer_message_id=f"schedule:{sch.id}:manual:{uuid4().hex[:8]}",
             )
+            conversation_stop_hold.resume(app.state.sessions, sch.session_id)
+            conversation_restart_hold.release(app.state.sessions, sch.session_id)
             updated_sch = app.state.schedules.record_manual_fire(sch.id) or sch
             return accepted_id, updated_sch
 

@@ -128,6 +128,7 @@ class TurnRunner:
         self._turns: dict[str, _TurnResources] = {}
         self._pumps: dict[str, asyncio.Task[None]] = {}
         self._signals: dict[str, int] = {}
+        self._admitted_turns: dict[str, int] = {}
         self._closing = False
         #: Sessions being deleted: nothing admits a turn for them (a wake, an outcome).
         self._retired: set[str] = set()
@@ -158,6 +159,7 @@ class TurnRunner:
         with self._lock:
             self._retired.discard(sid)
             self._signals.pop(sid, None)
+            self._admitted_turns.pop(sid, None)
 
     def retired(self, sid: str) -> bool:
         """Whether ``sid``'s admission is closed for its deletion."""
@@ -255,10 +257,12 @@ class TurnRunner:
                             continue
                         return  # policy-vetoed input stays pending; no spin
                     turn_id, coroutine = admitted
-                    if resources.stop.is_set() or self._closing or self.retired(sid):
-                        coroutine.close()
-                        continue  # Retirement holds this trigger; buffered work is rechecked next.
-                    resources.handle = TurnHandle(sid, turn_id, resources.handle.started_at)
+                    with self._lock:
+                        if resources.stop.is_set() or self._closing or sid in self._retired:
+                            coroutine.close()
+                            continue  # Retirement holds this trigger; buffered work is rechecked next.
+                        resources.handle = TurnHandle(sid, turn_id, resources.handle.started_at)
+                        self._admitted_turns[sid] = self._admitted_turns.get(sid, 0) + 1
                     turn_activity.started(sid)
                     resources.active = True
                     resources.task = asyncio.create_task(self.revision_gate.run(coroutine))
@@ -671,6 +675,31 @@ class TurnRunner:
                 return None
             self._request_stop(resources)
             return resources.stop
+
+    def capture_stop(self, sid: str) -> tuple[threading.Event | None, int]:
+        """Synchronously close any reserved segment and record the admitted-turn sequence."""
+        with self._lock:
+            resources = self._turns.get(sid)
+            if resources is not None:
+                self._request_stop(resources)
+            return (
+                resources.stop if resources is not None else None,
+                self._admitted_turns.get(sid, 0),
+            )
+
+    def turn_superseded(
+        self, sid: str, reservation: threading.Event | None, admitted_at_entry: int
+    ) -> bool:
+        """Whether a turn admitted after ``capture_stop`` has started or now occupies ``sid``."""
+        with self._lock:
+            if self._admitted_turns.get(sid, 0) != admitted_at_entry:
+                return True
+            resources = self._turns.get(sid)
+            return (
+                resources is not None
+                and not resources.probing
+                and resources.stop is not reservation
+            )
 
     @on_owner_loop
     async def stop(self, sid: str, *, reservation: threading.Event | None = None) -> None:

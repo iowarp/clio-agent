@@ -20,7 +20,7 @@ from clio_agent.gact.external_agents.manager import (
     ExternalAgentManager,
 )
 from clio_agent.gact.external_agents.types import ExternalAgentError
-from clio_agent.gact.off_loop import join_cleanup, join_off_loop, run_off_loop
+from clio_agent.gact.off_loop import join_cleanup, join_off_loop
 from clio_agent.gact.routes._body import json_body
 from clio_agent.gact.routes.workspace_file_scope import resolve_external_agent_worktree_root
 from clio_agent.gact.turn_runner import TurnAdmissionError
@@ -76,6 +76,7 @@ HTTP_STATUS_BY_REASON: dict[str, int] = {
     "external_agent_unavailable": 503,
     "external_agent_plugin_changed": 503,
     "plugin_store_unavailable": 503,
+    "server_shutting_down": 503,
 }
 
 
@@ -221,11 +222,23 @@ def register_external_agent_workspace_routes(
         except TurnAdmissionError as exc:
             raise http_error(ExternalAgentError(busy_message, reason="session_busy")) from exc
 
-    async def _settle(binding: Mapping[str, Any]) -> None:
+    async def _settle(binding: Mapping[str, Any], *, read_only_poll: bool = False) -> None:
         if not binding.get("worktree_path") or not binding.get("repo_root"):
             return
         mgr = get_manager(app)
-        await join_cleanup(mgr.settle_workspace(mgr.get_agent(str(binding["id"])), binding))
+        agent = mgr.get_agent(str(binding["id"]))
+        if read_only_poll:
+            await mgr.settle_workspace(agent, binding, read_only_poll=True)
+            return
+        await join_cleanup(mgr.settle_workspace(agent, binding))
+
+    def _require_reads_open() -> ExternalAgentManager:
+        mgr = get_manager(app)
+        try:
+            mgr.require_workspace_reads_open()
+        except ExternalAgentError as exc:
+            raise http_error(exc) from exc
+        return mgr
 
     @app.get("/v1/external-agents/{agent_id}/repo")
     async def inspect_external_agent_repo(
@@ -233,6 +246,7 @@ def register_external_agent_workspace_routes(
         path: str = "",
         workspace_id: str = "",
     ) -> dict[str, Any]:
+        mgr = _require_reads_open()
         inspect_fn = _agent_launcher_op(agent_id, "inspect_repo")
         target = path.strip()
         if not target and workspace_id.strip():
@@ -255,13 +269,27 @@ def register_external_agent_workspace_routes(
             )
         try:
             if _accepts_kwarg(inspect_fn, "allow_non_git"):
-                return dict(await run_off_loop(inspect_fn, target, allow_non_git=True))
-            return dict(await run_off_loop(inspect_fn, target))
+                return dict(
+                    await mgr.run_read_only_workspace_op(
+                        inspect_fn,
+                        target,
+                        allow_non_git=True,
+                        name=f"external-agent-repo:{agent_id}",
+                    )
+                )
+            return dict(
+                await mgr.run_read_only_workspace_op(
+                    inspect_fn,
+                    target,
+                    name=f"external-agent-repo:{agent_id}",
+                )
+            )
         except Exception as exc:  # noqa: BLE001
             raise _launcher_error(exc, "not_a_git_repo") from exc
 
     @app.get("/v1/sessions/{sid}/external-agent/repo")
     async def inspect_session_external_agent_repo(sid: str) -> dict[str, Any]:
+        mgr = _require_reads_open()
         binding, inspect_fn = _session_launcher_op(sid, "inspect_repo")
         target = str(binding.get("repo_root") or binding.get("cwd") or "").strip()
         if not target:
@@ -270,8 +298,21 @@ def register_external_agent_workspace_routes(
             )
         try:
             if _accepts_kwarg(inspect_fn, "allow_non_git"):
-                return dict(await run_off_loop(inspect_fn, target, allow_non_git=True))
-            return dict(await run_off_loop(inspect_fn, target))
+                return dict(
+                    await mgr.run_read_only_workspace_op(
+                        inspect_fn,
+                        target,
+                        allow_non_git=True,
+                        name=f"external-agent-session-repo:{sid}",
+                    )
+                )
+            return dict(
+                await mgr.run_read_only_workspace_op(
+                    inspect_fn,
+                    target,
+                    name=f"external-agent-session-repo:{sid}",
+                )
+            )
         except Exception as exc:  # noqa: BLE001
             raise _launcher_error(exc, "not_a_git_repo") from exc
 
@@ -280,21 +321,23 @@ def register_external_agent_workspace_routes(
         sid: str,
         limit: int = Query(default=50, ge=1, le=200),
     ) -> dict[str, Any]:
+        mgr = _require_reads_open()
         binding, status_fn = _session_launcher_op(sid, "worktree_status")
         wt = str(resolve_external_agent_worktree_root(app, sid, binding))
         base_commit = str(binding.get("base_commit") or "").strip() or None
         base_branch = str(binding.get("base_branch") or "").strip() or None
         repo_root = str(binding.get("repo_root") or "").strip() or None
         try:
-            await _settle(binding)
+            await _settle(binding, read_only_poll=True)
             payload = dict(
-                await run_off_loop(
+                await mgr.run_read_only_workspace_op(
                     status_fn,
                     wt,
                     base_commit=base_commit,
                     base_branch=base_branch,
                     repo_root=repo_root,
                     limit=limit,
+                    name=f"external-agent-git-status:{sid}",
                 )
             )
         except Exception as exc:  # noqa: BLE001
@@ -311,6 +354,7 @@ def register_external_agent_workspace_routes(
         include_untracked: bool = True,
         max_bytes: int = Query(default=512_000, ge=1024, le=5_000_000),
     ) -> dict[str, Any]:
+        mgr = _require_reads_open()
         binding, diff_fn = _session_launcher_op(sid, "worktree_diff")
         wt = str(resolve_external_agent_worktree_root(app, sid, binding))
         base_commit = str(binding.get("base_commit") or "").strip() or None
@@ -330,8 +374,15 @@ def register_external_agent_workspace_routes(
         if _accepts_kwarg(diff_fn, "max_bytes"):
             kwargs["max_bytes"] = max_bytes
         try:
-            await _settle(binding)
-            payload = dict(await run_off_loop(diff_fn, wt, **kwargs))
+            await _settle(binding, read_only_poll=True)
+            payload = dict(
+                await mgr.run_read_only_workspace_op(
+                    diff_fn,
+                    wt,
+                    name=f"external-agent-diff:{sid}",
+                    **kwargs,
+                )
+            )
         except Exception as exc:  # noqa: BLE001
             raise _launcher_error(exc, "git_diff_failed") from exc
         if base_branch and not payload.get("base_branch"):

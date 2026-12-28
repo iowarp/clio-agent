@@ -783,7 +783,10 @@ class NativeTools:
 
     def _uncertain(self, handle: str, reason: str, *, lost: bool = False) -> None:
         with self.history.serialized():
-            current = self._current(handle)
+            current = self.history.confirmed_snapshot(handle)
+            if current is None:
+                self._control_holds.discard(handle)
+                return
             if current.terminal_at is not None:
                 return
             if (

@@ -19,7 +19,7 @@ from clio_agent.providers.model_discovery.claude_code import (
     discover_claude_code,
 )
 from clio_agent.providers.model_discovery.codex import discover_codex
-from clio_agent.providers.model_discovery.copilot import discover_copilot
+from clio_agent.providers.model_discovery.copilot import discover_copilot_async
 from clio_agent.providers.model_discovery.http import discover_http
 from clio_agent.providers.model_discovery.overlay import (
     OverlayMalformedError,
@@ -287,7 +287,7 @@ async def refresh_all(
                 )
 
                 await asyncio.to_thread(ensure_copilot_support)
-            return await asyncio.to_thread(discover_copilot)
+            return await discover_copilot_async()
         if preset.provider_kind == "claude_code":
             if explicit_presets and ensure_support:
                 from clio_agent.providers.dependencies import (  # noqa: PLC0415
@@ -326,34 +326,43 @@ async def refresh_all(
 
     recorded: list[dict[str, Any]] = []
     tasks = [asyncio.create_task(_one(p)) for p in all_presets]
-    for fut in asyncio.as_completed(tasks):
-        r = await fut
-        try:
-            rec = record_refresh(r)
-        except OverlayMalformedError as exc:
-            reason = describe_exception(exc)
-            logger.warning(
-                "record_refresh failed for provider=%s: overlay malformed: %s", r.provider, reason
-            )
-            rec = {
-                "provider": r.provider,
-                "discovered": [],
-                "source": r.source,
-                "default_model": "",
-                "generated_at": r.generated_at,
-                "added": [],
-                "removed": [],
-                "unchanged": [],
-                "failed_reason": f"overlay_malformed: {reason}",
-            }
-        recorded.append(rec)
-        if on_result is not None and not rec.get("failed_reason"):
+    try:
+        for fut in asyncio.as_completed(tasks):
+            r = await fut
             try:
-                await on_result(rec)
-            except Exception:  # noqa: BLE001 - callback failure must not abort other providers
-                logger.exception(
-                    "provider_refresh_callback_failed provider=%s", rec.get("provider", "")
+                rec = record_refresh(r)
+            except OverlayMalformedError as exc:
+                reason = describe_exception(exc)
+                logger.warning(
+                    "record_refresh failed for provider=%s: overlay malformed: %s",
+                    r.provider,
+                    reason,
                 )
+                rec = {
+                    "provider": r.provider,
+                    "discovered": [],
+                    "source": r.source,
+                    "default_model": "",
+                    "generated_at": r.generated_at,
+                    "added": [],
+                    "removed": [],
+                    "unchanged": [],
+                    "failed_reason": f"overlay_malformed: {reason}",
+                }
+            recorded.append(rec)
+            if on_result is not None and not rec.get("failed_reason"):
+                try:
+                    await on_result(rec)
+                except Exception:  # noqa: BLE001 - callback failure must not abort other providers
+                    logger.exception(
+                        "provider_refresh_callback_failed provider=%s", rec.get("provider", "")
+                    )
+    finally:
+        pending = [t for t in tasks if not t.done()]
+        for task in pending:
+            task.cancel()
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
     return recorded
 
 

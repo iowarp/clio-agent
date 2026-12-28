@@ -74,6 +74,7 @@ def child_session_lineage(
     *,
     max_depth: int | None = _DEFAULT_DESCENDANT_DEPTH,
     include_children: bool = True,
+    excluded_session_ids: frozenset[str] = frozenset(),
 ) -> tuple[list[dict[str, Any]], bool]:
     """Return breadth-first lineage with optional explicit truncation.
 
@@ -104,7 +105,11 @@ def child_session_lineage(
     task_by_id = _task_index(app, root_session_id)
     path_by_session: dict[str, list[str]] = {root_session_id: []}
     descendants, truncated = descendant_walk(app, root_session_id, max_depth=max_depth)
+    skipped: set[str] = set(excluded_session_ids)
     for row in descendants:
+        if row.session_id in skipped or row.parent_session_id in skipped:
+            skipped.add(row.session_id)
+            continue
         task = task_by_id.get(row.task_id) if row.task_id else None
         agent_ref = dict((task or {}).get("agent_ref") or {})
         agent_id = str(agent_ref.get("expert_id") or "") if task else ""
@@ -143,6 +148,7 @@ def project_child_execution(
     result: dict[str, Any],
     *,
     include_children: bool = True,
+    excluded_session_ids: frozenset[str] = frozenset(),
 ) -> dict[str, Any]:
     """Add child ownership and causal entity edges to a normalized result.
 
@@ -161,10 +167,17 @@ def project_child_execution(
 
     projected = dict(result)
     lineage, truncated = child_session_lineage(
-        app, root_session_id, include_children=include_children
+        app,
+        root_session_id,
+        include_children=include_children,
+        excluded_session_ids=excluded_session_ids,
     )
     by_session = {str(row["session_id"]): row for row in lineage}
-    task_by_id = _task_index(app, root_session_id, include_children=include_children)
+    task_by_id = {
+        tid: row
+        for tid, row in _task_index(app, root_session_id, include_children=include_children).items()
+        if str(row.get("child_session_id") or "") not in excluded_session_ids
+    }
     degradations: list[dict[str, str]] = [
         row for row in (result.get("degradations") or []) if isinstance(row, dict)
     ]

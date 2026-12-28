@@ -524,6 +524,7 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     # openai/numpy/pyarrow preload) starts right after task_runtime_ready so it never
     # competes with first-launch boot.
     post_ready_task = server_boot.start_after_ready(app, readiness)
+    app.state.post_ready_task = post_ready_task
     agent_task: Optional[asyncio.Task] = None
     if getattr(app.state, "want_agent", False) and app.state.agent is None:
         agent_task = asyncio.create_task(_construct_agent_async(app))
@@ -553,11 +554,18 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         # exit. Wake provider discovery before cancelling the task so a missing LM
         # Studio instance cannot add its entire retry window to Desktop Quit.
         desktop_lifecycle.wake_for_shutdown()
+        # Stop any lazy route mount at its next group boundary and join every
+        # owned mount worker before closing request owners so route registration
+        # cannot race host_semantics/mcp_apps teardown or outlive lifespan unowned.
+        deferred_routes = getattr(app.state, "deferred_routes", None)
+        lazy_mount_errors: list[BaseException] = []
+        if deferred_routes is not None:
+            lazy_mount_errors.extend(await deferred_routes.drain_for_shutdown())
 
         # #1334: no request is served on this loop any more, so the teardown flushes below
         # (the turn drain, the trace close) must LAND rather than be refused and dropped.
         loop_guard.begin_server_loop_drain(app.state.mcp_app_loop)
-        await server_boot.close_request_owners(app)
+        capabilities_stop_task = await server_boot.close_request_owners(app)
         # #948 S1 (#662): quiesce the internal turn-PRODUCERS (the scheduler tick, the
         # agent-construction and lm-config tasks) BEFORE draining turns, so nothing can
         # spawn a fresh turn into the drain window. The scheduler (the live post-yield
@@ -569,6 +577,7 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         managed_packages_task = getattr(app.state, "managed_packages_prepare_task", None)
         bundled_archives_task = getattr(app.state, "bundled_archives_task", None)
         plugin_prebuild_task = getattr(app.state, "plugin_prebuild_deferred_task", None)
+        openapi_warm_task = getattr(app.state, "openapi_warm_task", None)
         await server_boot.stop_producers(
             task,
             post_ready_task,
@@ -581,6 +590,7 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
             browser_task,
             managed_packages_task,
             bundled_archives_task,
+            openapi_warm_task,
         )
         # Downloads are independent of task custody. Stop both after their
         # producers, and join both before flushing writers and releasing Core.
@@ -590,70 +600,157 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         finally:
             task_cleanup_errors = list(await asyncio.shield(runtime_task))
         from clio_agent.gact import highway_writer  # noqa: PLC0415
+        from clio_agent.lm.session_clients import close_session_model_clients  # noqa: PLC0415
+        from clio_agent.runtime.process_tree import shutdown_child_processes  # noqa: PLC0415
 
-        try:
-            await asyncio.to_thread(highway_writer.close_app_writer, app)  # bounded; Core still up
-            # Release Core after verified worker retirement and before later executor joins.
-            # External MCP subprocess teardown (zero Core I/O) runs concurrently and is
-            # joined below before process exit so no subprocess can survive shutdown.
-            await desktop_lifecycle.release_runtime_after_drain(app)
-        finally:
+        _agent = getattr(app.state, "agent", None) or getattr(app.state, "tool_host", None)
+
+        async def _close_capabilities() -> None:
+            if capabilities_stop_task is not None:
+                try:
+                    await capabilities_stop_task
+                except asyncio.CancelledError:
+                    # Normal cancellation of a stopped background task is not a failure.
+                    return
+                except BaseException:
+                    logger.exception("Capabilities refresher stop failed")
+                    raise
+
+        async def _retire_external_subprocesses() -> None:
             external = getattr(app.state, "external_tasks", None)
             if external is not None:
                 try:
                     await external.wait_subprocess_retirement()
-                except BaseException as error:
+                except asyncio.CancelledError:
+                    raise
+                except BaseException:
                     logger.exception("Task runtime resource close failed method=subprocess_retire")
-                    task_cleanup_errors.append(error)
+                    raise
 
-        # MCP Apps may own browser attachments or other remote resources. Close
-        # every retained record while the exact originating MCP transports are
-        # still alive. A failure is logged and retained; the child server's own
-        # close_all lifespan remains the final process-level backstop below.
-        if getattr(app.state, "mcp_apps", None) is not None:
-            from clio_agent.gact.mcp_apps import cleanup_all_mcp_apps  # noqa: PLC0415
+        async def _close_mcp_apps_then_agent_children() -> None:
+            # MCP Apps may own browser attachments or other remote resources. Close
+            # every retained record while the exact originating MCP transports are
+            # still alive, then close the agent's MCP stdio executors and SDK pools.
+            if getattr(app.state, "mcp_apps", None) is not None:
+                from clio_agent.gact.mcp_apps import cleanup_all_mcp_apps  # noqa: PLC0415
 
+                try:
+                    await cleanup_all_mcp_apps(app)
+                except RuntimeError:
+                    logger.exception(
+                        "one or more MCP Apps failed explicit host cleanup; "
+                        "child transport shutdown will run the server cleanup backstop"
+                    )
+            await asyncio.to_thread(shutdown_child_processes, _agent)
+
+        async def _close_lm_studio() -> None:
             try:
-                await cleanup_all_mcp_apps(app)
-            except RuntimeError:
-                logger.exception(
-                    "one or more MCP Apps failed explicit host cleanup; "
-                    "child transport shutdown will run the server cleanup backstop"
+                from clio_agent.gact.providers.lmstudio import (  # noqa: PLC0415
+                    _release_owned_lm_studio_instance,
                 )
-        await asyncio.to_thread(close_all_processes)  # kernels and browsers (BR23)
-        try:
-            from clio_agent.gact.providers.lmstudio import (  # noqa: PLC0415
-                _release_owned_lm_studio_instance,
-            )
 
-            loop = asyncio.get_running_loop()
-            await loop.run_in_executor(
-                None,
-                lambda: _release_owned_lm_studio_instance(app, raise_on_error=False),
-            )
-        except Exception:  # noqa: BLE001,S110 - best-effort LM-Studio instance release on shutdown
-            pass
-        # Drain + stop the off-loop semantic-trace writer so no events are lost on shutdown.
-        _trace_backend = getattr(app.state, "semantic_trace_backend", None)
-        _trace_close = getattr(_trace_backend, "close", None)
-        if callable(_trace_close):
-            try:
-                _trace_close()
-            except Exception:  # pragma: no cover - defensive shutdown cleanup  # noqa: BLE001,S110 - defensive shutdown cleanup
+                loop = asyncio.get_running_loop()
+                await loop.run_in_executor(
+                    None,
+                    lambda: _release_owned_lm_studio_instance(app, raise_on_error=False),
+                )
+            except Exception:  # noqa: BLE001,S110 - best-effort LM-Studio instance release on shutdown
                 pass
-        from clio_agent.telemetry.exporter import stop_telemetry  # noqa: PLC0415
 
-        await asyncio.to_thread(stop_telemetry)  # a run just before the end is exported too
-        provenance_wiring.close_artifact_backend(app)
-        # #900: explicit clean-shutdown teardown (promoted from atexit best-effort) — close
-        # the agent's MCP stdio executors + pooled SDK CLI transports now, with typed logging,
-        # off the event loop (thread joins). A HARD kill skips this; the Job Object / pdeathsig
-        # binding above is the backstop. The owner helper never raises.
-        _agent = getattr(app.state, "agent", None) or getattr(app.state, "tool_host", None)
-        await desktop_lifecycle.finalize_desktop_shutdown(app, _agent)
+        async def _close_traces_telemetry_and_provenance() -> None:
+            # Drain + stop the off-loop semantic-trace writer so no events are lost on shutdown.
+            _trace_backend = getattr(app.state, "semantic_trace_backend", None)
+            _trace_close = getattr(_trace_backend, "close", None)
+            if callable(_trace_close):
+                try:
+                    await asyncio.to_thread(_trace_close)
+                except Exception:  # pragma: no cover - defensive shutdown cleanup  # noqa: BLE001,S110 - defensive shutdown cleanup
+                    pass
+            from clio_agent.telemetry.exporter import stop_telemetry  # noqa: PLC0415
+
+            await asyncio.to_thread(stop_telemetry)  # a run just before the end is exported too
+            await asyncio.to_thread(provenance_wiring.close_artifact_backend, app)
+
+        cleanup_errors: list[BaseException] = [
+            *lazy_mount_errors,
+            *(err for err in task_cleanup_errors if not isinstance(err, asyncio.CancelledError)),
+        ]
+        outer_cancellation: asyncio.CancelledError | None = None
+        owns_runtime = False
+        phase_a_completed = False
+        try:
+            # Phase A (Core still up): flush highway writer, wait for any in-flight boot
+            # attach, stop recall digest maintenance, and flush session writes before Core stops.
+            try:
+                await asyncio.to_thread(highway_writer.close_app_writer, app)  # bounded; Core up
+            except asyncio.CancelledError as exc:
+                outer_cancellation = exc
+            except BaseException as error:
+                logger.exception("Highway writer close failed")
+                cleanup_errors.append(error)
+            if outer_cancellation is None:
+                try:
+                    prep = await desktop_lifecycle.prepare_runtime_release_after_drain(app)
+                    owns_runtime = prep.owns_runtime
+                    cleanup_errors.extend(prep.errors)
+                    phase_a_completed = True
+                except asyncio.CancelledError as exc:
+                    outer_cancellation = exc
+                except BaseException as error:
+                    logger.exception("Runtime release preparation failed")
+                    cleanup_errors.append(error)
+        finally:
+            # Phase B (Core flushed; zero Core I/O in the sibling legs): stop the owned
+            # clio-core daemon concurrently with non-Core child/client/telemetry teardown so
+            # MCP executors, pooled model clients, browsers, and preflight drains overlap with
+            # clio_run stop instead of serializing behind it.
+            async def _stop_core_if_owned() -> None:
+                if owns_runtime or not phase_a_completed:
+                    await desktop_lifecycle.stop_owned_runtime_client(app)
+
+            phase_b_tasks = [
+                asyncio.create_task(_stop_core_if_owned()),
+                asyncio.create_task(_close_capabilities()),
+                asyncio.create_task(_retire_external_subprocesses()),
+                asyncio.create_task(_close_mcp_apps_then_agent_children()),
+                asyncio.create_task(asyncio.to_thread(close_all_processes)),
+                asyncio.create_task(_close_lm_studio()),
+                asyncio.create_task(asyncio.to_thread(close_session_model_clients, app)),
+                asyncio.create_task(_close_traces_telemetry_and_provenance()),
+                asyncio.create_task(desktop_lifecycle.join_draining_preflights_for_shutdown(app)),
+            ]
+            try:
+                phase_b_results = await asyncio.gather(*phase_b_tasks, return_exceptions=True)
+            except asyncio.CancelledError as exc:
+                if outer_cancellation is None:
+                    outer_cancellation = exc
+                phase_b_results = await asyncio.gather(*phase_b_tasks, return_exceptions=True)
+
+            preflight_result = phase_b_results[-1]
+            if isinstance(preflight_result, BaseException) and not isinstance(
+                preflight_result, asyncio.CancelledError
+            ):
+                cleanup_errors.append(preflight_result)
+            for leg_result in phase_b_results[:-1]:
+                if isinstance(leg_result, asyncio.CancelledError):
+                    continue
+                if isinstance(leg_result, BaseException):
+                    logger.exception(
+                        "Shutdown teardown leg failed",
+                        exc_info=(type(leg_result), leg_result, leg_result.__traceback__),
+                    )
+                    cleanup_errors.append(leg_result)
+
         server_boot.unwire_egress_policy(app)
-        if task_cleanup_errors:
-            raise BaseExceptionGroup("Task runtime cleanup failed", list(task_cleanup_errors))
+        final_errors: list[BaseException] = list(cleanup_errors)
+        if outer_cancellation is not None:
+            final_errors.append(outer_cancellation)
+        await desktop_lifecycle.finalize_desktop_shutdown(
+            app,
+            _agent,
+            children_closed=True,
+            cleanup_errors=final_errors,
+        )
 
 
 async def _construct_agent_async(app: "FastAPI") -> None:

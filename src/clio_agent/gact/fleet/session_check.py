@@ -54,14 +54,23 @@ def model_requirement_error(
     """A typed error when the chosen model lacks what the session's agent requires."""
 
     from clio_agent.gact.fleet.child_model import fleet_entries  # noqa: PLC0415
+    from clio_agent.gact.fleet.selection import (  # noqa: PLC0415
+        ModelSelectionRefused,
+        qualify_model_ref,
+        resolve_reference,
+    )
 
     found = session_requirements(app, sid)
     if found is None or not any(found[0].to_dict().values()):
         return None
+    if not provider_id.strip() or not model_id.strip():
+        return None
     requires, attribution = found
     entries = fleet_entries(app, needed=False)
-    entry = next((e for e in entries if e.account == provider_id and e.model == model_id), None)
-    if entry is None:
+    ref = qualify_model_ref(provider_id, model_id, entries)
+    try:
+        entry = resolve_reference(entries, ref, caller_account=provider_id, require_account=True)
+    except ModelSelectionRefused:
         return None  # A model the fleet does not list is judged by the catalog-evidence gate.
     unmet, _unverified = unmet_requirements(entry, requires, attribution)
     if not unmet:

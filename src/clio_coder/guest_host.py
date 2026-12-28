@@ -9,7 +9,7 @@ import os
 import subprocess
 import tarfile
 from collections.abc import AsyncIterator, Mapping
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from importlib import metadata, util
 from pathlib import Path
 from typing import Any
@@ -170,6 +170,110 @@ def filesystem(distro: str, writes: list[str]) -> dict[str, str]:
     }
 
 
+_KILL_REAP_TIMEOUT_S = 2.0
+_EXIT_RACE_WAIT_S = 0.1
+_CANCEL_GRACE_S = 0.5
+_CLOSE_GRACE_S = 12.0
+
+
+async def _force_kill_and_reap(
+    process: asyncio.subprocess.Process, *, reap_timeout_s: float | None = None
+) -> int:
+    """Kill a still-live guest child and wait boundedly, surfacing live termination failures."""
+    timeout_s = _KILL_REAP_TIMEOUT_S if reap_timeout_s is None else reap_timeout_s
+    if process.returncode is not None:
+        return process.returncode
+    try:
+        process.kill()
+    except (ProcessLookupError, PermissionError, OSError) as exc:
+        if process.returncode is not None:
+            return process.returncode
+        try:
+            return await asyncio.wait_for(process.wait(), _EXIT_RACE_WAIT_S)
+        except TimeoutError:
+            if process.returncode is not None:
+                return process.returncode
+            raise CoderError(
+                f"Could not terminate coding guest (pid={process.pid}): {exc}",
+                reason="wsl_peer_kill_failed",
+            ) from exc
+    try:
+        return await asyncio.wait_for(process.wait(), timeout_s)
+    except TimeoutError as exc:
+        if process.returncode is not None:
+            return process.returncode
+        raise CoderError(
+            f"Coding guest (pid={process.pid}) did not exit after kill.",
+            reason="wsl_peer_kill_failed",
+        ) from exc
+
+
+async def _kill_and_reap(process: asyncio.subprocess.Process) -> None:
+    await _force_kill_and_reap(process)
+
+
+async def _close_guest_process(
+    process: asyncio.subprocess.Process, *, cancelled: bool
+) -> tuple[int, bool]:
+    """Close stdin, wait for clean guest teardown, and always kill/reap on timeout or cancel."""
+    if process.stdin is not None:
+        try:
+            process.stdin.close()
+        except OSError:
+            pass
+    waiter_cancelled = asyncio.Event()
+
+    async def _wait_for_grace() -> int:
+        if cancelled:
+            return await asyncio.wait_for(process.wait(), _CANCEL_GRACE_S)
+        wait_task = asyncio.create_task(process.wait())
+        cancel_task = asyncio.create_task(waiter_cancelled.wait())
+        try:
+            done, _ = await asyncio.wait(
+                {wait_task, cancel_task},
+                timeout=_CLOSE_GRACE_S,
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            if wait_task in done:
+                return wait_task.result()
+            if cancel_task in done:
+                return await asyncio.wait_for(wait_task, _CANCEL_GRACE_S)
+            raise TimeoutError
+        finally:
+            for pending in (wait_task, cancel_task):
+                if not pending.done():
+                    pending.cancel()
+                    with suppress(BaseException):
+                        await pending
+
+    async def _reap() -> tuple[int, bool]:
+        if process.returncode is not None:
+            return process.returncode, False
+        try:
+            return await _wait_for_grace(), False
+        except TimeoutError:
+            return await _force_kill_and_reap(process), True
+        except asyncio.CancelledError:
+            await _kill_and_reap(process)
+            raise
+
+    reap_task = asyncio.create_task(_reap())
+    pending_cancel: asyncio.CancelledError | None = None
+    while True:
+        try:
+            result = await asyncio.shield(reap_task)
+            break
+        except asyncio.CancelledError as exc:
+            pending_cancel = exc
+            waiter_cancelled.set()
+            if reap_task.cancelled():
+                await _kill_and_reap(process)
+                raise
+    if pending_cancel is not None and not cancelled:
+        raise pending_cancel
+    return result
+
+
 @asynccontextmanager
 async def connection(distro: str, config: Mapping[str, Any]) -> AsyncIterator[dict[str, Any]]:
     """A private owner pipe controls lifetime. Only the protected client sees the endpoint."""
@@ -192,6 +296,7 @@ async def connection(distro: str, config: Mapping[str, Any]) -> AsyncIterator[di
         },
     )
     assert process.stdin and process.stdout
+    cancelled = False
     try:
         process.stdin.write(json.dumps(dict(config)).encode() + b"\n")
         await process.stdin.drain()
@@ -203,15 +308,17 @@ async def connection(distro: str, config: Mapping[str, Any]) -> AsyncIterator[di
                 fix=_FIX,
             )
         yield json.loads(line)
+    except asyncio.CancelledError:
+        cancelled = True
+        raise
     finally:
-        process.stdin.close()
-        try:
-            exit_code = await asyncio.wait_for(process.wait(), 12)
-        except TimeoutError as exc:
-            process.kill()
-            await process.wait()
-            raise CoderError(
-                "Guest shutdown was not confirmed.", reason="wsl_peer_shutdown_timeout"
-            ) from exc
-        if exit_code:
-            raise CoderError(f"Coding guest exited {exit_code}", reason="wsl_peer_failed", fix=_FIX)
+        exit_code, timed_out = await _close_guest_process(process, cancelled=cancelled)
+        if not cancelled:
+            if timed_out:
+                raise CoderError(
+                    "Guest shutdown was not confirmed.", reason="wsl_peer_shutdown_timeout"
+                )
+            if exit_code:
+                raise CoderError(
+                    f"Coding guest exited {exit_code}", reason="wsl_peer_failed", fix=_FIX
+                )

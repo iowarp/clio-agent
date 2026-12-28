@@ -409,6 +409,8 @@ def build_transcript_with_scopes(
             root["recording"]["issues"].append(
                 {"reason": "child_session_unavailable", "session_id": item.session_id}
             )
+            if not item.task_id:
+                excluded_sessions.add(item.session_id)
             continue
         if is_peer_continuation(session):
             excluded_sessions.add(item.session_id)
@@ -422,6 +424,7 @@ def build_transcript_with_scopes(
                 item.parent_session_id,
                 item.session_id,
                 parent_scope.discarded_turn_ids
+                | parent_scope.unobserved_discarded_turn_ids
                 | parent_scope.discarded_call_ids
                 | parent_scope.discarded_message_ids,
             )

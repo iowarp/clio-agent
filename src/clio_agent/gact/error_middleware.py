@@ -181,6 +181,26 @@ def _startup_refusal(app: object, failed: bool) -> JSONResponse:
     )
 
 
+# Allowed once an owner-requested shutdown has been accepted so duplicate
+# shutdown calls remain idempotent while all other API work stops immediately.
+_ALLOWED_DURING_SHUTDOWN = frozenset({"/v1/server/shutdown", "/v1/desktop/shutdown"})
+
+
+def _shutdown_refusal() -> JSONResponse:
+    """Fast-fail new API work once managed shutdown has been accepted."""
+    info = ErrorInfo(
+        error="server_shutting_down",
+        message="Server is shutting down.",
+        details={"readiness": "stopping"},
+        recoverable=True,
+    )
+    return JSONResponse(
+        status_code=503,
+        content=ErrorEnvelope(error=info).model_dump(exclude_none=True),
+        headers={"Connection": "close"},
+    )
+
+
 class EnvelopeErrorMiddleware:
     """Return the GACT error envelope from inside the CORS layer.
 
@@ -200,6 +220,13 @@ class EnvelopeErrorMiddleware:
         starting = getattr(getattr(app, "state", None), "task_runtime_start", None)
         path = str(scope.get("path") or "")
         method = str(scope.get("method") or "")
+        if (
+            path.startswith("/v1/")
+            and getattr(getattr(app, "state", None), "managed_shutdown_owner", None) is not None
+            and path not in _ALLOWED_DURING_SHUTDOWN
+        ):
+            await _shutdown_refusal()(scope, receive, send)
+            return
         # Only the API waits for the task runtime: the web UI's shell and assets load at
         # once, so it can show the startup state instead of a raw JSON 503.
         if (
@@ -208,6 +235,9 @@ class EnvelopeErrorMiddleware:
             and not _available_while_starting(app, method, path)
         ):
             done = await _settled_start(starting, method, path)
+            if getattr(getattr(app, "state", None), "managed_shutdown_owner", None) is not None:
+                await _shutdown_refusal()(scope, receive, send)
+                return
             failed = done and (starting.cancelled() or starting.exception() is not None)
             if failed or not done:
                 await _startup_refusal(app, failed)(scope, receive, send)
@@ -268,6 +298,7 @@ def install_error_envelope(app: FastAPI) -> None:
     """
 
     app.add_middleware(EnvelopeErrorMiddleware)
+    app.state._error_envelope_installed = True
 
     @app.exception_handler(Exception)
     async def _unhandled(_request: object, exc: Exception) -> JSONResponse:

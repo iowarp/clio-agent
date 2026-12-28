@@ -30,7 +30,7 @@ unsupported-override error, and the agent-not-available error) travel on
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
@@ -488,6 +488,7 @@ def register_messages_routes(app: FastAPI, deps: "GactDeps") -> None:
         include_system: bool = True,
         limit: int | None = None,
         before: str | None = None,
+        scope: Literal["durable", "active"] = "durable",
     ) -> dict[str, Any] | JSONResponse:
         """List messages in a session, newest-first, with optional paging (#232).
 
@@ -566,6 +567,7 @@ def register_messages_routes(app: FastAPI, deps: "GactDeps") -> None:
                 transcript_page_chars,
             )
             from clio_agent.gact.transcript_pages import (  # noqa: PLC0415
+                MessagePage,
                 PageCursorNotFound,
                 read_message_page,
             )
@@ -574,16 +576,83 @@ def register_messages_routes(app: FastAPI, deps: "GactDeps") -> None:
             page_max_bytes = (
                 max(4 * transcript_page_chars(), 4 * 1024 * 1024) if is_v3_req else None
             )
-            try:
-                page = await run_off_loop(
-                    read_message_page,
-                    app,
-                    sid,
-                    limit=limit,
-                    before=before,
-                    include_system=include_system,
-                    max_bytes=page_max_bytes,
+
+            def _read_active_page() -> MessagePage | None:
+                from clio_agent.gact.session_export_review import (  # noqa: PLC0415
+                    filter_active_visual_page_messages,
                 )
+
+                collected: list[Message] = []
+                cursor = before
+                seen_cursors: set[str] = set()
+                fetch_limit = max(limit + 1, 1)
+                has_more = False
+                source: str | None = None
+                while True:
+                    raw_page = read_message_page(
+                        app,
+                        sid,
+                        limit=fetch_limit,
+                        before=cursor,
+                        include_system=include_system,
+                        max_bytes=page_max_bytes,
+                    )
+                    if raw_page is None:
+                        return None
+                    if source is None:
+                        source = raw_page.source
+                    raw_rows = list(raw_page.messages)
+                    if not raw_rows:
+                        has_more = False
+                        break
+                    chunk_active = [
+                        row
+                        for row in filter_active_visual_page_messages(sess, raw_rows)
+                        if row is not None
+                    ]
+                    if chunk_active:
+                        collected = chunk_active + collected
+                    if len(collected) >= limit + 1:
+                        has_more = True
+                        break
+                    if not raw_page.has_more:
+                        has_more = False
+                        break
+                    if (
+                        page_max_bytes is not None
+                        and len(raw_rows) < fetch_limit
+                        and len(collected) > 0
+                    ):
+                        has_more = True
+                        break
+                    next_before = raw_rows[0].id
+                    if not next_before or next_before in seen_cursors:
+                        has_more = False
+                        break
+                    seen_cursors.add(next_before)
+                    cursor = next_before
+                if len(collected) > limit:
+                    collected = collected[-limit:]
+                    has_more = True
+                return MessagePage(
+                    messages=collected,
+                    has_more=has_more,
+                    source=source or "lane",
+                )
+
+            try:
+                if scope == "active":
+                    page = await run_off_loop(_read_active_page)
+                else:
+                    page = await run_off_loop(
+                        read_message_page,
+                        app,
+                        sid,
+                        limit=limit,
+                        before=before,
+                        include_system=include_system,
+                        max_bytes=page_max_bytes,
+                    )
             except PageCursorNotFound:
                 raise _before_not_found(sid, before or "") from None
         if page is not None:
@@ -631,6 +700,21 @@ def register_messages_routes(app: FastAPI, deps: "GactDeps") -> None:
         # (2) Drop system messages when suppressed.
         if not include_system and page is None:
             chronological_rows = [m for m in chronological_rows if m.role != "system"]
+
+        # (2b) For opt-in active scope on the unpaged/in-memory path, strip
+        # rollback preservation carriers and discarded visual parts BEFORE
+        # applying ``limit`` and ``next_cursor`` so pages never come back
+        # falsely empty or carry phantom ``next_cursor`` values.
+        if scope == "active" and page is None:
+            from clio_agent.gact.session_export_review import (  # noqa: PLC0415
+                filter_active_visual_page_messages,
+            )
+
+            chronological_rows = [
+                candidate
+                for candidate in filter_active_visual_page_messages(sess, chronological_rows)
+                if candidate is not None
+            ]
 
         # (3) Reverse to newest-first.
         rows = list(reversed(chronological_rows))
@@ -771,21 +855,29 @@ def register_messages_routes(app: FastAPI, deps: "GactDeps") -> None:
             # event cursor above; dropping it left a v3 client with no way to
             # page into the past that a v2 client had.
             snapshot["next_cursor"] = next_cursor
+            if scope == "active":
+                snapshot["scope"] = "active"
             return JSONResponse(content=snapshot)
 
         from clio_agent.gact.protocol.v3.injection_reference import bound_v2_message_wire
 
-        return await run_off_loop(
-            project_for_request,
-            request,
-            v3=project_v3,
-            v2=lambda: {
+        def project_v2() -> dict[str, Any]:
+            payload: dict[str, Any] = {
                 "messages": [
                     bound_v2_message_wire(normalize_thought_ownership(m).to_wire(), sid)
                     for m in rows
                 ],
                 "next_cursor": next_cursor,
-            },
+            }
+            if scope == "active":
+                payload["scope"] = "active"
+            return payload
+
+        return await run_off_loop(
+            project_for_request,
+            request,
+            v3=project_v3,
+            v2=project_v2,
         )
 
     @app.get("/v1/sessions/{sid}/messages/{message_id}")

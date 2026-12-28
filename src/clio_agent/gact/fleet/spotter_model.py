@@ -63,7 +63,11 @@ def default_spotter_ref(app: "FastAPI | None" = None, session: "Session | None" 
         logger.warning("spotter_default_model_unreadable reason=%s -- inheriting", exc)
         return ""
     if choice:
-        return f"{choice['provider_id']}/{choice['model_id']}"
+        from clio_agent.gact.fleet.child_model import fleet_entries  # noqa: PLC0415
+        from clio_agent.gact.fleet.selection import qualify_model_ref  # noqa: PLC0415
+
+        entries = fleet_entries(app, needed=False) if app is not None else ()
+        return qualify_model_ref(choice["provider_id"], choice["model_id"], entries)
     from clio_agent.gact.fleet.fast_model import fast_identity  # noqa: PLC0415
 
     try:
@@ -79,7 +83,13 @@ def default_spotter_ref(app: "FastAPI | None" = None, session: "Session | None" 
     except (ValueError, OSError, AttributeError, KeyError) as exc:
         logger.warning("spotter_fast_model_unresolved reason=%s -- inheriting", exc)
         return ""
-    return f"{fast['provider_id']}/{fast['model_id']}" if fast else ""
+    if not fast:
+        return ""
+    from clio_agent.gact.fleet.child_model import fleet_entries  # noqa: PLC0415
+    from clio_agent.gact.fleet.selection import qualify_model_ref  # noqa: PLC0415
+
+    entries = fleet_entries(app, needed=False) if app is not None else ()
+    return qualify_model_ref(fast["provider_id"], fast["model_id"], entries)
 
 
 def session_spotter_ref(session: "Session") -> Any:

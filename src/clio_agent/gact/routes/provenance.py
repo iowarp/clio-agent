@@ -213,7 +213,11 @@ def register_provenance_routes(app: FastAPI, deps: "GactDeps") -> None:
         include_children: bool = True,
         limit: Annotated[int, Query(ge=1, le=10000)] = 2000,
         cursor: str | None = None,
+        scope: str = "audit",
     ) -> Response:
+        from clio_agent.gact.provenance.active_projection import (  # noqa: PLC0415
+            parse_active_cursor,
+        )
         from clio_agent.provenance_config import configured_agentic_store  # noqa: PLC0415
 
         if app.state.sessions.get(sid) is None:
@@ -223,8 +227,26 @@ def register_provenance_routes(app: FastAPI, deps: "GactDeps") -> None:
                 message=f"session not found: {sid}",
                 details={"session_id": sid},
             )
+        selected_scope = (scope or "audit").strip().lower()
+        if selected_scope not in {"audit", "active"}:
+            raise _typed_error(
+                status_code=400,
+                error="invalid_scope",
+                message=f"invalid provenance scope: {scope}",
+                details={"session_id": sid, "scope": scope},
+            )
         after_seq: int | None = None
-        if cursor is not None and cursor.strip():
+        cursor_epoch: str | None = None
+        if selected_scope == "active":
+            cursor_epoch, after_seq, cursor_valid = parse_active_cursor(cursor)
+            if not cursor_valid:
+                raise _typed_error(
+                    status_code=400,
+                    error="invalid_cursor",
+                    message=f"invalid provenance cursor: {cursor}",
+                    details={"session_id": sid, "cursor": cursor},
+                )
+        elif cursor is not None and cursor.strip():
             raw_cursor = cursor.strip()
             if not raw_cursor.isdigit():
                 raise _typed_error(
@@ -251,6 +273,9 @@ def register_provenance_routes(app: FastAPI, deps: "GactDeps") -> None:
             limit=limit,
             after_seq=after_seq,
             if_none_match=if_none_match,
+            scope=selected_scope,
+            cursor_epoch=cursor_epoch,
+            raw_cursor=(cursor or "").strip() if cursor is not None else None,
             executor=_provenance_executor(),
         )
 
@@ -270,6 +295,9 @@ def _execution_response(
     limit: int,
     after_seq: int | None = None,
     if_none_match: str | None = None,
+    scope: str = "audit",
+    cursor_epoch: str | None = None,
+    raw_cursor: str | None = None,
 ) -> Response:
     # Fast-path ETag check on append-only JSONL journals avoids reading/normalizing
     # 200+ lines on unchanged polls when the client supplies If-None-Match.
@@ -281,9 +309,19 @@ def _execution_response(
         if isinstance(reader, JsonlProvenanceProvider):
             child_ids = _companion_trace_ids(app, sid, include_children=include_children)
             sig = reader.stat_signature(sid, child_ids)
-            raw_sig = pydantic_core.to_json(
-                [sid, selected, include_children, limit, after_seq, sig]
-            )
+            if scope == "active":
+                from clio_agent.gact.provenance.active_projection import (  # noqa: PLC0415
+                    fast_active_etag_state,
+                )
+
+                active_sig = fast_active_etag_state(app, sid, include_children=include_children)
+                raw_sig = pydantic_core.to_json(
+                    [sid, selected, scope, include_children, limit, raw_cursor, active_sig, sig]
+                )
+            else:
+                raw_sig = pydantic_core.to_json(
+                    [sid, selected, include_children, limit, after_seq, sig]
+                )
             stat_etag = f'"{hashlib.sha256(raw_sig).hexdigest()[:16]}"'
             if _etag_matches(if_none_match, stat_etag):
                 return Response(status_code=304, headers={"ETag": stat_etag})
@@ -298,6 +336,8 @@ def _execution_response(
             include_children=include_children,
             limit=limit,
             after_seq=after_seq,
+            scope=scope,
+            cursor_epoch=cursor_epoch,
         )
     )
     etag = stat_etag or f'"{hashlib.sha256(payload).hexdigest()[:16]}"'
@@ -328,6 +368,21 @@ def _companion_trace_ids(
     return ids
 
 
+def _linked_shared_trace_ids(app: FastAPI, sid: str) -> list[str]:
+    from clio_agent.gact.trace_attribution import linked_trace_ids_for_session  # noqa: PLC0415
+
+    return list(linked_trace_ids_for_session(app, sid))
+
+
+def _session_events_loader(app: FastAPI, reader: Any) -> Any:
+    def _load(session_id: str) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
+        if isinstance(reader, JsonlProvenanceProvider):
+            return list(reader.session_events(session_id)), []
+        return _native_events(app, [session_id])
+
+    return _load
+
+
 def _execution_provenance(
     app: FastAPI,
     sid: str,
@@ -336,6 +391,8 @@ def _execution_provenance(
     include_children: bool,
     limit: int,
     after_seq: int | None = None,
+    scope: str = "audit",
+    cursor_epoch: str | None = None,
 ) -> dict[str, Any]:
     child_ids = _companion_trace_ids(app, sid, include_children=include_children)
     backend = getattr(app.state, "semantic_trace_backend", None)
@@ -346,6 +403,21 @@ def _execution_provenance(
     if selected == "native":
         reader_method = getattr(backend, "reader", None)
         reader = reader_method("jsonl") if callable(reader_method) else None
+        if scope == "active":
+            from clio_agent.gact.provenance.active_projection import (  # noqa: PLC0415
+                build_active_native_provenance,
+            )
+
+            return build_active_native_provenance(
+                app,
+                sid,
+                include_children=include_children,
+                limit=limit,
+                cursor_epoch=cursor_epoch,
+                cursor_seq=after_seq,
+                shared_trace_ids=_linked_shared_trace_ids(app, sid),
+                events_loader=_session_events_loader(app, reader),
+            )
         # JSONL is the native provider's durable, complete view. ARC may
         # already have released older event segments after the downstream
         # durability receipt, so returning ARC merely because it still has
@@ -369,6 +441,7 @@ def _execution_provenance(
                 session_id=sid,
                 limit=limit,
             )
+            normalized["scope"] = "audit"
             normalized["cursor"] = str(max_seq) if max_seq is not None else None
             if after_seq is not None:
                 normalized["delta"] = True
@@ -396,12 +469,30 @@ def _execution_provenance(
                 limit=limit,
                 after_seq=after_seq,
             )
-        else:
-            result = reader.query_execution(
-                session_id=sid,
-                child_session_ids=child_ids,
-                limit=limit,
+            result["scope"] = "audit"
+            return project_child_execution(app, sid, result, include_children=include_children)
+        result = reader.query_execution(
+            session_id=sid,
+            child_session_ids=child_ids,
+            limit=limit,
+        )
+        if scope == "active":
+            from clio_agent.gact.provenance.active_projection import (  # noqa: PLC0415
+                filter_provider_result_for_active_branch,
             )
+
+            jsonl_reader = reader_method("jsonl") if callable(reader_method) else None
+            return filter_provider_result_for_active_branch(
+                app,
+                sid,
+                result,
+                include_children=include_children,
+                shared_trace_ids=_linked_shared_trace_ids(app, sid),
+                events_loader=_session_events_loader(app, jsonl_reader),
+                cursor_epoch=cursor_epoch,
+                cursor_seq=after_seq,
+            )
+        result["scope"] = "audit"
         return project_child_execution(app, sid, result, include_children=include_children)
     except Exception as exc:
         raise _typed_error(

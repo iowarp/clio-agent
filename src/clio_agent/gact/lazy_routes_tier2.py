@@ -109,13 +109,23 @@ def tier2_groups_for_path(path: str) -> tuple[str, ...]:
     for prefixes, group in _TIER2_PREFIX_MAP:
         if path.startswith(prefixes):
             return (group,)
-    if "/questions" in path or "/coordination-grants" in path or "/science-log" in path:
+    if (
+        "/questions" in path
+        or "/coordination-grants" in path
+        or "/science-log" in path
+        or "/tasks" in path
+        or "/agent-tasks" in path
+        or "/async-processes" in path
+        or "/agent-controls" in path
+    ):
         return ("tasks",)
+    if "/browser" in path:
+        return ("browser",)
     if any(m in path for m in ("/message-state", "/pending-steers", "/queued-messages")):
         return ("composer",)
     if "/artifacts" in path or "/documents" in path:
         return ("artifacts",)
-    if "/plugin-tabs" in path or "/external-agent" in path:
+    if "/plugin-tabs" in path or "/external-agent" in path or path.endswith("/agent"):
         return ("plugins",)
     if "/mcp/" in path and "/resources/" in path:
         return ("plugins",)
@@ -123,7 +133,24 @@ def tier2_groups_for_path(path: str) -> tuple[str, ...]:
         return ("a2ui",)
     if "/mcp" in path:
         return ("mcp",)
-    if any(m in path for m in ("/export", "/fork", "/move", "/recall", "/retry", "/refresh")):
+    if (
+        path.endswith("/work")
+        or "/work/" in path
+        or any(
+            m in path
+            for m in (
+                "/export",
+                "/fork",
+                "/move",
+                "/recall",
+                "/retry",
+                "/refresh",
+                "/schedules",
+                "/dashboards",
+                "/attempts",
+            )
+        )
+    ):
         return ("session_extras",)
     if any(m in path for m in ("/diffs", "/trace", "/provenance", "/context", "/memory")):
         return ("memory_context",)

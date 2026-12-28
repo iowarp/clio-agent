@@ -22,6 +22,25 @@ logger = logging.getLogger(__name__)
 Revision = tuple[int, int, int]
 
 
+def split_cleanup_exceptions(
+    exc: BaseException,
+) -> tuple[list[BaseException], asyncio.CancelledError | None]:
+    """Flatten ``BaseExceptionGroup`` leaves into real failures vs cancellation."""
+    errors: list[BaseException] = []
+    cancelled: asyncio.CancelledError | None = None
+    stack: list[BaseException] = [exc]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, BaseExceptionGroup):
+            stack.extend(reversed(item.exceptions))
+        elif isinstance(item, asyncio.CancelledError):
+            if cancelled is None:
+                cancelled = item
+        else:
+            errors.append(item)
+    return errors, cancelled
+
+
 @dataclass
 class _SessionUse:
     peer: str
@@ -132,11 +151,31 @@ class PeerRegistry:
     @staticmethod
     async def _join(tasks: list[asyncio.Task[None]]) -> None:
         results = await asyncio.gather(*tasks, return_exceptions=True)
+        errors: list[BaseException] = []
+        cancelled: asyncio.CancelledError | None = None
         for result in results:
             if isinstance(result, BaseException):
-                raise result
+                real, cancel_exc = split_cleanup_exceptions(result)
+                errors.extend(real)
+                if cancelled is None and cancel_exc is not None:
+                    cancelled = cancel_exc
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup(
+                f"External agent retirement failed ({len(errors)} error(s))",
+                errors,
+            )
+        if cancelled is not None:
+            raise cancelled
 
-    async def shutdown(self, caller: asyncio.Task[Any] | None) -> list[ExternalAgent]:
+    async def shutdown(
+        self,
+        caller: asyncio.Task[Any] | None,
+        *,
+        errors: list[BaseException] | None = None,
+        cancelled: list[asyncio.CancelledError] | None = None,
+    ) -> list[ExternalAgent]:
         """Prevent late publication and transfer the remaining peers to service shutdown."""
         with self._lock:
             self._closed = True
@@ -149,6 +188,25 @@ class PeerRegistry:
         if pending:
             try:
                 await join_cleanup(self._join(pending))
-            except Exception:
-                logger.exception("external_agent_retirement_failed")
+            except BaseException as exc:
+                real_errors, cancel_exc = split_cleanup_exceptions(exc)
+                for err in real_errors:
+                    logger.exception(
+                        "external_agent_retirement_failed",
+                        exc_info=(type(err), err, err.__traceback__),
+                    )
+                if errors is not None:
+                    errors.extend(real_errors)
+                elif real_errors and not agents:
+                    if len(real_errors) == 1:
+                        raise real_errors[0] from None
+                    raise BaseExceptionGroup(
+                        f"External agent retirement failed ({len(real_errors)} error(s))",
+                        real_errors,
+                    ) from None
+                if cancel_exc is not None:
+                    if cancelled is not None:
+                        cancelled.append(cancel_exc)
+                    elif not agents and not real_errors:
+                        raise cancel_exc from None
         return agents

@@ -30,12 +30,15 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import math
 import os
 import signal
 import subprocess
+import threading
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Literal
 
 from clio_agent.arc.clio_core_config import pin_core_child_env
@@ -67,6 +70,11 @@ _WINDOWS_STOP_HELPER_EXIT_GRACE_S = 0.25
 # (clio-core loses the request when another home's daemon started later). See
 # :func:`stop_ack_s`.
 _DEFAULT_STOP_ACK_S = 3.0
+# Bounds for the pidfile hard-kill fallback: wait after terminate(), then confirm
+# kernel exit after kill() before considering the daemon gone or unlinking. Kept
+# within ``shutdown_budget.DAEMON_KILL_RESERVE_S`` alongside the 2 s helper stop.
+_TERMINATE_WAIT_S = 5.0
+_POST_KILL_WAIT_S = 1.0
 
 
 def stop_no_progress_s() -> float:
@@ -104,6 +112,40 @@ def stop_ack_s() -> float:
     return value if value > 0 else _DEFAULT_STOP_ACK_S
 
 
+def _probe_pid_identity(
+    pid: int, recorded_create_time: float | None
+) -> tuple[Literal["alive", "gone", "ambiguous"], str | None]:
+    """Classify ``pid`` without collapsing access or OS errors into ``gone``."""
+    import psutil  # noqa: PLC0415
+
+    try:
+        proc = psutil.Process(pid)
+    except psutil.NoSuchProcess:
+        return "gone", None
+    except (psutil.Error, OSError) as exc:
+        return "ambiguous", f"{type(exc).__name__}: {exc}"
+
+    if recorded_create_time is not None:
+        try:
+            current_ctime = float(proc.create_time())
+        except psutil.NoSuchProcess:
+            return "gone", None
+        except (psutil.Error, OSError) as exc:
+            return "ambiguous", f"{type(exc).__name__}: {exc}"
+        if abs(current_ctime - recorded_create_time) >= 1.0:
+            return "gone", None
+
+    try:
+        if proc.status() == psutil.STATUS_ZOMBIE:
+            return "gone", None
+    except psutil.NoSuchProcess:
+        return "gone", None
+    except (psutil.Error, OSError) as exc:
+        return "ambiguous", f"{type(exc).__name__}: {exc}"
+
+    return "alive", None
+
+
 def _signal_graceful_stop(pid: int, recorded_create_time: float | None) -> bool:
     """Send SIGTERM to the verified daemon; whether it was sent.
 
@@ -111,7 +153,7 @@ def _signal_graceful_stop(pid: int, recorded_create_time: float | None) -> bool:
     requests), and a second request while it already tears down is harmless. Windows has
     no graceful signal (``terminate`` is a hard kill), so nothing is sent there.
     """
-    if os.name == "nt" or not _daemon_process_alive(pid, recorded_create_time):
+    if os.name == "nt" or _probe_pid_identity(pid, recorded_create_time)[0] != "alive":
         return False
     try:
         os.kill(pid, signal.SIGTERM)
@@ -124,25 +166,16 @@ def _signal_graceful_stop(pid: int, recorded_create_time: float | None) -> bool:
 
 
 def _daemon_process_alive(pid: int | None, recorded_create_time: float | None) -> bool:
-    """Whether the pidfile daemon's process still runs (``False`` when it is unknown).
+    """Whether the pidfile daemon's process still runs (or cannot be confirmed gone).
 
     An exited child not yet reaped (a zombie) has stopped: it holds no port and does
-    no work.
+    no work. Ambiguous access errors stay conservatively ``True`` so a clean stop
+    never claims exit without proof.
     """
     if pid is None:
         return False
-    import psutil  # noqa: PLC0415
-
-    from clio_agent.arc import storage  # noqa: PLC0415 - avoid storage import cycle
-
-    if not storage._pid_alive(pid, recorded_create_time):
-        return False
-    try:
-        return bool(psutil.Process(pid).status() != psutil.STATUS_ZOMBIE)
-    except psutil.NoSuchProcess:
-        return False  # exited between the two checks
-    except psutil.AccessDenied:
-        return True  # it exists (pid_alive said so); its state is just unreadable
+    state, _error = _probe_pid_identity(pid, recorded_create_time)
+    return state != "gone"
 
 
 StopPath = Literal[
@@ -155,6 +188,43 @@ StopPath = Literal[
     "not_owned",
     "foreign_listener_kill",
 ]
+KillStatus = Literal[
+    "missing",
+    "malformed",
+    "already_exited",
+    "killed",
+    "kill_failed",
+]
+ReleaseStatus = Literal[
+    "not_registered",
+    "clients_remaining",
+    "attach_only",
+    "not_owned",
+    "stopped_clean",
+    "stopped_forced",
+    "stop_failed",
+]
+
+
+@dataclass(frozen=True)
+class PidfileRecord:
+    """Snapshot of one ``clio-runtime.pid`` record for bound kill and conditional unlink."""
+
+    raw: str
+    pid: int | None
+    recorded_create_time: float | None
+
+
+@dataclass(frozen=True)
+class PidfileKillOutcome:
+    """Result of one :func:`kill_daemon_pidfile` attempt."""
+
+    confirmed_gone: bool
+    status: KillStatus
+    pid: int | None = None
+    recorded_create_time: float | None = None
+    pidfile_preserved: bool = False
+    error: str | None = None
 
 
 @dataclass(frozen=True)
@@ -169,17 +239,124 @@ class StopOutcome:
             degraded path here already carries its own typed reason, #775
             no-silent-fallback). ``term_stop`` is a clean stop that needed
             SIGTERM because the ``clio_run stop`` request never reached the daemon.
+        confirmed_gone: ``True`` only when the owned daemon was verified exited
+            (gracefully or via confirmed pidfile kill) or no owned daemon existed.
+            ``False`` when exit could not be confirmed (kill failed/timed out,
+            ambiguous access error, or missing/malformed/replaced identity for a
+            previously owned live process).
+        daemon_pid: PID of the owned daemon targeted by the stop, when known.
+        reason: Structured failure reason (``DAEMON_KILL_FAILED``) when
+            ``confirmed_gone`` is ``False``.
+        error: Concise error summary when ``confirmed_gone`` is ``False``.
     """
 
     stopped: bool
     path: StopPath
+    confirmed_gone: bool = True
+    daemon_pid: int | None = None
+    reason: str | None = None
+    error: str | None = None
+
+
+@dataclass(frozen=True)
+class ReleaseRuntimeOutcome:
+    """Result of one :func:`clio_agent.arc.storage.release_runtime_client` call."""
+
+    status: ReleaseStatus
+    confirmed: bool = True
+    stop_outcome: StopOutcome | None = None
+    remaining_client_pids: tuple[int, ...] = ()
+
+
+#: Typed reason for a pidfile kill that did not take (inaccessible or still alive).
+DAEMON_KILL_FAILED = "clio_core_daemon_kill_failed"
+
+
+class DaemonStopError(RuntimeError):
+    """Managed teardown could not confirm that the owned clio-core daemon exited."""
+
+    degradation_reason = DAEMON_KILL_FAILED
+
+    def __init__(self, message: str, *, stop_outcome: StopOutcome | None = None) -> None:
+        super().__init__(message)
+        self.stop_outcome = stop_outcome
+        self.pid = stop_outcome.daemon_pid if stop_outcome is not None else None
+
+
+def classify_release_outcome(stop_outcome: object) -> ReleaseRuntimeOutcome:
+    """Classify a :func:`stop_runtime_daemon` result for ``release_runtime_client``."""
+    if not isinstance(stop_outcome, StopOutcome):
+        return ReleaseRuntimeOutcome(
+            status="stop_failed",
+            confirmed=False,
+            stop_outcome=StopOutcome(
+                stopped=False,
+                path="error_kill",
+                confirmed_gone=False,
+                reason=DAEMON_KILL_FAILED,
+                error=f"unexpected stop_runtime_daemon return: {type(stop_outcome).__name__}",
+            ),
+        )
+    if not stop_outcome.confirmed_gone:
+        return ReleaseRuntimeOutcome(
+            status="stop_failed",
+            confirmed=False,
+            stop_outcome=stop_outcome,
+        )
+    if stop_outcome.path == "not_owned":
+        return ReleaseRuntimeOutcome(
+            status="not_owned",
+            confirmed=True,
+            stop_outcome=stop_outcome,
+        )
+    if stop_outcome.stopped:
+        return ReleaseRuntimeOutcome(
+            status="stopped_clean",
+            confirmed=True,
+            stop_outcome=stop_outcome,
+        )
+    return ReleaseRuntimeOutcome(
+        status="stopped_forced",
+        confirmed=True,
+        stop_outcome=stop_outcome,
+    )
 
 
 _runtime_shutdown_requested = False  # desktop Quit forbids late runtime reacquisition
+_runtime_shutdown_event = threading.Event()
+_shutdown_waiters_lock = threading.Lock()
+_shutdown_waiters: set[threading.Event] = set()
 
 
 class RuntimeShutdownInProgress(RuntimeError):
     """Raised when a caller tries to (re)acquire the shared runtime mid-shutdown."""
+
+
+def register_shutdown_waiter(event: threading.Event) -> None:
+    """Register ``event`` to be set immediately when runtime shutdown is requested."""
+
+    with _shutdown_waiters_lock:
+        if _runtime_shutdown_requested:
+            event.set()
+            return
+        _shutdown_waiters.add(event)
+
+
+def unregister_shutdown_waiter(event: threading.Event) -> None:
+    """Remove a previously registered shutdown waiter event."""
+
+    with _shutdown_waiters_lock:
+        _shutdown_waiters.discard(event)
+
+
+def wait_runtime_shutdown(timeout: float) -> bool:
+    """Wait up to ``timeout`` seconds for runtime shutdown; return True if latched."""
+
+    if _runtime_shutdown_requested:
+        return True
+    if timeout <= 0:
+        return False
+    return _runtime_shutdown_event.wait(timeout) or _runtime_shutdown_requested
 
 
 def prepare_runtime_shutdown() -> None:
@@ -192,7 +369,12 @@ def prepare_runtime_shutdown() -> None:
     """
 
     global _runtime_shutdown_requested
-    _runtime_shutdown_requested = True
+    with _shutdown_waiters_lock:
+        _runtime_shutdown_requested = True
+        _runtime_shutdown_event.set()
+        waiters = list(_shutdown_waiters)
+    for waiter in waiters:
+        waiter.set()
 
 
 def reset_runtime_shutdown() -> None:
@@ -206,37 +388,196 @@ def reset_runtime_shutdown() -> None:
     """
 
     global _runtime_shutdown_requested
-    _runtime_shutdown_requested = False
+    with _shutdown_waiters_lock:
+        _runtime_shutdown_requested = False
+        _runtime_shutdown_event.clear()
 
 
-def kill_daemon_pidfile() -> None:
-    """Terminate the PID-file daemon with PID-reuse protection."""
+def _parse_pidfile_record(raw: str) -> PidfileRecord:
+    """Parse ``<pid> [<create_time>]`` strictly without discarding the original text."""
+    parts = raw.split()
+    if not parts or len(parts) > 2:
+        return PidfileRecord(raw=raw, pid=None, recorded_create_time=None)
+    try:
+        pid = int(parts[0])
+    except ValueError:
+        return PidfileRecord(raw=raw, pid=None, recorded_create_time=None)
+    if pid <= 0:
+        return PidfileRecord(raw=raw, pid=None, recorded_create_time=None)
+    recorded: float | None = None
+    if len(parts) == 2:
+        try:
+            parsed = float(parts[1])
+        except ValueError:
+            return PidfileRecord(raw=raw, pid=None, recorded_create_time=None)
+        if not math.isfinite(parsed):
+            return PidfileRecord(raw=raw, pid=None, recorded_create_time=None)
+        recorded = parsed
+    return PidfileRecord(raw=raw, pid=pid, recorded_create_time=recorded)
+
+
+def _read_pidfile(
+    pidfile: Path,
+) -> tuple[
+    PidfileRecord | None, Literal["valid", "missing", "malformed", "unreadable"], str | None
+]:
+    """Read and classify ``pidfile`` without collapsing read/format errors into missing."""
+    try:
+        raw = pidfile.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return None, "missing", None
+    except OSError as exc:
+        return None, "unreadable", f"{type(exc).__name__}: {exc}"
+    record = _parse_pidfile_record(raw)
+    if record.pid is None:
+        return record, "malformed", "daemon pidfile malformed"
+    return record, "valid", None
+
+
+def _unlink_pidfile_if_unchanged(pidfile: Path, expected: PidfileRecord | None) -> bool:
+    """Unlink ``pidfile`` iff it still holds ``expected``; never erase a replacement."""
+    if expected is None:
+        return False
+    try:
+        current_raw = pidfile.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return True
+    except OSError as exc:
+        logger.warning(
+            "clio-core daemon pidfile verify-before-unlink failed (error=%s: %s); "
+            "preserving pidfile",
+            type(exc).__name__,
+            exc,
+        )
+        return False
+    if current_raw != expected.raw:
+        logger.info(
+            "clio-core daemon pidfile changed before unlink (expected_pid=%s); "
+            "preserving replacement record",
+            expected.pid,
+        )
+        return False
+    try:
+        pidfile.unlink()
+    except FileNotFoundError:
+        return True
+    except OSError as exc:
+        logger.warning(
+            "clio-core daemon pidfile unlink failed (pid=%s error=%s: %s)",
+            expected.pid,
+            type(exc).__name__,
+            exc,
+        )
+        return False
+    return True
+
+
+def _validate_kill_outcome(
+    result: object, *, fallback_pid: int | None = None
+) -> PidfileKillOutcome:
+    """Accept only an explicit :class:`PidfileKillOutcome`; fail closed on stubs/``None``."""
+    if isinstance(result, PidfileKillOutcome):
+        return result
+    return PidfileKillOutcome(
+        confirmed_gone=False,
+        status="kill_failed",
+        pid=fallback_pid,
+        pidfile_preserved=True,
+        error=f"unexpected kill_daemon_pidfile return: {type(result).__name__}",
+    )
+
+
+def kill_daemon_pidfile(*, target: PidfileRecord | None = None) -> PidfileKillOutcome:
+    """Terminate the bound or PID-file daemon with PID-reuse protection and exit confirmation."""
 
     from clio_agent.arc import storage  # noqa: PLC0415 - avoid storage import cycle
 
     pidfile = storage._daemon_pidfile()
-    try:
-        parts = pidfile.read_text(encoding="utf-8").split()
-    except OSError:
-        return
-    if not parts:
-        return
-    try:
-        pid = int(parts[0])
-    except ValueError:
-        return
-    recorded = None
-    if len(parts) > 1:
-        with contextlib.suppress(ValueError):
-            recorded = float(parts[1])
-    if not storage._pid_alive(pid, recorded):
-        with contextlib.suppress(OSError):
-            pidfile.unlink()
-        return
+    if target is None:
+        record, read_status, read_error = _read_pidfile(pidfile)
+        if read_status != "valid" or record is None or record.pid is None:
+            status: KillStatus = (
+                "missing"
+                if read_status == "missing"
+                else "malformed"
+                if read_status == "malformed"
+                else "kill_failed"
+            )
+            if status == "kill_failed":
+                logger.error(
+                    "clio-core daemon pidfile read failed (reason=%s error=%s); "
+                    "cannot confirm daemon stop",
+                    DAEMON_KILL_FAILED,
+                    read_error,
+                )
+            return PidfileKillOutcome(
+                confirmed_gone=False,
+                status=status,
+                pidfile_preserved=read_status != "missing",
+                error=read_error or f"daemon pidfile {read_status}",
+            )
+    else:
+        record = target
+        if record.pid is None:
+            return PidfileKillOutcome(
+                confirmed_gone=False,
+                status="malformed",
+                pidfile_preserved=True,
+                error="bound daemon pidfile record has no valid pid",
+            )
+
+    pid = record.pid
+    recorded = record.recorded_create_time
+    state, probe_error = _probe_pid_identity(pid, recorded)
+    if state == "gone":
+        unlinked = _unlink_pidfile_if_unchanged(pidfile, record)
+        return PidfileKillOutcome(
+            confirmed_gone=True,
+            status="already_exited",
+            pid=pid,
+            recorded_create_time=recorded,
+            pidfile_preserved=not unlinked,
+        )
+    if state == "ambiguous":
+        logger.error(
+            "clio-core daemon pidfile kill failed (reason=%s pid=%d error=%s); "
+            "cannot verify process identity and the daemon may still be running",
+            DAEMON_KILL_FAILED,
+            pid,
+            probe_error,
+        )
+        return PidfileKillOutcome(
+            confirmed_gone=False,
+            status="kill_failed",
+            pid=pid,
+            recorded_create_time=recorded,
+            pidfile_preserved=True,
+            error=probe_error,
+        )
+
     import psutil  # noqa: PLC0415
 
+    kill_status: KillStatus = "killed"
     try:
         proc = psutil.Process(pid)
+        if recorded is not None:
+            current_ctime = float(proc.create_time())
+            if abs(current_ctime - recorded) >= 1.0:
+                logger.info(
+                    "clio-core daemon pid=%d was reused before pidfile kill "
+                    "(recorded=%s current=%s); skipping kill",
+                    pid,
+                    recorded,
+                    current_ctime,
+                )
+                unlinked = _unlink_pidfile_if_unchanged(pidfile, record)
+                return PidfileKillOutcome(
+                    confirmed_gone=True,
+                    status="already_exited",
+                    pid=pid,
+                    recorded_create_time=recorded,
+                    pidfile_preserved=not unlinked,
+                )
         # POSIX: a suspended (SIGSTOP) daemon only acts on the SIGTERM once continued;
         # left stopped it would cost the whole grace below before the SIGKILL. (Windows
         # terminates a suspended process outright.)
@@ -245,14 +586,17 @@ def kill_daemon_pidfile() -> None:
         if suspended:
             proc.resume()
         try:
-            proc.wait(timeout=5.0)
+            proc.wait(timeout=_TERMINATE_WAIT_S)
         except psutil.TimeoutExpired:
             proc.kill()
+            proc.wait(timeout=_POST_KILL_WAIT_S)
     except psutil.NoSuchProcess:
+        kill_status = "already_exited"
         logger.info("clio-core daemon pid=%d already exited before the pidfile kill", pid)
-    except psutil.Error as exc:
-        # Inaccessible (AccessDenied) or a kill that did not take: the daemon may still be
-        # running. Loud and typed; the pidfile is kept so the next stop can find it.
+    except (psutil.Error, OSError) as exc:
+        # Inaccessible (AccessDenied) or a kill that did not exit-confirm in time: the
+        # daemon may still be running. Loud and typed; the pidfile is kept so the next
+        # stop can find it.
         logger.error(
             "clio-core daemon pidfile kill failed (reason=%s pid=%d error=%s: %s); the "
             "daemon may still be running",
@@ -261,13 +605,24 @@ def kill_daemon_pidfile() -> None:
             type(exc).__name__,
             exc,
         )
-        return
-    with contextlib.suppress(OSError):
-        pidfile.unlink()
+        return PidfileKillOutcome(
+            confirmed_gone=False,
+            status="kill_failed",
+            pid=pid,
+            recorded_create_time=recorded,
+            pidfile_preserved=True,
+            error=f"{type(exc).__name__}: {exc}",
+        )
+    unlinked = _unlink_pidfile_if_unchanged(pidfile, record)
+    return PidfileKillOutcome(
+        confirmed_gone=True,
+        status=kill_status,
+        pid=pid,
+        recorded_create_time=recorded,
+        pidfile_preserved=not unlinked,
+    )
 
 
-#: Typed reason for a pidfile kill that did not take (inaccessible or still alive).
-DAEMON_KILL_FAILED = "clio_core_daemon_kill_failed"
 #: Typed reasons for the two failed-startup cleanups (#1401, no silent fallback).
 FAILED_SPAWN_KILLED = "clio_core_failed_spawn_killed"
 FAILED_ATTACH_RELEASED = "clio_core_failed_attach_released"
@@ -346,10 +701,10 @@ def cleanup_runtime_after_client_crash(
     while True:
         with storage._runtime_spawn_lock():
             if not storage._live_client_pids():
-                storage._stop_runtime_daemon(
+                outcome = storage._stop_runtime_daemon(
                     config_path or os.environ.get("CLIO_SERVER_CONF", ""), log_level
                 )
-                return True
+                return isinstance(outcome, StopOutcome) and outcome.confirmed_gone
         if time.monotonic() >= deadline:
             return False
         time.sleep(min(0.1, max(deadline - time.monotonic(), 0.0)))
@@ -375,36 +730,125 @@ def stop_runtime_daemon(
     """
     from clio_agent.arc import runtime_ownership, storage  # noqa: PLC0415 - import cycle
 
-    guard = runtime_ownership.stop_guard(_resolve_runtime_port(config_path))
-    if guard != "owned":
+    pidfile = storage._daemon_pidfile()
+    runtime_port = _resolve_runtime_port(config_path)
+    initial_record, initial_status, initial_error = _read_pidfile(pidfile)
+    initial_probe: Literal["alive", "gone", "ambiguous"] | None = None
+    initial_probe_error: str | None = None
+    if initial_status == "valid" and initial_record is not None and initial_record.pid is not None:
+        initial_probe, initial_probe_error = _probe_pid_identity(
+            initial_record.pid, initial_record.recorded_create_time
+        )
+
+    guard = runtime_ownership.stop_guard(runtime_port)
+    if guard == "not_owned":
         logger.warning(
-            "clio-core daemon stop skipped (reason=%s guard=%s): %s",
+            "clio-core daemon stop skipped (reason=%s guard=%s): "
+            "no daemon this home started is running",
             runtime_ownership.DAEMON_NOT_OWNED,
             guard,
-            "no daemon this home started is running"
-            if guard == "not_owned"
-            else "another home's daemon holds the port; killing only this home's daemon",
         )
-        if guard == "foreign_listener":
-            storage._kill_daemon_pidfile()
-        with contextlib.suppress(OSError):
-            storage._daemon_pidfile().unlink()
-        path: StopPath = "not_owned" if guard == "not_owned" else "foreign_listener_kill"
-        return StopOutcome(stopped=False, path=path)
+        if initial_status == "missing":
+            return StopOutcome(stopped=False, path="not_owned", confirmed_gone=True)
+        if initial_status == "valid" and initial_record is not None and initial_probe == "gone":
+            _unlink_pidfile_if_unchanged(pidfile, initial_record)
+            return StopOutcome(stopped=False, path="not_owned", confirmed_gone=True)
+        detail = (
+            initial_probe_error
+            or initial_error
+            or (
+                "pidfile daemon still alive under not_owned guard"
+                if initial_probe == "alive"
+                else f"daemon pidfile {initial_status}"
+            )
+        )
+        logger.error(
+            "clio-core daemon stop unconfirmed under not_owned guard (reason=%s pid=%s error=%s); "
+            "pidfile preserved",
+            DAEMON_KILL_FAILED,
+            initial_record.pid if initial_record is not None else None,
+            detail,
+        )
+        return StopOutcome(
+            stopped=False,
+            path="not_owned",
+            confirmed_gone=False,
+            daemon_pid=initial_record.pid if initial_record is not None else None,
+            reason=DAEMON_KILL_FAILED,
+            error=detail,
+        )
+
+    if (
+        initial_status != "valid"
+        or initial_record is None
+        or initial_record.pid is None
+        or initial_probe == "gone"
+    ):
+        fail_path: StopPath = (
+            "foreign_listener_kill" if guard == "foreign_listener" else "error_kill"
+        )
+        detail = (
+            "daemon pidfile replaced before stop ownership check"
+            if initial_probe == "gone"
+            else initial_error or f"daemon pidfile {initial_status} under {guard} guard"
+        )
+        logger.error(
+            "clio-core daemon stop aborted without targeting replacement "
+            "(path=%s reason=%s pid=%s error=%s); pidfile preserved",
+            fail_path,
+            DAEMON_KILL_FAILED,
+            initial_record.pid if initial_record is not None else None,
+            detail,
+        )
+        return StopOutcome(
+            stopped=False,
+            path=fail_path,
+            confirmed_gone=False,
+            daemon_pid=initial_record.pid if initial_record is not None else None,
+            reason=DAEMON_KILL_FAILED,
+            error=detail,
+        )
+
+    if guard == "foreign_listener":
+        logger.warning(
+            "clio-core daemon stop skipped (reason=%s guard=%s): "
+            "another home's daemon holds the port; killing only this home's daemon",
+            runtime_ownership.DAEMON_NOT_OWNED,
+            guard,
+        )
+        kill_outcome = _validate_kill_outcome(
+            storage._kill_daemon_pidfile(target=initial_record),
+            fallback_pid=initial_record.pid,
+        )
+        if not kill_outcome.confirmed_gone:
+            logger.error(
+                "released last clio-core client -> foreign-listener pidfile kill FAILED "
+                "(path=foreign_listener_kill reason=%s pid=%s error=%s); pidfile preserved "
+                "and survivor may still be running",
+                DAEMON_KILL_FAILED,
+                kill_outcome.pid,
+                kill_outcome.error,
+            )
+            return StopOutcome(
+                stopped=False,
+                path="foreign_listener_kill",
+                confirmed_gone=False,
+                daemon_pid=kill_outcome.pid,
+                reason=DAEMON_KILL_FAILED,
+                error=kill_outcome.error,
+            )
+        return StopOutcome(
+            stopped=False,
+            path="foreign_listener_kill",
+            confirmed_gone=True,
+            daemon_pid=kill_outcome.pid,
+        )
 
     stopped = False
-    path = "error_kill"
-    try:
-        parts = storage._daemon_pidfile().read_text(encoding="utf-8").split()
-    except OSError:
-        parts = []  # no pidfile: the port alone tells the stop
-    daemon_pid = int(parts[0]) if parts and parts[0].isdigit() else None
-    recorded_create_time: float | None = None
-    if daemon_pid is not None and len(parts) > 1:
-        with contextlib.suppress(ValueError):
-            recorded_create_time = float(parts[1])
-    if daemon_pid is not None:
-        expect_daemon_exit(daemon_pid)
+    path: StopPath = "error_kill"
+    daemon_pid = initial_record.pid
+    recorded_create_time = initial_record.recorded_create_time
+    expect_daemon_exit(daemon_pid)
     try:
         import iowarp_core  # noqa: PLC0415
 
@@ -426,7 +870,6 @@ def stop_runtime_daemon(
             if config_path:
                 env["CLIO_SERVER_CONF"] = config_path
             pin_core_child_env(env)
-            runtime_port = _resolve_runtime_port(config_path)
             creationflags = (
                 getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) if os.name == "nt" else 0
             )
@@ -553,24 +996,62 @@ def stop_runtime_daemon(
         )
         stopped = False
         path = "error_kill"
-    # Confirm the port actually freed; fall back to a direct kill if not.
-    alive, probe_reason = runtime_socket_status(
-        _resolve_runtime_port(config_path), probe=_runtime_alive
+    confirmed_gone = True
+    failure_reason: str | None = None
+    failure_error: str | None = None
+    outcome_pid: int | None = daemon_pid
+    if stopped:
+        _unlink_pidfile_if_unchanged(pidfile, initial_record)
+    else:
+        kill_outcome = _validate_kill_outcome(
+            storage._kill_daemon_pidfile(target=initial_record),
+            fallback_pid=daemon_pid,
+        )
+        confirmed_gone = kill_outcome.confirmed_gone
+        if kill_outcome.pid is not None:
+            outcome_pid = kill_outcome.pid
+        if not confirmed_gone:
+            failure_reason = DAEMON_KILL_FAILED
+            failure_error = kill_outcome.error
+        elif not kill_outcome.pidfile_preserved:
+            alive, probe_reason = runtime_socket_status(runtime_port, probe=_runtime_alive)
+            if (alive or probe_reason is not None) and (
+                runtime_ownership.listener_belongs_to(daemon_pid, runtime_port) is not False
+            ):
+                confirmed_gone = False
+                failure_reason = DAEMON_KILL_FAILED
+                failure_error = (
+                    probe_reason
+                    or f"runtime port {runtime_port} still listening after pidfile kill"
+                )
+    outcome = StopOutcome(
+        stopped=stopped,
+        path=path,
+        confirmed_gone=confirmed_gone,
+        daemon_pid=outcome_pid,
+        reason=failure_reason,
+        error=failure_error,
     )
-    if not stopped or alive or probe_reason is not None:
-        storage._kill_daemon_pidfile()
-    with contextlib.suppress(OSError):
-        storage._daemon_pidfile().unlink()
-    outcome = StopOutcome(stopped=stopped, path=path)
     if outcome.stopped:
         logger.info(
             "released last clio-core client -> stopped shared runtime daemon (path=%s)",
             outcome.path,
         )
-    else:
+    elif outcome.confirmed_gone:
         logger.warning(
             "released last clio-core client -> shared runtime daemon required a hard kill "
-            "(path=%s)",
+            "(path=%s pid=%s)",
             outcome.path,
+            outcome.daemon_pid,
+        )
+    else:
+        logger.error(
+            "released last clio-core client -> shared runtime daemon kill FAILED "
+            "(path=%s reason=%s pid=%s error=%s); pidfile preserved and survivor may still "
+            "be running",
+            outcome.path,
+            outcome.reason,
+            outcome.daemon_pid,
+            outcome.error,
         )
     return outcome

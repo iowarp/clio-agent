@@ -16,16 +16,23 @@
 
 from __future__ import annotations
 
+import logging
+from collections.abc import Mapping
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from fastapi import FastAPI, HTTPException, Request
 
+from clio_agent.gact.external_agents.binding import (
+    resolve_bound_cwd,
+    resolve_standalone_cwd,
+)
 from clio_agent.gact.external_agents.manager import (
     EXTERNAL_AGENT_METADATA_KEY,
     ExternalAgentManager,
 )
 from clio_agent.gact.external_agents.types import ExternalAgentError
-from clio_agent.gact.off_loop import run_off_loop
+from clio_agent.gact.off_loop import join_cleanup, join_off_loop, run_off_loop
 from clio_agent.gact.routes._body import json_body
 from clio_agent.gact.routes.external_agent_workspace import (
     http_error as _http_error,
@@ -39,6 +46,8 @@ from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
 if TYPE_CHECKING:
     from clio_agent.gact.routes.deps import GactDeps
 
+logger = logging.getLogger(__name__)
+
 
 def _manager(app: FastAPI) -> ExternalAgentManager:
     mgr = getattr(app.state, "external_agents", None)
@@ -46,6 +55,122 @@ def _manager(app: FastAPI) -> ExternalAgentManager:
         mgr = ExternalAgentManager(app)
         app.state.external_agents = mgr
     return mgr
+
+
+def _optional_string(
+    body: Mapping[str, Any],
+    key: str,
+    *,
+    reason: str = "invalid_request",
+) -> str:
+    raw = body.get(key)
+    if raw is None or raw == "":
+        return ""
+    if not isinstance(raw, str):
+        raise ExternalAgentError(f"{key} must be a string", reason=reason)
+    value = raw.strip()
+    if not value:
+        raise ExternalAgentError(f"{key} must not be blank", reason=reason)
+    return value
+
+
+def _resolve_create_target(
+    app: FastAPI,
+    *,
+    peer_id: str,
+    workspace_mode: str,
+    body: Mapping[str, Any],
+) -> tuple[str, str]:
+    """Resolve ``(workspace_id, cwd)`` for ``POST /v1/external-agents/{agent_id}/sessions``.
+
+    Reuses :func:`resolve_bound_cwd` whenever a workspace is bound (either
+    supplied explicitly or auto-selected when omitted with no path), and
+    :func:`resolve_standalone_cwd` for the supported path-only mode
+    (``workspace_id`` omitted with an explicit absolute ``repo_path`` or
+    ``cwd``). Never coerces non-strings or silently switches targets.
+    """
+    workspace_id = _optional_string(body, "workspace_id", reason="invalid_request")
+    raw_cwd = body.get("cwd")
+    raw_repo_path = body.get("repo_path")
+    cwd_supplied = raw_cwd is not None and raw_cwd != ""
+    repo_supplied = raw_repo_path is not None and raw_repo_path != ""
+
+    if not workspace_id and not cwd_supplied and not repo_supplied:
+        workspaces = app.state.workspaces.list()
+        if len(workspaces) == 1:
+            workspace_id = workspaces[0].id
+        elif len(workspaces) > 1:
+            raise ExternalAgentError(
+                "Multiple workspaces exist; specify workspace_id explicitly",
+                reason="workspace_required",
+            )
+
+    if workspace_id:
+        ws = app.state.workspaces.get(workspace_id)
+        if ws is None:
+            raise ExternalAgentError(
+                f"Workspace {workspace_id!r} not found",
+                reason="workspace_not_found",
+                workspace_id=workspace_id,
+            )
+        workspace_root = str(getattr(ws, "root_path", "") or "").strip()
+
+        def _resolve(raw: object) -> str:
+            try:
+                return resolve_bound_cwd(
+                    peer_id=peer_id,
+                    workspace_id=workspace_id,
+                    workspace_root=workspace_root,
+                    requested_cwd=raw,
+                )
+            except ValueError as exc:
+                raise ExternalAgentError(str(exc), reason="invalid_path") from exc
+
+        if cwd_supplied and repo_supplied:
+            resolved_cwd = _resolve(raw_cwd)
+            resolved_repo = _resolve(raw_repo_path)
+            if Path(resolved_cwd) != Path(resolved_repo):
+                raise ExternalAgentError(
+                    "cwd and repo_path must refer to the same directory",
+                    reason="invalid_path",
+                )
+            cwd = resolved_cwd
+        elif cwd_supplied:
+            cwd = _resolve(raw_cwd)
+        elif repo_supplied:
+            cwd = _resolve(raw_repo_path)
+        else:
+            cwd = _resolve(None)
+    elif cwd_supplied or repo_supplied:
+
+        def _resolve_standalone(raw: object) -> str:
+            try:
+                return resolve_standalone_cwd(peer_id=peer_id, requested_cwd=raw)
+            except ValueError as exc:
+                raise ExternalAgentError(str(exc), reason="invalid_path") from exc
+
+        if cwd_supplied and repo_supplied:
+            resolved_cwd = _resolve_standalone(raw_cwd)
+            resolved_repo = _resolve_standalone(raw_repo_path)
+            if Path(resolved_cwd) != Path(resolved_repo):
+                raise ExternalAgentError(
+                    "cwd and repo_path must refer to the same directory",
+                    reason="invalid_path",
+                )
+            cwd = resolved_cwd
+        elif cwd_supplied:
+            cwd = _resolve_standalone(raw_cwd)
+        else:
+            cwd = _resolve_standalone(raw_repo_path)
+    else:
+        cwd = ""
+
+    if not cwd and workspace_mode == "worktree":
+        raise ExternalAgentError(
+            f"Peer {peer_id!r} needs a workspace directory for worktree isolation",
+            reason="cwd_missing",
+        )
+    return workspace_id, cwd
 
 
 def register_external_agent_routes(app: FastAPI, deps: "GactDeps") -> None:
@@ -167,6 +292,19 @@ def register_external_agent_routes(app: FastAPI, deps: "GactDeps") -> None:
                 )
             )
         created_session_id: str = ""
+        created_binding: dict[str, Any] | None = None
+
+        async def _cleanup_created_session(sid: str) -> None:
+            binding_snapshot = mgr.session_binding(sid) or (
+                dict(created_binding) if created_binding is not None else None
+            )
+            if not await join_off_loop(app.state.sessions.delete, sid):
+                return
+            try:
+                await mgr.close_session(sid, binding_snapshot=binding_snapshot)
+            except Exception:  # noqa: BLE001
+                logger.warning("external_agent_session_close_failed session=%s", sid, exc_info=True)
+
         try:
             avail = await mgr.check_availability(agent_id)
             if not avail.available:
@@ -175,23 +313,25 @@ def register_external_agent_routes(app: FastAPI, deps: "GactDeps") -> None:
                     reason=avail.reason or "external_agent_unavailable",
                     unavailable=avail.to_unavailable_dict(),
                 )
-            workspace_id = str(body.get("workspace_id") or "").strip()
-            cwd = str(body.get("cwd") or body.get("repo_path") or "").strip()
-            if not workspace_id and not cwd:
-                workspaces = app.state.workspaces.list()
-                if len(workspaces) == 1:
-                    workspace_id = workspaces[0].id
-                elif len(workspaces) > 1:
-                    raise ExternalAgentError(
-                        "Multiple workspaces exist; specify workspace_id explicitly",
-                        reason="workspace_required",
-                    )
-            title = str(body.get("title") or decl.title).strip()
-            if not cwd and workspace_id:
-                ws = app.state.workspaces.get(workspace_id)
-                if ws is not None:
-                    cwd = str(getattr(ws, "root_path", "") or "").strip()
-            base_ref = str(body.get("base_ref") or body.get("base_branch") or "").strip()
+            workspace_id, cwd = _resolve_create_target(
+                app,
+                peer_id=decl.id,
+                workspace_mode=decl.workspace_mode,
+                body=body,
+            )
+            raw_title = body.get("title")
+            if raw_title is not None and not isinstance(raw_title, str):
+                raise ExternalAgentError("title must be a string", reason="invalid_request")
+            title = (raw_title or "").strip() or decl.title
+            base_ref_val = _optional_string(body, "base_ref", reason="invalid_request")
+            base_branch_val = _optional_string(body, "base_branch", reason="invalid_request")
+            if base_ref_val and base_branch_val and base_ref_val != base_branch_val:
+                raise ExternalAgentError(
+                    "base_ref and base_branch must match when both are provided",
+                    reason="invalid_base_ref",
+                )
+            base_ref = base_ref_val or base_branch_val
+            branch_name = _optional_string(body, "branch_name", reason="invalid_request")
             binding: dict[str, Any] = {
                 "id": decl.id,
                 "plugin_id": decl.plugin_id,
@@ -200,9 +340,7 @@ def register_external_agent_routes(app: FastAPI, deps: "GactDeps") -> None:
                 "workspace_mode": decl.workspace_mode,
             }
             if decl.workspace_mode == "worktree":
-                binding.update(
-                    branch=str(body.get("branch_name") or "").strip(), base_branch=base_ref
-                )
+                binding.update(branch=branch_name, base_branch=base_ref)
             if cwd:
                 binding["cwd"] = cwd
 
@@ -236,13 +374,13 @@ def register_external_agent_routes(app: FastAPI, deps: "GactDeps") -> None:
                 metadata={EXTERNAL_AGENT_METADATA_KEY: binding},
             )
             created_session_id = session.id
+            created_binding = binding
             settings = await mgr.ensure_session(session.id, agent_id=decl.id)
-        except Exception as exc:  # noqa: BLE001
+        except BaseException as exc:  # noqa: BLE001
             if created_session_id:
-                try:
-                    await mgr.close_session(created_session_id)
-                finally:
-                    app.state.sessions.delete(created_session_id)
+                sid_to_clean = created_session_id
+                created_session_id = ""
+                await join_cleanup(_cleanup_created_session(sid_to_clean))
             if isinstance(exc, ExternalAgentError):
                 raise _http_error(exc) from exc
             raise

@@ -25,6 +25,7 @@ reported) is not a refusal; it is recorded as unverified in the choice.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
 from typing import Any, Literal
 
@@ -69,6 +70,7 @@ class Candidate:
     source: ChoiceSource
     origin: str = ""
     effort: str = ""
+    require_account: bool = False
     notes: list[str] = field(default_factory=list)
 
 
@@ -77,10 +79,50 @@ def _split(ref: str) -> tuple[str, str]:
     return (account, model) if sep else ("", ref)
 
 
-def resolve_reference(entries: list[FleetEntry], ref: str, *, caller_account: str) -> FleetEntry:
+def _has_account_model(entries: Sequence[FleetEntry], account: str, model: str) -> bool:
+    return any(
+        entry.account == account and (entry.model == model or model in entry.aliases)
+        for entry in entries
+    )
+
+
+def qualify_model_ref(provider_id: str, model_id: str, entries: Sequence[FleetEntry] = ()) -> str:
+    """Combine ``provider_id`` and ``model_id`` into a single ``account/model`` ref.
+
+    A persisted or active ``model_id`` may already carry its own ``provider_id``
+    prefix (``copilot`` + ``copilot/gpt-6.2-sol``). Keep that single prefix unless
+    the catalog literally serves ``model_id`` under ``provider_id`` (for example
+    ``openrouter`` serving ``openrouter/free``). Legitimate upstream namespaces
+    under a different prefix (``openrouter`` + ``openai/gpt-oss-120b``) remain
+    qualified under ``provider_id``.
+    """
+
+    account = provider_id.strip()
+    model = model_id.strip()
+    if not model:
+        return ""
+    if not account:
+        return model
+    prefix = f"{account}/"
+    if model.startswith(prefix) and model[len(prefix) :]:
+        if not _has_account_model(entries, account, model):
+            return model
+    return f"{account}/{model}"
+
+
+def resolve_reference(
+    entries: list[FleetEntry],
+    ref: str,
+    *,
+    caller_account: str,
+    require_account: bool = False,
+) -> FleetEntry:
     """The fleet entry ``ref`` names: an exact ``account/model`` or a bare model id or alias.
 
     A bare id resolves to an account that serves it, preferring the caller's own.
+    When ``require_account`` is true and ``ref`` names an account prefix, resolution
+    stays on that account instead of falling back to another account serving ``ref``
+    as a bare slash-containing model id.
 
     Raises:
         ModelSelectionRefused: ``model_unknown`` when nothing in the fleet serves it.
@@ -97,7 +139,7 @@ def resolve_reference(entries: list[FleetEntry], ref: str, *, caller_account: st
         if (entry.model == model or model in entry.aliases)
         and (not account or entry.account == account)
     ]
-    if not matches:
+    if not matches and not (require_account and account):
         # A bare id may itself contain a slash (``openai/gpt-oss-120b`` on OpenRouter).
         matches = [entry for entry in entries if entry.model == ref or ref in entry.aliases]
     if not matches:
@@ -178,7 +220,12 @@ def check_candidate(
     """
 
     try:
-        entry = resolve_reference(entries, candidate.ref, caller_account=caller_account)
+        entry = resolve_reference(
+            entries,
+            candidate.ref,
+            caller_account=caller_account,
+            require_account=candidate.require_account,
+        )
     except ModelSelectionRefused:
         # An account off the list may serve nothing the fleet shows: its models are not read.
         _refuse_provider(_split(candidate.ref)[0])
@@ -238,7 +285,7 @@ def choose_model(
             run this target.
     """
 
-    caller_account = str(inherited.get("provider_id") or "")
+    caller_account = str(inherited.get("provider_id") or "").strip()
     reasons: list[str] = []
     # A preference naming only an effort applies to whichever model runs, unless
     # the preference that chose the model names its own.
@@ -261,8 +308,16 @@ def choose_model(
         return _choice(explicit, entry, candidate, reasons)
     follows_caller = setting == MAIN_MODEL
     if isinstance(setting, dict):
-        ref = f"{setting['provider_id']}/{setting['model_id']}"
-        candidate = Candidate(ref, "script", origin="the session's settings", effort=effort)
+        setting_provider = str(setting.get("provider_id") or "").strip()
+        setting_model = str(setting.get("model_id") or "").strip()
+        ref = qualify_model_ref(setting_provider, setting_model, entries)
+        candidate = Candidate(
+            ref,
+            "script",
+            origin="the session's settings",
+            effort=effort,
+            require_account=bool(setting_provider),
+        )
         try:
             entry = check_candidate(
                 entries,
@@ -288,19 +343,26 @@ def choose_model(
             return _choice(ref, entry, candidate, reasons)
     inherited_source: ChoiceSource = "script" if follows_caller else "inherited"
     for preference in [] if follows_caller else prefers_chain:
-        ref = str(preference.get("model") or "") or _role_model(
+        explicit_model = str(preference.get("model") or "").strip()
+        ref = explicit_model or _role_model(
             preference, reasons, entries, caller_account, session_id, app
         )
         if not ref:
             continue
-        provider = str(preference.get("provider") or "")
-        if provider and "/" not in ref:
-            ref = f"{provider}/{ref}"
+        provider = str(preference.get("provider") or "").strip()
+        require_account = not explicit_model
+        if provider and explicit_model:
+            ref = qualify_model_ref(provider, explicit_model, entries)
+            require_account = True
         origin = str(preference.get("source") or "")
         if preference.get("role") and not preference.get("model"):
             origin = f"{origin}, fleet role {preference['role']}".lstrip(", ")
         candidate = Candidate(
-            ref, "prefers", origin=origin, effort=str(preference.get("effort") or effort)
+            ref,
+            "prefers",
+            origin=origin,
+            effort=str(preference.get("effort") or effort),
+            require_account=require_account,
         )
         try:
             entry = check_candidate(
@@ -314,12 +376,17 @@ def choose_model(
             reasons.append(f"preference {ref} from {candidate.origin} not used: {refusal}")
             continue
         return _choice(ref, entry, candidate, reasons)
-    provider_id, model_id = caller_account, str(inherited.get("model_id") or "")
+    provider_id, model_id = caller_account, str(inherited.get("model_id") or "").strip()
     if not provider_id or not model_id:
         return ModelChoice(
             asked="", ran={}, source=inherited_source, reasons=tuple(reasons), effort=effort
         )
-    candidate = Candidate(f"{provider_id}/{model_id}", inherited_source, effort=effort)
+    candidate = Candidate(
+        qualify_model_ref(provider_id, model_id, entries),
+        inherited_source,
+        effort=effort,
+        require_account=True,
+    )
     try:
         entry = check_candidate(
             entries,
@@ -367,7 +434,11 @@ def _role_model(
 
     choice = fleet_settings()["judges"].get(role) if role in ROLES else None
     if choice:
-        return f"{choice['provider_id']}/{choice['model_id']}"
+        return qualify_model_ref(
+            str(choice.get("provider_id") or ""),
+            str(choice.get("model_id") or ""),
+            entries,
+        )
     fast, why = fast_ref(entries, caller_account, session_id, app) if role in ROLES else ("", "")
     if fast:
         reasons.append(f"fleet role {role} is not set; {why} {fast} runs")
@@ -393,6 +464,7 @@ __all__ = [
     "ModelSelectionRefused",
     "check_candidate",
     "choose_model",
+    "qualify_model_ref",
     "resolve_reference",
     "unmet_requirements",
 ]

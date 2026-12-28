@@ -181,7 +181,7 @@ def register_artifact_lineage_routes(app: FastAPI) -> None:
             }
         from clio_agent.gact.session_descendants import descendant_session_ids  # noqa: PLC0415
 
-        child_ids = descendant_session_ids(app, sid)
+        child_ids = descendant_session_ids(app, sid, include_peer_continuations=False)
         for child in child_ids:
             transforms.extend(registry.transforms_for_session(child))
         _audit(

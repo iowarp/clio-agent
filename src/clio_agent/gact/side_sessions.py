@@ -296,7 +296,7 @@ async def open_side_session(
     """
 
     from clio_agent.gact.message_submission_errors import session_not_found  # noqa: PLC0415
-    from clio_agent.gact.off_loop import join_cleanup, run_off_loop  # noqa: PLC0415
+    from clio_agent.gact.off_loop import run_off_loop  # noqa: PLC0415
 
     async def current_parent() -> Session:
         current = await run_off_loop(app.state.sessions.get, parent.id)
@@ -308,7 +308,8 @@ async def open_side_session(
     async with side_session_guard(app, parent.id):
         await current_parent()
         for previous in await run_off_loop(side_sessions_of, app, parent.id):
-            await join_cleanup(_retire_aside(app, previous, retire, reason="superseded"))
+            # Leave settle preconditions cancellable; delete_conversation shields erase.
+            await _retire_aside(app, previous, retire, reason="superseded")
         return await _create_aside(
             app,
             await current_parent(),
@@ -328,41 +329,53 @@ async def _create_aside(
 ) -> "Session":
     """Keep creation, context copying and any rollback inside the parent's guard."""
     from clio_agent.gact.message_submission_errors import session_not_found  # noqa: PLC0415
-    from clio_agent.gact.off_loop import join_cleanup  # noqa: PLC0415
+    from clio_agent.gact.off_loop import join_cleanup, join_off_loop, run_off_loop  # noqa: PLC0415
 
     chosen = _selection(selection)
-    side = app.state.sessions.create(
-        workspace_id=parent.workspace_id,
-        title=f"More details: {chosen.get('text', parent.title)[:60]}",
-        parent_session_id=parent.id,
-        model=dict(parent.model or {}),
-        agent=dict(parent.agent or {}) or None,
-        metadata={
-            SIDE_SESSION_METADATA_KEY: {
-                "parent_session_id": parent.id,
-                "read_only": True,
-                "ephemeral": True,
-                "selection": chosen,
-            }
-        },
-        approval_profile=READ_ONLY_SIDE_PROFILE,
-    )
+    created: Session | None = None
+
+    async def create() -> Session:
+        # Keep the receipt even if join_cleanup raises the caller's cancellation.
+        nonlocal created
+        created = await run_off_loop(
+            app.state.sessions.create,
+            workspace_id=parent.workspace_id,
+            title=f"More details: {chosen.get('text', parent.title)[:60]}",
+            parent_session_id=parent.id,
+            model=dict(parent.model or {}),
+            agent=dict(parent.agent or {}) or None,
+            metadata={
+                SIDE_SESSION_METADATA_KEY: {
+                    "parent_session_id": parent.id,
+                    "read_only": True,
+                    "ephemeral": True,
+                    "selection": chosen,
+                }
+            },
+            approval_profile=READ_ONLY_SIDE_PROFILE,
+        )
+        return created
+
     try:
+        side = await join_cleanup(create())
         count = await copy_context(parent.id, side.id)
-        initialized = app.state.sessions.update(side.id, message_count=count)
+        initialized = await join_off_loop(app.state.sessions.update, side.id, message_count=count)
         if initialized is None:
             raise session_not_found(side.id)
     except (Exception, asyncio.CancelledError) as error:
+        if created is not None:
 
-        async def rollback(original: BaseException) -> None:
-            try:
-                await _retire_aside(app, side, retire, reason="initialization_failed")
-            except (Exception, asyncio.CancelledError) as cleanup_error:
-                reason = "side_session_cleanup_failed"
-                original.add_note(f"{reason} side={side.id} error={type(cleanup_error).__name__}")
-                logger.exception("%s parent=%s side=%s", reason, parent.id, side.id)
+            async def rollback(original: BaseException, target: Session) -> None:
+                try:
+                    await _retire_aside(app, target, retire, reason="initialization_failed")
+                except (Exception, asyncio.CancelledError) as cleanup_error:
+                    reason = "side_session_cleanup_failed"
+                    original.add_note(
+                        f"{reason} side={target.id} error={type(cleanup_error).__name__}"
+                    )
+                    logger.exception("%s parent=%s side=%s", reason, parent.id, target.id)
 
-        await join_cleanup(rollback(error))
+            await join_cleanup(rollback(error, created))
         raise
     trace.event(
         "SIDE-SESSION",

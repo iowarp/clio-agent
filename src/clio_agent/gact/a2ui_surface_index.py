@@ -34,11 +34,13 @@ from __future__ import annotations
 import json
 import logging
 import threading
+from collections.abc import Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Iterable, Iterator, Optional
 
+from clio_agent.gact.routes.session_a2ui_preservation import PRESERVATION_MARKER
 from clio_agent.platform_paths import atomic_write_text
 
 if TYPE_CHECKING:
@@ -65,6 +67,9 @@ class _Entry:
     turn_id: str
     created_at: str
     parts: tuple[Any, ...]
+    synthetic: str = ""
+    preserved_by: str = ""
+    metadata_recorded: bool = False
 
     @property
     def key(self) -> tuple[str, str]:
@@ -99,6 +104,15 @@ def _carries_a2ui(message: Any) -> bool:
 
 
 def _entry(message: Any) -> _Entry:
+    raw_meta = getattr(message, "metadata", None)
+    if isinstance(raw_meta, Mapping):
+        synthetic = str(raw_meta.get("synthetic") or "")
+        preserved_by = str(raw_meta.get("preserved_by") or "")
+        metadata_recorded = True
+    else:
+        synthetic = ""
+        preserved_by = ""
+        metadata_recorded = False
     return _Entry(
         message_id=str(getattr(message, "id", "") or ""),
         turn_id=str(getattr(message, "turn_id", "") or ""),
@@ -108,6 +122,9 @@ def _entry(message: Any) -> _Entry:
             for part in (getattr(message, "parts", None) or [])
             if getattr(part, "type", "") in A2UI_PART_TYPES
         ),
+        synthetic=synthetic,
+        preserved_by=preserved_by,
+        metadata_recorded=metadata_recorded,
     )
 
 
@@ -166,6 +183,16 @@ class A2UISurfaceIndex:
                     turn_id=str(row.get("turn_id") or ""),
                     created_at=str(row.get("created_at") or ""),
                     parts=tuple(Part.model_validate(part) for part in row["parts"]),
+                    synthetic=str(row["synthetic"])
+                    if isinstance(row.get("synthetic"), str)
+                    else "",
+                    preserved_by=str(row["preserved_by"])
+                    if isinstance(row.get("preserved_by"), str)
+                    else "",
+                    metadata_recorded=(
+                        isinstance(row.get("synthetic"), str)
+                        and isinstance(row.get("preserved_by"), str)
+                    ),
                 )
                 for row in payload["messages"]
             ]
@@ -200,18 +227,22 @@ class A2UISurfaceIndex:
         if session_id in self._forgotten:
             return False
         path, marker = self._paths(session_id)
+        serialized_rows: list[dict[str, Any]] = []
+        for entry in entries:
+            row: dict[str, Any] = {
+                "id": entry.message_id,
+                "turn_id": entry.turn_id,
+                "created_at": entry.created_at,
+                "parts": [part.model_dump(mode="json") for part in entry.parts],
+            }
+            if entry.metadata_recorded:
+                row["synthetic"] = entry.synthetic
+                row["preserved_by"] = entry.preserved_by
+            serialized_rows.append(row)
         payload = {
             "version": INDEX_VERSION,
             "session_id": session_id,
-            "messages": [
-                {
-                    "id": entry.message_id,
-                    "turn_id": entry.turn_id,
-                    "created_at": entry.created_at,
-                    "parts": [part.model_dump(mode="json") for part in entry.parts],
-                }
-                for entry in entries
-            ],
+            "messages": serialized_rows,
         }
         try:
             self._root.mkdir(parents=True, exist_ok=True)
@@ -351,39 +382,59 @@ class A2UISurfaceIndex:
 
     # ---- read side ------------------------------------------------------- #
 
-    def parts(self, session_id: str, read_ledger: Callable[[], Optional[list[Any]]]) -> list[Any]:
-        """Return the session's A2UI-family parts in ledger order.
+    def entries(
+        self, session_id: str, read_ledger: Callable[[], Optional[list[Any]]]
+    ) -> Optional[list[_Entry]]:
+        """Return the session's indexed A2UI-bearing message entries in ledger order.
 
         Reads the index. When there is none, ``read_ledger`` (a read that does not
         keep the ledger resident) rebuilds it, and the rebuilt index is stored
         unless a write overtook the read; that read is then repeated.
+
+        Returns ``None`` when the ledger is unavailable (``read_ledger()`` returns
+        ``None``), when the session was forgotten, when persistence fails and
+        invalidates the index, or when all ``_REBUILD_ATTEMPTS`` are overtaken by
+        concurrent writes, so callers never mistake an unavailable or stale
+        rebuild for an authoritative empty or current index.
         """
 
-        built: list[_Entry] = []
         for _attempt in range(_REBUILD_ATTEMPTS):
             state = self._state(session_id)
             with state.lock:
                 entries = self._load_locked(state, session_id)
                 if entries is not None:
-                    return _flatten(entries)
+                    return list(entries)
                 generation = state.generation
                 state.rebuilding += 1
             try:
-                built = _entries_from(read_ledger() or [])
+                rows = read_ledger()
             finally:
                 with state.lock:
                     state.rebuilding -= 1
+            if rows is None:
+                return None
+            built = _entries_from(rows)
             with state.lock:
                 current = state.loaded and state.entries is None
                 with self._guard:
                     owned = self._states.get(session_id) is state
                     forgotten = session_id in self._forgotten
                 if forgotten:
-                    return _flatten(built)
+                    return None
                 if owned and current and state.generation == generation and not state.inflight:
-                    self._persist_locked(state, session_id, built)
-                    return _flatten(built)
-        return _flatten(built)
+                    if self._persist_locked(state, session_id, built):
+                        return list(built)
+                    return None
+        return None
+
+    def parts(self, session_id: str, read_ledger: Callable[[], Optional[list[Any]]]) -> list[Any]:
+        """Return the session's A2UI-family parts in ledger order."""
+
+        entries = self.entries(session_id, read_ledger)
+        if entries is not None:
+            return _flatten(entries)
+        rows = read_ledger()
+        return _flatten(_entries_from(rows)) if rows is not None else []
 
 
 def surface_index(app: "FastAPI") -> Optional[A2UISurfaceIndex]:
@@ -413,13 +464,15 @@ class _StreamedA2UIMessage:
     turn_id: str
     created_at: str
     parts: list[Any]
+    metadata: Optional[dict[str, Any]] = None
 
 
-def scan_a2ui_messages_from_lane(arc: Any, session_id: str) -> list[_StreamedA2UIMessage]:
+def scan_a2ui_messages_from_lane(arc: Any, session_id: str) -> Optional[list[_StreamedA2UIMessage]]:
     """Scan ``MESSAGE_PART_SCOPE`` one chunk at a time, retaining only A2UI parts.
 
     Keeps peak memory O(1 chunk) instead of materializing multi-gigabyte legacy
-    transcripts in memory when rebuilding an absent A2UI index.
+    transcripts in memory when rebuilding an absent A2UI index. Returns ``None``
+    when the canonical segment store is unavailable.
     """
     from clio_agent.arc.lane_chunking import lane_scopes  # noqa: PLC0415
     from clio_agent.arc.lane_generations import current_base  # noqa: PLC0415
@@ -432,12 +485,24 @@ def scan_a2ui_messages_from_lane(arc: Any, session_id: str) -> list[_StreamedA2U
 
     store = getattr(arc, "_segments", None)
     if store is None:
-        return []
+        return None
 
     ordered_keys: list[str] = []
     meta_by_msg: dict[str, tuple[str, str]] = {}
     parts_by_msg: dict[str, list[tuple[int, dict[str, Any]]]] = {}
+    metadata_by_msg: dict[str, dict[str, Any]] = {}
     retract_atoms: list[dict[str, Any]] = []
+
+    def _record_message_metadata(msg_id: str, envelope: Any) -> None:
+        if not isinstance(envelope, Mapping):
+            return
+        raw_meta = envelope.get("metadata")
+        if not isinstance(raw_meta, Mapping):
+            return
+        prev = metadata_by_msg.get(msg_id)
+        if prev is not None and prev.get("synthetic") == PRESERVATION_MARKER:
+            return
+        metadata_by_msg[msg_id] = dict(raw_meta)
 
     with store._lock_for(session_id, MESSAGE_PART_SCOPE):
         base = current_base(store, session_id, MESSAGE_PART_SCOPE)
@@ -449,13 +514,18 @@ def scan_a2ui_messages_from_lane(arc: Any, session_id: str) -> list[_StreamedA2U
                     continue
                 atom = seg.content
                 kind = atom.get("kind")
-                if kind == "retract":
+                role = str(atom.get("atom_role") or "")
+                if kind == "retract" or role == "retract":
                     retract_atoms.append(atom)
+                    continue
+                msg_id = str(atom.get("message_id") or "")
+                if role == "envelope":
+                    if msg_id in parts_by_msg:
+                        _record_message_metadata(msg_id, atom.get("message"))
                     continue
                 part = atom.get("part")
                 if not isinstance(part, dict) or part.get("type") not in A2UI_PART_TYPES:
                     continue
-                msg_id = str(atom.get("message_id") or "")
                 if msg_id not in parts_by_msg:
                     ordered_keys.append(msg_id)
                     parts_by_msg[msg_id] = []
@@ -463,6 +533,7 @@ def scan_a2ui_messages_from_lane(arc: Any, session_id: str) -> list[_StreamedA2U
                         str(atom.get("turn_id") or ""),
                         str(atom.get("created_at") or ""),
                     )
+                _record_message_metadata(msg_id, atom.get("message"))
                 parts_by_msg[msg_id].append((seg.logical_time, part))
 
     retracted = retracted_part_ids(retract_atoms) if retract_atoms else set()
@@ -483,6 +554,7 @@ def scan_a2ui_messages_from_lane(arc: Any, session_id: str) -> list[_StreamedA2U
                     turn_id=turn_id,
                     created_at=created_at,
                     parts=live_parts,
+                    metadata=metadata_by_msg.get(msg_id),
                 )
             )
     return out

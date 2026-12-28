@@ -194,7 +194,7 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
 
     @app.delete("/v1/sessions/{sid}")
     async def delete_session(sid: str) -> Response:
-        sess = app.state.sessions.get(sid)
+        sess = await run_off_loop(app.state.sessions.get, sid)
         if sess is None:
             raise session_not_found(sid)
         if (
@@ -214,12 +214,12 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
             and session_kind(sess) == "lookup"
         ):
             async with side_session_guard(app, sess.parent_session_id):
-                return await join_cleanup(delete_aside(sid, expected=sess))
+                return await delete_aside(sid, expected=sess)
         return await delete_record(sid, sess)
 
     async def delete_aside(sid: str, *, expected: StoredSession | None = None) -> Response:
         """Already under the parent guard. Never redirect a stale close to its successor."""
-        sess = app.state.sessions.get(sid)
+        sess = await run_off_loop(app.state.sessions.get, sid)
         if (
             sess is None
             or sess.id != sid
@@ -406,18 +406,22 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
             include_target=include_target,
             memory_scope=memory_scope,
         )
-        current_sess = app.state.sessions.get(sid)
-        metadata_patch = append_rollback_metadata_patch(
-            getattr(current_sess, "metadata", None),
-            rollback_record,
-        )
         count = conversation_count(replacement_messages)
-        updated = app.state.sessions.update(
-            sid,
-            message_count=count,
-            status="idle",
-            metadata_patch=metadata_patch,
-        )
+
+        def persist_rollback_session() -> StoredSession | None:
+            current_sess = app.state.sessions.get(sid)
+            metadata_patch = append_rollback_metadata_patch(
+                getattr(current_sess, "metadata", None),
+                rollback_record,
+            )
+            return app.state.sessions.update(
+                sid,
+                message_count=count,
+                status="idle",
+                metadata_patch=metadata_patch,
+            )
+
+        updated = await run_off_loop(persist_rollback_session)
         if updated is None:
             raise session_not_found(sid)
         await run_off_loop(record_rollback_event, app, sid, rollback_record)
@@ -743,7 +747,7 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
         """The open work a Stop with ``children: stop`` would reach."""
         from clio_agent.gact.routes.session_cancellation import stop_scope  # noqa: PLC0415
 
-        if app.state.sessions.get(sid) is None:
+        if await run_off_loop(app.state.sessions.get, sid) is None:
             raise HTTPException(status_code=404, detail="Session unavailable")
         rows = await app.state.task_history.io.run(stop_scope, app, sid)
         return {"session_id": sid, "open_children": rows}

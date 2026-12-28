@@ -196,7 +196,7 @@ def promote(
             )
         # Read once, before the turn starts: afterwards the runner is always busy.
         busy = app.state.turn_runner.busy(sid)
-        metadata = accepted_message_metadata(request, session, model, parts, busy=busy)
+        metadata = accepted_message_metadata(request, session, model, parts, busy=busy, app=app)
         message = _start_background_user_turn(
             app,
             sid,

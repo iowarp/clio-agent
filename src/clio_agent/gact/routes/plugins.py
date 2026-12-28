@@ -110,13 +110,23 @@ async def _call(fn: Any, *args: Any, **kwargs: Any) -> Any:
         raise _translate(exc) from exc
 
 
-def plugin_row(record: PluginRecord, *, trusted: bool, pending: bool = False) -> dict[str, Any]:
-    """A plugin or pack as the + menu lists it."""
-    from clio_agent.gact.external_agents.availability import (  # noqa: PLC0415
-        plugin_unavailable_dict,
-    )
+_UNSET: Any = object()
 
-    unavailable = plugin_unavailable_dict(record, trusted=trusted)
+
+def plugin_row(
+    record: PluginRecord,
+    *,
+    trusted: bool,
+    pending: bool = False,
+    unavailable: Any = _UNSET,
+) -> dict[str, Any]:
+    """A plugin or pack as the + menu lists it."""
+    if unavailable is _UNSET:
+        from clio_agent.gact.external_agents.availability import (  # noqa: PLC0415
+            plugin_unavailable_dict,
+        )
+
+        unavailable = plugin_unavailable_dict(record, trusted=trusted)
     return {
         "id": record.id,
         "title": str(record.host.get("title") or ""),
@@ -206,28 +216,97 @@ def register_plugin_routes(app: FastAPI, deps: "GactDeps") -> None:
     # ----------------------------------------------------------- plugins
     @app.get("/v1/plugins")
     async def list_plugins() -> dict[str, Any]:
+        from clio_agent.gact.external_agents.availability import (  # noqa: PLC0415
+            check_acp_availability_async,
+            evaluate_static_availability,
+        )
+        from clio_agent.gact.external_agents.types import (  # noqa: PLC0415
+            ExternalAgentDeclaration,
+        )
+
         service = plugin_service(app)
 
-        def rows() -> dict[str, Any]:
+        def snapshot() -> tuple[
+            list[tuple[PluginRecord, bool]],
+            list[PluginRecord],
+            dict[int, dict[str, Any] | None],
+            list[tuple[PluginRecord, ExternalAgentDeclaration]],
+            dict[str, Any] | None,
+        ]:
             service.ready()
             store = service.store
-            pending = store.pending()
-            plugins = connector_plugins.catalog_rows(
-                app, store.records(), plugin_row, store.trusted
-            )
-            plugins.extend(plugin_row(r, trusted=False, pending=True) for r in pending)
-            return {"plugins": plugins, "default_marketplace_error": service.ready_error}
+            records = list(store.records())
+            trusted_records = [(record, store.trusted(record)) for record in records]
+            pending = list(store.pending())
+            unavailable_by_id: dict[int, dict[str, Any] | None] = {}
+            acp_probed: list[tuple[PluginRecord, ExternalAgentDeclaration]] = []
+            for record, is_trusted in trusted_records:
+                decided, decl = evaluate_static_availability(record, trusted=is_trusted)
+                if decided is not None:
+                    unavailable_by_id[id(record)] = decided.to_unavailable_dict()
+                elif decl is not None:
+                    acp_probed.append((record, decl))
+            for record in pending:
+                decided, decl = evaluate_static_availability(record, trusted=False)
+                if decided is not None:
+                    unavailable_by_id[id(record)] = decided.to_unavailable_dict()
+                elif decl is not None:
+                    acp_probed.append((record, decl))
+            return trusted_records, pending, unavailable_by_id, acp_probed, service.ready_error
 
-        return await _call(rows)
+        trusted_records, pending, unavailable_by_id, acp_probed, ready_error = await _call(snapshot)
+        for record, decl in acp_probed:
+            unavailable_by_id[id(record)] = (
+                await check_acp_availability_async(record, decl)
+            ).to_unavailable_dict()
+
+        def build_rows() -> dict[str, Any]:
+            trusted_map = {id(record): is_trusted for record, is_trusted in trusted_records}
+
+            def row_fn(
+                record: PluginRecord, *, trusted: bool, pending: bool = False
+            ) -> dict[str, Any]:
+                return plugin_row(
+                    record,
+                    trusted=trusted,
+                    pending=pending,
+                    unavailable=unavailable_by_id.get(id(record), _UNSET),
+                )
+
+            plugins = connector_plugins.catalog_rows(
+                app,
+                [record for record, _ in trusted_records],
+                row_fn,
+                lambda record: trusted_map.get(id(record), False),
+            )
+            plugins.extend(row_fn(r, trusted=False, pending=True) for r in pending)
+            return {"plugins": plugins, "default_marketplace_error": ready_error}
+
+        return await _call(build_rows)
 
     @app.get("/v1/plugins/inspect")
     async def inspect_installed_plugin(
         ref: str, pending: bool = False, skill: str = ""
     ) -> dict[str, Any]:
         """Inspect one exact catalog reference; inspection never changes trust."""
+        from clio_agent.gact.external_agents.availability import (  # noqa: PLC0415
+            check_acp_availability_async,
+            evaluate_static_availability,
+        )
+        from clio_agent.gact.external_agents.types import (  # noqa: PLC0415
+            ExternalAgentAvailability,
+            ExternalAgentDeclaration,
+        )
+
         service = plugin_service(app)
 
-        def inspect() -> dict[str, Any]:
+        def inspect() -> tuple[
+            PluginRecord,
+            bool,
+            dict[str, Any],
+            ExternalAgentAvailability | None,
+            ExternalAgentDeclaration | None,
+        ]:
             service.ready()
             records = service.store.pending() if pending else service.store.records()
             if not pending:
@@ -244,17 +323,26 @@ def register_plugin_routes(app: FastAPI, deps: "GactDeps") -> None:
                 if not folder.is_relative_to(Path(record.root).resolve()):
                     raise ValueError("The skill folder is outside its installed source")
                 inspected = replace(record, root=str(folder))
-            return {
-                "plugin": plugin_row(
-                    record, trusted=service.store.trusted(record), pending=pending
-                ),
-                "skill": skill,
-                **inspect_plugin_files(
-                    inspected, inherited_root=Path(record.root) if skill else None
-                ),
-            }
+            is_trusted = service.store.trusted(record)
+            files = inspect_plugin_files(
+                inspected, inherited_root=Path(record.root) if skill else None
+            )
+            decided, decl = evaluate_static_availability(record, trusted=is_trusted)
+            return record, is_trusted, files, decided, decl
 
-        return await _call(inspect)
+        record, is_trusted, files, decided, decl = await _call(inspect)
+        if decided is not None:
+            unavailable = decided.to_unavailable_dict()
+        else:
+            assert decl is not None
+            unavailable = (await check_acp_availability_async(record, decl)).to_unavailable_dict()
+        return {
+            "plugin": plugin_row(
+                record, trusted=is_trusted, pending=pending, unavailable=unavailable
+            ),
+            "skill": skill,
+            **files,
+        }
 
     @app.get("/v1/plugins/marketplaces")
     async def list_marketplaces() -> dict[str, Any]:
