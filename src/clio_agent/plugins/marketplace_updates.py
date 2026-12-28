@@ -1,4 +1,4 @@
-"""Detached marketplace updates: floor checks, branch tracking, compatibility, and lookback."""
+"""Detached marketplace updates: floor checks, branch tracking, and tip compatibility."""
 
 from __future__ import annotations
 
@@ -41,8 +41,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-#: Maximum number of first-parent commits to inspect when the branch tip requires a newer CLIO.
-MAX_COMPAT_LOOKBACK = 20
+#: Deprecated constant retained for caller compatibility; only the branch tip is checked.
+MAX_COMPAT_LOOKBACK = 1
 
 _VERSION_RE = re.compile(
     r"^\s*v?(\d+(?:\.\d+){0,3})(?:[-.]?(a|alpha|b|beta|rc|dev)\.?(\d*))?(?:\+.*)?\s*$",
@@ -54,7 +54,7 @@ _HEX_SHA = re.compile(r"^[0-9a-f]{40}(?:[0-9a-f]{24})?$")
 
 @dataclass(frozen=True)
 class UpdateCandidate:
-    """Result of checking a branch's remote tip and compatibility lookback."""
+    """Result of checking a branch's remote tip compatibility."""
 
     status: str  # "update_available" | "incompatible" | "below_floor" | "up_to_date" | "error"
     candidate_commit: str = ""
@@ -596,8 +596,8 @@ def _locked_check_repo(cache: Path, url: str, ref: str) -> Iterator[Path]:
         raise SourceError(f"{url}: check repository busy (lock timeout)") from exc
 
 
-def _ensure_check_repo(repo: Path, url: str, ref: str, *, depth: int) -> Path:
-    """Maintain a lightweight shallow git repo at ``repo`` for manifest/lookback reads.
+def _ensure_check_repo(repo: Path, url: str, ref: str) -> Path:
+    """Maintain a lightweight depth-1 git repo at ``repo`` for remote tip manifest reads.
 
     Must be called under :func:`_locked_check_repo`. Never destructively resets an
     existing directory on transient fetch or lock errors: callers fail closed instead.
@@ -621,7 +621,7 @@ def _ensure_check_repo(repo: Path, url: str, ref: str, *, depth: int) -> Path:
             if current_url != url:
                 _git(["remote", "set-url", "--", "origin", url], cwd=repo, timeout=15)
     git_with_optional_github_auth(
-        [*_PROTOCOLS, "fetch", "-q", "--depth", str(depth), "--", "origin", ref or "HEAD"],
+        [*_PROTOCOLS, "fetch", "-q", "--depth", "1", "--", "origin", ref or "HEAD"],
         url,
         cwd=repo,
         timeout=60,
@@ -704,7 +704,7 @@ def resolve_compatible_commit(
     if tip_min is None:
         try:
             with _locked_check_repo(cache, url, ref) as repo:
-                _ensure_check_repo(repo, url, ref, depth=1)
+                _ensure_check_repo(repo, url, ref)
                 tip_min = _git_show_min_clio_version(repo, "FETCH_HEAD")
         except (SourceError, GitMissingError) as exc:
             logger.warning(
@@ -1311,10 +1311,6 @@ def update_marketplace_checked(
     summary["pinned"] = False
     summary["commit"] = candidate.candidate_commit
     summary["remote_commit"] = remote_commit
-    if candidate.required_clio_version:
-        summary["held_reason"] = candidate.reason
-        summary["required_clio_version"] = candidate.required_clio_version
-        summary["clio_version"] = running
     return summary
 
 
