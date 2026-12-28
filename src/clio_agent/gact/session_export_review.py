@@ -399,16 +399,67 @@ def _retained_science_log(
         owner = row["branch"]
         if owner not in writers or row.get("status_branch", owner) not in writers:
             return None
-        if any(link["relation"] == "builds_on" for link in row["links"]):
+        if any(
+            isinstance(link, Mapping) and link.get("relation") == "builds_on"
+            for link in (row.get("links") or ())
+        ):
             return None
         # A bare from_calls reference may have resolved in a delegate, not
         # the author. The recorded lineage names the actual holder.
-        fields = row["fields"]
-        lineage = fields.get("lineage", [])
-        if fields.get("from_calls") and not lineage:
+        fields = row.get("fields")
+        if not isinstance(fields, Mapping):
             return None
-        calls = [(item["session"], item["call_id"]) for item in lineage]
-        calls.extend(parse_reference(run["call"], owner) for run in row.get("runs", ()))
+        raw_from_calls = fields.get("from_calls")
+        raw_lineage = fields.get("lineage", ())
+        if raw_lineage is None:
+            raw_lineage = ()
+        if not isinstance(raw_lineage, Sequence) or isinstance(raw_lineage, (str, bytes)):
+            return None
+        calls: list[tuple[str, str]] = []
+        lineage_call_ids: set[str] = set()
+        lineage_pairs: set[tuple[str, str]] = set()
+        for item in raw_lineage:
+            if not isinstance(item, Mapping):
+                return None
+            caller = item.get("session")
+            call_id = item.get("call_id")
+            if (
+                not isinstance(caller, str)
+                or not caller
+                or not isinstance(call_id, str)
+                or not call_id
+            ):
+                return None
+            pair = (caller, call_id)
+            calls.append(pair)
+            lineage_call_ids.add(call_id)
+            lineage_pairs.add(pair)
+        if raw_from_calls:
+            if not isinstance(raw_from_calls, Sequence) or isinstance(raw_from_calls, (str, bytes)):
+                return None
+            for ref in raw_from_calls:
+                if not isinstance(ref, str) or not ref.strip():
+                    return None
+                named, ref_call_id = parse_reference(ref, "")
+                if not ref_call_id or ref_call_id not in lineage_call_ids:
+                    return None
+                if named and (named, ref_call_id) not in lineage_pairs:
+                    return None
+        raw_runs = row.get("runs", ())
+        if raw_runs is None:
+            raw_runs = ()
+        if not isinstance(raw_runs, Sequence) or isinstance(raw_runs, (str, bytes)):
+            return None
+        for run in raw_runs:
+            if not isinstance(run, Mapping):
+                return None
+            run_call = run.get("call")
+            if not isinstance(run_call, str) or not run_call.strip():
+                return None
+            caller, call_id = parse_reference(run_call, owner)
+            if not caller or not call_id:
+                return None
+            calls.append((caller, call_id))
         for caller, call_id in calls:
             scope = scopes.get(caller)
             if (
@@ -759,25 +810,34 @@ def reconcile_review_snapshot(
             remaining.extend({"path": path, "message": json.dumps(issue)} for issue in issues)
         remaining.extend(coverage_failures)
         updated["failures"] = remaining
-    if candidates - kept:
-        for row in [transcript, *transcript.get("children", [])]:
-            sid = row["session"]["id"]
-            for message in row["messages"]:
-                # Match the export-review wire, not arbitrary tool or producer
-                # metadata that happens to mention the same immutable ID.
-                for part in message["parts"]:
-                    if part["type"] == "image" and part.get("url"):
-                        kept.add((sid, part["url"]))
-                    elif part["type"] == "text":
-                        links = re.findall(r"""artifact://[^\s)<>"']+""", part.get("text") or "")
-                        kept.update((sid, uri) for uri in links)
-        if stale := candidates - kept:
-            return updated, _prune_visual_references(updated, stale, kept)
-    return updated, SharedVisualReads()
+    for row in [transcript, *transcript.get("children", [])]:
+        sid = row["session"]["id"]
+        for message in row["messages"]:
+            # Match the export-review wire, not arbitrary tool or producer
+            # metadata that happens to mention the same immutable ID.
+            for part in message["parts"]:
+                if part["type"] == "image" and part.get("url"):
+                    kept.add((sid, part["url"]))
+                elif part["type"] == "text":
+                    links = re.findall(r"""artifact://[^\s)<>"']+""", part.get("text") or "")
+                    kept.update((sid, uri) for uri in links)
+    stale = candidates - kept
+    return updated, _prune_visual_references(
+        updated,
+        stale,
+        kept,
+        scopes=scopes,
+        excluded_sessions=excluded_sessions,
+    )
 
 
 def _prune_visual_references(
-    snapshot: dict[str, Any], removed: set[tuple[str, str]], kept: set[tuple[str, str]]
+    snapshot: dict[str, Any],
+    removed: set[tuple[str, str]],
+    kept: set[tuple[str, str]],
+    *,
+    scopes: Mapping[str, ActiveBranchScope] | None = None,
+    excluded_sessions: frozenset[str] = frozenset(),
 ) -> SharedVisualReads:
     """Prune recorded edges only. Never read a path or resolve today's alias."""
     from clio_agent.gact.artifacts.references import ARTIFACT_ID_PATTERN
@@ -802,12 +862,17 @@ def _prune_visual_references(
         match = re.fullmatch(r"(?:GET )?/v1/sessions/([^/]+)/references/resolve\?(.+)", key)
         if not match:
             continue
+        ref_sid = unquote(match[1])
         uri = parse_qs(match[2]).get("uri", [""])[0]
-        ref = (unquote(match[1]), uri)
-        stale = ref in removed
+        ref = (ref_sid, uri)
+        stale = ref in removed or ref_sid in excluded_sessions
         if stale:
             stale_keys.add(key)
         else:
+            if scopes is not None:
+                ref_scope = scopes.get(ref_sid)
+                if ref_scope is None or (ref_scope.export_surfaces is not None and ref not in kept):
+                    continue
             kept.add(ref)
         payload = entry.get("json")
         if not isinstance(payload, Mapping):
@@ -835,13 +900,13 @@ def _prune_visual_references(
             ):
                 paths.add(str(details["fetch_via"]))
     shared = SharedVisualReads(
-        artifact_ids=frozenset(
-            aid for aid in stale_tables & live_tables if aid.startswith("artifact_")
-        ),
-        paths=frozenset(stale_paths & live_paths),
+        artifact_ids=frozenset(aid for aid in live_tables if aid.startswith("artifact_")),
+        paths=frozenset(live_paths),
     )
     stale_tables -= live_tables
     stale_paths -= live_paths
+    if not (stale_keys or stale_tables or stale_paths or removed):
+        return shared
     for key in responses:
         path = key.removeprefix("GET ")
         if path in stale_paths:

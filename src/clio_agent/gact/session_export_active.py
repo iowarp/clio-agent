@@ -2712,13 +2712,12 @@ def is_descendant_active_for_parent(
 
     task_handles, parent_turn_ids, invocation_ids = _authoritative_child_links(app, item)
     active_invocations = parent_scope.retained_turn_ids | parent_scope.retained_call_ids
-    discarded_invocations = parent_scope.discarded_turn_ids | parent_scope.discarded_call_ids
+    discarded_turns = parent_scope.discarded_turn_ids | parent_scope.unobserved_discarded_turn_ids
+    discarded_invocations = discarded_turns | parent_scope.discarded_call_ids
 
     if (parent_turn_ids & parent_scope.retained_turn_ids) or (invocation_ids & active_invocations):
         return True
-    if (parent_turn_ids & parent_scope.discarded_turn_ids) or (
-        invocation_ids & discarded_invocations
-    ):
+    if (parent_turn_ids & discarded_turns) or (invocation_ids & discarded_invocations):
         return False
 
     exact_ids = frozenset(v for v in (item.session_id, *task_handles) if v)
@@ -4895,7 +4894,10 @@ def filter_snapshot_for_active_branch(
     )
     all_discarded_invocations = frozenset().union(
         *(
-            sc.discarded_message_ids | sc.discarded_turn_ids | sc.discarded_call_ids
+            sc.discarded_message_ids
+            | sc.discarded_turn_ids
+            | sc.unobserved_discarded_turn_ids
+            | sc.discarded_call_ids
             for sc in rewound_scopes.values()
         )
     )
