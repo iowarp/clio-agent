@@ -464,7 +464,9 @@ class ClioCoreStore(ClioCoreWrites):
         namespace: str = "",
         kinds: Sequence[str] = ARC_KINDS,
     ) -> None:
-        config_path = self._ensure_runtime(config_path, log_level, init_settle_s)  # effective
+        config_path, newly_attached = self._ensure_runtime(
+            config_path, log_level, init_settle_s
+        )  # effective
         import clio_cte_core_ext as cte  # noqa: PLC0415
 
         self._cte = cte
@@ -501,7 +503,11 @@ class ClioCoreStore(ClioCoreWrites):
         # could release the shared client; subsequent loss belongs to the gate.
         with type(self)._init_lock:
             if runtime_stop._runtime_shutdown_requested:
-                release_runtime_client(config_path, log_level)
+                type(self)._instances.discard(self)
+                if newly_attached:
+                    release_runtime_client(config_path, log_level)
+                    type(self)._initialized = False
+                    type(self)._attach_verified = False
                 raise RuntimeShutdownInProgress("clio-core runtime is shutting down")
             if not type(self)._attach_verified:
                 # The first RPC opens the daemon's shared memory, named by this home's USER.
@@ -514,7 +520,12 @@ class ClioCoreStore(ClioCoreWrites):
                     )
                 type(self)._attach_verified = True
         if runtime_stop._runtime_shutdown_requested:
-            release_runtime_client(config_path, log_level)
+            type(self)._instances.discard(self)
+            if newly_attached:
+                with type(self)._init_lock:
+                    release_runtime_client(config_path, log_level)
+                    type(self)._initialized = False
+                    type(self)._attach_verified = False
             raise RuntimeShutdownInProgress("clio-core runtime is shutting down")
         self._tag_ids.prewarm(self._kinds)
         logger.info(
@@ -540,7 +551,7 @@ class ClioCoreStore(ClioCoreWrites):
             store._client = None
 
     @classmethod
-    def _ensure_runtime(cls, config_path: str, log_level: str, settle_s: float) -> str:
+    def _ensure_runtime(cls, config_path: str, log_level: str, settle_s: float) -> tuple[str, bool]:
         """Attach this process to the shared clio-core runtime (connect-or-spawn).
 
         Connect-or-spawn: if no clio-core daemon is listening on the configured RPC port,
@@ -548,13 +559,16 @@ class ClioCoreStore(ClioCoreWrites):
         attach as a pure client (``chimaera_init(kClient, default_with_runtime=False)``).
         Runs exactly once per process (``_initialized`` guard). Spawning a standalone
         daemon — rather than ``default_with_runtime=True`` — is what lets multiple
-        clio-agent processes share ONE clio-core instance. Returns the EFFECTIVE config
-        (the running daemon's when this process attached to one: first config wins).
+        clio-agent processes share ONE clio-core instance. Returns ``(effective_config,
+        newly_attached)`` where ``newly_attached`` is True only on the call that first
+        initialized this process's client.
         """
         global _active_config_path, _active_log_level, _client_pool
         with cls._init_lock:
             if cls._initialized:
-                return _active_config_path
+                if runtime_stop._runtime_shutdown_requested:
+                    raise RuntimeShutdownInProgress("clio-core runtime is shutting down")
+                return _active_config_path, False
             os.environ.setdefault("CTP_LOG_LEVEL", log_level)
             # Import order is load-bearing: iowarp_core does the RTLD_GLOBAL .so
             # preload + seeds ~/.clio/clio.yaml; it MUST precede clio_cte_core_ext.
@@ -599,7 +613,7 @@ class ClioCoreStore(ClioCoreWrites):
             _active_log_level = log_level
             atexit.register(release_runtime_client, config_path, log_level)
             logger.info("clio-core client attached to shared clio-core runtime")
-            return config_path
+            return config_path, True
 
     # ---- liveness gate (#892) ----
 
