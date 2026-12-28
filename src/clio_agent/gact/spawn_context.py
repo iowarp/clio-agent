@@ -259,9 +259,14 @@ def prepare_child_session(
     )
     if source is not None and not model:
         # A fork runs on the model its source runs on.
-        model = "/".join(
-            str(source.model.get(key) or "") for key in ("provider_id", "model_id")
-        ).strip("/")
+        from clio_agent.gact.fleet.child_model import fleet_entries  # noqa: PLC0415
+        from clio_agent.gact.fleet.selection import qualify_model_ref  # noqa: PLC0415
+
+        model = qualify_model_ref(
+            str(source.model.get("provider_id") or ""),
+            str(source.model.get("model_id") or ""),
+            fleet_entries(app, needed=False),
+        )
     from clio_agent.gact.fleet.spotter_model import is_person_choice  # noqa: PLC0415
 
     # A SPOTTER watcher's model the person picked is theirs, not the caller's.

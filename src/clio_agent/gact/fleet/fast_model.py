@@ -79,7 +79,12 @@ def fast_ref(
     """``(account/model, why)`` of the fast model for a caller, or ``("", "")``."""
     explicit = configured_fast(session_id, app)
     if explicit:
-        return f"{explicit['provider_id']}/{explicit['model_id']}", "the fast model"
+        from clio_agent.gact.fleet.selection import qualify_model_ref  # noqa: PLC0415
+
+        return (
+            qualify_model_ref(explicit["provider_id"], explicit["model_id"], entries),
+            "the fast model",
+        )
     ref = account_fast_ref(entries, caller_account)
     return (ref, "the account's fast model") if ref else ("", "")
 
