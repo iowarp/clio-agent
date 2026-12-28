@@ -1797,6 +1797,20 @@ def resolve_active_branch(
             active_qids.update(_event_question_ids(ev) - discarded_qids)
         kept_events.append(ev)
 
+    if cleared and kept_events:
+        from clio_agent.gact.session_export_clear_lm import (  # noqa: PLC0415
+            project_post_clear_lm_events,
+        )
+
+        kept_events, clear_lm_issues = project_post_clear_lm_events(
+            raw_events=raw_events,
+            kept_events=kept_events,
+            cleared_indices=cleared_indices,
+            retained_messages=messages,
+            discarded_call_ids=discarded_cids,
+        )
+        issues.extend(clear_lm_issues)
+
     return ActiveBranchScope(
         session_id=sid,
         has_discarded_history=bool(
@@ -2457,6 +2471,42 @@ def _snapshot_url_session_id(key: str) -> str:
     if idx < 0:
         return ""
     return path[idx + len(marker) :].partition("/")[0]
+
+
+def _snapshot_session_subpath(key: str) -> str:
+    """Return the path segment(s) after ``/v1/sessions/{sid}`` (e.g. ``/trace``)."""
+    parts = key.split(" ", 2)
+    path = parts[1] if len(parts) > 1 and parts[0].isalpha() else parts[0]
+    path = path.partition("?")[0]
+    marker = "/v1/sessions/"
+    idx = path.find(marker)
+    if idx < 0:
+        return ""
+    rest = path[idx + len(marker) :]
+    _, sep, sub = rest.partition("/")
+    return f"/{sub}" if sep else ""
+
+
+def _is_audit_trace_snapshot_key(key: str) -> bool:
+    """Return True for cached raw audit/trace/attention/export endpoints under a session."""
+    sub = _snapshot_session_subpath(key)
+    if not sub:
+        return False
+    if sub == "/provenance/execution" or sub.startswith("/provenance/execution/"):
+        parts = key.split(" ", 2)
+        target = parts[1] if len(parts) > 1 and parts[0].isalpha() else parts[0]
+        _, _, query = target.partition("?")
+        return "scope=active" not in query.split("&")
+    return (
+        sub == "/trace"
+        or sub.startswith("/trace/")
+        or sub == "/attention"
+        or sub.startswith("/attention/")
+        or sub.endswith("/attention")
+        or sub.endswith("/attention/content")
+        or sub == "/export"
+        or sub.startswith("/export/")
+    )
 
 
 def _snapshot_task_is_discarded(
@@ -4175,6 +4225,9 @@ def filter_snapshot_for_active_branch(
             continue
         url_sid = _snapshot_url_session_id(key)
         if url_sid in excluded_session_ids:
+            changed = True
+            continue
+        if url_sid in rewound_scopes and _is_audit_trace_snapshot_key(key):
             changed = True
             continue
         alias = entry.get("same_as")
