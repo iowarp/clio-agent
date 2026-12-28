@@ -477,7 +477,7 @@ _DSPY_PRELOAD_LOCK = threading.Lock()
 _DSPY_PRELOADED = False
 
 
-def ensure_dspy_preloaded() -> Any:
+def ensure_dspy_preloaded(*, should_stop: Callable[[], bool] | None = None) -> Any:
     """Import ``dspy`` and ``dspy.lm15`` once under a single-flight lock.
 
     ``dspy/__init__.py`` eagerly executes ``from dspy import lm15 as lm15``
@@ -489,15 +489,26 @@ def ensure_dspy_preloaded() -> Any:
     raising ``_DeadlockError: deadlock detected by _ModuleLock('dspy.lm15')``.
     Serializing the first import under a normal lock completes the package
     graph top-down once before any concurrent worker touches it.
+
+    When ``should_stop`` is supplied (boot construction) and returns ``True``,
+    aborts before the next import boundary and returns ``None`` so early
+    shutdown does not pull ``dspy`` into memory or stall executor teardown.
     """
     global _DSPY_PRELOADED  # noqa: PLW0603
+    if should_stop is not None and should_stop():
+        return None
     if _DSPY_PRELOADED:
         import dspy  # noqa: PLC0415
 
         return dspy
     with _DSPY_PRELOAD_LOCK:
+        if should_stop is not None and should_stop():
+            return None
         if not _DSPY_PRELOADED:
             import dspy  # noqa: PLC0415
+
+            if should_stop is not None and should_stop():
+                return None
             import dspy.lm15  # noqa: F401, PLC0415
 
             _DSPY_PRELOADED = True
@@ -507,7 +518,7 @@ def ensure_dspy_preloaded() -> Any:
     return dspy
 
 
-def ensure_agent_sdk_preloaded() -> Any:
+def ensure_agent_sdk_preloaded(*, should_stop: Callable[[], bool] | None = None) -> Any:
     """Serialize the heavy SDK imports required to construct ``ClioAgent``.
 
     Always loads ``mcp``/``fastmcp`` before ``dspy`` so every agent-build entry
@@ -515,8 +526,9 @@ def ensure_agent_sdk_preloaded() -> Any:
     tool host, and ``PUT /v1/providers/lm``) uses one defined order and never
     races package ``_ModuleLock`` graphs.
     """
-    ensure_mcp_sdk_preloaded()
-    return ensure_dspy_preloaded()
+    if not ensure_mcp_sdk_preloaded(should_stop=should_stop):
+        return None
+    return ensure_dspy_preloaded(should_stop=should_stop)
 
 
 async def await_task_runtime_ready(app: FastAPI) -> bool:

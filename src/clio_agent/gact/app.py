@@ -765,12 +765,18 @@ async def _construct_agent_async(app: "FastAPI") -> None:
 
     loop = asyncio.get_running_loop()
 
+    from clio_agent.arc import runtime_stop as arc_runtime_stop  # noqa: PLC0415
+
     # Construction starts before the executor build: ARC initialization imports
     # production dependencies too. Keep the entire startup boundary typed. A missing
     # dependency must not leave a server that advertises provider readiness while
     # every turn returns the vague ``not_configured`` state.
     def _preload_agent_modules() -> tuple[Any, Any, Any]:
-        dspy = server_boot.ensure_agent_sdk_preloaded()
+        dspy = server_boot.ensure_agent_sdk_preloaded(
+            should_stop=arc_runtime_stop.is_runtime_shutdown_requested
+        )
+        if dspy is None or arc_runtime_stop.is_runtime_shutdown_requested():
+            return None, None, None
 
         from clio_agent.agent import ClioAgent  # noqa: PLC0415
         from clio_agent.config import load_config_from_env  # noqa: PLC0415
@@ -792,7 +798,17 @@ async def _construct_agent_async(app: "FastAPI") -> None:
         record_init_failure(app, exc, stage="preflight")
         return
 
+    if (
+        dspy is None
+        or ClioAgent is None
+        or load_config_from_env is None
+        or arc_runtime_stop.is_runtime_shutdown_requested()
+    ):
+        return
+
     def _build() -> Any:
+        if arc_runtime_stop.is_runtime_shutdown_requested():
+            return None
         cfg = load_config_from_env()
         # Drop the boot env-handoff (design §9 step 9): hand the ONE boot config to
         # ClioAgent instead of letting it read the environment a SECOND time. The
@@ -814,6 +830,9 @@ async def _construct_agent_async(app: "FastAPI") -> None:
         from clio_agent.gact.agent_initialization import record_init_failure  # noqa: PLC0415
 
         record_init_failure(app, exc, stage="init")
+        return
+
+    if agent is None:
         return
 
     # _set_app_arc must run before the boot fold (reads app.state.arc) and before ready.
