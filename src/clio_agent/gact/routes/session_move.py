@@ -23,6 +23,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from contextlib import ExitStack
+from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
@@ -86,6 +87,60 @@ def _write_error(sid: str, target: str, exc: SessionMoveWriteError) -> HTTPExcep
     )
 
 
+class _SessionMissingError(Exception):
+    pass
+
+
+class _WorkspaceMissingError(Exception):
+    pass
+
+
+class _MoveNotAllowedError(Exception):
+    def __init__(self, kind: str) -> None:
+        self.kind = kind
+
+
+def _load_move_family(app: Any, sid: str, target: str) -> tuple[Any, list[Any], bool]:
+    """Read session, target workspace, owned family, and move necessity off the event loop."""
+    sess = app.state.sessions.get(sid)
+    if sess is None:
+        raise _SessionMissingError
+    if app.state.workspaces.get(target) is None:
+        raise _WorkspaceMissingError
+    kind = session_kind(sess)
+    if kind not in MOVABLE_KINDS:
+        raise _MoveNotAllowedError(kind)
+    owned = owned_sessions(app, sid)
+    rows = [sess, *owned]
+    should_move = any(needs_move(app, row, target) for row in rows)
+    return sess, owned, should_move
+
+
+def _translate_preflight_error(sid: str, target: str, exc: Exception) -> HTTPException:
+    if isinstance(exc, _SessionMissingError):
+        return session_not_found(sid)
+    if isinstance(exc, _WorkspaceMissingError):
+        return _error(
+            404,
+            "not_found",
+            f"workspace not found: {target}",
+            {"workspace_id": target},
+            False,
+        )
+    if isinstance(exc, _MoveNotAllowedError):
+        return _error(
+            409,
+            "move_not_allowed",
+            "Only conversations and user branches can be moved. "
+            "Move the conversation that owns this session instead.",
+            {"session_id": sid, "session_kind": exc.kind},
+            False,
+        )
+    if isinstance(exc, SessionMoveWriteError):
+        return _write_error(sid, target, exc)
+    raise exc
+
+
 def register_session_move_route(app: FastAPI) -> None:
     """Register ``POST /v1/sessions/{sid}/move``."""
 
@@ -94,37 +149,22 @@ def register_session_move_route(app: FastAPI) -> None:
         sid: str, req: MoveSessionRequest, request: Request
     ) -> Session | JSONResponse:
         """Move a conversation (and the sessions it owns) to another workspace."""
-        sess = app.state.sessions.get(sid)
-        if sess is None:
-            raise session_not_found(sid)
         target = req.workspace_id
-        if app.state.workspaces.get(target) is None:
-            raise _error(
-                404,
-                "not_found",
-                f"workspace not found: {target}",
-                {"workspace_id": target},
-                False,
-            )
-        kind = session_kind(sess)
-        if kind not in MOVABLE_KINDS:
-            raise _error(
-                409,
-                "move_not_allowed",
-                "Only conversations and user branches can be moved. "
-                "Move the conversation that owns this session instead.",
-                {"session_id": sid, "session_kind": kind},
-                False,
-            )
         try:
-            owned = owned_sessions(app, sid)
-        except SessionMoveWriteError as exc:
-            raise _write_error(sid, target, exc) from exc
-        rows = [sess, *owned]
-        if any(needs_move(app, row, target) for row in rows):
+            sess, owned, should_move = await run_off_loop(_load_move_family, app, sid, target)
+        except (
+            _SessionMissingError,
+            _WorkspaceMissingError,
+            _MoveNotAllowedError,
+            SessionMoveWriteError,
+        ) as exc:
+            raise _translate_preflight_error(sid, target, exc) from exc
+        if should_move:
+            rows = [sess, *owned]
             runner = getattr(app.state, "turn_runner", None)
             loop = asyncio.get_running_loop()
             deadline = loop.time() + _ADMISSION_SETTLE_S
+            result = None
             with ExitStack() as slots:
                 for attempt in range(3):
                     if runner is not None:
@@ -135,48 +175,83 @@ def register_session_move_route(app: FastAPI) -> None:
                     busy = await run_off_loop(active_work, app, rows)
                     if busy:
                         raise _active_work_error(sid, busy)
-                    if runner is None:
-                        break
-                    from clio_agent.gact.turn_runner import TurnAdmissionError  # noqa: PLC0415
+                    if runner is not None:
+                        from clio_agent.gact.turn_runner import TurnAdmissionError  # noqa: PLC0415
 
+                        try:
+                            for row in rows:
+                                slots.enter_context(runner.session_change(row.id))
+                        except TurnAdmissionError as exc:
+                            slots.close()
+                            if attempt < 2 and not runner.working(exc.session_id):
+                                continue  # a new admission check began; settle and retry
+                            raise _active_work_error(sid, {exc.session_id: []}) from exc
+                    locked_ids = tuple(row.id for row in rows)
+
+                    def _confirm_locked(
+                        expected_ids: tuple[str, ...] = locked_ids,
+                    ) -> tuple[Any, list[Any], bool, dict[str, list[str]]]:
+                        fresh_sess, fresh_owned, fresh_should = _load_move_family(app, sid, target)
+                        fresh_rows = [fresh_sess, *fresh_owned]
+                        if tuple(row.id for row in fresh_rows) != expected_ids:
+                            return fresh_sess, fresh_owned, fresh_should, {}
+                        if not fresh_should:
+                            return fresh_sess, fresh_owned, False, {}
+                        fresh_busy = {
+                            key: handles
+                            for key, handles in active_work(app, fresh_rows).items()
+                            if handles
+                        }
+                        return fresh_sess, fresh_owned, True, fresh_busy
+
+                    # Re-confirm family membership and active work once slots are held.
                     try:
-                        for row in rows:
-                            slots.enter_context(runner.session_change(row.id))
-                    except TurnAdmissionError as exc:
+                        sess, owned, should_move, busy = await run_off_loop(_confirm_locked)
+                    except (
+                        _SessionMissingError,
+                        _WorkspaceMissingError,
+                        _MoveNotAllowedError,
+                        SessionMoveWriteError,
+                    ) as exc:
+                        raise _translate_preflight_error(sid, target, exc) from exc
+                    fresh_rows = [sess, *owned]
+                    if tuple(row.id for row in fresh_rows) != locked_ids:
                         slots.close()
-                        if attempt < 2 and not runner.working(exc.session_id):
-                            continue  # a new admission check began; settle and retry
-                        raise _active_work_error(sid, {exc.session_id: []}) from exc
+                        rows = fresh_rows
+                        if not should_move:
+                            break
+                        if attempt < 2:
+                            continue
+                        changed = sorted({row.id for row in fresh_rows} ^ set(locked_ids)) or [sid]
+                        raise _active_work_error(sid, {item: [] for item in changed})
+                    if not should_move:
+                        break
+                    if busy:
+                        raise _active_work_error(sid, busy)
                     break
-                # A task can start between the first check and taking the slots.
-                busy = {
-                    key: handles
-                    for key, handles in (await run_off_loop(active_work, app, rows)).items()
-                    if handles
-                }
-                if busy:
-                    raise _active_work_error(sid, busy)
-                try:
-                    result = await join_off_loop(move_session, app, sess, target, owned)
-                except SessionMoveWriteError as exc:
-                    raise _write_error(sid, target, exc) from exc
-                except ToolOutputMoveError as exc:
-                    raise _error(
-                        409,
-                        TOOL_OUTPUT_RELOCATE_FAILED_REASON,
-                        "Could not move saved tool output safely. Check for conflicting files or storage errors.",
-                        {"session_id": sid, "workspace_id": target},
-                        True,
-                    ) from exc
-            sess = result.session
-            for row in result.moved:
-                app.state.bus.publish(
-                    Event(
-                        type="session.updated",
-                        session_id=row.id,
-                        payload=Session(**row.to_wire()).model_dump(exclude_none=True),
+                if should_move:
+                    try:
+                        result = await join_off_loop(move_session, app, sess, target, owned)
+                    except SessionMoveWriteError as exc:
+                        raise _write_error(sid, target, exc) from exc
+                    except ToolOutputMoveError as exc:
+                        raise _error(
+                            409,
+                            TOOL_OUTPUT_RELOCATE_FAILED_REASON,
+                            "Could not move saved tool output safely. Check for conflicting files or storage errors.",
+                            {"session_id": sid, "workspace_id": target},
+                            True,
+                        ) from exc
+            if result is not None:
+                sess = result.session
+                for row in result.moved:
+                    app.state.bus.publish(
+                        Event(
+                            type="session.updated",
+                            session_id=row.id,
+                            payload=Session(**row.to_wire()).model_dump(exclude_none=True),
+                        )
                     )
-                )
         moved = sess
         return project_for_request(
             request,

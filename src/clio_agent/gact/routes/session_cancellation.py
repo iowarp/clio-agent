@@ -216,15 +216,19 @@ async def cancel_session_state_async(
 
     with app.state.task_history.observe_new_tasks(sid, _observe_created):
 
-        def _load_stop_target() -> tuple[Any, Any]:
+        def _load_stop_target() -> tuple[Any, Any, frozenset[str]]:
             session = app.state.sessions.get(sid)
             if session is None:
-                return None, None
-            return session, app.state.task_history.latest_assignment(
-                sid, exclude=_snapshot_excluded
+                return None, None, frozenset()
+            target = app.state.task_history.latest_assignment(sid, exclude=_snapshot_excluded)
+            turns = (
+                app.state.task_history.assignment_turns(target.handle)
+                if target is not None
+                else frozenset()
             )
+            return session, target, turns
 
-        session, assignment = await run_off_loop(_load_stop_target)
+        session, assignment, entry_turns = await run_off_loop(_load_stop_target)
         if session is None:
             raise HTTPException(status_code=404, detail="Session unavailable")
 
@@ -232,7 +236,9 @@ async def cancel_session_state_async(
             if assignment is None:
                 return False
             live = app.state.task_history.task_snapshot(assignment.handle)
-            return live is not None and live.turn != assignment.turn
+            if live is not None and live.turn != assignment.turn:
+                return True
+            return app.state.task_history.assignment_turns(assignment.handle) != entry_turns
 
         await app.state.task_history.io.run(stop_session_loop, app, sid)
         await app.state.task_history.io.run(stop_session_goal, app, sid)
@@ -269,8 +275,11 @@ async def cancel_session_state_async(
             if children == "stop":
 
                 def _arm_stop_hold() -> None:
-                    if not _superseded() and not _assignment_advanced():
-                        conversation_stop_hold.stop(app.state.sessions, sid)
+                    if _assignment_advanced():
+                        return
+                    with runner.holding(sid, reservation):
+                        if not _superseded():
+                            conversation_stop_hold.stop(app.state.sessions, sid)
 
                 await app.state.task_history.io.run(_arm_stop_hold)
                 effect.update(
