@@ -21,6 +21,7 @@ import time
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -44,12 +45,22 @@ _POLL_S = 3.0
 _SIGN_IN_S = 900.0
 
 
+class MissingKind(StrEnum):
+    """What a script lacks something for."""
+
+    model = "model"
+    plugin = "plugin"
+    #: An ``McpServer`` of the script.
+    server = "server"
+    data = "data"
+
+
 @dataclass(frozen=True)
 class Missing:
     """One thing a script lacks.
 
     Attributes:
-        kind: ``model``, ``plugin``, ``server`` (an ``McpServer`` of the script) or ``data``.
+        kind: What it belongs to.
         name: Which one.
         lacks: What it lacks.
         fix: How to give it, where ``clio-agent setup`` cannot ask for it.
@@ -57,7 +68,7 @@ class Missing:
         variable: The environment variable that can give it.
     """
 
-    kind: Literal["model", "plugin", "server", "data"]
+    kind: MissingKind
     name: str
     lacks: str
     fix: str = ""
@@ -69,7 +80,9 @@ class Missing:
     _subject: str = field(default="", repr=False, compare=False)
 
     def __str__(self) -> str:
-        noun = {"server": "MCP server", "data": "data source"}.get(self.kind, self.kind)
+        noun = {MissingKind.server: "MCP server", MissingKind.data: "data source"}.get(
+            self.kind, self.kind
+        )
         return f"{noun} {self.name}: {self.lacks}" + (f". {self.fix}" if self.fix else "")
 
 
@@ -140,7 +153,7 @@ def require(
 
     model, missing = look(client, cls, settings, model)
     if missing:
-        only_inputs = all(item.kind == "plugin" and not item._subject for item in missing)
+        only_inputs = all(item.kind is MissingKind.plugin and not item._subject for item in missing)
         raise (MissingSetting if only_inputs else SetupRequired)(missing, name=cls.__name__)
     assert model is not None
     return model
@@ -190,7 +203,12 @@ def look(
         if not missing:
             raise
         return None, [
-            Missing("model", cls.__name__, "no model is named, and the server has none", _NO_MODEL),
+            Missing(
+                MissingKind.model,
+                cls.__name__,
+                "no model is named, and the server has none",
+                _NO_MODEL,
+            ),
             *missing,
         ]
 
@@ -203,7 +221,7 @@ def _model(client: ClioClient, absent: NotSignedIn) -> Missing:
     name = f"{provider.id}/{provider.model}"
     subject = _subject(client, "model", provider.id)
     if not absent.needs_key:
-        return Missing("model", name, absent.lacks, secret=False, _subject=subject)
+        return Missing(MissingKind.model, name, absent.lacks, secret=False, _subject=subject)
 
     def save(client: ClioClient, answer: str) -> str:
         done = client.auth.complete(subject, api_key=Secret(answer))
@@ -211,7 +229,9 @@ def _model(client: ClioClient, absent: NotSignedIn) -> Missing:
 
     given = provider.api_key
     variable = (given.variable if isinstance(given, Secret) else "") or provider.key_env
-    return Missing("model", name, absent.lacks, variable=variable, _save=save if subject else None)
+    return Missing(
+        MissingKind.model, name, absent.lacks, variable=variable, _save=save if subject else None
+    )
 
 
 def _subject(client: ClioClient, domain: Literal["model", "storage"], provider_id: str) -> str:
@@ -246,23 +266,32 @@ def _input(row: Mapping[str, str], variable: str) -> Missing:
     if kind == "sign-in":
         fix = f"Turn {connector} on and sign in to it once in CLIO, under Extensions"
         return Missing(
-            "plugin", plugin, "needs a sign-in", fix, secret=False, _subject=f"mcp:{connector}"
+            MissingKind.plugin,
+            plugin,
+            "needs a sign-in",
+            fix,
+            secret=False,
+            _subject=f"mcp:{connector}",
         )
     secret = kind == "secret"
     what = "a secret" if secret else {"address": "an address"}.get(kind, "a value")
     lacks = f"needs {key!r} ({what})" + (f"; {variable} is not set" if variable else "")
     if kind == "variable":
-        return Missing("plugin", plugin, lacks, f'Give it: {call}({key}=Secret.env("..."))')
+        return Missing(
+            MissingKind.plugin, plugin, lacks, f'Give it: {call}({key}=Secret.env("..."))'
+        )
 
     def save(client: ClioClient, answer: str) -> str:
         client.connectors.set(connector, **{key: Secret(answer) if secret else answer})
         return ""
 
     default = re.sub(r"\W", "_", f"{plugin}_{key}").upper()
-    return Missing("plugin", plugin, lacks, secret=secret, variable=variable or default, _save=save)
+    return Missing(
+        MissingKind.plugin, plugin, lacks, secret=secret, variable=variable or default, _save=save
+    )
 
 
-def _unread(kind: Literal["server", "data"], name: str, what: str, secret: Secret) -> Missing:
+def _unread(kind: MissingKind, name: str, what: str, secret: Secret) -> Missing:
     """An item for a secret of the script itself that cannot be read."""
 
     if secret.saved_as:
@@ -288,7 +317,7 @@ def _servers(cls: type[Agent]) -> list[Missing]:
     from clio.script_plugin import _secrets  # noqa: PLC0415 - import cycle
 
     return [
-        _unread("server", server.name, key, secret)
+        _unread(MissingKind.server, server.name, key, secret)
         for server, key, _variable, secret in _secrets(cls)
         if not secret.available
     ]
@@ -302,7 +331,7 @@ def _sources(client: ClioClient, sources: Iterable[DataSource]) -> list[Missing]
     for source in sources:
         for key, secret in source.credentials.items():
             if not secret.available:
-                missing.append(_unread("data", str(source), key, secret))
+                missing.append(_unread(MissingKind.data, str(source), key, secret))
         if source.provider not in SIGN_INS:
             continue
         if accounts is None:
@@ -312,7 +341,7 @@ def _sources(client: ClioClient, sources: Iterable[DataSource]) -> list[Missing]
             where = source.configuration.get("collection_id") or source.root
             missing.append(
                 Missing(
-                    "data",
+                    MissingKind.data,
                     f"{source.provider} {where}",
                     f"needs a {SIGN_INS[source.provider]} sign-in",
                     secret=False,

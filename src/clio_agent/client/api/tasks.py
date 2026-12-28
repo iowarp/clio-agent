@@ -17,6 +17,7 @@ from pydantic import Field
 
 from clio_agent.client.api._base import LONG_REQUEST_S, Namespace, Row, given, segment
 from clio_agent.client.errors import ClioSDKError
+from clio_agent.client.names import TaskOrder, named
 
 if TYPE_CHECKING:
     from clio_agent.client.results import RunTask
@@ -106,26 +107,30 @@ class Tasks(Namespace):
         active: bool = False,
         text: str | None = None,
         newest_first: bool = False,
-        order: Literal["oldest", "newest", "finished"] | None = None,
+        order: TaskOrder | None = None,
         limit: int | None = None,
     ) -> list[Task]:
         """The tasks of a conversation and all it started, or of the whole server.
 
         Args:
             session_id: The conversation. Without it, all of them.
-            kind: Only this kind, such as ``"Subagent"`` or ``"Shell"``.
+            kind: Only this kind, such as ``TaskKind.subagent``.
             active: Only what is queued, running or waiting.
             text: Only tasks whose text has this.
-            newest_first: The latest created first, instead of the oldest.
-            order: Explicit creation order, or ``"finished"`` for the whole server's
-                terminal tasks, most recently finished first.
+            newest_first: The same as ``order=TaskOrder.newest``.
+            order: Which come first; without it, the oldest. ``TaskOrder.finished`` works
+                for the whole server only, not for one conversation.
             limit: At most this many; without it, all.
         """
 
-        if newest_first and order not in (None, "newest"):
-            raise ValueError("newest_first conflicts with the requested task order")
-        if session_id is not None and order == "finished":
-            raise ValueError("Finished order is only available across sessions")
+        if order is not None:
+            order = named("order", order, TaskOrder)
+        if newest_first and order not in (None, TaskOrder.newest):
+            raise ValueError(f"newest_first=True and order={order} disagree: give one of them")
+        if session_id is not None and order is TaskOrder.finished:
+            raise ValueError("TaskOrder.finished is for the whole server: leave session_id out")
+        if order is None:
+            order = TaskOrder.newest if newest_first else TaskOrder.oldest
         path = (
             "/v1/tasks/query"
             if session_id is None
@@ -140,7 +145,7 @@ class Tasks(Namespace):
             kind=kind,
             active_only=active,
             query=text,
-            order=order if order is not None else "newest" if newest_first else "oldest",
+            order=order,
         )
         return [Task.model_validate(row) for row in itertools.islice(rows, limit)]
 

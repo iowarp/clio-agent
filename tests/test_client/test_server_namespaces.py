@@ -14,7 +14,14 @@ from typing import Any
 
 import pytest
 
-from clio_agent.client import ClioClient, ConflictError, InvalidRequestError, NotFoundError, Secret
+from clio_agent.client import (
+    ClioClient,
+    ConflictError,
+    InvalidRequestError,
+    NotFoundError,
+    Secret,
+    TaskOrder,
+)
 from clio_agent.client.api import request
 from clio_agent.client.api.auth import Auth
 from clio_agent.client.api.models import Models
@@ -284,7 +291,7 @@ def test_relay_jobs_keep_identity_and_parent_permissions(client: ClioClient, app
         if task.owner.get("parent_handle") == operation.handle
     ]
     assert len({finished, running, repeated}) == 3
-    assert [t.handle for t in tasks.query(kind="MCP", order="finished")] == [finished]
+    assert [t.handle for t in tasks.query(kind="MCP", order=TaskOrder.finished)] == [finished]
 
     def query(handle: str, **filters: Any) -> dict[str, Any]:
         return request(
@@ -367,11 +374,11 @@ def test_recent_tasks_page_by_finish_not_creation(client: ClioClient, app: Any) 
     record("a", later, "2026-10-01T03:00:00+01:00")
     record("b", later, "2026-10-01T02:00:00Z")
     record("hidden", early, "2026-10-01T09:00:00Z", "another-human")
-    assert [t.handle for t in tasks.query(order="finished", limit=1)] == ["b"]
+    assert [t.handle for t in tasks.query(order=TaskOrder.finished, limit=1)] == ["b"]
     record("old", early, "2026-10-01T02:01:00Z")
-    assert tasks.query(order="finished", limit=1)[0].handle == "old"
+    assert tasks.query(order=TaskOrder.finished, limit=1)[0].handle == "old"
     assert tasks.query(newest_first=True, limit=1)[0].handle == "b"
-    assert tasks.query(active=True, order="finished") == []
+    assert tasks.query(active=True, order=TaskOrder.finished) == []
 
     def page(**params: Any) -> dict[str, Any]:
         return request(

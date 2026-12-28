@@ -29,7 +29,7 @@ from clio_agent.client.errors import (
     RunFailed,
     error_from_response,
 )
-from clio_agent.client.names import ChangeKind, Status
+from clio_agent.client.names import ChangeKind, Status, TaskKind, TaskStatus
 from clio_agent.client.types import ErrorInfo, Message
 
 if TYPE_CHECKING:
@@ -38,7 +38,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger("clio_agent.client")
 
 #: Task kinds that are an agent working in a session of its own (or this one).
-AGENT_KINDS = frozenset({"Subagent", "Session"})
+AGENT_KINDS = frozenset({TaskKind.subagent, TaskKind.session})
 
 
 def moment(stamp: str) -> datetime | None:
@@ -210,10 +210,11 @@ class Change:
 class RunTask:
     """A subagent, or background work such as a shell command, a run started."""
 
-    #: ``Subagent``, ``Session``, ``Shell``, ``MCP``, ``Code``, ``Download``, ...
-    kind: str
+    #: What it is, such as ``TaskKind.subagent``.
+    kind: TaskKind
     label: str
-    status: str
+    #: How far it is, or how it ended.
+    status: TaskStatus
     #: The session it runs in: a subagent's own, or the one that started the work.
     session_id: str
     handle: str
@@ -372,7 +373,7 @@ class RunRecords:
         found = []
         for row in client.sessions.tasks(self.session_id):
             owner = str((row.get("owner") or {}).get("session_id") or "")
-            kind = str(row.get("kind") or "")
+            kind = TaskKind(str(row.get("kind") or ""))
             if kind in AGENT_KINDS and owner == self.session_id:
                 continue  # the session's own turn, not something it started
             if row.get("raw_status") == "inline":
@@ -381,7 +382,7 @@ class RunRecords:
                 RunTask(
                     kind=kind,
                     label=str(row.get("label") or ""),
-                    status=str(row.get("status") or ""),
+                    status=TaskStatus(str(row.get("status") or "")),
                     session_id=owner,
                     handle=str(row.get("handle") or ""),
                     created_at=str(row.get("created_at") or ""),

@@ -27,6 +27,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from clio_agent.client.control import Flight
 from clio_agent.client.errors import ClioAPIError, ClioSDKError
+from clio_agent.client.names import InputKind
 from clio_agent.client.results import AGENT_KINDS, RunRecords
 from clio_agent.client.run import BUSY_STATUSES, TERMINAL_TASK_STATUSES
 from clio_agent.client.types import UserQuestionOption
@@ -129,7 +130,7 @@ class AskedInput:
     any, or :class:`Deny` to decline.
     """
 
-    kind: Literal["form", "url", "connector"]
+    kind: InputKind
     title: str
     prompt: str
     #: What is asked for, each with a ``name`` and what the tool or connector says of it.
@@ -650,11 +651,11 @@ def _question_reply(question: AskedQuestion, answer: Any) -> dict[str, Any]:
 
 def _asked_input(row: dict[str, Any]) -> AskedInput:
     payload = row.get("payload") or {}
-    kind: Literal["form", "url", "connector"] = "form"
+    kind = InputKind.form
     if row["kind"] == "connector_setup":
-        kind = "connector"
+        kind = InputKind.connector
     elif payload.get("mode") == "url":
-        kind = "url"
+        kind = InputKind.url
     fields = payload.get("fields") or payload.get("missing") or []
     tool = payload.get("tool_name") or (row.get("source") or {}).get("tool_name") or ""
     return AskedInput(
