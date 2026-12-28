@@ -996,12 +996,19 @@ class ScienceLog:
     def _record(self, session_id: str, study: str, entry: dict[str, Any]) -> None:
         """Index hints first, then the event, then this process's cache."""
 
+        from clio_agent.gact.science_log.active_branch import (  # noqa: PLC0415
+            is_discarded_science_branch,
+        )
         from clio_agent.gact.task_index_records import list_row  # noqa: PLC0415
 
         index = self.history.index
+        root = index.session_root(session_id)
+        writer_discarded = is_discarded_science_branch(self.app, session_id)
         # The writer and its task tree's root both name the study, so every session
-        # of the tree finds it, whichever branch wrote first.
-        for member in dict.fromkeys((session_id, index.session_root(session_id))):
+        # of the tree finds it, whichever branch wrote first. A discarded writer
+        # keeps its own audit hint without claiming an active tree root's slot.
+        hint_members = (session_id,) if writer_discarded else dict.fromkeys((session_id, root))
+        for member in hint_members:
             if not index.rows(_SESSION_ROW, member):
                 index.put_lookup(list_row(_SESSION_ROW, member, [study]))
         all_members = self.study_sessions(study, include_discarded=True)
@@ -1011,14 +1018,20 @@ class ScienceLog:
         with self._lock:
             self._entries.setdefault(session_id, []).append(entry)
         bus = getattr(self.app.state, "bus", None)
-        if bus is not None:
+        if bus is not None and not writer_discarded:
             from clio_agent.gact.events import Event  # noqa: PLC0415
 
             # The writer's stream, its tree root's (where the person reads the study) and
             # every active branch's that holds entries, so a tab open on any branch stays live.
-            root = index.session_root(session_id)
             active_members = self.study_sessions(study)
-            for member in dict.fromkeys((session_id, root, *active_members)):
+            recipients = [
+                member
+                for member in dict.fromkeys((session_id, root, *active_members))
+                if member == session_id
+                or member in active_members
+                or not is_discarded_science_branch(self.app, member)
+            ]
+            for member in recipients:
                 bus.publish(Event(type="science.entry", session_id=member, payload=entry))
 
 
