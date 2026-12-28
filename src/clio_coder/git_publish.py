@@ -17,7 +17,6 @@ from urllib.parse import urlparse
 from clio_coder.git_ops import (
     _decode,
     _git_checked,
-    _parse_porcelain_z,
     _rev,
     _run_git,
     resolve_repo_root,
@@ -249,13 +248,104 @@ def worktree_history(
     return (records[:bounded], truncated)
 
 
+def _parse_status_z(raw: bytes) -> list[tuple[str, str, str | None]]:
+    """Parse ``git status --porcelain=v1 -z`` preserving ``(xy, path, orig_path)``."""
+    if not raw:
+        return []
+    tokens = raw.split(b"\x00")
+    entries: list[tuple[str, str, str | None]] = []
+    idx = 0
+    while idx < len(tokens):
+        tok = tokens[idx]
+        idx += 1
+        if not tok:
+            continue
+        text = tok.decode("utf-8", errors="replace")
+        if len(text) < 4:
+            continue
+        xy, path = text[:2], text[3:]
+        orig_path: str | None = None
+        if xy[0] in {"R", "C"} or xy[1] in {"R", "C"}:
+            if idx < len(tokens) and tokens[idx]:
+                orig_path = tokens[idx].decode("utf-8", errors="replace")
+            idx += 1
+        entries.append((xy, path, orig_path))
+    return entries
+
+
+def _is_git_ignored(wt_root: Path, safe_rel: str) -> bool:
+    """Return True if ``safe_rel`` matches Git ignore rules (fail closed on Git errors)."""
+    rc, _, err = _run_git(wt_root, ["check-ignore", "--no-index", "-q", "--", safe_rel])
+    if rc == 0:
+        return True
+    if rc == 1:
+        return False
+    raise CoderError(
+        f"Failed to check ignore status for {safe_rel!r}",
+        reason="revert_failed",
+        path=safe_rel,
+        stderr=_decode(err),
+    )
+
+
+def _path_in_head(wt_root: Path, safe_rel: str) -> bool:
+    """Return True if ``safe_rel`` exists in ``HEAD`` (fail closed on unexpected Git errors)."""
+    rc, _, err = _run_git(wt_root, ["cat-file", "-e", f"HEAD:{safe_rel}"])
+    if rc == 0:
+        return True
+    stderr = _decode(err)
+    # git cat-file -e exits 128 when the path does not exist in HEAD.
+    if rc in {1, 128} and (
+        not stderr
+        or "does not exist" in stderr.lower()
+        or "not a valid object name" in stderr.lower()
+        or "exists on disk, but not in" in stderr.lower()
+    ):
+        return False
+    raise CoderError(
+        f"Failed to inspect HEAD for {safe_rel!r}",
+        reason="revert_failed",
+        path=safe_rel,
+        stderr=stderr,
+    )
+
+
+def _remove_single_file(wt_root: Path, safe_rel: str) -> bool:
+    """Unlink one non-directory file or symlink inside ``wt_root``; never deletes directories."""
+    validated = validate_worktree_relpath(wt_root, safe_rel)
+    target = wt_root / Path(*validated.split("/"))
+    if target.is_symlink() or target.is_file():
+        try:
+            target.unlink()
+        except OSError as exc:
+            raise CoderError(
+                f"Failed to remove file {validated!r}: {exc}",
+                reason="revert_failed",
+                path=validated,
+            ) from exc
+        return True
+    if target.is_dir():
+        raise CoderError(
+            f"Refusing to recursively remove directory {validated!r}",
+            reason="revert_failed",
+            path=validated,
+        )
+    return False
+
+
 def revert_files(
     worktree_path: Path | str,
     *,
     paths: Sequence[str] | None = None,
     include_untracked: bool = False,
 ) -> list[str]:
-    """Revert uncommitted changes for specified paths or all tracked dirty files."""
+    """Revert uncommitted changes for specified dirty paths or all dirty worktree files.
+
+    Reconciles Revert All and Revert Selected identically for tracked modifications,
+    deletions, staged additions, and staged renames/copies. Requires real dirty-file
+    membership for selected paths, uses ``--literal-pathspecs``, never recursively
+    deletes directories, protects ignored and unrelated files, and surfaces Git errors.
+    """
     wt_root = resolve_repo_root(worktree_path)
     out_st = _git_checked(
         wt_root,
@@ -263,91 +353,123 @@ def revert_files(
         "git_status_failed",
         "git status failed",
     )
-    porcelain = _parse_porcelain_z(out_st)
-    untracked_set = {rel for xy, rel in porcelain if xy == "??"}
-    tracked_dirty = {rel for xy, rel in porcelain if xy != "??"}
+    entries = _parse_status_z(out_st)
+    untracked_set: set[str] = {
+        validate_worktree_relpath(wt_root, rel) for xy, rel, _ in entries if xy == "??"
+    }
+    tracked_entries: list[tuple[str, str, str | None]] = []
+    dirty_tracked_paths: set[str] = set()
+    for xy, rel, orig in entries:
+        if xy == "??":
+            continue
+        norm_rel = validate_worktree_relpath(wt_root, rel)
+        norm_orig = validate_worktree_relpath(wt_root, orig) if orig is not None else None
+        tracked_entries.append((xy, norm_rel, norm_orig))
+        dirty_tracked_paths.add(norm_rel)
+        if norm_orig is not None:
+            dirty_tracked_paths.add(norm_orig)
+    all_dirty_paths = untracked_set | dirty_tracked_paths
     has_head = bool(_rev(wt_root, "HEAD"))
 
-    reverted: list[str] = []
     if paths is None:
-        if tracked_dirty:
-            if has_head:
-                _git_checked(
-                    wt_root,
-                    ["reset", "HEAD", "--", "."],
-                    "revert_failed",
-                    "Failed to unstage changes",
+        target_tracked = list(tracked_entries)
+        target_untracked = sorted(untracked_set) if include_untracked else []
+    else:
+        if len(paths) == 0:
+            return []
+        validated: list[str] = []
+        seen: set[str] = set()
+        for raw_path in paths:
+            norm = validate_worktree_relpath(wt_root, raw_path)
+            if norm not in seen:
+                seen.add(norm)
+                validated.append(norm)
+        for rel in validated:
+            if rel not in all_dirty_paths:
+                raise CoderError(
+                    f"Path has no uncommitted changes to revert: {rel!r}",
+                    reason="invalid_path",
+                    path=rel,
                 )
-                _git_checked(
-                    wt_root,
-                    ["checkout", "HEAD", "--", "."],
-                    "revert_failed",
-                    "Failed to revert tracked files",
-                )
-            else:
-                _git_checked(
-                    wt_root,
-                    ["rm", "--cached", "-rf", "."],
-                    "revert_failed",
-                    "Failed to unstage initial files",
-                )
-            reverted.extend(sorted(tracked_dirty))
-        if include_untracked and untracked_set:
-            for rel in sorted(untracked_set):
-                safe_rel = validate_worktree_relpath(wt_root, rel)
-                _remove_untracked_target(wt_root, safe_rel)
-                reverted.append(safe_rel)
-        return sorted(set(reverted))
+        selected_set = set(validated)
+        target_tracked = [
+            (xy, rel, orig)
+            for xy, rel, orig in tracked_entries
+            if rel in selected_set or (orig is not None and orig in selected_set)
+        ]
+        target_untracked = sorted(p for p in selected_set if p in untracked_set)
 
-    if len(paths) == 0:
-        return []
+    # Reject any directory target up front before mutating the index or working tree.
+    index_paths_set: set[str] = set()
+    for _xy, rel, orig in target_tracked:
+        index_paths_set.add(rel)
+        if orig is not None:
+            index_paths_set.add(orig)
+    index_paths = sorted(index_paths_set)
 
-    validated = [validate_worktree_relpath(wt_root, p) for p in paths]
-    selected_untracked = [p for p in validated if p in untracked_set]
-    selected_tracked = [p for p in validated if p not in untracked_set]
-
-    if selected_tracked:
-        if has_head:
-            _run_git(wt_root, ["reset", "HEAD", "--", *selected_tracked])
-            # Separate paths that exist in HEAD from newly staged (added) files.
-            in_head: list[str] = []
-            not_in_head: list[str] = []
-            for rel in selected_tracked:
-                rc_chk, _, _ = _run_git(wt_root, ["cat-file", "-e", f"HEAD:{rel}"])
-                if rc_chk == 0:
-                    in_head.append(rel)
-                else:
-                    not_in_head.append(rel)
-            if in_head:
-                _git_checked(
-                    wt_root,
-                    ["checkout", "HEAD", "--", *in_head],
-                    "revert_failed",
-                    "Failed to restore tracked files from HEAD",
-                )
-                reverted.extend(in_head)
-            for rel in not_in_head:
-                _remove_untracked_target(wt_root, rel)
-                reverted.append(rel)
+    in_head: list[str] = []
+    added_only: list[str] = []
+    for rel in index_paths:
+        if has_head and _path_in_head(wt_root, rel):
+            in_head.append(rel)
         else:
-            _run_git(wt_root, ["rm", "--cached", "--ignore-unmatch", "--", *selected_tracked])
-            for rel in selected_tracked:
-                _remove_untracked_target(wt_root, rel)
-                reverted.append(rel)
+            added_only.append(rel)
 
-    for rel in selected_untracked:
-        _remove_untracked_target(wt_root, rel)
+    for rel in [*added_only, *target_untracked]:
+        target = wt_root / Path(*rel.split("/"))
+        if target.is_dir() and not target.is_symlink():
+            raise CoderError(
+                f"Refusing to recursively remove directory {rel!r}",
+                reason="revert_failed",
+                path=rel,
+            )
+
+    reverted: list[str] = []
+    if index_paths:
+        if has_head:
+            _git_checked(
+                wt_root,
+                ["--literal-pathspecs", "reset", "HEAD", "--", *index_paths],
+                "revert_failed",
+                "Failed to unstage changes",
+            )
+        else:
+            _git_checked(
+                wt_root,
+                ["--literal-pathspecs", "rm", "--cached", "--", *index_paths],
+                "revert_failed",
+                "Failed to unstage initial files",
+            )
+
+    if in_head:
+        _git_checked(
+            wt_root,
+            ["--literal-pathspecs", "checkout", "HEAD", "--", *in_head],
+            "revert_failed",
+            "Failed to restore tracked files from HEAD",
+        )
+        reverted.extend(in_head)
+
+    for rel in added_only:
+        # Staged additions and rename/copy destinations become untracked once unstaged.
+        # Protect ignored files (e.g. force-added via `git add -f`): unstage only, never delete.
+        if _is_git_ignored(wt_root, rel):
+            reverted.append(rel)
+            continue
+        _remove_single_file(wt_root, rel)
         reverted.append(rel)
 
+    for rel in target_untracked:
+        if _is_git_ignored(wt_root, rel):
+            raise CoderError(
+                f"Refusing to remove ignored file {rel!r}",
+                reason="invalid_path",
+                path=rel,
+            )
+        if _remove_single_file(wt_root, rel):
+            reverted.append(rel)
+
     return sorted(set(reverted))
-
-
-def _remove_untracked_target(wt_root: Path, safe_rel: str) -> None:
-    target = wt_root / Path(*safe_rel.split("/"))
-    if target.is_symlink() or target.is_file():
-        target.unlink(missing_ok=True)
-    elif target.is_dir():
-        shutil.rmtree(target)
 
 
 def commit_worktree(
@@ -370,7 +492,7 @@ def commit_worktree(
             raise CoderError("No file paths provided to commit", reason="nothing_to_commit")
         _git_checked(
             wt_root,
-            ["add", "-A", "--", *validated],
+            ["--literal-pathspecs", "add", "-A", "--", *validated],
             "commit_failed",
             "Failed to stage selected paths",
         )
