@@ -206,15 +206,19 @@ def _attach_windows_job(proc: subprocess.Popen[bytes]) -> _WindowsProcessJob | N
             err,
         )
         return None
-    if not k32.AssignProcessToJobObject(job, int(raw_handle)):
-        err = ctypes.get_last_error()
+    try:
+        if not k32.AssignProcessToJobObject(job, int(raw_handle)):
+            err = ctypes.get_last_error()
+            k32.CloseHandle(job)
+            logger.warning(
+                "Could not assign read-only git (pid=%s) to Windows Job Object: winerror=%s",
+                getattr(proc, "pid", None),
+                err,
+            )
+            return None
+    except BaseException:
         k32.CloseHandle(job)
-        logger.warning(
-            "Could not assign read-only git (pid=%s) to Windows Job Object: winerror=%s",
-            getattr(proc, "pid", None),
-            err,
-        )
-        return None
+        raise
     return _WindowsProcessJob(int(job))
 
 
@@ -308,6 +312,7 @@ def _terminate_descendants(entry: _ActiveGitProc) -> OSError | None:
 def _reap_git_process(entry: _ActiveGitProc, *, reap_timeout_s: float | None = None) -> None:
     """Terminate and boundedly reap a cancellable read-only Git process tree."""
     proc = entry.proc
+    pid = getattr(proc, "pid", None)
     timeout_s = _GIT_REAP_TIMEOUT_S if reap_timeout_s is None else reap_timeout_s
     deadline = time.monotonic() + max(0.0, timeout_s)
 
@@ -319,7 +324,7 @@ def _reap_git_process(entry: _ActiveGitProc, *, reap_timeout_s: float | None = N
         if not job_empty:
             detail = f": {desc_exc}" if desc_exc is not None else " within timeout."
             raise CoderError(
-                f"Could not terminate read-only git descendants (pid={getattr(proc, 'pid', None)}){detail}",
+                f"Could not terminate read-only git descendants (pid={pid}){detail}",
                 reason="git_kill_failed",
             ) from desc_exc
 
@@ -328,40 +333,55 @@ def _reap_git_process(entry: _ActiveGitProc, *, reap_timeout_s: float | None = N
             desc_exc = _terminate_descendants(entry)
             _finish_descendants(desc_exc)
             return
+
+        kill_exc: OSError | None = None
         try:
             proc.kill()
         except OSError as exc:
+            kill_exc = exc
+
+        desc_exc = _terminate_descendants(entry)
+
+        if kill_exc is not None and (entry.job is None or desc_exc is not None):
             if proc.poll() is None:
                 with contextlib.suppress(subprocess.TimeoutExpired, OSError):
-                    proc.wait(timeout=_GIT_EXIT_RACE_WAIT_S)
-            exited = proc.poll() is not None
-            if exited:
-                desc_exc = _terminate_descendants(entry)
+                    proc.wait(
+                        timeout=min(_GIT_EXIT_RACE_WAIT_S, max(0.0, deadline - time.monotonic()))
+                    )
+            if proc.poll() is not None:
                 _finish_descendants(desc_exc)
                 return
             _close_git_pipes(entry, drain_timeout_s=0.0)
+            job_detail = f" (job terminate: {desc_exc})" if desc_exc is not None else ""
             raise CoderError(
-                f"Could not terminate read-only git process (pid={getattr(proc, 'pid', None)}): {exc}",
+                f"Could not terminate read-only git process (pid={pid}): {kill_exc}{job_detail}",
                 reason="git_kill_failed",
-            ) from exc
+            ) from kill_exc
 
-        desc_exc = _terminate_descendants(entry)
+        if kill_exc is not None:
+            logger.warning(
+                "Direct kill failed for read-only git process (pid=%s); "
+                "reaping via owned job object: %s",
+                pid,
+                kill_exc,
+            )
+
         try:
             proc.wait(timeout=max(0.0, deadline - time.monotonic()))
         except subprocess.TimeoutExpired as exc:
-            exited = proc.poll() is not None
-            if not exited:
+            if proc.poll() is None:
                 _close_git_pipes(entry, drain_timeout_s=0.0)
+                cause: BaseException = kill_exc if kill_exc is not None else exc
+                detail = f" ({kill_exc})" if kill_exc is not None else ""
                 raise CoderError(
-                    f"Read-only git process (pid={getattr(proc, 'pid', None)}) did not exit after kill.",
+                    f"Read-only git process (pid={pid}) did not exit after kill{detail}.",
                     reason="git_kill_failed",
-                ) from exc
+                ) from cause
         except OSError as exc:
-            exited = proc.poll() is not None
-            if not exited:
+            if proc.poll() is None:
                 _close_git_pipes(entry, drain_timeout_s=0.0)
                 raise CoderError(
-                    f"Read-only git process (pid={getattr(proc, 'pid', None)}) could not be reaped after kill: {exc}",
+                    f"Read-only git process (pid={pid}) could not be reaped after kill: {exc}",
                     reason="git_kill_failed",
                 ) from exc
         _finish_descendants(desc_exc)
@@ -379,19 +399,32 @@ def cancel_read_only_git_ops(cancel_event: threading.Event) -> int:
     for entry in entries:
         proc = entry.proc
         try:
-            if proc.poll() is None:
+            proc_kill_exc: OSError | None = None
+            was_running = proc.poll() is None
+            if was_running:
                 try:
                     proc.kill()
                 except OSError as exc:
                     if proc.poll() is None:
-                        logger.warning(
-                            "Failed to terminate read-only git process (pid=%s): %s",
-                            getattr(proc, "pid", None),
-                            exc,
-                        )
-                        continue
-                cancelled += 1
+                        proc_kill_exc = exc
             desc_exc = _terminate_descendants(entry)
+            if proc_kill_exc is not None:
+                if entry.job is not None and desc_exc is None:
+                    cancelled += 1
+                    logger.warning(
+                        "Direct kill failed for read-only git process (pid=%s); "
+                        "terminated owned job object instead: %s",
+                        getattr(proc, "pid", None),
+                        proc_kill_exc,
+                    )
+                else:
+                    logger.warning(
+                        "Failed to terminate read-only git process (pid=%s): %s",
+                        getattr(proc, "pid", None),
+                        proc_kill_exc,
+                    )
+            elif was_running:
+                cancelled += 1
             if desc_exc is not None:
                 logger.warning(
                     "Failed to terminate read-only git process tree (pid=%s): %s",
@@ -632,19 +665,16 @@ def _run_git(
             cwd=str(cwd),
         ) from exc
 
-    job = _attach_windows_job(child) if win_suspended else None
-    entry = _ActiveGitProc(proc=child, job=job)
-    aborted_at_launch = False
-    with _READ_ONLY_LOCK:
-        if cancel_event.is_set():
-            aborted_at_launch = True
-        else:
-            _ACTIVE_READ_ONLY_GIT_PROCS.setdefault(cancel_event, set()).add(entry)
-    if aborted_at_launch:
-        _reap_git_process(entry)
-        raise CoderError("Server is shutting down.", reason="server_shutting_down")
-
+    entry = _ActiveGitProc(proc=child)
+    registered = False
     try:
+        if win_suspended:
+            entry.job = _attach_windows_job(child)
+        with _READ_ONLY_LOCK:
+            if cancel_event.is_set():
+                raise CoderError("Server is shutting down.", reason="server_shutting_down")
+            _ACTIVE_READ_ONLY_GIT_PROCS.setdefault(cancel_event, set()).add(entry)
+            registered = True
         if win_suspended:
             status = _resume_windows_process(child)
             if status != 0:
@@ -655,40 +685,40 @@ def _run_git(
                     reason="git_exec_failed",
                     cwd=str(cwd),
                 )
-        stdout, stderr = _communicate_cancellable(
-            entry,
-            input_data=input_data,
-            timeout_s=timeout_s,
-            cancel_event=cancel_event,
-        )
-    except subprocess.TimeoutExpired as exc:
-        _reap_git_process(entry)
-        if cancel_event.is_set():
-            raise CoderError("Server is shutting down.", reason="server_shutting_down") from exc
-        raise CoderError(
-            f"git {args[0] if args else ''} timed out after {timeout_s}s",
-            reason="git_timeout",
-            cwd=str(cwd),
-        ) from exc
-    except (OSError, ValueError) as exc:
-        _reap_git_process(entry)
-        if cancel_event.is_set():
-            raise CoderError("Server is shutting down.", reason="server_shutting_down") from exc
-        raise CoderError(
-            f"git {args[0] if args else ''} pipe I/O failed: {exc}",
-            reason="git_exec_failed",
-            cwd=str(cwd),
-        ) from exc
+        try:
+            stdout, stderr = _communicate_cancellable(
+                entry,
+                input_data=input_data,
+                timeout_s=timeout_s,
+                cancel_event=cancel_event,
+            )
+        except subprocess.TimeoutExpired as exc:
+            if cancel_event.is_set():
+                raise CoderError("Server is shutting down.", reason="server_shutting_down") from exc
+            raise CoderError(
+                f"git {args[0] if args else ''} timed out after {timeout_s}s",
+                reason="git_timeout",
+                cwd=str(cwd),
+            ) from exc
+        except (OSError, ValueError) as exc:
+            if cancel_event.is_set():
+                raise CoderError("Server is shutting down.", reason="server_shutting_down") from exc
+            raise CoderError(
+                f"git {args[0] if args else ''} pipe I/O failed: {exc}",
+                reason="git_exec_failed",
+                cwd=str(cwd),
+            ) from exc
     except BaseException:
         _reap_git_process(entry)
         raise
     finally:
-        with _READ_ONLY_LOCK:
-            bucket = _ACTIVE_READ_ONLY_GIT_PROCS.get(cancel_event)
-            if bucket is not None:
-                bucket.discard(entry)
-                if not bucket:
-                    _ACTIVE_READ_ONLY_GIT_PROCS.pop(cancel_event, None)
+        if registered:
+            with _READ_ONLY_LOCK:
+                bucket = _ACTIVE_READ_ONLY_GIT_PROCS.get(cancel_event)
+                if bucket is not None:
+                    bucket.discard(entry)
+                    if not bucket:
+                        _ACTIVE_READ_ONLY_GIT_PROCS.pop(cancel_event, None)
         if entry.job is not None:
             entry.job.close()
 
