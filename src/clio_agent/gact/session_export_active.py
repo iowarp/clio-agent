@@ -4499,6 +4499,14 @@ def _strip_private_metadata_from_snapshot_payload(
             if removed and isinstance(updated.get("total"), int):
                 updated["total"] = max(len(cleaned_sessions), updated["total"] - removed)
             changed = True
+    nested_child_ids = updated.get("child_session_ids")
+    if excluded and isinstance(nested_child_ids, list):
+        cleaned_child_ids = [
+            cid for cid in nested_child_ids if not (isinstance(cid, str) and cid in excluded)
+        ]
+        if len(cleaned_child_ids) != len(nested_child_ids):
+            updated["child_session_ids"] = cleaned_child_ids
+            changed = True
     return updated, changed
 
 
