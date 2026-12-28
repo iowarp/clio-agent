@@ -182,9 +182,11 @@ async def cancel_session_state_async(
     # excluded from target resolution, stop_scope, hold arming, and status projection.
     runner = app.state.turn_runner
     reservation, entry_admitted = runner.capture_stop(sid)
+    entry_resume_token = conversation_stop_hold.capture_resume_token(app.state.sessions, sid)
     stopping = reservation is not None
     created_lock = threading.Lock()
     created_handles: set[str] = set()
+    admitted_assignments: set[str] = set()
     new_assignment_opened = False
 
     def _observe_created(snapshot: Any) -> None:
@@ -205,26 +207,34 @@ async def cancel_session_state_async(
                 with created_lock:
                     created_handles.add(snapshot.handle)
 
+    def _observe_admission(admission: Any) -> None:
+        with created_lock:
+            admitted_assignments.add(admission.assignment_id)
+
     def _snapshot_excluded() -> frozenset[str]:
         with created_lock:
             return frozenset(created_handles)
 
     def _superseded() -> bool:
         with created_lock:
-            opened = new_assignment_opened
-        return opened or runner.turn_superseded(sid, reservation, entry_admitted)
+            opened = new_assignment_opened or bool(admitted_assignments)
+        return (
+            opened
+            or conversation_stop_hold.resumed_since(app.state.sessions, sid, entry_resume_token)
+            or runner.turn_superseded(sid, reservation, entry_admitted)
+        )
 
-    with app.state.task_history.observe_new_tasks(sid, _observe_created):
+    with (
+        app.state.task_history.observe_new_tasks(sid, _observe_created),
+        app.state.task_history.observe_mail_admissions(sid, _observe_admission),
+    ):
 
         def _load_stop_target() -> tuple[Any, Any, frozenset[str]]:
             session = app.state.sessions.get(sid)
             if session is None:
                 return None, None, frozenset()
-            target = app.state.task_history.latest_assignment(sid, exclude=_snapshot_excluded)
-            turns = (
-                app.state.task_history.assignment_turns(target.handle)
-                if target is not None
-                else frozenset()
+            target, turns = app.state.task_history.latest_assignment_with_turns(
+                sid, exclude=_snapshot_excluded
             )
             return session, target, turns
 
@@ -235,6 +245,9 @@ async def cancel_session_state_async(
         def _assignment_advanced() -> bool:
             if assignment is None:
                 return False
+            with created_lock:
+                if assignment.handle in admitted_assignments:
+                    return True
             live = app.state.task_history.task_snapshot(assignment.handle)
             if live is not None and live.turn != assignment.turn:
                 return True
@@ -279,7 +292,11 @@ async def cancel_session_state_async(
                         return
                     with runner.holding(sid, reservation):
                         if not _superseded():
-                            conversation_stop_hold.stop(app.state.sessions, sid)
+                            conversation_stop_hold.stop(
+                                app.state.sessions,
+                                sid,
+                                expected_resume_token=entry_resume_token,
+                            )
 
                 await app.state.task_history.io.run(_arm_stop_hold)
                 effect.update(

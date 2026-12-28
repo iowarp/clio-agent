@@ -25,7 +25,7 @@ from clio_agent.gact.conversation_cancel_members import (
     recover,
 )
 from clio_agent.gact.native_work import now
-from clio_agent.gact.off_loop import join_off_loop
+from clio_agent.gact.off_loop import join_off_loop, run_off_loop
 from clio_agent.gact.session_input import withdraw_assignment_input
 from clio_agent.gact.task_access import TaskAccess, TaskCaller
 from clio_agent.gact.task_publication import publish_control_outcome, publish_task_notice
@@ -151,7 +151,7 @@ async def resume(self: Conversations, caller: TaskCaller, handle: str) -> dict[s
         raise ValueError("Resume requires the current active assignment")
     sid = current.owner.session_id
     latest = await self.history.io.run(self.history.latest_assignment, sid)
-    session = self.sessions.get(sid)
+    session = await run_off_loop(self.sessions.get, sid)
     if latest is None or latest.handle != handle or current.cancellation_requested_at is not None:
         raise ValueError("Resume requires the current uncancelled assignment")
     if session is None:

@@ -648,9 +648,12 @@ def register_task_routes(app: FastAPI) -> None:
     async def control(
         sid: str, handle: str, action: Literal["pause", "resume", "restart"]
     ) -> dict[str, Any]:
-        identity = caller(sid)
+        def _require_control() -> Any:
+            identity = caller(sid)
+            return TaskAccess(app.state.task_history, identity).require(handle, "control")
+
         try:
-            task = TaskAccess(app.state.task_history, identity).require(handle, "control")
+            task = await run_off_loop(_require_control)
         except ValueError as error:
             raise HTTPException(404, "Task is unavailable") from error
         try:
@@ -658,8 +661,15 @@ def register_task_routes(app: FastAPI) -> None:
         except ValueError as error:
             raise HTTPException(400, str(error)) from error
         if action != "pause":
-            conversation_stop_hold.resume(app.state.sessions, sid)
-            conversation_restart_hold.release(app.state.sessions, sid)
+
+            def _release_holds() -> None:
+                conversation_stop_hold.resume(app.state.sessions, sid)
+                conversation_restart_hold.release(app.state.sessions, sid)
+
+            await run_off_loop(_release_holds)
+            conversations = getattr(app.state, "conversations", None)
+            if conversations is not None:
+                conversations.signal_pending()
         return {
             **effect,
             "session_id": task.owner.session_id,
