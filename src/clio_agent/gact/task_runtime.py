@@ -654,6 +654,10 @@ async def close(
         await native.request_shutdown()
     if conversations is not None:
         await conversations.shutdown()
+    # A cancelled HTTP request can still be minting a report or retiring its
+    # writer after the model turn drained. Both need the live stores below.
+    for attempt in tuple(getattr(app.state, "study_report_writes", {}).values()):
+        await attempt.settled.wait()
     errors: list[BaseException] = []
     if native is not None:
         errors.extend(await native.settle_shutdown())

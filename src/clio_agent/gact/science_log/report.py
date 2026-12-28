@@ -18,7 +18,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -85,6 +85,7 @@ class _ReportWrite:
     phase: str = "starting"
     side_id: str = ""
     error: str | None = None
+    settled: asyncio.Event = field(default_factory=asyncio.Event)
 
     @property
     def writing(self) -> bool:
@@ -1010,6 +1011,8 @@ async def generate_study_report(app: "FastAPI", session_id: str) -> dict[str, An
 
     # Claim the study on the event loop, before yielding. A second click in
     # another tab must not enqueue a second version of the same report.
+    if app.state.turn_runner.closing:
+        raise ValueError("Cannot start a study report during shutdown.")
     previous = _attempt(app, study)
     if previous and previous.writing:
         raise ValueError("A report is already being written for this study.")
@@ -1193,7 +1196,10 @@ async def generate_study_report(app: "FastAPI", session_id: str) -> dict[str, An
             final_status.update(
                 writing=False, phase=attempt.phase, error=failure, started_at=attempt.started_at
             )
-            publish(final_status)
+            try:
+                publish(final_status)
+            finally:
+                attempt.settled.set()
     return final_status
 
 
