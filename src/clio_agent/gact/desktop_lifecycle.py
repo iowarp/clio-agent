@@ -34,9 +34,11 @@ import asyncio
 import logging
 import os
 import signal
+import socket
 import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
+from types import FrameType
 from typing import TYPE_CHECKING, Literal
 
 if TYPE_CHECKING:
@@ -46,6 +48,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 _SHUTDOWN_SIGNAL_DELAY_SECONDS = 0.05
+_MANAGED_SHUTDOWN_POLL_SECONDS = 0.005
 
 # uvicorn's Server.shutdown() waits (up to this budget) for in-flight HTTP
 # connections to close BEFORE running the ASGI lifespan shutdown -- and the
@@ -84,7 +87,11 @@ def _request_server_exit(server: "uvicorn.Server | None") -> None:
     """
 
     if server is not None:
-        server.should_exit = True
+        signal_exit = getattr(server, "signal_exit", None)
+        if callable(signal_exit):
+            signal_exit()
+        else:
+            server.should_exit = True
         return
     logger.warning(
         "managed shutdown could not set uvicorn should_exit "
@@ -220,6 +227,116 @@ def request_managed_shutdown(app: "FastAPI", owner: ShutdownOwner) -> ShutdownRe
     return ShutdownRequestOutcome(exit_path=exit_path)
 
 
+def _build_managed_uvicorn_server(config: "uvicorn.Config") -> "uvicorn.Server":
+    """Build a ``uvicorn.Server`` that wakes and drains without blind 100 ms sleeps.
+
+    Stock ``uvicorn.Server`` polls ``should_exit`` on a 100 ms sleep in
+    ``main_loop()``, sleeps unconditionally for 100 ms in ``shutdown()`` even
+    when no connections remain, and polls active connections/tasks in 100 ms
+    ticks. On Windows timer granularity that adds ~170-225 ms of idle wait
+    before ASGI lifespan shutdown even begins. This subclass preserves uvicorn's
+    0.1 s tick cadence, graceful connection/task drain, and
+    ``timeout_graceful_shutdown`` deadline while waking immediately when exit
+    is signalled and polling active drains at 5 ms.
+    """
+    import uvicorn
+
+    class _ManagedUvicornServer(uvicorn.Server):
+        def __init__(self, cfg: uvicorn.Config) -> None:
+            super().__init__(cfg)
+            self._exit_event: asyncio.Event | None = None
+            self._exit_loop: asyncio.AbstractEventLoop | None = None
+
+        def signal_exit(self) -> None:
+            self.should_exit = True
+            self._wake_exit_waiter()
+
+        def _wake_exit_waiter(self) -> None:
+            event = self._exit_event
+            loop = self._exit_loop
+            if event is None or loop is None or loop.is_closed():
+                return
+            try:
+                running = asyncio.get_running_loop()
+            except RuntimeError:
+                running = None
+            if running is loop:
+                event.set()
+            else:
+                try:
+                    loop.call_soon_threadsafe(event.set)
+                except RuntimeError:
+                    return
+
+        def handle_exit(self, sig: int, frame: FrameType | None) -> None:
+            super().handle_exit(sig, frame)
+            if self.should_exit:
+                self._wake_exit_waiter()
+
+        async def main_loop(self) -> None:
+            counter = 0
+            should_exit = await self.on_tick(counter)
+            self._exit_loop = asyncio.get_running_loop()
+            self._exit_event = asyncio.Event()
+            if self.should_exit:
+                self._exit_event.set()
+            while not should_exit:
+                counter = (counter + 1) % 864000
+                try:
+                    await asyncio.wait_for(self._exit_event.wait(), timeout=0.1)
+                except TimeoutError:
+                    pass
+                should_exit = await self.on_tick(counter)
+
+        async def shutdown(self, sockets: list[socket.socket] | None = None) -> None:
+            uvicorn_logger = logging.getLogger("uvicorn.error")
+            uvicorn_logger.info("Shutting down")
+
+            for srv in self.servers:
+                srv.close()
+            for sock in sockets or []:
+                sock.close()
+
+            for connection in list(self.server_state.connections):
+                connection.shutdown()
+            await asyncio.sleep(0)
+
+            try:
+                await asyncio.wait_for(
+                    self._wait_tasks_to_complete(),
+                    timeout=self.config.timeout_graceful_shutdown,
+                )
+            except TimeoutError:
+                uvicorn_logger.error(
+                    "Cancel %s running task(s), timeout graceful shutdown exceeded",
+                    len(self.server_state.tasks),
+                )
+                for task in self.server_state.tasks:
+                    task.cancel(msg="Task cancelled, timeout graceful shutdown exceeded")
+
+            if not self.force_exit:
+                await self.lifespan.shutdown()
+
+        async def _wait_tasks_to_complete(self) -> None:
+            uvicorn_logger = logging.getLogger("uvicorn.error")
+            if self.server_state.connections and not self.force_exit:
+                uvicorn_logger.info("Waiting for connections to close. (CTRL+C to force quit)")
+                while self.server_state.connections and not self.force_exit:
+                    await asyncio.sleep(_MANAGED_SHUTDOWN_POLL_SECONDS)
+
+            if self.server_state.tasks and not self.force_exit:
+                uvicorn_logger.info(
+                    "Waiting for background tasks to complete. (CTRL+C to force quit)"
+                )
+                while self.server_state.tasks and not self.force_exit:
+                    await asyncio.sleep(_MANAGED_SHUTDOWN_POLL_SECONDS)
+
+            for srv in self.servers:
+                await srv.wait_closed()
+
+    return _ManagedUvicornServer(config)
+
+
 def serve_foreground(app: "FastAPI", *, host: str, port: int) -> None:
     """Run ``app`` in the foreground via uvicorn until it is told to stop.
 
@@ -254,7 +371,7 @@ def serve_foreground(app: "FastAPI", *, host: str, port: int) -> None:
     guard = windows_accept_guard.install()
     log = logger.warning if guard == "unsupported" else logger.info
     log("gact_accept_guard outcome=%s", guard)
-    server = uvicorn.Server(
+    server = _build_managed_uvicorn_server(
         uvicorn.Config(
             app,
             host=host,
