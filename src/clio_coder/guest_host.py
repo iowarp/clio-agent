@@ -170,15 +170,46 @@ def filesystem(distro: str, writes: list[str]) -> dict[str, str]:
     }
 
 
-async def _kill_and_reap(process: asyncio.subprocess.Process) -> None:
+_KILL_REAP_TIMEOUT_S = 2.0
+_EXIT_RACE_WAIT_S = 0.1
+_CANCEL_GRACE_S = 0.5
+_CLOSE_GRACE_S = 12.0
+
+
+async def _force_kill_and_reap(
+    process: asyncio.subprocess.Process, *, reap_timeout_s: float | None = None
+) -> int:
+    """Kill a still-live guest child and wait boundedly, surfacing live termination failures."""
+    timeout_s = _KILL_REAP_TIMEOUT_S if reap_timeout_s is None else reap_timeout_s
     if process.returncode is not None:
-        return
+        return process.returncode
     try:
         process.kill()
-    except (ProcessLookupError, PermissionError, OSError):
-        pass
-    with suppress(BaseException):
-        await process.wait()
+    except (ProcessLookupError, PermissionError, OSError) as exc:
+        if process.returncode is not None:
+            return process.returncode
+        try:
+            return await asyncio.wait_for(process.wait(), _EXIT_RACE_WAIT_S)
+        except TimeoutError:
+            if process.returncode is not None:
+                return process.returncode
+            raise CoderError(
+                f"Could not terminate coding guest (pid={process.pid}): {exc}",
+                reason="wsl_peer_kill_failed",
+            ) from exc
+    try:
+        return await asyncio.wait_for(process.wait(), timeout_s)
+    except TimeoutError as exc:
+        if process.returncode is not None:
+            return process.returncode
+        raise CoderError(
+            f"Coding guest (pid={process.pid}) did not exit after kill.",
+            reason="wsl_peer_kill_failed",
+        ) from exc
+
+
+async def _kill_and_reap(process: asyncio.subprocess.Process) -> None:
+    await _force_kill_and_reap(process)
 
 
 async def _close_guest_process(
@@ -190,19 +221,38 @@ async def _close_guest_process(
             process.stdin.close()
         except OSError:
             pass
-    grace_s = 0.5 if cancelled else 12.0
+    waiter_cancelled = asyncio.Event()
+
+    async def _wait_for_grace() -> int:
+        if cancelled:
+            return await asyncio.wait_for(process.wait(), _CANCEL_GRACE_S)
+        wait_task = asyncio.create_task(process.wait())
+        cancel_task = asyncio.create_task(waiter_cancelled.wait())
+        try:
+            done, _ = await asyncio.wait(
+                {wait_task, cancel_task},
+                timeout=_CLOSE_GRACE_S,
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            if wait_task in done:
+                return wait_task.result()
+            if cancel_task in done:
+                return await asyncio.wait_for(wait_task, _CANCEL_GRACE_S)
+            raise TimeoutError
+        finally:
+            for pending in (wait_task, cancel_task):
+                if not pending.done():
+                    pending.cancel()
+                    with suppress(BaseException):
+                        await pending
 
     async def _reap() -> tuple[int, bool]:
         if process.returncode is not None:
             return process.returncode, False
         try:
-            return await asyncio.wait_for(process.wait(), grace_s), False
+            return await _wait_for_grace(), False
         except TimeoutError:
-            try:
-                process.kill()
-            except (ProcessLookupError, PermissionError, OSError):
-                pass
-            return await process.wait(), True
+            return await _force_kill_and_reap(process), True
         except asyncio.CancelledError:
             await _kill_and_reap(process)
             raise
@@ -215,6 +265,7 @@ async def _close_guest_process(
             break
         except asyncio.CancelledError as exc:
             pending_cancel = exc
+            waiter_cancelled.set()
             if reap_task.cancelled():
                 await _kill_and_reap(process)
                 raise

@@ -345,6 +345,60 @@ def _detect_host_linux_platform_key() -> str:
 _PROBE_LOCK = threading.Lock()
 _PROBE_SHUTDOWN = False
 _ACTIVE_PROBE_PROCS: set[subprocess.Popen[bytes]] = set()
+_PROBE_REAP_TIMEOUT_S = 2.0
+_EXIT_RACE_WAIT_S = 0.1
+
+
+def _close_probe_pipes(proc: subprocess.Popen[bytes]) -> None:
+    for stream in (proc.stdin, proc.stdout, proc.stderr):
+        if stream is not None:
+            with contextlib.suppress(OSError):
+                stream.close()
+
+
+def _reap_probe_process(
+    proc: subprocess.Popen[bytes], *, reap_timeout_s: float | None = None
+) -> None:
+    """Terminate and boundedly reap a WSL probe subprocess, surfacing live kill failures."""
+    timeout_s = _PROBE_REAP_TIMEOUT_S if reap_timeout_s is None else reap_timeout_s
+    if proc.stdin is not None:
+        with contextlib.suppress(OSError):
+            proc.stdin.close()
+    if proc.poll() is not None:
+        _close_probe_pipes(proc)
+        return
+    try:
+        proc.kill()
+    except OSError as exc:
+        if proc.poll() is None:
+            with contextlib.suppress(subprocess.TimeoutExpired, OSError):
+                proc.wait(timeout=_EXIT_RACE_WAIT_S)
+        _close_probe_pipes(proc)
+        if proc.poll() is not None:
+            return
+        raise CoderError(
+            f"Could not terminate WSL probe process (pid={getattr(proc, 'pid', None)}): {exc}",
+            reason="wsl_probe_kill_failed",
+        ) from exc
+    try:
+        proc.wait(timeout=timeout_s)
+    except subprocess.TimeoutExpired as exc:
+        _close_probe_pipes(proc)
+        if proc.poll() is None:
+            raise CoderError(
+                f"WSL probe process (pid={getattr(proc, 'pid', None)}) did not exit after kill.",
+                reason="wsl_probe_kill_failed",
+            ) from exc
+        return
+    except OSError as exc:
+        _close_probe_pipes(proc)
+        if proc.poll() is None:
+            raise CoderError(
+                f"WSL probe process (pid={getattr(proc, 'pid', None)}) could not be reaped after kill: {exc}",
+                reason="wsl_probe_kill_failed",
+            ) from exc
+        return
+    _close_probe_pipes(proc)
 
 
 def reset_probe_shutdown() -> None:
@@ -362,10 +416,20 @@ def cancel_active_probes() -> int:
         procs = list(_ACTIVE_PROBE_PROCS)
     cancelled = 0
     for proc in procs:
-        if proc.poll() is None:
-            with contextlib.suppress(OSError):
-                proc.kill()
-            cancelled += 1
+        if proc.poll() is not None:
+            continue
+        try:
+            proc.kill()
+        except OSError as exc:
+            if proc.poll() is not None:
+                continue
+            logger.warning(
+                "Failed to terminate WSL probe process (pid=%s): %s",
+                getattr(proc, "pid", None),
+                exc,
+            )
+            continue
+        cancelled += 1
     return cancelled
 
 
@@ -406,19 +470,17 @@ def _run(
         else:
             _ACTIVE_PROBE_PROCS.add(proc)
     if aborted_at_launch:
-        with contextlib.suppress(OSError):
-            proc.kill()
-        with contextlib.suppress(OSError, ValueError):
-            proc.communicate()
+        _reap_probe_process(proc)
         raise CoderError("Server is shutting down.", reason="server_shutting_down")
     try:
         try:
             stdout, stderr = proc.communicate(input=data, timeout=timeout_s)
         except subprocess.TimeoutExpired:
-            with contextlib.suppress(OSError):
-                proc.kill()
-            with contextlib.suppress(OSError, ValueError):
-                proc.communicate()
+            _reap_probe_process(proc)
+            raise
+        except BaseException:
+            if proc.poll() is None:
+                _reap_probe_process(proc)
             raise
     finally:
         with _PROBE_LOCK:

@@ -28,6 +28,76 @@ RequestHandler = Callable[[int | str, str, dict[str, Any]], Awaitable[Any]]
 _MAX_STDERR_LINES = 80
 _STDIO_LIMIT = 16 * 1024 * 1024
 _SHUTDOWN_GRACE_S = 2.5
+_KILL_REAP_TIMEOUT_S = 2.0
+_EXIT_RACE_WAIT_S = 0.1
+
+
+def _release_confined_spawn(confined_spawn: sandbox.ConfinedSpawn | None, label: str) -> None:
+    if confined_spawn is None:
+        return
+    try:
+        confined_spawn.release()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Failed to release confined spawn for %s: %s", label, exc)
+
+
+def _kill_process_tree(proc: asyncio.subprocess.Process) -> None:
+    pid = proc.pid
+    if pid is None:
+        return
+    if sys.platform != "win32":
+        try:
+            os.killpg(pid, signal.SIGKILL)
+            return
+        except ProcessLookupError:
+            if proc.returncode is not None:
+                return
+        except OSError as group_exc:
+            if proc.returncode is not None:
+                return
+            try:
+                proc.kill()
+                return
+            except OSError:
+                raise group_exc from None
+    proc.kill()
+
+
+async def _force_kill_and_reap(
+    proc: asyncio.subprocess.Process,
+    *,
+    label: str,
+    reap_timeout_s: float | None = None,
+) -> None:
+    timeout_s = _KILL_REAP_TIMEOUT_S if reap_timeout_s is None else reap_timeout_s
+    if proc.returncode is not None:
+        return
+    try:
+        _kill_process_tree(proc)
+    except (ProcessLookupError, PermissionError, OSError) as exc:
+        if proc.returncode is not None:
+            return
+        try:
+            await asyncio.wait_for(proc.wait(), timeout=_EXIT_RACE_WAIT_S)
+            return
+        except asyncio.TimeoutError:
+            if proc.returncode is not None:
+                return
+            raise ExternalAgentError(
+                f"Could not terminate {label} (pid={proc.pid}): {exc}",
+                reason="kill_failed",
+                pid=proc.pid,
+            ) from exc
+    try:
+        await asyncio.wait_for(proc.wait(), timeout=timeout_s)
+    except asyncio.TimeoutError as exc:
+        if proc.returncode is not None:
+            return
+        raise ExternalAgentError(
+            f"{label} (pid={proc.pid}) did not exit after kill.",
+            reason="kill_failed",
+            pid=proc.pid,
+        ) from exc
 
 
 def has_write_fence(state: sandbox.SandboxResult) -> bool:
@@ -183,18 +253,14 @@ class JsonRpcClient:
         try:
             proc = await asyncio.create_subprocess_exec(spawn_cmd, *spawn_args, **kwargs)
         except OSError as exc:
-            if confined_spawn is not None:
-                with contextlib.suppress(Exception):
-                    confined_spawn.release()
+            _release_confined_spawn(confined_spawn, label)
             raise ExternalAgentError(
                 f"Failed to start {label}: {exc}",
                 reason="spawn_failed",
                 argv=list(argv),
             ) from exc
         except BaseException:
-            if confined_spawn is not None:
-                with contextlib.suppress(Exception):
-                    confined_spawn.release()
+            _release_confined_spawn(confined_spawn, label)
             raise
         try:
             return cls(
@@ -208,14 +274,13 @@ class JsonRpcClient:
                 confinement_mechanism=active_mechanism,
             )
         except BaseException:
-            if proc.returncode is None:
-                with contextlib.suppress(ProcessLookupError, PermissionError, OSError):
-                    proc.kill()
-                with contextlib.suppress(BaseException):
-                    await proc.wait()
-            if confined_spawn is not None:
-                with contextlib.suppress(Exception):
-                    confined_spawn.release()
+            try:
+                if proc.stdin is not None:
+                    with contextlib.suppress(OSError):
+                        proc.stdin.close()
+                await _force_kill_and_reap(proc, label=label)
+            finally:
+                _release_confined_spawn(confined_spawn, label)
             raise
 
     @property
@@ -485,43 +550,39 @@ class JsonRpcClient:
                 with contextlib.suppress(asyncio.TimeoutError):
                     await asyncio.wait_for(self.process.wait(), timeout=eof_grace_s)
             if self.process.returncode is None:
-                self._terminate_tree()
-                term_grace_s = 0.5 if fast else _SHUTDOWN_GRACE_S
-                try:
-                    await asyncio.wait_for(self.process.wait(), timeout=term_grace_s)
-                except asyncio.TimeoutError:
-                    self._kill_tree()
-                    with contextlib.suppress(asyncio.TimeoutError):
-                        await asyncio.wait_for(self.process.wait(), timeout=2.0)
+                if self._terminate_tree():
+                    term_grace_s = 0.5 if fast else _SHUTDOWN_GRACE_S
+                    try:
+                        await asyncio.wait_for(self.process.wait(), timeout=term_grace_s)
+                    except asyncio.TimeoutError:
+                        await _force_kill_and_reap(self.process, label=self._label)
+                else:
+                    await _force_kill_and_reap(self.process, label=self._label)
+        finally:
             for reader in (self._stdout_task, self._stderr_task):
                 reader.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await reader
-        finally:
-            if self._confined_spawn is not None:
-                with contextlib.suppress(Exception):
-                    self._confined_spawn.release()
-                self._confined_spawn = None
+            _release_confined_spawn(self._confined_spawn, self._label)
+            self._confined_spawn = None
             self._fail_all(ExternalAgentError(f"{self._label} closed", reason="connection_closed"))
 
-    def _terminate_tree(self) -> None:
+    def _terminate_tree(self) -> bool:
         pid = self.process.pid
-        if pid is None:
-            return
+        if pid is None or self.process.returncode is not None:
+            return False
         if sys.platform != "win32":
-            with contextlib.suppress(ProcessLookupError, PermissionError):
+            try:
                 os.killpg(pid, signal.SIGTERM)
-                return
-        with contextlib.suppress(ProcessLookupError, PermissionError):
+                return True
+            except (ProcessLookupError, PermissionError, OSError):
+                if self.process.returncode is not None:
+                    return False
+        try:
             self.process.terminate()
+            return True
+        except (ProcessLookupError, PermissionError, OSError):
+            return False
 
     def _kill_tree(self) -> None:
-        pid = self.process.pid
-        if pid is None:
-            return
-        if sys.platform != "win32":
-            with contextlib.suppress(ProcessLookupError, PermissionError):
-                os.killpg(pid, signal.SIGKILL)
-                return
-        with contextlib.suppress(ProcessLookupError, PermissionError):
-            self.process.kill()
+        _kill_process_tree(self.process)
