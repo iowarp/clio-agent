@@ -55,6 +55,7 @@ def peer_binding(
         "plugin_id": decl.plugin_id,
         "protocol": decl.protocol,
         "title": decl.title,
+        "workspace_mode": decl.workspace_mode,
         **({"subagent": alias} if alias else {}),
         **({"cwd": cwd} if cwd else {}),
     }

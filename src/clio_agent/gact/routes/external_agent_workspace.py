@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import inspect
 from collections.abc import Callable, Mapping
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from fastapi import FastAPI, HTTPException, Query, Request
@@ -23,6 +22,7 @@ from clio_agent.gact.external_agents.manager import (
 from clio_agent.gact.external_agents.types import ExternalAgentError
 from clio_agent.gact.off_loop import join_cleanup, join_off_loop, run_off_loop
 from clio_agent.gact.routes._body import json_body
+from clio_agent.gact.routes.workspace_file_scope import resolve_external_agent_worktree_root
 from clio_agent.gact.turn_runner import TurnAdmissionError
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
 
@@ -114,49 +114,6 @@ def _accepts_kwarg(fn: Callable[..., Any], name: str) -> bool:
     return name in sig.parameters or any(
         p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
     )
-
-
-def _resolve_session_worktree_dir(binding: Mapping[str, Any]) -> str:
-    """Return the session's bound worktree path; never fall back to ``repo_root``."""
-    if binding.get("pending_rewind"):
-        raise http_error(
-            ExternalAgentError(
-                "Session is recovering from a checkpoint rewind",
-                reason="rewind_recovery_required",
-            )
-        )
-    wt = str(binding.get("worktree_path") or "").strip()
-    if wt:
-        if not Path(wt).is_dir():
-            raise http_error(
-                ExternalAgentError(
-                    f"Session worktree directory is missing: {wt}",
-                    reason="code_worktree_missing",
-                    worktree_path=wt,
-                )
-            )
-        return wt
-    if binding.get("repo_root"):
-        raise http_error(
-            ExternalAgentError(
-                "Session is missing its isolated worktree path",
-                reason="code_worktree_missing",
-            )
-        )
-    cwd = str(binding.get("cwd") or "").strip()
-    if not cwd:
-        raise http_error(
-            ExternalAgentError("Session has no working directory", reason="cwd_missing")
-        )
-    if not Path(cwd).is_dir():
-        raise http_error(
-            ExternalAgentError(
-                f"Session working directory is missing: {cwd}",
-                reason="code_worktree_missing",
-                path=cwd,
-            )
-        )
-    return cwd
 
 
 def _parse_paths(raw: Any) -> list[str] | None:
@@ -324,7 +281,7 @@ def register_external_agent_workspace_routes(
         limit: int = Query(default=50, ge=1, le=200),
     ) -> dict[str, Any]:
         binding, status_fn = _session_launcher_op(sid, "worktree_status")
-        wt = _resolve_session_worktree_dir(binding)
+        wt = str(resolve_external_agent_worktree_root(app, sid, binding))
         base_commit = str(binding.get("base_commit") or "").strip() or None
         base_branch = str(binding.get("base_branch") or "").strip() or None
         repo_root = str(binding.get("repo_root") or "").strip() or None
@@ -355,7 +312,7 @@ def register_external_agent_workspace_routes(
         max_bytes: int = Query(default=512_000, ge=1024, le=5_000_000),
     ) -> dict[str, Any]:
         binding, diff_fn = _session_launcher_op(sid, "worktree_diff")
-        wt = _resolve_session_worktree_dir(binding)
+        wt = str(resolve_external_agent_worktree_root(app, sid, binding))
         base_commit = str(binding.get("base_commit") or "").strip() or None
         base_branch = str(binding.get("base_branch") or "").strip() or None
         repo_root = str(binding.get("repo_root") or "").strip() or None
@@ -388,7 +345,7 @@ def register_external_agent_workspace_routes(
         async def _do_commit() -> dict[str, Any]:
             binding, commit_fn = _session_launcher_op(sid, "commit_worktree")
             session = _require_idle_session(sid, binding)
-            wt = _resolve_session_worktree_dir(binding)
+            wt = str(resolve_external_agent_worktree_root(app, sid, binding))
             message = str(body.get("message") or "").strip()
             if not message:
                 raise http_error(
@@ -435,7 +392,7 @@ def register_external_agent_workspace_routes(
         async def _do_revert() -> dict[str, Any]:
             binding, revert_fn = _session_launcher_op(sid, "revert_files")
             session = _require_idle_session(sid, binding)
-            wt = _resolve_session_worktree_dir(binding)
+            wt = str(resolve_external_agent_worktree_root(app, sid, binding))
             paths = _parse_paths(body.get("paths"))
             include_untracked = bool(body.get("include_untracked", False))
             deps.guard_direct_destructive_action(
@@ -477,7 +434,7 @@ def register_external_agent_workspace_routes(
         async def _do_push() -> dict[str, Any]:
             binding, push_fn = _session_launcher_op(sid, "push_branch")
             session = _require_idle_session(sid, binding)
-            wt = _resolve_session_worktree_dir(binding)
+            wt = str(resolve_external_agent_worktree_root(app, sid, binding))
             remote = str(body.get("remote") or "origin").strip() or "origin"
             branch = str(body.get("branch") or "").strip() or None
             set_upstream = bool(body.get("set_upstream", True))
@@ -517,7 +474,7 @@ def register_external_agent_workspace_routes(
         async def _do_pr() -> dict[str, Any]:
             binding, pr_fn = _session_launcher_op(sid, "create_pull_request")
             session = _require_idle_session(sid, binding)
-            wt = _resolve_session_worktree_dir(binding)
+            wt = str(resolve_external_agent_worktree_root(app, sid, binding))
             title = str(body.get("title") or "").strip()
             if not title:
                 raise http_error(
@@ -563,7 +520,7 @@ def register_external_agent_workspace_routes(
         async def _do_land() -> dict[str, Any]:
             binding, land_fn = _session_launcher_op(sid, "land_branch")
             session = _require_idle_session(sid, binding)
-            wt = _resolve_session_worktree_dir(binding)
+            wt = str(resolve_external_agent_worktree_root(app, sid, binding))
             base_branch = str(
                 body.get("base_branch")
                 or body.get("target_branch")

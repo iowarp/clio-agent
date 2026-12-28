@@ -9,9 +9,10 @@ worktree-bound session's worktree is missing or recovering from rewind.
 from __future__ import annotations
 
 import os
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import NoReturn
+from typing import Any, NoReturn
 
 from fastapi import FastAPI, HTTPException
 
@@ -20,6 +21,7 @@ from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
 
 SESSION_SCOPE_PREFIX = "session:"
 CODE_SCOPE_PREFIX = "code:"
+_EXPLICIT_NON_WORKTREE_MODES = frozenset({"cwd", "workspace"})
 
 
 @dataclass(frozen=True)
@@ -64,6 +66,85 @@ def _refuse(
     )
 
 
+def _binding_explicitly_non_worktree(app: FastAPI, binding: Mapping[str, Any]) -> bool:
+    """Return True only when the session is explicitly declared non-worktree.
+
+    Fails closed whenever a worktree is required, implied by Git binding fields,
+    or unconfirmed (including pre-provisioning startup when only ``cwd`` exists).
+    """
+    if binding.get("repo_root") or binding.get("branch") or binding.get("base_branch"):
+        return False
+    raw_mode = str(binding.get("workspace_mode") or "").strip()
+    if raw_mode == "worktree":
+        return False
+    agent_id = str(binding.get("id") or "").strip()
+    mgr = getattr(app.state, "external_agents", None)
+    decl = mgr.get_declaration(agent_id) if (mgr is not None and agent_id) else None
+    if decl is not None:
+        return (
+            str(getattr(decl, "workspace_mode", "") or "").strip() in _EXPLICIT_NON_WORKTREE_MODES
+        )
+    return raw_mode in _EXPLICIT_NON_WORKTREE_MODES
+
+
+def resolve_external_agent_worktree_root(
+    app: FastAPI,
+    session_id: str,
+    binding: Mapping[str, Any],
+) -> Path:
+    """Resolve the strict root directory for session-bound file and Git routes.
+
+    Never infers an isolated worktree from ``cwd``: when a required worktree is
+    absent, unprovisioned, or missing on disk, raises HTTP 409
+    ``code_worktree_missing``.
+    """
+    if binding.get("pending_rewind"):
+        _refuse(
+            409,
+            "rewind_recovery_required",
+            "Session is recovering from a checkpoint rewind",
+            details={"session_id": session_id},
+        )
+
+    wt = str(binding.get("worktree_path") or "").strip()
+    if wt:
+        root = Path(wt).expanduser().resolve()
+        if not root.is_dir():
+            _refuse(
+                409,
+                "code_worktree_missing",
+                f"Session worktree directory is missing: {wt}",
+                details={"session_id": session_id, "worktree_path": wt},
+            )
+        return root
+
+    if not _binding_explicitly_non_worktree(app, binding):
+        _refuse(
+            409,
+            "code_worktree_missing",
+            "Session is missing its isolated worktree path",
+            details={"session_id": session_id},
+        )
+
+    cwd = str(binding.get("cwd") or "").strip()
+    if not cwd:
+        _refuse(
+            409,
+            "code_worktree_missing",
+            "Session has no working directory",
+            details={"session_id": session_id},
+        )
+    root = Path(cwd).expanduser().resolve()
+    if not root.is_dir():
+        _refuse(
+            409,
+            "code_worktree_missing",
+            f"Session working directory is missing: {cwd}",
+            details={"session_id": session_id, "path": cwd},
+        )
+    return root
+
+
 def resolve_workspace_file_scope(app: FastAPI, wid: str) -> WorkspaceFileScope:
     """Resolve ``wid`` to either a normal workspace root or a strict session worktree root."""
     if not is_session_file_scope(wid):
@@ -106,48 +187,7 @@ def resolve_workspace_file_scope(app: FastAPI, wid: str) -> WorkspaceFileScope:
             details={"session_id": sid},
         )
 
-    if binding.get("pending_rewind"):
-        _refuse(
-            409,
-            "rewind_recovery_required",
-            "Session is recovering from a checkpoint rewind",
-            details={"session_id": sid},
-        )
-
-    wt = str(binding.get("worktree_path") or "").strip()
-    if wt:
-        root = Path(wt).expanduser().resolve()
-        if not root.is_dir():
-            _refuse(
-                409,
-                "code_worktree_missing",
-                f"Session worktree directory is missing: {wt}",
-                details={"session_id": sid, "worktree_path": wt},
-            )
-    elif binding.get("repo_root"):
-        _refuse(
-            409,
-            "code_worktree_missing",
-            "Session is missing its isolated worktree path",
-            details={"session_id": sid},
-        )
-    else:
-        cwd = str(binding.get("cwd") or "").strip()
-        if not cwd:
-            _refuse(
-                409,
-                "code_worktree_missing",
-                "Session has no isolated working directory",
-                details={"session_id": sid},
-            )
-        root = Path(cwd).expanduser().resolve()
-        if not root.is_dir():
-            _refuse(
-                409,
-                "code_worktree_missing",
-                f"Session working directory is missing: {cwd}",
-                details={"session_id": sid, "path": cwd},
-            )
+    root = resolve_external_agent_worktree_root(app, sid, binding)
 
     return WorkspaceFileScope(
         workspace_id=wid,

@@ -197,6 +197,7 @@ def register_external_agent_routes(app: FastAPI, deps: "GactDeps") -> None:
                 "plugin_id": decl.plugin_id,
                 "protocol": decl.protocol,
                 "title": decl.title,
+                "workspace_mode": decl.workspace_mode,
             }
             if decl.workspace_mode == "worktree":
                 binding.update(
