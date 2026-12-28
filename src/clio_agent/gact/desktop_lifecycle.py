@@ -440,6 +440,14 @@ async def join_draining_preflights_for_shutdown(app: "FastAPI") -> BaseException
             exc,
         )
         return exc
+    except BaseExceptionGroup as exc:
+        logger.error(
+            "managed.shutdown_drain_failed owner=%s reason=%s error=%s",
+            getattr(app.state, "managed_shutdown_owner", None),
+            clio_core_native_preflight.CLIO_CORE_NATIVE_PREFLIGHT_KILL_FAILED,
+            exc,
+        )
+        return exc
     return None
 
 
