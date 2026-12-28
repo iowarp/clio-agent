@@ -182,6 +182,7 @@ Cancelling the task cancels the run. [`compare_models.py`](https://github.com/io
 | `ValueError`: "can only be set when a session is made" | Leave the setting out of `session(id=...)`, or start a new conversation |
 | `RunInFlight` | The conversation is still working. Wait for the result, `steer` it or `cancel` it |
 | `NothingRunning` | There is nothing to steer. Use `run` |
+| `SteeringRefused` | A peer takes no message while it works. Wait for the result and use `run`, or `cancel` it |
 | `UploadFailed` | A file could not be given to the agent; the message says why |
 | `ModelCannotSeeImages` | Choose a model that reads images, or leave them out |
 | `RetryRefused` | CLIO did not run the message again; `reason` says why |

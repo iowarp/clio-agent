@@ -219,7 +219,7 @@ def entry(name: str, value: Any) -> list[str]:
         lines += [prose(summary(value)), ""]
         return [
             *lines,
-            f"One of {', '.join(f'`{name}.{member.name}`' for member in value)}, or its name as text.",
+            f"One of {', '.join(f'`{name}.{member.name}`' for member in value)}.",
             "",
         ]  # noqa: E501
     if name not in NOT_CALLED:

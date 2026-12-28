@@ -109,6 +109,7 @@ Codes for settings, in an `InvalidRequestError` or a `ConflictError` where the t
 |---|---|---|
 | `RunInFlight` | The conversation is still working on its last message | Wait for the result, `steer` it or `cancel` it |
 | `NothingRunning` | `steer` was called and nothing is going on | Use `run` |
+| `SteeringRefused` | `steer` was called on a peer that takes no message while it works; `.reason` says why | Wait for the result and use `run`, or `cancel` it |
 | `RetryRefused` | CLIO did not run the message again | `reason` says why |
 | `UploadFailed` | A file could not be given to the agent | `path` and `state` say which and how |
 | `FileNotFoundError`, `IsADirectoryError` | A path in `files` does not exist, or is a folder | List files. For a folder, use `workspace` or a data source |

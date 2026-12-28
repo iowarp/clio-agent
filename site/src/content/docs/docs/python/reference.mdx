@@ -34,6 +34,7 @@ Attributes that say what the agent is. Only a class can set them:
 | `hooks` | Functions of the script called as the agent works |
 | `instructions` | What the agent's work means, added to its prompt |
 | `mcp` | MCP servers the script defines |
+| `peers` | External agents it can delegate to, such as ClioCoder |
 | `skills` | Skill folders the script brings itself |
 | `subagents` | Subagents the script defines |
 | `tools` | Functions of the script the agent can call |
@@ -71,12 +72,12 @@ Settings that say how it runs. A class, an instance or a run can give them:
 
 Methods, on the class and on an instance:
 
-- `run(prompt: str | CodeTask, *, files: Sequence[str | os.PathLike[str]] | None = None, images: Sequence[str | os.PathLike[str]] | None = None, **settings)`: Do `prompt` in a new conversation, wait, and return the `RunResult`.
-- `stream(prompt: str | CodeTask, *, files: Sequence[str | os.PathLike[str]] | None = None, images: Sequence[str | os.PathLike[str]] | None = None, **settings)`: The same, as an iterator of events that ends with the result (`RunStream`).
+- `run(prompt: str | BaseModel, *, files: Sequence[str | os.PathLike[str]] | None = None, images: Sequence[str | os.PathLike[str]] | None = None, **settings)`: Do `prompt` in a new conversation, wait, and return the `RunResult`.
+- `stream(prompt: str | BaseModel, *, files: Sequence[str | os.PathLike[str]] | None = None, images: Sequence[str | os.PathLike[str]] | None = None, **settings)`: The same, as an iterator of events that ends with the result (`RunStream`).
 - `session(*, id: str | None = None, **settings)`: One conversation for several runs (`AgentSession`); `id` continues an earlier one.
 - `close()`: Let go of the agent's conversations, stopping a run that is going, and remove its scratch folder.
-- `arun(prompt: str | CodeTask, **kwargs)`: `run`, awaited. Cancelling the task cancels the run.
-- `astream(prompt: str | CodeTask, **kwargs)`: `stream`, for `async for`.
+- `arun(prompt: str | BaseModel, **kwargs)`: `run`, awaited. Cancelling the task cancels the run.
+- `astream(prompt: str | BaseModel, **kwargs)`: `stream`, for `async for`.
 - `asession(**kwargs)`: `session`: `async with await Triage().asession() as chat`.
 - `spec()`: What the agent is made of (`AgentSpec`). On the class only.
 
@@ -140,7 +141,7 @@ A peer uses the ordinary agent run and session methods. Its trusted plugin suppl
 ExternalAgent(**settings)
 ```
 
-A plugin-owned peer, runnable with the same settings and sessions as an Agent.
+A plugin-owned peer, run and continued like an Agent.
 
 ### `AcpExternalAgent`
 
@@ -158,6 +159,18 @@ A2aExternalAgent(**settings)
 
 A remote A2A peer whose address and credentials the server operator binds by id.
 
+### `PeerProtocol`
+
+How CLIO talks to a peer. The base class of the peer sets it.
+
+One of `PeerProtocol.acp`, `PeerProtocol.a2a`.
+
+### `PeerWorkspace`
+
+Where a peer works.
+
+One of `PeerWorkspace.cwd`, `PeerWorkspace.worktree`.
+
 ### `CodeTask`
 
 ```py
@@ -168,8 +181,7 @@ CodeTask(
     repo_path: str = "",
     branch_name: str = "",
     base_ref: str | None = None,
-    create_worktree: typing.Literal[True] = True,
-    approval_mode: typing.Literal["ask", "auto-edits", "bypass"] | None = None,
+    approval_mode: clio.settings.Approval | None = None,
     instructions: str = "",
     files: list[str] = ...,
     context: list[str] = ...,
@@ -178,13 +190,89 @@ CodeTask(
 )
 ```
 
-An isolated coding assignment. Paths and permissions stay under the caller's authority.
+An assignment for a coding peer, done in a Git worktree on a branch of its own.
+
+| Argument | Meaning |
+|---|---|
+| `task` | What to do. |
+| `title` | The conversation's title. |
+| `repo_path` | The repository, which must be the workspace's own. Default: that one. |
+| `branch_name` | The last part of the new branch's name. Default: a name made up for it. |
+| `base_ref` | The branch or commit to start from. Default: the one checked out. |
+| `approval_mode` | Narrows what the run allows, such as `Approval.ask` in an unattended run. To allow more, give `approval=` to the run. |
+| `instructions` | More to follow, added to `task`. |
+| `files` | The files it is about. |
+| `context` | What the peer should know. |
+| `constraints` | What it must keep to. |
+| `acceptance` | Commands that must pass, which the peer is told to run as written. |
 
 ### `CodeReport`
 
-The launcher's observed report, not a model's reconstruction of the reply.
+What a coding peer did, as CLIO saw it: its commands and Git, not the peer's own claim.
 
-Attributes: `status`, `session_id`, `link`, `reply`, `title`, `message`, `approval_mode`, `requests`, `repo_root`, `worktree_path`, `branch`, `base_branch`, `base_commit`, `head_commit`, `files`, `files_total`, `additions`, `deletions`, `diff`, `diff_truncated`, `changes_unavailable`, `commits`, `commands`, `acceptance`.
+| Attribute | Meaning |
+|---|---|
+| `status` | How the peer's turn ended. |
+| `session_id` | The peer's conversation. |
+| `link` | A Markdown link that opens the conversation in the app. |
+| `reply` | What the peer answered. |
+| `title` | The conversation's title. |
+| `message` | Why the turn failed; empty when it did not. |
+| `approval_mode` | What the conversation asked about, or `bypass` when nobody was asked. |
+| `requests` | The latest messages the peer was sent, each cut to 600 characters. |
+| `repo_root` | The repository it was started from. |
+| `worktree_path` | The folder of its worktree, on the server's machine. |
+| `branch` | The branch its changes are on. |
+| `base_branch` | The branch it started from. |
+| `base_commit` | The commit it started from. |
+| `head_commit` | The latest commit of its branch. |
+| `files` | The files that changed since the start, committed or not; at most 60. |
+| `files_total` | How many files changed, those left out of `files` too. |
+| `additions` | How many lines were added in all of them. |
+| `deletions` | How many lines were removed in all of them. |
+| `diff` | The changes as a unified diff. |
+| `diff_truncated` | Whether `diff` was cut because it is long. |
+| `changes_unavailable` | Why Git could not be read, so that the files and commits are missing; else empty. |
+| `commits` | The commits made since the start; at most 20. |
+| `commands` | The latest commands the peer ran; at most 12. |
+| `acceptance` | The commands the task asked to pass. Read `commands` for whether they ran. |
+
+### `CodeFile`
+
+A file a coding peer changed, as Git sees it in the peer's worktree.
+
+| Attribute | Meaning |
+|---|---|
+| `path` | Where it is, from the top of the repository. |
+| `status` | What happened to it. |
+| `additions` | How many lines were added. |
+| `deletions` | How many lines were removed. |
+
+### `CodeCommand`
+
+A command a coding peer ran. Without an exit code it is not known to have worked.
+
+| Attribute | Meaning |
+|---|---|
+| `command` | The command, as it was run. |
+| `status` | How far the peer got with it. |
+| `exit_code` | Its exit code, or `None` when the peer gave none. |
+| `output` | The end of what it printed. |
+
+### `CommandStatus`
+
+How far a peer got with a command. `completed` does not say it succeeded.
+
+One of `CommandStatus.pending`, `CommandStatus.in_progress`, `CommandStatus.completed`, `CommandStatus.failed`.
+
+### `CodeCommit`
+
+A commit a coding peer made.
+
+| Attribute | Meaning |
+|---|---|
+| `sha` | Its full hash. |
+| `subject` | The first line of its message. |
 
 ## Plugins and marketplaces
 
@@ -282,7 +370,7 @@ Also: `name`, `transport`, `command`, `args`, `url`, `files`, `tools`, `optional
 
 How CLIO talks to a server that runs at a URL.
 
-One of `Transport.streamable_http`, `Transport.sse`, or its name as text.
+One of `Transport.streamable_http`, `Transport.sse`.
 
 ### `PluginRoot`
 
@@ -332,13 +420,13 @@ A helper with a prompt and plugins of its own, which the agent starts when its `
 
 What a subagent's tools may do.
 
-One of `Effects.read`, or its name as text.
+One of `Effects.read`.
 
 ### `Derive`
 
 Where a subagent's plugins come from when it names none.
 
-One of `Derive.caller`, or its name as text.
+One of `Derive.caller`.
 
 ### `tool`
 
@@ -374,7 +462,7 @@ Makes a function a tool of the agent. Usable bare (`@tool`) or with options.
 
 Who may call a tool.
 
-One of `Callers.direct`, `Callers.code`, `Callers.both`, or its name as text.
+One of `Callers.direct`, `Callers.code`, `Callers.both`.
 
 ### `hook`
 
@@ -405,7 +493,7 @@ Makes a function a hook on an event, one of `HOOK_EVENTS`. The function returns 
 
 The moments a hook can run at, for `hook`: `@hook(On.tool_call)`.
 
-One of `On.tool_call`, `On.tool_result`, `On.tool_batch`, `On.prompt_submit`, `On.prompt_expansion`, `On.stop`, `On.answer`, `On.session_start`, `On.session_end`, `On.subagent_start`, `On.subagent_stop`, `On.pre_compact`, `On.before_model`, `On.after_model`, or its name as text.
+One of `On.tool_call`, `On.tool_result`, `On.tool_batch`, `On.prompt_submit`, `On.prompt_expansion`, `On.stop`, `On.answer`, `On.session_start`, `On.session_end`, `On.subagent_start`, `On.subagent_stop`, `On.pre_compact`, `On.before_model`, `On.after_model`.
 
 ### `HookEvent`
 
@@ -481,7 +569,7 @@ Every provider class, by its provider id.
 
 How hard the model thinks before it answers.
 
-One of `Effort.off`, `Effort.minimal`, `Effort.low`, `Effort.medium`, `Effort.high`, `Effort.xhigh`, `Effort.max`, `Effort.ultra`, or its name as text.
+One of `Effort.off`, `Effort.minimal`, `Effort.low`, `Effort.medium`, `Effort.high`, `Effort.xhigh`, `Effort.max`, `Effort.ultra`.
 
 ### `Sampling`
 
@@ -525,9 +613,9 @@ Explained in [Run](/docs/python/run/).
 
 One conversation of an agent, from `Triage.session(...)`. Use it in a `with` block: leaving the block stops a run that is still going.
 
-- `run(prompt: str | CodeTask, *, files: Sequence[str | os.PathLike[str]] | None = None, images: Sequence[str | os.PathLike[str]] | None = None, **settings)`: Run `prompt` in this session and return its result.
-- `stream(prompt: str | CodeTask, *, files: Sequence[str | os.PathLike[str]] | None = None, images: Sequence[str | os.PathLike[str]] | None = None, **settings)`: `run`, as an iterator of the run's typed events that ends with the result.
-- `start(prompt: str | CodeTask, *, files: Sequence[str | os.PathLike[str]] | None = None, images: Sequence[str | os.PathLike[str]] | None = None, **settings)`: Start `prompt` and return at once; `result()` on what it returns waits.
+- `run(prompt: str | BaseModel, *, files: Sequence[str | os.PathLike[str]] | None = None, images: Sequence[str | os.PathLike[str]] | None = None, **settings)`: Run `prompt` in this session and return its result.
+- `stream(prompt: str | BaseModel, *, files: Sequence[str | os.PathLike[str]] | None = None, images: Sequence[str | os.PathLike[str]] | None = None, **settings)`: `run`, as an iterator of the run's typed events that ends with the result.
+- `start(prompt: str | BaseModel, *, files: Sequence[str | os.PathLike[str]] | None = None, images: Sequence[str | os.PathLike[str]] | None = None, **settings)`: Start `prompt` and return at once; `result()` on what it returns waits.
 - `steer(text: str)`: Add `text` to the turn that is running; the agent reads it at its next step.
 - `cancel(*, keep_children: bool = False)`: Stop what this session is running, whoever started it; idle, it does nothing.
 - `change(**settings)`: Change settings of this session, for the rest of the conversation.
@@ -659,16 +747,16 @@ The functions that answer an agent during a run, instead of a person.
 
 | Argument | Meaning |
 |---|---|
-| `question` | Answers the agent's question with text or one of its options. |
+| `question` | Answers the agent's question with text or one of its options. An external agent's question that asks for one value is one too. |
 | `permission` | Answers a permission request with `Allow` or `Deny`. |
-| `input` | Answers a tool's own form or a connector's set-up. Without it they are declined. |
+| `input` | Answers a tool's or an external agent's form of several fields, a link to open, or a connector's set-up. Without it they are declined. |
 | `timeout` | Seconds a function may take before it counts as a refusal. |
 
 ### `Approval`
 
 What an attended run asks its script about.
 
-One of `Approval.ask`, `Approval.auto_edits`, `Approval.ai_review`, or its name as text.
+One of `Approval.ask`, `Approval.auto_edits`, `Approval.ai_review`.
 
 ### `Allow`
 
@@ -728,6 +816,12 @@ A tool's own form, a link it wants opened, or a connector to add or set up.
 
 Also: `kind`, `title`, `prompt`, `url`, `tool`, `session_id`.
 
+### `InputKind`
+
+What an `AskedInput` asks for: a tool's form, a page to open, a connector's set-up.
+
+One of `InputKind.form`, `InputKind.url`, `InputKind.connector`.
+
 ### `UserQuestionOption`
 
 A choice the agent offers with a question.
@@ -771,7 +865,7 @@ What a run returns (and what a stream ends with).
 
 How a run ended.
 
-One of `Status.completed`, `Status.input_required`, `Status.auth_required`, `Status.failed`, `Status.cancelled`, or its name as text.
+One of `Status.completed`, `Status.input_required`, `Status.auth_required`, `Status.failed`, `Status.cancelled`.
 
 ### `ErrorInfo`
 
@@ -817,7 +911,7 @@ Also: `id`, `path`, `lines_added`, `lines_removed`.
 
 What happened to a file.
 
-One of `ChangeKind.created`, `ChangeKind.modified`, `ChangeKind.deleted`, or its name as text.
+One of `ChangeKind.created`, `ChangeKind.modified`, `ChangeKind.deleted`, `ChangeKind.renamed`.
 
 ### `RunTask`
 
@@ -825,16 +919,29 @@ A subagent, or background work such as a shell command, a run started.
 
 | Attribute | Meaning |
 |---|---|
-| `kind` | `Subagent`, `Session`, `Shell`, `MCP`, `Code`, `Download`, ... |
+| `kind` | What it is, such as `TaskKind.subagent`. |
+| `status` | How far it is, or how it ended. |
 | `session_id` | The session it runs in: a subagent's own, or the one that started the work. |
 | `activity` | What an active task is doing, e.g. `waiting_for_input` when a peer needs a reply. |
 
-Also: `label`, `status`, `handle`, `created_at`.
+Also: `label`, `handle`, `created_at`.
 
 - `result()`: What the task returned: a subagent's answer as text, else the task's own value.
 - `cancel()`: Stop the task.
 - `pause()`: Hold a subagent before its next step; commands it started go on.
 - `resume()`: Let a paused subagent go on.
+
+### `TaskKind`
+
+What a task is.
+
+One of `TaskKind.shell`, `TaskKind.download`, `TaskKind.indexing`, `TaskKind.code`, `TaskKind.mcp`, `TaskKind.session`, `TaskKind.subagent`, `TaskKind.question`.
+
+### `TaskStatus`
+
+How far a task is, or how it ended.
+
+One of `TaskStatus.accepted`, `TaskStatus.queued`, `TaskStatus.running`, `TaskStatus.working`, `TaskStatus.active`, `TaskStatus.input_required`, `TaskStatus.paused`, `TaskStatus.completed`, `TaskStatus.failed`, `TaskStatus.cancelled`, `TaskStatus.interrupted`, `TaskStatus.task_state_uncertain`, `TaskStatus.unknown`.
 
 ### `Usage`
 
@@ -891,7 +998,7 @@ Every tool the agent has. `All.except_(...)` leaves some out.
 
 What a run may do: `edit` works, `plan` reads and proposes, changing nothing.
 
-One of `Mode.edit`, `Mode.plan`, or its name as text.
+One of `Mode.edit`, `Mode.plan`.
 
 ### `Sandbox`
 
@@ -1058,7 +1165,7 @@ One source, as `folder`, `s3` and their siblings make it.
 
 What an agent may do with an attached data source.
 
-One of `Access.read_only`, `Access.working_copy`, `Access.write_enabled`, or its name as text.
+One of `Access.read_only`, `Access.working_copy`, `Access.write_enabled`.
 
 ## Where CLIO runs
 
@@ -1233,12 +1340,18 @@ One thing a script lacks.
 
 | Attribute | Meaning |
 |---|---|
-| `kind` | `model`, `plugin`, `server` (an `McpServer` of the script) or `data`. |
+| `kind` | What it belongs to. |
 | `name` | Which one. |
 | `lacks` | What it lacks. |
 | `fix` | How to give it, where `clio-agent setup` cannot ask for it. |
 | `secret` | What is asked for is hidden while it is typed. |
 | `variable` | The environment variable that can give it. |
+
+### `MissingKind`
+
+What a script lacks something for.
+
+One of `MissingKind.model`, `MissingKind.plugin`, `MissingKind.server`, `MissingKind.data`.
 
 ### `Question`
 
@@ -1332,7 +1445,52 @@ A conversation from `client.session(...)`. It has the methods of `AgentSession` 
 
 What a permission rule does with a call it matches.
 
-One of `Action.allow`, `Action.ask`, `Action.deny`, or its name as text.
+One of `Action.allow`, `Action.ask`, `Action.deny`.
+
+### `TaskOrder`
+
+The order `client.tasks.query` gives tasks in.
+
+One of `TaskOrder.oldest`, `TaskOrder.newest`, `TaskOrder.finished`.
+
+### `LandStrategy`
+
+How a peer's branch is put on another one.
+
+One of `LandStrategy.squash`, `LandStrategy.ff_only`, `LandStrategy.auto`.
+
+### `LandOutcome`
+
+What landing a branch did.
+
+One of `LandOutcome.squashed`, `LandOutcome.fast_forward`, `LandOutcome.merged`, `LandOutcome.up_to_date`, `LandOutcome.conflicts`, `LandOutcome.not_fast_forward`.
+
+### `Landing`
+
+```py
+Landing(
+    *,
+    landed: bool = False,
+    outcome: clio_agent.client.api.peers.LandOutcome = ...,
+    source_branch: str = "",
+    target_branch: str = "",
+    base_before: str = "",
+    base_after: str = "",
+    commits: list[clio_agent.client.api.peers.PeerCommit] = ...,
+    conflicts: list[str] = ...,
+    messages: list[str] = ...,
+    updated_checkout: str = "",
+    **extra_data,
+)
+```
+
+What `land` did. Nothing changed unless `landed` is true.
+
+| Argument | Meaning |
+|---|---|
+| `base_before` | The commit the target was at, and is at now. |
+| `conflicts` | The files both changed, when `outcome` is `conflicts`, and what git said. |
+| `updated_checkout` | The checkout of the target that has the change now, a path on the server. |
 
 ## What the client returns
 
@@ -1407,6 +1565,7 @@ Explained in [Errors](/docs/python/errors/).
 | `ResultUnavailable` | Part of a result is read after the connection closed, or too early | `ClioSDKError` |
 | `RunInFlight` | A conversation is asked to run while it runs | `ClioSDKError` |
 | `NothingRunning` | `steer()` on a conversation that is not running | `ClioSDKError` |
+| `SteeringRefused` | A peer takes no message while it works; `.reason` says why | `ClioSDKError` |
 | `RetryRefused` | The server did not run a turn again; `.reason` says why | `ClioSDKError` |
 | `UploadFailed` | A file could not be given to the run | `ClioSDKError` |
 | `ModelCannotSeeImages` | Images were given to a model that takes none | `UnsupportedError` |

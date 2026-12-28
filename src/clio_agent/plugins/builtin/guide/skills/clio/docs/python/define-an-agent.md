@@ -46,7 +46,7 @@ What an agent brings besides plugins (instructions, skills, tools, MCP servers, 
 | `without` | none | Dropped from what the parent class carries |
 | `requires`, `prefers` | empty | What the agent needs of a model, and what it would like |
 
-A class may also set how it runs, such as `model`, `max_turns` or `conversation`. Those are settings: an instance or a single run can give another value. What an agent *is* takes a new class, so `Explainer(plugins=[...])` is a `TypeError` that says to subclass.
+A class may also set how it runs, such as `model`, `max_turns` or `effort`. Those are settings: an instance or a single run can give another value. What an agent *is* takes a new class, so `Explainer(plugins=[...])` is a `TypeError` that says to subclass.
 
 ## Run a peer directly or delegate to it
 
@@ -77,17 +77,19 @@ If the sandbox isolates the peer from required CLIO services, session creation r
 with `reason="peer_services_isolated"` before creating a worktree. A flow receives
 `CallRefused` with that `reason_code` in its details.
 
-To give an ordinary agent the choice to delegate, add the plugin as in
+To give an ordinary agent the choice to delegate, list the peer as in
 [`coding_peer.py`](https://github.com/iowarp/clio-agent/blob/develop/examples/sdk/coding_peer.py):
 
 ```py
 class Maintainer(Standard):
-    """A general agent that can also delegate a task to coder."""
+    """A maintainer who reviews every change and may hand the coding to the coder."""
 
-    plugins = [coding]
+    peers = [ClioCoder]
 ```
 
-Import `Standard` and `coding` from `clio.marketplace.default`. In a flow carried by that
+[The coder and other peers](docs/python/peers.md) has the rest for a script: the models the coder can use, what a peer takes, answering it, its report and landing its branch.
+
+Import `Standard` and `ClioCoder` from `clio.marketplace.default`. In a flow carried by that
 agent, `result = await ctx.call(ClioCoder, task)` returns a `CallResult` with `result.handle`
 and a typed `result.report`. `await ctx.start(ClioCoder, task)` returns the accepted handle
 without waiting. Both select the same `coder` subagent as `spawn_agent_task`. Neither adds a

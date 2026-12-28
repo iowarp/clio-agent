@@ -13,7 +13,7 @@ Run each from the root of a checkout, as [below](#run-them). The commands here l
 | Script | What it shows | Run it | What it needs besides a model | Cost it printed |
 | --- | --- | --- | --- | --- |
 | [`quickstart.py`](quickstart.py) | the README's first script: a tool of the script's own and a typed result | `python examples/sdk/quickstart.py` | nothing | not printed |
-| [`coding_peer.py`](coding_peer.py) | run an isolated coding task directly and read the peer's command and Git evidence | `python examples/sdk/coding_peer.py ~/src/app "Fix the duration parser"` | a trusted Git repository, the coding plugin and an available CLIO Coder engine | not printed |
+| [`coding_peer.py`](coding_peer.py) | have the coder change a repository in a checkout of its own, read what it ran and changed, and land its branch; with `--delegate`, let a general agent decide whether the coder does the work | `python examples/sdk/coding_peer.py ~/src/app "Fix the duration parser" --model ollama/qwen3` | a trusted Git repository, the coder's engine (`clio-coder-fx`), and a model the coder can use: not Claude Code | not printed |
 | [`triage.py`](triage.py) | one agent that reproduces a bug, finds the root cause and fixes it with a test | `python examples/sdk/triage.py` | git | $0.22 |
 | [`own_marketplace.py`](own_marketplace.py) | plugins: CLIO's by import, and yours from [a marketplace of your own](our_plugins/) | `python examples/sdk/own_marketplace.py` | uv, for the plugin's MCP server | not printed |
 | [`compare_models.py`](compare_models.py) | the same question to several models at once, with each one's time and usage | `python examples/sdk/compare_models.py` | nothing | printed per model |

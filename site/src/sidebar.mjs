@@ -93,6 +93,7 @@ export const sidebar = [
 			{ label: 'Models and keys', slug: 'docs/python/models-and-keys' },
 			{ label: 'Run', slug: 'docs/python/run' },
 			{ label: 'Answer the agent yourself', slug: 'docs/python/answer-the-agent' },
+			{ label: 'The coder and other peers', slug: 'docs/python/peers' },
 			{ label: 'Results', slug: 'docs/python/results' },
 			{ label: 'Settings', slug: 'docs/python/settings' },
 			{ label: 'Sandbox and network', slug: 'docs/python/sandbox-and-network' },

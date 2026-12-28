@@ -74,6 +74,7 @@ An agent instance has a client too, so `Triage().client.models.list()` works bes
 | `sources` | Attach data to a workspace, browse, link and download it |
 | `compute` | Sites and jobs on clusters; cancel a job, read its results |
 | `policies`, `tools` | Permission rules; a tool's default permission and callers |
+| `peers` | The coder and other outside agents: availability, their conversations and settings, the diff, landing the branch ([The coder and other peers](docs/python/peers.md)) |
 | `memory` | Read, add, search and delete what CLIO remembers; switch it off for a workspace or a conversation |
 | `interactions` | See what a conversation waits for, and answer it |
 | `telemetry`, `health` | Turns, cost and failures over time; whether the server and its parts work |
