@@ -49,6 +49,19 @@ def _effective_turn_model_id(state: "TurnState") -> str:
     return _current_lm_model_id()
 
 
+def _effective_turn_api_base(state: "TurnState", model_id: str) -> str:
+    """Return the ``api_base`` of the provider config owning ``model_id``, if known."""
+
+    turn_cfg = getattr(state, "turn_provider_config", None)
+    global_cfg = getattr(
+        getattr(getattr(state.app, "state", None), "agent", None), "_provider_config", None
+    )
+    cfg = turn_cfg if turn_cfg is not None else global_cfg
+    if cfg is None or not _config_matches_usage_model(cfg, model_id):
+        return ""
+    return str(getattr(cfg, "api_base", "") or "").strip()
+
+
 def roll_up_usage(state: "TurnState", pred: Any) -> None:
     """Roll the turn's token counts + cost into ``state`` (#767 Phase B).
 
@@ -134,9 +147,11 @@ def roll_up_usage(state: "TurnState", pred: Any) -> None:
         and state.enriched_text
         and str(getattr(pred, "answer", "") or "")
     ):
+        model_id = _effective_turn_model_id(state)
         state.last_prompt_usage = _estimated_prompt_usage(
             state.enriched_text,
-            _effective_turn_model_id(state),
+            model_id,
+            api_base=_effective_turn_api_base(state, model_id),
         )
 
 

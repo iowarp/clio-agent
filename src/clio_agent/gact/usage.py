@@ -236,7 +236,7 @@ def _last_prompt_usage_from_turn_calls(start: int) -> dict[str, Any]:
     }
 
 
-def _estimated_prompt_usage(prompt: str, model: str) -> dict[str, Any]:
+def _estimated_prompt_usage(prompt: str, model: str, *, api_base: str = "") -> dict[str, Any]:
     """Measure a materialized prompt when the provider emitted no usage record.
 
     Subscription CLI providers can complete a real turn without adding a DSPy LM
@@ -253,7 +253,7 @@ def _estimated_prompt_usage(prompt: str, model: str) -> dict[str, Any]:
     )
 
     used_tokens = 0
-    tokenizer_model = _resolve_tiktoken_model(model)
+    tokenizer_model = _resolve_tiktoken_model(model, api_base=api_base)
     if tokenizer_model:
         try:
             from clio_agent.lm.tiktoken_count import count_text_tokens  # noqa: PLC0415

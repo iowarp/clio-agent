@@ -165,10 +165,13 @@ def _model_uses_tiktoken(model: str) -> bool:
 
 
 _OBSERVED_AZURE_LOCK = threading.Lock()
-#: Observed wire ``response.model`` for Azure custom deployment aliases, keyed by
-#: ``(normalized_api_base, normalized_deployment)`` for token counting only.
-#: Never used for routing, billable pricing, or context-window inference.
-_OBSERVED_AZURE_TIKTOKEN_MODELS: dict[tuple[str, str], str] = {}
+#: Resource-scoped wire ``response.model`` observations for Azure deployments,
+#: keyed strictly by ``(normalized_non_empty_api_base, normalized_deployment)``.
+#: Value is the tiktoken-native wire model id, or ``None`` when wire evidence
+#: proved the deployment serves a non-OpenAI model (overriding misleading aliases).
+#: Never populated or queried without a known ``api_base``, and never used for
+#: routing, billable pricing, or context-window inference.
+_OBSERVED_AZURE_MODELS: dict[tuple[str, str], str | None] = {}
 _OBSERVED_AZURE_CAP = 256
 
 
@@ -213,13 +216,14 @@ def _wire_response_model(entry: Mapping[str, Any] | None) -> str:
 def _observe_azure_wire_model(
     model: str, entry: Mapping[str, Any] | None, *, api_base: str = ""
 ) -> tuple[bool, str | None]:
-    """Record or evict an Azure deployment's observed wire model for token counting.
+    """Record an Azure deployment's observed wire model for token counting.
 
     Returns ``(observed, tiktoken_model)`` where ``observed`` is ``True`` iff
-    ``entry`` carried a non-empty wire ``response.model``. When an Azure custom
-    deployment reports a non-OpenAI model (e.g. DeepSeek/Llama on Azure AI
-    Foundry), any stale tiktoken mapping for that deployment is evicted and
-    ``(True, None)`` is returned so callers fall back to the heuristic.
+    ``entry`` carried a non-empty wire ``response.model``. Cache updates occur
+    only when a non-empty ``api_base`` identifies the Azure resource; when wire
+    evidence reports a non-OpenAI model (e.g. DeepSeek/Llama on Azure AI
+    Foundry), ``None`` is stored for that ``(api_base, deployment)`` so callers
+    do not fall back to a misleading alias.
     """
 
     deployment = _azure_deployment_name(model)
@@ -228,16 +232,15 @@ def _observe_azure_wire_model(
     wire_model = _wire_response_model(entry)
     if not wire_model:
         return False, None
-    base = _normalize_api_base(api_base) or _entry_api_base(entry)
-    key = (base, deployment)
-    with _OBSERVED_AZURE_LOCK:
-        if _model_uses_tiktoken(wire_model):
-            _OBSERVED_AZURE_TIKTOKEN_MODELS[key] = wire_model
-            if len(_OBSERVED_AZURE_TIKTOKEN_MODELS) > _OBSERVED_AZURE_CAP:
-                _OBSERVED_AZURE_TIKTOKEN_MODELS.pop(next(iter(_OBSERVED_AZURE_TIKTOKEN_MODELS)))
-            return True, wire_model
-        _OBSERVED_AZURE_TIKTOKEN_MODELS.pop(key, None)
-        return True, None
+    resolved = wire_model if _model_uses_tiktoken(wire_model) else None
+    effective_base = _normalize_api_base(api_base) or _entry_api_base(entry)
+    if effective_base:
+        key = (effective_base, deployment)
+        with _OBSERVED_AZURE_LOCK:
+            _OBSERVED_AZURE_MODELS[key] = resolved
+            if len(_OBSERVED_AZURE_MODELS) > _OBSERVED_AZURE_CAP:
+                _OBSERVED_AZURE_MODELS.pop(next(iter(_OBSERVED_AZURE_MODELS)))
+    return True, resolved
 
 
 def _resolve_tiktoken_model(
@@ -248,57 +251,46 @@ def _resolve_tiktoken_model(
 ) -> str | None:
     """Resolve the tiktoken-native model id to use for token counting, or ``None``.
 
-    For directly named OpenAI models (e.g. ``openai/gpt-4o``, ``azure/gpt-4o``),
-    returns ``model`` unchanged. For Azure custom deployment aliases
-    (``azure/<deployment>`` / ``azure_openai/<deployment>``), resolves strictly
-    from trustworthy wire ``response.model`` evidence observed on ``entry``, the
-    current turn ledger, or the resource-scoped observation cache — never by
-    guessing from the deployment alias.
+    For non-Azure routes, returns ``model`` iff ``_model_uses_tiktoken(model)``.
+    For Azure deployment routes (``azure/<deployment>`` or
+    ``azure_openai/<deployment>``), current trustworthy wire ``response.model``
+    evidence ALWAYS takes precedence over the deployment alias. Fallback reuse
+    is keyed strictly to a known ``(api_base, deployment)`` (falling back to
+    ``entry["kwargs"]["api_base"]`` when ``api_base`` is omitted) and never
+    guesses across resources or unscoped ledger entries.
     """
 
     if not model:
         return None
-    if _model_uses_tiktoken(model):
-        return model
     deployment = _azure_deployment_name(model)
     if not deployment:
-        return None
-    base = _normalize_api_base(api_base)
+        return model if _model_uses_tiktoken(model) else None
+    effective_base = _normalize_api_base(api_base) or _entry_api_base(entry)
     if entry is not None:
-        observed, resolved = _observe_azure_wire_model(model, entry, api_base=base)
+        observed, resolved = _observe_azure_wire_model(model, entry, api_base=effective_base)
         if observed:
             return resolved
-    # Check newest wire evidence in the active turn ledger before the process cache.
-    from clio_agent.runtime.turn_lm_ledger import ledger_calls  # noqa: PLC0415
+    if effective_base:
+        # Check newest wire evidence in the active turn ledger strictly for this
+        # exact (api_base, deployment) resource.
+        from clio_agent.runtime.turn_lm_ledger import ledger_calls  # noqa: PLC0415
 
-    for candidate in reversed(ledger_calls()):
-        cand_model = str(candidate.get("model") or "")
-        if _azure_deployment_name(cand_model) != deployment:
-            continue
-        cand_base = _entry_api_base(candidate)
-        if base and cand_base and cand_base != base:
-            continue
-        observed, resolved = _observe_azure_wire_model(
-            cand_model or model, candidate, api_base=base or cand_base
-        )
-        if observed:
-            return resolved
-    with _OBSERVED_AZURE_LOCK:
-        exact = _OBSERVED_AZURE_TIKTOKEN_MODELS.get((base, deployment))
-        if exact is not None:
-            return exact
-        if not base:
-            # When the caller has no api_base (e.g. _estimated_prompt_usage), only
-            # reuse a resource-scoped observation if every observed Azure resource
-            # with that deployment alias agrees on one wire model.
-            matches = {
-                wire
-                for (_obs_base, obs_dep), wire in _OBSERVED_AZURE_TIKTOKEN_MODELS.items()
-                if obs_dep == deployment
-            }
-            if len(matches) == 1:
-                return next(iter(matches))
-    return None
+        for candidate in reversed(ledger_calls()):
+            cand_model = str(candidate.get("model") or "")
+            if _azure_deployment_name(cand_model) != deployment:
+                continue
+            if _entry_api_base(candidate) != effective_base:
+                continue
+            observed, resolved = _observe_azure_wire_model(
+                cand_model or model, candidate, api_base=effective_base
+            )
+            if observed:
+                return resolved
+        with _OBSERVED_AZURE_LOCK:
+            key = (effective_base, deployment)
+            if key in _OBSERVED_AZURE_MODELS:
+                return _OBSERVED_AZURE_MODELS[key]
+    return model if _model_uses_tiktoken(model) else None
 
 
 def _heuristic_text_tokens(text: str) -> int:
