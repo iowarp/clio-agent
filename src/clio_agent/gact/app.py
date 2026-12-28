@@ -554,6 +554,13 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         # exit. Wake provider discovery before cancelling the task so a missing LM
         # Studio instance cannot add its entire retry window to Desktop Quit.
         desktop_lifecycle.wake_for_shutdown()
+        # Stop any lazy route mount at its next group boundary and join every
+        # owned mount worker before closing request owners so route registration
+        # cannot race host_semantics/mcp_apps teardown or outlive lifespan unowned.
+        deferred_routes = getattr(app.state, "deferred_routes", None)
+        lazy_mount_errors: list[BaseException] = []
+        if deferred_routes is not None:
+            lazy_mount_errors.extend(await deferred_routes.drain_for_shutdown())
 
         # #1334: no request is served on this loop any more, so the teardown flushes below
         # (the turn drain, the trace close) must LAND rather than be refused and dropped.
@@ -665,7 +672,8 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
             await asyncio.to_thread(provenance_wiring.close_artifact_backend, app)
 
         cleanup_errors: list[BaseException] = [
-            err for err in task_cleanup_errors if not isinstance(err, asyncio.CancelledError)
+            *lazy_mount_errors,
+            *(err for err in task_cleanup_errors if not isinstance(err, asyncio.CancelledError)),
         ]
         outer_cancellation: asyncio.CancelledError | None = None
         owns_runtime = False

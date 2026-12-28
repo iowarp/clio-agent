@@ -137,6 +137,12 @@ def request_managed_shutdown(app: "FastAPI", owner: ShutdownOwner) -> ShutdownRe
     )
 
     app.state.managed_shutdown_owner = owner
+    # Wake requests already parked inside LazyRoutesMiddleware so they return
+    # the existing 503 server_shutting_down envelope immediately instead of
+    # waiting for uvicorn's graceful-shutdown task cancellation (HTTP 500).
+    deferred_routes = getattr(app.state, "deferred_routes", None)
+    if deferred_routes is not None:
+        deferred_routes.signal_shutdown()
     # This synchronous flag write closes late-reacquisition races immediately;
     # the potentially slower last-client daemon stop stays off the event loop
     # (it happens later, in release_runtime_after_drain).

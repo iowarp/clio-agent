@@ -298,6 +298,7 @@ def install_error_envelope(app: FastAPI) -> None:
     """
 
     app.add_middleware(EnvelopeErrorMiddleware)
+    app.state._error_envelope_installed = True
 
     @app.exception_handler(Exception)
     async def _unhandled(_request: object, exc: Exception) -> JSONResponse:
