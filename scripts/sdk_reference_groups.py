@@ -154,7 +154,12 @@ SECTIONS: tuple[Section, ...] = (
         "The client of a server",
         "/docs/python/manage-a-server/",
         "An agent connects by itself. These are for the rest of a server.",
-        names=tuple("ClioClient ClioOptions AsyncClioClient RunSession Action TaskOrder".split()),
+        names=tuple(
+            (
+                "ClioClient ClioOptions AsyncClioClient RunSession Action TaskOrder "
+                "LandStrategy LandOutcome Landing"
+            ).split()
+        ),
     ),
     Section(
         "What the client returns",

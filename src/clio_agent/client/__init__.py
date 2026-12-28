@@ -19,6 +19,7 @@ from clio_agent.client.aio import (
     AsyncRunSession,
     AsyncRunStream,
 )
+from clio_agent.client.api.peers import Landing, LandOutcome, LandStrategy
 from clio_agent.client.attended import (
     Allow,
     AskedInput,
@@ -202,6 +203,9 @@ __all__ = [
     "InternalServerError",
     "InvalidRequestError",
     "LMProvider",
+    "LandOutcome",
+    "LandStrategy",
+    "Landing",
     "LMProviderPreset",
     "Message",
     "MessageCompleted",
