@@ -94,9 +94,9 @@ def build_update_a2ui_components_tool() -> Any:
             session_id,
             [message],
             catalog_id=existing.catalog_id,
-            expected_revisions={surface_id: expected_revision}
-            if expected_revision is not None
-            else None,
+            expected_revisions=_common.resolve_expected_revisions(
+                app, session_id, surface_id, expected_revision
+            ),
         )
         if isinstance(outcome, dict):
             # A refused batch is never minted/overwritten (#1533 adversarial
@@ -119,7 +119,7 @@ def build_update_a2ui_components_tool() -> Any:
         # this call may only upsert a SUBSET of a multi-component surface, so
         # the stored definition must be the whole live surface, never just
         # this call's own payload.
-        merged_components = _common.current_surface_components(surface)
+        merged_components = _common.merged_surface_components(existing, components)
         definition = _definition_artifact.mint_surface_definition_artifact(
             app, session_id, surface_id, merged_components
         )
@@ -144,7 +144,7 @@ def build_update_a2ui_components_tool() -> Any:
         if data_bindings:
             # Which views follow their source (live) and which show one version (pinned).
             result["data_bindings"] = data_bindings
-        result.update(_common.surface_registry_fields(outcome))
+        result.update(_common.surface_registry_fields(outcome, app=app, session_id=session_id))
         result.update(definition)
         return result
 

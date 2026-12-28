@@ -81,10 +81,81 @@ def last_connected_ago_probe(app: Any, sid: str) -> Any:
     return lambda: disconnected_ago(sid)
 
 
-def existing_surface(app: Any, session_id: str, surface_id: str) -> Any:
-    """Return the surface record (live or deleted) for ``surface_id``, or ``None``."""
+def active_surfaces(app: Any, session_id: str) -> "dict[str, Any] | None":
+    """Return active-branch surface records when ``session_id`` has discarded history.
 
+    Returns ``None`` when the session has no discarded history so callers can
+    read ``app.state.a2ui_store`` directly with zero extra projection work.
+    """
+    state = getattr(app, "state", None)
+    sessions = getattr(state, "sessions", None)
+    messages_map = getattr(state, "messages", None)
+    if sessions is None or messages_map is None:
+        return None
+    sess = sessions.get(session_id)
+    if sess is None:
+        return None
+    messages = list(messages_map.get(session_id, ()))
+    from clio_agent.gact.session_export import _events  # noqa: PLC0415
+    from clio_agent.gact.session_export_active import resolve_active_branch  # noqa: PLC0415
+    from clio_agent.gact.session_export_review import active_surface_records  # noqa: PLC0415
+
+    raw_events, _ = _events(app, session_id)
+    scope = resolve_active_branch(
+        app,
+        session_id,
+        session=sess,
+        messages=messages,
+        raw_events=raw_events,
+    )
+    if not scope.has_discarded_history:
+        return None
+    return active_surface_records(app, scope, messages)
+
+
+def existing_surface(app: Any, session_id: str, surface_id: str) -> Any:
+    """Return the active-branch surface record for ``surface_id``, or ``None``."""
+    active = active_surfaces(app, session_id)
+    if active is not None:
+        return active.get(surface_id)
     return app.state.a2ui_store.get(session_id, surface_id)
+
+
+def list_active_surfaces(app: Any, session_id: str) -> "list[Any]":
+    """Return non-deleted live surfaces visible on the session's active branch."""
+    active = active_surfaces(app, session_id)
+    if active is not None:
+        return [surface for surface in active.values() if surface.state != "deleted"]
+    surfaces: list[Any] = []
+    for row in app.state.a2ui_store.list_wire(session_id):
+        if row.get("state") == "deleted":
+            continue
+        surface = app.state.a2ui_store.get(session_id, str(row["id"]))
+        if surface is not None:
+            surfaces.append(surface)
+    return surfaces
+
+
+def resolve_expected_revisions(
+    app: Any,
+    session_id: str,
+    surface_id: str,
+    expected_revision: int | None,
+) -> "dict[str, int] | None":
+    """Map an inspected active-branch revision onto the durable store's revision."""
+    if expected_revision is None:
+        return None
+    active = active_surfaces(app, session_id)
+    if active is not None:
+        active_surface = active.get(surface_id)
+        store_surface = app.state.a2ui_store.get(session_id, surface_id)
+        if (
+            active_surface is not None
+            and store_surface is not None
+            and active_surface.revision == expected_revision
+        ):
+            return {surface_id: store_surface.revision}
+    return {surface_id: expected_revision}
 
 
 def current_surface_components(existing: Any) -> "list[dict[str, Any]]":
@@ -185,10 +256,22 @@ def component_tree_error(components: list[dict[str, Any]], slots: "ReferenceSlot
     return None
 
 
-def surface_registry_fields(outcome: "A2UIBatchOutcome") -> dict[str, Any]:
+def surface_registry_fields(
+    outcome: "A2UIBatchOutcome",
+    *,
+    app: Any = None,
+    session_id: str = "",
+) -> dict[str, Any]:
     """Return the bounded ``session_surface_ids`` result fields for one outcome."""
 
     registry = outcome.session_surface_ids
+    if app is not None and session_id:
+        active = active_surfaces(app, session_id)
+        if active is not None:
+            visible = {
+                surface_id for surface_id, record in active.items() if record.state != "deleted"
+            }
+            registry = tuple(surface_id for surface_id in registry if surface_id in visible)
     truncated = len(registry) > MAX_REPORTED_SURFACE_IDS
     fields: dict[str, Any] = {"session_surface_ids": list(registry[-MAX_REPORTED_SURFACE_IDS:])}
     if truncated:

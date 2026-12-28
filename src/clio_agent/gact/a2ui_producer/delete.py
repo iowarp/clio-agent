@@ -44,7 +44,7 @@ def build_delete_a2ui_surface_tool() -> Any:
             "revision": surface.revision,
             "state": surface.state,
         }
-        result.update(_common.surface_registry_fields(outcome))
+        result.update(_common.surface_registry_fields(outcome, app=app, session_id=session_id))
         return result
 
     return native_tool(

@@ -69,7 +69,7 @@ def build_capture_a2ui_surface_tool() -> Any:
                     )
             except ValueError as exc:
                 return refusal("a2ui_capture_artifact_unavailable", detail=str(exc))
-        surface = app.state.a2ui_store.get(sid, surface_id)
+        surface = _common.existing_surface(app, sid, surface_id)
         if not artifact_id and (surface is None or surface.state == "deleted"):
             return refusal("a2ui_surface_not_found", detail=f"No live surface: {surface_id}")
         if not artifact_id and expected_revision is None:
@@ -78,6 +78,11 @@ def build_capture_a2ui_surface_tool() -> Any:
             return refusal(
                 "a2ui_view_stale", detail="The definition changed; inspect its current revision."
             )
+        capture_revision = expected_revision
+        if not artifact_id:
+            store_surface = app.state.a2ui_store.get(sid, surface_id)
+            if store_surface is not None:
+                capture_revision = store_surface.revision
         workspace_id = _session_workspace_id(app, sid)
         root = _workspace_root(app, workspace_id)
         if root is None:
@@ -89,7 +94,7 @@ def build_capture_a2ui_surface_tool() -> Any:
             data, evidence = app.state.a2ui_visual.capture(
                 sid,
                 surface_id,
-                expected_revision,
+                capture_revision,
                 component_id=component_id,
                 viewer_id=viewer_id,
                 view_revision=expected_view_revision,
@@ -100,8 +105,14 @@ def build_capture_a2ui_surface_tool() -> Any:
                     app
                 ),  # Stop ends the wait; WORK_LEASE bounds claimed work
             )
-            current = app.state.a2ui_store.get(sid, surface_id)
-            if not artifact_id and (current is None or current.revision != expected_revision):
+            current = _common.existing_surface(app, sid, surface_id)
+            store_current = app.state.a2ui_store.get(sid, surface_id)
+            if not artifact_id and (
+                current is None
+                or current.revision != expected_revision
+                or store_current is None
+                or store_current.revision != capture_revision
+            ):
                 raise VisualFeedbackError(
                     "a2ui_view_stale", "The definition changed while pixels were captured."
                 )

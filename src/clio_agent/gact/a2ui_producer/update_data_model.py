@@ -75,9 +75,9 @@ def build_update_a2ui_data_model_tool() -> Any:
             session_id,
             [message],
             catalog_id=existing.catalog_id,
-            expected_revisions={surface_id: expected_revision}
-            if expected_revision is not None
-            else None,
+            expected_revisions=_common.resolve_expected_revisions(
+                app, session_id, surface_id, expected_revision
+            ),
         )
         if isinstance(outcome, dict):
             return outcome
@@ -94,7 +94,7 @@ def build_update_a2ui_data_model_tool() -> Any:
         }
         if exported:
             result["exported_artifacts"] = exported
-        result.update(_common.surface_registry_fields(outcome))
+        result.update(_common.surface_registry_fields(outcome, app=app, session_id=session_id))
         return result
 
     return native_tool(

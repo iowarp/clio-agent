@@ -101,6 +101,16 @@ def build_create_a2ui_surface_tool() -> Any:
 
         existing = _common.existing_surface(app, session_id, surface_id)
         is_new = existing is None or existing.state == "deleted"
+        if is_new:
+            store_existing = app.state.a2ui_store.get(session_id, surface_id)
+            if store_existing is not None and store_existing.state != "deleted":
+                return refusal(
+                    "a2ui_surface_id_retired",
+                    detail=(
+                        f"Surface id {surface_id!r} belongs to rolled-back history and cannot be "
+                        "reused; choose a new surface_id."
+                    ),
+                )
         if not is_new:
             # Locked per surface: an existing surface's own catalog wins
             # regardless of what this call's catalog_id argument says.
@@ -192,7 +202,7 @@ def build_create_a2ui_surface_tool() -> Any:
         if data_bindings:
             # Which views follow their source (live) and which show one version (pinned).
             result["data_bindings"] = data_bindings
-        result.update(_common.surface_registry_fields(outcome))
+        result.update(_common.surface_registry_fields(outcome, app=app, session_id=session_id))
         result.update(definition)
         return result
 

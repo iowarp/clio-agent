@@ -15,9 +15,9 @@ if TYPE_CHECKING:
     from clio_agent.gact.session_export_active import ActiveBranchScope
 
 
-def _project(
+def _project_records(
     app: FastAPI, sid: str, messages: list[dict[str, Any]], *, live: Sequence[Any] | None = None
-) -> tuple[dict[str, dict[str, Any]], list[dict[str, str]]]:
+) -> tuple[dict[str, Any], list[dict[str, str]]]:
     from clio_agent.gact.a2ui import project_a2ui_parts
     from clio_agent.gact.a2ui_actions.record import fold_action_records
     from clio_agent.gact.a2ui_catalogs.activation import session_catalog_resolver
@@ -54,15 +54,20 @@ def _project(
     )
     if live is not None:
         degradations.extend(fold_action_records(ordered("a2ui_action"), sid, surfaces))
-    return {record.id: record.to_wire() for record in surfaces.values()}, degradations
+    return {record.id: record for record in surfaces.values()}, degradations
 
 
-def active_visuals(
+def _project(
+    app: FastAPI, sid: str, messages: list[dict[str, Any]], *, live: Sequence[Any] | None = None
+) -> tuple[dict[str, dict[str, Any]], list[dict[str, str]]]:
+    records, degradations = _project_records(app, sid, messages, live=live)
+    return {surface_id: record.to_wire() for surface_id, record in records.items()}, degradations
+
+
+def _filter_active_visual_messages(
     app: FastAPI, scope: ActiveBranchScope, messages: list[dict[str, Any]]
-) -> tuple[list[dict[str, Any]], ActiveBranchScope]:
-    """Replay the export ledger, not the capture's pre-rollback merged component tree."""
-    if not scope.has_discarded_history:
-        return messages, scope
+) -> tuple[list[dict[str, Any]], list[Any]]:
+    """Strip visual parts owned by discarded history from persisted and live parts."""
     from clio_agent.gact.routes.session_a2ui_preservation import PRESERVATION_MARKER
 
     sid = scope.session_id
@@ -120,9 +125,30 @@ def active_visuals(
             retained.append(message)
         elif parts:
             retained.append({**message, "parts": parts})
-    surfaces, issues = _project(
-        app, sid, retained, live=[part for part in live if part.id not in discarded]
-    )
+    retained_live = [part for part in live if part.id not in discarded]
+    return retained, retained_live
+
+
+def active_surface_records(
+    app: FastAPI, scope: ActiveBranchScope, messages: Sequence[Any]
+) -> dict[str, Any]:
+    """Project retained active-branch ``A2UISurfaceRecord`` objects for ``scope``."""
+    wire_messages: list[dict[str, Any]] = [
+        dict(message) if isinstance(message, Mapping) else message.to_wire() for message in messages
+    ]
+    retained, retained_live = _filter_active_visual_messages(app, scope, wire_messages)
+    records, _ = _project_records(app, scope.session_id, retained, live=retained_live)
+    return records
+
+
+def active_visuals(
+    app: FastAPI, scope: ActiveBranchScope, messages: list[dict[str, Any]]
+) -> tuple[list[dict[str, Any]], ActiveBranchScope]:
+    """Replay the export ledger, not the capture's pre-rollback merged component tree."""
+    if not scope.has_discarded_history:
+        return messages, scope
+    retained, retained_live = _filter_active_visual_messages(app, scope, messages)
+    surfaces, issues = _project(app, scope.session_id, retained, live=retained_live)
     load_issue = getattr(getattr(app.state, "a2ui_store", None), "load_degradation", None)
     return retained, replace(
         scope,
