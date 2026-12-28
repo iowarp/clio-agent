@@ -1007,10 +1007,20 @@ class ScienceLog:
         # The writer and its task tree's root both name the study, so every session
         # of the tree finds it, whichever branch wrote first. A discarded writer
         # keeps its own audit hint without claiming an active tree root's slot.
+        # Keep prior hints for audit and append a replacement study once earlier
+        # hints on the root are no longer active, without crossing an active study.
         hint_members = (session_id,) if writer_discarded else dict.fromkeys((session_id, root))
         for member in hint_members:
-            if not index.rows(_SESSION_ROW, member):
-                index.put_lookup(list_row(_SESSION_ROW, member, [study]))
+            known = list(dict.fromkeys(str(row) for row in index.rows(_SESSION_ROW, member)))
+            if study in known:
+                continue
+            if member != session_id and any(
+                existing.get("id") == prior
+                for prior in known
+                for existing in self.study_entries(prior)
+            ):
+                continue
+            index.put_lookup(list_row(_SESSION_ROW, member, [*known, study]))
         all_members = self.study_sessions(study, include_discarded=True)
         if session_id not in all_members:
             index.put_lookup(list_row(_STUDY_ROW, study, [*all_members, session_id]))
