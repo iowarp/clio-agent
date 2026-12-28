@@ -684,7 +684,9 @@ def session_event_check(app: "FastAPI") -> EventCheck:
     def check(session_id: str, event_id: str) -> Optional[bool]:
         arc = _arc(app)
         observer = getattr(arc, "_live", None) or getattr(arc, "live", None)
-        read = getattr(observer, "iter_session_event_segments", None)
+        read: Optional[Callable[[str], Iterable[Any]]] = getattr(
+            observer, "iter_session_event_segments", None
+        )
         if not session_id or not callable(read):
             return None
         try:
