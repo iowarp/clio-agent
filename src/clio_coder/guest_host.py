@@ -121,7 +121,7 @@ def provision_peer(distro: str, directory: Path) -> None:
             input=data,
             capture_output=True,
             timeout=300,
-            creationflags=subprocess.CREATE_NO_WINDOW,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
         if result.returncode:
             raise CoderError(
@@ -184,7 +184,7 @@ async def connection(distro: str, config: Mapping[str, Any]) -> AsyncIterator[di
         stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.DEVNULL,
-        creationflags=subprocess.CREATE_NO_WINDOW,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         env={
             key: os.environ[key]
             for key in ("SYSTEMROOT", "PATH", "USERPROFILE")

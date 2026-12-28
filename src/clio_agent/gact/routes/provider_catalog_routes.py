@@ -232,16 +232,12 @@ def register_provider_catalog_routes(
                 return overlay
             return {"models": [], "source": "unavailable", "error": message}
 
+        # The address saved on Settings > Providers, when there is one.
+        saved = None if api_base else await run_off_loop(saved_address_for_preset, preset.id)
         ctx = HandshakeContext(
             provider_id=preset.id,
             provider_kind=preset.provider,
-            # The address saved on Settings > Providers, when there is one.
-            api_base=(
-                api_base
-                or await run_off_loop(saved_address_for_preset, preset.id)
-                or preset.api_base
-                or ""
-            ),
+            api_base=api_base or saved or preset.api_base or "",
             api_key=await probe_api_key(preset),
             auth_mode="passive",
             allow_external_sources=True,
@@ -467,16 +463,12 @@ def register_provider_catalog_routes(
             unverified = await copilot_handshake_gate(app, preset, refresh=refresh)
             if unverified is not None:
                 return unverified
+        # The address saved on Settings > Providers, when there is one.
+        saved = None if api_base else await run_off_loop(saved_address_for_preset, preset.id)
         ctx = HandshakeContext(
             provider_id=preset.id,
             provider_kind=preset.provider,
-            # The address saved on Settings > Providers, when there is one.
-            api_base=(
-                api_base
-                or await run_off_loop(saved_address_for_preset, preset.id)
-                or preset.api_base
-                or ""
-            ),
+            api_base=api_base or saved or preset.api_base or "",
             api_key=await probe_api_key(preset),
             auth_mode="passive",
             allow_external_sources=True,

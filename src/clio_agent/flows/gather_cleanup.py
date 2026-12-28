@@ -99,13 +99,14 @@ async def quiesce_gather(
         row = ctx.journal.call(call.invocation) or {}
         if row.get("status") == "completed" or (not follow_up and row.get("turns")):
             continue
-        turn = row.get("turn") if follow_up else 1
+        recorded = row.get("turn") if follow_up else 1
         handle = str(row.get("handle") or "")
         if follow_up and not handle:
             continue  # No journaled turn to settle or authorize by handle.
-        if not isinstance(turn, int) or turn < 1:
+        if not isinstance(recorded, int) or recorded < 1:
             logger.error("gather cleanup reason=missing_turn invocation=%s", call.invocation)
             continue
+        turn: int = recorded
         try:
             if follow_up and turn == 1:
                 turn = await asyncio.wait_for(

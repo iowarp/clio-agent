@@ -482,8 +482,8 @@ def _prune_visual_references(
         payload = entry.get("json")
         if not isinstance(payload, Mapping):
             continue
-        if aid := payload.get("artifact_id"):
-            (stale_tables if stale else live_tables).add(str(aid))
+        if artifact_id := payload.get("artifact_id"):
+            (stale_tables if stale else live_tables).add(str(artifact_id))
         paths = stale_paths if stale else live_paths
         stream = payload.get("stream")
         if isinstance(stream, Mapping) and stream.get("content_path"):

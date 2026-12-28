@@ -1404,7 +1404,7 @@ def resolve_active_branch(
             raw_payload = ev.get("payload")
             m_payload: Mapping[str, Any] = raw_payload if isinstance(raw_payload, Mapping) else {}
             rec = m_payload.get("record")
-            rec_map: Mapping[str, Any] = rec if isinstance(rec, Mapping) else m_payload
+            rec_map = rec if isinstance(rec, Mapping) else m_payload
             rec_id = str(rec_map.get("id") or "")
             if not rec_id or rec_id in retained_mids:
                 continue
@@ -1606,7 +1606,6 @@ def resolve_active_branch(
                 discarded_task_handles.add(handle)
             if parent_discarded and parent_handle:
                 discarded_task_handles.add(parent_handle)
-            record_map: Mapping[str, Any] = record if isinstance(record, Mapping) else {}
             prog = record_map.get("progress")
             progress_msg = str(prog.get("message") or "") if isinstance(prog, Mapping) else ""
             prev_was_dropped_wait, prev_record = obs_prev_state.get(handle, (False, None))
