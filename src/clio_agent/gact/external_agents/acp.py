@@ -817,25 +817,25 @@ class AcpExternalAgent(ExternalAgent):
             if method == "session/request_permission":
                 return await self._handle_permission_request(session_id, params)
             if method == "elicitation/create" and self.on_elicitation:
-                rec = self._sessions.get(session_id)
+                asked = self._sessions.get(session_id)
                 if (
-                    not rec
-                    or not rec.active_turn
-                    or rec.active_turn.cancelled
-                    or params.get("sessionId", rec.remote_session_id) != rec.remote_session_id
+                    not asked
+                    or not asked.active_turn
+                    or asked.active_turn.cancelled
+                    or params.get("sessionId", asked.remote_session_id) != asked.remote_session_id
                 ):
                     return {"action": "cancel"}
-                if key in rec.questions:
+                if key in asked.questions:
                     raise ExternalAgentError(
                         "Duplicate elicitation", reason="duplicate_elicitation"
                     )
-                stopped = rec.questions[key] = asyncio.Event()
+                stopped = asked.questions[key] = asyncio.Event()
                 try:
                     return await self.on_elicitation(
                         session_id, {**params, "requestId": key}, stopped
                     )
                 finally:
-                    rec.questions.pop(key, None)
+                    asked.questions.pop(key, None)
             raise ExternalAgentError(
                 f"ACP client method not supported: {method}",
                 reason="method_not_supported",

@@ -146,7 +146,7 @@ lm.context_sizing_strategy: "fit_to_gpu"
 # maximum).
 lm.context_window: 0
 
-# CLIO_LM_DEFER_TIKTOKEN  (bool)  <- src/clio_agent/lm/factory.py
+# CLIO_LM_DEFER_TIKTOKEN  (bool)  <- src/clio_agent/gact/server_boot.py
 # Defers litellm's ~40MB cl100k tiktoken vocab load until first real encode;
 # disable if something depends on eager tiktoken load at boot.
 lm.defer_tiktoken: true

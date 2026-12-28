@@ -1597,6 +1597,8 @@ def test_rewind_recovers_only_verified_sibling_science_log_aliases(
     from io import BytesIO
 
     from clio_agent.arc.clock import utcnow_iso
+    from clio_agent.gact.agents.resolution import pin_session_agent
+    from clio_agent.gact.runtime.globals import _emit_semantic_event
     from clio_agent.gact.science_log.store import science_log
 
     monkeypatch.setenv("CLIO_AGENT_HOME", str(tmp_path / "home"))
@@ -1612,10 +1614,25 @@ def test_rewind_recovers_only_verified_sibling_science_log_aliases(
             workspace_id="ws_default", title="Writer", parent_session_id=root
         ).id
         other = sessions.create(workspace_id="ws_default", title="Other", parent_session_id=root).id
+        # A conversation that has run is pinned to its agent before anything is captured.
+        for sid in (root, reader, writer, other):
+            pin_session_agent(app, sid)
         log = science_log(app)
         question = log.write(writer, "question", {"statement": KEPT_AFTER_MARKER}, [], "q")
         sessions.update(reader, metadata_patch={"side_session": {"study": question["study"]}})
         _record_task_snapshot(app, handle="root", sid=root, kind="Session")
+        # Every turn records its start before it can delegate; a rewind reads that trace.
+        for turn in ("keep", "drop"):
+            _emit_semantic_event(
+                app,
+                root,
+                "turn.started",
+                turn_id=turn,
+                status="running",
+                actor={"role": "user"},
+                subject={"message_id": turn},
+                payload={"text": turn},
+            )
         _record_task_snapshot(
             app,
             handle="reader",
@@ -2221,8 +2238,9 @@ def test_retained_child_rewind_excludes_discarded_grandchild_and_prefix_mentions
         try:
             html_text = html_path.read_text(encoding="utf-8")
             assert REMOVED_MARKER not in html_text
-            assert KEPT_AFTER_MARKER in html_text
+            # An export with a captured review stores its content in compressed pieces.
             pieces = parse_pieces_from_html(html_text)
+            assert any(KEPT_AFTER_MARKER.encode() in piece for piece in pieces.values())
             assert json.loads(pieces["archive-index"])["snapshot"]["tables"] == {
                 shared: {"rows": [1]}
             }

@@ -237,6 +237,7 @@ async def _settle_for_delete(
 ) -> None:
     """Settle input before counting work, then stop it and drain admitted controls."""
     busy = {}
+    handles: list[str]
     for sid in targets:
         # A synchronous producer can still be opening an assignment. The active
         # tree is a read view, not a barrier on Core's confirmed writer.

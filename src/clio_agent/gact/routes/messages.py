@@ -841,7 +841,7 @@ def register_messages_routes(app: FastAPI, deps: "GactDeps") -> None:
     @app.delete("/v1/messages/{message_id}")
     async def delete_message(message_id: str, session_id: str = "") -> Response:
         # Forks can share message ids. Never retarget a stale lookup to another copy.
-        sid = session_id or await run_off_loop(_message_owner, message_id)
+        sid: str | None = session_id or await run_off_loop(_message_owner, message_id)
         if sid is None:
             raise _message_not_found(message_id)
         return await _delete_message_from_session(sid, message_id)

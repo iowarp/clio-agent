@@ -258,8 +258,17 @@ def test_bundled_runtime_is_precompiled_before_relocation_proof() -> None:
         assert script.index("runtime manifest") < compile_step, relative_path
         assert "'--no-agent'" in script or '"--no-agent"' in script, relative_path
         # A bounded relocated-boot gate: fixed on POSIX, CLIO_RUNTIME_BOOT_GATE_SECONDS
-        # on loaded Windows builders.
-        assert re.search(r"within (30|\$bootBudget) seconds", script), relative_path
+        # on loaded Windows builders, whose shared smoke script enforces the budget.
+        if relative_path.endswith(".sh"):
+            assert "within 30 seconds" in script, relative_path
+        else:
+            assert "$bootBudget = [int]$env:CLIO_RUNTIME_BOOT_GATE_SECONDS" in script
+            assert re.search(
+                r"install/relocated_boot_smoke\.py'\),[^)]*'--budget', \"\$bootBudget\"", script
+            ), relative_path
+            smoke = _text("install/relocated_boot_smoke.py")
+            assert "(time.monotonic() - started) < budget_s" in smoke
+            assert "budget_s=args.budget" in smoke
         assert "from clio_kit import cli; cli()" in script, relative_path
         assert "uvx" in script, relative_path
 
