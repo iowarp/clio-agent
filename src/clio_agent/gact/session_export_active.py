@@ -14,6 +14,7 @@ ambiguous historical records.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -1072,13 +1073,13 @@ def resolve_active_branch(
         deleted_visual_parts,
     ) = _collect_rollback_records(session, raw_events, retained_mids=retained_mids)
     # Runtime task queries also call this resolver. Never turn /clear into a
-    # task rollback, even when the session had an earlier Undo.
-    cutoff, receipt_index = (
-        _export_clear_boundary(session, raw_events) if for_export else (None, -1)
-    )
+    # task rollback, even when the session had an earlier or later Undo.
+    clear_cutoff, clear_receipt_index = _export_clear_boundary(session, raw_events)
+    cutoff, receipt_index = (clear_cutoff, clear_receipt_index) if for_export else (None, -1)
     cleared = cutoff is not None or receipt_index >= 0
     cleared_indices: set[int] = set()
     cleared_turns: set[str] = set()
+    preserved_cleared_turns: set[str] = set()
     cleared_artifact_ids: frozenset[str] = frozenset()
     if cleared:
         for i, ev in enumerate(raw_events):
@@ -1108,6 +1109,14 @@ def resolve_active_branch(
                 if isinstance(record, Mapping) and record.get("turn_id"):
                     cleared_turns.add(str(record["turn_id"]))
         explicit_deleted_tids.update(cleared_turns)
+    elif not for_export and (clear_cutoff is not None or clear_receipt_index >= 0):
+        for i, ev in enumerate(raw_events):
+            ts = _event_ts(ev)
+            before_clear = i < clear_receipt_index or (
+                clear_cutoff is not None and ts is not None and ts < clear_cutoff
+            )
+            if before_clear and ev.get("turn_id"):
+                preserved_cleared_turns.add(str(ev["turn_id"]))
     explicit_deleted_mids -= retained_mids
     explicit_deleted_cids -= retained_call_ids
     if excluded:
@@ -1192,6 +1201,17 @@ def resolve_active_branch(
             discarded_turns.add(tid)
             continue
 
+        # Pre-/clear turns removed from the message ledger are cleared, not rolled back,
+        # unless explicitly named in a rollback record.
+        if not for_export and tid in preserved_cleared_turns:
+            if (turn_all_mids.get(tid, set()) & explicit_deleted_mids) or (
+                t_cids & explicit_deleted_cids
+            ):
+                discarded_turns.add(tid)
+            else:
+                active_turns.add(tid)
+            continue
+
         # Completed turn whose produced assistant message is no longer in the active ledger
         # (catches both mid-history rewinds with no rollback markers and assistant-only undos).
         if completed_mids and not (completed_mids & retained_mids):
@@ -1261,9 +1281,13 @@ def resolve_active_branch(
 
     for tid in active_turns:
         completed_mids = turn_completed_mids.get(tid, set())
+        active_qids.update(turn_question_ids.get(tid, set()))
+        if not for_export and tid in preserved_cleared_turns:
+            active_cids.update(turn_call_ids.get(tid, set()) - explicit_deleted_cids)
+            active_pids.update(turn_perm_ids.get(tid, set()))
+            continue
         discarded_attempt_mids = completed_mids - retained_mids
         discarded_mids.update(discarded_attempt_mids)
-        active_qids.update(turn_question_ids.get(tid, set()))
         if discarded_attempt_mids and (completed_mids & retained_mids):
             # Retried turn sharing a turn_id: only calls attached to retained messages survive.
             for cid in turn_call_ids.get(tid, set()):
@@ -3247,34 +3271,118 @@ def _task_node_fields(node: Any) -> tuple[str, str, str, str, str]:
     )
 
 
-def _has_post_clear_follow_up(
+def _in_continuation_windows(
+    value: Any, windows: Sequence[tuple[float, float | None, bool]]
+) -> bool:
+    """Return True when ``value`` parses and falls inside a retained continuation window."""
+    ts = _parse_iso_ts(value)
+    if ts is None:
+        return False
+    for start_ts, end_ts, end_inclusive in windows:
+        if ts < start_ts:
+            continue
+        if end_ts is None:
+            return True
+        if end_inclusive and ts <= end_ts:
+            return True
+        if not end_inclusive and ts < end_ts:
+            return True
+    return False
+
+
+def _post_clear_continuation_windows(
     history: Any,
     rb_filter: "TaskRollbackFilter",
     sid: str,
     task: Any,
     cutoff: float | None,
-) -> bool:
-    """Return True when a pre-clear Subagent has a non-rewound follow-up at or after ``cutoff``."""
-    if cutoff is None or getattr(task, "kind", "") != "Subagent" or getattr(task, "turn", 1) <= 1:
-        return False
-    details_ref = getattr(task, "details", None)
-    if details_ref is None:
-        return False
-    from clio_agent.arc.task_types import AssignmentDetails  # noqa: PLC0415
+) -> tuple[tuple[float, float | None, bool], ...]:
+    """Return retained post-clear continuation windows ``(start, end, end_inclusive)``.
 
-    details = AssignmentDetails.model_validate(history.read_content(details_ref))
-    discarded = rb_filter.discarded_follow_ups(task, sid)
-    if any(
-        row.turn > 1 and row.turn not in discarded and _ts_at_or_after(row.started_at, cutoff)
-        for row in details.turns
-    ):
-        return True
-    active_turn = int(getattr(task, "turn", 1) or 1)
-    return (
-        active_turn > 1
-        and active_turn not in discarded
-        and _ts_at_or_after(details.active_turn_started_at, cutoff)
-    )
+    Covers both explicit ``ctx.follow_up`` turns (``task.turn > 1``) and same-handle
+    ``send_agent_message`` peer continuations admitted onto a yielded ``Subagent``.
+    """
+    if cutoff is None or getattr(task, "kind", "") != "Subagent":
+        return ()
+    windows: list[tuple[float, float | None, bool]] = []
+    task_turn = int(getattr(task, "turn", 1) or 1)
+    if task_turn > 1:
+        details_ref = getattr(task, "details", None)
+        if details_ref is not None:
+            from clio_agent.arc.task_types import AssignmentDetails  # noqa: PLC0415
+
+            details = AssignmentDetails.model_validate(history.read_content(details_ref))
+            discarded = rb_filter.discarded_follow_ups(task, sid)
+            for row in details.turns:
+                if (
+                    row.turn > 1
+                    and row.turn not in discarded
+                    and _ts_at_or_after(row.started_at, cutoff)
+                ):
+                    start_ts = _parse_iso_ts(row.started_at)
+                    if start_ts is not None:
+                        end_ts = _parse_iso_ts(row.terminal_at) if row.terminal_at else None
+                        windows.append((start_ts, end_ts, True))
+            if task_turn not in discarded and _ts_at_or_after(
+                details.active_turn_started_at, cutoff
+            ):
+                start_ts = _parse_iso_ts(details.active_turn_started_at)
+                if start_ts is not None:
+                    windows.append((start_ts, None, True))
+
+    owner_obj = getattr(task, "owner", None)
+    child_sid = str(getattr(owner_obj, "session_id", "") or "")
+    task_handle = str(getattr(task, "handle", "") or "")
+    session_mail_fn = getattr(history, "session_mail", None)
+    if child_sid and task_handle and callable(session_mail_fn):
+        summary = rb_filter._summary(sid)
+        discarded_invs = (
+            summary.discarded_invocations
+            if summary is not None and summary.has_discarded_history
+            else frozenset()
+        )
+        discarded_peer_ids = (
+            {
+                "mail_" + hashlib.sha256((sid + "\0" + inv).encode()).hexdigest()
+                for inv in discarded_invs
+            }
+            | set(discarded_invs)
+            if discarded_invs
+            else frozenset()
+        )
+        withdrawn_fn = getattr(history, "mail_withdrawn", None)
+        peer_events: list[tuple[float, bool]] = []
+        for item in session_mail_fn(child_sid):
+            if getattr(item, "kind", "") != "peer" or getattr(item, "sender_session", None) != sid:
+                continue
+            admission = getattr(item, "admission", None)
+            if admission is not None:
+                if getattr(admission, "assignment_id", "") != task_handle:
+                    continue
+            else:
+                if (
+                    getattr(item, "handle", None) != task_handle
+                    or getattr(task, "terminal_at", None) is not None
+                ):
+                    continue
+                if callable(withdrawn_fn) and withdrawn_fn(child_sid, getattr(item, "id", "")):
+                    continue
+            if not _ts_at_or_after(getattr(item, "created_at", None), cutoff):
+                continue
+            ts = _parse_iso_ts(getattr(item, "created_at", None))
+            if ts is None:
+                continue
+            peer_events.append((ts, getattr(item, "id", "") in discarded_peer_ids))
+        peer_events.sort(key=lambda pair: pair[0])
+        for idx, (start_ts, is_discarded) in enumerate(peer_events):
+            if is_discarded:
+                continue
+            next_discarded = next(
+                (ts for ts, disc in peer_events[idx + 1 :] if disc and ts > start_ts),
+                None,
+            )
+            windows.append((start_ts, next_discarded, False))
+    return tuple(windows)
 
 
 def active_transcript_membership(
@@ -3301,7 +3409,7 @@ def active_transcript_membership(
     cutoff = _parse_iso_ts(clear_stamp)
     history = getattr(getattr(app, "state", None), "task_history", None)
     rb_filter: TaskRollbackFilter | None = None
-    revived_cache: dict[str, bool] = {}
+    revived_cache: dict[str, tuple[tuple[float, float | None, bool], ...]] = {}
     membership: dict[str, bool] = {}
     for row in task_rows:
         handle = str(row.get("handle") or "")
@@ -3342,15 +3450,17 @@ def active_transcript_membership(
             )
             continue
         if history is not None and not isinstance(top, Mapping):
-            revived = revived_cache.get(top_handle)
-            if revived is None:
+            windows = revived_cache.get(top_handle)
+            if windows is None:
                 if rb_filter is None:
                     rb_filter = TaskRollbackFilter(app, history)
-                revived = _has_post_clear_follow_up(history, rb_filter, sid, top, cutoff)
-                revived_cache[top_handle] = revived
-            if revived:
+                windows = _post_clear_continuation_windows(history, rb_filter, sid, top, cutoff)
+                revived_cache[top_handle] = windows
+            if windows:
                 membership[handle] = all(
-                    _ts_at_or_after(_task_node_fields(node)[4], cutoff) for node in chain[:-1]
+                    _ts_at_or_after(_task_node_fields(node)[4], cutoff)
+                    and _in_continuation_windows(_task_node_fields(node)[4], windows)
+                    for node in chain[:-1]
                 )
                 continue
         membership[handle] = False
