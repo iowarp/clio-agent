@@ -128,6 +128,7 @@ def build_event_content(event: Any) -> Optional[dict[str, Any]]:
     if not etype:
         return None
     return {
+        "event_id": str(getattr(event, "event_id", "") or ""),
         "event_type": etype,
         "status": str(getattr(event, "status", "") or ""),
         "summary": str(getattr(event, "summary", "") or ""),

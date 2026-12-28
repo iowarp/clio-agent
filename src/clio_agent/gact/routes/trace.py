@@ -112,6 +112,7 @@ def register_trace_routes(app: FastAPI, deps: "GactDeps") -> None:
                 segment.content,
                 session_id=sid,
                 turn_id=str(segment.turn_id or ""),
+                event_id=str(getattr(segment, "id", "") or ""),
             )
             if _in_scope(event.event_type, scope):
                 events.append(event.to_dict())
