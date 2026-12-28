@@ -651,7 +651,10 @@ class LazyRoutesMiddleware:
 
                 await ServicePreflightMiddleware(self.app)(scope, receive, send)
                 return
-            if not self._deferred.mounted:
+            if (
+                not self._deferred.mounted
+                and getattr(self._deferred._app.state, "managed_shutdown_owner", None) is None
+            ):
                 method = str(scope.get("method") or "GET")
                 query_string = bytes(scope.get("query_string") or b"")
                 tier = _route_tier(path, method, query_string)
