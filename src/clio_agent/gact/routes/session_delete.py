@@ -75,7 +75,7 @@ async def active_work(
     else:
         await app.state.turn_runner.settle_admission(sid, settle_timeout)
     await settle_held_assignments(app, sid)  # Stop's held assignment is not running work
-    active = sorted(app.state.task_history.tree_handles(sid, active_only=True))
+    active = sorted(await run_off_loop(app.state.task_history.tree_handles, sid, active_only=True))
     return bool(active) or app.state.turn_runner.busy(sid), active
 
 

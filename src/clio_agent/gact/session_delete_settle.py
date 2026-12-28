@@ -30,6 +30,7 @@ from clio_agent.arc.task_types import TaskProgress
 from clio_agent.gact.assignment_pending import uncertain_call
 from clio_agent.gact.human_controls import intervene
 from clio_agent.gact.native_work import now
+from clio_agent.gact.off_loop import run_off_loop
 from clio_agent.gact.task_access import TaskCaller
 
 logger = logging.getLogger(__name__)
@@ -120,7 +121,7 @@ async def settle_held_assignments(app: Any, sid: str) -> list[str]:
         await obligations.recover_now(sid)
         if runner.busy(sid):
             return []
-    active = history.tree_handles(sid, active_only=True)
+    active = await run_off_loop(history.tree_handles, sid, active_only=True)
     if not active:
         return []
     bound = _bound_handles(app)

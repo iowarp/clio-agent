@@ -747,7 +747,7 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
         """The open work a Stop with ``children: stop`` would reach."""
         from clio_agent.gact.routes.session_cancellation import stop_scope  # noqa: PLC0415
 
-        if app.state.sessions.get(sid) is None:
+        if await run_off_loop(app.state.sessions.get, sid) is None:
             raise HTTPException(status_code=404, detail="Session unavailable")
         rows = await app.state.task_history.io.run(stop_scope, app, sid)
         return {"session_id": sid, "open_children": rows}

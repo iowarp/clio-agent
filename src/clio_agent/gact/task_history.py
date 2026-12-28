@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
@@ -110,6 +110,7 @@ class TaskHistory:
         self._handle_listeners: dict[str, set[Callable[[int], None]]] = {}
         self._recipient_listeners: dict[str, set[Callable[[int], None]]] = {}
         self._mail_listeners: set[Callable[[str], None]] = set()
+        self._creation_listeners: set[Callable[[TaskSnapshot], None]] = set()
         self._listener_lock = threading.RLock()
 
     @property
@@ -243,6 +244,13 @@ class TaskHistory:
             self._record(
                 "task.observed", snapshot.owner.session_id, observation_id, stored, lane=lane
             )
+            if previous is None:
+                # Notify creation listeners before projecting into the read view so any
+                # concurrent Stop excludes post-entry tasks before stop_scope can see them.
+                with self._listener_lock:
+                    creation_listeners = tuple(self._creation_listeners)
+                for listener in creation_listeners:
+                    listener(snapshot)
             self._project(state, "task.observed", stored)
             task_index_writes.close_task(self, previous, snapshot)
             task_history_group.after_commit(
@@ -637,12 +645,37 @@ class TaskHistory:
     complete_index_build = task_index_build.complete_index_build
     run_grouped = task_history_group.run_grouped
 
-    def latest_assignment(self, session_id: str) -> TaskSnapshot | None:
+    @contextmanager
+    def observe_new_tasks(self, listener: Callable[[TaskSnapshot], None]) -> Iterator[None]:
+        """Observe newly recorded task identities before they enter the read projection."""
+        with self._listener_lock:
+            self._creation_listeners.add(listener)
+        try:
+            yield
+        finally:
+            with self._listener_lock:
+                self._creation_listeners.discard(listener)
+
+    def latest_assignment(
+        self, session_id: str, *, exclude: Collection[str] = ()
+    ) -> TaskSnapshot | None:
         """Resolve a stable session's latest finite assignment from its passive Core index."""
         state = self._session_state(session_id)
+        excluded = set(exclude) if exclude else ()
         with self._view_lock:
             handle = state._assignments.get(session_id)
-            return state._tasks.get(handle) if handle is not None else None
+            if handle is None:
+                return None
+            if not excluded or handle not in excluded:
+                return state._tasks.get(handle)
+            for candidate in reversed(tuple(state._tasks.values())):
+                if (
+                    candidate.owner.session_id == session_id
+                    and candidate.kind in {"Session", "Subagent"}
+                    and candidate.handle not in excluded
+                ):
+                    return candidate
+            return None
 
     def assignment_turns(self, handle: str) -> frozenset[str]:
         """Read admitted turn identities from the existing session mailbox headers."""

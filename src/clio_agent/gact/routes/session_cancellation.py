@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import threading
+from collections.abc import Callable, Collection
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
@@ -34,7 +35,12 @@ class StopRequest(BaseModel):
     children: StopChildren = "keep"
 
 
-def stop_scope(app: Any, sid: str) -> list[dict[str, Any]]:
+def stop_scope(
+    app: Any,
+    sid: str,
+    *,
+    exclude: Collection[str] | Callable[[], Collection[str]] = (),
+) -> list[dict[str, Any]]:
     """The open work Stop can reach: the conversation's own tasks and direct children.
 
     The conversation's own assignments are the turn itself and are not listed; a
@@ -43,8 +49,12 @@ def stop_scope(app: Any, sid: str) -> list[dict[str, Any]]:
     history = app.state.task_history
     rows: list[dict[str, Any]] = []
     with history.read_view():
-        own = history.session_handles(sid)
-        for handle in history.tree_handles(sid):
+        handles = history.tree_handles(sid)
+        excluded = set(exclude() if callable(exclude) else exclude)
+        own = history.session_handles(sid) - excluded
+        for handle in handles:
+            if handle in excluded:
+                continue
             task = history.task_snapshot(handle)
             if task is None or task.terminal_at is not None:
                 continue
@@ -67,22 +77,24 @@ def stop_scope(app: Any, sid: str) -> list[dict[str, Any]]:
     return sorted(rows, key=lambda row: row["created_at"])
 
 
-def _superseded_by_newer_turn(runner: Any, sid: str, reservation: threading.Event | None) -> bool:
-    """Whether a turn other than ``reservation`` now occupies ``sid``."""
-    with runner.holding(sid, reservation) as held:
-        return not held and runner.busy(sid)
-
-
 async def _stop_children(
-    app: Any, sid: str, assignment: Any, *, include_current: bool = True
+    app: Any,
+    sid: str,
+    assignment: Any,
+    *,
+    include_current: bool | Callable[[], bool] = True,
+    exclude: Collection[str] | Callable[[], Collection[str]] = (),
 ) -> dict[str, Any]:
     """Cancel what the conversation started; every request names ``conversation_stop``."""
-    scope = await app.state.task_history.io.run(stop_scope, app, sid)
+    scope = await app.state.task_history.io.run(lambda: stop_scope(app, sid, exclude=exclude))
+    should_include = include_current() if callable(include_current) else include_current
     current = (
         await app.state.task_history.io.run(app.state.task_history.task_snapshot, assignment.handle)
-        if include_current and assignment is not None
+        if should_include and assignment is not None
         else None
     )
+    if callable(include_current) and not include_current():
+        current = None
     # Everything open, each by its own handle: a turn's cancel does not reach a tool call
     # the turn is waiting on (that call outlives the reply on "Stop reply only").
     targets = [row["handle"] for row in scope]
@@ -121,69 +133,118 @@ async def cancel_session_state_async(
     from clio_agent.gact.composer_runtime import stop_session_composer_autostart
     from clio_agent.gact.goal import stop_session_goal
 
-    # Capture the active turn synchronously before yielding off-loop so a turn
-    # admitted while reading session/task state is never targeted by this Stop.
+    # Capture the active turn and admitted-turn sequence synchronously before yielding
+    # off-loop, and observe newly recorded task identities for the duration of this Stop
+    # so any turn admitted after Stop entry (whether still running or already ended) is
+    # excluded from target resolution, stop_scope, hold arming, and status projection.
     runner = app.state.turn_runner
-    reservation = runner.request_stop(sid)
+    reservation, entry_admitted = runner.capture_stop(sid)
     stopping = reservation is not None
+    created_lock = threading.Lock()
+    created_handles: set[str] = set()
+    new_assignment_opened = False
 
-    def _load_stop_target() -> tuple[Any, Any]:
-        session = app.state.sessions.get(sid)
+    def _observe_created(snapshot: Any) -> None:
+        nonlocal new_assignment_opened
+        with created_lock:
+            if snapshot.owner.session_id == sid and snapshot.kind in {"Session", "Subagent"}:
+                created_handles.add(snapshot.handle)
+                new_assignment_opened = True
+                return
+            if (
+                snapshot.owner.assignment_id in created_handles
+                or snapshot.owner.parent_handle in created_handles
+            ):
+                created_handles.add(snapshot.handle)
+                return
+        with runner.holding(sid, reservation) as still_holding:
+            if not still_holding:
+                with created_lock:
+                    created_handles.add(snapshot.handle)
+
+    def _snapshot_excluded() -> frozenset[str]:
+        with created_lock:
+            return frozenset(created_handles)
+
+    def _superseded() -> bool:
+        with created_lock:
+            opened = new_assignment_opened
+        return opened or runner.turn_superseded(sid, reservation, entry_admitted)
+
+    with app.state.task_history.observe_new_tasks(_observe_created):
+
+        def _load_stop_target() -> tuple[Any, Any]:
+            session = app.state.sessions.get(sid)
+            if session is None:
+                return None, None
+            return session, app.state.task_history.latest_assignment(
+                sid, exclude=_snapshot_excluded()
+            )
+
+        session, assignment = await run_off_loop(_load_stop_target)
         if session is None:
-            return None, None
-        return session, app.state.task_history.latest_assignment(sid)
+            raise HTTPException(status_code=404, detail="Session unavailable")
+        await app.state.task_history.io.run(stop_session_loop, app, sid)
+        await app.state.task_history.io.run(stop_session_goal, app, sid)
+        composer = await app.state.task_history.io.run(stop_session_composer_autostart, app, sid)
+        # A stopped turn no longer waits on its person: its servers idle out with the fleet.
+        from clio_agent.gact.session_warmup import release_session_fleet  # noqa: PLC0415
 
-    session, assignment = await run_off_loop(_load_stop_target)
-    if session is None:
-        raise HTTPException(status_code=404, detail="Session unavailable")
-    await app.state.task_history.io.run(stop_session_loop, app, sid)
-    await app.state.task_history.io.run(stop_session_goal, app, sid)
-    composer = await app.state.task_history.io.run(stop_session_composer_autostart, app, sid)
-    # A stopped turn no longer waits on its person: its servers idle out with the fleet.
-    from clio_agent.gact.session_warmup import release_session_fleet  # noqa: PLC0415
+        release_session_fleet(sid)
+        if stopping:
+            app.state.conversations.retain_control(
+                "stop-reservation:" + sid,
+                asyncio.create_task(_let_go_when_stopped(app, sid, reservation)),
+            )
+        if assignment is None:
+            with runner.holding(sid, reservation) as still_stopping:
+                busy = runner.working(sid)
+            effect: dict[str, Any] = {
+                "status": "stopping" if still_stopping else "running" if busy else "idle",
+                "accepted_tasks_continue": True,
+            }
+            if children == "stop":  # what it started outlives no assignment either
+                effect.update(
+                    await _stop_children(app, sid, None, exclude=_snapshot_excluded),
+                    accepted_tasks_continue=False,
+                )
+        else:
+            effect = await intervene(
+                app,
+                assignment.handle,
+                "stop",
+                stop_reservation=reservation,
+                stop_reservation_captured=True,
+            )
+            if children == "stop":
 
-    release_session_fleet(sid)
-    if stopping:
-        app.state.conversations.retain_control(
-            "stop-reservation:" + sid,
-            asyncio.create_task(_let_go_when_stopped(app, sid, reservation)),
+                def _arm_stop_hold() -> None:
+                    if not _superseded():
+                        conversation_stop_hold.stop(app.state.sessions, sid)
+
+                await app.state.task_history.io.run(_arm_stop_hold)
+                effect.update(
+                    await _stop_children(
+                        app,
+                        sid,
+                        assignment,
+                        include_current=lambda: not _superseded(),
+                        exclude=_snapshot_excluded,
+                    ),
+                    accepted_tasks_continue=False,
+                )
+        effect.update(composer_autostart=composer, children=children)
+        return await app.state.task_history.io.run(
+            _project_stop, app, sid, reservation, effect, _superseded()
         )
-    if assignment is None:
-        with runner.holding(sid, reservation) as still_stopping:
-            busy = runner.working(sid)
-        effect: dict[str, Any] = {
-            "status": "stopping" if still_stopping else "running" if busy else "idle",
-            "accepted_tasks_continue": True,
-        }
-        if children == "stop":  # what it started outlives no assignment either
-            effect.update(await _stop_children(app, sid, None), accepted_tasks_continue=False)
-    else:
-        effect = await intervene(
-            app,
-            assignment.handle,
-            "stop",
-            stop_reservation=reservation,
-            stop_reservation_captured=True,
-        )
-        if children == "stop":
-            await app.state.task_history.io.run(
-                conversation_stop_hold.stop, app.state.sessions, sid
-            )
-            effect.update(
-                await _stop_children(
-                    app,
-                    sid,
-                    assignment,
-                    include_current=not _superseded_by_newer_turn(runner, sid, reservation),
-                ),
-                accepted_tasks_continue=False,
-            )
-    effect.update(composer_autostart=composer, children=children)
-    return await app.state.task_history.io.run(_project_stop, app, sid, reservation, effect)
 
 
 def _project_stop(
-    app: Any, sid: str, reservation: threading.Event | None, effect: dict[str, Any]
+    app: Any,
+    sid: str,
+    reservation: threading.Event | None,
+    effect: dict[str, Any],
+    superseded: bool = False,
 ) -> dict[str, Any]:
     """Show ``stopping`` while the stopped turn still holds the session, and only then.
 
@@ -203,9 +264,9 @@ def _project_stop(
         busy = app.state.turn_runner.working(sid)
         if held:
             show("stopping")
-        elif reservation is None and not busy:
+        elif reservation is None and not busy and not superseded:
             show(effect["status"])
-    if held or (reservation is None and not busy):
+    if held or (reservation is None and not busy and not superseded):
         return shown
     settled = app.state.sessions.get(sid)
     shown["status"] = settled.status if settled is not None else ("running" if busy else "idle")
