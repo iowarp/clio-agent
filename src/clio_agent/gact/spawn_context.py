@@ -166,7 +166,7 @@ def resolve_child_agent(
             peer["peer_id"],
             parent_session.workspace_id,
             alias=agent_id,
-            cwd=str(metadata.get("cwd") or ""),
+            cwd=metadata.get("cwd"),
         )
         return parent, {
             **{

@@ -2,9 +2,70 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 from clio_agent.plugins.resolve import Resolution
+
+
+def _resolve_bound_cwd(
+    *,
+    peer_id: str,
+    workspace_id: str,
+    workspace_root: str,
+    requested_cwd: object,
+) -> str:
+    """Resolve an optional ``cwd`` strictly inside the bound workspace root."""
+    if requested_cwd is None or requested_cwd == "":
+        return workspace_root
+    if not isinstance(requested_cwd, str):
+        raise ValueError(f"Requested directory for peer {peer_id!r} must be a string")
+    raw = requested_cwd.strip()
+    if not raw:
+        raise ValueError(f"Requested directory for peer {peer_id!r} must not be blank")
+    if "\x00" in raw:
+        raise ValueError(f"Requested directory {raw!r} for peer {peer_id!r} is invalid")
+    if not workspace_root:
+        raise ValueError(
+            f"Requested directory {raw!r} for peer {peer_id!r} requires a bound workspace directory"
+        )
+    try:
+        root = Path(workspace_root).resolve()
+    except (OSError, ValueError) as exc:
+        raise ValueError(
+            f"Workspace directory {workspace_root!r} for peer {peer_id!r} is invalid"
+        ) from exc
+    if not root.is_dir():
+        raise ValueError(
+            f"Workspace directory {workspace_root!r} for peer {peer_id!r} does not exist"
+        )
+    try:
+        candidate_input = Path(raw)
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"Requested directory {raw!r} for peer {peer_id!r} is invalid") from exc
+    if (candidate_input.drive or candidate_input.root) and not candidate_input.is_absolute():
+        raise ValueError(
+            f"Requested directory {raw!r} for peer {peer_id!r} must be absolute or "
+            "workspace-relative"
+        )
+    try:
+        candidate = (
+            candidate_input.resolve()
+            if candidate_input.is_absolute()
+            else (root / candidate_input).resolve()
+        )
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"Requested directory {raw!r} for peer {peer_id!r} is invalid") from exc
+    if not candidate.is_relative_to(root):
+        raise ValueError(
+            f"Requested directory {raw!r} for peer {peer_id!r} is outside workspace "
+            f"{workspace_id!r}"
+        )
+    if not candidate.exists():
+        raise ValueError(f"Requested directory {raw!r} for peer {peer_id!r} does not exist")
+    if not candidate.is_dir():
+        raise ValueError(f"Requested path {raw!r} for peer {peer_id!r} is not a directory")
+    return str(candidate)
 
 
 class PeerUnavailable(ValueError):
@@ -22,7 +83,7 @@ def peer_binding(
     workspace_id: str,
     *,
     alias: str = "",
-    cwd: str = "",
+    cwd: object = None,
 ) -> dict[str, Any]:
     """Refuse changed ownership, missing plugins and unavailable transports before dispatch."""
 
@@ -46,9 +107,14 @@ def peer_binding(
     if not available.available:
         raise PeerUnavailable(peer_id, available.reason, available.message)
     workspace = app.state.workspaces.get(workspace_id) if workspace_id else None
-    if workspace and workspace.root_path:
-        cwd = str(workspace.root_path)
-    if not cwd and decl.workspace_mode == "worktree":
+    workspace_root = str(workspace.root_path).strip() if workspace and workspace.root_path else ""
+    resolved_cwd = _resolve_bound_cwd(
+        peer_id=peer_id,
+        workspace_id=workspace_id,
+        workspace_root=workspace_root,
+        requested_cwd=cwd,
+    )
+    if not resolved_cwd and decl.workspace_mode == "worktree":
         raise ValueError(f"Peer {peer_id!r} needs a workspace directory for worktree isolation")
     return {
         "id": decl.id,
@@ -57,5 +123,5 @@ def peer_binding(
         "title": decl.title,
         "workspace_mode": decl.workspace_mode,
         **({"subagent": alias} if alias else {}),
-        **({"cwd": cwd} if cwd else {}),
+        **({"cwd": resolved_cwd} if resolved_cwd else {}),
     }
