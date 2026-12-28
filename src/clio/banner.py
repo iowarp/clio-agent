@@ -11,6 +11,7 @@ import sys
 from typing import TYPE_CHECKING
 
 from clio import definition, run_settings
+from clio.peer import peers_of
 from clio.settings import SettingValue
 
 if TYPE_CHECKING:
@@ -68,6 +69,8 @@ def print_run(
         # ``without`` takes what requires a dropped plugin along: say so.
         why = ", ".join(f"{row['id']} (it requires {row['because']})" for row in gone)
         rows.append(("left out", why, ""))
+    if earlier is None and (peers := list(peers_of(run.agent))):
+        rows.append(("peers", ", ".join(f"{peer.subagent} ({peer.title})" for peer in peers), ""))
     rows += [
         ("model", str(model.value), model.source),
         ("workspace", str(workspace.value), _FROM.get(workspace.source, workspace.source)),

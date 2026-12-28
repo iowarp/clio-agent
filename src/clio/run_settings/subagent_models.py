@@ -1,8 +1,8 @@
 """``subagent_models``: the model of each subagent the main agent starts without naming one.
 
-The keys are subagents (``delegation.subagents.explore``) or their ids; the values are
-models, or :data:`~clio.policy.Main` for the main agent's. A nearer layer's dict is merged
-into the ones behind it, key by key.
+The keys are subagents (``delegation.subagents.explore``), peers (``ClioCoder``) or the ids
+the agent starts them by; the values are models, or :data:`~clio.policy.Main` for the main
+agent's. A nearer layer's dict is merged into the ones behind it, key by key.
 """
 
 from __future__ import annotations
@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from clio.external import ExternalAgent
 from clio.marketplace.objects import SubagentRef
 from clio.policy import Main
 from clio.run_settings import Run, _session
@@ -29,12 +30,14 @@ def _by_id(name: str, value: Any) -> dict[str, Any]:
             subagent = key.name
         elif isinstance(key, Subagent):
             subagent = key.id
+        elif isinstance(key, type) and issubclass(key, ExternalAgent) and key.subagent:
+            subagent = key.subagent
         elif isinstance(key, str) and key.strip():
             subagent = key
         else:
             raise TypeError(
-                f"a key of {name} is a subagent (delegation.subagents.explore) or its id; "
-                f"got {key!r}"
+                f"a key of {name} is a subagent (delegation.subagents.explore), a peer "
+                f"(ClioCoder) or the id it is started by; got {key!r}"
             )
         if subagent in models:
             raise ValueError(f"{name} names the subagent {subagent!r} twice")
