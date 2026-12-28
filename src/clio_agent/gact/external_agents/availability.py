@@ -150,7 +150,17 @@ def declaration_from_plugin(
     )
 
 
-def _evaluate_static_availability(
+def _needs_off_loop_static_eval(record: PluginRecord, *, trusted: bool) -> bool:
+    """Return True when static evaluation reads user config on disk (trusted A2A)."""
+    if not trusted or not record.valid:
+        return False
+    raw = record.external_agent
+    if not isinstance(raw, Mapping):
+        return False
+    return str(raw.get("protocol") or "").strip().lower() == "a2a"
+
+
+def evaluate_static_availability(
     record: PluginRecord, *, trusted: bool
 ) -> tuple[ExternalAgentAvailability | None, ExternalAgentDeclaration | None]:
     """Apply shared platform, trust, service-refusal, and A2A policy.
@@ -245,7 +255,7 @@ def check_plugin_availability_sync(
     record: PluginRecord, *, trusted: bool
 ) -> ExternalAgentAvailability:
     """Synchronously evaluate platform and external-agent launcher availability."""
-    decided, decl = _evaluate_static_availability(record, trusted=trusted)
+    decided, decl = evaluate_static_availability(record, trusted=trusted)
     if decided is not None:
         return decided
     assert decl is not None
@@ -262,14 +272,10 @@ def check_plugin_availability_sync(
     return check_command_availability(decl.command)
 
 
-async def check_plugin_availability(
-    record: PluginRecord, *, trusted: bool
+async def check_acp_availability_async(
+    record: PluginRecord, decl: ExternalAgentDeclaration
 ) -> ExternalAgentAvailability:
-    """Asynchronously evaluate platform and external-agent launcher availability."""
-    decided, decl = _evaluate_static_availability(record, trusted=trusted)
-    if decided is not None:
-        return decided
-    assert decl is not None
+    """Run an ACP launcher or command availability probe without blocking the loop."""
     if decl.launcher_module:
         try:
             launcher = await asyncio.to_thread(load_launcher, decl)
@@ -281,6 +287,22 @@ async def check_plugin_availability(
             except Exception as exc:  # noqa: BLE001
                 return _launcher_probe_error(record, decl, exc)
     return await asyncio.to_thread(check_command_availability, decl.command)
+
+
+async def check_plugin_availability(
+    record: PluginRecord, *, trusted: bool
+) -> ExternalAgentAvailability:
+    """Asynchronously evaluate platform and external-agent launcher availability."""
+    if _needs_off_loop_static_eval(record, trusted=trusted):
+        decided, decl = await asyncio.to_thread(
+            evaluate_static_availability, record, trusted=trusted
+        )
+    else:
+        decided, decl = evaluate_static_availability(record, trusted=trusted)
+    if decided is not None:
+        return decided
+    assert decl is not None
+    return await check_acp_availability_async(record, decl)
 
 
 async def plugin_unavailable_dict_async(
