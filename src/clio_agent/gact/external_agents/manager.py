@@ -193,14 +193,16 @@ class ExternalAgentManager:
 
         def _finish(done: asyncio.Task[_T]) -> None:
             self._workspace_read_tasks.discard(done)
-            if not waiter.done():
+            was_waiter_done = waiter.done()
+            if not was_waiter_done:
                 if done.cancelled():
                     waiter.cancel()
                 elif (exc := done.exception()) is not None:
                     waiter.set_exception(exc)
                 else:
                     waiter.set_result(done.result())
-                return
+                if not self._workspace_reads_stopped.is_set():
+                    return
             if done.cancelled():
                 return
             exc = done.exception()
@@ -213,7 +215,7 @@ class ExternalAgentManager:
                     continue
                 if reason in {"git_kill_failed", "thread_objects_not_absorbed"}:
                     self._workspace_read_cleanup_errors.append(err)
-                else:
+                elif was_waiter_done:
                     logger.debug(
                         "Detached read-only workspace task ended after caller cancel: %s",
                         err,
