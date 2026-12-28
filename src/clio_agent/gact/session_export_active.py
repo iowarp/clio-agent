@@ -2661,6 +2661,19 @@ def _authoritative_child_links(
                 invocation_ids.add(task.invocation_id)
             if parent_turn := _assignment_parent_turn(history, task):
                 parent_turn_ids.add(parent_turn)
+            origin_task = task
+            seen_forks = {task.handle}
+            while origin_task.fork_of and origin_task.fork_of not in seen_forks:
+                seen_forks.add(origin_task.fork_of)
+                earlier = history.task_snapshot(origin_task.fork_of)
+                if earlier is None or earlier.kind != "Subagent":
+                    break
+                task_handles.add(earlier.handle)
+                if earlier.invocation_id:
+                    invocation_ids.add(earlier.invocation_id)
+                if parent_turn := _assignment_parent_turn(history, earlier):
+                    parent_turn_ids.add(parent_turn)
+                origin_task = earlier
 
     sessions = getattr(getattr(app, "state", None), "sessions", None)
     child_session = sessions.get(item.session_id) if sessions is not None else None
@@ -3774,6 +3787,35 @@ class TaskRollbackFilter:
                 return True
         return False
 
+    def _parent_session_id(self, sid: str) -> str:
+        parent_sid = _session_parent_id(self._sessions, sid)
+        if parent_sid or self._history is None:
+            return parent_sid
+        session_handles = getattr(self._history, "session_handles", None)
+        if not callable(session_handles):
+            return ""
+        from clio_agent.errors import ClioError  # noqa: PLC0415
+
+        try:
+            handles = session_handles(sid)
+        except (ClioError, OSError, ValueError):
+            return ""
+        if not isinstance(handles, (set, frozenset, list, tuple)):
+            return ""
+        for handle in handles:
+            task = self._history.task_snapshot(handle)
+            if (
+                task is None
+                or task.kind != "Subagent"
+                or task.owner.session_id != sid
+                or not task.owner.parent_handle
+            ):
+                continue
+            parent_task = self._history.task_snapshot(task.owner.parent_handle)
+            if parent_task is not None and parent_task.owner.session_id != sid:
+                return str(parent_task.owner.session_id or "")
+        return ""
+
     def is_session_excluded(self, sid: str) -> bool:
         """Return True when ``sid`` was created on a rewound-away branch of an ancestor."""
         if not sid or self._sessions is None:
@@ -3784,7 +3826,7 @@ class TaskRollbackFilter:
         overlay = self._active_overlay
         child_sid = sid
         seen = {sid}
-        parent_sid = _session_parent_id(self._sessions, sid)
+        parent_sid = self._parent_session_id(sid)
         excluded = False
         while parent_sid and parent_sid not in seen and len(seen) <= _MAX_SESSION_PARENT_HOPS:
             seen.add(parent_sid)
@@ -3802,7 +3844,7 @@ class TaskRollbackFilter:
                         excluded = True
                         break
             child_sid = parent_sid
-            parent_sid = _session_parent_id(self._sessions, parent_sid)
+            parent_sid = self._parent_session_id(parent_sid)
         self._excluded_sessions[sid] = excluded
         return excluded
 
