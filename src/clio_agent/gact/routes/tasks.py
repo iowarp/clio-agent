@@ -96,7 +96,9 @@ class AnswerRequest(BaseModel):
     parts: tuple[dict[str, Any], ...] = ()
 
 
-def process_view(app: Any, task: dict[str, Any]) -> dict[str, Any]:
+def process_view(
+    app: Any, task: dict[str, Any], *, in_active_transcript: bool | None = None
+) -> dict[str, Any]:
     """A shipped wire alias projected from one snapshot, without joining old stores."""
     owner, backend = task["owner"], task.get("backend") or {}
     parent = app.state.task_history.task_snapshot(owner.get("parent_handle", ""))
@@ -118,7 +120,7 @@ def process_view(app: Any, task: dict[str, Any]) -> dict[str, Any]:
     flow = ((getattr(child, "metadata", None) or {}).get("agent_flow") or {}) if child else {}
     # ``react`` is the agent loop itself (a ``self`` copy's stamp), never a flow run.
     flow_id = str(flow.get("id") or "")
-    return {
+    projected = {
         **task,
         "id": task["handle"],
         "handle_id": task["handle"],
@@ -150,6 +152,9 @@ def process_view(app: Any, task: dict[str, Any]) -> dict[str, Any]:
         if status in {"failed", "task_state_uncertain"}
         else "",
     }
+    if in_active_transcript is not None:
+        projected["in_active_transcript"] = in_active_transcript
+    return projected
 
 
 def agent_task_view(app: Any, task: dict[str, Any]) -> dict[str, Any]:
@@ -455,6 +460,10 @@ def register_task_routes(app: FastAPI) -> None:
     ) -> Response:
         """Project retained work; the Work pane explicitly requests direct children."""
         from clio_agent.gact.session_export_active import (  # noqa: PLC0415
+            active_transcript_membership,
+            clear_etag_signature,
+            parse_clear_timestamp,
+            peek_clear_etag_signature,
             peek_rollback_etag_signature,
             rollback_etag_signature,
         )
@@ -466,12 +475,16 @@ def register_task_routes(app: FastAPI) -> None:
             rb_tag = await app.state.task_history.io.run(
                 lambda: rollback_etag_signature(app, sid, include_descendants=include_descendants)
             )
+        clear_hit, clear_tag = peek_clear_etag_signature(app, sid)
+        if not clear_hit:
+            clear_tag = await app.state.task_history.io.run(lambda: clear_etag_signature(app, sid))
         rev = app.state.task_history.revision
         sig = hashlib.sha256(
             json.dumps(
                 [
                     rev,
                     rb_tag,
+                    clear_tag,
                     sid,
                     cursor,
                     limit,
@@ -493,6 +506,13 @@ def register_task_routes(app: FastAPI) -> None:
         ):
             return Response(status_code=304, headers={"ETag": etag})
 
+        effective_updated_since = updated_since
+        if updated_since is not None and clear_tag is not None:
+            clear_cutoff = parse_clear_timestamp(clear_tag)
+            since_ts = parse_clear_timestamp(updated_since)
+            if since_ts is not None and (clear_cutoff is None or clear_cutoff > since_ts):
+                effective_updated_since = None
+
         page = await tasks(
             sid,
             cursor=cursor,
@@ -500,25 +520,53 @@ def register_task_routes(app: FastAPI) -> None:
             active_only=active_only,
             relation="tree" if include_descendants else "direct",
             order=order,
-            updated_since=updated_since,
+            updated_since=effective_updated_since,
         )
 
-        def project() -> dict[str, Any]:
-            return {
-                "processes": [process_view(app, row) for row in page["tasks"]],
+        if not page["tasks"]:
+            body_clear_hit, body_clear_tag = peek_clear_etag_signature(app, sid)
+            if not body_clear_hit:
+                body_clear_tag = await app.state.task_history.io.run(
+                    lambda: clear_etag_signature(app, sid)
+                )
+            body = {
+                "processes": [],
                 **{key: value for key, value in page.items() if key != "tasks"},
             }
+        else:
 
-        body = await app.state.task_history.io.run(project)
+            def project() -> tuple[dict[str, Any], str | None]:
+                membership, resolved_clear_tag = active_transcript_membership(
+                    app, sid, page["tasks"]
+                )
+                return (
+                    {
+                        "processes": [
+                            process_view(
+                                app,
+                                row,
+                                in_active_transcript=membership.get(
+                                    str(row.get("handle") or ""), False
+                                ),
+                            )
+                            for row in page["tasks"]
+                        ],
+                        **{key: value for key, value in page.items() if key != "tasks"},
+                    },
+                    resolved_clear_tag,
+                )
+
+            body, body_clear_tag = await app.state.task_history.io.run(project)
         if any(row["activity"] == "waiting_permission" for row in page["tasks"]):
             return JSONResponse(content=body, headers={"Cache-Control": "no-store"})
         body_rev = body.get("revision", rev)
-        if body_rev != rev:
+        if body_rev != rev or body_clear_tag != clear_tag:
             sig = hashlib.sha256(
                 json.dumps(
                     [
                         body_rev,
                         rb_tag,
+                        body_clear_tag,
                         sid,
                         cursor,
                         limit,

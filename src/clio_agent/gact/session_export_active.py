@@ -3184,6 +3184,179 @@ def discarded_task_call_ids(app: Any, sid: str) -> frozenset[str]:
     return summary.discarded_call_ids if summary is not None else frozenset()
 
 
+def peek_clear_etag_signature(app: Any, sid: str) -> tuple[bool, str | None]:
+    """Return ``(hit, transcript_cleared_at)`` from in-memory session state only."""
+    sessions = _sessions_registry(app)
+    if sessions is None or not sid:
+        return True, None
+    peek = getattr(sessions, "peek_clear_stamp", None)
+    if callable(peek):
+        known, stamp = peek(sid)
+        return bool(known), stamp
+    from clio_agent.gact.sessions import session_clear_stamp  # noqa: PLC0415
+
+    return True, session_clear_stamp(sessions.get(sid))
+
+
+def clear_etag_signature(app: Any, sid: str) -> str | None:
+    """Return ``sid``'s clear boundary stamp for ETag invalidation on ``/clear``."""
+    sessions = _sessions_registry(app)
+    if sessions is None or not sid:
+        return None
+    lookup = getattr(sessions, "clear_stamp", None)
+    if callable(lookup):
+        res: Any = lookup(sid)
+        return res
+    from clio_agent.gact.sessions import session_clear_stamp  # noqa: PLC0415
+
+    return session_clear_stamp(sessions.get(sid))
+
+
+def parse_clear_timestamp(value: Any) -> float | None:
+    """Parse an ISO-8601 timestamp for clear-boundary comparisons."""
+    return _parse_iso_ts(value)
+
+
+def _ts_at_or_after(value: Any, cutoff: float | None) -> bool:
+    """Return True only when both timestamps parse and ``value >= cutoff``."""
+    if cutoff is None:
+        return False
+    ts = _parse_iso_ts(value)
+    return ts is not None and ts >= cutoff
+
+
+def _task_node_fields(node: Any) -> tuple[str, str, str, str, str]:
+    """Return ``(handle, kind, owner_sid, parent_handle, created_at)``."""
+    if isinstance(node, Mapping):
+        owner = node.get("owner")
+        owner_map = owner if isinstance(owner, Mapping) else {}
+        return (
+            str(node.get("handle") or ""),
+            str(node.get("kind") or ""),
+            str(owner_map.get("session_id") or ""),
+            str(owner_map.get("parent_handle") or ""),
+            str(node.get("created_at") or ""),
+        )
+    owner_obj = getattr(node, "owner", None)
+    return (
+        str(getattr(node, "handle", "") or ""),
+        str(getattr(node, "kind", "") or ""),
+        str(getattr(owner_obj, "session_id", "") or ""),
+        str(getattr(owner_obj, "parent_handle", "") or ""),
+        str(getattr(node, "created_at", "") or ""),
+    )
+
+
+def _has_post_clear_follow_up(
+    history: Any,
+    rb_filter: "TaskRollbackFilter",
+    sid: str,
+    task: Any,
+    cutoff: float | None,
+) -> bool:
+    """Return True when a pre-clear Subagent has a non-rewound follow-up at or after ``cutoff``."""
+    if cutoff is None or getattr(task, "kind", "") != "Subagent" or getattr(task, "turn", 1) <= 1:
+        return False
+    details_ref = getattr(task, "details", None)
+    if details_ref is None:
+        return False
+    from clio_agent.arc.task_types import AssignmentDetails  # noqa: PLC0415
+
+    details = AssignmentDetails.model_validate(history.read_content(details_ref))
+    discarded = rb_filter.discarded_follow_ups(task, sid)
+    if any(
+        row.turn > 1 and row.turn not in discarded and _ts_at_or_after(row.started_at, cutoff)
+        for row in details.turns
+    ):
+        return True
+    active_turn = int(getattr(task, "turn", 1) or 1)
+    return (
+        active_turn > 1
+        and active_turn not in discarded
+        and _ts_at_or_after(details.active_turn_started_at, cutoff)
+    )
+
+
+def active_transcript_membership(
+    app: Any,
+    sid: str,
+    task_rows: Sequence[Mapping[str, Any]],
+) -> tuple[dict[str, bool], str | None]:
+    """Compute ``in_active_transcript`` per handle on ``task_rows`` for session ``sid``.
+
+    Rewound/deleted tasks are already removed by ``TaskRollbackFilter`` before
+    projection. This classifies ``/clear`` membership strictly from the
+    persisted ``transcript_cleared_at`` boundary and scoped task records, with
+    no semantic trace scan or session-wide walk. Uncertain timestamps or broken
+    parent chains fail closed to ``False``.
+    """
+    clear_stamp = clear_etag_signature(app, sid)
+    if clear_stamp is None:
+        return (
+            {handle: True for row in task_rows if (handle := str(row.get("handle") or ""))},
+            None,
+        )
+    if not task_rows:
+        return {}, clear_stamp
+    cutoff = _parse_iso_ts(clear_stamp)
+    history = getattr(getattr(app, "state", None), "task_history", None)
+    rb_filter: TaskRollbackFilter | None = None
+    revived_cache: dict[str, bool] = {}
+    membership: dict[str, bool] = {}
+    for row in task_rows:
+        handle = str(row.get("handle") or "")
+        if not handle:
+            continue
+        snap = history.task_snapshot(handle) if history is not None else None
+        start_node: Any = snap if snap is not None else row
+        _, s_kind, s_owner_sid, s_parent_handle, _ = _task_node_fields(start_node)
+        if s_kind == "Session" and s_owner_sid == sid and not s_parent_handle:
+            membership[handle] = True
+            continue
+        chain: list[Any] = [start_node]
+        seen = {handle}
+        cur_parent_handle = s_parent_handle
+        chain_broken = False
+        while cur_parent_handle:
+            if cur_parent_handle in seen or history is None:
+                chain_broken = True
+                break
+            parent_snap = history.task_snapshot(cur_parent_handle)
+            if parent_snap is None:
+                chain_broken = True
+                break
+            p_handle, p_kind, p_owner_sid, next_parent, _ = _task_node_fields(parent_snap)
+            if p_kind == "Session" and p_owner_sid == sid and not next_parent:
+                break
+            seen.add(p_handle)
+            chain.append(parent_snap)
+            cur_parent_handle = next_parent
+        if chain_broken:
+            membership[handle] = False
+            continue
+        top = chain[-1]
+        top_handle, _, _, _, top_created_at = _task_node_fields(top)
+        if _ts_at_or_after(top_created_at, cutoff):
+            membership[handle] = all(
+                _ts_at_or_after(_task_node_fields(node)[4], cutoff) for node in chain[:-1]
+            )
+            continue
+        if history is not None and not isinstance(top, Mapping):
+            revived = revived_cache.get(top_handle)
+            if revived is None:
+                if rb_filter is None:
+                    rb_filter = TaskRollbackFilter(app, history)
+                revived = _has_post_clear_follow_up(history, rb_filter, sid, top, cutoff)
+                revived_cache[top_handle] = revived
+            if revived:
+                membership[handle] = all(
+                    _ts_at_or_after(_task_node_fields(node)[4], cutoff) for node in chain[:-1]
+                )
+                continue
+        membership[handle] = False
+    return membership, clear_stamp
+
+
 class TaskRollbackFilter:
     """Scoped active-branch predicate for ``TaskHistory`` queries and live observations."""
 

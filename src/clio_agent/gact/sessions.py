@@ -328,6 +328,17 @@ def session_rollback_stamp(session: Any) -> tuple[int, str, str, int] | None:
     return (rb_count, occurred_at, target_id, restored_count)
 
 
+def session_clear_stamp(session: Any) -> str | None:
+    """Return the persisted transcript clear timestamp from ``session.metadata``, or None."""
+    meta = getattr(session, "metadata", None)
+    if not isinstance(meta, Mapping) and isinstance(session, Mapping):
+        meta = session.get("metadata")
+    if not isinstance(meta, Mapping):
+        return None
+    raw = meta.get("transcript_cleared_at")
+    return raw if isinstance(raw, str) and raw else None
+
+
 def _session_bodies(rows: Mapping[str, Session]) -> dict[str, str]:
     return {sid: json.dumps(asdict(row), sort_keys=True) for sid, row in rows.items()}
 
@@ -367,9 +378,10 @@ class SessionStore:
         # write raced it (:meth:`_load_rows`).
         self._write_stamp = 0
         self._written: dict[str, int] = {}
-        # Lightweight rollback stamp per seen session so evicted sessions need no
-        # cold re-read to check whether they have rewound history.
+        # Lightweight rollback and clear stamps per seen session so evicted sessions
+        # need no cold re-read to check whether they have rewound or cleared history.
         self._rollback_stamps: OrderedDict[str, tuple[int, str, str, int] | None] = OrderedDict()
+        self._clear_stamps: OrderedDict[str, str | None] = OrderedDict()
         self._rollback_guards: weakref.WeakValueDictionary[str, threading.RLock] = (
             weakref.WeakValueDictionary()
         )
@@ -411,6 +423,14 @@ class SessionStore:
             self._rollback_stamps.popitem(last=False)
         return stamp
 
+    def _record_clear_stamp(self, session: Session) -> str | None:
+        stamp = session_clear_stamp(session)
+        self._clear_stamps[session.id] = stamp
+        self._clear_stamps.move_to_end(session.id)
+        while len(self._clear_stamps) > _ROLLBACK_STAMP_CAP:
+            self._clear_stamps.popitem(last=False)
+        return stamp
+
     def _remember(self, session: Session) -> Session:
         self._identity[session.id] = session
         self._cache[session.id] = session
@@ -418,6 +438,7 @@ class SessionStore:
         while len(self._cache) > self._cache_cap:
             self._cache.popitem(last=False)
         self._record_rollback_stamp(session)
+        self._record_clear_stamp(session)
         return session
 
     def _sessions(self, ids: "builtins.list[str]") -> "builtins.list[Session]":
@@ -429,6 +450,7 @@ class SessionStore:
             if held is None and sid in bodies and (held := self._decode(sid, bodies[sid])):
                 self._identity[sid] = held
                 self._record_rollback_stamp(held)
+                self._record_clear_stamp(held)
             if held is not None:
                 rows.append(held)
         return rows
@@ -460,6 +482,7 @@ class SessionStore:
                     elif (held := decoded.get(sid)) is not None:
                         self._identity[sid] = held
                         self._record_rollback_stamp(held)
+                        self._record_clear_stamp(held)
                 if held is not None:
                     rows.append(held)
             return rows
@@ -526,6 +549,7 @@ class SessionStore:
         self._cache.pop(sid, None)
         self._identity.pop(sid, None)
         self._rollback_stamps.pop(sid, None)
+        self._clear_stamps.pop(sid, None)
 
     def peek_rollback_stamp(self, sid: str) -> tuple[bool, tuple[int, str, str, int] | None]:
         """Return ``(known, stamp)`` purely from memory without reading clio-core."""
@@ -536,6 +560,17 @@ class SessionStore:
             if sid in self._rollback_stamps:
                 self._rollback_stamps.move_to_end(sid)
                 return True, self._rollback_stamps[sid]
+            return False, None
+
+    def peek_clear_stamp(self, sid: str) -> tuple[bool, str | None]:
+        """Return ``(known, transcript_cleared_at)`` purely from memory without clio-core I/O."""
+        with self._lock:
+            held = self._cache.get(sid) or self._identity.get(sid)
+            if held is not None:
+                return True, self._record_clear_stamp(held)
+            if sid in self._clear_stamps:
+                self._clear_stamps.move_to_end(sid)
+                return True, self._clear_stamps[sid]
             return False, None
 
     def peek_parent_chain(self, sid: str, *, max_hops: int = 16) -> tuple[bool, tuple[str, ...]]:
@@ -572,6 +607,18 @@ class SessionStore:
                 return self._rollback_stamps[sid]
             session = self._row(sid)
             return None if session is None else self._rollback_stamps.get(sid)
+
+    def clear_stamp(self, sid: str) -> str | None:
+        """Return ``sid``'s transcript clear stamp using cached state or one point read."""
+        with self._lock:
+            held = self._cache.get(sid) or self._identity.get(sid)
+            if held is not None:
+                return self._record_clear_stamp(held)
+            if sid in self._clear_stamps:
+                self._clear_stamps.move_to_end(sid)
+                return self._clear_stamps[sid]
+            session = self._row(sid)
+            return None if session is None else self._clear_stamps.get(sid)
 
     # ---- CRUD ---------------------------------------------------------
 
