@@ -461,14 +461,17 @@ def extract_message_call_ids(sid: str, messages: Sequence[Any]) -> set[str]:
 
 
 def _deleted_visual_parts(messages: Sequence[Any]) -> dict[str, list[str]]:
-    """Remember turn-owned batches before preservation moves them to a shared carrier."""
+    """Remember deleted visual batches before preservation moves them to a shared carrier."""
+    from clio_agent.gact.routes.session_a2ui_preservation import PRESERVATION_MARKER
+
     visual_parts: dict[str, list[str]] = {}
     for message in messages:
         mid = _msg_field(message, "id")
+        meta = _msg_field(message, "metadata")
         if (
             not mid
             or _msg_field(message, "role") != "assistant"
-            or not _msg_field(message, "turn_id")
+            or (isinstance(meta, Mapping) and meta.get("synthetic") == PRESERVATION_MARKER)
         ):
             continue
         ids = [
@@ -1059,7 +1062,10 @@ def visual_rollback_scope_from_metadata(
       or capped rollback history — caller must fall back to ``resolve_active_branch``
       with the session's semantic event trace.
     """
-    from clio_agent.gact.routes.session_a2ui_preservation import PRESERVATION_MARKER
+    from clio_agent.gact.routes.session_a2ui_preservation import (
+        PRESERVATION_MARKER,
+        ROLLBACK_PRESERVATION_OPERATIONS,
+    )
 
     meta = _msg_field(session, "metadata")
     meta = meta if isinstance(meta, Mapping) else {}
@@ -1072,13 +1078,21 @@ def visual_rollback_scope_from_metadata(
 
     retained_mids: set[str] = set()
     retained_tids: set[str] = set()
-    carried_parts: list[tuple[str, Mapping[str, Any], Mapping[str, Any] | None]] = []
+    # Tuple fields: (part_id, owner_meta, corr_meta, is_rollback_carrier, has_known_op)
+    carried_parts: list[tuple[str, Mapping[str, Any], Mapping[str, Any] | None, bool, bool]] = []
     non_carried_visuals: list[tuple[str, Mapping[str, Any], Mapping[str, Any] | None]] = []
     for msg in messages:
         msg_meta = _msg_field(msg, "metadata")
         is_carried = (
             isinstance(msg_meta, Mapping) and msg_meta.get("synthetic") == PRESERVATION_MARKER
         )
+        preserved_by = (
+            str(msg_meta.get("preserved_by") or "").strip()
+            if is_carried and isinstance(msg_meta, Mapping)
+            else ""
+        )
+        is_rollback_carrier = bool(is_carried and preserved_by in ROLLBACK_PRESERVATION_OPERATIONS)
+        has_known_op = bool(preserved_by)
         mid = str(_msg_field(msg, "id") or "")
         tid = str(_msg_field(msg, "turn_id") or "")
         if not is_carried:
@@ -1093,8 +1107,12 @@ def visual_rollback_scope_from_metadata(
                 continue
             pid = str(_msg_field(part, "id") or "")
             owner_meta, corr_meta = _visual_part_owners(part)
-            target = carried_parts if is_carried else non_carried_visuals
-            target.append((pid, owner_meta, corr_meta))
+            if is_carried:
+                carried_parts.append(
+                    (pid, owner_meta, corr_meta, is_rollback_carrier, has_known_op)
+                )
+            else:
+                non_carried_visuals.append((pid, owner_meta, corr_meta))
 
     for part in live_parts:
         ptype = str(_msg_field(part, "type") or "")
@@ -1120,9 +1138,36 @@ def visual_rollback_scope_from_metadata(
         for _, owner_meta, corr_meta in non_carried_visuals
     )
 
+    rollback_carried_ids = {pid for pid, _, _, is_rb, _ in carried_parts if is_rb and pid}
+    has_unknown_carrier = any(not has_known_op for _, _, _, _, has_known_op in carried_parts)
+
     if not has_rollback_meta:
-        if carried_parts or has_orphaned_owner:
+        if has_orphaned_owner or has_unknown_carrier:
             return None, True
+        if rollback_carried_ids or any(is_rb for _, _, _, is_rb, _ in carried_parts):
+            return (
+                ActiveBranchScope(
+                    session_id=sid,
+                    has_discarded_history=True,
+                    retained_message_ids=frozenset(retained_mids),
+                    retained_turn_ids=frozenset(retained_tids),
+                    retained_call_ids=frozenset(),
+                    discarded_message_ids=frozenset(),
+                    discarded_turn_ids=frozenset(),
+                    discarded_call_ids=frozenset(),
+                    active_permission_ids=frozenset(),
+                    discarded_permission_ids=frozenset(),
+                    active_call_signatures=frozenset(),
+                    discarded_call_signatures=frozenset(),
+                    active_turn_windows=(),
+                    discarded_turn_windows=(),
+                    active_events=(),
+                    discarded_events=(),
+                    ambiguous_issues=(),
+                    discarded_visual_parts=frozenset(rollback_carried_ids),
+                ),
+                False,
+            )
         return None, False
 
     if isinstance(rollback_history, list) and len(rollback_history) >= _MAX_ROLLBACK_HISTORY:
@@ -1151,7 +1196,7 @@ def visual_rollback_scope_from_metadata(
         active_events=(),
         discarded_events=(),
         ambiguous_issues=(),
-        discarded_visual_parts=frozenset(deleted_visual_parts),
+        discarded_visual_parts=frozenset(deleted_visual_parts | rollback_carried_ids),
     )
 
     def _owner_discarded(
@@ -1166,10 +1211,19 @@ def visual_rollback_scope_from_metadata(
                 return True
         return False
 
-    # Any carried preservation part not covered by durable rollback metadata
-    # signals an older legacy rewind that requires semantic event inspection.
-    for pid, owner_meta, corr_meta in carried_parts:
-        if pid not in scope.discarded_visual_parts and not _owner_discarded(owner_meta, corr_meta):
+    # Any carried preservation part without a known operation not covered by
+    # durable rollback metadata signals an older legacy rewind requiring
+    # semantic event inspection. Explicit non-rollback carriers (e.g.
+    # compaction-only carriers) remain active unless individually discarded.
+    has_discarded_carried = bool(rollback_carried_ids)
+    for pid, owner_meta, corr_meta, is_rb, has_known_op in carried_parts:
+        if is_rb:
+            has_discarded_carried = True
+            continue
+        if pid in scope.discarded_visual_parts or _owner_discarded(owner_meta, corr_meta):
+            has_discarded_carried = True
+            continue
+        if not has_known_op:
             return None, True
 
     has_discarded_non_carried = False
@@ -1181,7 +1235,7 @@ def visual_rollback_scope_from_metadata(
         if ref_mid and ref_mid not in discarded_mids:
             return None, True
 
-    if not carried_parts and not has_discarded_non_carried:
+    if not has_discarded_carried and not has_discarded_non_carried:
         return None, False
     return scope, False
 

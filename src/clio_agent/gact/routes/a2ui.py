@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Mapping
+from typing import TYPE_CHECKING, Any, Literal, Mapping
 
 from fastapi import FastAPI, HTTPException, Request
 
@@ -48,7 +48,10 @@ def register_a2ui_routes(app: FastAPI, deps: "GactDeps") -> None:
         return sess
 
     @app.get("/v1/sessions/{sid}/a2ui/surfaces")
-    async def list_surfaces(sid: str) -> dict[str, Any]:
+    async def list_surfaces(
+        sid: str,
+        scope: Literal["durable", "active"] = "durable",
+    ) -> dict[str, Any]:
         """Return compacted surface snapshots for reconnect reconciliation.
 
         Each row (`A2UISurfaceRecord.to_wire()`) carries `message_revisions`
@@ -58,13 +61,26 @@ def register_a2ui_routes(app: FastAPI, deps: "GactDeps") -> None:
         slot's CURRENT content, so a client can tell "this slot changed"
         from "this slot is unchanged" by comparing integers, never by
         re-hashing the slot's full content.
+
+        Default ``scope="durable"`` preserves the full durable/audit fold.
+        Opt-in ``scope="active"`` evaluates the shared active-branch projection
+        and emits an explicit top-level ``"scope": "active"`` marker.
         """
 
         require_session(sid)
         try:
-            surfaces, degradations = await run_off_loop(
-                app.state.a2ui_store.list_wire_with_degradations, sid
-            )
+            if scope == "active":
+                from clio_agent.gact.a2ui_producer._common import (  # noqa: PLC0415
+                    active_surface_view,
+                )
+
+                surfaces, degradations = await run_off_loop(
+                    lambda: active_surface_view(app, sid).list_wire_with_degradations(app, sid)
+                )
+            else:
+                surfaces, degradations = await run_off_loop(
+                    app.state.a2ui_store.list_wire_with_degradations, sid
+                )
         except ClioError as exc:
             surfaces = []
             degradations = [
@@ -75,10 +91,13 @@ def register_a2ui_routes(app: FastAPI, deps: "GactDeps") -> None:
             ]
         if app.state.a2ui_store.load_degradation is not None:
             degradations.insert(0, app.state.a2ui_store.load_degradation)
-        return {
+        payload: dict[str, Any] = {
             "surfaces": surfaces,
             "degradations": degradations,
         }
+        if scope == "active":
+            payload["scope"] = "active"
+        return payload
 
     @app.post("/v1/sessions/{sid}/a2ui/messages")
     async def produce_messages(sid: str, request: Request) -> dict[str, Any]:

@@ -68,7 +68,10 @@ def _filter_active_visual_messages(
     app: FastAPI, scope: ActiveBranchScope, messages: list[dict[str, Any]]
 ) -> tuple[list[dict[str, Any]], list[Any]]:
     """Strip visual parts owned by discarded history from persisted and live parts."""
-    from clio_agent.gact.routes.session_a2ui_preservation import PRESERVATION_MARKER
+    from clio_agent.gact.routes.session_a2ui_preservation import (
+        PRESERVATION_MARKER,
+        ROLLBACK_PRESERVATION_OPERATIONS,
+    )
 
     sid = scope.session_id
     live = [
@@ -76,15 +79,20 @@ def _filter_active_visual_messages(
         for part in (getattr(app.state, "live_assistant_parts", None) or {}).get(sid, ())
         if part.type in ("a2ui", "a2ui_action")
     ]
-    # A carrier alone proves nothing. Only a recorded owner can invalidate a batch.
+    # A compaction carrier alone proves nothing, whereas a rollback carrier
+    # (preserved_by in rewind/undo/message_delete) only ever holds removed parts.
     discarded: set[str] = set()
     actions: list[dict[str, Any]] = []
     for message in messages:
-        carried = (message.get("metadata") or {}).get("synthetic") == PRESERVATION_MARKER
+        msg_meta = message.get("metadata") or {}
+        carried = msg_meta.get("synthetic") == PRESERVATION_MARKER
+        rollback_carried = (
+            carried and msg_meta.get("preserved_by") in ROLLBACK_PRESERVATION_OPERATIONS
+        )
         for part in message["parts"]:
             if part["type"] not in {"a2ui", "a2ui_action"}:
                 continue
-            if carried and part["id"] in scope.discarded_visual_parts:
+            if rollback_carried or (carried and part["id"] in scope.discarded_visual_parts):
                 discarded.add(part["id"])
             if part["type"] == "a2ui_action":
                 actions.append(part)
@@ -129,16 +137,142 @@ def _filter_active_visual_messages(
     return retained, retained_live
 
 
-def active_surface_records(
+def filter_active_visual_page_messages(session: Any, page_rows: Sequence[Any]) -> list[Any | None]:
+    """Strip discarded visual parts and empty rollback carriers from one page.
+
+    Uses only ``page_rows`` and durable ``session.metadata`` rollback records
+    (never materializes full history and never scans semantic traces). Returns
+    a list parallel to ``page_rows`` where ``None`` marks a dropped synthetic
+    carrier so callers can preserve raw-page ``next_cursor`` pagination.
+    """
+    from clio_agent.gact.routes.session_a2ui_preservation import (
+        PRESERVATION_MARKER,
+        ROLLBACK_PRESERVATION_OPERATIONS,
+    )
+    from clio_agent.gact.session_export_active import _collect_rollback_records
+
+    retained_mids: set[str] = set()
+    retained_tids: set[str] = set()
+    has_carrier = False
+    for row in page_rows:
+        meta = getattr(row, "metadata", None) or {}
+        if isinstance(meta, Mapping) and meta.get("synthetic") == PRESERVATION_MARKER:
+            has_carrier = True
+            continue
+        mid = str(getattr(row, "id", "") or "")
+        tid = str(getattr(row, "turn_id", "") or "")
+        if mid:
+            retained_mids.add(mid)
+            retained_tids.add(mid)
+        if tid:
+            retained_tids.add(tid)
+
+    _, deleted_mids, deleted_tids, deleted_asst_tids, _, deleted_visual_parts = (
+        _collect_rollback_records(session, (), retained_mids=retained_mids)
+    )
+    discarded_mids = frozenset(deleted_mids - retained_mids)
+    discarded_tids = frozenset((deleted_tids | deleted_asst_tids) - retained_tids)
+    discarded_vparts = frozenset(deleted_visual_parts)
+
+    if not has_carrier and not discarded_mids and not discarded_tids and not discarded_vparts:
+        return list(page_rows)
+
+    def _owner_discarded(owner: Mapping[str, Any] | None) -> bool:
+        if not isinstance(owner, Mapping):
+            return False
+        mid = str(owner.get("message_id") or "")
+        if mid and mid in discarded_mids:
+            return True
+        for key in ("run_id", "turn_id"):
+            tid = str(owner.get(key) or "")
+            if tid and tid in discarded_tids:
+                return True
+        return False
+
+    discarded: set[str] = set()
+    actions: list[Any] = []
+    for row in page_rows:
+        meta = getattr(row, "metadata", None) or {}
+        carried = isinstance(meta, Mapping) and meta.get("synthetic") == PRESERVATION_MARKER
+        rollback_carried = (
+            carried
+            and isinstance(meta, Mapping)
+            and meta.get("preserved_by") in ROLLBACK_PRESERVATION_OPERATIONS
+        )
+        for part in getattr(row, "parts", None) or ():
+            ptype = str(getattr(part, "type", "") or "")
+            if ptype not in {"a2ui", "a2ui_action"}:
+                continue
+            pid = str(getattr(part, "id", "") or "")
+            if rollback_carried or (carried and pid and pid in discarded_vparts):
+                if pid:
+                    discarded.add(pid)
+            if ptype == "a2ui_action":
+                actions.append(part)
+            elif _owner_discarded(getattr(part, "metadata", None)):
+                if pid:
+                    discarded.add(pid)
+
+    dropped_actions: set[str] = set()
+    for part in actions:
+        pid = str(getattr(part, "id", "") or "")
+        record = getattr(part, "a2ui_action_record", None) or {}
+        owner = record.get("correlation") if isinstance(record, Mapping) else None
+        corr_pid = str(owner.get("part_id") or "") if isinstance(owner, Mapping) else ""
+        if pid in discarded or (
+            isinstance(owner, Mapping)
+            and (
+                _owner_discarded(owner)
+                or (corr_pid and (corr_pid in discarded or corr_pid in discarded_vparts))
+            )
+        ):
+            if pid:
+                discarded.add(pid)
+            if isinstance(record, Mapping) and record.get("id"):
+                dropped_actions.add(str(record["id"]))
+    for part in actions:
+        record = getattr(part, "a2ui_action_record", None) or {}
+        if isinstance(record, Mapping) and str(record.get("id") or "") in dropped_actions:
+            pid = str(getattr(part, "id", "") or "")
+            if pid:
+                discarded.add(pid)
+
+    result: list[Any | None] = []
+    for row in page_rows:
+        meta = getattr(row, "metadata", None) or {}
+        carried = isinstance(meta, Mapping) and meta.get("synthetic") == PRESERVATION_MARKER
+        raw_parts = list(getattr(row, "parts", None) or ())
+        kept_parts = [
+            part
+            for part in raw_parts
+            if str(getattr(part, "type", "") or "") not in {"a2ui", "a2ui_action"}
+            or str(getattr(part, "id", "") or "") not in discarded
+        ]
+        if len(kept_parts) == len(raw_parts):
+            result.append(row)
+        elif not kept_parts and carried:
+            result.append(None)
+        else:
+            result.append(row.model_copy(update={"parts": kept_parts}))
+    return result
+
+
+def active_surface_records_with_degradations(
     app: FastAPI, scope: ActiveBranchScope, messages: Sequence[Any]
-) -> dict[str, Any]:
-    """Project retained active-branch ``A2UISurfaceRecord`` objects for ``scope``."""
+) -> tuple[dict[str, Any], list[dict[str, str]]]:
+    """Project retained active-branch ``A2UISurfaceRecord`` objects and degradations."""
     wire_messages: list[dict[str, Any]] = [
         dict(message) if isinstance(message, Mapping) else message.to_wire() for message in messages
     ]
     retained, retained_live = _filter_active_visual_messages(app, scope, wire_messages)
-    records, _ = _project_records(app, scope.session_id, retained, live=retained_live)
-    return records
+    return _project_records(app, scope.session_id, retained, live=retained_live)
+
+
+def active_surface_records(
+    app: FastAPI, scope: ActiveBranchScope, messages: Sequence[Any]
+) -> dict[str, Any]:
+    """Project retained active-branch ``A2UISurfaceRecord`` objects for ``scope``."""
+    return active_surface_records_with_degradations(app, scope, messages)[0]
 
 
 def active_visuals(
@@ -441,7 +575,9 @@ def reconcile_review_snapshot(
     failures = snapshot.get("failures")
     remaining = []
     for failure in failures if isinstance(failures, list) else []:
-        path = str(failure.get("path") or "") if isinstance(failure, Mapping) else ""
+        path = (
+            str(failure.get("path") or "").partition("?")[0] if isinstance(failure, Mapping) else ""
+        )
         match = re.fullmatch(r"/v1/sessions/([^/]+)/a2ui/surfaces", path)
         scope = scopes.get(unquote(match[1])) if match else None
         if scope is None or scope.export_surfaces is None:

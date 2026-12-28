@@ -92,6 +92,16 @@ class ActiveSurfaceView:
     """
 
     records: dict[str, Any] | None
+    degradations: tuple[dict[str, str], ...] = ()
+
+    def list_wire_with_degradations(
+        self, app: Any, session_id: str
+    ) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
+        """Return active-branch surface wire rows (created_at order) and degradations."""
+        if self.records is None:
+            return app.state.a2ui_store.list_wire_with_degradations(session_id)
+        rows = sorted(self.records.values(), key=lambda row: row.created_at)
+        return [row.to_wire() for row in rows], list(self.degradations)
 
     def existing(self, app: Any, session_id: str, surface_id: str) -> Any:
         """Return the active-branch surface record for ``surface_id``, or ``None``."""
@@ -335,14 +345,28 @@ def active_surface_view(app: Any, session_id: str) -> ActiveSurfaceView:
     sess = sessions.get(session_id)
     if sess is None:
         return ActiveSurfaceView(None)
-    messages = list(messages_map.get(session_id, ()))
     live_parts = list((getattr(state, "live_assistant_parts", None) or {}).get(session_id, ()))
+    has_live_visual = any(
+        getattr(part, "type", "") in {"a2ui", "a2ui_action"} for part in live_parts
+    )
+    store = getattr(state, "a2ui_store", None)
+    if store is not None and not has_live_visual:
+        persisted_parts_fn = getattr(store, "_persisted_parts", None)
+        if callable(persisted_parts_fn) and not any(
+            getattr(part, "type", "") in {"a2ui", "a2ui_action"}
+            for part in persisted_parts_fn(session_id)
+        ):
+            return ActiveSurfaceView(None)
+
+    messages = list(messages_map.get(session_id, ()))
 
     from clio_agent.gact.session_export_active import (  # noqa: PLC0415
         resolve_active_branch,
         visual_rollback_scope_from_metadata,
     )
-    from clio_agent.gact.session_export_review import active_surface_records  # noqa: PLC0415
+    from clio_agent.gact.session_export_review import (  # noqa: PLC0415
+        active_surface_records_with_degradations,
+    )
 
     scope, needs_event_trace = visual_rollback_scope_from_metadata(
         session_id, sess, messages, live_parts=live_parts
@@ -363,7 +387,8 @@ def active_surface_view(app: Any, session_id: str) -> ActiveSurfaceView:
     elif scope is None:
         return ActiveSurfaceView(None)
 
-    return ActiveSurfaceView(active_surface_records(app, scope, messages))
+    records, degradations = active_surface_records_with_degradations(app, scope, messages)
+    return ActiveSurfaceView(records, tuple(degradations))
 
 
 def existing_surface(app: Any, session_id: str, surface_id: str) -> Any:
