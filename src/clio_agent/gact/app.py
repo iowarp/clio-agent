@@ -593,20 +593,20 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         finally:
             task_cleanup_errors = list(await asyncio.shield(runtime_task))
         from clio_agent.gact import highway_writer  # noqa: PLC0415
+        from clio_agent.lm.session_clients import close_session_model_clients  # noqa: PLC0415
+        from clio_agent.runtime.process_tree import shutdown_child_processes  # noqa: PLC0415
 
-        try:
-            await asyncio.to_thread(highway_writer.close_app_writer, app)  # bounded; Core still up
-            # Release Core after verified worker retirement and before later executor joins.
-            # External MCP subprocess teardown (zero Core I/O) runs concurrently and is
-            # joined below before process exit so no subprocess can survive shutdown.
-            await desktop_lifecycle.release_runtime_after_drain(app)
-        finally:
+        _agent = getattr(app.state, "agent", None) or getattr(app.state, "tool_host", None)
+
+        async def _close_capabilities() -> None:
             if capabilities_stop_task is not None:
                 try:
                     await capabilities_stop_task
                 except BaseException as error:
                     logger.exception("Capabilities refresher stop failed")
                     task_cleanup_errors.append(error)
+
+        async def _retire_external_subprocesses() -> None:
             external = getattr(app.state, "external_tasks", None)
             if external is not None:
                 try:
@@ -615,52 +615,98 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
                     logger.exception("Task runtime resource close failed method=subprocess_retire")
                     task_cleanup_errors.append(error)
 
-        # MCP Apps may own browser attachments or other remote resources. Close
-        # every retained record while the exact originating MCP transports are
-        # still alive. A failure is logged and retained; the child server's own
-        # close_all lifespan remains the final process-level backstop below.
-        if getattr(app.state, "mcp_apps", None) is not None:
-            from clio_agent.gact.mcp_apps import cleanup_all_mcp_apps  # noqa: PLC0415
+        async def _close_mcp_apps_then_agent_children() -> None:
+            # MCP Apps may own browser attachments or other remote resources. Close
+            # every retained record while the exact originating MCP transports are
+            # still alive, then close the agent's MCP stdio executors and SDK pools.
+            if getattr(app.state, "mcp_apps", None) is not None:
+                from clio_agent.gact.mcp_apps import cleanup_all_mcp_apps  # noqa: PLC0415
 
+                try:
+                    await cleanup_all_mcp_apps(app)
+                except RuntimeError:
+                    logger.exception(
+                        "one or more MCP Apps failed explicit host cleanup; "
+                        "child transport shutdown will run the server cleanup backstop"
+                    )
+            await asyncio.to_thread(shutdown_child_processes, _agent)
+
+        async def _close_lm_studio() -> None:
             try:
-                await cleanup_all_mcp_apps(app)
-            except RuntimeError:
-                logger.exception(
-                    "one or more MCP Apps failed explicit host cleanup; "
-                    "child transport shutdown will run the server cleanup backstop"
+                from clio_agent.gact.providers.lmstudio import (  # noqa: PLC0415
+                    _release_owned_lm_studio_instance,
                 )
-        await asyncio.to_thread(close_all_processes)  # kernels and browsers (BR23)
-        try:
-            from clio_agent.gact.providers.lmstudio import (  # noqa: PLC0415
-                _release_owned_lm_studio_instance,
-            )
 
-            loop = asyncio.get_running_loop()
-            await loop.run_in_executor(
-                None,
-                lambda: _release_owned_lm_studio_instance(app, raise_on_error=False),
-            )
-        except Exception:  # noqa: BLE001,S110 - best-effort LM-Studio instance release on shutdown
-            pass
-        # Drain + stop the off-loop semantic-trace writer so no events are lost on shutdown.
-        _trace_backend = getattr(app.state, "semantic_trace_backend", None)
-        _trace_close = getattr(_trace_backend, "close", None)
-        if callable(_trace_close):
-            try:
-                _trace_close()
-            except Exception:  # pragma: no cover - defensive shutdown cleanup  # noqa: BLE001,S110 - defensive shutdown cleanup
+                loop = asyncio.get_running_loop()
+                await loop.run_in_executor(
+                    None,
+                    lambda: _release_owned_lm_studio_instance(app, raise_on_error=False),
+                )
+            except Exception:  # noqa: BLE001,S110 - best-effort LM-Studio instance release on shutdown
                 pass
-        from clio_agent.telemetry.exporter import stop_telemetry  # noqa: PLC0415
 
-        await asyncio.to_thread(stop_telemetry)  # a run just before the end is exported too
-        provenance_wiring.close_artifact_backend(app)
-        # #900: explicit clean-shutdown teardown (promoted from atexit best-effort) — close
-        # the agent's MCP stdio executors + pooled SDK CLI transports now, with typed logging,
-        # off the event loop (thread joins). A HARD kill skips this; the Job Object / pdeathsig
-        # binding above is the backstop. The owner helper never raises.
-        _agent = getattr(app.state, "agent", None) or getattr(app.state, "tool_host", None)
-        await desktop_lifecycle.finalize_desktop_shutdown(app, _agent)
+        async def _close_traces_telemetry_and_provenance() -> None:
+            # Drain + stop the off-loop semantic-trace writer so no events are lost on shutdown.
+            _trace_backend = getattr(app.state, "semantic_trace_backend", None)
+            _trace_close = getattr(_trace_backend, "close", None)
+            if callable(_trace_close):
+                try:
+                    await asyncio.to_thread(_trace_close)
+                except Exception:  # pragma: no cover - defensive shutdown cleanup  # noqa: BLE001,S110 - defensive shutdown cleanup
+                    pass
+            from clio_agent.telemetry.exporter import stop_telemetry  # noqa: PLC0415
+
+            await asyncio.to_thread(stop_telemetry)  # a run just before the end is exported too
+            await asyncio.to_thread(provenance_wiring.close_artifact_backend, app)
+
+        owns_runtime = False
+        phase_a_completed = False
+        preflight_error: BaseException | None = None
+        try:
+            # Phase A (Core still up): flush highway writer, wait for any in-flight boot
+            # attach, stop recall digest maintenance, and flush session writes before Core stops.
+            await asyncio.to_thread(highway_writer.close_app_writer, app)  # bounded; Core still up
+            owns_runtime = await desktop_lifecycle.prepare_runtime_release_after_drain(app)
+            phase_a_completed = True
+        finally:
+            # Phase B (Core flushed; zero Core I/O in the sibling legs): stop the owned
+            # clio-core daemon concurrently with non-Core child/client/telemetry teardown so
+            # MCP executors, pooled model clients, browsers, and preflight drains overlap with
+            # clio_run stop instead of serializing behind it.
+            async def _stop_core_if_owned() -> None:
+                if owns_runtime or not phase_a_completed:
+                    await desktop_lifecycle.stop_owned_runtime_client(app)
+
+            phase_b_results = await asyncio.gather(
+                _stop_core_if_owned(),
+                _close_capabilities(),
+                _retire_external_subprocesses(),
+                _close_mcp_apps_then_agent_children(),
+                asyncio.to_thread(close_all_processes),  # kernels and browsers (BR23)
+                _close_lm_studio(),
+                asyncio.to_thread(close_session_model_clients, app),
+                _close_traces_telemetry_and_provenance(),
+                desktop_lifecycle.join_draining_preflights_for_shutdown(app),
+                return_exceptions=True,
+            )
+            preflight_result = phase_b_results[-1]
+            if isinstance(preflight_result, BaseException):
+                preflight_error = preflight_result
+            for leg_result in phase_b_results[:-1]:
+                if isinstance(leg_result, BaseException):
+                    logger.exception(
+                        "Shutdown teardown leg failed",
+                        exc_info=(type(leg_result), leg_result, leg_result.__traceback__),
+                    )
+                    task_cleanup_errors.append(leg_result)
+
         server_boot.unwire_egress_policy(app)
+        await desktop_lifecycle.finalize_desktop_shutdown(
+            app,
+            _agent,
+            children_closed=True,
+            preflight_error=preflight_error,
+        )
         if task_cleanup_errors:
             raise BaseExceptionGroup("Task runtime cleanup failed", list(task_cleanup_errors))
 
