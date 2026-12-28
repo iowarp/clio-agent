@@ -94,7 +94,7 @@ def _encode_len(enc: Any, text: str) -> int:
 
 
 def count_text_tokens(model: str, text: str) -> int:
-    """Count exact tiktoken tokens in ``text`` for an OpenAI-family ``model``."""
+    """Count tiktoken BPE tokens in ``text`` for an OpenAI-family ``model``."""
 
     if not text:
         return 0
@@ -210,10 +210,11 @@ def _count_tool_calls_tokens(enc: Any, tool_calls: Any) -> int:
 
 
 def count_message_tokens(model: str, messages: Iterable[Any]) -> int:
-    """Count exact OpenAI chat-message tokens using ``tiktoken`` directly.
+    """Estimate OpenAI chat-message tokens using ``tiktoken`` directly.
 
-    Follows OpenAI's standard chat framing (3 tokens per message, +1 when a
-    message carries ``name``, +3 reply priming) without importing ``litellm``.
+    Uses OpenAI's standard chat framing (3 tokens per message, +1 when a
+    message carries ``name``, +3 reply priming) and bounded allowances for
+    non-text media blocks, without importing ``litellm``.
     """
 
     enc = _encoding_for_model(model)

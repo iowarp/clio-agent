@@ -3,8 +3,9 @@
 This module owns the pure, leaf-level helpers that measure prompt-token usage and
 resolve a model's context window -- the inputs the expert forward's
 auto-compaction reasons over. It is deliberately a *leaf*: it imports only
-``dspy`` / ``litellm`` (lazily, inside functions), stdlib, the config resolver,
-and the fetched ``model-limits`` seed -- and has **zero** ``app.state`` coupling.
+``dspy`` and :mod:`clio_agent.lm.tiktoken_count` (lazily, inside functions), stdlib,
+the config resolver, and the fetched ``model-limits`` seed -- and has **zero**
+``app.state`` coupling.
 Folding it out before the heavily-coupled expert runtime keeps that later move
 free of any ``app.py`` import.
 
@@ -128,15 +129,15 @@ def _session_autocompact_preferences(
     return enabled, threshold
 
 
-# OpenAI/tiktoken-native model markers. For these, ``litellm.token_counter`` uses a
-# tiktoken encoding that is EXACT and the correct tokenizer, so we spend it. For every
-# other model litellm falls back to the SAME ~40 MB OpenAI ``cl100k_base`` vocab to
-# produce an APPROXIMATE count — a disproportionate resident cost (the rank map is a
-# native CoreBPE the heap tools can't even see; #930) for an estimate the
-# auto-compaction threshold only needs to be non-zero and monotonic with context
-# growth (see ``_last_prompt_tokens``' docstring). So non-tiktoken models use the
-# ~4-chars/token heuristic that is already the declared fallback — same requirement,
-# no 40 MB vocab pinned in server-main for the subscription-CLI providers.
+# OpenAI/tiktoken-native model markers. For these, ``clio_agent.lm.tiktoken_count``
+# uses the matching OpenAI BPE encoding directly (without importing ``litellm``), so
+# we spend it. For every other model a tiktoken fallback would load the ~40 MB OpenAI
+# ``cl100k_base`` vocab only to produce an APPROXIMATE count — a disproportionate
+# resident cost (the rank map is a native CoreBPE the heap tools can't even see; #930)
+# for an estimate the auto-compaction threshold only needs to be non-zero and monotonic
+# with context growth (see ``_last_prompt_tokens``' docstring). So non-tiktoken models
+# use the ~4-chars/token heuristic that is already the declared fallback — same
+# requirement, no 40 MB vocab pinned in server-main for the subscription-CLI providers.
 _TIKTOKEN_MODEL_PREFIXES = (
     "gpt",
     "chatgpt",
@@ -219,23 +220,41 @@ def _observe_azure_wire_model(
     """Record an Azure deployment's observed wire model for token counting.
 
     Returns ``(observed, tiktoken_model)`` where ``observed`` is ``True`` iff
-    ``entry`` carried a non-empty wire ``response.model``. Cache updates occur
-    only when a non-empty ``api_base`` identifies the Azure resource; when wire
-    evidence reports a non-OpenAI model (e.g. DeepSeek/Llama on Azure AI
-    Foundry), ``None`` is stored for that ``(api_base, deployment)`` so callers
-    do not fall back to a misleading alias.
+    ``entry`` carried a non-empty wire ``response.model``. The entry's own
+    ``model`` and ``kwargs.api_base`` always take precedence over caller-supplied
+    ambient values so mixed-turn calls never cache one resource's wire model
+    under a conflicting or unproven identity. When wire evidence reports a
+    non-OpenAI model (e.g. DeepSeek/Llama on Azure AI Foundry), ``None`` is
+    stored for that ``(api_base, deployment)`` so callers do not fall back to a
+    misleading alias.
     """
 
-    deployment = _azure_deployment_name(model)
-    if not deployment or entry is None:
+    if entry is None:
+        return False, None
+    entry_model = str(entry.get("model") or "").strip()
+    caller_model = str(model or "").strip()
+    effective_model = entry_model or caller_model
+    deployment = _azure_deployment_name(effective_model)
+    if not deployment:
         return False, None
     wire_model = _wire_response_model(entry)
     if not wire_model:
         return False, None
     resolved = wire_model if _model_uses_tiktoken(wire_model) else None
-    effective_base = _normalize_api_base(api_base) or _entry_api_base(entry)
-    if effective_base:
-        key = (effective_base, deployment)
+    entry_base = _entry_api_base(entry)
+    caller_base = _normalize_api_base(api_base)
+    # Only cache when the entry itself proves its model and endpoint (or when
+    # caller_base explicitly matches the entry's own model and no entry_base
+    # conflicts). Never pair an unproven ambient model with an entry's endpoint,
+    # or an ambient endpoint with a different call's evidence.
+    cache_base = ""
+    if entry_model:
+        if entry_base:
+            cache_base = entry_base
+        elif caller_base and (not caller_model or entry_model == caller_model):
+            cache_base = caller_base
+    if cache_base:
+        key = (cache_base, deployment)
         with _OBSERVED_AZURE_LOCK:
             _OBSERVED_AZURE_MODELS[key] = resolved
             if len(_OBSERVED_AZURE_MODELS) > _OBSERVED_AZURE_CAP:
@@ -254,20 +273,38 @@ def _resolve_tiktoken_model(
     For non-Azure routes, returns ``model`` iff ``_model_uses_tiktoken(model)``.
     For Azure deployment routes (``azure/<deployment>`` or
     ``azure_openai/<deployment>``), current trustworthy wire ``response.model``
-    evidence ALWAYS takes precedence over the deployment alias. Fallback reuse
-    is keyed strictly to a known ``(api_base, deployment)`` (falling back to
-    ``entry["kwargs"]["api_base"]`` when ``api_base`` is omitted) and never
-    guesses across resources or unscoped ledger entries.
+    evidence ALWAYS takes precedence over the deployment alias. When ``entry``
+    is supplied, its own ``model`` and ``kwargs.api_base`` take precedence over
+    ambient caller arguments. Fallback reuse is keyed strictly to a known
+    ``(api_base, deployment)`` and never guesses across resources or unscoped
+    ledger entries.
     """
 
-    if not model:
-        return None
-    deployment = _azure_deployment_name(model)
-    if not deployment:
-        return model if _model_uses_tiktoken(model) else None
-    effective_base = _normalize_api_base(api_base) or _entry_api_base(entry)
+    caller_model = str(model or "").strip()
+    caller_base = _normalize_api_base(api_base)
+    effective_model = caller_model
+    effective_base = caller_base
     if entry is not None:
-        observed, resolved = _observe_azure_wire_model(model, entry, api_base=effective_base)
+        entry_model = str(entry.get("model") or "").strip()
+        entry_base = _entry_api_base(entry)
+        if entry_model:
+            effective_model = entry_model
+            effective_base = (
+                entry_base
+                if entry_base
+                else (caller_base if (not caller_model or entry_model == caller_model) else "")
+            )
+        else:
+            effective_base = ""
+    if not effective_model:
+        return None
+    deployment = _azure_deployment_name(effective_model)
+    if not deployment:
+        return effective_model if _model_uses_tiktoken(effective_model) else None
+    if entry is not None:
+        observed, resolved = _observe_azure_wire_model(
+            effective_model, entry, api_base=effective_base
+        )
         if observed:
             return resolved
     if effective_base:
@@ -282,7 +319,7 @@ def _resolve_tiktoken_model(
             if _entry_api_base(candidate) != effective_base:
                 continue
             observed, resolved = _observe_azure_wire_model(
-                cand_model or model, candidate, api_base=effective_base
+                cand_model or effective_model, candidate, api_base=effective_base
             )
             if observed:
                 return resolved
@@ -290,7 +327,7 @@ def _resolve_tiktoken_model(
             key = (effective_base, deployment)
             if key in _OBSERVED_AZURE_MODELS:
                 return _OBSERVED_AZURE_MODELS[key]
-    return model if _model_uses_tiktoken(model) else None
+    return effective_model if _model_uses_tiktoken(effective_model) else None
 
 
 def _heuristic_text_tokens(text: str) -> int:
@@ -380,8 +417,9 @@ def _last_prompt_tokens() -> int:
     ``prompt_tokens`` from
     ``dspy.track_usage()``. Some providers (e.g. the ALCF/Argonne vLLM endpoint)
     report ``prompt_tokens: 0`` — in that case we fall back to a client-side
-    ``litellm.token_counter`` over the LAST call's actual messages (the turn's newest
-    call in its LM ledger). Approximate for non-tiktoken local models, but
+    estimate (:mod:`clio_agent.lm.tiktoken_count` for tiktoken-native models,
+    or the ~4-chars/token heuristic otherwise) over the LAST call's actual
+    messages (the turn's newest call in its LM ledger). Approximate, but
     non-zero and monotonic with context growth, which is what the threshold needs.
     """
     import dspy  # noqa: PLC0415
@@ -426,24 +464,22 @@ def _last_prompt_tokens() -> int:
 
         last = last_call()
         messages = last.get("messages") if last else None
-        if messages:
-            # Only spend tiktoken for models it counts EXACTLY (OpenAI, or an
-            # Azure custom deployment backed by wire-observed OpenAI evidence).
-            # Every other model falls back to the heuristic (#930).
-            effective_model = model or str((last or {}).get("model") or "")
-            lm_kwargs = getattr(lm, "kwargs", None)
-            lm_api_base = (
-                str(lm_kwargs.get("api_base") or "") if isinstance(lm_kwargs, Mapping) else ""
-            )
+        if last and messages:
+            # Preserve the last call's own (model, api_base) pair: ``last_call()``
+            # is the newest call across *all* LMs in the turn, so never attribute
+            # its wire evidence to a conflicting or unproven ambient LM identity.
+            entry_model = str(last.get("model") or "").strip()
+            call_model = entry_model or model
+            call_api_base = _entry_api_base(last) if entry_model else ""
             tokenizer_model = _resolve_tiktoken_model(
-                effective_model, entry=last, api_base=lm_api_base
+                call_model, entry=last, api_base=call_api_base
             )
             if tokenizer_model:
                 from clio_agent.lm.tiktoken_count import count_message_tokens  # noqa: PLC0415
 
                 return int(count_message_tokens(tokenizer_model, messages))
             return _heuristic_message_tokens(messages)
-    except Exception:  # noqa: BLE001,S110 - litellm token_counter optional; returns 0
+    except Exception:  # noqa: BLE001,S110 - client-side estimator optional; returns 0
         pass
     return 0
 
@@ -481,7 +517,7 @@ def _bucket_context_categories(
 
 def _estimate_text_tokens(text: str) -> int:
     """Best-effort token count for a piece of text via the active model's tokenizer
-    (``litellm.token_counter`` for tiktoken-native models), falling back to a
+    (:mod:`clio_agent.lm.tiktoken_count` for tiktoken-native models), falling back to a
     ~4-chars/token heuristic. Non-tiktoken models use the heuristic directly so the
     ~40 MB cl100k vocab is never pinned to produce an approximate count (#930)."""
     if not text:
