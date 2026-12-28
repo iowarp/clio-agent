@@ -23,6 +23,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import urllib.request
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
@@ -347,13 +348,48 @@ _PROBE_SHUTDOWN = False
 _ACTIVE_PROBE_PROCS: set[subprocess.Popen[bytes]] = set()
 _PROBE_REAP_TIMEOUT_S = 2.0
 _EXIT_RACE_WAIT_S = 0.1
+_PIPE_DRAIN_TIMEOUT_S = 0.05
+_PIPE_THREAD_ATTRS: tuple[tuple[str, str], ...] = (
+    ("stdin", "_stdin_thread"),
+    ("stdout", "stdout_thread"),
+    ("stderr", "stderr_thread"),
+)
 
 
-def _close_probe_pipes(proc: subprocess.Popen[bytes]) -> None:
-    for stream in (proc.stdin, proc.stdout, proc.stderr):
-        if stream is not None:
-            with contextlib.suppress(OSError):
-                stream.close()
+def _close_probe_pipes(
+    proc: subprocess.Popen[bytes], *, drain_timeout_s: float | None = None
+) -> None:
+    """Close probe pipes without blocking on live Popen reader/writer threads.
+
+    On Windows, Popen.communicate() leaves daemon reader/writer threads holding
+    BufferedReader/BufferedWriter stream locks after a timeout. Closing a stream
+    while its thread is blocked in ReadFile/WriteFile stalls until the remote
+    pipe end closes (child or grandchild exit).
+    """
+    budget_s = _PIPE_DRAIN_TIMEOUT_S if drain_timeout_s is None else drain_timeout_s
+    deadline = time.monotonic() + max(0.0, budget_s)
+    still_open: list[str] = []
+    for stream_attr, thread_attr in _PIPE_THREAD_ATTRS:
+        stream = getattr(proc, stream_attr, None)
+        if stream is None or getattr(stream, "closed", False):
+            continue
+        thread = getattr(proc, thread_attr, None)
+        if isinstance(thread, threading.Thread) and thread.is_alive():
+            remaining = deadline - time.monotonic()
+            if remaining > 0:
+                thread.join(timeout=remaining)
+            if thread.is_alive():
+                still_open.append(stream_attr)
+                continue
+        with contextlib.suppress(OSError, ValueError):
+            stream.close()
+    if still_open and proc.poll() is not None:
+        logger.warning(
+            "WSL probe process (pid=%s) exited but %s pipe thread(s) remain active "
+            "(likely inherited handles); leaving daemon thread(s) to close on EOF.",
+            getattr(proc, "pid", None),
+            ", ".join(still_open),
+        )
 
 
 def _reap_probe_process(
@@ -361,9 +397,6 @@ def _reap_probe_process(
 ) -> None:
     """Terminate and boundedly reap a WSL probe subprocess, surfacing live kill failures."""
     timeout_s = _PROBE_REAP_TIMEOUT_S if reap_timeout_s is None else reap_timeout_s
-    if proc.stdin is not None:
-        with contextlib.suppress(OSError):
-            proc.stdin.close()
     if proc.poll() is not None:
         _close_probe_pipes(proc)
         return
@@ -373,8 +406,9 @@ def _reap_probe_process(
         if proc.poll() is None:
             with contextlib.suppress(subprocess.TimeoutExpired, OSError):
                 proc.wait(timeout=_EXIT_RACE_WAIT_S)
-        _close_probe_pipes(proc)
-        if proc.poll() is not None:
+        exited = proc.poll() is not None
+        _close_probe_pipes(proc, drain_timeout_s=None if exited else 0.0)
+        if exited:
             return
         raise CoderError(
             f"Could not terminate WSL probe process (pid={getattr(proc, 'pid', None)}): {exc}",
@@ -383,16 +417,18 @@ def _reap_probe_process(
     try:
         proc.wait(timeout=timeout_s)
     except subprocess.TimeoutExpired as exc:
-        _close_probe_pipes(proc)
-        if proc.poll() is None:
+        exited = proc.poll() is not None
+        _close_probe_pipes(proc, drain_timeout_s=None if exited else 0.0)
+        if not exited:
             raise CoderError(
                 f"WSL probe process (pid={getattr(proc, 'pid', None)}) did not exit after kill.",
                 reason="wsl_probe_kill_failed",
             ) from exc
         return
     except OSError as exc:
-        _close_probe_pipes(proc)
-        if proc.poll() is None:
+        exited = proc.poll() is not None
+        _close_probe_pipes(proc, drain_timeout_s=None if exited else 0.0)
+        if not exited:
             raise CoderError(
                 f"WSL probe process (pid={getattr(proc, 'pid', None)}) could not be reaped after kill: {exc}",
                 reason="wsl_probe_kill_failed",
