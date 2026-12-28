@@ -56,6 +56,15 @@ logger = logging.getLogger(__name__)
 ROLLBACK_EVENT_TYPE = "session.rollback"
 _TERMINAL_TURN_EVENTS = frozenset({"turn.completed", "turn.failed", "turn.cancelled"})
 _PERMISSION_EVENTS = frozenset({"permission.requested", "permission.resolved"})
+_ROLLBACK_ACTION_TOOLS = frozenset(
+    {
+        "gact.session.rewind",
+        "gact.session.undo",
+        "gact.session.clear",
+        "gact.message.delete",
+    }
+)
+_DIRECT_GUARD_STATUSES = frozenset({"auto_approved", "auto_denied"})
 _MAIL_EVENTS = frozenset(
     {"session.mail.accepted", "session.mail.updated", "session.mail.withdrawn"}
 )
@@ -1496,6 +1505,9 @@ def resolve_active_branch(
         pid = _event_permission_id(ev)
         if not pid or pid in active_pids or pid in discarded_pids:
             continue
+        if _is_rollback_action_permission_event(ev):
+            discarded_pids.add(pid)
+            continue
         mids = _event_message_ids(ev)
         cids = _event_call_ids(ev)
         if (mids and mids <= discarded_mids) or (cids and cids <= discarded_cids):
@@ -1734,6 +1746,11 @@ def resolve_active_branch(
             continue
 
         if etype in _PERMISSION_EVENTS:
+            if _is_rollback_action_permission_event(ev):
+                if pid:
+                    discarded_pids.add(pid)
+                dropped_events.append(ev)
+                continue
             if pid and pid in discarded_pids:
                 dropped_events.append(ev)
                 continue
@@ -1817,6 +1834,35 @@ def resolve_active_branch(
     )
 
 
+def _is_rollback_action_permission(perm: Mapping[str, Any]) -> bool:
+    """Return True for direct GACT rollback/delete guard audit rows outside any turn."""
+    if perm.get("turn_id"):
+        return False
+    tool_call = perm.get("tool_call")
+    tool_call = tool_call if isinstance(tool_call, Mapping) else {}
+    if tool_call.get("call_id") or perm.get("call_id"):
+        return False
+    tool_name = str(tool_call.get("tool_name") or perm.get("tool_name") or "")
+    if tool_name not in _ROLLBACK_ACTION_TOOLS:
+        return False
+    status = str(perm.get("decision_status") or perm.get("status") or "")
+    return status != "pending"
+
+
+def _is_rollback_action_permission_event(ev: Mapping[str, Any]) -> bool:
+    """Return True for permission.resolved audit events from direct rollback/delete guards."""
+    if str(ev.get("event_type") or "") != "permission.resolved" or ev.get("turn_id"):
+        return False
+    raw_payload = ev.get("payload")
+    payload = raw_payload if isinstance(raw_payload, Mapping) else {}
+    if payload.get("call_id"):
+        return False
+    return (
+        str(payload.get("tool_name") or "") in _ROLLBACK_ACTION_TOOLS
+        and str(payload.get("decision_status") or "") in _DIRECT_GUARD_STATUSES
+    )
+
+
 def _classify_permission_mapping(
     perm: Mapping[str, Any],
     *,
@@ -1830,6 +1876,9 @@ def _classify_permission_mapping(
     discarded_windows: Sequence[tuple[float, float]],
 ) -> str:
     """Return ``'active'``, ``'discarded'``, or ``'ambiguous'`` for one permission dict."""
+    if _is_rollback_action_permission(perm):
+        return "discarded"
+
     turn_id = str(perm.get("turn_id") or "")
     if turn_id:
         if turn_id in discarded_turns:
@@ -1948,13 +1997,28 @@ def _classify_interaction_row(
         return "active"
 
     if kind == "permission":
-        if iid in scope.discarded_permission_ids:
+        perm_ids = {
+            v
+            for v in (
+                iid,
+                iid.removeprefix("permission:"),
+                payload.get("permission_id"),
+                payload.get("id"),
+            )
+            if isinstance(v, str) and v
+        }
+        if perm_ids & scope.discarded_permission_ids:
             return "discarded"
-        if iid in scope.active_permission_ids:
+        if perm_ids & scope.active_permission_ids:
             return "active"
         perm_map = dict(payload)
         if "created_at" not in perm_map and row.get("created_at"):
             perm_map["created_at"] = row["created_at"]
+        if "status" not in perm_map and status:
+            perm_map["status"] = status
+        source = row.get("source")
+        if isinstance(source, Mapping) and source.get("tool_name") and "tool_name" not in perm_map:
+            perm_map["tool_name"] = source["tool_name"]
         verdict = _classify_permission_mapping(
             perm_map,
             active_turns=scope.retained_turn_ids,
