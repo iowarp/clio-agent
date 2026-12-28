@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -31,7 +32,7 @@ from clio_agent.gact.external_agents.manager import (
     ExternalAgentManager,
 )
 from clio_agent.gact.external_agents.types import ExternalAgentError
-from clio_agent.gact.off_loop import run_off_loop
+from clio_agent.gact.off_loop import join_cleanup, join_off_loop, run_off_loop
 from clio_agent.gact.routes._body import json_body
 from clio_agent.gact.routes.external_agent_workspace import (
     http_error as _http_error,
@@ -44,6 +45,8 @@ from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
 
 if TYPE_CHECKING:
     from clio_agent.gact.routes.deps import GactDeps
+
+logger = logging.getLogger(__name__)
 
 
 def _manager(app: FastAPI) -> ExternalAgentManager:
@@ -289,6 +292,19 @@ def register_external_agent_routes(app: FastAPI, deps: "GactDeps") -> None:
                 )
             )
         created_session_id: str = ""
+        created_binding: dict[str, Any] | None = None
+
+        async def _cleanup_created_session(sid: str) -> None:
+            binding_snapshot = mgr.session_binding(sid) or (
+                dict(created_binding) if created_binding is not None else None
+            )
+            if not await join_off_loop(app.state.sessions.delete, sid):
+                return
+            try:
+                await mgr.close_session(sid, binding_snapshot=binding_snapshot)
+            except Exception:  # noqa: BLE001
+                logger.warning("external_agent_session_close_failed session=%s", sid, exc_info=True)
+
         try:
             avail = await mgr.check_availability(agent_id)
             if not avail.available:
@@ -358,13 +374,13 @@ def register_external_agent_routes(app: FastAPI, deps: "GactDeps") -> None:
                 metadata={EXTERNAL_AGENT_METADATA_KEY: binding},
             )
             created_session_id = session.id
+            created_binding = binding
             settings = await mgr.ensure_session(session.id, agent_id=decl.id)
-        except Exception as exc:  # noqa: BLE001
+        except BaseException as exc:  # noqa: BLE001
             if created_session_id:
-                try:
-                    await mgr.close_session(created_session_id)
-                finally:
-                    app.state.sessions.delete(created_session_id)
+                sid_to_clean = created_session_id
+                created_session_id = ""
+                await join_cleanup(_cleanup_created_session(sid_to_clean))
             if isinstance(exc, ExternalAgentError):
                 raise _http_error(exc) from exc
             raise
