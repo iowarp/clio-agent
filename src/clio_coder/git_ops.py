@@ -5,12 +5,16 @@ Uses only stdlib ``subprocess`` and ``git`` on ``PATH`` — zero imports from ``
 
 from __future__ import annotations
 
+import contextlib
+import logging
 import os
 import re
 import shutil
 import subprocess
+import threading
+import time
 import uuid
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import replace
 from pathlib import Path
 
@@ -76,6 +80,145 @@ def host_git_version(cwd: Path | str | None = None) -> str:
 _BINARY_PROBE_BYTES = 8192
 _DEFAULT_TIMEOUT_S = 30.0
 _COMMIT_LIST_LIMIT = 200
+_GIT_REAP_TIMEOUT_S = 2.0
+_GIT_EXIT_RACE_WAIT_S = 0.1
+_GIT_PIPE_DRAIN_TIMEOUT_S = 0.05
+_GIT_PIPE_THREAD_ATTRS: tuple[tuple[str, str], ...] = (
+    ("stdin", "_stdin_thread"),
+    ("stdout", "stdout_thread"),
+    ("stderr", "stderr_thread"),
+)
+
+logger = logging.getLogger(__name__)
+
+_READ_ONLY_CANCEL = threading.local()
+_READ_ONLY_LOCK = threading.Lock()
+_ACTIVE_READ_ONLY_GIT_PROCS: dict[threading.Event, set[subprocess.Popen[bytes]]] = {}
+
+
+def _current_read_only_cancel_event() -> threading.Event | None:
+    event = getattr(_READ_ONLY_CANCEL, "event", None)
+    return event if isinstance(event, threading.Event) else None
+
+
+def is_read_only_git_cancelled() -> bool:
+    """Return True when the current thread's read-only Git scope has been cancelled."""
+    event = _current_read_only_cancel_event()
+    return event is not None and event.is_set()
+
+
+@contextlib.contextmanager
+def read_only_git_cancel_scope(cancel_event: threading.Event | None) -> Iterator[None]:
+    """Bind a per-thread cancellation event for read-only Git subprocesses.
+
+    Passing ``None`` temporarily suspends cancellation inside a nested write
+    section so in-flight repository writes are never terminated mid-operation.
+    """
+    previous = _current_read_only_cancel_event()
+    _READ_ONLY_CANCEL.event = cancel_event
+    try:
+        yield
+    finally:
+        _READ_ONLY_CANCEL.event = previous
+
+
+def _close_git_pipes(
+    proc: subprocess.Popen[bytes], *, drain_timeout_s: float | None = None
+) -> None:
+    """Close Git pipes without stalling on live Windows Popen reader/writer threads."""
+    budget_s = _GIT_PIPE_DRAIN_TIMEOUT_S if drain_timeout_s is None else drain_timeout_s
+    deadline = time.monotonic() + max(0.0, budget_s)
+    still_open: list[str] = []
+    for stream_attr, thread_attr in _GIT_PIPE_THREAD_ATTRS:
+        stream = getattr(proc, stream_attr, None)
+        if stream is None or getattr(stream, "closed", False):
+            continue
+        thread = getattr(proc, thread_attr, None)
+        if isinstance(thread, threading.Thread) and thread.is_alive():
+            remaining = deadline - time.monotonic()
+            if remaining > 0:
+                thread.join(timeout=remaining)
+            if thread.is_alive():
+                still_open.append(stream_attr)
+                continue
+        with contextlib.suppress(OSError, ValueError):
+            stream.close()
+    if still_open and proc.poll() is not None:
+        logger.warning(
+            "Read-only git process (pid=%s) exited but %s pipe thread(s) remain active; "
+            "leaving daemon thread(s) to close on EOF.",
+            getattr(proc, "pid", None),
+            ", ".join(still_open),
+        )
+
+
+def _reap_git_process(
+    proc: subprocess.Popen[bytes], *, reap_timeout_s: float | None = None
+) -> None:
+    """Terminate and boundedly reap a cancellable read-only Git subprocess."""
+    timeout_s = _GIT_REAP_TIMEOUT_S if reap_timeout_s is None else reap_timeout_s
+    if proc.poll() is not None:
+        _close_git_pipes(proc)
+        return
+    try:
+        proc.kill()
+    except OSError as exc:
+        if proc.poll() is None:
+            with contextlib.suppress(subprocess.TimeoutExpired, OSError):
+                proc.wait(timeout=_GIT_EXIT_RACE_WAIT_S)
+        exited = proc.poll() is not None
+        _close_git_pipes(proc, drain_timeout_s=None if exited else 0.0)
+        if exited:
+            return
+        raise CoderError(
+            f"Could not terminate read-only git process (pid={getattr(proc, 'pid', None)}): {exc}",
+            reason="git_kill_failed",
+        ) from exc
+    try:
+        proc.wait(timeout=timeout_s)
+    except subprocess.TimeoutExpired as exc:
+        exited = proc.poll() is not None
+        _close_git_pipes(proc, drain_timeout_s=None if exited else 0.0)
+        if not exited:
+            raise CoderError(
+                f"Read-only git process (pid={getattr(proc, 'pid', None)}) did not exit after kill.",
+                reason="git_kill_failed",
+            ) from exc
+        return
+    except OSError as exc:
+        exited = proc.poll() is not None
+        _close_git_pipes(proc, drain_timeout_s=None if exited else 0.0)
+        if not exited:
+            raise CoderError(
+                f"Read-only git process (pid={getattr(proc, 'pid', None)}) could not be reaped after kill: {exc}",
+                reason="git_kill_failed",
+            ) from exc
+        return
+    _close_git_pipes(proc)
+
+
+def cancel_read_only_git_ops(cancel_event: threading.Event) -> int:
+    """Signal ``cancel_event`` and terminate active read-only Git subprocesses under it."""
+    with _READ_ONLY_LOCK:
+        cancel_event.set()
+        procs = list(_ACTIVE_READ_ONLY_GIT_PROCS.get(cancel_event, ()))
+    cancelled = 0
+    for proc in procs:
+        if proc.poll() is not None:
+            continue
+        try:
+            proc.kill()
+        except OSError as exc:
+            if proc.poll() is not None:
+                continue
+            logger.warning(
+                "Failed to terminate read-only git process (pid=%s): %s",
+                getattr(proc, "pid", None),
+                exc,
+            )
+            continue
+        cancelled += 1
+    return cancelled
 
 
 def _git_binary() -> str:
@@ -102,25 +245,61 @@ def _run_git(
     args: Sequence[str],
     *,
     timeout_s: float = _DEFAULT_TIMEOUT_S,
+    env: dict[str, str] | None = None,
+    input_data: bytes | None = None,
 ) -> tuple[int, bytes, bytes]:
     git = _git_binary()
+    run_env = _git_env() if env is None else env
+    creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    cancel_event = _current_read_only_cancel_event()
+    if cancel_event is None:
+        try:
+            proc = subprocess.run(
+                [git, *args],
+                cwd=cwd,
+                env=run_env,
+                input=input_data,
+                stdin=subprocess.DEVNULL if input_data is None else None,
+                capture_output=True,
+                timeout=timeout_s,
+                creationflags=creationflags,
+                check=False,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise CoderError(
+                f"git {args[0] if args else ''} timed out after {timeout_s}s",
+                reason="git_timeout",
+                cwd=str(cwd),
+            ) from exc
+        except FileNotFoundError as exc:
+            if not cwd.is_dir():
+                raise CoderError(
+                    f"Worktree directory does not exist: {cwd}",
+                    reason="code_worktree_missing",
+                    path=str(cwd),
+                ) from exc
+            raise CoderError("git executable not found on PATH", reason="git_not_found") from exc
+        except OSError as exc:
+            raise CoderError(
+                f"git {args[0] if args else ''} failed to execute: {exc}",
+                reason="git_exec_failed",
+                cwd=str(cwd),
+            ) from exc
+        return proc.returncode, proc.stdout, proc.stderr
+
+    with _READ_ONLY_LOCK:
+        if cancel_event.is_set():
+            raise CoderError("Server is shutting down.", reason="server_shutting_down")
     try:
-        proc = subprocess.run(
+        child = subprocess.Popen(
             [git, *args],
             cwd=cwd,
-            env=_git_env(),
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            timeout=timeout_s,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            check=False,
+            env=run_env,
+            stdin=subprocess.PIPE if input_data is not None else subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            creationflags=creationflags,
         )
-    except subprocess.TimeoutExpired as exc:
-        raise CoderError(
-            f"git {args[0] if args else ''} timed out after {timeout_s}s",
-            reason="git_timeout",
-            cwd=str(cwd),
-        ) from exc
     except FileNotFoundError as exc:
         if not cwd.is_dir():
             raise CoderError(
@@ -135,7 +314,42 @@ def _run_git(
             reason="git_exec_failed",
             cwd=str(cwd),
         ) from exc
-    return proc.returncode, proc.stdout, proc.stderr
+
+    aborted_at_launch = False
+    with _READ_ONLY_LOCK:
+        if cancel_event.is_set():
+            aborted_at_launch = True
+        else:
+            _ACTIVE_READ_ONLY_GIT_PROCS.setdefault(cancel_event, set()).add(child)
+    if aborted_at_launch:
+        _reap_git_process(child)
+        raise CoderError("Server is shutting down.", reason="server_shutting_down")
+
+    try:
+        stdout, stderr = child.communicate(input=input_data, timeout=timeout_s)
+    except subprocess.TimeoutExpired as exc:
+        _reap_git_process(child)
+        if cancel_event.is_set():
+            raise CoderError("Server is shutting down.", reason="server_shutting_down") from exc
+        raise CoderError(
+            f"git {args[0] if args else ''} timed out after {timeout_s}s",
+            reason="git_timeout",
+            cwd=str(cwd),
+        ) from exc
+    except BaseException:
+        _reap_git_process(child)
+        raise
+    finally:
+        with _READ_ONLY_LOCK:
+            bucket = _ACTIVE_READ_ONLY_GIT_PROCS.get(cancel_event)
+            if bucket is not None:
+                bucket.discard(child)
+                if not bucket:
+                    _ACTIVE_READ_ONLY_GIT_PROCS.pop(cancel_event, None)
+
+    if cancel_event.is_set():
+        raise CoderError("Server is shutting down.", reason="server_shutting_down")
+    return child.returncode, stdout, stderr
 
 
 def _git_checked(cwd: Path, args: Sequence[str], reason: str, message: str) -> bytes:
@@ -851,10 +1065,19 @@ def _diff_stats(raw: bytes) -> dict[str, tuple[str, int, int]]:
     return stats
 
 
-def worktree_status(worktree_path: Path | str, *, base_commit: str | None = None) -> WorktreeStatus:
-    wt_root = resolve_repo_root(worktree_path)
-    rc_h, out_h, _ = _run_git(wt_root, ["rev-parse", "--verify", "HEAD"])
-    has_head, head = (rc_h == 0, _decode(out_h) if rc_h == 0 else "")
+def worktree_status(
+    worktree_path: Path | str,
+    *,
+    base_commit: str | None = None,
+    resolved_root: Path | None = None,
+    head_commit: str | None = None,
+) -> WorktreeStatus:
+    wt_root = resolved_root if resolved_root is not None else resolve_repo_root(worktree_path)
+    if head_commit is not None:
+        has_head, head = (bool(head_commit), head_commit)
+    else:
+        rc_h, out_h, _ = _run_git(wt_root, ["rev-parse", "--verify", "HEAD"])
+        has_head, head = (rc_h == 0, _decode(out_h) if rc_h == 0 else "")
     rc_b, out_b, _ = _run_git(wt_root, ["symbolic-ref", "--short", "-q", "HEAD"])
     branch = _decode(out_b) if rc_b == 0 else ""
 

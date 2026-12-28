@@ -150,6 +150,8 @@ def thread_base(
     wt_root: Path,
     base_commit: str | None = None,
     base_branch: str | None = None,
+    *,
+    head_commit: str | None = None,
 ) -> str | None:
     """Resolve the effective comparison base for a session's branch.
 
@@ -162,15 +164,18 @@ def thread_base(
     if not branch:
         return recorded
     base_tip = _rev(wt_root, f"refs/heads/{branch}")
-    head = _rev(wt_root, "HEAD")
+    head = head_commit if head_commit is not None else _rev(wt_root, "HEAD")
     if not base_tip or not head:
         return recorded
-    rc_mb, out_mb, _ = _run_git(wt_root, ["merge-base", base_tip, head])
-    if rc_mb != 0:
-        return recorded
-    mb = _decode(out_mb)
-    if not mb:
-        return recorded
+    if base_tip == head:
+        mb = base_tip
+    else:
+        rc_mb, out_mb, _ = _run_git(wt_root, ["merge-base", base_tip, head])
+        if rc_mb != 0:
+            return recorded
+        mb = _decode(out_mb)
+        if not mb:
+            return recorded
     if not recorded:
         return mb
     if mb == recorded:
@@ -180,12 +185,20 @@ def thread_base(
     return mb if rc_anc == 0 else recorded
 
 
-def ahead_behind(wt_root: Path, base_ref: str | None) -> tuple[int, int]:
+def ahead_behind(
+    wt_root: Path,
+    base_ref: str | None,
+    *,
+    head_commit: str | None = None,
+) -> tuple[int, int]:
     """Return ``(ahead, behind)`` commit counts between ``base_ref`` and ``HEAD``."""
     ref = (base_ref or "").strip()
     if not ref:
         return (0, 0)
-    if not _rev(wt_root, "HEAD"):
+    head = head_commit if head_commit is not None else _rev(wt_root, "HEAD")
+    if not head:
+        return (0, 0)
+    if ref == head:
         return (0, 0)
     rc, out, _ = _run_git(wt_root, ["rev-list", "--left-right", "--count", f"{ref}...HEAD"])
     if rc != 0:
@@ -206,10 +219,14 @@ def worktree_history(
     *,
     base_commit: str | None = None,
     limit: int = 50,
+    head_commit: str | None = None,
 ) -> tuple[list[CommitRecord], bool]:
     """List commits in the worktree (bounded to ``limit``), newest first."""
     bounded = max(1, min(int(limit), 200))
-    if not _rev(wt_root, "HEAD"):
+    head = head_commit if head_commit is not None else _rev(wt_root, "HEAD")
+    if not head:
+        return ([], False)
+    if base_commit and base_commit == head:
         return ([], False)
     rev_range = f"{base_commit}..HEAD" if base_commit and _rev(wt_root, base_commit) else "HEAD"
     rc, out, err = _run_git(

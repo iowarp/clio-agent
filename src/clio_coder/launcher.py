@@ -645,12 +645,26 @@ class CoderLauncher:
                 }
             raise
         resolved_base_branch = (base_branch or "").strip()
-        effective_base = git_publish.thread_base(wt_root, base_commit, resolved_base_branch)
-        st = git_ops.worktree_status(wt_root, base_commit=effective_base)
+        head_commit = git_publish._rev(wt_root, "HEAD") or ""
+        effective_base = git_publish.thread_base(
+            wt_root,
+            base_commit,
+            resolved_base_branch,
+            head_commit=head_commit,
+        )
+        st = git_ops.worktree_status(
+            wt_root,
+            base_commit=effective_base,
+            resolved_root=wt_root,
+            head_commit=head_commit,
+        )
         ahead_ref = f"refs/heads/{resolved_base_branch}" if resolved_base_branch else effective_base
-        ahead, behind = git_publish.ahead_behind(wt_root, ahead_ref)
+        ahead, behind = git_publish.ahead_behind(wt_root, ahead_ref, head_commit=head_commit)
         commits, commits_truncated = git_publish.worktree_history(
-            wt_root, base_commit=effective_base, limit=limit
+            wt_root,
+            base_commit=effective_base,
+            limit=limit,
+            head_commit=head_commit,
         )
         remotes = git_publish.list_remotes(wt_root)
         return {

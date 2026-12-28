@@ -12,7 +12,8 @@ import asyncio
 import contextlib
 import logging
 import subprocess
-from collections.abc import AsyncIterator, Collection, Coroutine, Mapping
+import threading
+from collections.abc import AsyncIterator, Callable, Collection, Coroutine, Mapping
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
@@ -131,19 +132,95 @@ class ExternalAgentManager:
         self._mcp_tokens: dict[str, str] = {}
         self._availability_tasks: set[asyncio.Task[Any]] = set()
         self._settings_tasks: set[asyncio.Task[Any]] = set()
+        self._workspace_read_tasks: set[asyncio.Task[Any]] = set()
+        self._workspace_read_cleanup_errors: list[BaseException] = []
+        self._workspace_reads_stopped = threading.Event()
         self._availability_stopped = False
         self._registry = PeerRegistry(app)
         self._agents: Mapping[str, ExternalAgent] = self._registry.agents
 
+    def is_stopping(self) -> bool:
+        """Return True once manager shutdown or availability stop has been requested."""
+        return self._availability_stopped or self._workspace_reads_stopped.is_set()
+
+    def require_workspace_reads_open(self) -> None:
+        """Reject read-only workspace inspection once server shutdown has started."""
+        if self.is_stopping():
+            raise ExternalAgentError("Server is shutting down.", reason="server_shutting_down")
+
     def stop_availability_checks(self) -> int:
-        """Cancel in-flight read-only availability probes and settings reads owned by this manager."""
+        """Cancel in-flight read-only availability probes, settings reads, and Git polls."""
         self._availability_stopped = True
+        self._workspace_reads_stopped.set()
         cancelled = 0
         for task in (*list(self._availability_tasks), *list(self._settings_tasks)):
             if not task.done():
                 task.cancel()
                 cancelled += 1
+        with contextlib.suppress(ImportError):
+            from clio_coder.git_ops import cancel_read_only_git_ops  # noqa: PLC0415
+
+            cancelled += cancel_read_only_git_ops(self._workspace_reads_stopped)
         return cancelled
+
+    async def run_read_only_workspace_op(
+        self,
+        func: Callable[..., _T],
+        *args: Any,
+        name: str,
+        **kwargs: Any,
+    ) -> _T:
+        """Run a read-only workspace/Git inspection off-loop with shutdown cancellation and join."""
+        self.require_workspace_reads_open()
+        cancel_event = self._workspace_reads_stopped
+
+        def _invoke() -> _T:
+            if cancel_event.is_set():
+                raise ExternalAgentError(
+                    "Server is shutting down.",
+                    reason="server_shutting_down",
+                )
+            try:
+                from clio_coder.git_ops import read_only_git_cancel_scope  # noqa: PLC0415
+            except ImportError:
+                return func(*args, **kwargs)
+            with read_only_git_cancel_scope(cancel_event):
+                return func(*args, **kwargs)
+
+        task = asyncio.create_task(run_off_loop(_invoke), name=name)
+        self._workspace_read_tasks.add(task)
+        waiter: asyncio.Future[_T] = asyncio.get_running_loop().create_future()
+
+        def _finish(done: asyncio.Task[_T]) -> None:
+            self._workspace_read_tasks.discard(done)
+            if not waiter.done():
+                if done.cancelled():
+                    waiter.cancel()
+                elif (exc := done.exception()) is not None:
+                    waiter.set_exception(exc)
+                else:
+                    waiter.set_result(done.result())
+                return
+            if done.cancelled():
+                return
+            exc = done.exception()
+            if exc is None:
+                return
+            real, _cancel_exc = split_cleanup_exceptions(exc)
+            for err in real:
+                reason = getattr(err, "reason", None)
+                if reason == "server_shutting_down":
+                    continue
+                if reason in {"git_kill_failed", "thread_objects_not_absorbed"}:
+                    self._workspace_read_cleanup_errors.append(err)
+                else:
+                    logger.debug(
+                        "Detached read-only workspace task ended after caller cancel: %s",
+                        err,
+                    )
+
+        task.add_done_callback(_finish)
+        return await waiter
 
     @staticmethod
     async def _settle_task(task: asyncio.Task[Any]) -> None:
@@ -1066,14 +1143,29 @@ class ExternalAgentManager:
                 self._emit_settings(session_id, state)
             yield agent, state
 
-    async def settle_workspace(self, agent: ExternalAgent, binding: Mapping[str, Any]) -> None:
+    async def settle_workspace(
+        self,
+        agent: ExternalAgent,
+        binding: Mapping[str, Any],
+        *,
+        read_only_poll: bool = False,
+    ) -> None:
         """Ask a workspace-owning launcher to finalize its changes before review or landing."""
         if not isinstance(agent, AcpExternalAgent):
             return
         settle = getattr(agent._get_launcher(), "settle_workspace", None)
         if callable(settle):
             try:
-                await run_off_loop(settle, binding)
+                if read_only_poll:
+                    await self.run_read_only_workspace_op(
+                        settle,
+                        binding,
+                        name=f"external-agent-workspace-settle:{agent.id}",
+                    )
+                else:
+                    await run_off_loop(settle, binding)
+            except ExternalAgentError:
+                raise
             except Exception as exc:
                 raise ExternalAgentError(
                     str(exc), reason=getattr(exc, "reason", "workspace_settlement_failed")
@@ -2022,6 +2114,12 @@ class ExternalAgentManager:
                 await agent.aclose()
 
         self.stop_availability_checks()
+        workspace_reads = list(self._workspace_read_tasks)
+        if workspace_reads:
+            await asyncio.gather(*workspace_reads, return_exceptions=True)
+        for err in self._workspace_read_cleanup_errors:
+            _record(err, "external_agent_workspace_read_cleanup_failed")
+        self._workspace_read_cleanup_errors.clear()
         agents = await self._registry.shutdown(caller, errors=errors, cancelled=cancelled)
         for sid in list(self._proxy_leases):
             lease = self._proxy_leases.pop(sid, None)
