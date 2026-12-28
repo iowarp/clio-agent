@@ -1996,23 +1996,54 @@ class ExternalAgentManager:
         await join_cleanup(self._shutdown(asyncio.current_task()))
 
     async def _shutdown(self, caller: asyncio.Task[Any] | None) -> None:
+        errors: list[BaseException] = []
         self.stop_availability_checks()
-        agents = await self._registry.shutdown(caller)
+        agents = await self._registry.shutdown(caller, errors=errors)
         for sid in list(self._proxy_leases):
             lease = self._proxy_leases.pop(sid, None)
             if lease is not None:
-                with contextlib.suppress(Exception):
+                try:
                     await lease.revoke()
+                except Exception as exc:
+                    logger.exception("external_agent_proxy_lease_revoke_failed session_id=%s", sid)
+                    errors.append(exc)
         self._mcp_tokens.clear()
         if self._mcp_bridge is not None:
-            with contextlib.suppress(Exception):
-                await self._mcp_bridge.aclose()
+            bridge = self._mcp_bridge
             self._mcp_bridge = None
-        for agent in agents:
-            with contextlib.suppress(Exception):
-                await agent.aclose()
+            try:
+                await bridge.aclose()
+            except Exception as exc:
+                logger.exception("external_agent_mcp_bridge_close_failed")
+                errors.append(exc)
+        if agents:
+            results = await asyncio.gather(
+                *(agent.aclose() for agent in agents),
+                return_exceptions=True,
+            )
+            for agent, result in zip(agents, results, strict=True):
+                if isinstance(result, BaseException):
+                    logger.exception(
+                        "external_agent_close_failed agent_id=%s",
+                        agent.id,
+                        exc_info=(type(result), result, result.__traceback__),
+                    )
+                    if isinstance(result, BaseExceptionGroup):
+                        errors.extend(result.exceptions)
+                    else:
+                        errors.append(result)
         proxy = getattr(self._app.state, "external_model_proxy", None)
         if proxy is not None:
-            with contextlib.suppress(Exception):
-                await proxy.aclose()
             self._app.state.external_model_proxy = None
+            try:
+                await proxy.aclose()
+            except Exception as exc:
+                logger.exception("external_model_proxy_close_failed")
+                errors.append(exc)
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup(
+                f"External agent shutdown failed ({len(errors)} error(s))",
+                errors,
+            )

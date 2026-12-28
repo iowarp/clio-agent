@@ -10,6 +10,7 @@ import os
 import signal
 import subprocess
 import sys
+import time
 from collections import deque
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
@@ -17,7 +18,6 @@ from typing import Any
 
 from clio_agent import paths
 from clio_agent.gact.external_agents.types import ExternalAgentError
-from clio_agent.gact.off_loop import join_cleanup
 from clio_agent.runtime import sandbox, trace
 
 logger = logging.getLogger(__name__)
@@ -134,6 +134,8 @@ class JsonRpcClient:
         self._write_lock = asyncio.Lock()
         self._stderr: deque[str] = deque(maxlen=_MAX_STDERR_LINES)
         self._closed = False
+        self._close_task: asyncio.Task[None] | None = None
+        self._fast_close_event: asyncio.Event | None = None
         self.resources = contextlib.AsyncExitStack()
         self._bg_tasks: set[asyncio.Task[Any]] = set()
         self._stdout_task = asyncio.create_task(self._read_stdout(), name=f"{label}-stdout")
@@ -520,24 +522,103 @@ class JsonRpcClient:
                 )
 
     async def aclose(self, *, fast: bool = False) -> None:
+        task = self._close_task
         if self._closed:
-            return
-        self._closed = True
-        await join_cleanup(self._aclose_body(fast=fast))
-
-    async def _aclose_body(self, *, fast: bool = False) -> None:
-        try:
-            await self._close_process(fast=fast)
-        finally:
+            if task is None or task.done():
+                return
+            fast_event = self._fast_close_event
+            if fast and fast_event is not None:
+                fast_event.set()
+        else:
+            self._closed = True
+            fast_event = asyncio.Event()
             if fast:
+                fast_event.set()
+            self._fast_close_event = fast_event
+            task = asyncio.create_task(self._aclose_body(fast=fast, fast_event=fast_event))
+            self._close_task = task
+        cancelled = False
+        while True:
+            try:
+                await asyncio.shield(task)
+                break
+            except asyncio.CancelledError:
+                if task.cancelled():
+                    raise
+                cancelled = True
+                if fast_event is not None:
+                    fast_event.set()
+        if cancelled:
+            raise asyncio.CancelledError
+
+    async def _aclose_body(self, *, fast: bool, fast_event: asyncio.Event) -> None:
+        errors: list[BaseException] = []
+        try:
+            await self._close_process(fast=fast, fast_event=fast_event)
+        except BaseException as exc:
+            errors.append(exc)
+        use_fast_resources = fast or fast_event.is_set()
+        try:
+            if use_fast_resources:
                 with contextlib.suppress(asyncio.CancelledError):
                     await self.resources.__aexit__(
                         asyncio.CancelledError, asyncio.CancelledError(), None
                     )
             else:
                 await self.resources.aclose()
+        except BaseException as exc:
+            errors.append(exc)
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup(f"{self._label} close failed", errors)
 
-    async def _close_process(self, *, fast: bool = False) -> None:
+    async def _wait_for_exit(
+        self,
+        *,
+        normal_timeout_s: float,
+        fast_timeout_s: float,
+        fast: bool,
+        fast_event: asyncio.Event,
+    ) -> None:
+        if fast or fast_event.is_set():
+            await asyncio.wait_for(self.process.wait(), timeout=fast_timeout_s)
+            return
+        started = time.monotonic()
+        wait_task = asyncio.create_task(self.process.wait())
+        fast_task = asyncio.create_task(fast_event.wait())
+        try:
+            done, _ = await asyncio.wait(
+                {wait_task, fast_task},
+                timeout=normal_timeout_s,
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            if wait_task in done:
+                wait_task.result()
+                return
+            if fast_task in done:
+                remaining = max(0.0, fast_timeout_s - (time.monotonic() - started))
+                if remaining > 0.0:
+                    done2, _ = await asyncio.wait({wait_task}, timeout=remaining)
+                    if wait_task in done2:
+                        wait_task.result()
+                        return
+                raise TimeoutError
+            raise TimeoutError
+        finally:
+            for t in (wait_task, fast_task):
+                if not t.done():
+                    t.cancel()
+                with contextlib.suppress(BaseException):
+                    await t
+
+    async def _close_process(
+        self,
+        *,
+        fast: bool = False,
+        fast_event: asyncio.Event | None = None,
+    ) -> None:
+        event = fast_event if fast_event is not None else asyncio.Event()
         try:
             for task in list(self._bg_tasks):
                 task.cancel()
@@ -546,14 +627,22 @@ class JsonRpcClient:
                     self.process.stdin.close()
             if self.process.returncode is None and sys.platform == "win32":
                 # Allow an ACP process to retire its child on EOF before terminating the parent.
-                eof_grace_s = 0.25 if fast else 7.0
                 with contextlib.suppress(asyncio.TimeoutError):
-                    await asyncio.wait_for(self.process.wait(), timeout=eof_grace_s)
+                    await self._wait_for_exit(
+                        normal_timeout_s=7.0,
+                        fast_timeout_s=0.25,
+                        fast=fast,
+                        fast_event=event,
+                    )
             if self.process.returncode is None:
                 if self._terminate_tree():
-                    term_grace_s = 0.5 if fast else _SHUTDOWN_GRACE_S
                     try:
-                        await asyncio.wait_for(self.process.wait(), timeout=term_grace_s)
+                        await self._wait_for_exit(
+                            normal_timeout_s=_SHUTDOWN_GRACE_S,
+                            fast_timeout_s=0.5,
+                            fast=fast,
+                            fast_event=event,
+                        )
                     except asyncio.TimeoutError:
                         await _force_kill_and_reap(self.process, label=self._label)
                 else:

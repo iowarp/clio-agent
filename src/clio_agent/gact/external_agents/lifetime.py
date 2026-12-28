@@ -132,11 +132,21 @@ class PeerRegistry:
     @staticmethod
     async def _join(tasks: list[asyncio.Task[None]]) -> None:
         results = await asyncio.gather(*tasks, return_exceptions=True)
-        for result in results:
-            if isinstance(result, BaseException):
-                raise result
+        errors = [result for result in results if isinstance(result, BaseException)]
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup(
+                f"External agent retirement failed ({len(errors)} error(s))",
+                errors,
+            )
 
-    async def shutdown(self, caller: asyncio.Task[Any] | None) -> list[ExternalAgent]:
+    async def shutdown(
+        self,
+        caller: asyncio.Task[Any] | None,
+        *,
+        errors: list[BaseException] | None = None,
+    ) -> list[ExternalAgent]:
         """Prevent late publication and transfer the remaining peers to service shutdown."""
         with self._lock:
             self._closed = True
@@ -149,6 +159,13 @@ class PeerRegistry:
         if pending:
             try:
                 await join_cleanup(self._join(pending))
-            except Exception:
+            except Exception as exc:
                 logger.exception("external_agent_retirement_failed")
+                if errors is not None:
+                    if isinstance(exc, BaseExceptionGroup):
+                        errors.extend(exc.exceptions)
+                    else:
+                        errors.append(exc)
+                elif not agents:
+                    raise
         return agents

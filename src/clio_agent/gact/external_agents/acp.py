@@ -49,7 +49,7 @@ from clio_agent.gact.external_agents.types import (
     coerce_launch_plan,
     sanitize_error_diagnostics,
 )
-from clio_agent.gact.off_loop import join_off_loop
+from clio_agent.gact.off_loop import join_cleanup, join_off_loop
 
 logger = logging.getLogger(__name__)
 
@@ -1815,12 +1815,12 @@ class AcpExternalAgent(ExternalAgent):
         if self._sessions.get(rec.session_id) is rec:
             await self.stop_worker(rec.session_id)
 
-    async def stop_worker(self, session_id: str) -> None:
+    async def stop_worker(self, session_id: str, *, fast: bool = False) -> None:
         """Stop the live ACP worker process while preserving resumable session state."""
         rec = self._sessions.pop(session_id, None)
         if rec is None:
             return
-        await rec.client.aclose()
+        await rec.client.aclose(fast=fast)
 
     async def close_session(
         self,
@@ -1863,12 +1863,41 @@ class AcpExternalAgent(ExternalAgent):
         with contextlib.suppress(Exception):
             await join_off_loop(_cleanup)
 
-    async def aclose(self) -> None:
+    async def aclose(self, *, fast: bool = True) -> None:
         """Stop all live ACP workers on routine service shutdown without deleting homes.
 
         Preserving the agent home keeps persisted ``remote_session_id`` values resumable via
         ``session/load`` after a restart. Explicit session deletion calls
         :meth:`close_session` with ``cleanup_home=True``.
         """
+        await join_cleanup(self._aclose_workers(fast=fast))
+
+    async def _aclose_workers(self, *, fast: bool) -> None:
+        records: list[_AcpSession] = []
         for sid in list(self._sessions):
-            await self.stop_worker(sid)
+            rec = self._sessions.pop(sid, None)
+            if rec is not None:
+                records.append(rec)
+        if not records:
+            return
+        results = await asyncio.gather(
+            *(rec.client.aclose(fast=fast) for rec in records),
+            return_exceptions=True,
+        )
+        errors: list[BaseException] = []
+        for rec, result in zip(records, results, strict=True):
+            if isinstance(result, BaseException):
+                logger.exception(
+                    "acp_worker_close_failed agent_id=%s session_id=%s",
+                    self.id,
+                    rec.session_id,
+                    exc_info=(type(result), result, result.__traceback__),
+                )
+                errors.append(result)
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup(
+                f"ACP agent {self.id} failed to close {len(errors)} worker(s)",
+                errors,
+            )
