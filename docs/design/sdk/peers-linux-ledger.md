@@ -21,8 +21,8 @@ use the Claude Code provider (`provider_has_no_http_wire`), a direct Anthropic k
 OpenAI or Codex (`coder_provider_unsupported`). With only Claude Code signed in, the coder
 itself ran here on the scripted model (`scripts/scripted_model_server.py`, as LM Studio)
 with the real engine. Claude was used as the agent that decides whether to hand work to
-the coder. **No run here shows how well the coder writes code with a real model**: that
-needs a provider it can use (OpenAI, OpenRouter, Gemini, Copilot, or a local server).
+the coder. The runs in "What was run" therefore show the mechanism and the agent's choice. "The
+coder on a real model" below adds runs in which a real model writes the code.
 
 ## What was run
 
@@ -41,31 +41,35 @@ needs a provider it can use (OpenAI, OpenRouter, Gemini, Copilot, or a local ser
 | A2A | `e2e/test_external_agent.py` with a fake A2A agent: card, bearer token, input required, restart, cancel, from the SDK and from a flow | 2 passed | Journey: mechanism |
 | The coder's own journeys | `e2e/test_coder_package.py` with the real engine | 3 passed, 2 failed on untouched `develop` (see the first two findings) | Journey: mechanism |
 
-Not run: A2A with a real remote agent; the coder with a real model; the `coding-claude`
-peer (Claude Code over ACP), whose adapter is not installed here; macOS and Windows.
+The table above uses the scripted model for the coder. The next section has the same
+paths with a real model.
 
-## The run that is still owed: the coder on a real model
+## The coder on a real model
 
-Not done, because no provider the coder can use was available in the session that did this
-work. An Anthropic key can serve: Anthropic's API has an OpenAI-compatible endpoint that
-takes the key as a bearer token, so CLIO's `openai` provider pointed there looks to the
-coder like any OpenAI-style server. This is untried; the first request will tell. With the
-key in a variable (here `CLAUDE_KEY`; it is never printed or written to a file):
+Done later the same day, once a key was available. The coder cannot use an Anthropic key
+through CLIO's `anthropic` provider, but Anthropic's API has an OpenAI-compatible endpoint
+that takes the key as a bearer token. So the server was started with CLIO's `openai`
+provider pointed at it; to the coder that is an OpenAI-style server:
 
 ```bash
 export CLIO_LM_PROVIDER=openai CLIO_LM_API_BASE=https://api.anthropic.com/v1 \
-       CLIO_LM_MODEL=claude-sonnet-5-5 OPENAI_API_KEY="$CLAUDE_KEY"
-# The coder alone, on a Git repository with tests, landing its branch:
-python examples/sdk/coding_peer.py <repository> "<a real bug to fix>" --check "pytest -q" --land
-# A general agent that may hand the work to it:
-python examples/sdk/coding_peer.py <repository> "<a plain request>" --delegate
+       CLIO_LM_MODEL=claude-sonnet-5-6 OPENAI_API_KEY="$CLAUDE_KEY"
 ```
 
-What to record from it: whether the engine reaches the endpoint from inside the fence (it
-goes through the container's proxy; the workspace must allow `api.anthropic.com`), whether
-the coder's change is correct, what its commands returned, and the cost. Remember finding
-2 below: on a machine whose Git signs commits through an agent or a helper, the coder's
-commits fail inside the fence.
+The key came from a variable of the session and was never written anywhere: after the
+runs, no file under CLIO's folders, the stack's logs or the run outputs held it. The demo
+project is a small duration parser with two tests; commit signing was turned off in that
+repository for these runs (finding 2 below is about this container's signing).
+
+| Path | What was run | Result | Kind |
+| --- | --- | --- | --- |
+| The coder by itself, from the SDK | `examples/sdk/coding_peer.py <repo> "<make parse() accept compound durations and a plain number, raise ValueError for malformed input, add tests>" --check "python3 -m pytest -q"` | Completed in 81 s, of which 31 s was the server starting. The change is correct: 19 tests pass. The coder found that the check failed at import, traced it to `PYTHONSAFEPATH=1` in its shell (finding 13), and worked round it. It did not commit, which it was not asked to | Live: a real model writes the code |
+| The coder by itself, through the app | The Code surface in a browser: new Code session, the same request plus "run the tests, and commit", each of the coder's 8 permission cards approved, then the diff and "Land changes" | Worked end to end. 27 tests pass on the coder's branch; the page showed "Changes squashed onto base branch", `main` moved to the new commit and the project's tests pass there | Live: a real model writes the code |
+| Inside CLIO from the SDK, the agent's choice | `coding_peer.py <repo> "<the same need, with: do not touch my working tree, have it made and committed in an isolated checkout, tell me the branch and whether the tests pass>" --delegate`, the agent and the coder both on the real model | Completed in 77 s. The agent handed the work to the coder, which made two commits on its branch; the agent re-ran the tests on an export of that commit (44 pass) and reported the branch, the choices made and the `PYTHONSAFEPATH` oddity | Live, plain request: the agent's choice and the coder's work |
+| The same with the agent on Claude Code and the coder on the real model | `--delegate --model claude_code/... --coder-model openai/claude-sonnet-5-6` | The coder's task failed with HTTP 401 (finding 14); the agent said so and did the work itself in a clone | Live, plain request |
+
+Still not run: A2A against a real remote agent; steering against the real coder; the
+`coding-claude` peer; macOS and Windows.
 
 ## Findings for the owners of the coder and the server
 
@@ -138,6 +142,23 @@ this file, in `peers-linux-patches/`.
     call to `unattended.record_refused` before the decline). A file the coder creates,
     commits and edits again is reported as modified, not created. A2A is client only: CLIO
     offers no agent of its own over A2A or ACP.
+
+13. **The coder's shell has `PYTHONSAFEPATH=1`, which breaks `python -m pytest` in an
+    ordinary project.** `src/clio_coder/launcher.py` sets it for the coder's own Python
+    (lines 481 and 581), and it reaches the commands the engine runs. Python then leaves
+    the current folder off its import path, so a project that is not installed cannot
+    import itself: the tests fail at collection. Both real-model runs hit it. One coder
+    added `pythonpath = ["."]` to the project's `pyproject.toml` to get round it, a change
+    nobody asked for; another prefixed `PYTHONPATH=.`. It is also why the scripted runs
+    showed "1 error during collection". Suggested: keep the setting to the coder's own
+    interpreter (`python -P`, or drop the variable from the environment the engine gives
+    its commands).
+14. **A coder model on a provider with its own address works only when that provider is
+    the server's default.** `coder_provider.resolve` uses the configured `api_base` only
+    when the requested provider is the server's bound one. With the agent on Claude Code
+    and the coder set to `openai/claude-sonnet-5-6`, the request went to OpenAI's own
+    address with the other service's key: HTTP 401. A person who runs a local or
+    self-hosted model for the coder beside a different main model would hit the same.
 
 ## What ran clean
 

@@ -731,9 +731,14 @@ the parent's trace no longer holds that turn.
   all three ways: alone with `--land` (15 s), `--delegate` with a model for the coder
   (27 s), and `--delegate` without one, where the coder's task failed for its model and
   the agent said so and did the work itself (43 s).
-- **Not run:** the coder on a real model (see `peers-linux-ledger.md` for how); steering
-  against the real coder (run against the fake ACP peer); an A2A peer that is not a test
-  double.
+- **Live, a real model behind the coder too** (Claude Sonnet 5.6 through Anthropic's
+  OpenAI-compatible endpoint): `coding_peer.py` alone made a correct change (19 tests pass,
+  81 s); with `--delegate`, the agent handed the work to the coder and checked its branch
+  (44 tests pass, 77 s). The example first exited 1 because the coder's first run of the
+  check failed before it fixed the cause; it now judges a requested check by its last run.
+  Details in `peers-linux-ledger.md`.
+- **Not run:** steering against the real coder (run against the fake ACP peer); an A2A peer
+  that is not a test double.
 
 ## Notes from the lead for the work after this
 

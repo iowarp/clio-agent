@@ -33,7 +33,7 @@ class Maintainer(Standard):
 
 
 def show(report: CodeReport) -> bool:
-    """Print what the coder did, as CLIO observed it; whether every command passed."""
+    """Print what the coder did, as CLIO observed it; whether each requested check passed."""
 
     print(report.reply)
     print(f"\nbranch {report.branch}, from {report.base_branch}; checkout {report.worktree_path}")
@@ -41,15 +41,19 @@ def show(report: CodeReport) -> bool:
         print(f"  {file.status:<9} {file.path}  +{file.additions} -{file.deletions}")
     for commit in report.commits:
         print(f"  commit {commit.sha[:8]} {commit.subject}")
-    passed = True
     for command in report.commands:
-        # A command with no exit code did not report one: that is not a pass.
-        ok = command.status is CommandStatus.completed and command.exit_code == 0
-        passed = passed and ok
-        print(f"  {'ran ' if ok else 'FAILED'} {command.command[:70]!r} (exit {command.exit_code})")
+        print(f"  {command.status:<9} exit {command.exit_code}: {command.command[:70]!r}")
     if report.changes_unavailable:
         print(f"  the change could not be read: {report.changes_unavailable}")
         return False
+    passed = True
+    for check in report.acceptance:
+        # The coder may run a check, fix something and run it again: the last run counts.
+        # A command with no exit code did not report one, which is not a pass.
+        runs = [command for command in report.commands if check in command.command]
+        ok = bool(runs) and runs[-1].status is CommandStatus.completed and runs[-1].exit_code == 0
+        print(f"  check {check!r}: {'passed' if ok else 'not seen to pass'}")
+        passed = passed and ok
     return passed
 
 
