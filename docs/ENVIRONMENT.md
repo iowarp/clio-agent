@@ -215,7 +215,7 @@ These resolve through `clio_agent.conf`: a value under the dotted key in `config
 | `CLIO_LM_API_BASE` | `lm.api_base` | str | _(unset)_ | `src/clio_agent/config.py` |
 | `CLIO_LM_CONTEXT_SIZING_STRATEGY` | `lm.context_sizing_strategy` | str | `fit_to_gpu` | `src/clio_agent/context_sizing/strategies.py` |
 | `CLIO_LM_CONTEXT_WINDOW` | `lm.context_window` | int | `0` | `src/clio_agent/config.py` |
-| `CLIO_LM_DEFER_TIKTOKEN` | `lm.defer_tiktoken` | bool | `true` | `src/clio_agent/lm/factory.py` |
+| `CLIO_LM_DEFER_TIKTOKEN` | `lm.defer_tiktoken` | bool | `true` | `src/clio_agent/gact/server_boot.py` |
 | `CLIO_LM_GUIDED_OUTPUT` | `lm.guided_output` | bool | `false` | `src/clio_agent/lm/adapters.py` |
 | `CLIO_LM_INTER_TOKEN_IDLE_S` | `limits.lm_inter_token_idle_s` | float | `120.0` | `src/clio_agent/runtime/lm_activity.py` |
 | `CLIO_LM_MAX_CONCURRENT_REQUESTS` | `limits.lm_max_concurrent_requests` | int | `8` | `src/clio_agent/lm/admission.py` |
@@ -523,7 +523,7 @@ These deliberately bypass the config store (a shared file must not be able to re
 | `CLIO_RELAY_SITES` | unmigrated | `src/clio_agent/gact/relay_carrier.py` |
 | `CLIO_RELAY_STATE_DIR` | unmigrated | `src/clio_agent/gact/relay_carrier.py` |
 | `CLIO_REMOTE_PYTHON` | unmigrated | `src/clio_agent/remote_deploy/orchestrator.py` |
-| `CLIO_RUNTIME_STATE_DIR` | unmigrated | `src/clio_agent/arc/clio_core_config.py`, `src/clio_agent/arc/clio_core_effective_runtime.py`, `src/clio_agent/arc/home_runtime.py`, `src/clio_agent/paths.py` |
+| `CLIO_RUNTIME_STATE_DIR` | unmigrated | `src/clio_agent/arc/clio_core_config.py`, `src/clio_agent/arc/clio_core_effective_runtime.py`, `src/clio_agent/arc/home_runtime.py`, `src/clio_agent/paths.py`, `src/clio_agent/runtime/session_scratch.py` |
 | `CLIO_SANDBOX_MODE` | unmigrated | `src/clio_agent/gact/routes/boot_doctor_cache.py`, `src/clio_agent/gact/sandbox_setup.py` |
 | `CLIO_SECRET_STORE` | unmigrated | `src/clio_agent/vault/store/__init__.py`, `src/clio_agent/vault/vault.py` |
 | `CLIO_SECRET_VARIABLES` | unmigrated | `src/clio_agent/gact/infrastructure/node_service.py` |
