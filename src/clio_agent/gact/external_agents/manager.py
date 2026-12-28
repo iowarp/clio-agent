@@ -12,11 +12,11 @@ import asyncio
 import contextlib
 import logging
 import subprocess
-from collections.abc import AsyncIterator, Collection, Mapping
+from collections.abc import AsyncIterator, Collection, Coroutine, Mapping
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, TypeVar
 
 from clio_agent import paths
 from clio_agent.arc.task_types import MailItem
@@ -59,6 +59,8 @@ from clio_agent.gact.types import ErrorInfo, Message, ModelRef
 logger = logging.getLogger(__name__)
 
 EXTERNAL_AGENT_METADATA_KEY = "external_agent"
+
+_T = TypeVar("_T")
 
 _PROTOCOL_REGISTRY: dict[str, type[ExternalAgent]] = {
     "acp": AcpExternalAgent,
@@ -124,26 +126,50 @@ class ExternalAgentManager:
         self._mcp_bridge: ExternalMcpBridge | None = None
         self._mcp_tokens: dict[str, str] = {}
         self._availability_tasks: set[asyncio.Task[Any]] = set()
+        self._settings_tasks: set[asyncio.Task[Any]] = set()
         self._availability_stopped = False
         self._registry = PeerRegistry(app)
         self._agents: Mapping[str, ExternalAgent] = self._registry.agents
 
     def stop_availability_checks(self) -> int:
-        """Cancel in-flight read-only availability probes owned by this manager."""
+        """Cancel in-flight read-only availability probes and settings reads owned by this manager."""
         self._availability_stopped = True
         cancelled = 0
-        for task in list(self._availability_tasks):
+        for task in (*list(self._availability_tasks), *list(self._settings_tasks)):
             if not task.done():
                 task.cancel()
                 cancelled += 1
         return cancelled
 
     @staticmethod
-    async def _settle_availability_task(task: asyncio.Task[Any]) -> None:
+    async def _settle_task(task: asyncio.Task[Any]) -> None:
         if not task.done():
             task.cancel()
         with contextlib.suppress(BaseException):
             await task
+
+    async def _run_read_only_settings(self, coro: Coroutine[Any, Any, _T], *, name: str) -> _T:
+        if self._availability_stopped:
+            coro.close()
+            raise ExternalAgentError(
+                "Server is shutting down.",
+                reason="server_shutting_down",
+            )
+        task = asyncio.create_task(coro, name=name)
+        self._settings_tasks.add(task)
+        try:
+            return await task
+        except asyncio.CancelledError:
+            await join_cleanup(self._settle_task(task))
+            current = asyncio.current_task()
+            if self._availability_stopped and (current is None or not current.cancelling()):
+                raise ExternalAgentError(
+                    "Server is shutting down.",
+                    reason="server_shutting_down",
+                ) from None
+            raise
+        finally:
+            self._settings_tasks.discard(task)
 
     async def _check_agent_availability(self, agent: ExternalAgent) -> ExternalAgentAvailability:
         if self._availability_stopped:
@@ -161,7 +187,7 @@ class ExternalAgentManager:
         try:
             return await task
         except asyncio.CancelledError:
-            await join_cleanup(self._settle_availability_task(task))
+            await join_cleanup(self._settle_task(task))
             current = asyncio.current_task()
             if self._availability_stopped and (current is None or not current.cancelling()):
                 return ExternalAgentAvailability(
@@ -767,12 +793,14 @@ class ExternalAgentManager:
         agent_id: str | None = None,
         recovery_id: str = "",
         require_settings: bool = False,
+        cancellable_open: bool = False,
     ) -> ExternalAgentSettingsState:
         async with self._open_session(
             session_id,
             agent_id=agent_id,
             recovery_id=recovery_id,
             require_settings=require_settings,
+            cancellable_open=cancellable_open,
         ) as (_, state):
             return state
 
@@ -785,6 +813,7 @@ class ExternalAgentManager:
         recovery_id: str = "",
         require_settings: bool = False,
         checkpoint_peer: str = "",
+        cancellable_open: bool = False,
     ) -> AsyncIterator[tuple[ExternalAgent, ExternalAgentSettingsState]]:
         """Keep checkpoint startup and restoration under a single peer reservation."""
         peer_id = (
@@ -854,6 +883,11 @@ class ExternalAgentManager:
             proxy_rotated = False
             mcp_rotated = False
             try:
+                if cancellable_open and self._availability_stopped:
+                    raise ExternalAgentError(
+                        "Server is shutting down.",
+                        reason="server_shutting_down",
+                    )
                 (
                     proxy_url,
                     proxy_token,
@@ -911,6 +945,11 @@ class ExternalAgentManager:
                         else binding["repo_root"],
                     }
                 revision = await self._check_owner(agent, revision)
+                if cancellable_open and self._availability_stopped:
+                    raise ExternalAgentError(
+                        "Server is shutting down.",
+                        reason="server_shutting_down",
+                    )
                 start_session = agent.start_session
                 if require_settings and isinstance(agent, A2aExternalAgent):
                     start_session = partial(agent.start_session, require_settings=True)
@@ -930,12 +969,19 @@ class ExternalAgentManager:
                     on_settings=_on_settings,
                 )
                 try:
-                    state = await join_cleanup(opening)
+                    state = await opening if cancellable_open else await join_cleanup(opening)
                     await self._check_owner(agent, revision)
-                except (asyncio.CancelledError, ExternalAgentError):
+                except (asyncio.CancelledError, ExternalAgentError) as exc:
                     # A joined reconnect can finish after the waiter or its plugin is gone.
                     if (checkpoint_peer or not already_live) and agent.has_live_session(session_id):
-                        await join_cleanup(agent.close_session(session_id, cleanup_home=False))
+                        if isinstance(agent, AcpExternalAgent) and isinstance(
+                            exc, asyncio.CancelledError
+                        ):
+                            await join_cleanup(
+                                agent.close_session(session_id, cleanup_home=False, fast=True)
+                            )
+                        else:
+                            await join_cleanup(agent.close_session(session_id, cleanup_home=False))
                     raise
                 starting = False
             except (Exception, asyncio.CancelledError) as exc:
@@ -1766,6 +1812,12 @@ class ExternalAgentManager:
         )
 
     async def list_settings(self, session_id: str) -> ExternalAgentSettingsState:
+        return await self._run_read_only_settings(
+            self._list_settings_body(session_id),
+            name=f"external-agent-settings:{session_id}",
+        )
+
+    async def _list_settings_body(self, session_id: str) -> ExternalAgentSettingsState:
         binding = self.session_binding(session_id)
         if binding is None:
             raise ExternalAgentError(
@@ -1777,7 +1829,12 @@ class ExternalAgentManager:
         agent_id = str(binding["id"])
         agent = self.get_agent(agent_id)
         if isinstance(binding.get("settings"), Mapping) and not agent.has_live_session(session_id):
-            return await self.ensure_session(session_id, agent_id=agent_id, require_settings=True)
+            return await self.ensure_session(
+                session_id,
+                agent_id=agent_id,
+                require_settings=True,
+                cancellable_open=True,
+            )
         return await agent.list_settings(session_id)
 
     async def set_setting(
@@ -1875,13 +1932,24 @@ class ExternalAgentManager:
         self, agent_id: str, *, session_id: str = ""
     ) -> tuple[ExternalAgentSettingsState, str]:
         """Read agent-level read-only card/settings, or live settings for an explicit session."""
+        if self._availability_stopped:
+            raise ExternalAgentError(
+                "Server is shutting down.",
+                reason="server_shutting_down",
+            )
         agent = self.get_agent(agent_id)
         requested_sid = session_id.strip()
         if requested_sid:
             binding = self.session_binding(requested_sid)
             if binding and str(binding.get("id") or "") == agent_id:
                 return await self.list_settings(requested_sid), requested_sid
-        return await agent.list_settings(""), ""
+        return (
+            await self._run_read_only_settings(
+                agent.list_settings(""),
+                name=f"external-agent-settings:{agent_id}",
+            ),
+            "",
+        )
 
     async def close_session(
         self,

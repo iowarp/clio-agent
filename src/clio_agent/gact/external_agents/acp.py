@@ -12,7 +12,7 @@ import shutil
 import sys
 import threading
 import time
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -49,6 +49,7 @@ from clio_agent.gact.external_agents.types import (
     coerce_launch_plan,
     sanitize_error_diagnostics,
 )
+from clio_agent.gact.off_loop import join_off_loop
 
 logger = logging.getLogger(__name__)
 
@@ -434,6 +435,8 @@ class AcpExternalAgent(ExternalAgent):
         self._sessions: dict[str, _AcpSession] = {}
         self._launcher: ExternalAgentLauncher | None = None
         self._launcher_loaded = False
+        self._launch_plan_locks: dict[str, tuple[threading.Lock, int]] = {}
+        self._launch_plan_locks_guard = threading.Lock()
         self.on_authorize: Callable[[str, Mapping[str, Any]], Awaitable[dict[str, Any]]] | None = (
             None
         )
@@ -441,6 +444,25 @@ class AcpExternalAgent(ExternalAgent):
         self.on_elicitation: (
             Callable[[str, Mapping[str, Any], asyncio.Event], Awaitable[dict[str, Any]]] | None
         ) = None
+
+    @contextlib.contextmanager
+    def _session_fs_lock(self, session_id: str) -> Iterator[None]:
+        """Serialize off-loop launch-plan prep and session-home cleanup per session."""
+        with self._launch_plan_locks_guard:
+            lock, waiters = self._launch_plan_locks.get(session_id, (threading.Lock(), 0))
+            self._launch_plan_locks[session_id] = (lock, waiters + 1)
+        lock.acquire()
+        try:
+            yield
+        finally:
+            lock.release()
+            with self._launch_plan_locks_guard:
+                current = self._launch_plan_locks.get(session_id)
+                if current is not None and current[0] is lock:
+                    if current[1] <= 1:
+                        self._launch_plan_locks.pop(session_id, None)
+                    else:
+                        self._launch_plan_locks[session_id] = (lock, current[1] - 1)
 
     def _get_launcher(self) -> ExternalAgentLauncher | None:
         if not self._launcher_loaded:
@@ -769,20 +791,23 @@ class AcpExternalAgent(ExternalAgent):
             # Keep the agent's state intact for session/load.
             await self.stop_worker(session_id)
 
-        plan = await asyncio.to_thread(
-            self._build_launch_plan,
-            session_id=session_id,
-            cwd=cwd,
-            instance_home=instance_home,
-            proxy_url=proxy_url,
-            proxy_token=proxy_token,
-            proxy_token_env=proxy_token_env,
-            model_id=model_id,
-            model_protocol=model_protocol,
-            model_metadata=model_metadata,
-            mcp_servers=mcp_servers,
-            metadata=metadata,
-        )
+        def _build_plan_locked() -> ExternalAgentLaunchPlan:
+            with self._session_fs_lock(session_id):
+                return self._build_launch_plan(
+                    session_id=session_id,
+                    cwd=cwd,
+                    instance_home=instance_home,
+                    proxy_url=proxy_url,
+                    proxy_token=proxy_token,
+                    proxy_token_env=proxy_token_env,
+                    model_id=model_id,
+                    model_protocol=model_protocol,
+                    model_metadata=model_metadata,
+                    mcp_servers=mcp_servers,
+                    metadata=metadata,
+                )
+
+        plan = await asyncio.to_thread(_build_plan_locked)
 
         def _on_notification(method: str, params: dict[str, Any]) -> None:
             # A retiring worker can still drain stdout after both session IDs are reused.
@@ -1020,7 +1045,7 @@ class AcpExternalAgent(ExternalAgent):
             )
         except (Exception, asyncio.CancelledError) as exc:
             if client is not None:
-                await client.aclose()
+                await client.aclose(fast=isinstance(exc, asyncio.CancelledError))
             if not resume_remote_id and not (metadata or {}).get("remote_session_id"):
                 launcher = self._get_launcher()
                 if launcher is not None:
@@ -1029,18 +1054,19 @@ class AcpExternalAgent(ExternalAgent):
                     ).strip()
 
                     def _cleanup_failed_start() -> None:
-                        try:
-                            launcher.cleanup_session(
-                                session_id,
-                                instance_home=instance_home,
-                                route=plan.route,
-                                distro=cleanup_distro,
-                            )
-                        except TypeError:
-                            launcher.cleanup_session(session_id, instance_home=instance_home)
+                        with self._session_fs_lock(session_id):
+                            try:
+                                launcher.cleanup_session(
+                                    session_id,
+                                    instance_home=instance_home,
+                                    route=plan.route,
+                                    distro=cleanup_distro,
+                                )
+                            except TypeError:
+                                launcher.cleanup_session(session_id, instance_home=instance_home)
 
                     try:
-                        await asyncio.to_thread(_cleanup_failed_start)
+                        await join_off_loop(_cleanup_failed_start)
                     except Exception as cleanup_exc:  # noqa: BLE001
                         logger.warning(
                             "acp_failed_start_home_cleanup_error session=%s error=%s",
@@ -1803,10 +1829,11 @@ class AcpExternalAgent(ExternalAgent):
         cleanup_home: bool = True,
         instance_home: str = "",
         metadata: Mapping[str, Any] | None = None,
+        fast: bool = False,
     ) -> None:
         rec = self._sessions.pop(session_id, None)
         if rec is not None:
-            await rec.client.aclose()
+            await rec.client.aclose(fast=fast)
         if not cleanup_home:
             return
         launcher = self._get_launcher()
@@ -1822,18 +1849,19 @@ class AcpExternalAgent(ExternalAgent):
         ).strip()
 
         def _cleanup() -> None:
-            try:
-                launcher.cleanup_session(
-                    session_id,
-                    instance_home=resolved_home,
-                    route=route,
-                    distro=distro,
-                )
-            except TypeError:
-                launcher.cleanup_session(session_id, instance_home=resolved_home)
+            with self._session_fs_lock(session_id):
+                try:
+                    launcher.cleanup_session(
+                        session_id,
+                        instance_home=resolved_home,
+                        route=route,
+                        distro=distro,
+                    )
+                except TypeError:
+                    launcher.cleanup_session(session_id, instance_home=resolved_home)
 
         with contextlib.suppress(Exception):
-            await asyncio.to_thread(_cleanup)
+            await join_off_loop(_cleanup)
 
     async def aclose(self) -> None:
         """Stop all live ACP workers on routine service shutdown without deleting homes.
