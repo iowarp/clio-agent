@@ -126,6 +126,7 @@ def request_managed_shutdown(app: "FastAPI", owner: ShutdownOwner) -> ShutdownRe
         response body.
     """
     from clio_agent.arc import storage  # noqa: PLC0415
+    from clio_agent.gact import capabilities_snapshot  # noqa: PLC0415
     from clio_agent.gact.external_agents.coder_windows import (  # noqa: PLC0415
         request_probe_shutdown,
     )
@@ -141,6 +142,8 @@ def request_managed_shutdown(app: "FastAPI", owner: ShutdownOwner) -> ShutdownRe
     storage.prepare_runtime_shutdown()
     request_discovery_shutdown()
     cancelled_handshakes = request_handshake_shutdown()
+    # Unblock /v1/capabilities waiters and stop future read-only refresh passes immediately.
+    capabilities_snapshot.signal_stop(app)
     # Let cold MCP launches and read-only external-agent probes unwind alongside
     # the request and turn drain. The task owner still joins them before releasing Core.
     external = getattr(app.state, "external_tasks", None)
@@ -150,6 +153,25 @@ def request_managed_shutdown(app: "FastAPI", owner: ShutdownOwner) -> ShutdownRe
     if external_agents is not None:
         external_agents.stop_availability_checks()
     cancelled_probes = request_probe_shutdown()
+    # Cancel read-only boot/discovery/scheduler producers immediately so they do not
+    # start fresh work or contend on imports during the request drain; lifespan
+    # teardown still joins them before exiting.
+    cancelled_discovery = 0
+    for attr in (
+        "scheduler_task",
+        "post_ready_task",
+        "provider_catalog_startup_task",
+        "provider_catalog_reprobe_task",
+        "health_boot_task",
+        "browser_prepare_task",
+        "managed_packages_prepare_task",
+        "bundled_archives_task",
+        "plugin_prebuild_deferred_task",
+        "openapi_warm_task",
+    ):
+        bg_task = getattr(app.state, attr, None)
+        if bg_task is not None and not bg_task.done() and bg_task.cancel():
+            cancelled_discovery += 1
 
     # Close active SSE feeds immediately so uvicorn's pre-lifespan connection
     # wait finishes in milliseconds instead of burning the desktop supervisor's
@@ -173,12 +195,13 @@ def request_managed_shutdown(app: "FastAPI", owner: ShutdownOwner) -> ShutdownRe
     exit_path: Literal["should_exit", "sigint"] = "should_exit" if server is not None else "sigint"
     logger.info(
         "managed.shutdown_requested owner=%s exit_path=%s closed_sse_streams=%d "
-        "cancelled_handshakes=%d cancelled_probes=%d",
+        "cancelled_handshakes=%d cancelled_probes=%d cancelled_discovery_tasks=%d",
         owner,
         exit_path,
         closed_streams,
         cancelled_handshakes,
         cancelled_probes,
+        cancelled_discovery,
     )
     loop = asyncio.get_running_loop()
     if server is not None:

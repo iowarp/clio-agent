@@ -801,19 +801,29 @@ def mark_real_server(app: "FastAPI") -> None:
     move_user_mcp_secrets_out()  # secrets live under the read rule's blocked store
 
 
-async def close_request_owners(app: "FastAPI") -> None:
+async def close_request_owners(app: "FastAPI") -> asyncio.Task[None] | None:
     """Close the owners that only serve requests, once the loop serves none any more.
 
     Pending MCP browser sign-ins are released before the document store closes. This
     is the first shutdown step, so it also arms the shutdown budget (shutdown_budget).
+    Returns the background join task for the read-only capabilities refresher so
+    lifespan teardown can overlap it with producer/Core shutdown instead of
+    serializing its join ahead of them.
     """
     from clio_agent.gact import shutdown_budget  # noqa: PLC0415
 
     shutdown_budget.begin(app)
     from clio_agent.gact import capabilities_snapshot  # noqa: PLC0415
 
-    # A request-only owner: its refresher thread must not outlive the server.
-    await asyncio.to_thread(capabilities_snapshot.stop, app)
+    # Signal stop immediately and join concurrently with producer/Core teardown so a
+    # cold A2UI catalog scan cannot serialize ahead of cancelling boot producers.
+    capabilities_snapshot.signal_stop(app)
+    capabilities_stop_task: asyncio.Task[None] | None = None
+    if getattr(app.state, "capability_inputs", None) is not None:
+        capabilities_stop_task = asyncio.create_task(
+            asyncio.to_thread(capabilities_snapshot.stop, app),
+            name="clio-capabilities-stop",
+        )
     from clio_agent.gact import shared_result  # noqa: PLC0415
 
     shared_result.close_all(app)  # polled-route collections (health, MCP inventory)
@@ -839,6 +849,7 @@ async def close_request_owners(app: "FastAPI") -> None:
     document_store = getattr(app.state, "document_store", None)
     if document_store is not None:
         await asyncio.to_thread(document_store.close)
+    return capabilities_stop_task
 
 
 _PROCESS_ARC_LOCK = threading.Lock()

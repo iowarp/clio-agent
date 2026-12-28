@@ -500,6 +500,9 @@ class ClioCoreStore(ClioCoreWrites):
         # Verify each fresh process attach once. Re-probing a later namespace
         # could release the shared client; subsequent loss belongs to the gate.
         with type(self)._init_lock:
+            if runtime_stop._runtime_shutdown_requested:
+                release_runtime_client(config_path, log_level)
+                raise RuntimeShutdownInProgress("clio-core runtime is shutting down")
             if not type(self)._attach_verified:
                 # The first RPC opens the daemon's shared memory, named by this home's USER.
                 with home_runtime.core_user_pinned():
@@ -510,6 +513,9 @@ class ClioCoreStore(ClioCoreWrites):
                         ),
                     )
                 type(self)._attach_verified = True
+        if runtime_stop._runtime_shutdown_requested:
+            release_runtime_client(config_path, log_level)
+            raise RuntimeShutdownInProgress("clio-core runtime is shutting down")
         self._tag_ids.prewarm(self._kinds)
         logger.info(
             "ClioCoreStore active: clio-core is the ARC backend (shared daemon runtime). "
@@ -561,6 +567,9 @@ class ClioCoreStore(ClioCoreWrites):
             # native client and liveness probe read ONE file (clio_core_attach).
             home_runtime.prepare_attach(config_path)
             config_path = _ensure_runtime_daemon(iowarp_core, config_path, log_level)
+            if runtime_stop._runtime_shutdown_requested:
+                runtime_stop.release_failed_attach(config_path, log_level)
+                raise RuntimeShutdownInProgress("clio-core runtime is shutting down")
             clio_core_attach.export_client_config(config_path)
 
             # 905: bind the client to the indexer before it attaches (a config without

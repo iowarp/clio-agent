@@ -524,6 +524,7 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     # openai/numpy/pyarrow preload) starts right after task_runtime_ready so it never
     # competes with first-launch boot.
     post_ready_task = server_boot.start_after_ready(app, readiness)
+    app.state.post_ready_task = post_ready_task
     agent_task: Optional[asyncio.Task] = None
     if getattr(app.state, "want_agent", False) and app.state.agent is None:
         agent_task = asyncio.create_task(_construct_agent_async(app))
@@ -557,7 +558,7 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         # #1334: no request is served on this loop any more, so the teardown flushes below
         # (the turn drain, the trace close) must LAND rather than be refused and dropped.
         loop_guard.begin_server_loop_drain(app.state.mcp_app_loop)
-        await server_boot.close_request_owners(app)
+        capabilities_stop_task = await server_boot.close_request_owners(app)
         # #948 S1 (#662): quiesce the internal turn-PRODUCERS (the scheduler tick, the
         # agent-construction and lm-config tasks) BEFORE draining turns, so nothing can
         # spawn a fresh turn into the drain window. The scheduler (the live post-yield
@@ -569,6 +570,7 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         managed_packages_task = getattr(app.state, "managed_packages_prepare_task", None)
         bundled_archives_task = getattr(app.state, "bundled_archives_task", None)
         plugin_prebuild_task = getattr(app.state, "plugin_prebuild_deferred_task", None)
+        openapi_warm_task = getattr(app.state, "openapi_warm_task", None)
         await server_boot.stop_producers(
             task,
             post_ready_task,
@@ -581,6 +583,7 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
             browser_task,
             managed_packages_task,
             bundled_archives_task,
+            openapi_warm_task,
         )
         # Downloads are independent of task custody. Stop both after their
         # producers, and join both before flushing writers and releasing Core.
@@ -598,6 +601,12 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
             # joined below before process exit so no subprocess can survive shutdown.
             await desktop_lifecycle.release_runtime_after_drain(app)
         finally:
+            if capabilities_stop_task is not None:
+                try:
+                    await capabilities_stop_task
+                except BaseException as error:
+                    logger.exception("Capabilities refresher stop failed")
+                    task_cleanup_errors.append(error)
             external = getattr(app.state, "external_tasks", None)
             if external is not None:
                 try:
