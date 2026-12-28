@@ -820,9 +820,15 @@ async def close_request_owners(app: "FastAPI") -> None:
     from clio_agent.gact import host_semantics_boot  # noqa: PLC0415
 
     await host_semantics_boot.stop(app)  # HS4 grant sync, before the stores it reads close
-    from clio_agent.gact.routes.session_creation import close_creation_executor  # noqa: PLC0415
+    # Created lazily by the first session-creation request; avoid cold-importing Tier-1
+    # session routes on the event loop (or contending with chat_core_mount_task's import lock)
+    # during cold Quit when no executor exists.
+    if getattr(app.state, "session_creation_executor", None) is not None:
+        from clio_agent.gact.routes.session_creation import (  # noqa: PLC0415
+            close_creation_executor,
+        )
 
-    close_creation_executor(app)
+        close_creation_executor(app)
     boot_doctor = getattr(app.state, "health_boot_task", None)
     if boot_doctor is not None:
         boot_doctor.cancel()  # its probe thread ends on its own 1 s timeouts
