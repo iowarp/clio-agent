@@ -295,15 +295,17 @@ def _live_client_pids() -> "list[int]":
     return crashed_clients.client_census()[0]
 
 
-def _kill_daemon_pidfile() -> None:
+def _kill_daemon_pidfile(
+    *, target: runtime_stop.PidfileRecord | None = None
+) -> runtime_stop.PidfileKillOutcome:
     """Compatibility wrapper for the runtime-stop owner's PID-file cleanup."""
 
-    runtime_stop.kill_daemon_pidfile()
+    return runtime_stop.kill_daemon_pidfile(target=target)
 
 
 def release_runtime_client(
     config_path: str = "", log_level: str = "error", *, ceiling_s: float | None = None
-) -> None:
+) -> runtime_stop.ReleaseRuntimeOutcome:
     """Deregister this process; stop the shared daemon iff it was the last live client.
 
     Idempotent and safe to call from multiple shutdown paths (gact lifespan + atexit).
@@ -313,17 +315,27 @@ def release_runtime_client(
     """
     global _client_registered
     if not _client_registered:
-        return
+        return runtime_stop.ReleaseRuntimeOutcome(status="not_registered", confirmed=True)
     with _runtime_spawn_lock():
         if not _client_registered:
-            return
+            return runtime_stop.ReleaseRuntimeOutcome(status="not_registered", confirmed=True)
         _deregister_client()
-        if not _live_client_pids() and not home_runtime.attach_only():
-            config = config_path or _active_config_path
-            if ceiling_s is None:
-                _stop_runtime_daemon(config, log_level)
-            else:
-                _stop_runtime_daemon(config, log_level, ceiling_s=ceiling_s)
+        live_clients = _live_client_pids()
+        if live_clients:
+            return runtime_stop.ReleaseRuntimeOutcome(
+                status="clients_remaining",
+                confirmed=True,
+                remaining_client_pids=tuple(live_clients),
+            )
+        if home_runtime.attach_only():
+            return runtime_stop.ReleaseRuntimeOutcome(status="attach_only", confirmed=True)
+        config = config_path or _active_config_path
+        stop_outcome = (
+            _stop_runtime_daemon(config, log_level)
+            if ceiling_s is None
+            else _stop_runtime_daemon(config, log_level, ceiling_s=ceiling_s)
+        )
+        return runtime_stop.classify_release_outcome(stop_outcome)
 
 
 def cleanup_runtime_after_client_crash(

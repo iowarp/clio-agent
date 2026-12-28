@@ -784,12 +784,17 @@ def keep_the_workers_clio_core_runtime(request, monkeypatch: pytest.MonkeyPatch)
     fixture does the one real release at the end. Tests about the release itself patch
     ``release_runtime_client`` themselves (their patch runs later and wins).
     """
-    from clio_agent.arc import storage  # noqa: PLC0415
+    from clio_agent.arc import runtime_stop, storage  # noqa: PLC0415
 
     releases: list[tuple] = []
     if request.node.get_closest_marker("real_runtime_release"):
         return releases  # the test exercises the real release (with the stop patched)
-    monkeypatch.setattr(storage, "release_runtime_client", lambda *a, **k: releases.append(a))
+
+    def _record_release(*args: object, **_kwargs: object) -> runtime_stop.ReleaseRuntimeOutcome:
+        releases.append(args)
+        return runtime_stop.ReleaseRuntimeOutcome(status="clients_remaining", confirmed=True)
+
+    monkeypatch.setattr(storage, "release_runtime_client", _record_release)
     return releases
 
 

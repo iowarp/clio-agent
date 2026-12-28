@@ -363,6 +363,7 @@ async def stop_owned_runtime_client(app: "FastAPI") -> Literal["released", "not_
         logger.info("runtime.release_after_drain outcome=not_owned")
         return "not_owned"
 
+    from clio_agent.arc import runtime_stop  # noqa: PLC0415
     from clio_agent.arc.storage import release_runtime_client  # noqa: PLC0415
     from clio_agent.gact import shutdown_budget  # noqa: PLC0415
 
@@ -370,11 +371,54 @@ async def stop_owned_runtime_client(app: "FastAPI") -> Literal["released", "not_
     # its owner instead of outliving a process the budget watchdog ended.
     ceiling_s = shutdown_budget.daemon_stop_ceiling(app)
     if ceiling_s is None:
-        await asyncio.to_thread(release_runtime_client)
+        release_outcome = await asyncio.to_thread(release_runtime_client)
     else:
-        await asyncio.to_thread(release_runtime_client, ceiling_s=ceiling_s)
+        release_outcome = await asyncio.to_thread(release_runtime_client, ceiling_s=ceiling_s)
+    if (
+        not isinstance(release_outcome, runtime_stop.ReleaseRuntimeOutcome)
+        or not release_outcome.confirmed
+    ):
+        stop_outcome = (
+            release_outcome.stop_outcome
+            if isinstance(release_outcome, runtime_stop.ReleaseRuntimeOutcome)
+            else None
+        )
+        owner = getattr(app.state, "managed_shutdown_owner", None)
+        reason = (
+            stop_outcome.reason
+            if stop_outcome is not None and stop_outcome.reason is not None
+            else runtime_stop.DAEMON_KILL_FAILED
+        )
+        error_detail = (
+            stop_outcome.error
+            if stop_outcome is not None and stop_outcome.error is not None
+            else f"unexpected release_runtime_client return: {type(release_outcome).__name__}"
+            if not isinstance(release_outcome, runtime_stop.ReleaseRuntimeOutcome)
+            else None
+        )
+        logger.error(
+            "runtime.release_after_drain outcome=stop_failed owner=%s path=%s pid=%s "
+            "reason=%s error=%s",
+            owner,
+            stop_outcome.path if stop_outcome is not None else None,
+            stop_outcome.daemon_pid if stop_outcome is not None else None,
+            reason,
+            error_detail,
+        )
+        detail = (
+            f" (path={stop_outcome.path} pid={stop_outcome.daemon_pid} error={error_detail})"
+            if stop_outcome is not None
+            else f" ({error_detail})"
+            if error_detail
+            else ""
+        )
+        raise runtime_stop.DaemonStopError(
+            f"Failed to confirm clio-core daemon exit during runtime release{detail}",
+            stop_outcome=stop_outcome,
+        )
     logger.info(
-        "runtime.release_after_drain outcome=released owner=%s",
+        "runtime.release_after_drain outcome=released release_status=%s owner=%s",
+        release_outcome.status,
         getattr(app.state, "managed_shutdown_owner", None),
     )
     return "released"
@@ -417,12 +461,21 @@ async def release_runtime_after_drain(
     """
     prep = await prepare_runtime_release_after_drain(app)
     outcome: Literal["released", "not_owned"] = "not_owned"
+    stop_error: BaseException | None = None
     if prep.owns_runtime:
-        outcome = await stop_owned_runtime_client(app)
-    if prep.errors:
-        if len(prep.errors) == 1:
-            raise prep.errors[0]
-        raise BaseExceptionGroup("Runtime release preparation failed", list(prep.errors))
+        try:
+            outcome = await stop_owned_runtime_client(app)
+        except asyncio.CancelledError:
+            raise
+        except BaseException as exc:
+            stop_error = exc
+    errors = list(prep.errors)
+    if stop_error is not None:
+        errors.append(stop_error)
+    if errors:
+        if len(errors) == 1:
+            raise errors[0]
+        raise BaseExceptionGroup("Runtime release failed", errors)
     return outcome
 
 
