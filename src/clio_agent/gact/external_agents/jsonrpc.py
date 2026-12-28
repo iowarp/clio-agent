@@ -17,6 +17,7 @@ from typing import Any
 
 from clio_agent import paths
 from clio_agent.gact.external_agents.types import ExternalAgentError
+from clio_agent.gact.off_loop import join_cleanup
 from clio_agent.runtime import sandbox, trace
 
 logger = logging.getLogger(__name__)
@@ -190,16 +191,32 @@ class JsonRpcClient:
                 reason="spawn_failed",
                 argv=list(argv),
             ) from exc
-        return cls(
-            proc,
-            on_notification=on_notification,
-            on_request=on_request,
-            label=label,
-            confined_spawn=confined_spawn,
-            confined=is_confined,
-            confinement_status=confinement_status,
-            confinement_mechanism=active_mechanism,
-        )
+        except BaseException:
+            if confined_spawn is not None:
+                with contextlib.suppress(Exception):
+                    confined_spawn.release()
+            raise
+        try:
+            return cls(
+                proc,
+                on_notification=on_notification,
+                on_request=on_request,
+                label=label,
+                confined_spawn=confined_spawn,
+                confined=is_confined,
+                confinement_status=confinement_status,
+                confinement_mechanism=active_mechanism,
+            )
+        except BaseException:
+            if proc.returncode is None:
+                with contextlib.suppress(ProcessLookupError, PermissionError, OSError):
+                    proc.kill()
+                with contextlib.suppress(BaseException):
+                    await proc.wait()
+            if confined_spawn is not None:
+                with contextlib.suppress(Exception):
+                    confined_spawn.release()
+            raise
 
     @property
     def alive(self) -> bool:
@@ -437,42 +454,55 @@ class JsonRpcClient:
                     }
                 )
 
-    async def aclose(self) -> None:
+    async def aclose(self, *, fast: bool = False) -> None:
         if self._closed:
             return
         self._closed = True
-        try:
-            await self._close_process()
-        finally:
-            await self.resources.aclose()
+        await join_cleanup(self._aclose_body(fast=fast))
 
-    async def _close_process(self) -> None:
-        for task in list(self._bg_tasks):
-            task.cancel()
-        if self.process.stdin is not None:
-            with contextlib.suppress(OSError):
-                self.process.stdin.close()
-        if self.process.returncode is None and sys.platform == "win32":
-            # Allow an ACP process to retire its child on EOF before terminating the parent.
-            with contextlib.suppress(asyncio.TimeoutError):
-                await asyncio.wait_for(self.process.wait(), timeout=7.0)
-        if self.process.returncode is None:
-            self._terminate_tree()
-            try:
-                await asyncio.wait_for(self.process.wait(), timeout=_SHUTDOWN_GRACE_S)
-            except asyncio.TimeoutError:
-                self._kill_tree()
+    async def _aclose_body(self, *, fast: bool = False) -> None:
+        try:
+            await self._close_process(fast=fast)
+        finally:
+            if fast:
+                with contextlib.suppress(asyncio.CancelledError):
+                    await self.resources.__aexit__(
+                        asyncio.CancelledError, asyncio.CancelledError(), None
+                    )
+            else:
+                await self.resources.aclose()
+
+    async def _close_process(self, *, fast: bool = False) -> None:
+        try:
+            for task in list(self._bg_tasks):
+                task.cancel()
+            if self.process.stdin is not None:
+                with contextlib.suppress(OSError):
+                    self.process.stdin.close()
+            if self.process.returncode is None and sys.platform == "win32":
+                # Allow an ACP process to retire its child on EOF before terminating the parent.
+                eof_grace_s = 0.25 if fast else 7.0
                 with contextlib.suppress(asyncio.TimeoutError):
-                    await asyncio.wait_for(self.process.wait(), timeout=2.0)
-        for reader in (self._stdout_task, self._stderr_task):
-            reader.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await reader
-        if self._confined_spawn is not None:
-            with contextlib.suppress(Exception):
-                self._confined_spawn.release()
-            self._confined_spawn = None
-        self._fail_all(ExternalAgentError(f"{self._label} closed", reason="connection_closed"))
+                    await asyncio.wait_for(self.process.wait(), timeout=eof_grace_s)
+            if self.process.returncode is None:
+                self._terminate_tree()
+                term_grace_s = 0.5 if fast else _SHUTDOWN_GRACE_S
+                try:
+                    await asyncio.wait_for(self.process.wait(), timeout=term_grace_s)
+                except asyncio.TimeoutError:
+                    self._kill_tree()
+                    with contextlib.suppress(asyncio.TimeoutError):
+                        await asyncio.wait_for(self.process.wait(), timeout=2.0)
+            for reader in (self._stdout_task, self._stderr_task):
+                reader.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await reader
+        finally:
+            if self._confined_spawn is not None:
+                with contextlib.suppress(Exception):
+                    self._confined_spawn.release()
+                self._confined_spawn = None
+            self._fail_all(ExternalAgentError(f"{self._label} closed", reason="connection_closed"))
 
     def _terminate_tree(self) -> None:
         pid = self.process.pid

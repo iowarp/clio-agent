@@ -12,6 +12,7 @@ Checks are deliberately strict:
 from __future__ import annotations
 
 import base64
+import contextlib
 import hashlib
 import logging
 import os
@@ -21,6 +22,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import urllib.request
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
@@ -340,17 +342,96 @@ def _detect_host_linux_platform_key() -> str:
     return ""
 
 
+_PROBE_LOCK = threading.Lock()
+_PROBE_SHUTDOWN = False
+_ACTIVE_PROBE_PROCS: set[subprocess.Popen[bytes]] = set()
+
+
+def reset_probe_shutdown() -> None:
+    """Allow read-only WSL availability probes for a fresh lifecycle."""
+    global _PROBE_SHUTDOWN
+    with _PROBE_LOCK:
+        _PROBE_SHUTDOWN = False
+
+
+def cancel_active_probes() -> int:
+    """Terminate in-flight read-only WSL availability probe subprocesses."""
+    global _PROBE_SHUTDOWN
+    with _PROBE_LOCK:
+        _PROBE_SHUTDOWN = True
+        procs = list(_ACTIVE_PROBE_PROCS)
+    cancelled = 0
+    for proc in procs:
+        if proc.poll() is None:
+            with contextlib.suppress(OSError):
+                proc.kill()
+            cancelled += 1
+    return cancelled
+
+
 def _run(
-    argv: list[str], data: bytes | None = None, *, timeout_s: float = _PROBE_TIMEOUT_S
+    argv: list[str],
+    data: bytes | None = None,
+    *,
+    timeout_s: float = _PROBE_TIMEOUT_S,
+    cancellable: bool = False,
 ) -> subprocess.CompletedProcess[bytes]:
-    return subprocess.run(
+    env = {**os.environ, "WSL_UTF8": "1"}
+    creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    if not cancellable:
+        return subprocess.run(
+            argv,
+            input=data,
+            capture_output=True,
+            timeout=timeout_s,
+            env=env,
+            creationflags=creationflags,
+            check=False,
+        )
+    with _PROBE_LOCK:
+        if _PROBE_SHUTDOWN:
+            raise CoderError("Server is shutting down.", reason="server_shutting_down")
+    proc = subprocess.Popen(
         argv,
-        input=data,
-        capture_output=True,
-        timeout=timeout_s,
-        env={**os.environ, "WSL_UTF8": "1"},
-        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        check=False,
+        stdin=subprocess.PIPE if data is not None else subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        env=env,
+        creationflags=creationflags,
+    )
+    aborted_at_launch = False
+    with _PROBE_LOCK:
+        if _PROBE_SHUTDOWN:
+            aborted_at_launch = True
+        else:
+            _ACTIVE_PROBE_PROCS.add(proc)
+    if aborted_at_launch:
+        with contextlib.suppress(OSError):
+            proc.kill()
+        with contextlib.suppress(OSError, ValueError):
+            proc.communicate()
+        raise CoderError("Server is shutting down.", reason="server_shutting_down")
+    try:
+        try:
+            stdout, stderr = proc.communicate(input=data, timeout=timeout_s)
+        except subprocess.TimeoutExpired:
+            with contextlib.suppress(OSError):
+                proc.kill()
+            with contextlib.suppress(OSError, ValueError):
+                proc.communicate()
+            raise
+    finally:
+        with _PROBE_LOCK:
+            _ACTIVE_PROBE_PROCS.discard(proc)
+    with _PROBE_LOCK:
+        shutting_down = _PROBE_SHUTDOWN
+    if shutting_down:
+        raise CoderError("Server is shutting down.", reason="server_shutting_down")
+    return subprocess.CompletedProcess(
+        argv,
+        proc.returncode if proc.returncode is not None else -1,
+        stdout or b"",
+        stderr or b"",
     )
 
 
@@ -430,10 +511,12 @@ def _parse_wsl_distro_versions(output: str) -> dict[str, int]:
     return versions
 
 
-def _wsl_distro_versions_strict(wsl: str, *, timeout_s: float = _PROBE_TIMEOUT_S) -> dict[str, int]:
+def _wsl_distro_versions_strict(
+    wsl: str, *, timeout_s: float = _PROBE_TIMEOUT_S, cancellable: bool = False
+) -> dict[str, int]:
     """Read distro VERSIONs from ``wsl.exe -l -v``, raising ``CoderError`` if listing fails."""
     try:
-        proc = _run([wsl, "-l", "-v"], timeout_s=timeout_s)
+        proc = _run([wsl, "-l", "-v"], timeout_s=timeout_s, cancellable=cancellable)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise CoderError(
             f"wsl.exe -l -v failed while inspecting WSL distros: {exc}",
@@ -455,8 +538,10 @@ def _wsl_distro_versions_strict(wsl: str, *, timeout_s: float = _PROBE_TIMEOUT_S
 def _wsl_distro_versions(wsl: str) -> dict[str, int]:
     """Read authoritative distro VERSION (1 or 2) from ``wsl.exe -l -v``."""
     try:
-        return _wsl_distro_versions_strict(wsl)
-    except CoderError:
+        return _wsl_distro_versions_strict(wsl, cancellable=True)
+    except CoderError as exc:
+        if exc.reason == "server_shutting_down":
+            raise
         return {}
 
 
@@ -486,7 +571,7 @@ def probe_wsl_fx(distro: str = "") -> WslFxProbe:
         return _missing(WSL_UNAVAILABLE, "Needs WSL", "wsl.exe was not found.", "wsl --install")
     target = select_wsl_distro(distro, wsl=wsl)
     try:
-        proc = _run(build_wsl_probe_argv(wsl, target))
+        proc = _run(build_wsl_probe_argv(wsl, target), cancellable=True)
     except OSError as exc:
         return _missing(
             WSL_UNAVAILABLE,
@@ -515,7 +600,7 @@ def probe_wsl_fx(distro: str = "") -> WslFxProbe:
             )
         failure = _text(proc.stderr) or f"exit {proc.returncode}"
         try:
-            listed = _run([wsl, "-l", "-q"])
+            listed = _run([wsl, "-l", "-q"], cancellable=True)
         except (OSError, subprocess.TimeoutExpired) as exc:
             return _missing(WSL_UNAVAILABLE, "Needs WSL", f"wsl.exe failed: {exc}", "wsl --install")
         if listed.returncode != 0:

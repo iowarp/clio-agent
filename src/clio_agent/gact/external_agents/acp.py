@@ -163,6 +163,22 @@ def check_launcher_availability(
     return result
 
 
+async def check_launcher_availability_async(
+    declaration: ExternalAgentDeclaration, launcher: ExternalAgentLauncher
+) -> ExternalAgentAvailability:
+    """Async counterpart to :func:`check_launcher_availability` with cancellable probing."""
+    result = coerce_availability(await asyncio.to_thread(launcher.check_availability))
+    if not result.available:
+        return result
+    if result.route == "wsl2" and coder_provider.first_party(declaration):
+        from clio_agent.gact.external_agents.coder_windows import check_protected_guest_async
+
+        return await check_protected_guest_async(result, launcher)
+    if result.details.get("requires_host_fence") is True:
+        return await asyncio.to_thread(_require_host_fence, result)
+    return result
+
+
 def load_launcher(declaration: ExternalAgentDeclaration) -> ExternalAgentLauncher | None:
     """Dynamically load a trusted plugin's declared launcher without core imports."""
     if not declaration.launcher_module:
@@ -464,9 +480,7 @@ class AcpExternalAgent(ExternalAgent):
                 )
             if launcher is not None:
                 try:
-                    return await asyncio.to_thread(
-                        check_launcher_availability, self.declaration, launcher
-                    )
+                    return await check_launcher_availability_async(self.declaration, launcher)
                 except Exception as exc:  # noqa: BLE001
                     logger.warning(
                         "acp_availability_probe_failed agent=%s error=%s",

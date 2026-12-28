@@ -123,8 +123,56 @@ class ExternalAgentManager:
         self._proxy_leases: dict[str, Any] = {}
         self._mcp_bridge: ExternalMcpBridge | None = None
         self._mcp_tokens: dict[str, str] = {}
+        self._availability_tasks: set[asyncio.Task[Any]] = set()
+        self._availability_stopped = False
         self._registry = PeerRegistry(app)
         self._agents: Mapping[str, ExternalAgent] = self._registry.agents
+
+    def stop_availability_checks(self) -> int:
+        """Cancel in-flight read-only availability probes owned by this manager."""
+        self._availability_stopped = True
+        cancelled = 0
+        for task in list(self._availability_tasks):
+            if not task.done():
+                task.cancel()
+                cancelled += 1
+        return cancelled
+
+    @staticmethod
+    async def _settle_availability_task(task: asyncio.Task[Any]) -> None:
+        if not task.done():
+            task.cancel()
+        with contextlib.suppress(BaseException):
+            await task
+
+    async def _check_agent_availability(self, agent: ExternalAgent) -> ExternalAgentAvailability:
+        if self._availability_stopped:
+            return ExternalAgentAvailability(
+                available=False,
+                reason="server_shutting_down",
+                message="Server is shutting down.",
+                route="unavailable",
+            )
+        task = asyncio.create_task(
+            agent.check_availability(),
+            name=f"external-agent-availability:{agent.id}",
+        )
+        self._availability_tasks.add(task)
+        try:
+            return await task
+        except asyncio.CancelledError:
+            await join_cleanup(self._settle_availability_task(task))
+            current = asyncio.current_task()
+            if self._availability_stopped and (current is None or not current.cancelling()):
+                return ExternalAgentAvailability(
+                    available=False,
+                    reason="server_shutting_down",
+                    message="Server is shutting down.",
+                    route="unavailable",
+                )
+            raise
+        finally:
+            self._availability_tasks.discard(task)
 
     def _declaration_snapshot(
         self,
@@ -232,7 +280,7 @@ class ExternalAgentManager:
         for agent_id in sorted(decls):
             decl = decls[agent_id]
             agent = self._bind(agent_id, revision, decls)
-            avail = await agent.check_availability()
+            avail = await self._check_agent_availability(agent)
             card: dict[str, Any] | None = None
             if decl.protocol == "a2a" and avail.available:
                 with contextlib.suppress(Exception):
@@ -294,7 +342,7 @@ class ExternalAgentManager:
     async def check_availability(self, agent_id: str) -> ExternalAgentAvailability:
         revision, current = await self._current_snapshot()
         agent = self._bind(agent_id, revision, current)
-        result = await agent.check_availability()
+        result = await self._check_agent_availability(agent)
         await self._check_owner(agent, revision)
         return result
 
@@ -787,7 +835,7 @@ class ExternalAgentManager:
                         "Recovery session changed", reason="checkpoint_binding_changed"
                     )
                 await join_cleanup(agent.stop_worker(session_id))
-            avail = await join_cleanup(agent.check_availability())
+            avail = await self._check_agent_availability(agent)
             revision = await self._check_owner(agent, revision)
             if not avail.available:
                 raise ExternalAgentError(
@@ -1880,6 +1928,7 @@ class ExternalAgentManager:
         await join_cleanup(self._shutdown(asyncio.current_task()))
 
     async def _shutdown(self, caller: asyncio.Task[Any] | None) -> None:
+        self.stop_availability_checks()
         agents = await self._registry.shutdown(caller)
         for sid in list(self._proxy_leases):
             lease = self._proxy_leases.pop(sid, None)

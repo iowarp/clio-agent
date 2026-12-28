@@ -170,6 +170,42 @@ def filesystem(distro: str, writes: list[str]) -> dict[str, str]:
     }
 
 
+async def _close_guest_process(
+    process: asyncio.subprocess.Process, *, cancelled: bool
+) -> tuple[int, bool]:
+    """Close stdin, wait for clean guest teardown, and always kill/reap on timeout or cancel."""
+    if process.stdin is not None:
+        try:
+            process.stdin.close()
+        except OSError:
+            pass
+    grace_s = 0.5 if cancelled else 12.0
+
+    async def _reap() -> tuple[int, bool]:
+        if process.returncode is not None:
+            return process.returncode, False
+        try:
+            return await asyncio.wait_for(process.wait(), grace_s), False
+        except TimeoutError:
+            try:
+                process.kill()
+            except (ProcessLookupError, PermissionError, OSError):
+                pass
+            return await process.wait(), True
+
+    reap_task = asyncio.create_task(_reap())
+    pending_cancel: asyncio.CancelledError | None = None
+    try:
+        while True:
+            try:
+                return await asyncio.shield(reap_task)
+            except asyncio.CancelledError as exc:
+                pending_cancel = exc
+    finally:
+        if pending_cancel is not None and not cancelled:
+            raise pending_cancel
+
+
 @asynccontextmanager
 async def connection(distro: str, config: Mapping[str, Any]) -> AsyncIterator[dict[str, Any]]:
     """A private owner pipe controls lifetime. Only the protected client sees the endpoint."""
@@ -192,6 +228,7 @@ async def connection(distro: str, config: Mapping[str, Any]) -> AsyncIterator[di
         },
     )
     assert process.stdin and process.stdout
+    cancelled = False
     try:
         process.stdin.write(json.dumps(dict(config)).encode() + b"\n")
         await process.stdin.drain()
@@ -203,15 +240,17 @@ async def connection(distro: str, config: Mapping[str, Any]) -> AsyncIterator[di
                 fix=_FIX,
             )
         yield json.loads(line)
+    except asyncio.CancelledError:
+        cancelled = True
+        raise
     finally:
-        process.stdin.close()
-        try:
-            exit_code = await asyncio.wait_for(process.wait(), 12)
-        except TimeoutError as exc:
-            process.kill()
-            await process.wait()
-            raise CoderError(
-                "Guest shutdown was not confirmed.", reason="wsl_peer_shutdown_timeout"
-            ) from exc
-        if exit_code:
-            raise CoderError(f"Coding guest exited {exit_code}", reason="wsl_peer_failed", fix=_FIX)
+        exit_code, timed_out = await _close_guest_process(process, cancelled=cancelled)
+        if not cancelled:
+            if timed_out:
+                raise CoderError(
+                    "Guest shutdown was not confirmed.", reason="wsl_peer_shutdown_timeout"
+                )
+            if exit_code:
+                raise CoderError(
+                    f"Coding guest exited {exit_code}", reason="wsl_peer_failed", fix=_FIX
+                )
