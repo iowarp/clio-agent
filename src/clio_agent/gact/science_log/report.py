@@ -16,6 +16,7 @@ normalizes every ``science-entry://`` citation to SL1's plain words.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import re
 from dataclasses import dataclass, field
@@ -164,6 +165,30 @@ def parse_report_header(markdown: str) -> dict[str, Any] | None:
     return parsed if isinstance(parsed, dict) else None
 
 
+def _entries_digest(entries: list[dict[str, Any]]) -> str:
+    """Short deterministic digest over the ordered active study entry IDs."""
+
+    ids = "\0".join(str(entry.get("id") or "") for entry in entries)
+    return hashlib.sha256(ids.encode("utf-8")).hexdigest()[:16]
+
+
+def _parse_utc_dt(value: Any) -> datetime | None:
+    """Parse an ISO-8601 timestamp into an aware UTC datetime, or None."""
+
+    if not isinstance(value, str) or not value.strip():
+        return None
+    raw = value.strip()
+    if raw.endswith("Z"):
+        raw = f"{raw[:-1]}+00:00"
+    try:
+        parsed = datetime.fromisoformat(raw)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
 def format_report_header(
     *,
     study: str,
@@ -171,16 +196,19 @@ def format_report_header(
     entries_at_write: int,
     last_entry_id: str,
     written_at: str,
+    entries_digest: str | None = None,
 ) -> str:
     """Format the line-1 ``<!-- clio-study-report: {...} -->`` metadata comment."""
 
-    payload = {
+    payload: dict[str, Any] = {
         "study": study,
         "version": int(version),
         "entries_at_write": int(entries_at_write),
         "last_entry_id": last_entry_id,
         "written_at": written_at,
     }
+    if entries_digest:
+        payload["entries_digest"] = str(entries_digest)
     return f"{_HEADER_PREFIX}{json.dumps(payload, separators=(',', ':'))}{_HEADER_SUFFIX}"
 
 
@@ -580,10 +608,11 @@ def compile_study_report(
 
     log = science_log(app)
     raw_entries = log.study_entries(study)
-    effective_entries = log.effective(study)
+    effective_entries = log.effective(study, entries=raw_entries)
     labels = human_entry_labels(effective_entries)
     entries_at_write = len(raw_entries)
     last_entry_id = str(raw_entries[-1]["id"]) if raw_entries else ""
+    entries_digest = _entries_digest(raw_entries)
     timestamp = written_at or datetime.now(timezone.utc).isoformat()
 
     # Strip any prior header comment if the draft repeated one.
@@ -668,6 +697,7 @@ def compile_study_report(
         entries_at_write=entries_at_write,
         last_entry_id=last_entry_id,
         written_at=timestamp,
+        entries_digest=entries_digest,
     )
     return f"{header}\n\n{body}\n"
 
@@ -692,6 +722,57 @@ def _existing_artifact_version(
         return None, None
     _record, ver = found
     return ver.artifact_id, int(ver.version)
+
+
+def _report_freshness(
+    raw_entries: list[dict[str, Any]],
+    *,
+    entries_at_write: int | None,
+    header_last_entry_id: str | None,
+    header_written_at: str | None,
+    header_entries_digest: str | None,
+) -> tuple[str | None, int, bool]:
+    """Compute ``(exposed_last_entry_id, newer_entries, out_of_date)`` against active entries."""
+
+    active_ids = [str(entry.get("id") or "") for entry in raw_entries]
+    current_entries = len(active_ids)
+    current_last_id = active_ids[-1] if active_ids else ""
+
+    anchor_idx: int | None = None
+    last_entry_missing = False
+    exposed_last_entry_id = header_last_entry_id
+    if header_last_entry_id:
+        try:
+            anchor_idx = active_ids.index(header_last_entry_id)
+        except ValueError:
+            last_entry_missing = True
+            exposed_last_entry_id = None
+
+    count_changed = entries_at_write is not None and current_entries != entries_at_write
+    tail_changed = header_last_entry_id is not None and current_last_id != header_last_entry_id
+    digest_changed = (
+        bool(header_entries_digest) and _entries_digest(raw_entries) != header_entries_digest
+    )
+    out_of_date = bool(last_entry_missing or count_changed or tail_changed or digest_changed)
+    if not out_of_date:
+        return exposed_last_entry_id, 0, False
+
+    count_delta = max(0, current_entries - entries_at_write) if entries_at_write is not None else 0
+    if anchor_idx is not None:
+        return exposed_last_entry_id, max(current_entries - 1 - anchor_idx, count_delta), True
+
+    if last_entry_missing:
+        written_dt = _parse_utc_dt(header_written_at)
+        if written_dt is not None:
+            after_written = sum(
+                1
+                for entry in raw_entries
+                if (entry_dt := _parse_utc_dt(entry.get("created_at"))) is not None
+                and entry_dt > written_dt
+            )
+            return exposed_last_entry_id, max(after_written, count_delta), True
+
+    return exposed_last_entry_id, count_delta, True
 
 
 def report_status(
@@ -734,26 +815,44 @@ def report_status(
 
     header_version = (
         int(header["version"])
-        if isinstance(header, dict) and isinstance(header.get("version"), int)
+        if isinstance(header, dict)
+        and isinstance(header.get("version"), int)
+        and not isinstance(header.get("version"), bool)
         else None
     )
     version = artifact_version if artifact_version is not None else header_version
     entries_at_write = (
         int(header["entries_at_write"])
-        if isinstance(header, dict) and isinstance(header.get("entries_at_write"), int)
+        if isinstance(header, dict)
+        and isinstance(header.get("entries_at_write"), int)
+        and not isinstance(header.get("entries_at_write"), bool)
         else None
     )
-    last_entry_id = (
+    header_last_entry_id = (
         str(header["last_entry_id"])
         if isinstance(header, dict) and isinstance(header.get("last_entry_id"), str)
         else None
     )
-    newer_entries = (
-        max(0, current_entries - entries_at_write) if exists and entries_at_write is not None else 0
+    header_written_at = (
+        str(header["written_at"])
+        if isinstance(header, dict) and isinstance(header.get("written_at"), str)
+        else None
     )
-    out_of_date = bool(
-        exists and entries_at_write is not None and current_entries > entries_at_write
+    header_entries_digest = (
+        str(header["entries_digest"])
+        if isinstance(header, dict) and isinstance(header.get("entries_digest"), str)
+        else None
     )
+    if exists:
+        last_entry_id, newer_entries, out_of_date = _report_freshness(
+            raw_entries,
+            entries_at_write=entries_at_write,
+            header_last_entry_id=header_last_entry_id,
+            header_written_at=header_written_at,
+            header_entries_digest=header_entries_digest,
+        )
+    else:
+        last_entry_id, newer_entries, out_of_date = None, 0, False
 
     return {
         "path": rel,
@@ -798,7 +897,11 @@ def save_study_report(
             prev_header = parse_report_header(
                 abs_path.read_text(encoding="utf-8", errors="replace")
             )
-            if isinstance(prev_header, dict) and isinstance(prev_header.get("version"), int):
+            if (
+                isinstance(prev_header, dict)
+                and isinstance(prev_header.get("version"), int)
+                and not isinstance(prev_header.get("version"), bool)
+            ):
                 prev_header_ver = int(prev_header["version"])
         except OSError:
             prev_header_ver = None
