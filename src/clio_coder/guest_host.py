@@ -9,7 +9,7 @@ import os
 import subprocess
 import tarfile
 from collections.abc import AsyncIterator, Mapping
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from importlib import metadata, util
 from pathlib import Path
 from typing import Any
@@ -170,6 +170,17 @@ def filesystem(distro: str, writes: list[str]) -> dict[str, str]:
     }
 
 
+async def _kill_and_reap(process: asyncio.subprocess.Process) -> None:
+    if process.returncode is not None:
+        return
+    try:
+        process.kill()
+    except (ProcessLookupError, PermissionError, OSError):
+        pass
+    with suppress(BaseException):
+        await process.wait()
+
+
 async def _close_guest_process(
     process: asyncio.subprocess.Process, *, cancelled: bool
 ) -> tuple[int, bool]:
@@ -192,18 +203,24 @@ async def _close_guest_process(
             except (ProcessLookupError, PermissionError, OSError):
                 pass
             return await process.wait(), True
+        except asyncio.CancelledError:
+            await _kill_and_reap(process)
+            raise
 
     reap_task = asyncio.create_task(_reap())
     pending_cancel: asyncio.CancelledError | None = None
-    try:
-        while True:
-            try:
-                return await asyncio.shield(reap_task)
-            except asyncio.CancelledError as exc:
-                pending_cancel = exc
-    finally:
-        if pending_cancel is not None and not cancelled:
-            raise pending_cancel
+    while True:
+        try:
+            result = await asyncio.shield(reap_task)
+            break
+        except asyncio.CancelledError as exc:
+            pending_cancel = exc
+            if reap_task.cancelled():
+                await _kill_and_reap(process)
+                raise
+    if pending_cancel is not None and not cancelled:
+        raise pending_cancel
+    return result
 
 
 @asynccontextmanager
