@@ -19,10 +19,11 @@ import asyncio
 import hashlib
 import json
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NoReturn
 
 from clio_agent.gact import context as _ctx
 from clio_agent.gact.agents.tool_instrumentation import native_tool
@@ -78,6 +79,10 @@ CHECK_KIND_LABELS: dict[str, str] = {
 _SAFE_STUDY_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
 
 
+class StudyReportStaleDraftError(ValueError):
+    """Raised when study history or parent transcript rewound while a report was drafting."""
+
+
 @dataclass
 class _ReportWrite:
     """Last attempt for one study, shared by all its branches in this server."""
@@ -87,6 +92,12 @@ class _ReportWrite:
     side_id: str = ""
     error: str | None = None
     settled: asyncio.Event = field(default_factory=asyncio.Event)
+    baseline_entry_ids: tuple[str, ...] | None = None
+    baseline_digest: str = ""
+    baseline_parent_created_at: str = ""
+    baseline_parent_user_msg_ids: tuple[str, ...] | None = None
+    observed_entry_ids: set[str] = field(default_factory=set)
+    stale_error: str | None = None
 
     @property
     def writing(self) -> bool:
@@ -97,11 +108,112 @@ def _attempt(app: "FastAPI", study: str) -> _ReportWrite | None:
     return getattr(app.state, "study_report_writes", {}).get(study)
 
 
-def report_log_read(app: "FastAPI", session_id: str, study: str) -> None:
-    """Advance only the active writer, after its first successful study read."""
+def report_log_read(
+    app: "FastAPI",
+    session_id: str,
+    study: str,
+    *,
+    observed_ids: Sequence[str] | None = None,
+) -> None:
+    """Advance only the active writer and record which study entries it observed."""
     attempt = _attempt(app, study)
-    if attempt and attempt.side_id == session_id and attempt.phase == "reading":
+    if not attempt or attempt.side_id != session_id or not attempt.writing:
+        return
+    if attempt.phase == "reading":
         attempt.phase = "drafting"
+    raw_now = science_log(app).study_entries(study)
+    if observed_ids is None:
+        attempt.observed_entry_ids.update(
+            str(entry.get("id") or "") for entry in raw_now if entry.get("id")
+        )
+        return
+    seen = {str(eid) for eid in observed_ids if eid}
+    attempt.observed_entry_ids.update(seen)
+    for entry in raw_now:
+        if entry.get("type") != "status":
+            continue
+        eid = str(entry.get("id") or "")
+        if not eid:
+            continue
+        targets = {
+            str(link.get("to") or "")
+            for link in (entry.get("links") or ())
+            if isinstance(link, dict) and link.get("to")
+        }
+        if targets & seen:
+            attempt.observed_entry_ids.add(eid)
+
+
+def _validate_inflight_report_entries(
+    app: "FastAPI",
+    parent_session_id: str,
+    study: str,
+    attempt: _ReportWrite,
+) -> list[dict[str, Any]]:
+    """Reject a draft whose study or parent history rewound; return the writer's entry snapshot."""
+
+    def _reject(reason: str, detail: str) -> NoReturn:
+        trace.event(
+            "SCIENCE-REPORT",
+            "study_report_aborted_stale_draft reason=%s session=%s side=%s study=%s detail=%s",
+            reason,
+            parent_session_id,
+            attempt.side_id,
+            study,
+            detail,
+        )
+        raise StudyReportStaleDraftError(
+            "Study history changed while the report was being drafted; the draft was discarded "
+            "so the previous report stays intact. Retry to write a report for the current branch."
+        )
+
+    parent = app.state.sessions.get(parent_session_id)
+    if parent is None or (
+        attempt.baseline_parent_created_at
+        and str(getattr(parent, "created_at", "") or "") != attempt.baseline_parent_created_at
+    ):
+        _reject("parent_session_changed", f"parent={parent_session_id}")
+
+    if attempt.baseline_parent_user_msg_ids is not None:
+        current_user_ids = tuple(
+            str(getattr(m, "id", ""))
+            for m in app.state.messages.get(parent_session_id, [])
+            if getattr(m, "role", "") == "user" and getattr(m, "id", "")
+        )
+        expected_users = attempt.baseline_parent_user_msg_ids
+        if current_user_ids[: len(expected_users)] != expected_users:
+            _reject(
+                "parent_transcript_rewound",
+                f"expected_user_msgs={len(expected_users)} "
+                f"current_user_msgs={len(current_user_ids)}",
+            )
+
+    current_raw = science_log(app).study_entries(study)
+    current_ids = [str(entry.get("id") or "") for entry in current_raw if entry.get("id")]
+    current_id_set = set(current_ids)
+
+    expected_observed = attempt.observed_entry_ids
+    missing = sorted(expected_observed - current_id_set)
+    if missing:
+        _reject(
+            "study_entries_removed_or_replaced",
+            f"missing={','.join(missing[:5])} missing_count={len(missing)} "
+            f"current_count={len(current_raw)}",
+        )
+
+    if attempt.baseline_entry_ids is not None:
+        baseline_set = set(attempt.baseline_entry_ids)
+        preserved_order = [eid for eid in current_ids if eid in baseline_set]
+        if tuple(preserved_order) != attempt.baseline_entry_ids:
+            _reject(
+                "study_entries_reordered",
+                f"baseline_count={len(attempt.baseline_entry_ids)} "
+                f"current_count={len(current_raw)}",
+            )
+
+    if expected_observed or attempt.baseline_entry_ids is not None:
+        return [entry for entry in current_raw if str(entry.get("id") or "") in expected_observed]
+    return current_raw
 
 
 #: Latest saved report status per ephemeral side session id.
@@ -603,11 +715,12 @@ def compile_study_report(
     *,
     version: int,
     written_at: str | None = None,
+    entries: list[dict[str, Any]] | None = None,
 ) -> str:
     """Normalize model prose, inject server-compiled ``## Checks``, and prepend metadata header."""
 
     log = science_log(app)
-    raw_entries = log.study_entries(study)
+    raw_entries = list(entries) if entries is not None else log.study_entries(study)
     effective_entries = log.effective(study, entries=raw_entries)
     labels = human_entry_labels(effective_entries)
     entries_at_write = len(raw_entries)
@@ -877,6 +990,8 @@ def save_study_report(
     parent_session_id: str,
     study: str,
     draft_markdown: str,
+    *,
+    entries: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Compile, write ``studies/<study>/report.md``, and mint/advance its artifact version."""
 
@@ -910,7 +1025,9 @@ def save_study_report(
     attempt = _attempt(app, study)
     if attempt and attempt.writing:
         attempt.phase = "compiling"
-    compiled = compile_study_report(app, study, draft_markdown, version=next_version)
+    compiled = compile_study_report(
+        app, study, draft_markdown, version=next_version, entries=entries
+    )
     if attempt and attempt.writing:
         attempt.phase = "saving"
     abs_path.write_text(compiled, encoding="utf-8", newline="\n")
@@ -983,7 +1100,25 @@ def write_study_report(markdown: str) -> dict[str, Any]:
             "error": "empty_report",
             "message": "markdown must be non-empty.",
         }
-    saved = save_study_report(app, parent_sid, study, text)
+    attempt = _attempt(app, study)
+    writer_entries: list[dict[str, Any]] | None = None
+    if attempt is not None:
+        if not attempt.writing or attempt.side_id != sid:
+            return {
+                "accepted": False,
+                "error": "stale_report_writer",
+                "message": "This study-report writer is no longer the active report attempt.",
+            }
+        try:
+            writer_entries = _validate_inflight_report_entries(app, parent_sid, study, attempt)
+        except StudyReportStaleDraftError as exc:
+            attempt.stale_error = str(exc)
+            return {
+                "accepted": False,
+                "error": "study_rewound_during_draft",
+                "message": str(exc),
+            }
+    saved = save_study_report(app, parent_sid, study, text, entries=writer_entries)
     _SIDE_TURN_RESULTS[sid] = saved
     return {
         "accepted": True,
@@ -1202,7 +1337,6 @@ async def generate_study_report(app: "FastAPI", session_id: str) -> dict[str, An
     try:
         publish(await join_off_loop(report_status, app, session_id, study))
         try:
-            entries_before = len(await join_off_loop(log.study_entries, study))
             deps = app.state.gact_deps
 
             async def _copy(src: str, dst: str) -> int:
@@ -1221,9 +1355,22 @@ async def generate_study_report(app: "FastAPI", session_id: str) -> dict[str, An
                 attempt.side_id = side.id
                 attempt.phase = "reading"
                 _SIDE_TURN_RESULTS.pop(side.id, None)
-                copied_ids = {
-                    str(getattr(m, "id", "")) for m in app.state.messages.get(side.id, [])
-                }
+                baseline_entries = await join_off_loop(log.study_entries, study)
+                entries_before = len(baseline_entries)
+                baseline_ids = tuple(
+                    str(entry.get("id") or "") for entry in baseline_entries if entry.get("id")
+                )
+                attempt.baseline_entry_ids = baseline_ids
+                attempt.baseline_digest = _entries_digest(baseline_entries)
+                attempt.observed_entry_ids = set(baseline_ids)
+                attempt.baseline_parent_created_at = str(getattr(parent, "created_at", "") or "")
+                copied_msgs = list(app.state.messages.get(side.id, []))
+                attempt.baseline_parent_user_msg_ids = tuple(
+                    str(getattr(m, "id", ""))
+                    for m in copied_msgs
+                    if getattr(m, "role", "") == "user" and getattr(m, "id", "")
+                )
+                copied_ids = {str(getattr(m, "id", "")) for m in copied_msgs}
                 prompt = build_report_prompt(study)
                 await join_off_loop(deps.start_background_user_turn, side.id, side, prompt)
 
@@ -1238,6 +1385,8 @@ async def generate_study_report(app: "FastAPI", session_id: str) -> dict[str, An
             ]
             saved = _SIDE_TURN_RESULTS.pop(side_id, None)
             if saved is None:
+                if attempt.stale_error:
+                    raise StudyReportStaleDraftError(attempt.stale_error)
                 turn_err = _side_turn_error(side_messages)
                 if turn_err:
                     trace.event(
@@ -1263,21 +1412,32 @@ async def generate_study_report(app: "FastAPI", session_id: str) -> dict[str, An
                         "Study report writer finished without calling write_study_report or "
                         "returning report Markdown."
                     )
-                trace.event(
-                    "SCIENCE-REPORT",
-                    "study_report_fallback_compiled reason=model_returned_prose_without_tool "
-                    "session=%s side=%s study=%s",
-                    session_id,
-                    side_id,
-                    study,
-                )
-                # Keep the study claimed until both the file write and version mint settle.
-                saved = await join_off_loop(
-                    save_study_report, app, session_id, study, fallback_text
-                )
 
-            entries_after = len(await join_off_loop(log.study_entries, study))
-            if entries_after != entries_before:
+                def _validate_and_save_fallback() -> dict[str, Any]:
+                    writer_entries = _validate_inflight_report_entries(
+                        app, session_id, study, attempt
+                    )
+                    trace.event(
+                        "SCIENCE-REPORT",
+                        "study_report_fallback_compiled reason=model_returned_prose_without_tool "
+                        "session=%s side=%s study=%s",
+                        session_id,
+                        side_id,
+                        study,
+                    )
+                    return save_study_report(
+                        app, session_id, study, fallback_text, entries=writer_entries
+                    )
+
+                # Keep the study claimed until validation, file write, and version mint settle.
+                saved = await join_off_loop(_validate_and_save_fallback)
+
+            after_entries = await join_off_loop(log.study_entries, study)
+            entries_after = len(after_entries)
+            if (
+                entries_after != entries_before
+                or _entries_digest(after_entries) != attempt.baseline_digest
+            ):
                 trace.event(
                     "SCIENCE-REPORT",
                     "study_report_log_count_changed session=%s study=%s before=%d after=%d",
@@ -1337,6 +1497,7 @@ async def generate_study_report(app: "FastAPI", session_id: str) -> dict[str, An
 __all__ = [
     "CHECKS_PLACEHOLDER",
     "CHECK_KIND_LABELS",
+    "StudyReportStaleDraftError",
     "WRITE_STUDY_REPORT_TOOL_NAME",
     "active_target_ids",
     "build_checks_markdown",

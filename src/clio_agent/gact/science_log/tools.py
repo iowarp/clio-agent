@@ -241,7 +241,12 @@ def query_log(filter: dict[str, Any] | None = None) -> dict[str, Any]:  # noqa: 
         study, selected = _select(app, session_id, filter)
     except EntryRejected as refused:
         return refused.to_dict()
-    report_log_read(app, session_id, study)
+    report_log_read(
+        app,
+        session_id,
+        study,
+        observed_ids=[str(entry.get("id") or "") for entry in selected if entry.get("id")],
+    )
     return {
         "study": study,
         "branch": session_id,
