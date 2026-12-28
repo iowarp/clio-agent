@@ -2221,8 +2221,9 @@ def test_retained_child_rewind_excludes_discarded_grandchild_and_prefix_mentions
         try:
             html_text = html_path.read_text(encoding="utf-8")
             assert REMOVED_MARKER not in html_text
-            assert KEPT_AFTER_MARKER in html_text
+            # An export with a captured review stores its content in compressed pieces.
             pieces = parse_pieces_from_html(html_text)
+            assert any(KEPT_AFTER_MARKER.encode() in piece for piece in pieces.values())
             assert json.loads(pieces["archive-index"])["snapshot"]["tables"] == {
                 shared: {"rows": [1]}
             }
