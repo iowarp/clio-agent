@@ -551,7 +551,8 @@ class ClioCoreStore(ClioCoreWrites):
                         type(self)._attach_verified = False
                         type(self)._attach_published = False
             raise
-        self._tag_ids.prewarm(self._kinds)
+        if not runtime_stop._runtime_shutdown_requested:
+            self._tag_ids.prewarm(self._kinds)
         logger.info(
             "ClioCoreStore active: clio-core is the ARC backend (shared daemon runtime). "
             "The DEFAULT config is one file data tier with a bounded RAM working arena; durable + "

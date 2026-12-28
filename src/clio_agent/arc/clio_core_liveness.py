@@ -66,6 +66,13 @@ from typing import Callable, Optional
 from clio_agent.arc.runtime_crash import read_crash_record, summarize_crash
 from clio_agent.errors import ClioError
 
+if os.name == "nt":
+    from clio_agent.arc.windows_tcp import (
+        loopback_listener_present as _win_loopback_listener_present,
+    )
+else:
+    _win_loopback_listener_present = None
+
 logger = logging.getLogger(__name__)
 
 
@@ -176,10 +183,8 @@ def _resolve_runtime_port(config_path: str) -> int:
 
 
 def _listener_present(port: int) -> bool:
-    if os.name == "nt":
-        from clio_agent.arc.windows_tcp import loopback_listener_present
-
-        return loopback_listener_present(port)
+    if os.name == "nt" and _win_loopback_listener_present is not None:
+        return _win_loopback_listener_present(port)
     with socket.create_connection(("127.0.0.1", port), timeout=3.0):
         return True
 

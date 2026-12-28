@@ -36,19 +36,24 @@ import signal
 import subprocess
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+import psutil
+
+from clio_agent.arc import home_runtime, runtime_ownership
 from clio_agent.arc.clio_core_config import pin_core_child_env
 from clio_agent.arc.clio_core_liveness import (
     _resolve_runtime_port,
     _runtime_alive,
     runtime_socket_status,
 )
+from clio_agent.arc.daemon_progress import max_wait_s
 from clio_agent.arc.runtime_crash import DaemonStillStarting, expect_daemon_exit
 from clio_agent.arc.runtime_spawn import _dynamic_library_env_var, _runtime_launcher_path
+from clio_agent.runtime.progress import process_work
 
 logger = logging.getLogger(__name__)
 
@@ -116,8 +121,6 @@ def _probe_pid_identity(
     pid: int, recorded_create_time: float | None
 ) -> tuple[Literal["alive", "gone", "ambiguous"], str | None]:
     """Classify ``pid`` without collapsing access or OS errors into ``gone``."""
-    import psutil  # noqa: PLC0415
-
     try:
         proc = psutil.Process(pid)
     except psutil.NoSuchProcess:
@@ -326,10 +329,23 @@ _runtime_shutdown_requested = False  # desktop Quit forbids late runtime reacqui
 _runtime_shutdown_event = threading.Event()
 _shutdown_waiters_lock = threading.Lock()
 _shutdown_waiters: set[threading.Event] = set()
+_shutdown_daemon_ceiling_provider: Callable[[], float | None] | None = None
 
 
 class RuntimeShutdownInProgress(RuntimeError):
     """Raised when a caller tries to (re)acquire the shared runtime mid-shutdown."""
+
+
+def is_runtime_shutdown_requested() -> bool:
+    """Return whether process runtime shutdown has been latched."""
+    return _runtime_shutdown_requested
+
+
+def set_shutdown_daemon_ceiling(provider: Callable[[], float | None] | None) -> None:
+    """Register the active shutdown budget's daemon-stop ceiling callback."""
+    global _shutdown_daemon_ceiling_provider
+    with _shutdown_waiters_lock:
+        _shutdown_daemon_ceiling_provider = provider
 
 
 def register_shutdown_waiter(event: threading.Event) -> None:
@@ -387,10 +403,11 @@ def reset_runtime_shutdown() -> None:
     Called at lifespan boot (``desktop_lifecycle.reset_for_boot``).
     """
 
-    global _runtime_shutdown_requested
+    global _runtime_shutdown_requested, _shutdown_daemon_ceiling_provider
     with _shutdown_waiters_lock:
         _runtime_shutdown_requested = False
         _runtime_shutdown_event.clear()
+        _shutdown_daemon_ceiling_provider = None
 
 
 def _parse_pidfile_record(raw: str) -> PidfileRecord:
@@ -555,8 +572,6 @@ def kill_daemon_pidfile(*, target: PidfileRecord | None = None) -> PidfileKillOu
             error=probe_error,
         )
 
-    import psutil  # noqa: PLC0415
-
     kill_status: KillStatus = "killed"
     try:
         proc = psutil.Process(pid)
@@ -666,7 +681,9 @@ def kill_spawned_daemon_on_failure() -> Iterator[None]:
         raise
 
 
-def release_failed_attach(config_path: str, log_level: str) -> None:
+def release_failed_attach(
+    config_path: str, log_level: str, *, ceiling_s: float | None = None
+) -> None:
     """Give up a failed attach's vote; stop the daemon iff no live client remains (#1401).
 
     Runs when the native attach, the CTE init, or the post-attach probe fails after
@@ -674,7 +691,7 @@ def release_failed_attach(config_path: str, log_level: str) -> None:
     spawned running with no client at all; this applies the same last-one-out rule
     as a graceful release, under the same host-global lock.
     """
-    from clio_agent.arc import home_runtime, storage  # noqa: PLC0415 - avoid import cycle
+    from clio_agent.arc import storage  # noqa: PLC0415 - avoid import cycle
 
     with storage._runtime_spawn_lock():
         storage._deregister_client()
@@ -684,7 +701,13 @@ def release_failed_attach(config_path: str, log_level: str) -> None:
             "clio-core attach failed with no other live client; stopping the daemon (reason=%s)",
             FAILED_ATTACH_RELEASED,
         )
-        storage._stop_runtime_daemon(config_path, log_level)
+        effective_ceiling = ceiling_s
+        if effective_ceiling is None and _shutdown_daemon_ceiling_provider is not None:
+            effective_ceiling = _shutdown_daemon_ceiling_provider()
+        if effective_ceiling is None:
+            storage._stop_runtime_daemon(config_path, log_level)
+        else:
+            storage._stop_runtime_daemon(config_path, log_level, ceiling_s=effective_ceiling)
 
 
 def cleanup_runtime_after_client_crash(
@@ -728,7 +751,7 @@ def stop_runtime_daemon(
     daemon of ours runs (``not_owned``) or another user's or home's daemon holds the
     port (``foreign_listener_kill``: our own pidfile daemon alone is killed).
     """
-    from clio_agent.arc import runtime_ownership, storage  # noqa: PLC0415 - import cycle
+    from clio_agent.arc import storage  # noqa: PLC0415 - import cycle
 
     pidfile = storage._daemon_pidfile()
     runtime_port = _resolve_runtime_port(config_path)
@@ -892,9 +915,6 @@ def stop_runtime_daemon(
             # hung without accepting) leaves its listener's accept backlog to fill with
             # the probes below, after which a probe times out exactly like a freed port.
             # Taking that for a clean stop left the daemon running with its pidfile gone.
-            from clio_agent.arc.daemon_progress import max_wait_s  # noqa: PLC0415 - cycle
-            from clio_agent.runtime.progress import process_work  # noqa: PLC0415
-
             ceiling = max_wait_s() if ceiling_s is None else ceiling_s
             no_progress_s = stop_no_progress_s()
             ack_s = stop_ack_s()

@@ -404,6 +404,9 @@ def attach_native_client(
         os.environ[_NATIVE_BIND_ENV] = _LOOPBACK_BIND
     try:
         failure = _handshake_while_daemon_progresses(client_init, mode, window)
+    except runtime_stop.RuntimeShutdownInProgress:
+        on_failure()
+        raise
     finally:
         if pinned:
             os.environ.pop(_NATIVE_BIND_ENV, None)
@@ -435,7 +438,7 @@ def _handshake_while_daemon_progresses(
     Returns:
         ``None`` once attached, else ``(reason, detail)`` of the typed failure.
     """
-    from clio_agent.arc import daemon_progress  # noqa: PLC0415 - cycle
+    from clio_agent.arc import daemon_progress, runtime_stop  # noqa: PLC0415 - cycle
 
     ceiling = daemon_progress.max_wait_s()
     started = time.perf_counter()
@@ -449,11 +452,15 @@ def _handshake_while_daemon_progresses(
     except daemon_progress.DaemonPidUnresolved:
         last = None
     while True:
+        if runtime_stop._runtime_shutdown_requested:
+            raise runtime_stop.RuntimeShutdownInProgress("clio-core runtime is shutting down")
         # perf_counter: monotonic() ticks in ~15.6 ms steps on Windows, so a native wait
         # that ran its whole window could read as shorter -- a hard failure, not a timeout.
         slice_started = time.perf_counter()
         if client_init(mode, False):
             return None
+        if runtime_stop._runtime_shutdown_requested:
+            raise runtime_stop.RuntimeShutdownInProgress("clio-core runtime is shutting down")
         now = time.perf_counter()
         if now - slice_started < window * _EARLY_RETURN_TOLERANCE:
             return (
