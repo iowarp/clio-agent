@@ -62,15 +62,6 @@ def _settings_list(result: Mapping[str, Any]) -> list[Any]:
     return options
 
 
-def _task_state(task: Mapping[str, Any]) -> str:
-    """The state of ``task`` as protocol 0.x writes it: ``input-required``.
-
-    Protocol 1.0 names the same states ``TASK_STATE_INPUT_REQUIRED`` and so on.
-    """
-    state = str(as_mapping(task.get("status")).get("state") or "")
-    return state.strip().lower().replace("_", "-").removeprefix("task-state-")
-
-
 @dataclass
 class _A2aSession:
     session_id: str
@@ -386,7 +377,7 @@ class A2aExternalAgent(ExternalAgent):
             )
             self._mark_uncertain(rec)
             return
-        self._settle_task(rec, _task_state(result))
+        self._settle_task(rec, str(as_mapping(result.get("status")).get("state") or ""))
 
     def has_live_session(self, session_id: str) -> bool:
         return session_id in self._sessions
@@ -524,21 +515,22 @@ class A2aExternalAgent(ExternalAgent):
 
     def _settle_task(self, rec: _A2aSession, state: str) -> tuple[ExternalAgentTurnStatus, str]:
         """Keep a continuation only for an explicit pause, not for loss of visibility."""
-        if state == "input-required":
+        normalized = state.strip().lower().replace("_", "-")
+        if normalized == "input-required":
             return "waiting", "input_required"
-        if state == "auth-required":
+        if normalized == "auth-required":
             return "waiting", "auth_required"
-        if state in ("completed", "done"):
+        if normalized in ("completed", "done"):
             rec.active_task_id = ""
             return "completed", "end_turn"
-        if state in ("canceled", "cancelled"):
+        if normalized in ("canceled", "cancelled"):
             rec.active_task_id = ""
             return "cancelled", "cancelled"
-        if state in ("failed", "rejected"):
+        if normalized in ("failed", "rejected"):
             rec.active_task_id = ""
-            return "failed", state
+            return "failed", normalized
         self._mark_uncertain(rec)
-        return "failed", f"incomplete_{state or 'empty'}"
+        return "failed", f"incomplete_{normalized or 'empty'}"
 
     @staticmethod
     def _mark_uncertain(rec: _A2aSession) -> None:
@@ -586,7 +578,7 @@ class A2aExternalAgent(ExternalAgent):
                     )
                 )
                 deadline = asyncio.get_running_loop().time() + _STREAM_TIMEOUT_S
-                while _task_state(result) in ("submitted", "working"):
+                while as_mapping(result.get("status")).get("state") in ("submitted", "working"):
                     self._retain_task(rec, result)
                     active_id = rec.active_task_id
                     if asyncio.get_running_loop().time() >= deadline:
@@ -630,7 +622,11 @@ class A2aExternalAgent(ExternalAgent):
             is_direct_message = str(result.get("kind") or "").lower() == "message" or (
                 str(result.get("role") or "").lower() == "agent" and "status" not in result
             )
-            state_str = "completed" if is_direct_message else _task_state(result)
+            state_str = (
+                "completed"
+                if is_direct_message
+                else str(as_mapping(result.get("status")).get("state") or "")
+            )
             status, stop_reason = self._settle_task(rec, state_str)
             reply = self._extract_text(result)
             if reply and on_event is not None:
@@ -797,7 +793,9 @@ class A2aExternalAgent(ExternalAgent):
                         str(result.get("role") or "").lower() == "agent" and "status" not in result
                     ):
                         saw_direct_message = True
-                    final_state = _task_state(result) or final_state
+                    status_obj = as_mapping(result.get("status"))
+                    if status_obj.get("state"):
+                        final_state = str(status_obj["state"])
         except (httpx.HTTPError, ExternalAgentError) as exc:
             err_dict: dict[str, Any] = (
                 exc.to_error_dict()
@@ -872,7 +870,7 @@ class A2aExternalAgent(ExternalAgent):
             if (
                 result.get("id") != task_id
                 or result.get("contextId") != context_id
-                or _task_state(result) != "canceled"
+                or as_mapping(result.get("status")).get("state") != "canceled"
             ):
                 return {"cancelled": False, "reason": "a2a_cancellation_unconfirmed"}
             if (rec.active_task_id, rec.context_id) == (task_id, context_id):
