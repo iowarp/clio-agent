@@ -194,7 +194,7 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
 
     @app.delete("/v1/sessions/{sid}")
     async def delete_session(sid: str) -> Response:
-        sess = app.state.sessions.get(sid)
+        sess = await run_off_loop(app.state.sessions.get, sid)
         if sess is None:
             raise session_not_found(sid)
         if (
@@ -214,12 +214,12 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
             and session_kind(sess) == "lookup"
         ):
             async with side_session_guard(app, sess.parent_session_id):
-                return await join_cleanup(delete_aside(sid, expected=sess))
+                return await delete_aside(sid, expected=sess)
         return await delete_record(sid, sess)
 
     async def delete_aside(sid: str, *, expected: StoredSession | None = None) -> Response:
         """Already under the parent guard. Never redirect a stale close to its successor."""
-        sess = app.state.sessions.get(sid)
+        sess = await run_off_loop(app.state.sessions.get, sid)
         if (
             sess is None
             or sess.id != sid

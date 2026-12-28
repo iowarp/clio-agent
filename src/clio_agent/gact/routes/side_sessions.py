@@ -14,6 +14,7 @@ from typing import Any
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 
+from clio_agent.gact.off_loop import run_off_loop
 from clio_agent.gact.routes._body import json_body
 from clio_agent.gact.side_sessions import is_read_only_side_session, open_side_session
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo, Session
@@ -55,7 +56,7 @@ def register_side_session_routes(
         Body: ``{"selection": {"text": "...", "message_id": "..."}}`` (optional).
         """
 
-        parent = app.state.sessions.get(sid)
+        parent = await run_off_loop(app.state.sessions.get, sid)
         if parent is None:
             raise _error(404, "not_found", f"session not found: {sid}", sid)
         if is_read_only_side_session(parent):
