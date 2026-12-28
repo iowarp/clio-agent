@@ -434,6 +434,7 @@ class AcpExternalAgent(ExternalAgent):
     def __init__(self, declaration: ExternalAgentDeclaration) -> None:
         super().__init__(declaration)
         self._sessions: dict[str, _AcpSession] = {}
+        self._closing_sessions: dict[int, tuple[_AcpSession, int]] = {}
         self._launcher: ExternalAgentLauncher | None = None
         self._launcher_loaded = False
         self._launch_plan_locks: dict[str, tuple[threading.Lock, int]] = {}
@@ -1816,12 +1817,26 @@ class AcpExternalAgent(ExternalAgent):
         if self._sessions.get(rec.session_id) is rec:
             await self.stop_worker(rec.session_id)
 
+    async def _close_record_client(self, rec: _AcpSession, *, fast: bool) -> None:
+        key = id(rec)
+        _, count = self._closing_sessions.get(key, (rec, 0))
+        self._closing_sessions[key] = (rec, count + 1)
+        try:
+            await rec.client.aclose(fast=fast)
+        finally:
+            current = self._closing_sessions.get(key)
+            if current is not None:
+                if current[1] <= 1:
+                    self._closing_sessions.pop(key, None)
+                else:
+                    self._closing_sessions[key] = (current[0], current[1] - 1)
+
     async def stop_worker(self, session_id: str, *, fast: bool = False) -> None:
         """Stop the live ACP worker process while preserving resumable session state."""
         rec = self._sessions.pop(session_id, None)
         if rec is None:
             return
-        await rec.client.aclose(fast=fast)
+        await self._close_record_client(rec, fast=fast)
 
     async def close_session(
         self,
@@ -1834,7 +1849,7 @@ class AcpExternalAgent(ExternalAgent):
     ) -> None:
         rec = self._sessions.pop(session_id, None)
         if rec is not None:
-            await rec.client.aclose(fast=fast)
+            await self._close_record_client(rec, fast=fast)
         if not cleanup_home:
             return
         launcher = self._get_launcher()
@@ -1874,15 +1889,18 @@ class AcpExternalAgent(ExternalAgent):
         await join_cleanup(self._aclose_workers(fast=fast))
 
     async def _aclose_workers(self, *, fast: bool) -> None:
-        records: list[_AcpSession] = []
+        records_by_id: dict[int, _AcpSession] = {}
         for sid in list(self._sessions):
             rec = self._sessions.pop(sid, None)
             if rec is not None:
-                records.append(rec)
+                records_by_id[id(rec)] = rec
+        for key, (rec, _) in list(self._closing_sessions.items()):
+            records_by_id.setdefault(key, rec)
+        records = list(records_by_id.values())
         if not records:
             return
         results = await asyncio.gather(
-            *(rec.client.aclose(fast=fast) for rec in records),
+            *(self._close_record_client(rec, fast=fast) for rec in records),
             return_exceptions=True,
         )
         errors: list[BaseException] = []

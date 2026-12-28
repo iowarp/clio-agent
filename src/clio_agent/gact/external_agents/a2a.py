@@ -43,6 +43,7 @@ from clio_agent.gact.external_agents.types import (
     SettingsCallback,
     as_mapping,
 )
+from clio_agent.gact.off_loop import join_cleanup
 
 logger = logging.getLogger(__name__)
 
@@ -77,6 +78,7 @@ class _A2aSession:
     on_settings: SettingsCallback | None = None
     turn_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     settings_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    cancel_tasks: set[asyncio.Task[Any]] = field(default_factory=set)
     exchange: asyncio.Task[ExternalAgentTurnOutcome] | None = None
 
 
@@ -309,6 +311,7 @@ class A2aExternalAgent(ExternalAgent):
     def __init__(self, declaration: ExternalAgentDeclaration) -> None:
         super().__init__(declaration)
         self._sessions: dict[str, _A2aSession] = {}
+        self._closing_sessions: dict[int, tuple[_A2aSession, int]] = {}
         self._cached_card: dict[str, Any] | None = None
 
     def _base_headers(self, *, opt_in_settings: bool = False) -> dict[str, str]:
@@ -859,7 +862,12 @@ class A2aExternalAgent(ExternalAgent):
                 outcome = await rec.exchange
             except asyncio.CancelledError:
                 self._check_session(rec)
-                await self.cancel(session_id)
+                try:
+                    await self.cancel(session_id)
+                except asyncio.CancelledError:
+                    self._check_session(rec)
+                    raise
+                self._check_session(rec)
                 outcome = ExternalAgentTurnOutcome(status="cancelled", stop_reason="cancelled")
             finally:
                 rec.exchange = None
@@ -1059,15 +1067,17 @@ class A2aExternalAgent(ExternalAgent):
             task_id, context_id = rec.active_task_id, rec.context_id
         else:
             return {"cancelled": False, "reason": "no_active_task"}
-        try:
-            result = as_mapping(
-                await self._rpc(
-                    rec.endpoint_url,
-                    "tasks/cancel",
-                    {"id": task_id},
-                    opt_in_settings=rec.supports_settings_ext,
-                )
+        rpc_task = asyncio.create_task(
+            self._rpc(
+                rec.endpoint_url,
+                "tasks/cancel",
+                {"id": task_id},
+                opt_in_settings=rec.supports_settings_ext,
             )
+        )
+        rec.cancel_tasks.add(rpc_task)
+        try:
+            result = as_mapping(await rpc_task)
             if (
                 result.get("id") != task_id
                 or result.get("contextId") != context_id
@@ -1079,8 +1089,14 @@ class A2aExternalAgent(ExternalAgent):
             if rec.uncertain_tasks.get(task_id) == context_id:
                 del rec.uncertain_tasks[task_id]
             return {"cancelled": True, "task_id": task_id}
+        except asyncio.CancelledError:
+            if self._sessions.get(session_id) is not rec:
+                return {"cancelled": False, "reason": "external_agent_plugin_changed"}
+            raise
         except ExternalAgentError as exc:
             return {"cancelled": False, "reason": exc.reason, "message": str(exc)}
+        finally:
+            rec.cancel_tasks.discard(rpc_task)
 
     async def list_settings(self, session_id: str) -> ExternalAgentSettingsState:
         rec = self._sessions.get(session_id)
@@ -1174,17 +1190,38 @@ class A2aExternalAgent(ExternalAgent):
         del cleanup_home, instance_home, metadata
         rec = self._sessions.pop(session_id, None)
         if rec is not None:
-            await self._stop_exchanges([rec])
+            await join_cleanup(self._stop_exchanges([rec]))
 
     async def aclose(self) -> None:
-        sessions = list(self._sessions.values())
+        sessions_by_id: dict[int, _A2aSession] = {id(rec): rec for rec in self._sessions.values()}
         self._sessions.clear()
-        await self._stop_exchanges(sessions)
+        for key, (rec, _) in list(self._closing_sessions.items()):
+            sessions_by_id.setdefault(key, rec)
+        if sessions_by_id:
+            await join_cleanup(self._stop_exchanges(list(sessions_by_id.values())))
 
-    @staticmethod
-    async def _stop_exchanges(sessions: Sequence[_A2aSession]) -> None:
-        exchanges = [rec.exchange for rec in sessions if rec.exchange is not None]
-        for exchange in exchanges:
-            exchange.cancel()
-        if exchanges:
-            await asyncio.wait(exchanges)  # run_turn owns each result or exception
+    async def _stop_exchanges(self, sessions: Sequence[_A2aSession]) -> None:
+        for rec in sessions:
+            key = id(rec)
+            _, count = self._closing_sessions.get(key, (rec, 0))
+            self._closing_sessions[key] = (rec, count + 1)
+        try:
+            tasks = [
+                task
+                for rec in sessions
+                for task in (rec.exchange, *list(rec.cancel_tasks))
+                if task is not None and not task.done()
+            ]
+            for task in tasks:
+                task.cancel()
+            if tasks:
+                await asyncio.wait(tasks)  # callers own each result or exception
+        finally:
+            for rec in sessions:
+                key = id(rec)
+                current = self._closing_sessions.get(key)
+                if current is not None:
+                    if current[1] <= 1:
+                        self._closing_sessions.pop(key, None)
+                    else:
+                        self._closing_sessions[key] = (current[0], current[1] - 1)
