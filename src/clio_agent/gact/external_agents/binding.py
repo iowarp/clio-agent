@@ -8,7 +8,7 @@ from typing import Any
 from clio_agent.plugins.resolve import Resolution
 
 
-def _resolve_bound_cwd(
+def resolve_bound_cwd(
     *,
     peer_id: str,
     workspace_id: str,
@@ -66,6 +66,40 @@ def _resolve_bound_cwd(
     if not candidate.is_dir():
         raise ValueError(f"Requested path {raw!r} for peer {peer_id!r} is not a directory")
     return str(candidate)
+
+
+def resolve_standalone_cwd(*, peer_id: str, requested_cwd: object) -> str:
+    """Resolve an explicit path-only ``cwd``/``repo_path`` with no bound workspace."""
+    if requested_cwd is None or requested_cwd == "":
+        return ""
+    if not isinstance(requested_cwd, str):
+        raise ValueError(f"Requested directory for peer {peer_id!r} must be a string")
+    raw = requested_cwd.strip()
+    if not raw:
+        raise ValueError(f"Requested directory for peer {peer_id!r} must not be blank")
+    if "\x00" in raw:
+        raise ValueError(f"Requested directory {raw!r} for peer {peer_id!r} is invalid")
+    try:
+        candidate_input = Path(raw)
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"Requested directory {raw!r} for peer {peer_id!r} is invalid") from exc
+    if not candidate_input.is_absolute():
+        raise ValueError(
+            f"Requested directory {raw!r} for peer {peer_id!r} must be an absolute path "
+            "when workspace_id is omitted"
+        )
+    try:
+        candidate = candidate_input.resolve()
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"Requested directory {raw!r} for peer {peer_id!r} is invalid") from exc
+    if not candidate.exists():
+        raise ValueError(f"Requested directory {raw!r} for peer {peer_id!r} does not exist")
+    if not candidate.is_dir():
+        raise ValueError(f"Requested path {raw!r} for peer {peer_id!r} is not a directory")
+    return str(candidate)
+
+
+_resolve_bound_cwd = resolve_bound_cwd
 
 
 class PeerUnavailable(ValueError):
