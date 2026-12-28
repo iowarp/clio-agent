@@ -627,6 +627,7 @@ def accepted_message_metadata(
     *,
     busy: bool,
     answer: QuestionAnswerMessage | None = None,
+    app: FastAPI | None = None,
 ) -> dict[str, Any]:
     """Build the single canonical metadata shape for Core and UI projections."""
 
@@ -642,9 +643,22 @@ def accepted_message_metadata(
             A2UI_CLIENT_CAPABILITIES_WIRE_KEY
         )
     if A2UI_CLIENT_DATA_MODEL_WIRE_KEY in metadata:
-        metadata[A2UI_CLIENT_DATA_MODEL_METADATA_KEY] = metadata.pop(
-            A2UI_CLIENT_DATA_MODEL_WIRE_KEY
-        )
+        raw_dm_payload = metadata.pop(A2UI_CLIENT_DATA_MODEL_WIRE_KEY)
+        if app is not None:
+            from clio_agent.gact.a2ui_actions.client_state import (  # noqa: PLC0415
+                filter_owned_data_model,
+            )
+            from clio_agent.gact.a2ui_capabilities import (  # noqa: PLC0415
+                parse_client_data_model,
+            )
+
+            parsed_dm = parse_client_data_model({A2UI_CLIENT_DATA_MODEL_WIRE_KEY: raw_dm_payload})
+            if parsed_dm is not None:
+                filtered_dm = filter_owned_data_model(app, session.id, parsed_dm)
+                raw_dm_payload = filtered_dm.model_dump(
+                    mode="json", by_alias=True, exclude_none=True
+                )
+        metadata[A2UI_CLIENT_DATA_MODEL_METADATA_KEY] = raw_dm_payload
     model_selection_source = (
         "per_message"
         if req.model is not None and not _model_ref_is_empty(req.model)
@@ -782,7 +796,7 @@ def accept_message(
 
             resume_session_composer_autostart(app, sid)
         assignment = open_assignment(owner, sid, text, identity)
-        metadata = accepted_message_metadata(req, session, selected, parts, busy=busy)
+        metadata = accepted_message_metadata(req, session, selected, parts, busy=busy, app=app)
         metadata.update(server_metadata or {})
         message = _start_background_user_turn(
             app,

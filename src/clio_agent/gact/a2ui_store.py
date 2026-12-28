@@ -593,17 +593,22 @@ class A2UIStore:
             return None
 
     def _persist_part(self, session_id: str, part: "Part") -> bool:
+        return self._persist_parts(session_id, [part])
+
+    def _persist_parts(self, session_id: str, parts: list["Part"]) -> bool:
         from clio_agent.gact.session_store import _append_session_message  # noqa: PLC0415
         from clio_agent.gact.types import Message  # noqa: PLC0415
 
+        if not parts:
+            return True
         now = utcnow_iso()
         message = Message(
-            id=f"msg_a2ui_{part.id}",
+            id=f"msg_a2ui_{parts[0].id}",
             session_id=session_id,
             role="assistant",
             created_at=now,
             updated_at=now,
-            parts=[part],
+            parts=list(parts),
             metadata={"a2ui_protocol_version": A2UI_V091},
         )
         # Callers perform finite persistence off the application loop.
@@ -770,6 +775,149 @@ class A2UIStore:
                     for operation, surface_id, _ in applied
                     if operation == "createSurface"
                 ),
+                session_surface_ids=_live_surface_ids(folded),
+            )
+
+    def rebase_surface_outcome(
+        self,
+        session_id: str,
+        *,
+        surface_id: str,
+        messages: list[Mapping[str, Any]],
+        expected_store_revision: int,
+        run_id: str = "",
+        message_id: str = "",
+        delete_part_id: str = "",
+        recreate_part_id: str = "",
+        persist_parts: Callable[[list[Part]], bool] | None = None,
+        owner: Mapping[str, Any] | None = None,
+        producible: frozenset[str] | None = None,
+    ) -> A2UIBatchOutcome:
+        """Atomically delete and recreate one diverged surface under the session lock.
+
+        ``a2ui.py`` forbids ``deleteSurface`` and ``createSurface`` for the same
+        surface inside a single protocol batch, so cross-rewind rebasing emits
+        two ordered A2UI parts (delete, then recreate + edit). Holding
+        ``self._session_lock(session_id)`` across revision verification, full
+        catalog/owner validation of BOTH batches, and one all-or-nothing
+        ``persist_parts([delete_part, recreate_part])`` write guarantees that:
+
+        * a competing update or stale revision cannot interleave between delete
+          and recreate;
+        * a catalog, schema, or owner error never deletes the prior surface; and
+        * a frozen transcript persists neither part and publishes no events.
+        """
+
+        from uuid import uuid4  # noqa: PLC0415
+
+        from clio_agent.gact.a2ui import A2UI_V091_WIRE  # noqa: PLC0415
+        from clio_agent.gact.a2ui_catalogs.activation import (  # noqa: PLC0415
+            session_catalog_resolver,
+            session_producible_catalog_ids,
+        )
+        from clio_agent.gact.parts import Part  # noqa: PLC0415
+
+        with self._session_lock(session_id):
+            current, _ = self._project(session_id)
+            store_surface = current.get((session_id, surface_id))
+            if (
+                store_surface is None
+                or store_surface.state == "deleted"
+                or store_surface.revision != expected_store_revision
+            ):
+                raise A2UIRevisionConflictError(
+                    f"Surface {surface_id} changed since revision {expected_store_revision}; "
+                    "inspect before updating."
+                )
+            del_part_id = delete_part_id or f"a2ui_{uuid4().hex}"
+            rec_part_id = recreate_part_id or f"a2ui_{uuid4().hex}"
+            existing_ids = self._all_part_ids(session_id)
+            if (
+                del_part_id == rec_part_id
+                or del_part_id in existing_ids
+                or rec_part_id in existing_ids
+            ):
+                raise A2UIValidationError(
+                    "A2UI rebase correlation part_ids must be distinct and unused in this session."
+                )
+            timestamp = utcnow_iso()
+            catalogs = session_catalog_resolver(self._app, session_id)
+            effective_producible = (
+                frozenset(producible)
+                if producible is not None
+                else frozenset(session_producible_catalog_ids(self._app, session_id))
+            )
+            delete_messages: list[dict[str, Any]] = [
+                {"version": A2UI_V091_WIRE, "deleteSurface": {"surfaceId": surface_id}}
+            ]
+            after_delete, delete_applied = apply_batch(
+                current,
+                session_id,
+                delete_messages,
+                catalogs=catalogs,
+                producible=effective_producible,
+                run_id=run_id,
+                message_id=message_id,
+                part_id=del_part_id,
+                observed_at=timestamp,
+                owner=owner,
+            )
+            folded, recreate_applied = apply_batch(
+                after_delete,
+                session_id,
+                messages,
+                catalogs=catalogs,
+                producible=effective_producible,
+                run_id=run_id,
+                message_id=message_id,
+                part_id=rec_part_id,
+                observed_at=timestamp,
+                owner=owner,
+            )
+            base_metadata: dict[str, Any] = {
+                "recorded_at": timestamp,
+                "run_id": run_id,
+                "message_id": message_id,
+                "projection_only": True,
+            }
+            if owner:
+                base_metadata["owner"] = dict(owner)
+            delete_part = Part(
+                id=del_part_id,
+                type="a2ui",
+                surface_id=surface_id,
+                a2ui_protocol_version=A2UI_V091,
+                a2ui_messages=delete_messages,
+                metadata=dict(base_metadata),
+            )
+            recreate_part = Part(
+                id=rec_part_id,
+                type="a2ui",
+                surface_id=surface_id,
+                a2ui_protocol_version=A2UI_V091,
+                a2ui_messages=[dict(message) for message in messages],
+                metadata=dict(base_metadata),
+            )
+            writer = persist_parts or (lambda parts: self._persist_parts(session_id, parts))
+            if not writer([delete_part, recreate_part]):
+                raise A2UITranscriptFrozenError(
+                    "A2UI transcript is frozen; no surface state was persisted"
+                )
+            for operation, target_surface_id, surface in [*delete_applied, *recreate_applied]:
+                event_type = (
+                    "a2ui.surface.deleted"
+                    if operation == "deleteSurface"
+                    else "a2ui.surface.upserted"
+                )
+                payload = (
+                    {"surface_id": target_surface_id}
+                    if operation == "deleteSurface"
+                    else surface.to_wire()
+                )
+                self._bus.publish(Event(type=event_type, session_id=session_id, payload=payload))
+            return A2UIBatchOutcome(
+                surfaces=[surface for _, _, surface in recreate_applied],
+                created_surface_ids=(),
                 session_surface_ids=_live_surface_ids(folded),
             )
 

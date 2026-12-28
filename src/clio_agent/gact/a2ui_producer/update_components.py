@@ -44,9 +44,15 @@ def build_update_a2ui_components_tool() -> Any:
             return resolved
         app, session_id = resolved
         surface_id = surface_id.strip()
-        existing = _common.existing_surface(app, session_id, surface_id)
+        view = _common.active_surface_view(app, session_id)
+        existing = view.existing(app, session_id, surface_id)
         if existing is None or existing.state == "deleted":
             return refusal("a2ui_surface_not_found", detail=f"A2UI surface not found: {surface_id}")
+        stale_error = view.check_expected_revision(
+            surface_id, existing=existing, expected_revision=expected_revision
+        )
+        if stale_error is not None:
+            return stale_error
 
         components_resolved = _common.resolve_components(
             app, session_id, components, components_path
@@ -89,14 +95,14 @@ def build_update_a2ui_components_tool() -> Any:
             "version": A2UI_V091_WIRE,
             "updateComponents": {"surfaceId": surface_id, "components": components},
         }
-        outcome = _common.apply_messages(
+        outcome = view.apply_edit_messages(
             app,
             session_id,
+            surface_id,
             [message],
-            catalog_id=existing.catalog_id,
-            expected_revisions=_common.resolve_expected_revisions(
-                app, session_id, surface_id, expected_revision
-            ),
+            existing=existing,
+            expected_revision=expected_revision,
+            new_components=components,
         )
         if isinstance(outcome, dict):
             # A refused batch is never minted/overwritten (#1533 adversarial
@@ -144,7 +150,7 @@ def build_update_a2ui_components_tool() -> Any:
         if data_bindings:
             # Which views follow their source (live) and which show one version (pinned).
             result["data_bindings"] = data_bindings
-        result.update(_common.surface_registry_fields(outcome, app=app, session_id=session_id))
+        result.update(view.registry_fields(outcome))
         result.update(definition)
         return result
 

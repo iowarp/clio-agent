@@ -80,8 +80,11 @@ def build_inspect_a2ui_surface_tool() -> Any:
             except ValueError as exc:
                 return refusal("a2ui_capture_artifact_unavailable", detail=str(exc))
         if requested_id:
+            diverged = False
             if not artifact_id:
-                surface = _common.existing_surface(app, session_id, requested_id)
+                view = _common.active_surface_view(app, session_id)
+                surface = view.existing(app, session_id, requested_id)
+                diverged = view.is_diverged(app, session_id, requested_id)
             if surface is None or surface.state == "deleted":
                 return refusal(
                     "a2ui_surface_not_found", detail=f"A2UI surface not found: {requested_id}"
@@ -131,14 +134,14 @@ def build_inspect_a2ui_surface_tool() -> Any:
                         ),
                     }
                     for row in viewers
-                    if row["visible"] and row["revision"] == surface.revision
+                    if row["visible"] and row["revision"] == surface.revision and not diverged
                 ],
                 "viewers_omitted": len(available_viewers) - len(viewers),
                 "controls": declared_controls(app, surface.catalog_id, components),
                 **definition,
             }
 
-        surfaces = _common.list_active_surfaces(app, session_id)
+        surfaces = _common.active_surface_view(app, session_id).list_live(app, session_id)
         summaries: list[dict[str, Any]] = []
         for surface in surfaces[-32:]:
             components = _common.current_surface_components(surface)

@@ -378,6 +378,48 @@ class TurnTranscript:
             )
             return part
 
+    def append_parts(
+        self, parts: list[Part], *, stream_source: str = "live"
+    ) -> Optional[list[Part]]:
+        """Append an ordered sequence of atomic non-text parts all-or-nothing.
+
+        Checks the frozen flag once under ``self._lock`` so either every part
+        in ``parts`` lands in order or none does (returning ``None`` when the
+        ledger is already frozen).
+        """
+
+        if not parts:
+            return []
+        with self._lock:
+            if self._frozen:
+                first = parts[0]
+                self._audit_late_op("append_parts", part_id=first.id, part_type=first.type)
+                return None
+            self._close_open_text_locked()
+            self._reasoning_clock.mark()
+            self._current_stream_part_id = None
+            msg_id = self.ensure_message()
+            appended: list[Part] = []
+            for part in parts:
+                if not part.id:
+                    part.id = _new_part_id()
+                self._parts.append(part)
+                if part.type == "tool_result" and part.call_id:
+                    for call_part in self._call_index.parts(self._parts, part.call_id):
+                        self._seal_locked(call_part, "live")
+                effective_source = str(part.metadata.get("stream_source") or stream_source)
+                self._publisher.publish(
+                    "message.part.added",
+                    {
+                        "turn_id": self.turn_id,
+                        "message_id": msg_id,
+                        "stream_source": effective_source,
+                        "part": part.to_wire(),
+                    },
+                )
+                appended.append(part)
+            return appended
+
     def upsert_delegation_part(self, part: Part, *, stream_source: str = "live") -> Optional[Part]:
         """Upsert one lifecycle phase without erasing another phase.
 

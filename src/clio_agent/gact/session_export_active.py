@@ -1027,6 +1027,165 @@ def _cleared_artifacts(
     return calls, frozenset(versions)
 
 
+def _visual_part_owners(part: Any) -> tuple[Mapping[str, Any], Mapping[str, Any] | None]:
+    meta = _msg_field(part, "metadata")
+    meta_map: Mapping[str, Any] = meta if isinstance(meta, Mapping) else {}
+    corr_map: Mapping[str, Any] | None = None
+    if str(_msg_field(part, "type") or "") == "a2ui_action":
+        rec = _msg_field(part, "a2ui_action_record")
+        if isinstance(rec, Mapping):
+            corr = rec.get("correlation")
+            if isinstance(corr, Mapping):
+                corr_map = corr
+    return meta_map, corr_map
+
+
+def visual_rollback_scope_from_metadata(
+    sid: str,
+    session: Any,
+    messages: Sequence[Any],
+    *,
+    live_parts: Sequence[Any] = (),
+) -> tuple[ActiveBranchScope | None, bool]:
+    """Resolve visual rollback scope from durable in-memory metadata without reading traces.
+
+    Returns ``(scope, needs_event_trace)``:
+    - ``(None, False)``: no visual parts are discarded on this session (untouched
+      session, or a rewound session whose discarded turns carried no visual parts).
+    - ``(scope, False)``: durable ``rollback_history`` / ``last_rollback`` metadata
+      completely identifies every discarded visual part; no trace flush or JSONL
+      read is required.
+    - ``(None, True)``: legacy rewind, cleared session, orphaned visual correlation,
+      or capped rollback history — caller must fall back to ``resolve_active_branch``
+      with the session's semantic event trace.
+    """
+    from clio_agent.gact.routes.session_a2ui_preservation import PRESERVATION_MARKER
+
+    meta = _msg_field(session, "metadata")
+    meta = meta if isinstance(meta, Mapping) else {}
+    if meta.get("transcript_cleared_at"):
+        return None, True
+
+    rollback_history = meta.get("rollback_history")
+    last_rollback = meta.get("last_rollback")
+    has_rollback_meta = bool(last_rollback or rollback_history)
+
+    retained_mids: set[str] = set()
+    retained_tids: set[str] = set()
+    carried_parts: list[tuple[str, Mapping[str, Any], Mapping[str, Any] | None]] = []
+    non_carried_visuals: list[tuple[str, Mapping[str, Any], Mapping[str, Any] | None]] = []
+    for msg in messages:
+        msg_meta = _msg_field(msg, "metadata")
+        is_carried = (
+            isinstance(msg_meta, Mapping) and msg_meta.get("synthetic") == PRESERVATION_MARKER
+        )
+        mid = str(_msg_field(msg, "id") or "")
+        tid = str(_msg_field(msg, "turn_id") or "")
+        if not is_carried:
+            if mid:
+                retained_mids.add(mid)
+                retained_tids.add(mid)
+            if tid:
+                retained_tids.add(tid)
+        for part in _msg_field(msg, "parts") or ():
+            ptype = str(_msg_field(part, "type") or "")
+            if ptype not in {"a2ui", "a2ui_action"}:
+                continue
+            pid = str(_msg_field(part, "id") or "")
+            owner_meta, corr_meta = _visual_part_owners(part)
+            target = carried_parts if is_carried else non_carried_visuals
+            target.append((pid, owner_meta, corr_meta))
+
+    for part in live_parts:
+        ptype = str(_msg_field(part, "type") or "")
+        if ptype not in {"a2ui", "a2ui_action"}:
+            continue
+        pid = str(_msg_field(part, "id") or "")
+        owner_meta, corr_meta = _visual_part_owners(part)
+        non_carried_visuals.append((pid, owner_meta, corr_meta))
+
+    def _orphaned_message_id(
+        owner_meta: Mapping[str, Any], corr_meta: Mapping[str, Any] | None
+    ) -> str:
+        for candidate in (owner_meta, corr_meta):
+            if not isinstance(candidate, Mapping):
+                continue
+            ref_mid = str(candidate.get("message_id") or "")
+            if ref_mid and ref_mid not in retained_mids:
+                return ref_mid
+        return ""
+
+    has_orphaned_owner = any(
+        bool(_orphaned_message_id(owner_meta, corr_meta))
+        for _, owner_meta, corr_meta in non_carried_visuals
+    )
+
+    if not has_rollback_meta:
+        if carried_parts or has_orphaned_owner:
+            return None, True
+        return None, False
+
+    if isinstance(rollback_history, list) and len(rollback_history) >= _MAX_ROLLBACK_HISTORY:
+        return None, True
+
+    _, deleted_mids, deleted_tids, deleted_asst_tids, deleted_cids, deleted_visual_parts = (
+        _collect_rollback_records(session, (), retained_mids=retained_mids)
+    )
+    discarded_mids = frozenset(deleted_mids - retained_mids)
+    discarded_tids = frozenset((deleted_tids | deleted_asst_tids) - retained_tids)
+    scope = ActiveBranchScope(
+        session_id=sid,
+        has_discarded_history=True,
+        retained_message_ids=frozenset(retained_mids),
+        retained_turn_ids=frozenset(retained_tids),
+        retained_call_ids=frozenset(),
+        discarded_message_ids=discarded_mids,
+        discarded_turn_ids=discarded_tids,
+        discarded_call_ids=frozenset(deleted_cids),
+        active_permission_ids=frozenset(),
+        discarded_permission_ids=frozenset(),
+        active_call_signatures=frozenset(),
+        discarded_call_signatures=frozenset(),
+        active_turn_windows=(),
+        discarded_turn_windows=(),
+        active_events=(),
+        discarded_events=(),
+        ambiguous_issues=(),
+        discarded_visual_parts=frozenset(deleted_visual_parts),
+    )
+
+    def _owner_discarded(
+        owner_meta: Mapping[str, Any], corr_meta: Mapping[str, Any] | None
+    ) -> bool:
+        if scope.discarded_visual_owner(owner_meta):
+            return True
+        if corr_meta is not None:
+            if scope.discarded_visual_owner(corr_meta):
+                return True
+            if str(corr_meta.get("part_id") or "") in scope.discarded_visual_parts:
+                return True
+        return False
+
+    # Any carried preservation part not covered by durable rollback metadata
+    # signals an older legacy rewind that requires semantic event inspection.
+    for pid, owner_meta, corr_meta in carried_parts:
+        if pid not in scope.discarded_visual_parts and not _owner_discarded(owner_meta, corr_meta):
+            return None, True
+
+    has_discarded_non_carried = False
+    for _, owner_meta, corr_meta in non_carried_visuals:
+        if _owner_discarded(owner_meta, corr_meta):
+            has_discarded_non_carried = True
+            continue
+        ref_mid = _orphaned_message_id(owner_meta, corr_meta)
+        if ref_mid and ref_mid not in discarded_mids:
+            return None, True
+
+    if not carried_parts and not has_discarded_non_carried:
+        return None, False
+    return scope, False
+
+
 def resolve_active_branch(
     app: Any,
     sid: str,

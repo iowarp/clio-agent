@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import uuid
 from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
 
@@ -81,81 +82,293 @@ def last_connected_ago_probe(app: Any, sid: str) -> Any:
     return lambda: disconnected_ago(sid)
 
 
-def active_surfaces(app: Any, session_id: str) -> "dict[str, Any] | None":
-    """Return active-branch surface records when ``session_id`` has discarded history.
+@dataclass(frozen=True)
+class ActiveSurfaceView:
+    """Single-resolution active-branch visual surface view for one tool call.
 
-    Returns ``None`` when the session has no discarded history so callers can
-    read ``app.state.a2ui_store`` directly with zero extra projection work.
+    ``records`` is ``None`` when no visual parts are discarded on this session
+    so callers read ``app.state.a2ui_store`` directly with zero trace flush,
+    zero JSONL read, and zero extra projection.
     """
+
+    records: dict[str, Any] | None
+
+    def existing(self, app: Any, session_id: str, surface_id: str) -> Any:
+        """Return the active-branch surface record for ``surface_id``, or ``None``."""
+        if self.records is not None:
+            return self.records.get(surface_id)
+        return app.state.a2ui_store.get(session_id, surface_id)
+
+    def list_live(self, app: Any, session_id: str) -> "list[Any]":
+        """Return non-deleted live surfaces visible on the session's active branch."""
+        if self.records is not None:
+            return [surface for surface in self.records.values() if surface.state != "deleted"]
+        surfaces: list[Any] = []
+        for row in app.state.a2ui_store.list_wire(session_id):
+            if row.get("state") == "deleted":
+                continue
+            surface = app.state.a2ui_store.get(session_id, str(row["id"]))
+            if surface is not None:
+                surfaces.append(surface)
+        return surfaces
+
+    def is_diverged(self, app: Any, session_id: str, surface_id: str) -> bool:
+        """True when a retained surface also carries rolled-back edits in ``a2ui_store``."""
+        if self.records is None:
+            return False
+        active = self.records.get(surface_id)
+        if active is None:
+            return False
+        store = app.state.a2ui_store.get(session_id, surface_id)
+        return (
+            store is None
+            or store.state != active.state
+            or store.revision != active.revision
+            or store.part_id != active.part_id
+        )
+
+    def check_expected_revision(
+        self,
+        surface_id: str,
+        *,
+        existing: Any,
+        expected_revision: int | None = None,
+    ) -> "dict[str, Any] | None":
+        """Enforce ``expected_revision`` strictly against the active-branch record."""
+        if expected_revision is not None and existing.revision != expected_revision:
+            return refusal(
+                "a2ui_view_stale",
+                detail=(
+                    f"Surface {surface_id} changed since revision {expected_revision}; "
+                    "inspect before updating."
+                ),
+            )
+        return None
+
+    def check_mutation_target(
+        self,
+        app: Any,
+        session_id: str,
+        surface_id: str,
+        *,
+        existing: Any,
+        expected_revision: int | None = None,
+    ) -> "dict[str, Any] | None":
+        """Enforce active-branch revision and reject targets diverged in live viewer state."""
+        stale = self.check_expected_revision(
+            surface_id, existing=existing, expected_revision=expected_revision
+        )
+        if stale is not None:
+            return stale
+        if self.is_diverged(app, session_id, surface_id):
+            return refusal(
+                "a2ui_surface_rewound_diverged",
+                detail=(
+                    f"Surface {surface_id!r} was modified in rolled-back history while its "
+                    "durable viewer retains that state; update it on the active branch or "
+                    "inspect again after reconverging."
+                ),
+            )
+        return None
+
+    def rebase_messages_for_edit(
+        self,
+        existing: Any,
+        *,
+        surface_id: str,
+        new_components: "list[dict[str, Any]] | None" = None,
+        new_data_model_message: "dict[str, Any] | None" = None,
+        replace_data_model: "Mapping[str, Any] | None" = None,
+    ) -> "list[dict[str, Any]] | None":
+        """Build a clean active-baseline + edit batch that drops rolled-back store state."""
+        from clio_agent.gact.a2ui import A2UI_V091_WIRE  # noqa: PLC0415
+
+        existing_messages = getattr(existing, "messages", None) or []
+        create_msg = next(
+            (
+                dict(msg)
+                for msg in existing_messages
+                if isinstance(msg, Mapping) and isinstance(msg.get("createSurface"), Mapping)
+            ),
+            None,
+        )
+        if create_msg is None:
+            return None
+
+        rebased: list[dict[str, Any]] = [create_msg]
+        components = (
+            merged_surface_components(existing, new_components)
+            if new_components is not None
+            else current_surface_components(existing)
+        )
+        if components:
+            rebased.append(
+                {
+                    "version": A2UI_V091_WIRE,
+                    "updateComponents": {"surfaceId": surface_id, "components": components},
+                }
+            )
+        if replace_data_model is not None:
+            rebased.append(
+                {
+                    "version": A2UI_V091_WIRE,
+                    "updateDataModel": {
+                        "surfaceId": surface_id,
+                        "path": "/",
+                        "value": dict(replace_data_model),
+                    },
+                }
+            )
+        else:
+            for msg in existing_messages:
+                if isinstance(msg, Mapping) and isinstance(msg.get("updateDataModel"), Mapping):
+                    rebased.append(dict(msg))
+            if new_data_model_message is not None:
+                rebased.append(dict(new_data_model_message))
+        return rebased
+
+    def apply_edit_messages(
+        self,
+        app: Any,
+        session_id: str,
+        surface_id: str,
+        messages: list[dict[str, Any]],
+        *,
+        existing: Any,
+        expected_revision: int | None = None,
+        new_components: "list[dict[str, Any]] | None" = None,
+        new_data_model_message: "dict[str, Any] | None" = None,
+        replace_data_model: "Mapping[str, Any] | None" = None,
+    ) -> "A2UIBatchOutcome | dict[str, Any]":
+        """Apply an edit in place, atomically rebasing if a later edit was rewound.
+
+        Stale ``expected_revision`` values always fail against ``existing.revision``
+        first (including a revision that only existed in rolled-back store state).
+        When the retained surface was modified in a discarded turn, delegating to
+        :meth:`A2UIStore.rebase_surface_outcome` acquires the store's session lock
+        once, validates BOTH the delete and active-baseline recreate batches
+        against the session's real producible catalogs and owner rules, and
+        persists both protocol parts all-or-nothing so a competing update, policy
+        failure, or frozen transcript always leaves the prior surface intact.
+        """
+        stale = self.check_expected_revision(
+            surface_id, existing=existing, expected_revision=expected_revision
+        )
+        if stale is not None:
+            return stale
+        if not self.is_diverged(app, session_id, surface_id):
+            return apply_messages(
+                app,
+                session_id,
+                messages,
+                catalog_id=existing.catalog_id,
+                expected_revisions={surface_id: expected_revision}
+                if expected_revision is not None
+                else None,
+            )
+
+        store = app.state.a2ui_store.get(session_id, surface_id)
+        if store is None or store.state == "deleted":
+            return refusal(
+                "a2ui_surface_rewound_diverged",
+                detail=(
+                    f"Surface {surface_id!r} was deleted in rolled-back durable viewer history "
+                    "and cannot be edited in place; create a new surface_id instead."
+                ),
+            )
+        rebased = self.rebase_messages_for_edit(
+            existing,
+            surface_id=surface_id,
+            new_components=new_components,
+            new_data_model_message=new_data_model_message,
+            replace_data_model=replace_data_model,
+        )
+        if rebased is None:
+            return refusal(
+                "a2ui_surface_rewound_diverged",
+                detail=f"Surface {surface_id!r} lacks a createSurface baseline for active rebase.",
+            )
+        return _translate_apply_errors(
+            app,
+            session_id,
+            existing.catalog_id,
+            lambda: app.state.a2ui_store.rebase_surface_outcome(
+                session_id,
+                surface_id=surface_id,
+                messages=rebased,
+                expected_store_revision=store.revision,
+                delete_part_id=f"live_a2ui_{uuid.uuid4().hex[:12]}",
+                recreate_part_id=f"live_a2ui_{uuid.uuid4().hex[:12]}",
+                persist_parts=lambda parts: _emit.emit_surface_parts(app, session_id, parts),
+            ),
+        )
+
+    def registry_fields(self, outcome: "A2UIBatchOutcome") -> dict[str, Any]:
+        """Return bounded ``session_surface_ids`` filtered to active surfaces without refolding."""
+        registry = outcome.session_surface_ids
+        if self.records is not None:
+            visible = {
+                surface_id
+                for surface_id, record in self.records.items()
+                if record.state != "deleted"
+            }
+            for record in outcome.surfaces:
+                if record.state == "deleted":
+                    visible.discard(record.id)
+                else:
+                    visible.add(record.id)
+            registry = tuple(surface_id for surface_id in registry if surface_id in visible)
+        truncated = len(registry) > MAX_REPORTED_SURFACE_IDS
+        fields: dict[str, Any] = {"session_surface_ids": list(registry[-MAX_REPORTED_SURFACE_IDS:])}
+        if truncated:
+            fields["session_surface_ids_truncated"] = True
+        return fields
+
+
+def active_surface_view(app: Any, session_id: str) -> ActiveSurfaceView:
+    """Resolve an active-branch visual surface view once for the current tool call."""
     state = getattr(app, "state", None)
     sessions = getattr(state, "sessions", None)
     messages_map = getattr(state, "messages", None)
     if sessions is None or messages_map is None:
-        return None
+        return ActiveSurfaceView(None)
     sess = sessions.get(session_id)
     if sess is None:
-        return None
+        return ActiveSurfaceView(None)
     messages = list(messages_map.get(session_id, ()))
-    from clio_agent.gact.session_export import _events  # noqa: PLC0415
-    from clio_agent.gact.session_export_active import resolve_active_branch  # noqa: PLC0415
+    live_parts = list((getattr(state, "live_assistant_parts", None) or {}).get(session_id, ()))
+
+    from clio_agent.gact.session_export_active import (  # noqa: PLC0415
+        resolve_active_branch,
+        visual_rollback_scope_from_metadata,
+    )
     from clio_agent.gact.session_export_review import active_surface_records  # noqa: PLC0415
 
-    raw_events, _ = _events(app, session_id)
-    scope = resolve_active_branch(
-        app,
-        session_id,
-        session=sess,
-        messages=messages,
-        raw_events=raw_events,
+    scope, needs_event_trace = visual_rollback_scope_from_metadata(
+        session_id, sess, messages, live_parts=live_parts
     )
-    if not scope.has_discarded_history:
-        return None
-    return active_surface_records(app, scope, messages)
+    if needs_event_trace:
+        from clio_agent.gact.session_export import _events  # noqa: PLC0415
+
+        raw_events, _ = _events(app, session_id)
+        scope = resolve_active_branch(
+            app,
+            session_id,
+            session=sess,
+            messages=messages,
+            raw_events=raw_events,
+        )
+        if not scope.has_discarded_history:
+            return ActiveSurfaceView(None)
+    elif scope is None:
+        return ActiveSurfaceView(None)
+
+    return ActiveSurfaceView(active_surface_records(app, scope, messages))
 
 
 def existing_surface(app: Any, session_id: str, surface_id: str) -> Any:
     """Return the active-branch surface record for ``surface_id``, or ``None``."""
-    active = active_surfaces(app, session_id)
-    if active is not None:
-        return active.get(surface_id)
-    return app.state.a2ui_store.get(session_id, surface_id)
-
-
-def list_active_surfaces(app: Any, session_id: str) -> "list[Any]":
-    """Return non-deleted live surfaces visible on the session's active branch."""
-    active = active_surfaces(app, session_id)
-    if active is not None:
-        return [surface for surface in active.values() if surface.state != "deleted"]
-    surfaces: list[Any] = []
-    for row in app.state.a2ui_store.list_wire(session_id):
-        if row.get("state") == "deleted":
-            continue
-        surface = app.state.a2ui_store.get(session_id, str(row["id"]))
-        if surface is not None:
-            surfaces.append(surface)
-    return surfaces
-
-
-def resolve_expected_revisions(
-    app: Any,
-    session_id: str,
-    surface_id: str,
-    expected_revision: int | None,
-) -> "dict[str, int] | None":
-    """Map an inspected active-branch revision onto the durable store's revision."""
-    if expected_revision is None:
-        return None
-    active = active_surfaces(app, session_id)
-    if active is not None:
-        active_surface = active.get(surface_id)
-        store_surface = app.state.a2ui_store.get(session_id, surface_id)
-        if (
-            active_surface is not None
-            and store_surface is not None
-            and active_surface.revision == expected_revision
-        ):
-            return {surface_id: store_surface.revision}
-    return {surface_id: expected_revision}
+    return active_surface_view(app, session_id).existing(app, session_id, surface_id)
 
 
 def current_surface_components(existing: Any) -> "list[dict[str, Any]]":
@@ -264,65 +477,28 @@ def surface_registry_fields(
 ) -> dict[str, Any]:
     """Return the bounded ``session_surface_ids`` result fields for one outcome."""
 
-    registry = outcome.session_surface_ids
     if app is not None and session_id:
-        active = active_surfaces(app, session_id)
-        if active is not None:
-            visible = {
-                surface_id for surface_id, record in active.items() if record.state != "deleted"
-            }
-            registry = tuple(surface_id for surface_id in registry if surface_id in visible)
-    truncated = len(registry) > MAX_REPORTED_SURFACE_IDS
-    fields: dict[str, Any] = {"session_surface_ids": list(registry[-MAX_REPORTED_SURFACE_IDS:])}
-    if truncated:
-        fields["session_surface_ids_truncated"] = True
-    return fields
+        return active_surface_view(app, session_id).registry_fields(outcome)
+    return ActiveSurfaceView(None).registry_fields(outcome)
 
 
-def apply_messages(
+def _translate_apply_errors(
     app: Any,
     session_id: str,
-    messages: list[dict[str, Any]],
-    *,
     catalog_id: str,
-    part_id: str = "",
-    expected_revisions: Mapping[str, int] | None = None,
-) -> "A2UIBatchOutcome | dict[str, Any]":
-    """Apply one ordered batch, translating every typed A2UI error into a refusal.
-
-    Returns the store's :class:`~clio_agent.gact.a2ui_store.A2UIBatchOutcome`
-    on success, or a typed refusal dict (see ``_refusal.refusal``) on any
-    catalog/validation/transcript failure — a caller checks
-    ``isinstance(result, dict)`` to tell the two apart.
-    """
-
-    minted_part_id = part_id or f"live_a2ui_{uuid.uuid4().hex[:12]}"
-
-    def persist_part(candidate: Any) -> bool:
-        return _emit.emit_surface_part(app, session_id, candidate)
-
+    fn: Any,
+) -> Any:
+    """Execute ``fn()`` and translate typed A2UI errors into tool refusal dicts."""
     try:
-        return app.state.a2ui_store.apply_batch_outcome(
-            session_id,
-            messages,
-            part_id=minted_part_id,
-            persist_part=persist_part,
-            expected_revisions=expected_revisions,
-        )
+        return fn()
     except A2UIRevisionConflictError as exc:
         return refusal("a2ui_view_stale", detail=str(exc))
     except A2UITranscriptFrozenError:
-        # The batch was valid but the turn's ledger is already settled, so
-        # nothing was persisted or published: report the typed reason rather
-        # than a validation message the model cannot act on.
         return refusal(
             "a2ui_transcript_frozen",
             detail="the turn's ledger is already settled; nothing was persisted",
         )
     except A2UICatalogUnknownError as exc:
-        # Routes through the SAME per-session recorder the HTTP production
-        # door uses (adversarial S2 review) -- a session's catalog-boundary
-        # history is retrievable regardless of which door produced it.
         app.state.a2ui_catalogs.record_session_reason(
             session_id, "a2ui_catalog_unknown", catalog_id=exc.catalog_id
         )
@@ -354,6 +530,42 @@ def apply_messages(
             detail=str(exc),
             hint=component_hint(app, catalog_id, str(exc)),
         )
+
+
+def apply_messages(
+    app: Any,
+    session_id: str,
+    messages: list[dict[str, Any]],
+    *,
+    catalog_id: str,
+    part_id: str = "",
+    expected_revisions: Mapping[str, int] | None = None,
+) -> "A2UIBatchOutcome | dict[str, Any]":
+    """Apply one ordered batch, translating every typed A2UI error into a refusal.
+
+    Returns the store's :class:`~clio_agent.gact.a2ui_store.A2UIBatchOutcome`
+    on success, or a typed refusal dict (see ``_refusal.refusal``) on any
+    catalog/validation/transcript failure — a caller checks
+    ``isinstance(result, dict)`` to tell the two apart.
+    """
+
+    minted_part_id = part_id or f"live_a2ui_{uuid.uuid4().hex[:12]}"
+
+    def persist_part(candidate: Any) -> bool:
+        return _emit.emit_surface_part(app, session_id, candidate)
+
+    return _translate_apply_errors(
+        app,
+        session_id,
+        catalog_id,
+        lambda: app.state.a2ui_store.apply_batch_outcome(
+            session_id,
+            messages,
+            part_id=minted_part_id,
+            persist_part=persist_part,
+            expected_revisions=expected_revisions,
+        ),
+    )
 
 
 def resolve_components(

@@ -26,9 +26,20 @@ def build_delete_a2ui_surface_tool() -> Any:
             return resolved
         app, session_id = resolved
         surface_id = surface_id.strip()
-        existing = _common.existing_surface(app, session_id, surface_id)
+        view = _common.active_surface_view(app, session_id)
+        existing = view.existing(app, session_id, surface_id)
         if existing is None or existing.state == "deleted":
             return refusal("a2ui_surface_not_found", detail=f"A2UI surface not found: {surface_id}")
+        if view.records is not None:
+            store_existing = app.state.a2ui_store.get(session_id, surface_id)
+            if store_existing is None or store_existing.state == "deleted":
+                return refusal(
+                    "a2ui_surface_rewound_diverged",
+                    detail=(
+                        f"Surface {surface_id!r} was already deleted in rolled-back durable "
+                        "viewer history and cannot be deleted again in place."
+                    ),
+                )
 
         message = {"version": A2UI_V091_WIRE, "deleteSurface": {"surfaceId": surface_id}}
         outcome = _common.apply_messages(app, session_id, [message], catalog_id=existing.catalog_id)
@@ -44,7 +55,7 @@ def build_delete_a2ui_surface_tool() -> Any:
             "revision": surface.revision,
             "state": surface.state,
         }
-        result.update(_common.surface_registry_fields(outcome, app=app, session_id=session_id))
+        result.update(view.registry_fields(outcome))
         return result
 
     return native_tool(

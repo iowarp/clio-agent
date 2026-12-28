@@ -190,28 +190,25 @@ def parse_client_data_model(
         ) from exc
 
 
-def session_requested_send_data_model(app: "FastAPI", session_id: str) -> bool:
-    """Return whether any LIVE surface in this session was created with ``sendDataModel``.
+def session_requested_send_data_model(app: "FastAPI", session_id: str, *, view: Any = None) -> bool:
+    """Return whether any active LIVE surface in this session requested ``sendDataModel``.
 
-    Reads the existing transcript-projected surfaces
-    (``app.state.a2ui_store.list_wire``) rather than adding a field to
-    ``A2UISurfaceRecord`` — ``sendDataModel`` already rides verbatim on the
-    stored ``createSurface`` message (``gact/a2ui.py``'s
-    ``allowed_payload_keys``), this only reads it back (no accretion onto the
-    S2 owner module). "LIVE" mirrors ``routes/a2ui.py``'s action door: a
-    ``deleted`` surface no longer counts, even though its ``createSurface``
-    message (and its ``sendDataModel`` flag) is still present in the
-    transcript -- a client cannot keep sending updates for a surface it
-    already deleted.
+    Reads the shared active-branch visual projection
+    (:func:`clio_agent.gact.a2ui_producer._common.active_surface_view`) rather
+    than raw ``a2ui_store.list_wire`` so a surface from rolled-back history
+    (retained only on a preservation carrier for durable viewer/audit history)
+    never authorizes ``a2uiClientDataModel`` on the active branch.
     """
 
     store = getattr(app.state, "a2ui_store", None)
     if store is None:
         return False
-    for row in store.list_wire(session_id):
-        if row.get("state") == "deleted":
-            continue
-        for message in row.get("messages", []) or []:
+    if view is None:
+        from clio_agent.gact.a2ui_producer._common import active_surface_view  # noqa: PLC0415
+
+        view = active_surface_view(app, session_id)
+    for surface in view.list_live(app, session_id):
+        for message in getattr(surface, "messages", None) or []:
             if not isinstance(message, Mapping):
                 continue
             create = message.get("createSurface")
@@ -245,7 +242,11 @@ def remember_client_capabilities(
 
 
 def apply_client_metadata_guards(
-    app: "FastAPI", session_id: str, metadata: Mapping[str, Any] | None
+    app: "FastAPI",
+    session_id: str,
+    metadata: Mapping[str, Any] | None,
+    *,
+    view: Any = None,
 ) -> A2UIClientDataModel | None:
     """Validate, remember, and typed-record A2UI renderer transport metadata.
 
@@ -277,7 +278,9 @@ def apply_client_metadata_guards(
     try:
         caps = parse_client_capabilities(metadata)
         data_model = parse_client_data_model(metadata)
-        if data_model is not None and not session_requested_send_data_model(app, session_id):
+        if data_model is not None and not session_requested_send_data_model(
+            app, session_id, view=view
+        ):
             raise A2UICapabilitiesError(
                 "a2uiClientDataModel was sent but no live surface in this session "
                 "requested sendDataModel",

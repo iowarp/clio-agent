@@ -63,38 +63,59 @@ def _error(status: int, code: str, message: str, *, recoverable: bool = False) -
 
 
 def filter_owned_data_model(
-    app: "FastAPI", session_id: str, data_model: A2UIClientDataModel
+    app: "FastAPI",
+    session_id: str,
+    data_model: A2UIClientDataModel,
+    *,
+    view: Any = None,
 ) -> A2UIClientDataModel:
-    """Keep only surfaces this session owns, is live, and requested ``sendDataModel``.
+    """Keep only active-branch live surfaces this session owns that requested ``sendDataModel``.
+
+    Uses the shared :func:`clio_agent.gact.a2ui_producer._common.active_surface_view`
+    projection so a surface from rolled-back history (carried on a preservation
+    message for durable viewer/audit history) cannot reintroduce discarded
+    ``sendDataModel`` rows when the renderer aggregates across surfaces.
 
     Every dropped entry is recorded through the S2 per-session ledger (never
-    silently dropped) with one of two typed reasons: ``a2ui_data_model_
-    foreign_surface`` (no such LIVE surface in this session at all) or
-    ``a2ui_data_model_not_requested`` (the surface exists but was not created
-    with ``sendDataModel: true``, or has since been deleted). The rest of the
-    request still proceeds — S3's session-level gate already proved at least
-    one surface in this data model qualifies.
+    silently dropped) with one of three typed reasons: ``a2ui_data_model_
+    foreign_surface`` (no such active surface in this session at all),
+    ``a2ui_data_model_surface_diverged`` (the surface survived rewind on the
+    active branch, but rolled-back post-rewind edits still exist in the durable
+    store so the renderer's cached data model may carry discarded values), or
+    ``a2ui_data_model_not_requested`` (the active surface exists but was not
+    created with ``sendDataModel: true``, or has since been deleted). The rest
+    of the request still proceeds — S3's session-level gate already proved at
+    least one active surface in this data model qualifies.
     """
 
     store = getattr(app.state, "a2ui_store", None)
     registry = getattr(app.state, "a2ui_catalogs", None)
     if store is None:
         return data_model
-    live = {str(row.get("id") or ""): row for row in store.list_wire(session_id)}
+    if view is None:
+        from clio_agent.gact.a2ui_producer._common import active_surface_view  # noqa: PLC0415
+
+        view = active_surface_view(app, session_id)
     kept: dict[str, Any] = {}
     for surface_id, value in data_model.surfaces.items():
-        row = live.get(surface_id)
-        if row is None:
+        surface = view.existing(app, session_id, surface_id)
+        if surface is None:
             if registry is not None:
                 registry.record_session_reason(
                     session_id, "a2ui_data_model_foreign_surface", surface_id=surface_id
                 )
             continue
-        sends_data_model = row.get("state") != "deleted" and any(
+        if view.is_diverged(app, session_id, surface_id):
+            if registry is not None:
+                registry.record_session_reason(
+                    session_id, "a2ui_data_model_surface_diverged", surface_id=surface_id
+                )
+            continue
+        sends_data_model = getattr(surface, "state", "") != "deleted" and any(
             isinstance(message, Mapping)
             and isinstance(message.get("createSurface"), Mapping)
             and bool(message["createSurface"].get("sendDataModel"))
-            for message in row.get("messages") or []
+            for message in getattr(surface, "messages", None) or []
         )
         if not sends_data_model:
             if registry is not None:
