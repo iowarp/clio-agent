@@ -155,6 +155,8 @@ def test_partial_delete_reports_progress_and_reopens_only_survivors(
     app.state.task_history = Mock(tree_handles=Mock(return_value=[]))
     app.state.a2ui_catalogs = app.state.a2ui_store = Mock()
     runner = install_turn_runner(app)
+    reopen = Mock(wraps=runner.reopen_admission)
+    monkeypatch.setattr(runner, "reopen_admission", reopen)
     parent = sessions.create(workspace_id="w")
     child = sessions.create(
         workspace_id="w", parent_session_id=parent.id, metadata={"session_type": "agent_task"}
@@ -190,8 +192,11 @@ def test_partial_delete_reports_progress_and_reopens_only_survivors(
         assert error["details"]["session_id"] == parent.id
         assert error["details"]["cause"] == "OSError"
         assert error["details"]["deleted_session_ids"] == [child.id]
-        assert sessions.get(child.id) is None and runner.retired(child.id)
-        assert sessions.get(parent.id) and not runner.retired(parent.id)
+        assert sessions.get(child.id) is None and sessions.get(parent.id)
+        # Reopening signals pending work, so only the survivor is reopened. The erased
+        # row's gate is dropped without a signal rather than kept for a missing session.
+        reopen.assert_called_once_with(parent.id)
+        assert not runner.retired(parent.id) and not runner.retired(child.id)
         app.state.workspaces.delete.assert_not_called()
         assert client.delete(url).status_code == 204
         assert sessions.get(parent.id) is None and sessions.get(branch.id)
