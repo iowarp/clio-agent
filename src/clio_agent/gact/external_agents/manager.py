@@ -46,6 +46,8 @@ from clio_agent.gact.external_agents.types import (
     ExternalAgentSettingsState,
     ExternalAgentTurnOutcome,
     as_mapping,
+    safe_diagnostic_identifier,
+    sanitize_error_diagnostics,
 )
 from clio_agent.gact.native_work import now
 from clio_agent.gact.off_loop import join_cleanup, join_off_loop, run_off_loop
@@ -81,6 +83,35 @@ def _check_pending_rewind(binding: Mapping[str, Any], recovery_id: str = "") -> 
     if recovery_id and not pending:
         raise ExternalAgentError("No interrupted rewind", reason="checkpoint_missing")
     return pending
+
+
+def _error_details(error: Mapping[str, Any]) -> dict[str, Any]:
+    """Extract only bounded typed diagnostic metadata for persisted message ``error_info``."""
+    return sanitize_error_diagnostics(error.get("details"))
+
+
+def _peer_error_summary(error: Mapping[str, Any] | None) -> str:
+    """Build a bounded diagnostic summary containing only typed metadata for host logs."""
+    if not error:
+        return ""
+    parts: list[str] = []
+    if reason := safe_diagnostic_identifier(error.get("error")):
+        parts.append(f"error={reason}")
+    details = sanitize_error_diagnostics(error.get("details"))
+    for key, label in (
+        ("method", "method"),
+        ("code", "code"),
+        ("cause_reason", "cause"),
+        ("returncode", "rc"),
+        ("data_reason", "data_reason"),
+        ("data_code", "data_code"),
+        ("data_type", "data_type"),
+        ("data_status", "data_status"),
+        ("data_error", "data_error"),
+    ):
+        if key in details:
+            parts.append(f"{label}={details[key]}")
+    return " ".join(parts)
 
 
 class ExternalAgentManager:
@@ -1191,6 +1222,14 @@ class ExternalAgentManager:
             agent = self.get_agent(agent_id)
             binding = self.session_binding(sid) or binding
         except ExternalAgentError as exc:
+            error_dict = exc.to_error_dict()
+            logger.warning(
+                "peer_error session=%s agent=%s turn=%s phase=setup %s",
+                sid,
+                agent_id,
+                turn_id,
+                _peer_error_summary(error_dict),
+            )
             if await run_off_loop(self._is_trigger_withdrawn, segment):
                 return await self._settle_uncommitted(
                     sid=sid, agent_id=agent_id, status="withdrawn"
@@ -1203,7 +1242,7 @@ class ExternalAgentManager:
                     segment=segment,
                     ledger=ledger,
                     outcome=ExternalAgentTurnOutcome(
-                        status="failed", stop_reason=exc.reason, error=exc.to_error_dict()
+                        status="failed", stop_reason=exc.reason, error=error_dict
                     ),
                     binding=binding,
                 )
@@ -1251,14 +1290,25 @@ class ExternalAgentManager:
                     ),
                 )
                 self._require_owner(agent)
-                logger.info(
-                    "peer_return session=%s agent=%s turn=%s status=%s stop=%s",
-                    sid,
-                    agent_id,
-                    turn_id,
-                    outcome.status,
-                    outcome.stop_reason,
-                )
+                if outcome.error:
+                    logger.warning(
+                        "peer_return session=%s agent=%s turn=%s status=%s stop=%s %s",
+                        sid,
+                        agent_id,
+                        turn_id,
+                        outcome.status,
+                        outcome.stop_reason,
+                        _peer_error_summary(outcome.error),
+                    )
+                else:
+                    logger.info(
+                        "peer_return session=%s agent=%s turn=%s status=%s stop=%s",
+                        sid,
+                        agent_id,
+                        turn_id,
+                        outcome.status,
+                        outcome.stop_reason,
+                    )
                 binding = dict(self.session_binding(sid) or binding)
                 merged = {**binding, **agent.session_metadata(sid)}
                 if seed and outcome.raw is not None:
@@ -1273,12 +1323,28 @@ class ExternalAgentManager:
 
                         outcome = await settle_command(agent, sid, user_message, outcome, ledger)
                 except ExternalAgentError as exc:
+                    error_dict = exc.to_error_dict()
+                    logger.warning(
+                        "peer_error session=%s agent=%s turn=%s phase=settle %s",
+                        sid,
+                        agent_id,
+                        turn_id,
+                        _peer_error_summary(error_dict),
+                    )
                     outcome = replace(
-                        outcome, status="failed", stop_reason=exc.reason, error=exc.to_error_dict()
+                        outcome, status="failed", stop_reason=exc.reason, error=error_dict
                     )
             except ExternalAgentError as exc:
+                error_dict = exc.to_error_dict()
+                logger.warning(
+                    "peer_error session=%s agent=%s turn=%s phase=turn %s",
+                    sid,
+                    agent_id,
+                    turn_id,
+                    _peer_error_summary(error_dict),
+                )
                 outcome = ExternalAgentTurnOutcome(
-                    status="failed", stop_reason=exc.reason, error=exc.to_error_dict()
+                    status="failed", stop_reason=exc.reason, error=error_dict
                 )
             finally:
                 self._active_segments.pop(sid, None)
@@ -1511,6 +1577,7 @@ class ExternalAgentManager:
             assistant_msg.error_info = ErrorInfo(
                 error=str(outcome.error.get("error") or "external_agent_error"),
                 message=str(outcome.error.get("message") or "External agent failed"),
+                details=_error_details(outcome.error),
                 recoverable=bool(outcome.error.get("recoverable", True)),
             )
         elif outcome.status == "cancelled":
@@ -1619,20 +1686,19 @@ class ExternalAgentManager:
                 status_after_recording="idle",
             )
         if outcome.status == "failed":
+            failed_error = (
+                {**outcome.error, "details": _error_details(outcome.error)}
+                if outcome.error
+                else {
+                    "error": "external_agent_failed",
+                    "message": "External agent turn failed",
+                }
+            )
             return ConversationOutcome(
                 outputs=outputs,
                 disposition="complete",
                 status_after_recording="error",
-                error={
-                    **outputs,
-                    **(
-                        outcome.error
-                        or {
-                            "error": "external_agent_failed",
-                            "message": "External agent turn failed",
-                        }
-                    ),
-                },
+                error={**outputs, **failed_error},
             )
         if outcome.status == "cancelled":
             return ConversationOutcome(

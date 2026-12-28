@@ -47,6 +47,7 @@ from clio_agent.gact.external_agents.types import (
     as_mapping,
     coerce_availability,
     coerce_launch_plan,
+    sanitize_error_diagnostics,
 )
 
 logger = logging.getLogger(__name__)
@@ -955,12 +956,15 @@ class AcpExternalAgent(ExternalAgent):
                         timeout=_SESSION_TIMEOUT_S,
                     )
                 except ExternalAgentError as exc:
+                    cause_extra = sanitize_error_diagnostics(exc.details)
+                    cause_extra.pop("cause_reason", None)
                     raise ExternalAgentError(
                         f"Failed to resume ACP session {resume_remote_id!r}: {exc}",
                         reason="acp_session_resume_failed",
                         agent_id=self.declaration.id,
                         remote_session_id=resume_remote_id,
                         cause_reason=exc.reason,
+                        **cause_extra,
                     ) from exc
                 session_res = _settings_result(load_result, nullable_options=True)
                 remote_id = str(session_res.get("sessionId") or resume_remote_id)

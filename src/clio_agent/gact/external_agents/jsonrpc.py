@@ -59,6 +59,7 @@ class JsonRpcClient:
         self.confinement_mechanism = confinement_mechanism
         self._next_id = 1
         self._pending: dict[int, asyncio.Future[Any]] = {}
+        self._pending_methods: dict[int, str] = {}
         self._write_lock = asyncio.Lock()
         self._stderr: deque[str] = deque(maxlen=_MAX_STDERR_LINES)
         self._closed = False
@@ -256,6 +257,7 @@ class JsonRpcClient:
         loop = asyncio.get_running_loop()
         fut: asyncio.Future[Any] = loop.create_future()
         self._pending[req_id] = fut
+        self._pending_methods[req_id] = method
         msg: dict[str, Any] = {"jsonrpc": "2.0", "id": req_id, "method": method}
         if params is not None:
             msg["params"] = params
@@ -266,6 +268,7 @@ class JsonRpcClient:
             return await asyncio.wait_for(fut, timeout=timeout)
         except asyncio.TimeoutError as exc:
             self._pending.pop(req_id, None)
+            self._pending_methods.pop(req_id, None)
             raise ExternalAgentError(
                 f"{self._label} timed out on {method} after {timeout}s",
                 reason="rpc_timeout",
@@ -274,9 +277,11 @@ class JsonRpcClient:
             ) from exc
         except asyncio.CancelledError:
             self._pending.pop(req_id, None)
+            self._pending_methods.pop(req_id, None)
             raise
         finally:
             self._pending.pop(req_id, None)
+            self._pending_methods.pop(req_id, None)
 
     async def notify(self, method: str, params: dict[str, Any] | None = None) -> None:
         msg: dict[str, Any] = {"jsonrpc": "2.0", "method": method}
@@ -289,6 +294,7 @@ class JsonRpcClient:
             if not fut.done():
                 fut.set_exception(exc)
         self._pending.clear()
+        self._pending_methods.clear()
 
     async def _read_stderr(self) -> None:
         stream = self.process.stderr
@@ -361,6 +367,7 @@ class JsonRpcClient:
         if not has_method and has_id:
             req_id = msg["id"]
             fut = self._pending.pop(req_id, None)
+            method = self._pending_methods.pop(req_id, "")
             if fut is None or fut.done():
                 return
             if "error" in msg and msg["error"] is not None:
@@ -369,12 +376,17 @@ class JsonRpcClient:
                     if isinstance(msg["error"], dict)
                     else {"message": str(msg["error"])}
                 )
+                err_details: dict[str, Any] = {
+                    "code": err.get("code"),
+                    "data": err.get("data"),
+                }
+                if method:
+                    err_details["method"] = method
                 fut.set_exception(
                     ExternalAgentError(
                         str(err.get("message") or "JSON-RPC error"),
                         reason="rpc_error",
-                        code=err.get("code"),
-                        data=err.get("data"),
+                        **err_details,
                     )
                 )
             else:

@@ -8,6 +8,7 @@ never imports a concrete agent package such as ``clio_coder``.
 
 from __future__ import annotations
 
+import re
 from abc import ABC, abstractmethod
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -19,6 +20,70 @@ ExternalAgentSettingType = Literal["select", "boolean"]
 
 #: A2A extension URI for agent-owned runtime settings.
 A2A_SETTINGS_EXTENSION_URI = "urn:iowarp:clio:agent-settings:v1"
+
+_SAFE_METHOD_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_./-]{0,63}$")
+_SAFE_IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_.-]{0,63}$")
+
+
+def safe_diagnostic_identifier(value: Any, *, allow_slash: bool = False) -> str:
+    """Return ``value`` only if it is a bounded safe identifier token, else ``""``."""
+    if not isinstance(value, str):
+        return ""
+    pattern = _SAFE_METHOD_RE if allow_slash else _SAFE_IDENT_RE
+    return value if pattern.fullmatch(value) else ""
+
+
+def is_exact_int(value: Any) -> bool:
+    """Return True for plain ``int`` values (including ``0``), excluding ``bool``."""
+    return type(value) is int
+
+
+def sanitize_error_diagnostics(details: Any) -> dict[str, Any]:
+    """Extract only bounded typed diagnostic metadata from an error's details mapping.
+
+    Never copies raw upstream ``data`` payloads, free-form messages, ``stderr``,
+    or nested mappings/lists into persisted message metadata or host logs.
+    """
+    if not isinstance(details, Mapping):
+        return {}
+    out: dict[str, Any] = {}
+    if method := safe_diagnostic_identifier(details.get("method"), allow_slash=True):
+        out["method"] = method
+    for int_key in ("code", "returncode"):
+        val = details.get(int_key)
+        if is_exact_int(val):
+            out[int_key] = val
+    if cause := safe_diagnostic_identifier(details.get("cause_reason")):
+        out["cause_reason"] = cause
+    data = details.get("data")
+    if isinstance(data, Mapping):
+        for key, target, allow_int in (
+            ("reason", "data_reason", False),
+            ("code", "data_code", True),
+            ("type", "data_type", False),
+            ("status", "data_status", True),
+            ("error", "data_error", False),
+        ):
+            val = data.get(key)
+            if allow_int and is_exact_int(val):
+                out[target] = val
+            elif ident := safe_diagnostic_identifier(val):
+                out[target] = ident
+    for target, allow_int in (
+        ("data_reason", False),
+        ("data_code", True),
+        ("data_type", False),
+        ("data_status", True),
+        ("data_error", False),
+    ):
+        if target in out:
+            continue
+        val = details.get(target)
+        if allow_int and is_exact_int(val):
+            out[target] = val
+        elif ident := safe_diagnostic_identifier(val):
+            out[target] = ident
+    return out
 
 
 def as_mapping(value: Any) -> Mapping[str, Any]:
