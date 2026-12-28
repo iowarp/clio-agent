@@ -30,10 +30,13 @@ import secrets
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, NoReturn, cast
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
+from starlette.requests import empty_receive
+
+from clio_agent.gact.view_call_cancel import VIEW_CALL_CANCELLED, VIEW_CALL_CANCELLED_TEXT
 
 logger = logging.getLogger(__name__)
 
@@ -48,6 +51,7 @@ MAX_WAIT_S = 10.0
 #: A pending call nobody polled for this long is cancelled (its page went away).
 LEASE_S = 20.0
 RETRY_AFTER_MS = 1000
+_STUB_DISCONNECT_POLL_S = 0.02
 
 
 def preferred_wait(request: Any) -> float | None:
@@ -70,15 +74,21 @@ def preferred_wait(request: Any) -> float | None:
 
 
 class _Lease:
-    """Stands in for the request that asked: "disconnected" once the call is abandoned."""
+    """Stands in for the request that asked: "disconnected" once the call is abandoned.
 
-    def __init__(self, request: Any) -> None:
-        self._request: Any = request
+    Pre-202 disconnects are owned solely by :func:`respond`'s single request watcher,
+    which sets :attr:`cancelled` directly. The lease never calls ``request.receive()``
+    or ``request.is_disconnected()``, preventing concurrent ASGI receive consumers and
+    ensuring the ``202`` response's own connection close can never cancel a detached call.
+    """
+
+    def __init__(self) -> None:
+        self._detached = False
         self.polled = time.monotonic()
         self.cancelled = False
 
     def detach(self) -> None:
-        self._request = None  # answered 202: the original connection is closed now
+        self._detached = True  # answered 202: disconnect is now governed by the poll lease
         self.polled = time.monotonic()
 
     def renew(self) -> None:
@@ -87,16 +97,99 @@ class _Lease:
     async def is_disconnected(self) -> bool:
         if self.cancelled:
             return True
-        request = self._request
-        if request is not None:
-            gone = bool(await request.is_disconnected())
-            if self._request is request:
-                return gone
-            # Detached while probing: the disconnect seen is the 202 answer's own close.
+        if not self._detached:
+            return False
         if time.monotonic() - self.polled > LEASE_S:
             logger.info("%s reason=lease_expired", PENDING_KEY)
             self.cancelled = True
         return self.cancelled
+
+
+def _consume_abandoned(task: asyncio.Future[Any]) -> None:
+    """Retrieve any exception on an abandoned task so asyncio does not warn."""
+
+    if task.cancelled():
+        return
+    exc = task.exception()
+    if exc is not None:
+        logger.debug(
+            "%s reason=abandoned_task_error error=%s: %s",
+            PENDING_KEY,
+            type(exc).__name__,
+            exc,
+        )
+
+
+async def _is_request_disconnected(request: Any) -> bool:
+    check = getattr(request, "is_disconnected", None)
+    if not callable(check):
+        return False
+    check_fn = cast(Callable[[], Awaitable[Any]], check)
+    try:
+        return bool(await check_fn())
+    except RuntimeError:
+        return False
+
+
+async def _watch_disconnect(request: Any) -> bool:
+    """Wait until ``request`` disconnects as the sole ASGI receive consumer pre-202."""
+
+    receive = getattr(request, "receive", None)
+    if callable(receive) and receive is not empty_receive:
+        receive_fn = cast(Callable[[], Awaitable[Any]], receive)
+        while True:
+            message = await receive_fn()
+            if isinstance(message, dict) and message.get("type") == "http.disconnect":
+                return True
+    check = getattr(request, "is_disconnected", None)
+    if not callable(check):
+        await asyncio.Future()
+    while not await _is_request_disconnected(request):
+        await asyncio.sleep(_STUB_DISCONNECT_POLL_S)
+    return True
+
+
+async def _stop_watcher(watcher: asyncio.Task[bool] | None) -> bool:
+    if watcher is None:
+        return False
+    if not watcher.done():
+        watcher.cancel()
+        try:
+            await asyncio.wait({watcher})
+        except asyncio.CancelledError:
+            watcher.add_done_callback(_consume_abandoned)
+            raise
+    if watcher.cancelled():
+        return False
+    try:
+        return bool(watcher.result())
+    except Exception:  # noqa: BLE001 - unavailable receive channel is not a disconnect
+        logger.debug("%s reason=disconnect_watcher_error", PENDING_KEY, exc_info=True)
+        return False
+
+
+async def _cancel_pre_202(
+    lease: _Lease,
+    task: asyncio.Future[Any],
+    route: str,
+    sid: str,
+) -> NoReturn:
+    lease.cancelled = True
+    if not task.done():
+        task.cancel()
+        try:
+            await asyncio.wait({task})
+        except asyncio.CancelledError:
+            task.add_done_callback(_consume_abandoned)
+            raise
+    _consume_abandoned(task)
+    logger.info(
+        "%s reason=request_disconnected route=%s session=%s",
+        VIEW_CALL_CANCELLED,
+        route,
+        sid,
+    )
+    raise HTTPException(status_code=409, detail=VIEW_CALL_CANCELLED_TEXT)
 
 
 @dataclass
@@ -211,15 +304,43 @@ async def respond(
     wait = preferred_wait(request)
     if wait is None:
         return await operation(request)
-    lease = _Lease(request)
+    if await _is_request_disconnected(request):
+        logger.info(
+            "%s reason=request_disconnected route=%s session=%s",
+            VIEW_CALL_CANCELLED,
+            route,
+            sid,
+        )
+        raise HTTPException(status_code=409, detail=VIEW_CALL_CANCELLED_TEXT)
+    lease = _Lease()
     task = asyncio.ensure_future(operation(lease))
+    watcher: asyncio.Task[bool] | None = (
+        asyncio.create_task(_watch_disconnect(request)) if wait > 0.0 else None
+    )
     try:
-        done, _ = await asyncio.wait({task}, timeout=wait)
+        wait_set: set[asyncio.Future[Any]] = {task} if watcher is None else {task, watcher}
+        await asyncio.wait(
+            wait_set,
+            timeout=wait,
+            return_when=asyncio.FIRST_COMPLETED,
+        )
+        disconnected = await _stop_watcher(watcher)
+        if task.done():
+            return task.result()
+        if disconnected or await _is_request_disconnected(request):
+            await _cancel_pre_202(lease, task, route, sid)
+        if task.done():
+            return task.result()
     except asyncio.CancelledError:
         lease.cancelled = True
+        if watcher is not None:
+            if not watcher.done():
+                watcher.cancel()
+            watcher.add_done_callback(_consume_abandoned)
+        if not task.done():
+            task.cancel()
+        task.add_done_callback(_consume_abandoned)
         raise
-    if task in done:
-        return task.result()
     _sweep(app)
     pid = secrets.token_urlsafe(12)
     entry = _Pending(task=task, session_id=sid, route=route, lease=lease)
