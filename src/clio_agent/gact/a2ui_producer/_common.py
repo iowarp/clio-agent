@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import json
 import uuid
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
@@ -37,7 +37,7 @@ from clio_agent.gact.a2ui_catalogs.validation import A2UIMcpAppArgumentsError
 from clio_agent.gact.a2ui_component_fold import upsert_components_by_id
 from clio_agent.gact.a2ui_producer import _emit
 from clio_agent.gact.a2ui_producer._refusal import catalog_hint, component_hint, refusal
-from clio_agent.gact.a2ui_store import A2UIRevisionConflictError
+from clio_agent.gact.a2ui_store import A2UIRevisionConflictError, A2UISurfaceIdentity
 
 if TYPE_CHECKING:
     from clio_agent.gact.a2ui_store import A2UIBatchOutcome
@@ -88,11 +88,24 @@ class ActiveSurfaceView:
 
     ``records`` is ``None`` when no visual parts are discarded on this session
     so callers read ``app.state.a2ui_store`` directly with zero trace flush,
-    zero JSONL read, and zero extra projection.
+    zero JSONL read, and zero extra projection. When ``records`` is populated,
+    ``durable_identities`` captures the matching ``a2ui_store`` identity
+    ``(state, revision, part_id)`` observed atomically at the same instant so
+    optimistic edits bind to both active and durable truth without ABA races.
     """
 
     records: dict[str, Any] | None
     degradations: tuple[dict[str, str], ...] = ()
+    durable_identities: Mapping[str, A2UISurfaceIdentity] | None = None
+
+    def durable_identity(
+        self, app: Any, session_id: str, surface_id: str
+    ) -> A2UISurfaceIdentity | None:
+        """Return the durable store identity captured with this view."""
+        if self.durable_identities is not None:
+            return self.durable_identities.get(surface_id)
+        store = app.state.a2ui_store.get(session_id, surface_id)
+        return A2UISurfaceIdentity.from_record(store) if store is not None else None
 
     def list_wire_with_degradations(
         self, app: Any, session_id: str
@@ -123,19 +136,14 @@ class ActiveSurfaceView:
         return surfaces
 
     def is_diverged(self, app: Any, session_id: str, surface_id: str) -> bool:
-        """True when a retained surface also carries rolled-back edits in ``a2ui_store``."""
+        """True when a retained surface carried rolled-back edits in ``a2ui_store`` at view time."""
         if self.records is None:
             return False
         active = self.records.get(surface_id)
         if active is None:
             return False
-        store = app.state.a2ui_store.get(session_id, surface_id)
-        return (
-            store is None
-            or store.state != active.state
-            or store.revision != active.revision
-            or store.part_id != active.part_id
-        )
+        durable = self.durable_identity(app, session_id, surface_id)
+        return durable != A2UISurfaceIdentity.from_record(active)
 
     def check_expected_revision(
         self,
@@ -266,7 +274,24 @@ class ActiveSurfaceView:
         )
         if stale is not None:
             return stale
+        observed_durable = (
+            self.durable_identity(app, session_id, surface_id)
+            if self.records is not None
+            else A2UISurfaceIdentity.from_record(existing)
+        )
         if not self.is_diverged(app, session_id, surface_id):
+            expected_identities = (
+                {surface_id: observed_durable}
+                if expected_revision is not None and observed_durable is not None
+                else None
+            )
+            expected_part_ids = (
+                {surface_id: observed_durable.part_id}
+                if expected_revision is None
+                and observed_durable is not None
+                and observed_durable.part_id
+                else None
+            )
             return apply_messages(
                 app,
                 session_id,
@@ -275,10 +300,11 @@ class ActiveSurfaceView:
                 expected_revisions={surface_id: expected_revision}
                 if expected_revision is not None
                 else None,
+                expected_identities=expected_identities,
+                expected_part_ids=expected_part_ids,
             )
 
-        store = app.state.a2ui_store.get(session_id, surface_id)
-        if store is None or store.state == "deleted":
+        if observed_durable is None or observed_durable.state == "deleted":
             return refusal(
                 "a2ui_surface_rewound_diverged",
                 detail=(
@@ -306,7 +332,8 @@ class ActiveSurfaceView:
                 session_id,
                 surface_id=surface_id,
                 messages=rebased,
-                expected_store_revision=store.revision,
+                expected_store_revision=observed_durable.revision,
+                expected_store_identity=observed_durable,
                 delete_part_id=f"live_a2ui_{uuid.uuid4().hex[:12]}",
                 recreate_part_id=f"live_a2ui_{uuid.uuid4().hex[:12]}",
                 persist_parts=lambda parts: _emit.emit_surface_parts(app, session_id, parts),
@@ -335,6 +362,74 @@ class ActiveSurfaceView:
         return fields
 
 
+def _cold_index_unambiguously_active(
+    session: Any,
+    entries: list[Any] | None,
+    *,
+    live_parts: Sequence[Any] = (),
+) -> bool:
+    """True only when a cold session's A2UI index proves no visual part is discarded.
+
+    Never infers safety from missing rollback metadata alone: requires an
+    up-to-date index entry (with recorded carrier metadata) for every
+    A2UI-bearing message, zero preservation carriers (rollback, compaction, or
+    unknown), no ``transcript_cleared_at``, no durable rollback records, and no
+    visual part referencing a ``message_id`` outside the indexed messages
+    themselves. Any other case returns ``False`` so the caller falls back to
+    the full ledger / semantic-trace check.
+    """
+    if entries is None:
+        return False
+
+    from clio_agent.gact.routes.session_a2ui_preservation import (  # noqa: PLC0415
+        PRESERVATION_MARKER,
+    )
+    from clio_agent.gact.session_export_active import (  # noqa: PLC0415
+        _msg_field,
+        _visual_part_owners,
+    )
+
+    meta = _msg_field(session, "metadata")
+    meta = meta if isinstance(meta, Mapping) else {}
+    if meta.get("transcript_cleared_at"):
+        return False
+    if meta.get("last_rollback") or meta.get("rollback_history"):
+        return False
+
+    indexed_mids: set[str] = set()
+    for entry in entries:
+        if not getattr(entry, "metadata_recorded", False):
+            return False
+        if getattr(entry, "synthetic", "") == PRESERVATION_MARKER:
+            return False
+        mid = str(getattr(entry, "message_id", "") or "")
+        if mid:
+            indexed_mids.add(mid)
+
+    def _has_external_message_ref(part: Any) -> bool:
+        owner_meta, corr_meta = _visual_part_owners(part)
+        for candidate in (owner_meta, corr_meta):
+            if not isinstance(candidate, Mapping):
+                continue
+            ref_mid = str(candidate.get("message_id") or "")
+            if ref_mid and ref_mid not in indexed_mids:
+                return True
+        return False
+
+    for entry in entries:
+        for part in getattr(entry, "parts", None) or ():
+            if str(_msg_field(part, "type") or "") in {"a2ui", "a2ui_action"}:
+                if _has_external_message_ref(part):
+                    return False
+
+    for part in live_parts:
+        if str(_msg_field(part, "type") or "") in {"a2ui", "a2ui_action"}:
+            if _has_external_message_ref(part):
+                return False
+
+    return True
+
+
 def active_surface_view(app: Any, session_id: str) -> ActiveSurfaceView:
     """Resolve an active-branch visual surface view once for the current tool call."""
     state = getattr(app, "state", None)
@@ -350,15 +445,33 @@ def active_surface_view(app: Any, session_id: str) -> ActiveSurfaceView:
         getattr(part, "type", "") in {"a2ui", "a2ui_action"} for part in live_parts
     )
     store = getattr(state, "a2ui_store", None)
-    if store is not None and not has_live_visual:
-        persisted_parts_fn = getattr(store, "_persisted_parts", None)
-        if callable(persisted_parts_fn) and not any(
-            getattr(part, "type", "") in {"a2ui", "a2ui_action"}
-            for part in persisted_parts_fn(session_id)
-        ):
-            return ActiveSurfaceView(None)
+    indexed_entries: list[Any] | None = None
+    if store is not None:
+        persisted_entries_fn = getattr(store, "_persisted_entries", None)
+        if callable(persisted_entries_fn):
+            indexed_entries = persisted_entries_fn(session_id)
+            if (
+                indexed_entries is not None
+                and not has_live_visual
+                and not any(
+                    getattr(part, "type", "") in {"a2ui", "a2ui_action"}
+                    for entry in indexed_entries
+                    for part in (getattr(entry, "parts", None) or ())
+                )
+            ):
+                return ActiveSurfaceView(None)
 
-    messages = list(messages_map.get(session_id, ()))
+    get_if_resident = getattr(messages_map, "get_if_resident", None)
+    if callable(get_if_resident):
+        resident = get_if_resident(session_id)
+        if resident is None:
+            if _cold_index_unambiguously_active(sess, indexed_entries, live_parts=live_parts):
+                return ActiveSurfaceView(None)
+            messages = list(messages_map.get(session_id, ()))
+        else:
+            messages = list(resident)
+    else:
+        messages = list(messages_map.get(session_id, ()))
 
     from clio_agent.gact.session_export_active import (  # noqa: PLC0415
         resolve_active_branch,
@@ -386,6 +499,23 @@ def active_surface_view(app: Any, session_id: str) -> ActiveSurfaceView:
             return ActiveSurfaceView(None)
     elif scope is None:
         return ActiveSurfaceView(None)
+
+    store_lock = getattr(store, "_session_lock", None) if store is not None else None
+    identities_fn = getattr(store, "surface_identities", None) if store is not None else None
+    if callable(store_lock) and callable(identities_fn):
+        with store_lock(session_id):
+            if callable(get_if_resident):
+                current_resident = get_if_resident(session_id)
+                snapshot_messages = (
+                    list(current_resident) if current_resident is not None else messages
+                )
+            else:
+                snapshot_messages = list(messages_map.get(session_id, ()))
+            records, degradations = active_surface_records_with_degradations(
+                app, scope, snapshot_messages
+            )
+            durable_identities = identities_fn(session_id)
+        return ActiveSurfaceView(records, tuple(degradations), durable_identities)
 
     records, degradations = active_surface_records_with_degradations(app, scope, messages)
     return ActiveSurfaceView(records, tuple(degradations))
@@ -565,6 +695,8 @@ def apply_messages(
     catalog_id: str,
     part_id: str = "",
     expected_revisions: Mapping[str, int] | None = None,
+    expected_identities: Mapping[str, A2UISurfaceIdentity] | None = None,
+    expected_part_ids: Mapping[str, str] | None = None,
 ) -> "A2UIBatchOutcome | dict[str, Any]":
     """Apply one ordered batch, translating every typed A2UI error into a refusal.
 
@@ -589,6 +721,8 @@ def apply_messages(
             part_id=minted_part_id,
             persist_part=persist_part,
             expected_revisions=expected_revisions,
+            expected_identities=expected_identities,
+            expected_part_ids=expected_part_ids,
         ),
     )
 

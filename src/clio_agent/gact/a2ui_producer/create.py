@@ -103,8 +103,8 @@ def build_create_a2ui_surface_tool() -> Any:
         existing = view.existing(app, session_id, surface_id)
         is_new = existing is None or existing.state == "deleted"
         if is_new:
-            store_existing = app.state.a2ui_store.get(session_id, surface_id)
-            if store_existing is not None and store_existing.state != "deleted":
+            durable = view.durable_identity(app, session_id, surface_id)
+            if durable is not None and durable.state != "deleted":
                 return refusal(
                     "a2ui_surface_id_retired",
                     detail=(

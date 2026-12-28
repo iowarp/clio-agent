@@ -66,6 +66,23 @@ class _ProjectionCache:
 
 
 @dataclass(frozen=True)
+class A2UISurfaceIdentity:
+    """ABA-free durable identity of one surface record (state, revision, creating part_id)."""
+
+    state: str
+    revision: int
+    part_id: str
+
+    @classmethod
+    def from_record(cls, record: Any) -> "A2UISurfaceIdentity":
+        return cls(
+            state=str(getattr(record, "state", "") or ""),
+            revision=int(getattr(record, "revision", 0) or 0),
+            part_id=str(getattr(record, "part_id", "") or ""),
+        )
+
+
+@dataclass(frozen=True)
 class A2UIBatchOutcome:
     """Server truth about one applied batch, read under the session lock.
 
@@ -206,17 +223,23 @@ class A2UIStore:
         except UnicodeDecodeError as exc:
             raise _decode_failed(session_id) from exc
 
-    def _peek_messages(self, session_id: str) -> list[Any]:
-        """Read the transcript without making it resident (the index rebuild)."""
+    def _peek_messages(self, session_id: str) -> list[Any] | None:
+        """Read the transcript without making it resident (the index rebuild).
+
+        Returns ``None`` when the ledger is unavailable (not persisted or not
+        registered), preserving the distinction from a genuinely empty ``[]``.
+        """
         messages: Any = self._app.state.messages
         peek = getattr(messages, "peek", None)
         try:
             rows: Any = peek(session_id) if callable(peek) else messages.get(session_id)
         except UnicodeDecodeError as exc:
             raise _decode_failed(session_id) from exc
-        return rows or []
+        if rows is None:
+            return None
+        return list(rows)
 
-    def _peek_a2ui_messages(self, session_id: str) -> list[Any]:
+    def _peek_a2ui_messages(self, session_id: str) -> list[Any] | None:
         """Read only A2UI-bearing messages, streaming one chunk at a time when possible."""
         messages: Any = self._app.state.messages
         get_if_resident = getattr(messages, "get_if_resident", None)
@@ -226,12 +249,37 @@ class A2UIStore:
         from clio_agent.gact.a2ui_surface_index import (  # noqa: PLC0415
             scan_a2ui_messages_from_lane,
         )
-        from clio_agent.gact.transcript_projection import canonical_log_arc  # noqa: PLC0415
+        from clio_agent.gact.transcript_projection import (  # noqa: PLC0415
+            canonical_log_arc,
+            has_atoms,
+        )
 
         arc = canonical_log_arc(self._app) or getattr(self._app.state, "arc", None)
         if arc is not None and getattr(arc, "_segments", None) is not None:
+            if not has_atoms(arc, session_id):
+                t_index = getattr(self._app.state, "transcript_index", None)
+                has_session = getattr(t_index, "has_session", None)
+                if callable(has_session):
+                    return [] if has_session(session_id) else None
+                sessions = getattr(self._app.state, "sessions", None)
+                if isinstance(sessions, Mapping) and session_id in sessions:
+                    return []
+                return None
             return scan_a2ui_messages_from_lane(arc, session_id)
         return self._peek_messages(session_id)
+
+    def _persisted_entries(self, session_id: str) -> list[Any] | None:
+        """Return indexed A2UI-bearing message entries when the index is usable."""
+
+        index = surface_index(self._app)
+        if index is None:
+            return None
+        interruptions = getattr(self._app.state, "restart_interruptions", None)
+        if interruptions is not None and interruptions.waiting(session_id):
+            interruptions.settle_quietly(session_id)
+            if interruptions.waiting(session_id):
+                return None
+        return index.entries(session_id, lambda: self._peek_a2ui_messages(session_id))
 
     def _persisted_parts(self, session_id: str) -> list[Any]:
         """Every part of the session's ledger the A2UI fold reads, in ledger order.
@@ -250,16 +298,14 @@ class A2UIStore:
                 for message in self._messages(session_id)
                 for part in (getattr(message, "parts", None) or [])
             ]
-        interruptions = getattr(self._app.state, "restart_interruptions", None)
-        if interruptions is not None and interruptions.waiting(session_id):
-            interruptions.settle_quietly(session_id)
-            if interruptions.waiting(session_id):
-                return [
-                    part
-                    for message in self._peek_a2ui_messages(session_id)
-                    for part in (getattr(message, "parts", None) or [])
-                ]
-        return index.parts(session_id, lambda: self._peek_a2ui_messages(session_id))
+        entries = self._persisted_entries(session_id)
+        if entries is None:
+            return [
+                part
+                for message in (self._peek_a2ui_messages(session_id) or [])
+                for part in (getattr(message, "parts", None) or [])
+            ]
+        return [part for entry in entries for part in entry.parts]
 
     def _all_part_ids(self, session_id: str) -> set[str]:
         """Return every part id already recorded for ``session_id``."""
@@ -494,6 +540,16 @@ class A2UIStore:
 
         return self._project(session_id)[0].get((session_id, surface_id))
 
+    def surface_identities(self, session_id: str) -> dict[str, A2UISurfaceIdentity]:
+        """Return the current durable identity for every surface in ``session_id``."""
+
+        with self._session_lock(session_id):
+            surfaces, _ = self._project(session_id)
+            return {
+                surface_id: A2UISurfaceIdentity.from_record(record)
+                for (_sid, surface_id), record in surfaces.items()
+            }
+
     def list_wire(self, session_id: str) -> list[dict[str, Any]]:
         """Return transcript-derived surfaces ordered by creation time."""
 
@@ -657,6 +713,8 @@ class A2UIStore:
         part_id: str = "",
         persist_part: _PersistPart | None = None,
         expected_revisions: Mapping[str, int] | None = None,
+        expected_identities: Mapping[str, A2UISurfaceIdentity] | None = None,
+        expected_part_ids: Mapping[str, str] | None = None,
         owner: Mapping[str, Any] | None = None,
         producible: frozenset[str] | None = None,
     ) -> A2UIBatchOutcome:
@@ -695,11 +753,29 @@ class A2UIStore:
         from clio_agent.gact.parts import Part  # noqa: PLC0415
 
         with self._session_lock(session_id):
+            current, _ = self._project(session_id)
             for surface_id, expected in (expected_revisions or {}).items():
-                surface = self.get(session_id, surface_id)
+                surface = current.get((session_id, surface_id))
                 if surface is None or surface.state == "deleted" or surface.revision != expected:
                     raise A2UIRevisionConflictError(
                         f"Surface {surface_id} changed since revision {expected}; inspect before updating."
+                    )
+            for surface_id, expected_id in (expected_identities or {}).items():
+                surface = current.get((session_id, surface_id))
+                if (
+                    surface is None
+                    or surface.state == "deleted"
+                    or A2UISurfaceIdentity.from_record(surface) != expected_id
+                ):
+                    raise A2UIRevisionConflictError(
+                        f"Surface {surface_id} changed since revision {expected_id.revision}; "
+                        "inspect before updating."
+                    )
+            for surface_id, expected_pid in (expected_part_ids or {}).items():
+                surface = current.get((session_id, surface_id))
+                if surface is None or surface.state == "deleted" or surface.part_id != expected_pid:
+                    raise A2UIRevisionConflictError(
+                        f"Surface {surface_id} was replaced or deleted; inspect before updating."
                     )
             persisted_part_id = part_id or f"a2ui_{uuid4().hex}"
             if persisted_part_id in self._all_part_ids(session_id):
@@ -709,7 +785,6 @@ class A2UIStore:
                     f"A2UI correlation part_id is already recorded in this session: "
                     f"{persisted_part_id}"
                 )
-            current, _ = self._project(session_id)
             timestamp = utcnow_iso()
             # Every production door (HTTP POST /messages, create_a2ui_surface)
             # routes through here, so the session-producible gate lives in ONE
@@ -784,7 +859,8 @@ class A2UIStore:
         *,
         surface_id: str,
         messages: list[Mapping[str, Any]],
-        expected_store_revision: int,
+        expected_store_revision: int | None = None,
+        expected_store_identity: A2UISurfaceIdentity | None = None,
         run_id: str = "",
         message_id: str = "",
         delete_part_id: str = "",
@@ -820,13 +896,28 @@ class A2UIStore:
         with self._session_lock(session_id):
             current, _ = self._project(session_id)
             store_surface = current.get((session_id, surface_id))
-            if (
+            if expected_store_identity is None and expected_store_revision is None:
+                raise A2UIValidationError(
+                    "rebase_surface_outcome requires expected_store_identity or expected_store_revision"
+                )
+            identity_mismatch = expected_store_identity is not None and (
+                store_surface is None
+                or store_surface.state == "deleted"
+                or A2UISurfaceIdentity.from_record(store_surface) != expected_store_identity
+            )
+            revision_mismatch = expected_store_revision is not None and (
                 store_surface is None
                 or store_surface.state == "deleted"
                 or store_surface.revision != expected_store_revision
-            ):
+            )
+            if identity_mismatch or revision_mismatch:
+                expected_rev = (
+                    expected_store_identity.revision
+                    if expected_store_identity is not None
+                    else expected_store_revision
+                )
                 raise A2UIRevisionConflictError(
-                    f"Surface {surface_id} changed since revision {expected_store_revision}; "
+                    f"Surface {surface_id} changed since revision {expected_rev}; "
                     "inspect before updating."
                 )
             del_part_id = delete_part_id or f"a2ui_{uuid4().hex}"
