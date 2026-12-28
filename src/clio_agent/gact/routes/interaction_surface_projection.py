@@ -57,16 +57,23 @@ def _task_id_for_owner(app: "FastAPI", owner: str) -> str:
     return assignment.handle if assignment is not None else ""
 
 
-def interaction_surface_issues(issues: Iterable[dict[str, str]]) -> list[dict[str, str]]:
+def interaction_surface_issues(
+    issues: Iterable[dict[str, str]],
+    *,
+    owner_session_id: str | None = None,
+) -> list[dict[str, str]]:
     """Translate surface quarantine rows into the interactions reason/detail shape."""
-    return [
-        {
+    translated: list[dict[str, str]] = []
+    for row in issues:
+        entry: dict[str, str] = {
             **row,
             "reason": str(row.get("code") or row.get("reason")),
             "detail": str(row.get("reason")),
         }
-        for row in issues
-    ]
+        if owner_session_id and not entry.get("owner_session_id"):
+            entry["owner_session_id"] = owner_session_id
+        translated.append(entry)
+    return translated
 
 
 def _surface_actions(surface: Mapping[str, Any]) -> list[str]:

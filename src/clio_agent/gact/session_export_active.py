@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from clio_agent.gact.assignment_report import outcome_turn
 from clio_agent.gact.assignment_rewind import (
@@ -4764,6 +4764,72 @@ def _should_drop_workspace_entry(
     return False
 
 
+def _query_flag_true(query: str, name: str) -> bool:
+    values = parse_qs(query).get(name)
+    if not values:
+        return False
+    return values[-1].strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _failure_is_dropped_by_active_scope(
+    raw_path: str,
+    *,
+    rewound_scopes: Mapping[str, ActiveBranchScope],
+    excluded_sessions: frozenset[str],
+    dropped_artifact_ids: set[str],
+    shared_reads: SharedVisualReads,
+    workspace_roots: Mapping[str, str],
+    discarded_only_keys_by_wid: Mapping[str, frozenset[str]],
+    discarded_spills_by_sid: Mapping[str, frozenset[str]],
+    retained_tool_outputs: Mapping[str, ReferencedToolOutputs] | None,
+) -> bool:
+    if not raw_path:
+        return False
+    url_sid = _snapshot_url_session_id(raw_path)
+    if url_sid in excluded_sessions:
+        return True
+    if url_sid in rewound_scopes and _is_audit_trace_snapshot_key(raw_path):
+        return True
+    parts = raw_path.split(" ", 2)
+    if len(parts) > 1 and parts[0].isalpha():
+        method, url = parts[0], parts[1]
+    else:
+        method, url = "GET", parts[0]
+    if dropped_artifact_ids and "/v1/artifacts/" in url:
+        rest = url.split("/v1/artifacts/", 1)[1]
+        aid = unquote(rest.split("/", 1)[0].split("?", 1)[0])
+        sub = "/" + rest.split("/", 1)[1].split("?", 1)[0] if "/" in rest else ""
+        is_viewer_read = (method == "GET" and sub == "/bytes") or (
+            method == "POST" and sub == "/table-query"
+        )
+        if aid in dropped_artifact_ids and not (
+            aid in shared_reads.artifact_ids and is_viewer_read
+        ):
+            return True
+    url_wid = _snapshot_url_workspace_id(raw_path)
+    if url_wid and "/files/read" in url:
+        if raw_path.removeprefix("GET ") in shared_reads.paths:
+            return False
+        read_candidates = list(parse_qs(urlsplit(url).query).get("path") or [])
+        ws_root = workspace_roots.get(url_wid, "")
+        ci = _workspace_case_insensitive(ws_root)
+        if any(
+            _should_drop_workspace_entry(
+                norm_path=_normalize_workspace_relpath(raw_candidate, ws_root),
+                entry_type="file",
+                discarded_only_keys=discarded_only_keys_by_wid.get(url_wid, frozenset()),
+                case_insensitive=ci,
+                excluded_sessions=excluded_sessions,
+                rewound_scopes=rewound_scopes,
+                discarded_spills_by_sid=discarded_spills_by_sid,
+                retained_tool_outputs=retained_tool_outputs,
+            )
+            for raw_candidate in read_candidates
+        ):
+            return True
+    return False
+
+
 def filter_snapshot_for_active_branch(
     snapshot: Mapping[str, Any],
     *,
@@ -4922,22 +4988,42 @@ def filter_snapshot_for_active_branch(
         if isinstance(payload.get("interactions"), list) and (
             excluded_map or rewound_scopes or excluded_session_ids
         ):
+            _, _, query = key.partition("?")
+            payload_inc = payload.get("include_children")
+            query_inc = _query_flag_true(query, "include_children")
+            include_children = (
+                (payload_inc or query_inc) if isinstance(payload_inc, bool) else query_inc
+            )
             url_excluded = excluded_map.get(url_sid, frozenset())
             filtered: list[Any] = []
+            omitted_unattributable_rows = False
             for item in payload["interactions"]:
                 if not isinstance(item, Mapping):
+                    if include_children and (excluded_session_ids or rewound_scopes):
+                        omitted_unattributable_rows = True
+                        continue
                     filtered.append(item)
                     continue
                 iid = str(item.get("id") or "")
-                owner_sid = str(item.get("owner_session_id") or url_sid or "")
-                attended_sid = str(item.get("attended_session_id") or "")
+                raw_owner = str(item.get("owner_session_id") or "").strip()
+                attended_sid = str(item.get("attended_session_id") or "").strip()
+                if include_children and not raw_owner and (excluded_session_ids or rewound_scopes):
+                    # Never guess url_sid ownership for an unattributed row in a
+                    # multi-session capture when children are excluded or rewound.
+                    omitted_unattributable_rows = True
+                    continue
+                owner_sid = raw_owner or url_sid
                 if (owner_sid and owner_sid in excluded_session_ids) or (
                     attended_sid and attended_sid in excluded_session_ids
                 ):
                     continue
+                if include_children and owner_sid and owner_sid not in scopes:
+                    continue
                 if iid and (iid in url_excluded or iid in excluded_map.get(owner_sid, frozenset())):
                     continue
-                item_scope = rewound_scopes.get(owner_sid) or rewound_scopes.get(url_sid)
+                item_scope = rewound_scopes.get(owner_sid) or (
+                    None if include_children else rewound_scopes.get(url_sid)
+                )
                 if (
                     item_scope is not None
                     and _classify_interaction_row(item_scope, item, preserve_live_pending=False)
@@ -4950,6 +5036,24 @@ def filter_snapshot_for_active_branch(
                 updated_payload["interactions"] = filtered
                 if isinstance(payload.get("total"), int):
                     updated_payload["total"] = len(filtered)
+            if omitted_unattributable_rows:
+                notice = (
+                    "Some captured interactions omitted owner_session_id and were "
+                    "omitted during export because their active-branch or child "
+                    "ownership could not be verified."
+                )
+                existing_deg = updated_payload.get("degradations")
+                deg_list = list(existing_deg) if isinstance(existing_deg, list) else []
+                deg_list.append(
+                    {
+                        "reason": "archive_unattributable_interactions_omitted",
+                        "owner_session_id": url_sid,
+                        "detail": notice,
+                    }
+                )
+                updated_payload["degradations"] = deg_list
+                missing_logs.append({"path": key.removeprefix("GET "), "message": notice})
+                entry_changed = True
 
         # 2. Task & process lists (/tasks/query, /async-processes, /tasks/observe) & single-task rows
         if all_discarded_handles and _observe_key_is_discarded(key, all_discarded_handles):
@@ -5088,12 +5192,6 @@ def filter_snapshot_for_active_branch(
             updated_responses[key] = {**entry, "json": updated_payload}
         else:
             updated_responses[key] = entry
-
-    if missing_logs:
-        prior_failures = updated_snapshot.get("failures")
-        updated_snapshot["failures"] = (
-            prior_failures + missing_logs if isinstance(prior_failures, list) else missing_logs
-        )
 
     # Compute exact per-workspace discarded-only file paths (discarded minus any retained version
     # or active context file, so legitimate files are never hidden).
@@ -5329,6 +5427,35 @@ def filter_snapshot_for_active_branch(
             else:
                 final_responses[key] = entry
         updated_responses = final_responses
+
+        raw_failures = updated_snapshot.get("failures")
+        if isinstance(raw_failures, list):
+            kept_failures = [
+                row
+                for row in raw_failures
+                if not isinstance(row, Mapping)
+                or not _failure_is_dropped_by_active_scope(
+                    str(row.get("path") or ""),
+                    rewound_scopes=rewound_scopes,
+                    excluded_sessions=excluded_session_ids,
+                    dropped_artifact_ids=dropped_artifact_ids,
+                    shared_reads=shared_reads,
+                    workspace_roots=workspace_roots,
+                    discarded_only_keys_by_wid=discarded_only_keys_by_wid,
+                    discarded_spills_by_sid=discarded_spills_by_sid,
+                    retained_tool_outputs=retained_tool_outputs,
+                )
+            ]
+            if len(kept_failures) != len(raw_failures):
+                updated_snapshot["failures"] = kept_failures
+                changed = True
+
+    if missing_logs:
+        prior_failures = updated_snapshot.get("failures")
+        updated_snapshot["failures"] = (
+            prior_failures + missing_logs if isinstance(prior_failures, list) else missing_logs
+        )
+        changed = True
 
     if not changed:
         return updated_snapshot

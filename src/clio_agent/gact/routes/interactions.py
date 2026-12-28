@@ -263,7 +263,7 @@ def _a2ui_interactions(
         surfaces, quarantined = app.state.a2ui_store.list_wire_with_degradations(owner)
     except ClioError as error:
         return [], [{"reason": error.error_type, "owner_session_id": owner, "detail": str(error)}]
-    quarantined = interaction_surface_issues(quarantined)
+    quarantined = interaction_surface_issues(quarantined, owner_session_id=owner)
     rows: list[PendingInteraction] = []
     if not surfaces:
         return rows, quarantined

@@ -445,6 +445,90 @@ class SharedVisualReads:
     paths: frozenset[str] = frozenset()
 
 
+def _query_bool(query: str, name: str) -> bool | None:
+    values = parse_qs(query).get(name)
+    if not values:
+        return None
+    raw = values[-1].strip().lower()
+    if raw in {"1", "true", "yes", "on"}:
+        return True
+    if raw in {"0", "false", "no", "off"}:
+        return False
+    return None
+
+
+def _retained_subtree(transcript: Mapping[str, Any], root_sid: str) -> set[str]:
+    """Return retained session IDs at or below ``root_sid`` in the exported transcript."""
+    children_by_parent: dict[str, list[str]] = {}
+    known: set[str] = set()
+    root_row = transcript.get("session")
+    if isinstance(root_row, Mapping) and root_row.get("id"):
+        known.add(str(root_row["id"]))
+    for row in transcript.get("children", ()):
+        if not isinstance(row, Mapping):
+            continue
+        sess = row.get("session")
+        if not isinstance(sess, Mapping):
+            continue
+        cid = str(sess.get("id") or "")
+        pid = str(sess.get("parent_session_id") or "")
+        if cid:
+            known.add(cid)
+            if pid:
+                children_by_parent.setdefault(pid, []).append(cid)
+    if root_sid not in known:
+        return {root_sid}
+    subtree: set[str] = {root_sid}
+    stack = [root_sid]
+    while stack:
+        current = stack.pop()
+        for child_id in children_by_parent.get(current, ()):
+            if child_id not in subtree:
+                subtree.add(child_id)
+                stack.append(child_id)
+    return subtree
+
+
+def _failure_is_stale_visual_ref(
+    raw_path: str,
+    *,
+    stale_uris: set[str],
+    stale_keys: set[str],
+    stale_paths: set[str],
+    stale_tables: set[str],
+    removed: set[tuple[str, str]],
+) -> bool:
+    if not raw_path:
+        return False
+    stripped = raw_path.removeprefix("GET ")
+    if raw_path in stale_uris or stripped in stale_uris:
+        return True
+    if raw_path in stale_keys or stripped in stale_keys or f"GET {stripped}" in stale_keys:
+        return True
+    if stripped in stale_paths:
+        return True
+    if match := re.fullmatch(r"/v1/sessions/([^/]+)/references/resolve\?(.+)", stripped):
+        uri = parse_qs(match[2]).get("uri", [""])[0]
+        if (unquote(match[1]), uri) in removed:
+            return True
+    if match := re.fullmatch(
+        r"(?:POST )?/v1/artifacts/([^/]+)(?:/(?:bytes|table-query))?(?: .*)?", stripped
+    ):
+        if unquote(match[1]) in stale_tables:
+            return True
+    if match := re.fullmatch(r"POST /v1/studies/([^/]+)/table-query (.+)", raw_path):
+        try:
+            body = json.loads(match[2])
+        except ValueError:
+            return False
+        if (
+            isinstance(body, Mapping)
+            and f"study://{unquote(match[1])}/{body.get('source')}" in stale_tables
+        ):
+            return True
+    return False
+
+
 def reconcile_review_snapshot(
     snapshot: dict[str, Any],
     transcript: dict[str, Any],
@@ -460,6 +544,7 @@ def reconcile_review_snapshot(
 
     candidates: set[tuple[str, str]] = set()
     kept: set[tuple[str, str]] = set()
+    coverage_failures: list[dict[str, str]] = []
 
     def reconcile(sid: str, rows: list[Any]) -> list[Any]:
         if sid in excluded_sessions:
@@ -529,26 +614,109 @@ def reconcile_review_snapshot(
                     refreshed["degradations"] = diagnostics[sid]
                 cleaned[key] = {**entry, "json": refreshed}
             elif match := re.fullmatch(r"/v1/sessions/([^/]+)/interactions", path):
-                scope = scopes.get(unquote(match[1]))
-                if not scope or scope.export_surfaces is None or not isinstance(payload, Mapping):
+                sid = unquote(match[1])
+                if (
+                    sid in excluded_sessions
+                    or sid not in scopes
+                    or not isinstance(payload, Mapping)
+                ):
                     continue
                 warnings = payload.get("degradations")
-                if not isinstance(warnings, list) or payload.get("include_children"):
+                if not isinstance(warnings, list):
                     continue
-                other = [
-                    item
-                    for item in warnings
-                    if not (
-                        isinstance(item, Mapping)
-                        and "code" in item
-                        and "part_id" in item
-                        and item.get("owner_session_id", scope.session_id) == scope.session_id
-                    )
-                ]
-                current = interaction_surface_issues(
-                    issue for issue in scope.export_visual_issues if "part_id" in issue
+                payload_inc = payload.get("include_children")
+                query_inc = _query_bool(query, "include_children")
+                include_children = (
+                    (payload_inc or query_inc is True)
+                    if isinstance(payload_inc, bool)
+                    else (query_inc is True)
                 )
-                cleaned[key] = {**entry, "json": {**payload, "degradations": other + current}}
+                covered_sids = (
+                    (_retained_subtree(transcript, sid) & set(scopes))
+                    if include_children
+                    else {sid}
+                )
+                rewound_covered = [
+                    s for s in sorted(covered_sids) if scopes[s].export_surfaces is not None
+                ]
+                if not include_children:
+                    scope = scopes[sid]
+                    if scope.export_surfaces is None and not excluded_sessions:
+                        continue
+                    other = [
+                        item
+                        for item in warnings
+                        if not (
+                            isinstance(item, Mapping)
+                            and str(item.get("owner_session_id") or "") in excluded_sessions
+                        )
+                        and not (
+                            scope.export_surfaces is not None
+                            and isinstance(item, Mapping)
+                            and "code" in item
+                            and "part_id" in item
+                            and str(item.get("owner_session_id") or scope.session_id)
+                            == scope.session_id
+                        )
+                    ]
+                    current = (
+                        interaction_surface_issues(
+                            (issue for issue in scope.export_visual_issues if "part_id" in issue),
+                            owner_session_id=scope.session_id,
+                        )
+                        if scope.export_surfaces is not None
+                        else []
+                    )
+                    cleaned[key] = {**entry, "json": {**payload, "degradations": other + current}}
+                else:
+                    if not excluded_sessions and not rewound_covered:
+                        continue
+                    rewound_set = set(rewound_covered)
+                    kept_warnings: list[Any] = []
+                    omitted_unattributable = False
+                    for item in warnings:
+                        if not isinstance(item, Mapping):
+                            omitted_unattributable = True
+                            continue
+                        owner = str(item.get("owner_session_id") or "").strip()
+                        if not owner:
+                            # Never guess ownership for an unattributed row in a multi-session
+                            # capture when children are excluded or sessions are cleared/rewound.
+                            omitted_unattributable = True
+                            continue
+                        if owner in excluded_sessions or owner not in covered_sids:
+                            continue
+                        if owner in rewound_set and "code" in item and "part_id" in item:
+                            continue
+                        kept_warnings.append(item)
+                    for s in rewound_covered:
+                        kept_warnings.extend(
+                            interaction_surface_issues(
+                                (
+                                    issue
+                                    for issue in scopes[s].export_visual_issues
+                                    if "part_id" in issue
+                                ),
+                                owner_session_id=s,
+                            )
+                        )
+                    if omitted_unattributable:
+                        notice = (
+                            "Some captured interaction warnings omitted owner_session_id and were "
+                            "omitted during export because their active-branch or child ownership "
+                            "could not be verified."
+                        )
+                        kept_warnings.append(
+                            {
+                                "reason": "archive_unattributable_degradations_omitted",
+                                "owner_session_id": sid,
+                                "detail": notice,
+                            }
+                        )
+                        coverage_failures.append(
+                            {"path": key.removeprefix("GET "), "message": notice}
+                        )
+                    cleaned[key] = {**entry, "json": {**payload, "degradations": kept_warnings}}
             elif dashboard := re.fullmatch(r"/v1/sessions/([^/]+)/dashboards/[^/]+", path):
                 sid = unquote(dashboard[1])
                 refs = candidates if sid in excluded_sessions else kept
@@ -575,9 +743,8 @@ def reconcile_review_snapshot(
     failures = snapshot.get("failures")
     remaining = []
     for failure in failures if isinstance(failures, list) else []:
-        path = (
-            str(failure.get("path") or "").partition("?")[0] if isinstance(failure, Mapping) else ""
-        )
+        raw_path = str(failure.get("path") or "") if isinstance(failure, Mapping) else ""
+        path = raw_path.removeprefix("GET ").partition("?")[0]
         match = re.fullmatch(r"/v1/sessions/([^/]+)/a2ui/surfaces", path)
         scope = scopes.get(unquote(match[1])) if match else None
         if scope is None or scope.export_surfaces is None:
@@ -586,10 +753,11 @@ def reconcile_review_snapshot(
             diagnostics[scope.session_id] = [
                 issue for issue in scope.export_visual_issues if "part_id" in issue
             ]
-    if diagnostics:
+    if diagnostics or coverage_failures:
         for sid, issues in diagnostics.items():
             path = f"/v1/sessions/{quote(sid, safe='')}/a2ui/surfaces"
             remaining.extend({"path": path, "message": json.dumps(issue)} for issue in issues)
+        remaining.extend(coverage_failures)
         updated["failures"] = remaining
     if candidates - kept:
         for row in [transcript, *transcript.get("children", [])]:
@@ -702,6 +870,14 @@ def _prune_visual_references(
         snapshot["failures"] = [
             row
             for row in failures
-            if not isinstance(row, Mapping) or str(row.get("path")) not in stale_uris
+            if not isinstance(row, Mapping)
+            or not _failure_is_stale_visual_ref(
+                str(row.get("path") or ""),
+                stale_uris=stale_uris,
+                stale_keys=stale_keys,
+                stale_paths=stale_paths,
+                stale_tables=stale_tables,
+                removed=removed,
+            )
         ]
     return shared
