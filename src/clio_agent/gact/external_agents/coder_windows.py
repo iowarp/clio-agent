@@ -176,7 +176,7 @@ async def _probe(executable: str, distro: str, launcher: ExternalAgentLauncher) 
         cancelled = True
         raise
     finally:
-        await join_cleanup(client.aclose(fast=cancelled))
+        await client.aclose(fast=cancelled or _is_probe_shutdown_requested())
 
 
 async def _settle_probe(task: asyncio.Task[None]) -> None:

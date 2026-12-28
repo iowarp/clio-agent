@@ -22,6 +22,7 @@ from uuid import uuid4
 from clio_agent.gact.code_task_context import peer_approval_scope
 from clio_agent.gact.external_agents import coder_provider
 from clio_agent.gact.external_agents.jsonrpc import JsonRpcClient, has_write_fence
+from clio_agent.gact.external_agents.lifetime import split_cleanup_exceptions
 from clio_agent.gact.external_agents.settings import (
     parse_settings_list,
     replace_settings_state,
@@ -1863,8 +1864,8 @@ class AcpExternalAgent(ExternalAgent):
         with contextlib.suppress(Exception):
             await join_off_loop(_cleanup)
 
-    async def aclose(self, *, fast: bool = True) -> None:
-        """Stop all live ACP workers on routine service shutdown without deleting homes.
+    async def aclose(self, *, fast: bool = False) -> None:
+        """Stop all live ACP workers without deleting resumable session homes.
 
         Preserving the agent home keeps persisted ``remote_session_id`` values resumable via
         ``session/load`` after a restart. Explicit session deletion calls
@@ -1885,15 +1886,20 @@ class AcpExternalAgent(ExternalAgent):
             return_exceptions=True,
         )
         errors: list[BaseException] = []
+        cancelled: asyncio.CancelledError | None = None
         for rec, result in zip(records, results, strict=True):
             if isinstance(result, BaseException):
-                logger.exception(
-                    "acp_worker_close_failed agent_id=%s session_id=%s",
-                    self.id,
-                    rec.session_id,
-                    exc_info=(type(result), result, result.__traceback__),
-                )
-                errors.append(result)
+                real, cancel_exc = split_cleanup_exceptions(result)
+                for err in real:
+                    logger.exception(
+                        "acp_worker_close_failed agent_id=%s session_id=%s",
+                        self.id,
+                        rec.session_id,
+                        exc_info=(type(err), err, err.__traceback__),
+                    )
+                    errors.append(err)
+                if cancelled is None and cancel_exc is not None:
+                    cancelled = cancel_exc
         if len(errors) == 1:
             raise errors[0]
         if errors:
@@ -1901,3 +1907,5 @@ class AcpExternalAgent(ExternalAgent):
                 f"ACP agent {self.id} failed to close {len(errors)} worker(s)",
                 errors,
             )
+        if cancelled is not None:
+            raise cancelled

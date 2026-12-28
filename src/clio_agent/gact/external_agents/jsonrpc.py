@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from clio_agent import paths
+from clio_agent.gact.external_agents.lifetime import split_cleanup_exceptions
 from clio_agent.gact.external_agents.types import ExternalAgentError
 from clio_agent.runtime import sandbox, trace
 
@@ -551,27 +552,76 @@ class JsonRpcClient:
         if cancelled:
             raise asyncio.CancelledError
 
+    async def _close_resources_fast(self) -> None:
+        with contextlib.suppress(asyncio.CancelledError):
+            await self.resources.__aexit__(asyncio.CancelledError, asyncio.CancelledError(), None)
+
+    async def _close_resources(self, *, fast_event: asyncio.Event) -> None:
+        if fast_event.is_set():
+            await self._close_resources_fast()
+            return
+        res_task = asyncio.create_task(self.resources.aclose())
+        fast_task = asyncio.create_task(fast_event.wait())
+        try:
+            done, _ = await asyncio.wait(
+                {res_task, fast_task},
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            if res_task in done:
+                res_task.result()
+                return
+            res_task.cancel()
+            try:
+                await res_task
+            except asyncio.CancelledError:
+                pass
+        finally:
+            if not fast_task.done():
+                fast_task.cancel()
+            with contextlib.suppress(BaseException):
+                await fast_task
+            if not res_task.done():
+                res_task.cancel()
+                with contextlib.suppress(BaseException):
+                    await res_task
+
     async def _aclose_body(self, *, fast: bool, fast_event: asyncio.Event) -> None:
         errors: list[BaseException] = []
-        try:
-            await self._close_process(fast=fast, fast_event=fast_event)
-        except BaseException as exc:
-            errors.append(exc)
-        use_fast_resources = fast or fast_event.is_set()
-        try:
-            if use_fast_resources:
-                with contextlib.suppress(asyncio.CancelledError):
-                    await self.resources.__aexit__(
-                        asyncio.CancelledError, asyncio.CancelledError(), None
-                    )
-            else:
-                await self.resources.aclose()
-        except BaseException as exc:
-            errors.append(exc)
+        cancelled: asyncio.CancelledError | None = None
+
+        def _collect(exc: BaseException) -> None:
+            nonlocal cancelled
+            real, cancel_exc = split_cleanup_exceptions(exc)
+            errors.extend(real)
+            if cancelled is None and cancel_exc is not None:
+                cancelled = cancel_exc
+
+        if fast or fast_event.is_set():
+            # On fast shutdown/cancel, retire the protected client and its guest concurrently
+            # rather than stacking client EOF/term grace ahead of guest cancel grace.
+            results = await asyncio.gather(
+                self._close_process(fast=True, fast_event=fast_event),
+                self._close_resources_fast(),
+                return_exceptions=True,
+            )
+            for result in results:
+                if isinstance(result, BaseException):
+                    _collect(result)
+        else:
+            try:
+                await self._close_process(fast=False, fast_event=fast_event)
+            except BaseException as exc:
+                _collect(exc)
+            try:
+                await self._close_resources(fast_event=fast_event)
+            except BaseException as exc:
+                _collect(exc)
         if len(errors) == 1:
             raise errors[0]
         if errors:
             raise BaseExceptionGroup(f"{self._label} close failed", errors)
+        if cancelled is not None:
+            raise cancelled
 
     async def _wait_for_exit(
         self,

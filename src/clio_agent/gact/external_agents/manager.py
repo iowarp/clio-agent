@@ -33,7 +33,11 @@ from clio_agent.gact.external_agents.availability import (
     declaration_from_plugin,
 )
 from clio_agent.gact.external_agents.elicitation import relay_elicitation
-from clio_agent.gact.external_agents.lifetime import PeerRegistry, Revision
+from clio_agent.gact.external_agents.lifetime import (
+    PeerRegistry,
+    Revision,
+    split_cleanup_exceptions,
+)
 from clio_agent.gact.external_agents.mcp_bridge import SERVER_NAME, ExternalMcpBridge
 from clio_agent.gact.external_agents.permission_relay import relay_permission
 from clio_agent.gact.external_agents.rewind import archive_continuation, recover_transcript
@@ -1997,49 +2001,58 @@ class ExternalAgentManager:
 
     async def _shutdown(self, caller: asyncio.Task[Any] | None) -> None:
         errors: list[BaseException] = []
+        cancelled: list[asyncio.CancelledError] = []
+
+        def _record(exc: BaseException, message: str, *args: Any) -> None:
+            real, cancel_exc = split_cleanup_exceptions(exc)
+            for err in real:
+                logger.exception(
+                    message,
+                    *args,
+                    exc_info=(type(err), err, err.__traceback__),
+                )
+                errors.append(err)
+            if cancel_exc is not None:
+                cancelled.append(cancel_exc)
+
+        async def _close_agent(agent: ExternalAgent) -> None:
+            if isinstance(agent, AcpExternalAgent):
+                await agent.aclose(fast=True)
+            else:
+                await agent.aclose()
+
         self.stop_availability_checks()
-        agents = await self._registry.shutdown(caller, errors=errors)
+        agents = await self._registry.shutdown(caller, errors=errors, cancelled=cancelled)
         for sid in list(self._proxy_leases):
             lease = self._proxy_leases.pop(sid, None)
             if lease is not None:
                 try:
                     await lease.revoke()
-                except Exception as exc:
-                    logger.exception("external_agent_proxy_lease_revoke_failed session_id=%s", sid)
-                    errors.append(exc)
+                except BaseException as exc:
+                    _record(exc, "external_agent_proxy_lease_revoke_failed session_id=%s", sid)
         self._mcp_tokens.clear()
         if self._mcp_bridge is not None:
             bridge = self._mcp_bridge
             self._mcp_bridge = None
             try:
                 await bridge.aclose()
-            except Exception as exc:
-                logger.exception("external_agent_mcp_bridge_close_failed")
-                errors.append(exc)
+            except BaseException as exc:
+                _record(exc, "external_agent_mcp_bridge_close_failed")
         if agents:
             results = await asyncio.gather(
-                *(agent.aclose() for agent in agents),
+                *(_close_agent(agent) for agent in agents),
                 return_exceptions=True,
             )
             for agent, result in zip(agents, results, strict=True):
                 if isinstance(result, BaseException):
-                    logger.exception(
-                        "external_agent_close_failed agent_id=%s",
-                        agent.id,
-                        exc_info=(type(result), result, result.__traceback__),
-                    )
-                    if isinstance(result, BaseExceptionGroup):
-                        errors.extend(result.exceptions)
-                    else:
-                        errors.append(result)
+                    _record(result, "external_agent_close_failed agent_id=%s", agent.id)
         proxy = getattr(self._app.state, "external_model_proxy", None)
         if proxy is not None:
             self._app.state.external_model_proxy = None
             try:
                 await proxy.aclose()
-            except Exception as exc:
-                logger.exception("external_model_proxy_close_failed")
-                errors.append(exc)
+            except BaseException as exc:
+                _record(exc, "external_model_proxy_close_failed")
         if len(errors) == 1:
             raise errors[0]
         if errors:
@@ -2047,3 +2060,5 @@ class ExternalAgentManager:
                 f"External agent shutdown failed ({len(errors)} error(s))",
                 errors,
             )
+        if cancelled:
+            raise cancelled[0]
