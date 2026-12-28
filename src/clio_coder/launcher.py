@@ -17,7 +17,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from clio_coder import git_ops, guest_host, object_store, profile
+from clio_coder import git_ops, git_publish, guest_host, object_store, profile, worktree_files
 from clio_coder.fx_home import prepare_fx_home, remove_fx_home, session_home
 from clio_coder.fx_packaging import (
     FX_RELEASE_VERSION,
@@ -598,24 +598,81 @@ class CoderLauncher:
 
     # --- Optional duck-typed Git workspace helpers for Code view routes ---
 
-    def inspect_repo(self, path: str) -> dict[str, Any]:
-        info = git_ops.inspect_repo(path)
-        return {
-            "repo_root": str(info.repo_root),
-            "head_commit": info.head_commit,
-            "branch": info.branch,
-            "dirty": info.dirty,
-            "branches": list(info.branches),
-            "worktrees": [
-                {
-                    "path": str(w.path),
-                    "head": w.head,
-                    "branch": w.branch,
-                    "bare": w.bare,
-                    "detached": w.detached,
+    def inspect_repo(self, path: str, *, allow_non_git: bool = False) -> dict[str, Any]:
+        info = git_ops.inspect_repo(path, allow_non_git=allow_non_git)
+        return info.to_dict()
+
+    def worktree_status(
+        self,
+        worktree_path: str,
+        *,
+        base_commit: str | None = None,
+        base_branch: str | None = None,
+        repo_root: str | None = None,
+        limit: int = 50,
+    ) -> dict[str, Any]:
+        target = Path(str(worktree_path).strip()).expanduser()
+        if not target.is_dir():
+            raise CoderError(
+                f"Worktree directory does not exist: {target}",
+                reason="code_worktree_missing",
+                path=str(target),
+            )
+        try:
+            wt_root = git_ops.resolve_repo_root(target)
+        except CoderError as exc:
+            if exc.reason == "not_a_git_repo":
+                return {
+                    "is_git_repo": False,
+                    "reason": "not_a_git_repo",
+                    "worktree_path": str(target.resolve()),
+                    "repo_root": str(repo_root or ""),
+                    "head_commit": "",
+                    "branch": "",
+                    "detached": False,
+                    "base_commit": None,
+                    "base_branch": (base_branch or "").strip(),
+                    "dirty": False,
+                    "staged_count": 0,
+                    "unstaged_count": 0,
+                    "untracked_count": 0,
+                    "ahead": 0,
+                    "behind": 0,
+                    "remotes": [],
+                    "files": [],
+                    "commits": [],
+                    "commits_truncated": False,
                 }
-                for w in info.worktrees
-            ],
+            raise
+        resolved_base_branch = (base_branch or "").strip()
+        effective_base = git_publish.thread_base(wt_root, base_commit, resolved_base_branch)
+        st = git_ops.worktree_status(wt_root, base_commit=effective_base)
+        ahead_ref = f"refs/heads/{resolved_base_branch}" if resolved_base_branch else effective_base
+        ahead, behind = git_publish.ahead_behind(wt_root, ahead_ref)
+        commits, commits_truncated = git_publish.worktree_history(
+            wt_root, base_commit=effective_base, limit=limit
+        )
+        remotes = git_publish.list_remotes(wt_root)
+        return {
+            "is_git_repo": True,
+            "reason": "",
+            "worktree_path": str(st.worktree_path),
+            "repo_root": str(repo_root or st.worktree_path),
+            "head_commit": st.head_commit,
+            "branch": st.branch,
+            "detached": bool(st.head_commit and not st.branch),
+            "base_commit": effective_base,
+            "base_branch": resolved_base_branch,
+            "dirty": st.dirty,
+            "staged_count": sum(1 for f in st.files if f.staged),
+            "unstaged_count": sum(1 for f in st.files if f.unstaged),
+            "untracked_count": sum(1 for f in st.files if f.untracked),
+            "ahead": ahead,
+            "behind": behind,
+            "remotes": [r.to_dict() for r in remotes],
+            "files": [f.to_dict() for f in st.files],
+            "commits": [c.to_dict() for c in commits],
+            "commits_truncated": commits_truncated,
         }
 
     def create_worktree(
@@ -682,42 +739,106 @@ class CoderLauncher:
         *,
         base_commit: str | None = None,
         base_branch: str | None = None,
+        repo_root: str | None = None,
+        path: str | None = None,
+        against_base: bool = True,
         include_untracked: bool = True,
         max_bytes: int = 512_000,
     ) -> dict[str, Any]:
-        st = git_ops.worktree_status(worktree_path, base_commit=base_commit)
+        resolved_base_branch = (base_branch or "").strip()
+        wt_root = git_ops.resolve_repo_root(worktree_path)
+        effective_base = (
+            git_publish.thread_base(wt_root, base_commit, resolved_base_branch)
+            if against_base
+            else None
+        )
+        st = git_ops.worktree_status(wt_root, base_commit=effective_base)
         diff = git_ops.worktree_diff(
-            worktree_path,
-            base_commit=base_commit,
+            wt_root,
+            base_commit=effective_base,
+            path=path,
+            against_base=against_base,
             include_untracked=include_untracked,
             max_bytes=max_bytes,
         )
-        # Never guess a landing branch when the session did not record one.
-        resolved_base_branch = (base_branch or "").strip()
         return {
             "worktree_path": str(diff.worktree_path),
+            "repo_root": str(repo_root or diff.worktree_path),
             "branch": st.branch,
             "head_commit": st.head_commit,
+            "base_commit": effective_base,
             "base_ref": diff.base_ref,
             "base_branch": resolved_base_branch,
             "dirty": st.dirty,
             "patch": diff.diff_text,
+            "diff_text": diff.diff_text,
             "unified_diff": diff.diff_text,
             "truncated": diff.truncated,
             "total_bytes": diff.total_bytes,
-            "files": [
-                {
-                    "path": f.path,
-                    "status": f.status,
-                    "staged": f.staged,
-                    "unstaged": f.unstaged,
-                    "untracked": f.untracked,
-                    "insertions": f.insertions,
-                    "deletions": f.deletions,
-                }
-                for f in diff.files
-            ],
+            "files": [f.to_dict() for f in diff.files],
         }
+
+    def revert_files(
+        self,
+        worktree_path: str,
+        *,
+        paths: Sequence[str] | None = None,
+        include_untracked: bool = False,
+    ) -> dict[str, Any]:
+        reverted = git_publish.revert_files(
+            worktree_path, paths=paths, include_untracked=include_untracked
+        )
+        return {
+            "worktree_path": str(Path(worktree_path).resolve()),
+            "reverted_files": reverted,
+        }
+
+    def commit_worktree(
+        self,
+        worktree_path: str,
+        *,
+        message: str,
+        paths: Sequence[str] | None = None,
+        stage_all: bool = True,
+    ) -> dict[str, Any]:
+        return git_publish.commit_worktree(
+            worktree_path, message, paths=paths, stage_all=stage_all
+        ).to_dict()
+
+    def push_branch(
+        self,
+        worktree_path: str,
+        *,
+        remote: str = "origin",
+        branch: str | None = None,
+        set_upstream: bool = True,
+    ) -> dict[str, Any]:
+        return git_publish.push_branch(
+            worktree_path, remote=remote, branch=branch, set_upstream=set_upstream
+        ).to_dict()
+
+    def create_pull_request(
+        self,
+        worktree_path: str,
+        *,
+        title: str,
+        body: str = "",
+        base: str | None = None,
+        draft: bool = False,
+        remote: str = "origin",
+    ) -> dict[str, Any]:
+        return git_publish.create_pull_request(
+            worktree_path, title=title, body=body, base=base, draft=draft, remote=remote
+        ).to_dict()
+
+    def list_worktree_files(
+        self,
+        worktree_path: str,
+        *,
+        query: str = "",
+        limit: int = 50,
+    ) -> list[dict[str, Any]]:
+        return worktree_files.list_worktree_files(worktree_path, query=query, limit=limit)
 
     def land_branch(
         self,
@@ -741,6 +862,7 @@ class CoderLauncher:
             "source_branch": res.branch,
             "base_branch": res.base_branch,
             "target_branch": res.base_branch,
+            "strategy": strategy,
             "outcome": res.outcome,
             "landed": res.landed,
             "base_before": res.base_before,
