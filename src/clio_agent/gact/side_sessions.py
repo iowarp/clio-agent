@@ -448,7 +448,8 @@ async def open_report_side_session(
         if owner is None or owner.id != parent.id or owner.created_at != parent.created_at:
             raise session_not_found(parent.id)
         for previous in await join_off_loop(report_side_sessions_of, app, parent.id, study=study):
-            await join_cleanup(retire(previous))
+            # Leave preconditions cancellable; delete_conversation shields its own erase phase.
+            await retire(previous)
             trace.event(
                 "SIDE-SESSION",
                 "report_side_session_retired parent=%s side=%s study=%s reason=superseded",

@@ -70,6 +70,7 @@ class Obligations:
         self._wake = asyncio.Event()
         self._slots = asyncio.Semaphore(concurrency or obligation_concurrency())
         self._running: set[asyncio.Task[None]] = set()
+        self._recovering: dict[str, asyncio.Event] = {}
         self.held: set[str] = set()  # not yet recovered and released
         self.recovered = 0
         self.done = False
@@ -117,6 +118,45 @@ class Obligations:
             for task in pending:
                 task.cancel()
 
+    async def _recover_one(self, session_id: str, *, for_caller: bool = False) -> None:
+        """Recover and release one held conversation through the single recovery owner."""
+        if session_id not in self.held:
+            return
+        inflight = self._recovering.get(session_id)
+        if inflight is not None:
+            await inflight.wait()
+            return
+        if session_id in self._queue:
+            self._queue.remove(session_id)
+        if for_caller:
+            self._wanted.add(session_id)
+        done = asyncio.Event()
+        self._recovering[session_id] = done
+        try:
+            await self._close_interrupted(session_id)
+            await restore_session(self.conversations, session_id)
+            self.recovered += 1
+            await self._release(session_id)
+        finally:
+            self._recovering.pop(session_id, None)
+            if session_id in self.held and session_id not in self._queue:
+                self._queue.append(session_id)
+            done.set()
+
+    async def recover_now(self, session_id: str) -> bool:
+        """Run startup recovery for ``session_id`` now when it is still held.
+
+        Callers that delete a conversation before the background obligations lane
+        reaches it use this so startup recovery settles pre-restart assignments
+        instead of deletion mistaking them for live running work.
+        """
+        if session_id not in self.held:
+            return False
+        if self.conversations._closing or self.conversations.history.requires_recovery:
+            return False
+        await self._recover_one(session_id, for_caller=True)
+        return True
+
     async def run(self) -> None:
         """Recover every held conversation without auto-starting turns from pre-restart mail."""
         conversations = self.conversations
@@ -137,10 +177,7 @@ class Obligations:
                     conversations._restoring = True  # Core recovery reruns the whole restore.
                     return
                 session_id = self._next()
-                await self._close_interrupted(session_id)
-                await restore_session(conversations, session_id)
-                self.recovered += 1
-                await self._release(session_id)
+                await self._recover_one(session_id)
             interrupted = getattr(conversations.app.state, "restart_interruptions", None)
             for session_id in interrupted.pending() if interrupted is not None else ():
                 if conversations._closing:

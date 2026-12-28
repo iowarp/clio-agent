@@ -665,6 +665,8 @@ async def close(
     # writer after the model turn drained. Both need the live stores below.
     for attempt in tuple(getattr(app.state, "study_report_writes", {}).values()):
         await attempt.settled.wait()
+    if conversations is not None:
+        await conversations.drain_controls()
     errors: list[BaseException] = []
     if native is not None:
         errors.extend(await native.settle_shutdown())

@@ -863,6 +863,13 @@ class Conversations:
         self.recovery.on_ready = None
         self.runner.close_admission()
 
+    async def drain_controls(self) -> None:
+        """Wait for retained conversation control tasks before stores close."""
+        while self._controls:
+            await asyncio.shield(
+                asyncio.gather(*tuple(self._controls.values()), return_exceptions=True)
+            )
+
     async def shutdown(self) -> None:
         """Retire model workers before the application closes native owners/Core."""
         self.close_admission()
@@ -873,9 +880,6 @@ class Conversations:
             remove()
         self._cancel_watches.clear()
         await self.runner.drain()
-        if self._controls:
-            await asyncio.shield(
-                asyncio.gather(*tuple(self._controls.values()), return_exceptions=True)
-            )
+        await self.drain_controls()
         if self._unlisten is not None:
             self._unlisten()
