@@ -1010,10 +1010,37 @@ async def generate_study_report(app: "FastAPI", session_id: str) -> dict[str, An
 
     from clio_agent.gact.events import Event  # noqa: PLC0415
 
-    # Claim the study on the event loop, before yielding. A second click in
-    # another tab must not enqueue a second version of the same report.
     if app.state.turn_runner.closing:
         raise ValueError("Cannot start a study report during shutdown.")
+    previous = _attempt(app, study)
+    if previous and previous.writing:
+        raise ValueError("A report is already being written for this study.")
+
+    if getattr(app.state, "agent", None) is None:
+        from fastapi import HTTPException  # noqa: PLC0415
+
+        from clio_agent.gact.agent_initialization import agent_not_available_error  # noqa: PLC0415
+        from clio_agent.gact.session_host_agent import ensure_host_agent  # noqa: PLC0415
+        from clio_agent.gact.types import PostMessageRequest  # noqa: PLC0415
+
+        boot = getattr(app.state, "agent_construction_task", None)
+        if boot is not None and not boot.done():
+            await asyncio.shield(boot)
+        if getattr(app.state, "agent", None) is None:
+            await ensure_host_agent(app, session_id, PostMessageRequest(text=""))
+        if getattr(app.state, "agent", None) is None:
+            raise HTTPException(
+                status_code=503,
+                detail=agent_not_available_error(app, session_id).model_dump(exclude_none=True),
+            )
+
+    # Claim the study on the event loop, after all pre-claim awaits. A second
+    # click in another tab must not enqueue a second version of the same report.
+    if app.state.turn_runner.closing:
+        raise ValueError("Cannot start a study report during shutdown.")
+    parent = app.state.sessions.get(session_id)
+    if parent is None:
+        raise LookupError(f"session not found: {session_id}")
     previous = _attempt(app, study)
     if previous and previous.writing:
         raise ValueError("A report is already being written for this study.")
