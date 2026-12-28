@@ -34,7 +34,19 @@ from typing import TYPE_CHECKING
 from clio import data
 from clio.agent import Agent, AgentDefinitionError, AgentSpec
 from clio.data import DataSource, DataSourceUnavailable
-from clio.external import A2aExternalAgent, AcpExternalAgent, CodeReport, CodeTask, ExternalAgent
+from clio.external import (
+    A2aExternalAgent,
+    AcpExternalAgent,
+    CodeCommand,
+    CodeCommit,
+    CodeFile,
+    CodeReport,
+    CodeTask,
+    CommandStatus,
+    ExternalAgent,
+    PeerProtocol,
+    PeerWorkspace,
+)
 from clio.hooks import HOOK_EVENTS, HookEvent, On, hook
 from clio.marketplace import Marketplace, MarketplaceNotInstalled
 from clio.mcp_server import McpServer, PluginData, PluginRoot, Transport
@@ -44,7 +56,15 @@ from clio.policy import All, Main, Sampling, ToolPolicy
 from clio.sandbox import Host, Network, Sandbox
 from clio.script_plugin import SecretNotDelivered
 from clio.settings import Approval, Effort, Mode, SettingValue
-from clio.setup_check import Missing, MissingSetting, Question, SetupRequired, check, setup
+from clio.setup_check import (
+    Missing,
+    MissingKind,
+    MissingSetting,
+    Question,
+    SetupRequired,
+    check,
+    setup,
+)
 from clio.skill import Skill
 from clio.subagent import Derive, Effects, PromptFile, Subagent
 from clio.tools import Callers, host_call, native_tool, tool
@@ -65,12 +85,18 @@ __all__ = [
     "AcpExternalAgent",
     "Approval",
     "Callers",
+    "CodeCommand",
+    "CodeCommit",
+    "CodeFile",
     "CodeReport",
     "CodeTask",
+    "CommandStatus",
     "Derive",
     "Effects",
     "ExternalAgent",
     "On",
+    "PeerProtocol",
+    "PeerWorkspace",
     "Transport",
     "HOOK_EVENTS",
     "Agent",
@@ -83,6 +109,7 @@ __all__ = [
     "Main",
     "Marketplace",
     "Missing",
+    "MissingKind",
     "MissingSetting",
     "MarketplaceNotInstalled",
     "McpServer",

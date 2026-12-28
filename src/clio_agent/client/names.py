@@ -12,7 +12,18 @@ from enum import StrEnum
 from typing import Any
 
 
-class Status(StrEnum):
+class ServerWord(StrEnum):
+    """A name for a word the server sends. One this client does not know is kept as it came."""
+
+    @classmethod
+    def _missing_(cls, value: object) -> ServerWord:
+        member = str.__new__(cls, str(value))
+        member._name_ = str(value)
+        member._value_ = str(value)
+        return member
+
+
+class Status(ServerWord):
     """How a run ended."""
 
     completed = "completed"
@@ -22,20 +33,65 @@ class Status(StrEnum):
     cancelled = "cancelled"
 
 
-class ChangeKind(StrEnum):
+class ChangeKind(ServerWord):
     """What happened to a file."""
 
     created = "created"
     modified = "modified"
     deleted = "deleted"
+    #: Only the report of a coding peer has it.
+    renamed = "renamed"
 
-    @classmethod
-    def _missing_(cls, value: object) -> ChangeKind:
-        # A newer server may know a kind this client does not: it is kept as it came.
-        member = str.__new__(cls, str(value))
-        member._name_ = str(value)
-        member._value_ = str(value)
-        return member
+
+class TaskKind(ServerWord):
+    """What a task is."""
+
+    shell = "Shell"
+    download = "Download"
+    indexing = "Indexing"
+    code = "Code"
+    mcp = "MCP"
+    #: A conversation's own turn.
+    session = "Session"
+    subagent = "Subagent"
+    question = "Question"
+
+
+class TaskStatus(ServerWord):
+    """How far a task is, or how it ended."""
+
+    accepted = "accepted"
+    queued = "queued"
+    running = "running"
+    working = "working"
+    active = "active"
+    input_required = "input_required"
+    paused = "paused"
+    completed = "completed"
+    failed = "failed"
+    cancelled = "cancelled"
+    interrupted = "interrupted"
+    task_state_uncertain = "task_state_uncertain"
+    unknown = "unknown"
+
+
+class TaskOrder(StrEnum):
+    """The order ``client.tasks.query`` gives tasks in."""
+
+    #: The first created first.
+    oldest = "oldest"
+    #: The latest created first.
+    newest = "newest"
+    #: Only tasks that have ended, the latest ended first.
+    finished = "finished"
+
+
+class InputKind(StrEnum):
+    """What an ``AskedInput`` asks for: a tool's form, a page to open, a connector's set-up."""
+
+    form = "form"
+    url = "url"
+    connector = "connector"
 
 
 class Access(StrEnum):
@@ -74,4 +130,15 @@ def named[Name: StrEnum](setting: str, value: Any, names: type[Name]) -> Name:
     raise TypeError(f"{setting} takes one of {listed}; got {value!r}")
 
 
-__all__ = ["Access", "Action", "ChangeKind", "Status", "named"]
+__all__ = [
+    "Access",
+    "Action",
+    "ChangeKind",
+    "InputKind",
+    "ServerWord",
+    "Status",
+    "TaskKind",
+    "TaskOrder",
+    "TaskStatus",
+    "named",
+]

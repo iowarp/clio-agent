@@ -104,7 +104,16 @@ from clio_agent.client.events import (
 )
 from clio_agent.client.launch import Telemetry
 from clio_agent.client.model_check import ModelUse, ProviderNotAllowed
-from clio_agent.client.names import Access, Action, ChangeKind, Status
+from clio_agent.client.names import (
+    Access,
+    Action,
+    ChangeKind,
+    InputKind,
+    Status,
+    TaskKind,
+    TaskOrder,
+    TaskStatus,
+)
 from clio_agent.client.options import ClioOptions
 from clio_agent.client.provider import Provider, ProviderParseError
 from clio_agent.client.providers import *  # noqa: F403 - generated from the provider catalog
@@ -262,8 +271,12 @@ __all__ = [
     "RunInFlight",
     "RunStream",
     "RunTask",
+    "TaskKind",
+    "TaskOrder",
+    "TaskStatus",
     "Allow",
     "AskedInput",
+    "InputKind",
     "AskedPermission",
     "AskedQuestion",
     "Attended",

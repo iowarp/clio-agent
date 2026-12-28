@@ -31,6 +31,13 @@ class Weather:
         self.tasks: dict[str, str] = {}
         self.cancelled: list[str] = []
         self.forecast = f"Rain at station {uuid4().hex}"
+        #: Name task states as protocol 1.0 does (``TASK_STATE_COMPLETED``).
+        self.protocol_1_0 = False
+
+    def status(self, state: str, **more: Any) -> dict[str, Any]:
+        if self.protocol_1_0:
+            state = "TASK_STATE_" + state.replace("-", "_").upper()
+        return {"state": state, **more}
 
     def rpc(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
         if method == "tasks/get":
@@ -39,7 +46,7 @@ class Weather:
                 "kind": "task",
                 "id": task,
                 "contextId": self.tasks.pop(task),
-                "status": {"state": "completed"},
+                "status": self.status("completed"),
                 "artifacts": [
                     {"artifactId": "forecast", "parts": [{"kind": "text", "text": self.forecast}]}
                 ],
@@ -52,7 +59,7 @@ class Weather:
                 "kind": "task",
                 "id": task,
                 "contextId": context,
-                "status": {"state": "canceled"},
+                "status": self.status("canceled"),
             }
         if method != "message/send":
             raise ValueError(method)
@@ -75,7 +82,7 @@ class Weather:
                 "kind": "task",
                 "id": task,
                 "contextId": context,
-                "status": {"state": "working"},
+                "status": self.status("working"),
             }
         task, context = uuid4().hex, uuid4().hex
         self.tasks[task] = context
@@ -83,15 +90,15 @@ class Weather:
             "kind": "task",
             "id": task,
             "contextId": context,
-            "status": {
-                "state": "input-required",
-                "message": {
+            "status": self.status(
+                "input-required",
+                message={
                     "kind": "message",
                     "role": "agent",
                     "messageId": uuid4().hex,
                     "parts": [{"kind": "text", "text": "Which city?"}],
                 },
-            },
+            ),
         }
 
 
@@ -382,6 +389,7 @@ def test_weather_sdk(weather_server: Clio, weather: Weather) -> None:
             assert child_task["task_id"] in result.text
             assert len(weather.messages) == 2 and len(clio.model.requests()) == before
         with Forecast(on=target, workspace=clio.workspace, banner=False).session() as chat:
+            weather.protocol_1_0 = True
             question = chat.stream("Get a forecast", timeout=60).finish()
             assert question.status == Status.input_required and not question.completed
             assert question.error is None and "Which city?" in question.text

@@ -46,7 +46,12 @@ SECTIONS: tuple[Section, ...] = (
         "/docs/python/define-an-agent/",
         "A peer uses the ordinary agent run and session methods. Its trusted plugin supplies "
         "the transport. `from clio.marketplace.default import ClioCoder` selects the coding peer.",
-        ("ExternalAgent", "AcpExternalAgent", "A2aExternalAgent", "CodeTask", "CodeReport"),
+        tuple(
+            (
+                "ExternalAgent AcpExternalAgent A2aExternalAgent PeerProtocol PeerWorkspace "
+                "CodeTask CodeReport CodeFile CodeCommand CommandStatus CodeCommit"
+            ).split()
+        ),
     ),
     Section(
         "Plugins and marketplaces",
@@ -106,7 +111,7 @@ SECTIONS: tuple[Section, ...] = (
         names=tuple(
             (
                 "Attended Approval Allow Deny AskedQuestion AskedPermission AskedInput "
-                "UserQuestionOption"
+                "InputKind UserQuestionOption"
             ).split()
         ),
     ),
@@ -114,7 +119,10 @@ SECTIONS: tuple[Section, ...] = (
         "Results",
         "/docs/python/results/",
         names=tuple(
-            "RunResult Status ErrorInfo Artifact Change ChangeKind RunTask Usage TraceEvent".split()
+            (
+                "RunResult Status ErrorInfo Artifact Change ChangeKind RunTask TaskKind TaskStatus "
+                "Usage TraceEvent"
+            ).split()
         ),
     ),
     Section(
@@ -140,13 +148,13 @@ SECTIONS: tuple[Section, ...] = (
     Section(
         "Secrets and set-up",
         "/docs/python/setup-and-secrets/",
-        names=tuple("Secret check setup Missing Question".split()),
+        names=tuple("Secret check setup Missing MissingKind Question".split()),
     ),
     Section(
         "The client of a server",
         "/docs/python/manage-a-server/",
         "An agent connects by itself. These are for the rest of a server.",
-        names=tuple("ClioClient ClioOptions AsyncClioClient RunSession Action".split()),
+        names=tuple("ClioClient ClioOptions AsyncClioClient RunSession Action TaskOrder".split()),
     ),
     Section(
         "What the client returns",
@@ -556,7 +564,8 @@ NOT_CALLED = frozenset(
         "AgentSession RunSession RunStream RunHandle AsyncRunSession AsyncRunStream "
         "AsyncRunHandle RunResult ErrorInfo Artifact Change RunTask Usage TraceEvent "
         "AskedQuestion AskedPermission AskedInput UserQuestionOption HookEvent AgentSpec "
-        "Missing Question SettingValue DataSource McpServer Skill AsyncClioClient CodeReport"
+        "Missing Question SettingValue DataSource McpServer Skill AsyncClioClient CodeReport "
+        "CodeFile CodeCommand CodeCommit"
     ).split()
 )
 
