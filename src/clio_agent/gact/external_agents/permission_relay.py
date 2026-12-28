@@ -29,6 +29,7 @@ from clio_agent.gact import permission_gate
 from clio_agent.gact.external_agents.tool_presentation import ACP_KIND_VERBS
 from clio_agent.gact.external_agents.types import as_mapping
 from clio_agent.gact.hooks.intercept import take_pre_tool_intercept
+from clio_agent.gact.permission_context import EXTERNAL_AGENT_PERMISSION_CONTEXT_KIND
 from clio_agent.gact.runtime.globals import _semantic_trace_id
 from clio_agent.tools import tool_path_contract
 from clio_agent.tools.execution import tool_workspace_context
@@ -240,6 +241,8 @@ async def relay_permission(
             "tags": [],
         }
 
+    context["kind"] = EXTERNAL_AGENT_PERMISSION_CONTEXT_KIND
+    context["reported_kind"] = kind
     context["permission_title"] = tc.get("tool_title") or ACP_KIND_VERBS.get(kind)
     context["permission_invocation_id"] = args["tool_call_id"]
 

@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Literal
 
 from clio_agent.gact.events import Event
+from clio_agent.gact.permission_context import is_external_agent_permission_context
 from clio_agent.gact.permission_evidence import emit_permission_resolution, permission_identity
 from clio_agent.gact.runtime.retention import enforce_dict_bound
 from clio_agent.gact.session_kind import session_kind
@@ -51,6 +52,8 @@ def permission_summary(name: str, context: Mapping[str, Any] | None, subject: st
         )
         if title := tool_title(name) or sanitize_title(listed):
             return title
+    if is_external_agent_permission_context(context):
+        return f"{subject}: {name}"
     return f"{subject} call: {name}"
 
 
