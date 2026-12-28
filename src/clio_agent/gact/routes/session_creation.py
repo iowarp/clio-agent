@@ -107,7 +107,11 @@ def register_session_creation_route(app: FastAPI) -> None:
                     if req.flow is not None:
                         raise ValueError("A peer session cannot also run a flow")
                     metadata["external_agent"] = peer_binding(
-                        app, resolution, req.external_agent_id, wid
+                        app,
+                        resolution,
+                        req.external_agent_id,
+                        wid,
+                        cwd=str(metadata.get("cwd") or ""),
                     )
                 except ValueError as exc:
                     reason = exc.code if isinstance(exc, PeerUnavailable) else "peer_unavailable"

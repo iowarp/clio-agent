@@ -2,9 +2,30 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 from clio_agent.plugins.resolve import Resolution
+
+
+def _scoped_workspace_cwd(workspace_root: str, requested_cwd: str) -> str:
+    """Keep a requested directory only when it resolves inside the bound workspace."""
+    raw = requested_cwd.strip()
+    if not raw:
+        return workspace_root
+    try:
+        root = Path(workspace_root).resolve()
+        candidate_input = Path(raw)
+        candidate = (
+            candidate_input.resolve()
+            if candidate_input.is_absolute()
+            else (root / candidate_input).resolve()
+        )
+        if candidate.is_relative_to(root) and candidate.is_dir():
+            return str(candidate)
+    except (OSError, ValueError):
+        pass
+    return workspace_root
 
 
 class PeerUnavailable(ValueError):
@@ -47,7 +68,7 @@ def peer_binding(
         raise PeerUnavailable(peer_id, available.reason, available.message)
     workspace = app.state.workspaces.get(workspace_id) if workspace_id else None
     if workspace and workspace.root_path:
-        cwd = str(workspace.root_path)
+        cwd = _scoped_workspace_cwd(str(workspace.root_path), cwd)
     if not cwd and decl.workspace_mode == "worktree":
         raise ValueError(f"Peer {peer_id!r} needs a workspace directory for worktree isolation")
     return {
