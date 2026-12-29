@@ -538,9 +538,17 @@ class _Handler(DefaultRequestHandlerV2):
         task = await self.task_store.get(named, context) if named else None
         async with aclosing(super().on_message_send_stream(params, context)) as events:
             async for event in events:
-                if isinstance(task, Task) and isinstance(event, TaskStatusUpdateEvent):
-                    task.status.CopyFrom(event.status)
-                    event = apply_history_length(task, params.configuration)  # noqa: PLW2901
+                if isinstance(task, Task):
+                    if isinstance(event, TaskStatusUpdateEvent):
+                        task.status.CopyFrom(event.status)
+                        event = apply_history_length(task, params.configuration)  # noqa: PLW2901
+                    else:
+                        # What the agent says next can arrive before the word that it works
+                        # again: the task still comes first, as working.
+                        task.status.state = TaskState.TASK_STATE_WORKING
+                        task.status.ClearField("message")
+                        task.status.timestamp.GetCurrentTime()
+                        yield apply_history_length(task, params.configuration)
                 task = None
                 yield event
 
