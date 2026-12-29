@@ -19,6 +19,7 @@ import logging
 import queue
 import re
 import socket
+import sys
 import threading
 from collections import OrderedDict
 from collections.abc import Iterator, Sequence
@@ -646,6 +647,14 @@ class _Http(ThreadingHTTPServer):
             where = f"{host} port {a2a.options.port}"
             said = f"A2A cannot listen at {where}: {exc.strerror or exc}"
             raise OSError(exc.errno, said) from exc
+
+    def handle_error(self, request: Any, client_address: Any) -> None:
+        """Say nothing when a caller hangs up before its answer; report anything else."""
+
+        if isinstance(sys.exception(), ConnectionError):
+            logger.debug("a2a caller %s left before its answer", client_address)
+            return
+        super().handle_error(request, client_address)
 
 
 class _Handler(BaseHTTPRequestHandler):
