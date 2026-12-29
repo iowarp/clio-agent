@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import threading
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
@@ -197,6 +198,12 @@ def serve(station: Station) -> Iterator[Station]:
     server = uvicorn.Server(config)
     thread = threading.Thread(target=server.run, kwargs={"sockets": [socket]}, daemon=True)
     thread.start()
+    # The socket is bound, but nothing answers until the server has started in its thread.
+    waited = time.monotonic() + 30
+    while not server.started:
+        if time.monotonic() > waited or not thread.is_alive():
+            raise RuntimeError("the test station did not start")
+        time.sleep(0.02)
     try:
         yield station
     finally:
