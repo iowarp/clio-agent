@@ -1088,12 +1088,14 @@ def test_visual_capture_before_rewind_and_clear_uses_export_time_surfaces(
             )
             return True
 
-        store.apply_batch(sid, [text(REMOVED_MARKER)], persist_part=persist_tool_batch)
         store.apply_batch(sid, [create("independent")])
         store.persist_action_part(
             sid,
             ActionRecord(id="kept_action", session_id=sid, surface_id="kept").to_part(),
         )
+        store.apply_batch(sid, [text(REMOVED_MARKER)], persist_part=persist_tool_batch)
+        # A rewind removes everything after its point, also what names no removed run.
+        store.apply_batch(sid, [create("later")])
         click = ActionRecord(
             id="old_action",
             session_id=sid,
@@ -1700,20 +1702,21 @@ def test_rewind_recovers_only_verified_sibling_science_log_aliases(
                 key(other).removeprefix("GET ")
             ]
             assert REMOVED_MARKER not in json.dumps(saved)
-        assert client.get(key(reader).removeprefix("GET ")).json()["in_study"]
+        # The reader's branch was removed, so a live read no longer places it in the study.
+        assert not client.get(key(reader).removeprefix("GET ")).json()["in_study"]
 
         source = responses.pop(key(reader))
         unverified = export_snapshot("transcript")["responses"][key(writer)]
         assert unverified["error"]["code"] == "archive_content_unavailable"
         responses[key(reader)] = source
 
-        # The reader can write after capture. Its entry would now be folded
-        # into the writer's view, so neither the old nor the new body is safe.
+        # What the removed reader writes afterwards stays out of the writer's view,
+        # live and exported.
         log.write(reader, "question", {"statement": REMOVED_MARKER}, [], "q2")
-        assert REMOVED_MARKER in json.dumps(client.get(key(writer).removeprefix("GET ")).json())
-        missing = export_snapshot("transcript")
-        assert missing["responses"][key(writer)]["error"]["code"] == "archive_content_unavailable"
-        assert key(writer).removeprefix("GET ") in {row["path"] for row in missing["failures"]}
+        assert client.get(key(writer).removeprefix("GET ")).json() == expected
+        saved = export_snapshot("transcript")
+        assert saved["responses"][key(writer)] == {"json": expected}
+        assert REMOVED_MARKER not in json.dumps(saved)
 
 
 def test_retained_assignment_result_and_wait_follow_child_rewind(
