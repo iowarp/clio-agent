@@ -1,25 +1,52 @@
-"""Journeys: a script serves its agent, and CLIO's own clients are the ones that call it.
+"""Journeys: a script serves its agent, and clients that are not that script call it.
 
-``examples/sdk/serve_agent.py`` runs as a person runs it. Over A2A a plain HTTP client
-calls it, and an agent of a CLIO server does, as its peer. Over ACP that server starts it as
+``examples/sdk/serve_agent.py`` runs as a person runs it. Over A2A the protocol's own SDK
+calls it, in both versions it speaks, and so does an agent of a CLIO server, as its peer. Over ACP that server starts it as
 a program. The served agent's own model is the scripted one.
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import signal
 import socket
 import subprocess
 import sys
-from collections.abc import Callable, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
 import httpx
 import pytest
+from a2a.client import (
+    A2ACardResolver,
+    AgentCardResolutionError,
+    AuthInterceptor,
+    Client,
+    ClientCallContext,
+    ClientConfig,
+    ClientFactory,
+    InMemoryContextCredentialStore,
+)
+from a2a.helpers import get_artifact_text, get_message_text, new_text_message
+from a2a.types import (
+    AgentCard,
+    CancelTaskRequest,
+    GetTaskRequest,
+    ListTasksRequest,
+    Role,
+    SendMessageRequest,
+    StreamResponse,
+    SubscribeToTaskRequest,
+    Task,
+    TaskNotCancelableError,
+    TaskState,
+    UnsupportedOperationError,
+)
 from conftest import MODEL_ID, REPO, Clio, tool_turn, wait_for
 
 from clio import (
@@ -114,29 +141,72 @@ class Desk:
     def said(self) -> str:
         return self.log.read_text("utf-8", "replace") if self.log.exists() else ""
 
-    def post(self, method: str, params: dict[str, Any], **headers: str) -> httpx.Response:
-        body = {"jsonrpc": "2.0", "id": "7", "method": method, "params": params}
-        given = {"Authorization": f"Bearer {self.token}", **headers}
-        return httpx.post(self.url, json=body, headers=given, timeout=90)
+    async def card(self, token: str = "") -> AgentCard:
+        """The card, as a caller with ``token`` finds it."""
 
-    def call(self, method: str, params: dict[str, Any]) -> Any:
-        body = self.post(method, params).json()
-        assert "result" in body, f"{body}\n{self.said()}{self.clio.explain()}"
-        return body["result"]
-
-    def send(self, text: str, **where: str) -> Any:
-        return self.call("message/send", _message(text, **where))
+        carried = {"Authorization": f"Bearer {token}"} if token else {}
+        async with httpx.AsyncClient(headers=carried, timeout=30) as http:
+            return await A2ACardResolver(http, self.url).get_agent_card()
 
 
-def _message(text: str, **where: str) -> dict[str, Any]:
-    parts = [{"kind": "text", "text": text}]
-    message = {"kind": "message", "role": "user", "messageId": uuid4().hex, "parts": parts}
-    return {"message": {**message, **where}}
+class Caller:
+    """A program that calls the agent with the protocol's SDK, by its card."""
+
+    def __init__(self, client: Client) -> None:
+        self.client = client
+        #: Under which the SDK finds the token that the card says a call needs.
+        self.context = ClientCallContext(state={"sessionId": "caller"})
+
+    @classmethod
+    @asynccontextmanager
+    async def of(
+        cls, desk: Desk, *, version: str = "1.0", streaming: bool = False
+    ) -> AsyncIterator[Caller]:
+        card = await desk.card(desk.token)
+        spoken = [each for each in card.supported_interfaces if each.protocol_version == version]
+        del card.supported_interfaces[:]
+        card.supported_interfaces.extend(spoken)
+        tokens = InMemoryContextCredentialStore()
+        await tokens.set_credentials("caller", "bearer", desk.token)
+        async with httpx.AsyncClient(timeout=90) as http:
+            factory = ClientFactory(ClientConfig(streaming=streaming, httpx_client=http))
+            yield cls(factory.create(card, [AuthInterceptor(tokens)]))
+
+    async def stream(self, text: str, *, at_once: bool = False, **where: str) -> list[Any]:
+        """Send a message; what comes back: a task, or its updates when it streams."""
+
+        message = new_text_message(text, role=Role.ROLE_USER, **where)
+        request = SendMessageRequest(message=message)
+        request.configuration.return_immediately = at_once
+        return [_event(e) async for e in self.client.send_message(request, context=self.context)]
+
+    async def send(self, text: str, *, at_once: bool = False, **where: str) -> Task:
+        (task,) = await self.stream(text, at_once=at_once, **where)
+        assert isinstance(task, Task)
+        return task
+
+    async def get(self, task_id: str) -> Task:
+        return await self.client.get_task(GetTaskRequest(id=task_id), context=self.context)
+
+    async def cancel(self, task_id: str) -> Task:
+        return await self.client.cancel_task(CancelTaskRequest(id=task_id), context=self.context)
+
+    async def watch(self, task_id: str) -> list[Any]:
+        request = SubscribeToTaskRequest(id=task_id)
+        return [_event(e) async for e in self.client.subscribe(request, context=self.context)]
 
 
-def _answer(task: dict[str, Any]) -> str:
-    (artifact,) = task["artifacts"]
-    return str(artifact["parts"][0]["text"])
+def _event(response: StreamResponse) -> Any:
+    return getattr(response, response.WhichOneof("payload") or "")
+
+
+def _state(event: Any) -> str:
+    return TaskState.Name(event.status.state).removeprefix("TASK_STATE_").lower()
+
+
+def _answer(task: Task) -> str:
+    (artifact,) = task.artifacts
+    return get_artifact_text(artifact)
 
 
 @pytest.fixture
@@ -171,63 +241,102 @@ def test_a_program_calls_a_served_agent(desk: Desk) -> None:
         ],
         default={"text": "It fails on staging."},
     )
-    refused = httpx.get(desk.url + CARD, timeout=30)
-    assert refused.status_code == 401 and refused.headers["WWW-Authenticate"] == "Bearer"
-    assert desk.post("message/send", _message("hi"), Authorization="Bearer no").status_code == 401
-    card = httpx.get(desk.url + CARD, headers={"Authorization": f"Bearer {desk.token}"}).json()
-    assert card["name"] == "Triage" and card["capabilities"]["streaming"]
-    assert card["securitySchemes"]["bearer"]["scheme"] == "bearer"
-    assert [skill["id"] for skill in card["skills"]] == ["triage"]
+    asyncio.run(_the_card_says_how_to_call(desk))
+    asyncio.run(_callers_have_conversations_of_their_own(desk))
+    for version in ("1.0", "0.3"):
+        asyncio.run(_the_caller_answers_and_cancels(desk, version))
+    asyncio.run(_stopping_ends_what_a_caller_waits_for(desk))
+    assert desk.token not in desk.said() and "Traceback" not in desk.said(), desk.said()
 
-    # Two callers: neither sees what the other said, and a context goes on after a restart.
-    first = desk.send("The ticket is 4711.")
-    assert first["status"]["state"] == "completed" and _answer(first) == "Noted."
-    assert _answer(desk.send("Which ticket is it?")) == "You named none."
-    named = desk.send("The ticket is 4711.", contextId="desk-1")
-    assert named["contextId"] == "desk-1"
+
+async def _the_card_says_how_to_call(desk: Desk) -> None:
+    for token in ("", "no"):
+        with pytest.raises(AgentCardResolutionError) as refused:
+            await desk.card(token)
+        assert refused.value.status_code == 401
+    assert httpx.get(desk.url + CARD).headers["WWW-Authenticate"] == "Bearer"
+    assert httpx.post(desk.url, json={}, timeout=30).status_code == 401
+    card = await desk.card(desk.token)
+    assert card.name == "Triage" and card.version and "bug triager" in card.description
+    assert card.capabilities.streaming and not card.capabilities.push_notifications
+    spoken = [(i.protocol_binding, i.protocol_version) for i in card.supported_interfaces]
+    assert spoken == [("JSONRPC", "1.0"), ("JSONRPC", "0.3")]
+    assert list(card.default_input_modes) == list(card.default_output_modes) == ["text/plain"]
+    ((name, scheme),) = card.security_schemes.items()
+    assert scheme.http_auth_security_scheme.scheme == "bearer"
+    assert name in card.security_requirements[0].schemes
+    (skill,) = card.skills
+    assert skill.id == "triage" and "root cause" in skill.description and "bugs" in skill.tags
+
+
+async def _callers_have_conversations_of_their_own(desk: Desk) -> None:
+    """Neither sees what the other said, and a context goes on after a restart."""
+
+    async with Caller.of(desk) as caller:
+        first = await caller.send("The ticket is 4711.")
+        assert _state(first) == "completed" and _answer(first) == "Noted."
+        assert _answer(await caller.send("Which ticket is it?")) == "You named none."
+        named = await caller.send("The ticket is 4711.", context_id="desk-1")
+        assert named.context_id == "desk-1"
+        theirs = ListTasksRequest(context_id="desk-1")
+        listed = await caller.client.list_tasks(theirs, context=caller.context)
+        assert [task.id for task in listed.tasks] == [named.id]
+        with pytest.raises(UnsupportedOperationError, match="contextId"):
+            await caller.client.list_tasks(ListTasksRequest(), context=caller.context)
     desk.stop()
     desk.start()
-    assert _answer(desk.send("Which ticket is it?", contextId="desk-1")) == "4711."
+    async with Caller.of(desk) as caller:
+        again = await caller.send("Which ticket is it?", context_id="desk-1")
+        assert _answer(again) == "4711."
 
-    # The agent asks: the task waits, and the next message that names it is the answer.
-    asks = desk.send("Please reproduce the bug.")
-    assert asks["status"]["state"] == "input-required"
-    question = asks["status"]["message"]["parts"][0]["text"]
-    assert question.startswith("Which database is it?") and "- staging" in question
-    where = {"taskId": asks["id"], "contextId": asks["contextId"]}
-    frames: list[dict[str, Any]] = []
-    body = {"jsonrpc": "2.0", "id": "8", "method": "message/stream"}
-    with httpx.stream(
-        "POST",
-        desk.url,
-        json={**body, "params": _message("staging", **where)},
-        headers={"Authorization": f"Bearer {desk.token}"},
-        timeout=90,
-    ) as stream:
-        for line in stream.iter_lines():
-            if line.startswith("data: "):
-                frames.append(json.loads(line[6:])["result"])
-    assert frames[0]["kind"] == "task" and frames[0]["status"]["state"] == "working"
-    assert any(frame["kind"] == "artifact-update" for frame in frames), frames
-    assert frames[-1]["final"] and frames[-1]["status"]["state"] == "completed", frames
-    done = desk.call("tasks/get", {"id": asks["id"]})
-    assert _answer(done) == "It fails on staging.", f"{done}{desk.clio.explain()}"
-    late = desk.post("message/send", _message("again", **where)).json()["error"]
-    assert "asks nothing" in late["message"]
 
-    # In the spelling of protocol 1.0, and cancelled while it works.
-    slow = _message("This will take long.") | {"configuration": {"returnImmediately": True}}
-    task = desk.call("SendMessage", slow)["task"]
-    assert task["status"]["state"] == "TASK_STATE_WORKING"
-    wait_for(
-        lambda: any("take long" in str(r["messages"]) for r in desk.clio.model.requests()),
-        60,
-        "the slow task to reach its model",
-    )
-    stopped = desk.call("tasks/cancel", {"id": task["id"]})
-    assert stopped["status"]["state"] == "canceled", stopped
-    assert desk.post("tasks/cancel", {"id": task["id"]}).json()["error"]["code"] == -32002
-    assert desk.token not in desk.said() and "Traceback" not in desk.said()
+async def _the_caller_answers_and_cancels(desk: Desk, version: str) -> None:
+    async with (
+        Caller.of(desk, version=version) as caller,
+        Caller.of(desk, version=version, streaming=True) as streaming,
+    ):
+        # The agent asks: the task waits, and the next message that names it is the answer.
+        asks = await caller.send("Please reproduce the bug.")
+        assert _state(asks) == "input_required", f"{asks}\n{desk.said()}{desk.clio.explain()}"
+        question = get_message_text(asks.status.message)
+        assert question.startswith("Which database is it?") and "- staging" in question
+        with pytest.raises(UnsupportedOperationError, match="asks something"):
+            await caller.send("Another thing.", context_id=asks.context_id)
+        first, *updates = await streaming.stream("staging", task_id=asks.id)
+        assert isinstance(first, Task) and first.id == asks.id and _state(first) == "working"
+        assert any(hasattr(update, "artifact") for update in updates), updates
+        assert _state(updates[-1]) == "completed", updates
+        done = await caller.get(asks.id)
+        assert _state(done) == "completed" and _answer(done) == "It fails on staging.", done
+        assert "staging" in [get_message_text(said) for said in done.history]
+        with pytest.raises(UnsupportedOperationError, match="asks nothing"):
+            await caller.send("again", task_id=asks.id)
+
+        # Work that takes long: the caller leaves, comes back for it, and cancels it.
+        task = await caller.send(f"This will take long over {version}.", at_once=True)
+        assert _state(task) == "working"
+        watching = asyncio.create_task(streaming.watch(task.id))
+        await asyncio.to_thread(_reaches_its_model, desk, f"take long over {version}")
+        stopped = await caller.cancel(task.id)
+        assert _state(stopped) == "canceled", stopped
+        seen = await asyncio.wait_for(watching, 30)
+        assert isinstance(seen[0], Task) and _state(seen[-1]) == "canceled", seen
+        with pytest.raises(TaskNotCancelableError):
+            await caller.cancel(task.id)
+
+
+async def _stopping_ends_what_a_caller_waits_for(desk: Desk) -> None:
+    async with Caller.of(desk, streaming=True) as caller:
+        waiting = asyncio.create_task(caller.stream("This will take long until the end."))
+        await asyncio.to_thread(_reaches_its_model, desk, "until the end")
+        await asyncio.to_thread(desk.stop)
+        *_, last = await asyncio.wait_for(waiting, 30)
+        assert _state(last) == "failed" and "cancelled" in get_message_text(last.status.message)
+
+
+def _reaches_its_model(desk: Desk, words: str) -> None:
+    requests = desk.clio.model.requests
+    wait_for(lambda: any(words in str(r["messages"]) for r in requests()), 60, words)
 
 
 def test_an_agent_of_another_clio_calls_a_served_agent(desk: Desk, tmp_path: Path) -> None:

@@ -9,9 +9,10 @@ answers JSON-RPC there::
 
     curl -s http://127.0.0.1:9100/ \
         -H "Authorization: Bearer $TRIAGE_TOKEN" -H "Content-Type: application/json" \
-        -d '{"jsonrpc": "2.0", "id": 1, "method": "message/send", "params": {"message": {
-             "kind": "message", "role": "user", "messageId": "1",
-             "parts": [{"kind": "text", "text": "parse_duration(\"90\") returns 0"}]}}}'
+        -H "A2A-Version: 1.0" \
+        -d '{"jsonrpc": "2.0", "id": 1, "method": "SendMessage", "params": {"message": {
+             "role": "ROLE_USER", "messageId": "1",
+             "parts": [{"text": "parse_duration(\"90\") returns 0"}]}}}'
 
 An agent in another CLIO calls it as a peer: an ``A2aExternalAgent`` with that card and token.
 
