@@ -238,10 +238,12 @@ def follow_session(
 
 
 def follow_before_turn(app: Any, session_id: str) -> None:
-    """Bring a conversation up to date as a message arrives, before its turn starts.
+    """Bring a conversation up to date between turns.
 
-    A turn runs on one pin throughout, and a conversation nobody watches is not followed:
-    without this its next turn would still run on what it had.
+    Called as a message arrives and each time the conversation is asked for its next turn,
+    so also as a turn ends and before a scheduled or queued turn starts. A turn runs on one
+    pin throughout, and a conversation nobody watches is not followed: without this its next
+    turn would still run on what it had.
     """
 
     from clio_agent.gact.agents.resolution import (  # noqa: PLC0415
