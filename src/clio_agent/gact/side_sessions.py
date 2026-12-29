@@ -280,6 +280,7 @@ async def open_side_session(
     selection: Any,
     copy_context: Callable[[str, str], Awaitable[int]],
     retire: Callable[[str], Awaitable[Any]],
+    rollback_retire: Callable[[str], Awaitable[Any]] | None = None,
 ) -> "Session":
     """Retire the parent's previous aside and open a new one with its context.
 
@@ -289,7 +290,9 @@ async def open_side_session(
         selection: ``{"text", "message_id"}`` the aside was opened on.
         copy_context: Copies the parent's messages and context files into the
             new session (the same copy a fork makes); returns the message count.
-        retire: Deletes a superseded or failed aside through the ordinary delete path.
+        retire: Deletes a superseded aside through the ordinary delete path.
+        rollback_retire: Deletes an unreturned aside whose initialization failed
+            or was abandoned. Defaults to ``retire`` when omitted.
 
     Returns:
         The new aside session.
@@ -315,7 +318,7 @@ async def open_side_session(
             await current_parent(),
             selection=selection,
             copy_context=copy_context,
-            retire=retire,
+            retire=rollback_retire or retire,
         )
 
 
