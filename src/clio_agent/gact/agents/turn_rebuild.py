@@ -91,9 +91,12 @@ def _adopt(loop: Any, module: Any, *, prompt: bool) -> list[str]:
     return sorted(set(loop.agent.tools) - before)
 
 
-def _deferred(loop: Any) -> Any:
-    """The running program's deferred tools (its ``search_tools`` catalog)."""
-    return getattr(loop.agent, "_clio_deferred_catalog", None) or ()
+def _deferred(loop: Any) -> set[str]:
+    """The running program's tools a rule defers (found with ``search_tools``). Those only a
+    note keeps unlisted are found there too, and are introduced one by one besides."""
+    catalog = getattr(loop.agent, "_clio_deferred_catalog", None)
+    names = set(catalog.names()) if catalog is not None else set()
+    return names - getattr(loop.agent, "_clio_note_only", frozenset())
 
 
 def _introductions(loop: Any, names: list[str]) -> str:
@@ -240,7 +243,8 @@ def joined_message(turn: dict[str, Any]) -> str:
     elif joined:
         texts.append(
             "Its tools joined this turn without changing your tool list; call them by name "
-            f"with these arguments: {', '.join(joined)}."
+            "with these arguments, or load them with search_tools first if you cannot: "
+            f"{', '.join(joined)}."
         )
     if found:
         texts.append(

@@ -107,6 +107,8 @@ class Disclosure:
     deferred: frozenset[str] = frozenset()
     catalog: ToolCatalog = field(default_factory=lambda: ToolCatalog(owner_text=instructions_for))
     entry: str = ""
+    #: Of ``deferred``, the ones no rule defers: only a note keeps them out of the tool list.
+    note_only: frozenset[str] = frozenset()
     #: MCP servers deferred whole: a tool they add later is deferred too.
     deferred_servers: frozenset[str] = frozenset()
 
@@ -205,8 +207,10 @@ def plan_disclosure(
 
     ``person_servers`` are the person's own servers the agent took, as plugin-server
     rows (:mod:`clio_agent.gact.agents.person_servers`). ``noted`` are tools a plugin
-    change applied as a note brought: ``search_tools`` finds them, and the note introduces
-    them, so the entry of the cached prompt leaves them out.
+    change applied as a note brought. No request lists them until the prompt is rebuilt, so
+    each is behind ``search_tools`` whatever its size or declaration: a provider with native
+    function calling accepts a call to a listed tool only. The note introduces them, so the
+    entry of the cached prompt leaves them out.
     """
     if not deferral_enabled():
         from clio_agent.runtime import trace  # noqa: PLC0415
@@ -242,6 +246,12 @@ def plan_disclosure(
         for name in deferred - loaded - {SEARCH_TOOLS}  # the loader is never behind itself
         if name not in never and not name.startswith(never_prefixes)
     }
+    note_only = {n for n in noted if n in tools and n not in loaded} - deferred - {SEARCH_TOOLS}
+    deferred |= note_only
+    # Their server's later tools, and those of one that is joining, go the same way.
+    deferred_servers |= {
+        owner for name in note_only if (owner := _owner(name, servers, plugin_of)) in servers
+    }
     if not deferred:
         return Disclosure()
     if SEARCH_TOOLS not in tools:
@@ -260,7 +270,8 @@ def plan_disclosure(
         frozenset(deferred),
         catalog,
         _entry(catalog, servers, plugin_descriptions(resolution), noted),
-        frozenset(deferred_servers),
+        note_only=frozenset(note_only),
+        deferred_servers=frozenset(deferred_servers),
     )
 
 
@@ -412,6 +423,7 @@ def apply_disclosure(
         unlisted |= {SEARCH_TOOLS}
     object.__setattr__(program, "_clio_unlisted", unlisted | disclosure.deferred)
     object.__setattr__(program, "_clio_deferred_catalog", disclosure.catalog)
+    object.__setattr__(program, "_clio_note_only", disclosure.note_only)
     object.__setattr__(program, "_clio_deferred_servers", disclosure.deferred_servers)
     # What a live refresh compares against: a tool here already has its place (listed,
     # deferred or a stub), and the tools this session loaded stay listed (A1).

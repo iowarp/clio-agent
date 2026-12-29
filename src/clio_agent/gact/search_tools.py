@@ -345,6 +345,16 @@ def _starting_servers(app: Any, sid: str) -> list[dict[str, Any]]:
     return mount_starting.starting(specs, lambda server: has_definitions(executor, server))
 
 
+def _already_listed(loop: Any, query: str) -> list[str]:
+    """The tools ``query`` finds among those the running turn already lists."""
+    listed = ToolCatalog(
+        CatalogEntry(tool.name, "", str(tool.description or ""), dict(tool.parameters or {}))
+        for tool in getattr(loop, "tools", None) or ()
+        if tool.name != "search_tools"
+    )
+    return [entry.name for entry in listed.search(query, 5)[0]]
+
+
 def build_search_tools_tool() -> Any:
     """The ``search_tools`` native tool."""
     from clio_agent.gact import context as _ctx  # noqa: PLC0415
@@ -381,6 +391,11 @@ def build_search_tools_tool() -> Any:
             asked = [*structured["missing"], *_select_names(query), *query.split()]
             if failed := mount_failures.note(get_active_tool_workspace_root(), asked):
                 text, structured["not_started"] = f"{text}\n\n{failed}", failed
+        if not structured["tools"] and (listed := _already_listed(loop, query)):
+            text = (
+                f"{text}\n\nAlready in your tool list, so call them directly: {', '.join(listed)}."
+            )
+            structured["listed"] = listed
         if not structured["tools"]:  # it may name a plugin or connector to add instead
             from clio_agent.gact.plugin_offer import (  # noqa: PLC0415
                 here_matching,
