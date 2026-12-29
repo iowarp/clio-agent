@@ -51,7 +51,7 @@ _install_sigusr1_diagnostic()
 from contextlib import asynccontextmanager
 from functools import partial
 from pathlib import Path
-from typing import Any, AsyncIterator, Optional
+from typing import Any, AsyncIterator, Optional, Sequence
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -719,6 +719,7 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
                 asyncio.create_task(_close_traces_telemetry_and_provenance()),
                 asyncio.create_task(desktop_lifecycle.join_draining_preflights_for_shutdown(app)),
             ]
+            phase_b_results: Sequence[BaseException | None]
             try:
                 phase_b_results = await asyncio.gather(*phase_b_tasks, return_exceptions=True)
             except asyncio.CancelledError as exc:

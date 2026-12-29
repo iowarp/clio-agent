@@ -66,6 +66,7 @@ from typing import Callable, Optional
 from clio_agent.arc.runtime_crash import read_crash_record, summarize_crash
 from clio_agent.errors import ClioError
 
+_win_loopback_listener_present: Callable[[int], bool] | None
 if os.name == "nt":
     from clio_agent.arc.windows_tcp import (
         loopback_listener_present as _win_loopback_listener_present,
