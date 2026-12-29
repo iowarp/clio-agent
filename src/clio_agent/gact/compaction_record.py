@@ -25,6 +25,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from clio_agent.errors import ClioError
+from clio_agent.gact.metrics_counters import conversation_count
 from clio_agent.gact.parts import Part
 
 logger = logging.getLogger(__name__)
@@ -123,7 +124,9 @@ def write_notice(app: Any, sid: str, part: Part) -> tuple[str, str]:
         metadata={"synthetic": part.source, "compaction_id": part.compaction_id},
     )
     _append_session_message(app, sid, message)
-    app.state.sessions.update(sid, message_count=len(app.state.messages.get(sid, [])))
+    app.state.sessions.update(
+        sid, message_count=conversation_count(app.state.messages.get(sid, []))
+    )
     app.state.bus.publish(Event(type="message.created", session_id=sid, payload=message.to_wire()))
     return message.id, str(part.id)
 
@@ -268,7 +271,9 @@ def _own_row(app: Any, sid: str, part: Part) -> PendingRecord:
 
     def publish() -> tuple[str, str]:
         _append_session_message(app, sid, message, atoms_minted=True)
-        app.state.sessions.update(sid, message_count=len(app.state.messages.get(sid, [])))
+        app.state.sessions.update(
+            sid, message_count=conversation_count(app.state.messages.get(sid, []))
+        )
         app.state.bus.publish(
             Event(type="message.created", session_id=sid, payload=message.to_wire())
         )

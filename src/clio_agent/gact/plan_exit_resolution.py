@@ -385,6 +385,7 @@ def _resolve_plan_exit_answer(app: "FastAPI", deps: "GactDeps", sid: str, questi
     if clear_context:
         from clio_agent.gact.context import after_context_boundary
         from clio_agent.gact.conversation_assignments import clear_model_context
+        from clio_agent.gact.metrics_counters import conversation_count
 
         boundary = frozen["clear_boundary"]
         clear_model_context(app.state.conversations, sid, frozen["context_epoch"], boundary)
@@ -396,7 +397,9 @@ def _resolve_plan_exit_answer(app: "FastAPI", deps: "GactDeps", sid: str, questi
         app.state.a2ui_store.announce_ledger_clear(sid, "plan_exit_context_cleared")
         deps.replace_session_messages(app, sid, retained)
         app.state.sessions.update(
-            sid, message_count=len(retained), metadata_patch={"plan_exit_context_cleared": True}
+            sid,
+            message_count=conversation_count(retained),
+            metadata_patch={"plan_exit_context_cleared": True},
         )
         cleared = True
     session = app.state.sessions.get(sid)

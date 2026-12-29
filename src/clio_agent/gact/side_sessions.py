@@ -280,6 +280,7 @@ async def open_side_session(
     selection: Any,
     copy_context: Callable[[str, str], Awaitable[int]],
     retire: Callable[[str], Awaitable[Any]],
+    rollback_retire: Callable[[str], Awaitable[Any]] | None = None,
 ) -> "Session":
     """Retire the parent's previous aside and open a new one with its context.
 
@@ -289,7 +290,9 @@ async def open_side_session(
         selection: ``{"text", "message_id"}`` the aside was opened on.
         copy_context: Copies the parent's messages and context files into the
             new session (the same copy a fork makes); returns the message count.
-        retire: Deletes a superseded or failed aside through the ordinary delete path.
+        retire: Deletes a superseded aside through the ordinary delete path.
+        rollback_retire: Deletes an unreturned aside whose initialization failed
+            or was abandoned. Defaults to ``retire`` when omitted.
 
     Returns:
         The new aside session.
@@ -315,8 +318,23 @@ async def open_side_session(
             await current_parent(),
             selection=selection,
             copy_context=copy_context,
-            retire=retire,
+            retire=rollback_retire or retire,
         )
+
+
+def _persist_copied_count(
+    app: "FastAPI", sessions: "SessionStore", side_id: str, copied: int
+) -> tuple["Session | None", int]:
+    """Persist ``side_id``'s user-visible conversation count after ``copy_context`` runs."""
+    from clio_agent.gact.metrics_counters import conversation_count  # noqa: PLC0415
+
+    messages = getattr(app.state, "messages", None)
+    count = (
+        conversation_count(messages.get(side_id, []))
+        if messages is not None and side_id in messages
+        else copied
+    )
+    return sessions.update(side_id, message_count=count), count
 
 
 async def _create_aside(
@@ -337,7 +355,7 @@ async def _create_aside(
     async def create() -> Session:
         # Keep the receipt even if join_cleanup raises the caller's cancellation.
         nonlocal created
-        created = await run_off_loop(
+        new_side: Session = await run_off_loop(
             app.state.sessions.create,
             workspace_id=parent.workspace_id,
             title=f"More details: {chosen.get('text', parent.title)[:60]}",
@@ -354,14 +372,18 @@ async def _create_aside(
             },
             approval_profile=READ_ONLY_SIDE_PROFILE,
         )
-        return created
+        created = new_side
+        return new_side
 
     try:
         side = await join_cleanup(create())
-        count = await copy_context(parent.id, side.id)
-        initialized = await join_off_loop(app.state.sessions.update, side.id, message_count=count)
-        if initialized is None:
+        copied = await copy_context(parent.id, side.id)
+        updated, count = await join_off_loop(
+            _persist_copied_count, app, app.state.sessions, side.id, copied
+        )
+        if updated is None:
             raise session_not_found(side.id)
+        initialized: Session = updated
     except (Exception, asyncio.CancelledError) as error:
         if created is not None:
 
@@ -472,8 +494,11 @@ async def open_report_side_session(
             )
         try:
             side = await join_cleanup(create(owner))
-            count = await copy_context(parent.id, side.id)
-            if await join_off_loop(sessions.update, side.id, message_count=count) is None:
+            copied = await copy_context(parent.id, side.id)
+            updated, count = await join_off_loop(
+                _persist_copied_count, app, sessions, side.id, copied
+            )
+            if updated is None:
                 raise session_not_found(side.id)
             initialized = await join_off_loop(sessions.get, side.id)
             if initialized is None or not same_report_writer(initialized, side):

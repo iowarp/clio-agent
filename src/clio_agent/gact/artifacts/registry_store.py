@@ -540,7 +540,10 @@ class StoreBackend:
         """Add ``artifact_id`` to ``session_id``'s USE set."""
         key = index_key("x", session_id)
         body = self._body(key, _decode_plain) or {"ids": [], "pending": {}}
-        body["ids"] = [*body.get("ids", []), artifact_id]
+        ids: list[str] = list(body.get("ids") or ())
+        if artifact_id not in ids:
+            ids.append(artifact_id)
+        body["ids"] = ids
         self._mark_pending(key, body, pending, {"op": "used", "artifact_id": artifact_id})
         self._write(key, body)
 
@@ -681,7 +684,9 @@ def session_event_check(app: "FastAPI") -> EventCheck:
     def check(session_id: str, event_id: str) -> Optional[bool]:
         arc = _arc(app)
         observer = getattr(arc, "_live", None) or getattr(arc, "live", None)
-        read = getattr(observer, "iter_session_event_segments", None)
+        read: Optional[Callable[[str], Iterable[Any]]] = getattr(
+            observer, "iter_session_event_segments", None
+        )
         if not session_id or not callable(read):
             return None
         try:

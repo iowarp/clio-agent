@@ -54,6 +54,7 @@ from clio_agent.gact.types import (
 
 if TYPE_CHECKING:
     from clio_agent.gact.routes.deps import GactDeps
+    from clio_agent.gact.sessions import Session as StoredSession
 
 
 def register_messages_routes(app: FastAPI, deps: "GactDeps") -> None:
@@ -177,14 +178,19 @@ def register_messages_routes(app: FastAPI, deps: "GactDeps") -> None:
             target_message_id=removed.id,
             include_target=True,
         )
-        current = app.state.sessions.get(sid)
-        if current is None:
-            raise _session_not_found(sid)
-        updated = app.state.sessions.update(
-            sid,
-            message_count=conversation_count(retained),
-            metadata_patch=append_rollback_metadata_patch(current.metadata, record),
-        )
+        count = conversation_count(retained)
+
+        def persist_delete_session() -> StoredSession | None:
+            current = app.state.sessions.get(sid)
+            if current is None:
+                return None
+            return app.state.sessions.update(
+                sid,
+                message_count=count,
+                metadata_patch=append_rollback_metadata_patch(current.metadata, record),
+            )
+
+        updated = await run_off_loop(persist_delete_session)
         if updated is None:
             raise _session_not_found(sid)
         await run_off_loop(record_rollback_event, app, sid, record)

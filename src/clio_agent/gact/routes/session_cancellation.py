@@ -267,7 +267,7 @@ async def cancel_session_state_async(
             )
         if assignment is None:
             with runner.holding(sid, reservation) as still_stopping:
-                busy = runner.working(sid)
+                busy = runner.working(sid, include_transcript_replacement=False)
             effect: dict[str, Any] = {
                 "status": "stopping" if still_stopping else "running" if busy else "idle",
                 "accepted_tasks_continue": True,
@@ -345,7 +345,7 @@ def _project_stop(
 
     advanced = assignment_advanced() if assignment_advanced is not None else False
     with app.state.turn_runner.holding(sid, reservation) as held:
-        busy = app.state.turn_runner.working(sid)
+        busy = app.state.turn_runner.working(sid, include_transcript_replacement=False)
         is_superseded = advanced or (superseded() if callable(superseded) else superseded)
         if held:
             show("stopping")

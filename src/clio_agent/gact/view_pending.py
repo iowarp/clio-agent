@@ -30,10 +30,13 @@ import secrets
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, NoReturn, cast
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
+from starlette.requests import empty_receive
+
+from clio_agent.gact.view_call_cancel import VIEW_CALL_CANCELLED, VIEW_CALL_CANCELLED_TEXT
 
 logger = logging.getLogger(__name__)
 
@@ -70,15 +73,21 @@ def preferred_wait(request: Any) -> float | None:
 
 
 class _Lease:
-    """Stands in for the request that asked: "disconnected" once the call is abandoned."""
+    """Stands in for the request that asked: "disconnected" once the call is abandoned.
 
-    def __init__(self, request: Any) -> None:
-        self._request: Any = request
+    Pre-202 disconnects are owned solely by :func:`respond`'s single request watcher,
+    which sets :attr:`cancelled` directly. The lease never calls ``request.receive()``
+    or ``request.is_disconnected()``, preventing concurrent ASGI receive consumers and
+    ensuring the ``202`` response's own connection close can never cancel a detached call.
+    """
+
+    def __init__(self) -> None:
+        self._detached = False
         self.polled = time.monotonic()
         self.cancelled = False
 
     def detach(self) -> None:
-        self._request = None  # answered 202: the original connection is closed now
+        self._detached = True  # answered 202: disconnect is now governed by the poll lease
         self.polled = time.monotonic()
 
     def renew(self) -> None:
@@ -87,16 +96,95 @@ class _Lease:
     async def is_disconnected(self) -> bool:
         if self.cancelled:
             return True
-        request = self._request
-        if request is not None:
-            gone = bool(await request.is_disconnected())
-            if self._request is request:
-                return gone
-            # Detached while probing: the disconnect seen is the 202 answer's own close.
+        if not self._detached:
+            return False
         if time.monotonic() - self.polled > LEASE_S:
             logger.info("%s reason=lease_expired", PENDING_KEY)
             self.cancelled = True
         return self.cancelled
+
+
+def _consume_exception(task: asyncio.Future[Any]) -> None:
+    if task.done() and not task.cancelled():
+        task.exception()  # retrieved: an uncollected failure is not "never retrieved"
+
+
+def _abandon(task: asyncio.Future[Any]) -> None:
+    if task.done():
+        _consume_exception(task)
+    else:
+        task.cancel()
+        task.add_done_callback(_consume_exception)
+
+
+async def _is_request_disconnected(request: Any) -> bool:
+    check = getattr(request, "is_disconnected", None)
+    if not callable(check):
+        return False
+    check_fn = cast(Callable[[], Awaitable[Any]], check)
+    try:
+        return bool(await check_fn())
+    except RuntimeError:
+        return False
+
+
+def _request_receive(request: Any) -> Callable[[], Awaitable[Any]] | None:
+    receive = getattr(request, "receive", None)
+    if callable(receive) and receive is not empty_receive:
+        return cast(Callable[[], Awaitable[Any]], receive)
+    return None
+
+
+async def _watch_disconnect(receive: Callable[[], Awaitable[Any]]) -> bool:
+    """Wait for ``http.disconnect`` as the sole ASGI receive consumer pre-202."""
+
+    while True:
+        message = await receive()
+        if isinstance(message, dict) and message.get("type") == "http.disconnect":
+            return True
+
+
+async def _stop_watcher(watcher: asyncio.Task[bool] | None) -> tuple[bool, bool]:
+    if watcher is None:
+        return False, False
+    if not watcher.done():
+        watcher.cancel()
+        try:
+            await asyncio.wait({watcher})
+        except asyncio.CancelledError:
+            watcher.add_done_callback(_consume_exception)
+            raise
+    if watcher.cancelled():
+        return False, False
+    try:
+        return bool(watcher.result()), False
+    except Exception:  # noqa: BLE001 - failed receive channel must not trigger early 202
+        logger.debug("%s reason=disconnect_watcher_error", PENDING_KEY, exc_info=True)
+        return False, True
+
+
+async def _cancel_pre_202(
+    lease: _Lease,
+    task: asyncio.Future[Any],
+    route: str,
+    sid: str,
+) -> NoReturn:
+    lease.cancelled = True
+    if not task.done():
+        task.cancel()
+        try:
+            await asyncio.wait({task})
+        except asyncio.CancelledError:
+            task.add_done_callback(_consume_exception)
+            raise
+    _consume_exception(task)
+    logger.info(
+        "%s reason=request_disconnected route=%s session=%s",
+        VIEW_CALL_CANCELLED,
+        route,
+        sid,
+    )
+    raise HTTPException(status_code=409, detail=VIEW_CALL_CANCELLED_TEXT)
 
 
 @dataclass
@@ -106,6 +194,7 @@ class _Pending:
     route: str
     lease: _Lease
     done_at: float | None = field(default=None)
+    expiry: asyncio.TimerHandle | None = field(default=None)
 
 
 def _registry(app: FastAPI) -> dict[str, _Pending]:
@@ -115,6 +204,51 @@ def _registry(app: FastAPI) -> dict[str, _Pending]:
     return pending
 
 
+def _cancelling(app: FastAPI) -> set[asyncio.Future[Any]]:
+    cancelling = getattr(app.state, "view_calls_cancelling", None)
+    if not isinstance(cancelling, set):
+        cancelling = app.state.view_calls_cancelling = set()
+    return cancelling
+
+
+def _cancel_expiry(entry: _Pending) -> None:
+    handle = entry.expiry
+    if handle is not None:
+        entry.expiry = None
+        handle.cancel()
+
+
+def _discard(app: FastAPI, pid: str, entry: _Pending) -> None:
+    pending = _registry(app)
+    if pending.get(pid) is entry:
+        pending.pop(pid, None)
+    _cancel_expiry(entry)
+    _consume_exception(entry.task)
+
+
+def _arm_expiry(app: FastAPI, pid: str, entry: _Pending, delay: float) -> None:
+    _cancel_expiry(entry)
+    loop = entry.task.get_loop()
+    if loop.is_closed():
+        _discard(app, pid, entry)
+        return
+    entry.expiry = loop.call_later(max(delay, 0.0), _expire, app, pid)
+
+
+def _expire(app: FastAPI, pid: str) -> None:
+    entry = _registry(app).get(pid)
+    if entry is None:
+        return
+    entry.expiry = None
+    if entry.done_at is None:
+        return
+    remaining = LEASE_S - (time.monotonic() - entry.done_at)
+    if remaining > 0:
+        _arm_expiry(app, pid, entry, remaining)
+        return
+    _discard(app, pid, entry)
+
+
 def _sweep(app: FastAPI) -> None:
     """Drop answers nobody collected within a lease (the page went away)."""
 
@@ -122,9 +256,7 @@ def _sweep(app: FastAPI) -> None:
     pending = _registry(app)
     for pid, entry in list(pending.items()):
         if entry.done_at is not None and now - entry.done_at > LEASE_S:
-            pending.pop(pid, None)
-            if not entry.task.cancelled():
-                entry.task.exception()  # retrieved: an uncollected failure is not "never retrieved"
+            _discard(app, pid, entry)
 
 
 def _location(sid: str, pid: str) -> str:
@@ -211,25 +343,72 @@ async def respond(
     wait = preferred_wait(request)
     if wait is None:
         return await operation(request)
-    lease = _Lease(request)
+    if await _is_request_disconnected(request):
+        logger.info(
+            "%s reason=request_disconnected route=%s session=%s",
+            VIEW_CALL_CANCELLED,
+            route,
+            sid,
+        )
+        raise HTTPException(status_code=409, detail=VIEW_CALL_CANCELLED_TEXT)
+    lease = _Lease()
     task = asyncio.ensure_future(operation(lease))
+    receive = _request_receive(request) if wait > 0.0 else None
+    watcher: asyncio.Task[bool] | None = (
+        asyncio.create_task(_watch_disconnect(receive)) if receive is not None else None
+    )
+    deadline = time.monotonic() + wait
     try:
-        done, _ = await asyncio.wait({task}, timeout=wait)
+        disconnected = False
+        if watcher is None:
+            await asyncio.wait({task}, timeout=wait)
+        else:
+            await asyncio.wait(
+                {task, watcher},
+                timeout=wait,
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            disconnected, watcher_failed = await _stop_watcher(watcher)
+            watcher = None
+            if watcher_failed and not task.done():
+                if await _is_request_disconnected(request):
+                    disconnected = True
+                else:
+                    remaining = deadline - time.monotonic()
+                    if remaining > 0.0:
+                        await asyncio.wait({task}, timeout=remaining)
+        if task.done():
+            return task.result()
+        if disconnected or await _is_request_disconnected(request):
+            await _cancel_pre_202(lease, task, route, sid)
+        if task.done():
+            return task.result()
     except asyncio.CancelledError:
         lease.cancelled = True
+        if watcher is not None:
+            _abandon(watcher)
+        _abandon(task)
         raise
-    if task in done:
-        return task.result()
     _sweep(app)
     pid = secrets.token_urlsafe(12)
     entry = _Pending(task=task, session_id=sid, route=route, lease=lease)
     lease.detach()
 
-    def settled(_: asyncio.Future[Any]) -> None:
+    def settled(done_task: asyncio.Future[Any]) -> None:
+        _cancelling(app).discard(done_task)
+        pending = _registry(app)
+        if pending.get(pid) is not entry:
+            _cancel_expiry(entry)
+            _consume_exception(done_task)
+            return
+        if entry.lease.cancelled:
+            _discard(app, pid, entry)
+            return
         entry.done_at = time.monotonic()
+        _arm_expiry(app, pid, entry, LEASE_S)
 
-    task.add_done_callback(settled)
     _registry(app)[pid] = entry
+    task.add_done_callback(settled)
     logger.info("%s route=%s session=%s id=%s", PENDING_KEY, route, sid, pid)
     return _pending_answer(sid, pid, route)
 
@@ -262,26 +441,45 @@ def register_view_pending_routes(app: FastAPI) -> None:
         if not entry.task.done():
             return _pending_answer(sid, pid, entry.route)
         _registry(app).pop(pid, None)
+        _cancel_expiry(entry)
         return entry.task.result()  # its error raises here, as the original would have
 
     @app.delete("/v1/sessions/{sid}/mcp-apps/pending/{pid}")
     async def cancel_pending_view_call(sid: str, pid: str) -> dict[str, Any]:
+        _sweep(app)
         entry = entry_of(sid, pid)
         entry.lease.cancelled = True  # the call is cancelled as a dropped request's call
         if entry.task.done():
+            _discard(app, pid, entry)
+        else:
             _registry(app).pop(pid, None)
+            _cancel_expiry(entry)
+            _cancelling(app).add(entry.task)
         return {"id": pid, "cancelled": True}
 
 
 def cancel_all(app: FastAPI) -> int:
     """Cancel every pending view call (CLIO is shutting down)."""
 
-    entries = list(_registry(app).values())
+    pending = _registry(app)
+    entries = list(pending.values())
+    pending.clear()
     for entry in entries:
         entry.lease.cancelled = True
-        entry.task.cancel()
-    _registry(app).clear()
-    return len(entries)
+        _cancel_expiry(entry)
+        if entry.task.done():
+            _consume_exception(entry.task)
+        else:
+            entry.task.cancel()
+    cancelling = _cancelling(app)
+    in_flight = list(cancelling)
+    cancelling.clear()
+    for task in in_flight:
+        if task.done():
+            _consume_exception(task)
+        else:
+            task.cancel()
+    return len(entries) + len(in_flight)
 
 
 __all__ = [

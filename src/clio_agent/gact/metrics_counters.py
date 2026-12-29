@@ -11,14 +11,19 @@ themselves.
 from __future__ import annotations
 
 from collections import Counter, deque
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
+
+from clio_agent.gact.routes.session_a2ui_preservation import PRESERVATION_MARKER
 
 if TYPE_CHECKING:
     from clio_agent.gact.types import Message
 
 #: Tool-call durations kept per latency key: the percentiles describe recent calls.
 LATENCY_WINDOW = 1000
+#: Synthetic message kinds that carry non-conversation state rather than user-visible turns.
+_NON_CONVERSATION_SYNTHETICS = frozenset({"command_result", PRESERVATION_MARKER})
 
 
 @dataclass
@@ -49,20 +54,23 @@ class MetricsCounters:
 
 
 def conversation_count(messages: list["Message"]) -> int:
-    """A session's ``message_count``: its messages less command confirmations."""
+    """A session's ``message_count``: its messages less non-conversation synthetics."""
 
-    return sum(1 for message in messages if not _is_command_result(message))
+    return sum(1 for message in messages if counts_toward_conversation(message))
 
 
 def counts_toward_conversation(message: "Message") -> bool:
     """Whether a newly recorded message adds one to its session's ``message_count``."""
 
-    return not _is_command_result(message)
+    return not _is_non_conversation_synthetic(message)
 
 
-def _is_command_result(message: "Message") -> bool:
+def _is_non_conversation_synthetic(message: "Message") -> bool:
     metadata: Any = getattr(message, "metadata", None) or {}
-    return isinstance(metadata, dict) and metadata.get("synthetic") == "command_result"
+    if not isinstance(metadata, Mapping):
+        return False
+    synthetic = metadata.get("synthetic")
+    return isinstance(synthetic, str) and synthetic in _NON_CONVERSATION_SYNTHETICS
 
 
 def _message_samples(message: "Message") -> dict[str, list[float]]:

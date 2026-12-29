@@ -217,7 +217,9 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
                 return await delete_aside(sid, expected=sess)
         return await delete_record(sid, sess)
 
-    async def delete_aside(sid: str, *, expected: StoredSession | None = None) -> Response:
+    async def delete_aside(
+        sid: str, *, expected: StoredSession | None = None, enforce_policy: bool = True
+    ) -> Response:
         """Already under the parent guard. Never redirect a stale close to its successor."""
         sess = await run_off_loop(app.state.sessions.get, sid)
         if (
@@ -228,7 +230,13 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
             or (expected is not None and sess.created_at != expected.created_at)
         ):
             raise session_not_found(sid)
-        return await delete_record(sid, sess)
+        if enforce_policy:
+            return await delete_record(sid, sess)
+        return await _erase_session_record(sid, sess)
+
+    async def rollback_aside(sid: str) -> Response:
+        """Erase an unreturned failed or abandoned aside without user-delete policy gating."""
+        return await delete_aside(sid, enforce_policy=False)
 
     async def delete_record(sid: str, sess: StoredSession) -> Response:
         deps.guard_direct_destructive_action(
@@ -240,6 +248,9 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
             summary=f"delete session {sid}",
             reason="user_requested_session_delete",
         )
+        return await _erase_session_record(sid, sess)
+
+    async def _erase_session_record(sid: str, sess: StoredSession) -> Response:
         from clio_agent.gact.routes.session_delete import (  # noqa: PLC0415
             REASON_FLEET_SESSION_DELETED,
             close_workspace_fleet,
@@ -272,7 +283,10 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
         return await join_off_loop(copy_conversation, app, src, dst, at)
 
     register_side_session_routes(
-        app, copy_context=copy_session_context, delete_session=delete_aside
+        app,
+        copy_context=copy_session_context,
+        delete_session=delete_aside,
+        rollback_session=rollback_aside,
     )
 
     # ---- Rollback (undo / rewind) -----------------------------------

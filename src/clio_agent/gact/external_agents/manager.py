@@ -54,6 +54,7 @@ from clio_agent.gact.external_agents.types import (
     safe_diagnostic_identifier,
     sanitize_error_diagnostics,
 )
+from clio_agent.gact.metrics_counters import conversation_count
 from clio_agent.gact.native_work import now
 from clio_agent.gact.off_loop import join_cleanup, join_off_loop, run_off_loop
 from clio_agent.gact.runtime.globals import _semantic_trace_id
@@ -1856,7 +1857,7 @@ class ExternalAgentManager:
         updated = self._app.state.sessions.update(
             sid,
             status=immediate_status,
-            message_count=len(self._app.state.messages.get(sid, [])),
+            message_count=conversation_count(self._app.state.messages.get(sid, [])),
         )
         if immediate_status is not None and updated is not None:
             self._app.state.bus.publish(

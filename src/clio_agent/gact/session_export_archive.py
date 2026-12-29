@@ -9,6 +9,7 @@ import shutil
 import stat
 import tempfile
 import zipfile
+from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -42,7 +43,7 @@ from clio_agent.platform_paths import path_is_within, win_extended_path
 from clio_agent.tools.servers.shell_spill_store import spill_directory
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Sequence
 
     from fastapi import FastAPI
 
@@ -154,30 +155,70 @@ def _effects(
     transcript: dict[str, Any],
     *,
     active_scopes: Mapping[str, ActiveBranchScope] | None = None,
+    excluded_sessions: frozenset[str] | None = None,
 ) -> tuple[set[str], list[dict[str, Any]]]:
-    from clio_agent.gact.session_export_active import resolve_export_scopes  # noqa: PLC0415
+    from clio_agent.gact.artifacts.active_projection import (  # noqa: PLC0415
+        build_active_artifact_tree_from_scopes,
+    )
+    from clio_agent.gact.session_diffs_active import (  # noqa: PLC0415
+        artifact_id_is_discarded_for_active_export,
+        project_transform_payload_active,
+    )
+    from clio_agent.gact.session_export_active import (  # noqa: PLC0415
+        artifact_version_is_discarded,
+        excluded_descendant_ids,
+        resolve_export_scopes,
+        scope_discarded_artifact_ids,
+        scope_discarded_turn_ids,
+    )
 
     scopes = resolve_export_scopes(app, transcript, active_scopes=active_scopes)
+    root_sid = str(transcript["session"]["id"])
+    excluded = (
+        excluded_sessions
+        if excluded_sessions is not None
+        else excluded_descendant_ids(app, root_sid, scopes)
+    )
+    active_tree = build_active_artifact_tree_from_scopes(
+        root_sid,
+        scopes,
+        discarded_sessions=excluded,
+    )
     registry = get_registry(app)
-    ids = _artifact_ids(transcript)
+    ids = {
+        aid
+        for aid in _artifact_ids(transcript)
+        if not artifact_id_is_discarded_for_active_export(registry, aid, active_tree)
+    }
     transforms: dict[str, dict[str, Any]] = {}
     for row in [transcript, *transcript["children"]]:
         sid = row["session"]["id"]
         scope = scopes[sid]
         if not scope.has_discarded_history:
-            ids.update(registry.used_artifact_ids_for_session(sid))
+            for aid in registry.used_artifact_ids_for_session(sid):
+                if not artifact_id_is_discarded_for_active_export(registry, aid, active_tree):
+                    ids.add(aid)
             for transform in registry.transforms_for_session(sid):
-                transforms[transform.call_id] = transform.to_payload()
-                ids.update(
-                    edge.artifact_id
-                    for edge in [*transform.used, *transform.generated]
-                    if edge.artifact_id
+                payload = project_transform_payload_active(
+                    transform.to_payload(), registry=registry, tree=active_tree
                 )
+                transforms[transform.call_id] = payload
+                for edge in [*payload.get("used", []), *payload.get("generated", [])]:
+                    eaid = str(edge.get("artifact_id") or "") if isinstance(edge, Mapping) else ""
+                    if eaid and not artifact_id_is_discarded_for_active_export(
+                        registry, eaid, active_tree
+                    ):
+                        ids.add(eaid)
             # Minted versions without a transform still have a producer session.
             for record in registry.list_for_workspace(row["session"]["workspace_id"]):
-                ids.update(
-                    v.artifact_id for v in record.versions if v.producer.get("session_id") == sid
-                )
+                for v in record.versions:
+                    if v.producer.get("session_id") != sid:
+                        continue
+                    if artifact_id_is_discarded_for_active_export(
+                        registry, v.artifact_id, active_tree
+                    ):
+                        continue
+                    ids.add(v.artifact_id)
             continue
 
         retained_cids = scope.retained_call_ids | {
@@ -185,25 +226,41 @@ def _effects(
             for tr in row.get("tool_records", [])
             if isinstance(tr, dict) and tr.get("call_id")
         }
+        discarded_aids = scope_discarded_artifact_ids(scope)
+        discarded_turns = scope_discarded_turn_ids(scope)
+        discarded_calls_by_sid = (
+            {sid: scope.discarded_call_ids} if scope.discarded_call_ids else None
+        )
+        discarded_turns_by_sid = {sid: discarded_turns} if discarded_turns else None
         for transform in registry.transforms_for_session(sid):
             cid = str(transform.call_id or "")
             if cid in scope.discarded_call_ids or (cid and cid not in retained_cids):
                 continue
-            transforms[transform.call_id] = transform.to_payload()
-            ids.update(
-                edge.artifact_id
-                for edge in [*transform.used, *transform.generated]
-                if edge.artifact_id
+            payload = project_transform_payload_active(
+                transform.to_payload(), registry=registry, tree=active_tree
             )
+            transforms[transform.call_id] = payload
+            for edge in [*payload.get("used", []), *payload.get("generated", [])]:
+                eaid = str(edge.get("artifact_id") or "") if isinstance(edge, Mapping) else ""
+                if eaid and not artifact_id_is_discarded_for_active_export(
+                    registry, eaid, active_tree
+                ):
+                    ids.add(eaid)
         for record in registry.list_for_workspace(row["session"]["workspace_id"]):
             for v in record.versions:
-                if (
-                    v.producer.get("session_id") != sid
-                    or v.artifact_id in scope.cleared_artifact_ids
+                if v.producer.get("session_id") != sid:
+                    continue
+                if artifact_version_is_discarded(
+                    v,
+                    discarded_artifact_ids=discarded_aids,
+                    discarded_calls_by_sid=discarded_calls_by_sid,
+                    discarded_turns_by_sid=discarded_turns_by_sid,
+                ) or artifact_id_is_discarded_for_active_export(
+                    registry, v.artifact_id, active_tree
                 ):
                     continue
                 pcid = str(v.producer.get("call_id") or "")
-                if pcid in scope.discarded_call_ids or (pcid and pcid not in retained_cids):
+                if pcid and pcid not in retained_cids:
                     continue
                 ids.add(v.artifact_id)
     # Close only the producing inputs, not unrelated versions or sibling outputs.
@@ -214,6 +271,9 @@ def _effects(
         if aid in visited:
             continue
         visited.add(aid)
+        if artifact_id_is_discarded_for_active_export(registry, aid, active_tree):
+            ids.discard(aid)
+            continue
         found = registry.get_by_artifact_id(aid)
         if found is None:
             continue
@@ -221,11 +281,24 @@ def _effects(
         call_id = str(version.producer.get("call_id") or "")
         transform = registry.get_transform(call_id)
         if transform is not None:
-            transforms[call_id] = transform.to_payload()
-            for edge in transform.used:
-                if edge.artifact_id and edge.artifact_id not in ids:
-                    ids.add(edge.artifact_id)
-                    pending.append(edge.artifact_id)
+            tsid = str(transform.session_id or "")
+            if tsid in active_tree.discarded_sessions or (
+                call_id and call_id in active_tree.discarded_calls_by_sid.get(tsid, ())
+            ):
+                continue
+            payload = project_transform_payload_active(
+                transform.to_payload(), registry=registry, tree=active_tree
+            )
+            transforms[call_id] = payload
+            for edge in payload.get("used", []):
+                eaid = str(edge.get("artifact_id") or "") if isinstance(edge, Mapping) else ""
+                if (
+                    eaid
+                    and eaid not in ids
+                    and not artifact_id_is_discarded_for_active_export(registry, eaid, active_tree)
+                ):
+                    ids.add(eaid)
+                    pending.append(eaid)
     return ids, list(transforms.values())
 
 
@@ -983,12 +1056,11 @@ def build_archive_with_summary(
     from clio_agent.gact.session_export_review import SharedVisualReads, reconcile_review_snapshot
 
     scopes = resolve_export_scopes(app, transcript, active_scopes=active_scopes)
-    excluded_sessions: frozenset[str] = frozenset()
+    root_sid = transcript["session"]["id"]
+    excluded_sessions: frozenset[str] = excluded_descendant_ids(app, root_sid, scopes)
     shared_reads = SharedVisualReads()
     if visual_review and isinstance(visual_review.get("snapshot"), dict):
         snapshot = visual_review["snapshot"]
-        root_sid = transcript["session"]["id"]
-        excluded_sessions = excluded_descendant_ids(app, root_sid, scopes)
         # Web captures exactly the review family, including empty surface lists.
         # A child erased since capture may no longer have even a lineage edge.
         captured_family = snapshot.get("sessions")
@@ -1004,7 +1076,14 @@ def build_archive_with_summary(
         visual_review = {**visual_review, "snapshot": snapshot}
     registry = get_registry(app)
     ids, transforms = (
-        _effects(app, transcript, active_scopes=scopes) if mode != "transcript" else (set(), [])
+        _effects(
+            app,
+            transcript,
+            active_scopes=scopes,
+            excluded_sessions=excluded_sessions,
+        )
+        if mode != "transcript"
+        else (set(), [])
     )
     render_index: DocumentRenderIndex | None = None
     extra_omissions: list[dict[str, Any]] = []
