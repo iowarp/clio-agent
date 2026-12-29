@@ -333,6 +333,7 @@ def main() -> int:
     workspace = root / "runtime/workspace"
     workspace.mkdir(parents=True)
     env = dict(os.environ)
+    env.setdefault("CLIO_SECRET_STORE", "memory")
     env.update(
         {
             "CLIO_AGENT_HOME": str(root / "runtime/home"),

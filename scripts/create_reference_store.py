@@ -123,6 +123,7 @@ def _environment(out: Path, capacity: str) -> dict[str, str]:
         "CLIO_DEFAULT_MARKETPLACE": str(out / "marketplace"),
         "CLIO_CORE_PORT": str(_free_core_port_block()),
         "CLIO_ARC_CTE_FILE_CAPACITY": capacity,
+        "CLIO_SECRET_STORE": "memory",
     }
 
 

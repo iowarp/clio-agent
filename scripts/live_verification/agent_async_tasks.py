@@ -156,6 +156,7 @@ def main() -> int:
             "CLIO_STREAM_AUDIT_LOG": str(proof / "stream.jsonl"),
         }
     )
+    environment.setdefault("CLIO_SECRET_STORE", "memory")
     if args.web_dir is not None:
         environment["CLIO_WEB_DIR"] = str(args.web_dir.resolve())
     if args.provider == "claude_code":

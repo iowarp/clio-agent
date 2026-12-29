@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
 import time
 from dataclasses import dataclass
 from typing import Any
@@ -22,6 +23,23 @@ logger = logging.getLogger(__name__)
 PENDING_PREFIX = "auth-pending/"
 LEGACY_STORAGE_PENDING_PREFIX = "storage-pending/"
 DEFAULT_FLOW_TTL_S = 600.0
+_NON_SECRET_DELEGATION_KEYS = frozenset(
+    {
+        "storage_flow_id",
+        "mode",
+        "already_connected",
+        "claude_flow_id",
+        "codex_flow_id",
+        "mcp_flow_id",
+    }
+)
+
+
+def _needs_vault_persistence(secret_state: dict[str, Any]) -> bool:
+    """Persist in the OS keyring only when ``secret_state`` holds real secrets."""
+    if not secret_state:
+        return False
+    return any(key not in _NON_SECRET_DELEGATION_KEYS for key in secret_state)
 
 
 @dataclass(slots=True)
@@ -71,6 +89,8 @@ class PendingFlowStore:
 
     def __init__(self, store: Vault | None = None) -> None:
         self._store = store
+        self._ephemeral: dict[str, StoredPendingFlow] = {}
+        self._lock = threading.RLock()
 
     def _vault(self) -> Vault:
         return self._store if self._store is not None else get_vault()
@@ -83,7 +103,26 @@ class PendingFlowStore:
     def _legacy_key(flow_id: str) -> str:
         return f"{LEGACY_STORAGE_PENDING_PREFIX}{flow_id}"
 
+    def _delete_storage_pending(self, vault: Vault, flow_id: str) -> None:
+        if not flow_id:
+            return
+        try:
+            from clio_agent.gact.storage import pending_store as storage_pending_store
+
+            storage_pending_store.delete(vault, flow_id)
+        except Exception:  # noqa: BLE001
+            try:
+                vault.delete_secret(self._legacy_key(flow_id))
+            except Exception:  # noqa: BLE001
+                logger.debug("pending_flow_storage_delete_ignored flow_id=%s", flow_id)
+
     def save(self, record: StoredPendingFlow) -> None:
+        if not _needs_vault_persistence(record.secret_state):
+            with self._lock:
+                self._ephemeral[record.flow_id] = record
+            return
+        with self._lock:
+            self._ephemeral.pop(record.flow_id, None)
         vault = self._vault()
         payload = json.dumps(record.to_json_dict(), separators=(",", ":"), sort_keys=True)
         vault.set_secret(self._key(record.flow_id), payload)
@@ -91,6 +130,13 @@ class PendingFlowStore:
     def get(self, flow_id: str) -> StoredPendingFlow | None:
         if not flow_id:
             return None
+        with self._lock:
+            ephemeral = self._ephemeral.get(flow_id)
+        if ephemeral is not None:
+            if ephemeral.is_expired():
+                self.delete(flow_id)
+                return None
+            return ephemeral
         vault = self._vault()
         try:
             raw = vault.secret(self._key(flow_id))
@@ -137,20 +183,39 @@ class PendingFlowStore:
     def delete(self, flow_id: str) -> None:
         if not flow_id:
             return
+        with self._lock:
+            ephemeral = self._ephemeral.pop(flow_id, None)
         vault = self._vault()
-        for key in (self._key(flow_id), self._legacy_key(flow_id)):
-            try:
-                vault.delete_secret(key)
-            except Exception:  # noqa: BLE001
-                logger.debug("pending_flow_delete_ignored key=%s", key)
+        storage_flow_id = (
+            str(ephemeral.secret_state.get("storage_flow_id") or "")
+            if ephemeral is not None
+            else ""
+        )
+        try:
+            vault.delete_secret(self._key(flow_id))
+        except Exception:  # noqa: BLE001
+            logger.debug("pending_flow_delete_ignored key=%s", self._key(flow_id))
+        self._delete_storage_pending(vault, flow_id)
+        if storage_flow_id and storage_flow_id != flow_id:
+            self._delete_storage_pending(vault, storage_flow_id)
 
     def delete_for_subject(self, subject_id: str) -> int:
         vault = self._vault()
         removed = 0
+        ephemeral_matches: list[StoredPendingFlow] = []
+        with self._lock:
+            for fid, rec in list(self._ephemeral.items()):
+                if rec.subject_id == subject_id:
+                    ephemeral_matches.append(self._ephemeral.pop(fid))
+        for rec in ephemeral_matches:
+            removed += 1
+            storage_flow_id = str(rec.secret_state.get("storage_flow_id") or "")
+            if storage_flow_id:
+                self._delete_storage_pending(vault, storage_flow_id)
         try:
             names = vault.list_secret_names()
         except Exception:  # noqa: BLE001
-            return 0
+            return removed
         for name in names:
             if not name.startswith(PENDING_PREFIX):
                 continue
@@ -161,6 +226,11 @@ class PendingFlowStore:
                 parsed = json.loads(raw)
                 if isinstance(parsed, dict) and parsed.get("subject_id") == subject_id:
                     vault.delete_secret(name)
+                    secret_state = parsed.get("secret_state")
+                    if isinstance(secret_state, dict):
+                        storage_flow_id = str(secret_state.get("storage_flow_id") or "")
+                        if storage_flow_id:
+                            self._delete_storage_pending(vault, storage_flow_id)
                     removed += 1
             except Exception:  # noqa: BLE001
                 pass
@@ -171,10 +241,26 @@ class PendingFlowStore:
         cutoff = now if now is not None else time.time()
         vault = self._vault()
         removed = 0
+        expired_ephemeral: list[StoredPendingFlow] = []
+        with self._lock:
+            for fid, rec in list(self._ephemeral.items()):
+                if rec.is_expired(cutoff):
+                    expired_ephemeral.append(self._ephemeral.pop(fid))
+        for rec in expired_ephemeral:
+            removed += 1
+            storage_flow_id = str(rec.secret_state.get("storage_flow_id") or "")
+            if storage_flow_id:
+                self._delete_storage_pending(vault, storage_flow_id)
+        try:
+            from clio_agent.gact.storage import pending_store as storage_pending_store
+
+            storage_pending_store.purge(vault, now=cutoff)
+        except Exception:  # noqa: BLE001
+            pass
         try:
             names = vault.list_secret_names()
         except Exception:  # noqa: BLE001
-            return 0
+            return removed
         for name in names:
             if not (
                 name.startswith(PENDING_PREFIX) or name.startswith(LEGACY_STORAGE_PENDING_PREFIX)

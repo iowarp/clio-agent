@@ -151,20 +151,40 @@ class OAuthRefresh(Renewer):
                 if isinstance(entry_obj, dict):
                     tokens_obj = entry_obj.get("tokens")
                     tokens_dict = dict(tokens_obj) if isinstance(tokens_obj, dict) else {}
-                    tokens_dict["access_token"] = access_token
-                    tokens_dict["refresh_token"] = refresh_token
-                    if expires_at is not None:
-                        tokens_dict["expires_at"] = expires_at.timestamp()
-                        tokens_dict.pop("non_expiring", None)
+                    for redundant in (
+                        "access_token",
+                        "refresh_token",
+                        "expires_at",
+                        "non_expiring",
+                    ):
+                        tokens_dict.pop(redundant, None)
+                    if extra.get("id_token"):
+                        tokens_dict.pop("id_token", None)
                     rt_exp = payload.get("refresh_token_expires_in")
                     if isinstance(rt_exp, (int, float)) and rt_exp > 0:
                         tokens_dict["refresh_expires_at"] = (
                             now + timedelta(seconds=float(rt_exp))
                         ).timestamp()
-                    entry_obj["tokens"] = tokens_dict
-                    extra["storage_entry_json"] = json.dumps(
-                        entry_obj, separators=(",", ":"), sort_keys=True
-                    )
+                    if tokens_dict:
+                        entry_obj["tokens"] = tokens_dict
+                    else:
+                        entry_obj.pop("tokens", None)
+                    for meta_field in ("principal", "clio_id", "host_id", "root", "mode"):
+                        if meta_field in credential.metadata:
+                            entry_obj.pop(meta_field, None)
+                    if "invalid" in credential.metadata:
+                        entry_obj.pop("invalid", None)
+                    if scopes:
+                        entry_obj.pop("declared_scopes", None)
+                    entry_obj.pop("provider", None)
+                    if credential.account.startswith("account_"):
+                        entry_obj.pop("kind", None)
+                    if entry_obj:
+                        extra["storage_entry_json"] = json.dumps(
+                            entry_obj, separators=(",", ":"), sort_keys=True
+                        )
+                    else:
+                        extra.pop("storage_entry_json", None)
             except ValueError:
                 pass
 

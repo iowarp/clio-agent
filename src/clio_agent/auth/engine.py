@@ -335,8 +335,8 @@ class AuthEngine:
 
         async with self.coordinator.subject_lock(key.subject_id):
             self._cancel_device_task(key.subject_id)
-            if force:
-                await asyncio.to_thread(self._pending.delete_for_subject, key.subject_id)
+            await asyncio.to_thread(self._pending.delete_for_subject, key.subject_id)
+            await asyncio.to_thread(self._pending.sweep_expired)
 
             ctx = FlowBeginContext(
                 key=key,

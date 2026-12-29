@@ -71,6 +71,7 @@ def main() -> int:
     for key in tuple(env):
         if key == "CLIO_AGENT_HOME" or key.startswith("CLIO_AGENT_") and key.endswith("_DIR"):
             env.pop(key)
+    env.setdefault("CLIO_SECRET_STORE", "memory")
     env.update(
         {
             "CLIO_AGENT_HOME": str(out / "home"),
