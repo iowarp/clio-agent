@@ -384,6 +384,15 @@ resolution carries each plugin's provenance (`core`, the agent layer, `pack
 <id>`, `required by <id>`, or `user`), what was removed and why, and a content
 digest that excludes install paths.
 
+**What has left since.** A user or script agent is saved only when everything it names is
+installed. When one of those plugins leaves later, the agent resolves without it and what
+requires it, and `removed` says why: `peer_removed` for a peer the person removed,
+`plugin_uninstalled` for a plugin of a marketplace that was uninstalled. The plugins a
+session added are treated the same way, and each comes back when it is there again. An open
+session keeps the pinned copy of an uninstalled plugin until its agent is next resolved; a
+removed peer has no copy, so it leaves at once. A reference given for the first time, and an
+agent a marketplace ships, still fail with `plugin_not_installed`.
+
 **Session pin.** A new session resolves its agent (the requested ref, else the
 session defaults' `agent_ref`, else `clio/standard`) and pins the result under
 `<store>/resolved/<digest>.json`. Session metadata holds `agent_ref`,

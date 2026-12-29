@@ -113,10 +113,12 @@ def resolve_for_session(
     *,
     mode: str | None = None,
     session_id: str = "",
+    new: Iterable[str] | None = None,
 ) -> Resolution:
     """Resolve an agent for a session without touching any session.
 
-    With ``session_id`` the connectors a script brought to that session are on.
+    With ``session_id`` the connectors a script brought to that session are on. ``new`` are
+    the additions of ``delta`` named for the first time (by default all of them).
     """
 
     from clio_agent.gact.session_inputs import connectors_on  # noqa: PLC0415
@@ -124,7 +126,7 @@ def resolve_for_session(
 
     try:
         with connectors_on(app, session_id):
-            return plugin_service(app).resolve(ref, delta=delta or Delta(), mode=mode)
+            return plugin_service(app).resolve(ref, delta=delta or Delta(), mode=mode, new=new)
     except AgentNotFound as exc:
         raise SessionAgentUnavailable(
             ref, exc.reason, [{"code": exc.reason, "message": str(exc)}]
@@ -205,7 +207,15 @@ def pin_session_agent(
         if conversation_mode is not None
         else session_conversation_mode(app, session_id)
     )
-    resolution = resolve_for_session(app, chosen, applied, mode=chosen_mode, session_id=session_id)
+    had = session_delta(app, session_id).add
+    resolution = resolve_for_session(
+        app,
+        chosen,
+        applied,
+        mode=chosen_mode,
+        session_id=session_id,
+        new=[added for added in applied.add if added not in had],
+    )
     patch = resolution_metadata(resolution, ref=chosen, delta=applied)
     app.state.sessions.update(
         session_id,

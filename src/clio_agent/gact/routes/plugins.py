@@ -592,7 +592,8 @@ def register_plugin_routes(app: FastAPI, deps: "GactDeps") -> None:
         """Store the agent a script defined (its ``Agent.spec()``) as ``script/<id>``.
 
         The answer is the agent's row, with ``left_out``: the plugins that go because they
-        require one the class drops."""
+        require one the class drops, and those the agent was defined with before that have
+        left the server since, each with its ``reason``."""
 
         from clio_agent.plugins.script_agents import save_script_agent  # noqa: PLC0415
 

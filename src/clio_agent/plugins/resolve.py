@@ -18,7 +18,7 @@ resolution with errors raises :class:`ResolutionError` naming each one.
 from __future__ import annotations
 
 import heapq
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
@@ -472,6 +472,7 @@ def _resolve_set(
     *,
     mode_selections: Sequence[tuple[PluginRef, str, int, str]] = (),
     dropped: Sequence[str] = (),
+    gone: Collection[str] = (),
 ) -> dict[str, dict[str, str]]:
     for ref, source, via, depth in selections:
         builder.add(ref, source, via, depth, wanted_by=f"agent level {via}")
@@ -483,7 +484,7 @@ def _resolve_set(
     # What the agent's class dropped stays out, and so does what requires it, unless an
     # addition is one of them or needs it.
     left_out = set(dropped) - {CORE_PLUGIN} - _with_requirements(builder, _ids(delta.add))
-    removed = _expand_remove(builder, removals | left_out)
+    removed = _expand_remove(builder, removals | left_out | set(gone))
     # A removal that targets a plugin the set never had is reported, not ignored.
     for plugin_id in removals - set(removed):
         builder.diagnostics.append(
@@ -841,14 +842,20 @@ def resolve_agent(
     delta: Delta = NO_DELTA,
     identity: Mapping[str, str] | None = None,
     mode: str | None = None,
+    gone: Collection[str] = (),
 ) -> Resolution:
-    """Resolve ``spec`` (from ``marketplace``) with optional mode layer and ``delta``."""
+    """Resolve ``spec`` (from ``marketplace``) with optional mode layer and ``delta``.
+
+    ``gone`` are plugins the spec names that have left the server since: the agent resolves
+    without them and what requires them (:mod:`clio_agent.plugins.named_gone`).
+    """
 
     builder = _Builder(catalog, marketplace)
     depth_of = {layer: index for index, layer in enumerate(spec.layers)}
     selections = [
         (selection.ref, "agent", selection.layer, depth_of.get(selection.layer, 0))
         for selection in spec.plugins
+        if selection.ref.id not in gone
     ]
     layer = mode_layer(mode)
     mode_selections = (
@@ -864,6 +871,7 @@ def resolve_agent(
         user_depth=user_depth,
         mode_selections=mode_selections,
         dropped=spec.dropped,
+        gone=gone,
     )
     entries = _ordered(builder)
     identity = dict(identity or {})
