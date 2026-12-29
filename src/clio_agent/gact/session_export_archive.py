@@ -155,7 +155,12 @@ def _effects(
     *,
     active_scopes: Mapping[str, ActiveBranchScope] | None = None,
 ) -> tuple[set[str], list[dict[str, Any]]]:
-    from clio_agent.gact.session_export_active import resolve_export_scopes  # noqa: PLC0415
+    from clio_agent.gact.session_export_active import (  # noqa: PLC0415
+        artifact_version_is_discarded,
+        resolve_export_scopes,
+        scope_discarded_artifact_ids,
+        scope_discarded_turn_ids,
+    )
 
     scopes = resolve_export_scopes(app, transcript, active_scopes=active_scopes)
     registry = get_registry(app)
@@ -185,6 +190,12 @@ def _effects(
             for tr in row.get("tool_records", [])
             if isinstance(tr, dict) and tr.get("call_id")
         }
+        discarded_aids = scope_discarded_artifact_ids(scope)
+        discarded_turns = scope_discarded_turn_ids(scope)
+        discarded_calls_by_sid = (
+            {sid: scope.discarded_call_ids} if scope.discarded_call_ids else None
+        )
+        discarded_turns_by_sid = {sid: discarded_turns} if discarded_turns else None
         for transform in registry.transforms_for_session(sid):
             cid = str(transform.call_id or "")
             if cid in scope.discarded_call_ids or (cid and cid not in retained_cids):
@@ -197,13 +208,17 @@ def _effects(
             )
         for record in registry.list_for_workspace(row["session"]["workspace_id"]):
             for v in record.versions:
-                if (
-                    v.producer.get("session_id") != sid
-                    or v.artifact_id in scope.cleared_artifact_ids
+                if v.producer.get("session_id") != sid:
+                    continue
+                if artifact_version_is_discarded(
+                    v,
+                    discarded_artifact_ids=discarded_aids,
+                    discarded_calls_by_sid=discarded_calls_by_sid,
+                    discarded_turns_by_sid=discarded_turns_by_sid,
                 ):
                     continue
                 pcid = str(v.producer.get("call_id") or "")
-                if pcid in scope.discarded_call_ids or (pcid and pcid not in retained_cids):
+                if pcid and pcid not in retained_cids:
                     continue
                 ids.add(v.artifact_id)
     # Close only the producing inputs, not unrelated versions or sibling outputs.

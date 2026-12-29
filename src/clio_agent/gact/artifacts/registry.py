@@ -37,7 +37,7 @@ from clio_agent.gact.artifacts.records import (
     Mechanism,
     alias_rejection_reason,
 )
-from clio_agent.gact.artifacts.registry_backend import MemoryBackend, PendingWrite
+from clio_agent.gact.artifacts.registry_backend import BoundedSet, MemoryBackend, PendingWrite
 from clio_agent.gact.artifacts.registry_events import (
     _artifact_event_from_payload,
     _ArtifactEvent,
@@ -146,6 +146,7 @@ class ArtifactRegistry:
     def __init__(self, backend: Optional[Any] = None) -> None:
         self._lock = threading.Lock()
         self._backend: Any = backend if backend is not None else MemoryBackend()
+        self._emitted_used_turns = BoundedSet(cap=4096)
         self.fold_conflicts: list[dict[str, Any]] = []
         #: Typed reason recorded when boot found no fold source at all.
         self.capture_released: Optional[dict[str, Any]] = None
@@ -255,14 +256,22 @@ class ArtifactRegistry:
             return self._backend.using(artifact_id)
 
     def record_artifact_used(
-        self, session_id: str, artifact_id: str, *, event_id: str = ""
+        self,
+        session_id: str,
+        artifact_id: str,
+        *,
+        event_id: str = "",
+        turn_id: str = "",
+        epoch: str = "",
     ) -> bool:
         """Record a live same-sha-dedup USE for ``session_id`` (#1191, materialize half —
         paired with the durable :func:`~clio_agent.gact.artifacts.versions.emit_artifact_used`
-        emit, which follows). Idempotent by ``event_id``; returns whether newly recorded."""
-        return self._record_used(session_id, artifact_id, event_id, live=True)
+        emit, which follows).
 
-    def _record_used(self, session_id: str, artifact_id: str, event_id: str, *, live: bool) -> bool:
+        Keeps the durable USE index unique per ``(session_id, artifact_id)`` while still
+        returning ``True`` for a distinct ``turn_id`` or post-rewind/``/clear`` ``epoch``
+        so replacement turns emit turn-scoped ``artifact.used`` evidence without
+        duplicating index entries or creating extra pending writes."""
         if not session_id or not artifact_id:
             return False
         with self._lock:
@@ -270,10 +279,17 @@ class ArtifactRegistry:
                 if event_id in self._seen_event_ids:
                     return False
                 self._seen_event_ids.add(event_id)
+            use_key = f"{session_id}\x00{artifact_id}\x00{turn_id}\x00{epoch}"
             if artifact_id in self._backend.used(session_id):
-                return False
-            pending = PendingWrite(event_id, session_id) if live else None
+                if not turn_id and not epoch:
+                    return False
+                if use_key in self._emitted_used_turns:
+                    return False
+                self._emitted_used_turns.add(use_key)
+                return True
+            pending = PendingWrite(event_id, session_id)
             self._backend.add_used(session_id, artifact_id, pending=pending)
+            self._emitted_used_turns.add(use_key)
             return True
 
     def fold_artifact_used(self, payload: dict[str, Any]) -> FoldResult:
@@ -284,9 +300,15 @@ class ArtifactRegistry:
         event_id = str(payload.get("event_id") or "")
         if not session_id or not artifact_id:
             return FoldResult(applied=False, reason="malformed")
-        if not self._record_used(session_id, artifact_id, event_id, live=False):
-            return FoldResult(applied=False, reason="duplicate_event_id")
-        return FoldResult(applied=True, reason="")
+        with self._lock:
+            if event_id:
+                if event_id in self._seen_event_ids:
+                    return FoldResult(applied=False, reason="duplicate_event_id")
+                self._seen_event_ids.add(event_id)
+            if artifact_id in self._backend.used(session_id):
+                return FoldResult(applied=False, reason="already_recorded")
+            self._backend.add_used(session_id, artifact_id, pending=None)
+            return FoldResult(applied=True, reason="")
 
     def used_artifact_ids_for_session(self, session_id: str) -> set[str]:
         """Relay ``artifact_id``s ``session_id`` USED via dedup (#1191, never produced)."""

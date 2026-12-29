@@ -20,12 +20,12 @@ import logging
 import os
 import re
 import stat
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol, runtime_checkable
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from clio_agent.gact.assignment_report import outcome_turn
@@ -327,6 +327,7 @@ class ActiveBranchScope:
     discarded_task_handles: frozenset[str] = frozenset()
     unobserved_discarded_turn_ids: frozenset[str] = frozenset()
     cleared_artifact_ids: frozenset[str] = frozenset()
+    clear_cutoff: float | None = None
     # Set only on a completed export walk, not on independently resolved session rows.
     excluded_descendants: frozenset[str] | None = None
     export_surfaces: Mapping[str, dict[str, Any]] | None = None
@@ -2201,6 +2202,7 @@ def resolve_active_branch(
         discarded_question_ids=frozenset(discarded_qids),
         discarded_task_handles=frozenset(discarded_task_handles),
         cleared_artifact_ids=cleared_artifact_ids,
+        clear_cutoff=cutoff,
         discarded_visual_parts=frozenset(deleted_visual_parts),
         # Only supplement input attribution where events have expired. Recovery
         # restores assistant rows without erasing the rollback audit; a retained
@@ -2943,6 +2945,84 @@ def _snapshot_task_is_discarded(
     return False
 
 
+ARTIFACT_CREATION_EVENT_TYPES: frozenset[str] = frozenset(
+    {
+        "artifact.created",
+        "artifact.version.added",
+        "artifact.versioned",
+        "artifact.minted",
+    }
+)
+
+
+def scope_discarded_turn_ids(scope: ActiveBranchScope) -> frozenset[str]:
+    """Return every turn ID discarded in ``scope`` (observed and unobserved rollback audit)."""
+    if not scope.has_discarded_history:
+        return frozenset()
+    return scope.discarded_turn_ids | scope.unobserved_discarded_turn_ids
+
+
+def artifact_version_is_discarded(
+    version: Any,
+    *,
+    discarded_artifact_ids: Collection[str] = (),
+    discarded_calls_by_sid: Mapping[str, frozenset[str]] | None = None,
+    all_discarded_calls: frozenset[str] = frozenset(),
+    discarded_turns_by_sid: Mapping[str, frozenset[str]] | None = None,
+    all_discarded_turns: frozenset[str] = frozenset(),
+    excluded_sessions: frozenset[str] = frozenset(),
+    clear_cutoffs: Mapping[str, float | None] | None = None,
+) -> bool:
+    """Return whether an artifact version (wire dict or ``ArtifactVersion``) was discarded.
+
+    Shared attribution predicate used by active artifact listing, session badge
+    index projection, snapshot/export filtering, and archive effects collection.
+    """
+    if isinstance(version, Mapping):
+        artifact_id = str(version.get("artifact_id") or version.get("id") or "")
+        producer = version.get("producer")
+        created_at = version.get("created_at")
+    else:
+        artifact_id = str(getattr(version, "artifact_id", "") or "")
+        producer = getattr(version, "producer", None)
+        created_at = getattr(version, "created_at", None)
+
+    if artifact_id and artifact_id in discarded_artifact_ids:
+        return True
+    if not isinstance(producer, Mapping):
+        return False
+    producer_sid = str(producer.get("session_id") or "")
+    if producer_sid and producer_sid in excluded_sessions:
+        return True
+
+    call_id = str(producer.get("call_id") or "")
+    turn_id = str(producer.get("turn_id") or "")
+    if producer_sid:
+        if (
+            call_id
+            and discarded_calls_by_sid
+            and call_id in discarded_calls_by_sid.get(producer_sid, frozenset())
+        ):
+            return True
+        if (
+            turn_id
+            and discarded_turns_by_sid
+            and turn_id in discarded_turns_by_sid.get(producer_sid, frozenset())
+        ):
+            return True
+        if not call_id and not turn_id and clear_cutoffs:
+            cutoff = clear_cutoffs.get(producer_sid)
+            if cutoff is not None:
+                created = _parse_iso_ts(created_at)
+                if created is not None and created < cutoff:
+                    return True
+        return False
+
+    if call_id and call_id in all_discarded_calls:
+        return True
+    return bool(turn_id and turn_id in all_discarded_turns)
+
+
 def _artifact_version_is_discarded(
     version: Mapping[str, Any],
     *,
@@ -2950,21 +3030,18 @@ def _artifact_version_is_discarded(
     all_discarded_calls: frozenset[str],
     excluded_sessions: frozenset[str],
     cleared_artifact_ids: Collection[str],
+    discarded_turns_by_sid: Mapping[str, frozenset[str]] | None = None,
+    all_discarded_turns: frozenset[str] = frozenset(),
 ) -> bool:
-    if str(version.get("artifact_id") or version.get("id") or "") in cleared_artifact_ids:
-        return True
-    producer = version.get("producer")
-    if not isinstance(producer, Mapping):
-        return False
-    producer_sid = str(producer.get("session_id") or "")
-    if producer_sid and producer_sid in excluded_sessions:
-        return True
-    call_id = str(producer.get("call_id") or "")
-    if not call_id:
-        return False
-    if producer_sid:
-        return call_id in discarded_calls_by_sid.get(producer_sid, frozenset())
-    return call_id in all_discarded_calls
+    return artifact_version_is_discarded(
+        version,
+        discarded_artifact_ids=cleared_artifact_ids,
+        discarded_calls_by_sid=discarded_calls_by_sid,
+        all_discarded_calls=all_discarded_calls,
+        discarded_turns_by_sid=discarded_turns_by_sid,
+        all_discarded_turns=all_discarded_turns,
+        excluded_sessions=excluded_sessions,
+    )
 
 
 def _snapshot_url_workspace_id(key: str) -> str:
@@ -3071,15 +3148,13 @@ def spill_filename_matches_discarded_call(
     return False
 
 
-def _discarded_artifact_ids_from_scope(scope: ActiveBranchScope) -> frozenset[str]:
+def _creation_artifact_ids_from_events(events: Sequence[Mapping[str, Any]]) -> set[str]:
     found: set[str] = set()
-    if not scope.has_discarded_history:
-        return frozenset()
-    for ev in scope.discarded_events:
+    for ev in events:
         etype = str(ev.get("event_type") or "")
         subject = ev.get("subject")
         payload = ev.get("payload")
-        if etype in ("artifact.created", "artifact.versioned"):
+        if etype in ARTIFACT_CREATION_EVENT_TYPES:
             if isinstance(subject, Mapping) and subject.get("artifact_id"):
                 found.add(str(subject["artifact_id"]))
             if isinstance(payload, Mapping):
@@ -3108,7 +3183,24 @@ def _discarded_artifact_ids_from_scope(scope: ActiveBranchScope) -> frozenset[st
                     for item in items:
                         if isinstance(item, Mapping) and item.get("artifact_id"):
                             found.add(str(item["artifact_id"]))
-    return frozenset(found)
+    return found
+
+
+def _discarded_artifact_ids_from_scope(scope: ActiveBranchScope) -> frozenset[str]:
+    if not scope.has_discarded_history:
+        return frozenset()
+    discarded_ids = _creation_artifact_ids_from_events(scope.discarded_events)
+    if not discarded_ids:
+        return frozenset()
+    active_ids = _creation_artifact_ids_from_events(scope.active_events)
+    return frozenset(discarded_ids - active_ids)
+
+
+def scope_discarded_artifact_ids(scope: ActiveBranchScope) -> frozenset[str]:
+    """Return every artifact ID discarded by ``scope`` via ``/clear`` or creation events."""
+    if not scope.has_discarded_history:
+        return frozenset()
+    return scope.cleared_artifact_ids | _discarded_artifact_ids_from_scope(scope)
 
 
 def _observe_key_is_discarded(key: str, all_discarded_handles: Collection[str]) -> bool:
@@ -3470,13 +3562,39 @@ def discarded_task_call_ids(app: Any, sid: str) -> frozenset[str]:
     return summary.discarded_call_ids if summary is not None else frozenset()
 
 
+@runtime_checkable
+class _ClearStampPeeker(Protocol):
+    def peek_clear_stamp(self, sid: str, /) -> tuple[bool, str | None]: ...
+
+
+@runtime_checkable
+class _SessionMailReader(Protocol):
+    def session_mail(self, session_id: str, /) -> Iterable[object]: ...
+
+
+def _peek_clear_stamp_fn(sessions: Any) -> Callable[[str], tuple[bool, str | None]] | None:
+    if isinstance(sessions, _ClearStampPeeker):
+        peek = sessions.peek_clear_stamp
+        if callable(peek):
+            return peek
+    return None
+
+
+def _session_mail_fn(history: Any) -> Callable[[str], Iterable[object]] | None:
+    if isinstance(history, _SessionMailReader):
+        fn = history.session_mail
+        if callable(fn):
+            return fn
+    return None
+
+
 def peek_clear_etag_signature(app: Any, sid: str) -> tuple[bool, str | None]:
     """Return ``(hit, transcript_cleared_at)`` from in-memory session state only."""
     sessions = _sessions_registry(app)
     if sessions is None or not sid:
         return True, None
-    peek = getattr(sessions, "peek_clear_stamp", None)
-    if callable(peek):
+    peek = _peek_clear_stamp_fn(sessions)
+    if peek is not None:
         known, stamp = peek(sid)
         return bool(known), stamp
     from clio_agent.gact.sessions import session_clear_stamp  # noqa: PLC0415
@@ -3595,8 +3713,8 @@ def _post_clear_continuation_windows(
     owner_obj = getattr(task, "owner", None)
     child_sid = str(getattr(owner_obj, "session_id", "") or "")
     task_handle = str(getattr(task, "handle", "") or "")
-    session_mail_fn = getattr(history, "session_mail", None)
-    if child_sid and task_handle and callable(session_mail_fn):
+    session_mail_fn = _session_mail_fn(history)
+    if child_sid and task_handle and session_mail_fn is not None:
         summary = rb_filter._summary(sid)
         discarded_invs = (
             summary.discarded_invocations
@@ -4164,6 +4282,18 @@ def _filter_context_usage_metadata(
     return next_meta, True
 
 
+def _active_tree_has_discards(active_tree: Any) -> bool:
+    if active_tree is None:
+        return False
+    return bool(
+        active_tree.discarded_sessions
+        or active_tree.discarded_artifact_ids
+        or active_tree.all_discarded_calls
+        or active_tree.all_discarded_turns
+        or any(cutoff is not None for cutoff in active_tree.clear_cutoffs.values())
+    )
+
+
 def filter_session_artifact_metadata(
     session_wire: Mapping[str, Any],
     *,
@@ -4171,6 +4301,7 @@ def filter_session_artifact_metadata(
     registry: Any = None,
     dropped_artifact_ids: Collection[str] = (),
     rolled_back_heads: Mapping[str, Mapping[str, Any]] | None = None,
+    active_tree: Any = None,
 ) -> tuple[dict[str, Any], bool]:
     """Project active-branch ``session.metadata`` (artifacts + context usage) without mutating stored audit."""
     meta = session_wire.get("metadata")
@@ -4184,11 +4315,19 @@ def filter_session_artifact_metadata(
         return dict(session_wire), False
 
     excluded_ids = set(dropped_artifact_ids)
+    discarded_turns = scope_discarded_turn_ids(scope) if scope is not None else frozenset()
     if scope is not None and scope.has_discarded_history:
-        excluded_ids.update(_discarded_artifact_ids_from_scope(scope))
-        excluded_ids.update(scope.cleared_artifact_ids)
+        excluded_ids.update(scope_discarded_artifact_ids(scope))
+    if active_tree is not None:
+        excluded_ids.update(active_tree.discarded_artifact_ids)
     has_scope_rewinds = scope is not None and scope.has_discarded_history
-    if not has_scope_rewinds and not excluded_ids and not rolled_back_heads:
+    has_tree_discards = _active_tree_has_discards(active_tree)
+    if (
+        not has_scope_rewinds
+        and not has_tree_discards
+        and not excluded_ids
+        and not rolled_back_heads
+    ):
         if usage_changed:
             return {**session_wire, "metadata": base_meta}, True
         return dict(session_wire), False
@@ -4196,13 +4335,32 @@ def filter_session_artifact_metadata(
     sid = str(session_wire.get("id") or (scope.session_id if scope is not None else ""))
     wid = str(session_wire.get("workspace_id") or "")
 
+    if has_tree_discards and registry is not None and wid and sid:
+        from clio_agent.gact.artifacts.active_projection import (  # noqa: PLC0415
+            project_session_artifact_index_active,
+        )
+        from clio_agent.gact.artifacts.registry_index import produced_by  # noqa: PLC0415
+
+        ws_records = registry.list_for_workspace(wid)
+        if any(produced_by(record, {sid}) for record in ws_records):
+            rebuilt = project_session_artifact_index_active(
+                registry,
+                wid,
+                sid,
+                active_tree,
+            )
+            if rebuilt != dict(raw_art) or usage_changed:
+                next_meta = {**base_meta, "artifacts": rebuilt}
+                return {**session_wire, "metadata": next_meta}, True
+            return dict(session_wire), False
+
     if (
         has_scope_rewinds
         and scope is not None
         and registry is not None
         and wid
         and sid
-        and (scope.discarded_call_ids or scope.cleared_artifact_ids)
+        and (scope.discarded_call_ids or discarded_turns or excluded_ids)
     ):
         from clio_agent.gact.artifacts.registry_index import (  # noqa: PLC0415
             build_session_index,
@@ -4216,21 +4374,9 @@ def filter_session_artifact_metadata(
                 wid,
                 sid,
                 exclude_call_ids=scope.discarded_call_ids,
-                exclude_artifact_ids=scope.cleared_artifact_ids,
+                exclude_turn_ids=discarded_turns,
+                exclude_artifact_ids=excluded_ids,
             )
-            if excluded_ids and isinstance(rebuilt.get("names"), dict):
-                filtered_names = {
-                    name: info
-                    for name, info in rebuilt["names"].items()
-                    if not (isinstance(info, Mapping) and str(info.get("id") or "") in excluded_ids)
-                }
-                if len(filtered_names) != len(rebuilt["names"]):
-                    removed = len(rebuilt["names"]) - len(filtered_names)
-                    rebuilt = {
-                        **rebuilt,
-                        "names": filtered_names,
-                        "count": max(len(filtered_names), int(rebuilt.get("count", 0)) - removed),
-                    }
             if rebuilt != dict(raw_art) or usage_changed:
                 next_meta = {**base_meta, "artifacts": rebuilt}
                 return {**session_wire, "metadata": next_meta}, True
@@ -4278,6 +4424,8 @@ def _filter_artifact_list(
     all_discarded_calls: frozenset[str],
     excluded_sessions: frozenset[str],
     dropped_artifact_ids: set[str],
+    discarded_turns_by_sid: Mapping[str, frozenset[str]] | None = None,
+    all_discarded_turns: frozenset[str] = frozenset(),
     default_wid: str = "",
     workspace_roots: Mapping[str, str] | None = None,
     discarded_paths_by_wid: dict[str, set[str]] | None = None,
@@ -4318,6 +4466,8 @@ def _filter_artifact_list(
                     cleared_artifact_ids=cleared_artifact_ids,
                     discarded_calls_by_sid=discarded_calls_by_sid,
                     all_discarded_calls=all_discarded_calls,
+                    discarded_turns_by_sid=discarded_turns_by_sid,
+                    all_discarded_turns=all_discarded_turns,
                     excluded_sessions=excluded_sessions,
                 ):
                     aid = str(ver.get("artifact_id") or ver.get("id") or "")
@@ -4349,6 +4499,7 @@ def _filter_artifact_list(
                 continue
             updated_record = {**record, "versions": kept_versions}
             version_maps = [v for v in kept_versions if isinstance(v, Mapping)]
+            head: Mapping[str, Any] | None = None
             if version_maps:
                 head = max(
                     version_maps,
@@ -4375,9 +4526,25 @@ def _filter_artifact_list(
                     }
             aliases = record.get("aliases")
             if isinstance(aliases, Mapping):
-                updated_record["aliases"] = {
-                    k: v for k, v in aliases.items() if str(v or "") not in dropped_in_record
+                kept_numbers = {
+                    int(v["version"]) for v in version_maps if isinstance(v.get("version"), int)
                 }
+                next_aliases: dict[str, Any] = {}
+                for alias_key, alias_val in aliases.items():
+                    if isinstance(alias_val, int) and not isinstance(alias_val, bool):
+                        if alias_val in kept_numbers:
+                            next_aliases[alias_key] = alias_val
+                    elif str(alias_val or "") not in dropped_in_record:
+                        next_aliases[alias_key] = alias_val
+                if (
+                    "latest" in aliases
+                    and head is not None
+                    and isinstance(head.get("version"), int)
+                    and isinstance(aliases.get("latest"), int)
+                    and not isinstance(aliases.get("latest"), bool)
+                ):
+                    next_aliases["latest"] = head["version"]
+                updated_record["aliases"] = next_aliases
             if isinstance(record.get("producing_session_ids"), list):
                 updated_record["producing_session_ids"] = sorted(
                     {
@@ -4394,6 +4561,8 @@ def _filter_artifact_list(
             cleared_artifact_ids=cleared_artifact_ids,
             discarded_calls_by_sid=discarded_calls_by_sid,
             all_discarded_calls=all_discarded_calls,
+            discarded_turns_by_sid=discarded_turns_by_sid,
+            all_discarded_turns=all_discarded_turns,
             excluded_sessions=excluded_sessions,
         ):
             changed = True
@@ -4499,6 +4668,14 @@ def _strip_private_metadata_from_snapshot_payload(
             if removed and isinstance(updated.get("total"), int):
                 updated["total"] = max(len(cleaned_sessions), updated["total"] - removed)
             changed = True
+    nested_child_ids = updated.get("child_session_ids")
+    if excluded and isinstance(nested_child_ids, list):
+        cleaned_child_ids = [
+            cid for cid in nested_child_ids if not (isinstance(cid, str) and cid in excluded)
+        ]
+        if len(cleaned_child_ids) != len(nested_child_ids):
+            updated["child_session_ids"] = cleaned_child_ids
+            changed = True
     return updated, changed
 
 
@@ -4509,6 +4686,7 @@ def _filter_session_wire_metadata(
     registry: Any,
     dropped_artifact_ids: Collection[str],
     rolled_back_heads_by_wid: Mapping[str, Mapping[str, Mapping[str, Any]]],
+    active_tree: Any = None,
 ) -> tuple[dict[str, Any], bool]:
     sid = str(session_wire.get("id") or "")
     wid = str(session_wire.get("workspace_id") or "")
@@ -4520,6 +4698,7 @@ def _filter_session_wire_metadata(
         registry=registry,
         dropped_artifact_ids=dropped_artifact_ids,
         rolled_back_heads=rb_heads,
+        active_tree=active_tree,
     )
 
 
@@ -4530,6 +4709,7 @@ def _filter_session_list_metadata(
     registry: Any,
     dropped_artifact_ids: Collection[str],
     rolled_back_heads_by_wid: Mapping[str, Mapping[str, Mapping[str, Any]]],
+    active_tree: Any = None,
 ) -> tuple[list[Any], bool]:
     cleaned: list[Any] = []
     changed = False
@@ -4541,6 +4721,7 @@ def _filter_session_list_metadata(
                 registry=registry,
                 dropped_artifact_ids=dropped_artifact_ids,
                 rolled_back_heads_by_wid=rolled_back_heads_by_wid,
+                active_tree=active_tree,
             )
             cleaned.append(next_item if item_changed else item)
             changed = changed or item_changed
@@ -4650,6 +4831,8 @@ def _collect_registry_artifact_paths(
     discarded_paths_by_wid: dict[str, set[str]],
     retained_paths_by_wid: dict[str, set[str]],
     dropped_artifact_ids: set[str],
+    discarded_turns_by_sid: Mapping[str, frozenset[str]] | None = None,
+    all_discarded_turns: frozenset[str] = frozenset(),
 ) -> None:
     if registry is None or not workspace_roots:
         return
@@ -4664,11 +4847,13 @@ def _collect_registry_artifact_paths(
         state_root = str(workspace_state_dir(ws_root_path)) if ws_root_path is not None else ""
         for record in registry.list_for_workspace(wid):
             for ver in record.versions:
-                is_disc = _artifact_version_is_discarded(
-                    {"producer": ver.producer, "artifact_id": ver.artifact_id},
-                    cleared_artifact_ids=cleared_artifact_ids,
+                is_disc = artifact_version_is_discarded(
+                    ver,
+                    discarded_artifact_ids=cleared_artifact_ids,
                     discarded_calls_by_sid=discarded_calls_by_sid,
                     all_discarded_calls=all_discarded_calls,
+                    discarded_turns_by_sid=discarded_turns_by_sid,
+                    all_discarded_turns=all_discarded_turns,
                     excluded_sessions=excluded_sessions,
                 )
                 if is_disc and ver.artifact_id:
@@ -4905,8 +5090,18 @@ def filter_snapshot_for_active_branch(
     raw_responses = updated_snapshot.get("responses")
     rewound_scopes = {sid: sc for sid, sc in scopes.items() if sc.has_discarded_history}
     excluded_map: Mapping[str, frozenset[str]] = excluded_ids_by_session or {}
+    root_sid = next(iter(scopes), "")
     if not isinstance(raw_responses, Mapping):
-        if rewound_scopes:
+        if rewound_scopes or excluded_session_ids:
+            from clio_agent.gact.artifacts.active_projection import (  # noqa: PLC0415
+                build_active_artifact_tree_from_scopes,
+            )
+
+            no_resp_tree = build_active_artifact_tree_from_scopes(
+                root_sid,
+                scopes,
+                discarded_sessions=excluded_session_ids,
+            )
             top_session = updated_snapshot.get("session")
             if isinstance(top_session, Mapping):
                 next_top, top_changed = _filter_session_wire_metadata(
@@ -4915,6 +5110,7 @@ def filter_snapshot_for_active_branch(
                     registry=registry,
                     dropped_artifact_ids=(),
                     rolled_back_heads_by_wid={},
+                    active_tree=no_resp_tree,
                 )
                 if top_changed:
                     updated_snapshot["session"] = next_top
@@ -4926,6 +5122,7 @@ def filter_snapshot_for_active_branch(
                     registry=registry,
                     dropped_artifact_ids=(),
                     rolled_back_heads_by_wid={},
+                    active_tree=no_resp_tree,
                 )
                 if list_changed:
                     updated_snapshot["sessions"] = next_list
@@ -4947,24 +5144,30 @@ def filter_snapshot_for_active_branch(
         sid: sc.discarded_call_ids for sid, sc in rewound_scopes.items() if sc.discarded_call_ids
     }
     all_discarded_calls = frozenset().union(*discarded_calls_by_sid.values())
+    discarded_turns_by_sid = {
+        sid: turns for sid, sc in rewound_scopes.items() if (turns := scope_discarded_turn_ids(sc))
+    }
+    all_discarded_turns = frozenset().union(*discarded_turns_by_sid.values())
 
     workspace_roots = _collect_workspace_roots(updated_snapshot, raw_responses, app)
     discarded_paths_by_wid: dict[str, set[str]] = {}
     retained_paths_by_wid: dict[str, set[str]] = {}
     rolled_back_heads_by_wid: dict[str, dict[str, dict[str, Any]]] = {}
-    cleared_artifact_ids = frozenset(
-        aid for sc in rewound_scopes.values() for aid in sc.cleared_artifact_ids
+    discarded_artifact_ids = frozenset().union(
+        *(scope_discarded_artifact_ids(sc) for sc in rewound_scopes.values())
     )
-    dropped_artifact_ids = set(cleared_artifact_ids)
+    dropped_artifact_ids = set(discarded_artifact_ids)
 
     if rewound_scopes or excluded_session_ids:
         _collect_registry_artifact_paths(
             app=app,
             registry=registry,
             workspace_roots=workspace_roots,
-            cleared_artifact_ids=cleared_artifact_ids,
+            cleared_artifact_ids=discarded_artifact_ids,
             discarded_calls_by_sid=discarded_calls_by_sid,
             all_discarded_calls=all_discarded_calls,
+            discarded_turns_by_sid=discarded_turns_by_sid,
+            all_discarded_turns=all_discarded_turns,
             excluded_sessions=excluded_session_ids,
             discarded_paths_by_wid=discarded_paths_by_wid,
             retained_paths_by_wid=retained_paths_by_wid,
@@ -5200,16 +5403,23 @@ def filter_snapshot_for_active_branch(
                     )
 
         # 3. Artifact lists (/artifacts -> artifacts[], used[])
-        if discarded_calls_by_sid or excluded_session_ids or cleared_artifact_ids:
+        if (
+            discarded_calls_by_sid
+            or discarded_turns_by_sid
+            or excluded_session_ids
+            or discarded_artifact_ids
+        ):
             art_url_wid = _snapshot_url_workspace_id(key)
             for list_key in ("artifacts", "used"):
                 raw_list = payload.get(list_key)
                 if isinstance(raw_list, list):
                     kept_list, list_changed = _filter_artifact_list(
                         raw_list,
-                        cleared_artifact_ids=cleared_artifact_ids,
+                        cleared_artifact_ids=discarded_artifact_ids,
                         discarded_calls_by_sid=discarded_calls_by_sid,
                         all_discarded_calls=all_discarded_calls,
+                        discarded_turns_by_sid=discarded_turns_by_sid,
+                        all_discarded_turns=all_discarded_turns,
                         excluded_sessions=excluded_session_ids,
                         dropped_artifact_ids=dropped_artifact_ids,
                         default_wid=art_url_wid,
@@ -5228,9 +5438,11 @@ def filter_snapshot_for_active_branch(
                 and isinstance(payload.get("producer"), Mapping)
                 and _artifact_version_is_discarded(
                     payload,
-                    cleared_artifact_ids=cleared_artifact_ids,
+                    cleared_artifact_ids=discarded_artifact_ids,
                     discarded_calls_by_sid=discarded_calls_by_sid,
                     all_discarded_calls=all_discarded_calls,
+                    discarded_turns_by_sid=discarded_turns_by_sid,
+                    all_discarded_turns=all_discarded_turns,
                     excluded_sessions=excluded_session_ids,
                 )
             ):
@@ -5277,6 +5489,18 @@ def filter_snapshot_for_active_branch(
     # Pass 2: drop discarded-only workspace file listing entries / cached file reads,
     # dropped single-artifact responses, and stale session.metadata.artifacts entries.
     if dropped_artifact_ids or discarded_only_keys_by_wid or rewound_scopes or excluded_session_ids:
+        active_tree: Any = None
+        if rewound_scopes or excluded_session_ids or dropped_artifact_ids:
+            from clio_agent.gact.artifacts.active_projection import (  # noqa: PLC0415
+                build_active_artifact_tree_from_scopes,
+            )
+
+            active_tree = build_active_artifact_tree_from_scopes(
+                root_sid,
+                scopes,
+                discarded_sessions=excluded_session_ids,
+                extra_discarded_artifact_ids=dropped_artifact_ids,
+            )
         top_session = updated_snapshot.get("session")
         if isinstance(top_session, Mapping):
             next_top, top_changed = _filter_session_wire_metadata(
@@ -5285,6 +5509,7 @@ def filter_snapshot_for_active_branch(
                 registry=registry,
                 dropped_artifact_ids=dropped_artifact_ids,
                 rolled_back_heads_by_wid=rolled_back_heads_by_wid,
+                active_tree=active_tree,
             )
             if top_changed:
                 updated_snapshot["session"] = next_top
@@ -5297,6 +5522,7 @@ def filter_snapshot_for_active_branch(
                 registry=registry,
                 dropped_artifact_ids=dropped_artifact_ids,
                 rolled_back_heads_by_wid=rolled_back_heads_by_wid,
+                active_tree=active_tree,
             )
             if list_changed:
                 updated_snapshot["sessions"] = next_list
@@ -5454,6 +5680,7 @@ def filter_snapshot_for_active_branch(
                 registry=registry,
                 dropped_artifact_ids=dropped_artifact_ids,
                 rolled_back_heads_by_wid=rolled_back_heads_by_wid,
+                active_tree=active_tree,
             )
             payload_changed = payload_changed or self_meta_changed
             nested_s = next_payload.get("session")
@@ -5464,6 +5691,7 @@ def filter_snapshot_for_active_branch(
                     registry=registry,
                     dropped_artifact_ids=dropped_artifact_ids,
                     rolled_back_heads_by_wid=rolled_back_heads_by_wid,
+                    active_tree=active_tree,
                 )
                 if s_changed:
                     next_payload["session"] = cleaned_s
@@ -5476,6 +5704,7 @@ def filter_snapshot_for_active_branch(
                     registry=registry,
                     dropped_artifact_ids=dropped_artifact_ids,
                     rolled_back_heads_by_wid=rolled_back_heads_by_wid,
+                    active_tree=active_tree,
                 )
                 if list_changed:
                     next_payload["sessions"] = cleaned_list

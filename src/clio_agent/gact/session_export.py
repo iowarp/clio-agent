@@ -304,8 +304,6 @@ def _session_transcript(
     raw_events, source = _events(app, sid)
     from clio_agent.gact.session_export_active import (  # noqa: PLC0415
         _event_permission_id,
-        export_artifact_registry,
-        filter_session_artifact_metadata,
         filter_session_interactions,
         resolve_active_branch,
         strip_export_session_metadata,
@@ -357,12 +355,6 @@ def _session_transcript(
     if isinstance(binding, dict) and "command_profile" in binding:
         issues.append({"reason": "command_profile_not_portable"})
     session_wire, _ = strip_export_session_metadata(session_wire)
-    if scope.has_discarded_history:
-        session_wire, _ = filter_session_artifact_metadata(
-            session_wire,
-            scope=scope,
-            registry=export_artifact_registry(app),
-        )
     return (
         {
             "session": session_wire,
@@ -434,12 +426,40 @@ def build_transcript_with_scopes(
         children.append({**child, "relationship": asdict(item)})
     # A durable task edge can outlive its session. Keep the missing child's
     # capture out of the review without changing the walk of its descendants.
+    excluded_descendants = frozenset(
+        item.session_id for item in walk if item.session_id not in scopes
+    )
     scopes[sid] = replace(
         root_scope,
-        excluded_descendants=frozenset(
-            item.session_id for item in walk if item.session_id not in scopes
-        ),
+        excluded_descendants=excluded_descendants,
     )
+    if excluded_descendants or any(sc.has_discarded_history for sc in scopes.values()):
+        from clio_agent.gact.artifacts.active_projection import (  # noqa: PLC0415
+            build_active_artifact_tree_from_scopes,
+        )
+        from clio_agent.gact.session_export_active import (  # noqa: PLC0415
+            export_artifact_registry,
+            filter_session_artifact_metadata,
+        )
+
+        active_tree = build_active_artifact_tree_from_scopes(
+            sid,
+            scopes,
+            discarded_sessions=excluded_descendants,
+        )
+        registry = export_artifact_registry(app)
+        for row in (root, *children):
+            row_session = row.get("session")
+            if not isinstance(row_session, dict):
+                continue
+            row_sid = str(row_session.get("id") or "")
+            filtered_session, _ = filter_session_artifact_metadata(
+                row_session,
+                scope=scopes.get(row_sid),
+                registry=registry,
+                active_tree=active_tree,
+            )
+            row["session"] = filtered_session
     if truncated:
         root["recording"]["issues"].append({"reason": "descendant_depth_limit"})
     from clio_agent.gact.science_log.active_branch import active_science_log_view  # noqa: PLC0415
