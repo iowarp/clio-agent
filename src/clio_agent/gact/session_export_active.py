@@ -4235,24 +4235,14 @@ def filter_session_diffs(
     diffs: Sequence[dict[str, Any]],
     changes: Sequence[dict[str, Any]],
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Filter live ``GET /v1/sessions/{sid}/diffs`` rows to the active branch."""
+    """Filter live ``/diffs`` rows to the active session family."""
     if not diffs and not changes:
         return list(diffs), list(changes)
-    sid = str(
-        getattr(session, "id", "") or (session.get("id") if isinstance(session, Mapping) else "")
+    from clio_agent.gact.session_diffs_active import (  # noqa: PLC0415
+        project_session_diffs_active,
     )
-    if not sid:
-        return list(diffs), list(changes)
-    summary = _cached_session_task_rollback_summary(app, sid)
-    if summary is None or not summary.has_discarded_history:
-        return list(diffs), list(changes)
-    kept_diffs = [
-        row for row in diffs if not _diff_row_is_discarded_by_summary(row, summary=summary)
-    ]
-    kept_changes = [
-        row for row in changes if not _diff_row_is_discarded_by_summary(row, summary=summary)
-    ]
-    return kept_diffs, kept_changes
+
+    return project_session_diffs_active(app, session, diffs, changes)
 
 
 def _filter_context_usage_metadata(
@@ -5536,6 +5526,54 @@ def filter_snapshot_for_active_branch(
                 if aid not in dropped_artifact_ids or aid in shared_reads.artifact_ids
             }
 
+        from clio_agent.gact.session_diffs_active import (  # noqa: PLC0415
+            collect_snapshot_discarded_paths,
+            project_diffs_payload_active,
+        )
+
+        snapshot_discarded_diff_paths: set[str] = set(
+            collect_snapshot_discarded_paths(
+                discarded_paths_by_wid=discarded_paths_by_wid,
+                workspace_roots=workspace_roots,
+            )
+        )
+        if rewound_scopes or excluded_session_ids or dropped_artifact_ids:
+            for dkey, dentry in raw_responses.items():
+                if (
+                    not isinstance(dkey, str)
+                    or "/diffs" not in dkey
+                    or not isinstance(dentry, Mapping)
+                ):
+                    continue
+                dpayload = dentry.get("json")
+                if not isinstance(dpayload, Mapping):
+                    continue
+                dsid = _snapshot_url_session_id(dkey)
+                dscope = rewound_scopes.get(dsid)
+                ddropped = (
+                    dropped_artifact_ids | _discarded_artifact_ids_from_scope(dscope)
+                    if dscope is not None
+                    else dropped_artifact_ids
+                )
+                for lkey in ("diffs", "changes"):
+                    drows = dpayload.get(lkey)
+                    if not isinstance(drows, list):
+                        continue
+                    for drow in drows:
+                        if not isinstance(drow, Mapping):
+                            continue
+                        if (dsid and dsid in excluded_session_ids) or (
+                            dscope is not None
+                            and _diff_row_is_discarded(
+                                drow,
+                                scope=dscope,
+                                dropped_artifact_ids=ddropped,
+                            )
+                        ):
+                            raw_dp = str(drow.get("path") or "").strip()
+                            if raw_dp:
+                                snapshot_discarded_diff_paths.add(raw_dp)
+
         final_responses: dict[str, Any] = {}
         for key, entry in updated_responses.items():
             if not isinstance(key, str) or not isinstance(entry, Mapping):
@@ -5599,34 +5637,52 @@ def filter_snapshot_for_active_branch(
             payload_changed = False
 
             # File diffs/changes (/v1/sessions/{sid}/diffs, /messages/{mid}/diffs)
-            if "/diffs" in key and (rewound_scopes or excluded_session_ids):
+            if "/diffs" in key and (rewound_scopes or excluded_session_ids or dropped_artifact_ids):
                 diff_sid = _snapshot_url_session_id(key)
                 if diff_sid and diff_sid in excluded_session_ids:
                     changed = True
                     continue
-                diff_scope = rewound_scopes.get(diff_sid)
-                if diff_scope is not None:
-                    diff_dropped_aids = dropped_artifact_ids | _discarded_artifact_ids_from_scope(
-                        diff_scope
+                if active_tree is not None:
+                    diff_scope = rewound_scopes.get(diff_sid)
+                    diff_dropped_aids = (
+                        dropped_artifact_ids | _discarded_artifact_ids_from_scope(diff_scope)
+                        if diff_scope is not None
+                        else dropped_artifact_ids
                     )
-                    for list_key in ("diffs", "changes"):
-                        raw_rows = payload.get(list_key)
-                        if isinstance(raw_rows, list):
-                            kept_rows = [
-                                row
-                                for row in raw_rows
-                                if not (
-                                    isinstance(row, Mapping)
-                                    and _diff_row_is_discarded(
-                                        row,
-                                        scope=diff_scope,
-                                        dropped_artifact_ids=diff_dropped_aids,
-                                    )
-                                )
-                            ]
-                            if len(kept_rows) != len(raw_rows):
-                                next_payload[list_key] = kept_rows
-                                payload_changed = True
+                    raw_diffs_list = payload.get("diffs")
+                    raw_changes_list = payload.get("changes")
+                    has_diffs = isinstance(raw_diffs_list, list)
+                    has_changes = isinstance(raw_changes_list, list)
+                    if has_diffs or has_changes:
+                        diff_ws_id = ""
+                        if app is not None and diff_sid:
+                            diff_sess_obj = getattr(getattr(app, "state", None), "sessions", None)
+                            diff_sess = (
+                                diff_sess_obj.get(diff_sid) if diff_sess_obj is not None else None
+                            )
+                            if diff_sess is not None:
+                                diff_ws_id = str(getattr(diff_sess, "workspace_id", "") or "")
+                        proj_diffs, proj_changes, diffs_changed = project_diffs_payload_active(
+                            [r for r in raw_diffs_list if isinstance(r, Mapping)]
+                            if has_diffs
+                            else (),
+                            [r for r in raw_changes_list if isinstance(r, Mapping)]
+                            if has_changes
+                            else (),
+                            sid=diff_sid,
+                            tree=active_tree,
+                            registry=registry,
+                            app=app,
+                            workspace_id=diff_ws_id,
+                            extra_discarded_artifact_ids=diff_dropped_aids,
+                            extra_discarded_paths=snapshot_discarded_diff_paths,
+                        )
+                        if diffs_changed:
+                            if has_diffs:
+                                next_payload["diffs"] = proj_diffs
+                            if has_changes:
+                                next_payload["changes"] = proj_changes
+                            payload_changed = True
 
             # Workspace file listing (/v1/workspaces/{wid}/files?...)
             if url_wid and isinstance(payload.get("entries"), list):
