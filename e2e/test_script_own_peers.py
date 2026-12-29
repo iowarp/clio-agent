@@ -116,6 +116,9 @@ def test_a_scripts_a2a_peer_runs_and_is_delegated_to_with_its_token(
             assert client.peers.cancel(chat.id).cancelled and len(weather.cancelled) == 1
             assert [row.id for row in client.peers.sessions(Station)] == [chat.id]
             session = client._request("GET", f"/v1/sessions/{chat.id}").json()
+            targets = client._request("GET", f"/v1/sessions/{chat.id}/summon-targets").json()
+            assert not targets["subagents"]  # the peer answers here, and starts none of them
+            assert {row["reason"] for row in targets["unavailable"]} == {"conversation_with_peer"}
         assert weather.token not in json.dumps(session)
         assert client.peers.get(Station).agent == "script/station"
         assert client.peers.availability(Station)
@@ -124,6 +127,9 @@ def test_a_scripts_a2a_peer_runs_and_is_delegated_to_with_its_token(
         with Desk(model=LMStudio(MODEL_ID), **here) as desk:
             run = desk.run("What is the weather in Oslo?", timeout=120)
             assert run.completed, f"{run.error}{clio.explain()}"
+            named = clio.get(f"/v1/sessions/{run.session_id}/summon-targets")["subagents"]
+            (listed,) = [row for row in named if row["id"] == "station"]
+            assert "forecast for a city" in listed["description"]  # its card, read for the run
             (task,) = clio.get(f"/v1/sessions/{run.session_id}/agent-tasks")["tasks"]
             done = wait_for(
                 lambda: (

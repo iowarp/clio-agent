@@ -19,8 +19,11 @@ starts, and the agent keeps every tool.
 * ``server``: that server's deferred tools are loaded through ``search_tools``' own
   ``select:`` path, with a line saying the person pointed the message at them.
 
-A name the agent lacks is refused with ``summon_unknown_target``; a deny rule on the
-call a summons asks for refuses it with ``summon_denied``. Either way no turn starts.
+A name the agent lacks is refused with ``summon_unknown_target``; one it has but no call
+of this conversation starts (an agent without the ``delegation`` plugin has subagents and no
+``spawn_agent_task``) with ``summon_unavailable``, and :func:`summon_targets` lists it as
+unavailable with the reason; a deny rule on the call a summons asks for refuses it with
+``summon_denied``. No turn starts then.
 """
 
 from __future__ import annotations
@@ -54,6 +57,15 @@ DELEGATED = {
     FLOW: "run_flow",
     PLUGIN: "offer_plugin",
 }
+#: What naming a target of each kind asks for, in the words a person reads.
+_ASKS = {
+    SUBAGENT: "hand work to another agent",
+    WORKFLOW: "run a workflow",
+    FLOW: "run a flow",
+    PLUGIN: "add a plugin",
+}
+#: Typed: the conversation's agent has no call that starts the named target.
+UNAVAILABLE = "summon_unavailable"
 #: Message metadata naming what the person summoned (the transcript reads it).
 SUMMONS_KEY = "summons"
 #: Assistant metadata: which summoned targets the turn's calls started.
@@ -116,13 +128,20 @@ def _known(app: "FastAPI", sid: str) -> tuple[Any, dict[str, list[dict[str, Any]
     """The session's resolution and, per kind, the rows a person can summon."""
 
     from clio_agent.gact.agents.resolution import session_resolution, spawn_targets
+    from clio_agent.gact.external_agents.script_peers import texts_read  # noqa: PLC0415
     from clio_agent.gact.plugin_offer import offerable  # noqa: PLC0415
     from clio_agent.plugins.workflows import resolution_workflows  # noqa: PLC0415
 
     resolution = session_resolution(app, sid)
     servers = _agent_servers(app, sid, resolution)
+    agents = spawn_targets(resolution)
+    if any(not row["description"] for row in agents):
+        read = texts_read(app, sid, resolution)
+        agents = [
+            {**row, "description": row["description"] or read.get(row["id"], "")} for row in agents
+        ]
     return resolution, {
-        SUBAGENT: spawn_targets(resolution),
+        SUBAGENT: agents,
         SERVER: [{"name": name, **row} for name, row in sorted(servers.items())],
         WORKFLOW: [
             {
@@ -154,11 +173,62 @@ def _known(app: "FastAPI", sid: str) -> tuple[Any, dict[str, list[dict[str, Any]
     }
 
 
+def _unavailable(
+    app: "FastAPI", sid: str, resolution: Any, known: dict[str, list[dict[str, Any]]]
+) -> dict[str, dict[str, Any]]:
+    """The kinds of ``known`` nothing in this conversation can start, each with why.
+
+    A row says which call is missing and which installed plugins bring it. In a
+    conversation with a peer the peer answers, and it reads no summons.
+    """
+
+    from clio_agent.gact.agents.resolution import plugin_service  # noqa: PLC0415
+
+    session = app.state.sessions.get(sid)
+    peer = (getattr(session, "metadata", None) or {}).get("external_agent")
+    if isinstance(peer, dict) and peer:
+        title = str(peer.get("title") or peer.get("id") or "a peer")
+        return {
+            kind: {
+                "target_kind": kind,
+                "targets": _target_names(rows),
+                "reason": "conversation_with_peer",
+                "message": f"This conversation is with {title}, which has none of CLIO's agents, "
+                "tools, workflows or plugins to name with @. Ask in a conversation with a CLIO agent",
+            }
+            for kind, rows in known.items()
+            if rows
+        }
+    found: dict[str, dict[str, Any]] = {}
+    records: list[Any] | None = None
+    for kind, tool in DELEGATED.items():
+        if not known[kind] or tool in resolution.tool_names:
+            continue
+        if records is None:
+            records = plugin_service(app).catalog().records
+        plugins = sorted({row.id for row in records if tool in row.tool_names()})
+        found[kind] = {
+            "target_kind": kind,
+            "targets": _target_names(known[kind]),
+            "reason": "tool_not_in_conversation",
+            "tool": tool,
+            "plugins": plugins,
+            "message": f"This conversation's agent cannot {_ASKS[kind]}: it has no tool for that. "
+            + (
+                f"Add the {' or '.join(plugins)} plugin to this conversation first"
+                if plugins
+                else "No installed plugin brings one"
+            ),
+        }
+    return found
+
+
 def summon_targets(app: "FastAPI", sid: str) -> dict[str, Any]:
     """What the person can ``@``-summon here: the agent's subagents, servers, workflows, flows.
 
-    A server's tool count is known once the agent's connection has listed it (``None``
-    before that); ``deferred`` says its tools load on demand.
+    ``unavailable`` names what the agent has and nothing here can start, with why; it is
+    not among the targets. A server's tool count is known once the agent's connection has
+    listed it (``None`` before that); ``deferred`` says its tools load on demand.
     """
 
     from clio_agent.gact.agents.resolution import SessionAgentUnavailable  # noqa: PLC0415
@@ -166,9 +236,11 @@ def summon_targets(app: "FastAPI", sid: str) -> dict[str, Any]:
     from clio_agent.gact.mcp_prompt_commands import session_executor  # noqa: PLC0415
 
     try:
-        _resolution, known = _known(app, sid)
+        resolution, known = _known(app, sid)
+        unavailable = _unavailable(app, sid, resolution, known)
     except SessionAgentUnavailable:
-        return {"subagents": [], "servers": [], "workflows": [], "flows": [], "plugins": []}
+        known, unavailable = {kind: [] for kind in (*DELEGATED, SERVER)}, {}
+    known = {kind: [] if kind in unavailable else rows for kind, rows in known.items()}
     servers = {row["name"]: row for row in known[SERVER]}
     executor = session_executor(app, sid)
     prepared = getattr(executor, "is_namespace_prepared", None)
@@ -196,6 +268,7 @@ def summon_targets(app: "FastAPI", sid: str) -> dict[str, Any]:
         "workflows": known[WORKFLOW],
         "flows": known[FLOW],
         "plugins": known[PLUGIN],
+        "unavailable": list(unavailable.values()),
     }
 
 
@@ -220,7 +293,7 @@ def plan_summons(app: "FastAPI", sid: str, parts: Sequence["Part"]) -> Summons:
     if not wanted:
         return Summons()
     try:
-        _resolution, known = _known(app, sid)
+        resolution, known = _known(app, sid)
     except SessionAgentUnavailable as exc:
         raise _refuse(
             409, "summon_unknown_target", f"this conversation has no agent: {exc}"
@@ -243,6 +316,21 @@ def plan_summons(app: "FastAPI", sid: str, parts: Sequence["Part"]) -> Summons:
             workflows=names[WORKFLOW],
             flows=names[FLOW],
             plugins=names[PLUGIN],
+        )
+    missing = _unavailable(app, sid, resolution, known)
+    if refused := [missing[p.target_kind] for p in wanted if p.target_kind in missing]:
+        raise _refuse(
+            422,
+            UNAVAILABLE,
+            refused[0]["message"],
+            unavailable=[
+                {"target_kind": p.target_kind, "target": p.target}
+                for p in wanted
+                if p.target_kind in missing
+            ],
+            reason=refused[0]["reason"],
+            tool=refused[0].get("tool", ""),
+            plugins=refused[0].get("plugins", []),
         )
     targets = {
         kind: list(dict.fromkeys(p.target for p in wanted if p.target_kind == kind))
