@@ -124,13 +124,14 @@ An ACP client, such as an editor, starts the script and talks to it on stdin and
 - Each ACP session is a conversation. Its id is the CLIO session's, so the client can load it again later.
 - The person in the editor answers the agent: permission for each call that can change something, and its questions. A client that shows no questions (it does not say it supports elicitation) has the agent told so, and the agent goes on. `attended=` puts your functions in the person's place, and `approval=` says what is asked, as for [any run you answer](docs/python/answer-the-agent.md).
 - Tool calls are sent with their input, status and result.
+- The client's `session/cancel` stops the run at CLIO, and the prompt is answered `cancelled`. When the client leaves (it closes stdin), what still runs is cancelled and the script ends. A client that kills the script without either leaves the run going at CLIO until it ends by itself.
 - The agent has the MCP servers its class defines. Those a client offers are not used, and a line on stderr says so.
 
 While it serves, what your script prints goes to stderr, because stdout belongs to the protocol. Print nothing to stdout before you call `serve`.
 
 If CLIO is not running, the script starts it. That can take longer than a client waits, so start CLIO once before you point an editor at the script.
 
-To call the agent from CLIO itself, serve it over A2A. A program that CLIO starts over ACP runs inside CLIO's sandbox, which keeps it from reaching the CLIO that started it: the script would need another CLIO to run on, whose address the sandbox lets through.
+To call the agent from CLIO itself, serve it over A2A. A program that CLIO starts over ACP runs inside CLIO's sandbox, which keeps it from reaching the CLIO that started it: the script would need another CLIO to run on, whose address the sandbox lets through. CLIO also stops a peer's program the moment it cancels a turn, before the program can stop its own run.
 
 ## Errors
 

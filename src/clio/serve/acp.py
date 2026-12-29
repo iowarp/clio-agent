@@ -499,7 +499,10 @@ class _Server:
                 return
             work = functools.partial(self._answer, request_id, method, does)
         else:
-            work = functools.partial(self._heed, method, params)
+            # Here, before the next line is read: a client may send a cancel and leave at
+            # once, and the run must be stopped at the server before this program ends.
+            self._heed(method, params)
+            return
         # On a thread of its own: a prompt takes long, and what follows must pass it.
         threading.Thread(target=work, name=f"clio-acp-{method}", daemon=True).start()
 

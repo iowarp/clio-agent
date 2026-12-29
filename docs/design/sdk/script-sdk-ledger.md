@@ -770,6 +770,13 @@ owner reviewed how a peer is declared and used and decided the following. Each i
   asked for, because recall would show one caller what another said; a peer class itself
   cannot be served. CLIO cannot call, over ACP, an agent served on that same CLIO: the
   sandbox keeps a program CLIO started from reaching it. A2A is the way from CLIO.
+- **Cancelling over ACP:** a client's `session/cancel` is acted on before the next line
+  is read, and stopping to serve waits for a cancel that is being sent, so a client that
+  cancels and leaves at once still has the run stopped at the server. A journey in which
+  the test is the client proves it. When CLIO itself is the client it kills the program
+  with the cancel, and the served agent's run goes on until it ends: finding 15 of
+  `peers-linux-ledger.md`. The first Windows run of the journeys showed this; the Linux
+  journey had passed only because the scripted model's delay ran out in time.
 - **Limits:** A2A carries text only. A script cannot give its ACP program an environment
   variable or a secret. Settings on a peer class apply when it runs directly, not when an
   agent delegates to it. A peer class is not a workflow step.

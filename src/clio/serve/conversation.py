@@ -313,8 +313,11 @@ class Service:
 
         with self._lock:
             opened = list(self._open)
-        for conversation in opened:
-            conversation.close()
+        # A caller's cancel that is being sent is let through first: closing a conversation
+        # closes the connection that carries it, and the run would then go on at the server.
+        with _CANCELLING:
+            for conversation in opened:
+                conversation.close()
 
     def _asking(self, caller: Caller) -> Attended:
         """Who answers a conversation: the script's functions, and the caller for the rest."""
@@ -351,6 +354,10 @@ class Conversation:
             self._service._open.discard(self)
         self.chat.close()
         self._agent.close()
+
+
+# Held while a cancel is sent to the server, so that stopping to serve waits for it.
+_CANCELLING = threading.Lock()
 
 
 class Turn:
@@ -392,7 +399,8 @@ class Turn:
             self._cancelled = True
             stream = self._stream
         if stream is not None:
-            stream.cancel()
+            with _CANCELLING:
+                stream.cancel()
 
 
 def declared_defaults(asked: AskedInput) -> dict[str, Any] | None:
