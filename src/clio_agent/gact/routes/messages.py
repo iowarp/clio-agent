@@ -44,6 +44,7 @@ from clio_agent.gact.off_loop import join_cleanup, join_off_loop, run_off_loop
 from clio_agent.gact.protocol_v3 import project_for_request, transcript_entities
 from clio_agent.gact.routes.response_feedback import register_response_feedback_routes
 from clio_agent.gact.routes.transcript_change import transcript_change
+from clio_agent.gact.transcript_reads import session_messages
 from clio_agent.gact.types import (
     ErrorEnvelope,
     ErrorInfo,
@@ -401,7 +402,7 @@ def register_messages_routes(app: FastAPI, deps: "GactDeps") -> None:
             return {"matches": []}
 
         matches: list[dict[str, Any]] = []
-        rows = app.state.messages.get(sid, [])
+        rows = await session_messages(app, sid)
         for idx, m in enumerate(rows):
             for part in m.parts:
                 text = (part.text or "").lower()
@@ -894,7 +895,7 @@ def register_messages_routes(app: FastAPI, deps: "GactDeps") -> None:
 
         if app.state.sessions.get(sid) is None:
             raise _session_not_found(sid)
-        for msg in app.state.messages.get(sid, []):
+        for msg in await session_messages(app, sid):
             if msg.id == message_id:
                 # #731: slim, arrival-ordered parts (matches SSE). #732/S2: read-
                 # boundary single-representation normalization (see list_messages).

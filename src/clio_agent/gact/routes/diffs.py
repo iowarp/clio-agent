@@ -55,6 +55,7 @@ from clio_agent.gact.routes._body import json_body
 from clio_agent.gact.runtime.retention import ledger_guard
 from clio_agent.gact.session_changes import session_changes
 from clio_agent.gact.side_sessions import refuse_side_session_write
+from clio_agent.gact.transcript_reads import session_messages
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
 
 if TYPE_CHECKING:
@@ -121,7 +122,7 @@ def register_diffs_routes(app: FastAPI, deps: "GactDeps") -> None:
                     )
                 ).model_dump(exclude_none=True),
             )
-        if not any(m.id == message_id for m in app.state.messages.get(sid, [])):
+        if not any(m.id == message_id for m in await session_messages(app, sid)):
             raise HTTPException(
                 status_code=404,
                 detail=ErrorEnvelope(

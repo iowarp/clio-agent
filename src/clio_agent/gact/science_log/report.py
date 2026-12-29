@@ -37,6 +37,7 @@ from clio_agent.gact.side_sessions import (
     open_report_side_session,
     same_report_writer,
 )
+from clio_agent.gact.transcript_reads import session_messages
 from clio_agent.runtime import trace
 
 if TYPE_CHECKING:
@@ -1599,7 +1600,7 @@ async def generate_study_report(app: "FastAPI", session_id: str) -> dict[str, An
 
             side_messages = [
                 m
-                for m in app.state.messages.get(side_id, [])
+                for m in await session_messages(app, side_id)
                 if str(getattr(m, "id", "")) not in copied_ids
             ]
             saved = _SIDE_TURN_RESULTS.pop(side_id, None)

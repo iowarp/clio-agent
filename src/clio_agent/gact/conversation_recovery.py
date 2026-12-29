@@ -6,6 +6,7 @@ import asyncio
 import logging
 from collections.abc import Callable
 from datetime import datetime, timezone
+from functools import partial
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
@@ -251,7 +252,7 @@ async def restore_session(self: Conversations, session_id: str) -> None:
         if pending:
             project_accepted_mail_messages(self.app, history, session_id, pending)
 
-    await history.io.run(records_and_displays)
+    await write_transcript(self, session_id, records_and_displays)
     if history.requires_recovery:
         return
     await history.io.run(self.app.state.questions.restore, session_id)
@@ -266,12 +267,36 @@ async def restore_session(self: Conversations, session_id: str) -> None:
     for handle, kind in tasks:
         if kind in _ASSIGNMENT_KINDS:
             await _restore_assignment(self, handle)
-    await history.io.run(
-        conversation_restart_hold.hold,
-        self.app,
+    await hold_after_restart(self, session_id)
+
+
+async def write_transcript(self: Conversations, session_id: str, write: Callable[[], Any]) -> None:
+    """Run one recovery write of a transcript, ordered with undo, rewind and clear.
+
+    Those read the conversation, decide, then replace it. The lock they hold for that
+    keeps recovery from adding a message in between, which the replacement would drop.
+    """
+    from clio_agent.gact.routes.transcript_change import transcript_write_locks
+
+    async with transcript_write_locks(self.app, (session_id,)):
+        await self.history.io.run(write)
+
+
+async def hold_after_restart(
+    self: Conversations, session_id: str, *, interrupted: bool = False
+) -> None:
+    """Leave a conversation's pre-restart work waiting for the person, and say so in it."""
+    await write_transcript(
+        self,
         session_id,
-        boot_id=self._boot_id,
-        restarted_at=self._boot_started_at,
+        partial(
+            conversation_restart_hold.hold,
+            self.app,
+            session_id,
+            boot_id=self._boot_id,
+            restarted_at=self._boot_started_at,
+            interrupted=interrupted,
+        ),
     )
 
 
@@ -362,13 +387,7 @@ async def _restore_assignment(self: Conversations, handle: str) -> None:
     if task.kind == "Subagent":
         parent_sid = await self.history.io.run(_stop_interrupted_subagent, self, task.handle)
         if parent_sid and parent_sid != task.owner.session_id:
-            await self.history.io.run(
-                conversation_restart_hold.hold,
-                self.app,
-                parent_sid,
-                boot_id=self._boot_id,
-                restarted_at=self._boot_started_at,
-            )
+            await hold_after_restart(self, parent_sid)
         return
 
     def stop_session(task: TaskSnapshot | None = task) -> None:
@@ -396,14 +415,7 @@ async def _restore_assignment(self: Conversations, handle: str) -> None:
             )
 
     await self.history.io.run(stop_session)
-    await self.history.io.run(
-        conversation_restart_hold.hold,
-        self.app,
-        task.owner.session_id,
-        boot_id=self._boot_id,
-        restarted_at=self._boot_started_at,
-        interrupted=True,
-    )
+    await hold_after_restart(self, task.owner.session_id, interrupted=True)
 
 
 def _stop_interrupted_subagent(self: Conversations, handle: str) -> str | None:

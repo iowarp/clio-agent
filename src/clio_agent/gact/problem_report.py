@@ -35,6 +35,8 @@ SCHEMA = "clio.problem_report.v1"
 ClientKind = Literal["desktop", "web"]
 #: Replies of the picked conversation the report describes, newest last.
 RECENT_REPLIES = 5
+#: How long the report waits for a conversation that is being written (a restart's recovery).
+CONVERSATION_WAIT_S = 10.0
 #: Messages included when the person ticks "include this conversation's messages".
 INCLUDED_MESSAGES = 20
 _MESSAGE_CHARS = 4000
@@ -240,6 +242,26 @@ def _model_label(model: Any) -> str | None:
         model = {"provider_id": model.provider_id, "model_id": model.model_id}
     parts = (str(model.get("provider_id") or ""), str(model.get("model_id") or ""))
     return "/".join(part for part in parts if part) or None
+
+
+async def _conversation_section(
+    app: FastAPI, session_id: str, include_messages: bool
+) -> dict[str, Any]:
+    """The conversation, waiting for its writer; a stuck one costs only this section."""
+    try:
+        return await asyncio.wait_for(
+            asyncio.to_thread(_conversation, app, session_id, include_messages),
+            CONVERSATION_WAIT_S,
+        )
+    except TimeoutError:
+        return {
+            "id": session_id,
+            "messages_included": False,
+            "degradation": _degradation(
+                "conversation_busy",
+                "This conversation was still being written, so it is not in this report.",
+            ),
+        }
 
 
 def _conversation(app: FastAPI, session_id: str, include_messages: bool) -> dict[str, Any]:
@@ -449,7 +471,9 @@ async def build_problem_report(
         "about": _about(app, client, client_version),
         "health": await _health(app),
         "logs": await asyncio.to_thread(_logs, lines or log_sources.DEFAULT_TAIL_LINES),
-        "conversation": (_conversation(app, session_id, include_messages) if session_id else None),
+        "conversation": (
+            await _conversation_section(app, session_id, include_messages) if session_id else None
+        ),
     }
     report: dict[str, Any] = {
         "schema": SCHEMA,

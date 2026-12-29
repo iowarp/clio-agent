@@ -60,6 +60,7 @@ from clio_agent.gact.runtime.constants import (
 from clio_agent.gact.runtime.context_tokens import _resolve_expert_context_window
 from clio_agent.gact.shared_result import SharedResults
 from clio_agent.gact.summarization_record import row_summarization
+from clio_agent.gact.transcript_reads import session_messages
 from clio_agent.gact.types import (
     AuthInfo,
     BackendInfo,
@@ -790,7 +791,7 @@ def register_system_routes(app: FastAPI, deps: "GactDeps") -> None:
         if session_id:
             sess_rec = app.state.sessions.get(session_id)
             if sess_rec is not None:
-                messages = list(app.state.messages.get(session_id, []))
+                messages = await session_messages(app, session_id)
                 context_files = list((app.state.context_files.get(session_id, {}) or {}).values())
                 context_files_by_mode: dict[str, int] = {"edit": 0, "pin": 0, "read": 0}
                 for row in context_files:

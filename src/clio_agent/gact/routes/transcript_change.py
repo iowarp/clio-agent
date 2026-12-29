@@ -9,12 +9,16 @@ from fastapi import FastAPI, HTTPException
 
 from clio_agent.gact.message_submission_errors import session_not_found
 from clio_agent.gact.sessions import Session
+from clio_agent.gact.transcript_file import (
+    RECOVERY_UNAVAILABLE_REASON,
+    TranscriptNotReadyError,
+)
 from clio_agent.gact.turn_runner import TurnAdmissionError
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
 
 
 def _transcript_lock(app: FastAPI, sid: str) -> asyncio.Lock:
-    """Order app-loop writers that can run even during a turn, such as /goal."""
+    """Order app-loop writers that can run even during a turn: /goal, restart recovery."""
     locks: WeakValueDictionary[str, asyncio.Lock] | None = getattr(
         app.state, "transcript_locks", None
     )
@@ -39,9 +43,32 @@ async def transcript_write_locks(app: FastAPI, session_ids: Iterable[str]) -> As
         yield
 
 
+async def _recovered(app: FastAPI, sid: str) -> None:
+    """Wait for ``sid``'s restart recovery, moved to the front of its queue."""
+    obligations = getattr(getattr(app.state, "conversations", None), "obligations", None)
+    if obligations is None:
+        return
+    try:
+        await obligations.recover_now(sid)
+    except RuntimeError as exc:  # shutting down, or the store itself needs recovery
+        raise TranscriptNotReadyError(
+            sid,
+            RECOVERY_UNAVAILABLE_REASON,
+            "CLIO has not finished restoring this conversation after its restart, so it "
+            "was not changed. Retry shortly.",
+        ) from exc
+
+
 @asynccontextmanager
 async def transcript_slot(app: FastAPI, sid: str) -> AsyncIterator[None]:
-    """Exclude turns and input commits, then drain commands before taking a snapshot."""
+    """Exclude turns, input commits and restart recovery, then drain commands.
+
+    What is read inside stays true until the block ends: no turn starts, no input is
+    accepted, and recovery (which writes the transcript under the same per-conversation
+    lock) neither closes nor extends it. A conversation recovery has not reached yet is
+    recovered first, so the change applies to everything the person had sent.
+    """
+    await _recovered(app, sid)
     runner = app.state.turn_runner
     await runner.settle_admission(sid, replace_transcript=True)
     with runner.session_change(sid, replace_transcript=True):

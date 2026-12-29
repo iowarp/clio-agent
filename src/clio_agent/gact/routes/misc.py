@@ -41,6 +41,7 @@ from clio_agent.gact.routes._body import json_body
 from clio_agent.gact.runtime.constants import GACT_BACKEND_VERSION
 from clio_agent.gact.runtime.globals import _format_sse
 from clio_agent.gact.runtime.retention import enforce_dict_bound
+from clio_agent.gact.transcript_reads import session_messages
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo, Session
 from clio_agent.gact.view_fleet import viewing
 from clio_agent.runtime.stream_audit import stream_audit
@@ -360,7 +361,7 @@ def register_misc_routes(app: FastAPI, deps: "GactDeps") -> None:
                     )
                 ).model_dump(exclude_none=True),
             )
-        msgs = app.state.messages.get(sid, [])
+        msgs = await session_messages(app, sid)
         return {
             "session": Session(**sess.to_wire()).model_dump(exclude_none=True),
             "messages": [m.model_dump(exclude_none=True) for m in msgs],
