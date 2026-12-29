@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Mapping
 from datetime import datetime, timezone
 from functools import partial
 from typing import TYPE_CHECKING, Any, NoReturn, Optional
@@ -18,6 +19,8 @@ from typing import TYPE_CHECKING, Any, NoReturn, Optional
 from fastapi import FastAPI, HTTPException, Request
 
 from clio_agent.gact.events import Event
+from clio_agent.gact.message_submission import _apply_a2ui_client_metadata_guards
+from clio_agent.gact.messaging import raise_on_reserved_metadata
 from clio_agent.gact.off_loop import emit_semantic_event_async, join_cleanup, run_off_loop
 from clio_agent.gact.routes._body import json_body
 from clio_agent.gact.routes.transcript_change import transcript_change
@@ -50,6 +53,20 @@ def _user_input(body: dict[str, Any]) -> str:
     if not text and isinstance(body.get("args"), str):
         text = body["args"]
     return str(text).strip()
+
+
+def _client_metadata(body: Mapping[str, Any]) -> dict[str, Any]:
+    raw = body.get("metadata")
+    if raw is None:
+        return {}
+    if not isinstance(raw, Mapping):
+        _refuse(
+            422,
+            "validation_error",
+            "command metadata must be a JSON object",
+            field="metadata",
+        )
+    return dict(raw)
 
 
 def register_command_routes(app: FastAPI, deps: "GactDeps") -> None:
@@ -105,8 +122,10 @@ def register_command_routes(app: FastAPI, deps: "GactDeps") -> None:
                 status=row["status"],
             )
         body = await json_body(request, route="POST /v1/sessions/{sid}/commands/{cmd}")
+        client_metadata = _client_metadata(body)
+        raise_on_reserved_metadata(sid, client_metadata)
         if row["kind"] == "builtin":
-            return await _run_builtin(sid, row, body, request)
+            return await _run_builtin(sid, row, body, request, client_metadata)
         user_input = _user_input(body)
         if row["kind"] == "skill":
             from clio_agent.gact.skill_commands import load_skill_for_person  # noqa: PLC0415
@@ -120,9 +139,10 @@ def register_command_routes(app: FastAPI, deps: "GactDeps") -> None:
                 user_input=user_input,
                 rendered=f"{user_input}\n\n{loaded}" if user_input else loaded,
                 command_meta=row,
+                client_metadata=client_metadata,
             )
         if row["kind"] == "mcp_prompt":
-            return await _run_prompt(sid, row, user_input)
+            return await _run_prompt(sid, row, user_input, client_metadata)
         required = required_arguments(row)
         missing = required[len(split_words(user_input)) :]
         if missing:
@@ -142,9 +162,12 @@ def register_command_routes(app: FastAPI, deps: "GactDeps") -> None:
             user_input=user_input,
             rendered=render_command(row["prompt_template"], user_input),
             command_meta=row,
+            client_metadata=client_metadata,
         )
 
-    async def _run_prompt(sid: str, row: dict[str, Any], user_input: str) -> dict[str, Any]:
+    async def _run_prompt(
+        sid: str, row: dict[str, Any], user_input: str, client_metadata: dict[str, Any]
+    ) -> dict[str, Any]:
         from clio_agent.gact import mcp_prompt_commands as prompts  # noqa: PLC0415
 
         values, missing = prompts.map_arguments(row["arguments"], split_words(user_input))
@@ -176,10 +199,15 @@ def register_command_routes(app: FastAPI, deps: "GactDeps") -> None:
                     "text": text,
                 }
             },
+            client_metadata=client_metadata,
         )
 
     async def _run_builtin(
-        sid: str, row: dict[str, Any], body: dict[str, Any], request: Request
+        sid: str,
+        row: dict[str, Any],
+        body: dict[str, Any],
+        request: Request,
+        client_metadata: dict[str, Any],
     ) -> dict[str, Any]:
         cmd_id = row["name"]
         if row["source"] == "external_agent":
@@ -209,7 +237,10 @@ def register_command_routes(app: FastAPI, deps: "GactDeps") -> None:
                     rendered=result["prompt"],
                     command_meta=row,
                     metadata={"external_command_receipt": result["receipt"]},
+                    client_metadata=client_metadata,
                 )
+            if client_metadata:
+                await run_off_loop(_apply_a2ui_client_metadata_guards, app, sid, client_metadata)
             text = result["text"]
         else:
             handler = HANDLERS.get(row["handler"])
@@ -225,6 +256,10 @@ def register_command_routes(app: FastAPI, deps: "GactDeps") -> None:
 
             async def commit(current: Any) -> str:
                 nonlocal message
+                if client_metadata:
+                    await run_off_loop(
+                        _apply_a2ui_client_metadata_guards, app, sid, client_metadata
+                    )
                 text = await handler.run(app, deps, current, body)
                 message = await _record_result(sid, row, text)
                 return text
