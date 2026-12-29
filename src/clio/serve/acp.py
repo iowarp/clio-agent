@@ -127,6 +127,8 @@ class _Session:
         #: The tool calls of the turn as last reported, and those a permission was asked for.
         self._calls: dict[str, ToolCall] = {}
         self._asked: set[str] = set()
+        #: MCP servers the client offered and the agent does not use; said once, then empty.
+        self.unused_servers: list[str] = []
 
     @property
     def id(self) -> str:
@@ -550,22 +552,34 @@ class _Server:
         cwd = params.get("cwd")
         if not isinstance(cwd, str) or not os.path.isabs(cwd):
             raise RpcError(INVALID_PARAMS, "cwd must be the absolute path of a folder")
-        if servers := params.get("mcpServers"):
-            names = [str(row.get("name")) for row in servers if isinstance(row, dict)]
-            raise RpcError(
-                INVALID_PARAMS,
-                f"This agent cannot use a client's MCP servers ({', '.join(names)}): it has "
-                "those its class defines. Send mcpServers empty, or define them in the script "
-                "with mcp = [McpServer(...)]",
-                {"error": "acp_client_mcp_servers_unsupported", "servers": names},
-            )
         assert self._warming is not None
         self._warming.join()
         return cwd
 
+    @staticmethod
+    def _unused_servers(params: dict[str, Any]) -> list[str]:
+        """The names of the MCP servers a client offers, which this agent does not use.
+
+        ACP gives an agent no way to decline them, and an editor sends the ones its person
+        configured to every agent. Refusing the session would lock that person out, so the
+        session opens and its first answer says which servers are not used.
+        """
+
+        servers = params.get("mcpServers")
+        rows = servers if isinstance(servers, list) else []
+        names = [str(row.get("name")) for row in rows if isinstance(row, dict)]
+        if names:
+            logger.warning(
+                "the ACP client's MCP servers (%s) are not used: an agent has those its class "
+                "defines (mcp = [McpServer(...)])",
+                ", ".join(names),
+            )
+        return names
+
     def _new(self, params: dict[str, Any]) -> dict[str, Any]:
         cwd = self._place(params)
         session = _Session(self, cwd)
+        session.unused_servers = self._unused_servers(params)
         session.conversation = self.service.open(session, workspace=cwd)
         with self._lock:
             self._sessions[session.id] = session
@@ -580,6 +594,7 @@ class _Server:
             if not wanted or not self.service.serves(client, wanted):
                 raise RpcError(NOT_FOUND, f"This agent has no session {wanted!r}")
             session = _Session(self, cwd)
+            session.unused_servers = self._unused_servers(params)
             session.conversation = self.service.open(session, session_id=wanted)
             with self._lock:
                 self._sessions[session.id] = session
@@ -593,6 +608,17 @@ class _Server:
         self, session: _Session, turn: Turn, prompt: Prompt, request_id: Any
     ) -> dict[str, Any]:
         assert session.conversation is not None
+        if session.unused_servers:
+            names, session.unused_servers = ", ".join(session.unused_servers), []
+            said = (
+                f"Note: this agent does not use the MCP servers your client offered ({names}). "
+                "It has the ones its own script defines.\n\n"
+            )
+            chunk = {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {"type": "text", "text": said},
+            }
+            session.update(chunk)
         try:
             with tempfile.TemporaryDirectory(prefix="clio-acp-") as folder:
                 files = [*prompt.files, *prompt.unpack(Path(folder))]

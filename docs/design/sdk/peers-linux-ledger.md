@@ -160,20 +160,16 @@ this file, in `peers-linux-patches/`.
     address with the other service's key: HTTP 401. A person who runs a local or
     self-hosted model for the coder beside a different main model would hit the same.
 
-15. **A cancelled turn gives an ACP program no time to cancel anything itself.**
-    `external_agents/acp.py` answers a cancelled turn with `session/cancel` and then
-    `_stop_worker_if_current` in the same breath. On Linux and macOS the program's
-    stdin is closed and its process group is sent SIGTERM at once; under the fence the
-    program sits behind the `pdeathsig` wrapper and dies with it, so it never handles
-    the cancel, the end of its input or the signal. (Windows waits up to 7 s after
-    closing stdin.) The coder does not care. A program that works for someone else does:
-    an agent served with `clio.serve` over ACP is killed before it can stop its run on
-    its own server, which then goes on until it ends by itself (found 2026-12-29 with a
-    journey that had passed only because the scripted model's 60 s ran out). A way to
-    fix it: after `session/cancel`, wait a short, bounded time for the answer to
-    `session/prompt` or for the program to end on its closed input, on every platform,
-    before terminating it. A client that stays, as an editor does, has its cancel
-    honoured: `e2e/test_script_serve.py::test_a_client_that_cancels_stops_the_served_agents_run`.
+15. **Fixed: a cancelled turn gave an ACP program no time to cancel anything itself.**
+    CLIO sent `session/cancel` and ended the program in the same breath, so an agent
+    served with `clio.serve` could not stop its run on its own server. CLIO now waits up
+    to 5 s for the program to answer the prompt, and keeps a program that does for the
+    next one. Without an answer it closes the program's input, waits 2 s more, and
+    terminates it, on every platform. Stopping the coder takes about 0.2 s longer (it
+    answers in about 0.3 s), and the next prompt no longer starts it again. Guarded by
+    `tests/test_gact/test_acp_sdk_agent.py` and
+    `e2e/test_script_serve_acp.py::test_clio_starts_a_served_agent_over_acp`. Run on
+    Linux only.
 
 ## What ran clean
 
