@@ -371,8 +371,10 @@ def _retained_science_log(
     # A reader can inherit a study without writing to it. Web aliases the
     # *other* branches, which must be writers. Status and link entries are
     # folded across writers, so filtering their finished rows is not safe.
+    # The lost reader is on a removed branch, so the log no longer places it in any
+    # study; the writer's own study is what the capture must match.
     log = science_log(app)
-    if log.study_of(sid) != study or log.study_of(source_sid) != study:
+    if log.study_of(sid) != study:
         return None
     if not any(
         entry.get("study") == study and entry.get("branch") == sid
