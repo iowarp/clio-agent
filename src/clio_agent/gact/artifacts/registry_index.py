@@ -39,6 +39,23 @@ def produced_by(record: "ArtifactRecord", session_ids: Collection[str]) -> bool:
     )
 
 
+def format_session_index(kept: list[tuple[str, Any]]) -> dict[str, Any]:
+    """Format ``(name, head_version)`` pairs into the bounded SessionStore badge index."""
+    ordered = sorted(kept, key=lambda item: item[0])
+    names: dict[str, Any] = {}
+    truncated = False
+    for name, head in ordered:
+        if len(names) >= _SESSION_INDEX_NAME_CAP:
+            truncated = True
+            break
+        names[name] = {
+            "v": head.version,
+            "id": head.artifact_id,
+            "kind": head.kind.value,
+        }
+    return {"count": len(ordered), "names": names, "names_truncated": truncated}
+
+
 def build_session_index(
     registry: "ArtifactRegistry",
     workspace_id: str,
@@ -104,19 +121,7 @@ def build_session_index(
             continue
         head = max(kept_versions, key=lambda version: (version.version, version.created_at))
         kept.append((record.name, head))
-    kept.sort(key=lambda item: item[0])
-    names: dict[str, Any] = {}
-    truncated = False
-    for name, head in kept:
-        if len(names) >= _SESSION_INDEX_NAME_CAP:
-            truncated = True
-            break
-        names[name] = {
-            "v": head.version,
-            "id": head.artifact_id,
-            "kind": head.kind.value,
-        }
-    return {"count": len(kept), "names": names, "names_truncated": truncated}
+    return format_session_index(kept)
 
 
 def patch_session_index(

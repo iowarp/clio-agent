@@ -427,13 +427,37 @@ def resolve_active_artifact_tree(
             if include_children:
                 active_child_ids.append(item.session_id)
 
-    discarded_artifact_ids: set[str] = set()
+    return build_active_artifact_tree_from_scopes(
+        sid,
+        scopes,
+        discarded_sessions=discarded_sessions,
+        clear_cutoffs=clear_cutoffs,
+        active_child_ids=active_child_ids,
+    )
+
+
+def build_active_artifact_tree_from_scopes(
+    root_sid: str,
+    scopes: Mapping[str, ActiveBranchScope],
+    *,
+    discarded_sessions: Collection[str] = (),
+    clear_cutoffs: Mapping[str, float | None] | None = None,
+    active_child_ids: Collection[str] = (),
+    extra_discarded_artifact_ids: Collection[str] = (),
+) -> ActiveArtifactTree:
+    """Fold already-resolved family scopes and excluded sessions into an ``ActiveArtifactTree``."""
+    discarded_artifact_ids: set[str] = set(extra_discarded_artifact_ids)
     discarded_calls_by_sid: dict[str, frozenset[str]] = {}
     all_discarded_calls: set[str] = set()
     discarded_turns_by_sid: dict[str, frozenset[str]] = {}
     all_discarded_turns: set[str] = set()
     active_used_ids_by_sid: dict[str, frozenset[str]] = {}
     discarded_used_ids_by_sid: dict[str, frozenset[str]] = {}
+    resolved_cutoffs: dict[str, float | None] = (
+        dict(clear_cutoffs)
+        if clear_cutoffs is not None
+        else {s: sc.clear_cutoff for s, sc in scopes.items() if sc.clear_cutoff is not None}
+    )
 
     for s, sc in scopes.items():
         if not sc.has_discarded_history:
@@ -456,11 +480,11 @@ def resolve_active_artifact_tree(
         discarded_used_ids_by_sid[s] = discarded_used
 
     return ActiveArtifactTree(
-        root_sid=sid,
+        root_sid=root_sid,
         active_child_ids=tuple(active_child_ids),
-        scopes=scopes,
+        scopes=dict(scopes),
         discarded_sessions=frozenset(discarded_sessions),
-        clear_cutoffs=clear_cutoffs,
+        clear_cutoffs=resolved_cutoffs,
         discarded_artifact_ids=frozenset(discarded_artifact_ids),
         discarded_calls_by_sid=discarded_calls_by_sid,
         all_discarded_calls=frozenset(all_discarded_calls),
@@ -469,6 +493,40 @@ def resolve_active_artifact_tree(
         active_used_ids_by_sid=active_used_ids_by_sid,
         discarded_used_ids_by_sid=discarded_used_ids_by_sid,
     )
+
+
+def project_session_artifact_index_active(
+    registry: ArtifactRegistry,
+    workspace_id: str,
+    session_id: str,
+    tree: ActiveArtifactTree,
+) -> dict[str, Any]:
+    """Build ``session_id``'s bounded badge index from the active family projection.
+
+    Preserves per-session membership (only workspace records with at least one
+    active version produced by ``session_id``), retained successor head versions
+    (such as a retained child's later active version on a shared artifact), and
+    exact ``build_session_index`` summary/index semantics without mutating the
+    append-only registry or stored audit metadata.
+    """
+    from clio_agent.gact.artifacts.registry_index import format_session_index  # noqa: PLC0415
+
+    kept: list[tuple[str, ArtifactVersion]] = []
+    for record in registry.list_for_workspace(workspace_id):
+        projected = _project_record(record, tree)
+        if projected is None:
+            continue
+        if not any(
+            str((version.producer or {}).get("session_id") or "") == session_id
+            for version in projected.versions
+        ):
+            continue
+        head = max(
+            projected.versions,
+            key=lambda version: (version.version, version.created_at),
+        )
+        kept.append((projected.name, head))
+    return format_session_index(kept)
 
 
 def _version_is_discarded(version: ArtifactVersion, tree: ActiveArtifactTree) -> bool:

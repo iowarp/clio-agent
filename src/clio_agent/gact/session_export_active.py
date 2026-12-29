@@ -327,6 +327,7 @@ class ActiveBranchScope:
     discarded_task_handles: frozenset[str] = frozenset()
     unobserved_discarded_turn_ids: frozenset[str] = frozenset()
     cleared_artifact_ids: frozenset[str] = frozenset()
+    clear_cutoff: float | None = None
     # Set only on a completed export walk, not on independently resolved session rows.
     excluded_descendants: frozenset[str] | None = None
     export_surfaces: Mapping[str, dict[str, Any]] | None = None
@@ -2201,6 +2202,7 @@ def resolve_active_branch(
         discarded_question_ids=frozenset(discarded_qids),
         discarded_task_handles=frozenset(discarded_task_handles),
         cleared_artifact_ids=cleared_artifact_ids,
+        clear_cutoff=cutoff,
         discarded_visual_parts=frozenset(deleted_visual_parts),
         # Only supplement input attribution where events have expired. Recovery
         # restores assistant rows without erasing the rollback audit; a retained
@@ -4280,6 +4282,18 @@ def _filter_context_usage_metadata(
     return next_meta, True
 
 
+def _active_tree_has_discards(active_tree: Any) -> bool:
+    if active_tree is None:
+        return False
+    return bool(
+        active_tree.discarded_sessions
+        or active_tree.discarded_artifact_ids
+        or active_tree.all_discarded_calls
+        or active_tree.all_discarded_turns
+        or any(cutoff is not None for cutoff in active_tree.clear_cutoffs.values())
+    )
+
+
 def filter_session_artifact_metadata(
     session_wire: Mapping[str, Any],
     *,
@@ -4287,6 +4301,7 @@ def filter_session_artifact_metadata(
     registry: Any = None,
     dropped_artifact_ids: Collection[str] = (),
     rolled_back_heads: Mapping[str, Mapping[str, Any]] | None = None,
+    active_tree: Any = None,
 ) -> tuple[dict[str, Any], bool]:
     """Project active-branch ``session.metadata`` (artifacts + context usage) without mutating stored audit."""
     meta = session_wire.get("metadata")
@@ -4303,14 +4318,41 @@ def filter_session_artifact_metadata(
     discarded_turns = scope_discarded_turn_ids(scope) if scope is not None else frozenset()
     if scope is not None and scope.has_discarded_history:
         excluded_ids.update(scope_discarded_artifact_ids(scope))
+    if active_tree is not None:
+        excluded_ids.update(active_tree.discarded_artifact_ids)
     has_scope_rewinds = scope is not None and scope.has_discarded_history
-    if not has_scope_rewinds and not excluded_ids and not rolled_back_heads:
+    has_tree_discards = _active_tree_has_discards(active_tree)
+    if (
+        not has_scope_rewinds
+        and not has_tree_discards
+        and not excluded_ids
+        and not rolled_back_heads
+    ):
         if usage_changed:
             return {**session_wire, "metadata": base_meta}, True
         return dict(session_wire), False
 
     sid = str(session_wire.get("id") or (scope.session_id if scope is not None else ""))
     wid = str(session_wire.get("workspace_id") or "")
+
+    if has_tree_discards and registry is not None and wid and sid:
+        from clio_agent.gact.artifacts.active_projection import (  # noqa: PLC0415
+            project_session_artifact_index_active,
+        )
+        from clio_agent.gact.artifacts.registry_index import produced_by  # noqa: PLC0415
+
+        ws_records = registry.list_for_workspace(wid)
+        if any(produced_by(record, {sid}) for record in ws_records):
+            rebuilt = project_session_artifact_index_active(
+                registry,
+                wid,
+                sid,
+                active_tree,
+            )
+            if rebuilt != dict(raw_art) or usage_changed:
+                next_meta = {**base_meta, "artifacts": rebuilt}
+                return {**session_wire, "metadata": next_meta}, True
+            return dict(session_wire), False
 
     if (
         has_scope_rewinds
@@ -4644,6 +4686,7 @@ def _filter_session_wire_metadata(
     registry: Any,
     dropped_artifact_ids: Collection[str],
     rolled_back_heads_by_wid: Mapping[str, Mapping[str, Mapping[str, Any]]],
+    active_tree: Any = None,
 ) -> tuple[dict[str, Any], bool]:
     sid = str(session_wire.get("id") or "")
     wid = str(session_wire.get("workspace_id") or "")
@@ -4655,6 +4698,7 @@ def _filter_session_wire_metadata(
         registry=registry,
         dropped_artifact_ids=dropped_artifact_ids,
         rolled_back_heads=rb_heads,
+        active_tree=active_tree,
     )
 
 
@@ -4665,6 +4709,7 @@ def _filter_session_list_metadata(
     registry: Any,
     dropped_artifact_ids: Collection[str],
     rolled_back_heads_by_wid: Mapping[str, Mapping[str, Mapping[str, Any]]],
+    active_tree: Any = None,
 ) -> tuple[list[Any], bool]:
     cleaned: list[Any] = []
     changed = False
@@ -4676,6 +4721,7 @@ def _filter_session_list_metadata(
                 registry=registry,
                 dropped_artifact_ids=dropped_artifact_ids,
                 rolled_back_heads_by_wid=rolled_back_heads_by_wid,
+                active_tree=active_tree,
             )
             cleaned.append(next_item if item_changed else item)
             changed = changed or item_changed
@@ -5044,8 +5090,18 @@ def filter_snapshot_for_active_branch(
     raw_responses = updated_snapshot.get("responses")
     rewound_scopes = {sid: sc for sid, sc in scopes.items() if sc.has_discarded_history}
     excluded_map: Mapping[str, frozenset[str]] = excluded_ids_by_session or {}
+    root_sid = next(iter(scopes), "")
     if not isinstance(raw_responses, Mapping):
-        if rewound_scopes:
+        if rewound_scopes or excluded_session_ids:
+            from clio_agent.gact.artifacts.active_projection import (  # noqa: PLC0415
+                build_active_artifact_tree_from_scopes,
+            )
+
+            no_resp_tree = build_active_artifact_tree_from_scopes(
+                root_sid,
+                scopes,
+                discarded_sessions=excluded_session_ids,
+            )
             top_session = updated_snapshot.get("session")
             if isinstance(top_session, Mapping):
                 next_top, top_changed = _filter_session_wire_metadata(
@@ -5054,6 +5110,7 @@ def filter_snapshot_for_active_branch(
                     registry=registry,
                     dropped_artifact_ids=(),
                     rolled_back_heads_by_wid={},
+                    active_tree=no_resp_tree,
                 )
                 if top_changed:
                     updated_snapshot["session"] = next_top
@@ -5065,6 +5122,7 @@ def filter_snapshot_for_active_branch(
                     registry=registry,
                     dropped_artifact_ids=(),
                     rolled_back_heads_by_wid={},
+                    active_tree=no_resp_tree,
                 )
                 if list_changed:
                     updated_snapshot["sessions"] = next_list
@@ -5431,6 +5489,18 @@ def filter_snapshot_for_active_branch(
     # Pass 2: drop discarded-only workspace file listing entries / cached file reads,
     # dropped single-artifact responses, and stale session.metadata.artifacts entries.
     if dropped_artifact_ids or discarded_only_keys_by_wid or rewound_scopes or excluded_session_ids:
+        active_tree: Any = None
+        if rewound_scopes or excluded_session_ids or dropped_artifact_ids:
+            from clio_agent.gact.artifacts.active_projection import (  # noqa: PLC0415
+                build_active_artifact_tree_from_scopes,
+            )
+
+            active_tree = build_active_artifact_tree_from_scopes(
+                root_sid,
+                scopes,
+                discarded_sessions=excluded_session_ids,
+                extra_discarded_artifact_ids=dropped_artifact_ids,
+            )
         top_session = updated_snapshot.get("session")
         if isinstance(top_session, Mapping):
             next_top, top_changed = _filter_session_wire_metadata(
@@ -5439,6 +5509,7 @@ def filter_snapshot_for_active_branch(
                 registry=registry,
                 dropped_artifact_ids=dropped_artifact_ids,
                 rolled_back_heads_by_wid=rolled_back_heads_by_wid,
+                active_tree=active_tree,
             )
             if top_changed:
                 updated_snapshot["session"] = next_top
@@ -5451,6 +5522,7 @@ def filter_snapshot_for_active_branch(
                 registry=registry,
                 dropped_artifact_ids=dropped_artifact_ids,
                 rolled_back_heads_by_wid=rolled_back_heads_by_wid,
+                active_tree=active_tree,
             )
             if list_changed:
                 updated_snapshot["sessions"] = next_list
@@ -5608,6 +5680,7 @@ def filter_snapshot_for_active_branch(
                 registry=registry,
                 dropped_artifact_ids=dropped_artifact_ids,
                 rolled_back_heads_by_wid=rolled_back_heads_by_wid,
+                active_tree=active_tree,
             )
             payload_changed = payload_changed or self_meta_changed
             nested_s = next_payload.get("session")
@@ -5618,6 +5691,7 @@ def filter_snapshot_for_active_branch(
                     registry=registry,
                     dropped_artifact_ids=dropped_artifact_ids,
                     rolled_back_heads_by_wid=rolled_back_heads_by_wid,
+                    active_tree=active_tree,
                 )
                 if s_changed:
                     next_payload["session"] = cleaned_s
@@ -5630,6 +5704,7 @@ def filter_snapshot_for_active_branch(
                     registry=registry,
                     dropped_artifact_ids=dropped_artifact_ids,
                     rolled_back_heads_by_wid=rolled_back_heads_by_wid,
+                    active_tree=active_tree,
                 )
                 if list_changed:
                     next_payload["sessions"] = cleaned_list
