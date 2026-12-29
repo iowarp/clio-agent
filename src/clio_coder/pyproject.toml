@@ -33,6 +33,7 @@ only-include = [
     "fx_home.py",
     "fx_packaging.py",
     "git_ops.py",
+    "git_publish.py",
     "guest_host.py",
     "guest_peer.py",
     "guest_transport.py",
@@ -41,6 +42,7 @@ only-include = [
     "provider_auth.py",
     "progress.py",
     "types.py",
+    "worktree_files.py",
     "wsl.py",
 ]
 
@@ -61,6 +63,7 @@ include = [
     "fx_home.py",
     "fx_packaging.py",
     "git_ops.py",
+    "git_publish.py",
     "guest_host.py",
     "guest_peer.py",
     "guest_transport.py",
@@ -69,6 +72,7 @@ include = [
     "provider_auth.py",
     "progress.py",
     "types.py",
+    "worktree_files.py",
     "wsl.py",
     "README.md",
     "pyproject.toml",
