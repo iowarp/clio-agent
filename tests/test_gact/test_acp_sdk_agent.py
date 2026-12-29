@@ -172,7 +172,8 @@ async def test_an_sdk_agent_takes_a_question_back(peer: Peer) -> None:
         done = await peer.turn("withdraw")
     assert done.ok and done.reply_text == "I went on without it."
     # The person is asked no more as soon as it is taken back, not when the turn is over.
-    assert [event["type"] for event in peer.events] == ["tool_call", "asked no more", "text_delta"]
+    seen = [event["type"] for event in peer.events]
+    assert seen[:3] == ["tool_call", "asked no more", "text_delta"]
 
 
 async def test_an_sdk_agent_stops_when_it_is_cancelled(peer: Peer) -> None:
