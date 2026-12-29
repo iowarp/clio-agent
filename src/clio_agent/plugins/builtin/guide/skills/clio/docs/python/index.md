@@ -1,10 +1,10 @@
 ---
-title: "CLIO from Python: start here"
+title: "CLIO SDK: start here"
 description: "Install CLIO, define an agent in a Python script, run it, and read what it did."
 source: https://clio.iowarp.ai/docs/python/
 ---
 
-# CLIO from Python: start here
+# CLIO SDK: start here
 
 Install CLIO, define an agent in a Python script, run it, and read what it did.
 

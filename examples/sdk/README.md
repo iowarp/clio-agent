@@ -1,4 +1,4 @@
-# CLIO from Python: the examples
+# CLIO SDK: the examples
 
 Each script here is one file that defines its agents and runs them. Most build a small demo
 to work on, check the result themselves, outside the agent, and end with a verdict. Their exit

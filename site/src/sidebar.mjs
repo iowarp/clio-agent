@@ -82,7 +82,7 @@ export const sidebar = [
 		],
 	},
 	{
-		label: 'CLIO from Python',
+		label: 'CLIO SDK',
 		collapsed: true,
 		items: [
 			{ label: 'Start here', slug: 'docs/python' },

@@ -12,10 +12,10 @@ CLIO is an **AI workspace for scientific data**, part of [IOWarp](https://iowarp
 Work with files, analysis, visualizations and documents in **Desktop or your browser**.
 Connect a local model, a provider account, or a model service from your lab.
 
-| Use the app | Write Python |
+| Use the app | Use the CLIO SDK |
 | --- | --- |
 | Work with an agent in Desktop or your browser: its files, plots, documents and permission questions are in front of you. | Define an agent in a script, run it, and get back its answer, its files and typed data. |
-| [Get the app](#get-the-app) | [Run an agent from Python](#run-an-agent-from-python) |
+| [Get the app](#get-the-app) | [The CLIO SDK](#the-clio-sdk-run-an-agent-from-python) |
 
 Both run the same agents, on the same marketplace of plugins, tools and flows. They inspect
 HDF5, Parquet and CSV data, remember across conversations, and work where your data lives:
@@ -41,7 +41,7 @@ other releases, remote deployment and the first launch. An assistant such as Cla
 follow the **[instructions for AI assistants](https://clio.iowarp.ai/install.md)**. For a
 browser or a server, see [other ways to install](#other-ways-to-install).
 
-## Run an agent from Python
+## The CLIO SDK: run an agent from Python
 
 ```sh
 pip install "clio-agent[claude-code]"
@@ -100,7 +100,7 @@ A script's run asks nobody. Permissions are granted, for folders outside the wor
 except what your own rules deny. A script can
 [answer the agent itself](https://clio.iowarp.ai/docs/python/answer-the-agent/) instead.
 
-Go on with **[CLIO from Python](https://clio.iowarp.ai/docs/python/)**, the
+Go on with the **[CLIO SDK guide](https://clio.iowarp.ai/docs/python/)**, the
 **[example scripts](examples/sdk/README.md)**, or
 [what differs from LangChain, Flue and pi](https://clio.iowarp.ai/docs/python/coming-from/).
 

@@ -66,9 +66,9 @@ https://clio.iowarp.ai/docs/<path>/ (an `index` page is its folder).
 - `docs/examples/branched-study.md`: **A branched study**. Ask a question that needs experiments, then follow the study in the Science log as parallel branches test competing answers.
 - `docs/examples/gray-scott-study.md`: **A Gray-Scott reaction-diffusion study**. Ask which feed and kill rates produce self-replicating spots in the Gray-Scott model, then inspect how pre-declared evidence checks test solver invariants, published benchmarks, resolution, and an independent spectral solver.
 
-## CLIO from Python
+## CLIO SDK
 
-- `docs/python/index.md`: **CLIO from Python: start here**. Install CLIO, define an agent in a Python script, run it, and read what it did.
+- `docs/python/index.md`: **CLIO SDK: start here**. Install CLIO, define an agent in a Python script, run it, and read what it did.
 - `docs/python/define-an-agent.md`: **Define an agent**. What an agent class says, how a subclass adds and drops plugins, the agents CLIO ships, and an agent with nothing added at all.
 - `docs/python/plugins-and-marketplaces.md`: **Plugins and marketplaces**. Give a Python agent CLIO's plugins, plugins from a marketplace of your own, and the addresses and keys they need.
 - `docs/python/bring-your-own.md`: **Bring your own**. Give an agent instructions, skills, MCP servers and subagents of its own from a Python script.
