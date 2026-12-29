@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 from conftest import MODEL_ID, Clio, tool_turn, wait_for
-from test_external_agent import Weather, weather
+from test_external_agent import weather
 
 from clio import (
     A2aExternalAgent,
@@ -28,6 +28,7 @@ from clio.marketplace.default import StandardAgent
 from clio_agent.client import Status
 from clio_agent.client.attended import AskedPermission
 from clio_agent.client.run_api import AgentNotAvailable
+from tests.fixtures.a2a_station import Station as WeatherStation
 
 __all__ = ["weather"]  # a fixture
 
@@ -56,14 +57,12 @@ class Notebook(AcpExternalAgent):
     workspace_mode = PeerWorkspace.cwd
 
 
-def _station(at: Weather) -> type[A2aExternalAgent]:
+def _station(at: WeatherStation) -> type[A2aExternalAgent]:
     """What a script writes for the fake agent, with the token in its own environment."""
 
     os.environ["STATION_CARD"] = f"{at.url}/.well-known/agent-card.json"
 
-    class Station(A2aExternalAgent):
-        """Gives the forecast for a city."""
-
+    class Station(A2aExternalAgent):  # its card says what it does
         card = os.environ["STATION_CARD"]
         auth = Secret(at.token)
         required_skills = ("forecast",)
@@ -85,7 +84,7 @@ def _nowhere(clio: Clio, token: str) -> None:
 
 @pytest.mark.timeout(420)
 def test_a_scripts_a2a_peer_runs_and_is_delegated_to_with_its_token(
-    own_clio: Callable[..., Clio], weather: Weather
+    own_clio: Callable[..., Clio], weather: WeatherStation
 ) -> None:
     clio = own_clio()
     clio.start()
@@ -120,6 +119,7 @@ def test_a_scripts_a2a_peer_runs_and_is_delegated_to_with_its_token(
         assert weather.token not in json.dumps(session)
         assert client.peers.get(Station).agent == "script/station"
         assert client.peers.availability(Station)
+        assert client.peers.check(Station).name == "Weather station"
 
         with Desk(model=LMStudio(MODEL_ID), **here) as desk:
             run = desk.run("What is the weather in Oslo?", timeout=120)
@@ -224,7 +224,7 @@ def test_a_scripts_program_runs_in_the_fence_and_is_delegated_to(
 
 @pytest.mark.timeout(300)
 def test_an_operator_forbids_peers_that_scripts_define(
-    own_clio: Callable[..., Clio], tmp_path: Path, weather: Weather
+    own_clio: Callable[..., Clio], tmp_path: Path, weather: WeatherStation
 ) -> None:
     policy = tmp_path / "policy.json"
     locked = {"external_agents.allow_script_defined": False}

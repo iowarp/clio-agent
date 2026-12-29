@@ -297,7 +297,10 @@ class _DeferredExtrasLoader:
         self, spec: importlib.machinery.ModuleSpec
     ) -> importlib.machinery.ModuleSpec:
         real_spec = self._finder._unpack_and_find(self._fullname, self._target)
-        if real_spec is None or real_spec.loader is None:
+        # A namespace package, such as ``google``, has no loader but has places to search.
+        if real_spec is None or (
+            real_spec.loader is None and real_spec.submodule_search_locations is None
+        ):
             raise ModuleNotFoundError(
                 f"No module named {{self._fullname!r}}", name=self._fullname
             )

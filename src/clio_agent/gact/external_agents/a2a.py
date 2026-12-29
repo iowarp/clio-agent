@@ -1,32 +1,33 @@
-"""A2A (Agent-to-Agent) implementation of :class:`ExternalAgent`.
+"""A2A (Agent2Agent) implementation of :class:`ExternalAgent`, on the protocol's own SDK.
 
-Discovers the remote Agent Card (``/.well-known/agent-card.json``, with fallback
-to ``/.well-known/agent.json``) and always surfaces its name, skills, and
-capabilities read-only. When the card declares
-``urn:iowarp:clio:agent-settings:v1`` and both sides opt in via the
-``X-A2A-Extensions`` header, also supports ``settings/list``, ``settings/set``,
-and ``settings/updated`` full-list replacements through the same shared settings
-component as ACP. Only a peer requesting input or authentication receives the
-next message with a task ID. A task whose outcome is unknown stays addressable
-by ID in ``a2a_uncertain_tasks`` without becoming a continuation target.
+:mod:`.a2a_card` reads the agent's card, :mod:`.a2a_wire` calls the interface chosen from it
+with the SDK's client, and :mod:`.a2a_reply` puts the reply's text together. This module
+keeps the conversation: which task the next message continues, and what is known of a task
+whose outcome is not.
+
+Only a peer requesting input or authentication receives the next message with a task ID. A
+task whose outcome is unknown stays addressable by ID in ``a2a_uncertain_tasks`` without
+becoming a continuation target.
+
+When the card lists the protocol extension ``urn:iowarp:clio:agent-settings:v1`` and is
+called over JSON-RPC, CLIO opts in with the ``A2A-Extensions`` header and calls the
+extension's own methods, ``settings/list`` and ``settings/set``. The agent announces changed
+settings in the ``metadata`` of an ordinary event, under the extension's URI.
 """
 
 from __future__ import annotations
 
 import asyncio
-import json
+import importlib
 import logging
+import time
 from collections.abc import Mapping, Sequence
+from contextlib import aclosing
 from dataclasses import dataclass, field
-from typing import Any
-from urllib.parse import urljoin
-from uuid import uuid4
-
-import httpx
+from typing import TYPE_CHECKING, Any
 
 from clio_agent.gact.external_agents import address
 from clio_agent.gact.external_agents.settings import (
-    parse_agent_card_summary,
     replace_settings_state,
     validate_setting_value,
 )
@@ -44,13 +45,17 @@ from clio_agent.gact.external_agents.types import (
     SettingsCallback,
     as_mapping,
 )
-from clio_agent.gact.off_loop import join_cleanup
+from clio_agent.gact.off_loop import join_cleanup, run_off_loop
+
+if TYPE_CHECKING:
+    from a2a.types.a2a_pb2 import StreamResponse, Task
+
+    from clio_agent.gact.external_agents.a2a_wire import Wire
 
 logger = logging.getLogger(__name__)
 
-_CARD_PATHS = ("/.well-known/agent-card.json", "/.well-known/agent.json")
-_HTTP_TIMEOUT_S = 30.0
-_STREAM_TIMEOUT_S = 3600.0
+#: How long a card answers whether the agent is there, before it is read again.
+_CARD_FRESH_S = 30.0
 
 
 def _settings_list(result: Mapping[str, Any]) -> list[Any]:
@@ -64,22 +69,26 @@ def _settings_list(result: Mapping[str, Any]) -> list[Any]:
     return options
 
 
-def _task_state(task: Mapping[str, Any]) -> str:
-    """The state of ``task`` as protocol 0.x writes it: ``input-required``.
+#: The states in which an agent is still at work.
+_UNFINISHED = frozenset({"", "submitted", "working"})
 
-    Protocol 1.0 names the same states ``TASK_STATE_INPUT_REQUIRED`` and so on.
+
+async def load() -> None:
+    """Import the protocol's SDK, before anything here uses it.
+
+    It costs half a second and, in a packaged CLIO, may wait for the packages that are
+    unpacked after the first start. So it happens for the first A2A agent, off the event loop,
+    and not when the server starts.
     """
-    state = str(as_mapping(task.get("status")).get("state") or "")
-    return state.strip().lower().replace("_", "-").removeprefix("task-state-")
+
+    await run_off_loop(importlib.import_module, "clio_agent.gact.external_agents.a2a_wire")
 
 
 @dataclass
 class _A2aSession:
     session_id: str
     context_id: str
-    endpoint_url: str
-    agent_card: dict[str, Any]
-    supports_streaming: bool
+    wire: Wire
     supports_settings_ext: bool
     settings: ExternalAgentSettingsState
     settings_pending: bool = False
@@ -92,229 +101,8 @@ class _A2aSession:
     exchange: asyncio.Task[ExternalAgentTurnOutcome] | None = None
 
 
-def _extract_parts_text(parts: Any) -> str:
-    """Extract text content from an A2A message or artifact ``parts`` sequence."""
-    if not isinstance(parts, Sequence) or isinstance(parts, (str, bytes)):
-        return ""
-    chunks: list[str] = []
-    for part in parts:
-        p = as_mapping(part)
-        if p.get("kind") == "text" or p.get("type") == "text" or "text" in p:
-            raw = p.get("text")
-            if isinstance(raw, str) and raw:
-                chunks.append(raw)
-    return "\n".join(chunks)
-
-
-class _A2aStreamAccumulator:
-    """Accumulates A2A SSE frames while honoring append/replace and snapshot dedup.
-
-    Handles direct ``message`` frames, ``status-update`` messages, singular
-    ``artifact-update`` chunks (``append=True`` incremental append vs
-    ``append=False``/omitted initial or replacement chunk), and plural
-    ``artifacts`` on final ``Task`` snapshots without duplicating streamed text.
-    """
-
-    def __init__(self) -> None:
-        self._artifact_order: list[str] = []
-        self._artifacts: dict[str, str] = {}
-        self._streamed_artifacts: dict[str, str] = {}
-        self._message_chunks: list[str] = []
-        self._seen_message_ids: set[str] = set()
-        self._last_status_text: str = ""
-        self._has_emitted_any: bool = False
-
-    def _artifacts_text(self) -> str:
-        return "\n".join(
-            self._artifacts[key] for key in self._artifact_order if self._artifacts[key]
-        )
-
-    def _emit_delta(self, text: str, *, separate_block: bool = False) -> list[str]:
-        if not text:
-            return []
-        prefix = "\n" if (separate_block and self._has_emitted_any) else ""
-        self._has_emitted_any = True
-        return [f"{prefix}{text}"]
-
-    def _artifact_key(self, art: Mapping[str, Any], *, append: bool) -> str:
-        raw_id = str(art.get("artifactId") or art.get("id") or art.get("name") or "").strip()
-        if raw_id:
-            return raw_id
-        if append and self._artifact_order:
-            return self._artifact_order[-1]
-        return "__default__"
-
-    def _ensure_artifact(self, art_id: str) -> None:
-        if art_id not in self._artifacts:
-            self._artifact_order.append(art_id)
-            self._artifacts[art_id] = ""
-            self._streamed_artifacts[art_id] = ""
-
-    def ingest(self, result: Mapping[str, Any]) -> list[str]:
-        """Process one SSE ``result`` object and return live text deltas to emit."""
-        deltas: list[str] = []
-        kind = str(result.get("kind") or "").lower()
-
-        # 1. Direct Message frame (top-level parts).
-        direct_text = _extract_parts_text(result.get("parts"))
-        if direct_text:
-            msg_id = str(result.get("messageId") or "").strip()
-            if not msg_id or msg_id not in self._seen_message_ids:
-                if msg_id:
-                    self._seen_message_ids.add(msg_id)
-                separate = bool(self._has_emitted_any and not self._message_chunks)
-                self._message_chunks.append(direct_text)
-                deltas.extend(self._emit_delta(direct_text, separate_block=separate))
-
-        # 2. Singular artifact-update frame (`result["artifact"]`).
-        singular_art = as_mapping(result.get("artifact"))
-        if singular_art:
-            append = bool(result.get("append", False))
-            art_id = self._artifact_key(singular_art, append=append)
-            self._ensure_artifact(art_id)
-            text = _extract_parts_text(singular_art.get("parts"))
-            if append:
-                self._artifacts[art_id] += text
-                emitted = self._streamed_artifacts[art_id]
-                current = self._artifacts[art_id]
-                if current.startswith(emitted):
-                    delta = current[len(emitted) :]
-                    if delta:
-                        separate = not emitted
-                        self._streamed_artifacts[art_id] = current
-                        deltas.extend(self._emit_delta(delta, separate_block=separate))
-            else:
-                # Replacement (or initial) chunk: hold buffered until append=True or
-                # stream completion so a later replacement never pollutes the ledger.
-                self._artifacts[art_id] = text
-                emitted = self._streamed_artifacts[art_id]
-                if emitted and text.startswith(emitted):
-                    delta = text[len(emitted) :]
-                    if delta:
-                        self._streamed_artifacts[art_id] = text
-                        deltas.extend(self._emit_delta(delta))
-
-        # 3. Plural artifacts on a Task snapshot (`result["artifacts"]`).
-        raw_artifacts = result.get("artifacts")
-        if isinstance(raw_artifacts, Sequence) and not isinstance(raw_artifacts, (str, bytes)):
-            for idx, raw_art in enumerate(raw_artifacts):
-                art = as_mapping(raw_art)
-                text = _extract_parts_text(art.get("parts"))
-                raw_id = str(
-                    art.get("artifactId") or art.get("id") or art.get("name") or ""
-                ).strip()
-                if not raw_id and text and text in self._artifacts.values():
-                    continue
-                if (
-                    raw_id
-                    and raw_id not in self._artifacts
-                    and "__default__" in self._artifacts
-                    and text
-                    and self._artifacts["__default__"] == text
-                ):
-                    continue
-                if raw_id:
-                    art_id = raw_id
-                elif idx == 0 and "__default__" in self._artifacts:
-                    art_id = "__default__"
-                else:
-                    art_id = f"__snapshot_{idx}"
-                self._ensure_artifact(art_id)
-                self._artifacts[art_id] = text
-                emitted = self._streamed_artifacts[art_id]
-                if emitted and text.startswith(emitted):
-                    delta = text[len(emitted) :]
-                    if delta:
-                        self._streamed_artifacts[art_id] = text
-                        deltas.extend(self._emit_delta(delta))
-
-        # 4. TaskStatus message (`result["status"]["message"]`).
-        status_obj = as_mapping(result.get("status"))
-        status_msg = as_mapping(status_obj.get("message"))
-        status_text = _extract_parts_text(status_msg.get("parts"))
-        if status_text:
-            msg_id = str(status_msg.get("messageId") or "").strip()
-            is_snapshot_or_final = (
-                kind == "task"
-                or "artifacts" in result
-                or result.get("final") is True
-                or str(status_obj.get("state") or "").lower() in {"completed", "done"}
-            )
-            duplicate = bool(msg_id and msg_id in self._seen_message_ids)
-            if not duplicate and is_snapshot_or_final:
-                if status_text == self._last_status_text:
-                    duplicate = True
-                elif self._artifacts and status_text == self._artifacts_text():
-                    duplicate = True
-                elif self._message_chunks and status_text == "".join(self._message_chunks):
-                    duplicate = True
-            if not duplicate:
-                if msg_id:
-                    self._seen_message_ids.add(msg_id)
-                self._last_status_text = status_text
-                separate = bool(self._has_emitted_any and not self._message_chunks)
-                self._message_chunks.append(status_text)
-                deltas.extend(self._emit_delta(status_text, separate_block=separate))
-
-        return deltas
-
-    def flush_unemitted(self) -> list[str]:
-        """Emit finalized buffered artifacts once the stream closes."""
-        art_joined = self._artifacts_text()
-        msg_text = "".join(self._message_chunks)
-        if art_joined and msg_text and art_joined == msg_text:
-            for key in self._artifact_order:
-                self._streamed_artifacts[key] = self._artifacts[key]
-            return []
-        deltas: list[str] = []
-        for key in self._artifact_order:
-            text = self._artifacts[key]
-            emitted = self._streamed_artifacts[key]
-            if not text or emitted:
-                continue
-            self._streamed_artifacts[key] = text
-            deltas.extend(self._emit_delta(text, separate_block=True))
-        return deltas
-
-    def reply_text(self) -> str:
-        """Return the final deduplicated reply text across messages and artifacts."""
-        msg_text = "".join(self._message_chunks)
-        art_joined = self._artifacts_text()
-        if msg_text and art_joined:
-            if msg_text == art_joined:
-                return art_joined
-            return f"{msg_text}\n{art_joined}"
-        return art_joined or msg_text
-
-
-def _extract_a2a_text(message_or_task: Mapping[str, Any]) -> str:
-    """Extract text from a non-streaming A2A Message, Task, or artifact payload."""
-    sections: list[str] = []
-    direct = _extract_parts_text(message_or_task.get("parts"))
-    if direct:
-        sections.append(direct)
-    status_msg = as_mapping(as_mapping(message_or_task.get("status")).get("message"))
-    status_text = _extract_parts_text(status_msg.get("parts"))
-    artifact_texts: list[str] = []
-    singular = as_mapping(message_or_task.get("artifact"))
-    if singular:
-        text = _extract_parts_text(singular.get("parts"))
-        if text:
-            artifact_texts.append(text)
-    artifacts = message_or_task.get("artifacts")
-    if isinstance(artifacts, Sequence) and not isinstance(artifacts, (str, bytes)):
-        for art in artifacts:
-            text = _extract_parts_text(as_mapping(art).get("parts"))
-            if text:
-                artifact_texts.append(text)
-    if status_text and (not artifact_texts or status_text != "\n".join(artifact_texts)):
-        sections.append(status_text)
-    sections.extend(artifact_texts)
-    return "\n".join(sections)
-
-
 class A2aExternalAgent(ExternalAgent):
-    """External agent speaking A2A JSON-RPC/SSE over HTTP(S)."""
+    """External agent speaking A2A over HTTP(S), through the protocol's SDK."""
 
     protocol = "a2a"
 
@@ -322,154 +110,46 @@ class A2aExternalAgent(ExternalAgent):
         super().__init__(declaration)
         self._sessions: dict[str, _A2aSession] = {}
         self._closing_sessions: dict[int, tuple[_A2aSession, int]] = {}
-        self._cached_card: dict[str, Any] | None = None
+        self._cached: Wire | None = None
+        self._read_at = 0.0
 
-    def _base_headers(self, *, opt_in_settings: bool = False) -> dict[str, str]:
-        headers = {
-            "accept": "application/json",
-            "content-type": "application/json",
-            **self.declaration.headers,
-        }
-        if opt_in_settings:
-            existing = headers.get("X-A2A-Extensions", "")
-            parts = [p.strip() for p in existing.split(",") if p.strip()]
-            if A2A_SETTINGS_EXTENSION_URI not in parts:
-                parts.append(A2A_SETTINGS_EXTENSION_URI)
-            headers["X-A2A-Extensions"] = ", ".join(parts)
-        return headers
+    async def _discover(self, *, fresh_s: float | None = None) -> Wire:
+        """How to call the agent, from its card. The card is read again when it is older than
+        ``fresh_s`` seconds.
 
-    async def _discover_agent_card(self, *, refresh: bool = False) -> dict[str, Any]:
+        Raises:
+            ExternalAgentError: It cannot be read, CLIO cannot call the agent, or it lacks a
+                required skill.
+        """
+
         if self.declaration.binding_error:
             raise ExternalAgentError(self.declaration.binding_error, reason="a2a_auth_unavailable")
-        if self._cached_card is not None and not refresh:
-            return dict(self._cached_card)
-        base = self.declaration.url.strip().rstrip("/")
-        if not base:
+        if self._cached is not None and (
+            fresh_s is None or time.monotonic() - self._read_at < fresh_s
+        ):
+            return self._cached
+        if not self.declaration.url.strip():
             raise ExternalAgentError(
                 f"A2A agent {self.declaration.id!r} has no configured URL",
                 reason="a2a_url_missing",
             )
-        last_error = ""
-        async with httpx.AsyncClient(timeout=_HTTP_TIMEOUT_S) as client:
-            urls = (
-                [base]
-                if base.endswith(".json")
-                else [urljoin(base + "/", path.lstrip("/")) for path in _CARD_PATHS]
-            )
-            for url in urls:
-                try:
-                    resp = await client.get(url, headers=self._base_headers())
-                except httpx.HTTPError as exc:
-                    last_error = str(exc)
-                    continue
-                if resp.status_code == 404:
-                    last_error = f"HTTP 404 at {url}"
-                    continue
-                if not resp.is_success:
-                    last_error = f"HTTP {resp.status_code} at {url}"
-                    continue
-                try:
-                    raw = resp.json()
-                except ValueError as exc:
-                    last_error = f"invalid JSON at {url}: {exc}"
-                    continue
-                if isinstance(raw, Mapping):
-                    card = parse_agent_card_summary(raw)
-                    try:
-                        endpoint = httpx.URL(card["url"])
-                        origin = httpx.URL(base)
-                    except httpx.InvalidURL as exc:
-                        raise ExternalAgentError(
-                            "Invalid A2A endpoint", reason="a2a_invalid_endpoint"
-                        ) from exc
-                    if (
-                        endpoint.copy_with(path="/") != origin.copy_with(path="/")
-                        or endpoint.userinfo
-                        or endpoint.query
-                        or endpoint.fragment
-                    ):
-                        raise ExternalAgentError(
-                            "A2A endpoint must match the bound origin",
-                            reason="a2a_invalid_endpoint",
-                        )
-                    missing = set(self.declaration.skills) - {s["id"] for s in card["skills"]}
-                    if missing:
-                        raise ExternalAgentError(
-                            f"Missing required skills: {', '.join(sorted(missing))}",
-                            reason="a2a_skills_missing",
-                        )
-                    self._cached_card = card
-                    return dict(card)
-        raise ExternalAgentError(
-            f"Could not fetch A2A Agent Card for {self.declaration.id!r}: {last_error}",
-            reason="a2a_card_unavailable",
-            url=base,
-        )
+        await load()
+        from clio_agent.gact.external_agents import a2a_card, a2a_wire  # noqa: PLC0415 - load()
 
-    def _card_supports_settings(self, card: Mapping[str, Any]) -> bool:
-        caps = as_mapping(card.get("capabilities"))
-        exts = caps.get("extensions")
-        if not isinstance(exts, Sequence) or isinstance(exts, (str, bytes)):
-            return False
-        return any(
-            str(as_mapping(item).get("uri") or "").strip() == A2A_SETTINGS_EXTENSION_URI
-            for item in exts
+        card = await a2a_card.read(self.declaration.url, self.declaration.headers)
+        for problem in card.problems:
+            raise ExternalAgentError(problem["message"], reason=problem["code"])
+        missing = set(self.declaration.skills) - {skill.id for skill in card.card.skills}
+        if missing:
+            raise ExternalAgentError(
+                f"Missing required skills: {', '.join(sorted(missing))}",
+                reason="a2a_skills_missing",
+            )
+        self._cached, self._read_at = (
+            a2a_wire.Wire(card, self.declaration.headers),
+            time.monotonic(),
         )
-
-    async def _rpc(
-        self,
-        url: str,
-        method: str,
-        params: dict[str, Any],
-        *,
-        opt_in_settings: bool = False,
-        timeout: float = _HTTP_TIMEOUT_S,
-    ) -> Any:
-        payload = {
-            "jsonrpc": "2.0",
-            "id": uuid4().hex,
-            "method": method,
-            "params": params,
-        }
-        try:
-            async with httpx.AsyncClient(timeout=timeout) as client:
-                resp = await client.post(
-                    url,
-                    json=payload,
-                    headers=self._base_headers(opt_in_settings=opt_in_settings),
-                )
-        except httpx.HTTPError as exc:
-            raise ExternalAgentError(
-                f"A2A request {method} failed: {exc}",
-                reason="a2a_unreachable",
-                method=method,
-            ) from exc
-        if not resp.is_success:
-            raise ExternalAgentError(
-                f"A2A endpoint answered HTTP {resp.status_code} for {method}",
-                reason="a2a_http_error",
-                status_code=resp.status_code,
-                method=method,
-            )
-        try:
-            data = resp.json()
-        except ValueError as exc:
-            raise ExternalAgentError(
-                f"A2A endpoint returned non-JSON for {method}",
-                reason="a2a_invalid_json",
-                method=method,
-            ) from exc
-        if not isinstance(data, Mapping) or data.get("id") != payload["id"]:
-            raise ExternalAgentError("Mismatched A2A response", reason="a2a_invalid_response")
-        if data.get("error") is not None:
-            err = as_mapping(data.get("error"))
-            raise ExternalAgentError(
-                str(err.get("message") or f"A2A error in {method}"),
-                reason="a2a_rpc_error",
-                code=err.get("code"),
-                data=err.get("data"),
-            )
-        return data.get("result")
+        return self._cached
 
     async def check_availability(self) -> ExternalAgentAvailability:
         if not self.declaration.url.strip():
@@ -480,7 +160,7 @@ class A2aExternalAgent(ExternalAgent):
                 route="unavailable",
             )
         try:
-            card = await self._discover_agent_card()
+            wire = await self._discover(fresh_s=_CARD_FRESH_S)
         except ExternalAgentError as exc:
             return ExternalAgentAvailability(
                 available=False,
@@ -488,13 +168,15 @@ class A2aExternalAgent(ExternalAgent):
                 message=str(exc),
                 route="unavailable",
             )
+        summary = wire.card.summary()
         return ExternalAgentAvailability(
             available=True,
             route="remote",
             details={
-                "name": card.get("name") or self.declaration.title,
-                "url": card.get("url") or self.declaration.url,
-                "settings_extension": self._card_supports_settings(card),
+                "name": summary["name"],
+                "url": summary["url"],
+                "protocol": summary["protocol"],
+                "settings_extension": wire.settings,
             },
         )
 
@@ -522,26 +204,17 @@ class A2aExternalAgent(ExternalAgent):
                 existing.on_settings = on_settings
             return existing.settings
 
-        card = await self._discover_agent_card()
-        endpoint = str(card.get("url") or self.declaration.url).strip()
+        wire = await self._discover()
         context_id = str(
             as_mapping(metadata).get("a2a_context_id") or resume_remote_id or f"ctx_{session_id}"
         )
-        supports_ext = self._card_supports_settings(card)
-        supports_streaming = bool(as_mapping(card.get("capabilities")).get("streaming"))
+        supports_ext = wire.settings
 
         raw_options: Any = ()
         settings_pending = False
         if supports_ext:
             try:
-                res = as_mapping(
-                    await self._rpc(
-                        endpoint,
-                        "settings/list",
-                        {"contextId": context_id},
-                        opt_in_settings=True,
-                    )
-                )
+                res = await wire.call_settings("settings/list", {"contextId": context_id})
                 raw_options = _settings_list(res)
             except ExternalAgentError as exc:
                 if require_settings:
@@ -561,7 +234,7 @@ class A2aExternalAgent(ExternalAgent):
             agent_id=self.declaration.id,
             session_id=session_id,
             raw_options=raw_options,
-            agent_card=card,
+            agent_card=wire.card.summary(),
             editable=supports_ext,
             extension_uri=A2A_SETTINGS_EXTENSION_URI if supports_ext else "",
         )
@@ -575,9 +248,7 @@ class A2aExternalAgent(ExternalAgent):
         rec = _A2aSession(
             session_id=session_id,
             context_id=context_id,
-            endpoint_url=endpoint,
-            agent_card=card,
-            supports_streaming=supports_streaming,
+            wire=wire,
             supports_settings_ext=supports_ext,
             settings=settings_state,
             settings_pending=settings_pending,
@@ -595,23 +266,18 @@ class A2aExternalAgent(ExternalAgent):
 
     async def _verify_saved_task(self, rec: _A2aSession) -> None:
         """Only a matching remote pause authorizes continuation of an unmarked binding."""
+        from clio_agent.gact.external_agents import a2a_reply  # noqa: PLC0415 - load()
+
         try:
-            result = as_mapping(
-                await self._rpc(
-                    rec.endpoint_url,
-                    "tasks/get",
-                    {"id": rec.active_task_id},
-                    opt_in_settings=rec.supports_settings_ext,
-                )
-            )
-            self._retain_task(rec, result)
+            task = await rec.wire.get_task(rec.active_task_id)
+            self._retain_task(rec, task.id, task.context_id)
         except ExternalAgentError as exc:
             logger.warning(
                 "a2a_task_state_unconfirmed session=%s reason=%s", rec.session_id, exc.reason
             )
             self._mark_uncertain(rec)
             return
-        self._settle_task(rec, _task_state(result))
+        self._settle_task(rec, a2a_reply.state_word(task.status.state))
 
     def has_live_session(self, session_id: str) -> bool:
         return session_id in self._sessions
@@ -645,9 +311,6 @@ class A2aExternalAgent(ExternalAgent):
                 session_id=session_id,
             )
         return rec
-
-    def _extract_text(self, message_or_task: Mapping[str, Any]) -> str:
-        return _extract_a2a_text(message_or_task)
 
     def _check_settings_context(
         self, result: Mapping[str, Any] | None, requested: str, rec: _A2aSession | None = None
@@ -693,7 +356,7 @@ class A2aExternalAgent(ExternalAgent):
             agent_id=self.declaration.id,
             session_id=rec.session_id,
             raw_options=raw_options,
-            agent_card=rec.agent_card,
+            agent_card=rec.wire.card.summary(),
             editable=rec.supports_settings_ext,
             extension_uri=A2A_SETTINGS_EXTENSION_URI if rec.supports_settings_ext else "",
         )
@@ -732,17 +395,17 @@ class A2aExternalAgent(ExternalAgent):
             return "waiting", "input_required"
         if state == "auth-required":
             return "waiting", "auth_required"
-        if state in ("completed", "done"):
+        if state == "completed":
             rec.active_task_id = ""
             return "completed", "end_turn"
-        if state in ("canceled", "cancelled"):
+        if state == "canceled":
             rec.active_task_id = ""
             return "cancelled", "cancelled"
         if state in ("failed", "rejected"):
             rec.active_task_id = ""
             return "failed", state
         self._mark_uncertain(rec)
-        return "failed", f"incomplete_{state or 'empty'}"
+        return "failed", f"incomplete_{state}"
 
     @staticmethod
     def _mark_uncertain(rec: _A2aSession) -> None:
@@ -764,98 +427,8 @@ class A2aExternalAgent(ExternalAgent):
         rec = self._require_session(session_id)
 
         async def exchange() -> ExternalAgentTurnOutcome:
-            msg_payload: dict[str, Any] = {
-                "kind": "message",
-                "messageId": turn_id,
-                "contextId": rec.context_id,
-                "role": "user",
-                "parts": [{"kind": "text", "text": prompt}],
-            }
-            if rec.active_task_id:
-                # Continue a paused input-required / auth-required A2A task in-place.
-                msg_payload["taskId"] = rec.active_task_id
-            message_params = {"message": msg_payload}
-            if rec.supports_streaming:
-                return await self._run_streaming_turn(
-                    rec, message_params, turn_id=turn_id, on_event=on_event, on_settings=on_settings
-                )
-            try:
-                result = as_mapping(
-                    await self._rpc(
-                        rec.endpoint_url,
-                        "message/send",
-                        message_params,
-                        opt_in_settings=rec.supports_settings_ext,
-                        timeout=_STREAM_TIMEOUT_S,
-                    )
-                )
-                deadline = asyncio.get_running_loop().time() + _STREAM_TIMEOUT_S
-                while _task_state(result) in ("submitted", "working"):
-                    self._retain_task(rec, result)
-                    active_id = rec.active_task_id
-                    if asyncio.get_running_loop().time() >= deadline:
-                        raise ExternalAgentError(
-                            "Timed out waiting for the remote task", reason="a2a_task_timeout"
-                        )
-                    await asyncio.sleep(1)
-                    if not rec.active_task_id:
-                        return ExternalAgentTurnOutcome(status="cancelled", stop_reason="cancelled")
-                    result = as_mapping(
-                        await self._rpc(
-                            rec.endpoint_url,
-                            "tasks/get",
-                            {"id": active_id},
-                            opt_in_settings=rec.supports_settings_ext,
-                        )
-                    )
-                    if not rec.active_task_id:
-                        return ExternalAgentTurnOutcome(status="cancelled", stop_reason="cancelled")
-                if "status" in result:
-                    self._retain_task(rec, result)
-            except ExternalAgentError as exc:
-                return ExternalAgentTurnOutcome(
-                    status="failed",
-                    stop_reason=exc.reason,
-                    error=exc.to_error_dict(),
-                )
-            result_ctx = str(result.get("contextId") or "")
-            if result_ctx:
-                rec.context_id = result_ctx
-            ext_meta = as_mapping(
-                as_mapping(result.get("metadata")).get(A2A_SETTINGS_EXTENSION_URI)
-            )
-            if ext_meta and ("settings" in ext_meta or "configOptions" in ext_meta):
-                self._apply_settings_notification(
-                    rec,
-                    ext_meta,
-                    on_settings,
-                    context_id=str(ext_meta.get("contextId") or result_ctx),
-                )
-            is_direct_message = str(result.get("kind") or "").lower() == "message" or (
-                str(result.get("role") or "").lower() == "agent" and "status" not in result
-            )
-            state_str = "completed" if is_direct_message else _task_state(result)
-            status, stop_reason = self._settle_task(rec, state_str)
-            reply = self._extract_text(result)
-            if reply and on_event is not None:
-                on_event({"type": "text_delta", "turn_id": turn_id, "text": reply})
-            err = (
-                {
-                    "error": f"a2a_{stop_reason}",
-                    "message": reply or f"A2A task ended in state {state_str or 'unknown'!r}",
-                    "recoverable": True,
-                }
-                if status == "failed"
-                else None
-            )
-            parts = ({"type": "text", "text": reply},) if reply else ()
-            return ExternalAgentTurnOutcome(
-                status=status,
-                stop_reason=stop_reason,
-                reply_text=reply,
-                parts=parts,
-                error=err,
-                raw=dict(result),
+            return await self._exchange(
+                rec, prompt, turn_id=turn_id, on_event=on_event, on_settings=on_settings
             )
 
         async with rec.turn_lock:
@@ -899,14 +472,10 @@ class A2aExternalAgent(ExternalAgent):
             )
 
     @staticmethod
-    def _retain_task(rec: _A2aSession, result: Mapping[str, Any]) -> None:
+    def _retain_task(rec: _A2aSession, task: str, context: str) -> None:
         """Only the initial reply can assign a new remote task and context."""
-        task = result.get("taskId") or result.get("id")
-        context = result.get("contextId")
         if (
-            not isinstance(task, str)
-            or not task
-            or not isinstance(context, str)
+            not task
             or not context
             or task in rec.uncertain_tasks
             or (rec.active_task_id and (rec.active_task_id, rec.context_id) != (task, context))
@@ -916,143 +485,132 @@ class A2aExternalAgent(ExternalAgent):
             )
         rec.active_task_id, rec.context_id = task, context
 
-    async def _run_streaming_turn(
+    async def _exchange(
         self,
         rec: _A2aSession,
-        params: dict[str, Any],
+        prompt: str,
         *,
         turn_id: str,
         on_event: EventCallback | None,
         on_settings: SettingsCallback | None,
     ) -> ExternalAgentTurnOutcome:
-        payload = {
-            "jsonrpc": "2.0",
-            "id": uuid4().hex,
-            "method": "message/stream",
-            "params": params,
-        }
-        headers = self._base_headers(opt_in_settings=rec.supports_settings_ext)
-        headers["accept"] = "text/event-stream"
-        acc = _A2aStreamAccumulator()
-        final_state = ""
-        saw_result = False
-        saw_direct_message = False
-        last_raw: dict[str, Any] = {}
+        """Send one message and follow the agent's work to an answer, a pause or its end."""
+
+        from a2a.types.a2a_pb2 import StreamResponse  # noqa: PLC0415 - load()
+        from google.protobuf.json_format import MessageToDict  # noqa: PLC0415
+
+        from clio_agent.gact.external_agents import a2a_reply  # noqa: PLC0415
+
+        reply = a2a_reply.Reply()
+        streaming = rec.wire.streaming
+        last: StreamResponse | None = None
+        state = ""
+
+        def show(texts: Sequence[str]) -> None:
+            for text in texts:
+                if on_event is not None:
+                    on_event({"type": "text_delta", "turn_id": turn_id, "text": text})
+
+        sent = rec.wire.send(
+            prompt,
+            message_id=turn_id,
+            context_id=rec.context_id,
+            # Continue a paused input-required / auth-required task in place.
+            task_id=rec.active_task_id,
+        )
         try:
-            async with (
-                httpx.AsyncClient(timeout=_STREAM_TIMEOUT_S) as client,
-                client.stream("POST", rec.endpoint_url, json=payload, headers=headers) as resp,
-            ):
-                if not resp.is_success:
-                    raise ExternalAgentError(
-                        f"A2A stream returned HTTP {resp.status_code}",
-                        reason="a2a_http_error",
-                        status_code=resp.status_code,
-                    )
-                async for line in resp.aiter_lines():
-                    if not line.startswith("data:"):
-                        continue
-                    data_str = line[5:].strip()
-                    if not data_str or data_str == "[DONE]":
-                        continue
-                    try:
-                        frame = json.loads(data_str)
-                    except ValueError:
-                        continue
-                    if not isinstance(frame, Mapping):
-                        continue
-                    if frame.get("error") is not None:
-                        err_obj = as_mapping(frame.get("error"))
-                        raise ExternalAgentError(
-                            str(err_obj.get("message") or frame.get("error") or "A2A stream error"),
-                            reason="a2a_stream_rpc_error",
-                            code=err_obj.get("code"),
-                        )
-                    if frame.get("method") == "settings/updated":
-                        upd = as_mapping(frame.get("params"))
-                        self._apply_settings_notification(
-                            rec,
-                            upd,
-                            on_settings,
-                            context_id=str(upd.get("contextId") or ""),
-                        )
-                        continue
-                    result = as_mapping(frame.get("result"))
-                    if not result:
-                        continue
-                    saw_result = True
-                    last_raw = dict(result)
-                    if "taskId" in result or "status" in result:
-                        self._retain_task(rec, result)
-                    result_ctx = str(result.get("contextId") or "")
-                    if result_ctx:
-                        rec.context_id = result_ctx
-                    ext_meta = as_mapping(
-                        as_mapping(result.get("metadata")).get(A2A_SETTINGS_EXTENSION_URI)
-                    )
-                    if ext_meta and ("settings" in ext_meta or "configOptions" in ext_meta):
-                        self._apply_settings_notification(
-                            rec,
-                            ext_meta,
-                            on_settings,
-                            context_id=str(ext_meta.get("contextId") or result_ctx),
-                        )
-                    for delta in acc.ingest(result):
-                        if on_event is not None:
-                            on_event({"type": "text_delta", "turn_id": turn_id, "text": delta})
-                    if str(result.get("kind") or "").lower() == "message" or (
-                        str(result.get("role") or "").lower() == "agent" and "status" not in result
-                    ):
-                        saw_direct_message = True
-                    final_state = _task_state(result) or final_state
-        except (httpx.HTTPError, ExternalAgentError) as exc:
-            err_dict: dict[str, Any] = (
-                exc.to_error_dict()
-                if isinstance(exc, ExternalAgentError)
-                else {"error": "a2a_stream_error", "message": str(exc), "recoverable": True}
-            )
+            async with aclosing(sent) as events:
+                async for event in events:
+                    last = event
+                    if task := a2a_reply.identity(event):
+                        self._retain_task(rec, *task)
+                        now = a2a_reply.state(event)
+                        state = state if now is None else a2a_reply.state_word(now)
+                    else:
+                        rec.context_id = event.message.context_id or rec.context_id
+                        state = "completed"  # a message is the whole answer: there is no task
+                    self._take_settings(rec, event, on_settings)
+                    if streaming or state not in _UNFINISHED:
+                        show(reply.take(event))
+            if last is not None and state in _UNFINISHED:
+                # The agent answered before it was done, or its stream ended early.
+                finished = await self._wait_for_task(rec)
+                if finished is None:
+                    return ExternalAgentTurnOutcome(status="cancelled", stop_reason="cancelled")
+                last, state = (
+                    StreamResponse(task=finished),
+                    a2a_reply.state_word(finished.status.state),
+                )
+                self._take_settings(rec, last, on_settings)
+                show(reply.take(last))
+        except ExternalAgentError as exc:
             return ExternalAgentTurnOutcome(
                 status="failed",
-                stop_reason=err_dict["error"],
-                reply_text=acc.reply_text(),
-                error=err_dict,
+                stop_reason=exc.reason,
+                reply_text=reply.text,
+                error=exc.to_error_dict(),
             )
-
-        for delta in acc.flush_unemitted():
-            if on_event is not None:
-                on_event({"type": "text_delta", "turn_id": turn_id, "text": delta})
-        reply = acc.reply_text()
-        if not saw_result:
+        show(reply.finish())
+        text = reply.text
+        if last is None:
             return ExternalAgentTurnOutcome(
                 status="failed",
                 stop_reason="a2a_empty_stream",
-                reply_text=reply,
                 error={
                     "error": "a2a_empty_stream",
                     "message": "A2A stream closed without delivering a result event",
                     "recoverable": True,
                 },
             )
-        effective_state = final_state or ("completed" if saw_direct_message else "")
-        status, stop_reason = self._settle_task(rec, effective_state)
-        err = (
+        status, stop_reason = self._settle_task(rec, state)
+        error = (
             {
                 "error": f"a2a_{stop_reason}",
-                "message": reply or f"A2A task ended in state {effective_state or 'unknown'!r}",
+                "message": text or f"A2A task ended in state {state!r}",
                 "recoverable": True,
             }
             if status == "failed"
             else None
         )
-        parts = ({"type": "text", "text": reply},) if reply else ()
         return ExternalAgentTurnOutcome(
             status=status,
             stop_reason=stop_reason,
-            reply_text=reply,
-            parts=parts,
-            error=err,
-            raw=last_raw or None,
+            reply_text=text,
+            parts=({"type": "text", "text": text},) if text else (),
+            error=error,
+            raw=MessageToDict(last),
         )
+
+    async def _wait_for_task(self, rec: _A2aSession) -> Task | None:
+        """The session's task once it is done or waits; ``None`` when it was cancelled."""
+
+        from clio_agent.gact.external_agents import a2a_reply, a2a_wire  # noqa: PLC0415 - load()
+
+        deadline = asyncio.get_running_loop().time() + a2a_wire.WORK_TIMEOUT_S
+        while asyncio.get_running_loop().time() < deadline:
+            await asyncio.sleep(1)
+            if not rec.active_task_id:
+                return None
+            task = await rec.wire.get_task(rec.active_task_id)
+            if not rec.active_task_id:
+                return None
+            self._retain_task(rec, task.id, task.context_id)
+            if a2a_reply.state_word(task.status.state) not in _UNFINISHED:
+                return task
+        raise ExternalAgentError("Timed out waiting for the remote task", reason="a2a_task_timeout")
+
+    def _take_settings(
+        self, rec: _A2aSession, event: StreamResponse, on_settings: SettingsCallback | None
+    ) -> None:
+        """Take the settings an event announces under the extension's URI."""
+
+        from clio_agent.gact.external_agents import a2a_reply  # noqa: PLC0415 - load()
+
+        said = a2a_reply.metadata(event, A2A_SETTINGS_EXTENSION_URI)
+        if "settings" in said or "configOptions" in said:
+            self._apply_settings_notification(
+                rec, said, on_settings, context_id=str(said.get("contextId") or rec.context_id)
+            )
 
     async def steer(self, session_id: str, text: str) -> dict[str, Any]:
         del session_id, text
@@ -1062,6 +620,8 @@ class A2aExternalAgent(ExternalAgent):
         rec = self._sessions.get(session_id)
         if rec is None:
             return {"cancelled": False, "reason": "no_active_task"}
+        from clio_agent.gact.external_agents import a2a_reply  # noqa: PLC0415 - load()
+
         if task_id is not None:
             if task_id not in rec.uncertain_tasks:
                 return {"cancelled": False, "reason": "a2a_unknown_task"}
@@ -1070,22 +630,14 @@ class A2aExternalAgent(ExternalAgent):
             task_id, context_id = rec.active_task_id, rec.context_id
         else:
             return {"cancelled": False, "reason": "no_active_task"}
-        rpc_task = asyncio.create_task(
-            self._rpc(
-                rec.endpoint_url,
-                "tasks/cancel",
-                {"id": task_id},
-                opt_in_settings=rec.supports_settings_ext,
-            )
-        )
+        rpc_task = asyncio.create_task(rec.wire.cancel_task(task_id))
         rec.cancel_tasks.add(rpc_task)
         try:
-            result = as_mapping(await rpc_task)
-            if (
-                result.get("id") != task_id
-                or result.get("contextId") != context_id
-                or _task_state(result) != "canceled"
-            ):
+            task = await rpc_task
+            if (task.id, task.context_id) != (
+                task_id,
+                context_id,
+            ) or a2a_reply.state_word(task.status.state) != "canceled":
                 return {"cancelled": False, "reason": "a2a_cancellation_unconfirmed"}
             if (rec.active_task_id, rec.context_id) == (task_id, context_id):
                 rec.active_task_id = ""
@@ -1106,14 +658,7 @@ class A2aExternalAgent(ExternalAgent):
         if rec is not None:
             if rec.supports_settings_ext:
                 context_id, before = rec.context_id, rec.settings
-                res = as_mapping(
-                    await self._rpc(
-                        rec.endpoint_url,
-                        "settings/list",
-                        {"contextId": context_id},
-                        opt_in_settings=True,
-                    )
-                )
+                res = await rec.wire.call_settings("settings/list", {"contextId": context_id})
                 self._check_settings_context(res, context_id, rec)
                 # An edit or peer notification can supersede this in-flight read.
                 if rec.settings is before:
@@ -1125,14 +670,14 @@ class A2aExternalAgent(ExternalAgent):
                         skip_unchanged=not rec.settings_pending,
                     )
             return rec.settings
-        card = await self._discover_agent_card()
-        supports_ext = self._card_supports_settings(card)
+        wire = await self._discover()
+        supports_ext = wire.settings
         return replace_settings_state(
             protocol="a2a",
             agent_id=self.declaration.id,
             session_id=session_id,
             raw_options=(),
-            agent_card=card,
+            agent_card=wire.card.summary(),
             editable=bool(supports_ext and session_id),
             extension_uri=A2A_SETTINGS_EXTENSION_URI if supports_ext else "",
         )
@@ -1157,17 +702,9 @@ class A2aExternalAgent(ExternalAgent):
     ) -> ExternalAgentSettingsState:
         _setting, clean_value = validate_setting_value(rec.settings, config_id, value)
         context_id = rec.context_id
-        res = as_mapping(
-            await self._rpc(
-                rec.endpoint_url,
-                "settings/set",
-                {
-                    "contextId": context_id,
-                    "configId": config_id,
-                    "value": clean_value,
-                },
-                opt_in_settings=True,
-            )
+        res = await rec.wire.call_settings(
+            "settings/set",
+            {"contextId": context_id, "configId": config_id, "value": clean_value},
         )
         self._check_settings_context(res, context_id, rec)
         if "settings" in res or "configOptions" in res:

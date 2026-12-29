@@ -11,11 +11,12 @@ from typing import Any
 import pytest
 from conftest import MODEL_ID, Clio
 from test_coder_package import coding_server  # noqa: F401 - a fixture
-from test_external_agent import Weather, _install_weather, weather  # noqa: F401 - a fixture
+from test_external_agent import _install_weather, weather  # noqa: F401 - a fixture
 
 from clio import LMStudio
 from clio.deploy import Remote, shared_client
 from clio.marketplace.default import StandardAgent, coding
+from tests.fixtures.a2a_station import Station
 
 pytestmark = [
     pytest.mark.e2e,
@@ -141,7 +142,7 @@ def _install_round(clio: Clio, root: Path) -> None:
 @pytest.fixture
 def own_clio(
     own_clio: Callable[..., Clio],
-    weather: Weather,  # noqa: F811
+    weather: Station,  # noqa: F811
 ) -> Callable[..., Clio]:
     """The coder's server, whose operator has also bound the weather agent."""
 
@@ -185,20 +186,12 @@ def _check_note(clio: Clio, row: dict[str, Any], note: str) -> dict[str, Any]:
 @pytest.mark.timeout(600)
 def test_a_flow_gathers_peers(
     coding_server: Clio,  # noqa: F811
-    weather: Weather,  # noqa: F811
+    weather: Station,  # noqa: F811
     tmp_path: Path,
 ) -> None:
     clio = coding_server
     _install_weather(clio, tmp_path / "station-forecast")
     _install_round(clio, tmp_path / "peer-round")
-    forecast = weather.rpc
-
-    def rpc(method: str, params: dict[str, Any]) -> dict[str, Any]:
-        if method == "message/send" and "Atlantis" in params["message"]["parts"][0]["text"]:
-            raise ValueError("No such city")
-        return forecast(method, params)
-
-    weather.rpc = rpc  # type: ignore[method-assign]
     # Two turns are held open, so that whether they overlap does not depend on the machine.
     notes = ["weather", "first", "second", "kept", "settled"]
     held = [*_writes("parser", 5), *_writes("export", 5)]

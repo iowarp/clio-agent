@@ -235,9 +235,13 @@ def build_spawn_runtime_tools(
     rows = getattr(resolution, "subagents", None) or []
     subagents = [row for row in rows if not row.get("internal")]
     if resolution is not None:
+        from clio_agent.gact import context as _ctx  # noqa: PLC0415
+        from clio_agent.gact.external_agents.script_peers import described  # noqa: PLC0415
         from clio_agent.plugins.resolve import peer_targets  # noqa: PLC0415
 
-        subagents.extend(peer_targets(resolution))
+        subagents.extend(
+            described(_ctx.active_app(), _ctx.active_session_id() or "", peer_targets(resolution))
+        )
     copy = (
         "Omit to delegate to a copy of yourself: your plugins, tools and model, starting "
         "with only the task."
