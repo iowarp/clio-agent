@@ -77,6 +77,7 @@ https://clio.iowarp.ai/docs/<path>/ (an `index` page is its folder).
 - `docs/python/run.md`: **Run**. Run an agent once or in a conversation, give it files and images, follow and steer it, limit it, and take a step back.
 - `docs/python/answer-the-agent.md`: **Answer the agent yourself**. Let a script decide what its agent may do and answer its questions, through functions you write.
 - `docs/python/peers.md`: **The coder and other peers**. Run CLIO's coder or another outside agent from a script, let your agent hand work to it, answer it, and land its branch.
+- `docs/python/serve.md`: **Serve an agent to others**. Offer an agent you wrote to any A2A client at an address, or to an editor over ACP, from the script that defines it.
 - `docs/python/results.md`: **Results**. Get a run's result as a Python object of your own type, and read the files, changes, cost and trace of a run.
 - `docs/python/settings.md`: **Settings**. Every setting of a run, where to give it, which tools an agent may call, its memory, and how settings change during a conversation.
 - `docs/python/sandbox-and-network.md`: **Sandbox and network**. Choose the folders an agent's commands may write, the environment variables they see and the hosts they reach.

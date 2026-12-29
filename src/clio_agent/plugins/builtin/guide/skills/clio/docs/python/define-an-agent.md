@@ -96,7 +96,9 @@ without waiting. Both select the same `coder` subagent as `spawn_agent_task`. Ne
 plugin to the caller. `ClaudeCodeAgent` is a separate, optional peer from `coding_claude`,
 not a model provider or a target of the Code tab.
 
-### Declare a peer
+### Declare a peer in a plugin
+
+A script defines a peer of its own in a few lines, with its address on the class: see [A peer of your own](docs/python/peers.md#a-peer-of-your-own). This section is for the author of a plugin that brings a peer to every agent that carries the plugin.
 
 Put one concrete `AcpExternalAgent` or `A2aExternalAgent` in a trusted plugin's
 `ai.iowarp.clio/peers/` directory, not in `plugin.json`. For example, in the `station-forecast`
@@ -123,8 +125,7 @@ If a launcher relies on CLIO for OS write protection, include `"requires_host_fe
 in the `details` mapping of its successful `check_availability()` result. CLIO then checks
 the host before offering the peer. This flag does not change launch-time enforcement.
 
-For A2A, only the server operator supplies the card and optional
-authentication in the **user** configuration. Keep the token in the named environment variable:
+A plugin's A2A peer names no address: a plugin must not decide where a server sends text. The person sets the address and token in the app, under **Settings, Peers**, or the server's operator writes them in the **user** configuration, with the token in the named environment variable:
 
 ```yaml
 peers:

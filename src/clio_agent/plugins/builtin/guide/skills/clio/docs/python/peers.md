@@ -10,7 +10,7 @@ Run CLIO's coder or another outside agent from a script, let your agent hand wor
 
 A peer is an agent outside CLIO's own loop that CLIO talks to. The coder (`ClioCoder`) is one: a program on the machine CLIO runs on, which changes a Git repository in a checkout of its own and reports what it did. A script can run a peer by itself, or let one of its agents hand work to it.
 
-Needs CLIO newer than 0.9.7.8. A peer is declared by an installed plugin, so a script picks one and does not define one. [Define an agent](docs/python/define-an-agent.md#declare-a-peer) has what a plugin's author writes.
+Needs CLIO newer than 0.9.7.8. A script uses a peer that CLIO ships, such as the coder, or [defines its own](#a-peer-of-your-own) in a few lines: an agent at an address, or a program. To offer one of your agents to others the same way, see [Serve an agent to others](docs/python/serve.md).
 
 ## A complete script
 
@@ -88,6 +88,70 @@ def delegated(args: argparse.Namespace) -> int:
 - The agent needs to be able to delegate: `StandardAgent` and its subclasses can. A class without `core` or the `delegation` plugin is refused when it is defined.
 - A peer started this way uses the agent's own model. When that is one the coder cannot use, such as `ClaudeCode`, give the coder another with `subagent_models = {ClioCoder: OpenAI("...")}`. Without it the coder's task fails and the agent is told why.
 - `result.tasks` lists what the agent started. The coder's own conversation is a session of its own; `client.peers.sessions(ClioCoder)` finds it.
+
+## A peer of your own
+
+A peer is a class in your script. This one is an agent at an address, reached with the Agent2Agent protocol (A2A). It is from [`own_peers.py`](https://github.com/iowarp/clio-agent/blob/develop/examples/sdk/own_peers.py):
+
+```python
+class Triager(A2aExternalAgent):
+    """Reproduces a bug report and says what is wrong."""
+
+    card = os.environ.get("TRIAGE_CARD", "http://127.0.0.1:9100")
+    auth = Secret.env("TRIAGE_TOKEN")  # sent as a bearer token; never stored or logged
+    required_skills = ("triage",)
+
+class Desk(StandardAgent):
+    """A support desk that hands bug reports to the triager and answers the rest itself."""
+
+    model = ClaudeCode("claude-sonnet-5-5")  # the Claude Code CLI signed in on this machine
+    peers = [Triager]
+```
+
+```python
+    if args.delegate:
+        result = Desk.run(args.report, model=args.model)
+    else:
+        result = Triager.run(args.report)
+```
+
+That is all of it: no plugin, no folder of declarations and no configuration file.
+
+| On an A2A class | What it says |
+|---|---|
+| `card` | Where the agent's card is: its address, or the address of the server that has one at `/.well-known/agent-card.json`. Text, so it can come from a variable of the environment or an argument |
+| `auth` | A `Secret` sent as a bearer token, when the agent wants one. It travels with each run and is never in the agent's definition, a session record or a log. It is sent only over `https`, or to the machine CLIO runs on |
+| `required_skills` | Skills the card must list. A peer that lacks one is not used |
+
+A program on the machine CLIO runs on is a peer too, when it speaks the Agent Client Protocol (ACP) on its standard input and output:
+
+```py
+from clio import AcpExternalAgent, PeerWorkspace
+
+class Notebook(AcpExternalAgent):
+    """Publishes a notebook from the workspace."""
+
+    command = "notebook-agent"
+    args = ("acp",)
+    workspace_mode = PeerWorkspace.cwd       # or PeerWorkspace.worktree: a checkout of its own
+```
+
+- The class's name gives the peer's id, and the docstring is what an agent decides by when it hands work over. Write the docstring for that reader.
+- A peer of yours runs directly (`Triager.run(...)`, `.session()`, `.stream()`), goes in `peers = [...]`, and takes `attended`, `timeout` and the rest of [what a peer takes](#what-a-peer-takes).
+- A program you name starts inside CLIO's sandbox, like every peer, and gets none of CLIO's own credentials.
+- The operator of a server can forbid peers defined by scripts (`external_agents.allow_script_defined: false`). The run is then refused with `script_peers_not_allowed` before anything starts.
+
+A person adds a peer for every conversation in the app, under **Settings, Peers**, and a script can do the same on a server it manages:
+
+```py
+client.peers.add("station", card="https://weather.example.org",
+                 token=Secret.env("STATION_TOKEN"), title="Weather station",
+                 description="Gives the forecast for a city.")
+client.peers.change("station", card="https://weather2.example.org", token=Secret.env("STATION_TOKEN"))
+client.peers.remove("station")
+```
+
+A peer added that way is kept in the person's configuration, its token in CLIO's vault, and any agent can list it by its id.
 
 ## What a peer takes
 
@@ -185,14 +249,73 @@ for session in client.peers.sessions(ClioCoder):
 | `diff(session_id)` | The checkout's change since it started |
 | `land(session_id, ...)`, `cancel(session_id)` | As above, for any session |
 
-## A2A peers
+## From a flow
 
-An A2A peer is an agent at an address, reached with the Agent2Agent protocol. The server's operator gives the address and token in `config.yaml`; a script cannot.
+A [flow](docs/sdk/flows.md) is a procedure in Python that calls peers as its steps, with no model deciding whether to. It lives in a trusted plugin, in `ai.iowarp.clio/flows/`:
 
-- It is sent text and returns text. It takes no `CodeTask` and returns no typed report.
+```py title="ai.iowarp.clio/flows/peer_round.py"
+from clio import A2aExternalAgent, CodeTask, Flow
+from clio.marketplace.default import ClioCoder
+
+class Weather(A2aExternalAgent):
+    id = "weather"
+    subagent = "weather"
+    plugins = ["station-forecast"]
+
+class PeerRound(Flow):
+    id = "peer-round"
+    description = "Ask several peers at once"
+
+    async def forward(self, task, ctx):
+        # Two coders on one repository, each in a checkout and on a branch of its own.
+        parser, export = await ctx.gather(
+            [
+                ctx.call(ClioCoder, CodeTask(task="Write the parser note.")),
+                ctx.call(ClioCoder, CodeTask(task="Write the export note.")),
+            ]
+        )
+        # A coder and an A2A agent. A peer that fails does not lose the other's result.
+        coder, station = await ctx.gather(
+            [
+                ctx.call(ClioCoder, CodeTask(task="Write the weather note.")),
+                ctx.call(Weather, "Oslo forecast"),
+            ],
+            return_exceptions=True,
+        )
+        forecast = f"failed: {station}" if isinstance(station, Exception) else station.reply
+        branches = [parser.report.branch, export.report.branch]
+        return {"answer": f"Review {branches}. Weather: {forecast}"}
+```
+
+An agent runs it when its class names the flow and carries the plugins of the flow and of each peer it calls:
+
+```py
+from clio.marketplace.default import StandardAgent, coding
+
+class Desk(StandardAgent):
+    plugins = [coding, "station-forecast", "peer-round"]
+    flow = "peer-round"
+
+result = Desk.run("Ask the peers.", workspace="path/to/repository")
+```
+
+| In `forward` | What you get |
+|---|---|
+| `await ctx.call(ClioCoder, CodeTask(...))` | The result, once the peer has ended. `.report` is a `CodeReport`, `.reply` its text, `.handle` its task. An A2A peer takes text and has `.reply` only |
+| `await ctx.start(ClioCoder, CodeTask(...))` | The task's handle, as soon as it is accepted. The peer works on after the flow has returned |
+| `await ctx.gather([ctx.call(...), ...])` | Every result, in the order of the calls, which run at the same time. `limit=1` runs them one after the other |
+
+- When a call fails, the others finish their work first. Then `ctx.gather` raises `GatherFailed`, whose `results` holds each result or error. With `return_exceptions=True` the error stands in the failed call's place instead.
+- `ctx.call(..., model="ollama/qwen3")` gives one coder a model of its own. A model no account serves refuses that call (`CallRefused`).
+- Cancelling the run stops the peers it is waiting for.
+- Coders that change the same lines conflict when you land the second branch.
+
+## What A2A carries
+
+- An A2A peer is sent text and returns text. It takes no `CodeTask` and returns no typed report.
 - Files of the workspace named in `files=` are sent as text.
-- CLIO speaks the protocol's 0.x form.
-- CLIO calls A2A agents. It does not offer its own agents over A2A or ACP.
+- CLIO speaks the protocol's 0.3 form and reads the task states of 1.0.
+- An operator can also bind the address of a peer that a plugin declares, under `peers:` in `config.yaml`. A peer of your own needs none of that.
 
 ## When something goes wrong
 

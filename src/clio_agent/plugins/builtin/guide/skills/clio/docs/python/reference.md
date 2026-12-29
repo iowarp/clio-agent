@@ -144,7 +144,11 @@ A peer uses the ordinary agent run and session methods. Its trusted plugin suppl
 ExternalAgent(**settings)
 ```
 
-A plugin-owned peer, run and continued like an Agent.
+A peer: an agent outside CLIO's own loop, run and continued like an Agent.
+
+| Argument | Meaning |
+|---|---|
+| `__derived_subagent__` | Whether `subagent` is the id because no class wrote one. |
 
 ### `AcpExternalAgent`
 
@@ -152,7 +156,11 @@ A plugin-owned peer, run and continued like an Agent.
 AcpExternalAgent(**settings)
 ```
 
-A trusted local ACP command or launcher.
+A peer that is a program on CLIO's machine, spoken to over ACP.
+
+| Argument | Meaning |
+|---|---|
+| `command` | The program: its name on CLIO's `PATH`, or its path there. |
 
 ### `A2aExternalAgent`
 
@@ -160,7 +168,13 @@ A trusted local ACP command or launcher.
 A2aExternalAgent(**settings)
 ```
 
-A remote A2A peer whose address and credentials the server operator binds by id.
+A peer at an address, spoken to over A2A.
+
+| Argument | Meaning |
+|---|---|
+| `card` | The address of its agent card, or of the server that has one at the usual place. |
+| `auth` | The bearer token it takes. It goes with each session, never with the definition. |
+| `required_skills` | The ids of skills its agent card must list. |
 
 ### `PeerProtocol`
 
@@ -831,6 +845,85 @@ A choice the agent offers with a question.
 
 Attributes: `label`, `value`, `description`, `recommended`.
 
+## Serving
+
+Explained in [Serve an agent to others](docs/python/serve.md).
+
+### `A2A`
+
+```py
+A2A(
+    *,
+    port: int,
+    host: str = "127.0.0.1",
+    token: Secret | str | None = None,
+    open: bool = False,
+    name: str = "",
+    description: str = "",
+    skills: Sequence[A2ASkill] = (),
+    public_url: str = "",
+)
+```
+
+Serve an agent over A2A, at an address with an agent card.
+
+| Argument | Meaning |
+|---|---|
+| `port` | The port to listen on; `0` takes a free one (`serving.url` says which). |
+| `host` | The address to listen on. Default: this machine only. |
+| `token` | What every request must carry as its bearer token. |
+| `open` | Answer anyone who reaches the address, without a token. |
+| `name` | The card's name. Default: the agent's. |
+| `description` | What the card says of the agent. Default: the agent's docstring. |
+| `skills` | What the card says the agent can do. Default: one skill, the agent itself. |
+| `public_url` | The address callers use, when it is not this one (behind a proxy). |
+
+### `A2ASkill`
+
+```py
+A2ASkill(
+    id: str,
+    description: str,
+    name: str = "",
+    tags: tuple[str, ...] = (),
+    examples: tuple[str, ...] = (),
+)
+```
+
+Something the agent can do, as its card lists it for a caller that chooses an agent.
+
+| Argument | Meaning |
+|---|---|
+| `id` | Its id, which a caller may require. |
+| `description` | What it does, for whoever decides to call the agent. |
+| `name` | Its name. Default: the id. |
+| `tags` | Words to find it by. |
+| `examples` | Messages it is for. |
+
+### `ACP`
+
+```py
+ACP()
+```
+
+Serve an agent over ACP, on this process's stdin and stdout.
+
+### `Serving`
+
+```py
+Serving(server: _Server)
+```
+
+An agent being served. As a context manager, it stops serving when the block ends.
+
+### `ask_caller`
+
+```py
+ask_caller(request)
+```
+
+In `Attended(...)` of a served agent: this is asked of the caller, not the script.
+
 ## Results
 
 Explained in [Results](docs/python/results.md).
@@ -1354,7 +1447,7 @@ One thing a script lacks.
 
 What a script lacks something for.
 
-One of `MissingKind.model`, `MissingKind.plugin`, `MissingKind.server`, `MissingKind.data`.
+One of `MissingKind.model`, `MissingKind.plugin`, `MissingKind.server`, `MissingKind.peer`, `MissingKind.data`.
 
 ### `Question`
 
@@ -1494,6 +1587,12 @@ What `land` did. Nothing changed unless `landed` is true.
 | `base_before` | The commit the target was at, and is at now. |
 | `conflicts` | The files both changed, when `outcome` is `conflicts`, and what git said. |
 | `updated_checkout` | The checkout of the target that has the change now, a path on the server. |
+
+### `PeerSource`
+
+Where a peer comes from.
+
+One of `PeerSource.plugin`, `PeerSource.person`, `PeerSource.script`.
 
 ## What the client returns
 
