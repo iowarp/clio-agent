@@ -14,11 +14,37 @@ TUI/HTTP surface aren't tracked here.
   after. It is read from the artifact record and outlives a restart.
   `POST .../diffs/revert` accepts the `id` of these rows and can put a deleted file back.
 
+- `POST /v1/external-agents`, `PATCH` and `DELETE /v1/external-agents/{id}`: a person's
+  own peers, an A2A agent at an address or an ACP program, kept in the user's
+  configuration with the token in the vault. `GET /v1/external-agents` rows gain `source`,
+  `editable`, `removable`, `token_set`, `agent_card`, `title_source`,
+  `description_source` and `card_changed`, and the answer gains `locked`.
+- `POST /v1/external-agents/card` reads an A2A agent's card (name, description, skills,
+  interfaces, what it needs to be called, problems) before a peer is added. An A2A peer's
+  name and description come from its card unless the person gives their own.
+- A session created with `from_script` trusts what that script's own agent brings (its
+  peers, MCP servers and subagents) and no installed plugin.
+
 ### Changed
 
 - A data, report, image or similar file that a shell command names and writes is
   registered as an artifact, and a file's earlier version is registered before the first
   change to it. Neither is attached to the turn's answer.
+- A2A agents are called through the protocol's own SDK (`a2a-sdk`): protocol 1.x over
+  JSON-RPC and HTTP+JSON, and 0.3. ACP programs are spoken to through
+  `agent-client-protocol`.
+- When a turn of an ACP peer is cancelled, the program gets up to 5 s to answer and is
+  kept if it does; before, it was ended at once.
+
+### Fixed
+
+- A request made while a conversation is being recovered after a restart (undo, rewind,
+  fork, retry, an A2UI action, opening a message, search, the shared view and others)
+  waits for the recovery instead of failing with `503 transcript_not_ready`. Undo no
+  longer counts the restart notice as a message.
+- The first line of a message removed by a rewind, undo or delete could still be read in
+  task reads and exports as an assignment's wake reason.
+- Reading the settings no longer empties a vault kept in memory or locks an unlocked one.
 
 ## [0.9.7.8] - 2026-12-14
 
