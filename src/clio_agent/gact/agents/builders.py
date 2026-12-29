@@ -216,6 +216,18 @@ def _agent_tools(
     claimed = [row["name"] for row in resolution.tools if row["kind"] == "native"]
     allowed = set(agent_def.tools)
     claimed = [name for name in claimed if name in allowed and name not in AGENT_RUNTIME_TOOLS]
+    a2ui_withhold_reason: str | None = None
+    if not resolution.catalogs:
+        a2ui_withhold_reason = "no_a2ui_catalog_resolved"
+    else:
+        app = _ctx.active_app()
+        sid = _ctx.active_session_id()
+        if app is not None and sid:
+            from clio_agent.gact.a2ui_capability_selection import select_catalog  # noqa: PLC0415
+
+            selection = select_catalog(app, sid, record=False)
+            if not selection.ok:
+                a2ui_withhold_reason = selection.reason or "a2ui_client_capabilities_unknown"
     with _build_phase("tools.native"):
         available, gateway_names, withheld = build_native_tools(
             agent_def,
@@ -223,7 +235,8 @@ def _agent_tools(
             sources,
             supports_vision=supports_vision,
             supports_pdf=supports_pdf,
-            a2ui_catalogs=bool(resolution.catalogs),
+            a2ui_catalogs=a2ui_withhold_reason is None,
+            a2ui_withhold_reason=a2ui_withhold_reason or "no_a2ui_catalog_resolved",
         )
     namespaces = sorted(resolution.mcp_servers) if agent_def.tools else []
     mount_failures: dict[str, str] = {}

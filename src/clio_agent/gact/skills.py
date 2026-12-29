@@ -259,8 +259,14 @@ class SkillCatalog:
         )
 
         resolved = resolve_session_catalogs(self._app, self._session_id)
+        selection = select_catalog(self._app, self._session_id, record=False)
+        if not selection.ok:
+            self._catalog_cache = []
+            return self._catalog_cache
+        supported = set(selection.client_supported_catalog_ids)
+        compatible_entries = [entry for entry in resolved.entries if entry.catalog_id in supported]
         self._catalog_cache = discover_catalog_skill_refs(
-            list(resolved.entries),
+            compatible_entries,
             selection=functools.partial(select_catalog, self._app, self._session_id, record=False),
         )
         return self._catalog_cache

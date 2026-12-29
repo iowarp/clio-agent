@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 from fastapi import FastAPI, HTTPException
 
 from clio_agent.gact import context_reference_retry, run_clock, run_trace
+from clio_agent.gact.a2ui_capabilities import normalize_message_renderer_metadata
 from clio_agent.gact.agents.typed_output import repeated_request
 from clio_agent.gact.events import Event
 from clio_agent.gact.message_commit import message_commit, require_input_session
@@ -107,6 +108,7 @@ def register_turn_retry_routes(app: FastAPI, deps: "GactDeps") -> None:
         # smuggled control key in ``req.metadata`` via the shared chokepoint.
         raise_on_reserved_metadata(sid, req.metadata)
         _apply_a2ui_client_metadata_guards(app, sid, req.metadata)
+        sanitized_metadata = normalize_message_renderer_metadata(app, sid, req.metadata)
         model_payload = (req.model or ModelRef()).model_dump()
         if req.provider_id:
             model_payload["provider_id"] = req.provider_id
@@ -172,7 +174,7 @@ def register_turn_retry_routes(app: FastAPI, deps: "GactDeps") -> None:
             model=requested_model,
             warning=warning,
             metadata={
-                **req.metadata,
+                **sanitized_metadata,
                 "source_message_role": source.role,
                 "source_user_message_id": source_user.id if source_user is not None else "",
                 "active_model": active_model,
@@ -240,7 +242,7 @@ def register_turn_retry_routes(app: FastAPI, deps: "GactDeps") -> None:
                         session,
                         retry_text,
                         metadata={
-                            **req.metadata,
+                            **sanitized_metadata,
                             "effective_model": selected.model_dump(),
                             "model_selection_source": model_source,
                             "retry_attempt_id": attempt.id,

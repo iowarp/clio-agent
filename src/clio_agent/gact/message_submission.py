@@ -11,12 +11,9 @@ from fastapi import FastAPI, HTTPException
 
 from clio_agent.gact import run_trace
 from clio_agent.gact.a2ui_capabilities import (
-    A2UI_CLIENT_CAPABILITIES_METADATA_KEY,
-    A2UI_CLIENT_CAPABILITIES_WIRE_KEY,
-    A2UI_CLIENT_DATA_MODEL_METADATA_KEY,
-    A2UI_CLIENT_DATA_MODEL_WIRE_KEY,
     A2UICapabilitiesError,
     apply_client_metadata_guards,
+    normalize_message_renderer_metadata,
 )
 from clio_agent.gact.agents import typed_output
 from clio_agent.gact.claude_code_auth_reprobe import reprobe_for_message
@@ -632,33 +629,10 @@ def accepted_message_metadata(
     """Build the single canonical metadata shape for Core and UI projections."""
 
     # An unset reasoning effort is absent, never stored as null.
-    metadata = dict(req.metadata)
-    # Already schema-validated in ``_apply_a2ui_client_metadata_guards`` above
-    # (strict + extra="forbid"/"allow", so the raw value IS the canonical shape)
-    # -- renamed onto the accepted message under the internal snake_case key so
-    # neither wire key ever lands verbatim in a stored record (S5 owns fold
-    # semantics; this is normalization, not a decision).
-    if A2UI_CLIENT_CAPABILITIES_WIRE_KEY in metadata:
-        metadata[A2UI_CLIENT_CAPABILITIES_METADATA_KEY] = metadata.pop(
-            A2UI_CLIENT_CAPABILITIES_WIRE_KEY
-        )
-    if A2UI_CLIENT_DATA_MODEL_WIRE_KEY in metadata:
-        raw_dm_payload = metadata.pop(A2UI_CLIENT_DATA_MODEL_WIRE_KEY)
-        if app is not None:
-            from clio_agent.gact.a2ui_actions.client_state import (  # noqa: PLC0415
-                filter_owned_data_model,
-            )
-            from clio_agent.gact.a2ui_capabilities import (  # noqa: PLC0415
-                parse_client_data_model,
-            )
-
-            parsed_dm = parse_client_data_model({A2UI_CLIENT_DATA_MODEL_WIRE_KEY: raw_dm_payload})
-            if parsed_dm is not None:
-                filtered_dm = filter_owned_data_model(app, session.id, parsed_dm)
-                raw_dm_payload = filtered_dm.model_dump(
-                    mode="json", by_alias=True, exclude_none=True
-                )
-        metadata[A2UI_CLIENT_DATA_MODEL_METADATA_KEY] = raw_dm_payload
+    # Capabilities are session-level state already remembered in
+    # ``_apply_a2ui_client_metadata_guards`` and never stored on individual
+    # messages; ``a2uiClientDataModel`` stays separate and normalized per turn.
+    metadata = normalize_message_renderer_metadata(app, session.id, req.metadata)
     model_selection_source = (
         "per_message"
         if req.model is not None and not _model_ref_is_empty(req.model)
