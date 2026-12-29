@@ -19,7 +19,10 @@ FORM = {
         "draft": {"type": "boolean"},
         "priority": {"enum": [1, 2], "default": 2},
         "queue": {
-            "oneOf": [{"const": "gpu", "title": "GPU nodes"}, {"const": "cpu", "title": "CPU"}]
+            "oneOf": [
+                {"const": "gpu", "title": "GPU nodes", "description": "Fast"},
+                {"const": "cpu", "title": "CPU"},
+            ]
         },
         "nodes": {"type": "array", "items": {"type": "string", "enum": ["a", "b"]}, "minItems": 1},
         "steps": {

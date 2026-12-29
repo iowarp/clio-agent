@@ -59,8 +59,13 @@ def form_field(row: Mapping[str, Any]) -> dict[str, Any]:
         names = row.get("enum_names")
         if not names or len(names) != len(values):
             return {plain: values}
-        pairs = zip(values, names, strict=True)
-        return {titled: [{"const": value, "title": name} for value, name in pairs]}
+        said = row.get("enum_descriptions") or [None] * len(values)
+        return {
+            titled: [
+                {"const": value, "title": name, **({"description": more} if more else {})}
+                for value, name, more in zip(values, names, said, strict=True)
+            ]
+        }
 
     kind = row.get("type") or "string"
     given = {
