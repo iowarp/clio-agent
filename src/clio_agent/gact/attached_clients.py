@@ -47,11 +47,10 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
+from clio_agent.launch_settings import STOP_WITH_LAST_CLIENT_ENV
 
 logger = logging.getLogger(__name__)
 
-#: Set (to ``1``) on a server a script started: it stops when its last client leaves.
-STOP_WITH_LAST_CLIENT_ENV = "CLIO_STOP_WITH_LAST_CLIENT"
 #: Seconds such a server stays up after that (``Local(linger=300)``).
 LINGER_ENV = "CLIO_LINGER_S"
 #: The kind of client a script is.

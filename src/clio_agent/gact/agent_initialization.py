@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from clio_agent import launch_settings
 from clio_agent.gact.process_notice import process_notice
 from clio_agent.gact.providers.profile_store import ProviderProfileStore
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
@@ -93,6 +94,14 @@ def mark_agent_ready(app: Any, agent: Any, *, boot: bool = False) -> None:
         from clio_agent.gact.session_warmup import start_deferred_warmups  # noqa: PLC0415
 
         start_deferred_warmups(app)  # conversations opened while the agent was starting
+        if launch_settings.started_by_script():
+            # The script's own agent is prepared with its conversation. The default agent's
+            # servers and the page plugins' are not built for an agent that is not theirs.
+            logger.info(
+                "launch warm-up and page prebuild not started reason=%s",
+                launch_settings.REASON_PREPARED_ON_FIRST_USE,
+            )
+            return
         if loop is not None and loop.is_running():
             # Keep launch MCP warmups and page-server ``uv sync`` prebuilds
             # behind the first chat so they never compete with the first reply.

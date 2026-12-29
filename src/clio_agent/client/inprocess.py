@@ -38,6 +38,7 @@ from typing import Any
 import httpx
 
 from clio_agent.client.server_log import ServerLog, mark_server_thread, serving
+from clio_agent.launch_settings import STARTED_BY_SCRIPT_ENV
 
 _DONE = object()
 #: Seconds the application's own start-up, and its shutdown, may take.
@@ -347,7 +348,9 @@ class InProcessServer(httpx.BaseTransport):
                     "that client open and share it, or leave in_process=True out to give "
                     "this server a process of its own"
                 )
-            self._restore = _apply_environment(env, (*unset, *_OWNER_MARKERS))
+            self._restore = _apply_environment(
+                {**env, STARTED_BY_SCRIPT_ENV: "1"}, (*unset, *_OWNER_MARKERS)
+            )
             try:
                 self._log.open()
                 self._transport = serving(_serve_app)

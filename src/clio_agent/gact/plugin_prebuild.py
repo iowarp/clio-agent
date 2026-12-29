@@ -242,10 +242,12 @@ def schedule_prebuilt_at_boot(app: Any) -> threading.Thread | None:
 
     Runs immediately after local marketplace adoption at boot (no ``uv sync`` CPU or
     network work, so it never competes with first chat), leaving any unbuilt page plugin
-    behind :func:`schedule_once` / ``first_chat_gate``.
+    behind :func:`schedule_once` / ``first_chat_gate``. A script's server starts none.
     """
 
-    if _stopping(app):
+    from clio_agent.launch_settings import started_by_script  # noqa: PLC0415
+
+    if _stopping(app) or started_by_script():
         return None
     try:
         if not enabled():

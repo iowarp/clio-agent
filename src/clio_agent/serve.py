@@ -56,7 +56,7 @@ import httpx
 from filelock import FileLock
 
 from clio_agent import launch_settings as launch_settings_file
-from clio_agent.launch_settings import LAUNCH_SETTINGS_ENV
+from clio_agent.launch_settings import LAUNCH_SETTINGS_ENV, STARTED_BY_SCRIPT_ENV
 from clio_agent.paths import user_state_dir
 from clio_agent.server_port import configured_port
 
@@ -76,7 +76,9 @@ _STOP_WITH_LAST_CLIENT_ENV = "CLIO_STOP_WITH_LAST_CLIENT"
 #: Seconds such a server stays up after its last client left.
 _LINGER_ENV = "CLIO_LINGER_S"
 #: What one server is told about itself: never inherited by a server it starts.
-_OWN_ENV = frozenset({_STOP_WITH_LAST_CLIENT_ENV, _LINGER_ENV, LAUNCH_SETTINGS_ENV})
+_OWN_ENV = frozenset(
+    {_STOP_WITH_LAST_CLIENT_ENV, STARTED_BY_SCRIPT_ENV, _LINGER_ENV, LAUNCH_SETTINGS_ENV}
+)
 #: HTTP status codes that mean "the server process is answering" (up), even when it
 #: reports a degraded/unavailable subsystem. ``/v1/health`` returns 200 (ready/degraded)
 #: or 503 (unavailable) — both prove the process is alive and serving.

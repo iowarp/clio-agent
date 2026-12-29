@@ -345,7 +345,12 @@ class BrowserService:
         executable = (
             # A longer first-use download answers browser_runtime_preparing rather than
             # holding the action; the download carries on.
-            await loop.run_in_executor(None, install.chromium_for_action, settings.runtime_wait_s())
+            await loop.run_in_executor(
+                None,
+                contextvars.copy_context().run,  # the waiting call's row shows the download
+                install.chromium_for_action,
+                settings.runtime_wait_s(),
+            )
             if product == "chromium"
             else None
         )

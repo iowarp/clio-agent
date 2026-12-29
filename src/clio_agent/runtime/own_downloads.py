@@ -59,6 +59,13 @@ def start(command: list[str], **options: Any) -> subprocess.Popen[Any]:
     return process
 
 
+def is_running(pid: int) -> bool:
+    """Whether the download this server started as process ``pid`` still runs."""
+
+    with _LOCK:
+        return any(process.pid == pid and process.poll() is None for process in _OWN)
+
+
 def allow() -> None:
     """A server is starting in this process: downloads may start (again)."""
 
@@ -218,6 +225,7 @@ __all__ = [
     "REASON_SERVER_STOPPING",
     "allow",
     "end_all",
+    "is_running",
     "is_stopping",
     "run",
     "start",

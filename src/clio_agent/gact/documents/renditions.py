@@ -198,11 +198,11 @@ def _convert_to_pdf(source: Path, output_dir: Path) -> tuple[Path, str]:
     from clio_agent.runtime.package_preparation import (
         PREPARING_ACTION,
         PREPARING_ACTION_KEY,
-        REASON_PREPARING,
         REPAIR_ACTION,
         REPAIR_ACTION_KEY,
         preparing_result,
         repair_technical,
+        starting_result,
     )
 
     def office_unavailable(exc: DocumentError) -> RenditionUnavailableError:
@@ -230,16 +230,7 @@ def _convert_to_pdf(source: Path, output_dir: Path) -> tuple[Path, str]:
         except OSError:
             started = None
         if started is not None and started.get("status") == "preparing":
-            busy = preparing_result() or {
-                "status": "preparing",
-                "reason": REASON_PREPARING,
-                "elapsed_seconds": 0.0,
-                "phase": "Getting Office ready (first time only)...",
-                "message": (
-                    "Office and document tools are getting ready in the background "
-                    "(first time only). Try again in a moment."
-                ),
-            }
+            busy = preparing_result() or starting_result()
             raise RenditionPreparingError(busy["message"], progress={**busy, **preparing_step})
     try:
         soffice = prepare_office_runtime()

@@ -460,6 +460,11 @@ def _main() -> None:
         action="store_true",
         help="Internal: run only the deferred optional package preparation in the background.",
     )
+    parser.add_argument(
+        "--without-browser",
+        action="store_true",
+        help="Internal: a background worker that leaves Chromium to the first browser use.",
+    )
     args = parser.parse_args()
     from clio_agent.runtime import managed_packages_bg  # noqa: PLC0415
 
