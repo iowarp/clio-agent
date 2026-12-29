@@ -14,10 +14,10 @@ This script gives its agent a server of its own and leaves it up for the next ru
 ```python
 from clio import ClaudeCode, Provider
 from clio.deploy import Local
-from clio.marketplace.default import Standard
+from clio.marketplace.default import StandardAgent
 
 
-class Installer(Standard):
+class Installer(StandardAgent):
     """An installer that sets up a project's tools on this machine."""
 
     model = ClaudeCode("claude-sonnet-5-5")

@@ -20,7 +20,7 @@ from pydantic import BaseModel
 
 from clio import LMStudio
 from clio.deploy import Remote, shared_client
-from clio.marketplace.default import Standard
+from clio.marketplace.default import StandardAgent
 
 pytestmark = pytest.mark.e2e
 
@@ -38,7 +38,7 @@ class Report(BaseModel):
     tests_passed: bool = False
 
 
-class Triage(Standard):
+class Triage(StandardAgent):
     """A bug triager."""
 
     output_schema = Report

@@ -14,7 +14,7 @@ import pytest
 from pydantic import BaseModel
 
 from clio import AgentDefinitionError, HookEvent, hook, native_tool, tool
-from clio.marketplace.default import Standard
+from clio.marketplace.default import StandardAgent
 from clio.script_functions import host
 from clio_agent.client import ClioClient
 from clio_agent.gact import context
@@ -53,7 +53,7 @@ def not_yet(_event: HookEvent) -> None:
     raise PermissionError("Run the tests first.")
 
 
-class Triage(Standard):
+class Triage(StandardAgent):
     """A bug triager."""
 
     tools = [tickets]
@@ -120,7 +120,7 @@ def test_a_function_the_agent_cannot_use_is_refused_where_it_is_written(
     attribute: str, entry: Any, says: str
 ) -> None:
     with pytest.raises(AgentDefinitionError, match=says):
-        type("Bad", (Standard,), {"__doc__": "Bad.", attribute: [entry]})
+        type("Bad", (StandardAgent,), {"__doc__": "Bad.", attribute: [entry]})
 
 
 def test_a_call_waits_for_the_script_over_the_api(

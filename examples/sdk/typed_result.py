@@ -18,7 +18,7 @@ from typing import Literal
 from pydantic import BaseModel
 
 from clio import ClaudeCode, Provider
-from clio.marketplace.default import Standard
+from clio.marketplace.default import StandardAgent
 
 
 class Report(BaseModel):
@@ -32,7 +32,7 @@ class Report(BaseModel):
     tests_passed: bool = False  # a default makes the field optional
 
 
-class Triage(Standard):
+class Triage(StandardAgent):
     """A bug triager that reproduces a report and finds its root cause without fixing it."""
 
     model = ClaudeCode("claude-sonnet-5-5")  # the Claude Code CLI signed in on this machine

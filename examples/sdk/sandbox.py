@@ -16,12 +16,12 @@ import tempfile
 from pathlib import Path
 
 from clio import ClaudeCode, Network, Provider, Sandbox
-from clio.marketplace.default import Standard
+from clio.marketplace.default import StandardAgent
 
 CACHE = "~/.cache/clio-sandbox-demo"
 
 
-class Builder(Standard):
+class Builder(StandardAgent):
     """Builds the project and reports what the build printed."""
 
     model = ClaudeCode("claude-sonnet-5-5")

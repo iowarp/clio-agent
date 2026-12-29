@@ -3,7 +3,7 @@
     python barebone.py                                  # a built-in question
     python barebone.py "Why is the sky blue?" --raw     # and no system message either
 
-``Barebone`` is CLIO's agent without its plugins. It answers like a chat model, in one
+``BareboneAgent`` is CLIO's agent without its plugins. It answers like a chat model, in one
 model call. See README.md beside this file for how to run the examples.
 """
 
@@ -13,10 +13,10 @@ import argparse
 import sys
 
 from clio import ClaudeCode, Provider
-from clio.marketplace.default import Barebone
+from clio.marketplace.default import BareboneAgent
 
 
-class Explainer(Barebone):
+class Explainer(BareboneAgent):
     """A patient explainer who answers in two sentences."""
 
     model = ClaudeCode("claude-haiku-5-5")  # the Claude Code CLI signed in on this machine

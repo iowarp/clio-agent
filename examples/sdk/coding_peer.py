@@ -23,10 +23,10 @@ import sys
 from pathlib import Path
 
 from clio import CodeReport, CodeTask, CommandStatus, LandStrategy, Provider, Status
-from clio.marketplace.default import ClioCoder, Standard
+from clio.marketplace.default import ClioCoder, StandardAgent
 
 
-class Maintainer(Standard):
+class Maintainer(StandardAgent):
     """A maintainer who reviews every change and may hand the coding to the coder."""
 
     peers = [ClioCoder]

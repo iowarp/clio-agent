@@ -2,7 +2,7 @@
 
 ::
 
-    class Builder(Standard):
+    class Builder(StandardAgent):
         "Builds and tests the project."
 
         sandbox = Sandbox(

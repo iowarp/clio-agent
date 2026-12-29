@@ -17,7 +17,7 @@ Needs CLIO newer than 0.9.7.8.
 This agent reads river gauges, and asks a registry that wants a key who looks after each gauge:
 
 ```python
-class Hydrologist(Standard):
+class Hydrologist(StandardAgent):
     """A hydrologist that reads river gauges and says what they show."""
 
     model = ClaudeCode("claude-sonnet-5-5")  # the Claude Code CLI signed in on this machine

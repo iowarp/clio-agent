@@ -20,7 +20,7 @@ import tempfile
 from pathlib import Path
 
 from clio import ClaudeCode, McpServer, PluginRoot, Provider, Scratch, Secret, data
-from clio.marketplace.default import Standard, home_assistant
+from clio.marketplace.default import StandardAgent, home_assistant
 from clio.setup_check import SetupRequired
 from clio.url import Url
 
@@ -28,7 +28,7 @@ READINGS = {"boise": [2.1, 2.2, 2.4], "payette": [1.8, 2.9, 4.6], "weiser": [3.0
 GAUGES = Path(tempfile.gettempdir()) / "clio-demo-gauges"
 
 
-class Hydrologist(Standard):
+class Hydrologist(StandardAgent):
     """A hydrologist that reads river gauges and says what they show."""
 
     model = ClaudeCode("claude-sonnet-5-5")  # the Claude Code CLI signed in on this machine
@@ -51,7 +51,7 @@ def ask_the_house(address: str, model: Provider | None) -> int:
 
     house = home_assistant(url=Url(address), token=Secret.env("HA_TOKEN"))
 
-    class Steward(Standard):
+    class Steward(StandardAgent):
         """A steward that answers questions about a house."""
 
         model = ClaudeCode("claude-sonnet-5-5")

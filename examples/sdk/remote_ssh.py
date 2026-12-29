@@ -20,10 +20,10 @@ from collections.abc import Sequence
 
 from clio import Anthropic, Provider
 from clio.deploy import Remote, Ssh
-from clio.marketplace.default import Standard
+from clio.marketplace.default import StandardAgent
 
 
-class RunReader(Standard):
+class RunReader(StandardAgent):
     """A reader of simulation runs that says what a run did and whether it finished."""
 
     model = Anthropic("claude-sonnet-5-5")  # reads ANTHROPIC_API_KEY on this machine

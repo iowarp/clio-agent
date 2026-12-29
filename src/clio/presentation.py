@@ -5,7 +5,7 @@ conversation, and no setting of a run: what an agent can do comes from its class
 
 The server still adds its science plugins to a conversation in science mode
 (:mod:`clio_agent.plugins.modes`). So a script's conversation is marked ``science`` only
-when its agent's class carries those plugins already, as a subclass of ``Science`` does,
+when its agent's class carries those plugins already, as a subclass of ``ScienceAgent`` does,
 and ``coding`` otherwise. Either way the agent runs with exactly the plugins of its class.
 """
 

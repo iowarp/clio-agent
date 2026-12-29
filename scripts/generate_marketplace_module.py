@@ -45,8 +45,8 @@ of the ``{marketplace}`` marketplace (``external/clio-agent-marketplace``) and f
 built-in plugins. CI fails when it is stale.
 
 Example:
-    >>> from clio.marketplace.default import Science, hdf5, pandas
-    >>> class Reader(Science):
+    >>> from clio.marketplace.default import ScienceAgent, hdf5, pandas
+    >>> class Reader(ScienceAgent):
     ...     "Reads HDF5 files and reports what they hold."
     ...     plugins = [hdf5, pandas]
 """
@@ -309,7 +309,7 @@ def _agent_classes(root: Path, marketplace: str) -> list[type[Any]]:
 
 
 def _class_name(klass: type[Any]) -> str:
-    return klass.__name__.removesuffix("Agent") or klass.__name__
+    return klass.__name__
 
 
 def _agent(klass: type[Any], marketplace: str, classes: list[type[Any]]) -> str:

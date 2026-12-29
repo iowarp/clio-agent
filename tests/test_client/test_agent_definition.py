@@ -14,9 +14,9 @@ import pytest
 from clio import Agent, AgentDefinitionError, Effort, Requires
 from clio.agent import AgentSpec
 from clio.marketplace.default import (
-    Barebone,
-    Science,
-    Standard,
+    BareboneAgent,
+    ScienceAgent,
+    StandardAgent,
     browser,
     hdf5,
     ndp,
@@ -107,10 +107,10 @@ def test_an_agent_of_the_scripts_own_classes_is_sent_whole() -> None:
 
 
 def test_an_agent_below_a_shipped_one_is_sent_as_its_changes() -> None:
-    class Base(Science):
+    class Base(ScienceAgent):
         """A bug triager that works from data."""
 
-        plugins = Science.plugins + [relay, shell, hdf5 >= "2.1"]
+        plugins = ScienceAgent.plugins + [relay, shell, hdf5 >= "2.1"]
         without = [browser, web]
 
     class Final(Base):
@@ -125,7 +125,7 @@ def test_an_agent_below_a_shipped_one_is_sent_as_its_changes() -> None:
         "name": "Final",
         "role": "a bug triager that works from data",
         "description": "A bug triager that works from data.",
-        "extends": f"clio/science@^{Science.version.split('.')[0]}",
+        "extends": f"clio/science@^{ScienceAgent.version.split('.')[0]}",
         "add": ["clio-relay", "ndp"],
         "remove": ["browser"],
         "requires": {"vision": True},
@@ -134,7 +134,7 @@ def test_an_agent_below_a_shipped_one_is_sent_as_its_changes() -> None:
     }
     assert "hdf5@>=2.1" in Base.wire()["add"] and "requires" not in Base.wire()
     with pytest.raises(AgentDefinitionError, match="clio/science"):
-        Science.wire()
+        ScienceAgent.wire()
 
 
 def test_an_agent_may_leave_core_out() -> None:
@@ -143,15 +143,15 @@ def test_an_agent_may_leave_core_out() -> None:
 
         without = ["core", "memory", "guide", "builder"]
 
-    class Raw(Barebone):
+    class Raw(BareboneAgent):
         role = ""
 
-    assert Alone.wire()["plugins"] == [] == list(Barebone.spec().plugins)
+    assert Alone.wire()["plugins"] == [] == list(BareboneAgent.spec().plugins)
     record = Raw.wire()
     assert (record["extends"], record["role"]) == ("clio/barebone@^1", "")
     assert record["add"] == record["remove"] == []
 
-    class CorelessScience(Science):
+    class CorelessScience(ScienceAgent):
         without = ["core"]
 
     assert CorelessScience.wire()["remove"] == ["core"]
@@ -201,7 +201,7 @@ def test_marketplace_names_are_checked_when_a_script_loads() -> None:
         _ = shell.tools.shell_bush
     with pytest.raises(ImportError):
         from clio.marketplace.default import shel  # type: ignore[attr-defined]  # noqa: F401
-    assert "workspace" in [ref for ref, _ in _carried(Standard)]
+    assert "workspace" in [ref for ref, _ in _carried(StandardAgent)]
 
 
 @pytest.mark.marketplace

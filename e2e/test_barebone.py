@@ -1,6 +1,6 @@
 """Journey: an agent without plugins answers like a chat model.
 
-``Barebone`` carries none of CLIO's plugins, ``core`` included, so what the model is asked
+``BareboneAgent`` carries none of CLIO's plugins, ``core`` included, so what the model is asked
 holds its role, the person's text and nothing else, and one model call is the whole run.
 """
 
@@ -18,12 +18,12 @@ from conftest import MODEL_ID, REPO, Clio
 
 from clio import LMStudio
 from clio.deploy import Remote, shared_client
-from clio.marketplace.default import Barebone
+from clio.marketplace.default import BareboneAgent
 
 pytestmark = pytest.mark.e2e
 
 
-class Raw(Barebone):
+class Raw(BareboneAgent):
     role = ""
 
 
@@ -44,7 +44,7 @@ def _asked(clio: Clio, text: str) -> list[dict[str, Any]]:
 def test_the_model_gets_the_role_the_question_and_nothing_else(clio: Clio, target: Remote) -> None:
     clio.model.play([{"when": {"user": "landlock"}, "reply": {"text": "It confines a process."}}])
     for agent, question, system in (
-        (Barebone, "What is Landlock for?", f"You are Barebone, {Barebone.role}."),
+        (BareboneAgent, "What is Landlock for?", f"You are BareboneAgent, {BareboneAgent.role}."),
         (Raw, "Why use Landlock?", None),
     ):
         configured = agent(on=target, model=LMStudio(MODEL_ID), workspace=clio.workspace)

@@ -28,16 +28,16 @@ An agent is a class. This one is a bug triager:
 
 ```python
 from clio import ClaudeCode, Provider
-from clio.marketplace.default import Standard
+from clio.marketplace.default import StandardAgent
 
-class Triage(Standard):
+class Triage(StandardAgent):
     """A bug triager that reproduces a report, finds its root cause and fixes it with a test."""
 
     model = ClaudeCode("claude-sonnet-5-5")  # the Claude Code CLI signed in on this machine
     max_turns = 60
 ```
 
-- `Standard` is CLIO's general agent. A subclass is a new agent with everything `Standard` carries. Add a plugin with `plugins = [...]` and drop one with `without = [...]`; both take names imported from `clio.marketplace.default`.
+- `StandardAgent` is CLIO's general agent. A subclass is a new agent with everything `StandardAgent` carries. Add a plugin with `plugins = [...]` and drop one with `without = [...]`; both take names imported from `clio.marketplace.default`.
 - The docstring's first sentence tells the agent what it is.
 - `model` is one class per provider: `ClaudeCode`, `Anthropic`, `OpenAI`, `Ollama` and [so on](docs/python/models-and-keys.md). One that takes a key reads it from its usual variable, such as `ANTHROPIC_API_KEY`.
 - The other lines are [settings](docs/python/settings.md). `max_turns` limits how many steps a run may take.

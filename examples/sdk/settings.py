@@ -15,11 +15,11 @@ import tempfile
 from pathlib import Path
 
 from clio import Agent, ClaudeCode, Effort, Mode, Provider
-from clio.marketplace.default import Standard, core, delegation, shell
+from clio.marketplace.default import StandardAgent, core, delegation, shell
 from clio.policy import All, Main, Sampling, ToolPolicy
 
 
-class Reviewer(Standard):
+class Reviewer(StandardAgent):
     """Reviews code by reading it."""
 
     model = ClaudeCode("claude-sonnet-5-5")
@@ -31,7 +31,7 @@ class Reviewer(Standard):
     effort = Effort.high
 
 
-class Analyst(Standard):
+class Analyst(StandardAgent):
     """Answers questions about data files with scripts, not one call at a time."""
 
     model = ClaudeCode("claude-sonnet-5-5")

@@ -12,7 +12,7 @@ Needs CLIO newer than 0.9.7.8.
 This agent writes a release note. The script follows the work as it happens, then asks for a shorter note while telling it what to keep:
 
 ```python
-class Editor(Standard):
+class Editor(StandardAgent):
     """An editor who writes release notes for the people who use the program."""
 
     model = ClaudeCode("claude-sonnet-5-5")  # the Claude Code CLI signed in on this machine

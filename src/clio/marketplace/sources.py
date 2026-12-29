@@ -5,7 +5,7 @@
     ours = Marketplace.path("../our-plugins")                           # a folder
     acme = Marketplace("github.com/acme/lab-plugins", ref="v1.4.0")     # git, pinned
 
-    class Lab(Standard):
+    class Lab(StandardAgent):
         '''Runs our lab's spectra analysis.'''
 
         plugins = [ours.plugin("fitting"), acme.plugin("spectra")]

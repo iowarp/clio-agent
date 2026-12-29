@@ -132,7 +132,7 @@ runs below were made on the merged tree with `claude_code`.
 | 2 | A schema the task cannot meet ends in `output_schema_unmet` after the retries | `e2e/test_typed_result.py` | Passed | Journey: mechanism |
 | 3 | A plain request loads the skill it is relevant to, and uses the server from `McpServer.stdio` | `python examples/sdk/own_content.py`: "write up run42", naming neither | Exit 0 in 45 s; the report follows the skill's headings and its numbers come from the script's stats server; the script's own check of the numbers passed | Live, plain request |
 | 3 | The script plugin is not in `GET /v1/plugins` and is in the session's composition | `e2e/test_script_own_content.py`, `tests/test_client/test_script_content.py` | Passed | Journey and contract test |
-| 4 | `Barebone` answers in one model call; the request has the role as its only system text and no tools | `e2e/test_barebone.py` (reads the request the model received) | Passed | Journey: mechanism |
+| 4 | `BareboneAgent` answers in one model call; the request has the role as its only system text and no tools | `e2e/test_barebone.py` (reads the request the model received) | Passed | Journey: mechanism |
 | 4 | The same, on a real model | `python examples/sdk/barebone.py`, `claude_code/claude-haiku-5-5` | Exit 0 in 28 s; a two-sentence answer | Live, plain request |
 | 6 | `ToolPolicy(deny=[shell.tools.shell_bash])`: the request has no `shell_bash` | `e2e/test_script_settings.py` | Passed | Journey: mechanism |
 | 6 | The same on a real model, and the agent says so | `python examples/sdk/settings.py` | Exit 0; the reviewer changed nothing and said it executed nothing. It gave its role as the reason, not a missing tool | Live, plain request |
@@ -154,7 +154,7 @@ runs below were made on the merged tree with `claude_code`.
 | 5.5: `cwd` for a stdio server | `plugins/servers.py::server_declarations` ignores it | Not offered |
 | 5.5: a per-server call timeout | Two packages added one each (`timeout_s`, `call_timeout_s`) | Merged into one manifest key, `servers.<name>.timeout_s`, with `.tools.<tool>.timeout_s` |
 | 3.4: core's injections do not fire without `core` | The first build kept the ones that say something was cut or changed | Removed on the lead's word: an injection belongs to its plugin, so none of core's fire. An agent without `core` that has tools is told nothing when a long tool result is cut |
-| 3.5: conversation mode adds plugins to any agent | It would give `Barebone` two plugins in science mode | An agent defined with no plugins gets none from the mode (accepted by the lead) |
+| 3.5: conversation mode adds plugins to any agent | It would give `BareboneAgent` two plugins in science mode | An agent defined with no plugins gets none from the mode (accepted by the lead) |
 | 9.2: a `settings` block per session | No route changes it after creation | Fixed at creation in this wave; the third wave adds the route |
 | 9.3: a session's `allow` | The server's own `deny` in `tools.permissions` | A server denial holds; a session cannot lift it |
 | 9.7: telemetry headers in configuration | No config key holds them | They travel as `OTEL_EXPORTER_OTLP_HEADERS`, which the agent's commands can read until the sandbox phase |
@@ -170,7 +170,7 @@ runs below were made on the merged tree with `claude_code`.
 - **Trust.** An unattended run trusts each plugin its agent needs, one by one, and records
   each; before, it trusted only the agent's own marketplace (accepted by the lead: the
   trust comes from the person naming it in their code).
-- **`Barebone` sends its role** as the system prompt; it sent none. A subclass with
+- **`BareboneAgent` sends its role** as the system prompt; it sent none. A subclass with
   `role = ""` sends none. `bare` is removed; a stored spec that carries it still loads.
 - **A Stop before the model is reached** settles as `cancelled` with
   `execution_cancellation="turn_boundary"`; the old error code
@@ -228,7 +228,7 @@ hash for large ones). It was restored in the third wave.
   0.9.7) to the CLIO release that carries this work, before the marketplace commit reaches
   `main`: an older CLIO refuses the new `BareboneAgent`.
 - Raise `DEFAULT_MARKETPLACE_COMMIT` to that marketplace commit in the same release.
-- `CHANGELOG.md`: agents may drop `core`; `bare` is removed; `Barebone` sends its role.
+- `CHANGELOG.md`: agents may drop `core`; `bare` is removed; `BareboneAgent` sends its role.
 - gact-tui: `GET /v1/settings/runtime` can return the source `launch`, and a child's model
   choice the source `script`.
 
@@ -502,7 +502,7 @@ branches. On that tree:
 - **More items on a real model, against the local stack's server** (plain requests):
   - Item 3: the script plugin is not in `GET /v1/plugins` and is in the session's
     composition, as `reporter` from `script`.
-  - Item 4: a `Barebone` subclass answered in one model call, with no tools and no plugins
+  - Item 4: a `BareboneAgent` subclass answered in one model call, with no tools and no plugins
     in its resolution.
   - Item 5, in the browser: after a script whose agent had called its functions ended, a
     new message in the app made the agent call one again. The row reads "Find customer,
@@ -599,7 +599,7 @@ Where text is still accepted, the parameter is typed as the name, so a type chec
 flags text in a new script while an older plugin still loads.
 
 - **Also changed:** the generated marketplace module writes a named setting as its name;
-  the marketplace's `Barebone`, its delegation roles, the science-log hook and two test
+  the marketplace's `BareboneAgent`, its delegation roles, the science-log hook and two test
   fixtures use the names; every example and page; the reference page lists the new names.
 - **What was run:** `ruff check`, `ruff format --check` and `mypy src/` (2,287 files) are
   clean; the generated-file checks pass, the reference page and the markdown export
@@ -637,7 +637,7 @@ run (`conversation`); that setting is removed, with its `Conversation` name.
   `MODE_LAYERS`), unless the agent has no plugins at all. The app relies on it, so it is
   left as it is here.
 - **What a script's conversation gets:** exactly the plugins of its agent's class. The
-  science plugins come from subclassing `Science`. `clio/presentation.py` marks a new
+  science plugins come from subclassing `ScienceAgent`. `clio/presentation.py` marks a new
   conversation `science` when the class carries the science plugins, where the server's
   layer then adds nothing, and `coding` otherwise, where there is no layer.
 - **Smallest change that keeps the lead's behaviour:** nothing on the server changed. The
@@ -652,10 +652,10 @@ run (`conversation`); that setting is removed, with its `Conversation` name.
   server's field.
 - **What was run:** ruff, format, mypy and the generated-file checks are clean; the client's
   contract tests pass (355); `e2e/test_script_agent.py` has a new case in which a
-  `Standard` subclass and a `Science` subclass each run with their class's plugins, and
+  `StandardAgent` subclass and a `ScienceAgent` subclass each run with their class's plugins, and
   it passes with seven more journeys whose agents used to set the mode.
-- **Live, plain request, one question to two agents:** a `Standard` subclass ran with 23
-  plugins, neither science plugin, and is shown as coding; a `Science` subclass ran with
+- **Live, plain request, one question to two agents:** a `StandardAgent` subclass ran with 23
+  plugins, neither science plugin, and is shown as coding; a `ScienceAgent` subclass ran with
   25, both science plugins, and is shown as science. Both completed (37 s together).
 
 ## After the code integration: peers (2026-12-28)

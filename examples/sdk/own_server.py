@@ -13,10 +13,10 @@ import argparse
 
 from clio import ClaudeCode, Provider
 from clio.deploy import Local
-from clio.marketplace.default import Standard
+from clio.marketplace.default import StandardAgent
 
 
-class Installer(Standard):
+class Installer(StandardAgent):
     """An installer that sets up a project's tools on this machine."""
 
     model = ClaudeCode("claude-sonnet-5-5")

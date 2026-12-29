@@ -31,7 +31,7 @@ from conftest import MODEL_ID, REPO, Clio, _free_port, tool_turn, wait_for
 
 from clio import LMStudio
 from clio.deploy import Local, Remote, Telemetry, shared_client
-from clio.marketplace.default import Standard
+from clio.marketplace.default import StandardAgent
 from clio_agent import conf
 from clio_agent.client.connection import SettingRefused
 from clio_agent.client.deploy import _close_shared
@@ -43,7 +43,7 @@ EXAMPLE = REPO / "examples" / "sdk" / "own_server.py"
 PAGE = REPO / "site" / "src" / "content" / "docs" / "docs" / "python" / "where-clio-runs.mdx"
 
 
-class Builder(Standard):
+class Builder(StandardAgent):
     """A builder that runs the project's commands."""
 
     model = LMStudio(MODEL_ID)

@@ -14,7 +14,7 @@ import argparse
 import sys
 
 from clio import ClaudeCode, HookEvent, On, Provider, hook, tool
-from clio.marketplace.default import Standard, shell
+from clio.marketplace.default import StandardAgent, shell
 
 CUSTOMERS = {
     "Ada Park": {"id": "c-17", "plan": "team", "export_limit_mb": 50},
@@ -50,7 +50,7 @@ def a_note_is_written(_event: HookEvent) -> dict | None:
     return None if NOTES else hook.deny("There is no note yet. Write it before you finish.")
 
 
-class Support(Standard):
+class Support(StandardAgent):
     """A support engineer who answers customers from their record."""
 
     model = ClaudeCode("claude-sonnet-5-5")  # the Claude Code CLI signed in on this machine

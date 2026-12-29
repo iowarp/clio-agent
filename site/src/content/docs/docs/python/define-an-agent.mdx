@@ -13,10 +13,10 @@ This one answers a question with the model alone. It is from [`barebone.py`](htt
 
 ```python
 from clio import ClaudeCode, Provider
-from clio.marketplace.default import Barebone
+from clio.marketplace.default import BareboneAgent
 
 
-class Explainer(Barebone):
+class Explainer(BareboneAgent):
     """A patient explainer who answers in two sentences."""
 
     model = ClaudeCode("claude-haiku-5-5")  # the Claude Code CLI signed in on this machine
@@ -77,7 +77,7 @@ To give an ordinary agent the choice to delegate, list the peer as in
 [`coding_peer.py`](https://github.com/iowarp/clio-agent/blob/develop/examples/sdk/coding_peer.py):
 
 ```py
-class Maintainer(Standard):
+class Maintainer(StandardAgent):
     """A maintainer who reviews every change and may hand the coding to the coder."""
 
     peers = [ClioCoder]
@@ -85,7 +85,7 @@ class Maintainer(Standard):
 
 [The coder and other peers](/docs/python/peers/) has the rest for a script: the models the coder can use, what a peer takes, answering it, its report and landing its branch.
 
-Import `Standard` and `ClioCoder` from `clio.marketplace.default`. In a flow carried by that
+Import `StandardAgent` and `ClioCoder` from `clio.marketplace.default`. In a flow carried by that
 agent, `result = await ctx.call(ClioCoder, task)` returns a `CallResult` with `result.handle`
 and a typed `result.report`. `await ctx.start(ClioCoder, task)` returns the accepted handle
 without waiting. Both select the same `coder` subagent as `spawn_agent_task`. Neither adds a
@@ -136,7 +136,7 @@ A subclass carries everything its parent does. `plugins` adds to that, and `with
 
 ```py
 from clio import Agent
-from clio.marketplace.default import Science, browser, hdf5, pandas, shell, web, workspace
+from clio.marketplace.default import ScienceAgent, browser, hdf5, pandas, shell, web, workspace
 
 
 class Fixer(Agent):
@@ -145,11 +145,11 @@ class Fixer(Agent):
     plugins = [workspace, shell]          # added to what every Agent carries
 
 
-class Reader(Science):
+class Reader(ScienceAgent):
     """Reads HDF5 files and reports what they hold."""
 
-    plugins = [hdf5, pandas]              # added to everything Science carries
-    without = [browser, web]              # dropped from what Science carries
+    plugins = [hdf5, pandas]              # added to everything ScienceAgent carries
+    without = [browser, web]              # dropped from what ScienceAgent carries
 ```
 
 Every plugin of CLIO's marketplace is a name in `clio.marketplace.default`. [Plugins and marketplaces](/docs/python/plugins-and-marketplaces/) covers versions, plugins from elsewhere, and plugins that need an address or a key.
@@ -161,7 +161,7 @@ clio: agent      script/fixer  (core agent + workspace, shell - guide)
 clio: left out   builder (it requires guide)
 ```
 
-Dropping `shell` from `Standard` takes the document plugins with it in the same way. To forbid a tool rather than drop a plugin, [deny it](/docs/python/settings/#deny-a-tool-or-drop-its-plugin).
+Dropping `shell` from `StandardAgent` takes the document plugins with it in the same way. To forbid a tool rather than drop a plugin, [deny it](/docs/python/settings/#deny-a-tool-or-drop-its-plugin).
 
 An agent has one plugin of a name. Adding `other-market/shell` to an agent that carries CLIO's `shell` is refused, and the error names both.
 
@@ -178,24 +178,24 @@ A plain `Agent` carries four plugins:
 
 | Class | For |
 |---|---|
-| `Standard` | General work: files, a shell, the web, documents, charts, a browser, delegation |
-| `Science` | `Standard` plus the scientific method and a science log |
+| `StandardAgent` | General work: files, a shell, the web, documents, charts, a browser, delegation |
+| `ScienceAgent` | `StandardAgent` plus the scientific method and a science log |
 | `Ndp`, `Earthscope`, `ClioData`, `Alembic`, `Factorio`, ... | One domain or data source each |
-| `Barebone` | The model alone, described below |
+| `BareboneAgent` | The model alone, described below |
 
-`Standard` works as you would at a computer. It reads, searches and edits files, runs shell commands, and writes and runs Python scripts. It searches the web and the literature, opens pages in a browser, makes documents and charts, and hands work to subagents. It reads data with the same means: a script or a command for a CSV or JSON file. For a scientific format, add its plugin, such as `hdf5` or `parquet`. A plain `Agent` has scripts, but no file tools and no shell. [Settings](/docs/python/settings/#keep-the-agent-from-running-programs) says how to take any of this away.
+`StandardAgent` works as you would at a computer. It reads, searches and edits files, runs shell commands, and writes and runs Python scripts. It searches the web and the literature, opens pages in a browser, makes documents and charts, and hands work to subagents. It reads data with the same means: a script or a command for a CSV or JSON file. For a scientific format, add its plugin, such as `hdf5` or `parquet`. A plain `Agent` has scripts, but no file tools and no shell. [Settings](/docs/python/settings/#keep-the-agent-from-running-programs) says how to take any of this away.
 
-They are classes like yours, so you can run one as it is (`Standard.run("...")`) or subclass it. A subclass is sent to the server as the shipped agent plus your changes. If the server has a newer `Standard`, yours gains its improvements.
+They are classes like yours, so you can run one as it is (`StandardAgent.run("...")`) or subclass it. A subclass is sent to the server as the shipped agent plus your changes. If the server has a newer `StandardAgent`, yours gains its improvements.
 
 ## An agent that does science
 
-An agent has the plugins of its class and no others. The scientific method and the science log come with `Science`, so subclass it when your agent runs studies:
+An agent has the plugins of its class and no others. The scientific method and the science log come with `ScienceAgent`, so subclass it when your agent runs studies:
 
 ```py
-from clio.marketplace.default import Science, hdf5
+from clio.marketplace.default import ScienceAgent, hdf5
 
 
-class Beamline(Science):
+class Beamline(ScienceAgent):
     """A beamline scientist who reads detector files and records what each run shows."""
 
     plugins = [hdf5]
@@ -207,7 +207,7 @@ The app shows a conversation in science or coding mode. That is how the app pres
 
 `core` can be dropped like any other plugin. An agent without it still runs in the same loop and keeps the tools of the plugins it does carry, but it gets none of CLIO's guidelines, tasks, questions or planning. CLIO also stops adding its own notes to the conversation: the workspace's facts, the plan, the to-do list, memory. That includes the note that says a tool result was too long and where the rest of it is, so keep `core` on an agent that reads large results.
 
-`Barebone` is `Agent` without all four plugins. It has no tools and its system prompt is its role alone, so it answers like a chat model, in one model call. That suits a plain question, a small local model with little room for instructions, and experiments on the model itself.
+`BareboneAgent` is `Agent` without all four plugins. It has no tools and its system prompt is its role alone, so it answers like a chat model, in one model call. That suits a plain question, a small local model with little room for instructions, and experiments on the model itself.
 
 With an empty role there is no system message either, and the model sees only the person's text:
 
@@ -218,7 +218,7 @@ class Raw(Explainer):
     role = ""  # no system message at all
 ```
 
-`Barebone` cannot read a file or run a command. Give it plugins, or start from `Standard`, when the work needs that.
+`BareboneAgent` cannot read a file or run a command. Give it plugins, or start from `StandardAgent`, when the work needs that.
 
 Only a class can leave `core` out. In the app, taking `core` out of a conversation or a saved agent is refused with `core_not_removable`.
 
@@ -236,6 +236,6 @@ It inherits: core, memory, guide, builder.
 | `... which Fixer does not inherit` | Drop only what the parent carries; the message lists it |
 | `... in both plugins and without; keep it in one` | Remove one of the two |
 | `... an agent id is lowercase letters and digits` | Write an `id`, or leave it out and take the one from the class name |
-| `... sets bare, which is gone` | Subclass `Barebone`, with `role = ""` for a model that sees only the conversation |
+| `... sets bare, which is gone` | Subclass `BareboneAgent`, with `role = ""` for a model that sees only the conversation |
 
 Whether a plugin named by a string exists is known only to the server. A run with one that does not stops before any model call, with an `AgentNotAvailable` that names it.

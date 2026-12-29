@@ -9,7 +9,7 @@ from typing import Any
 import httpx
 import pytest
 
-from clio.marketplace.default import Standard
+from clio.marketplace.default import StandardAgent
 from clio_agent.client import ClioClient, ClioOptions
 from clio_agent.client import connection as conn
 from clio_agent.client.connection import SettingRefused
@@ -105,7 +105,7 @@ def test_an_agents_refusal_names_the_agent_and_its_setting(
         client_module.httpx, "Client", lambda **kwargs: make(**{**kwargs, "transport": transport})
     )
 
-    class Builder(Standard):
+    class Builder(StandardAgent):
         """Builds things."""
 
     builder = Builder(on=Remote("http://127.0.0.1:9"), sandbox=False)

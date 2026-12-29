@@ -18,7 +18,7 @@ The agent has one tool, a function that returns river levels, and one question t
 
 ```python
 from clio import ClaudeCode, tool
-from clio.marketplace.default import Standard
+from clio.marketplace.default import StandardAgent
 
 LEVELS = {"boise": [2.1, 2.2, 2.4, 2.9], "payette": [1.8, 1.9, 1.7, 1.6]}
 
@@ -29,7 +29,7 @@ def gauge_levels(river: str) -> list[float]:
     return LEVELS[river]
 
 
-class Hydrologist(Standard):
+class Hydrologist(StandardAgent):
     """A hydrologist who reads river gauges."""
 
     model = ClaudeCode("claude-sonnet-5-5")  # the Claude Code CLI signed in on this machine
@@ -192,7 +192,7 @@ The CLIO and LangChain versions return typed data. The Flue and pi versions retu
 
 | You know | In CLIO |
 |---|---|
-| LangChain `create_agent(model, tools, system_prompt=...)` | A class below `Standard`, with `model`, `tools` and [`instructions`](/docs/python/bring-your-own/) |
+| LangChain `create_agent(model, tools, system_prompt=...)` | A class below `StandardAgent`, with `model`, `tools` and [`instructions`](/docs/python/bring-your-own/) |
 | LangChain `agent.invoke(...)`, `agent.stream(...)` | `Hydrologist.run(...)`, `Hydrologist.stream(...)` |
 | LangChain `response_format`, `result["structured_response"]` | [`output_schema`](/docs/python/results/), `result.output` |
 | LangChain middleware around a tool call | [`@hook(On.tool_call)` and `@hook(On.tool_result)`](/docs/python/tools-and-hooks/#hooks) |
@@ -205,4 +205,4 @@ The CLIO and LangChain versions return typed data. The Flue and pi versions retu
 | pi `beforeToolCall`, `afterToolCall` | `@hook(On.tool_call)`, `@hook(On.tool_result)` |
 | pi `agent.subscribe(...)` | `Hydrologist.stream(...)`, which yields the run's events |
 
-To start without CLIO's tools and instructions, as LangChain and pi do, subclass [`Barebone`](/docs/python/define-an-agent/) instead of `Standard`.
+To start without CLIO's tools and instructions, as LangChain and pi do, subclass [`BareboneAgent`](/docs/python/define-an-agent/) instead of `StandardAgent`.

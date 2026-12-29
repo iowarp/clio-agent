@@ -12,7 +12,7 @@ Needs CLIO newer than 0.9.7.8.
 This one asks several models the same question at the same time:
 
 ```python
-class Reader(Standard):
+class Reader(StandardAgent):
     """A reader who answers a question in two sentences."""
 
     model = ClaudeCode("claude-haiku-5-5")  # the Claude Code CLI signed in on this machine
@@ -44,10 +44,10 @@ There is one class for each provider, and it takes the provider's own name of th
 
 ```py
 from clio import Anthropic, ClaudeCode, Ollama, OpenAI
-from clio.marketplace.default import Standard
+from clio.marketplace.default import StandardAgent
 
 
-class Triage(Standard):
+class Triage(StandardAgent):
     """Reproduces a bug report and fixes it."""
 
     model = ClaudeCode("claude-sonnet-5-5")          # every run of this agent

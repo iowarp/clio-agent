@@ -3,7 +3,7 @@
 An agent class says what the agent *is*; settings say how it *runs*. A setting is given
 in one of three places, and the nearest one wins::
 
-    class Triage(Standard):
+    class Triage(StandardAgent):
         max_turns = 40                          # 3. the class
 
     careful = Triage(max_turns=80)              # 2. an instance

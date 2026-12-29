@@ -14,10 +14,10 @@ import asyncio
 import sys
 
 from clio import ClaudeCode, Effort, Provider, RunResult
-from clio.marketplace.default import Standard
+from clio.marketplace.default import StandardAgent
 
 
-class Reader(Standard):
+class Reader(StandardAgent):
     """A reader who answers a question in two sentences."""
 
     model = ClaudeCode("claude-haiku-5-5")  # the Claude Code CLI signed in on this machine

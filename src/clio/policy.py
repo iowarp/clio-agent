@@ -2,7 +2,7 @@
 
 ::
 
-    class Reviewer(Standard):
+    class Reviewer(StandardAgent):
         "Reviews a change by reading it."
 
         tool_policy = ToolPolicy(deny=[shell.tools.shell_bash, core.tools.run_python])

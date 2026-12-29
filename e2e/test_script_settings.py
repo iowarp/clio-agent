@@ -20,7 +20,7 @@ from conftest import MODEL_ID, REPO, Clio, tool_turn, wait_for
 
 from clio import LMStudio, SettingValue
 from clio.deploy import Remote, shared_client
-from clio.marketplace.default import Standard, core, delegation, shell
+from clio.marketplace.default import StandardAgent, core, delegation, shell
 from clio.policy import All, Main, Sampling, ToolPolicy
 
 pytestmark = pytest.mark.e2e
@@ -28,7 +28,7 @@ pytestmark = pytest.mark.e2e
 RUN_CODE = core.tools.run_python.name
 
 
-class Worker(Standard):
+class Worker(StandardAgent):
     """Does what the script asks."""
 
 

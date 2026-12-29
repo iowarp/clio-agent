@@ -12,7 +12,7 @@ import pytest
 
 from clio import AgentDefinitionError, Secret, Subagent
 from clio.marketplace import Marketplace, MarketplaceNotInstalled
-from clio.marketplace.default import Standard
+from clio.marketplace.default import StandardAgent
 from clio.mcp_server import McpServer, PluginRoot
 from clio.script_plugin import SecretNotDelivered
 from clio.skill import Skill
@@ -50,14 +50,14 @@ def write_skill(folder: Path, name: str, body: str = "Read the log first.") -> S
     return Skill.dir(folder)
 
 
-def agent_class(tmp_path: Path) -> type[Standard]:
+def agent_class(tmp_path: Path) -> type[StandardAgent]:
     skill = write_skill(tmp_path / "read_logs", "read-logs")
     (skill.folder / "logo.png").write_bytes(b"\x89PNG\xff\x00")
     server = tmp_path / "stats_server"
     server.mkdir()
     (server / "main.py").write_text("print('hello')\n", encoding="utf-8")
 
-    class Triage(Standard):
+    class Triage(StandardAgent):
         """A bug triager."""
 
         instructions = "Reproduce before you fix."
@@ -90,7 +90,7 @@ def plugin_rows(client: ClioClient) -> list[dict[str, Any]]:
     return list(get(client, "/v1/plugins")["plugins"])
 
 
-def signed(client: ClioClient, cls: type[Standard], **files: Any) -> dict[str, Any]:
+def signed(client: ClioClient, cls: type[StandardAgent], **files: Any) -> dict[str, Any]:
     """``cls``'s record with other content, signed as the client signs it."""
 
     from clio.agent import _checksum
@@ -149,7 +149,7 @@ def test_a_changed_file_is_sent_again_and_reaches_the_next_session(
     old = next(row["path"] for row in before["skills"] if row["id"] == "read-logs")
     assert "newest" not in Path(old).read_text(encoding="utf-8")
 
-    class Plain(Standard):
+    class Plain(StandardAgent):
         """The same agent, bringing nothing."""
 
         id = "triage"
@@ -185,7 +185,7 @@ def test_refused_content_names_the_reason_and_keeps_the_earlier_definition(
     assert put(client, record).json()["error"]["error"] == "script_agent_checksum_mismatch"
     assert session_agent(client, "script/triage")[0]["digest"] == digest
 
-    class Named(Standard):
+    class Named(StandardAgent):
         """An agent with the id of a plugin it carries."""
 
         id = "shell"
@@ -220,7 +220,7 @@ def test_a_marketplace_folder_is_checked_at_once_and_installed_with_the_agent(
     with pytest.raises(AgentDefinitionError, match=r"no plugin 'fiting'\. It has: fitting\."):
         ours.plugin("fiting")
 
-    class Lab(Standard):
+    class Lab(StandardAgent):
         """Fits spectra."""
 
         plugins = [ours.plugin("fitting")]
@@ -251,7 +251,7 @@ def test_a_marketplace_folder_is_checked_at_once_and_installed_with_the_agent(
 def test_a_secret_stays_out_of_the_record_and_needs_a_server_the_script_started(
     client: ClioClient,
 ) -> None:
-    class Reader(Standard):
+    class Reader(StandardAgent):
         """Reads the team's documents."""
 
         mcp = [

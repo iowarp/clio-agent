@@ -22,8 +22,8 @@ engine on first use).
 
 Example:
     >>> from clio import ClaudeCode
-    >>> from clio.marketplace.default import Standard
-    >>> class Triage(Standard):
+    >>> from clio.marketplace.default import StandardAgent
+    >>> class Triage(StandardAgent):
     ...     "A bug triager that reproduces a report and fixes it."
     ...     model = ClaudeCode("claude-sonnet-5-5")
     >>> print(Triage.run("parse_duration('1h30m') returns 1800").text)

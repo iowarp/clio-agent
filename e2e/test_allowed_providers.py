@@ -16,13 +16,13 @@ from conftest import MODEL_ID, Clio, tool_turn, wait_for
 
 from clio import LMStudio, Ollama
 from clio.deploy import Remote, shared_client
-from clio.marketplace.default import Standard, delegation
+from clio.marketplace.default import StandardAgent, delegation
 from clio_agent.client.model_check import ProviderNotAllowed
 
 pytestmark = pytest.mark.e2e
 
 
-class Worker(Standard):
+class Worker(StandardAgent):
     """Does what the script asks."""
 
 

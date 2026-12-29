@@ -25,7 +25,7 @@ from conftest import MODEL_ID, REPO, Clio, tool_turn, wait_for
 
 from clio import LMStudio
 from clio.deploy import Remote, shared_client
-from clio.marketplace.default import Standard, core
+from clio.marketplace.default import StandardAgent, core
 from clio.sandbox import Network, Sandbox
 
 pytestmark = pytest.mark.e2e
@@ -39,7 +39,7 @@ SERVER_ENV = {
 }
 
 
-class Builder(Standard):
+class Builder(StandardAgent):
     """Builds and tests the project."""
 
 

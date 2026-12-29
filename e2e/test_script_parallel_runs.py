@@ -10,16 +10,16 @@ from conftest import MODEL_ID, Clio
 
 from clio import LMStudio
 from clio.deploy import Remote, shared_client
-from clio.marketplace.default import Standard, browser
+from clio.marketplace.default import StandardAgent, browser
 
 
-class Tester(Standard):
+class Tester(StandardAgent):
     """A tester who runs a project's checks."""
 
     without = [browser]
 
 
-class Reviewer(Standard):
+class Reviewer(StandardAgent):
     """A reviewer who reads a project's history."""
 
     without = [browser]

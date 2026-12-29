@@ -14,23 +14,23 @@ Needs CLIO newer than 0.9.7.8.
 
 ## A complete agent
 
-This lab assistant corrects sensor readings. It has one plugin of CLIO's more than `Standard`, one fewer, and one from the lab's own marketplace, which needs to know where the calibration table is:
+This lab assistant corrects sensor readings. It has one plugin of CLIO's more than `StandardAgent`, one fewer, and one from the lab's own marketplace, which needs to know where the calibration table is:
 
 ```python
 from clio import ClaudeCode, Marketplace, Provider
-from clio.marketplace.default import Standard, browser, pandas
+from clio.marketplace.default import StandardAgent, browser, pandas
 
 ours = Marketplace.path("our_plugins")  # a folder beside this script
 calibration = ours.plugin("calibration")
 
 DEMO = Path(tempfile.gettempdir()) / "clio-demo-readings"
 
-class Calibrator(Standard):
+class Calibrator(StandardAgent):
     """A lab assistant that reports what the sensors measured."""
 
     model = ClaudeCode("claude-sonnet-5-5")  # the Claude Code CLI signed in on this machine
-    plugins = [pandas, calibration(OFFSETS=DEMO / "offsets.csv")]  # added to Standard's
-    without = [browser]  # dropped from Standard's
+    plugins = [pandas, calibration(OFFSETS=DEMO / "offsets.csv")]  # added to StandardAgent's
+    without = [browser]  # dropped from StandardAgent's
 ```
 
 The question does not mention the plugin. The agent finds it by what it is for:
@@ -68,11 +68,11 @@ What several scripts share goes in a marketplace: a git repository, or a folder.
 
 ```py
 from clio import Marketplace
-from clio.marketplace.default import Standard
+from clio.marketplace.default import StandardAgent
 
 acme = Marketplace("github.com/acme/lab-plugins", ref="v1.4.0")   # git, at a tag
 
-class Lab(Standard):
+class Lab(StandardAgent):
     """Runs our lab's spectra analysis."""
 
     plugins = [acme.plugin("spectra")]

@@ -22,7 +22,7 @@ from conftest import MODEL_ID, REPO, Clio, part_text, tool_parts, wait_for
 
 from clio import HookEvent, LMStudio, hook, tool
 from clio.deploy import Remote, shared_client
-from clio.marketplace.default import Standard
+from clio.marketplace.default import StandardAgent
 
 # Boots one real server (clio-core daemon included) before the first run.
 pytestmark = [pytest.mark.e2e, pytest.mark.timeout(600)]
@@ -88,7 +88,7 @@ def test_the_agent_calls_the_script_and_the_script_checks_the_agent(
         finished += 1
         return hook.deny("Say it again, shorter.") if finished == 1 else None
 
-    class Support(Standard):
+    class Support(StandardAgent):
         """Answers customers from their record."""
 
         tools = [find_customer, open_ticket]
@@ -161,7 +161,7 @@ def test_a_stop_hook_restatement_keeps_the_runs_answer_once(clio: Clio, target: 
         stops += 1
         return hook.deny("Check that answer again.") if stops == 2 else None
 
-    class Reviewer(Standard):
+    class Reviewer(StandardAgent):
         """Checks the answer once more before finishing."""
 
         hooks = [confirm]
@@ -201,7 +201,7 @@ def test_an_async_run_gives_its_loop_to_its_tools(clio: Clio, target: Remote) ->
             raise
         return "late"
 
-    class Loops(Standard):
+    class Loops(StandardAgent):
         """Runs async functions."""
 
         tools = [which_loop, slow]

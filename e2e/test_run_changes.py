@@ -16,7 +16,7 @@ from conftest import MODEL_ID, Clio, tool_turn
 
 from clio import LMStudio
 from clio.deploy import Remote, shared_client
-from clio.marketplace.default import Standard
+from clio.marketplace.default import StandardAgent
 
 pytestmark = pytest.mark.e2e
 
@@ -40,7 +40,7 @@ Path("notes.txt").unlink()
 """
 
 
-class Worker(Standard):
+class Worker(StandardAgent):
     """Runs the commands it is asked to."""
 
 

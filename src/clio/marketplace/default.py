@@ -6,8 +6,8 @@ of the ``clio`` marketplace (``external/clio-agent-marketplace``) and from CLIO'
 built-in plugins. CI fails when it is stale.
 
 Example:
-    >>> from clio.marketplace.default import Science, hdf5, pandas
-    >>> class Reader(Science):
+    >>> from clio.marketplace.default import ScienceAgent, hdf5, pandas
+    >>> class Reader(ScienceAgent):
     ...     "Reads HDF5 files and reports what they hold."
     ...     plugins = [hdf5, pandas]
 """
@@ -1472,7 +1472,7 @@ xlsx = MarketplacePlugin(
 relay = clio_relay
 
 
-class Barebone(Agent):
+class BareboneAgent(Agent):
     """No plugins: no tools, no context additions, and the role as the whole system prompt. It
     answers like a chat model, in one model call. For questions that need no tools, for
     experiments on the model's own behavior, and for small local models, where a stock
@@ -1572,7 +1572,7 @@ class SpotterAI(Agent):
     without = ["memory", "guide", "builder"]
 
 
-class Standard(Agent):
+class StandardAgent(Agent):
     """The default agent: grounded workspace work with no hidden routing hierarchy."""
 
     __shipped__ = "clio/standard"
@@ -1599,7 +1599,7 @@ class Standard(Agent):
     ]
 
 
-class Ndp(Standard):
+class Ndp(StandardAgent):
     """The standard agent plus NDP catalog search, access and Endpoints (L2 source)."""
 
     __shipped__ = "clio/ndp"
@@ -1618,7 +1618,7 @@ class Ndp(Standard):
     plugins = ["ndp", "wildfire", "landscape"]
 
 
-class Science(Standard):
+class ScienceAgent(StandardAgent):
     """A base for domain science agents: the standard agent plus scientific method."""
 
     __shipped__ = "clio/science"
@@ -1633,7 +1633,7 @@ class Science(Standard):
     plugins = ["scientific-method", "science-log"]
 
 
-class Alembic(Science):
+class Alembic(ScienceAgent):
     """Structures, energies, spectra and adsorption, from compound to checked result."""
 
     __shipped__ = "clio/alembic"
@@ -1668,7 +1668,7 @@ class Alembic(Science):
     ]
 
 
-class ApplCore(Science):
+class ApplCore(ScienceAgent):
     """Analyses APPL-CORE exports (export_version 6) with inspected evidence and checked numbers."""
 
     __shipped__ = "clio/appl-core"
@@ -1687,7 +1687,7 @@ class ApplCore(Science):
     plugins = ["appl-core", "data-onboarding", "phenotyping", "parquet"]
 
 
-class ClioData(Science):
+class ClioData(ScienceAgent):
     """Scientific data files: bounded inspection, quality checks and verified conversion."""
 
     __shipped__ = "clio/clio-data"
@@ -1727,7 +1727,7 @@ class Earthscope(Ndp):
     plugins = ["scientific-method", "science-log", "earthscope", "geodesy"]
 
 
-class Factorio(Science):
+class Factorio(ScienceAgent):
     """Design, material and manufacturing route to performance, with specialists and programs."""
 
     __shipped__ = "clio/factorio"
@@ -1780,7 +1780,7 @@ class ClaudeCodeAgent(AcpExternalAgent):
 __all__ = [
     "Alembic",
     "ApplCore",
-    "Barebone",
+    "BareboneAgent",
     "ClaudeCodeAgent",
     "ClioCoder",
     "ClioData",
@@ -1790,9 +1790,9 @@ __all__ = [
     "Earthscope",
     "Factorio",
     "Ndp",
-    "Science",
+    "ScienceAgent",
     "SpotterAI",
-    "Standard",
+    "StandardAgent",
     "abaqus",
     "adios",
     "alembic",

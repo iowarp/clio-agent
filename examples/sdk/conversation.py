@@ -23,10 +23,10 @@ from clio import (
     TaskStarted,
     ToolCallStarted,
 )
-from clio.marketplace.default import Standard
+from clio.marketplace.default import StandardAgent
 
 
-class Editor(Standard):
+class Editor(StandardAgent):
     """An editor who writes release notes for the people who use the program."""
 
     model = ClaudeCode("claude-sonnet-5-5")  # the Claude Code CLI signed in on this machine

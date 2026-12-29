@@ -420,7 +420,7 @@ class Agent:
             raise AgentDefinitionError(
                 f"{name} sets bare, which is gone. For a model that sees only the "
                 f'conversation, write without = [{carried}] and role = "", or subclass '
-                "clio.marketplace.default.Barebone"
+                "clio.marketplace.default.BareboneAgent"
             )
         if problem := definition.problem(cls):
             raise AgentDefinitionError(problem)

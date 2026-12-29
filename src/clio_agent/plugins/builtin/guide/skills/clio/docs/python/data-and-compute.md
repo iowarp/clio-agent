@@ -17,7 +17,7 @@ Needs CLIO newer than 0.9.7.8.
 This agent answers questions about rainfall files that are in a folder of their own. It works in an empty folder and cannot change the data:
 
 ```python
-class Surveyor(Standard):
+class Surveyor(StandardAgent):
     """A data analyst who says what a collection of files holds."""
 
     model = ClaudeCode("claude-sonnet-5-5")  # the Claude Code CLI signed in on this machine
@@ -61,7 +61,7 @@ Import `data` from `clio`. `data = [...]` lists what the run's workspace must ha
 - **Read only** is the default. `access=Access.working_copy` lets the agent edit a copy, and `access=Access.write_enabled` the source itself. Sending edits back to a remote source is a separate step that a run does not take.
 - **Attaching copies nothing.** The files of a folder are listed for the agent before it starts. From a bucket, a repository or an account, the agent downloads the files it needs.
 - **A source belongs to the workspace,** so later conversations there have it too. `workspace=Scratch()` leaves none behind.
-- **The agent needs the tools for it,** which `Standard` and every agent built on it carry. `Barebone` and a plain `Agent` do not.
+- **The agent needs the tools for it,** which `StandardAgent` and every agent built on it carry. `BareboneAgent` and a plain `Agent` do not.
 
 For a file or two, [`files=[...]`](docs/python/run.md#files-and-images) is simpler.
 
@@ -70,9 +70,9 @@ For a file or two, [`files=[...]`](docs/python/run.md#files-and-images) is simpl
 Work on a cluster goes through sites, which you add once in CLIO on [the Compute page](https://clio.iowarp.ai/docs/compute/). To let an agent use them, give it the `relay` plugin:
 
 ```py
-from clio.marketplace.default import Standard, relay
+from clio.marketplace.default import StandardAgent, relay
 
-class Runner(Standard):
+class Runner(StandardAgent):
     """Submits simulation studies and reports on their jobs."""
 
     plugins = [relay]

@@ -17,10 +17,10 @@ import textwrap
 from pathlib import Path
 
 from clio import ClaudeCode, Provider
-from clio.marketplace.default import Standard
+from clio.marketplace.default import StandardAgent
 
 
-class Triage(Standard):
+class Triage(StandardAgent):
     """A bug triager that reproduces a report, finds its root cause and fixes it with a test."""
 
     model = ClaudeCode("claude-sonnet-5-5")  # the Claude Code CLI signed in on this machine

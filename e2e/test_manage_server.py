@@ -19,7 +19,7 @@ from conftest import MODEL_ID, REPO, Clio, tool_turn
 
 from clio import LMStudio
 from clio.deploy import Remote, shared_client
-from clio.marketplace.default import Standard
+from clio.marketplace.default import StandardAgent
 from clio_agent.client.api.policies import Policies
 from clio_agent.client.api.schedules import Schedules
 from clio_agent.client.api.sources import Sources
@@ -110,7 +110,7 @@ def test_a_script_manages_a_server(clio: Clio, tmp_path: Path) -> None:
             )
         )
         target = Remote(clio.url, token=clio.token)
-        agent = Standard(on=target, model=LMStudio(MODEL_ID), workspace=folder)
+        agent = StandardAgent(on=target, model=LMStudio(MODEL_ID), workspace=folder)
         result = agent.run("Say how many gauges there are.")
         assert result.status == "completed", f"{result.error}{clio.explain()}"
         assert not (folder / "counted.txt").exists(), clio.explain()

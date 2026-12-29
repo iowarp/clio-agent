@@ -30,13 +30,13 @@ from clio import (
     SettingValue,
 )
 from clio.deploy import Remote, shared_client
-from clio.marketplace.default import Standard, browser
+from clio.marketplace.default import StandardAgent, browser
 
 # Boots one real server (clio-core daemon included) before the first run.
 pytestmark = [pytest.mark.e2e, pytest.mark.timeout(600)]
 
 
-class Migrator(Standard):
+class Migrator(StandardAgent):
     """A database engineer who writes migrations."""
 
     without = [browser]

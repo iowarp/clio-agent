@@ -27,7 +27,7 @@ from conftest import MODEL_ID, REPO, Clio, part_text, tool_parts
 
 from clio import Provider, Secret
 from clio.deploy import Remote, shared_client
-from clio.marketplace.default import Standard
+from clio.marketplace.default import StandardAgent
 
 pytestmark = [
     pytest.mark.e2e,
@@ -40,13 +40,13 @@ EXAMPLE = REPO / "examples" / "sdk" / "outside_world.py"
 SCRIPT = """
 from clio import LMStudio, McpServer, PluginRoot, Secret
 from clio.marketplace import Marketplace
-from clio.marketplace.default import Standard
+from clio.marketplace.default import StandardAgent
 
 ours = Marketplace.path({market!r})
 keeper = ours.plugin("fixture-secret-skills")
 
 
-class Keeper(Standard):
+class Keeper(StandardAgent):
     "A keeper that checks what it was given."
 
     model = LMStudio({model!r})
@@ -324,7 +324,7 @@ def test_a_run_uses_the_key_its_script_names(
     def model(key: str) -> Provider:
         return Provider("lm_studio", MODEL_ID, api_key=Secret(key))
 
-    with Standard(on=on, workspace=clio.workspace, model=model("sk-first-run")) as agent:
+    with StandardAgent(on=on, workspace=clio.workspace, model=model("sk-first-run")) as agent:
         first = agent.run("Say something.")
         assert first.status == "completed", f"{first.error}{clio.explain()}"
         assert keys_used(clio) == {"Bearer sk-first-run"}, clio.explain()

@@ -38,7 +38,7 @@ SECTIONS: tuple[Section, ...] = (
         "Agents",
         "/docs/python/define-an-agent/",
         "The agents and plugins CLIO ships are in `clio.marketplace.default`: "
-        "`from clio.marketplace.default import Standard, hdf5`.",
+        "`from clio.marketplace.default import StandardAgent, hdf5`.",
         tuple("Agent Requires Prefers AgentSpec".split()),
     ),
     Section(

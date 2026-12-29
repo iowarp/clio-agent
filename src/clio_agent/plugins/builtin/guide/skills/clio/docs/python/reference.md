@@ -14,7 +14,7 @@ Needs CLIO newer than 0.9.7.8.
 
 ## Agents
 
-The agents and plugins CLIO ships are in `clio.marketplace.default`: `from clio.marketplace.default import Standard, hdf5`. Explained in [Define an agent](docs/python/define-an-agent.md).
+The agents and plugins CLIO ships are in `clio.marketplace.default`: `from clio.marketplace.default import StandardAgent, hdf5`. Explained in [Define an agent](docs/python/define-an-agent.md).
 
 ### `Agent`
 

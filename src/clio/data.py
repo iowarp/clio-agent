@@ -17,7 +17,7 @@ Before a run's session is made, each source its workspace lacks is attached to i
 is there already is used as it is. A source belongs to the workspace, so later sessions of
 it have the source too: a run that must leave none behind uses ``workspace=Scratch()``.
 Attaching copies nothing. The agent reads a source with its connected-data tools, which
-every agent built on ``Standard`` carries: a folder's files at once, and of a bucket, a
+every agent built on ``StandardAgent`` carries: a folder's files at once, and of a bucket, a
 repository or an account what it downloads.
 """
 

@@ -4,7 +4,7 @@ Each entry is a peer class (:class:`clio.external.ExternalAgent`). Listing one a
 plugin that declares it to the class's ``plugins``, so a script need not know which that is;
 ``without`` drops the plugin in a subclass, and the peer with it::
 
-    class Desk(Standard):
+    class Desk(StandardAgent):
         peers = [ClioCoder]
         subagent_models = {ClioCoder: OpenAI("gpt-5.5")}
 
@@ -120,5 +120,5 @@ def _cannot_delegate(cls: type[Agent]) -> str:
     return (
         f"{cls.__name__} has peers and cannot delegate to them: its plugins do not have "
         f"{' or '.join(repr(plugin) for plugin in lacks)}. Write plugins = {lacks} with what "
-        "the class lists, or build it on clio.marketplace.default.Standard"
+        "the class lists, or build it on clio.marketplace.default.StandardAgent"
     )

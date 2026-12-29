@@ -19,7 +19,7 @@ from pathlib import Path
 import lab_report  # ./lab_report/SKILL.md
 
 from clio import ClaudeCode, Effects, Effort, McpServer, PluginRoot, Prefers, Provider, Subagent
-from clio.marketplace.default import Standard, workspace
+from clio.marketplace.default import StandardAgent, workspace
 
 stats = McpServer.stdio(
     "stats",
@@ -40,7 +40,7 @@ checker = Subagent(
 )
 
 
-class Reporter(Standard):
+class Reporter(StandardAgent):
     """A lab assistant that writes up instrument runs."""
 
     model = ClaudeCode("claude-sonnet-5-5")  # the Claude Code CLI signed in on this machine

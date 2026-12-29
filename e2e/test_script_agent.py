@@ -22,12 +22,12 @@ from conftest import MODEL_ID, REPO, Clio, tool_turn, wait_for
 
 from clio import Effort, LMStudio, Mode, SettingValue
 from clio.deploy import Remote, shared_client
-from clio.marketplace.default import Science, Standard, browser
+from clio.marketplace.default import ScienceAgent, StandardAgent, browser
 
 pytestmark = pytest.mark.e2e
 
 
-class Triage(Standard):
+class Triage(StandardAgent):
     """A bug triager that writes down what it finds."""
 
     without = [browser]
@@ -114,7 +114,7 @@ def test_a_script_runs_its_agent_and_reads_back_what_it_did(
 # Boots one real server (clio-core daemon included) before the first run.
 @pytest.mark.timeout(600)
 def test_an_agent_runs_with_the_plugins_of_its_class(clio: Clio, triage: Triage) -> None:
-    class Study(Science):
+    class Study(ScienceAgent):
         """A scientist who records what each run shows."""
 
     clio.model.play([], default={"text": "Done."})

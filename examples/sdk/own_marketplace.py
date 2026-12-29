@@ -16,7 +16,7 @@ import tempfile
 from pathlib import Path
 
 from clio import ClaudeCode, Marketplace, Provider
-from clio.marketplace.default import Standard, browser, pandas
+from clio.marketplace.default import StandardAgent, browser, pandas
 
 ours = Marketplace.path("our_plugins")  # a folder beside this script
 calibration = ours.plugin("calibration")
@@ -24,12 +24,12 @@ calibration = ours.plugin("calibration")
 DEMO = Path(tempfile.gettempdir()) / "clio-demo-readings"
 
 
-class Calibrator(Standard):
+class Calibrator(StandardAgent):
     """A lab assistant that reports what the sensors measured."""
 
     model = ClaudeCode("claude-sonnet-5-5")  # the Claude Code CLI signed in on this machine
-    plugins = [pandas, calibration(OFFSETS=DEMO / "offsets.csv")]  # added to Standard's
-    without = [browser]  # dropped from Standard's
+    plugins = [pandas, calibration(OFFSETS=DEMO / "offsets.csv")]  # added to StandardAgent's
+    without = [browser]  # dropped from StandardAgent's
 
 
 def demo_folder() -> None:

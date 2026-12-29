@@ -11,7 +11,7 @@ import pytest
 from clio import Anthropic, McpServer, Secret, data
 from clio.data import attach
 from clio.marketplace import Marketplace
-from clio.marketplace.default import ClioCoder, Standard
+from clio.marketplace.default import ClioCoder, StandardAgent
 from clio.script_plugin import secrets_with_session
 from clio.settings import SettingValue
 from clio.setup_check import (
@@ -48,7 +48,7 @@ def app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
     )
 
 
-class Keeper(Standard):
+class Keeper(StandardAgent):
     """A keeper."""
 
     plugins = [KEEPER(token=Secret.env("KEEPER_TOKEN"))]
@@ -60,7 +60,7 @@ class Everything(Keeper):
     mcp = [McpServer.stdio("docs", "docs-server", env={"KEY": Secret.vault("docs-key")})]
 
 
-def sent(client: ClioClient, cls: type[Standard]) -> type[Standard]:
+def sent(client: ClioClient, cls: type[StandardAgent]) -> type[StandardAgent]:
     with secrets_with_session():
         client._agent_ref(cls)
     return cls

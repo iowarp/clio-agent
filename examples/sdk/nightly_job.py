@@ -14,10 +14,10 @@ import sys
 from pathlib import Path
 
 from clio import ClaudeCode, ClioSDKError, Provider, SetupRequired
-from clio.marketplace.default import Standard
+from clio.marketplace.default import StandardAgent
 
 
-class Nightly(Standard):
+class Nightly(StandardAgent):
     """A maintainer who reports what changed in a repository and what looks risky."""
 
     model = ClaudeCode("claude-sonnet-5-5")  # the Claude Code CLI signed in on this machine

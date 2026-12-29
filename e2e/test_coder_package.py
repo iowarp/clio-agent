@@ -19,7 +19,7 @@ from conftest import MODEL_ID, Clio, tool_turn, wait_for
 
 from clio import CodeReport, CodeTask, LMStudio
 from clio.deploy import Remote, shared_client
-from clio.marketplace.default import ClioCoder, Standard, coding
+from clio.marketplace.default import ClioCoder, StandardAgent, coding
 from clio_agent.client import ClioClient, Message
 from clio_agent.client.errors import error_from_response
 from clio_agent.runtime.report_redaction import redactor_for_this_computer
@@ -549,7 +549,7 @@ def test_sdk_peer_flow(coding_server: Clio, tmp_path: Path) -> None:
     clio = coding_server
     _install_flow(clio, tmp_path / "receipt-flow")
 
-    class Maintainer(Standard):
+    class Maintainer(StandardAgent):
         plugins = [coding, "receipt-flow"]
         flow = "receipt-flow"
 

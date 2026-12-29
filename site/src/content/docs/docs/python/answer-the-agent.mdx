@@ -27,12 +27,12 @@ from clio import (
     Deny,
     Provider,
 )
-from clio.marketplace.default import Standard
+from clio.marketplace.default import StandardAgent
 
 FOLDER = Path(tempfile.mkdtemp(prefix="clio-attended-")).resolve()
 
 
-class Migrator(Standard):
+class Migrator(StandardAgent):
     """A database engineer who writes schema migrations."""
 
     model = ClaudeCode("claude-sonnet-5-5")  # the Claude Code CLI signed in on this machine

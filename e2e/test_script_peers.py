@@ -15,7 +15,7 @@ from test_coder_package import pytestmark as needs_the_coder
 
 from clio import AcpExternalAgent, LMStudio, NotFoundError, UnsupportedError
 from clio.deploy import Remote, shared_client
-from clio.marketplace.default import ClioCoder, Standard
+from clio.marketplace.default import ClioCoder, StandardAgent
 from clio_agent.client import InvalidRequestError
 from clio_agent.client.api.peers import LandOutcome, LandStrategy
 
@@ -24,7 +24,7 @@ __all__ = ["coding_server"]  # a fixture
 pytestmark = pytest.mark.e2e
 
 
-class Desk(Standard):
+class Desk(StandardAgent):
     """A desk that sends repository changes to the coder."""
 
     id = "peer-desk"

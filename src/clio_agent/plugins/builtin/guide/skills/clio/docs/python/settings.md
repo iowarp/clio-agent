@@ -15,7 +15,7 @@ Needs CLIO newer than 0.9.7.8.
 ## A complete agent
 
 ```python
-class Reviewer(Standard):
+class Reviewer(StandardAgent):
     """Reviews code by reading it."""
 
     model = ClaudeCode("claude-sonnet-5-5")
@@ -83,7 +83,7 @@ A tool can be called in two ways: by the model directly, or by a script the mode
 Letting scripts call the tools suits work with many calls or large results, such as reading a data file: the model sees what the script prints, not every value.
 
 ```python
-class Analyst(Standard):
+class Analyst(StandardAgent):
     """Answers questions about data files with scripts, not one call at a time."""
 
     model = ClaudeCode("claude-sonnet-5-5")
@@ -137,9 +137,9 @@ An agent in plan mode may write a plan, and `result.text` is then that plan. An 
 
 ```py
 from clio import Context
-from clio.marketplace.default import Standard
+from clio.marketplace.default import StandardAgent
 
-class Batch(Standard):
+class Batch(StandardAgent):
     """Processes one file per run."""
 
     memory = False                      # no long-term memory, and no recall of earlier conversations

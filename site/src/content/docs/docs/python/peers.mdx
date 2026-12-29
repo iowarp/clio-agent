@@ -59,7 +59,7 @@ On Linux the coder runs inside CLIO's sandbox, whose network is closed by defaul
 List the peer on the class. The agent then decides, request by request, whether the coder does the work:
 
 ```python
-class Maintainer(Standard):
+class Maintainer(StandardAgent):
     """A maintainer who reviews every change and may hand the coding to the coder."""
 
     peers = [ClioCoder]
@@ -80,7 +80,7 @@ def delegated(args: argparse.Namespace) -> int:
 ```
 
 - `peers` takes peer classes from `clio.marketplace.default`. Listing one adds the plugin that brings it.
-- The agent needs to be able to delegate: `Standard` and its subclasses can. A class without `core` or the `delegation` plugin is refused when it is defined.
+- The agent needs to be able to delegate: `StandardAgent` and its subclasses can. A class without `core` or the `delegation` plugin is refused when it is defined.
 - A peer started this way uses the agent's own model. When that is one the coder cannot use, such as `ClaudeCode`, give the coder another with `subagent_models = {ClioCoder: OpenAI("...")}`. Without it the coder's task fails and the agent is told why.
 - `result.tasks` lists what the agent started. The coder's own conversation is a session of its own; `client.peers.sessions(ClioCoder)` finds it.
 

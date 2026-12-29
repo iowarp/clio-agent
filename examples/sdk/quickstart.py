@@ -7,7 +7,7 @@ It needs the Claude Code CLI, signed in on this machine. For another provider, c
 """
 
 from clio import ClaudeCode, tool
-from clio.marketplace.default import Standard
+from clio.marketplace.default import StandardAgent
 
 LEVELS = {"boise": [2.1, 2.2, 2.4, 2.9], "payette": [1.8, 1.9, 1.7, 1.6]}
 
@@ -18,7 +18,7 @@ def gauge_levels(river: str) -> list[float]:
     return LEVELS[river]
 
 
-class Hydrologist(Standard):
+class Hydrologist(StandardAgent):
     """A hydrologist who reads river gauges."""
 
     model = ClaudeCode("claude-sonnet-5-5")  # the Claude Code CLI signed in on this machine

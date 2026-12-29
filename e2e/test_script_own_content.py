@@ -20,7 +20,7 @@ from conftest import MODEL_ID, REPO, Clio, part_text, tool_parts, tool_turn, wai
 from clio import LMStudio, Subagent
 from clio.deploy import Remote, shared_client
 from clio.marketplace import Marketplace
-from clio.marketplace.default import Standard
+from clio.marketplace.default import StandardAgent
 from clio.mcp_server import McpServer
 from clio_agent.plugins.manifest import PLUGIN_SCHEMA
 
@@ -109,12 +109,12 @@ def test_an_agent_uses_the_skill_and_the_server_its_script_brings(
 def test_a_server_that_does_not_start_fails_the_run_before_the_model_is_asked(
     clio: Clio, target: Remote
 ) -> None:
-    class Broken(Standard):
+    class Broken(StandardAgent):
         """An agent whose MCP server cannot start."""
 
         mcp = [McpServer.stdio("nowhere", command="clio-no-such-program")]
 
-    class Without(Standard):
+    class Without(StandardAgent):
         """The same agent, which can do without the server."""
 
         mcp = [McpServer.stdio("nowhere", command="clio-no-such-program", optional=True)]
@@ -154,7 +154,7 @@ def test_a_plugin_nobody_trusted_is_used_by_the_run_and_untrusted_after_it(
         json.dumps(checker.describe()), encoding="utf-8"
     )
 
-    class Lab(Standard):
+    class Lab(StandardAgent):
         """An agent with a plugin of the script's own marketplace."""
 
         plugins = [Marketplace.path(ours).plugin("checking")]

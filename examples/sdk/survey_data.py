@@ -16,13 +16,13 @@ from pathlib import Path
 
 import clio
 from clio import ClaudeCode, Provider, Scratch, data
-from clio.marketplace.default import Standard
+from clio.marketplace.default import StandardAgent
 
 RAIN = {"boise": [0.0, 4.2, 1.1], "payette": [0.3, 0.0, 12.6], "weiser": [2.0, 2.2, 0.4]}
 FOLDER = Path(tempfile.gettempdir()) / "clio-demo-rain"
 
 
-class Surveyor(Standard):
+class Surveyor(StandardAgent):
     """A data analyst who says what a collection of files holds."""
 
     model = ClaudeCode("claude-sonnet-5-5")  # the Claude Code CLI signed in on this machine
