@@ -838,6 +838,65 @@ owner reviewed how a peer is declared and used and decided the following. Each i
 - **Not run:** a third-party A2A client or a real editor against a served agent; a
   script's ACP peer with a real program other than the test double; macOS and Windows.
 
+## One implementation of each protocol (2026-12-29, later the same day)
+
+The owner's ruling: A2A and ACP "are concrete protocols with concrete implementations",
+CLIO builds on those and not on "our own implementation or interpretation", and "I am not
+releasing until we are supporting a proper ACP layer". What was found: every place that
+spoke either protocol did so with JSON-RPC that CLIO wrote, A2A in the 0.3 form while the
+protocol's own SDK is at 1.x, and an agent card's description and skills were never read.
+
+| What | Now |
+| --- | --- |
+| CLIO calls an A2A agent | Through `a2a-sdk`'s client: protocol 1.x over JSON-RPC and HTTP+JSON, and 0.3 through the SDK's own compatibility layer. gRPC is not spoken (it needs `grpcio`) and says so with a typed reason |
+| An agent served over A2A | On `a2a-sdk`'s server, answering 1.0 and 0.3 at one address. CLIO's serving wire is deleted |
+| CLIO runs an ACP program | Through `agent-client-protocol`'s connection and `Client`. `jsonrpc.py` is gone; `peer_process.py` keeps the fence, the process tree and exit reasons and holds no protocol |
+| The coder | `Agent` toward CLIO, `Client` toward its engine; its sign-in relay runs inside it. One 80-line transport (`clio_coder/engine_wire.py`) translates the forms fx 0.0.21 uses that ACP lacks, as extensions and `_meta` |
+| An agent served over ACP | On the SDK's `run_agent` and `Agent`. One byte bridge for stdio remains, because the SDK's own would let a script's prints into the protocol on Windows |
+| What describes an A2A peer | Its agent card: name, description, skills, provider, what it needs to be called. `POST /v1/external-agents/card`, `client.peers.check`, a snapshot kept with a person's peer and changed only when the person takes the new card. The app's form is address, Check, the card, Add |
+| A cancelled turn of an ACP program | `session/cancel`, up to 5 s for the answer (a program that answers is kept), then its input is closed, 2 s, then it is terminated. Finding 15 of `peers-linux-ledger.md` |
+
+Both SDKs load when the first peer or served agent needs them, never at server start.
+Tests have the protocol's own SDK as the other end, in both directions, and what CLIO
+writes is checked strictly against the SDK's models.
+
+### A peer in a conversation
+
+A peer reaches the model as every subagent does: one line, `- id: what it does`, in the
+description of the `agent` parameter of `spawn_agent_task`, in a fixed order. A survey of
+nine other systems (Claude Code, Codex CLI, the OpenAI Agents SDK, Gemini CLI, OpenCode,
+deepagents, Google ADK and others) found the same pattern everywhere but one: a list the
+model always has, and one delegation tool; Codex CLI uses this very place. Closed in this
+round: a person's edit or removal of a peer follows into the conversations that have it;
+a peer can be @-named; the agent can offer a person's peer; an agent whose definition
+names a peer that left resolves without it; naming something the conversation cannot
+start is refused with a reason; note mode keeps the cached prompt and tools unchanged.
+
+### Found on the way and fixed
+
+- **Requests refused just after a restart.** Recovery holds a conversation's transcript
+  lock; routes that read the transcript on the event loop were refused, not made to wait
+  (`503 transcript_not_ready`): A2UI actions, undo, rewind, fork, retry and a dozen reads.
+  Reproduced on a real restarted server. They now wait, and undo, rewind, delete and
+  `/clear` change the conversation under the lock recovery writes under.
+- **The install check failed 18 of 23 runs on one identical binary.** It measured the
+  published release's first launch against 60 s on shared runners. A slow launch is now a
+  warning with the number; the job fails when the app never becomes ready.
+- **The coder's standalone wheel could not start**: two files were missing from it. CI's
+  coder job only runs when started by hand, so nothing showed it.
+- **Every journey's server downloaded a browser**, 200 MB into a fresh home, and one
+  stopped midway left it in the temporary folder. Off for journeys now.
+- **The app's CI** had been red on `develop`: a Greek copy check, eleven lint warnings,
+  two export tests with a stale fake server, and a desktop test that neither compiled nor
+  could pass. All four gates pass.
+
+### Not verified, and where it matters
+
+Windows and WSL: the coder's guest handshake, probe, provisioning and launch plan, the
+process wrapper and the coder's own stdio were changed by reading. Existing WSL guests
+must be provisioned again. macOS, a real editor over ACP and a third-party A2A agent were
+not run either: the other end was always the protocol's SDK or CLIO itself.
+
 ## Notes from the lead for the work after this
 
 - **`core` is one plugin and should be several.** An agent without `core` that still has
