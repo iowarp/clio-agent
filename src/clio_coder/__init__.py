@@ -7,7 +7,7 @@ from clio_coder.fx_packaging import (
     resolve_fx_binary,
 )
 from clio_coder.launcher import CoderLauncher, FxCoderLauncher
-from clio_coder.types import CoderError, CodingReport, CodingTask, CommandEvidence
+from clio_coder.types import VERSION, CoderError, CodingReport, CodingTask, CommandEvidence
 from clio_coder.wsl import (
     WslFxProbe,
     probe_wsl_fx,
@@ -16,7 +16,7 @@ from clio_coder.wsl import (
     wsl_to_windows_path,
 )
 
-__version__ = "0.1.0"
+__version__ = VERSION
 
 __all__ = [
     "FX_RELEASE_MANIFEST",

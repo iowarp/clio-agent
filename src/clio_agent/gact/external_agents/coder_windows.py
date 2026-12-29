@@ -166,8 +166,10 @@ async def _probe(executable: str, distro: str, launcher: ExternalAgentLauncher) 
         for key in ("PATH", "SYSTEMROOT", "USERPROFILE", "APPDATA", "LOCALAPPDATA")
         if key in os.environ
     }
+    import clio_coder  # noqa: PLC0415
+
     await load()
-    from clio_agent.gact.external_agents.acp_connection import introduce  # noqa: PLC0415
+    from clio_agent.gact.external_agents.acp_connection import check_identity, introduce  # noqa: PLC0415
 
     process = await PeerProcess.spawn(
         [executable, "guest-connect"],
@@ -179,9 +181,7 @@ async def _probe(executable: str, distro: str, launcher: ExternalAgentLauncher) 
     cancelled = False
     try:
         await connect_guest(process, launcher, distro, {})
-        guest = await introduce(process, timeout=20)
-        if guest is None or guest.name != "clio-coder":
-            raise ExternalAgentError("Unexpected guest identity", reason="acp_identity_mismatch")
+        check_identity(await introduce(process, timeout=20), "clio-coder", clio_coder.__version__)
     except asyncio.CancelledError:
         cancelled = True
         raise

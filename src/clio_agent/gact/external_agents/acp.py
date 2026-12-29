@@ -315,11 +315,9 @@ class AcpExternalAgent(ExternalAgent):
             _INIT_TIMEOUT_S,
         )
         link.check_protocol(agent_id, hello)
-        expected = plan.metadata.get("expected_agent_name")
-        if expected and (hello.agent_info is None or hello.agent_info.name != expected):
-            raise ExternalAgentError(
-                f"Expected {expected} to answer the ACP handshake", reason="acp_identity_mismatch"
-            )
+        if expected := plan.metadata.get("expected_agent_name"):
+            version = str(plan.metadata.get("expected_agent_version") or "")
+            link.check_identity(hello.agent_info, str(expected), version)
         capabilities = hello.agent_capabilities or schema.AgentCapabilities()
         servers = link.usable_servers(
             agent_id,

@@ -217,6 +217,27 @@ def check_protocol(agent_id: str, answer: schema.InitializeResponse) -> None:
         )
 
 
+def check_identity(agent: schema.Implementation | None, name: str, version: str) -> None:
+    """Refuse a program that is not the one a launcher started, or an older one of it.
+
+    A coding guest is provisioned once, so the coder in it can be older than this CLIO, whose
+    sign-in and tools it would then ask for in a form that no longer exists.
+    """
+    if agent is None or agent.name != name:
+        raise ExternalAgentError(
+            f"Expected {name} to answer the ACP handshake", reason="acp_identity_mismatch"
+        )
+    if version and agent.version != version:
+        raise ExternalAgentError(
+            f"This is {name} {agent.version}, and this CLIO works with {version}. Update it "
+            "where it runs. For a WSL2 guest, provision a new one with clio-coder-fx "
+            "--wsl-import and keep the old one until its work is landed.",
+            reason="acp_agent_outdated",
+            version=agent.version,
+            expected_version=version,
+        )
+
+
 def signed_out(
     agent_id: str, error: ExternalAgentError, answer: schema.InitializeResponse
 ) -> ExternalAgentError:

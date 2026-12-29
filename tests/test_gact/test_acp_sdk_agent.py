@@ -104,8 +104,12 @@ class Peer:
         return select_permission_outcome(params, action="allow")
 
     async def answer(
-        self, _session: str, params: Mapping[str, Any], _stopped: asyncio.Event
+        self, _session: str, params: Mapping[str, Any], stopped: asyncio.Event
     ) -> dict[str, Any]:
+        if params["mode"] == "url":
+            self.asked.append(params)
+            await stopped.wait()
+            return {"action": "cancel"}
         (field,) = params["requestedSchema"]["properties"]
         return {"action": "accept", "content": {field: "Ada"}}
 
@@ -174,6 +178,22 @@ async def test_an_sdk_agent_takes_a_question_back(peer: Peer) -> None:
     # The person is asked no more as soon as it is taken back, not when the turn is over.
     seen = [event["type"] for event in peer.events]
     assert seen[:3] == ["tool_call", "asked no more", "text_delta"]
+
+
+async def test_an_sdk_agent_says_that_a_page_is_done(peer: Peer) -> None:
+    await peer.start()
+    async with asyncio.timeout(20):
+        done = await peer.turn("open a page")
+    assert peer.asked[0]["url"] == "https://example.org/notes"
+    assert done.reply_text == "cancel: the page is done."
+
+
+async def test_an_sdk_agent_that_ends_in_a_turn(peer: Peer) -> None:
+    await peer.start()
+    ended = await peer.turn("fall over")
+    assert (ended.status, ended.stop_reason) == ("failed", "process_exited")
+    assert ended.error and "the notebook is on fire" in str(ended.error)
+    assert not peer.agent.has_live_session("s")
 
 
 async def test_an_sdk_agent_stops_when_it_is_cancelled(peer: Peer) -> None:
