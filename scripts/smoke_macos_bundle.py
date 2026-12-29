@@ -401,7 +401,11 @@ def smoke(app: Path, *, bundled: bool, exercise: bool = False) -> None:
             for key, value in os.environ.items()
             if not key.startswith(("CLIO_", "GACT_"))
         }
-        env.update(CLIO_AGENT_HOME=str(root / "agent"), CLIO_DESKTOP_HOME=str(root / "desktop"))
+        env.update(
+            CLIO_AGENT_HOME=str(root / "agent"),
+            CLIO_DESKTOP_HOME=str(root / "desktop"),
+            CLIO_SECRET_STORE=os.environ.get("CLIO_SECRET_STORE", "memory"),
+        )
         if exercise:
             # The Desktop keys its data folder on HOME; keep it out of the real profile.
             (root / "home").mkdir()

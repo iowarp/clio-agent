@@ -390,6 +390,7 @@ def main() -> int:
     )
     try:
         env = os.environ
+        env.setdefault("CLIO_SECRET_STORE", "memory")
         env.update(
             PYTHONPATH=str(CORE / "src"),
             PYTHONDONTWRITEBYTECODE="1",

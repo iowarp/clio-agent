@@ -460,6 +460,7 @@ def main() -> int:
     workspace.mkdir()
     env = {
         **os.environ,
+        "CLIO_SECRET_STORE": os.environ.get("CLIO_SECRET_STORE", "memory"),
         "CLIO_AGENT_HOME": str(root / "home"),
         "CLIO_SESSIONS_PATH": str(root / "home/sessions.json"),
         "CLIO_ALLOWED_ROOTS": str(workspace),

@@ -91,7 +91,11 @@ def main() -> int:
     raw = home / "server-imports.json"
     for stale in (raw, Path(f"{raw}.request")):
         stale.unlink(missing_ok=True)
-    env = {**os.environ, "CLIO_AGENT_HOME": str(home)}
+    env = {
+        **os.environ,
+        "CLIO_SECRET_STORE": os.environ.get("CLIO_SECRET_STORE", "memory"),
+        "CLIO_AGENT_HOME": str(home),
+    }
     env.pop("CLIO_PORT", None)
     server = subprocess.Popen(
         [sys.executable, "-c", _BOOT, str(args.port), str(raw)],

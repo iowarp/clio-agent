@@ -92,15 +92,7 @@ class VaultTokenStorage(TokenStorage):
             return
         self._vault().set_secret(self._meta_secret_key(), json.dumps(record, separators=(",", ":")))
 
-    async def get_tokens(self) -> OAuthToken | None:
-        meta = self._load_meta()
-        raw_tokens = meta.get("tokens")
-        if isinstance(raw_tokens, dict) and raw_tokens.get("access_token"):
-            try:
-                return OAuthToken.model_validate(raw_tokens)
-            except Exception:  # noqa: BLE001
-                pass
-        # Fallback for credentials migrated directly as Vault Credential("mcp/<account>").
+    def _load_cred(self) -> Credential | None:
         vault = self._vault()
         for account in (self._account, self.connection_id, self.server_url):
             if not account:
@@ -109,35 +101,51 @@ class VaultTokenStorage(TokenStorage):
             if not raw_entry:
                 continue
             try:
-                cred = Credential.model_validate_json(raw_entry)
+                return Credential.model_validate_json(raw_entry)
             except Exception:  # noqa: BLE001
                 continue
-            if isinstance(cred.secret, Bearer) and cred.secret.token:
-                expires_in: int | None = None
-                if cred.expires_at is not None:
-                    delta = int((cred.expires_at - datetime.now(UTC)).total_seconds())
-                    expires_in = max(0, delta)
-                return OAuthToken(
-                    access_token=cred.secret.token,
-                    token_type="Bearer",
-                    expires_in=expires_in,
-                    scope=" ".join(cred.scopes) if cred.scopes else None,
-                    refresh_token=cred.renewal.refresh_token if cred.renewal else None,
-                )
+        return None
+
+    async def get_tokens(self) -> OAuthToken | None:
+        cred = self._load_cred()
+        if cred is not None and isinstance(cred.secret, Bearer) and cred.secret.token:
+            expires_in: int | None = None
+            if cred.expires_at is not None:
+                delta = int((cred.expires_at - datetime.now(UTC)).total_seconds())
+                expires_in = max(0, delta)
+            refresh_token = (
+                cred.renewal.refresh_token
+                if cred.renewal is not None
+                else (cred.secret.extra.get("refresh_token") or None)
+            )
+            return OAuthToken(
+                access_token=cred.secret.token,
+                token_type="Bearer",
+                expires_in=expires_in,
+                scope=" ".join(cred.scopes) if cred.scopes else None,
+                refresh_token=refresh_token,
+            )
+        # Backward-compatible fallback for pre-compaction records with tokens in meta.
+        meta = self._load_meta()
+        raw_tokens = meta.get("tokens")
+        if isinstance(raw_tokens, dict) and raw_tokens.get("access_token"):
+            try:
+                return OAuthToken.model_validate(raw_tokens)
+            except Exception:  # noqa: BLE001
+                pass
         return None
 
     async def set_tokens(self, tokens: OAuthToken) -> None:
         meta = self._load_meta()
-        dumped = tokens.model_dump(mode="json", exclude_none=True)
-        meta["tokens"] = dumped
+        had_legacy_token_fields = "tokens" in meta or "token_expiry" in meta
+        meta.pop("tokens", None)
+        meta.pop("token_expiry", None)
         expires_at_dt: datetime | None = None
         if tokens.expires_in is not None:
             expiry_ts = time.time() + float(tokens.expires_in)
-            meta["token_expiry"] = expiry_ts
             expires_at_dt = datetime.fromtimestamp(expiry_ts, tz=UTC)
-        else:
-            meta.pop("token_expiry", None)
-        self._save_meta(meta)
+        if had_legacy_token_fields:
+            self._save_meta(meta)
 
         cred = mcp_credential(
             server_url=self.server_url,
@@ -152,24 +160,14 @@ class VaultTokenStorage(TokenStorage):
         self._vault().put(cred)
 
     def has_tokens(self) -> bool:
+        cred = self._load_cred()
+        if cred is not None and isinstance(cred.secret, Bearer) and cred.secret.token.strip():
+            return True
         meta = self._load_meta()
         raw_tokens = meta.get("tokens")
-        if isinstance(raw_tokens, dict) and bool(str(raw_tokens.get("access_token") or "").strip()):
-            return True
-        vault = self._vault()
-        for account in (self._account, self.connection_id, self.server_url):
-            if not account:
-                continue
-            raw_entry = vault.store.get_entry_raw(f"mcp/{account}")
-            if not raw_entry:
-                continue
-            try:
-                cred = Credential.model_validate_json(raw_entry)
-            except Exception:  # noqa: BLE001
-                continue
-            if isinstance(cred.secret, Bearer) and cred.secret.token.strip():
-                return True
-        return False
+        return isinstance(raw_tokens, dict) and bool(
+            str(raw_tokens.get("access_token") or "").strip()
+        )
 
     def clear(self) -> None:
         vault = self._vault()
@@ -189,6 +187,9 @@ class VaultTokenStorage(TokenStorage):
         self._save_meta(meta)
 
     def token_expiry(self) -> float | None:
+        cred = self._load_cred()
+        if cred is not None and cred.expires_at is not None:
+            return cred.expires_at.timestamp()
         val = self._load_meta().get("token_expiry")
         if isinstance(val, (int, float)):
             return float(val)

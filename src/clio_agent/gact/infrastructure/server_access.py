@@ -129,15 +129,18 @@ def load_key(target_id: str, service_id: str) -> str:
     """A deployment's stored key (``""`` when it has none)."""
     ref = deployment_key_ref(target_id, service_id)
     vault = get_vault()
+    preset = preset_of(service_id)
+    if vault.catalog.get(preset) is not None:
+        try:
+            cred = vault.get(preset, account=f"{target_id}:{service_id}")
+            if isinstance(cred.secret, ApiKey) and cred.secret.key.strip():
+                return cred.secret.key.strip()
+        except VaultError:
+            pass
     try:
         stored = vault.secret(_secret_key(ref))
         if stored:
             return stored.strip()
-        preset = preset_of(service_id)
-        if vault.catalog.get(preset) is not None:
-            cred = vault.get(preset, account=f"{target_id}:{service_id}")
-            if isinstance(cred.secret, ApiKey):
-                return cred.secret.key.strip()
     except VaultError:
         return ""
     return ""
@@ -149,7 +152,6 @@ def store_key(target_id: str, service_id: str, key: str) -> None:
         ref = deployment_key_ref(target_id, service_id)
         cleaned = key.strip()
         vault = get_vault()
-        vault.set_secret(_secret_key(ref), cleaned)
         preset = preset_of(service_id)
         if vault.catalog.get(preset) is not None:
             account = f"{target_id}:{service_id}"
@@ -165,6 +167,10 @@ def store_key(target_id: str, service_id: str, key: str) -> None:
                     updated_at=datetime.now(UTC),
                 )
             )
+            # Remove any legacy named-secret duplicate for the same deployment.
+            vault.delete_secret(_secret_key(ref))
+        else:
+            vault.set_secret(_secret_key(ref), cleaned)
     else:
         forget_key(target_id, service_id)
 

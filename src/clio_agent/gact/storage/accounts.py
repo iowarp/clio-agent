@@ -129,3 +129,76 @@ def account_for(entries: Entries, record: SourceRecord) -> tuple[str, dict[str, 
         return float(value) if isinstance(value, (int, float)) else 0
 
     return max(candidates, key=saved_at, default=None)
+
+
+def prune_superseded_accounts(
+    entries: Entries,
+    *,
+    new_account_id: str,
+    previous_account_id: str | None = None,
+) -> list[str]:
+    """Drop unreferenced old accounts superseded by ``new_account_id``.
+
+    Distinct accounts still referenced by any source binding are preserved. For
+    Google Drive, an unreferenced write-capable grant is preserved when the new
+    account is read-only unless it was directly replaced on the same source.
+    """
+    new_entry = entries.get(new_account_id)
+    if not isinstance(new_entry, dict):
+        return []
+    principal = str(new_entry.get("principal") or "")
+    clio_id = str(new_entry.get("clio_id") or "")
+    host_id = str(new_entry.get("host_id") or "")
+    provider = str(new_entry.get("provider") or "")
+    if not provider:
+        return []
+
+    referenced_ids: set[str] = {new_account_id}
+    for key, value in entries.items():
+        if not isinstance(value, dict):
+            continue
+        if value.get("kind") == "account" or key.startswith("account_"):
+            continue
+        ref = value.get("account_id")
+        if isinstance(ref, str) and ref:
+            referenced_ids.add(ref)
+
+    new_tokens = new_entry.get("tokens")
+    new_ndp_key = (
+        (new_tokens.get("issuer"), new_tokens.get("client_id"))
+        if provider == "ndp" and isinstance(new_tokens, dict)
+        else None
+    )
+    new_mode = str(new_entry.get("mode") or "")
+
+    removed: list[str] = []
+    for old_id, old_entry in list(entries.items()):
+        if old_id in referenced_ids or not isinstance(old_entry, dict):
+            continue
+        if old_entry.get("kind") != "account" and not old_id.startswith("account_"):
+            continue
+        if not owned_by(old_entry, principal, clio_id, host_id, provider):
+            continue
+        if old_id == previous_account_id or not usable(old_entry):
+            entries.pop(old_id, None)
+            removed.append(old_id)
+            continue
+        if provider == "ndp":
+            old_tokens = old_entry.get("tokens")
+            old_ndp_key = (
+                (old_tokens.get("issuer"), old_tokens.get("client_id"))
+                if isinstance(old_tokens, dict)
+                else None
+            )
+            if old_ndp_key != new_ndp_key:
+                continue
+        if provider == "google_drive":
+            old_mode = str(old_entry.get("mode") or "")
+            if old_mode in {"working_copy", "write_enabled"} and new_mode not in {
+                "working_copy",
+                "write_enabled",
+            }:
+                continue
+        entries.pop(old_id, None)
+        removed.append(old_id)
+    return removed

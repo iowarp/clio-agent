@@ -369,6 +369,7 @@ def main() -> int:
         CLIO_ALLOWED_ROOTS=str(workspace),
         CLIO_STREAM_AUDIT_LOG=str(proof / "stream.jsonl"),
     )
+    env.setdefault("CLIO_SECRET_STORE", "memory")
     if args.web_dir is not None:
         assert (args.web_dir / "index.html").is_file(), "Qualified UI bundle is absent"
         env["CLIO_WEB_DIR"] = str(args.web_dir.resolve())

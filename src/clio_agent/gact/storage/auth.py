@@ -40,6 +40,7 @@ from clio_agent.gact.storage.accounts import (
     account_for,
     migrate_accounts,
     owned_by,
+    prune_superseded_accounts,
     source_binding,
     usable,
 )
@@ -148,7 +149,7 @@ def _credential_to_entry(cred: Credential) -> tuple[str, dict[str, Any]] | None:
     entry["provider"] = str(entry.get("provider") or storage_prov)
     entry["tokens"] = tokens
     for field in ("principal", "clio_id", "host_id", "root", "mode"):
-        if not entry.get(field) and cred.metadata.get(field):
+        if field not in entry and field in cred.metadata:
             entry[field] = cred.metadata[field]
     if cred.rejected_at is not None or cred.metadata.get("invalid") == "true":
         entry["invalid"] = True
@@ -156,6 +157,65 @@ def _credential_to_entry(cred: Credential) -> tuple[str, dict[str, Any]] | None:
         entry["declared_scopes"] = list(cred.scopes)
     entry_key = cred.metadata.get("storage_entry_key") or cred.account
     return entry_key, entry
+
+
+def _compact_storage_entry_residual(
+    entry: dict[str, Any],
+    tokens: dict[str, Any],
+    *,
+    renewal: Renewal | None,
+    scopes: list[str],
+) -> dict[str, Any]:
+    """Keep only fields not already carried on canonical :class:`Credential` slots."""
+    canonical_top_keys = {
+        "kind",
+        "provider",
+        "principal",
+        "clio_id",
+        "host_id",
+        "root",
+        "mode",
+        "invalid",
+        "tokens",
+    }
+    if scopes:
+        canonical_top_keys.add("declared_scopes")
+        canonical_top_keys.add("scopes")
+
+    residual: dict[str, Any] = {k: v for k, v in entry.items() if k not in canonical_top_keys}
+    residual_tokens: dict[str, Any] = {}
+    for key, value in tokens.items():
+        if key in {
+            "access_token",
+            "expires_at",
+            "non_expiring",
+            "username",
+            "id_token",
+        }:
+            continue
+        if key == "refresh_token" and renewal is not None:
+            continue
+        if key == "client_id" and renewal is not None and renewal.client_id == str(value or ""):
+            continue
+        residual_tokens[key] = value
+    if residual_tokens:
+        residual["tokens"] = residual_tokens
+    return residual
+
+
+def _credentials_equivalent(existing: Credential, candidate: Credential) -> bool:
+    """Compare two credentials while ignoring write-time audit timestamps."""
+    return (
+        existing.model_copy(
+            update={
+                "updated_at": candidate.updated_at,
+                "rejected_at": candidate.rejected_at
+                if (existing.rejected_at is not None) == (candidate.rejected_at is not None)
+                else existing.rejected_at,
+            }
+        )
+        == candidate
+    )
 
 
 def _entry_to_credential(vault: Vault, entry_key: str, entry: dict[str, Any]) -> Credential | None:
@@ -213,9 +273,15 @@ def _entry_to_credential(vault: Vault, entry_key: str, entry: dict[str, Any]) ->
     )
     scopes_raw = entry.get("declared_scopes") or entry.get("scopes") or []
     scopes = [str(s) for s in scopes_raw] if isinstance(scopes_raw, list) else []
-    extra: dict[str, str] = {
-        "storage_entry_json": json.dumps(entry, separators=(",", ":"), sort_keys=True),
-    }
+    extra: dict[str, str] = {}
+    residual = _compact_storage_entry_residual(
+        entry,
+        tokens,
+        renewal=renewal,
+        scopes=scopes,
+    )
+    if residual:
+        extra["storage_entry_json"] = json.dumps(residual, separators=(",", ":"), sort_keys=True)
     if tokens.get("username"):
         extra["username"] = str(tokens["username"])
     if tokens.get("id_token"):
@@ -377,7 +443,21 @@ class StorageAuth:
                 cred = _entry_to_credential(vault, entry_key, entry)
                 if cred is not None:
                     written_ids.add(cred.id)
-                    vault.put(cred)
+                    unchanged = False
+                    if cred.id in existing_ids:
+                        try:
+                            raw_existing = vault.store.get_entry_raw(cred.id)
+                            if raw_existing:
+                                existing_cred = Credential.model_validate_json(raw_existing)
+                                unchanged = _credentials_equivalent(existing_cred, cred)
+                        except (
+                            SecretStoreBlockedError,
+                            SecretVaultLockedError,
+                            ValueError,
+                        ):
+                            unchanged = False
+                    if not unchanged:
+                        vault.put(cred)
             else:
                 bindings[entry_key] = dict(entry)
 
@@ -658,6 +738,9 @@ class StorageAuth:
 
         with self._lock:
             entries = self._entries()
+            previous = entries.get(record.source.id)
+            raw_prev = previous.get("account_id") if isinstance(previous, dict) else None
+            previous_account_id = raw_prev if isinstance(raw_prev, str) else None
             account_id = "account_" + secrets.token_hex(16)
             entries[account_id] = {
                 **source_binding(record),
@@ -667,6 +750,11 @@ class StorageAuth:
                 "declared_scopes": list(declared_scopes(provider)),
             }
             entries[record.source.id] = {**source_binding(record), "account_id": account_id}
+            prune_superseded_accounts(
+                entries,
+                new_account_id=account_id,
+                previous_account_id=previous_account_id,
+            )
             self._write_entries(entries)
         self._changed()
         return account_id
@@ -1230,6 +1318,8 @@ class StorageAuth:
                 raise PermissionError("Sign-in was cancelled; start again")
             entries = self._entries()
             previous = entries.get(source.id)
+            raw_prev = previous.get("account_id") if isinstance(previous, dict) else None
+            previous_account_id = raw_prev if isinstance(raw_prev, str) else None
             consent_scopes = (
                 previous.get("consent_scopes", [])
                 if previous and self._matches(previous, record)
@@ -1255,6 +1345,11 @@ class StorageAuth:
                 "account_id": account_id,
                 "consent_scopes": consent_scopes,
             }
+            prune_superseded_accounts(
+                entries,
+                new_account_id=account_id,
+                previous_account_id=previous_account_id,
+            )
             self._write_entries(entries)
             self._remove_pending(flow_id)
         self._changed()
@@ -1287,6 +1382,9 @@ class StorageAuth:
         if self._pending.get(flow_id) is not pending:
             raise PermissionError("This sign-in was cancelled")
         entries = self._entries()
+        previous = entries.get(record.source.id)
+        raw_prev = previous.get("account_id") if isinstance(previous, dict) else None
+        previous_account_id = raw_prev if isinstance(raw_prev, str) else None
         account_id = "account_" + secrets.token_hex(16)
         entries[account_id] = {
             **source_binding(record),
@@ -1296,6 +1394,11 @@ class StorageAuth:
             "declared_scopes": list(pending.declared_scopes),
         }
         entries[record.source.id] = {**source_binding(record), "account_id": account_id}
+        prune_superseded_accounts(
+            entries,
+            new_account_id=account_id,
+            previous_account_id=previous_account_id,
+        )
         self._write_entries(entries)
         self._remove_pending(flow_id)
         self._changed()
