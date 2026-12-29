@@ -116,22 +116,31 @@ def serve(agent: Agent, over: A2A | ACP, *, block: bool = True, **settings: Any)
             f"serve() takes how to serve the agent: A2A(port=...) or ACP(); got {over!r}"
         )
     server = over._server(agent, settings)
-    server.start()
-    serving = Serving(server)
     banner = resolve(agent, settings).get("banner")
-    if banner is None or banner.value:
-        line = f"clio: serving {type(agent).__name__} {server.says()}"
-        print(line, file=sys.stderr, flush=True)
-    if block:
+    shown = f"clio: serving {type(agent).__name__} " if banner is None or banner.value else ""
+    if not block:
+        return _started(server, shown)
+    serving: Serving | None = None
+    with _terminated_as_interrupted():
         try:
-            with _terminated_as_interrupted():
-                while not serving.wait(1.0):  # a wait without end hides Ctrl-C on Windows
-                    pass
+            serving = _started(server, shown)
+            while not serving.wait(1.0):  # a wait without end hides Ctrl-C on Windows
+                pass
         except KeyboardInterrupt:
             pass
         finally:
-            serving.stop()
-    return serving
+            if serving is None:
+                server.stop()
+            else:
+                serving.stop()
+    return serving or Serving(server)
+
+
+def _started(server: _Server, shown: str) -> Serving:
+    server.start()
+    if shown:
+        print(shown + server.says(), file=sys.stderr, flush=True)
+    return Serving(server)
 
 
 async def aserve(agent: Agent, over: A2A | ACP, **settings: Any) -> Serving:

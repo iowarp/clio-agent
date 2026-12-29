@@ -11,6 +11,7 @@ the :class:`Caller` where the script gave none, or gave :func:`ask_caller`.
 
 from __future__ import annotations
 
+import sys
 import threading
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
@@ -27,6 +28,7 @@ from clio_agent.client.attended import (
     Attended,
     Deny,
 )
+from clio_agent.client.connection import print_connection
 from clio_agent.client.errors import ClioAPIError
 from clio_agent.client.events import (
     MessagePartAdded,
@@ -171,18 +173,15 @@ class Service:
         by: The protocol's name, kept on each session.
         attends: Whether a caller is a person's interface, which permissions can be asked
             of. Otherwise everything the server's rules allow is granted, as in a run that
-            nobody attends.
-        memory: Whether the agent keeps its memory of earlier conversations when the
-            script does not say.
+            nobody attends, and memory is off unless the script asks for it: the agent
+            would recall what another caller told it.
 
     Raises:
         TypeError: A setting is unknown, or the agent is an external one.
         ValueError: ``attended`` asks a caller for permission who cannot give it.
     """
 
-    def __init__(
-        self, agent: Agent, settings: dict[str, Any], *, by: str, attends: bool, memory: bool
-    ) -> None:
+    def __init__(self, agent: Agent, settings: dict[str, Any], *, by: str, attends: bool) -> None:
         self.cls = type(agent)
         self.by = by
         self._attends = attends
@@ -194,7 +193,7 @@ class Service:
         given = resolve(agent, settings)  # refuses an unknown setting
         self._own = {name: value for name, value in vars(agent).items() if name in known_settings()}
         self._settings = {name: value for name, value in settings.items() if name != "attended"}
-        if not memory and "memory" not in given:
+        if not attends and "memory" not in given:
             self._settings["memory"] = False
         self._metadata = dict(given["metadata"].value or {}) if "metadata" in given else {}
         attended = given["attended"].value if "attended" in given else None
@@ -208,10 +207,13 @@ class Service:
                     "function that decides, or serve over ACP()."
                 )
         self.attended: Attended | None = attended
+        #: Whether the agent answers with a value of a type (``output=``).
+        self.typed = "output" in given and given["output"].value is not None
+        self._banner = given["banner"].value if "banner" in given else True
+        self._settings["banner"] = False  # that of a run says that this script answers
         #: Where the agent's own ``async`` tools run: the loop ``aserve`` was awaited on.
         self._loop = CALLING_LOOP.get()
         self._lock = threading.Lock()
-        self._announced = False
         self._open: set[Conversation] = set()
 
     # -- the server CLIO runs on -------------------------------------------- #
@@ -226,8 +228,21 @@ class Service:
         from clio import running  # noqa: PLC0415 - it imports what serves
 
         client, cls, chosen = running.connected(self._agent(), self._settings)
-        setup_check.require(client, cls, chosen)
+        model = setup_check.require(client, cls, chosen)
+        with self._lock:
+            printing, self._banner = self._banner, False
+        if printing:
+            print_connection(client)
+            asked = "answered by this script" if self.attended else self._asks()
+            rows = {"agent": cls.id, "model": model.ref, "asks": asked}
+            lines = [f"clio: {label:<10} {value}" for label, value in rows.items()]
+            print("\n".join(lines), file=sys.stderr, flush=True)
         return client
+
+    def _asks(self) -> str:
+        if self._attends:
+            return "permissions and questions go to the client"
+        return "questions go to the caller; permissions are granted (deny rules apply)"
 
     def find(self, client: ClioClient, context: str) -> str:
         """The session that serves the caller's ``context``, made by an earlier start of
@@ -274,10 +289,6 @@ class Service:
         settings = {**self._settings, "attended": self._asking(caller)}
         mark = {"by": self.by, "agent": self.cls.id, **({"context": context} if context else {})}
         settings["metadata"] = {**self._metadata, SERVED: mark}
-        with self._lock:
-            if self._announced:
-                settings["banner"] = False
-            self._announced = True
         if session_id:
             fixed = {*run_settings.fixed(), "workspace"}
             settings = {name: value for name, value in settings.items() if name not in fixed}

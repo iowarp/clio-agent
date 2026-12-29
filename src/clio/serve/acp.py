@@ -348,7 +348,7 @@ class _Server:
             raise ValueError(
                 "An ACP client names the folder the agent works in: leave workspace= out"
             )
-        self.service = Service(agent, settings, by="acp", attends=True, memory=True)
+        self.service = Service(agent, settings, by="acp", attends=True)
         spec = type(agent).spec()
         self._info = {"name": spec.id, "title": spec.name, "version": spec.version}
         self.done = threading.Event()

@@ -42,6 +42,7 @@ from clio.serve.conversation import (
 )
 from clio_agent.client.attended import Allow, AskedInput, AskedPermission, AskedQuestion, Deny
 from clio_agent.client.names import Status
+from clio_agent.client.results import OutputUnavailable
 from clio_agent.client.secret import Secret
 
 if TYPE_CHECKING:
@@ -348,21 +349,26 @@ class _Task:
             first, self._answer = not self._answer, self._answer + text
             self._put_artifact(text, append=not first)
 
-    def finish(self, result: RunResult) -> None:
-        """The run ended: its answer is the task's, whatever was said on the way."""
+    def finish(self, result: RunResult, *, typed: bool) -> None:
+        """The run ended: its answer is the task's, whatever was said on the way.
+
+        Raises:
+            OutputUnavailable: It is ``typed``, and the agent gave no such value.
+        """
 
         error = result.error
-        output = getattr(result, "output", None)
+        output = result.output if typed and result.status == Status.completed else None
+        value = output.model_dump(mode="json") if isinstance(output, BaseModel) else output
         with self._lock:
             if result.status == Status.completed:
-                value = output.model_dump(mode="json") if isinstance(output, BaseModel) else output
                 if self._answer != result.text or value is not None:
                     self._answer, self._data = result.text, value
                     self._put_artifact(result.text, append=False)
                 self._move("completed")
                 return
-            self._said = f"{error.error}: {error.message}" if error else str(result.status)
             stopped = result.status == Status.cancelled and self._cancelling
+            why = f"{error.error}: {error.message}" if error else str(result.status)
+            self._said = "" if stopped else why
             self._move("canceled" if stopped else "failed")
 
     def fail(self, said: str) -> None:
@@ -416,7 +422,7 @@ class _Server:
 
     def __init__(self, options: A2A, agent: Agent, settings: dict[str, Any]) -> None:
         self.options = options
-        self.service = Service(agent, settings, by="a2a", attends=False, memory=False)
+        self.service = Service(agent, settings, by="a2a", attends=False)
         self.token = options.token.reveal() if isinstance(options.token, Secret) else ""
         spec = type(agent).spec()
         self._card = {
@@ -436,13 +442,14 @@ class _Server:
     # -- life ----------------------------------------------------------------- #
 
     def start(self) -> None:
-        self._http = _Http(self)  # a taken port fails before anything else is started
+        http = _Http(self)  # a taken port fails before anything else is started
         try:
             self.service.ready()
         except BaseException:
-            self._http.server_close()
+            http.server_close()
             raise
-        threading.Thread(target=self._http.serve_forever, name="clio-a2a", daemon=True).start()
+        self._http = http
+        threading.Thread(target=http.serve_forever, name="clio-a2a", daemon=True).start()
 
     def stop(self) -> None:
         if self._http is not None:
@@ -463,9 +470,9 @@ class _Server:
     def says(self) -> str:
         """What the script's author is told when it starts."""
 
-        needs = "a bearer token is needed" if self.token else "no token is needed"
         where = self.url.rstrip("/") + wire.CARD_PATHS[0]
-        return f"over A2A at {self.url} (card: {where}; {needs})"
+        needs = "callers need the bearer token" if self.token else "callers need no token"
+        return f"over A2A at {self.url}; its card is {where}; {needs}"
 
     def path(self, asked: str) -> str:
         """``asked`` without the path of ``public_url``, which a proxy may leave on."""
@@ -593,9 +600,12 @@ class _Server:
                 context.conversation = self.service.open(
                     asker, session_id=earlier, context=context.id
                 )
-            task.finish(task.turn.run(context.conversation, text, task.report))
+            result = task.turn.run(context.conversation, text, task.report)
+            task.finish(result, typed=self.service.typed)
+        except OutputUnavailable as exc:
+            task.fail(f"output_unavailable: {exc}")
         except Exception:  # the caller is told less: the reason may name this machine's files
-            logger.exception("task %s failed before the agent answered", task.id)
+            logger.exception("task %s of context %s failed", task.id, context.id)
             task.fail(
                 "agent_unavailable: The agent could not run. Whoever serves it finds the reason "
                 "where its script writes its errors."
