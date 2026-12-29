@@ -12,11 +12,13 @@ ask the person questions and can be stopped, like any other.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from clio_agent.gact import context as gact_context
 from clio_agent.gact.hooks.dispatcher import dispatch_user_prompt_expansion
 from clio_agent.gact.message_submission import accept_message_async
+from clio_agent.gact.messaging import raise_on_reserved_metadata
 from clio_agent.gact.parts import Part
 from clio_agent.gact.runtime.command_table import command_cwd_for_request
 from clio_agent.gact.types import PostMessageRequest
@@ -48,14 +50,21 @@ async def submit_user_command(
     command_meta: dict[str, Any],
     parts: list[Part] | None = None,
     metadata: dict[str, Any] | None = None,
+    client_metadata: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Admit ``cmd_id`` as the person's message whose model text is ``rendered``.
 
     ``UserPromptExpansion`` hooks see the expansion first, under Claude Code's
     command name (``plugin:command``): a deny stops the command with the hook's
     reason, and context a hook adds reaches the model with the command.
+    ``client_metadata`` carries optional caller transport metadata (such as
+    ``a2uiClientCapabilities``) through the same validation and normalization
+    path as ``POST /v1/sessions/{sid}/messages``; ``metadata`` remains strictly
+    server-owned command metadata applied on top.
     """
 
+    forwarded_metadata = dict(client_metadata) if client_metadata else {}
+    raise_on_reserved_metadata(sid, forwarded_metadata)
     plugin = str(command_meta.get("plugin") or "")
     bare = cmd_id.lstrip("/")
     expansion = await asyncio.to_thread(
@@ -90,7 +99,7 @@ async def submit_user_command(
         app,
         deps,
         sid,
-        PostMessageRequest(parts=parts),
+        PostMessageRequest(parts=parts, metadata=forwarded_metadata),
         internal_model_text=rendered,
         server_metadata={
             "command": cmd_id,
