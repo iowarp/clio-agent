@@ -626,6 +626,12 @@ def _event_call_ids(ev: Mapping[str, Any]) -> set[str]:
     return ids
 
 
+def _entry_id(ev: Mapping[str, Any]) -> str:
+    payload = ev.get("payload")
+    record = payload.get("record") if isinstance(payload, Mapping) else None
+    return str(record.get("id") or "") if isinstance(record, Mapping) else ""
+
+
 def _event_permission_id(ev: Mapping[str, Any]) -> str:
     subject = ev.get("subject")
     payload = ev.get("payload")
@@ -1859,6 +1865,16 @@ def resolve_active_branch(
         elif in_active and not in_discarded:
             active_pids.add(pid)
 
+    from clio_agent.gact.assignment_wakes import without_discarded_wakes  # noqa: PLC0415
+    from clio_agent.gact.science_log.active_branch import (  # noqa: PLC0415
+        discarded_science_entry_ids,
+    )
+
+    raw_events = without_discarded_wakes(raw_events, discarded_mids)
+    discarded_entries = discarded_science_entry_ids(
+        sid, raw_events, discarded_calls=discarded_cids, retained_calls=active_cids
+    )
+
     # Filter semantic events into active vs discarded; surface genuinely ambiguous un-turned events.
     kept_events: list[dict[str, Any]] = []
     dropped_events: list[dict[str, Any]] = []
@@ -1923,6 +1939,10 @@ def resolve_active_branch(
         mids = _event_message_ids(ev)
         cids = _event_call_ids(ev)
         pid = _event_permission_id(ev)
+
+        if discarded_entries and etype == "science.entry" and _entry_id(ev) in discarded_entries:
+            dropped_events.append(ev)
+            continue
 
         if etype == "task.observed":
             raw_payload = ev.get("payload")

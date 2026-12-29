@@ -159,6 +159,7 @@ def register_messages_routes(app: FastAPI, deps: "GactDeps") -> None:
         return Response(status_code=204)
 
     async def _commit_message_delete(sid: str, removed: Message, messages: list[Message]) -> None:
+        from clio_agent.gact.assignment_wakes import forget_removed_wakes
         from clio_agent.gact.routes.session_a2ui_preservation import preserve_a2ui
         from clio_agent.gact.session_export_active import (
             append_rollback_metadata_patch,
@@ -169,6 +170,7 @@ def register_messages_routes(app: FastAPI, deps: "GactDeps") -> None:
 
         retained = preserve_a2ui(sid, messages, [removed], "message_delete")
         await run_off_loop(withdraw_message_inputs, app, sid, [removed.id])
+        await run_off_loop(forget_removed_wakes, app, sid, [removed])
         await run_off_loop(deps.replace_session_messages, app, sid, retained)
         record = build_rollback_record(
             sid,

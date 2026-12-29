@@ -397,9 +397,11 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
         memory_scope: str = "gact_visible_transcript_only",
         publish: bool = True,
     ) -> dict[str, Any]:
+        from clio_agent.gact.assignment_wakes import forget_removed_wakes
         from clio_agent.gact.session_input import withdraw_message_inputs
 
         await run_off_loop(withdraw_message_inputs, app, sid, [m.id for m in deleted_messages])
+        await run_off_loop(forget_removed_wakes, app, sid, deleted_messages)
         replacement_messages = preserve_a2ui(sid, kept_messages, deleted_messages, operation)
         await run_off_loop(deps.replace_session_messages, app, sid, replacement_messages)
         # The agents' context follows the ledger: rolled-back turns leave it too.
