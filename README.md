@@ -92,6 +92,10 @@ call `gauge_levels`, which runs in your script. What the script gets without ask
   [changed files and the cost](https://clio.iowarp.ai/docs/python/results/) are there too.
 - **Its own tools.** A Python function with `@tool` is a tool, and one with `@hook`
   [checks what the agent does](https://clio.iowarp.ai/docs/python/tools-and-hooks/).
+- **Other agents.** `peers = [ClioCoder]` lets your agent hand coding to CLIO's coder, and an
+  agent at an address is a peer in a few lines. `Hydrologist.serve(A2A(port=9100))`
+  [offers your agent to others](https://clio.iowarp.ai/docs/python/serve/) over A2A, or to
+  an editor over ACP. [The coder and other peers](https://clio.iowarp.ai/docs/python/peers/).
 - **A server you do not manage.** The script uses the CLIO you have open, or starts one and
   stops it at the end. [It can also run elsewhere](https://clio.iowarp.ai/docs/python/where-clio-runs/),
   on a machine you reach over SSH for example.

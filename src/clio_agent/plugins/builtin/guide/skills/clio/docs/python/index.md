@@ -116,5 +116,9 @@ clio: nobody is asked: permissions are granted (deny rules apply), questions get
 | Get a result as a Python object, and the files | [Results](docs/python/results.md) |
 | Say what it may do | [Settings](docs/python/settings.md), [Sandbox and network](docs/python/sandbox-and-network.md) |
 | Give it data, or a cluster | [Data and compute](docs/python/data-and-compute.md) |
+| Let it hand work to the coder or to an agent somewhere else | [The coder and other peers](docs/python/peers.md) |
+| Offer your agent to other programs, or to an editor | [Serve an agent to others](docs/python/serve.md) |
 | Run it elsewhere, or in CI | [Where CLIO runs](docs/python/where-clio-runs.md), [Set-up, secrets and CI](docs/python/setup-and-secrets.md) |
+| Answer its questions and permission requests from your code | [Answer the agent yourself](docs/python/answer-the-agent.md) |
 | Understand an error | [Errors](docs/python/errors.md) |
+| Look a name up | [Reference](docs/python/reference.md) |

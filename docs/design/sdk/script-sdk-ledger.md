@@ -795,7 +795,34 @@ owner reviewed how a peer is declared and used and decided the following. Each i
 
 ### What was run
 
-RESULTS2
+- **Static:** `ruff check`, `ruff format --check` and `mypy src/` (2,377 files) are clean,
+  and every generated-file check passes.
+- **Contract suite, whole, with CI's flags:** 1,303 passed, 9 skipped, 3 failed. The three
+  also fail on untouched `develop`: a test stub that lacked a keyword boot now passes, and
+  a test of a late reconnect during shutdown, which the product now refuses at once. Both
+  tests were brought up to date and pass.
+- **Every journey, one file at a time** (39 files, the coder's with its real engine): all
+  pass except two, plus three that skip. Two cases failed on the lead's own rename (a
+  display name inside a test's expected text, and the run's first lines naming the base
+  class) and pass after the fixes. The two that still fail are
+  `test_installed_coder` and `test_installed_coder_repo_path`, on this machine's commit
+  signing alone (`peers-linux-ledger.md`, finding 2); `develop` fixed the rewind defect.
+  Scripted model: mechanism.
+- **The app:** the Peers page was driven in a browser against the real server at 1440 by
+  900 and 390 by 844 with touch: the list, adding an agent at an address and a program, a
+  taken id refused at its field, changing an address, removing a peer. Typecheck and the
+  build pass and no translation is missing. `pnpm lint` and `pnpm test` fail on
+  `develop`'s own files (a Greek placeholder check on flow-step strings; two
+  export-snapshot tests in the shared package), not on this page.
+- **Live, a real model:** `serve_agent.py` served an agent over A2A with a token: the card
+  was refused without it, and one `message/send` over HTTP returned a completed task with
+  a correct diagnosis (14 s). `own_peers.py` then defined that served agent as a peer in
+  Python alone and ran it directly (11 s). With `--delegate`, from a folder that did not
+  hold the code, a Claude agent that listed the peer handed the bug report to it, read the
+  triager's answer and checked it (40 s; plain request: evidence of the agent's choice).
+  The token was in no output and in no file under CLIO's folders.
+- **Not run:** a third-party A2A client or a real editor against a served agent; a
+  script's ACP peer with a real program other than the test double; macOS and Windows.
 
 ## Notes from the lead for the work after this
 
