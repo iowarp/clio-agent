@@ -11,7 +11,7 @@ untouched.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
@@ -373,6 +373,36 @@ def filter_active_science_entries(
     return kept, dropped_ids
 
 
+def discarded_science_entry_ids(
+    session_id: str,
+    events: Sequence[Mapping[str, Any]],
+    *,
+    discarded_calls: Collection[str],
+    retained_calls: Collection[str],
+) -> set[str]:
+    """Ids of the entries in ``events`` that a removed call wrote, or that depend on one.
+
+    A ``science.entry`` event names no turn, only (in its record) the call that wrote it.
+    The time it was recorded cannot stand in for that: it may fall outside every recorded
+    turn, or inside a kept one.
+    """
+    records = [
+        dict(record)
+        for event in events
+        if event.get("event_type") == "science.entry"
+        and isinstance(payload := event.get("payload"), Mapping)
+        and isinstance(record := payload.get("record"), Mapping)
+    ]
+    if not records:
+        return set()
+    _, dropped = filter_active_science_entries(
+        records,
+        discarded_calls_by_branch={session_id: frozenset(discarded_calls)},
+        retained_calls_by_branch={session_id: frozenset(retained_calls)},
+    )
+    return dropped
+
+
 def active_science_log_view(
     app: Any,
     sid: str,
@@ -483,6 +513,7 @@ def active_science_log_view(
 
 __all__ = [
     "active_science_log_view",
+    "discarded_science_entry_ids",
     "filter_active_science_entries",
     "session_discarded_science_state",
 ]
