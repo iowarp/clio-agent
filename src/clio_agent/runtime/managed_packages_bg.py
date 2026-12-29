@@ -4,7 +4,9 @@ Heavy optional tools (LibreOffice and its first-start profile seed, the isolated
 and Node.js document stack, ``gh``, ``rg``, ``tectonic``, and Chromium) are not needed to
 start CLIO and chat. Keeping them out of the blocking install path lets fresh Windows
 installs finish quickly while the same single-code-path worker prepares them in parallel
-right after install or on first server launch.
+right after install or on the first launch of a person's server. A server a script started
+begins it when a document tool is first used (:func:`prepare_for_use`), and leaves Chromium
+to the first browser use.
 
 The worker runs as a detached child process running
 ``python -m clio_agent.runtime.document_install --background-worker``, so:
@@ -30,7 +32,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from clio_agent import paths
+from clio_agent import launch_settings, paths
 from clio_agent.runtime import own_downloads, package_preparation, trace
 from clio_agent.runtime.document_install_receipt import reuse_install_receipt
 from clio_agent.runtime.document_stack.process import cancellable_pool, is_terminating
@@ -41,6 +43,9 @@ INSTALLER_PLAN_CAPABILITY = "defers-optional-packages"
 
 SKIP_ENV = "CLIO_SKIP_BACKGROUND_PACKAGE_PREP"
 DEFER_ENV = "CLIO_INSTALL_DEFER_OPTIONAL"
+#: Seconds a document tool waits for the packages before it answers that they are being
+#: prepared; the preparation carries on.
+USE_WAIT_S = 15.0
 LOG_FILENAME = "managed-packages-prepare.log"
 
 
@@ -73,6 +78,13 @@ def _detached_kwargs() -> dict[str, Any]:
     return {"start_new_session": True, "close_fds": True}
 
 
+def _browser_at_start() -> bool:
+    """Whether this server prepares Chromium before an agent opens a page."""
+    from clio_agent.gact.browser import settings  # noqa: PLC0415
+
+    return settings.prepare_at_start() and not launch_settings.started_by_script()
+
+
 def spawn_background_preparation(
     workspace: Path | None = None,
     *,
@@ -86,6 +98,7 @@ def spawn_background_preparation(
     Idempotent: returns immediately if packages are already verified or another worker is
     actively preparing them. ``force`` (a person's Retry) skips the verified-receipt
     shortcut, so the worker runs again and records its own outcome over a stale failure.
+    The worker leaves Chromium out when this server does not prepare it at start.
     """
     target = (workspace or default_workspace()).resolve()
     active = package_preparation.current(cache_root)
@@ -122,6 +135,7 @@ def spawn_background_preparation(
         str(target),
         "--skip-store-migrations",
         "--background-worker",
+        *([] if _browser_at_start() else ["--without-browser"]),
     ]
     if provider_support.strip():
         command.extend(["--provider-support", provider_support.strip()])
@@ -154,7 +168,8 @@ def prepare_at_start(
     """Kick off detached managed-package preparation at server boot if not already ready.
 
     Never blocks server startup or shutdown: the lightweight receipt check and detached
-    spawn run on a daemon thread and resolve to a typed status dict.
+    spawn run on a daemon thread and resolve to a typed status dict. A server a script
+    started begins nothing here (:func:`prepare_for_use`).
     """
     outcome: concurrent.futures.Future[dict[str, Any]] = concurrent.futures.Future()
     started = time.monotonic()
@@ -171,6 +186,9 @@ def prepare_at_start(
         if not outcome.cancelled():
             outcome.set_result(result)
 
+    if launch_settings.started_by_script():
+        finish({"status": "skipped", "reason": launch_settings.REASON_PREPARED_ON_FIRST_USE})
+        return outcome
     if os.environ.get(SKIP_ENV, "").strip() == "1":
         finish({"status": "skipped", "reason": "managed_packages_prepare_at_start_off"})
         return outcome
@@ -195,8 +213,60 @@ def prepare_at_start(
     return outcome
 
 
-def prepare_browser(reuse_installed: bool, emit: Callable[[str], None]) -> dict[str, Any]:
-    """The browser's Node.js driver and Chromium, fetched during an install, reported typed."""
+def prepare_for_use(
+    *,
+    wait_s: float | None = None,
+    report: Callable[[str], object] = lambda _message: None,
+    cancelled: Callable[[], bool] = lambda: False,
+) -> dict[str, Any] | None:
+    """Make the document packages ready for a tool that needs them now.
+
+    Starts the background preparation when none finished for this release, and waits up to
+    ``wait_s`` seconds (:data:`USE_WAIT_S`) for one that runs. ``report`` is told what the wait is for as the
+    preparation proceeds.
+
+    Returns:
+        ``None`` when nothing is being prepared any more: the caller goes on. Otherwise the
+        typed ``managed_packages_preparing`` answer; the preparation carries on without
+        the caller, and a later call finds it done.
+    """
+    state = package_preparation.document_runtime_state()
+    interrupted = (state.record or {}).get("state") == "interrupted"
+    started: dict[str, Any] | None = None
+    if state.state in {"missing", "needs_repair"} or interrupted:
+        try:
+            started = spawn_background_preparation()
+        except OSError as exc:  # the caller's own preparation runs, and says what is wrong
+            trace.event("PACKAGES", "first use could not start the worker error=%s", exc)
+            return None
+        if started.get("status") != "preparing":
+            return None
+    worker = int((started or {}).get("pid") or 0)
+    deadline = time.monotonic() + (USE_WAIT_S if wait_s is None else wait_s)
+    said = ""
+    while True:
+        busy = package_preparation.preparing_result()
+        if busy is None and worker and own_downloads.is_running(worker):
+            busy = package_preparation.starting_result()  # its record is not written yet
+        if busy is None or cancelled():
+            return busy
+        if (message := str(busy.get("phase") or busy["message"])) != said:
+            said = message
+            report(f"{message} (first use only; {package_preparation.EXPECTED_WAIT})")
+        if time.monotonic() >= deadline:
+            return busy
+        time.sleep(0.5)
+
+
+def prepare_browser(
+    reuse_installed: bool, emit: Callable[[str], None], *, wanted: bool = True
+) -> dict[str, Any]:
+    """The browser's Node.js driver and Chromium, fetched during an install, reported typed.
+
+    ``wanted`` is false for a worker whose server leaves them to the first browser use.
+    """
+    if not wanted:
+        return {"status": "skipped", "reason": "browser_prepared_on_first_use"}
     if reuse_installed:
         return {"status": "skipped", "reason": "reuse_installed"}
     from clio_agent.gact.browser.install import prepare_at_install  # noqa: PLC0415
@@ -361,7 +431,9 @@ def run_background_worker(
         raise last_exc
 
     with cancellable_pool(max_workers=3, thread_name_prefix="clio-bg-packages") as bg:
-        browser = bg.submit(prepare_browser, args.reuse_installed, emit)
+        browser = bg.submit(
+            prepare_browser, args.reuse_installed, emit, wanted=not args.without_browser
+        )
         providers = bg.submit(di._prepare_provider_support, args, emit)
         result = di._timed(installation_timings, "seconds", _install_with_retry)
         browser_result = browser.result()

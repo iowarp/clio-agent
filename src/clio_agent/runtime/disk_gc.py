@@ -77,7 +77,9 @@ _DEFAULT_TEMP_MAX_AGE_DAYS = 3.0
 # pytest basetemp directory name patterns (``pytest-of-<user>/``, ``pytest-<n>/``, and the
 # ``--basetemp`` dirs the CLAUDE.md workflow uses under ``D:/t``). Conservative: only names
 # matching these are ever considered, so an unrelated temp dir is never deleted.
-_PYTEST_TEMP_GLOBS = ("pytest-of-*", "pytest-*", "garbage-*")
+# ``playwright-download-*`` is a browser download that was stopped midway: CLIO's went to
+# the system's temporary folder before ``gact/browser/staging.py`` kept them in its cache.
+_PYTEST_TEMP_GLOBS = ("pytest-of-*", "pytest-*", "garbage-*", "playwright-download-*")
 
 
 @dataclass(frozen=True)

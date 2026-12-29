@@ -242,7 +242,7 @@ def _launch_env(
     """What a server started for ``on`` gets in its environment, and what it must not
     inherit. Makes the temporary home of an isolated one."""
 
-    from clio_agent.client.deploy import TEMPORARY_HOME_ENV, home_environment  # noqa: PLC0415
+    from clio_agent.client.deploy import home_environment  # noqa: PLC0415
 
     if on is None:
         return dict(given), ()
@@ -257,7 +257,6 @@ def _launch_env(
     env, unset = home_environment(home, own_vault=on.own_vault)
     ephemeral_vault = {"CLIO_SECRET_STORE": "memory"} if (on.isolated and on.own_vault) else {}
     env = {
-        **(TEMPORARY_HOME_ENV if on.isolated else {}),
         **ephemeral_vault,
         **given,
         **env,

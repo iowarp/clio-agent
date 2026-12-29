@@ -174,7 +174,9 @@ KEY_NOTES: dict[str, str] = {
     ),
     "browser.prepare_at_start": (
         "Download CLIO's Chromium when the server starts without it, so the first browser "
-        "open does not wait; turn off to fetch it only at install or at first use."
+        "open does not wait; turn off to fetch it only at install or at first use. A server "
+        "a script started never does: it fetches Chromium, and the document packages, when "
+        "an agent first uses them."
     ),
     "a2ui.max_message_bytes": (
         "Byte ceiling on one encoded A2UI server-to-client message; raise only for trusted "

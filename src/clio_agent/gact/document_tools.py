@@ -12,7 +12,7 @@ from clio_agent.runtime.document_runtime import (
     prepare_document_runtime,
     run_document_helper,
 )
-from clio_agent.runtime.package_preparation import preparing_result
+from clio_agent.runtime.managed_packages_bg import prepare_for_use
 from clio_agent.tools.execution import get_active_tool_workspace_root
 from clio_agent.tools.file_policy import FileAccessPolicy
 
@@ -22,6 +22,23 @@ def _workspace() -> Path:
     if not raw:
         raise ValueError("Document tools require an active workspace")
     return Path(raw).resolve(strict=True)
+
+
+def _show_progress(message: str) -> None:
+    """Show what a document tool waits for on its row."""
+    from clio_agent.gact.agents.tool_progress import report_tool_progress  # noqa: PLC0415
+
+    report_tool_progress(message)
+
+
+def _packages_preparing() -> dict[str, Any] | None:
+    """The typed answer while the document packages are being installed, else ``None``.
+
+    The first use installs them where no server start did; the wait shows on the tool's row.
+    """
+    from clio_agent.runtime.cancellation import cancellation_requested  # noqa: PLC0415
+
+    return prepare_for_use(report=_show_progress, cancelled=cancellation_requested)
 
 
 def _is_workspace_document(source: Path, root: Path) -> bool:
@@ -86,13 +103,13 @@ def build_prepare_document_runtime_tool(*, execution: bool = False) -> Any:
         browser packages needed across turns, use manage_runtime_package.
         """
         imports = required_imports or []
-        if not execution and (busy := preparing_result()) is not None:
-            return busy  # typed: a first launch is still installing the packages
+        if not execution and (busy := _packages_preparing()) is not None:
+            return busy  # typed: the packages are still being installed
         try:
             runtime = (
                 inspect_execution_runtime(_workspace())
                 if execution
-                else prepare_document_runtime(_workspace())
+                else prepare_document_runtime(_workspace(), progress=_show_progress)
             )
         except DocumentRuntimeError as exc:
             if execution:
@@ -205,9 +222,9 @@ def build_prepare_document_tool() -> Any:
         )
         if not _is_workspace_document(source, root):
             raise ValueError("Document must be inside the active workspace")
-        if (busy := preparing_result()) is not None:
-            return busy  # typed: a first launch is still installing the packages
-        runtime = prepare_document_runtime(root)
+        if (busy := _packages_preparing()) is not None:
+            return busy  # typed: the packages are still being installed
+        runtime = prepare_document_runtime(root, progress=_show_progress)
         args = [
             action,
             str(source),

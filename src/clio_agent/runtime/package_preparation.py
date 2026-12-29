@@ -35,6 +35,8 @@ REASON_NOT_PREPARED = "managed_packages_not_prepared"
 REASON_PYTHON_MISSING = "managed_packages_python_missing"
 REASON_NPM_DEPENDS_ON_PYTHON = "managed_packages_npm_depends_on_python"
 REASON_NPM_MISSING = "managed_packages_npm_missing"
+#: What a first use is told about the wait: Office and the document tools are downloads.
+EXPECTED_WAIT = "usually one to a few minutes, depending on the connection"
 
 _DONE_STATES = frozenset({"ready", "skipped"})
 _ACTIVE_PREPARATIONS_LOCK = threading.Lock()
@@ -302,6 +304,21 @@ def current(cache_root: Path | None = None) -> dict[str, Any] | None:
     return record
 
 
+def starting_result() -> dict[str, Any]:
+    """The typed "still preparing" answer of a preparation that has not recorded itself yet."""
+    return {
+        "status": "preparing",
+        "reason": REASON_PREPARING,
+        "elapsed_seconds": 0.0,
+        "phase": "Getting document tools and Office ready...",
+        "message": (
+            "Office and document tools are getting ready in the background "
+            f"(first use only; {EXPECTED_WAIT}). Try again in a moment, "
+            "or continue with work that does not need them."
+        ),
+    }
+
+
 def preparing_result(cache_root: Path | None = None) -> dict[str, Any] | None:
     """A typed "still preparing" tool answer while an install is running, else ``None``."""
     record = current(cache_root)
@@ -328,7 +345,7 @@ def preparing_result(cache_root: Path | None = None) -> dict[str, Any] | None:
         "elapsed_seconds": round(elapsed, 1),
         "message": (
             "Office and document tools are still getting ready in the background "
-            f"({'; '.join(progress_bits)}). Try again in a moment, "
+            f"({'; '.join(progress_bits)}; {EXPECTED_WAIT}). Try again in a moment, "
             "or continue with work that does not need them."
         ),
     }

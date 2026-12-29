@@ -495,10 +495,13 @@ class SshLauncher:
     def launch(self, launch_settings: Mapping[str, str]) -> Address:
         """Install this CLIO version there when it is missing, start it and forward to it."""
 
-        from clio_agent.gact.attached_clients import STOP_WITH_LAST_CLIENT_ENV  # noqa: PLC0415
         from clio_agent.gact.infrastructure.remote_lifecycle import (  # noqa: PLC0415
             RemoteLaunch,
             start_owned_command,
+        )
+        from clio_agent.launch_settings import (  # noqa: PLC0415
+            STARTED_BY_SCRIPT_ENV,
+            STOP_WITH_LAST_CLIENT_ENV,
         )
 
         self._install()
@@ -506,7 +509,7 @@ class SshLauncher:
         env = {
             **launch_settings,
             "CLIO_GACT_BEARER_TOKEN": token,
-            **({} if self._keep else {STOP_WITH_LAST_CLIENT_ENV: "1"}),
+            (STARTED_BY_SCRIPT_ENV if self._keep else STOP_WITH_LAST_CLIENT_ENV): "1",
         }
         # Recorded first: an interrupt from here on must stop what the step starts.
         self._launch = RemoteLaunch(

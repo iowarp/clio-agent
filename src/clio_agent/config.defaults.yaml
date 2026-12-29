@@ -2057,7 +2057,8 @@ browser.person_window_s: 2.0
 # CLIO_BROWSER_PREPARE_AT_START  (bool)  <- src/clio_agent/gact/browser/settings.py
 # Download CLIO's Chromium when the server starts without it, so the first
 # browser open does not wait; turn off to fetch it only at install or at
-# first use.
+# first use. A server a script started never does: it fetches Chromium, and
+# the document packages, when an agent first uses them.
 browser.prepare_at_start: true
 
 # CLIO_BROWSER_PROFILE  (str)  <- src/clio_agent/gact/browser/settings.py

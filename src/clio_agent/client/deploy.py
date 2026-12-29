@@ -237,14 +237,6 @@ def home_environment(home: str, *, own_vault: bool) -> tuple[dict[str, str], tup
     return {"CLIO_AGENT_HOME": home, _HOME_VAULT_ENV: vault}, _HOME_OVERRIDES
 
 
-#: A temporary home is gone before CLIO's optional packages (Office, a browser) would have
-#: finished downloading into it. ``server_env`` can turn them back on.
-TEMPORARY_HOME_ENV = {
-    "CLIO_SKIP_BACKGROUND_PACKAGE_PREP": "1",
-    "CLIO_BROWSER_PREPARE_AT_START": "0",
-}
-
-
 def free_port() -> int:
     """A port on this machine nothing listens on now."""
 
