@@ -51,6 +51,23 @@ def archive_files(raw: bytes) -> dict[str, str]:
     return files
 
 
+def _normalize_manifest(text: str, manifest_key: str, name: str) -> str:
+    manifest = json.loads(text)
+    if not isinstance(manifest, dict):
+        raise ValueError(f"{manifest_key} must contain a plugin object")
+    if manifest.get("name") == name:
+        return text
+    manifest["name"] = name
+    serialized = json.dumps(manifest, indent=2, ensure_ascii=False)
+    if "\r\n" in text:
+        serialized = serialized.replace("\n", "\r\n")
+    if text.endswith("\r\n"):
+        serialized += "\r\n"
+    elif text.endswith("\n"):
+        serialized += "\n"
+    return serialized
+
+
 def create_local(store: PluginStore, body: dict[str, Any]) -> dict[str, Any]:
     """Install a new user-owned extension through the ordinary store and trust lifecycle."""
     name = body.get("name")
@@ -71,7 +88,7 @@ def create_local(store: PluginStore, body: dict[str, Any]) -> dict[str, Any]:
                 }
             },
         }
-        files = {"plugin.json": json.dumps(manifest, indent=2)}
+        files = {"plugin.json": json.dumps(manifest, indent=2, ensure_ascii=False)}
         if body.get("skill"):
             files[f"skills/{name}/SKILL.md"] = str(body["skill"])
     if not isinstance(files, dict) or not files or len(files) > MAX_FILES:
@@ -88,18 +105,9 @@ def create_local(store: PluginStore, body: dict[str, Any]) -> dict[str, Any]:
         clean[relative] = value
     if sum(len(value.encode("utf-8")) for value in clean.values()) > MAX_BYTES:
         raise ValueError("Local extensions must be smaller than 2 MiB")
-    if "plugin.json" in clean:
-        manifest = json.loads(clean["plugin.json"])
-        if not isinstance(manifest, dict):
-            raise ValueError("plugin.json must contain a plugin object")
-        manifest["name"] = name
-        clean["plugin.json"] = json.dumps(manifest, indent=2)
-    if ".claude-plugin/plugin.json" in clean:
-        manifest = json.loads(clean[".claude-plugin/plugin.json"])
-        if not isinstance(manifest, dict):
-            raise ValueError(".claude-plugin/plugin.json must contain a plugin object")
-        manifest["name"] = name
-        clean[".claude-plugin/plugin.json"] = json.dumps(manifest, indent=2)
+    for manifest_key in ("plugin.json", ".claude-plugin/plugin.json"):
+        if manifest_key in clean:
+            clean[manifest_key] = _normalize_manifest(clean[manifest_key], manifest_key, name)
     with store.lock:
         root = store.root / "local" / PRIVATE_MARKETPLACE
         folder = root / "plugins" / name
@@ -112,7 +120,7 @@ def create_local(store: PluginStore, body: dict[str, Any]) -> dict[str, Any]:
             for relative, text in clean.items():
                 target = folder / relative
                 target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_text(text, encoding="utf-8")
+                target.write_bytes(text.encode("utf-8"))
             contents = read_marketplace(folder, trusted=False, name_hint=PRIVATE_MARKETPLACE)
             errors = [row.message for row in contents.diagnostics if row.severity == "error"]
             if errors:
@@ -121,14 +129,13 @@ def create_local(store: PluginStore, body: dict[str, Any]) -> dict[str, Any]:
                 raise ValueError("Upload one complete skill or plugin folder")
             index = root / NATIVE_INDEX
             index.parent.mkdir(parents=True, exist_ok=True)
-            index.write_text(
+            index.write_bytes(
                 json.dumps(
                     {
                         "name": PRIVATE_MARKETPLACE,
                         "description": "Your private local skills and plugins",
                     }
-                ),
-                encoding="utf-8",
+                ).encode("utf-8")
             )
             return store.install(str(root), name=PRIVATE_MARKETPLACE)
         except Exception:
