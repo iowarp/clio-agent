@@ -44,7 +44,7 @@ def _asked(clio: Clio, text: str) -> list[dict[str, Any]]:
 def test_the_model_gets_the_role_the_question_and_nothing_else(clio: Clio, target: Remote) -> None:
     clio.model.play([{"when": {"user": "landlock"}, "reply": {"text": "It confines a process."}}])
     for agent, question, system in (
-        (BareboneAgent, "What is Landlock for?", f"You are BareboneAgent, {BareboneAgent.role}."),
+        (BareboneAgent, "What is Landlock for?", f"You are Barebone, {BareboneAgent.role}."),
         (Raw, "Why use Landlock?", None),
     ):
         configured = agent(on=target, model=LMStudio(MODEL_ID), workspace=clio.workspace)

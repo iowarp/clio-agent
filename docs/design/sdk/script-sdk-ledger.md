@@ -740,6 +740,63 @@ the parent's trace no longer holds that turn.
 - **Not run:** steering against the real coder (run against the fake ACP peer); an A2A peer
   that is not a test double.
 
+## Peers in Python, serving, and the release (2026-12-29)
+
+After the other teams finished on `develop` (4ebc19377, merged into this branch), the
+owner reviewed how a peer is declared and used and decided the following. Each is built.
+
+| The owner's decision | What was built |
+| --- | --- |
+| A class built on a shipped agent must read as an agent | The shipped agents keep their class names: `StandardAgent`, `ScienceAgent`, `BareboneAgent`. `class Desk(StandardAgent)` |
+| Everything about a peer is said in Python: no plugin, no YAML. An A2A agent somewhere else needs its card's address, maybe a token and the skills it must offer, and "plugin semantics" make no sense for it | A script's own peer is a class with `card`, `auth` (a `Secret`) and `required_skills`, or `command`, `args` and `workspace_mode`. Its declaration travels with the agent as data, its token with the run. The YAML binding stays as one way for a plugin's peer |
+| Fixed words on a peer are names | `PeerWorkspace`, `PeerProtocol`; the shipped coder declaration writes `PeerWorkspace.worktree`. `subagent` stays text: it defines a name, as `id` does, and a script's peer need not write it |
+| The SDK offers an agent to others, as it runs one in a process, a server or over SSH | `Agent.serve(A2A(port=..., token=...))` and `Agent.serve(ACP())` (`clio/serve/`): an address with an agent card for any A2A client, or a program on stdin and stdout for an editor |
+| A person can add and configure peers in the app | `POST`, `PATCH`, `DELETE /v1/external-agents`, kept in the user's configuration with tokens in the vault; `client.peers.add/change/remove`; a Peers page in the app's Settings |
+| Run `ctx.gather` with peers | It works as it stood: two coders at once in their own checkouts, a coder beside an A2A agent, `limit=1`, and a failing call with and without `return_exceptions` (`e2e/test_flow_peers.py`) |
+| The section is "the CLIO SDK" | The website category, the start page, the README and the examples index say so |
+
+- **Safety of a script's peer:** its program starts inside the OS fence like every peer
+  and inherits none of CLIO's own credentials. Its token is sent only over `https` or to
+  the machine CLIO runs on, and the definition only says that a token exists: the server
+  derives the variable itself. An operator forbids script-defined peers with
+  `external_agents.allow_script_defined: false` (`script_peers_not_allowed`).
+- **A trust change to know about:** an attended run of a script's agent that brings a peer
+  was refused, because only unattended runs trusted what the script brings. A session
+  field `from_script`, sent with `attended=`, now trusts what that script's own agent
+  brings (its peers, MCP servers and subagents) and no installed plugin.
+- **Serving, decisions:** the token guards the card too; loopback without a token checks
+  the `Host` header; an A2A caller's questions come back as `input-required`, its
+  permissions are granted as in an unattended run; memory is off for A2A callers unless
+  asked for, because recall would show one caller what another said; a peer class itself
+  cannot be served. CLIO cannot call, over ACP, an agent served on that same CLIO: the
+  sandbox keeps a program CLIO started from reaching it. A2A is the way from CLIO.
+- **Limits:** A2A carries text only. A script cannot give its ACP program an environment
+  variable or a secret. Settings on a peer class apply when it runs directly, not when an
+  agent delegates to it. A peer class is not a workflow step.
+
+### Found on `develop` and fixed here
+
+- **A saved secret could be lost.** Reading the settings reloaded the managed policy, which
+  reopened the vault: one kept in memory lost every secret, an unlocked one locked again.
+  A plugin's server then started without its secret about one run in three, which failed
+  `e2e/test_script_outside_world.py` here and in `develop`'s CI. The vault is now kept
+  when the policy has not changed (`policy/loader.py`).
+- **Part of a message removed by a rewind could still be read and exported.** A message
+  sent while background work was running had its first line stored as the wake reason of
+  an assignment that survived the rewind: task reads and every export form showed it.
+  Rewind, undo and delete now clear it, and exports drop it (`gact/assignment_wakes.py`,
+  with `e2e/test_rewind_removes_content.py`). Conversations rewound before the fix keep
+  the line in live task reads until that assignment next wakes.
+- **Three contract tests about rewind and export failed**, hidden in CI because the job
+  stopped earlier: one more product defect (the export judged a science-log entry only by
+  time), one lost-content defect (a kept writer's log was refused with a 404), and one
+  test that had fallen behind a deliberate change.
+- **Eleven type errors and the marketplace pin**, again.
+
+### What was run
+
+RESULTS2
+
 ## Notes from the lead for the work after this
 
 - **`core` is one plugin and should be several.** An agent without `core` that still has
