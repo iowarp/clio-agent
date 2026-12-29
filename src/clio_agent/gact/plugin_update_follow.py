@@ -314,8 +314,9 @@ def follow_open_sessions(app: Any, last: Any = None) -> tuple[Any, dict[str, lis
     """Bring each open conversation onto the plugins installed now.
 
     Looks again only when the plugin store, the person's configuration (where their
-    peers are) or the set of open conversations changed since ``last`` (the first value returned). Returns that key and, per session moved,
-    the plugins whose update reached it. When the store changed, a resident fleet still
+    peers are) or the set of open conversations changed since ``last`` (the first value
+    returned). Returns that key and, per session moved, the plugins whose update reached it.
+    When the store changed, a resident fleet still
     running an older copy restarts as well (:func:`stale_fleets`).
     """
 
