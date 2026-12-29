@@ -40,7 +40,7 @@ from clio_agent.gact.storage.accounts import (
     account_for,
     migrate_accounts,
     owned_by,
-    prune_superseded_accounts,
+    reusable_account_slot,
     source_binding,
     usable,
 )
@@ -738,23 +738,18 @@ class StorageAuth:
 
         with self._lock:
             entries = self._entries()
-            previous = entries.get(record.source.id)
-            raw_prev = previous.get("account_id") if isinstance(previous, dict) else None
-            previous_account_id = raw_prev if isinstance(raw_prev, str) else None
-            account_id = "account_" + secrets.token_hex(16)
-            entries[account_id] = {
+            account_entry: dict[str, object] = {
                 **source_binding(record),
                 "kind": "account",
                 "tokens": tokens,
                 "saved_at": time.time(),
                 "declared_scopes": list(declared_scopes(provider)),
             }
+            account_id = reusable_account_slot(
+                entries, record.source.id, account_entry
+            ) or "account_" + secrets.token_hex(16)
+            entries[account_id] = account_entry
             entries[record.source.id] = {**source_binding(record), "account_id": account_id}
-            prune_superseded_accounts(
-                entries,
-                new_account_id=account_id,
-                previous_account_id=previous_account_id,
-            )
             self._write_entries(entries)
         self._changed()
         return account_id
@@ -1318,15 +1313,12 @@ class StorageAuth:
                 raise PermissionError("Sign-in was cancelled; start again")
             entries = self._entries()
             previous = entries.get(source.id)
-            raw_prev = previous.get("account_id") if isinstance(previous, dict) else None
-            previous_account_id = raw_prev if isinstance(raw_prev, str) else None
             consent_scopes = (
                 previous.get("consent_scopes", [])
                 if previous and self._matches(previous, record)
                 else []
             )
-            account_id = "account_" + secrets.token_hex(16)
-            entries[account_id] = {
+            account_entry: dict[str, object] = {
                 **source_binding(record),
                 "kind": "account",
                 "mode": "working_copy"
@@ -1340,16 +1332,15 @@ class StorageAuth:
                 "saved_at": time.time(),
                 "declared_scopes": list(pending.declared_scopes),
             }
+            account_id = reusable_account_slot(
+                entries, source.id, account_entry
+            ) or "account_" + secrets.token_hex(16)
+            entries[account_id] = account_entry
             entries[source.id] = {
                 **source_binding(record),
                 "account_id": account_id,
                 "consent_scopes": consent_scopes,
             }
-            prune_superseded_accounts(
-                entries,
-                new_account_id=account_id,
-                previous_account_id=previous_account_id,
-            )
             self._write_entries(entries)
             self._remove_pending(flow_id)
         self._changed()
@@ -1382,23 +1373,18 @@ class StorageAuth:
         if self._pending.get(flow_id) is not pending:
             raise PermissionError("This sign-in was cancelled")
         entries = self._entries()
-        previous = entries.get(record.source.id)
-        raw_prev = previous.get("account_id") if isinstance(previous, dict) else None
-        previous_account_id = raw_prev if isinstance(raw_prev, str) else None
-        account_id = "account_" + secrets.token_hex(16)
-        entries[account_id] = {
+        account_entry: dict[str, object] = {
             **source_binding(record),
             "kind": "account",
             "tokens": tokens,
             "saved_at": time.time(),
             "declared_scopes": list(pending.declared_scopes),
         }
+        account_id = reusable_account_slot(
+            entries, record.source.id, account_entry
+        ) or "account_" + secrets.token_hex(16)
+        entries[account_id] = account_entry
         entries[record.source.id] = {**source_binding(record), "account_id": account_id}
-        prune_superseded_accounts(
-            entries,
-            new_account_id=account_id,
-            previous_account_id=previous_account_id,
-        )
         self._write_entries(entries)
         self._remove_pending(flow_id)
         self._changed()
