@@ -87,7 +87,7 @@ def register_mcp_app_routes(app: FastAPI, deps: GactDeps) -> None:
 
     register_mcp_app_service_routes(app, resolve)
 
-    async def ensure_resource(record: MCPAppRecord) -> None:
+    async def ensure_resource(record: MCPAppRecord, *, cancel: Any = None) -> None:
         if record.html is not None:
             return
         result = await _run_bound(
@@ -97,6 +97,7 @@ def register_mcp_app_routes(app: FastAPI, deps: GactDeps) -> None:
                 record.source_namespace,
                 record.resource_uri,
             ),
+            request=cancel,
             record=record,
         )
         html, csp, permissions = _resource_payload(result)
@@ -112,14 +113,19 @@ def register_mcp_app_routes(app: FastAPI, deps: GactDeps) -> None:
             request,
             sid,
             "descriptor",
-            lambda _cancel: _descriptor(record, request, sid, app_id, data_ref),
+            lambda cancel: _descriptor(record, request, sid, app_id, data_ref, cancel),
         )
 
     async def _descriptor(
-        record: MCPAppRecord, request: Request, sid: str, app_id: str, data_ref: str
+        record: MCPAppRecord,
+        request: Request,
+        sid: str,
+        app_id: str,
+        data_ref: str,
+        cancel: Any,
     ) -> JSONResponse:
         try:
-            await ensure_resource(record)
+            await ensure_resource(record, cancel=cancel)
         except (RuntimeError, ValueError) as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
         sandbox_path = (
@@ -165,7 +171,7 @@ def register_mcp_app_routes(app: FastAPI, deps: GactDeps) -> None:
         if not sandbox_host_matches(request.url.hostname or "", record.source_namespace):
             # Never on the UI's or the API's origin: the view is same-origin with it.
             raise HTTPException(status_code=403, detail="sandbox_host_mismatch")
-        await ensure_resource(record)
+        await ensure_resource(record, cancel=request)
         origin = _host_origin(request)
         return HTMLResponse(
             _SANDBOX_DOCUMENT,
