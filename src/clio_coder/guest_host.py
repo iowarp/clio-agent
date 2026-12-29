@@ -30,6 +30,7 @@ _FIX = (
     "to that name if the default distribution already exists."
 )
 _WHEELS = (
+    "agent-client-protocol",
     "openai-codex-cli-bin",
     "cryptography",
     "filelock",

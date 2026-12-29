@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import os
 import threading
 from dataclasses import replace
 from typing import Any
 
 from clio_agent import paths
-from clio_agent.gact.external_agents.jsonrpc import JsonRpcClient
+from clio_agent.gact.external_agents.acp import load
+from clio_agent.gact.external_agents.peer_process import PeerProcess
 from clio_agent.gact.external_agents.types import (
     ExternalAgentAvailability,
     ExternalAgentError,
@@ -128,18 +130,25 @@ def _host_protection_details(
 
 
 async def connect_guest(
-    client: JsonRpcClient,
+    process: PeerProcess,
     launcher: ExternalAgentLauncher | None,
     distro: str,
     config: dict[str, Any],
 ) -> None:
-    """Pass the endpoint on the protected client's stdin, never in arguments or metadata."""
+    """Pass the endpoint on the protected client's stdin, never in arguments or metadata.
+
+    It is the first line of the pipe. What follows its answer is the guest's ACP stream.
+    """
     connection = getattr(launcher, "guest_connection", None)
-    if not connection or client.confinement_status != "active":
+    if not connection or process.confinement_status != "active":
         raise ExternalAgentError("Missing protected coding client", reason="wsl_client_unavailable")
     try:
-        endpoint = await client.resources.enter_async_context(connection(distro, config))
-        await client.request("_clio/connect", endpoint, timeout=15)
+        endpoint = await process.resources.enter_async_context(connection(distro, config))
+        answer = await process.exchange(json.dumps(endpoint).encode(), timeout=15)
+        if answer.strip() != b"OK":
+            raise ExternalAgentError(
+                "The protected coding client did not connect", reason="wsl_peer_failed"
+            )
     except ExternalAgentError:
         raise
     except Exception as exc:
@@ -157,7 +166,10 @@ async def _probe(executable: str, distro: str, launcher: ExternalAgentLauncher) 
         for key in ("PATH", "SYSTEMROOT", "USERPROFILE", "APPDATA", "LOCALAPPDATA")
         if key in os.environ
     }
-    client = await JsonRpcClient.spawn(
+    await load()
+    from clio_agent.gact.external_agents.acp_connection import introduce  # noqa: PLC0415
+
+    process = await PeerProcess.spawn(
         [executable, "guest-connect"],
         cwd=str(root),
         env={**env, "PYTHONSAFEPATH": "1", "PYTHONDONTWRITEBYTECODE": "1"},
@@ -166,17 +178,15 @@ async def _probe(executable: str, distro: str, launcher: ExternalAgentLauncher) 
     )
     cancelled = False
     try:
-        await connect_guest(client, launcher, distro, {})
-        reply = await client.request(
-            "initialize", {"protocolVersion": 1, "clientCapabilities": {}}, timeout=20
-        )
-        if as_mapping(reply.get("agentInfo")).get("name") != "clio-coder":
+        await connect_guest(process, launcher, distro, {})
+        guest = await introduce(process, timeout=20)
+        if guest is None or guest.name != "clio-coder":
             raise ExternalAgentError("Unexpected guest identity", reason="acp_identity_mismatch")
     except asyncio.CancelledError:
         cancelled = True
         raise
     finally:
-        await client.aclose(fast=cancelled or _is_probe_shutdown_requested())
+        await process.aclose(fast=cancelled or _is_probe_shutdown_requested())
 
 
 async def _settle_probe(task: asyncio.Task[None]) -> None:

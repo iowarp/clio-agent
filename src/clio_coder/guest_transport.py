@@ -98,15 +98,17 @@ async def _receive(reader: asyncio.StreamReader) -> None:
 
 
 async def client() -> None:
-    """The protected Windows process handles ACP bytes, never a guest launch command."""
-    init = json.loads(sys.stdin.buffer.readline())
-    endpoint = init["params"]
+    """The protected Windows process handles ACP bytes, never a guest launch command.
+
+    CLIO's first line names the endpoint; the rest of the pipe is spliced to the guest.
+    """
+    endpoint = json.loads(sys.stdin.buffer.readline())
     proxy = urlsplit(os.environ["HTTPS_PROXY"])
     if proxy.scheme != "http" or proxy.hostname != "127.0.0.1" or not proxy.port:
         raise RuntimeError("The coding client requires its local CLIO egress channel")
     reader, writer = await connect(endpoint, "acp")
     try:
-        print(json.dumps({"jsonrpc": "2.0", "id": init["id"], "result": {}}), flush=True)
+        print("OK", flush=True)  # what follows is the guest's
         async with asyncio.TaskGroup() as group:
             network = group.create_task(_forward(endpoint, proxy.port, group))
             up = group.create_task(_send(writer))

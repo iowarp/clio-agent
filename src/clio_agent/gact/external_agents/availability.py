@@ -15,7 +15,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from clio_agent.gact.external_agents import address
-from clio_agent.gact.external_agents.acp import (
+from clio_agent.gact.external_agents.acp_launch import (
     check_command_availability,
     check_launcher_availability,
     check_launcher_availability_async,

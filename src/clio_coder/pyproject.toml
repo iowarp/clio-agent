@@ -6,6 +6,7 @@ readme = "README.md"
 license = { text = "BSD-3-Clause" }
 requires-python = ">=3.12"
 dependencies = [
+    "agent-client-protocol>=1.2.0,<2",
     "httpx>=0.28.1",
     "psutil>=5.9.0; sys_platform == 'darwin'",
 ]
@@ -24,6 +25,7 @@ only-include = [
     "checkpoints.py",
     "fx_adapter.py",
     "object_store.py",
+    "engine_wire.py",
     "engines.py",
     "task_report.py",
     "__init__.py",
@@ -51,6 +53,7 @@ include = [
     "checkpoints.py",
     "fx_adapter.py",
     "object_store.py",
+    "engine_wire.py",
     "engines.py",
     "task_report.py",
     "__init__.py",

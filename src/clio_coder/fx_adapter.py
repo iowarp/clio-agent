@@ -5,10 +5,13 @@ from __future__ import annotations
 import json
 import os
 import re
-from collections.abc import Mapping
-from typing import Any
+from collections.abc import Mapping, Sequence
+from typing import TYPE_CHECKING, Any
 
 from clio_coder.types import CoderError
+
+if TYPE_CHECKING:
+    from acp.schema import SystemPrompt
 
 HOOK_KINDS = frozenset(
     "turn.start turn.end step.start step.end model.start model.admitted model.output_start "
@@ -66,15 +69,23 @@ def hook_frame(raw: Mapping[str, Any]) -> dict[str, Any]:
     return {"reason": "unsupported_hook_frame"}
 
 
-def session_params(params: dict[str, Any], workspace: Mapping[str, Any], *, new: bool) -> None:
-    """Append context on creation, never duplicate it when loading a saved session."""
-    params.setdefault("_meta", {})["fx"] = {"hooks": {"captureContent": False}}
-    for server in params.get("mcpServers", []):
-        options = server.setdefault("_meta", {}).setdefault("fx", {})
-        options["shared"] = False
-        options.setdefault("alwaysLoaded", True)
-    if not new:
-        return
+def session_servers(servers: Sequence[Any] | None) -> list[Any]:
+    """The client's MCP servers, always loaded and never shared with another fx session."""
+    out = []
+    for server in servers or ():
+        meta = dict(server.field_meta or {})
+        meta["fx"] = {"alwaysLoaded": True, **meta.get("fx", {}), "shared": False}
+        out.append(server.model_copy(update={"field_meta": meta}))
+    return out
+
+
+def session_prompt(workspace: Mapping[str, Any], given: SystemPrompt | None) -> SystemPrompt:
+    """Tell a new session who follows it and where it works, after what the client says.
+
+    Only on creation: a session that is loaded has been told.
+    """
+    from acp.schema import SystemPrompt, TextContentBlock  # noqa: PLC0415 - loads the whole SDK
+
     lines = (
         [
             "This session is a CLIO Code thread. The person follows it in CLIO, which asks them "
@@ -90,8 +101,13 @@ def session_params(params: dict[str, Any], workspace: Mapping[str, Any], *, new:
             f"The working directory is the thread's own git worktree{f' on branch {branch}' if branch else ''}; "
             f"the person's checkout at {repo} is separate, and commits land on the thread's branch."
         )
-    params.setdefault("systemPrompt", []).append({"type": "text", "text": " ".join(lines)})
-    params["systemPromptMode"] = "append"
+    return SystemPrompt(
+        mode=given.mode if given else "append",
+        content=[
+            *(given.content if given else ()),
+            TextContentBlock(type="text", text=" ".join(lines)),
+        ],
+    )
 
 
 def command_output(update: dict[str, Any]) -> None:
@@ -111,18 +127,19 @@ def command_output(update: dict[str, Any]) -> None:
     update["rawOutput"] = result
 
 
-def steer_params(params: dict[str, Any]) -> None:
+def steer_meta(meta: Mapping[str, Any]) -> dict[str, Any]:
     """Translate the negotiated ACP extension into fx's prompt steering form."""
-    meta = params.setdefault("_meta", {})
-    identity = meta.pop("steering", {}).get("inputId")
-    meta["fx"] = {"steer": True}
+    out = {key: value for key, value in meta.items() if key != "steering"}
+    out["fx"] = {"steer": True}
+    identity = (meta.get("steering") or {}).get("inputId")
     if isinstance(identity, str) and re.fullmatch(r"[0-9A-Za-z._-]{1,128}", identity):
-        meta["fx"]["inputId"] = identity
+        out["fx"]["inputId"] = identity
+    return out
 
 
-def steer_result(result: dict[str, Any]) -> dict[str, str]:
+def steer_result(result: Mapping[str, Any]) -> dict[str, str]:
     """Distinguish a live injection, an independently executed prompt and a drop."""
-    delivery = result.get("_meta", {}).get("fx", {}).get("steering")
+    delivery = (result.get("_meta") or {}).get("fx", {}).get("steering")
     if delivery == "absorbed":
         return {"outcome": "injected"}
     if delivery == "dropped":
