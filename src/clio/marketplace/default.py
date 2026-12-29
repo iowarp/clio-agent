@@ -1,7 +1,7 @@
 """CLIO's default marketplace: its agents, plugins and packs, by name.
 
 Do not edit: ``scripts/generate_marketplace_module.py`` writes this file from commit
-``4bb3ff0ef8ff8ff63112a9180e6d54c2e3019c47``
+``d1a1de390eaf3636438c484b5f43bf00a407444b``
 of the ``clio`` marketplace (``external/clio-agent-marketplace``) and from CLIO's
 built-in plugins. CI fails when it is stale.
 
@@ -13,7 +13,7 @@ Example:
 """
 
 from clio.agent import Agent
-from clio.external import AcpExternalAgent, CodeReport, CodeTask
+from clio.external import AcpExternalAgent, CodeReport, CodeTask, PeerWorkspace
 from clio.marketplace.objects import MarketplacePlugin, PluginInput
 
 abaqus = MarketplacePlugin(
@@ -1760,7 +1760,7 @@ class ClioCoder(AcpExternalAgent):
     launcher = {"module": "clio_coder.launcher", "attr": "CoderLauncher"}
     profile = "clio-coder"
     mcp_bridge = True
-    workspace_mode = "worktree"
+    workspace_mode = PeerWorkspace.worktree
     surfaces = ("code",)
     subagent = "coder"
     task_type = CodeTask
@@ -1773,7 +1773,7 @@ class ClaudeCodeAgent(AcpExternalAgent):
     title = "Claude Code (ACP)"
     description = "Delegate repository changes to the locally installed Claude Code CLI in an isolated Git worktree using its own sign-in and approval prompts."
     launcher = {"module": "launchers/claude.py", "attr": "ClaudeLauncher"}
-    workspace_mode = "worktree"
+    workspace_mode = PeerWorkspace.worktree
     subagent = "claude-code"
 
 
