@@ -132,6 +132,34 @@ def _token(app: Any, session_id: str, plugin_id: str, peer_id: str) -> str:
     return given or os.environ.get(name, "")
 
 
+def _run_key(app: Any, session_id: str, plugin_id: str, peer_id: str) -> str:
+    """What the card text of a script's peer is kept under, for the run of ``session_id``."""
+
+    from clio_agent.gact.unattended import run_root  # noqa: PLC0415 - import cycle
+
+    root = run_root(app, session_id)
+    return "/".join((str(root.id) if root is not None else session_id, plugin_id, peer_id))
+
+
+def texts_read(app: Any, session_id: str, resolution: Any) -> dict[str, str]:
+    """By subagent name, the card text the run of ``session_id`` read of its script's peers.
+
+    Nothing is read here: a card the run has not read yet has no text
+    (:func:`described` reads it when an agent that may delegate to the peer first runs).
+    """
+
+    from clio_agent.gact.runtime.app_state import per_app_dict  # noqa: PLC0415
+
+    kept = per_app_dict("script_peer_cards", app=app)
+    found = {
+        peer["subagent"]["id"]: kept.get(_run_key(app, session_id, plugin["id"], peer["id"]))
+        for plugin in resolution.plugins
+        if plugin.get("marketplace") == SCRIPT_MARKETPLACE
+        for peer in plugin.get("peers", ())
+    }
+    return {name: text for name, text in found.items() if text}
+
+
 def described(app: Any, session_id: str, targets: Iterable[Mapping[str, Any]]) -> list[Any]:
     """``targets``, with the text of its card for each script's peer whose class says nothing.
 
@@ -149,7 +177,6 @@ def described(app: Any, session_id: str, targets: Iterable[Mapping[str, Any]]) -
     from clio_agent.gact.agents.resolution import session_resolution  # noqa: PLC0415 - cycle
     from clio_agent.gact.external_agents.a2a_card import read_now  # noqa: PLC0415 - heavy
     from clio_agent.gact.runtime.app_state import per_app_dict  # noqa: PLC0415
-    from clio_agent.gact.unattended import run_root  # noqa: PLC0415 - import cycle
 
     rows: list[Any] = []
     for target in targets:
@@ -160,10 +187,8 @@ def described(app: Any, session_id: str, targets: Iterable[Mapping[str, Any]]) -
         if found is None or found[1]["protocol"] != "a2a":
             continue
         plugin, peer = found
-        root = run_root(app, session_id)
         kept = per_app_dict("script_peer_cards", app=app)
-        run = str(root.id) if root is not None else session_id
-        key = "/".join((run, plugin["id"], peer["id"]))
+        key = _run_key(app, session_id, plugin["id"], peer["id"])
         if key not in kept:
             token = _token(app, session_id, plugin["id"], peer["id"])
             decl = declaration(plugin["id"], peer, session_id=session_id, token=token)
@@ -308,4 +333,5 @@ __all__ = [
     "is_script_binding",
     "require_allowed",
     "static_availability",
+    "texts_read",
 ]

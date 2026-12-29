@@ -16,6 +16,7 @@ use of the library raise: an agent no marketplace provides is
 from __future__ import annotations
 
 import dataclasses
+import logging
 import os
 import time
 import uuid
@@ -52,6 +53,8 @@ if TYPE_CHECKING:
     from clio_agent.client.options import ClioOptions
     from clio_agent.client.script_host import ScriptHost
     from clio_agent.client.types import Session
+
+logger = logging.getLogger(__name__)
 
 #: How hard the model thinks on a turn; each model offers some of these.
 Effort = Literal["off", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"]
@@ -800,8 +803,9 @@ class RunAPI:
 
     @cached_property
     def _left_out(self) -> dict[str, list[dict[str, str]]]:
-        """For each agent sent, by its ref: the plugins it goes without because they
-        require one its class drops (``{"id", "because"}``)."""
+        """For each agent sent, by its ref: the plugins it goes without although its class
+        did not drop them (``{"id", "reason", "because"}``): one that requires a plugin the
+        class drops, a peer the person removed, a plugin that was uninstalled."""
 
         return {}
 
@@ -841,6 +845,11 @@ class RunAPI:
             ) from exc
         ref = str(entry["ref"])
         self._left_out[ref] = list(entry.get("left_out") or [])
+        for row in self._left_out[ref]:
+            if row["reason"] != "cascade":  # its class names it: said without a banner too
+                logger.warning(
+                    "%s runs without %s reason=%s", agent.__name__, row["id"], row["reason"]
+                )
         # The server keeps one record per id: what this replaced must be sent again.
         for replaced in [key for key, held in client._script_agents.items() if held == ref]:
             del client._script_agents[replaced]

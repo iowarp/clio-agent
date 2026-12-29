@@ -40,7 +40,7 @@ from urllib.parse import urlsplit
 import yaml
 
 from clio.external import PeerProtocol, PeerWorkspace, card_problem
-from clio.versions import PluginRef, valid_plugin_id
+from clio.versions import valid_plugin_id
 from clio_agent import conf
 from clio_agent.plugins.records import SCRIPT_MARKETPLACE, PluginRecord
 from clio_agent.user_config_document import (
@@ -247,34 +247,13 @@ def with_marketplace(delta: Any, resolution: Any) -> Any:
     of what it was, so the conversation keeps the full reference.
     """
 
+    from clio_agent.plugins.named_gone import peers_in_full  # noqa: PLC0415 - import cycle
     from clio_agent.plugins.resolve import Delta  # noqa: PLC0415 - import cycle
 
-    peers = {
-        str(row["id"]) for row in resolution.plugins if row.get("marketplace") == PEER_MARKETPLACE
-    }
-    if not peers.intersection(delta.add):
+    full = peers_in_full(delta.add, resolution)
+    if not full:
         return delta
-    named = tuple(f"{PEER_MARKETPLACE}/{ref}" if ref in peers else ref for ref in delta.add)
-    return Delta(named, delta.remove)
-
-
-def drop_removed(delta: Any, installed: Iterable[PluginRecord]) -> tuple[Any, list[dict[str, str]]]:
-    """``delta`` without the peers a person has removed, and a ``removed`` row for each."""
-
-    from clio_agent.plugins.resolve import Delta  # noqa: PLC0415 - import cycle
-
-    refs = [ref for ref in delta.add if PluginRef.parse(ref).marketplace == PEER_MARKETPLACE]
-    if not refs:
-        return delta, []
-    there = {record.id for record in records(installed)}
-    gone = [ref for ref in refs if PluginRef.parse(ref).id not in there]
-    if not gone:
-        return delta, []
-    rows = [
-        {"id": peer, "reason": PEER_REMOVED, "because": peer}
-        for peer in (PluginRef.parse(ref).id for ref in gone)
-    ]
-    return Delta(tuple(ref for ref in delta.add if ref not in gone), delta.remove), rows
+    return Delta(tuple(full.get(ref, ref) for ref in delta.add), delta.remove)
 
 
 # --------------------------------------------------------------------------- #
@@ -613,7 +592,6 @@ __all__ = [
     "card_text",
     "change",
     "changed",
-    "drop_removed",
     "entries",
     "is_persons",
     "locked_by",

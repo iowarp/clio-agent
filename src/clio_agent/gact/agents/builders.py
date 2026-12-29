@@ -35,7 +35,7 @@ from clio_agent.gact.agents.native_tool_registry import (
     declared_native_capabilities,
 )
 from clio_agent.gact.agents.person_servers import attach_person_servers, executor_person_servers
-from clio_agent.gact.agents.prompt_basis import unlisted_tool_names
+from clio_agent.gact.agents.prompt_basis import build_basis, unlisted_tool_names
 from clio_agent.gact.agents.resolution import session_workflow_state_schema
 from clio_agent.gact.agents.tool_executor_resolution import (
     resolve_active_base_agent_tool_executor,
@@ -600,6 +600,8 @@ def build_agent_module(base_agent: Any, agent_def: "AgentDef", resolution: "Reso
             super().__init__()
             self.agent_def = agent_def
             self.resolution = resolution
+            # What the cached prompt and tool list say; ``resolution`` is what runs.
+            basis = build_basis(_ctx.active_app(), agent_def, resolution)
             self.kind = "react" if agent_def.module.get("kind", "react") == "react" else "predict"
             # Per-agent provider identity as data; the credential is resolved fresh
             # per forward() via ``self._resolved_spec.materialize``.
@@ -631,7 +633,11 @@ def build_agent_module(base_agent: Any, agent_def: "AgentDef", resolution: "Reso
                     spawn_tools = [
                         tool
                         for tool in build_spawn_runtime_tools(
-                            base_agent, agent_def, resolution=resolution
+                            base_agent,
+                            agent_def,
+                            resolution=basis
+                            if "spawn_agent_task" in basis.tool_names
+                            else resolution,
                         )
                         if tool.name in claimed
                     ]
@@ -690,11 +696,14 @@ def build_agent_module(base_agent: Any, agent_def: "AgentDef", resolution: "Reso
                 str(agent_def.metadata.get(TURN_PLAN_EFFORT_KEY) or ""),
             )
             object.__setattr__(self.program, "_clio_tool_refresh", agent_tool_refresher(live))
-            object.__setattr__(
-                self.program,
-                "_clio_unlisted",
-                unlisted_tool_names(agent_def.metadata, getattr(self.program, "tools", {})),
-            )
+            noted = unlisted_tool_names(agent_def.metadata, getattr(self.program, "tools", {}))
+            if skill_rt.listed and not _skill_runtime.skill_runtime_spawns_subagents(
+                skill_rt.listed
+            ):
+                noted |= {"spawn_skill_task"}  # built for a skill the change brought
+            #: The tools a plugin change applied as a note brought: the note introduces them.
+            self.noted_tools = noted
+            object.__setattr__(self.program, "_clio_unlisted", noted)
             with _build_phase("build.deferred"):
                 deferred_entry = _deferred_tools_entry(
                     self.program, resolution, self.config, live.person_servers
@@ -713,8 +722,8 @@ def build_agent_module(base_agent: Any, agent_def: "AgentDef", resolution: "Reso
             with _build_phase("build.prompt"):
                 agent_prompt = final_agent_prompt(
                     agent_def,
-                    resolution,
-                    getattr(self, "tools", ()),
+                    basis,
+                    [tool for tool in getattr(self, "tools", ()) if tool.name not in noted],
                     provider=str(getattr(self.config, "provider", "") or ""),
                     model=str(getattr(self.config, "model", "") or ""),
                 )

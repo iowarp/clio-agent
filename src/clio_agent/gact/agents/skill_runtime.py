@@ -81,6 +81,9 @@ class SkillRuntime:
     resolutions: dict[str, SkillResolution] = field(default_factory=dict)
     prompt_block: str = ""
     bodies_block: str = ""
+    #: The part the prompt lists; ``None`` when it lists them all. A plugin change applied
+    #: as a note leaves the skills it added out (:mod:`.prompt_basis`).
+    listed: "SkillRuntime | None" = None
 
     @property
     def resolved(self) -> dict[str, SkillResolution]:
@@ -206,8 +209,10 @@ def skill_runtime_for_agent(
     listed = (
         runtime
         if shown is None
-        else SkillRuntime(resolutions={k: v for k, v in resolutions.items() if k in set(shown)})
+        # In the prompt's own order: a skill the change moved must not move there.
+        else SkillRuntime(resolutions={k: resolutions[k] for k in shown if k in resolutions})
     )
+    runtime.listed = None if shown is None else listed
     runtime.prompt_block = skills_prompt_block(listed)
     runtime.bodies_block = skill_bodies_context(listed)
     if aid:

@@ -61,6 +61,12 @@ def _settled(clio: Clio, sid: str) -> None:
         pytest.fail(f"{exc}{clio.explain()}")
 
 
+def _cached(request: dict[str, Any]) -> Any:
+    """What the provider caches at the front of a request: the system prompt and the tools."""
+
+    return request["messages"][0], request["tools"]
+
+
 def _spawn_text(request: dict[str, Any]) -> str:
     """What a request to the model says of the agents it may start."""
 
@@ -130,8 +136,10 @@ def test_a_peer_is_offered_named_edited_and_removed(
     assert started["kind"] == "person"
     read = json.dumps(sent[-1]["messages"])
     assert "The person asked for station to work on this message" in read
-    assert "It brings the agent station" in read
-    assert "Gives the forecast for a city." in _spawn_text(sent[-1])
+    assert "You can hand work to the agent station" in read
+    assert "Gives the forecast for a city. Skills: Forecast" in read
+    # It was added as a note: the prompt and the tools the model has cached are as they were.
+    assert _cached(sent[-1]) == _cached(sent[0])
 
     # The person edits it: nobody watches this conversation, and its next turn has the text.
     _call(clio, "PATCH", "/v1/external-agents/station", {"description": "Knows the tides."})
@@ -141,7 +149,7 @@ def test_a_peer_is_offered_named_edited_and_removed(
         lambda: "What can you ask now?" in json.dumps(sent[-1]["messages"]), 120, "the next turn"
     )
     _settled(clio, sid)
-    assert "station (Knows the tides.)" in _spawn_text(sent[-1])
+    assert "station: Knows the tides." in _spawn_text(sent[-1])
     assert "Gives the forecast for a city." not in _spawn_text(sent[-1])
 
     # The person removes it: it is gone from the next turn, with the reason, and cannot be named.

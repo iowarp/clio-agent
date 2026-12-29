@@ -199,11 +199,14 @@ def plan_disclosure(
     context_tokens: int = 0,
     loaded: frozenset[str] = frozenset(),
     person_servers: Mapping[str, Mapping[str, Any]] | None = None,
+    noted: frozenset[str] = frozenset(),
 ) -> Disclosure:
     """Plan the deferred split for an agent whose final tools are ``tools``.
 
     ``person_servers`` are the person's own servers the agent took, as plugin-server
-    rows (:mod:`clio_agent.gact.agents.person_servers`).
+    rows (:mod:`clio_agent.gact.agents.person_servers`). ``noted`` are tools a plugin
+    change applied as a note brought: ``search_tools`` finds them, and the note introduces
+    them, so the entry of the cached prompt leaves them out.
     """
     if not deferral_enabled():
         from clio_agent.runtime import trace  # noqa: PLC0415
@@ -256,7 +259,7 @@ def plan_disclosure(
     return Disclosure(
         frozenset(deferred),
         catalog,
-        _entry(catalog, servers, plugin_descriptions(resolution)),
+        _entry(catalog, servers, plugin_descriptions(resolution), noted),
         frozenset(deferred_servers),
     )
 
@@ -281,8 +284,18 @@ def _instructions_lines(owner: str, *, deferred: bool) -> list[str]:
 
 
 def _entry(
-    catalog: ToolCatalog, servers: Mapping[str, Mapping[str, Any]], plugin_text: Mapping[str, str]
+    catalog: ToolCatalog,
+    servers: Mapping[str, Mapping[str, Any]],
+    plugin_text: Mapping[str, str],
+    noted: frozenset[str] = frozenset(),
 ) -> str:
+    shown = {
+        owner: names
+        for owner, entries in catalog.by_owner().items()
+        if (names := [entry.name for entry in entries if entry.name not in noted])
+    }
+    if not shown:
+        return ""
     lines = [
         "## Tools you load when needed",
         "",
@@ -291,8 +304,8 @@ def _entry(
         "own instructions are searched too); a loaded tool can be called from your next step.",
         "",
     ]
-    for owner, entries in catalog.by_owner().items():
-        lines += _server_lines(owner, [entry.name for entry in entries], servers, plugin_text)
+    for owner, names in shown.items():
+        lines += _server_lines(owner, names, servers, plugin_text)
     return "\n".join(lines)
 
 
@@ -369,11 +382,12 @@ def apply_disclosure(
     from clio_agent.gact.agents.tool_settings import apply_tool_settings  # noqa: PLC0415
     from clio_agent.gact.code_mode.tool import finalize_run_code  # noqa: PLC0415
 
+    noted = _names(program, "_clio_unlisted")  # added by a note: not in the cached prompt
     code_only = apply_tool_settings(program, resolution)  # blocked tools leave here
     tools: Mapping[str, Any] = getattr(program, "tools", {}) or {}
     agent_servers = _agent_servers(resolution, person_servers)
     servers = frozenset(agent_servers) | _BUILTIN_SERVERS
-    finalize_run_code(program, servers)
+    finalize_run_code(program, servers, noted=noted)
     from clio_agent.plugins.kernel_bindings import attach  # noqa: PLC0415
 
     attach(program, resolution)  # after tool settings: a binding needs its tools script-callable
@@ -385,9 +399,11 @@ def apply_disclosure(
         context_tokens=context_tokens,
         loaded=loaded,
         person_servers=person_servers,
+        noted=noted,
     )
+    hidden = disclosure.deferred | noted
     listed_entry = _listed_entry(
-        {name: tool for name, tool in offered.items() if name not in disclosure.deferred},
+        {name: tool for name, tool in offered.items() if name not in hidden},
         agent_servers,
         disclosure.deferred_servers,
     )

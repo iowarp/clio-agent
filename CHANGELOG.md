@@ -24,9 +24,22 @@ TUI/HTTP surface aren't tracked here.
   name and description come from its card unless the person gives their own.
 - A session created with `from_script` trusts what that script's own agent brings (its
   peers, MCP servers and subagents) and no installed plugin.
+- `GET /v1/sessions/{sid}/summon-targets` also returns `unavailable`: what the agent has
+  that nothing in the conversation can start (subagents and peers without the `delegation`
+  plugin, for example), by kind, with a `reason`, a `message`, the missing `tool` and the
+  installed `plugins` that bring it.
 
 ### Changed
 
+- Naming a subagent, workflow, flow or plugin with `@` where the conversation's agent has no
+  tool that starts it is refused with `422 summon_unavailable`; before, the agent was told to
+  call a tool it did not have. Such names are no longer among the summon targets.
+- An agent whose definition names a peer the person removed, or a plugin that was
+  uninstalled, resolves without it. `removed` in the resolution says why (`peer_removed`,
+  `plugin_uninstalled`), and `left_out` in the answer to `PUT /v1/agents/script` lists it. A
+  name a definition gives for the first time is still refused with `plugin_not_installed`.
+- `GET /v1/workspaces/{id}/artifacts` answers `404 not_found` for an unknown workspace, not
+  an empty list.
 - A data, report, image or similar file that a shell command names and writes is
   registered as an artifact, and a file's earlier version is registered before the first
   change to it. Neither is attached to the turn's answer.
@@ -42,6 +55,13 @@ TUI/HTTP surface aren't tracked here.
   fork, retry, an A2UI action, opening a message, search, the shared view and others)
   waits for the recovery instead of failing with `503 transcript_not_ready`. Undo no
   longer counts the restart notice as a message.
+- `/v1/workspaces/{id}/ndp-endpoints` and the routes under it answer `404 not_found` for an
+  unknown workspace, not 500.
+- A plugin change applied with `apply: "note"` leaves the model's cached system prompt and
+  tool list as they were until the next compaction: the agents, flows, workflows, scripted
+  tools and skills an added plugin brings are named in the note only.
+- The list of summon targets shows what the card of a script's own A2A peer says when its
+  class gives no description.
 - The first line of a message removed by a rewind, undo or delete could still be read in
   task reads and exports as an assignment's wake reason.
 - Reading the settings no longer empties a vault kept in memory or locks an unlocked one.

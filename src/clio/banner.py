@@ -51,6 +51,16 @@ def composition(cls: type[Agent]) -> str:
     return text + (f"; {', '.join(brought)} from the script" if brought else "")
 
 
+def _left_out_because(row: dict[str, str]) -> str:
+    """Why the agent goes without a plugin its class did not drop itself."""
+
+    if row["reason"] == "peer_removed":
+        return "this peer was removed from the server"
+    if row["reason"] == "plugin_uninstalled":
+        return "no longer installed on the server"
+    return f"it requires {row['because']}"
+
+
 def print_run(
     run: Run,
     agent_ref: str,
@@ -68,8 +78,9 @@ def print_run(
     made_of = composition(run.agent) if earlier is None else "the earlier session's agent"
     rows = [("agent", f"{agent_ref}  ({made_of})", "")]
     if earlier is None and (gone := run.client._left_out.get(agent_ref)):
-        # ``without`` takes what requires a dropped plugin along: say so.
-        why = ", ".join(f"{row['id']} (it requires {row['because']})" for row in gone)
+        # ``without`` takes what requires a dropped plugin along, and the person may have
+        # removed one the class names: say so.
+        why = ", ".join(f"{row['id']} ({_left_out_because(row)})" for row in gone)
         rows.append(("left out", why, ""))
     if earlier is None and (peers := list(peers_of(run.agent))):
         rows.append(

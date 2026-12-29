@@ -37,7 +37,7 @@ from clio.agent import CORE_PLUGIN, AgentDefinitionError, AgentSpec
 from clio.model import Prefers, Requires
 from clio.versions import PluginRef, valid_plugin_id
 from clio_agent.platform_paths import atomic_write_text
-from clio_agent.plugins import script_content
+from clio_agent.plugins import named_gone, script_content
 from clio_agent.plugins.records import SCRIPT_MARKETPLACE, Diagnostic, PluginRecord
 from clio_agent.plugins.resolve import ResolutionError
 from clio_agent.plugins.script_content import ScriptContent
@@ -181,6 +181,30 @@ def _checksum_mismatch(agent_id: str) -> Exception:
     )
 
 
+def _refs(record: ScriptAgent) -> list[str]:
+    """The plugins ``record`` names: all of a whole agent's, or what a variation adds."""
+
+    if isinstance(record, AgentSpec):
+        return [str(row.ref) for row in record.plugins]
+    return list(record.add)
+
+
+def _renamed(record: ScriptAgent, names: Mapping[str, str]) -> ScriptAgent:
+    """``record`` with each reference in ``names`` written the way given there."""
+
+    if not names:
+        return record
+    if isinstance(record, AgentSpec):
+        plugins = tuple(
+            replace(row, ref=PluginRef.parse(names.get(str(row.ref), str(row.ref))))
+            for row in record.plugins
+        )
+        return replace(record, plugins=plugins)
+    unsigned = {key: value for key, value in record.body.items() if key != "checksum"}
+    unsigned["add"] = [names.get(ref, ref) for ref in record.add]
+    return ScriptVariation.from_dict({**unsigned, "checksum": _checksum(unsigned)})
+
+
 def _split_content(body: dict[str, Any]) -> tuple[dict[str, Any], ScriptContent | None]:
     """``body`` as the definition alone, signed again, and the content it carried.
 
@@ -286,8 +310,10 @@ def save_script_agent(
     """Store a script's agent once it resolves; a spec that does not resolve is not kept.
 
     Returns:
-        The agent, and what it goes without although its class did not say so: the plugins
-        that require one the class drops, as ``{"id", "reason", "because"}``.
+        The agent, and what it goes without although its class did not say so, as
+        ``{"id", "reason", "because"}``: the plugins that require one the class drops
+        (``cascade``), and those it was defined with before that have left the server since
+        (:mod:`clio_agent.plugins.named_gone`).
 
     Raises:
         AgentDefinitionError: The spec is malformed.
@@ -314,6 +340,9 @@ def save_script_agent(
                 service.refuse_cycle(ref, service.lookup(record.extends))
             except AgentNotFound as exc:
                 raise _parent_unavailable(service, record, exc) from exc
+        stored = read_script_agents(service.store.root).get(ref)
+        earlier = _refs(stored) if stored is not None else []
+        record = _renamed(record, named_gone.as_saved(_refs(record), earlier, service.catalog()))
         plugin: PluginRecord | None = None
         if content is not None:
             plugin = script_content.install(service.store, record.id, content)
@@ -322,13 +351,19 @@ def save_script_agent(
             script_plugin=script_content.script_ref(record.id) if plugin is not None else "",
         )
         resolution = service.resolve_entry(
-            entry, pin=False, untrusted=[], extra=[plugin] if plugin is not None else None
+            entry,
+            pin=False,
+            untrusted=[],
+            extra=[plugin] if plugin is not None else None,
+            new=[name for name in _refs(record) if name not in earlier],
         )
+        record = _renamed(record, named_gone.peers_in_full(_refs(record), resolution))
         script_content.save(service.store, record.id, plugin)
         target = _directory(service.store.root) / f"{record.id}.json"
         target.parent.mkdir(parents=True, exist_ok=True)
         atomic_write_text(target, json.dumps(record.to_dict(), indent=2))
-        return entry, [row for row in resolution.removed if row.get("reason") == "cascade"]
+        reasons = {"cascade", *named_gone.REASONS}
+        return entry, [row for row in resolution.removed if row.get("reason") in reasons]
 
 
 def delete_script_agent(store: Any, agent_id: str) -> bool:

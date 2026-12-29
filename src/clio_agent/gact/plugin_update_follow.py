@@ -18,8 +18,10 @@ plugin.
 A peer the person added (:mod:`clio_agent.plugins.person_peers`) is a plugin too, built
 from the configuration and not in the store. A change to it (its text, or what its
 agent's card said when the person read it again) follows the same way. One the person
-removed leaves, with the typed ``peer_removed`` row in the resolution; added again, it
-comes back.
+removed leaves, with the typed ``peer_removed`` row in the resolution, whether the
+conversation or its agent's definition named it; added again, it comes back. A plugin
+that was uninstalled stays in the copy the conversation runs until its agent is resolved
+again (:mod:`clio_agent.plugins.named_gone`).
 """
 
 from __future__ import annotations
@@ -30,7 +32,7 @@ from collections.abc import Iterable, Mapping
 from typing import Any, cast
 
 from clio_agent.gact.tool_host import fleet_host
-from clio_agent.plugins import person_peers
+from clio_agent.plugins import named_gone, person_peers
 from clio_agent.runtime import trace
 
 logger = logging.getLogger(__name__)
@@ -64,7 +66,8 @@ def _changes(resolution: Any, records: Iterable[Any]) -> list[tuple[str, bool]]:
         if record is not None and _copy(record) != _copy(row):
             changes.append((str(row["id"]), _copy(record)[1] != _copy(row)[1]))
     # A peer runs in no fleet: nothing of it is started from a plugin's copy.
-    return changes + [(peer, False) for peer in person_peers.changed(resolution, records)]
+    changes += [(peer, False) for peer in person_peers.changed(resolution, records)]
+    return changes + [(plugin, False) for plugin in named_gone.back(resolution, records)]
 
 
 def _agent_changed(resolution: Any, agent_specs: Mapping[str, Any] | None) -> str:

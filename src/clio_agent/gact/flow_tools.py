@@ -211,9 +211,11 @@ def _run_flow_description() -> str:
     """``run_flow``'s description: the flows this session's agent resolves, and the flows
     installed plugins declare that are not trusted yet (running one asks the person)."""
 
+    from clio_agent.gact.agents.prompt_basis import listed_resolution  # noqa: PLC0415
     from clio_agent.gact.agents.resolution import (  # noqa: PLC0415
         SessionAgentUnavailable,
         plugin_service,
+        session_resolution,
     )
     from clio_agent.gact.plugin_authoring import outside_flows, untrusted_flows  # noqa: PLC0415
 
@@ -226,7 +228,9 @@ def _run_flow_description() -> str:
     )
     try:
         app, caller = _runtime()
-        rows = _flows(app, caller.session_id)
+        rows = listed_resolution(
+            app, caller.session_id, session_resolution(app, caller.session_id), "run_flow"
+        ).flows
     except (ValueError, SessionAgentUnavailable):
         return base  # Built outside a conversation: no session flows to list.
     listed = [
@@ -319,6 +323,7 @@ def _declared(ref: str, inputs: dict[str, Any] | None) -> dict[str, Any]:
 def _declared_description() -> str:
     """The declared workflows of this session's agent, for run_workflow's description."""
 
+    from clio_agent.gact.agents.prompt_basis import listed_resolution  # noqa: PLC0415
     from clio_agent.gact.agents.resolution import (  # noqa: PLC0415
         SessionAgentUnavailable,
         session_resolution,
@@ -327,7 +332,10 @@ def _declared_description() -> str:
 
     try:
         app, caller = _runtime()
-        rows = resolution_workflows(session_resolution(app, caller.session_id))
+        current = session_resolution(app, caller.session_id)
+        rows = resolution_workflows(
+            listed_resolution(app, caller.session_id, current, "run_workflow")
+        )
     except (ValueError, SessionAgentUnavailable):
         return ""
     if not rows:

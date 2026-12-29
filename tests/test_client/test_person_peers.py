@@ -15,6 +15,7 @@ from clio_agent.gact.app import build_app
 from clio_agent.user_config_document import user_config_path
 from tests._plugin_fixtures import custom_marketplace
 from tests.test_client.conftest import StubAgent, _fresh_arc
+from tests.test_plugins.helpers import plugin, write
 
 TOKEN = "s3cret-station-token"
 #: Nothing listens there, so a probe is refused at once.
@@ -216,3 +217,76 @@ def test_a_conversation_follows_its_persons_peer(client: ClioClient) -> None:
 
     client.peers.add("publisher", command="python3", description="Is back")
     assert names()[0]["publisher"] == "Is back"
+
+    # Nothing here hands work to it without the delegation plugin: it is not offered as if
+    # it could be named, and naming it says what is missing.
+    body = {"add": ["clio-peers/publisher"], "remove": ["delegation"]}
+    client._request("PATCH", f"/v1/sessions/{sid}/agent", json=body)
+    found = client._request("GET", f"/v1/sessions/{sid}/summon-targets").json()
+    (missing,) = [row for row in found["unavailable"] if row["target_kind"] == "subagent"]
+    assert not found["subagents"] and "publisher" in missing["targets"]
+    assert (missing["tool"], missing["plugins"]) == ("spawn_agent_task", ["delegation"])
+    part = {"type": "summon", "target_kind": "subagent", "target": "publisher"}
+    with pytest.raises(InvalidRequestError) as refused:
+        client.messages.post(sid, "@publisher print this", parts=[part])
+    assert refused.value.error == "summon_unavailable" and "delegation" in str(refused.value)
+
+
+def test_an_agent_goes_on_without_what_it_names_that_has_left(
+    client: ClioClient, tmp_path: Path
+) -> None:
+    """A removed peer and an uninstalled plugin, named by a script's and a person's agent."""
+
+    extra = tmp_path / "extra"
+    write(extra / "ai.iowarp.clio" / "marketplace.json", '{"name": "extra"}')
+    plugin(extra / "plugins", "tides")
+    client._request("POST", "/v1/plugins/marketplaces", json={"source": str(extra)})
+    client.peers.add("publisher", command="python3", description="Publishes notes")
+
+    class Desk(Agent):
+        """A desk that has both."""
+
+        plugins = ["publisher", "tides"]
+
+    user = {"id": "mine", "extends": "clio/standard", "add": ["publisher", "extra/tides"]}
+    refs = [client._agent_ref(Desk)]
+    refs.append(client._request("POST", "/v1/agents/user", json=user).json()["ref"])
+    held = [
+        client._request("POST", "/v1/sessions", json={"metadata": {"agent_ref": ref}}).json()["id"]
+        for ref in refs
+    ]
+
+    def resolution(sid: str) -> tuple[set[str], dict[str, str]]:
+        found = client._request("GET", f"/v1/sessions/{sid}/agent").json()["resolution"]
+        left = {row["id"]: row["reason"] for row in found["removed"]}
+        return {row["id"] for row in found["plugins"]}, left
+
+    client.peers.remove("publisher")
+    for sid in held:  # an open conversation: the peer is gone, and nothing keeps it
+        plugins, left = resolution(sid)
+        assert left["publisher"] == "peer_removed"
+        assert "publisher" not in plugins and "tides" in plugins
+        targets = client._request("GET", f"/v1/sessions/{sid}/summon-targets")
+        assert "publisher" not in targets.text
+
+    client._request("DELETE", "/v1/plugins/marketplaces/extra")
+    for ref, sid in zip(refs, held, strict=True):
+        assert "tides" in resolution(sid)[0]  # it runs the copy it was pinned to
+        new = client._request("POST", "/v1/sessions", json={"metadata": {"agent_ref": ref}})
+        plugins, left = resolution(new.json()["id"])
+        assert not {"publisher", "tides"} & plugins
+        assert left == {"publisher": "peer_removed", "tides": "plugin_uninstalled"}
+
+    # The script sends the same class again, from another process: it is told.
+    client._script_agents.clear()
+    assert client._agent_ref(Desk) == refs[0]
+    assert {row["id"]: row["reason"] for row in client._left_out[refs[0]]} == left
+    # What no definition named before is refused, as a misspelled name must be.
+    for body in ({**user, "id": "other"}, {**user, "add": ["tidse"]}):
+        with pytest.raises(ClioAPIError) as unknown:
+            client._request("POST", "/v1/agents/user", json=body)
+        assert unknown.value.details["errors"][0]["code"] == "plugin_not_installed"
+
+    client.peers.add("publisher", command="python3", description="Is back")
+    client._request("POST", "/v1/plugins/marketplaces", json={"source": str(extra)})
+    assert all({"publisher", "tides"} <= resolution(sid)[0] for sid in [*held, new.json()["id"]])

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import logging
 import threading
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -23,7 +23,7 @@ from clio.agent import (
     AgentSpec,
 )
 from clio.versions import PluginRef
-from clio_agent.plugins import person_peers, run_holds, script_content
+from clio_agent.plugins import named_gone, person_peers, run_holds, script_content
 from clio_agent.plugins.prebuilt import adopt_prebuilt
 from clio_agent.plugins.records import SCRIPT_MARKETPLACE, Diagnostic, PluginRecord
 from clio_agent.plugins.resolution_digest import resolution_digest
@@ -610,10 +610,16 @@ class PluginService:
         mode: str | None = None,
         extra: list[PluginRecord] | None = None,
         pin: bool = True,
+        new: Iterable[str] | None = None,
     ) -> Resolution:
-        """Resolve an agent (with optional conversation mode and session delta) and pin it."""
+        """Resolve an agent (with optional conversation mode and session delta) and pin it.
 
-        return self.resolve_entry(self.lookup(ref), delta=delta, mode=mode, extra=extra, pin=pin)
+        ``new`` is as for :meth:`resolve_entry`.
+        """
+
+        return self.resolve_entry(
+            self.lookup(ref), delta=delta, mode=mode, extra=extra, pin=pin, new=new
+        )
 
     def resolve_entry(
         self,
@@ -624,8 +630,14 @@ class PluginService:
         extra: list[PluginRecord] | None = None,
         pin: bool = True,
         untrusted: list[PluginRecord] | None = None,
+        new: Iterable[str] | None = None,
     ) -> Resolution:
         """:meth:`resolve` for an entry in hand, such as one that is not stored yet.
+
+        ``new`` are the plugin references named for the first time (by default ``delta``'s
+        additions): one that is not installed is refused. Any other the agent or its
+        conversation names was there before, so the agent resolves without it, with why
+        (:mod:`clio_agent.plugins.named_gone`).
 
         With ``untrusted``, a plugin that needs trust does not fail the resolution: it is
         added to that list. Its Python parts are still not loaded.
@@ -648,9 +660,20 @@ class PluginService:
 
         installed = self.store.records()
         applied, dropped = drop_off(user_delta.then(delta), installed)
-        applied, gone = person_peers.drop_removed(applied, installed)
-        dropped = [*dropped, *gone]
         catalog = self.catalog(extra)
+        named = [*applied.add]
+        if root.marketplace == SCRIPT_MARKETPLACE:  # a script's own agent, saved as it resolved
+            named += [str(row.ref) for row in root.spec.plugins]
+        first = delta.add if new is None else new
+        if self._use_bootstrap_standard():
+            first = named  # the plugins are not here yet, which is not that they left
+        gone = named_gone.gone(named, catalog, new=first)
+        dropped = [*dropped, *gone]
+        left = {row["id"] for row in gone}
+        applied = Delta(
+            tuple(ref for ref in applied.add if PluginRef.parse(ref).id not in left),
+            applied.remove,
+        )
         if untrusted is not None:
             catalog.trusted = _collecting(catalog.trusted, untrusted)
         effective_mode = self._effective_mode(
@@ -666,6 +689,7 @@ class PluginService:
             delta=applied,
             identity=identity,
             mode=effective_mode,
+            gone=left,
         )
         if dropped:
             resolution.removed = [*resolution.removed, *dropped]
@@ -733,9 +757,9 @@ class PluginService:
     ) -> dict[str, Any]:
         """What else leaves if ``plugin_id`` is removed: the + menu's cascade preview."""
 
-        before = self.resolve(ref, delta=delta, mode=mode, pin=False)
+        before = self.resolve(ref, delta=delta, mode=mode, pin=False, new=())
         after = self.resolve(
-            ref, delta=delta.then(Delta(remove=(plugin_id,))), mode=mode, pin=False
+            ref, delta=delta.then(Delta(remove=(plugin_id,))), mode=mode, pin=False, new=()
         )
         kept = set(after.plugin_ids)
         leaving = [row for row in before.plugins if row["id"] not in kept]
@@ -774,6 +798,19 @@ class PluginService:
             if parent.variation is None and "@" not in extends:
                 major = parent.spec.version.split(".", 1)[0]
                 extends = f"{parent.ref}@^{major}"
+            stored = self.store.user_agents().get(f"{USER_MARKETPLACE}/{agent_id}")
+            earlier = stored.add if stored is not None else ()
+            was = named_gone.as_saved(add, earlier, self.catalog())
+            add = [was.get(ref, ref) for ref in add]
+            # Refuse a delta that does not resolve before anything is stored.
+            resolution = self.resolve(
+                extends,
+                delta=Delta(tuple(add), tuple(remove)),
+                pin=False,
+                new=[ref for ref in add if ref not in earlier],
+            )
+            full = named_gone.peers_in_full(add, resolution)
+            add = [full.get(ref, ref) for ref in add]
             user_agent = UserAgent(
                 id=agent_id,
                 name=name or agent_id,
@@ -782,8 +819,6 @@ class PluginService:
                 remove=tuple(remove),
                 description=description,
             )
-            # Refuse a delta that does not resolve before anything is stored.
-            self.resolve(extends, delta=Delta(tuple(add), tuple(remove)), pin=False)
             self.store.save_user_agent(user_agent, create_only=create_only)
             return self.lookup(f"{USER_MARKETPLACE}/{agent_id}")
 
