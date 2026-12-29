@@ -54,6 +54,12 @@ def healthy_arc(health: dict[str, Any]) -> bool:
     return True
 
 
+def slow_boot_steps(health: dict[str, Any]) -> dict[str, float]:
+    """The server's startup steps of a second or more, so a slow launch says where it went."""
+    steps = (health.get("boot") or {}).get("steps") or []
+    return {step["name"]: step["seconds"] for step in steps if step["seconds"] >= 1}
+
+
 def backend_connection(process: psutil.Process) -> tuple[str, str] | None:
     """Read only the launched descendant's endpoint and transient auth credential."""
     try:
@@ -227,6 +233,7 @@ def smoke(
     log_path = evidence / "desktop.log"
     started = time.time()
     launched_at = time.perf_counter()
+    ready_seconds: float | None = None
     with log_path.open("wb") as log:
         child = subprocess.Popen(
             [str(desktop)],
@@ -264,7 +271,12 @@ def smoke(
                         )
                         with urlopen(health_request, timeout=5) as response:
                             health = json.load(response)
-                        if not healthy_arc(health):
+                        # Ready is what the server says it is: a first chat works. The
+                        # full doctor rows below follow well after, on purpose:
+                        # the first doctor pass waits until the server is idle.
+                        if ready_seconds is None and health.get("readiness") == "ready":
+                            ready_seconds = time.perf_counter() - launched_at
+                        if ready_seconds is None or not healthy_arc(health):
                             continue
                         (evidence / "health.json").write_text(
                             json.dumps(health, indent=2), encoding="utf-8"
@@ -293,7 +305,7 @@ def smoke(
                     ):
                         # A server still starting can reset or drop the connection.
                         continue
-                    ready_seconds = time.perf_counter() - launched_at
+                    health_seconds = time.perf_counter() - launched_at
                     chat = first_chat(url, token, model)
                     # Readiness alone can precede an immediate native WebView crash.
                     try:
@@ -302,6 +314,8 @@ def smoke(
                         result = {
                             "status": "passed",
                             "backend_ready_seconds": round(ready_seconds, 3),
+                            "health_report_seconds": round(health_seconds, 3),
+                            "slow_boot_steps": slow_boot_steps(health),
                             "survival_observation_seconds": 10,
                             "system": platform.platform(),
                             "desktop": str(desktop),

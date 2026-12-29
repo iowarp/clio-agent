@@ -7,7 +7,10 @@ The matrix records every step (``record_step.py``), the startup measurement
 upper limits (agent start to ready, desktop launch to ready, install) plus the shutdown
 budget; this script checks what a job recorded against them, prints a Markdown table
 for the job summary, and exits 1 with one message per budget exceeded that names the
-budget and the measured value. Steps without a budget stay report-only.
+budget and the measured value. Steps without a budget stay report-only. A desktop rule
+marked ``"over": "report"`` is a speed the runner decides as much as the build does: over
+the limit it is a warning on the run, and only a launch without a measurement (the app
+never became ready, or its first chat failed) fails.
 
     python scripts/ci/check_budgets.py --timings timings.jsonl >> "$GITHUB_STEP_SUMMARY"
     python scripts/ci/check_budgets.py --startup results/ >> "$GITHUB_STEP_SUMMARY"
@@ -28,6 +31,7 @@ from pathlib import Path
 from typing import Any
 
 BUDGETS = Path(__file__).resolve().parent / "install_budgets.json"
+REPORTED = "reported"
 HEADER = ("Budget", "What", "Where", "Measured", "Limit", "Verdict")
 
 
@@ -151,10 +155,13 @@ def check_desktop(evidence_root: Path, budgets: dict[str, Any]) -> list[tuple[st
         for launch, path in receipts.items():
             receipt = json.loads(path.read_text(encoding="utf-8"))
             value = receipt.get(key)
-            measured = f"{value} s"
-            verdict = (
-                "ok" if _within(rule, value) else _exceeded(label, measured, _limit(rule) + " s")
-            )
+            measured, limit = f"{value} s", _limit(rule) + " s"
+            if _within(rule, value):
+                verdict = "ok"
+            elif rule.get("over") == "report" and isinstance(value, (int, float)):
+                verdict = f"{REPORTED}: over the limit of {limit}"
+            else:
+                verdict = _exceeded(label, measured, limit)
             checked.append((label, key, f"{launch} launch", measured, _limit(rule) + " s", verdict))
     return checked
 
@@ -211,6 +218,10 @@ def main() -> int:
     failed = [row for row in rows if row[-1].startswith("FAIL")]
     for row in failed:
         print(f"::error title=Budget exceeded::{row[1]} ({row[2]}): {row[-1]}", file=sys.stderr)
+    for row in rows:
+        if row[-1].startswith(REPORTED):
+            message = f"{row[1]} ({row[2]}): measured {row[3]}, limit {row[4]}"
+            print(f"::warning title=Over budget, not failed::{message}", file=sys.stderr)
     return 1 if failed else 0
 
 

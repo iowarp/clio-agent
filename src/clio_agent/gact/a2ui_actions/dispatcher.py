@@ -212,9 +212,14 @@ async def dispatch_action(
 
     from clio_agent.gact.a2ui_producer._common import active_surface_view  # noqa: PLC0415
 
-    surface_view = active_surface_view(app, sid)
+    # These read the transcript, which another writer may hold: after a restart, recovery
+    # does while this conversation is still cold. Off the loop they wait for that writer;
+    # on it the action would be refused as ``transcript_lane_busy`` and lost to the person.
+    surface_view = await run_off_loop(active_surface_view, app, sid)
     try:
-        raw_data_model = apply_client_metadata_guards(app, sid, metadata, view=surface_view)
+        raw_data_model = await run_off_loop(
+            apply_client_metadata_guards, app, sid, metadata, view=surface_view
+        )
     except A2UICapabilitiesError as exc:
         raise _error(422, exc.reason, str(exc)) from exc
 
@@ -229,7 +234,7 @@ async def dispatch_action(
 
     raw_action = client_message.get("action")
     surface_id = str(raw_action.get("surfaceId") or "") if isinstance(raw_action, Mapping) else ""
-    surface = surface_view.existing(app, sid, surface_id)
+    surface = await run_off_loop(surface_view.existing, app, sid, surface_id)
     if surface is None or surface.state == "deleted":
         raise _error(404, "not_found", f"A2UI surface not found: {surface_id}")
 
@@ -361,7 +366,7 @@ async def dispatch_action(
         )
 
     action_data_model = (
-        filter_owned_data_model(app, sid, raw_data_model, view=surface_view)
+        await run_off_loop(filter_owned_data_model, app, sid, raw_data_model, view=surface_view)
         if raw_data_model is not None
         else None
     )
