@@ -344,13 +344,26 @@ def active_managed_policy_source_path() -> str:
         return _CACHED_SOURCE_PATH
 
 
+def _terms(envelope: PolicyEnvelope | None) -> tuple[Any, ...] | None:
+    """What ``envelope`` asks for, without when or how it arrived (None for no policy)."""
+    return None if envelope is None else (envelope.profile, envelope.locked, envelope.defaults)
+
+
 def reload_managed_policy() -> PolicyEnvelope | None:
-    """Clear cache and re-read managed policy from OS/system/Hub."""
+    """Clear cache and re-read managed policy from OS/system/Hub.
+
+    The token vault is opened again only when the policy says something else than before.
+    Every read of the settings comes through here, and the open vault holds what no file has:
+    the secrets of a server that keeps them in memory, and the key of an unlocked one.
+    """
     global _CACHED_LOADED, _CACHED_ENVELOPE, _CACHED_SOURCE_PATH  # noqa: PLW0603
     with _CACHE_LOCK:
+        before = _terms(_CACHED_ENVELOPE)
         _CACHED_ENVELOPE, _CACHED_SOURCE_PATH = load_managed_policy()
         _CACHED_LOADED = True
         env = _CACHED_ENVELOPE
+    if _terms(env) == before:
+        return env
     try:
         from clio_agent.vault import reset_vault  # noqa: PLC0415
 

@@ -666,6 +666,7 @@ def allow_pytest_tmp_path(request, tmp_path, monkeypatch):
     writes ``banana`` into the file. See the #985 residual report.
     """
     from clio_agent import conf  # noqa: PLC0415 - avoid import cost at collection
+    from clio_agent.vault import reset_vault  # noqa: PLC0415
 
     xdg_root = tmp_path / "xdg"
     monkeypatch.setenv("XDG_CONFIG_HOME", str(xdg_root))
@@ -733,8 +734,10 @@ def allow_pytest_tmp_path(request, tmp_path, monkeypatch):
         yaml.safe_dump(layer, sort_keys=False), encoding="utf-8"
     )
     # The process-wide store caches its file layer; drop it so this test's
-    # freshly-written user config.yaml (and XDG) take effect.
+    # freshly-written user config.yaml (and XDG) take effect. The open vault is the
+    # previous test's home; a reload keeps it, so close it here.
     conf.reload()
+    reset_vault()
 
     # Isolate on-disk skill discovery (gact.skills owns the scanner, #917;
     # catalog.py consumes it). Without this, the repo's OWN .claude/skills (e.g.
