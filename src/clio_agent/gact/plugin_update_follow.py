@@ -10,6 +10,11 @@ tabs watch and read the server mounted now, and the UI gets ``session.updated``.
 model hears of it as a note-mode change, like a connector's
 (:mod:`clio_agent.gact.connector_follow`).
 
+A conversation started while the default marketplace installs holds CLIO's built-in
+stand-in for its agent. The marketplace's own agent taking its place
+(:func:`~clio_agent.gact.agents.resolution.promote_stand_in`) completes the start of that
+conversation: it is not an update, and is not reported as one.
+
 A copy that does not resolve yet (an update not yet trusted) leaves the session on
 the copy it has; the next store change tries again. A conversation that is not open
 is brought up to date when it is next opened or sent a message. Nothing here names a
@@ -173,6 +178,7 @@ def follow_session(
         pin_session_agent,
         pinned_resolution,
         plugin_service,
+        promote_stand_in,
     )
     from clio_agent.gact.session_settings_change import turn_running  # noqa: PLC0415
 
@@ -186,13 +192,14 @@ def follow_session(
         return []
     try:
         pinned = pinned_resolution(app, previous, str(metadata.get(AGENT_REF_KEY) or ""))
+        promote_stand_in(app, session_id, pinned)
     except SessionAgentUnavailable:
         return []
     changes = _changes(pinned, records)
     updated = [plugin for plugin, _executable in changes]
     specs = agent_specs if agent_specs is not None else plugin_service(app).store.agent_specs()
     changed_agent = _agent_changed(pinned, specs)
-    if changed_agent:
+    if changed_agent and not plugin_service(app).is_bootstrap_standard(pinned):
         updated.append(changed_agent)
     if not updated:
         return []

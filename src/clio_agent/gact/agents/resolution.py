@@ -289,6 +289,21 @@ def _upgrade_bootstrap_session(app: Any, session_id: str, previous: str) -> Reso
     return resolution
 
 
+def promote_stand_in(app: Any, session_id: str, pinned: Resolution) -> Resolution | None:
+    """Move a conversation off the built-in stand-in for ``clio/standard``, if it is on it.
+
+    Returns:
+        The full agent's resolution, or ``None`` when ``pinned`` is not the stand-in or the
+        marketplace's agent is not ready to take its place: the marketplace sync promotes the
+        conversation as it ends, and its first message waits for that.
+    """
+
+    svc = plugin_service(app)
+    if not svc.is_bootstrap_standard(pinned) or not svc.has_installed_default_agent():
+        return None
+    return _upgrade_bootstrap_session(app, session_id, pinned.digest)
+
+
 def upgrade_bootstrap_sessions(app: Any) -> list[str]:
     """Promote every session pinned to the bootstrap fallback once the marketplace lands."""
     svc = plugin_service(app)
@@ -309,8 +324,7 @@ def upgrade_bootstrap_sessions(app: Any) -> list[str]:
             current = pinned_resolution(app, digest, str(metadata.get(AGENT_REF_KEY) or ""))
         except SessionAgentUnavailable:
             continue
-        if svc.is_bootstrap_standard(current):
-            _upgrade_bootstrap_session(app, sid, digest)
+        if promote_stand_in(app, sid, current) is not None:
             upgraded.append(sid)
     return upgraded
 
@@ -324,15 +338,11 @@ def session_resolution(app: Any, session_id: str) -> Resolution:
         return pin_session_agent(app, session_id)
     ref = str(metadata.get(AGENT_REF_KEY) or "")
     resolution = pinned_resolution(app, digest, ref)
-    svc = plugin_service(app)
-    if (
-        not metadata.get(SUBAGENT_KEY)
-        and svc.is_bootstrap_standard(resolution)
-        and svc.has_installed_default_agent()
-    ):
-        return _upgrade_bootstrap_session(app, session_id, digest)
     if metadata.get(SUBAGENT_KEY):
         return resolution
+    if (promoted := promote_stand_in(app, session_id, resolution)) is not None:
+        return promoted
+    svc = plugin_service(app)
     from clio_agent.connectors.follow import drifted  # noqa: PLC0415
     from clio_agent.gact.session_inputs import connectors_on  # noqa: PLC0415
 
