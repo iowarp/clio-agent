@@ -411,6 +411,7 @@ def build_native_tools(
     supports_vision: bool = False,
     supports_pdf: bool = False,
     a2ui_catalogs: bool = True,
+    a2ui_withhold_reason: str = "no_a2ui_catalog_resolved",
     describe_all: bool = False,
 ) -> tuple[dict[str, Any], list[str], dict[str, str]]:
     """Build the claimed built-in tools.
@@ -433,7 +434,7 @@ def build_native_tools(
     if not a2ui_catalogs:
         for name in _A2UI_PRODUCERS:
             if name in wanted:
-                withheld.setdefault(name, "no_a2ui_catalog_resolved")
+                withheld.setdefault(name, a2ui_withhold_reason)
     from clio_agent.gact.memory.policy import withheld_memory_tools  # noqa: PLC0415
 
     for name, reason in withheld_memory_tools(wanted).items():

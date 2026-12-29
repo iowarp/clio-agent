@@ -217,28 +217,180 @@ def session_requested_send_data_model(app: "FastAPI", session_id: str, *, view: 
     return False
 
 
+_LIVE_CAPS_KEY = "a2ui_live_client_capabilities"
+_LIVE_GEN_KEY = "a2ui_live_client_capabilities_gen"
+
+
+def _live_caps_store(
+    app: "FastAPI",
+) -> dict[str, tuple[int, A2UIClientCapabilities]]:
+    from clio_agent.gact.runtime.app_state import per_app_dict  # noqa: PLC0415
+
+    return per_app_dict(_LIVE_CAPS_KEY, app=app)
+
+
+def _live_gen_store(app: "FastAPI") -> dict[str, int]:
+    from clio_agent.gact.runtime.app_state import per_app_dict  # noqa: PLC0415
+
+    return per_app_dict(_LIVE_GEN_KEY, app=app)
+
+
+def _bump_live_gen(app: "FastAPI", session_id: str) -> int:
+    gens = _live_gen_store(app)
+    nxt = gens.get(session_id, 0) + 1
+    gens[session_id] = nxt
+    return nxt
+
+
 def remember_client_capabilities(
     app: "FastAPI", session_id: str, caps: A2UIClientCapabilities
 ) -> None:
-    """Persist ``caps`` as the session's last-advertised client capabilities.
+    """Record ``caps`` as the session's active and last-advertised client capabilities.
 
-    "Last advertisement wins": a later POST with a different
-    ``supportedCatalogIds`` list simply overwrites this key (shallow
-    ``metadata_patch`` merge), and it survives a restart because
-    :meth:`SessionStore.update` flushes to disk on every call (RULE 4, no
-    fifth store — mirrors ``goal._put_goal``).
+    "Last advertisement wins": a later advertisement with a different
+    ``supportedCatalogIds`` list overwrites the live in-memory entry and the
+    durable ``Session.metadata`` key (RULE 4, no fifth store). Identical
+    advertisements still refresh the live attachment in memory without
+    rewriting ``sessions.json`` on disk.
     """
 
-    if app.state.sessions.get(session_id) is None:
+    session = app.state.sessions.get(session_id)
+    if session is None:
+        return
+    gen = _bump_live_gen(app, session_id)
+    _live_caps_store(app)[session_id] = (gen, caps)
+    dumped = caps.model_dump(mode="json", by_alias=True, exclude_none=True)
+    existing = (session.metadata or {}).get(A2UI_CLIENT_CAPABILITIES_METADATA_KEY)
+    if existing == dumped:
         return
     app.state.sessions.update(
         session_id,
-        metadata_patch={
-            A2UI_CLIENT_CAPABILITIES_METADATA_KEY: caps.model_dump(
-                mode="json", by_alias=True, exclude_none=True
-            )
-        },
+        metadata_patch={A2UI_CLIENT_CAPABILITIES_METADATA_KEY: dumped},
     )
+
+
+def forget_live_renderer(app: "FastAPI", session_id: str) -> None:
+    """Drop all in-memory live renderer state for a deleted session."""
+
+    _live_caps_store(app).pop(session_id, None)
+    _live_gen_store(app).pop(session_id, None)
+
+
+def clear_client_capabilities(app: "FastAPI", session_id: str) -> None:
+    """Explicitly clear both live and durable client capabilities for ``session_id``."""
+
+    _bump_live_gen(app, session_id)
+    _live_caps_store(app).pop(session_id, None)
+    session = app.state.sessions.get(session_id)
+    if session is None:
+        return
+    if (session.metadata or {}).get(A2UI_CLIENT_CAPABILITIES_METADATA_KEY) is None:
+        return
+    app.state.sessions.update(
+        session_id,
+        metadata_patch={A2UI_CLIENT_CAPABILITIES_METADATA_KEY: None},
+    )
+
+
+def detach_live_renderer(app: "FastAPI", session_id: str) -> None:
+    """Drop the live renderer attachment once no SSE subscriber and no turn remain.
+
+    Called when the last session SSE subscriber disconnects so a subsequent
+    headless REST caller never inherits stale Web/Desktop capabilities. If a
+    turn is currently in flight, detachment waits until that turn releases and
+    is skipped if a client re-subscribes or re-advertises in the meantime.
+    """
+
+    live = _live_caps_store(app)
+    entry = live.get(session_id)
+    if entry is None:
+        return
+    observed_gen = entry[0]
+
+    def _finish() -> None:
+        bus = getattr(app.state, "bus", None)
+        if bus is not None and bus.subscriber_count(session_id) > 0:
+            return
+        current = live.get(session_id)
+        if current is not None and current[0] == observed_gen:
+            live.pop(session_id, None)
+
+    runner = getattr(app.state, "turn_runner", None)
+    if runner is not None and hasattr(runner, "run_when_released"):
+        runner.run_when_released(session_id, _finish)
+    else:
+        _finish()
+
+
+def active_client_capabilities(app: "FastAPI", session_id: str) -> A2UIClientCapabilities | None:
+    """Return the session's currently active live client capabilities, or ``None``.
+
+    Unlike :func:`client_capabilities` (which reads the durable record on
+    ``Session.metadata``), this reflects only capabilities actively advertised
+    in this server process while the renderer has not detached or cleared.
+    """
+
+    if app.state.sessions.get(session_id) is None:
+        return None
+    entry = _live_caps_store(app).get(session_id)
+    return entry[1] if entry is not None else None
+
+
+def update_client_capabilities(
+    app: "FastAPI", session_id: str, raw_client: Any
+) -> A2UIClientCapabilities | None:
+    """Validate and apply a direct capability update (``PUT /a2ui/capabilities``).
+
+    ``raw_client is None`` clears capabilities; any non-None value is validated
+    through the same strict :func:`parse_client_capabilities` guard and records
+    typed refusal reasons in the S2 per-session ledger before re-raising.
+    """
+
+    if raw_client is None:
+        clear_client_capabilities(app, session_id)
+        return None
+    registry: "CatalogRegistry | None" = getattr(app.state, "a2ui_catalogs", None)
+    try:
+        caps = parse_client_capabilities({A2UI_CLIENT_CAPABILITIES_WIRE_KEY: raw_client})
+    except A2UICapabilitiesError as exc:
+        if registry is not None:
+            registry.record_session_reason(session_id, exc.reason)
+        raise
+    assert caps is not None
+    remember_client_capabilities(app, session_id, caps)
+    return caps
+
+
+def normalize_message_renderer_metadata(
+    app: "FastAPI | None", session_id: str, metadata: Mapping[str, Any] | None
+) -> dict[str, Any]:
+    """Strip capability metadata from per-message/attempt payloads and normalize data models.
+
+    ``a2uiClientCapabilities`` is session-level state already remembered via
+    :func:`apply_client_metadata_guards` and must never accumulate on individual
+    messages or retry attempts. ``a2uiClientDataModel`` carries changing
+    per-turn form/surface state and is normalized (and per-surface filtered)
+    into :data:`A2UI_CLIENT_DATA_MODEL_METADATA_KEY`.
+    """
+
+    out = dict(metadata) if metadata else {}
+    out.pop(A2UI_CLIENT_CAPABILITIES_WIRE_KEY, None)
+    out.pop(A2UI_CLIENT_CAPABILITIES_METADATA_KEY, None)
+    if A2UI_CLIENT_DATA_MODEL_WIRE_KEY in out:
+        raw_dm_payload = out.pop(A2UI_CLIENT_DATA_MODEL_WIRE_KEY)
+        if app is not None:
+            from clio_agent.gact.a2ui_actions.client_state import (  # noqa: PLC0415
+                filter_owned_data_model,
+            )
+
+            parsed_dm = parse_client_data_model({A2UI_CLIENT_DATA_MODEL_WIRE_KEY: raw_dm_payload})
+            if parsed_dm is not None:
+                filtered_dm = filter_owned_data_model(app, session_id, parsed_dm)
+                raw_dm_payload = filtered_dm.model_dump(
+                    mode="json", by_alias=True, exclude_none=True
+                )
+        out[A2UI_CLIENT_DATA_MODEL_METADATA_KEY] = raw_dm_payload
+    return out
 
 
 def apply_client_metadata_guards(
@@ -392,14 +544,20 @@ __all__ = [
     "RENDERER_METADATA_KEYS",
     "A2UICapabilitiesError",
     "CatalogSelection",
+    "active_client_capabilities",
     "agent_capabilities",
     "apply_client_metadata_guards",
-    "resolution_catalog_ids",
+    "clear_client_capabilities",
     "client_capabilities",
+    "detach_live_renderer",
+    "forget_live_renderer",
+    "normalize_message_renderer_metadata",
     "parse_client_capabilities",
     "parse_client_data_model",
     "remember_client_capabilities",
+    "resolution_catalog_ids",
     "select_catalog",
     "session_requested_send_data_model",
     "strip_renderer_metadata",
+    "update_client_capabilities",
 ]

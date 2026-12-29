@@ -559,7 +559,15 @@ def register_misc_routes(app: FastAPI, deps: "GactDeps") -> None:
             finally:
                 if heartbeat_task is not None:
                     heartbeat_task.cancel()
+                if hasattr(sub, "aclose"):
+                    await sub.aclose()
                 await view.__aexit__(None, None, None)
+                if app.state.bus.subscriber_count(sid) == 0:
+                    from clio_agent.gact.a2ui_capabilities import (  # noqa: PLC0415
+                        detach_live_renderer,
+                    )
+
+                    detach_live_renderer(app, sid)
 
         return StreamingResponse(
             event_stream(),

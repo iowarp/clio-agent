@@ -87,7 +87,7 @@ def select_catalog(
     selection ATTEMPT (the S4 producer tool) leaves it ``True``.
     """
 
-    from clio_agent.gact.a2ui_capabilities import client_capabilities  # noqa: PLC0415
+    from clio_agent.gact.a2ui_capabilities import active_client_capabilities  # noqa: PLC0415
 
     registry: "CatalogRegistry | None" = getattr(app.state, "a2ui_catalogs", None)
     resolved = resolve_session_catalogs(app, session_id)
@@ -97,7 +97,7 @@ def select_catalog(
         if record and registry is not None:
             registry.record_session_reason(session_id, empty_reason)
         return CatalogSelection(catalog_id=None, reason=empty_reason)
-    caps = client_capabilities(app, session_id)
+    caps = active_client_capabilities(app, session_id)
     if caps is None:
         if record and registry is not None:
             registry.record_session_reason(session_id, "a2ui_client_capabilities_unknown")

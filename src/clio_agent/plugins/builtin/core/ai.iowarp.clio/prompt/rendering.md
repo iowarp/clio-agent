@@ -1,7 +1,6 @@
 ---
 id: core.rendering
 section: rendering
-generate: ui_catalog
 when: {session: root}
 ---
 Response presentation:

@@ -230,6 +230,9 @@ async def delete_session(
         await run_off_loop(close_session_processes, app, sid)  # its kernels and pages (BR23)
         await run_off_loop(deps.release_session_arc, app, sid)  # #1334: drops _events scopes
         await run_off_loop(app.state.task_history.restore)
+        from clio_agent.gact.a2ui_capabilities import forget_live_renderer  # noqa: PLC0415
+
+        forget_live_renderer(app, sid)
         app.state.a2ui_catalogs.forget_session(sid)
         app.state.a2ui_store.forget_session(sid)
         return True
