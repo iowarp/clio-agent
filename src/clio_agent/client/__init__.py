@@ -19,7 +19,7 @@ from clio_agent.client.aio import (
     AsyncRunSession,
     AsyncRunStream,
 )
-from clio_agent.client.api.peers import Landing, LandOutcome, LandStrategy
+from clio_agent.client.api.peers import Landing, LandOutcome, LandStrategy, PeerSource
 from clio_agent.client.attended import (
     Allow,
     AskedInput,
@@ -230,6 +230,7 @@ __all__ = [
     "PermissionRequested",
     "PermissionResolved",
     "PermissionsAPI",
+    "PeerSource",
     "PostMessageAck",
     "ServerConnected",
     "ServerHeartbeat",

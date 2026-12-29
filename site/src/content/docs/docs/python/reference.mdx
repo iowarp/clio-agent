@@ -141,7 +141,11 @@ A peer uses the ordinary agent run and session methods. Its trusted plugin suppl
 ExternalAgent(**settings)
 ```
 
-A plugin-owned peer, run and continued like an Agent.
+A peer: an agent outside CLIO's own loop, run and continued like an Agent.
+
+| Argument | Meaning |
+|---|---|
+| `__derived_subagent__` | Whether `subagent` is the id because no class wrote one. |
 
 ### `AcpExternalAgent`
 
@@ -149,7 +153,11 @@ A plugin-owned peer, run and continued like an Agent.
 AcpExternalAgent(**settings)
 ```
 
-A trusted local ACP command or launcher.
+A peer that is a program on CLIO's machine, spoken to over ACP.
+
+| Argument | Meaning |
+|---|---|
+| `command` | The program: its name on CLIO's `PATH`, or its path there. |
 
 ### `A2aExternalAgent`
 
@@ -157,7 +165,13 @@ A trusted local ACP command or launcher.
 A2aExternalAgent(**settings)
 ```
 
-A remote A2A peer whose address and credentials the server operator binds by id.
+A peer at an address, spoken to over A2A.
+
+| Argument | Meaning |
+|---|---|
+| `card` | The address of its agent card, or of the server that has one at the usual place. |
+| `auth` | The bearer token it takes. It goes with each session, never with the definition. |
+| `required_skills` | The ids of skills its agent card must list. |
 
 ### `PeerProtocol`
 
@@ -1430,7 +1444,7 @@ One thing a script lacks.
 
 What a script lacks something for.
 
-One of `MissingKind.model`, `MissingKind.plugin`, `MissingKind.server`, `MissingKind.data`.
+One of `MissingKind.model`, `MissingKind.plugin`, `MissingKind.server`, `MissingKind.peer`, `MissingKind.data`.
 
 ### `Question`
 
@@ -1570,6 +1584,12 @@ What `land` did. Nothing changed unless `landed` is true.
 | `base_before` | The commit the target was at, and is at now. |
 | `conflicts` | The files both changed, when `outcome` is `conflicts`, and what git said. |
 | `updated_checkout` | The checkout of the target that has the change now, a path on the server. |
+
+### `PeerSource`
+
+Where a peer comes from.
+
+One of `PeerSource.plugin`, `PeerSource.person`, `PeerSource.script`.
 
 ## What the client returns
 

@@ -163,7 +163,7 @@ SECTIONS: tuple[Section, ...] = (
         names=tuple(
             (
                 "ClioClient ClioOptions AsyncClioClient RunSession Action TaskOrder "
-                "LandStrategy LandOutcome Landing"
+                "LandStrategy LandOutcome Landing PeerSource"
             ).split()
         ),
     ),
