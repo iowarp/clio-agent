@@ -44,6 +44,12 @@ import scripted_model_server as scripted  # noqa: E402  # pyright: ignore[report
 from clio_agent.client import ClioClient, ClioOptions, Message  # noqa: E402
 
 MODEL_ID = "clio-scripted"
+
+# No journey drives the browser. Left on, every server a journey starts begins a 200 MB
+# Chromium download in its fresh home, and one stopped midway leaves it in the temporary
+# folder: slower journeys, and a disk that fills. A journey that needs the browser sets
+# the variable back in its server's ``extra_env``.
+os.environ.setdefault("CLIO_BROWSER_PREPARE_AT_START", "0")
 NOTHING = {"text": "Nothing is scripted for that."}
 READY_TIMEOUT_S = float(os.environ.get("CLIO_E2E_READY_TIMEOUT", "300"))
 # The health row for the default marketplace (skills and tools set up in the background).
