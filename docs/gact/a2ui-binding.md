@@ -54,10 +54,12 @@ accepts them) and is refused, not silently dropped.
 | Object | Door | Field |
 | --- | --- | --- |
 | `a2uiClientCapabilities` | `POST /v1/sessions/{sid}/messages` | top-level `metadata.a2uiClientCapabilities` |
+| `a2uiClientCapabilities` | `POST /v1/sessions/{sid}/commands/{cmd}` | top-level `metadata.a2uiClientCapabilities` (turn commands via `PostMessageRequest`, non-turn builtins via the same guard without copying onto synthetic `command_result` messages) |
 | `a2uiClientCapabilities` | `POST /v1/sessions/{sid}/messages/{id}/retry` | top-level `metadata.a2uiClientCapabilities` |
 | `a2uiClientCapabilities` | `POST /v1/sessions/{sid}/a2ui/actions` | top-level `metadata.a2uiClientCapabilities` (new optional body field, beside `message`/`correlation`) |
 | `a2uiClientCapabilities` | `POST /v1/agent-tasks/{id}/steer` | top-level `metadata.a2uiClientCapabilities`, validated against the **CHILD** session (`task.child_session_id`), not the caller's own session |
 | `a2uiClientDataModel` | `POST /v1/sessions/{sid}/messages` | top-level `metadata.a2uiClientDataModel` |
+| `a2uiClientDataModel` | `POST /v1/sessions/{sid}/commands/{cmd}` | top-level `metadata.a2uiClientDataModel` (normalized on turn commands; guarded on non-turn builtins without attaching to synthetic `command_result` messages) |
 | `a2uiClientDataModel` | `POST /v1/sessions/{sid}/a2ui/actions` | top-level `metadata.a2uiClientDataModel` |
 | `a2uiClientDataModel` | `POST /v1/agent-tasks/{id}/steer` | top-level `metadata.a2uiClientDataModel`, checked against the **CHILD**'s own `sendDataModel` surfaces |
 

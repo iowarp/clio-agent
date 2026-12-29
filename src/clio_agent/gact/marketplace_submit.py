@@ -24,15 +24,21 @@ from typing import Any
 import httpx
 from fastapi import FastAPI
 
+from clio.agent import CORE_PLUGIN
 from clio.versions import valid_plugin_id
 from clio_agent.gact.agents.resolution import plugin_service
 from clio_agent.gact.github_vault import github_vault_account, github_vault_token
 from clio_agent.gact.local_publish import PublishError
 from clio_agent.gact.local_publish_routes import publish_error
 from clio_agent.gact.storage.github_oauth import account_url
+from clio_agent.plugins.builtin_records import BUILTIN_MARKETPLACE
 from clio_agent.plugins.check import check as check_plugin_tree
+from clio_agent.plugins.loader import PluginLoadError, load_plugin
 from clio_agent.plugins.local import PRIVATE_MARKETPLACE
 from clio_agent.plugins.manifest import _EXTENSION_FIELDS, NAMESPACE, within
+from clio_agent.plugins.marketplace import detect_format
+from clio_agent.plugins.package_files import outside_link
+from clio_agent.plugins.service import PluginService
 from clio_agent.plugins.store import PluginStore
 
 PUBLIC_MARKETPLACE_REPO = "iowarp/clio-agent-marketplace"
@@ -56,7 +62,12 @@ _PINNED_FIELDS = ("model", "provider")
 _JUSTIFICATION_PATTERN = re.compile(r"#\s*model-pin-justification\s*:\s*\S", re.IGNORECASE)
 _LOAD_SKILL_CALL = re.compile(r"""\bload_skill\s*\(\s*["']([a-z0-9][a-z0-9-]*)["']""")
 _BACKTICK_TOKEN = re.compile(r"`([a-z0-9][a-z0-9-]*)`")
-_BUILTIN_ALLOWED_REQUIRES = frozenset({"core", "orchestration"})
+_BUILTIN_ALLOWED_REQUIRES = frozenset({CORE_PLUGIN, "orchestration"})
+_UNTRUSTED_CHECK_CODES = frozenset({"plugin_untrusted", "marketplace_untrusted"})
+_DEPENDENCY_ERROR_CODES = frozenset(
+    {"undeclared_skill_dependency", "private_dependency", "unknown_dependency"}
+)
+_MANIFEST_BLOCKER_CODES = frozenset({"manifest_missing", "manifest_invalid", "plugin_invalid"})
 
 # Mirrors iowarp/clio-agent-marketplace/scripts/check_skill_literals.py
 _DENYLIST_FILE = "lint-denylist.txt"
@@ -415,15 +426,19 @@ def _collect_marketplace_catalog(
     for record in store.records():
         ref = f"{record.marketplace}/{record.id}"
         skill_ids = {skill.id for skill in record.skills}
-        if record.marketplace in {PUBLIC_MARKETPLACE_NAME, "builtin"}:
+        if record.marketplace == PUBLIC_MARKETPLACE_NAME:
             public_plugin_ids.add(record.id)
             skills_by_plugin_id.setdefault(record.id, set()).update(skill_ids)
             requires_by_plugin_id[record.id] = [
                 req.split("@", 1)[0].split("/", 1)[-1] for req in record.requires
             ]
-        if record.marketplace == PUBLIC_MARKETPLACE_NAME:
             for sid in skill_ids:
                 public_skill_owner.setdefault(sid, record.id)
+        elif record.marketplace == BUILTIN_MARKETPLACE:
+            skills_by_plugin_id.setdefault(record.id, set()).update(skill_ids)
+            requires_by_plugin_id[record.id] = [
+                req.split("@", 1)[0].split("/", 1)[-1] for req in record.requires
+            ]
         if ref != exclude_ref:
             for sid in skill_ids:
                 all_skill_owners.setdefault(sid, []).append(ref)
@@ -471,7 +486,31 @@ def _iter_plugin_text_files(plugin_dir: Path) -> Iterator[Path]:
                 yield path
 
 
-def validate_plugin_for_marketplace(plugin_dir: Path, *, store: PluginStore) -> ValidationResult:
+def _plugin_is_trusted(plugin_dir: Path, *, store: PluginStore) -> bool:
+    """Return whether ``plugin_dir`` matches an explicitly trusted private-local digest.
+
+    Reads the folder without importing its Python so untrusted code is never executed.
+    """
+    resolved = plugin_dir.resolve()
+    if outside_link(resolved) is not None:
+        return False
+    if detect_format(resolved) != "plugin":
+        return False
+    try:
+        record = load_plugin(resolved, marketplace=PRIVATE_MARKETPLACE, trusted=False)
+    except (PluginLoadError, OSError, ValueError):
+        return False
+    if record.id != resolved.name:
+        return False
+    return store.trusted(record)
+
+
+def validate_plugin_for_marketplace(
+    plugin_dir: Path,
+    *,
+    store: PluginStore,
+    service: PluginService | None = None,
+) -> ValidationResult:
     """Validate that ``plugin_dir`` stands on its own and meets public marketplace CI checks."""
     errors: list[ValidationIssue] = []
     warnings: list[ValidationIssue] = []
@@ -479,15 +518,28 @@ def validate_plugin_for_marketplace(plugin_dir: Path, *, store: PluginStore) -> 
     exclude_ref = f"{PRIVATE_MARKETPLACE}/{plugin_name}"
 
     # 1. Core CLIO plugin check (manifest, skills, commands, hooks, MCP, flows).
-    report = check_plugin_tree(plugin_dir)
-    for diag in report.diagnostics:
+    # Respect existing CLIO plugin trust: never import Python from an untrusted tree.
+    trusted = _plugin_is_trusted(plugin_dir, store=store)
+    check_service = service or PluginService(store, default_marketplace=False)
+    report = check_plugin_tree(plugin_dir, service=check_service, trusted=trusted)
+    report_diagnostics = [
+        *report.diagnostics,
+        *(diag for target in report.targets for diag in target.diagnostics),
+    ]
+    for diag in report_diagnostics:
+        message = diag.message
+        if diag.code in _UNTRUSTED_CHECK_CODES:
+            message = (
+                f"{diag.message}; only static and Python syntax checks ran. "
+                "Trust the plugin in CLIO to run full Python import and declaration checks."
+            )
         issue = ValidationIssue(
             code=diag.code,
             severity="error"
             if diag.severity == "error" or diag.code == "skill_invalid"
             else "warning",
             path=diag.plugin or "plugin.json",
-            message=diag.message,
+            message=message,
         )
         if issue.severity == "error":
             errors.append(issue)
@@ -650,7 +702,10 @@ def validate_plugin_for_marketplace(plugin_dir: Path, *, store: PluginStore) -> 
                                 )
                             )
                             continue
-                        if mkt != PUBLIC_MARKETPLACE_NAME or pid not in allowed_public_targets:
+                        if not (
+                            (mkt == PUBLIC_MARKETPLACE_NAME and pid in public_plugin_ids)
+                            or (mkt == BUILTIN_MARKETPLACE and pid in _BUILTIN_ALLOWED_REQUIRES)
+                        ):
                             errors.append(
                                 ValidationIssue(
                                     code="unknown_dependency",
@@ -658,7 +713,7 @@ def validate_plugin_for_marketplace(plugin_dir: Path, *, store: PluginStore) -> 
                                     path="plugin.json",
                                     message=(
                                         f"{key} entry {ref_str!r} is not a plugin in the public "
-                                        "marketplace."
+                                        "marketplace or allowed built-in plugins."
                                     ),
                                 )
                             )
@@ -849,7 +904,7 @@ def validate_plugin_for_marketplace(plugin_dir: Path, *, store: PluginStore) -> 
     # 5. Standalone skill-dependency check: every skill named by this plugin must come
     #    from the plugin itself or a dependency declared in `requires` (or always-on core).
     allowed_skills = set(own_skills) | _transitive_skills(
-        [*resolved_require_ids, "core"],
+        [*resolved_require_ids, CORE_PLUGIN],
         skills_by_plugin_id,
         requires_by_plugin_id,
     )
@@ -933,10 +988,18 @@ def validate_plugin_for_marketplace(plugin_dir: Path, *, store: PluginStore) -> 
             seen_errors.add(sig)
             dedup_errors.append(err)
 
+    dedup_warnings: list[ValidationIssue] = []
+    seen_warnings: set[tuple[str, str, str]] = set()
+    for warn in warnings:
+        sig = (warn.code, warn.path, warn.message)
+        if sig not in seen_warnings:
+            seen_warnings.add(sig)
+            dedup_warnings.append(warn)
+
     return ValidationResult(
         ok=not dedup_errors,
         errors=tuple(dedup_errors),
-        warnings=tuple(warnings),
+        warnings=tuple(dedup_warnings),
         own_skills=tuple(own_skills),
         declared_requires=tuple(declared_requires),
         missing_skills=tuple(sorted({str(item["skill"]) for item in missing_skills_seen.values()})),
@@ -1032,16 +1095,52 @@ def draft_pull_request(plugin_dir: Path, validation: ValidationResult) -> dict[s
         + (f", and {len(files) - 12} more" if len(files) > 12 else "")
     )
 
-    lines.extend(
-        [
-            "",
-            "## Pre-submission checks",
-            "",
-            "- [x] `plugin.json` and Agent Plugins 1.0.0 manifest validation passed",
-            "- [x] Standalone skill dependency check passed",
-            "- [x] Submitted from CLIO's Extensions UI",
-        ]
-    )
+    dep_errors = [err for err in validation.errors if err.code in _DEPENDENCY_ERROR_CODES]
+    other_errors = [err for err in validation.errors if err.code not in _DEPENDENCY_ERROR_CODES]
+    manifest_blocked = any(err.code in _MANIFEST_BLOCKER_CODES for err in other_errors)
+    dep_ok = not dep_errors and not validation.missing_skills and not manifest_blocked
+
+    checks: list[str] = []
+    if validation.ok:
+        checks.append(
+            "- [x] `plugin.json` and Agent Plugins 1.0.0 pre-submission validation passed"
+        )
+    elif other_errors:
+        checks.append(
+            "- [ ] `plugin.json` and Agent Plugins 1.0.0 pre-submission validation failed "
+            f"({len(other_errors)} error(s))"
+        )
+    else:
+        checks.append(
+            "- [ ] Pre-submission validation failed (resolve dependency errors before submitting)"
+        )
+
+    if dep_ok:
+        checks.append("- [x] Standalone skill dependency check passed")
+    elif manifest_blocked:
+        checks.append(
+            "- [ ] Standalone skill dependency check incomplete (fix manifest errors first)"
+        )
+    else:
+        issue_count = len(dep_errors) or len(validation.missing_skills)
+        checks.append(f"- [ ] Standalone skill dependency check failed ({issue_count} issue(s))")
+
+    if validation.ok:
+        checks.append(
+            "- [ ] Reviewed and approved for submission from CLIO's Extensions UI "
+            "(not yet submitted)"
+        )
+    else:
+        checks.append(
+            "- [ ] Not ready for submission from CLIO's Extensions UI (fix validation errors first)"
+        )
+
+    if any(warn.code in _UNTRUSTED_CHECK_CODES for warn in validation.warnings):
+        checks.append(
+            "- [ ] Full Python validation did not run locally "
+            "(plugin is untrusted; static and Python syntax checks ran only)"
+        )
+    lines.extend(["", "## Pre-submission checks", "", *checks])
 
     return {
         "title": f"feat({name}): add {name} plugin ({version})",
@@ -1332,7 +1431,7 @@ def submission_status(app: FastAPI, plugin_name: str, *, refresh: bool = True) -
     except PublishError as exc:
         raise publish_error(exc) from exc
 
-    validation = validate_plugin_for_marketplace(plugin_dir, store=store)
+    validation = validate_plugin_for_marketplace(plugin_dir, store=store, service=service)
     draft = draft_pull_request(plugin_dir, validation)
     signed_in, account_name = github_vault_account(app)
     target_repo = _target_repo()
@@ -1436,7 +1535,7 @@ def submit_to_marketplace(
     except PublishError as exc:
         raise publish_error(exc) from exc
 
-    validation = validate_plugin_for_marketplace(plugin_dir, store=store)
+    validation = validate_plugin_for_marketplace(plugin_dir, store=store, service=service)
     if not validation.ok:
         summary = "; ".join(err.message for err in validation.errors[:3])
         if len(validation.errors) > 3:
