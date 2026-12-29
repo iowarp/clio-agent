@@ -340,7 +340,7 @@ async def _create_aside(
     async def create() -> Session:
         # Keep the receipt even if join_cleanup raises the caller's cancellation.
         nonlocal created
-        created = await run_off_loop(
+        new_side: Session = await run_off_loop(
             app.state.sessions.create,
             workspace_id=parent.workspace_id,
             title=f"More details: {chosen.get('text', parent.title)[:60]}",
@@ -357,7 +357,8 @@ async def _create_aside(
             },
             approval_profile=READ_ONLY_SIDE_PROFILE,
         )
-        return created
+        created = new_side
+        return new_side
 
     try:
         side = await join_cleanup(create())
