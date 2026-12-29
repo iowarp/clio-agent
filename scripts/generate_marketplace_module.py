@@ -159,6 +159,10 @@ def _subagents(root: Path) -> Iterator[str]:
             yield name
 
 
+#: The names of fixed words a peer's declaration may use, from ``clio``.
+_PEER_WORDS = frozenset({"PeerProtocol", "PeerWorkspace"})
+
+
 def _peer(root: Path, plugin: str) -> dict[str, Any] | None:
     """Generate the peer class from literal declarations, never importing plugin code."""
 
@@ -190,6 +194,14 @@ def _peer(root: Path, plugin: str) -> dict[str, Any] | None:
                         raise SystemExit(f"{path}:{field.lineno}: use a public SDK type")
                     value = field.value.id
                     imports.add(value)
+                elif (
+                    isinstance(field.value, ast.Attribute)
+                    and isinstance(field.value.value, ast.Name)
+                    and field.value.value.id in _PEER_WORDS
+                ):
+                    words = field.value.value.id
+                    value = f"{words}.{field.value.attr}"
+                    imports.add(words)
                 else:
                     literal = ast.literal_eval(field.value)
                     if name == "subagent":
