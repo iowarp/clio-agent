@@ -316,14 +316,13 @@ def test_clio_starts_a_served_agent_over_acp(own_clio: Callable[..., Clio], tmp_
     # The fence's proxy takes public hosts only; the forwarded port is reached directly.
     wanted |= dict.fromkeys(("NO_PROXY", "no_proxy"), "127.0.0.1")
     argv = [str(EXAMPLE), "--acp", "--model", f"lm_studio/{MODEL_ID}"]
-    program = tmp_path / "triage_program.py"
-    program.write_text(
+    # Given inline: on Windows the fence does not let the program read pytest's temporary folder.
+    program = (
         "import os, runpy, sys\n"
         f"os.environ.update({wanted!r})\n"
         f"sys.path.insert(0, {str(REPO / 'src')!r})\n"
         f"sys.argv = {argv!r}\n"
-        "runpy.run_path(sys.argv[0], run_name='__main__')\n",
-        encoding="utf-8",
+        "runpy.run_path(sys.argv[0], run_name='__main__')\n"
     )
     peer = (
         "from clio import AcpExternalAgent\n"
@@ -331,7 +330,7 @@ def test_clio_starts_a_served_agent_over_acp(own_clio: Callable[..., Clio], tmp_
         "    id = 'triage'\n"
         "    plugins = ['triage-program']\n"
         f"    command = {sys.executable!r}\n"
-        f"    args = ('-B', {str(program)!r})\n"
+        f"    args = ('-B', '-c', {program!r})\n"
     )
     _plugin(clio, tmp_path / "triage-program", "triage-program", {"peers/triage.py": peer})
     runs_it.model.play(
