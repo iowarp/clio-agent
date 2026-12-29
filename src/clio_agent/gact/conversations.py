@@ -778,7 +778,7 @@ class Conversations:
             if self.runner.cancellation(sid).is_set():
                 raise asyncio.CancelledError
             outcome = await self.run_segment(segment)
-            if self.runner.cancellation(sid).is_set() or ended_by_shutdown(self.app, outcome):
+            if self.runner.stopped(sid) or ended_by_shutdown(self.app, outcome):
                 raise asyncio.CancelledError
         except Exception as error:
             logger.exception(
