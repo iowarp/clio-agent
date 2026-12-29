@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from clio import run_settings, setup_check
 from clio.external import ExternalAgent
-from clio.settings import known_settings, resolve
+from clio.settings import check_settings, known_settings, resolve
 from clio_agent.client.attended import (
     Allow,
     AskedInput,
@@ -190,7 +190,8 @@ class Service:
                 f"{self.cls.__name__} is an external agent, which serve() does not offer again: "
                 "a caller reaches it where it is. Serve an agent that has it as a subagent."
             )
-        given = resolve(agent, settings)  # refuses an unknown setting
+        check_settings(self.cls.__name__, settings, call="serve")
+        given = resolve(agent, settings)
         self._own = {name: value for name, value in vars(agent).items() if name in known_settings()}
         self._settings = {name: value for name, value in settings.items() if name != "attended"}
         if not attends and "memory" not in given:
@@ -207,8 +208,8 @@ class Service:
                     "function that decides, or serve over ACP()."
                 )
         self.attended: Attended | None = attended
-        #: Whether the agent answers with a value of a type (``output=``).
-        self.typed = "output" in given and given["output"].value is not None
+        #: Whether the agent answers with a value of a type.
+        self.typed = "output_schema" in given and given["output_schema"].value is not None
         self._banner = given["banner"].value if "banner" in given else True
         self._settings["banner"] = False  # that of a run says that this script answers
         #: Where the agent's own ``async`` tools run: the loop ``aserve`` was awaited on.

@@ -70,7 +70,7 @@ curl -s http://127.0.0.1:9100/ \
        "parts": [{"kind": "text", "text": "parse_duration(\"90\") returns 0"}]}}}'
 ```
 
-The reply is a task, whose artifact holds the answer as text. If the agent has an [`output` type](/docs/python/results/), the value is there too, as a data part.
+The reply is a task, whose artifact holds the answer as text. With an [`output_schema`](/docs/python/results/), the typed value is there too, as a data part.
 
 | `A2A(...)` | What it is |
 |---|---|
@@ -82,7 +82,7 @@ The reply is a task, whose artifact holds the answer as text. If the agent has a
 | `skills` | What the card says it can do: `A2ASkill(id, description, name=, tags=, examples=)`. Default: one skill, the agent itself |
 | `public_url` | The address callers use, when a proxy stands in front |
 
-An address that others can reach needs a `token`. Without one, `A2A` raises a `ValueError` unless you say `open=True`, because whoever reaches the agent can have it run commands. The server speaks HTTP: put a proxy with TLS in front when the network is not yours alone, and give its address as `public_url`.
+An address that others can reach needs a `token`. Without one, `A2A` raises a `ValueError` unless you say `open=True`, because whoever reaches the agent can have it run commands. On `127.0.0.1` a token is not required, but any program on this machine can then call the agent. The server speaks HTTP: put a proxy with TLS in front when the network is not yours alone, and give its address as `public_url`.
 
 ### Conversations and tasks
 
@@ -127,6 +127,8 @@ An ACP client, such as an editor, starts the script and talks to it on stdin and
 While it serves, what your script prints goes to stderr, because stdout belongs to the protocol. Print nothing to stdout before you call `serve`.
 
 If CLIO is not running, the script starts it. That can take longer than a client waits, so start CLIO once before you point an editor at the script.
+
+To call the agent from CLIO itself, serve it over A2A. A program that CLIO starts over ACP runs inside CLIO's sandbox, which keeps it from reaching the CLIO that started it: the script would need another CLIO to run on, whose address the sandbox lets through.
 
 ## Errors
 
