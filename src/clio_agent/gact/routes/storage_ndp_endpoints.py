@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 import httpx
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 
 from clio_agent.gact.routes.storage_ndp import Action
 from clio_agent.gact.storage.ndp_endpoint_models import (
@@ -23,7 +23,7 @@ def register_ndp_endpoint_routes(app: FastAPI, service: StorageService, run: Act
 
     def workspace(wid: str) -> None:
         if app.state.workspaces.get(wid) is None:
-            raise KeyError("Workspace not found")
+            raise HTTPException(404, "Workspace not found on this CLIO")
 
     def account_token() -> str | None:
         account = service.auth.account_login(service.principal, service.store.clio_id, "ndp")

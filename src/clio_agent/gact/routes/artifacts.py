@@ -472,6 +472,13 @@ def register_artifacts_routes(app: FastAPI, deps: "GactDeps") -> None:
         wid: str, limit: int | None = None, before: str | None = None
     ) -> dict[str, Any]:
         """List the artifacts of a workspace directly (newest-first, paginated)."""
+        if app.state.workspaces.get(wid) is None:
+            raise _artifact_error(
+                status_code=404,
+                error="not_found",
+                message=f"workspace not found: {wid}",
+                details={"workspace_id": wid},
+            )
         registry = get_registry(app)  # a sync route: store reads stay off the event loop
         records = registry.list_for_workspace(wid)
         page, next_cursor = _paginate_records(records, limit=_clamp_limit(limit), before=before)

@@ -63,6 +63,7 @@ from clio_agent.gact.off_loop import join_cleanup, join_off_loop, run_off_loop
 from clio_agent.gact.runtime.globals import _semantic_trace_id
 from clio_agent.gact.session_store import append_confirmed_message
 from clio_agent.gact.transcript import TurnTranscript
+from clio_agent.gact.transcript_reads import session_messages
 from clio_agent.gact.types import ErrorInfo, Message, ModelRef
 from clio_agent.plugins import person_peers
 from clio_agent.plugins.records import PluginRecord
@@ -1855,7 +1856,7 @@ class ExternalAgentManager:
                     "approval_mode": updated.approval_mode,
                     "requests": [
                         message_text(row)[:600]
-                        for row in self._app.state.messages.get(sid, [])
+                        for row in await session_messages(self._app, sid)
                         if row.role == "user"
                     ][-12:],
                 }
@@ -1887,7 +1888,7 @@ class ExternalAgentManager:
         updated = self._app.state.sessions.update(
             sid,
             status=immediate_status,
-            message_count=conversation_count(self._app.state.messages.get(sid, [])),
+            message_count=conversation_count(await session_messages(self._app, sid)),
         )
         if immediate_status is not None and updated is not None:
             self._app.state.bus.publish(
