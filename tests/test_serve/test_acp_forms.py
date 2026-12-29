@@ -6,9 +6,12 @@ The form is read by the protocol's own model, and its choices come back as the t
 from __future__ import annotations
 
 from acp import schema
+from acp.utils import serialize_params
 from pydantic import TypeAdapter
 
-from clio.serve.acp_wire import as_asked, form_field
+from clio.serve.acp_models import as_asked, input_form
+from clio_agent.client.attended import AskedInput
+from clio_agent.client.names import InputKind
 from clio_agent.gact.elicitation_schema import translate_form_schema
 
 FORM = {
@@ -39,11 +42,10 @@ FORM = {
 def test_a_tools_form_is_one_the_protocol_knows() -> None:
     fields = translate_form_schema(FORM, {}).fields
     assert [row["name"] for row in fields] == list(FORM["properties"])
-    sent = {
-        "type": "object",
-        "properties": {row["name"]: form_field(row) for row in fields},
-        "required": [row["name"] for row in fields if row["required"]],
-    }
+    asked = AskedInput(kind=InputKind.form, title="Start", prompt="", fields=tuple(fields))
+    form = input_form(asked)
+    assert form.required == ["name", "nodes"]
+    sent = serialize_params(form)
     adapter = TypeAdapter(schema.ElicitationSchema)
     read = adapter.validate_python(sent)
     assert adapter.dump_python(read, by_alias=True, exclude_unset=True) == sent

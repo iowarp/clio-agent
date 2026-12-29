@@ -245,8 +245,7 @@ async def _edit(clio: Clio) -> None:
         # What it does not do, it refuses with the protocol's error.
         assert await refused(agent.authenticate("any")) == -32602
         assert await refused(agent.list_sessions()) == -32601
-        server = schema.McpServerStdio(name="mine", command="mine", args=[], env=[])
-        assert await refused(agent.new_session(cwd, mcp_servers=[server])) == -32602
+        assert await refused(agent.new_session("here")) == -32602
         assert await refused(agent.load_session(cwd, "nothing")) == -32002
 
         session = (await agent.new_session(cwd)).session_id
