@@ -78,7 +78,8 @@ def _stub_boot_dependencies(
     monkeypatch.setattr(
         server_boot,
         "ensure_agent_sdk_preloaded",
-        lambda: SimpleNamespace(configure=lambda **_kw: None),
+        # Boot passes ``should_stop`` so that an early shutdown can abort the preload.
+        lambda **_kw: SimpleNamespace(configure=lambda **_kw: None),
     )
     monkeypatch.setattr(config_mod, "load_config_from_env", lambda: object())
     monkeypatch.setattr(agent_mod, "ClioAgent", lambda **_kw: fake_agent)

@@ -33,7 +33,9 @@ def composition(cls: type[Agent]) -> str:
     if "__shipped__" in cls.__dict__:
         return "a shipped agent"
     parent = next((klass for klass in cls.__mro__ if "__shipped__" in klass.__dict__), None)
-    base = parent.__name__.lower() if parent is not None else "core agent"
+    # The shipped agent by its id (``standard``), which is how the app and the server name it.
+    shipped = str(parent.__dict__["__shipped__"]) if parent is not None else ""
+    base = shipped.rpartition("/")[2] if shipped else "core agent"
     inherited = (
         [str(row.ref) for row in parent.spec().plugins]
         if parent is not None and issubclass(parent, Agent)

@@ -495,11 +495,12 @@ async def test_managed_shutdown_closes_live_sse_streams_immediately(
             await asyncio.wait_for(conn._task, timeout=1.0)
             assert app.state.bus.subscriber_count(sid) == 0
 
-        # A late reconnect racing shutdown completes immediately instead of holding the server open.
+        # A late reconnect racing shutdown is refused at once (503 ``server_shutting_down``,
+        # as every request is while stopping) instead of holding the server open.
         async with _SSEConnection(app, sid, last_event_id="0") as late_conn:
-            await _read_preamble(late_conn)
             assert late_conn._task is not None
             await asyncio.wait_for(late_conn._task, timeout=1.0)
+            assert late_conn.status == 503
     finally:
         desktop_lifecycle.reset_for_boot()
 
