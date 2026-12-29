@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
 import time
 
 from clio_agent.gact.storage.models import SourceRecord
@@ -131,6 +132,24 @@ def account_for(entries: Entries, record: SourceRecord) -> tuple[str, dict[str, 
     return max(candidates, key=saved_at, default=None)
 
 
+def _effective_client_id(provider: str, tokens: dict[str, object]) -> str:
+    raw = str(tokens.get("client_id") or "").strip()
+    if raw:
+        return raw
+    if str(tokens.get("refresh_token") or "").strip():
+        return "gdrive" if provider == "google_drive" else provider
+    return ""
+
+
+def _normalized_scopes(
+    entry: dict[str, object], tokens: dict[str, object]
+) -> tuple[tuple[str, ...], str]:
+    raw_declared = entry.get("declared_scopes")
+    declared = tuple(str(item) for item in raw_declared) if isinstance(raw_declared, list) else ()
+    token_scope = str(tokens.get("scope") or "").strip()
+    return declared, token_scope
+
+
 def reusable_account_slot(
     entries: Entries,
     source_id: str,
@@ -139,9 +158,10 @@ def reusable_account_slot(
     """Return the existing account slot bound solely to ``source_id`` when safe to update in place.
 
     Never deletes or prunes any preexisting account. Reuses ``source_id``'s own
-    already-bound ``account_id`` only when no other source binding references it
-    and the new grant belongs to the exact same owner, provider, NDP
-    (issuer, client_id), Google Drive scope level, and known username.
+    already-bound ``account_id`` only when no other source binding references it,
+    owner/provider/client/issuer/mode/root/scopes all match, and either both
+    grants carry the same non-empty ``username`` or (when identity is absent on
+    both sides) the credential tokens are identical.
     """
     previous = entries.get(source_id)
     if not isinstance(previous, dict):
@@ -173,22 +193,40 @@ def reusable_account_slot(
     old_tok_dict = old_tokens if isinstance(old_tokens, dict) else {}
     new_tok_dict = new_tokens if isinstance(new_tokens, dict) else {}
 
+    if _effective_client_id(provider, old_tok_dict) != _effective_client_id(provider, new_tok_dict):
+        return None
+
     if provider == "ndp":
-        old_ndp = (old_tok_dict.get("issuer"), old_tok_dict.get("client_id"))
-        new_ndp = (new_tok_dict.get("issuer"), new_tok_dict.get("client_id"))
-        if old_ndp != new_ndp:
+        if str(old_tok_dict.get("issuer") or "") != str(new_tok_dict.get("issuer") or ""):
             return None
 
-    if provider == "google_drive":
-        if str(old_entry.get("mode") or "") != str(candidate_entry.get("mode") or ""):
-            return None
+    if str(old_entry.get("mode") or "") != str(candidate_entry.get("mode") or ""):
+        return None
 
     if str(old_entry.get("root") or "") != str(candidate_entry.get("root") or ""):
         return None
 
+    if _normalized_scopes(old_entry, old_tok_dict) != _normalized_scopes(
+        candidate_entry, new_tok_dict
+    ):
+        return None
+
     old_user = str(old_tok_dict.get("username") or "").strip()
     new_user = str(new_tok_dict.get("username") or "").strip()
-    if old_user != new_user:
-        return None
+    if old_user or new_user:
+        if old_user != new_user:
+            return None
+    else:
+        old_access = str(old_tok_dict.get("access_token") or "").strip()
+        new_access = str(new_tok_dict.get("access_token") or "").strip()
+        old_refresh = str(old_tok_dict.get("refresh_token") or "").strip()
+        new_refresh = str(new_tok_dict.get("refresh_token") or "").strip()
+        if not old_access or not new_access:
+            return None
+        if not (
+            hmac.compare_digest(old_access, new_access)
+            and hmac.compare_digest(old_refresh, new_refresh)
+        ):
+            return None
 
     return previous_account_id
