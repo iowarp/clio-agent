@@ -13,7 +13,7 @@ Invariants:
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from datetime import datetime, timezone
 from typing import Any
 
@@ -192,53 +192,3 @@ def validate_setting_value(
             allowed=sorted(allowed),
         )
     return setting, value
-
-
-def parse_agent_card_summary(card: Mapping[str, Any]) -> dict[str, Any]:
-    """Extract the read-only Agent Card summary always shown for A2A agents."""
-    raw_skills = card.get("skills")
-    skills: list[dict[str, Any]] = []
-    if isinstance(raw_skills, Sequence) and not isinstance(raw_skills, (str, bytes)):
-        for entry in raw_skills:
-            row = as_mapping(entry)
-            if not row:
-                continue
-            skill_id = str(row.get("id") or row.get("name") or "").strip()
-            if not skill_id:
-                continue
-            skills.append(
-                {
-                    "id": skill_id,
-                    "name": str(row.get("name") or skill_id).strip(),
-                    "description": str(row.get("description") or "").strip(),
-                    "tags": [str(t) for t in row.get("tags") or () if str(t).strip()],
-                }
-            )
-    caps = as_mapping(card.get("capabilities"))
-    extensions: list[dict[str, Any]] = []
-    raw_exts = caps.get("extensions")
-    if isinstance(raw_exts, Sequence) and not isinstance(raw_exts, (str, bytes)):
-        for entry in raw_exts:
-            row = as_mapping(entry)
-            uri = str(row.get("uri") or "").strip()
-            if uri:
-                extensions.append(
-                    {
-                        "uri": uri,
-                        "description": str(row.get("description") or "").strip(),
-                        "required": bool(row.get("required")),
-                    }
-                )
-    return {
-        "name": str(card.get("name") or "").strip(),
-        "description": str(card.get("description") or "").strip(),
-        "version": str(card.get("version") or "").strip(),
-        "url": str(card.get("url") or "").strip(),
-        "skills": skills,
-        "capabilities": {
-            "streaming": bool(caps.get("streaming")),
-            "pushNotifications": bool(caps.get("pushNotifications")),
-            "stateTransitionHistory": bool(caps.get("stateTransitionHistory")),
-            "extensions": extensions,
-        },
-    }

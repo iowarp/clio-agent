@@ -3,11 +3,8 @@
 from __future__ import annotations
 
 import json
-import threading
 from collections.abc import Callable, Iterator
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
 from uuid import uuid4
 
 import httpx
@@ -16,155 +13,17 @@ from conftest import MODEL_ID, Clio, assert_peer_idle_order, tool_turn, wait_for
 
 from clio import A2aExternalAgent, Agent, LMStudio, Status
 from clio.deploy import Remote, shared_client
+from tests.fixtures.a2a_station import Station, serve
 
 pytestmark = pytest.mark.e2e
 
 
-class Weather:
-    """A loopback A2A service that owns the task and context IDs it returns."""
-
-    def __init__(self) -> None:
-        self.url = ""
-        self.token = uuid4().hex
-        self.cards = 0
-        self.messages: list[dict[str, Any]] = []
-        self.tasks: dict[str, str] = {}
-        self.cancelled: list[str] = []
-        self.forecast = f"Rain at station {uuid4().hex}"
-        #: Name task states as protocol 1.0 does (``TASK_STATE_COMPLETED``).
-        self.protocol_1_0 = False
-
-    def status(self, state: str, **more: Any) -> dict[str, Any]:
-        if self.protocol_1_0:
-            state = "TASK_STATE_" + state.replace("-", "_").upper()
-        return {"state": state, **more}
-
-    def rpc(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
-        if method == "tasks/get":
-            task = params["id"]
-            return {
-                "kind": "task",
-                "id": task,
-                "contextId": self.tasks.pop(task),
-                "status": self.status("completed"),
-                "artifacts": [
-                    {"artifactId": "forecast", "parts": [{"kind": "text", "text": self.forecast}]}
-                ],
-            }
-        if method == "tasks/cancel":
-            task = params["id"]
-            context = self.tasks.pop(task)
-            self.cancelled.append(task)
-            return {
-                "kind": "task",
-                "id": task,
-                "contextId": context,
-                "status": self.status("canceled"),
-            }
-        if method != "message/send":
-            raise ValueError(method)
-        message = params["message"]
-        self.messages.append(message)
-        if message["parts"][0]["text"] == "Oslo forecast":
-            return {
-                "kind": "message",
-                "role": "agent",
-                "messageId": uuid4().hex,
-                "contextId": message["contextId"],
-                "parts": [{"kind": "text", "text": self.forecast}],
-            }
-        if "taskId" in message:
-            task = message["taskId"]
-            context = self.tasks[task]
-            if message["contextId"] != context or "Oslo" not in message["parts"][0]["text"]:
-                raise ValueError("Continuation lost the peer context or the requested location")
-            return {
-                "kind": "task",
-                "id": task,
-                "contextId": context,
-                "status": self.status("working"),
-            }
-        task, context = uuid4().hex, uuid4().hex
-        self.tasks[task] = context
-        return {
-            "kind": "task",
-            "id": task,
-            "contextId": context,
-            "status": self.status(
-                "input-required",
-                message={
-                    "kind": "message",
-                    "role": "agent",
-                    "messageId": uuid4().hex,
-                    "parts": [{"kind": "text", "text": "Which city?"}],
-                },
-            ),
-        }
-
-
 @pytest.fixture
-def weather() -> Iterator[Weather]:
-    peer = Weather()
+def weather(request: pytest.FixtureRequest) -> Iterator[Station]:
+    """A weather station at an address; a test's parameter says which protocol it speaks."""
 
-    class Handler(BaseHTTPRequestHandler):
-        def reply(self, body: dict[str, Any]) -> None:
-            data = json.dumps(body).encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(data)))
-            self.end_headers()
-            self.wfile.write(data)
-
-        def do_GET(self) -> None:
-            if (
-                self.path != "/.well-known/agent-card.json"
-                or self.headers.get("Authorization") != f"Bearer {peer.token}"
-            ):
-                self.send_error(404)
-                return
-            peer.cards += 1
-            self.reply(
-                {
-                    "name": "Weather station",
-                    "description": "City forecast",
-                    "version": "1.0.0",
-                    "url": peer.url + "/rpc",
-                    "protocolVersion": "0.3.0",
-                    "capabilities": {"streaming": False},
-                    "defaultInputModes": ["text/plain"],
-                    "defaultOutputModes": ["text/plain"],
-                    "skills": [
-                        {
-                            "id": "forecast",
-                            "name": "Forecast",
-                            "description": "Rain forecast",
-                            "tags": ["rain"],
-                        }
-                    ],
-                }
-            )
-
-        def do_POST(self) -> None:
-            if self.path != "/rpc" or self.headers.get("Authorization") != f"Bearer {peer.token}":
-                self.send_error(404)
-                return
-            request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-            response = {"jsonrpc": "2.0", "id": request["id"]}
-            try:
-                response["result"] = peer.rpc(request["method"], request["params"])
-            except (KeyError, ValueError) as exc:
-                response["error"] = {"code": -32602, "message": str(exc)}
-            self.reply(response)
-
-    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
-        peer.url = f"http://127.0.0.1:{server.server_port}"
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
-        thread.start()
-        try:
-            yield peer
-        finally:
-            server.shutdown()
-            thread.join()
+    with serve(Station(token=uuid4().hex, **getattr(request, "param", {}))) as station:
+        yield station
 
 
 def _install_weather(clio: Clio, root: Path) -> None:
@@ -214,7 +73,7 @@ def _install_weather(clio: Clio, root: Path) -> None:
 
 
 @pytest.fixture
-def weather_server(own_clio: Callable[..., Clio], tmp_path: Path, weather: Weather) -> Clio:
+def weather_server(own_clio: Callable[..., Clio], tmp_path: Path, weather: Station) -> Clio:
     clio = own_clio(extra_env={"CLIO_PEER_WEATHER": weather.token})
     config = clio.home / "config" / "config.yaml"
     config.parent.mkdir(exist_ok=True)
@@ -237,7 +96,7 @@ def weather_server(own_clio: Callable[..., Clio], tmp_path: Path, weather: Weath
 
 # Two real server starts exercise durable continuation, not just an in-memory adapter.
 @pytest.mark.timeout(900)
-def test_weather_task(weather_server: Clio, weather: Weather) -> None:
+def test_weather_task(weather_server: Clio, weather: Station) -> None:
     clio = weather_server
     clio.model.play(
         tool_turn(
@@ -288,8 +147,8 @@ def test_weather_task(weather_server: Clio, weather: Weather) -> None:
                 "the peer's question",
             )
             assert len(weather.tasks) == 1
-            assert "rain forecast" in weather.messages[-1]["parts"][0]["text"]
-            assert "taskId" not in weather.messages[-1]
+            assert "rain forecast" in weather.messages[-1]["text"]
+            assert not weather.messages[-1]["task"]
             assert_peer_idle_order(client, child, task["task_id"])
             return parent, child, task["task_id"]
 
@@ -334,9 +193,7 @@ def test_weather_task(weather_server: Clio, weather: Weather) -> None:
         assert clio.get(endpoint)["status"] == "completed", client.messages.list(child)
         assert any(weather.forecast in m.text() for m in client.messages.list(child))
     assert len(weather.messages) == 2
-    assert (
-        weather.messages[1]["taskId"] == task_id and weather.messages[1]["contextId"] == context_id
-    )
+    assert weather.messages[1]["task"] == task_id and weather.messages[1]["context"] == context_id
     report = clio.get(f"/v1/sessions/{parent}/tasks/{handle}/result")["result"]
     assert weather.forecast in json.dumps(report) and child in json.dumps(report)
 
@@ -356,9 +213,11 @@ def test_weather_task(weather_server: Clio, weather: Weather) -> None:
     assert not weather.tasks and len(weather.messages) == 3
 
 
-# Exercise SDK streaming and a trusted flow on a real server without model inference.
+# Exercise SDK streaming and a trusted flow on a real server without model inference, with an
+# agent of protocol 1.x that streams and one of 0.3 that does not.
 @pytest.mark.timeout(420)
-def test_weather_sdk(weather_server: Clio, weather: Weather) -> None:
+@pytest.mark.parametrize("weather", [{"streaming": True}, {"version": "0.3"}], indirect=True)
+def test_weather_sdk(weather_server: Clio, weather: Station) -> None:
     clio = weather_server
 
     class Forecast(A2aExternalAgent):
@@ -389,15 +248,14 @@ def test_weather_sdk(weather_server: Clio, weather: Weather) -> None:
             assert child_task["task_id"] in result.text
             assert len(weather.messages) == 2 and len(clio.model.requests()) == before
         with Forecast(on=target, workspace=clio.workspace, banner=False).session() as chat:
-            weather.protocol_1_0 = True
             question = chat.stream("Get a forecast", timeout=60).finish()
             assert question.status == Status.input_required and not question.completed
             assert question.error is None and "Which city?" in question.text
             task_id, context_id = next(iter(weather.tasks.items()))
             answer = chat.run("Oslo", timeout=60)
             assert answer.completed and weather.forecast in answer.text
-            assert weather.messages[-1]["taskId"] == task_id
-            assert weather.messages[-1]["contextId"] == context_id
+            assert weather.messages[-1]["task"] == task_id
+            assert weather.messages[-1]["context"] == context_id
             assert not weather.tasks and len(clio.model.requests()) == before
     finally:
         shared_client(target).close()

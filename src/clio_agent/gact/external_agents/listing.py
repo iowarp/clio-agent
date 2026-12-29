@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from clio.external import PeerProtocol
@@ -13,8 +14,19 @@ from clio_agent.plugins import person_peers, script_content
 PLUGIN, PERSON, SCRIPT = "plugin", "person", "script"
 
 
-def source_fields(decl: ExternalAgentDeclaration) -> dict[str, Any]:
-    """What the list says of an installed peer, or one a person added, beside its declaration."""
+#: What two readings of an agent's card are compared by.
+_COMPARED = ("name", "description", "version", "skills")
+
+
+def source_fields(
+    decl: ExternalAgentDeclaration, live: Mapping[str, Any] | None = None
+) -> dict[str, Any]:
+    """What the list says of an installed peer, or one a person added, beside its declaration.
+
+    Args:
+        decl: The peer.
+        live: What its agent's card says now, for an A2A peer that answers.
+    """
 
     own = decl.marketplace == person_peers.PEER_MARKETPLACE
     if own:
@@ -29,6 +41,24 @@ def source_fields(decl: ExternalAgentDeclaration) -> dict[str, Any]:
         "removable": own,
         "token_set": bool(said["token_set"]),
         **_how(decl, card=said["card"], command=own),
+        **(_card_fields(said, live, own=own) if decl.protocol == PeerProtocol.a2a else {}),
+    }
+
+
+def _card_fields(
+    said: Mapping[str, Any], live: Mapping[str, Any] | None, *, own: bool
+) -> dict[str, Any]:
+    """What a person's A2A peer keeps of its card, and whether the card is another by now. A
+    plugin's peer keeps nothing, so its row has the card as it is now."""
+
+    kept = said["agent_card"]
+    return {
+        "agent_card": kept if own else live,
+        "title_source": said["title_source"] if own else None,
+        "description_source": said["description_source"] if own else None,
+        "card_changed": bool(
+            own and kept and live and any(kept.get(key) != live.get(key) for key in _COMPARED)
+        ),
     }
 
 
@@ -75,6 +105,16 @@ def script_rows(app: Any) -> list[dict[str, Any]]:
                 "removable": False,
                 "token_set": False,
                 **_how(decl, card=decl.url, command=True),
+                **(
+                    {
+                        "agent_card": None,
+                        "title_source": None,
+                        "description_source": None,
+                        "card_changed": False,
+                    }
+                    if decl.protocol == PeerProtocol.a2a
+                    else {}
+                ),
             }
         )
     return rows

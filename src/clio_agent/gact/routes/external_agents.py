@@ -4,6 +4,8 @@
   or defined by a script (``source``), with live platform/runtime availability (hover
   reasons) and A2A Agent Cards.
 * ``POST /v1/external-agents`` — add a peer of the person's own.
+* ``POST /v1/external-agents/card`` — read an A2A agent's card, before adding it or of a
+  peer that exists. Nothing is saved.
 * ``PATCH /v1/external-agents/{agent_id}`` — change one, or the address and token of an A2A
   peer a plugin declares. No answer has a token.
 * ``DELETE /v1/external-agents/{agent_id}`` — remove a peer of the person's own.
@@ -24,12 +26,15 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from fastapi import FastAPI, HTTPException, Request
 
+from clio.external import card_problem
 from clio_agent.gact import plugin_authoring
 from clio_agent.gact.agents.resolution import plugin_service
+from clio_agent.gact.external_agents import address
+from clio_agent.gact.external_agents.a2a import load as load_a2a
 from clio_agent.gact.external_agents.binding import (
     resolve_bound_cwd,
     resolve_standalone_cwd,
@@ -80,6 +85,72 @@ def _optional_string(
     if not value:
         raise ExternalAgentError(f"{key} must not be blank", reason=reason)
     return value
+
+
+#: What the routes that read a card answer when it cannot be read. Elsewhere the agent is
+#: just unavailable, and a 401 would be taken for CLIO's own.
+_CARD_STATUS = {
+    "peer_invalid": 422,
+    "peer_not_found": 404,
+    "a2a_card_unavailable": 502,
+    "a2a_card_invalid": 502,
+    "a2a_token_refused": 401,
+}
+
+
+def _card_error(exc: ExternalAgentError) -> HTTPException:
+    error = _http_error(exc)
+    if (status := _CARD_STATUS.get(exc.reason)) is not None:
+        error.status_code = status
+        cast("dict[str, Any]", error.detail)["error"]["recoverable"] = True
+    return error
+
+
+def _read_card(peer_id: str) -> person_peers.CardReader:
+    """How the card of the person's peer ``peer_id`` is read while it is being saved."""
+
+    def read(url: str, token: str | None) -> dict[str, Any]:
+        at = (
+            address.configured(peer_id)
+            if token is None
+            else address.with_token(url, token, missing="The token cannot be sent")
+            if token
+            else address.Address(url)
+        )
+        from clio_agent.gact.external_agents.a2a_card import read_now  # noqa: PLC0415 - heavy
+
+        try:
+            return read_now(url, at.headers).snapshot()
+        except ExternalAgentError as exc:
+            raise person_peers.PeerRefused(exc.reason, str(exc), **exc.details) from exc
+
+    return read
+
+
+def _card_target(body: Mapping[str, Any]) -> tuple[str, Mapping[str, str]]:
+    """The address and headers that ``POST /v1/external-agents/card`` asks about."""
+
+    if "id" in body:
+        peer_id = _optional_string(body, "id")
+        at = address.configured(peer_id)
+        if not at.url:
+            raise ExternalAgentError(
+                f"No peer {peer_id!r} has an address here", reason="peer_not_found"
+            )
+        if at.problem:
+            raise ExternalAgentError(at.problem, reason="peer_invalid", field="token")
+        return at.url, at.headers
+    card, token = body.get("card"), _optional_string(body, "token")
+    if problem := card_problem(card):
+        raise ExternalAgentError(f"card {problem}", reason="peer_invalid", field="card")
+    if token and (problem := card_problem(card, with_token=True)):
+        raise ExternalAgentError(f"card {problem}", reason="peer_invalid", field="token")
+    if not token:
+        return str(card).strip(), {}
+    at = address.with_token(str(card).strip(), token, missing="The token is not plain text")
+    if at.problem:
+        raise ExternalAgentError(at.problem, reason="peer_invalid", field="token")
+    return at.url, at.headers
 
 
 def _resolve_create_target(
@@ -206,7 +277,7 @@ def register_external_agent_routes(app: FastAPI, deps: "GactDeps") -> None:
             result = await join_off_loop(with_installed)
         except person_peers.PeerRefused as exc:
             refused = ExternalAgentError(str(exc), reason=exc.code, **exc.details)
-            raise _http_error(refused) from exc
+            raise _card_error(refused) from exc
         plugin_authoring.installed_changed(app)
         await _manager(app).retire_changed_plugins()
         return result
@@ -221,12 +292,25 @@ def register_external_agent_routes(app: FastAPI, deps: "GactDeps") -> None:
     @app.post("/v1/external-agents", status_code=201)
     async def add_external_agent(request: Request) -> dict[str, Any]:
         body = await json_body(request, route="POST /v1/external-agents")
-        return await _one(await _configure(person_peers.add, body))
+        peer_id = str(body.get("id") or "").strip()
+        return await _one(await _configure(person_peers.add, body, _read_card(peer_id)))
+
+    @app.post("/v1/external-agents/card")
+    async def read_agent_card(request: Request) -> dict[str, Any]:
+        body = await json_body(request, route="POST /v1/external-agents/card")
+        try:
+            url, headers = await run_off_loop(_card_target, body)
+            await load_a2a()
+            from clio_agent.gact.external_agents.a2a_card import read  # noqa: PLC0415 - load_a2a()
+
+            return (await read(url, headers)).to_dict()
+        except ExternalAgentError as exc:
+            raise _card_error(exc) from exc
 
     @app.patch("/v1/external-agents/{agent_id}")
     async def change_external_agent(agent_id: str, request: Request) -> dict[str, Any]:
         body = await json_body(request, route="PATCH /v1/external-agents/{agent_id}")
-        await _configure(person_peers.change, agent_id, body)
+        await _configure(person_peers.change, agent_id, body, _read_card(agent_id))
         return await _one(agent_id)
 
     @app.delete("/v1/external-agents/{agent_id}")

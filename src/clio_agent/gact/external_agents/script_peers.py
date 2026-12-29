@@ -17,8 +17,9 @@ a definition cannot name any other variable.
 
 from __future__ import annotations
 
+import logging
 import os
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 from clio.external import token_variable
@@ -29,13 +30,21 @@ from clio_agent.gact.external_agents.types import (
     ExternalAgentDeclaration,
     ExternalAgentError,
 )
+from clio_agent.plugins import person_peers
 from clio_agent.plugins.records import SCRIPT_MARKETPLACE
 from clio_agent.policy import script_peers as policy
+from clio_agent.runtime import trace
+
+logger = logging.getLogger(__name__)
 
 #: What a session's binding says of a script's own peer.
 ORIGIN = "script"
 #: Typed: the peer takes a token, and it is known only while a run of its script has it.
 TOKEN_WITH_RUN = "token_given_with_run"
+#: Typed: a peer whose class says nothing, and whose card could not be read either.
+UNDESCRIBED = "peer_card_unread"
+#: How many card texts are kept, over all runs; an older one is read again when needed.
+_KEPT_TEXTS = 256
 
 
 def is_script_binding(binding: Mapping[str, Any] | None) -> bool:
@@ -121,6 +130,62 @@ def _token(app: Any, session_id: str, plugin_id: str, peer_id: str) -> str:
     held = run_secrets.held(str(root.id)) if root is not None else None
     given = held.environment.get(name, "") if held is not None else ""
     return given or os.environ.get(name, "")
+
+
+def described(app: Any, session_id: str, targets: Iterable[Mapping[str, Any]]) -> list[Any]:
+    """``targets``, with the text of its card for each script's peer whose class says nothing.
+
+    The card is read when an agent that may delegate to the peer first runs, and its text is
+    kept for that run's sessions, so it does not change under them. After a restart of the
+    server it is read again. It takes a thread that runs no event loop.
+
+    Args:
+        app: The server.
+        session_id: The conversation the text is for.
+        targets: The peers the agent may delegate to
+            (:func:`clio_agent.plugins.resolve.peer_targets`).
+    """
+
+    from clio_agent.gact.agents.resolution import session_resolution  # noqa: PLC0415 - cycle
+    from clio_agent.gact.external_agents.a2a_card import read_now  # noqa: PLC0415 - heavy
+    from clio_agent.gact.runtime.app_state import per_app_dict  # noqa: PLC0415
+    from clio_agent.gact.unattended import run_root  # noqa: PLC0415 - import cycle
+
+    rows: list[Any] = []
+    for target in targets:
+        rows.append(target)
+        if target.get("description") or app is None or not session_id or not policy.allowed():
+            continue
+        found = find(session_resolution(app, session_id), str(target["peer_id"]))
+        if found is None or found[1]["protocol"] != "a2a":
+            continue
+        plugin, peer = found
+        root = run_root(app, session_id)
+        kept = per_app_dict("script_peer_cards", app=app)
+        run = str(root.id) if root is not None else session_id
+        key = "/".join((run, plugin["id"], peer["id"]))
+        if key not in kept:
+            token = _token(app, session_id, plugin["id"], peer["id"])
+            decl = declaration(plugin["id"], peer, session_id=session_id, token=token)
+            try:
+                if decl.binding_error:
+                    raise ExternalAgentError(decl.binding_error, reason="a2a_auth_unavailable")
+                kept[key] = person_peers.card_text(read_now(decl.url, decl.headers).snapshot())
+            except ExternalAgentError as exc:
+                trace.event("AGENT", "%s peer=%s reason=%s", UNDESCRIBED, peer["id"], exc.reason)
+                logger.warning(
+                    "%s session=%s peer=%s reason=%s: %s",
+                    UNDESCRIBED,
+                    session_id,
+                    peer["id"],
+                    exc.reason,
+                    exc,
+                )
+                continue
+            while len(kept) > _KEPT_TEXTS:
+                kept.pop(next(iter(kept)))
+        rows[-1] = {**target, "description": kept[key]}
+    return rows
 
 
 class ScriptPeers:
@@ -235,8 +300,10 @@ __all__ = [
     "ORIGIN",
     "ScriptPeers",
     "TOKEN_WITH_RUN",
+    "UNDESCRIBED",
     "binding",
     "declaration",
+    "described",
     "find",
     "is_script_binding",
     "require_allowed",

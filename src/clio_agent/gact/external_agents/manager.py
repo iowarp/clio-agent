@@ -437,8 +437,7 @@ class ExternalAgentManager:
             rows.append(
                 {
                     **listing.row(decl, avail),
-                    **listing.source_fields(decl),
-                    **({"agent_card": card} if card else {}),
+                    **listing.source_fields(decl, card),
                 }
             )
         if not only:

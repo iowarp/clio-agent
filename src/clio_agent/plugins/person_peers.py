@@ -13,6 +13,11 @@ Both are under ``peers`` in the user's ``config.yaml``, by peer id::
         args: [acp]
         workspace_mode: cwd
 
+A person's own A2A peer also keeps what its agent's card said when it was added
+(``agent_card``: name, description, version, provider, skills). That names and describes the
+peer wherever the person gave no ``title`` or ``description``, and changes only when the
+person asks, so the text an agent decides by is the one that was shown.
+
 ``auth`` names a variable of the server's environment, which an operator writes by hand, or
 ``{bearer_vault: true}``: the token is in CLIO's vault, where the app puts it. No token is
 ever in the file, and none is given back.
@@ -28,7 +33,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -63,6 +68,13 @@ FIELDS: dict[str, tuple[str, ...]] = {
     PeerProtocol.a2a: (*_BOTH, "card", "token", "required_skills"),
     PeerProtocol.acp: (*_BOTH, "command", "args", "workspace_mode"),
 }
+#: What a person's peer keeps of its agent's card, and asks to be read again with.
+_CARD, _REFRESH = "agent_card", "refresh_card"
+#: Reads an agent's card: the address, and the token when one is given with the request
+#: (``None``: the one saved). It raises :class:`PeerRefused` when it cannot.
+CardReader = Callable[[str, str | None], dict[str, Any]]
+#: The most an agent that may delegate to a peer is told of it.
+_DELEGATION_TEXT = 8_000
 #: What may be said of an A2A peer a plugin declares.
 PLUGIN_FIELDS = ("card", "token")
 
@@ -93,9 +105,40 @@ def is_persons(entry: Any) -> bool:
     return isinstance(entry, Mapping) and entry.get("protocol") in FIELDS
 
 
+def stored_card(entry: Mapping[str, Any]) -> dict[str, Any]:
+    """What a person's peer keeps of its agent's card; empty when it was never read."""
+
+    card = entry.get(_CARD)
+    return dict(card) if isinstance(card, Mapping) else {}
+
+
+def card_text(card: Mapping[str, Any]) -> str:
+    """What an agent that may hand work to a peer is told of it, from the peer's own card:
+    what it does, and its skills."""
+
+    def line(text: Any) -> str:
+        return " ".join(str(text or "").split())
+
+    said = line(card.get("description"))
+    skills = [
+        ": ".join(filter(None, (line(row.get("name")), line(row.get("description")))))
+        for row in card.get("skills") or ()
+        if isinstance(row, Mapping)
+    ]
+    if not skills:
+        return said
+    text = f"{said} Skills: ".lstrip()
+    for position, skill in enumerate(skills):
+        if position and len(text) + len(skill) > _DELEGATION_TEXT:
+            return f"{text.rstrip('; ')}; and {len(skills) - position} more"
+        text += f"{skill}; "
+    return text.removesuffix("; ")
+
+
 def _record(peer_id: str, entry: Mapping[str, Any]) -> PluginRecord:
-    title = str(entry.get("title") or peer_id)
-    description = str(entry.get("description") or "")
+    card = stored_card(entry)
+    title = str(entry.get("title") or card.get("name") or peer_id)
+    description = str(entry.get("description") or "") or card_text(card)
     peer: dict[str, Any] = {
         "id": peer_id,
         "protocol": str(entry["protocol"]),
@@ -371,11 +414,42 @@ def _own(entry: dict[str, Any], given: Mapping[str, Any]) -> tuple[dict[str, Any
     return {key: value for key, value in entry.items() if value}, None
 
 
-def add(given: Mapping[str, Any], installed: Iterable[PluginRecord]) -> str:
+def _with_card(
+    entry: dict[str, Any],
+    given: Mapping[str, Any],
+    read: CardReader,
+    *,
+    moved: bool,
+    refresh: bool = False,
+) -> dict[str, Any]:
+    """``entry`` with what its agent's card says now, when it has none of this address yet, or
+    the person asks for it.
+
+    A card that cannot be read is no obstacle for a peer with a title, unless the person
+    asked for the card.
+    """
+
+    if moved:
+        entry.pop(_CARD, None)
+    if _CARD in entry and not refresh:
+        return entry
+    needed = refresh or (not entry.get("title") and (moved or "title" in given))
+    token = _text(given, "token") if "token" in given else None
+    try:
+        entry[_CARD] = read(str(entry["card"]), token)
+    except PeerRefused as exc:
+        if needed:
+            raise
+        logger.warning("person_peer_card_unread reason=%s: %s", exc.code, exc)
+    return entry
+
+
+def add(given: Mapping[str, Any], read: CardReader, installed: Iterable[PluginRecord]) -> str:
     """Add a peer of the person's own; its id.
 
     Args:
         given: ``id``, ``protocol`` and the :data:`FIELDS` of that protocol.
+        read: Reads the card of an A2A peer.
         installed: The installed plugins, whose ids are taken.
 
     Raises:
@@ -396,13 +470,20 @@ def add(given: Mapping[str, Any], installed: Iterable[PluginRecord]) -> str:
         raise PeerRefused("peer_id_taken", f"{peer_id!r} is taken by {owner}", id=peer_id)
     rest = {key: value for key, value in given.items() if key not in ("id", "protocol")}
     entry, saves = _own({"protocol": protocol}, rest)
+    if protocol == PeerProtocol.a2a:
+        entry = _with_card(entry, rest, read, moved=True)
     _write(peer_id, entry, saves=saves)
     return peer_id
 
 
-def change(peer_id: str, given: Mapping[str, Any], installed: Iterable[PluginRecord]) -> None:
+def change(
+    peer_id: str,
+    given: Mapping[str, Any],
+    read: CardReader,
+    installed: Iterable[PluginRecord],
+) -> None:
     """Change what ``given`` names of a peer: all of a person's own, the address and token of
-    an A2A peer a plugin declares.
+    an A2A peer a plugin declares. ``refresh_card`` takes what the agent's card says now.
 
     Raises:
         PeerRefused: There is no such peer, or it cannot be changed so; nothing is stored.
@@ -410,7 +491,13 @@ def change(peer_id: str, given: Mapping[str, Any], installed: Iterable[PluginRec
 
     entry = dict(entries().get(peer_id) or {})
     if is_persons(entry):
-        entry, saves = _own(entry, given)
+        before = entry.get("card")
+        said = {key: value for key, value in given.items() if key != _REFRESH}
+        a2a = entry["protocol"] == PeerProtocol.a2a
+        entry, saves = _own(entry, said if a2a else given)
+        if a2a:
+            moved, refresh = entry["card"] != before, given.get(_REFRESH) is True
+            entry = _with_card(entry, said, read, moved=moved, refresh=refresh)
         _write(peer_id, entry, saves=saves)
         return
     declared = _plugins_peer(peer_id, installed)
@@ -448,9 +535,20 @@ def shown(peer_id: str) -> dict[str, Any]:
     """What the list of peers says of the configuration of ``peer_id``; never a token."""
 
     entry = entries().get(peer_id)
-    own = is_persons(entry)
     found: Mapping[str, Any] = entry if isinstance(entry, Mapping) else {}
-    return {"persons": own, "card": str(found.get("card") or ""), "token_set": "auth" in found}
+    return {
+        "card": str(found.get("card") or ""),
+        "token_set": "auth" in found,
+        "agent_card": stored_card(found) or None,
+        "title_source": _source(found, "title"),
+        "description_source": _source(found, "description"),
+    }
+
+
+def _source(entry: Mapping[str, Any], key: str) -> str | None:
+    """Who says ``key`` of a person's peer: the ``person``, its ``card``, or nobody."""
+
+    return "person" if entry.get(key) else "card" if stored_card(entry) else None
 
 
 __all__ = [
@@ -458,8 +556,10 @@ __all__ = [
     "PEER_MARKETPLACE",
     "PEER_REMOVED",
     "PLUGIN_FIELDS",
+    "CardReader",
     "PeerRefused",
     "add",
+    "card_text",
     "change",
     "drop_removed",
     "entries",
@@ -468,6 +568,7 @@ __all__ = [
     "records",
     "remove",
     "shown",
+    "stored_card",
     "taken_by",
     "token",
 ]

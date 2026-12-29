@@ -263,7 +263,8 @@ def _word[Word: StrEnum](cls: type, attribute: str, words: type[Word]) -> None:
 #: What a class may not say for a peer: a plugin's has it from the operator, and a script's
 #: own says ``card`` and ``auth``.
 _OPERATORS = ("url", "card", "headers", "auth", "token", "env")
-_LOOPBACK = frozenset({"127.0.0.1", "::1", "localhost"})
+#: Names of this machine, to which a token may be sent without TLS.
+LOOPBACK = frozenset({"127.0.0.1", "::1", "localhost"})
 
 
 def card_problem(card: Any, *, with_token: bool = False) -> str:
@@ -285,7 +286,7 @@ def card_problem(card: Any, *, with_token: bool = False) -> str:
         return "is not an http:// or https:// address"
     if parsed.username is not None or parsed.query or parsed.fragment:
         return "has a user name, a query or a fragment. Give the address alone, and a token as auth"
-    if with_token and parsed.scheme != "https" and parsed.hostname not in _LOOPBACK:
+    if with_token and parsed.scheme != "https" and parsed.hostname not in LOOPBACK:
         return "is http://, where a token could be read on its way. Use https://"
     return ""
 
@@ -555,6 +556,9 @@ class A2aExternalAgent(ExternalAgent):
             card = "https://weather.example.org/.well-known/agent-card.json"
             auth = Secret.env("WEATHER_TOKEN")
             required_skills = ("forecast",)
+
+    Without a docstring, an agent that may delegate to it is told what the card says it does,
+    with its skills.
 
     Without ``card``, the class selects a peer that a plugin declares or a person added,
     whose address is set on the server.
