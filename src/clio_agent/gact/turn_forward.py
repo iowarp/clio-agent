@@ -20,7 +20,6 @@ from clio_agent.gact import context as _ctx
 from clio_agent.gact import session_warmup
 from clio_agent.gact.agents.prompt_basis import (
     turn_agent_def,
-    unlisted_tool_names,
     with_tool_introductions,
 )
 from clio_agent.gact.agents.resolution import (
@@ -315,11 +314,13 @@ async def _forward_turn_leased(state: "TurnState") -> Any:
             module = await _run_turn_setup_off_loop(state, build_module)
         state.turn_provider_config = getattr(module, "_provider_config", None)
         built = list(getattr(module, "tools", None) or ())
-        unlisted = unlisted_tool_names(dynamic_agent.metadata, (t.name for t in built))
+        unlisted: frozenset[str] = getattr(module, "noted_tools", frozenset())
         if unlisted:
             # The note introduces the added tools the request's tool list leaves out.
             state.injections = with_tool_introductions(
-                state.injections, [t for t in built if t.name in unlisted]
+                state.injections,
+                [t for t in built if t.name in unlisted],
+                getattr(getattr(module, "program", None), "_clio_code_only", ()),
             )
     except Exception:
         await emit_semantic_event_async(

@@ -112,7 +112,8 @@ def _introductions(loop: Any, names: list[str]) -> str:
     ]
     if not tools:
         return ""
-    return with_tool_introductions([(PLUGIN_CHANGE_SOURCE, "")], tools)[0][1].strip()
+    scripted = getattr(loop.agent, "_clio_code_only", ())
+    return with_tool_introductions([(PLUGIN_CHANGE_SOURCE, "")], tools, scripted)[0][1].strip()
 
 
 def join_running_turn(app: Any, session_id: str, mode: str) -> dict[str, Any]:

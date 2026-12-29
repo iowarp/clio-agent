@@ -737,8 +737,14 @@ def build_run_code_tool() -> Any:
     )
 
 
-def finalize_run_code(program: Any, servers: frozenset[str]) -> None:
-    """Add the agent's tool index to ``run_code``'s description, once its tools are final."""
+def finalize_run_code(
+    program: Any, servers: frozenset[str], *, noted: frozenset[str] = frozenset()
+) -> None:
+    """Add the agent's tool index to ``run_code``'s description, once its tools are final.
+
+    ``noted`` tools came with a plugin change applied as a note: scripts can call them, but
+    the description is part of the cached tool list, so the note introduces them.
+    """
     from clio_agent.gact.code_mode.stubs import index_text, stub_table  # noqa: PLC0415
 
     tools: Mapping[str, Any] = getattr(program, "tools", {}) or {}
@@ -747,6 +753,7 @@ def finalize_run_code(program: Any, servers: frozenset[str]) -> None:
         return
     object.__setattr__(program, "_clio_tool_servers", servers)
     direct_only, code_only = _callers(program)
-    index = index_text(stub_table(tools, servers, direct_only=direct_only, code_only=code_only))
+    indexed = {name: tool for name, tool in tools.items() if name not in noted}
+    index = index_text(stub_table(indexed, servers, direct_only=direct_only, code_only=code_only))
     if index and "\nTools in scripts:" not in str(tool.desc):
         tool.desc = f"{_DESCRIPTION}\n\nTools in scripts:\n{index}"

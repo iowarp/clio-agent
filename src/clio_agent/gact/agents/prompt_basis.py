@@ -16,7 +16,11 @@ A change can reach the model three ways (``PATCH /v1/sessions/{sid}/agent``
   the change: removed plugins stay in the prompt and the model is asked not to use
   them; an added plugin's instructions travel in the note, its skills load now, and
   its tools are introduced there (name, arguments, description) and run if called,
-  though the request's tool list keeps only what the cached prompt had. The note's
+  though the request's tool list keeps only what the cached prompt had. What the
+  listed tools say of themselves stays too: the agents ``spawn_agent_task`` names, the
+  flows and workflows of ``run_flow`` and ``run_workflow`` and the tools ``run_code``
+  indexes are the basis's (:func:`listed_resolution`), and the note names each added
+  one with the call that starts it. The note's
   wording is the reminder ``clio.reminder.plugin_change`` and its ``plugin_change_*``
   pieces.
 
@@ -69,6 +73,26 @@ def basis_resolution(app: Any, session_id: str, current: Resolution) -> Resoluti
     if not digest or digest == current.digest:
         return current
     return pinned_resolution(app, digest, str(current.agent.get("ref") or ""))
+
+
+def listed_resolution(app: Any, session_id: str, current: Resolution, tool: str) -> Resolution:
+    """The resolution the text of ``tool`` is written from.
+
+    A tool in the model's cached tool list keeps the text it has there; one that came
+    with the change is new, and says what is true now.
+    """
+
+    basis = basis_resolution(app, session_id, current)
+    return basis if tool in basis.tool_names else current
+
+
+def build_basis(app: Any, agent_def: AgentDef, resolution: Resolution) -> Resolution:
+    """The basis of an agent :func:`turn_agent_def` made, or ``resolution`` without one."""
+
+    from clio_agent.gact.agents.resolution import pinned_resolution  # noqa: PLC0415
+
+    digest = str(agent_def.metadata.get("prompt_basis") or "")
+    return pinned_resolution(app, digest, agent_def.id) if digest else resolution
 
 
 def hold_basis(app: Any, session_id: str, previous_digest: str) -> None:
@@ -162,12 +186,15 @@ def turn_agent_def(app: Any, session_id: str, current: Resolution) -> tuple[Agen
     listed = set(basis.tool_names)
     added_tools = [row for row in current.tools if row["name"] not in listed]
     current_skills = {row["id"] for row in current.skills}
+    here = set(current.plugin_ids)
     merged = dataclasses.replace(
         current,
         tools=[*basis.tools, *added_tools],
         mcp_servers={**basis.mcp_servers, **current.mcp_servers},
         # An updated plugin's skills load from its installed copy, as its servers do.
         skills=[*current.skills, *(r for r in basis.skills if r["id"] not in current_skills)],
+        # The prompt still describes a removed plugin's tools with its description.
+        plugins=[*current.plugins, *(r for r in basis.plugins if r["id"] not in here)],
     )
     agent_def = resolution_agent_def(basis)
     folders = {(row["plugin"], str(Path(row["path"]).parent.parent)) for row in merged.skills}
@@ -176,7 +203,7 @@ def turn_agent_def(app: Any, session_id: str, current: Resolution) -> tuple[Agen
         "mcp_namespaces": sorted(merged.mcp_servers),
         "skill_folders": sorted(folders),
         # The system prompt lists the basis skills only; load_skill takes them all.
-        "prompt_skills": list(agent_def.skills),
+        "prompt_skills": [*agent_def.skills, *_catalog_skills(app, basis)],
         "prompt_basis": basis.digest,
         "unlisted_tools": [row["name"] for row in added_tools],
         "unlisted_servers": sorted(set(current.mcp_servers) - set(basis.mcp_servers)),
@@ -189,6 +216,23 @@ def turn_agent_def(app: Any, session_id: str, current: Resolution) -> tuple[Agen
     return agent_def.model_copy(update=update), merged
 
 
+def _catalog_skills(app: Any, basis: Resolution) -> list[str]:
+    """The skill ids of the A2UI catalogs the basis has: the prompt lists them as skills."""
+
+    from clio_agent.gact.a2ui_catalogs.declarations import (  # noqa: PLC0415
+        plugin_catalog_sources,
+        resolve_agent_catalogs,
+    )
+    from clio_agent.gact.a2ui_catalogs.skills import catalog_skill_id  # noqa: PLC0415
+
+    registry = getattr(app.state, "a2ui_catalogs", None)
+    if registry is None or not basis.catalogs:
+        return []
+    found = resolve_agent_catalogs(plugin_catalog_sources(basis.catalogs, basis.plugins))
+    entries = (registry.get(catalog_id) for catalog_id in found.catalog_ids)
+    return [catalog_skill_id(entry) for entry in entries if entry is not None]
+
+
 def unlisted_tool_names(metadata: Mapping[str, Any], names: Iterable[str]) -> frozenset[str]:
     """Of ``names``, the tools the request's tool list leaves out (added under a note)."""
 
@@ -198,9 +242,15 @@ def unlisted_tool_names(metadata: Mapping[str, Any], names: Iterable[str]) -> fr
 
 
 def with_tool_introductions(
-    injections: list[tuple[str, str]], tools: Iterable[Any]
+    injections: list[tuple[str, str]], tools: Iterable[Any], scripted: Iterable[str] = ()
 ) -> list[tuple[str, str]]:
-    """Add the unlisted tools (name, arguments, description) to the change note."""
+    """Add the unlisted tools (name, arguments, description) to the change note.
+
+    ``scripted`` are those only a script may call: the index in ``run_code``'s own text
+    does not have them yet, so the note says so.
+    """
+
+    only_scripts = frozenset(scripted)
 
     lines = []
     for tool in tools:
@@ -208,7 +258,9 @@ def with_tool_introductions(
             f"{name}: {spec.get('type', 'any')}" if isinstance(spec, Mapping) else name
             for name, spec in (getattr(tool, "args", None) or {}).items()
         )
-        lines.append(f"- {tool.name}({args}): {str(getattr(tool, 'desc', '') or '').strip()}")
+        how = " (only from a script, as run_code calls tools)" if tool.name in only_scripts else ""
+        said = str(getattr(tool, "desc", "") or "").strip()
+        lines.append(f"- {tool.name}({args}){how}: {said}")
     section = _say("plugin_change_tool_introductions", tools="\n".join(lines)) if lines else None
     if not section:
         return injections
@@ -230,10 +282,15 @@ def plugin_change_note(app: Any, session_id: str) -> str:
 
     from clio_agent.gact.agents.resolution import (  # noqa: PLC0415
         SessionAgentUnavailable,
+        session_is_delegated,
+        session_model_id,
+        session_provider_id,
         session_resolution,
         spawn_targets,
     )
-    from clio_agent.gact.plugin_offer import summary  # noqa: PLC0415 - import cycle
+    from clio_agent.gact.summon import INTERNAL_FLOWS  # noqa: PLC0415 - import cycle
+    from clio_agent.plugins.compose_final import fragment_reaches  # noqa: PLC0415
+    from clio_agent.plugins.workflows import resolution_workflows  # noqa: PLC0415
 
     added_tools = [str(n) for n in _metadata(app, session_id).get(DEFERRED_ADDED_KEY) or ()]
     where = {"app": app, "session_id": session_id}
@@ -252,22 +309,59 @@ def plugin_change_note(app: Any, session_id: str) -> str:
     change = pending_change(basis, current)
     if not change["pending"]:
         return tools_line
-    tool_names = set(current.tool_names)
+    # The guidance the rebuilt prompt will have here: not that of the other kind of session.
+    names = {*current.tool_names, *(f"{server}_" for server in current.mcp_servers)}
+    reader: dict[str, Any] = {
+        "delegated": session_is_delegated(app, session_id),
+        "provider": session_provider_id(app, session_id),
+        "model": session_model_id(app, session_id),
+    }
+    tool_names, basis_tools = set(current.tool_names), set(basis.tool_names)
     lines: list[str | None] = [_say(PLUGIN_CHANGE_SOURCE, **where)]
     if change["removed"]:
         lines.append(_say("plugin_change_removed", **where, plugins=", ".join(change["removed"])))
+    # What each call can start now. The calls' own text keeps what the cached prompt has,
+    # so the note is where the model reads of the added ones, whole.
+    calls = {"agents": "spawn_agent_task", "flows": "run_flow", "workflows": "run_workflow"}
+    brought: dict[str, list[dict[str, Any]]] = {
+        "agents": spawn_targets(current) if "spawn_agent_task" in tool_names else [],
+        "flows": [row for row in current.flows if row["id"] not in INTERNAL_FLOWS]
+        if "run_flow" in tool_names
+        else [],
+        "workflows": [
+            {
+                "id": record.id,
+                "plugin": plugin,
+                "description": record.description,
+                "inputs": ", ".join(row["name"] for row in record.inputs),
+            }
+            for plugin, record in (
+                resolution_workflows(current) if "run_workflow" in tool_names else ()
+            )
+        ],
+    }
+    # A call that came with the change also reaches what the other plugins had before it.
+    came = {row["name"]: row["plugin"] for row in current.tools if row["name"] not in basis_tools}
     for plugin_id in change["added"]:
-        agents = [
-            {"id": row["id"], "description": summary(row["description"])}
-            for row in (spawn_targets(current) if "spawn_agent_task" in tool_names else ())
-            if row["plugin"] == plugin_id
-        ]
-        lines.append(_say("plugin_change_added", **where, plugin=plugin_id, agents=agents))
+        named = {
+            kind: [
+                {**row, "description": " ".join(str(row.get("description") or "").split())}
+                for row in rows
+                if plugin_id == row["plugin"]
+                or (plugin_id == came.get(calls[kind]) and row["plugin"] in basis.plugin_ids)
+            ]
+            for kind, rows in brought.items()
+        }
+        lines.append(
+            _say("plugin_change_added", app=app, session_id=session_id, plugin=plugin_id, **named)
+        )
         lines += [
             fragment["text"].strip()
             for section in current.prompt.get("sections") or ()
             for fragment in section.get("fragments") or ()
-            if fragment.get("plugin") == plugin_id and str(fragment.get("text") or "").strip()
+            if fragment.get("plugin") == plugin_id
+            and str(fragment.get("text") or "").strip()
+            and fragment_reaches(fragment, names, **reader)
         ]
     skills = [row for row in current.skills if row["id"] in set(change["skills_now"])]
     if skills:
@@ -286,7 +380,9 @@ __all__ = [
     "PROMPT_BASIS_KEY",
     "basis_resolution",
     "basis_view",
+    "build_basis",
     "hold_basis",
+    "listed_resolution",
     "mounted_servers",
     "pending_change",
     "plugin_change_note",

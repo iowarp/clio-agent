@@ -63,7 +63,7 @@ SERVER_SUMMON_SOURCE = "summon_server"
 #: Session metadata on a child the person started.
 STARTED_BY_PERSON = {"kind": "person"}
 #: Flows that are not offered on their own (the agent loop, and the workflow runner).
-_INTERNAL_FLOWS = frozenset({"react", "workflow"})
+INTERNAL_FLOWS = frozenset({"react", "workflow"})
 
 
 def _refuse(status: int, error: str, message: str, **details: Any) -> HTTPException:
@@ -140,7 +140,7 @@ def _known(app: "FastAPI", sid: str) -> tuple[Any, dict[str, list[dict[str, Any]
                 "description": str(row.get("description") or ""),
             }
             for row in getattr(resolution, "flows", None) or []
-            if row.get("id") not in _INTERNAL_FLOWS
+            if row.get("id") not in INTERNAL_FLOWS
         ],
         PLUGIN: [
             {
