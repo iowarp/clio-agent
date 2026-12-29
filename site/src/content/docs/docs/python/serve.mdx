@@ -60,17 +60,43 @@ From code of your own, `serve(..., block=False)` returns at once. `url` on what 
 
 ## Over A2A
 
-Any A2A client can call the agent. Its card is at `/.well-known/agent-card.json`, and requests go to the card's `url`:
+Any A2A client can call the agent. Its card is at `/.well-known/agent-card.json`, and says where requests go. With the [protocol's Python SDK](https://github.com/a2aproject/a2a-python):
+
+```py
+import asyncio, os
+import httpx
+from a2a.client import A2ACardResolver, ClientConfig, ClientFactory
+from a2a.helpers import get_artifact_text, new_text_message
+from a2a.types import Role, SendMessageRequest
+
+
+async def main() -> None:
+    headers = {"Authorization": f"Bearer {os.environ['TRIAGE_TOKEN']}"}
+    async with httpx.AsyncClient(headers=headers, timeout=None) as http:
+        card = await A2ACardResolver(http, "http://127.0.0.1:9100").get_agent_card()
+        client = ClientFactory(ClientConfig(streaming=False, httpx_client=http)).create(card)
+        message = new_text_message('parse_duration("90") returns 0', role=Role.ROLE_USER)
+        async for reply in client.send_message(SendMessageRequest(message=message)):
+            print(get_artifact_text(reply.task.artifacts[0]))
+
+
+asyncio.run(main())
+```
+
+Or as plain HTTP:
 
 ```sh
 curl -s http://127.0.0.1:9100/ \
   -H "Authorization: Bearer $TRIAGE_TOKEN" -H "Content-Type: application/json" \
-  -d '{"jsonrpc": "2.0", "id": 1, "method": "message/send", "params": {"message": {
-       "kind": "message", "role": "user", "messageId": "1",
-       "parts": [{"kind": "text", "text": "parse_duration(\"90\") returns 0"}]}}}'
+  -H "A2A-Version: 1.0" \
+  -d '{"jsonrpc": "2.0", "id": 1, "method": "SendMessage", "params": {"message": {
+       "role": "ROLE_USER", "messageId": "1",
+       "parts": [{"text": "parse_duration(\"90\") returns 0"}]}}}'
 ```
 
-The reply is a task, whose artifact holds the answer as text. With an [`output_schema`](/docs/python/results/), the typed value is there too, as a data part.
+The reply is a task, whose artifact holds the answer as text. With an [`output_schema`](/docs/python/results/), the typed value is there too, as a data part. The protocol keeps every number as a floating-point one: `3` arrives as `3.0`, and a whole number beyond 2^53 loses digits.
+
+The server is the one of the protocol's SDK. It speaks A2A 1.0 and, at the same address, 0.3, which is what a request without the `A2A-Version` header is in. Both are on the card.
 
 | `A2A(...)` | What it is |
 |---|---|
@@ -79,7 +105,7 @@ The reply is a task, whose artifact holds the answer as text. With an [`output_s
 | `token` | The bearer token every request must carry, also the one for the card |
 | `open` | `True` answers anyone who reaches the address |
 | `name`, `description` | What the card says. Default: the agent's name and docstring |
-| `skills` | What the card says it can do: `A2ASkill(id, description, name=, tags=, examples=)`. Default: one skill, the agent itself |
+| `skills` | What the card says it can do: `A2ASkill(id, description, name=, tags=, examples=)`. A skill without tags has its id as one. Default: one skill, the agent itself |
 | `public_url` | The address callers use, when a proxy stands in front |
 
 An address that others can reach needs a `token`. Without one, `A2A` raises a `ValueError` unless you say `open=True`, because whoever reaches the agent can have it run commands. On `127.0.0.1` a token is not required, but any program on this machine can then call the agent. The server speaks HTTP: put a proxy with TLS in front when the network is not yours alone, and give its address as `public_url`.
@@ -87,17 +113,17 @@ An address that others can reach needs a `token`. Without one, `A2A` raises a `V
 ### Conversations and tasks
 
 - **A context is a conversation.** A message without a `contextId` starts one, and the reply names it. Send that `contextId` with the next message to go on, also after your script was started again. Whoever knows the id is in the conversation, so let the agent choose it, or choose one that cannot be guessed.
-- **Callers are separate.** Each context is a conversation of its own, and tasks are not listed. The agent's [memory](/docs/python/settings/) is off, since it would recall what another caller said; `memory=True` turns it on.
+- **Callers are separate.** Each context is a conversation of its own. All callers carry the same token, so the agent cannot tell them apart: whoever knows the id of a task or a context can use it, and `ListTasks` lists the tasks of the `contextId` it names and is refused without one. The agent's [memory](/docs/python/settings/) is off, since it would recall what another caller said; `memory=True` turns it on.
 - **The folder is shared.** Every caller's work happens in the `workspace` you give. `workspace=Scratch()` gives each conversation a new folder, removed when serving stops. Its conversations go with it.
 - **One task at a time.** While a context works on a task, another message to it is refused. Work that can go on side by side belongs in contexts of its own.
-- **Streaming.** `message/stream` sends the text as the agent writes it. When a run says more than its answer, the last artifact update replaces the text with the answer alone.
-- **Later.** `message/send` waits for the answer unless its `configuration` has `"blocking": false`. Ask for the task with `tasks/get`, follow it with `tasks/resubscribe`, stop it with `tasks/cancel`.
+- **Streaming.** `SendStreamingMessage` sends the text as the agent writes it. The last artifact update, with `lastChunk`, replaces it with the whole answer, without what else the agent said on the way.
+- **Later.** `SendMessage` waits for the answer unless its `configuration` has `"returnImmediately": true`. Ask for the task with `GetTask`, follow it with `SubscribeToTask`, stop it with `CancelTask`. The server keeps the last 1000 tasks, and none when your script is started again; the conversations stay.
 
-The server speaks A2A 0.3, and answers a caller that uses the method names of A2A 1.0 (`SendMessage`, `GetTask`) in the spelling of 1.0. It takes text only: a file or data part is refused.
+The agent takes text only: a file or data part is refused. It sends no push notifications.
 
 ### When the agent asks
 
-A question ends the request with the task's state `input-required` and the question as its message. Send the answer as a message with that `taskId`. A caller has a day to answer; then the agent goes on without.
+A question ends the request with the task's state `TASK_STATE_INPUT_REQUIRED` and the question as its message. Send the answer as a message with that `taskId`. A caller has a day to answer; then the agent goes on without.
 
 **An A2A caller cannot approve a tool call.** It is a program, so the agent is allowed what it asks for, within [its sandbox](/docs/python/sandbox-and-network/) and your deny rules, as in any run that nobody watches. To decide yourself, give `attended=` the [functions that answer](/docs/python/answer-the-agent/). `ask_caller` in the place of one leaves its requests to the caller:
 
@@ -149,9 +175,10 @@ What a caller sees:
 | HTTP 401 | The bearer token is missing or wrong |
 | HTTP 403 | There is no token, and the request was not sent to this machine's own address |
 | HTTP 415 | The request is not `application/json` |
-| A task in state `failed` | The run failed. The message has the [error's code](/docs/python/errors/) and text |
+| A task in state `TASK_STATE_FAILED` | The run failed. The message has the [error's code](/docs/python/errors/) and text |
 | `agent_unavailable` in that message | The agent could not run at all. The caller is told no more; your script's stderr has the reason |
 | Error `-32001`, `-32002` | There is no such task, or it has ended and cannot be cancelled |
-| Error `-32004` | The context still works on another task, or the task asks nothing |
+| Error `-32004` | The context still works on another task, the task asks nothing, or `ListTasks` names no context |
 | Error `-32005` | The message holds something other than text |
+| Error `-32009` | The method is not one of the version that the `A2A-Version` header names; without the header that is 0.3 |
 | Over ACP, an error for `session/prompt` | The run failed. The message says why, and `data.error` has the code |
