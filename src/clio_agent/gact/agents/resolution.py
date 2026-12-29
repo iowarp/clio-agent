@@ -138,6 +138,9 @@ def resolve_for_session(
 def resolution_metadata(resolution: Resolution, *, ref: str, delta: Delta) -> dict[str, Any]:
     """The session metadata patch that pins ``resolution``."""
 
+    from clio_agent.plugins import person_peers  # noqa: PLC0415
+
+    delta = person_peers.with_marketplace(delta, resolution)
     return {
         AGENT_REF_KEY: ref,
         AGENT_DELTA_KEY: delta.to_dict(),
@@ -580,7 +583,7 @@ def session_workflow_state_schema(
 
 
 def spawn_targets(resolution: Resolution) -> list[dict[str, str]]:
-    """Agents this agent may start as children: its defined subagents.
+    """Agents this agent may start as children: its defined subagents and its peers.
 
     General subagents (installed agents started with only a task prompt) are
     available through the ``delegation`` plugin and are listed by the spawn

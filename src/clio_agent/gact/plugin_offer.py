@@ -19,7 +19,9 @@ when the person has set it up (:mod:`clio_agent.gact.plugin_join`).
   Add puts it in this conversation's delta (the plugin-change ``note`` mode, as the
   plugin picker does); its MCP servers join the running turn's fleet with the spec the
   conversation's server set declares, and its skills load with ``load_skill`` from the
-  agent's next step (:mod:`clio_agent.gact.agents.skill_join`). Its own tools join the
+  agent's next step (:mod:`clio_agent.gact.agents.skill_join`). A plugin that is a peer
+  the person added (:mod:`clio_agent.plugins.person_peers`) brings an agent to hand work
+  to, and the answer names the call. Its own tools join the
   running turn as the card's ``apply`` choice says (now, compact or note;
   :mod:`clio_agent.gact.agents.turn_rebuild`); only when that join cannot run do they
   arrive with the next message (typed ``plugin_tools_next_message``). Not now is the typed
@@ -88,23 +90,37 @@ def library(app: Any) -> list[Any]:
     whichever they are, the default one included; a removed marketplace's plugins are
     gone), valid and of ``kind: plugin``; not CLIO's built-ins (an agent carries those by
     its definition), not the plugins that follow a connector (the connector stands for
-    them), and trusted unless they carry nothing executable.
+    them), and trusted unless they carry nothing executable. And the person's peers, each
+    a plugin CLIO builds with nothing but that peer (:mod:`clio_agent.plugins.person_peers`).
     """
 
     from clio_agent.gact.agents.resolution import plugin_service  # noqa: PLC0415
+    from clio_agent.plugins import person_peers  # noqa: PLC0415
     from clio_agent.plugins.store import BUILTIN_MARKETPLACE  # noqa: PLC0415
 
     store = plugin_service(app).store
     added = set(store.marketplaces()) - {BUILTIN_MARKETPLACE}
+    installed = store.records()
     return [
         record
-        for record in store.records()
+        for record in installed
         if record.kind == "plugin"
         and record.valid
         and record.marketplace in added
         and not record.follows
         and (not record.has_executable_parts or store.trusted(record))
-    ]
+    ] + person_peers.records(installed)
+
+
+def _peer(record: Any) -> dict[str, str]:
+    """``{agent, title}`` of the peer a person's peer plugin is; ``{}`` for any other."""
+
+    from clio_agent.plugins.person_peers import PEER_MARKETPLACE  # noqa: PLC0415
+
+    if record.marketplace != PEER_MARKETPLACE:
+        return {}
+    peer = record.external_agent
+    return {"agent": str(peer["subagent"]["id"]), "title": str(peer["title"])}
 
 
 def _here(app: Any, session_id: str) -> set[str] | None:
@@ -124,7 +140,8 @@ def offerable(app: Any, session_id: str) -> list[dict[str, Any]]:
     """Every plugin and connector this conversation could take, by name.
 
     A connector row reads ``{kind: connector, id, name, summary, enabled}``; a plugin
-    row ``{kind: plugin, id, ref, name, marketplace, summary}``.
+    row ``{kind: plugin, id, ref, name, marketplace, summary}``, with ``peer: true`` for a
+    peer the person added.
     """
 
     from clio_agent.gact.connector_offer import offerable as connectors  # noqa: PLC0415
@@ -219,7 +236,8 @@ def _ordered(app: Any, found_connectors: list[Any], here: set[str]) -> list[dict
             "name": record.id,
             "marketplace": record.marketplace,
             "summary": summary(record.description),
-            "about": record.description,
+            "about": " ".join(filter(None, (peer.get("title"), record.description))),
+            **({"peer": True} if peer else {}),
             "category": record.category,
             "keywords": list(record.keywords),
             # What its servers last said they reach: a search finds the plugin by it.
@@ -227,9 +245,15 @@ def _ordered(app: Any, found_connectors: list[Any], here: set[str]) -> list[dict
         }
         for record in library(app)
         if record.id not in here
+        for peer in (_peer(record),)
     ]
     plugins.sort(
-        key=lambda row: (order.get(row["marketplace"], len(order)), row["name"].casefold())
+        # The peers first: each is one the person set up by hand.
+        key=lambda row: (
+            not row.get("peer"),
+            order.get(row["marketplace"], len(order)),
+            row["name"].casefold(),
+        )
     )
     # Under the cap (LZ-D10): enabled connectors first, then the person's installed
     # library plugins (CF-D4's order), then disabled non-kit / followed connectors, then
@@ -371,17 +395,22 @@ def _match(app: Any, wanted: str) -> tuple[str, Any]:
     for found in entries.values():
         if key in {found.id.casefold(), found.name.casefold()}:
             return "connector", found
+    offered = library(app)
     for record in plugin_service(app).store.records():
         if key in {record.id.casefold(), _ref(record).casefold()}:
             if record.follows and record.follows in entries:
                 return "connector", entries[record.follows]
-            if record in library(app):
+            if record in offered:
                 return "plugin", record
             from clio_agent.gact.authored_trust import clio_session  # noqa: PLC0415
 
             if record.valid and clio_session(plugin_service(app).store, record):
                 # Written by Clio and not trusted yet: offered with its review (B7).
                 return "authored", record
+    for record in offered:
+        peer = _peer(record)
+        if peer and key in {record.id, _ref(record), peer["title"].casefold()}:
+            return "plugin", record
     return "", None
 
 
@@ -463,10 +492,9 @@ def _joined(
     from clio_agent.gact.agents.resolution import session_resolution  # noqa: PLC0415
     from clio_agent.gact.connector_offer import join_running_turn  # noqa: PLC0415
 
+    resolution = session_resolution(app, session_id)
     servers = sorted(
-        name
-        for name, row in session_resolution(app, session_id).mcp_servers.items()
-        if row.get("plugin") == record.id
+        name for name, row in resolution.mcp_servers.items() if row.get("plugin") == record.id
     )
     tools: list[str] = []
     found: set[str] = set()  # behind search_tools (deferred_tools.place_server)
@@ -486,6 +514,15 @@ def _joined(
         else f"The person added the plugin {record.id} to this conversation"
     )
     parts = [said]
+    peer = _peer(record)
+    if peer:
+        parts.append(
+            "it is an agent outside CLIO you can hand work to from your next step: "
+            f'spawn_agent_task with agent="{peer["agent"]}"'
+            if "spawn_agent_task" in resolution.tool_names
+            else "it is an agent outside CLIO, and this conversation has no plugin that hands "
+            "work to an agent (delegation)"
+        )
     if skills:
         parts.append(
             f"its skills load with load_skill from your next step: "
@@ -506,6 +543,7 @@ def _joined(
         "description": summary(record.description),
         "already_here": already,
         "skills": skills,
+        **({"agent": peer["agent"]} if peer else {}),
         "tools": sorted(tools),
         "message": "; ".join(parts) + ".",
     }

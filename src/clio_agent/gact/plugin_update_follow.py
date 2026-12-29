@@ -12,7 +12,14 @@ model hears of it as a note-mode change, like a connector's
 
 A copy that does not resolve yet (an update not yet trusted) leaves the session on
 the copy it has; the next store change tries again. A conversation that is not open
-is brought up to date when it is next opened. Nothing here names a plugin.
+is brought up to date when it is next opened or sent a message. Nothing here names a
+plugin.
+
+A peer the person added (:mod:`clio_agent.plugins.person_peers`) is a plugin too, built
+from the configuration and not in the store. A change to it (its text, or what its
+agent's card said when the person read it again) follows the same way. One the person
+removed leaves, with the typed ``peer_removed`` row in the resolution; added again, it
+comes back.
 """
 
 from __future__ import annotations
@@ -23,6 +30,7 @@ from collections.abc import Iterable, Mapping
 from typing import Any, cast
 
 from clio_agent.gact.tool_host import fleet_host
+from clio_agent.plugins import person_peers
 from clio_agent.runtime import trace
 
 logger = logging.getLogger(__name__)
@@ -48,13 +56,15 @@ def updated_plugins(resolution: Any, records: Iterable[Any]) -> list[str]:
 
 
 def _changes(resolution: Any, records: Iterable[Any]) -> list[tuple[str, bool]]:
+    records = list(records)
     installed = {(record.marketplace, record.id): record for record in records}
     changes: list[tuple[str, bool]] = []
     for row in resolution.plugins:
         record = installed.get((row.get("marketplace"), row.get("id")))
         if record is not None and _copy(record) != _copy(row):
             changes.append((str(row["id"]), _copy(record)[1] != _copy(row)[1]))
-    return changes
+    # A peer runs in no fleet: nothing of it is started from a plugin's copy.
+    return changes + [(peer, False) for peer in person_peers.changed(resolution, records)]
 
 
 def _agent_changed(resolution: Any, agent_specs: Mapping[str, Any] | None) -> str:
@@ -217,6 +227,27 @@ def follow_session(
     return updated
 
 
+def follow_before_turn(app: Any, session_id: str) -> None:
+    """Bring a conversation up to date as a message arrives, before its turn starts.
+
+    A turn runs on one pin throughout, and a conversation nobody watches is not followed:
+    without this its next turn would still run on what it had.
+    """
+
+    from clio_agent.gact.agents.resolution import (  # noqa: PLC0415
+        SessionAgentUnavailable,
+        plugin_service,
+    )
+
+    if getattr(app.state, "plugin_service", None) is None:
+        return
+    try:
+        follow_session(app, session_id, plugin_service(app).store.records())
+    except (SessionAgentUnavailable, OSError, RuntimeError, ValueError):
+        # The turn runs on the pin it has; what is wrong with the store fails on its own path.
+        logger.exception("plugin update follow before a turn failed session=%s", session_id)
+
+
 def stale_fleets(app: Any, records: Iterable[Any]) -> list[str]:
     """The resident fleets still running a plugin copy other than the installed one.
 
@@ -282,8 +313,8 @@ def _restart_stale_fleets(app: Any, store: Any, restarted: set[str] | None = Non
 def follow_open_sessions(app: Any, last: Any = None) -> tuple[Any, dict[str, list[str]]]:
     """Bring each open conversation onto the plugins installed now.
 
-    Looks again only when the plugin store or the set of open conversations changed
-    since ``last`` (the first value returned). Returns that key and, per session moved,
+    Looks again only when the plugin store, the person's configuration (where their
+    peers are) or the set of open conversations changed since ``last`` (the first value returned). Returns that key and, per session moved,
     the plugins whose update reached it. When the store changed, a resident fleet still
     running an older copy restarts as well (:func:`stale_fleets`).
     """
@@ -295,7 +326,7 @@ def follow_open_sessions(app: Any, last: Any = None) -> tuple[Any, dict[str, lis
     store = plugin_service(app).store
     sessions = open_session_ids(app)
     busy = tuple(sid for sid in sessions if turn_running(app, sid))
-    key = (store.revision(), tuple(sessions), busy)
+    key = (store.revision(), tuple(sessions), busy, person_peers.revision())
     if key == last:
         return key, {}
     store_changed = not isinstance(last, tuple) or last[:1] != key[:1]
@@ -344,6 +375,7 @@ def start(app: Any) -> asyncio.Task[None] | None:
 
 __all__ = [
     "FOLLOW_INTERVAL_S",
+    "follow_before_turn",
     "follow_open_sessions",
     "follow_session",
     "start",
