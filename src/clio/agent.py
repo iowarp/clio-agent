@@ -46,6 +46,7 @@ if TYPE_CHECKING:
     from collections.abc import Coroutine
 
     from clio.running import AgentSession, AsyncAgentSession
+    from clio.serve import Serving
     from clio_agent.client.aio import AsyncRunStream
     from clio_agent.client.control import RunStream
     from clio_agent.client.results import RunResult
@@ -290,20 +291,20 @@ def _default_instance(cls: type[Agent]) -> Agent:
 class _Running[Returned]:
     """``Agent.run`` and its siblings: usable on the class and on an instance.
 
-    Forwards to the function of the same name in ``clio.running``, imported on call so
-    that defining an agent loads nothing that runs one.
+    Forwards to the function of the same name in ``module``, imported on call so that
+    defining an agent loads nothing that runs one.
     """
 
-    def __init__(self, name: str) -> None:
-        self._name = name
+    def __init__(self, name: str, module: str = "clio.running") -> None:
+        self._name, self._module = name, module
 
     def __get__(self, instance: Agent | None, owner: type[Agent]) -> Callable[..., Returned]:
-        name = self._name
+        name, module = self._name, self._module
 
         def call(*args: Any, **kwargs: Any) -> Returned:
-            running = importlib.import_module("clio.running")
+            does = getattr(importlib.import_module(module), name)
             agent = instance if instance is not None else _default_instance(owner)
-            return cast("Returned", getattr(running, name)(agent, *args, **kwargs))
+            return cast("Returned", does(agent, *args, **kwargs))
 
         call.__name__ = name
         call.__qualname__ = f"{owner.__name__}.{name}"
@@ -348,6 +349,9 @@ class Agent:
     arun: _Running[Coroutine[Any, Any, RunResult]] = _Running("arun")
     astream: _Running[AsyncRunStream] = _Running("astream")
     asession: _Running[Coroutine[Any, Any, AsyncAgentSession]] = _Running("asession")
+    #: How to offer it to others, over A2A or ACP: see :mod:`clio.serve`.
+    serve: _Running[Serving] = _Running("serve", "clio.serve")
+    aserve: _Running[Coroutine[Any, Any, Serving]] = _Running("aserve", "clio.serve")
 
     def __init__(self, **settings: Any) -> None:
         """Configure the agent.
