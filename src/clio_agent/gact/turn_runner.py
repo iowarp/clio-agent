@@ -680,10 +680,14 @@ class TurnRunner:
             resources.cancel_scheduled = True
 
     def request_stop(self, sid: str) -> threading.Event | None:
-        """Synchronously close a reserved segment, including asynchronous admission preflight."""
+        """Synchronously close a stoppable segment, including asynchronous admission preflight.
+
+        A finite transcript replacement (Clear/Undo/Rewind) runs on an idle session and
+        must finish intact; Stop/pause/control calls must not claim it or abort streams.
+        """
         with self._lock:
             resources = self._turns.get(sid)
-            if resources is None:
+            if resources is None or resources.replacing_transcript:
                 return None
             self._request_stop(resources)
             return resources.stop

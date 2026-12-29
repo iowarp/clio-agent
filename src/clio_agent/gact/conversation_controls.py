@@ -484,8 +484,11 @@ async def _cancel_subtree(
                 or current.turn != assignment.turn
             ):
                 return
-            # A probe after completion can admit the successor, not this assignment.
-            if current.terminal_at is not None and not self.runner.working(sid):
+            # A probe after completion can admit the successor, not this assignment;
+            # a finite transcript replacement is not a stoppable turn either.
+            if current.terminal_at is not None and not self.runner.working(
+                sid, include_transcript_replacement=False
+            ):
                 return
             reservation = self.runner.request_stop(sid)
         if reservation is not None:
