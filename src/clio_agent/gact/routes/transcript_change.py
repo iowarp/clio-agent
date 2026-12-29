@@ -43,7 +43,7 @@ async def transcript_write_locks(app: FastAPI, session_ids: Iterable[str]) -> As
 async def transcript_slot(app: FastAPI, sid: str) -> AsyncIterator[None]:
     """Exclude turns and input commits, then drain commands before taking a snapshot."""
     runner = app.state.turn_runner
-    await runner.settle_admission(sid)
+    await runner.settle_admission(sid, replace_transcript=True)
     with runner.session_change(sid, replace_transcript=True):
         async with _transcript_lock(app, sid):
             yield
