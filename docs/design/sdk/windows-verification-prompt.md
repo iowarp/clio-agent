@@ -66,10 +66,20 @@ and `a2a-sdk` (module `a2a`).
     that starts removes what a killed one left. On Windows check: the folder really is
     used, nothing is left in `%TEMP%`, removal works while files are still open, and
     killing the server in Task Manager mid-download then starting it again cleans up and
-    finishes. The same for the pinned Chromium archive and the bundled Node.js. (When
-    preparation starts is being changed again on `develop`: a server prepares what its
-    loaded plugins need, in the background, and a tool that needs it waits. Read the
-    current `docs/ENVIRONMENT.md` section before you test.)
+    finishes. The same for the pinned Chromium archive and the bundled Node.js.
+    When preparation starts: one table (`src/clio_agent/runtime/managed_runtimes.py`)
+    says which plugin needs which runtime (browser: Chromium; document-runtime: Office
+    and the document packages; latex: Tectonic; workspace: ripgrep; shell: the GitHub
+    CLI). It starts in the background when an agent that carries such a plugin is
+    loaded (`src/clio_agent/gact/agent_runtimes.py`): at server start for the default
+    agent, and when a conversation is created, opened or changed. A tool that needs a
+    runtime still being prepared blocks, with the download's progress on its row, then
+    runs. The installer and the document worker run at lowered priority. On Windows
+    check: a fresh install's first launch (the downloads start after the first chat or
+    12 quiet seconds), the Browser tab opened during the download (it should say it is
+    downloading and open by itself), a browser tool called during the download (it
+    waits, then works), the lowered priority, and a script whose agent has no such
+    plugin (nothing is downloaded).
 11. **The install check** (`scripts/ci/check_budgets.py`, `scripts/smoke_desktop_package.py`,
     `.github/workflows/install-matrix.yml`): a first launch slower than 60 s is now a
     warning with the number; the job fails only when a launch never becomes ready or its
