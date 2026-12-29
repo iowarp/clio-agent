@@ -104,6 +104,10 @@ _WIN32_NTDLL: Any = None
 def _win32_apis() -> tuple[Any, Any]:
     """Lazily configure kernel32/ntdll prototypes for Windows Job Object ownership."""
     global _WIN32_KERNEL32, _WIN32_NTDLL
+    if sys.platform != "win32":
+        # Unreachable (only a Windows child has the handle its callers need); narrows
+        # sys.platform so the type-checker admits the Windows-only ctypes API elsewhere.
+        raise OSError("Windows Job Objects exist only on Windows")
     with _WIN32_API_LOCK:
         if _WIN32_KERNEL32 is None:
             from ctypes import wintypes  # noqa: PLC0415
@@ -148,6 +152,8 @@ class _WindowsProcessJob:
         self._handle: int | None = handle
 
     def terminate(self) -> None:
+        if sys.platform != "win32":  # Unreachable, as in _win32_apis.
+            raise OSError("Windows Job Objects exist only on Windows")
         with self._lock:
             handle = self._handle
             if handle is None:

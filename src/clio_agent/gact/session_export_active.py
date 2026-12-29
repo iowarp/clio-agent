@@ -5663,10 +5663,10 @@ def filter_snapshot_for_active_branch(
                                 diff_ws_id = str(getattr(diff_sess, "workspace_id", "") or "")
                         proj_diffs, proj_changes, diffs_changed = project_diffs_payload_active(
                             [r for r in raw_diffs_list if isinstance(r, Mapping)]
-                            if has_diffs
+                            if isinstance(raw_diffs_list, list)
                             else (),
                             [r for r in raw_changes_list if isinstance(r, Mapping)]
-                            if has_changes
+                            if isinstance(raw_changes_list, list)
                             else (),
                             sid=diff_sid,
                             tree=active_tree,

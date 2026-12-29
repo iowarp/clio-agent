@@ -944,7 +944,7 @@ class A2UIStore:
             after_delete, delete_applied = apply_batch(
                 current,
                 session_id,
-                delete_messages,
+                list(delete_messages),
                 catalogs=catalogs,
                 producible=effective_producible,
                 run_id=run_id,

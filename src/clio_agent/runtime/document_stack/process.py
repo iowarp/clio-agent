@@ -223,8 +223,9 @@ def kill_tree(process: subprocess.Popen[Any]) -> None:
     children: list[Any] = []
     psutil_mod: Any = None
     try:
-        import psutil as psutil_mod
+        import psutil
 
+        psutil_mod = psutil
         try:
             children = psutil_mod.Process(process.pid).children(recursive=True)
         except (psutil_mod.Error, OSError):

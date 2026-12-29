@@ -1047,7 +1047,7 @@ def project_transform_payload_active(
             )
             after_found = registry.get_by_artifact_id(after_aid) if after_aid else None
             raw_prev: ArtifactVersion | None = None
-            active_prev: ArtifactVersion | None = None
+            active_prev = None
             if after_found is not None:
                 raw_prev, active_prev, _ = _find_active_predecessor(
                     after_found[0],
