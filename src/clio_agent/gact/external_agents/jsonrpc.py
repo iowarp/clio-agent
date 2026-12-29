@@ -33,6 +33,17 @@ _KILL_REAP_TIMEOUT_S = 2.0
 _EXIT_RACE_WAIT_S = 0.1
 
 
+_METHOD_NOT_FOUND = -32601
+_INTERNAL_ERROR = -32603
+
+
+class MethodNotFound(ExternalAgentError):
+    """Raised by a request handler for a method it does not have."""
+
+    def __init__(self, method: str) -> None:
+        super().__init__(f"Method not found: {method}", reason="method_not_found", method=method)
+
+
 def _release_confined_spawn(confined_spawn: sandbox.ConfinedSpawn | None, label: str) -> None:
     if confined_spawn is None:
         return
@@ -135,6 +146,7 @@ class JsonRpcClient:
         self._write_lock = asyncio.Lock()
         self._stderr: deque[str] = deque(maxlen=_MAX_STDERR_LINES)
         self._closed = False
+        self._input_ended = False
         self._close_task: asyncio.Task[None] | None = None
         self._fast_close_event: asyncio.Event | None = None
         self.resources = contextlib.AsyncExitStack()
@@ -504,7 +516,10 @@ class JsonRpcClient:
                     {
                         "jsonrpc": "2.0",
                         "id": req_id,
-                        "error": {"code": -32601, "message": f"Method not handled: {method}"},
+                        "error": {
+                            "code": _METHOD_NOT_FOUND,
+                            "message": f"Method not found: {method}",
+                        },
                     }
                 )
             return
@@ -512,7 +527,8 @@ class JsonRpcClient:
             result = await self._on_request(req_id, method, params)
             await self._send({"jsonrpc": "2.0", "id": req_id, "result": result})
         except Exception as exc:  # noqa: BLE001
-            code = -32000
+            # Not a code of its own (-32000 and up): the protocol gives those a meaning.
+            code = _METHOD_NOT_FOUND if isinstance(exc, MethodNotFound) else _INTERNAL_ERROR
             with contextlib.suppress(ExternalAgentError):
                 await self._send(
                     {
@@ -521,6 +537,22 @@ class JsonRpcClient:
                         "error": {"code": code, "message": str(exc) or type(exc).__name__},
                     }
                 )
+
+    async def end_input(self, timeout: float) -> bool:
+        """Close the program's input and wait for it to end on that by itself.
+
+        Its output is still read. :meth:`aclose` has to follow, and terminates what remains.
+
+        Returns:
+            Whether it ended within ``timeout`` seconds.
+        """
+        self._input_ended = True
+        if self.process.stdin is not None:
+            with contextlib.suppress(OSError):
+                self.process.stdin.close()
+        with contextlib.suppress(asyncio.TimeoutError):
+            await asyncio.wait_for(self.process.wait(), timeout=timeout)
+        return self.process.returncode is not None
 
     async def aclose(self, *, fast: bool = False) -> None:
         task = self._close_task
@@ -675,7 +707,8 @@ class JsonRpcClient:
             if self.process.stdin is not None:
                 with contextlib.suppress(OSError):
                     self.process.stdin.close()
-            if self.process.returncode is None and sys.platform == "win32":
+            waited = self._input_ended  # :meth:`end_input` gave it that time already
+            if self.process.returncode is None and sys.platform == "win32" and not waited:
                 # Allow an ACP process to retire its child on EOF before terminating the parent.
                 with contextlib.suppress(asyncio.TimeoutError):
                     await self._wait_for_exit(

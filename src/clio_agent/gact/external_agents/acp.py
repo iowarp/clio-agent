@@ -19,9 +19,14 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from clio_agent import __version__
 from clio_agent.gact.code_task_context import peer_approval_scope
 from clio_agent.gact.external_agents import coder_provider
-from clio_agent.gact.external_agents.jsonrpc import JsonRpcClient, has_write_fence
+from clio_agent.gact.external_agents.jsonrpc import (
+    JsonRpcClient,
+    MethodNotFound,
+    has_write_fence,
+)
 from clio_agent.gact.external_agents.lifetime import split_cleanup_exceptions
 from clio_agent.gact.external_agents.settings import (
     parse_settings_list,
@@ -61,7 +66,13 @@ _INIT_TIMEOUT_S = 30.0
 _SESSION_TIMEOUT_S = 30.0
 _CONFIG_TIMEOUT_S = 20.0
 _PROMPT_TIMEOUT_S = 3600.0
-_CLIO_VERSION = "0.9.5"
+#: How long a program told ``session/cancel`` may take to answer the prompt, and after that
+#: to end on its closed input, before it is terminated.
+_CANCEL_ANSWER_S = 5.0
+_CANCEL_EXIT_S = 2.0
+_PROTOCOL_VERSION = 1
+#: ACP's error code of an agent that must be signed in to first.
+_AUTH_REQUIRED = -32000
 
 
 def _current_platform_name() -> str:
@@ -292,6 +303,52 @@ async def _require_ask_mode(
     )
 
 
+def _check_protocol(agent: str, answer: Mapping[str, Any]) -> None:
+    """Refuse a program that answered ``initialize`` with a version CLIO does not speak."""
+    version = answer.get("protocolVersion")
+    if version != _PROTOCOL_VERSION or isinstance(version, bool):
+        raise ExternalAgentError(
+            f"ACP agent {agent!r} speaks protocol version {version!r}; CLIO speaks version "
+            f"{_PROTOCOL_VERSION}",
+            reason="acp_protocol_version_unsupported",
+            agent_id=agent,
+            protocol_version=version,
+        )
+
+
+def _signed_out(
+    agent: str, error: ExternalAgentError, answer: Mapping[str, Any]
+) -> ExternalAgentError:
+    """``error``, or what to do about it when the program wants a sign-in first."""
+    if error.details.get("code") != _AUTH_REQUIRED:
+        return error
+    offered = [as_mapping(row) for row in answer.get("authMethods") or ()]
+    methods = [str(row.get("name") or row.get("id") or "") for row in offered]
+    listed = f" It offers: {', '.join(filter(None, methods))}." if any(methods) else ""
+    return ExternalAgentError(
+        f"ACP agent {agent!r} needs you to sign in first. Sign in with the program itself, "
+        f"then try again.{listed}",
+        reason="acp_authentication_required",
+        agent_id=agent,
+        auth_methods=methods,
+        cause=str(error),
+    )
+
+
+def _content_text(content: Mapping[str, Any]) -> str:
+    """What a content block of a message says, for a transcript that holds text."""
+    kind = content.get("type")
+    if kind == "resource_link":
+        uri = str(content.get("uri") or "")
+        return f"[{content.get('title') or content.get('name') or uri}]({uri})"
+    if kind == "resource":
+        resource = as_mapping(content.get("resource"))
+        return str(resource.get("text") or f"[Attached: {resource.get('uri')}]")
+    if kind in ("image", "audio"):
+        return f"[{str(kind).capitalize()} not shown: {content.get('mimeType')}]"
+    return str(content.get("text") or "")
+
+
 def _deep_merge_dict(base: dict[str, Any], overlay: Mapping[str, Any]) -> dict[str, Any]:
     out = dict(base)
     for key, val in overlay.items():
@@ -348,13 +405,21 @@ class _ActiveTurn:
     usage: dict[str, Any] | None = None
     cancelled: bool = False
     approvals_closed: threading.Event = field(default_factory=threading.Event)
+    #: The permission requests under way, each with what ends its wait.
+    approvals: dict[int | str, threading.Event] = field(default_factory=dict)
     next_prompts: list[str] = field(default_factory=list)
     steer_result: Mapping[str, Any] | None = None
 
     def cancel(self) -> None:
         """Wake approval workers without cancelling the runner recording this outcome."""
         self.cancelled = True
+        self.close_approvals()
+
+    def close_approvals(self) -> None:
+        """End every wait for a person's permission: nothing of this turn is asked any more."""
         self.approvals_closed.set()
+        for stopped in list(self.approvals.values()):
+            stopped.set()
 
     def append_text(self, kind: str, text: str, message_id: str) -> None:
         """Keep token boundaries verbatim; separate distinct peer messages."""
@@ -427,6 +492,13 @@ class _AcpSession:
     def retire_questions(self) -> None:
         for stopped in self.questions.values():
             stopped.set()
+
+    def withdraw(self, key: int | str) -> None:
+        """The program no longer wants the answer to its request ``key``."""
+        if asked := self.questions.get(key):
+            asked.set()
+        if self.active_turn and (waiting := self.active_turn.approvals.get(key)):
+            waiting.set()
 
 
 class AcpExternalAgent(ExternalAgent):
@@ -697,11 +769,11 @@ class AcpExternalAgent(ExternalAgent):
         if self.declaration.client_capabilities:
             client_caps = _deep_merge_dict(client_caps, self.declaration.client_capabilities)
         return {
-            "protocolVersion": 1,
+            "protocolVersion": _PROTOCOL_VERSION,
             "clientCapabilities": client_caps,
             "clientInfo": {
                 "name": "clio",
-                "version": _CLIO_VERSION,
+                "version": __version__,
             },
         }
 
@@ -827,20 +899,21 @@ class AcpExternalAgent(ExternalAgent):
                 return
             if method == "session/update":
                 self._handle_session_update(rec, params)
-            elif method == "notifications/cancelled":
+            # The second is what the coder's program says: it is MCP's name for the same.
+            elif method in ("$/cancel_request", "notifications/cancelled"):
                 key = params.get("requestId")
                 if isinstance(key, (int, str)):
                     # The request handler itself may still be queued from the same read.
-                    asyncio.get_running_loop().call_soon(_cancel_question, key)
+                    asyncio.get_running_loop().call_soon(_withdraw, key)
             elif method == "_session/hook":
                 if params.get("sessionId") == rec.remote_session_id and rec.active_turn:
                     if callback := rec.active_turn.on_event:
                         callback({"type": "hook", "update": params})
 
-        def _cancel_question(key: int | str) -> None:
+        def _withdraw(key: int | str) -> None:
             rec = self._sessions.get(session_id)
-            if rec and rec.client is client and (stopped := rec.questions.get(key)):
-                stopped.set()
+            if rec and rec.client is client:
+                rec.withdraw(key)
 
         async def _on_request(key: int | str, method: str, params: dict[str, Any]) -> Any:
             if method == "mcp/message" and self.on_mcp and direct:
@@ -866,7 +939,7 @@ class AcpExternalAgent(ExternalAgent):
                     raise ExternalAgentError("Coding turn ended", reason="coder_turn_inactive")
                 return grant
             if method == "session/request_permission":
-                return await self._handle_permission_request(session_id, params)
+                return await self._handle_permission_request(session_id, key, params)
             if method == "elicitation/create" and self.on_elicitation:
                 asked = self._sessions.get(session_id)
                 if (
@@ -887,11 +960,7 @@ class AcpExternalAgent(ExternalAgent):
                     )
                 finally:
                     asked.questions.pop(key, None)
-            raise ExternalAgentError(
-                f"ACP client method not supported: {method}",
-                reason="method_not_supported",
-                method=method,
-            )
+            raise MethodNotFound(method)
 
         write_roots = [p for p in (plan.cwd or cwd, instance_home, *plan.extra_write_roots) if p]
         client: JsonRpcClient | None = None
@@ -923,6 +992,7 @@ class AcpExternalAgent(ExternalAgent):
                     "initialize", self._initialize_params(), timeout=_INIT_TIMEOUT_S
                 )
             )
+            _check_protocol(self.declaration.id, init_res)
             expected = plan.metadata.get("expected_agent_name")
             if expected and as_mapping(init_res.get("agentInfo")).get("name") != expected:
                 raise ExternalAgentError(
@@ -1029,14 +1099,13 @@ class AcpExternalAgent(ExternalAgent):
                     "mcpServers": filtered_mcp,
                     **session_meta,
                 }
-                session_res = _settings_result(
-                    await client.request(
-                        "session/new",
-                        new_params,
-                        timeout=_SESSION_TIMEOUT_S,
-                    ),
-                    nullable_options=True,
-                )
+                try:
+                    new_result = await client.request(
+                        "session/new", new_params, timeout=_SESSION_TIMEOUT_S
+                    )
+                except ExternalAgentError as exc:
+                    raise _signed_out(self.declaration.id, exc, init_res) from exc
+                session_res = _settings_result(new_result, nullable_options=True)
                 remote_id = str(session_res.get("sessionId") or "").strip()
                 if not remote_id:
                     raise ExternalAgentError(
@@ -1194,8 +1263,7 @@ class AcpExternalAgent(ExternalAgent):
             return
 
         if kind in ("agent_message_chunk", "agent_thought_chunk"):
-            content = as_mapping(update.get("content"))
-            text = str(content.get("text") or "")
+            text = _content_text(as_mapping(update.get("content")))
             if text:
                 turn.append_text(
                     "text" if kind == "agent_message_chunk" else "reasoning",
@@ -1227,11 +1295,13 @@ class AcpExternalAgent(ExternalAgent):
                         mapped = self._map_payload_paths_from_agent(
                             update[structured_field], route=rec.route, distro=distro
                         )
-                        if structured_field == "rawInput" and isinstance(mapped, Mapping):
+                        # ACP: an update replaces a field. The coder's engine sends what is new.
+                        adds = coder_provider.first_party(self.declaration)
+                        if adds and structured_field == "rawInput" and isinstance(mapped, Mapping):
                             mapped = _deep_merge_dict(
                                 dict(as_mapping(existing.get("rawInput"))), mapped
                             )
-                        if structured_field == "content" and isinstance(mapped, list):
+                        if adds and structured_field == "content" and isinstance(mapped, list):
                             prior = existing.get("content")
                             if (
                                 isinstance(prior, list)
@@ -1275,7 +1345,7 @@ class AcpExternalAgent(ExternalAgent):
                 turn.on_event({"type": kind, "turn_id": turn.turn_id, "update": dict(update)})
 
     async def _handle_permission_request(
-        self, session_id: str, params: dict[str, Any]
+        self, session_id: str, key: int | str, params: dict[str, Any]
     ) -> dict[str, Any]:
         from clio_agent.gact.external_agents.permission_relay import (  # noqa: PLC0415
             select_permission_outcome,
@@ -1386,9 +1456,13 @@ class AcpExternalAgent(ExternalAgent):
             mapped["toolCall"] = {**merged_tc, "tool_title": operation.get("title")}
             if call_id:
                 turn.record_tool(operation)
-        with peer_approval_scope(turn.approvals_closed):
-            raw_outcome = await turn.on_permission(session_id, mapped)
-        if rec.active_turn is not turn or turn.cancelled:
+        withdrawn = turn.approvals[key] = threading.Event()
+        try:
+            with peer_approval_scope(withdrawn):
+                raw_outcome = await turn.on_permission(session_id, mapped)
+        finally:
+            turn.approvals.pop(key, None)
+        if rec.active_turn is not turn or turn.cancelled or withdrawn.is_set():
             return {"outcome": {"outcome": "cancelled"}}
         if isinstance(raw_outcome, Mapping):
             outcome_out = dict(raw_outcome)
@@ -1420,14 +1494,17 @@ class AcpExternalAgent(ExternalAgent):
                 on_permission=on_permission,
             )
             rec.active_turn = turn
+            asked: asyncio.Task[Any] | None = None
             try:
                 hooks = as_mapping(rec.launch_metadata.get("hooks"))
                 if on_event and hooks.get("reason"):
                     on_event({"type": "hook", "update": {"reason": hooks["reason"]}})
                 turn.next_prompts.append(prompt)
                 while True:
-                    result = as_mapping(
-                        await rec.client.request(
+                    # A task of its own: cancelling this turn must not forget the request,
+                    # whose answer says that the program stopped.
+                    asked = asyncio.create_task(
+                        rec.client.request(
                             "session/prompt",
                             {
                                 "sessionId": rec.remote_session_id,
@@ -1436,6 +1513,7 @@ class AcpExternalAgent(ExternalAgent):
                             timeout=_PROMPT_TIMEOUT_S,
                         )
                     )
+                    result = as_mapping(await asyncio.shield(asked))
                     # Only replay explicitly dropped, committed mail. An ambiguous
                     # transport failure must never submit the same edit twice.
                     async with rec.steer_lock:
@@ -1460,10 +1538,11 @@ class AcpExternalAgent(ExternalAgent):
                             break
             except asyncio.CancelledError:
                 turn.cancel()
-                with contextlib.suppress(Exception):
-                    await rec.client.notify("session/cancel", {"sessionId": rec.remote_session_id})
-                await self._stop_worker_if_current(rec)
-                return self._build_outcome(turn, status="cancelled", stop_reason="cancelled")
+                rec.retire_questions()
+                stopped = await self._cancel_prompt(rec, asked)
+                if stopped is None:
+                    return self._build_outcome(turn, status="cancelled", stop_reason="cancelled")
+                result = stopped
             except ExternalAgentError as exc:
                 if exc.reason == "rpc_timeout":
                     await self._stop_worker_if_current(rec)
@@ -1474,7 +1553,7 @@ class AcpExternalAgent(ExternalAgent):
                     error=None if turn.cancelled else exc.to_error_dict(),
                 )
             finally:
-                turn.approvals_closed.set()
+                turn.close_approvals()
                 rec.retire_questions()
                 rec.active_turn = None
 
@@ -1522,6 +1601,46 @@ class AcpExternalAgent(ExternalAgent):
                 error=err,
                 raw=dict(result),
             )
+
+    async def _cancel_prompt(
+        self, rec: _AcpSession, asked: asyncio.Task[Any] | None
+    ) -> Mapping[str, Any] | None:
+        """Have the program stop its work on a prompt, and give it the time to do so.
+
+        A program that works for someone else has work to stop elsewhere, and only it can. One
+        that answers stays for the next prompt, as the protocol means it to; one that does
+        not answer in time has its input closed, and is terminated if it does not end on that.
+
+        Returns:
+            The program's answer to the prompt, or ``None`` when it was stopped without one.
+        """
+        answered = False
+        try:
+            if asked is None:
+                answered = True
+                return None
+            if not asked.done():
+                with contextlib.suppress(ExternalAgentError):
+                    await rec.client.notify("session/cancel", {"sessionId": rec.remote_session_id})
+                await asyncio.wait({asked}, timeout=_CANCEL_ANSWER_S)
+            if asked.done() and not asked.cancelled() and asked.exception() is None:
+                answered = True
+                return as_mapping(asked.result())
+            if not asked.done():
+                logger.warning(
+                    "acp_cancel_unanswered agent=%s session=%s waited_s=%s",
+                    self.declaration.id,
+                    rec.session_id,
+                    _CANCEL_ANSWER_S,
+                )
+                await rec.client.end_input(_CANCEL_EXIT_S)
+            return None
+        finally:
+            if not answered:
+                await self._stop_worker_if_current(rec)
+                if asked is not None:
+                    asked.cancel()
+                    await asyncio.wait({asked})
 
     def _build_outcome(
         self,
