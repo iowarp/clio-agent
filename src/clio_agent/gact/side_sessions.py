@@ -322,6 +322,21 @@ async def open_side_session(
         )
 
 
+def _persist_copied_count(
+    app: "FastAPI", sessions: "SessionStore", side_id: str, copied: int
+) -> tuple["Session | None", int]:
+    """Persist ``side_id``'s user-visible conversation count after ``copy_context`` runs."""
+    from clio_agent.gact.metrics_counters import conversation_count  # noqa: PLC0415
+
+    messages = getattr(app.state, "messages", None)
+    count = (
+        conversation_count(messages.get(side_id, []))
+        if messages is not None and side_id in messages
+        else copied
+    )
+    return sessions.update(side_id, message_count=count), count
+
+
 async def _create_aside(
     app: "FastAPI",
     parent: "Session",
@@ -362,10 +377,13 @@ async def _create_aside(
 
     try:
         side = await join_cleanup(create())
-        count = await copy_context(parent.id, side.id)
-        initialized = await join_off_loop(app.state.sessions.update, side.id, message_count=count)
-        if initialized is None:
+        copied = await copy_context(parent.id, side.id)
+        updated, count = await join_off_loop(
+            _persist_copied_count, app, app.state.sessions, side.id, copied
+        )
+        if updated is None:
             raise session_not_found(side.id)
+        initialized: Session = updated
     except (Exception, asyncio.CancelledError) as error:
         if created is not None:
 
@@ -476,8 +494,11 @@ async def open_report_side_session(
             )
         try:
             side = await join_cleanup(create(owner))
-            count = await copy_context(parent.id, side.id)
-            if await join_off_loop(sessions.update, side.id, message_count=count) is None:
+            copied = await copy_context(parent.id, side.id)
+            updated, count = await join_off_loop(
+                _persist_copied_count, app, sessions, side.id, copied
+            )
+            if updated is None:
                 raise session_not_found(side.id)
             initialized = await join_off_loop(sessions.get, side.id)
             if initialized is None or not same_report_writer(initialized, side):

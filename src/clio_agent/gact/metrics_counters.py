@@ -67,9 +67,10 @@ def counts_toward_conversation(message: "Message") -> bool:
 
 def _is_non_conversation_synthetic(message: "Message") -> bool:
     metadata: Any = getattr(message, "metadata", None) or {}
-    return (
-        isinstance(metadata, Mapping) and metadata.get("synthetic") in _NON_CONVERSATION_SYNTHETICS
-    )
+    if not isinstance(metadata, Mapping):
+        return False
+    synthetic = metadata.get("synthetic")
+    return isinstance(synthetic, str) and synthetic in _NON_CONVERSATION_SYNTHETICS
 
 
 def _message_samples(message: "Message") -> dict[str, list[float]]:
