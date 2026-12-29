@@ -96,8 +96,10 @@ def loopback_peer_is_server_user(scope: Scope) -> bool:
     another user's: its socket may already have been closed.
     """
 
+    if not sys.platform.startswith("linux"):
+        return True
     client = _endpoint(scope.get("client"))
     server = _endpoint(scope.get("server"))
-    if client is None or server is None or not sys.platform.startswith("linux"):
+    if client is None or server is None:
         return True
     return socket_owner_uid(client, server) == os.geteuid()
