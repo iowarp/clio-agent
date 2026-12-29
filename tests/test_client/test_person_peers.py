@@ -118,6 +118,19 @@ def test_a_peer_that_cannot_be_added_is_refused_and_nothing_is_kept(
     assert TOKEN not in str(refused.value) and len(client.peers.list()) == 1
 
 
+def test_locked_peers_say_so_in_the_list_and_when_changed(
+    client: ClioClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert client._request("GET", "/v1/external-agents").json()["locked"] is None
+    monkeypatch.setenv("CLIO_PEERS", '{"forecast": {"card": "http://127.0.0.1:9"}}')
+    listed = client._request("GET", "/v1/external-agents").json()
+    assert listed["locked"] == {"source": "environment"}
+    with pytest.raises(ClioAPIError) as refused:
+        client.peers.add("publisher", command="x")
+    assert (refused.value.status_code, refused.value.error) == (403, "peers_locked")
+    assert refused.value.details["source"] == "environment"
+
+
 def test_of_a_plugins_peer_only_the_address_and_token_are_set(client: ClioClient) -> None:
     forecast = client.peers.get("forecast")
     assert (forecast.source, forecast.editable) == (PeerSource.plugin, ["card", "token"])

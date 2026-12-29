@@ -86,6 +86,8 @@ HTTP_STATUS_BY_REASON: dict[str, int] = {
     "peer_auth_requires_https": 422,
     "peer_token_invalid": 422,
     "peer_token_needed": 422,
+    "peer_token_unsaved": 503,
+    "peers_unwritable": 503,
 }
 
 

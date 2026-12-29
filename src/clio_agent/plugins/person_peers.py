@@ -56,6 +56,7 @@ _KEY = "peers"
 #: The vault entry's server key: not a URL, so it never collides with a sign-in.
 _VAULT_KEY = "clio-peer-secrets"
 _IN_VAULT = {"bearer_vault": True}
+_LOCKING = frozenset({"managed", "managed_default", "launch", "environment"})
 _BOTH = ("title", "description")
 #: What may be said of a person's own peer, by protocol; ``token`` is write-only.
 FIELDS: dict[str, tuple[str, ...]] = {
@@ -221,12 +222,19 @@ def _save_token(peer_id: str, value: str | None) -> None:
 # --------------------------------------------------------------------------- #
 
 
+def locked_by() -> str:
+    """What sets this server's peers so that a person cannot change them, or ``""``:
+    ``managed`` or ``managed_default`` (a policy), ``launch`` or ``environment``."""
+
+    source = conf.store().source(_KEY, env="CLIO_PEERS")
+    return source if source in _LOCKING else ""
+
+
 def _write(peer_id: str, entry: Mapping[str, Any] | None, *, saves: str | None) -> None:
     """Store ``entry`` (``None``: remove it). ``saves`` is a token for the vault, or ``""``
     to forget the one there; ``None`` leaves it."""
 
-    source = conf.store().source(_KEY, env="CLIO_PEERS")
-    if source in {"managed", "managed_default", "launch", "environment"}:
+    if source := locked_by():
         raise PeerRefused(
             "peers_locked",
             f"this server's peers are set by its {source.replace('_', ' ')} configuration, "
@@ -456,6 +464,7 @@ __all__ = [
     "drop_removed",
     "entries",
     "is_persons",
+    "locked_by",
     "records",
     "remove",
     "shown",

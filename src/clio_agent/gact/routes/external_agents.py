@@ -190,13 +190,17 @@ def register_external_agent_routes(app: FastAPI, deps: "GactDeps") -> None:
             rows = await _manager(app).list_agents()
         except ExternalAgentError as exc:
             raise _http_error(exc) from exc
-        return {"agents": rows, "external_agents": rows}
+        source = await run_off_loop(person_peers.locked_by)
+        locked = {"source": source} if source else None
+        return {"agents": rows, "external_agents": rows, "locked": locked}
 
     async def _configure(act: Callable[..., Any], *args: Any) -> Any:
         """Change the person's peers, and have every surface that lists them read again."""
 
         def with_installed() -> Any:
-            return act(*args, plugin_service(app).store.records())
+            service = plugin_service(app)
+            service.ready()  # a new server is still installing plugins, whose ids are taken
+            return act(*args, service.store.records())
 
         try:
             result = await join_off_loop(with_installed)
