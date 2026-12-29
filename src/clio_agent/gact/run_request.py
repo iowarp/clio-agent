@@ -36,6 +36,10 @@ class RunRequestFields(BaseModel):
 
     flow: Optional[FlowRequest] = None
     unattended: bool = False
+    #: The script that defines ``agent`` makes this session, and answers it itself. What that
+    #: agent brings (its MCP servers, peers and subagents) passes the trust step, as in an
+    #: unattended run; no installed plugin does.
+    from_script: bool = False
     max_turns: Optional[int] = Field(default=None, ge=1)
     max_budget_usd: Optional[float] = Field(default=None, gt=0)
     settings: Optional[dict[str, Any]] = None

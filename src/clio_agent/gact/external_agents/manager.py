@@ -1,8 +1,10 @@
-"""Runtime coordinator for plugin-declared external agents (ACP & A2A).
+"""Runtime coordinator for external agents (ACP & A2A).
 
 CLIO core never imports any specific coding agent package. Every external agent
-is discovered from installed plugins declaring ``ai.iowarp.clio.external_agent``,
-instantiated through :data:`_PROTOCOL_REGISTRY`, and driven through the same
+is discovered from installed plugins declaring ``ai.iowarp.clio.external_agent``, from
+the ones a person added (:mod:`clio_agent.plugins.person_peers`) or from the script whose
+session uses it (:mod:`.script_peers`), instantiated through
+:data:`_PROTOCOL_REGISTRY`, and driven through the same
 ``Conversations.run_segment`` lifecycle as native CLIO turns.
 """
 
@@ -26,7 +28,7 @@ from clio_agent.gact.agents.resolution import plugin_service
 from clio_agent.gact.assignment_response import response_parts
 from clio_agent.gact.conversation_assignments import ConversationOutcome, ConversationSegment
 from clio_agent.gact.events import Event
-from clio_agent.gact.external_agents import coder_provider
+from clio_agent.gact.external_agents import coder_provider, listing, script_peers
 from clio_agent.gact.external_agents.a2a import A2aExternalAgent
 from clio_agent.gact.external_agents.acp import AcpExternalAgent
 from clio_agent.gact.external_agents.availability import (
@@ -42,6 +44,7 @@ from clio_agent.gact.external_agents.lifetime import (
 from clio_agent.gact.external_agents.mcp_bridge import SERVER_NAME, ExternalMcpBridge
 from clio_agent.gact.external_agents.permission_relay import relay_permission
 from clio_agent.gact.external_agents.rewind import archive_continuation, recover_transcript
+from clio_agent.gact.external_agents.script_peers import ScriptPeers, is_script_binding
 from clio_agent.gact.external_agents.transcript import finish_parts, peer_transcript, record_update
 from clio_agent.gact.external_agents.types import (
     ExternalAgent,
@@ -61,6 +64,8 @@ from clio_agent.gact.runtime.globals import _semantic_trace_id
 from clio_agent.gact.session_store import append_confirmed_message
 from clio_agent.gact.transcript import TurnTranscript
 from clio_agent.gact.types import ErrorInfo, Message, ModelRef
+from clio_agent.plugins import person_peers
+from clio_agent.plugins.records import PluginRecord
 
 logger = logging.getLogger(__name__)
 
@@ -138,6 +143,7 @@ class ExternalAgentManager:
         self._workspace_reads_stopped = threading.Event()
         self._availability_stopped = False
         self._registry = PeerRegistry(app)
+        self._scripts = ScriptPeers(app)
         self._agents: Mapping[str, ExternalAgent] = self._registry.agents
 
     def is_stopping(self) -> bool:
@@ -292,28 +298,46 @@ class ExternalAgentManager:
         try:
             service.ready()
             revision = service.store.revision()
-            records = service.store.records()
+            records = self._known_plugins(service.store)
         except (OSError, RuntimeError, ValueError) as exc:
             logger.warning("external_agent_discovery_unavailable reason=%s", exc)
             raise ExternalAgentError(
                 "Could not read installed external agents", reason="plugin_store_unavailable"
             ) from exc
         found: dict[str, ExternalAgentDeclaration] = {}
-        for rec in records:
-            if not rec.external_agent:
-                continue
-            trusted = service.store.trusted(rec)
+        for rec, trusted in records:
             decl = declaration_from_plugin(rec, trusted=trusted)
             if decl is not None:
                 found[decl.id] = decl
-        return revision, found
+        return revision, found | self._scripts.declared()
+
+    @staticmethod
+    def _known_plugins(store: Any) -> list[tuple[PluginRecord, bool]]:
+        """The plugins that declare a peer, and whether each is trusted: the installed ones,
+        and one CLIO builds for each peer a person added."""
+
+        records = store.records()
+        installed = [(rec, store.trusted(rec)) for rec in records if rec.external_agent]
+        return [*installed, *((rec, True) for rec in person_peers.records(records))]
 
     def discover_declarations(self) -> dict[str, ExternalAgentDeclaration]:
-        """Scan installed plugins for ``external_agent`` declarations."""
+        """The peers the server knows, without those a script defined for its own session."""
         try:
-            return self._declaration_snapshot()[1]
+            known = self._declaration_snapshot()[1]
+            return {key: decl for key, decl in known.items() if not decl.session_id}
         except ExternalAgentError:
             return {}
+
+    def _script_peer(self, agent_id: str) -> tuple[str, dict[str, Any]] | None:
+        """The peer ``agent_id`` that a script's agent brought, with that agent's id."""
+
+        rows = listing.script_defined(self._app)
+        return next((row for row in rows if row[1]["id"] == agent_id), None)
+
+    def knows(self, agent_id: str) -> bool:
+        """Whether a peer of this id is installed, a person's, or one a script defined."""
+
+        return self.get_declaration(agent_id) is not None or bool(self._script_peer(agent_id))
 
     def get_declaration(self, agent_id: str) -> ExternalAgentDeclaration | None:
         found = self.discover_declarations()
@@ -334,6 +358,16 @@ class ExternalAgentManager:
 
     def get_agent(self, agent_id: str) -> ExternalAgent:
         return self._bind(agent_id, *self._declaration_snapshot())
+
+    def session_agent(self, session_id: str, binding: Mapping[str, Any]) -> ExternalAgent:
+        """The peer a session is bound to: an installed one, or its script's own."""
+
+        return self.get_agent(self._scripts.read(session_id, binding))
+
+    def _live_agent(self, session_id: str, binding: Mapping[str, Any]) -> ExternalAgent | None:
+        """The same, when it is in use already."""
+
+        return self._agents.get(self._scripts.key(session_id, binding))
 
     def _bind(
         self,
@@ -367,12 +401,15 @@ class ExternalAgentManager:
                     agent.on_mcp = partial(self._coder_mcp, agent)
         return agent
 
-    async def list_agents(self) -> list[dict[str, Any]]:
-        """Retry a listing once if an install or trust change races discovery or a probe."""
+    async def list_agents(self, *, only: str = "") -> list[dict[str, Any]]:
+        """Every peer the server knows, or the one whose id is ``only``.
+
+        A listing is retried once if an install or trust change races discovery or a probe.
+        """
         for _ in range(2):
             revision, decls = await self._current_snapshot()
             try:
-                rows = await self._list_snapshot(revision, decls)
+                rows = await self._list_snapshot(revision, decls, only)
             except ExternalAgentError as exc:
                 if exc.reason != "plugin_store_changed":
                     raise
@@ -384,10 +421,11 @@ class ExternalAgentManager:
         )
 
     async def _list_snapshot(
-        self, revision: Revision, decls: dict[str, ExternalAgentDeclaration]
+        self, revision: Revision, decls: dict[str, ExternalAgentDeclaration], only: str
     ) -> list[dict[str, Any]] | None:
         rows: list[dict[str, Any]] = []
-        for agent_id in sorted(decls):
+        listed = (key for key, decl in decls.items() if not decl.session_id)
+        for agent_id in sorted(key for key in listed if only in ("", key)):
             decl = decls[agent_id]
             agent = self._bind(agent_id, revision, decls)
             avail = await self._check_agent_availability(agent)
@@ -396,33 +434,15 @@ class ExternalAgentManager:
                 with contextlib.suppress(Exception):
                     state = await agent.list_settings("")
                     card = state.agent_card
-            plugin_ref = (
-                f"{decl.plugin_id}@{decl.marketplace}" if decl.marketplace else decl.plugin_id
-            )
             rows.append(
                 {
-                    "id": decl.id,
-                    "plugin_id": decl.plugin_id,
-                    "plugin_ref": plugin_ref,
-                    "marketplace": decl.marketplace,
-                    "protocol": decl.protocol,
-                    "title": decl.title,
-                    "description": decl.description,
-                    "platforms": list(decl.platforms),
-                    "profile": decl.profile,
-                    "endpoint": decl.url or None,
-                    "workspace_mode": decl.workspace_mode,
-                    "surfaces": list(decl.surfaces),
-                    "model_proxy": decl.model_proxy,
-                    "mcp_bridge": decl.mcp_bridge,
-                    "subagent": dict(decl.subagent) if decl.subagent else None,
-                    "available": avail.available,
-                    "route": avail.route,
-                    "unavailable": avail.to_unavailable_dict(),
-                    "availability": avail.to_dict(),
+                    **listing.row(decl, avail),
+                    **listing.source_fields(decl),
                     **({"agent_card": card} if card else {}),
                 }
             )
+        if not only:
+            rows += await run_off_loop(listing.script_rows, self._app)
         return rows if self._registry.current(revision) else None
 
     async def retire_changed_plugins(self) -> None:
@@ -443,14 +463,23 @@ class ExternalAgentManager:
     async def _retire_peer(self, agent: ExternalAgent) -> None:
         try:
             for sid in set(self._proxy_leases) | set(self._mcp_tokens):
-                owner = (self.session_binding(sid) or {}).get("id")
-                if owner == agent.id or (not owner and agent.has_live_session(sid)):
+                binding = self.session_binding(sid)
+                owner = self._scripts.key(sid, binding) if binding else ""
+                if owner == agent.key or (not owner and agent.has_live_session(sid)):
                     await self._release_grants(sid)
         finally:
             await agent.aclose()
 
     async def check_availability(self, agent_id: str) -> ExternalAgentAvailability:
         revision, current = await self._current_snapshot()
+        if agent_id not in current and (own := await run_off_loop(self._script_peer, agent_id)):
+            brought_by, peer = own
+            static = await run_off_loop(script_peers.static_availability, peer)
+            if peer["protocol"] != "a2a" or peer["auth"] or not static.available:
+                return static
+            # Nothing is kept of the check: each session has an adapter of its own.
+            probe = self._new_agent(script_peers.declaration(brought_by, peer))
+            return await self._check_agent_availability(probe)
         agent = self._bind(agent_id, revision, current)
         result = await self._check_agent_availability(agent)
         await self._check_owner(agent, revision)
@@ -463,13 +492,13 @@ class ExternalAgentManager:
         store = plugin_service(self._app).store
         if revision is None or store.revision() != revision:
             revision, current = await run_off_loop(self._declaration_snapshot)
-            if current.get(agent.id) != agent.declaration or store.revision() != revision:
+            if current.get(agent.key) != agent.declaration or store.revision() != revision:
                 raise ExternalAgentError("Peer changed", reason="external_agent_plugin_changed")
         self._require_owner(agent)
         return revision
 
     def _require_owner(self, agent: ExternalAgent) -> None:
-        if self._agents.get(agent.id) is not agent:
+        if self._agents.get(agent.key) is not agent:
             raise ExternalAgentError("Peer retired", reason="external_agent_plugin_changed")
 
     def check_availability_sync(self, agent_id: str) -> ExternalAgentAvailability:
@@ -477,7 +506,7 @@ class ExternalAgentManager:
         service = plugin_service(self._app)
         try:
             service.ready()
-            records = service.store.records()
+            records = self._known_plugins(service.store)
         except Exception as exc:  # noqa: BLE001
             return ExternalAgentAvailability(
                 available=False,
@@ -485,8 +514,7 @@ class ExternalAgentManager:
                 message=str(exc),
                 route="unavailable",
             )
-        for rec in records:
-            trusted = service.store.trusted(rec)
+        for rec, trusted in records:
             decl = declaration_from_plugin(rec, trusted=trusted)
             if decl is not None and decl.id == agent_id:
                 return check_plugin_availability_sync(rec, trusted=trusted)
@@ -544,7 +572,7 @@ class ExternalAgentManager:
         session = self._app.state.sessions.get(session_id)
         if session is None or _model_ref_dict(session.model) != selected.model_dump():
             return False
-        decl = self.get_declaration(binding["id"])
+        decl = None if is_script_binding(binding) else self.get_declaration(binding["id"])
         return (
             decl is not None
             and binding.get("plugin_id") == decl.plugin_id
@@ -581,10 +609,10 @@ class ExternalAgentManager:
         base_ref: str | None = None,
     ) -> dict[str, Any]:
         """Provision an isolated Git worktree via the agent's launcher when supported."""
-        agent_inst = self.get_agent(decl.id)
+        agent_inst = self.get_agent(decl.key)
         launcher = agent_inst._get_launcher() if isinstance(agent_inst, AcpExternalAgent) else None
         create_wt = getattr(launcher, "create_worktree", None)
-        if launcher is not None and create_wt is None:
+        if isinstance(agent_inst, AcpExternalAgent) and create_wt is None:
             from clio_agent.gact.external_agents.worktree import create_worktree
 
             create_wt = create_worktree
@@ -648,7 +676,7 @@ class ExternalAgentManager:
             return []
         errors: list[str] = []
         try:
-            agent_inst = self.get_agent(decl.id)
+            agent_inst = self.get_agent(decl.key)
             launcher = (
                 agent_inst._get_launcher() if isinstance(agent_inst, AcpExternalAgent) else None
             )
@@ -787,7 +815,7 @@ class ExternalAgentManager:
     ) -> dict[str, Any]:
         """Resolve only this live thread's selected account, never peer-supplied parameters."""
         session = self._app.state.sessions.get(sid)
-        if session is None or self._agents.get(agent.id) is not agent:
+        if session is None or self._agents.get(agent.key) is not agent:
             raise ExternalAgentError("Coding session retired", reason="coder_session_changed")
         revision = await self._check_owner(agent)
         route, headers = await asyncio.to_thread(
@@ -844,7 +872,7 @@ class ExternalAgentManager:
         self, agent: AcpExternalAgent, sid: str, params: Mapping[str, Any]
     ) -> dict[str, Any]:
         """Bind the bridge to the originating session, never a peer-supplied session ID."""
-        if self._app.state.sessions.get(sid) is None or self._agents.get(agent.id) is not agent:
+        if self._app.state.sessions.get(sid) is None or self._agents.get(agent.key) is not agent:
             raise ExternalAgentError("Coding session retired", reason="coder_session_changed")
         await self._check_owner(agent)
         return await ExternalMcpBridge(self._app).acp_message(sid, params)
@@ -903,8 +931,11 @@ class ExternalAgentManager:
         peer_id = (
             agent_id or str((self.session_binding(session_id) or {}).get("id") or "")
         ).strip()
-        revision, current = await self._current_snapshot(starting=peer_id)
-        async with self._registry.session(session_id, peer_id, checkpoint=bool(checkpoint_peer)):
+        bound = self.session_binding(session_id) or {"id": peer_id}
+        # A continued run may have brought another token, so a script's peer is read anew.
+        key = await run_off_loop(self._scripts.read, session_id, bound, again=True)
+        revision, current = await self._current_snapshot(starting=key)
+        async with self._registry.session(session_id, key, checkpoint=bool(checkpoint_peer)):
             session = self._app.state.sessions.get(session_id)
             if session is None:
                 raise ExternalAgentError(
@@ -928,7 +959,7 @@ class ExternalAgentManager:
                 raise ExternalAgentError(
                     "Session owner changed", reason="external_agent_plugin_changed"
                 )
-            agent = self._bind(resolved_id, revision, current)
+            agent = self._bind(key, revision, current)
             decl = agent.declaration
             if binding.get("plugin_id") and binding["plugin_id"] != decl.plugin_id:
                 raise ExternalAgentError(
@@ -1015,7 +1046,7 @@ class ExternalAgentManager:
                     nonlocal initial_settings
                     if starting:
                         initial_settings = new_state
-                    elif self._agents.get(resolved_id) is agent:
+                    elif self._agents.get(key) is agent:
                         self._publish_settings(session_id, new_state)
 
                 launch_metadata = binding
@@ -1308,7 +1339,7 @@ class ExternalAgentManager:
     ) -> str:
         """Let a trusted launcher adapt an assignment, never expand the caller's authority."""
         sid = segment.session_id
-        agent = self.get_agent(str(binding["id"]))
+        agent = self.session_agent(sid, binding)
         launcher = agent._get_launcher() if isinstance(agent, AcpExternalAgent) else None
         prepare = getattr(launcher, "prepare_task", None)
         render = getattr(launcher, "task_brief", None)
@@ -1412,8 +1443,8 @@ class ExternalAgentManager:
                 model_text = await self._prepare_assignment(segment, binding, model_text, peer_task)
             else:
                 await self.ensure_session(sid, agent_id=agent_id)
-            agent = self.get_agent(agent_id)
             binding = self.session_binding(sid) or binding
+            agent = self.session_agent(sid, binding)
         except ExternalAgentError as exc:
             error_dict = exc.to_error_dict()
             logger.warning(
@@ -1457,11 +1488,11 @@ class ExternalAgentManager:
         with peer_transcript(self._app, sid, turn_id) as ledger:
 
             def on_event(event: dict[str, Any]) -> None:
-                if self._agents.get(agent_id) is agent:
+                if self._agents.get(agent.key) is agent:
                     record_update(self._app, ledger, agent_id, event)
 
             def on_settings(state: ExternalAgentSettingsState) -> None:
-                if self._agents.get(agent_id) is agent:
+                if self._agents.get(agent.key) is agent:
                     self._publish_settings(sid, state)
 
             self._active_segments[sid] = segment
@@ -1809,7 +1840,7 @@ class ExternalAgentManager:
             href = session_href(updated.workspace_id, sid)
             link = f"[{title.replace(']', ')')}]({href})"
             outputs["link"] = link
-            agent = self._agents.get(agent_id)
+            agent = self._live_agent(sid, binding)
             launcher = agent._launcher if isinstance(agent, AcpExternalAgent) else None
             report = getattr(launcher, "task_report", None)
             if callable(report) and outcome.status != "waiting":
@@ -1926,7 +1957,7 @@ class ExternalAgentManager:
             )
         _check_pending_rewind(binding)
         agent_id = str(binding["id"])
-        agent = self.get_agent(agent_id)
+        agent = self.session_agent(session_id, binding)
         if isinstance(binding.get("settings"), Mapping) and not agent.has_live_session(session_id):
             return await self.ensure_session(
                 session_id,
@@ -1948,7 +1979,7 @@ class ExternalAgentManager:
             )
         agent_id = str(binding["id"])
         await self.ensure_session(session_id, agent_id=agent_id, require_settings=True)
-        agent = self.get_agent(agent_id)
+        agent = self.session_agent(session_id, binding)
         new_state = await agent.set_setting(session_id, config_id, value)
         self._require_owner(agent)
         # An adapter may already have published this exact snapshot via on_settings.
@@ -1967,7 +1998,7 @@ class ExternalAgentManager:
         ):
             return None
         binding = self.session_binding(sid) or {}
-        agent = self._agents.get(str(binding.get("id")))
+        agent = self._live_agent(sid, binding)
         if not isinstance(agent, AcpExternalAgent):
             return None
         prompt = f"Agent session {mail.sender_session}:\n{text}"
@@ -1978,7 +2009,7 @@ class ExternalAgentManager:
         binding = self.session_binding(session_id)
         if binding is None:
             return {"accepted": False, "reason": "session_not_external"}
-        agent = self.get_agent(str(binding["id"]))
+        agent = self.session_agent(session_id, binding)
         return await agent.steer(session_id, text)
 
     async def cancel(
@@ -1987,7 +2018,7 @@ class ExternalAgentManager:
         binding = self.session_binding(session_id)
         if binding is None:
             return {"cancelled": False, "reason": "session_not_external"}
-        agent = self._agents.get(str(binding["id"]))
+        agent = self._live_agent(session_id, binding)
         if uncertain_task_id is not None and (
             binding.get("protocol") != "a2a"
             or uncertain_task_id not in as_mapping(binding.get("a2a_uncertain_tasks"))
@@ -1997,7 +2028,7 @@ class ExternalAgentManager:
             binding.get("a2a_active_task_id") or uncertain_task_id is not None
         ):
             await self.ensure_session(session_id)
-            agent = self.get_agent(str(binding["id"]))
+            agent = self.session_agent(session_id, binding)
         if agent is None:
             result = {"cancelled": False, "reason": "agent_not_started"}
         elif uncertain_task_id is not None:
@@ -2036,12 +2067,12 @@ class ExternalAgentManager:
                 "Server is shutting down.",
                 reason="server_shutting_down",
             )
-        agent = self.get_agent(agent_id)
         requested_sid = session_id.strip()
         if requested_sid:
             binding = self.session_binding(requested_sid)
             if binding and str(binding.get("id") or "") == agent_id:
                 return await self.list_settings(requested_sid), requested_sid
+        agent = self.get_agent(agent_id)
         return (
             await self._run_read_only_settings(
                 agent.list_settings(""),
@@ -2065,12 +2096,24 @@ class ExternalAgentManager:
 
     async def _close_session(self, session_id: str, binding: Mapping[str, Any] | None) -> None:
         agent_id = str((binding or {}).get("id") or "").strip()
-        async with self._registry.session(session_id, agent_id, closing=True):
+        key = self._scripts.key(session_id, binding or {})
+        async with self._registry.session(session_id, key, closing=True):
             await self._release_grants(session_id)
             if binding is None:
                 return
-            agent = self._agents.get(agent_id)
-            if agent is None and agent_id:
+            agent = self._agents.get(key)
+            if agent is None and is_script_binding(binding):
+                # Its session row is gone, and with it the declaration: close what is known.
+                agent = self._new_agent(
+                    ExternalAgentDeclaration(
+                        id=agent_id,
+                        plugin_id=str(binding.get("plugin_id") or ""),
+                        protocol=binding["protocol"],
+                        title=str(binding.get("title") or agent_id),
+                        session_id=session_id,
+                    )
+                )
+            elif agent is None and agent_id:
                 with contextlib.suppress(ExternalAgentError):
                     agent = self.get_agent(agent_id)
             if agent is not None:
@@ -2080,6 +2123,9 @@ class ExternalAgentManager:
                     instance_home=self._instance_home(agent_id, session_id),
                     metadata=binding,
                 )
+        if self._scripts.forget(key):  # the peer was this session's alone
+            with contextlib.suppress(ExternalAgentError):
+                await self._current_snapshot()
 
     async def _release_grants(self, session_id: str) -> None:
         lease = self._proxy_leases.pop(session_id, None)

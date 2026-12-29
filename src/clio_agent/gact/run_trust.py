@@ -33,6 +33,8 @@ from clio_agent.plugins.store import AGENTS_DIGEST
 logger = logging.getLogger(__name__)
 
 REASON = "unattended_run"
+#: The script that defines the agent made an attended session for it.
+SCRIPT_REASON = "attended_script_run"
 
 #: A plugin and the marketplace it comes from.
 Trusted = tuple[str, str]
@@ -195,10 +197,11 @@ def trust_for_run(app: Any, ref: str, delta: Any, mode: str | None, *, run: str)
 def brought_by_script(resolution: Any) -> list[Trusted]:
     """The script plugins of ``resolution`` with parts that run under trust."""
 
-    ids = [row["id"] for row in resolution.plugins if row["marketplace"] == SCRIPT_MARKETPLACE]
+    brought = [row for row in resolution.plugins if row["marketplace"] == SCRIPT_MARKETPLACE]
     running = {str(row["plugin"]) for row in resolution.mcp_servers.values()}
     running |= {str(row["plugin"]) for row in resolution.subagents}
-    return [(plugin, SCRIPT_MARKETPLACE) for plugin in ids if plugin in running]
+    running |= {str(row["id"]) for row in brought if row.get("peers")}
+    return [(row["id"], SCRIPT_MARKETPLACE) for row in brought if row["id"] in running]
 
 
 def _held_agents(store: Any, ref: str) -> str:
@@ -271,6 +274,7 @@ def delta_of(metadata: Mapping[str, Any]) -> Any:
 
 __all__ = [
     "REASON",
+    "SCRIPT_REASON",
     "Trusted",
     "brought_by_script",
     "delta_of",

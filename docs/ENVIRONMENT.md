@@ -158,6 +158,7 @@ These resolve through `clio_agent.conf`: a value under the dotted key in `config
 | `CLIO_DEPLOYMENT_TARGET` | `deployment.target` | str | _(unset)_ | `src/clio_agent/gact/browser/failures.py` |
 | `CLIO_DOCUMENT_PROCESSOR_URL` | `resources.document_processor_url` | str | _(unset)_ | `src/clio_agent/gact/composer_runtime.py` |
 | `CLIO_ENVIRONMENT` | `runtime.environment` | str | `dev` | `src/clio_agent/config.py` |
+| `CLIO_EXTERNAL_AGENTS_ALLOW_SCRIPT_DEFINED` | `external_agents.allow_script_defined` | bool | `true` | `src/clio_agent/policy/script_peers.py` |
 | `CLIO_FLEET_DELEGATION` | `fleet.delegation` | str | `{}` _(computed)_ | `src/clio_agent/gact/fleet/guard.py` |
 | `CLIO_FLEET_FAST` | `fleet.fast` | str | _(unset)_ | `src/clio_agent/gact/fleet_settings.py` |
 | `CLIO_FLEET_JUDGES` | `fleet.judges` | str | `{}` _(computed)_ | `src/clio_agent/gact/fleet_settings.py` |
@@ -289,7 +290,7 @@ These resolve through `clio_agent.conf`: a value under the dotted key in `config
 | `CLIO_MODEL_DB` | `paths.model_db` | str | _(unset)_ | `src/clio_agent/providers/handshake/sources/db.py` |
 | `CLIO_NATIVE_ARTIFACT_STORE` | `provenance.artifacts.native.storage` | str | `file` | `src/clio_agent/gact/artifacts/provenance/factory.py` |
 | `CLIO_OBLIGATION_CONCURRENCY` | `agent_tasks.obligation_concurrency` | int | `4` | `src/clio_agent/gact/obligations.py` |
-| `CLIO_PEERS` | `peers` | mapping | `{}` _(computed)_ | `src/clio_agent/gact/external_agents/availability.py` |
+| `CLIO_PEERS` | `peers` | mapping | `{}` _(computed)_ | `src/clio_agent/plugins/person_peers.py` |
 | `CLIO_PLAN_REVIEW_CHARS` | `limits.plan_review_chars` | int | `256000` | `src/clio_agent/gact/plan_review.py` |
 | `CLIO_PLUGINS_JOIN_SET_UP` | `plugins.join_set_up` | bool | `true` | `src/clio_agent/gact/plugin_join.py` |
 | `CLIO_PLUGINS_OFFER_LISTED` | `plugins.offer_listed` | int | `20` | `src/clio_agent/gact/plugin_offer.py` |

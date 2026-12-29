@@ -9,14 +9,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import os
 import platform as std_platform
 import sys
 from collections.abc import Mapping
 from typing import Any
-from urllib.parse import urlsplit
 
-from clio_agent import conf
+from clio_agent.gact.external_agents import address
 from clio_agent.gact.external_agents.acp import (
     check_command_availability,
     check_launcher_availability,
@@ -67,56 +65,8 @@ def declaration_from_plugin(
     client_caps_raw = raw.get("client_capabilities")
     client_capabilities = dict(client_caps_raw) if isinstance(client_caps_raw, Mapping) else {}
     agent_id = str(raw.get("id") or record.id).strip()
-    url = binding_error = ""
-    headers: dict[str, str] = {}
-    if protocol == "a2a":
-        # A workspace must not redirect a peer or receive its configured headers.
-        peers: dict[str, Any] = conf.resolve(
-            "peers",
-            env="CLIO_PEERS",
-            default={},
-            cast=conf.as_mapping,
-            user_only=True,
-        )
-        binding = peers.get(agent_id)
-        card = binding.get("card") if isinstance(binding, Mapping) else None
-        url = card.strip() if isinstance(card, str) else ""
-        try:
-            parsed = urlsplit(url)
-            if (
-                parsed.scheme not in {"http", "https"}
-                or not parsed.hostname
-                or parsed.username is not None
-                or parsed.query
-                or parsed.fragment
-                or parsed.port == 0
-            ):
-                url = ""
-            if isinstance(binding, Mapping) and "auth" in binding:
-                auth = binding["auth"]
-                key = auth.get("bearer_env") if isinstance(auth, Mapping) else None
-                if (
-                    not isinstance(key, str)
-                    or not key.startswith("CLIO_PEER_")
-                    or not key.isidentifier()
-                ):
-                    binding_error = "Unsupported peer auth: configure auth.bearer_env with a CLIO_PEER_ variable"
-                elif parsed.scheme != "https" and parsed.hostname not in {
-                    "127.0.0.1",
-                    "::1",
-                    "localhost",
-                }:
-                    binding_error = "Peer authentication requires HTTPS outside loopback"
-                elif (
-                    not (token := os.environ.get(key, "").strip())
-                    or not token.isprintable()
-                    or not token.isascii()
-                ):
-                    binding_error = "The configured peer credential is unavailable"
-                else:
-                    headers["Authorization"] = f"Bearer {token}"
-        except ValueError:
-            url = ""
+    # A workspace must not redirect a peer or receive its configured headers.
+    at = address.configured(agent_id) if protocol == "a2a" else address.Address()
     return ExternalAgentDeclaration(
         id=agent_id,
         plugin_id=record.id,
@@ -129,10 +79,10 @@ def declaration_from_plugin(
         command=str(raw.get("command") or "").strip(),
         args=tuple(str(a) for a in raw.get("args") or ()),
         env={str(k): str(v) for k, v in (raw.get("env") or {}).items()},
-        url=url,
-        headers=headers,
+        url=at.url,
+        headers=dict(at.headers),
         skills=tuple(raw.get("skills") or ()),
-        binding_error=binding_error,
+        binding_error=at.problem,
         profile=str(raw.get("profile") or "generic").strip(),
         model_proxy=bool(raw.get("model_proxy", False)),
         mcp_bridge=bool(raw.get("mcp_bridge", False)),
@@ -212,7 +162,7 @@ def evaluate_static_availability(
             ExternalAgentAvailability(
                 available=False,
                 reason="a2a_url_missing",
-                message=f"Configure peers.{decl.id}.card in the user config",
+                message=address.unset(decl.id),
                 route="unavailable",
             ),
             None,

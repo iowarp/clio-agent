@@ -1,8 +1,10 @@
 """The peers of an agent: which it has, and the names a script and a server know them by.
 
-A peer is an external agent, such as :class:`clio.marketplace.default.ClioCoder`. A plugin
-declares it, and an agent that has the plugin starts it like a subagent, by the peer's
-``subagent`` name. :mod:`clio.definition.peers` is the attribute that lists them.
+A peer is an external agent. A plugin declares one such as
+:class:`clio.marketplace.default.ClioCoder`, and an agent that has the plugin starts it like
+a subagent, by the peer's ``subagent`` name. A script's own peer
+(:func:`clio.external.defined_by_script`) comes with the agent that lists it instead.
+:mod:`clio.definition.peers` is the attribute that lists them.
 """
 
 from __future__ import annotations
@@ -11,17 +13,23 @@ from typing import TYPE_CHECKING, Any, TypeGuard, cast
 
 from clio.agent import CORE_PLUGIN, Agent
 from clio.definition import declared
-from clio.external import ExternalAgent
+from clio.external import A2aExternalAgent, ExternalAgent, defined_by_script, token_variable
 from clio.versions import PluginRef
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
+    from clio_agent.client.secret import Secret
+
 
 def is_peer(value: Any) -> TypeGuard[type[ExternalAgent]]:
     """Whether ``value`` is the class of one peer, and not a base to define one with."""
 
-    return isinstance(value, type) and issubclass(value, ExternalAgent) and not value.__derived_id__
+    return (
+        isinstance(value, type)
+        and issubclass(value, ExternalAgent)
+        and (not value.__derived_id__ or defined_by_script(value))
+    )
 
 
 def plugins_of(peer: type[ExternalAgent]) -> dict[str, Any]:
@@ -48,10 +56,27 @@ def peers_of(cls: type) -> Iterator[type[ExternalAgent]]:
             yield peer
 
 
+def own_peers(cls: type) -> list[type[ExternalAgent]]:
+    """The peers a script defines that ``cls`` brings: itself, when it is one, or those it
+    and its parents list."""
+
+    if issubclass(cls, ExternalAgent):
+        return [cls] if defined_by_script(cls) else []
+    return [peer for peer in peers_of(cls) if defined_by_script(peer)]
+
+
+def tokens(cls: type[Agent]) -> Iterator[tuple[type[ExternalAgent], str, Secret]]:
+    """Each token the script's own peers of ``cls`` take, with the variable it travels as."""
+
+    for peer in own_peers(cls):
+        if issubclass(peer, A2aExternalAgent) and peer.auth is not None:
+            yield peer, token_variable(str(cls.id), str(peer.id)), peer.auth
+
+
 def plugin_id(entry: Any) -> str:
     """The id of an entry of ``plugins`` or ``without``."""
 
     return PluginRef.parse(entry if isinstance(entry, str) else entry.ref).id
 
 
-__all__ = ["is_peer", "peers_of", "plugin_id", "plugins_of"]
+__all__ = ["is_peer", "own_peers", "peers_of", "plugin_id", "plugins_of", "tokens"]

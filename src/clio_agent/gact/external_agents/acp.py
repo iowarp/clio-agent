@@ -51,6 +51,9 @@ from clio_agent.gact.external_agents.types import (
     sanitize_error_diagnostics,
 )
 from clio_agent.gact.off_loop import join_cleanup, join_off_loop
+from clio_agent.plugins.person_peers import PEER_MARKETPLACE
+from clio_agent.plugins.records import SCRIPT_MARKETPLACE
+from clio_agent.runtime.command_environment import without_own
 
 logger = logging.getLogger(__name__)
 
@@ -752,7 +755,12 @@ class AcpExternalAgent(ExternalAgent):
                 ) from exc
             return coerce_launch_plan(raw_plan)
         argv = (self.declaration.command, *self.declaration.args)
+        # A program a script or a person named never passed a plugin's trust step, so it is
+        # not given CLIO's own credentials, other scripts' tokens among them.
+        named_by_plugin = self.declaration.marketplace not in {SCRIPT_MARKETPLACE, PEER_MARKETPLACE}
         env = {**os.environ, **self.declaration.env}
+        if not named_by_plugin:
+            env = without_own(env)
         if proxy_token:
             env[proxy_token_env] = proxy_token
         if proxy_url:
@@ -764,6 +772,7 @@ class AcpExternalAgent(ExternalAgent):
             env=env,
             route="local",
             mcp_servers=tuple(dict(row) for row in mcp_servers),
+            metadata={} if named_by_plugin else {"inherit_env": False},
         )
 
     async def start_session(

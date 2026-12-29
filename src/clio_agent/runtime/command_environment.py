@@ -69,6 +69,12 @@ def is_credential(name: str) -> bool:
     return _matches(name, (*_OWN, *_provider_keys()))
 
 
+def without_own(source: Mapping[str, str]) -> dict[str, str]:
+    """``source`` without the credentials of CLIO's own (``CLIO_SECRET_*`` and the like)."""
+
+    return {key: value for key, value in source.items() if not _matches(key, _OWN)}
+
+
 def check_name(name: object) -> str:
     """``name`` as an entry of a run's list.
 
@@ -115,4 +121,4 @@ def command_environ(
     }
 
 
-__all__ = ["BASELINE", "check_name", "command_environ", "is_credential"]
+__all__ = ["BASELINE", "check_name", "command_environ", "is_credential", "without_own"]

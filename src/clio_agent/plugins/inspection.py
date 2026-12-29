@@ -43,7 +43,7 @@ def inspect_plugin_files(
     total = 0
     visited = 0
     incomplete = False
-    if not root.is_dir():
+    if not record.root or not root.is_dir():  # one CLIO built has no files
         return {"files": files, "incomplete": True, "reason": "Plugin source is unavailable."}
 
     def unreadable_directory(_error: OSError) -> None:

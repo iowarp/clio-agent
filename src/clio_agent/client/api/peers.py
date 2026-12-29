@@ -8,25 +8,50 @@ conversation; the coder's has a git worktree with a branch::
     client.peers.land(session_id, strategy=LandStrategy.squash, message="Fix the parser")
 
 An agent class that delegates to one lists it in ``peers``; ``ClioCoder.run(...)`` runs one
-by itself.
+by itself. A script needs nothing here to use a peer of its own: it defines a class. To add
+one for everybody who uses the server, as the app's settings do::
+
+    client.peers.add("station", card="https://weather.example.org",
+                     token=Secret.env("STATION_TOKEN"), required_skills=["forecast"])
 """
 
 from __future__ import annotations
 
 import builtins
 import itertools
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from enum import StrEnum
-from typing import Any, Self
+from typing import TYPE_CHECKING, Any, Self
 
 from pydantic import Field, model_validator
 
-from clio_agent.client.api._base import LONG_REQUEST_S, Namespace, Row, given, segment
+from clio_agent.client.api._base import (
+    LONG_REQUEST_S,
+    Namespace,
+    Row,
+    given,
+    segment,
+)
 from clio_agent.client.errors import NotFoundError
-from clio_agent.client.names import named
+from clio_agent.client.names import ServerWord, named
+from clio_agent.client.secret import Secret
 from clio_agent.client.types import ErrorInfo, Session
 
+if TYPE_CHECKING:
+    from clio.external import PeerWorkspace
+
 _PAGE = 100
+
+
+class PeerSource(ServerWord):
+    """Where a peer comes from."""
+
+    #: An installed plugin declares it.
+    plugin = "plugin"
+    #: A person added it, in the app or with :meth:`Peers.add`.
+    person = "person"
+    #: A script defines it, for its own runs.
+    script = "script"
 
 
 class LandStrategy(StrEnum):
@@ -89,9 +114,23 @@ class Peer(Row):
     protocol: str = ""
     #: The plugin that declares it.
     plugin_ref: str = ""
+    source: PeerSource = PeerSource.plugin
+    #: The agent whose script defines it, such as ``script/desk``; else empty.
+    agent: str = ""
+    #: What :meth:`Peers.change` takes for it.
+    editable: list[str] = Field(default_factory=list)
+    #: Whether :meth:`Peers.remove` takes it.
+    removable: bool = False
+    #: Whether a token is saved for it. No answer has the token.
+    token_set: bool = False
+    #: The skills an ``a2a`` peer's card must list.
+    required_skills: list[str] = Field(default_factory=list)
+    #: The program of an ``acp`` peer that a person or a script defines.
+    command: str = ""
+    args: list[str] = Field(default_factory=list)
     #: ``worktree`` for one that works in a git worktree of its own.
     workspace_mode: str = ""
-    #: The address of an ``a2a`` peer, as the operator set it.
+    #: The address of an ``a2a`` peer.
     endpoint: str = ""
     #: What it says of itself (``a2a``), else ``None``.
     agent_card: dict[str, Any] | None = None
@@ -232,35 +271,172 @@ class Peers(Namespace):
     """
 
     def list(self) -> list[Peer]:
-        """Every peer the installed plugins declare, each with its availability."""
+        """Every peer, each with its availability: what installed plugins declare, what a
+        person added, and what the scripts that ran here define."""
 
         body = self._client._request("GET", "/v1/external-agents", timeout=LONG_REQUEST_S).json()
         return [Peer.model_validate(row) for row in body["agents"]]
 
     def get(self, peer: Any) -> Peer:
-        """One peer.
+        """One peer. For a class that a script defines, the script's.
 
         Raises:
-            NotFoundError: No installed plugin declares it (``external_agent_not_found``).
+            NotFoundError: The server has none (``external_agent_not_found``).
         """
 
-        rows = {row.id: row for row in self.list()}
-        if (found := rows.get(_id(peer))) is not None:
-            return found
+        from clio.external import defined_by_script  # noqa: PLC0415 - it imports this package
+
+        own = isinstance(peer, type) and defined_by_script(peer)
+        rows = self.list()
+        named_so = [row for row in rows if row.id == _id(peer)]
+        if found := [row for row in named_so if (row.source == PeerSource.script) is own]:
+            return found[0]
+        if named_so and not own:
+            return named_so[0]
         raise NotFoundError(
             404,
             ErrorInfo(
                 error="external_agent_not_found",
-                message=f"no installed plugin declares the peer {_id(peer)!r}. The server has: "
-                f"{', '.join(rows) or 'none'}",
+                message=f"the server has no peer {_id(peer)!r}. It has: "
+                f"{', '.join(dict.fromkeys(row.id for row in rows)) or 'none'}",
             ),
         )
+
+    def add(
+        self,
+        id: str,
+        *,
+        card: str | None = None,
+        token: Secret | None = None,
+        required_skills: Sequence[str] = (),
+        command: str | None = None,
+        args: Sequence[str] = (),
+        workspace_mode: PeerWorkspace | None = None,
+        title: str = "",
+        description: str = "",
+    ) -> Peer:
+        """Add a peer to the server, for every conversation on it.
+
+        Give ``card`` for an agent at an address (A2A), or ``command`` for a program on the
+        machine CLIO runs on (ACP), which CLIO starts inside its write fence.
+
+        Args:
+            id: Its id, and the name agents delegate to it by.
+            card: The address of its agent card, or of the server that has one.
+            token: The bearer token it takes. The server keeps it in its vault.
+            required_skills: Skills its agent card must list.
+            command: The program.
+            args: The program's arguments.
+            workspace_mode: Where the program works. Default: ``PeerWorkspace.cwd``.
+            title: What people see. Default: the id.
+            description: What it does. An agent decides by this whether to use it.
+
+        Raises:
+            TypeError: Neither or both of ``card`` and ``command``, or a field of the other.
+            ConflictError: The id is taken (``peer_id_taken``).
+            InvalidRequestError: A value cannot be used, such as an address (``error`` says
+                which).
+        """
+
+        if (card is None) is (command is None):
+            raise TypeError(
+                "peers.add takes card= for an agent at an address, or command= for a program"
+            )
+        a2a = card is not None
+        stray = (args or workspace_mode is not None) if a2a else (token or required_skills)
+        if stray:
+            raise TypeError(
+                "args and workspace_mode are for a program (command=), and token and "
+                "required_skills for an agent at an address (card=)"
+            )
+        body = {
+            "id": id,
+            "protocol": "a2a" if a2a else "acp",
+            **_fields(
+                card=card,
+                token=token,
+                required_skills=list(required_skills) or None,
+                command=command,
+                args=list(args) or None,
+                workspace_mode=workspace_mode,
+                title=title or None,
+                description=description or None,
+            ),
+        }
+        sent = self._send("POST", "/v1/external-agents", body, timeout=LONG_REQUEST_S)
+        return Peer.model_validate(sent["agent"])
+
+    def change(
+        self,
+        peer: Any,
+        *,
+        card: str | None = None,
+        token: Secret | None = None,
+        remove_token: bool = False,
+        required_skills: Sequence[str] | None = None,
+        command: str | None = None,
+        args: Sequence[str] | None = None,
+        workspace_mode: PeerWorkspace | None = None,
+        title: str | None = None,
+        description: str | None = None,
+    ) -> Peer:
+        """Change what is given of a peer, and leave the rest.
+
+        All of a peer a person added can change. Of one a plugin declares, only the ``card``
+        and ``token`` of an ``a2a`` peer can: where it is, and how CLIO signs in to it.
+
+        Args:
+            peer: The peer.
+            card: See :meth:`add`. On another server than before, a saved token must be given
+                again. ``""`` unsets the address of a plugin's peer, and its token.
+            token: See :meth:`add`.
+            remove_token: Forget the saved token.
+            required_skills: See :meth:`add`.
+            command: See :meth:`add`.
+            args: See :meth:`add`.
+            workspace_mode: See :meth:`add`.
+            title: See :meth:`add`.
+            description: See :meth:`add`.
+
+        Raises:
+            NotFoundError: The server has none.
+            InvalidRequestError: It cannot be changed so (``peer_field_not_editable``), or a
+                value cannot be used.
+        """
+
+        if token is not None and remove_token:
+            raise TypeError("peers.change takes token= or remove_token=True, not both")
+        body = _fields(
+            card=card,
+            token=token,
+            required_skills=None if required_skills is None else list(required_skills),
+            command=command,
+            args=None if args is None else list(args),
+            workspace_mode=workspace_mode,
+            title=title,
+            description=description,
+        )
+        if remove_token:
+            body["token"] = None
+        path = f"/v1/external-agents/{segment(_id(peer))}"
+        sent = self._send("PATCH", path, body, timeout=LONG_REQUEST_S)
+        return Peer.model_validate(sent["agent"])
+
+    def remove(self, peer: Any) -> None:
+        """Remove a peer a person added, with its token. Its conversations stay.
+
+        Raises:
+            NotFoundError: The server has none.
+            ConflictError: A plugin declares it (``peer_not_removable``).
+        """
+
+        self._send("DELETE", f"/v1/external-agents/{segment(_id(peer))}")
 
     def availability(self, peer: Any) -> PeerAvailability:
         """Whether it can be started now. True or false itself, with the reason and a fix.
 
         Raises:
-            NotFoundError: No installed plugin declares it.
+            NotFoundError: The server has none.
         """
 
         path = f"/v1/external-agents/{segment(_id(peer))}/availability"
@@ -381,6 +557,18 @@ def _id(peer: Any) -> str:
     return str(getattr(peer, "id", peer))
 
 
+def _fields(**values: Any) -> dict[str, Any]:
+    """The fields of a peer that are given, checked."""
+
+    from clio.external import PeerWorkspace  # noqa: PLC0415 - it imports this package
+
+    if (token := values["token"]) is not None and not isinstance(token, Secret):
+        raise TypeError("token takes a Secret, such as Secret.env('STATION_TOKEN')")
+    if (mode := values["workspace_mode"]) is not None:
+        named("workspace_mode", mode, PeerWorkspace)
+    return given(**values)
+
+
 def _of(session_id: str, what: str) -> str:
     return f"/v1/sessions/{segment(session_id)}/external-agent/{what}"
 
@@ -398,5 +586,6 @@ __all__ = [
     "PeerOption",
     "PeerSetting",
     "PeerSettings",
+    "PeerSource",
     "Peers",
 ]

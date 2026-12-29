@@ -836,7 +836,9 @@ class RunAPI:
         try:
             entry = client._request("PUT", "/v1/agents/script", json=record).json()
         except ClioAPIError as exc:
-            raise AgentNotAvailable(_script_agent_fix(agent.__name__, exc)) from exc
+            raise AgentNotAvailable(
+                _script_agent_fix(agent.__name__, exc), reason=exc.error
+            ) from exc
         ref = str(entry["ref"])
         self._left_out[ref] = list(entry.get("left_out") or [])
         # The server keeps one record per id: what this replaced must be sent again.
@@ -930,7 +932,7 @@ def _script_agent_fix(name: str, exc: ClioAPIError) -> str:
     ]
     listed = "".join(f"\n  - {problem}" for problem in problems)
     refused = f"The server cannot run the agent {name} defines: {exc.info.message}{listed}"
-    if exc.error.startswith("script_content"):
+    if exc.error.startswith(("script_content", "script_peers")):
         return refused
     return (
         f"{refused}\nIts plugins and flow must be ones this CLIO has installed: list them with "

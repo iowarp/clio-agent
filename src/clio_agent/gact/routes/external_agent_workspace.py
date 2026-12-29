@@ -77,6 +77,15 @@ HTTP_STATUS_BY_REASON: dict[str, int] = {
     "external_agent_plugin_changed": 503,
     "plugin_store_unavailable": 503,
     "server_shutting_down": 503,
+    "script_peers_not_allowed": 403,
+    "peers_locked": 403,
+    "peer_id_taken": 409,
+    "peer_not_removable": 409,
+    "peer_field_not_editable": 422,
+    "peer_card_invalid": 422,
+    "peer_auth_requires_https": 422,
+    "peer_token_invalid": 422,
+    "peer_token_needed": 422,
 }
 
 
@@ -169,7 +178,7 @@ def register_external_agent_workspace_routes(
                 )
             )
         try:
-            agent_inst = mgr.get_agent(str(binding["id"]))
+            agent_inst = mgr.session_agent(sid, binding)
             if (
                 binding.get("plugin_id")
                 and binding["plugin_id"] != agent_inst.declaration.plugin_id
@@ -222,11 +231,13 @@ def register_external_agent_workspace_routes(
         except TurnAdmissionError as exc:
             raise http_error(ExternalAgentError(busy_message, reason="session_busy")) from exc
 
-    async def _settle(binding: Mapping[str, Any], *, read_only_poll: bool = False) -> None:
+    async def _settle(
+        sid: str, binding: Mapping[str, Any], *, read_only_poll: bool = False
+    ) -> None:
         if not binding.get("worktree_path") or not binding.get("repo_root"):
             return
         mgr = get_manager(app)
-        agent = mgr.get_agent(str(binding["id"]))
+        agent = mgr.session_agent(sid, binding)
         if read_only_poll:
             await mgr.settle_workspace(agent, binding, read_only_poll=True)
             return
@@ -328,7 +339,7 @@ def register_external_agent_workspace_routes(
         base_branch = str(binding.get("base_branch") or "").strip() or None
         repo_root = str(binding.get("repo_root") or "").strip() or None
         try:
-            await _settle(binding, read_only_poll=True)
+            await _settle(sid, binding, read_only_poll=True)
             payload = dict(
                 await mgr.run_read_only_workspace_op(
                     status_fn,
@@ -374,7 +385,7 @@ def register_external_agent_workspace_routes(
         if _accepts_kwarg(diff_fn, "max_bytes"):
             kwargs["max_bytes"] = max_bytes
         try:
-            await _settle(binding, read_only_poll=True)
+            await _settle(sid, binding, read_only_poll=True)
             payload = dict(
                 await mgr.run_read_only_workspace_op(
                     diff_fn,
@@ -414,7 +425,7 @@ def register_external_agent_workspace_routes(
                 reason="user_requested_worktree_commit",
             )
             try:
-                await _settle(binding)
+                await _settle(sid, binding)
                 return dict(
                     await join_off_loop(
                         commit_fn,
@@ -464,7 +475,7 @@ def register_external_agent_workspace_routes(
                 reason="user_requested_worktree_revert",
             )
             try:
-                await _settle(binding)
+                await _settle(sid, binding)
                 return dict(
                     await join_off_loop(
                         revert_fn,
@@ -503,7 +514,7 @@ def register_external_agent_workspace_routes(
                 reason="user_requested_branch_push",
             )
             try:
-                await _settle(binding)
+                await _settle(sid, binding)
                 return dict(
                     await join_off_loop(
                         push_fn,
@@ -545,7 +556,7 @@ def register_external_agent_workspace_routes(
                 reason="user_requested_pull_request",
             )
             try:
-                await _settle(binding)
+                await _settle(sid, binding)
                 return dict(
                     await join_off_loop(
                         pr_fn,
@@ -595,7 +606,7 @@ def register_external_agent_workspace_routes(
                 reason="user_requested_branch_landing",
             )
             try:
-                await _settle(binding)
+                await _settle(sid, binding)
                 result = dict(
                     await join_off_loop(
                         land_fn,

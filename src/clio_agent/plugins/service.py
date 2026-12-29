@@ -23,7 +23,7 @@ from clio.agent import (
     AgentSpec,
 )
 from clio.versions import PluginRef
-from clio_agent.plugins import run_holds, script_content
+from clio_agent.plugins import person_peers, run_holds, script_content
 from clio_agent.plugins.prebuilt import adopt_prebuilt
 from clio_agent.plugins.records import SCRIPT_MARKETPLACE, Diagnostic, PluginRecord
 from clio_agent.plugins.resolution_digest import resolution_digest
@@ -341,7 +341,7 @@ class PluginService:
         # Every enabled connector's carrier is a plugin the person can add (CN9 *Amended*).
         from clio_agent.connectors.follow import carriers  # noqa: PLC0415
 
-        extra = [*carriers(records), *(extra or [])]
+        extra = [*carriers(records), *person_peers.records(records), *(extra or [])]
         if extra:
             replaced = {(r.marketplace, r.id) for r in extra}
             records = [r for r in records if (r.marketplace, r.id) not in replaced]
@@ -646,7 +646,10 @@ class PluginService:
         # leaves with a typed ``removed`` row instead of failing (``connectors.follow``).
         from clio_agent.connectors.follow import drop_off  # noqa: PLC0415
 
-        applied, dropped = drop_off(user_delta.then(delta), self.store.records())
+        installed = self.store.records()
+        applied, dropped = drop_off(user_delta.then(delta), installed)
+        applied, gone = person_peers.drop_removed(applied, installed)
+        dropped = [*dropped, *gone]
         catalog = self.catalog(extra)
         if untrusted is not None:
             catalog.trusted = _collecting(catalog.trusted, untrusted)

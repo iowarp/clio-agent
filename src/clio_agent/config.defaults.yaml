@@ -513,6 +513,12 @@ agents.react_extract.enabled: true
 # written catalog entries.
 connectors.derive_kit: true
 
+# CLIO_EXTERNAL_AGENTS_ALLOW_SCRIPT_DEFINED  (bool)  <- src/clio_agent/policy/script_peers.py
+# Whether a script may define external agents of its own: a program CLIO
+# starts, or an address it sends text to. Set false, or lock it in a managed
+# policy, to allow only installed ones and those a person added.
+external_agents.allow_script_defined: true
+
 # CLIO_FLEET_DELEGATION  (str)  <- src/clio_agent/gact/fleet/guard.py
 # Per account id, whether the agent may run delegated work on it without
 # asking. Unset accounts follow their billing: subscriptions and free
@@ -562,10 +568,12 @@ fleet.usage_poll_seconds: 300
 # unset, the fast model runs.
 # goal.judge_model:  # default unset; resolved in code
 
-# CLIO_PEERS  (mapping)  <- src/clio_agent/gact/external_agents/availability.py
-# Operator-only A2A bindings by peer ID. Set card to the Agent Card URL and
-# optional auth.bearer_env to a CLIO_PEER_ variable name, never to the
-# credential itself.
+# CLIO_PEERS  (mapping)  <- src/clio_agent/plugins/person_peers.py
+# External agents by peer ID, from the user's file alone. For an A2A peer a
+# plugin declares: card, the Agent Card URL, and optional auth.bearer_env,
+# the name of a CLIO_PEER_ variable, never the credential itself. An entry
+# with a protocol is a peer of the person's own, which Settings writes; a
+# token entered there is in the vault.
 # peers:  # computed at runtime: {}
 
 # CLIO_DEFAULT_MARKETPLACE  (str)  <- src/clio_agent/plugins/service.py

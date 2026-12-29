@@ -24,6 +24,7 @@ from uuid import uuid4
 
 import httpx
 
+from clio_agent.gact.external_agents import address
 from clio_agent.gact.external_agents.settings import (
     parse_agent_card_summary,
     replace_settings_state,
@@ -466,7 +467,7 @@ class A2aExternalAgent(ExternalAgent):
             return ExternalAgentAvailability(
                 available=False,
                 reason="a2a_url_missing",
-                message=f"Configure peers.{self.declaration.id}.card in the user config",
+                message=address.unset(self.declaration.id),
                 route="unavailable",
             )
         try:

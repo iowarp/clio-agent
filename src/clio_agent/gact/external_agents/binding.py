@@ -5,6 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from clio_agent.gact.external_agents import script_peers
+from clio_agent.gact.external_agents.types import ExternalAgentError
 from clio_agent.plugins.resolve import Resolution
 
 
@@ -122,6 +124,14 @@ def peer_binding(
     """Refuse changed ownership, missing plugins and unavailable transports before dispatch."""
 
     selected = [row for row in resolution.plugins if row.get("peer", {}).get("id") == peer_id]
+    if own := script_peers.find(resolution, peer_id):
+        if selected or (alias and alias != own[1]["subagent"]["id"]):
+            raise ValueError(f"This conversation has two peers with the id {peer_id!r}")
+        try:
+            bound = script_peers.binding(app, own)
+        except ExternalAgentError as exc:
+            raise PeerUnavailable(peer_id, exc.reason, str(exc)) from exc
+        return _in_folder(app, bound, workspace_id, alias=alias, cwd=cwd)
     manager = getattr(app.state, "external_agents", None)
     if manager is None:
         raise ValueError("External agents are unavailable on this server")
@@ -140,6 +150,22 @@ def peer_binding(
     available = manager.check_availability_sync(peer_id)
     if not available.available:
         raise PeerUnavailable(peer_id, available.reason, available.message)
+    bound = {
+        "id": decl.id,
+        "plugin_id": decl.plugin_id,
+        "protocol": decl.protocol,
+        "title": decl.title,
+        "workspace_mode": decl.workspace_mode,
+    }
+    return _in_folder(app, bound, workspace_id, alias=alias, cwd=cwd)
+
+
+def _in_folder(
+    app: Any, bound: dict[str, Any], workspace_id: str, *, alias: str, cwd: object
+) -> dict[str, Any]:
+    """``bound`` with the name it was started by and the folder it works in."""
+
+    peer_id = bound["id"]
     workspace = app.state.workspaces.get(workspace_id) if workspace_id else None
     workspace_root = str(workspace.root_path).strip() if workspace and workspace.root_path else ""
     resolved_cwd = _resolve_bound_cwd(
@@ -148,14 +174,10 @@ def peer_binding(
         workspace_root=workspace_root,
         requested_cwd=cwd,
     )
-    if not resolved_cwd and decl.workspace_mode == "worktree":
+    if not resolved_cwd and bound["workspace_mode"] == "worktree":
         raise ValueError(f"Peer {peer_id!r} needs a workspace directory for worktree isolation")
     return {
-        "id": decl.id,
-        "plugin_id": decl.plugin_id,
-        "protocol": decl.protocol,
-        "title": decl.title,
-        "workspace_mode": decl.workspace_mode,
+        **bound,
         **({"subagent": alias} if alias else {}),
         **({"cwd": resolved_cwd} if resolved_cwd else {}),
     }

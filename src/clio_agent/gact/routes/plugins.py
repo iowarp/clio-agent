@@ -323,7 +323,8 @@ def register_plugin_routes(app: FastAPI, deps: "GactDeps") -> None:
                 if not folder.is_relative_to(Path(record.root).resolve()):
                     raise ValueError("The skill folder is outside its installed source")
                 inspected = replace(record, root=str(folder))
-            is_trusted = service.store.trusted(record)
+            # The catalog also trusts what CLIO built itself for a connector or a peer.
+            is_trusted = service.catalog().trusted(record)
             files = inspect_plugin_files(
                 inspected, inherited_root=Path(record.root) if skill else None
             )

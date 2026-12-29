@@ -70,7 +70,13 @@ def print_run(
         why = ", ".join(f"{row['id']} (it requires {row['because']})" for row in gone)
         rows.append(("left out", why, ""))
     if earlier is None and (peers := list(peers_of(run.agent))):
-        rows.append(("peers", ", ".join(f"{peer.subagent} ({peer.title})" for peer in peers), ""))
+        rows.append(
+            (
+                "peers",
+                ", ".join(f"{peer.subagent} ({peer.title or peer.name})" for peer in peers),
+                "",
+            )
+        )
     rows += [
         ("model", str(model.value), model.source),
         ("workspace", str(workspace.value), _FROM.get(workspace.source, workspace.source)),

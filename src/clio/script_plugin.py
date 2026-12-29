@@ -1,6 +1,6 @@
 """The script plugin: what an agent class brings itself, packed to travel with it.
 
-``instructions``, ``skills``, ``mcp`` and ``subagents`` are one plugin, named after the
+``instructions``, ``skills``, ``mcp``, ``subagents`` and its own ``peers`` are one plugin, named after the
 agent and sent in its record (``content``; the server's side is
 :mod:`clio_agent.plugins.script_content`). Each attribute's module in
 :mod:`clio.definition` puts its part into a :class:`ScriptPlugin` through its ``content``
@@ -8,7 +8,7 @@ hook, and :func:`record` turns the result into the record's field. A class that 
 nothing sends no plugin.
 
 :func:`before_sending` does what must happen on the server first: it installs the
-marketplaces the class names. The secrets its MCP servers read travel with each session
+marketplaces the class names. The secrets its MCP servers and peers take travel with each session
 (:mod:`clio.run_inputs`); an agent that is a workflow's step has no session of its own, and
 is refused when the server's environment lacks one.
 """
@@ -22,7 +22,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from clio_agent.client.connection import ServerSetupError
 from clio_agent.client.secret import Secret
@@ -146,10 +146,11 @@ def _servers(cls: type) -> Iterator[McpServer]:
 
 
 def server_secrets(cls: type[Agent]) -> Iterator[tuple[str, Secret]]:
-    """The variable and the secret of each reference in the ``mcp.json`` that ``cls`` sends."""
+    """The variable and the secret of each reference in the ``mcp.json`` that ``cls`` sends,
+    and of each token its own peers take."""
 
-    for _server, _key, variable, secret in _secrets(cls):
-        yield variable, secret
+    for use in secret_uses(cls):
+        yield use.variable, use.secret
 
 
 _WITH_SESSION: ContextVar[bool] = ContextVar("clio_secrets_with_session", default=False)
@@ -167,14 +168,32 @@ def secrets_with_session() -> Iterator[None]:
         _WITH_SESSION.reset(token)
 
 
-def _secrets(cls: type[Agent]) -> Iterator[tuple[McpServer, str, str, Secret]]:
-    """Each secret of the class's servers: server, header or variable, CLIO's variable."""
+class SecretUse(NamedTuple):
+    """A secret something the script brings takes."""
+
+    #: ``MCP server`` or ``peer``.
+    kind: str
+    #: Which one.
+    name: str
+    #: The header or variable it is, or ``auth``.
+    key: str
+    #: The variable of CLIO's that holds it.
+    variable: str
+    secret: Secret
+
+
+def secret_uses(cls: type[Agent]) -> Iterator[SecretUse]:
+    """Each secret that the MCP servers and the own peers of ``cls`` take."""
 
     from clio.mcp_server import secret_variable  # noqa: PLC0415 - import cycle
+    from clio.peer import tokens  # noqa: PLC0415 - import cycle
 
     for server in _servers(cls):
         for key, secret in server.secrets.items():
-            yield server, key, secret_variable(str(cls.id), server.name, key, secret), secret
+            variable = secret_variable(str(cls.id), server.name, key, secret)
+            yield SecretUse("MCP server", server.name, key, variable, secret)
+    for peer, variable, secret in tokens(cls):
+        yield SecretUse("peer", peer.__name__, "auth", variable, secret)
 
 
 def server_env(cls: type[Agent]) -> dict[str, str]:
@@ -199,9 +218,9 @@ def before_sending(client: ClioClient, cls: type[Agent]) -> None:
     if _WITH_SESSION.get():
         return
     connection = client.connection
-    for server, key, variable, secret in _secrets(cls):
-        if not _holds(connection, variable, secret.reveal()):
-            raise SecretNotDelivered(_undelivered(cls, server, key, client))
+    for use in secret_uses(cls):
+        if not _holds(connection, use.variable, use.secret.reveal()):
+            raise SecretNotDelivered(_undelivered(cls, use, client))
 
 
 def _holds(connection: Connection | None, name: str, value: str) -> bool:
@@ -214,7 +233,7 @@ def _holds(connection: Connection | None, name: str, value: str) -> bool:
     return (given if given is not None else os.environ.get(name)) == value
 
 
-def _undelivered(cls: type, server: McpServer, key: str, client: ClioClient) -> str:
+def _undelivered(cls: type, use: SecretUse, client: ClioClient) -> str:
     started = client.connection is not None and client.connection.started
     why = (
         "this script started its CLIO server without it"
@@ -222,7 +241,7 @@ def _undelivered(cls: type, server: McpServer, key: str, client: ClioClient) -> 
         else f"this script did not start the CLIO server at {client.options.base_url}"
     )
     return (
-        f"{cls.__name__}'s MCP server {server.name!r} takes a Secret as {key!r}, and {why}, so "
+        f"{cls.__name__}'s {use.kind} {use.name!r} takes a Secret as {use.key!r}, and {why}, so "
         f"a workflow's step cannot be given it. Run {cls.__name__} itself, or give the "
         "workflow a server of its own: Local(isolated=True)."
     )
@@ -231,8 +250,10 @@ def _undelivered(cls: type, server: McpServer, key: str, client: ClioClient) -> 
 __all__ = [
     "ScriptPlugin",
     "SecretNotDelivered",
+    "SecretUse",
     "before_sending",
     "record",
+    "secret_uses",
     "secrets_with_session",
     "server_env",
     "server_secrets",

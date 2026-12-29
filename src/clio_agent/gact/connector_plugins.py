@@ -16,11 +16,13 @@ from clio_agent.runtime import trace
 
 
 def carrier_records(records: list[Any]) -> list[Any]:
-    """The carriers the plugin catalog lists beside ``records``."""
+    """What the plugin catalog lists beside ``records``: a carrier for each connector no
+    plugin follows, and a plugin for each peer the person added."""
 
     from clio_agent.connectors.follow import listed_carriers  # noqa: PLC0415
+    from clio_agent.plugins import person_peers  # noqa: PLC0415
 
-    return listed_carriers(records)
+    return [*listed_carriers(records), *person_peers.records(records)]
 
 
 def connector_brief(app: Any, connector_id: str) -> dict[str, Any] | None:

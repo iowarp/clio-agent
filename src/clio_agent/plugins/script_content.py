@@ -14,9 +14,11 @@ through a ``script/<id>`` reference, so it reaches the agent it came with and no
 
 Every file of it is data. Python the server would import (tools, hooks, flows,
 ``plugin.py``) is refused. Subagents come as JSON (:mod:`.subagent_files`), and so do the
-script's own tools and hooks (:mod:`.script_declarations`), whose functions stay in the
-script. So the server never runs a script's Python. An MCP server it declares starts inside the write
-fence like any plugin's, once an unattended run has trusted it (:func:`trust`).
+script's own peers, tools and hooks (:mod:`.script_declarations`); the functions of the last
+two stay in the script. So the server never runs a script's Python. An MCP server or a peer's
+program it declares starts inside the write fence like any plugin's, once an unattended run
+has trusted it (:func:`trust`). An operator can refuse peers a script defines
+(:mod:`clio_agent.policy.script_peers`).
 
 Layout under the plugin store::
 
@@ -44,6 +46,7 @@ from clio_agent.plugins.loader import PluginLoadError, load_plugin
 from clio_agent.plugins.manifest import NAMESPACE
 from clio_agent.plugins.records import SCRIPT_MARKETPLACE, PluginRecord
 from clio_agent.plugins.upload_files import MAX_BYTES, MAX_FILES, relative_path
+from clio_agent.policy import script_peers
 
 if TYPE_CHECKING:
     from clio_agent.plugins.resolve import Resolution
@@ -51,7 +54,13 @@ if TYPE_CHECKING:
 
 _DIRECTORY = Path("script-agents") / "plugins"
 #: The parts of the CLIO extension folder a script may send: text and data.
-_EXTENSION_PARTS = {"prompt": ".md", "subagents": ".json", "tools": ".json", "hooks": ".json"}
+_EXTENSION_PARTS = {
+    "prompt": ".md",
+    "subagents": ".json",
+    "tools": ".json",
+    "hooks": ".json",
+    "peers": ".json",
+}
 #: Files the loader reads as executable declarations or trusts as facts about a server.
 _REFUSED_FILES = frozenset({"hooks/hooks.json", "tools.json", ".mcp.json"})
 #: The keys a script plugin's CLIO extension may hold.
@@ -171,8 +180,8 @@ def _unsupported(path: str) -> str:
         return ""
     return (
         f"{path} is not one of the parts a script can send ({NAMESPACE}/prompt/*.md, "
-        f"{NAMESPACE}/subagents/*.json, tools/*.json, hooks/*.json). Put it in a plugin of a marketplace folder, and name "
-        "that with Marketplace.path"
+        f"{NAMESPACE}/subagents/*.json, tools/*.json, hooks/*.json, peers/*.json). Put it in a "
+        "plugin of a marketplace folder, and name that with Marketplace.path"
     )
 
 
@@ -233,6 +242,10 @@ def install(store: PluginStore, agent_id: str, content: ScriptContent) -> Plugin
         record = load_plugin(root, marketplace=SCRIPT_MARKETPLACE, trusted=False)
     except PluginLoadError as exc:
         raise _refuse("script_content_invalid", agent_id, str(exc)) from exc
+    if record.peers and (refused := script_peers.refusal(at="script_agent")):
+        from clio_agent.plugins.store import StoreError  # noqa: PLC0415 - import cycle
+
+        raise StoreError(refused.code, str(refused), details=refused.details())
     problems = [row.message for row in record.diagnostics if row.code not in _HARMLESS]
     if problems:
         raise _refuse("script_content_invalid", agent_id, "; ".join(problems))
