@@ -94,6 +94,7 @@ export const sidebar = [
 			{ label: 'Run', slug: 'docs/python/run' },
 			{ label: 'Answer the agent yourself', slug: 'docs/python/answer-the-agent' },
 			{ label: 'The coder and other peers', slug: 'docs/python/peers' },
+			{ label: 'Serve an agent to others', slug: 'docs/python/serve' },
 			{ label: 'Results', slug: 'docs/python/results' },
 			{ label: 'Settings', slug: 'docs/python/settings' },
 			{ label: 'Sandbox and network', slug: 'docs/python/sandbox-and-network' },

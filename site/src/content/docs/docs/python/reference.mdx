@@ -828,6 +828,85 @@ A choice the agent offers with a question.
 
 Attributes: `label`, `value`, `description`, `recommended`.
 
+## Serving
+
+Explained in [Serve an agent to others](/docs/python/serve/).
+
+### `A2A`
+
+```py
+A2A(
+    *,
+    port: int,
+    host: str = "127.0.0.1",
+    token: Secret | str | None = None,
+    open: bool = False,
+    name: str = "",
+    description: str = "",
+    skills: Sequence[A2ASkill] = (),
+    public_url: str = "",
+)
+```
+
+Serve an agent over A2A, at an address with an agent card.
+
+| Argument | Meaning |
+|---|---|
+| `port` | The port to listen on; `0` takes a free one (`serving.url` says which). |
+| `host` | The address to listen on. Default: this machine only. |
+| `token` | What every request must carry as its bearer token. |
+| `open` | Answer anyone who reaches the address, without a token. |
+| `name` | The card's name. Default: the agent's. |
+| `description` | What the card says of the agent. Default: the agent's docstring. |
+| `skills` | What the card says the agent can do. Default: one skill, the agent itself. |
+| `public_url` | The address callers use, when it is not this one (behind a proxy). |
+
+### `A2ASkill`
+
+```py
+A2ASkill(
+    id: str,
+    description: str,
+    name: str = "",
+    tags: tuple[str, ...] = (),
+    examples: tuple[str, ...] = (),
+)
+```
+
+Something the agent can do, as its card lists it for a caller that chooses an agent.
+
+| Argument | Meaning |
+|---|---|
+| `id` | Its id, which a caller may require. |
+| `description` | What it does, for whoever decides to call the agent. |
+| `name` | Its name. Default: the id. |
+| `tags` | Words to find it by. |
+| `examples` | Messages it is for. |
+
+### `ACP`
+
+```py
+ACP()
+```
+
+Serve an agent over ACP, on this process's stdin and stdout.
+
+### `Serving`
+
+```py
+Serving(server: _Server)
+```
+
+An agent being served. As a context manager, it stops serving when the block ends.
+
+### `ask_caller`
+
+```py
+ask_caller(request)
+```
+
+In `Attended(...)` of a served agent: this is asked of the caller, not the script.
+
 ## Results
 
 Explained in [Results](/docs/python/results/).

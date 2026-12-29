@@ -116,6 +116,12 @@ SECTIONS: tuple[Section, ...] = (
         ),
     ),
     Section(
+        "Serving",
+        "/docs/python/serve/",
+        names=("A2A", "A2ASkill", "ACP", "Serving", "ask_caller"),
+        module="clio.serve",
+    ),
+    Section(
         "Results",
         "/docs/python/results/",
         names=tuple(
