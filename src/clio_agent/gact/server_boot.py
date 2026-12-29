@@ -244,26 +244,29 @@ def start_plugin_sync(app: FastAPI) -> asyncio.Task:
     return task
 
 
-def start_browser_prepare(app: FastAPI) -> asyncio.Task:
-    """Fetch the managed Chromium when this server starts without it, as a timed step.
+def start_default_agent_runtimes(app: FastAPI) -> asyncio.Task | None:
+    """Prepare what the default agent's plugins need (:mod:`clio_agent.gact.agent_runtimes`).
 
-    The step's outcome is ``ok`` or its typed reason (``GET /v1/health``'s boot block shows
-    it running while the download runs). It is not part of readiness, and the download's
-    own daemon thread never holds a stop (``gact/browser/install.py``).
+    The marketplace ships that agent, so this waits for it. A script's server has no default
+    agent to load.
     """
-    from clio_agent.gact import boot_timing  # noqa: PLC0415
-    from clio_agent.gact.browser import install  # noqa: PLC0415
+    from clio_agent.gact import agent_runtimes  # noqa: PLC0415
+    from clio_agent.launch_settings import started_by_script  # noqa: PLC0415
 
-    def judge(outcome: dict[str, Any]) -> str:
-        return "ok" if outcome["status"] == "ready" else str(outcome["reason"])
+    if not getattr(app.state, "server_boot", False) or started_by_script():
+        return None
 
-    task = asyncio.create_task(
-        boot_timing.timed(
-            app, "browser_runtime", asyncio.wrap_future(install.prepare_at_start()), judge
-        ),
-        name="clio-browser-prepare",
-    )
-    app.state.browser_prepare_task = task
+    async def _run() -> None:
+        ready = getattr(app.state, "plugin_ready_event", None)
+        if ready is not None:
+            await ready.wait()
+        try:
+            await asyncio.to_thread(agent_runtimes.load_default_agent, app)
+        except Exception:  # noqa: BLE001 - its first conversation loads it again
+            logger.exception("default_agent_runtimes_not_loaded")
+
+    task = asyncio.create_task(_run(), name="clio-default-agent-runtimes")
+    app.state.default_agent_runtimes_task = task
     return task
 
 
@@ -286,40 +289,6 @@ def start_browser_staging_cleanup(app: FastAPI) -> asyncio.Task:
 
     task = asyncio.create_task(_run(), name="clio-browser-staging-cleanup")
     app.state.browser_staging_task = task
-    return task
-
-
-def start_managed_packages_prepare(app: FastAPI) -> asyncio.Task | None:
-    """Kick off detached managed-package preparation (Office, document stack) on first launch.
-
-    Only runs in the real server (``app.state.server_boot``), never in in-process test apps.
-    A server a script started leaves them to the first document tool call.
-    If the installer already spawned the background worker or the receipt is current, this
-    resolves immediately without spawning a duplicate process.
-    """
-    if not getattr(app.state, "server_boot", False):
-        return None
-    from clio_agent.gact import boot_timing  # noqa: PLC0415
-    from clio_agent.runtime import managed_packages_bg  # noqa: PLC0415
-    from clio_agent.runtime.legacy_cache_cleanup import (  # noqa: PLC0415
-        start_legacy_cache_cleanup,
-    )
-
-    start_legacy_cache_cleanup()
-
-    def judge(outcome: dict[str, Any]) -> str:
-        return "ok" if outcome["status"] == "ready" else str(outcome.get("reason", "unknown"))
-
-    task = asyncio.create_task(
-        boot_timing.timed(
-            app,
-            "managed_packages",
-            asyncio.wrap_future(managed_packages_bg.prepare_at_start()),
-            judge,
-        ),
-        name="clio-managed-packages-prepare",
-    )
-    app.state.managed_packages_prepare_task = task
     return task
 
 
@@ -714,7 +683,7 @@ def start_after_ready(app: FastAPI, readiness: asyncio.Future[None]) -> asyncio.
     """Start background prep only after ``task_runtime_ready`` completes.
 
     Provider support restores start at once: a recorded provider's chat needs them.
-    Chromium, Office/document-stack preparation and bundled archives also wait for
+    What the default agent's plugins need (Chromium, Office) and bundled archives wait for
     the first chat (``first_chat_gate``), so they never compete with first-launch boot.
     """
 
@@ -739,8 +708,13 @@ def start_after_ready(app: FastAPI, readiness: asyncio.Future[None]) -> asyncio.
             asyncio.to_thread(bundled_archives.extract_all_bundled_archives),
             name="clio-bundled-archives",
         )
-        start_browser_prepare(app)
-        start_managed_packages_prepare(app)
+        if getattr(app.state, "server_boot", False):
+            from clio_agent.runtime.legacy_cache_cleanup import (  # noqa: PLC0415
+                start_legacy_cache_cleanup,
+            )
+
+            start_legacy_cache_cleanup()
+        start_default_agent_runtimes(app)
 
     task = asyncio.create_task(_run(), name="clio-post-ready-prepare")
     app.state.post_ready_prepare_task = task

@@ -36,6 +36,7 @@ REASON_PYTHON_MISSING = "managed_packages_python_missing"
 REASON_NPM_DEPENDS_ON_PYTHON = "managed_packages_npm_depends_on_python"
 REASON_NPM_MISSING = "managed_packages_npm_missing"
 #: What a first use is told about the wait: Office and the document tools are downloads.
+STARTING_PHASE = "Getting document tools and Office ready..."
 EXPECTED_WAIT = "usually one to a few minutes, depending on the connection"
 
 _DONE_STATES = frozenset({"ready", "skipped"})
@@ -310,7 +311,7 @@ def starting_result() -> dict[str, Any]:
         "status": "preparing",
         "reason": REASON_PREPARING,
         "elapsed_seconds": 0.0,
-        "phase": "Getting document tools and Office ready...",
+        "phase": STARTING_PHASE,
         "message": (
             "Office and document tools are getting ready in the background "
             f"(first use only; {EXPECTED_WAIT}). Try again in a moment, "

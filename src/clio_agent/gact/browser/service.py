@@ -192,6 +192,8 @@ class BrowserService:
         self._loop: asyncio.AbstractEventLoop | None = None
         self._thread: threading.Thread | None = None
         self._playwright: Any = None
+        #: Held while a profile's browser starts.
+        self._starting = asyncio.Lock()
         self.profiles: dict[str, Profile] = {}
         self.pages: dict[str, PageRecord] = {}
         self._ids = itertools.count(1)
@@ -247,8 +249,35 @@ class BrowserService:
             self._thread.start()
             ready.wait(10)
             self._loop = loop
+            self._starting = asyncio.Lock()
             self._start_reaper()
             return loop
+
+    def runtime_ready(self, limit_s: float | None = None) -> None:
+        """Wait until the browser can start: its download, however long it takes.
+
+        ``limit_s`` is the caller's own limit; without one, most of the operator's limit on
+        an action (``browser.action_timeout_s``), so that the action can say why it stopped.
+
+        Raises:
+            BrowserError: ``browser_runtime_preparing`` when the turn was stopped or the
+                limit passed (the download carries on), or the download's failure.
+        """
+        if settings.profile() in self.profiles:
+            return
+        from clio_agent.runtime import managed_runtimes  # noqa: PLC0415
+
+        operator = settings.action_timeout_s()
+        if limit_s is None and operator is not None:
+            limit_s = operator * 0.9
+        answer = managed_runtimes.wait(managed_runtimes.CHROMIUM, limit_s=limit_s)
+        if answer is not None:
+            raise BrowserError(
+                answer["reason"],
+                answer["message"],
+                status=answer["status"],
+                progress=answer.get("progress"),
+            )
 
     def submit(self, coro: Awaitable[Any]) -> concurrent.futures.Future[Any]:
         """Run ``coro`` on the browser loop; the caller waits on the returned future."""
@@ -310,6 +339,15 @@ class BrowserService:
         if (found := self.profiles.get(name)) is not None:
             found.last_used = time.monotonic()
             return found
+        async with self._starting:  # calls that waited for one download start one browser
+            return await self._start_profile(name, session_id, call_ids)
+
+    async def _start_profile(
+        self, name: str, session_id: str, call_ids: tuple[str, ...]
+    ) -> Profile:
+        if (found := self.profiles.get(name)) is not None:
+            found.last_used = time.monotonic()
+            return found
         with track_startup("browser", label="Browser", call_ids=call_ids):
             pw = await self._pw()
             if settings.backend() == "cdp":
@@ -345,12 +383,7 @@ class BrowserService:
         executable = (
             # A longer first-use download answers browser_runtime_preparing rather than
             # holding the action; the download carries on.
-            await loop.run_in_executor(
-                None,
-                contextvars.copy_context().run,  # the waiting call's row shows the download
-                install.chromium_for_action,
-                settings.runtime_wait_s(),
-            )
+            await loop.run_in_executor(None, install.chromium_for_action, settings.runtime_wait_s())
             if product == "chromium"
             else None
         )

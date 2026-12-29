@@ -1,4 +1,4 @@
-"""What a server downloads when it starts, and what a stopped browser download leaves.
+"""What a loaded agent's plugins download, who waits for it, and what a stopped one leaves.
 
 The boundary is the installer CLIO starts: Playwright's command, given its temporary folder
 in the environment. A stand-in takes its place through ``PLAYWRIGHT_NODEJS_PATH`` (the
@@ -8,23 +8,23 @@ runs until it is stopped. Nothing is downloaded.
 
 from __future__ import annotations
 
+import concurrent.futures
 import os
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from types import SimpleNamespace
 
 import psutil
 import pytest
 
+from clio_agent.gact import agent_runtimes
 from clio_agent.gact.browser import driver, install, staging
-from clio_agent.launch_settings import (
-    REASON_PREPARED_ON_FIRST_USE,
-    STARTED_BY_SCRIPT_ENV,
-    STOP_WITH_LAST_CLIENT_ENV,
-)
-from clio_agent.runtime import managed_packages_bg, own_downloads
+from clio_agent.gact.browser.settings import BrowserError
+from clio_agent.runtime import managed_runtimes, own_downloads
 
 pytestmark = pytest.mark.skipif(os.name == "nt", reason="the stand-in installer is a #! script")
 
@@ -35,8 +35,13 @@ folder = pathlib.Path(tempfile.mkdtemp(prefix="playwright-download-"))
 half = pathlib.Path(os.environ["PLAYWRIGHT_BROWSERS_PATH"]) / "chromium-{revision}"
 half.mkdir(exist_ok=True)
 (half / "chrome").write_bytes(b"0")
+(half / "chrome").chmod(0o755)
 pathlib.Path("{log}").open("a").write(f"{{os.getpid()}} {{folder}}\\n")
-time.sleep(120)
+for _ in range(1200):
+    if pathlib.Path("{finish}").exists():
+        (half / "INSTALLATION_COMPLETE").touch()
+        break
+    time.sleep(0.1)
 """
 
 #: A server's download, in a process of its own that a test can kill.
@@ -60,7 +65,12 @@ def installer(
 
     log = tmp_path / "installs.log"
     script = tmp_path / "node"
-    text = STAND_IN.format(python=sys.executable, revision=install.chromium_revision(), log=log)
+    text = STAND_IN.format(
+        python=sys.executable,
+        revision=install.chromium_revision(),
+        log=log,
+        finish=tmp_path / "finish",
+    )
     script.write_text(text, encoding="utf-8")
     script.chmod(0o755)
     monkeypatch.setenv(driver.ENV, str(script))
@@ -89,59 +99,59 @@ def _left(root: Path) -> list[str]:
     return [p.name for pattern in (".staging-*", "chromium-*") for p in root.glob(pattern)]
 
 
-@pytest.mark.parametrize("marker", [STOP_WITH_LAST_CLIENT_ENV, STARTED_BY_SCRIPT_ENV])
-def test_a_server_a_script_started_downloads_nothing_until_a_first_use(
-    marker: str, installer: Callable[[], list], monkeypatch: pytest.MonkeyPatch
+def test_a_tool_waits_for_a_download_that_runs_and_then_goes_on(
+    installer: Callable[[], list[tuple[int, Path]]], tmp_path: Path
 ) -> None:
-    monkeypatch.setenv("CLIO_BROWSER_PREPARE_AT_START", "1")
-    monkeypatch.setenv(marker, "1")
+    from clio_agent.gact.browser.service import BrowserService
+    from clio_agent.runtime.cancellation import cancellation_checker
 
-    for outcome in (install.prepare_at_start(), managed_packages_bg.prepare_at_start()):
-        answer = outcome.result(timeout=5)
-        assert (answer["status"], answer["reason"]) == ("skipped", REASON_PREPARED_ON_FIRST_USE)
-    assert installer() == []
+    service = BrowserService()
+    with cancellation_checker(lambda: bool(installer())), pytest.raises(BrowserError) as stopped:
+        service.runtime_ready()  # the turn is stopped once the download runs
+    assert stopped.value.reason == install.REASON_PREPARING
+    assert len(installer()) == 1, "a stopped turn leaves the download running"
 
-    with pytest.raises(install.BrowserError) as preparing:
-        install.chromium_for_action(1.5)
-    assert preparing.value.reason == install.REASON_PREPARING
-    assert "200 MB" in preparing.value.message
-    _until(installer, "the first use to start the installer")
+    waiting = threading.Thread(target=service.runtime_ready)
+    waiting.start()
+    waiting.join(2)
+    assert waiting.is_alive()  # it blocks; it does not answer that the download runs
+    (tmp_path / "finish").touch()
+    waiting.join(30)
+    assert not waiting.is_alive() and install.chromium_executable() is not None
+    assert len(installer()) == 1  # it joined the download that ran
 
 
-def test_the_first_document_tool_call_starts_the_packages_and_says_so(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from clio_agent.gact.document_tools import build_prepare_document_runtime_tool
-    from clio_agent.tools.execution import tool_workspace_context
+def test_the_loaded_plugins_decide_what_is_prepared(monkeypatch: pytest.MonkeyPatch) -> None:
+    started: list[str] = []
 
-    monkeypatch.setenv(STOP_WITH_LAST_CLIENT_ENV, "1")
-    monkeypatch.setattr(managed_packages_bg, "USE_WAIT_S", 1.0)
-    worker, asked = tmp_path / "python", tmp_path / "asked"
-    worker.write_text(f'#!/bin/sh\necho "$@" > "{asked}"\nexec sleep 120\n', encoding="utf-8")
-    worker.chmod(0o755)
-    monkeypatch.setattr(sys, "executable", str(worker))
-    own_downloads.allow()
-    try:
-        with tool_workspace_context(tmp_path):
-            answer = build_prepare_document_runtime_tool()()
-    finally:
-        own_downloads.end_all(grace_s=0)
-        own_downloads.allow()
+    def runtime(name: str) -> managed_runtimes.Runtime:
+        def prepare() -> managed_runtimes.Outcome:
+            started.append(name)
+            done: managed_runtimes.Outcome = concurrent.futures.Future()
+            done.set_result({"status": "ready", "reason": "stand_in"})
+            return done
 
-    assert (answer["status"], answer["reason"]) == ("preparing", "managed_packages_preparing")
-    assert "minutes" in answer["message"]
-    # Chromium is the browser plugin's: a document agent does not download it.
-    assert "--without-browser" in asked.read_text(encoding="utf-8")
+        return managed_runtimes.Runtime(name, prepare, dict, lambda: "")
+
+    stand_ins = {name: runtime(name) for name in managed_runtimes.RUNTIMES}
+    monkeypatch.setattr(managed_runtimes, "RUNTIMES", stand_ins)
+    app = SimpleNamespace(state=SimpleNamespace(server_boot=True))
+
+    agent_runtimes.load(app, ["web", "literature"], why="test")
+    time.sleep(0.2)
+    assert started == []
+    agent_runtimes.load(app, ["shell", "document-runtime", "pdf"], why="test")
+    agent_runtimes.load(app, ["shell", "browser"], why="test")
+    _until(lambda: len(started) == 3, "what the plugins need")
+    assert sorted(started) == ["browser_runtime", "github_cli", "managed_packages"]
 
 
 def test_a_stopped_download_leaves_nothing_behind(
     installer: Callable[[], list[tuple[int, Path]]],
     system_temp: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("CLIO_BROWSER_PREPARE_AT_START", "1")  # a person's server
-    outcome = install.prepare_at_start()
-    _until(installer, "the server's start to run the installer")
+    outcome = install.prepare()
+    _until(installer, "the installer to run")
     ((_, download),) = installer()
     root = install.browsers_root()
     assert download.is_relative_to(root) and list(system_temp.iterdir()) == []

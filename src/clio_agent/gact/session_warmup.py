@@ -77,9 +77,13 @@ def start_session_warmup(
             ``agent_changed`` / ``page_prestart``), for the log.
     """
 
-    if _stopping(app) or not session_warmup_enabled():
+    if _stopping(app):
         return None
-    from clio_agent.gact import tool_host  # noqa: PLC0415
+    from clio_agent.gact import agent_runtimes, tool_host  # noqa: PLC0415
+
+    agent_runtimes.load_session_agent(app, sid, why=trigger)
+    if not session_warmup_enabled():
+        return None
 
     agent = tool_host.fleet_host(app)
     if not callable(getattr(agent, "_active_tool_executor", None)):

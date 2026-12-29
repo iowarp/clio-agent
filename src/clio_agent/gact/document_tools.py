@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from clio_agent.runtime import managed_runtimes
 from clio_agent.runtime.document_runtime import (
     DocumentRuntimeError,
     inspect_execution_runtime,
@@ -12,7 +13,6 @@ from clio_agent.runtime.document_runtime import (
     prepare_document_runtime,
     run_document_helper,
 )
-from clio_agent.runtime.managed_packages_bg import prepare_for_use
 from clio_agent.tools.execution import get_active_tool_workspace_root
 from clio_agent.tools.file_policy import FileAccessPolicy
 
@@ -31,14 +31,9 @@ def _show_progress(message: str) -> None:
     report_tool_progress(message)
 
 
-def _packages_preparing() -> dict[str, Any] | None:
-    """The typed answer while the document packages are being installed, else ``None``.
-
-    The first use installs them where no server start did; the wait shows on the tool's row.
-    """
-    from clio_agent.runtime.cancellation import cancellation_requested  # noqa: PLC0415
-
-    return prepare_for_use(report=_show_progress, cancelled=cancellation_requested)
+def _packages_not_ready() -> dict[str, Any] | None:
+    """Wait for the document packages; the typed answer when they are not ready, else ``None``."""
+    return managed_runtimes.wait(managed_runtimes.DOCUMENTS)
 
 
 def _is_workspace_document(source: Path, root: Path) -> bool:
@@ -103,8 +98,8 @@ def build_prepare_document_runtime_tool(*, execution: bool = False) -> Any:
         browser packages needed across turns, use manage_runtime_package.
         """
         imports = required_imports or []
-        if not execution and (busy := _packages_preparing()) is not None:
-            return busy  # typed: the packages are still being installed
+        if not execution and (busy := _packages_not_ready()) is not None:
+            return busy  # typed: the turn was stopped, or their installation failed
         try:
             runtime = (
                 inspect_execution_runtime(_workspace())
@@ -222,8 +217,8 @@ def build_prepare_document_tool() -> Any:
         )
         if not _is_workspace_document(source, root):
             raise ValueError("Document must be inside the active workspace")
-        if (busy := _packages_preparing()) is not None:
-            return busy  # typed: the packages are still being installed
+        if (busy := _packages_not_ready()) is not None:
+            return busy  # typed: the turn was stopped, or their installation failed
         runtime = prepare_document_runtime(root, progress=_show_progress)
         args = [
             action,

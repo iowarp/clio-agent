@@ -42,8 +42,24 @@ def wait_stopping(timeout: float) -> bool:
     return _STOP_EVENT.wait(timeout)
 
 
-def start(command: list[str], **options: Any) -> subprocess.Popen[Any]:
+def _yield_to_chat(process: subprocess.Popen[Any]) -> None:
+    """Lower the priority of a background preparation, so a reply being written goes first."""
+
+    import psutil  # noqa: PLC0415
+
+    try:
+        lower = getattr(psutil, "BELOW_NORMAL_PRIORITY_CLASS", 10)  # Windows' class, else nice
+        psutil.Process(process.pid).nice(lower)
+    except (psutil.Error, OSError) as exc:
+        logger.debug("reason=background_priority_unchanged pid=%d error=%s", process.pid, exc)
+
+
+def start(
+    command: list[str], *, low_priority: bool = False, **options: Any
+) -> subprocess.Popen[Any]:
     """Start ``command`` as a download of this server; ``options`` are ``Popen``'s.
+
+    ``low_priority`` lets the server's own work go first (what it starts inherits that).
 
     Raises:
         OSError: It could not be started, or the server is stopping.
@@ -56,6 +72,8 @@ def start(command: list[str], **options: Any) -> subprocess.Popen[Any]:
             _OWN.discard(finished)
         process = subprocess.Popen(command, **options)  # noqa: S603 - the caller's fixed argv
         _OWN.add(process)
+    if low_priority:
+        _yield_to_chat(process)
     return process
 
 

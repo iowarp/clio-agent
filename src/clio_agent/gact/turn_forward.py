@@ -16,8 +16,8 @@ from __future__ import annotations
 from functools import partial
 from typing import TYPE_CHECKING, Any, Callable
 
+from clio_agent.gact import agent_runtimes, session_warmup
 from clio_agent.gact import context as _ctx
-from clio_agent.gact import session_warmup
 from clio_agent.gact.agents.prompt_basis import (
     turn_agent_def,
     with_tool_introductions,
@@ -245,6 +245,7 @@ async def _forward_turn_leased(state: "TurnState") -> Any:
     timer.end_phase("agent.resolution")
     turn_def = withhold_session_tools(state.app, state.sid, turn_def)
     dynamic_agent = apply_session_tool_allowlist(state.app, turn_def, session_id=state.sid)
+    agent_runtimes.load(state.app, resolution.plugin_ids, why="turn")
     state.active_agent_id = dynamic_agent.id
     _ctx.set_primary_agent_id(state.active_agent_id)
     routing_mode = getattr(state.sess, "routing_mode", "auto") or "auto"

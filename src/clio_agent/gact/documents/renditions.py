@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import concurrent.futures
 import json
 import logging
 import os
@@ -194,7 +195,7 @@ def _convert_to_pdf(source: Path, output_dir: Path) -> tuple[Path, str]:
     )
     from clio_agent.runtime.document_stack.office import executable as office_executable
     from clio_agent.runtime.document_stack.process import find_native
-    from clio_agent.runtime.managed_packages_bg import spawn_background_preparation
+    from clio_agent.runtime.managed_packages_bg import prepare
     from clio_agent.runtime.package_preparation import (
         PREPARING_ACTION,
         PREPARING_ACTION_KEY,
@@ -225,11 +226,9 @@ def _convert_to_pdf(source: Path, output_dir: Path) -> tuple[Path, str]:
     if office_missing:
         # Office is not yet installed; start non-blocking background preparation instead of
         # making the document request sit silently through a 60 s download and seed.
-        try:
-            started = spawn_background_preparation(_RENDER_WORKSPACE.get())
-        except OSError:
-            started = None
-        if started is not None and started.get("status") == "preparing":
+        running = prepare(verify=True)
+        concurrent.futures.wait([running], timeout=2.0)
+        if not running.done():
             busy = preparing_result() or starting_result()
             raise RenditionPreparingError(busy["message"], progress={**busy, **preparing_step})
     try:

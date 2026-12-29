@@ -83,8 +83,8 @@ def channel() -> str:
     return value
 
 
-#: Seconds an action waits for the first-use browser download before it answers
-#: ``browser_runtime_preparing``; the download itself carries on.
+#: Seconds a browser's start waits for a download that began after the action saw the
+#: browser ready (:func:`clio_agent.runtime.managed_runtimes.wait` did the waiting).
 RUNTIME_WAIT_S = 15.0
 
 
@@ -106,13 +106,14 @@ def action_timeout_s() -> float | None:
 
 
 def runtime_wait_s() -> float:
-    """Seconds an action waits for the browser's first-use download."""
+    """Seconds the start of a browser waits for a download (see :data:`RUNTIME_WAIT_S`)."""
     limit = action_timeout_s()
     return RUNTIME_WAIT_S if limit is None else limit / 2
 
 
 def prepare_at_start() -> bool:
-    """Whether a server that starts without CLIO's Chromium downloads it then (default on)."""
+    """Whether CLIO's Chromium is downloaded when an agent with the browser is loaded (default
+    on), not when a page is first opened."""
     return conf.resolve(
         "browser.prepare_at_start",
         env="CLIO_BROWSER_PREPARE_AT_START",
