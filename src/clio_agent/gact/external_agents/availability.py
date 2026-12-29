@@ -20,6 +20,7 @@ from clio_agent import conf
 from clio_agent.gact.external_agents.acp import (
     check_command_availability,
     check_launcher_availability,
+    check_launcher_availability_async,
     load_launcher,
     service_refusal,
 )
@@ -149,82 +150,166 @@ def declaration_from_plugin(
     )
 
 
+def _needs_off_loop_static_eval(record: PluginRecord, *, trusted: bool) -> bool:
+    """Return True when static evaluation reads user config on disk (trusted A2A)."""
+    if not trusted or not record.valid:
+        return False
+    raw = record.external_agent
+    if not isinstance(raw, Mapping):
+        return False
+    return str(raw.get("protocol") or "").strip().lower() == "a2a"
+
+
+def evaluate_static_availability(
+    record: PluginRecord, *, trusted: bool
+) -> tuple[ExternalAgentAvailability | None, ExternalAgentDeclaration | None]:
+    """Apply shared platform, trust, service-refusal, and A2A policy.
+
+    Returns ``(availability, None)`` when decided without launching a probe, or
+    ``(None, declaration)`` when an ACP launcher/command probe is required.
+    """
+    host_os = current_platform()
+    if record.platforms and host_os not in record.platforms:
+        supported = ", ".join(_PLATFORM_LABELS.get(p, p) for p in record.platforms)
+        return (
+            ExternalAgentAvailability(
+                available=False,
+                reason="platform_unsupported",
+                message=f"Only available on {supported}",
+                route="unavailable",
+            ),
+            None,
+        )
+    if record.external_agent and not trusted:
+        return (
+            ExternalAgentAvailability(
+                available=False,
+                reason="plugin_not_trusted",
+                message="Trust this plugin to enable it",
+                route="unavailable",
+            ),
+            None,
+        )
+    decl = declaration_from_plugin(record, trusted=trusted)
+    if decl is None:
+        return ExternalAgentAvailability(available=True, route="local"), None
+    if decl.protocol == "acp":
+        if refusal := service_refusal(decl):
+            return refusal, None
+        return None, decl
+    if decl.binding_error:
+        return (
+            ExternalAgentAvailability(
+                available=False,
+                reason="a2a_auth_unavailable",
+                message=decl.binding_error,
+                route="unavailable",
+            ),
+            None,
+        )
+    if not decl.url:
+        return (
+            ExternalAgentAvailability(
+                available=False,
+                reason="a2a_url_missing",
+                message=f"Configure peers.{decl.id}.card in the user config",
+                route="unavailable",
+            ),
+            None,
+        )
+    return (
+        ExternalAgentAvailability(available=True, route="remote", details={"url": decl.url}),
+        None,
+    )
+
+
+def _launcher_load_error(exc: ExternalAgentError) -> ExternalAgentAvailability:
+    return ExternalAgentAvailability(
+        available=False,
+        reason=exc.reason,
+        message=str(exc),
+        route="unavailable",
+    )
+
+
+def _launcher_probe_error(
+    record: PluginRecord, decl: ExternalAgentDeclaration, exc: Exception
+) -> ExternalAgentAvailability:
+    logger.warning(
+        "external_agent_availability_probe_failed plugin=%s agent=%s error=%s",
+        record.id,
+        decl.id,
+        exc,
+    )
+    return ExternalAgentAvailability(
+        available=False,
+        reason=str(getattr(exc, "reason", "") or "availability_probe_failed"),
+        message=str(exc) or "External agent availability probe failed",
+        fix=str(getattr(exc, "fix", "") or ""),
+        route="unavailable",
+        details={"error_type": type(exc).__name__},
+    )
+
+
 def check_plugin_availability_sync(
     record: PluginRecord, *, trusted: bool
 ) -> ExternalAgentAvailability:
     """Synchronously evaluate platform and external-agent launcher availability."""
-    host_os = current_platform()
-    if record.platforms and host_os not in record.platforms:
-        supported = ", ".join(_PLATFORM_LABELS.get(p, p) for p in record.platforms)
-        return ExternalAgentAvailability(
-            available=False,
-            reason="platform_unsupported",
-            message=f"Only available on {supported}",
-            route="unavailable",
-        )
-    if record.external_agent and not trusted:
-        return ExternalAgentAvailability(
-            available=False,
-            reason="plugin_not_trusted",
-            message="Trust this plugin to enable it",
-            route="unavailable",
-        )
-    decl = declaration_from_plugin(record, trusted=trusted)
-    if decl is None:
-        return ExternalAgentAvailability(available=True, route="local")
-    if decl.protocol == "acp":
-        if refusal := service_refusal(decl):
-            return refusal
-        if decl.launcher_module:
+    decided, decl = evaluate_static_availability(record, trusted=trusted)
+    if decided is not None:
+        return decided
+    assert decl is not None
+    if decl.launcher_module:
+        try:
+            launcher = load_launcher(decl)
+        except ExternalAgentError as exc:
+            return _launcher_load_error(exc)
+        if launcher is not None:
             try:
-                launcher = load_launcher(decl)
-            except ExternalAgentError as exc:
-                return ExternalAgentAvailability(
-                    available=False,
-                    reason=exc.reason,
-                    message=str(exc),
-                    route="unavailable",
-                )
-            if launcher is not None:
-                try:
-                    return check_launcher_availability(decl, launcher)
-                except Exception as exc:  # noqa: BLE001
-                    logger.warning(
-                        "external_agent_availability_probe_failed plugin=%s agent=%s error=%s",
-                        record.id,
-                        decl.id,
-                        exc,
-                    )
-                    return ExternalAgentAvailability(
-                        available=False,
-                        reason=str(getattr(exc, "reason", "") or "availability_probe_failed"),
-                        message=str(exc) or "External agent availability probe failed",
-                        fix=str(getattr(exc, "fix", "") or ""),
-                        route="unavailable",
-                        details={"error_type": type(exc).__name__},
-                    )
-        return check_command_availability(decl.command)
-    if decl.binding_error:
-        return ExternalAgentAvailability(
-            available=False,
-            reason="a2a_auth_unavailable",
-            message=decl.binding_error,
-            route="unavailable",
-        )
-    if not decl.url:
-        return ExternalAgentAvailability(
-            available=False,
-            reason="a2a_url_missing",
-            message=f"Configure peers.{decl.id}.card in the user config",
-            route="unavailable",
-        )
-    return ExternalAgentAvailability(available=True, route="remote", details={"url": decl.url})
+                return check_launcher_availability(decl, launcher)
+            except Exception as exc:  # noqa: BLE001
+                return _launcher_probe_error(record, decl, exc)
+    return check_command_availability(decl.command)
+
+
+async def check_acp_availability_async(
+    record: PluginRecord, decl: ExternalAgentDeclaration
+) -> ExternalAgentAvailability:
+    """Run an ACP launcher or command availability probe without blocking the loop."""
+    if decl.launcher_module:
+        try:
+            launcher = await asyncio.to_thread(load_launcher, decl)
+        except ExternalAgentError as exc:
+            return _launcher_load_error(exc)
+        if launcher is not None:
+            try:
+                return await check_launcher_availability_async(decl, launcher)
+            except Exception as exc:  # noqa: BLE001
+                return _launcher_probe_error(record, decl, exc)
+    return await asyncio.to_thread(check_command_availability, decl.command)
 
 
 async def check_plugin_availability(
     record: PluginRecord, *, trusted: bool
 ) -> ExternalAgentAvailability:
-    return await asyncio.to_thread(check_plugin_availability_sync, record, trusted=trusted)
+    """Asynchronously evaluate platform and external-agent launcher availability."""
+    if _needs_off_loop_static_eval(record, trusted=trusted):
+        decided, decl = await asyncio.to_thread(
+            evaluate_static_availability, record, trusted=trusted
+        )
+    else:
+        decided, decl = evaluate_static_availability(record, trusted=trusted)
+    if decided is not None:
+        return decided
+    assert decl is not None
+    return await check_acp_availability_async(record, decl)
+
+
+async def plugin_unavailable_dict_async(
+    record: PluginRecord, *, trusted: bool
+) -> dict[str, Any] | None:
+    """Async counterpart to :func:`plugin_unavailable_dict`."""
+    return (await check_plugin_availability(record, trusted=trusted)).to_unavailable_dict()
 
 
 def plugin_unavailable_dict(record: PluginRecord, *, trusted: bool) -> dict[str, Any] | None:

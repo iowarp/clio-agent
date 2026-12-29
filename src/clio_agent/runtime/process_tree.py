@@ -438,19 +438,35 @@ def close_tool_executors(executors: Iterable[Any]) -> None:
     """Close each MCP tool executor, reaping its stdio children + loop thread (#900).
 
     Best-effort per executor: a failure is logged with a structured reason and teardown
-    continues to the next, so one wedged executor cannot block the rest. Used by
+    continues to the next, so one wedged executor cannot block the rest. Multiple
+    executors are closed concurrently so N workspace MCP fleets shut down in parallel
+    instead of multiplying teardown latency. Used by
     :meth:`clio_agent.agent.ClioAgent.shutdown`.
     """
-    for executor in executors:
-        close = getattr(executor, "close", None)
-        if not callable(close):
-            continue
+    closeables = [
+        close for executor in executors if callable(close := getattr(executor, "close", None))
+    ]
+    if not closeables:
+        return
+
+    def _close_one(close_fn: Any) -> None:
         try:
-            close()
+            close_fn()
         except Exception as exc:  # noqa: BLE001 - one bad executor must not block teardown
             logger.warning(
                 "tool executor close failed reason=tool_executor_close_failed error=%r", exc
             )
+
+    if len(closeables) == 1:
+        _close_one(closeables[0])
+        return
+
+    from concurrent.futures import ThreadPoolExecutor  # noqa: PLC0415
+
+    with ThreadPoolExecutor(
+        max_workers=len(closeables), thread_name_prefix="clio-executor-close"
+    ) as pool:
+        list(pool.map(_close_one, closeables))
 
 
 def shutdown_child_processes(agent: Any) -> dict[str, str]:

@@ -13,7 +13,10 @@ from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
+from starlette.requests import ClientDisconnect
 
+from clio_agent.gact.off_loop import run_off_loop
+from clio_agent.gact.request_disconnect import while_connected
 from clio_agent.gact.routes._body import json_body
 from clio_agent.gact.side_sessions import is_read_only_side_session, open_side_session
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo, Session
@@ -38,6 +41,7 @@ def register_side_session_routes(
     *,
     copy_context: Callable[[str, str], Awaitable[int]],
     delete_session: Callable[[str], Awaitable[Any]],
+    rollback_session: Callable[[str], Awaitable[Any]] | None = None,
 ) -> None:
     """Register the aside route.
 
@@ -46,6 +50,8 @@ def register_side_session_routes(
         copy_context: The fork's context copy (messages + context files).
         delete_session: The ordinary session-delete handler, used to retire a
             superseded aside with the full cleanup a user delete performs.
+        rollback_session: Deletes an unreturned aside whose initialization failed
+            or was abandoned, bypassing user-delete permission policy gating.
     """
 
     @app.post("/v1/sessions/{sid}/side-sessions", status_code=201)
@@ -55,7 +61,7 @@ def register_side_session_routes(
         Body: ``{"selection": {"text": "...", "message_id": "..."}}`` (optional).
         """
 
-        parent = app.state.sessions.get(sid)
+        parent = await run_off_loop(app.state.sessions.get, sid)
         if parent is None:
             raise _error(404, "not_found", f"session not found: {sid}", sid)
         if is_read_only_side_session(parent):
@@ -66,13 +72,25 @@ def register_side_session_routes(
                 sid,
             )
         body = await json_body(request, route="POST /v1/sessions/{sid}/side-sessions")
-        side = await open_side_session(
-            app,
-            parent,
-            selection=body.get("selection"),
-            copy_context=copy_context,
-            retire=delete_session,
-        )
+        try:
+            side = await while_connected(
+                request,
+                open_side_session(
+                    app,
+                    parent,
+                    selection=body.get("selection"),
+                    copy_context=copy_context,
+                    retire=delete_session,
+                    rollback_retire=rollback_session,
+                ),
+            )
+        except ClientDisconnect as exc:
+            raise _error(
+                499,
+                "client_disconnected",
+                "the client disconnected before the side conversation opened",
+                sid,
+            ) from exc
         return JSONResponse(
             status_code=201,
             content=Session(**side.to_wire()).model_dump(exclude_none=True),

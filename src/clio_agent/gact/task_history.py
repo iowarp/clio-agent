@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
@@ -25,6 +25,7 @@ from clio_agent.arc.segment_create import create_scope_once
 from clio_agent.arc.task_types import (
     CoordinationGrant,
     CoreReference,
+    MailAdmission,
     MailItem,
     NativeAttempt,
     RecipientInput,
@@ -110,6 +111,8 @@ class TaskHistory:
         self._handle_listeners: dict[str, set[Callable[[int], None]]] = {}
         self._recipient_listeners: dict[str, set[Callable[[int], None]]] = {}
         self._mail_listeners: set[Callable[[str], None]] = set()
+        self._creation_listeners: dict[str, set[Callable[[TaskSnapshot], None]]] = {}
+        self._admission_listeners: dict[str, set[Callable[[MailAdmission], None]]] = {}
         self._listener_lock = threading.RLock()
 
     @property
@@ -243,6 +246,33 @@ class TaskHistory:
             self._record(
                 "task.observed", snapshot.owner.session_id, observation_id, stored, lane=lane
             )
+            if previous is None:
+                # Notify session-scoped creation listeners before projecting into the
+                # read view so any concurrent Stop excludes post-entry tasks before
+                # latest_assignment or stop_scope can see them without touching
+                # unrelated sessions.
+                with self._listener_lock:
+                    has_listeners = bool(self._creation_listeners)
+                if has_listeners:
+                    relevant_sessions = {snapshot.owner.session_id}
+                    if snapshot.owner.parent_handle or snapshot.owner.assignment_id:
+                        with self._view_lock:
+                            for ref in (
+                                snapshot.owner.parent_handle,
+                                snapshot.owner.assignment_id,
+                            ):
+                                if ref and (parent_task := state._tasks.get(ref)) is not None:
+                                    relevant_sessions.add(parent_task.owner.session_id)
+                    with self._listener_lock:
+                        creation_listeners = tuple(
+                            {
+                                listener
+                                for target in relevant_sessions
+                                for listener in self._creation_listeners.get(target, ())
+                            }
+                        )
+                    for listener in creation_listeners:
+                        listener(snapshot)
             self._project(state, "task.observed", stored)
             task_index_writes.close_task(self, previous, snapshot)
             task_history_group.after_commit(
@@ -518,6 +548,20 @@ class TaskHistory:
         with self._view_lock:
             return state._tasks.get(handle)
 
+    def confirmed_snapshot(self, handle: str) -> TaskSnapshot | None:
+        """Read ``handle``; return ``None`` only when absence is confirmed by reconciled Core.
+
+        A cached live snapshot stays readable during an outage so in-flight owner
+        cancellation can deliver without making Core a prerequisite. When the
+        snapshot is absent while ``requires_recovery`` is set, raise
+        :class:`RecordingUnconfirmed` so real recovery retry is never mistaken for erasure.
+        """
+        with self._lock:
+            snapshot = self.task_snapshot(handle)
+            if snapshot is None and self.requires_recovery:
+                raise RecordingUnconfirmed("Core observations require reconciliation")
+            return snapshot
+
     def follow_up_output(
         self, handle: str, content_id: str
     ) -> tuple[int, CoreReference | None] | None:
@@ -593,6 +637,13 @@ class TaskHistory:
             self.read_content(item.content)
             payload = item.model_dump(mode="json")
             self._record("session.mail.updated", item.recipient_session, uuid4().hex, payload)
+            if item.admission is not None and (
+                current.admission is None or item.admission.turn_id != current.admission.turn_id
+            ):
+                with self._listener_lock:
+                    listeners = tuple(self._admission_listeners.get(item.recipient_session, ()))
+                for listener in listeners:
+                    listener(item.admission)
             self._project(state, "session.mail.updated", payload)
             return item
 
@@ -623,12 +674,90 @@ class TaskHistory:
     complete_index_build = task_index_build.complete_index_build
     run_grouped = task_history_group.run_grouped
 
-    def latest_assignment(self, session_id: str) -> TaskSnapshot | None:
+    @contextmanager
+    def observe_new_tasks(
+        self, session_id: str, listener: Callable[[TaskSnapshot], None]
+    ) -> Iterator[None]:
+        """Observe newly recorded task identities for one session before view projection."""
+        with self._listener_lock:
+            self._creation_listeners.setdefault(session_id, set()).add(listener)
+        try:
+            yield
+        finally:
+            with self._listener_lock:
+                listeners = self._creation_listeners.get(session_id)
+                if listeners is not None:
+                    listeners.discard(listener)
+                    if not listeners:
+                        self._creation_listeners.pop(session_id, None)
+
+    @contextmanager
+    def observe_mail_admissions(
+        self, session_id: str, listener: Callable[[MailAdmission], None]
+    ) -> Iterator[None]:
+        """Observe newly admitted mail turns for one session before view projection."""
+        with self._listener_lock:
+            self._admission_listeners.setdefault(session_id, set()).add(listener)
+        try:
+            yield
+        finally:
+            with self._listener_lock:
+                listeners = self._admission_listeners.get(session_id)
+                if listeners is not None:
+                    listeners.discard(listener)
+                    if not listeners:
+                        self._admission_listeners.pop(session_id, None)
+
+    @staticmethod
+    def _latest_assignment_locked(
+        state: Any,
+        session_id: str,
+        exclude: Collection[str] | Callable[[], Collection[str]] = (),
+    ) -> TaskSnapshot | None:
+        excluded = set(exclude() if callable(exclude) else exclude)
+        handle = state._assignments.get(session_id)
+        if handle is None:
+            return None
+        if not excluded or handle not in excluded:
+            return state._tasks.get(handle)
+        for candidate in reversed(tuple(state._tasks.values())):
+            if (
+                candidate.owner.session_id == session_id
+                and candidate.kind in {"Session", "Subagent"}
+                and candidate.handle not in excluded
+            ):
+                return candidate
+        return None
+
+    def latest_assignment(
+        self,
+        session_id: str,
+        *,
+        exclude: Collection[str] | Callable[[], Collection[str]] = (),
+    ) -> TaskSnapshot | None:
         """Resolve a stable session's latest finite assignment from its passive Core index."""
         state = self._session_state(session_id)
         with self._view_lock:
-            handle = state._assignments.get(session_id)
-            return state._tasks.get(handle) if handle is not None else None
+            return self._latest_assignment_locked(state, session_id, exclude)
+
+    def latest_assignment_with_turns(
+        self,
+        session_id: str,
+        *,
+        exclude: Collection[str] | Callable[[], Collection[str]] = (),
+    ) -> tuple[TaskSnapshot | None, frozenset[str]]:
+        """Resolve a session's latest assignment and its admitted turns in one view snapshot."""
+        state = self._session_state(session_id)
+        with self._view_lock:
+            target = self._latest_assignment_locked(state, session_id, exclude)
+            if target is None:
+                return None, frozenset()
+            turns = frozenset(
+                item.admission.turn_id
+                for item in state._mail.get(target.owner.session_id, {}).values()
+                if item.admission is not None and item.admission.assignment_id == target.handle
+            )
+            return target, turns
 
     def assignment_turns(self, handle: str) -> frozenset[str]:
         """Read admitted turn identities from the existing session mailbox headers."""

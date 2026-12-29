@@ -827,9 +827,11 @@ class ExternalTasks:
                 async def reconnect() -> bool:
                     if self._closing:
                         return True  # confirmed Core visibility is retained for startup recovery
-                    task = await self.history.io.run(self.history.task_snapshot, handle)
-                    if task is not None and (
-                        task.terminal_at is not None or task.connection_freshness == "fresh"
+                    task = await self.history.io.run(self.history.confirmed_snapshot, handle)
+                    if (
+                        task is None
+                        or task.terminal_at is not None
+                        or task.connection_freshness == "fresh"
                     ):
                         return True
                     driver = host.drivers.get(call.task.task_id)

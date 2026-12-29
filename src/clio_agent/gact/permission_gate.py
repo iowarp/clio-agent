@@ -80,6 +80,10 @@ from clio_agent.gact.permission_context import (
 from clio_agent.gact.permission_context import (
     _normalize_mcp_tool_annotations as _normalize_mcp_tool_annotations,
 )
+from clio_agent.gact.permission_context import (
+    external_agent_action_subject,
+    is_external_agent_permission_context,
+)
 from clio_agent.gact.permission_delivery import (
     implicit_tool_allow,
     permission_summary,
@@ -621,8 +625,12 @@ def _make_permission_gate(app: "FastAPI"):
         from clio_agent.gact.folder_access import request_folder_access, requested_folders
 
         folders = requested_folders(name, args)
-        external = _is_external_mcp_permission_context(context)
-        subject = "external MCP tool" if external else action_subject(name, args)
+        if _is_external_mcp_permission_context(context):
+            subject = "external MCP tool"
+        elif is_external_agent_permission_context(context):
+            subject = external_agent_action_subject(context)
+        else:
+            subject = action_subject(name, args)
         # Prefer the session currently driving the turn. Recency is
         # only a fallback for truly out-of-band tool calls.
         sid, current = _resolve_tool_session(app)

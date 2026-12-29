@@ -13,6 +13,7 @@ def serve(root: Path, port: int, *, seed_storage: bool = False) -> None:
     root.mkdir(parents=True, exist_ok=True)
     os.chdir(root)
     os.environ.pop("CLIO_USER_DIR", None)
+    os.environ.setdefault("CLIO_SECRET_STORE", "memory")
     os.environ.update(
         CLIO_AGENT_HOME=str(root / "agent-home"),
         CLIO_CORE_HOME=str(root / "core-home"),

@@ -40,6 +40,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Literal
 
+import psutil
+
 from clio_agent.errors import ClioError
 
 logger = logging.getLogger(__name__)
@@ -73,33 +75,53 @@ class ClioCoreForeignDaemonError(ClioError):
         super().__init__(message, error_type=FOREIGN_DAEMON_ON_PORT)
 
 
-def listener_belongs_to(pid: int, port: int) -> bool | None:
-    """Whether ``pid`` or a descendant listens on TCP ``port`` (``None``: unreadable)."""
-    import psutil  # noqa: PLC0415
-
+def _process_listens_on_port(process: psutil.Process, port: int) -> bool | None:
+    """Whether ``process`` holds a listening TCP socket on ``port`` (``None``: unreadable)."""
     try:
-        root = psutil.Process(pid)
-        processes = [root, *root.children(recursive=True)]
+        connections = process.net_connections(kind="tcp")
     except psutil.NoSuchProcess:
         return False
     except psutil.AccessDenied:
         return None
+    for connection in connections:
+        if (
+            connection.status == psutil.CONN_LISTEN
+            and connection.laddr
+            and connection.laddr.port == port
+        ):
+            return True
+    return False
+
+
+def listener_belongs_to(pid: int, port: int) -> bool | None:
+    """Whether ``pid`` or a descendant listens on TCP ``port`` (``None``: unreadable)."""
+    try:
+        root = psutil.Process(pid)
+    except psutil.NoSuchProcess:
+        return False
+    except psutil.AccessDenied:
+        return None
+    # Check ``root`` itself before enumerating descendants: on Windows
+    # ``root.children(recursive=True)`` scans the full OS process table (~40-90 ms),
+    # while ``clio-run.exe`` normally holds the listening socket directly.
     unreadable = False
-    for process in processes:
-        try:
-            connections = process.net_connections(kind="tcp")
-        except psutil.NoSuchProcess:
-            continue
-        except psutil.AccessDenied:
+    root_match = _process_listens_on_port(root, port)
+    if root_match is True:
+        return True
+    if root_match is None:
+        unreadable = True
+    try:
+        children = root.children(recursive=True)
+    except psutil.NoSuchProcess:
+        return False
+    except psutil.AccessDenied:
+        return None
+    for child in children:
+        child_match = _process_listens_on_port(child, port)
+        if child_match is True:
+            return True
+        if child_match is None:
             unreadable = True
-            continue
-        for connection in connections:
-            if (
-                connection.status == psutil.CONN_LISTEN
-                and connection.laddr
-                and connection.laddr.port == port
-            ):
-                return True
     return None if unreadable else False
 
 

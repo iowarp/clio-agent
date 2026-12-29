@@ -1,4 +1,4 @@
-"""Detached marketplace updates: floor checks, branch tracking, compatibility, and lookback."""
+"""Detached marketplace updates: floor checks, branch tracking, and tip compatibility."""
 
 from __future__ import annotations
 
@@ -41,8 +41,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-#: Maximum number of first-parent commits to inspect when the branch tip requires a newer CLIO.
-MAX_COMPAT_LOOKBACK = 20
+#: Deprecated constant retained for caller compatibility; only the branch tip is checked.
+MAX_COMPAT_LOOKBACK = 1
 
 _VERSION_RE = re.compile(
     r"^\s*v?(\d+(?:\.\d+){0,3})(?:[-.]?(a|alpha|b|beta|rc|dev)\.?(\d*))?(?:\+.*)?\s*$",
@@ -54,7 +54,7 @@ _HEX_SHA = re.compile(r"^[0-9a-f]{40}(?:[0-9a-f]{24})?$")
 
 @dataclass(frozen=True)
 class UpdateCandidate:
-    """Result of checking a branch's remote tip and compatibility lookback."""
+    """Result of checking a branch's remote tip compatibility."""
 
     status: str  # "update_available" | "incompatible" | "below_floor" | "up_to_date" | "error"
     candidate_commit: str = ""
@@ -596,8 +596,8 @@ def _locked_check_repo(cache: Path, url: str, ref: str) -> Iterator[Path]:
         raise SourceError(f"{url}: check repository busy (lock timeout)") from exc
 
 
-def _ensure_check_repo(repo: Path, url: str, ref: str, *, depth: int) -> Path:
-    """Maintain a lightweight shallow git repo at ``repo`` for manifest/lookback reads.
+def _ensure_check_repo(repo: Path, url: str, ref: str) -> Path:
+    """Maintain a lightweight depth-1 git repo at ``repo`` for remote tip manifest reads.
 
     Must be called under :func:`_locked_check_repo`. Never destructively resets an
     existing directory on transient fetch or lock errors: callers fail closed instead.
@@ -621,7 +621,7 @@ def _ensure_check_repo(repo: Path, url: str, ref: str, *, depth: int) -> Path:
             if current_url != url:
                 _git(["remote", "set-url", "--", "origin", url], cwd=repo, timeout=15)
     git_with_optional_github_auth(
-        [*_PROTOCOLS, "fetch", "-q", "--depth", str(depth), "--", "origin", ref or "HEAD"],
+        [*_PROTOCOLS, "fetch", "-q", "--depth", "1", "--", "origin", ref or "HEAD"],
         url,
         cwd=repo,
         timeout=60,
@@ -652,14 +652,17 @@ def resolve_compatible_commit(
     max_lookback: int = MAX_COMPAT_LOOKBACK,
     floor_commit: str = "",
 ) -> UpdateCandidate:
-    """Determine whether ``remote_commit`` (or a recent ancestor) is compatible with CLIO.
+    """Determine whether ``remote_commit`` is compatible with CLIO.
 
-    Walks back at most ``max_lookback`` first-parent commits when the branch tip
-    declares a ``min_clio_version`` newer than ``running_version``. When
-    ``floor_commit`` is given, candidates that do not descend from ``floor_commit``
-    are refused (fail-closed if ancestry cannot be verified).
+    One ``min_clio_version`` governs the whole marketplace release: when the
+    branch tip declares a ``min_clio_version`` newer than ``running_version``,
+    CLIO keeps the installed working marketplace instead of walking back to an
+    intermediate commit. When ``floor_commit`` is given, candidates that do not
+    descend from ``floor_commit`` are refused (fail-closed if ancestry cannot be
+    verified).
     """
 
+    del max_lookback  # Retained for caller compatibility; tip-only policy never walks back.
     running = running_version if running_version is not None else current_clio_version()
     if remote_commit == installed_commit:
         return UpdateCandidate(
@@ -701,7 +704,7 @@ def resolve_compatible_commit(
     if tip_min is None:
         try:
             with _locked_check_repo(cache, url, ref) as repo:
-                _ensure_check_repo(repo, url, ref, depth=1)
+                _ensure_check_repo(repo, url, ref)
                 tip_min = _git_show_min_clio_version(repo, "FETCH_HEAD")
         except (SourceError, GitMissingError) as exc:
             logger.warning(
@@ -730,49 +733,6 @@ def resolve_compatible_commit(
             lookback_checked=1,
         )
 
-    # Tip requires a newer CLIO: look back up to max_lookback first-parent commits.
-    checked = 1
-    try:
-        with _locked_check_repo(cache, url, ref) as repo:
-            _ensure_check_repo(repo, url, ref, depth=max_lookback)
-            rev_out = _git(
-                ["rev-list", "--first-parent", "-n", str(max_lookback), "FETCH_HEAD"],
-                cwd=repo,
-                timeout=15,
-            )
-            commits = [line.strip() for line in rev_out.splitlines() if line.strip()]
-            for sha in commits[1:]:
-                if sha == installed_commit:
-                    break
-                if floor_commit and sha != floor_commit:
-                    anc = _git_is_ancestor(repo, floor_commit, sha)
-                    if anc is None:
-                        _ensure_ancestry_repo(repo, url, ref, descendant=sha)
-                        anc = _git_is_ancestor(repo, floor_commit, sha)
-                    if anc is not True:
-                        break
-                checked += 1
-                min_ver = _git_show_min_clio_version(repo, sha)
-                if clio_version_compatible(min_ver, running):
-                    return UpdateCandidate(
-                        status="update_available",
-                        candidate_commit=sha,
-                        remote_commit=remote_commit,
-                        min_clio_version=min_ver,
-                        required_clio_version=tip_min,
-                        reason="tip_requires_newer_clio",
-                        lookback_checked=checked,
-                    )
-                if floor_commit and sha == floor_commit:
-                    break
-    except (SourceError, GitMissingError) as exc:
-        logger.info(
-            "marketplace compatibility lookback unavailable url=%s ref=%s error=%s",
-            url,
-            ref,
-            exc,
-        )
-
     return UpdateCandidate(
         status="incompatible",
         candidate_commit="",
@@ -780,7 +740,7 @@ def resolve_compatible_commit(
         min_clio_version="",
         required_clio_version=tip_min,
         reason="clio_version_too_old",
-        lookback_checked=checked,
+        lookback_checked=1,
     )
 
 
@@ -1351,10 +1311,6 @@ def update_marketplace_checked(
     summary["pinned"] = False
     summary["commit"] = candidate.candidate_commit
     summary["remote_commit"] = remote_commit
-    if candidate.required_clio_version:
-        summary["held_reason"] = candidate.reason
-        summary["required_clio_version"] = candidate.required_clio_version
-        summary["clio_version"] = running
     return summary
 
 

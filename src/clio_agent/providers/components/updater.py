@@ -128,17 +128,16 @@ Runner = Callable[[list[str]], subprocess.CompletedProcess[str]]
 
 def run_command(command: list[str]) -> subprocess.CompletedProcess[str]:
     """Run one installer/verification command without a console window."""
+    from clio_agent.runtime import own_downloads  # noqa: PLC0415
     from clio_agent.runtime.tool_isolation import uv_process_env  # noqa: PLC0415
 
     kwargs: dict[str, Any] = {"env": uv_process_env()}
     if os.name == "nt":
         kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    return subprocess.run(  # noqa: S603 - argv built from CLIO's own paths and PyPI wheels
+    return own_downloads.run(
         command,
-        capture_output=True,
         text=True,
         timeout=_INSTALL_TIMEOUT_S,
-        check=False,
         **kwargs,
     )
 

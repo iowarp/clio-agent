@@ -280,6 +280,7 @@ async def open_side_session(
     selection: Any,
     copy_context: Callable[[str, str], Awaitable[int]],
     retire: Callable[[str], Awaitable[Any]],
+    rollback_retire: Callable[[str], Awaitable[Any]] | None = None,
 ) -> "Session":
     """Retire the parent's previous aside and open a new one with its context.
 
@@ -289,14 +290,16 @@ async def open_side_session(
         selection: ``{"text", "message_id"}`` the aside was opened on.
         copy_context: Copies the parent's messages and context files into the
             new session (the same copy a fork makes); returns the message count.
-        retire: Deletes a superseded or failed aside through the ordinary delete path.
+        retire: Deletes a superseded aside through the ordinary delete path.
+        rollback_retire: Deletes an unreturned aside whose initialization failed
+            or was abandoned. Defaults to ``retire`` when omitted.
 
     Returns:
         The new aside session.
     """
 
     from clio_agent.gact.message_submission_errors import session_not_found  # noqa: PLC0415
-    from clio_agent.gact.off_loop import join_cleanup, run_off_loop  # noqa: PLC0415
+    from clio_agent.gact.off_loop import run_off_loop  # noqa: PLC0415
 
     async def current_parent() -> Session:
         current = await run_off_loop(app.state.sessions.get, parent.id)
@@ -308,14 +311,30 @@ async def open_side_session(
     async with side_session_guard(app, parent.id):
         await current_parent()
         for previous in await run_off_loop(side_sessions_of, app, parent.id):
-            await join_cleanup(_retire_aside(app, previous, retire, reason="superseded"))
+            # Leave settle preconditions cancellable; delete_conversation shields erase.
+            await _retire_aside(app, previous, retire, reason="superseded")
         return await _create_aside(
             app,
             await current_parent(),
             selection=selection,
             copy_context=copy_context,
-            retire=retire,
+            retire=rollback_retire or retire,
         )
+
+
+def _persist_copied_count(
+    app: "FastAPI", sessions: "SessionStore", side_id: str, copied: int
+) -> tuple["Session | None", int]:
+    """Persist ``side_id``'s user-visible conversation count after ``copy_context`` runs."""
+    from clio_agent.gact.metrics_counters import conversation_count  # noqa: PLC0415
+
+    messages = getattr(app.state, "messages", None)
+    count = (
+        conversation_count(messages.get(side_id, []))
+        if messages is not None and side_id in messages
+        else copied
+    )
+    return sessions.update(side_id, message_count=count), count
 
 
 async def _create_aside(
@@ -328,41 +347,57 @@ async def _create_aside(
 ) -> "Session":
     """Keep creation, context copying and any rollback inside the parent's guard."""
     from clio_agent.gact.message_submission_errors import session_not_found  # noqa: PLC0415
-    from clio_agent.gact.off_loop import join_cleanup  # noqa: PLC0415
+    from clio_agent.gact.off_loop import join_cleanup, join_off_loop, run_off_loop  # noqa: PLC0415
 
     chosen = _selection(selection)
-    side = app.state.sessions.create(
-        workspace_id=parent.workspace_id,
-        title=f"More details: {chosen.get('text', parent.title)[:60]}",
-        parent_session_id=parent.id,
-        model=dict(parent.model or {}),
-        agent=dict(parent.agent or {}) or None,
-        metadata={
-            SIDE_SESSION_METADATA_KEY: {
-                "parent_session_id": parent.id,
-                "read_only": True,
-                "ephemeral": True,
-                "selection": chosen,
-            }
-        },
-        approval_profile=READ_ONLY_SIDE_PROFILE,
-    )
+    created: Session | None = None
+
+    async def create() -> Session:
+        # Keep the receipt even if join_cleanup raises the caller's cancellation.
+        nonlocal created
+        new_side: Session = await run_off_loop(
+            app.state.sessions.create,
+            workspace_id=parent.workspace_id,
+            title=f"More details: {chosen.get('text', parent.title)[:60]}",
+            parent_session_id=parent.id,
+            model=dict(parent.model or {}),
+            agent=dict(parent.agent or {}) or None,
+            metadata={
+                SIDE_SESSION_METADATA_KEY: {
+                    "parent_session_id": parent.id,
+                    "read_only": True,
+                    "ephemeral": True,
+                    "selection": chosen,
+                }
+            },
+            approval_profile=READ_ONLY_SIDE_PROFILE,
+        )
+        created = new_side
+        return new_side
+
     try:
-        count = await copy_context(parent.id, side.id)
-        initialized = app.state.sessions.update(side.id, message_count=count)
-        if initialized is None:
+        side = await join_cleanup(create())
+        copied = await copy_context(parent.id, side.id)
+        updated, count = await join_off_loop(
+            _persist_copied_count, app, app.state.sessions, side.id, copied
+        )
+        if updated is None:
             raise session_not_found(side.id)
+        initialized: Session = updated
     except (Exception, asyncio.CancelledError) as error:
+        if created is not None:
 
-        async def rollback(original: BaseException) -> None:
-            try:
-                await _retire_aside(app, side, retire, reason="initialization_failed")
-            except (Exception, asyncio.CancelledError) as cleanup_error:
-                reason = "side_session_cleanup_failed"
-                original.add_note(f"{reason} side={side.id} error={type(cleanup_error).__name__}")
-                logger.exception("%s parent=%s side=%s", reason, parent.id, side.id)
+            async def rollback(original: BaseException, target: Session) -> None:
+                try:
+                    await _retire_aside(app, target, retire, reason="initialization_failed")
+                except (Exception, asyncio.CancelledError) as cleanup_error:
+                    reason = "side_session_cleanup_failed"
+                    original.add_note(
+                        f"{reason} side={target.id} error={type(cleanup_error).__name__}"
+                    )
+                    logger.exception("%s parent=%s side=%s", reason, parent.id, target.id)
 
-        await join_cleanup(rollback(error))
+            await join_cleanup(rollback(error, created))
         raise
     trace.event(
         "SIDE-SESSION",
@@ -444,11 +479,12 @@ async def open_report_side_session(
                 logger.exception("report_side_retire_failed side=%s", created.id)
 
     async with side_session_guard(app, parent.id):
-        owner = await run_off_loop(sessions.get, parent.id)
+        owner = await join_off_loop(sessions.get, parent.id)
         if owner is None or owner.id != parent.id or owner.created_at != parent.created_at:
             raise session_not_found(parent.id)
-        for previous in await run_off_loop(report_side_sessions_of, app, parent.id, study=study):
-            await join_cleanup(retire(previous))
+        for previous in await join_off_loop(report_side_sessions_of, app, parent.id, study=study):
+            # Leave preconditions cancellable; delete_conversation shields its own erase phase.
+            await retire(previous)
             trace.event(
                 "SIDE-SESSION",
                 "report_side_session_retired parent=%s side=%s study=%s reason=superseded",
@@ -458,10 +494,13 @@ async def open_report_side_session(
             )
         try:
             side = await join_cleanup(create(owner))
-            count = await copy_context(parent.id, side.id)
-            if await join_off_loop(sessions.update, side.id, message_count=count) is None:
+            copied = await copy_context(parent.id, side.id)
+            updated, count = await join_off_loop(
+                _persist_copied_count, app, sessions, side.id, copied
+            )
+            if updated is None:
                 raise session_not_found(side.id)
-            initialized = await run_off_loop(sessions.get, side.id)
+            initialized = await join_off_loop(sessions.get, side.id)
             if initialized is None or not same_report_writer(initialized, side):
                 raise session_not_found(side.id)
             trace.event(

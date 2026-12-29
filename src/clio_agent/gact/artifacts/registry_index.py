@@ -39,12 +39,30 @@ def produced_by(record: "ArtifactRecord", session_ids: Collection[str]) -> bool:
     )
 
 
+def format_session_index(kept: list[tuple[str, Any]]) -> dict[str, Any]:
+    """Format ``(name, head_version)`` pairs into the bounded SessionStore badge index."""
+    ordered = sorted(kept, key=lambda item: item[0])
+    names: dict[str, Any] = {}
+    truncated = False
+    for name, head in ordered:
+        if len(names) >= _SESSION_INDEX_NAME_CAP:
+            truncated = True
+            break
+        names[name] = {
+            "v": head.version,
+            "id": head.artifact_id,
+            "kind": head.kind.value,
+        }
+    return {"count": len(ordered), "names": names, "names_truncated": truncated}
+
+
 def build_session_index(
     registry: "ArtifactRegistry",
     workspace_id: str,
     session_id: str,
     *,
     exclude_call_ids: Collection[str] = (),
+    exclude_turn_ids: Collection[str] = (),
     exclude_artifact_ids: Collection[str] = (),
 ) -> dict[str, Any]:
     """Build the bounded badge index of ``session_id``'s artifacts.
@@ -56,15 +74,28 @@ def build_session_index(
     rebuilds from the event log; this is never read back as a source (owner
     decision #966.8 / #966.4).
 
-    When ``exclude_call_ids`` is non-empty, versions produced by ``session_id``
-    under any excluded call ID are omitted from the projection without mutating
-    the underlying append-only registry. ``exclude_artifact_ids`` also handles
-    individual turn-produced versions without a call ID.
+    When ``exclude_call_ids``, ``exclude_turn_ids``, or ``exclude_artifact_ids``
+    is non-empty, versions discarded under the shared active-branch attribution
+    criteria are omitted from the projection without mutating the underlying
+    append-only registry.
     """
-    excluded = frozenset(exclude_call_ids)
+    excluded_calls = frozenset(exclude_call_ids)
+    excluded_turns = frozenset(exclude_turn_ids)
+    excluded_aids = frozenset(exclude_artifact_ids)
+    has_exclusions = bool(excluded_calls or excluded_turns or excluded_aids)
+    discarded_fn: Any = None
+    if has_exclusions:
+        from clio_agent.gact.session_export_active import (  # noqa: PLC0415
+            artifact_version_is_discarded,
+        )
+
+        discarded_fn = artifact_version_is_discarded
+    discarded_calls_by_sid = {session_id: excluded_calls} if excluded_calls else None
+    discarded_turns_by_sid = {session_id: excluded_turns} if excluded_turns else None
+
     kept: list[tuple[str, Any]] = []
     for record in registry.list_for_workspace(workspace_id):
-        if not excluded and not exclude_artifact_ids:
+        if not has_exclusions:
             if not produced_by(record, {session_id}):
                 continue
             head = record.head
@@ -74,10 +105,13 @@ def build_session_index(
         kept_versions = [
             version
             for version in record.versions
-            if version.artifact_id not in exclude_artifact_ids
-            and not (
-                str((version.producer or {}).get("call_id") or "") in excluded
-                and str((version.producer or {}).get("session_id") or "") in ("", session_id)
+            if not discarded_fn(
+                version,
+                discarded_artifact_ids=excluded_aids,
+                discarded_calls_by_sid=discarded_calls_by_sid,
+                all_discarded_calls=excluded_calls,
+                discarded_turns_by_sid=discarded_turns_by_sid,
+                all_discarded_turns=excluded_turns,
             )
         ]
         if not any(
@@ -87,19 +121,7 @@ def build_session_index(
             continue
         head = max(kept_versions, key=lambda version: (version.version, version.created_at))
         kept.append((record.name, head))
-    kept.sort(key=lambda item: item[0])
-    names: dict[str, Any] = {}
-    truncated = False
-    for name, head in kept:
-        if len(names) >= _SESSION_INDEX_NAME_CAP:
-            truncated = True
-            break
-        names[name] = {
-            "v": head.version,
-            "id": head.artifact_id,
-            "kind": head.kind.value,
-        }
-    return {"count": len(kept), "names": names, "names_truncated": truncated}
+    return format_session_index(kept)
 
 
 def patch_session_index(

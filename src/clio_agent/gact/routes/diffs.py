@@ -132,13 +132,23 @@ def register_diffs_routes(app: FastAPI, deps: "GactDeps") -> None:
                     )
                 ).model_dump(exclude_none=True),
             )
-        return {
-            "diffs": [
+
+        def _active_message_diffs() -> list[dict[str, Any]]:
+            from clio_agent.gact.session_export_active import (  # noqa: PLC0415
+                filter_session_diffs,
+            )
+
+            raw_diffs = [
                 file_change_to_wire(row)
                 for row in file_change_rows(app, sid)
                 if row.get("message_id") == message_id
             ]
-        }
+            if not raw_diffs:
+                return []
+            filtered_diffs, _ = filter_session_diffs(app, sess, raw_diffs, [])
+            return filtered_diffs
+
+        return {"diffs": await asyncio.to_thread(_active_message_diffs)}
 
     @app.post("/v1/sessions/{sid}/diffs/revert")
     async def diffs_revert(sid: str, request: Request) -> dict[str, Any]:

@@ -68,7 +68,12 @@ def _run(argv: list[str], env: dict[str, str], timeout: float) -> str:
 
 def run_mode(name: str, home: Path, out_dir: Path, sizes: str, conc_sizes: str) -> dict[str, Any]:
     shutil.rmtree(home, ignore_errors=True)
-    env = {**os.environ, "CLIO_AGENT_HOME": str(home.resolve()), "CTP_LOG_LEVEL": "error"}
+    env = {
+        **os.environ,
+        "CLIO_SECRET_STORE": os.environ.get("CLIO_SECRET_STORE", "memory"),
+        "CLIO_AGENT_HOME": str(home.resolve()),
+        "CTP_LOG_LEVEL": "error",
+    }
     env.pop("CLIO_USER_DIR", None)
     env.update(MODES[name])
     home.mkdir(parents=True)

@@ -11,6 +11,7 @@ from clio_agent.gact.fleet_settings import fleet_settings
 from clio_agent.gact.model_policy import usable_choice
 from clio_agent.gact.off_loop import join_off_loop
 from clio_agent.gact.protocol_v3 import project_for_request, session_to_v3
+from clio_agent.gact.routes.workspace_file_scope import resolve_workspace_file_scope
 from clio_agent.gact.search_assistant import SEARCH_AGENT, read_search_source
 from clio_agent.gact.side_sessions import READ_ONLY_SIDE_PROFILE
 from clio_agent.gact.types import Session
@@ -31,8 +32,7 @@ def register_search_assistant_routes(app: FastAPI) -> None:
     async def file_passage(
         workspace_id: str, path: str = Query(min_length=1), line: int = Query(default=1, ge=1)
     ) -> dict[str, object]:
-        if app.state.workspaces.get(workspace_id) is None:
-            raise HTTPException(404, detail="Workspace is unavailable")
+        resolve_workspace_file_scope(app, workspace_id)
         try:
             return await read_search_source(
                 app,

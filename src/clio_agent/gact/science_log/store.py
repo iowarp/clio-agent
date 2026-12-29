@@ -61,8 +61,8 @@ class ScienceLog:
         self._lock = threading.RLock()
 
     # ------------------------------------------------------------- reading
-    def session_entries(self, session_id: str) -> list[dict[str, Any]]:
-        """The entries ``session_id`` wrote, in order (loaded from its event log once)."""
+    def _raw_session_entries(self, session_id: str) -> list[dict[str, Any]]:
+        """Append-only entries ``session_id`` wrote, in order (loaded from ARC once)."""
 
         with self._lock:
             cached = self._entries.get(session_id)
@@ -81,18 +81,56 @@ class ScienceLog:
             self._entries.setdefault(session_id, rows)
             return list(self._entries[session_id])
 
+    def session_entries(self, session_id: str) -> list[dict[str, Any]]:
+        """Active-branch entries ``session_id`` wrote, excluding rewound/cleared calls."""
+
+        from clio_agent.gact.science_log.active_branch import (  # noqa: PLC0415
+            filter_active_science_entries,
+            is_discarded_science_branch,
+            session_discarded_science_state,
+        )
+
+        if is_discarded_science_branch(self.app, session_id):
+            return []
+        raw = self._raw_session_entries(session_id)
+        if not raw:
+            return raw
+        discarded, retained, clear_ts = session_discarded_science_state(self.app, session_id)
+        if not discarded and clear_ts is None:
+            return raw
+        kept, _ = filter_active_science_entries(
+            raw,
+            discarded_calls_by_branch={session_id: discarded} if discarded else {},
+            retained_calls_by_branch={session_id: retained} if retained else {},
+            clear_cutoff_by_branch={session_id: clear_ts} if clear_ts is not None else {},
+        )
+        return kept
+
     def study_of(self, session_id: str, *, _seen: frozenset[str] = frozenset()) -> str | None:
         """The study ``session_id`` belongs to, or ``None``."""
 
-        if not session_id or session_id in _seen:
+        from clio_agent.gact.science_log.active_branch import (  # noqa: PLC0415
+            is_discarded_science_branch,
+        )
+
+        if (
+            not session_id
+            or session_id in _seen
+            or is_discarded_science_branch(self.app, session_id)
+        ):
             return None
-        own = self.session_entries(session_id)
-        if own:
-            return str(own[0]["study"])
+        for entry in self.session_entries(session_id):
+            candidate = str(entry.get("study") or "").strip()
+            if candidate and any(
+                row.get("id") == candidate for row in self.study_entries(candidate)
+            ):
+                return candidate
         index = self.history.index
         rows = index.rows(_SESSION_ROW, session_id)
-        if rows:
-            return str(rows[0])
+        for row in rows:
+            candidate = str(row)
+            if any(entry.get("id") == candidate for entry in self.study_entries(candidate)):
+                return candidate
         root = index.session_root(session_id)
         if root != session_id:
             found = self.study_of(root, _seen=_seen | {session_id})
@@ -103,7 +141,9 @@ class ScienceLog:
         side = meta.get("side_session")
         if isinstance(side, dict):
             side_study = str(side.get("study") or "").strip()
-            if side_study:
+            if side_study and any(
+                entry.get("id") == side_study for entry in self.study_entries(side_study)
+            ):
                 return side_study
             parent_sid = str(side.get("parent_session_id") or "").strip()
             if parent_sid:
@@ -113,22 +153,65 @@ class ScienceLog:
         origin = (meta.get("fork_origin") or {}).get("session_id")
         return self.study_of(str(origin), _seen=_seen | {session_id}) if origin else None
 
-    def study_sessions(self, study: str) -> list[str]:
-        """The sessions holding a study's entries (its branches), root first."""
+    def study_sessions(self, study: str, *, include_discarded: bool = False) -> list[str]:
+        """The sessions holding a study's entries (its branches), root first.
 
-        rows = [str(row) for row in self.history.index.rows(_STUDY_ROW, study)]
-        return list(dict.fromkeys(rows))
+        Active reads omit branches discarded by an ancestor's rewind; pass
+        ``include_discarded=True`` for append-only audit/index maintenance.
+        """
+
+        rows = list(dict.fromkeys(str(row) for row in self.history.index.rows(_STUDY_ROW, study)))
+        if include_discarded or not rows:
+            return rows
+        from clio_agent.gact.science_log.active_branch import (  # noqa: PLC0415
+            active_science_branches,
+        )
+
+        active, _ = active_science_branches(self.app, rows)
+        return active
 
     def study_entries(self, study: str) -> list[dict[str, Any]]:
-        """Every entry of the study, in the order each branch wrote them."""
+        """Every active-branch entry of the study, in the order each branch wrote them."""
 
-        entries = [
-            entry
-            for session_id in self.study_sessions(study)
-            for entry in self.session_entries(session_id)
-            if entry.get("study") == study
-        ]
-        return sorted(entries, key=lambda e: (str(e.get("created_at")), str(e.get("id"))))
+        from clio_agent.gact.science_log.active_branch import (  # noqa: PLC0415
+            active_science_branches,
+            filter_active_science_entries,
+            session_discarded_science_state,
+        )
+
+        all_branches = self.study_sessions(study, include_discarded=True)
+        _, excluded_branches = active_science_branches(self.app, all_branches)
+        raw: list[dict[str, Any]] = []
+        discarded_by_branch: dict[str, frozenset[str]] = {}
+        retained_by_branch: dict[str, frozenset[str]] = {}
+        clear_by_branch: dict[str, float] = {}
+        for session_id in all_branches:
+            raw.extend(
+                entry
+                for entry in self._raw_session_entries(session_id)
+                if entry.get("study") == study
+            )
+            if session_id in excluded_branches:
+                continue
+            d_cids, r_cids, clear_ts = session_discarded_science_state(self.app, session_id)
+            if d_cids:
+                discarded_by_branch[session_id] = d_cids
+            if r_cids:
+                retained_by_branch[session_id] = r_cids
+            if clear_ts is not None:
+                clear_by_branch[session_id] = clear_ts
+        raw.sort(key=lambda e: (str(e.get("created_at")), str(e.get("id"))))
+        if not discarded_by_branch and not clear_by_branch and not excluded_branches:
+            return raw
+        kept, _ = filter_active_science_entries(
+            raw,
+            discarded_calls_by_branch=discarded_by_branch,
+            retained_calls_by_branch=retained_by_branch,
+            clear_cutoff_by_branch=clear_by_branch,
+            excluded_branches=excluded_branches,
+            study_id=study,
+        )
+        return kept
 
     def effective(
         self, study: str, *, entries: list[dict[str, Any]] | None = None
@@ -836,7 +919,11 @@ class ScienceLog:
         found: dict[str, None] = {}
         for member in sessions.ids(PageQuery(workspace_id=str(own), archived=None)):
             for study in index.rows(_SESSION_ROW, member):
-                found.setdefault(str(study))
+                candidate = str(study)
+                if candidate not in found and any(
+                    entry.get("id") == candidate for entry in self.study_entries(candidate)
+                ):
+                    found[candidate] = None
         return sorted(found, key=lambda study: self._study_started(study))
 
     def _study_started(self, study: str) -> str:
@@ -909,28 +996,52 @@ class ScienceLog:
     def _record(self, session_id: str, study: str, entry: dict[str, Any]) -> None:
         """Index hints first, then the event, then this process's cache."""
 
+        from clio_agent.gact.science_log.active_branch import (  # noqa: PLC0415
+            is_discarded_science_branch,
+        )
         from clio_agent.gact.task_index_records import list_row  # noqa: PLC0415
 
         index = self.history.index
+        root = index.session_root(session_id)
+        writer_discarded = is_discarded_science_branch(self.app, session_id)
         # The writer and its task tree's root both name the study, so every session
-        # of the tree finds it, whichever branch wrote first.
-        for member in dict.fromkeys((session_id, index.session_root(session_id))):
-            if not index.rows(_SESSION_ROW, member):
-                index.put_lookup(list_row(_SESSION_ROW, member, [study]))
-        members = self.study_sessions(study)
-        if session_id not in members:
-            index.put_lookup(list_row(_STUDY_ROW, study, [*members, session_id]))
+        # of the tree finds it, whichever branch wrote first. A discarded writer
+        # keeps its own audit hint without claiming an active tree root's slot.
+        # Keep prior hints for audit and append a replacement study once earlier
+        # hints on the root are no longer active, without crossing an active study.
+        hint_members = (session_id,) if writer_discarded else dict.fromkeys((session_id, root))
+        for member in hint_members:
+            known = list(dict.fromkeys(str(row) for row in index.rows(_SESSION_ROW, member)))
+            if study in known:
+                continue
+            if member != session_id and any(
+                existing.get("id") == prior
+                for prior in known
+                for existing in self.study_entries(prior)
+            ):
+                continue
+            index.put_lookup(list_row(_SESSION_ROW, member, [*known, study]))
+        all_members = self.study_sessions(study, include_discarded=True)
+        if session_id not in all_members:
+            index.put_lookup(list_row(_STUDY_ROW, study, [*all_members, session_id]))
         self.history._record(EVENT_TYPE, session_id, entry["id"], entry)
         with self._lock:
             self._entries.setdefault(session_id, []).append(entry)
         bus = getattr(self.app.state, "bus", None)
-        if bus is not None:
+        if bus is not None and not writer_discarded:
             from clio_agent.gact.events import Event  # noqa: PLC0415
 
             # The writer's stream, its tree root's (where the person reads the study) and
-            # every branch's that holds entries, so a tab open on any branch stays live.
-            root = index.session_root(session_id)
-            for member in dict.fromkeys((session_id, root, *members)):
+            # every active branch's that holds entries, so a tab open on any branch stays live.
+            active_members = self.study_sessions(study)
+            recipients = [
+                member
+                for member in dict.fromkeys((session_id, root, *active_members))
+                if member == session_id
+                or member in active_members
+                or not is_discarded_science_branch(self.app, member)
+            ]
+            for member in recipients:
                 bus.publish(Event(type="science.entry", session_id=member, payload=entry))
 
 

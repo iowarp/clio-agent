@@ -70,6 +70,8 @@ class Obligations:
         self._wake = asyncio.Event()
         self._slots = asyncio.Semaphore(concurrency or obligation_concurrency())
         self._running: set[asyncio.Task[None]] = set()
+        self._waiters: dict[str, list[asyncio.Future[None]]] = {}
+        self._failure: Exception | None = None
         self.held: set[str] = set()  # not yet recovered and released
         self.recovered = 0
         self.done = False
@@ -102,20 +104,90 @@ class Obligations:
         if not self.done and not self._loop.is_closed():
             self._loop.call_soon_threadsafe(self._wake.set)
 
+    def abort(self, error: BaseException | None = None) -> None:
+        """Fail all pending waiters when the obligations owner task terminates early."""
+        self.done = True
+        if self._failure is None:
+            self._failure = (
+                error
+                if isinstance(error, Exception)
+                else RuntimeError(
+                    "Startup recovery stopped during shutdown."
+                    if self.conversations._closing
+                    else "Startup recovery was cancelled before completing."
+                )
+            )
+        self._fail_waiters(self._failure)
+
     async def wait_for_slot(self) -> None:
         """A held conversation may need recovery before it can give the first reply."""
         from clio_agent.gact import first_chat_gate
 
-        async with asyncio.TaskGroup() as group:
-            background = group.create_task(
-                first_chat_gate.wait_for_background_slot(self.conversations.app)
+        try:
+            async with asyncio.TaskGroup() as group:
+                background = group.create_task(
+                    first_chat_gate.wait_for_background_slot(self.conversations.app)
+                )
+                wanted = group.create_task(self._wake.wait())
+                _, pending = await asyncio.wait(
+                    (background, wanted), return_when=asyncio.FIRST_COMPLETED
+                )
+                for task in pending:
+                    task.cancel()
+        except BaseException as error:
+            self.abort(error)
+            raise
+
+    def _resolve_waiters(self, session_id: str) -> None:
+        for future in self._waiters.pop(session_id, ()):
+            if not future.done():
+                future.set_result(None)
+
+    def _fail_waiters(self, error: Exception) -> None:
+        pending = self._waiters
+        self._waiters = {}
+        for futures in pending.values():
+            for future in futures:
+                if not future.done():
+                    future.set_exception(error)
+
+    async def recover_now(self, session_id: str) -> bool:
+        """Prioritize and await single-owner startup recovery for ``session_id``.
+
+        ``run()`` remains the sole executor of recovery so startup ordering, queue
+        ownership, and ``done`` / ``signal_pending`` invariants hold. Caller
+        cancellation cancels only the caller's waiter, never the owner task.
+        Raises explicitly if recovery fails, pauses for Core recovery, or stops
+        before releasing ``session_id``.
+        """
+        if session_id not in self.held:
+            return False
+        if self.conversations._closing:
+            raise RuntimeError("Startup recovery stopped during shutdown.")
+        if self.conversations.history.requires_recovery:
+            raise RuntimeError("Startup recovery paused awaiting Core recovery.")
+        task = getattr(self.conversations.app.state, "obligations_task", None)
+        if self.done or (task is not None and task.done()):
+            raise (
+                self._failure
+                or RuntimeError(f"Startup recovery ended before releasing session {session_id}.")
             )
-            wanted = group.create_task(self._wake.wait())
-            _, pending = await asyncio.wait(
-                (background, wanted), return_when=asyncio.FIRST_COMPLETED
-            )
-            for task in pending:
-                task.cancel()
+        future: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+        self._waiters.setdefault(session_id, []).append(future)
+        self._wanted.add(session_id)
+        self._wake.set()
+        try:
+            await future
+        finally:
+            waiters = self._waiters.get(session_id)
+            if waiters is not None:
+                try:
+                    waiters.remove(future)
+                except ValueError:
+                    pass
+                if not waiters:
+                    self._waiters.pop(session_id, None)
+        return True
 
     async def run(self) -> None:
         """Recover every held conversation without auto-starting turns from pre-restart mail."""
@@ -135,10 +207,20 @@ class Obligations:
                         len(self._queue),
                     )
                     conversations._restoring = True  # Core recovery reruns the whole restore.
+                    self._failure = RuntimeError("Startup recovery paused awaiting Core recovery.")
                     return
                 session_id = self._next()
                 await self._close_interrupted(session_id)
                 await restore_session(conversations, session_id)
+                if history.requires_recovery:
+                    logger.warning(
+                        "obligations paused reason=core_recovery_required session=%s remaining=%d",
+                        session_id,
+                        len(self._queue),
+                    )
+                    conversations._restoring = True  # Core recovery reruns the whole restore.
+                    self._failure = RuntimeError("Startup recovery paused awaiting Core recovery.")
+                    return
                 self.recovered += 1
                 await self._release(session_id)
             interrupted = getattr(conversations.app.state, "restart_interruptions", None)
@@ -170,8 +252,18 @@ class Obligations:
                 )
             if self._running:
                 await asyncio.wait(set(self._running))
+        except BaseException as error:
+            self.abort(error)
+            raise
         finally:
             self.done = True
+            if self._waiters:
+                reason = self._failure or RuntimeError(
+                    "Startup recovery stopped during shutdown."
+                    if conversations._closing
+                    else "Startup recovery ended before releasing held conversations."
+                )
+                self._fail_waiters(reason)
         conversations.signal_pending()
 
     async def _close_interrupted(self, session_id: str) -> None:
@@ -222,19 +314,22 @@ class Obligations:
             )
             self._wanted.discard(session_id)
             self.held.discard(session_id)
+            self._resolve_waiters(session_id)
             resident = getattr(conversations.app.state, "messages", None)
             release = getattr(resident, "release", None)
             if callable(release):
                 release(session_id, "obligation_done")
             return
-        if session_id in self._wanted or not owed:
+        if session_id in self._wanted or session_id in self._waiters or not owed:
             # Someone is waiting, or nothing is owed: no slot needed.
             self._wanted.discard(session_id)
             self.held.discard(session_id)
+            self._resolve_waiters(session_id)
             conversations.runner.signal(session_id)
             return
         await self._slots.acquire()
         self.held.discard(session_id)
+        self._resolve_waiters(session_id)
         task = asyncio.create_task(conversations.runner.run_pending(session_id))
         self._running.add(task)
         task.add_done_callback(lambda done: self._drained(session_id, done))

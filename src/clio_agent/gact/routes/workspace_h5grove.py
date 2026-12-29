@@ -21,13 +21,13 @@ not pay for HDF5 (``tests/test_tools/test_lazy_imports.py``).
 from __future__ import annotations
 
 import os
-from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import FastAPI, Query
 from fastapi.responses import JSONResponse, Response
 
 from clio_agent.gact.routes.workspace_file_read import readable_workspace_file
+from clio_agent.gact.routes.workspace_file_scope import resolve_workspace_file_scope
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
 from clio_agent.runtime import trace
 from clio_agent.tools.file_policy import FileAccessPolicy
@@ -51,9 +51,8 @@ def register_workspace_h5grove_routes(app: FastAPI) -> None:
         from clio_agent.gact import hdf5_view  # noqa: PLC0415 - h5py loads per request
 
         target = readable_workspace_file(app, wid, file, whole_file=False)
-        workspace = app.state.workspaces.get(wid)
-        root = Path(workspace.root_path or os.getcwd()).expanduser().resolve()
-        roots = hdf5_view.Roots((root, target.parent))
+        scope = resolve_workspace_file_scope(app, wid)
+        roots = hdf5_view.Roots((scope.root, target.parent))
         try:
             body, headers = hdf5_view.respond(
                 target, roots, endpoint, params, _max_response_bytes()

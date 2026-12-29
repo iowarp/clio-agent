@@ -89,13 +89,16 @@ def mcp_credential(
             renewer="oauth_refresh",
         )
     account = mcp_account_key(server_url, connection_id)
+    extra: dict[str, str] = {}
+    if refresh_token and renewal is None:
+        extra["refresh_token"] = refresh_token
     return Credential(
         id=mcp_credential_id(account),
         provider="mcp",
         kind="oauth",
         account=account,
         resource=server_url or None,
-        secret=Bearer(token=access_token),
+        secret=Bearer(token=access_token, extra=extra),
         renewal=renewal,
         upkeep=Upkeep.ITSELF if renewal is not None else Upkeep.NOTHING,
         expires_at=expires_at,

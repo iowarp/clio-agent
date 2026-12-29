@@ -25,7 +25,7 @@ from clio_agent.gact.conversation_cancel_members import (
     recover,
 )
 from clio_agent.gact.native_work import now
-from clio_agent.gact.off_loop import join_off_loop
+from clio_agent.gact.off_loop import join_off_loop, run_off_loop
 from clio_agent.gact.session_input import withdraw_assignment_input
 from clio_agent.gact.task_access import TaskAccess, TaskCaller
 from clio_agent.gact.task_publication import publish_control_outcome, publish_task_notice
@@ -119,9 +119,11 @@ async def pause(self: Conversations, caller: TaskCaller, handle: str) -> dict[st
 
     def confirm_pause() -> None:
         with self.history.serialized():
+            current_task = self.history.confirmed_snapshot(handle)
             latest = self.history.latest_assignment(current.owner.session_id)
             if (
                 self._pause_tokens.get(current.owner.session_id) != token
+                or current_task is None
                 or latest is None
                 or latest.handle != handle
                 or latest.terminal_at is not None
@@ -149,7 +151,7 @@ async def resume(self: Conversations, caller: TaskCaller, handle: str) -> dict[s
         raise ValueError("Resume requires the current active assignment")
     sid = current.owner.session_id
     latest = await self.history.io.run(self.history.latest_assignment, sid)
-    session = self.sessions.get(sid)
+    session = await run_off_loop(self.sessions.get, sid)
     if latest is None or latest.handle != handle or current.cancellation_requested_at is not None:
         raise ValueError("Resume requires the current uncancelled assignment")
     if session is None:
@@ -290,6 +292,8 @@ async def cancel_task(
         else:
             current = TaskAccess(self.history, caller).require(handle, "control")
             self.require_execution_owner(current)
+            if current.handle != handle or current.turn != selected.turn:
+                return {"handle": handle, "error": "stale_task_turn"}
         if current.terminal_at is not None:
             return {"handle": handle, "cancellation_requested": False, "status": current.status}
         if flow_invocation is not None or cascade_turns is not None:
@@ -303,7 +307,7 @@ async def cancel_task(
                     "handle": handle,
                     "error": result.get("reason") or "a2a_cancellation_unconfirmed",
                 }
-        return await self.cancel(caller, handle)
+        return await self.cancel(caller, handle, expected_turn=selected.turn)
     finally:
         if reserved:
             self._pending_task_cancels.discard(handle)
@@ -321,6 +325,7 @@ async def cancel(
     *,
     cascade: bool = False,
     cascade_turns: MemberTurns | None = None,
+    expected_turn: int | None = None,
 ) -> dict[str, Any]:
     """Close admission and acknowledge cancellation before awaiting actual subtree settlement.
 
@@ -332,6 +337,8 @@ async def cancel(
     with self.history.read_view():
         current = TaskAccess(self.history, caller).require(handle, "control")
         self.require_execution_owner(current)
+        if expected_turn is not None and current.turn != expected_turn:
+            return {"handle": handle, "error": "stale_task_turn"}
         if cascade_turns is not None and cascade_turns.get(current.handle) != current.turn:
             return {"handle": handle, "error": "stale_task_turn"}
         if current.kind not in {"Session", "Subagent"}:
@@ -351,9 +358,10 @@ async def cancel(
 
     def request() -> None:
         with self.history.serialized():
-            current = self.history.task_snapshot(handle)
+            current = self.history.confirmed_snapshot(handle)
             if current is None:
-                raise ValueError("Cancellation assignment is unavailable")
+                self._control_holds.discard(handle)
+                return
             # Recovery and subtree completion can confirm in either order. A
             # follow-up may already own the handle and its own cancellation hold.
             if current.turn != selected_turn:
@@ -476,8 +484,11 @@ async def _cancel_subtree(
                 or current.turn != assignment.turn
             ):
                 return
-            # A probe after completion can admit the successor, not this assignment.
-            if current.terminal_at is not None and not self.runner.working(sid):
+            # A probe after completion can admit the successor, not this assignment;
+            # a finite transcript replacement is not a stoppable turn either.
+            if current.terminal_at is not None and not self.runner.working(
+                sid, include_transcript_replacement=False
+            ):
                 return
             reservation = self.runner.request_stop(sid)
         if reservation is not None:

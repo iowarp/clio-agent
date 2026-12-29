@@ -80,8 +80,11 @@ def build_inspect_a2ui_surface_tool() -> Any:
             except ValueError as exc:
                 return refusal("a2ui_capture_artifact_unavailable", detail=str(exc))
         if requested_id:
+            diverged = False
             if not artifact_id:
-                surface = app.state.a2ui_store.get(session_id, requested_id)
+                view = _common.active_surface_view(app, session_id)
+                surface = view.existing(app, session_id, requested_id)
+                diverged = view.is_diverged(app, session_id, requested_id)
             if surface is None or surface.state == "deleted":
                 return refusal(
                     "a2ui_surface_not_found", detail=f"A2UI surface not found: {requested_id}"
@@ -131,34 +134,28 @@ def build_inspect_a2ui_surface_tool() -> Any:
                         ),
                     }
                     for row in viewers
-                    if row["visible"] and row["revision"] == surface.revision
+                    if row["visible"] and row["revision"] == surface.revision and not diverged
                 ],
                 "viewers_omitted": len(available_viewers) - len(viewers),
                 "controls": declared_controls(app, surface.catalog_id, components),
                 **definition,
             }
 
-        rows = [
-            row
-            for row in app.state.a2ui_store.list_wire(session_id)
-            if row.get("state") != "deleted"
-        ]
+        surfaces = _common.active_surface_view(app, session_id).list_live(app, session_id)
         summaries: list[dict[str, Any]] = []
-        for row in rows[-32:]:
-            components = _common.current_surface_components(
-                app.state.a2ui_store.get(session_id, str(row["id"]))
-            )
+        for surface in surfaces[-32:]:
+            components = _common.current_surface_components(surface)
             named = next((item for item in components if item.get("title")), None)
             content = next((item for item in components if item.get("component") != "Column"), None)
             summaries.append(
                 {
-                    "surface_id": row["id"],
-                    "revision": row["revision"],
+                    "surface_id": surface.id,
+                    "revision": surface.revision,
                     "title": named.get("title") if named else "",
                     "component": content.get("component") if content else "",
                 }
             )
-        return {"surfaces": summaries, "total": len(rows), "truncated": len(rows) > 32}
+        return {"surfaces": summaries, "total": len(surfaces), "truncated": len(surfaces) > 32}
 
     return native_tool(
         inspect_a2ui_surface,

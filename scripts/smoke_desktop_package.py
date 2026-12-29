@@ -216,6 +216,7 @@ def smoke(
         CLIO_CORE_PORT=str(private_core_port()),
         CLIO_ARC_CTE_FILE_CAPACITY="64MB",
         CLIO_ARC_CTE_RAM_CAPACITY="64MB",
+        CLIO_SECRET_STORE=os.environ.get("CLIO_SECRET_STORE", "memory"),
         CLIO_ENV_FILE_LOADED="1",
         # Prevent attach-first from finding any unrelated CLIO on the test host.
         CLIO_GACT_URL="http://127.0.0.1:9",

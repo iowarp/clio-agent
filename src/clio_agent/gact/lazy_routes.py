@@ -20,6 +20,8 @@ import importlib
 import logging
 import threading
 import time
+import weakref
+from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -87,15 +89,18 @@ _DEFERRED_SUBPATH_MARKERS: tuple[str, ...] = (
     "/composer",
     "/models/refresh",
     "/mcp",
+    "/plugin-tabs",
     "/tasks",
     "/science-log",
     "/browser",
+    "/work/",
 )
 
 # Deferred routes named by how the path ends: the memory switches of a workspace and of
-# a session live in the memory group, under prefixes that are otherwise chat-core. Left
-# out, they answered 404 until some other request happened to mount that group.
-_DEFERRED_SUBPATH_ENDINGS: tuple[str, ...] = ("/memory",)
+# a session live in the memory group, and session work summaries live in session_extras,
+# under prefixes that are otherwise chat-core. Left out, they either answered 404 or
+# triggered a full mount_all fallback.
+_DEFERRED_SUBPATH_ENDINGS: tuple[str, ...] = ("/memory", "/work")
 
 # PEP 562 lazy re-exports for clio_agent.gact.app (preserves all import seams
 # without paying import time at server startup).
@@ -507,6 +512,10 @@ def _is_spa_route(route: Any) -> bool:
     return getattr(route, "name", None) == WEB_ROUTE_NAME
 
 
+class _MountAbortedByShutdown(Exception):
+    """Internal control-flow signal when shutdown begins before a deferred mount step."""
+
+
 class DeferredRoutes:
     """Owns two-tier lazy registration of chat-core (Tier 1) and per-prefix Tier-2 routes."""
 
@@ -517,8 +526,56 @@ class DeferredRoutes:
         self._data_dir = session_store_path.parent
         self._lock = threading.Lock()
         self._mounted_groups: set[str] = set()
+        self._shutdown_event = threading.Event()
+        self._waiters_lock = threading.Lock()
+        self._async_shutdown_waiters: list[tuple[asyncio.AbstractEventLoop, asyncio.Event]] = []
+        self._async_locks: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = (
+            weakref.WeakKeyDictionary()
+        )
+        self._owned_tasks: set[asyncio.Task[None]] = set()
+        self._shutdown_mount_errors: list[BaseException] = []
         self.chat_mounted = False
         self.mounted = False
+
+    def is_shutting_down(self) -> bool:
+        """Whether shutdown has been signalled for this app or deferred mount owner."""
+        return (
+            self._shutdown_event.is_set()
+            or getattr(getattr(self._app, "state", None), "managed_shutdown_owner", None)
+            is not None
+        )
+
+    def signal_shutdown(self) -> None:
+        """Wake requests waiting on lazy mounts and stop subsequent mount steps (idempotent)."""
+        self._shutdown_event.set()
+        with self._waiters_lock:
+            waiters = list(self._async_shutdown_waiters)
+        for loop, event in waiters:
+            if loop.is_closed():
+                continue
+            try:
+                loop.call_soon_threadsafe(event.set)
+            except RuntimeError:
+                pass
+
+    def _loop_lock(self, loop: asyncio.AbstractEventLoop) -> asyncio.Lock:
+        lock = self._async_locks.get(loop)
+        if lock is None:
+            lock = asyncio.Lock()
+            self._async_locks[loop] = lock
+        return lock
+
+    def _needs_mount_for_path(self, path: str) -> bool:
+        if self.mounted:
+            return False
+        if not self.chat_mounted:
+            return True
+        from clio_agent.gact.lazy_routes_tier2 import tier2_groups_for_path  # noqa: PLC0415
+
+        groups = tier2_groups_for_path(path)
+        if not groups:
+            return not self.mounted
+        return any(group not in self._mounted_groups for group in groups)
 
     def has_route(self, scope: Scope) -> bool:
         """Whether a mounted API route (not the SPA fallback) matches ``scope``."""
@@ -544,9 +601,13 @@ class DeferredRoutes:
         """Mount Tier-1 chat/provider/system routes and replace the boot health shim."""
         if self.chat_mounted:
             return
+        if self.is_shutting_down():
+            raise _MountAbortedByShutdown()
         with self._lock:
             if self.chat_mounted:
                 return
+            if self.is_shutting_down():
+                raise _MountAbortedByShutdown()
             from clio_agent.gact import server_boot  # noqa: PLC0415
 
             server_boot.ensure_mcp_sdk_preloaded()
@@ -583,6 +644,8 @@ class DeferredRoutes:
     def _mount_group_locked(self, group: str) -> None:
         if group in self._mounted_groups:
             return
+        if self.is_shutting_down():
+            raise _MountAbortedByShutdown()
         from clio_agent.gact import server_boot  # noqa: PLC0415
 
         server_boot.ensure_mcp_sdk_preloaded()
@@ -603,6 +666,8 @@ class DeferredRoutes:
         """Mount one Tier-2 route group without importing unrelated Tier-2 modules."""
         if group in self._mounted_groups:
             return
+        if self.is_shutting_down():
+            raise _MountAbortedByShutdown()
         with self._lock:
             if group in self._mounted_groups:
                 return
@@ -626,12 +691,171 @@ class DeferredRoutes:
             return
         from clio_agent.gact.lazy_routes_tier2 import ALL_TIER2_GROUPS  # noqa: PLC0415
 
-        with self._lock:
+        # Acquire ``_lock`` per group so an unrelated prefix-scoped request whose
+        # group is already mounted is never starved behind all remaining Tier-2
+        # groups, and shutdown stops cleanly at the next group boundary.
+        for group in ALL_TIER2_GROUPS:
             if self.mounted:
                 return
-            for group in ALL_TIER2_GROUPS:
-                self._mount_group_locked(group)
-            self.mounted = True
+            self.mount_group(group)
+
+    async def _run_owned_mount(self, fn: Callable[[], None]) -> bool:
+        """Run ``fn`` off-loop while waking promptly on shutdown without abandoning ownership.
+
+        Returns ``True`` when ``fn`` finished normally and ``False`` when shutdown
+        stopped waiting before or during ``fn``. Any real exception raised by ``fn``
+        is never masked: if observed before detaching it is re-raised immediately,
+        otherwise it is preserved for :meth:`drain_for_shutdown`.
+        """
+        if self.is_shutting_down():
+            return False
+        loop = asyncio.get_running_loop()
+        shutdown_ev = asyncio.Event()
+        waiter = (loop, shutdown_ev)
+        with self._waiters_lock:
+            self._async_shutdown_waiters.append(waiter)
+        if self.is_shutting_down():
+            shutdown_ev.set()
+        try:
+            lock = self._loop_lock(loop)
+            if not lock.locked():
+                await lock.acquire()
+            else:
+                acquire_task = asyncio.create_task(lock.acquire())
+                stop_task = asyncio.create_task(shutdown_ev.wait())
+                try:
+                    done, pending = await asyncio.wait(
+                        {acquire_task, stop_task},
+                        return_when=asyncio.FIRST_COMPLETED,
+                    )
+                    for pending_task in pending:
+                        pending_task.cancel()
+                    await asyncio.gather(*pending, return_exceptions=True)
+                    acquired = acquire_task in done and not acquire_task.cancelled()
+                    if not acquired and acquire_task.done() and not acquire_task.cancelled():
+                        acquired = True
+                    if not acquired:
+                        return False
+                    if self.is_shutting_down():
+                        lock.release()
+                        return False
+                except BaseException:
+                    for task in (acquire_task, stop_task):
+                        if not task.done():
+                            task.cancel()
+                    await asyncio.gather(acquire_task, stop_task, return_exceptions=True)
+                    if acquire_task.done() and not acquire_task.cancelled():
+                        lock.release()
+                    raise
+
+            # Lock is held here. Either release it synchronously if shutting down
+            # or transfer ownership to ``worker_task`` whose ``finally`` always releases it.
+            if self.is_shutting_down():
+                lock.release()
+                return False
+
+            async def _execute() -> None:
+                try:
+                    if self.is_shutting_down():
+                        raise _MountAbortedByShutdown()
+                    await asyncio.to_thread(fn)
+                finally:
+                    lock.release()
+
+            caller_detached = False
+            worker_task = asyncio.create_task(_execute(), name="clio-lazy-route-mount")
+            self._owned_tasks.add(worker_task)
+
+            def _on_worker_done(done_task: asyncio.Task[None]) -> None:
+                self._owned_tasks.discard(done_task)
+                if not caller_detached or done_task.cancelled():
+                    return
+                exc = done_task.exception()
+                if exc is not None and not isinstance(exc, _MountAbortedByShutdown):
+                    self._shutdown_mount_errors.append(exc)
+
+            worker_task.add_done_callback(_on_worker_done)
+
+            stop_wait = asyncio.create_task(shutdown_ev.wait())
+            try:
+                await asyncio.wait(
+                    {worker_task, stop_wait},
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
+            except BaseException:
+                # Caller was cancelled (e.g. client disconnect); keep worker_task
+                # owned so lock release and error reporting remain intact.
+                caller_detached = True
+                if not stop_wait.done():
+                    stop_wait.cancel()
+                await asyncio.gather(stop_wait, return_exceptions=True)
+                if worker_task.done() and not worker_task.cancelled():
+                    exc = worker_task.exception()
+                    if exc is not None and not isinstance(exc, _MountAbortedByShutdown):
+                        self._shutdown_mount_errors.append(exc)
+                raise
+            finally:
+                if not stop_wait.done():
+                    stop_wait.cancel()
+                await asyncio.gather(stop_wait, return_exceptions=True)
+
+            # Check worker completion BEFORE checking shutdown so a real registration
+            # error that finished on the same tick is never masked as a 503.
+            if worker_task.done():
+                try:
+                    worker_task.result()
+                except _MountAbortedByShutdown:
+                    return False
+                return True
+
+            caller_detached = True
+            return False
+        finally:
+            with self._waiters_lock:
+                try:
+                    self._async_shutdown_waiters.remove(waiter)
+                except ValueError:
+                    pass
+
+    async def mount_chat_core_async(self) -> bool:
+        """Mount Tier-1 chat-core routes asynchronously; ``False`` if interrupted by shutdown."""
+        if self.chat_mounted:
+            return True
+        return await self._run_owned_mount(self.mount_chat_core)
+
+    async def mount_for_path_async(self, path: str) -> bool:
+        """Mount only the Tier-2 group(s) needed by ``path``; ``False`` on shutdown."""
+        if not self._needs_mount_for_path(path):
+            return True
+        return await self._run_owned_mount(lambda: self.mount_for_path(path))
+
+    async def mount_all_async(self) -> bool:
+        """Mount all remaining Tier-2 groups; ``False`` if interrupted by shutdown."""
+        if self.mounted:
+            return True
+        return await self._run_owned_mount(self.mount_all)
+
+    async def drain_for_shutdown(self) -> tuple[BaseException, ...]:
+        """Stop further lazy mounts and join every owned in-flight mount worker.
+
+        Returns any real registration failures raised by joined or previously
+        detached mount workers so lifespan teardown never masks them.
+        """
+        self.signal_shutdown()
+        errors: list[BaseException] = []
+        while self._owned_tasks:
+            batch = list(self._owned_tasks)
+            results = await asyncio.gather(*batch, return_exceptions=True)
+            for result in results:
+                if isinstance(result, BaseException) and not isinstance(
+                    result, (asyncio.CancelledError, _MountAbortedByShutdown)
+                ):
+                    if result not in self._shutdown_mount_errors:
+                        errors.append(result)
+        if self._shutdown_mount_errors:
+            errors.extend(self._shutdown_mount_errors)
+            self._shutdown_mount_errors.clear()
+        return tuple(errors)
 
 
 class LazyRoutesMiddleware:
@@ -640,6 +864,31 @@ class LazyRoutesMiddleware:
     def __init__(self, app: ASGIApp, deferred: DeferredRoutes) -> None:
         self.app = app
         self._deferred = deferred
+
+    async def _send_shutdown_refusal(
+        self, scope: Scope, receive: Receive, send: Send, path: str
+    ) -> bool:
+        from clio_agent.gact.error_middleware import (  # noqa: PLC0415
+            _ALLOWED_DURING_SHUTDOWN,
+            _shutdown_refusal,
+        )
+
+        if scope["type"] == "websocket":
+            await send({"type": "websocket.close", "code": 1001})
+            return True
+        if not path.startswith("/v1/") or path in _ALLOWED_DURING_SHUTDOWN:
+            return False
+        app_state = getattr(self._deferred._app, "state", None)
+        if (
+            getattr(app_state, "_error_envelope_installed", False)
+            and getattr(app_state, "managed_shutdown_owner", None) is not None
+        ):
+            # Delegate through CORSMiddleware -> EnvelopeErrorMiddleware so the
+            # existing 503 server_shutting_down envelope keeps CORS headers.
+            await self.app(scope, receive, send)
+            return True
+        await _shutdown_refusal()(scope, receive, send)
+        return True
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] in {"http", "websocket"}:
@@ -655,17 +904,33 @@ class LazyRoutesMiddleware:
                 method = str(scope.get("method") or "GET")
                 query_string = bytes(scope.get("query_string") or b"")
                 tier = _route_tier(path, method, query_string)
-                if tier == 1 and not self._deferred.chat_mounted:
-                    await asyncio.to_thread(self._deferred.mount_chat_core)
-                elif tier == 2:
-                    await asyncio.to_thread(self._deferred.mount_for_path, path)
-                # The prefix maps only narrow what mounts first; a path they place in the
-                # wrong group must still reach its route instead of answering 404.
-                if tier and not self._deferred.mounted and not self._deferred.has_route(scope):
-                    await asyncio.to_thread(self._deferred.mount_all)
+                if tier:
+                    if self._deferred.is_shutting_down():
+                        if await self._send_shutdown_refusal(scope, receive, send, path):
+                            return
+                    else:
+                        completed = True
+                        if tier == 1 and not self._deferred.chat_mounted:
+                            completed = await self._deferred.mount_chat_core_async()
+                        elif tier == 2:
+                            completed = await self._deferred.mount_for_path_async(path)
+                        # The prefix maps only narrow what mounts first; a path they place in the
+                        # wrong group must still reach its route instead of answering 404.
+                        if (
+                            completed
+                            and not self._deferred.mounted
+                            and not self._deferred.has_route(scope)
+                        ):
+                            completed = await self._deferred.mount_all_async()
+                        if not completed or self._deferred.is_shutting_down():
+                            if await self._send_shutdown_refusal(scope, receive, send, path):
+                                return
             if scope.get("method") not in {"GET", "HEAD", "OPTIONS"} and path.startswith(
                 "/v1/providers"
             ):
+                if self._deferred.is_shutting_down():
+                    if await self._send_shutdown_refusal(scope, receive, send, path):
+                        return
                 self._invalidate_providers()
                 try:
                     await self.app(scope, receive, send)
@@ -693,18 +958,27 @@ def ensure_chat_core_mounted(app: Any) -> None:
     """Synchronously mount Tier-1 chat-core routes (no Tier-2 non-chat imports)."""
     deferred = getattr(getattr(app, "state", None), "deferred_routes", None)
     if isinstance(deferred, DeferredRoutes) and not deferred.chat_mounted:
-        deferred.mount_chat_core()
+        try:
+            deferred.mount_chat_core()
+        except _MountAbortedByShutdown:
+            return
 
 
 def ensure_group_mounted(app: Any, group: str) -> None:
     """Synchronously mount a single Tier-2 route group without loading other groups."""
     deferred = getattr(getattr(app, "state", None), "deferred_routes", None)
     if isinstance(deferred, DeferredRoutes):
-        deferred.mount_group(group)
+        try:
+            deferred.mount_group(group)
+        except _MountAbortedByShutdown:
+            return
 
 
 def ensure_mounted(app: Any) -> None:
     """Synchronously mount deferred routes if installed and not yet mounted."""
     deferred = getattr(getattr(app, "state", None), "deferred_routes", None)
     if isinstance(deferred, DeferredRoutes) and not deferred.mounted:
-        deferred.mount_all()
+        try:
+            deferred.mount_all()
+        except _MountAbortedByShutdown:
+            return

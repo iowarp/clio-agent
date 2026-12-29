@@ -448,6 +448,7 @@ def project_history(event: SemanticEvent) -> dict[str, Any]:
 #: the derivation proof masks EXACTLY these and asserts every carried field verbatim.
 EVENTS_CONTENT_CARRIED_FIELDS: frozenset[str] = frozenset(
     {
+        "event_id",
         "event_type",
         "status",
         "summary",
@@ -465,7 +466,6 @@ EVENTS_CONTENT_CARRIED_FIELDS: frozenset[str] = frozenset(
 #: identity-carrying atoms (§2.3); until then the derivation proof masks these.
 EVENTS_CONTENT_UNCARRIED_TRACE_FIELDS: frozenset[str] = frozenset(
     {
-        "event_id",
         "span_id",
         "parent_span_id",
         "workspace_id",
@@ -478,7 +478,11 @@ EVENTS_CONTENT_UNCARRIED_TRACE_FIELDS: frozenset[str] = frozenset(
 
 
 def semantic_event_from_events_content(
-    content: dict[str, Any], *, session_id: str = "", turn_id: str = ""
+    content: dict[str, Any],
+    *,
+    session_id: str = "",
+    turn_id: str = "",
+    event_id: str = "",
 ) -> SemanticEvent:
     """Fold a stored ``_events`` segment ``content`` dict back into a SemanticEvent.
 
@@ -486,20 +490,24 @@ def semantic_event_from_events_content(
     (the carried fields, :data:`EVENTS_CONTENT_CARRIED_FIELDS`); ``session_id`` and
     ``turn_id`` come from the owning ``Segment`` envelope (the caller passes them). The
     fields ``_events`` does not carry (:data:`EVENTS_CONTENT_UNCARRIED_TRACE_FIELDS`)
-    take deterministic empties — in particular ``span_id=""`` so the fold NEVER mints a
-    random id — which is why ``to_dict("full")`` on the result matches the durable trace
-    line on every carried field and only differs on the (declared-uncarried) envelope.
+    take deterministic empties — in particular ``span_id=""`` and a carried or
+    caller-supplied ``event_id`` so the fold NEVER mints a random id — which is why
+    ``to_dict("full")`` on the result matches the durable trace line on every carried
+    field and only differs on the (declared-uncarried) envelope.
 
     Args:
         content: The ``_events`` segment content (``build_event_content`` form).
         session_id: The owning segment's ``session_id`` (envelope, not content).
         turn_id: The owning segment's ``turn_id`` (envelope, not content).
+        event_id: Optional stable fallback id (e.g. ``segment.id``) for legacy segments
+            stored before ``event_id`` was carried in ``_events`` content.
 
     Returns:
         A SemanticEvent whose carried fields equal ``content``'s, with deterministic
         empty defaults for the uncarried envelope so the fold is pure (no random ids).
     """
     return SemanticEvent(
+        event_id=str(content.get("event_id", "") or event_id or ""),
         event_type=str(content.get("event_type", "") or ""),
         session_id=session_id,
         trace_id=str(content.get("trace_id", "") or ""),

@@ -171,9 +171,15 @@ def _last_prompt_usage_from_turn_calls(start: int) -> dict[str, Any]:
         usage = {}
     model = str(entry.get("model") or "")
     from clio_agent.gact.runtime.context_tokens import (  # noqa: PLC0415
+        _observe_azure_wire_model,
         _provider_prompt_tokens,
         _usage_is_aggregate_billing,
     )
+
+    # Record trustworthy wire ``response.model`` evidence for Azure custom
+    # deployments even when authoritative provider usage wins, so subsequent
+    # text/compaction estimates can reuse it without guessing from the alias.
+    _observe_azure_wire_model(model, entry)
 
     # The provider's own count of the prompt wins when it enforces its limit on that.
     # Multi-model aggregate billing totals are never treated as one prompt's fullness.
@@ -198,14 +204,17 @@ def _last_prompt_usage_from_turn_calls(start: int) -> dict[str, Any]:
         if messages:
             from clio_agent.gact.runtime.context_tokens import (  # noqa: PLC0415
                 _heuristic_message_tokens,
-                _model_uses_tiktoken,
+                _resolve_tiktoken_model,
             )
 
-            if model and _model_uses_tiktoken(model):
+            tokenizer_model = _resolve_tiktoken_model(model, entry=entry)
+            if tokenizer_model:
                 try:
-                    import litellm  # noqa: PLC0415
+                    from clio_agent.lm.tiktoken_count import (  # noqa: PLC0415
+                        count_message_tokens,
+                    )
 
-                    used_tokens = int(litellm.token_counter(model=model, messages=messages))
+                    used_tokens = int(count_message_tokens(tokenizer_model, messages))
                 except Exception:  # noqa: BLE001 - explicit heuristic fallback below
                     used_tokens = _heuristic_message_tokens(messages)
             else:
@@ -227,7 +236,7 @@ def _last_prompt_usage_from_turn_calls(start: int) -> dict[str, Any]:
     }
 
 
-def _estimated_prompt_usage(prompt: str, model: str) -> dict[str, Any]:
+def _estimated_prompt_usage(prompt: str, model: str, *, api_base: str = "") -> dict[str, Any]:
     """Measure a materialized prompt when the provider emitted no usage record.
 
     Subscription CLI providers can complete a real turn without adding a DSPy LM
@@ -240,15 +249,16 @@ def _estimated_prompt_usage(prompt: str, model: str) -> dict[str, Any]:
         return {}
     from clio_agent.gact.runtime.context_tokens import (  # noqa: PLC0415
         _heuristic_text_tokens,
-        _model_uses_tiktoken,
+        _resolve_tiktoken_model,
     )
 
     used_tokens = 0
-    if model and _model_uses_tiktoken(model):
+    tokenizer_model = _resolve_tiktoken_model(model, api_base=api_base)
+    if tokenizer_model:
         try:
-            import litellm  # noqa: PLC0415
+            from clio_agent.lm.tiktoken_count import count_text_tokens  # noqa: PLC0415
 
-            used_tokens = int(litellm.token_counter(model=model, text=prompt))
+            used_tokens = int(count_text_tokens(tokenizer_model, prompt))
         except Exception:  # noqa: BLE001 - explicit heuristic fallback below
             used_tokens = 0
     if used_tokens <= 0:

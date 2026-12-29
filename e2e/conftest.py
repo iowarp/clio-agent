@@ -209,6 +209,7 @@ class Clio:
     def env(self) -> dict[str, str]:
         return {
             **os.environ,
+            "CLIO_SECRET_STORE": os.environ.get("CLIO_SECRET_STORE", "memory"),
             "CLIO_AGENT_HOME": str(self.home),
             "CLIO_RUNTIME_STATE_DIR": str(self.runtime),
             "CLIO_CORE_PORT": str(self.core_port),

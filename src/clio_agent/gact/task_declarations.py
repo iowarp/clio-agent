@@ -237,9 +237,10 @@ def build_task_tools() -> list[Any]:
         target: str, message: str, reply_to: str | None = None
     ) -> dict[str, Any]:
         app, caller = _runtime()
+        from clio_agent.gact.artifacts.observer_bridge import current_call_id, observer_call_id
         from clio_agent.tools.task_call_context import TASK_CALL
 
-        invocation = TASK_CALL.get().invocation_id
+        invocation = TASK_CALL.get().invocation_id or observer_call_id() or current_call_id()
 
         def send() -> tuple[MailItem, bool, bool]:
             resolved = app.state.task_history.resolve_handle(target)

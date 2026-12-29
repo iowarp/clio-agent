@@ -30,23 +30,29 @@ from clio_agent.arc.task_types import TaskProgress
 from clio_agent.gact.assignment_pending import uncertain_call
 from clio_agent.gact.human_controls import intervene
 from clio_agent.gact.native_work import now
+from clio_agent.gact.off_loop import run_off_loop
 from clio_agent.gact.task_access import TaskCaller
 
 logger = logging.getLogger(__name__)
 
 #: Assignment activities that hold a conversation open without running anything.
-HELD_ACTIVITIES = frozenset({"stopped", "paused"})
+#: ``interrupted`` is recorded by ``_retired_segment`` after physical turn retirement
+#: during service shutdown, so it is held rather than running just like ``stopped``.
+HELD_ACTIVITIES = frozenset({"stopped", "paused", "interrupted"})
+#: Unstarted assignment activities that cannot run once conversation admission is closed.
+CLOSED_ADMISSION_ACTIVITIES = frozenset({"queued", "idle"})
 #: Typed reason recorded with each cancellation (no silent settle).
 REASON_SESSION_DELETED = "session_deleted_with_held_assignment"
 #: Typed reason recorded when delete ends an external task no connection carries.
 REASON_UNREACHABLE = "session_deleted_with_unreachable_task"
 
 
-def _is_held(task: Any, sid: str) -> bool:
+def _is_held(task: Any, sid: str, *, admission_closed: bool = False) -> bool:
+    allowed = HELD_ACTIVITIES | CLOSED_ADMISSION_ACTIVITIES if admission_closed else HELD_ACTIVITIES
     return (
         task.kind in {"Session", "Subagent"}
         and task.owner.session_id == sid
-        and task.activity in HELD_ACTIVITIES
+        and task.activity in allowed
         and task.cancellation_requested_at is None
     )
 
@@ -106,12 +112,20 @@ async def settle_held_assignments(app: Any, sid: str) -> list[str]:
     caller's guard then refuses as before.
     """
     history = app.state.task_history
-    if app.state.turn_runner.busy(sid):
+    runner = app.state.turn_runner
+    if runner.busy(sid):
         return []
-    active = history.tree_handles(sid, active_only=True)
+    conversations = getattr(app.state, "conversations", None)
+    obligations = getattr(conversations, "obligations", None)
+    if obligations is not None and sid in obligations.held:
+        await obligations.recover_now(sid)
+        if runner.busy(sid):
+            return []
+    active = await run_off_loop(history.tree_handles, sid, active_only=True)
     if not active:
         return []
     bound = _bound_handles(app)
+    admission_closed = bool(runner.retired(sid) or runner.closing)
 
     def classify() -> tuple[list[str], list[str]]:
         held, unreachable = [], []
@@ -119,7 +133,7 @@ async def settle_held_assignments(app: Any, sid: str) -> list[str]:
             task = history.task_snapshot(handle)
             if task is None:
                 return [], []
-            if _is_held(task, sid):
+            if _is_held(task, sid, admission_closed=admission_closed):
                 held.append(handle)
             elif _is_unreachable(task, sid, bound):
                 unreachable.append(handle)
@@ -151,6 +165,7 @@ async def settle_held_assignments(app: Any, sid: str) -> list[str]:
 
 
 __all__ = [
+    "CLOSED_ADMISSION_ACTIVITIES",
     "HELD_ACTIVITIES",
     "REASON_SESSION_DELETED",
     "REASON_UNREACHABLE",

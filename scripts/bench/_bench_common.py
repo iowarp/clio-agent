@@ -27,6 +27,7 @@ def use_home(home: Path) -> None:
     home.mkdir(parents=True, exist_ok=True)
     os.environ["CLIO_AGENT_HOME"] = str(home)
     os.environ.pop("CLIO_USER_DIR", None)
+    os.environ.setdefault("CLIO_SECRET_STORE", "memory")
     os.environ.setdefault("CTP_LOG_LEVEL", "error")
 
 

@@ -478,9 +478,28 @@ def emit_artifact_used(
         )
         from clio_agent.gact.runtime.globals import _emit_semantic_event  # noqa: PLC0415
         from clio_agent.gact.semantic_events import _event_id  # noqa: PLC0415
+        from clio_agent.gact.sessions import (  # noqa: PLC0415
+            session_clear_stamp,
+            session_rollback_stamp,
+        )
 
+        sessions = getattr(getattr(app, "state", None), "sessions", None)
+        session = sessions.get(sid) if sessions is not None else None
+        rb_stamp = session_rollback_stamp(session)
+        clear_stamp = session_clear_stamp(session)
+        epoch = (
+            ""
+            if rb_stamp is None and clear_stamp is None
+            else f"rb={rb_stamp!r}|cl={clear_stamp!r}"
+        )
         event_id = _event_id()
-        if not get_registry(app).record_artifact_used(sid, version.artifact_id, event_id=event_id):
+        if not get_registry(app).record_artifact_used(
+            sid,
+            version.artifact_id,
+            event_id=event_id,
+            turn_id=turn_id,
+            epoch=epoch,
+        ):
             return
         subject = {"artifact_id": version.artifact_id, "name": name, "workspace_id": workspace_id}
         _emit_semantic_event(

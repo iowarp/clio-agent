@@ -4997,3 +4997,158 @@ def test_unreferenced_pre_edit_spill_excluded_with_safe_omission_diagnostic_dist
             assert "call_drop_spill.stdout.txt" not in decoded, pid
             if not pid.startswith("raw-events-"):
                 assert "audit_only_unreferenced_6633.txt" not in decoded, pid
+
+
+def test_rewind_excludes_discarded_science_log_entries_from_live_reads_capture_and_export(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Rewound science-log entries and excluded children vanish from live reads, /capture, and export."""
+    from clio_agent.gact.science_log.store import science_log
+
+    monkeypatch.setenv("CLIO_AGENT_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("CLIO_RUNTIME_STATE_DIR", str(tmp_path / "state"))
+
+    ws_root = tmp_path / "workspace"
+    ws_root.mkdir()
+    app = build_app(sessions_path=tmp_path / "sessions.json", agent=None)
+
+    with TestClient(app) as client:
+        wid = client.post(
+            "/v1/workspaces", json={"name": "ScienceRewindWS", "root_path": str(ws_root)}
+        ).json()["id"]
+        sid = client.post(
+            "/v1/sessions", json={"title": "Science Rewind", "workspace_id": wid}
+        ).json()["id"]
+        child_sid = client.post(
+            "/v1/sessions",
+            json={"title": "Discarded Study Child", "workspace_id": wid, "parent_session_id": sid},
+        ).json()["id"]
+
+        _record_task_snapshot(app, handle="root_sci", sid=sid, kind="Session")
+        _record_task_snapshot(
+            app,
+            handle="child_sci",
+            sid=child_sid,
+            kind="Subagent",
+            parent_handle="root_sci",
+            parent_turn_id="u_drop",
+        )
+
+        log = science_log(app)
+        q = log.write(
+            sid,
+            "question",
+            {"statement": f"Compare retained metrics {KEPT_BEFORE_MARKER}"},
+            [],
+            "call_q_keep",
+        )
+        h_drop = log.write(
+            sid,
+            "hypothesis",
+            {
+                "claim": f"Speculative drift {REMOVED_MARKER}",
+                "refuting_prediction": "Reference calibration rules it out.",
+            },
+            [{"relation": "question", "to": q["id"]}],
+            "call_h_drop",
+        )
+        log.set_status(sid, h_drop["id"], "refuted", f"Note on {REMOVED_MARKER}", "call_s_drop")
+        log.write(
+            child_sid,
+            "hypothesis",
+            {
+                "claim": f"Discarded child claim {REMOVED_MARKER}",
+                "refuting_prediction": "Child refutation.",
+            },
+            [{"relation": "question", "to": q["id"]}],
+            "call_child_h",
+        )
+
+        app.state.gact_deps.replace_session_messages(
+            app,
+            sid,
+            [
+                _msg(
+                    sid,
+                    "u_keep",
+                    "user",
+                    "keep turn",
+                    turn_id="u_keep",
+                    created_at="2026-07-01T13:00:00Z",
+                ),
+                _msg(
+                    sid,
+                    "a_keep",
+                    "assistant",
+                    KEPT_BEFORE_MARKER,
+                    turn_id="u_keep",
+                    created_at="2026-07-01T13:00:05Z",
+                    call_id="call_q_keep",
+                    code=KEPT_BEFORE_MARKER,
+                ),
+                _msg(
+                    sid,
+                    "u_drop",
+                    "user",
+                    f"drop turn {REMOVED_MARKER}",
+                    turn_id="u_drop",
+                    created_at="2026-07-01T13:01:00Z",
+                ),
+                _msg(
+                    sid,
+                    "a_drop",
+                    "assistant",
+                    REMOVED_MARKER,
+                    turn_id="u_drop",
+                    created_at="2026-07-01T13:01:05Z",
+                    call_id="call_h_drop",
+                    code=REMOVED_MARKER,
+                ),
+            ],
+        )
+
+        # Capture a pre-rewind visual-review snapshot containing the dropped hypothesis.
+        pre_rewind_log = client.get(f"/v1/sessions/{sid}/science-log").json()
+        assert REMOVED_MARKER in json.dumps(pre_rewind_log)
+
+        rewind = client.post(
+            f"/v1/sessions/{sid}/rewind", json={"message_id": "u_drop", "include_target": True}
+        )
+        assert rewind.status_code == 200
+
+        # 1. Live GET /science-log and ScienceLog.study_entries drop the rewound hypothesis
+        #    and its dependent status change while keeping the retained question.
+        live_log = client.get(f"/v1/sessions/{sid}/science-log").json()
+        assert live_log["in_study"] is True
+        live_ids = {entry["id"] for entry in live_log["entries"]}
+        assert q["id"] in live_ids
+        assert h_drop["id"] not in live_ids
+        assert all(e["id"] != h_drop["id"] for e in log.study_entries(q["study"]))
+
+        # 2. /capture write_records excludes both the rewound entry and the discarded child branch.
+        written = write_records(app, sid, [sid])
+        assert written["written"] is True
+        rec_path = Path(written["records"][0]["path"])
+        rec_text = rec_path.read_text(encoding="utf-8")
+        assert KEPT_BEFORE_MARKER in rec_text
+        assert REMOVED_MARKER not in rec_text
+        rec_data = json.loads(rec_text)
+        assert [e["id"] for e in rec_data["science_log"]["entries"]] == [q["id"]]
+        assert [b["session_id"] for b in rec_data["science_log"]["branches"]] == [sid]
+
+        # 3. HTML export refreshes direct /science-log snapshots against the active branch.
+        review = {
+            "javascript": "/*v*/",
+            "stylesheet": "",
+            "snapshot": {
+                "schema": "clio.visual-review-snapshot.v1",
+                "responses": {f"GET /v1/sessions/{sid}/science-log": {"json": pre_rewind_log}},
+            },
+        }
+        html_resp = client.post(
+            f"/v1/sessions/{sid}/export",
+            json={"mode": "transcript", "visual_review": review},
+        )
+        assert html_resp.status_code == 200, html_resp.text
+        assert REMOVED_MARKER not in html_resp.text
+        assert KEPT_BEFORE_MARKER in html_resp.text

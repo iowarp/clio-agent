@@ -12,6 +12,7 @@ Checks are deliberately strict:
 from __future__ import annotations
 
 import base64
+import contextlib
 import hashlib
 import logging
 import os
@@ -21,6 +22,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import urllib.request
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
@@ -340,17 +343,193 @@ def _detect_host_linux_platform_key() -> str:
     return ""
 
 
+_PROBE_LOCK = threading.Lock()
+_PROBE_SHUTDOWN = False
+_ACTIVE_PROBE_PROCS: set[subprocess.Popen[bytes]] = set()
+_PROBE_REAP_TIMEOUT_S = 2.0
+_EXIT_RACE_WAIT_S = 0.1
+_PIPE_DRAIN_TIMEOUT_S = 0.05
+_PIPE_THREAD_ATTRS: tuple[tuple[str, str], ...] = (
+    ("stdin", "_stdin_thread"),
+    ("stdout", "stdout_thread"),
+    ("stderr", "stderr_thread"),
+)
+
+
+def _close_probe_pipes(
+    proc: subprocess.Popen[bytes], *, drain_timeout_s: float | None = None
+) -> None:
+    """Close probe pipes without blocking on live Popen reader/writer threads.
+
+    On Windows, Popen.communicate() leaves daemon reader/writer threads holding
+    BufferedReader/BufferedWriter stream locks after a timeout. Closing a stream
+    while its thread is blocked in ReadFile/WriteFile stalls until the remote
+    pipe end closes (child or grandchild exit).
+    """
+    budget_s = _PIPE_DRAIN_TIMEOUT_S if drain_timeout_s is None else drain_timeout_s
+    deadline = time.monotonic() + max(0.0, budget_s)
+    still_open: list[str] = []
+    for stream_attr, thread_attr in _PIPE_THREAD_ATTRS:
+        stream = getattr(proc, stream_attr, None)
+        if stream is None or getattr(stream, "closed", False):
+            continue
+        thread = getattr(proc, thread_attr, None)
+        if isinstance(thread, threading.Thread) and thread.is_alive():
+            remaining = deadline - time.monotonic()
+            if remaining > 0:
+                thread.join(timeout=remaining)
+            if thread.is_alive():
+                still_open.append(stream_attr)
+                continue
+        with contextlib.suppress(OSError, ValueError):
+            stream.close()
+    if still_open and proc.poll() is not None:
+        logger.warning(
+            "WSL probe process (pid=%s) exited but %s pipe thread(s) remain active "
+            "(likely inherited handles); leaving daemon thread(s) to close on EOF.",
+            getattr(proc, "pid", None),
+            ", ".join(still_open),
+        )
+
+
+def _reap_probe_process(
+    proc: subprocess.Popen[bytes], *, reap_timeout_s: float | None = None
+) -> None:
+    """Terminate and boundedly reap a WSL probe subprocess, surfacing live kill failures."""
+    timeout_s = _PROBE_REAP_TIMEOUT_S if reap_timeout_s is None else reap_timeout_s
+    if proc.poll() is not None:
+        _close_probe_pipes(proc)
+        return
+    try:
+        proc.kill()
+    except OSError as exc:
+        if proc.poll() is None:
+            with contextlib.suppress(subprocess.TimeoutExpired, OSError):
+                proc.wait(timeout=_EXIT_RACE_WAIT_S)
+        exited = proc.poll() is not None
+        _close_probe_pipes(proc, drain_timeout_s=None if exited else 0.0)
+        if exited:
+            return
+        raise CoderError(
+            f"Could not terminate WSL probe process (pid={getattr(proc, 'pid', None)}): {exc}",
+            reason="wsl_probe_kill_failed",
+        ) from exc
+    try:
+        proc.wait(timeout=timeout_s)
+    except subprocess.TimeoutExpired as exc:
+        exited = proc.poll() is not None
+        _close_probe_pipes(proc, drain_timeout_s=None if exited else 0.0)
+        if not exited:
+            raise CoderError(
+                f"WSL probe process (pid={getattr(proc, 'pid', None)}) did not exit after kill.",
+                reason="wsl_probe_kill_failed",
+            ) from exc
+        return
+    except OSError as exc:
+        exited = proc.poll() is not None
+        _close_probe_pipes(proc, drain_timeout_s=None if exited else 0.0)
+        if not exited:
+            raise CoderError(
+                f"WSL probe process (pid={getattr(proc, 'pid', None)}) could not be reaped after kill: {exc}",
+                reason="wsl_probe_kill_failed",
+            ) from exc
+        return
+    _close_probe_pipes(proc)
+
+
+def reset_probe_shutdown() -> None:
+    """Allow read-only WSL availability probes for a fresh lifecycle."""
+    global _PROBE_SHUTDOWN
+    with _PROBE_LOCK:
+        _PROBE_SHUTDOWN = False
+
+
+def cancel_active_probes() -> int:
+    """Terminate in-flight read-only WSL availability probe subprocesses."""
+    global _PROBE_SHUTDOWN
+    with _PROBE_LOCK:
+        _PROBE_SHUTDOWN = True
+        procs = list(_ACTIVE_PROBE_PROCS)
+    cancelled = 0
+    for proc in procs:
+        if proc.poll() is not None:
+            continue
+        try:
+            proc.kill()
+        except OSError as exc:
+            if proc.poll() is not None:
+                continue
+            logger.warning(
+                "Failed to terminate WSL probe process (pid=%s): %s",
+                getattr(proc, "pid", None),
+                exc,
+            )
+            continue
+        cancelled += 1
+    return cancelled
+
+
 def _run(
-    argv: list[str], data: bytes | None = None, *, timeout_s: float = _PROBE_TIMEOUT_S
+    argv: list[str],
+    data: bytes | None = None,
+    *,
+    timeout_s: float = _PROBE_TIMEOUT_S,
+    cancellable: bool = False,
 ) -> subprocess.CompletedProcess[bytes]:
-    return subprocess.run(
+    env = {**os.environ, "WSL_UTF8": "1"}
+    creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    if not cancellable:
+        return subprocess.run(
+            argv,
+            input=data,
+            capture_output=True,
+            timeout=timeout_s,
+            env=env,
+            creationflags=creationflags,
+            check=False,
+        )
+    with _PROBE_LOCK:
+        if _PROBE_SHUTDOWN:
+            raise CoderError("Server is shutting down.", reason="server_shutting_down")
+    proc = subprocess.Popen(
         argv,
-        input=data,
-        capture_output=True,
-        timeout=timeout_s,
-        env={**os.environ, "WSL_UTF8": "1"},
-        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        check=False,
+        stdin=subprocess.PIPE if data is not None else subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        env=env,
+        creationflags=creationflags,
+    )
+    aborted_at_launch = False
+    with _PROBE_LOCK:
+        if _PROBE_SHUTDOWN:
+            aborted_at_launch = True
+        else:
+            _ACTIVE_PROBE_PROCS.add(proc)
+    if aborted_at_launch:
+        _reap_probe_process(proc)
+        raise CoderError("Server is shutting down.", reason="server_shutting_down")
+    try:
+        try:
+            stdout, stderr = proc.communicate(input=data, timeout=timeout_s)
+        except subprocess.TimeoutExpired:
+            _reap_probe_process(proc)
+            raise
+        except BaseException:
+            if proc.poll() is None:
+                _reap_probe_process(proc)
+            raise
+    finally:
+        with _PROBE_LOCK:
+            _ACTIVE_PROBE_PROCS.discard(proc)
+    with _PROBE_LOCK:
+        shutting_down = _PROBE_SHUTDOWN
+    if shutting_down:
+        raise CoderError("Server is shutting down.", reason="server_shutting_down")
+    return subprocess.CompletedProcess(
+        argv,
+        proc.returncode if proc.returncode is not None else -1,
+        stdout or b"",
+        stderr or b"",
     )
 
 
@@ -430,10 +609,12 @@ def _parse_wsl_distro_versions(output: str) -> dict[str, int]:
     return versions
 
 
-def _wsl_distro_versions_strict(wsl: str, *, timeout_s: float = _PROBE_TIMEOUT_S) -> dict[str, int]:
+def _wsl_distro_versions_strict(
+    wsl: str, *, timeout_s: float = _PROBE_TIMEOUT_S, cancellable: bool = False
+) -> dict[str, int]:
     """Read distro VERSIONs from ``wsl.exe -l -v``, raising ``CoderError`` if listing fails."""
     try:
-        proc = _run([wsl, "-l", "-v"], timeout_s=timeout_s)
+        proc = _run([wsl, "-l", "-v"], timeout_s=timeout_s, cancellable=cancellable)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise CoderError(
             f"wsl.exe -l -v failed while inspecting WSL distros: {exc}",
@@ -455,8 +636,10 @@ def _wsl_distro_versions_strict(wsl: str, *, timeout_s: float = _PROBE_TIMEOUT_S
 def _wsl_distro_versions(wsl: str) -> dict[str, int]:
     """Read authoritative distro VERSION (1 or 2) from ``wsl.exe -l -v``."""
     try:
-        return _wsl_distro_versions_strict(wsl)
-    except CoderError:
+        return _wsl_distro_versions_strict(wsl, cancellable=True)
+    except CoderError as exc:
+        if exc.reason == "server_shutting_down":
+            raise
         return {}
 
 
@@ -486,7 +669,7 @@ def probe_wsl_fx(distro: str = "") -> WslFxProbe:
         return _missing(WSL_UNAVAILABLE, "Needs WSL", "wsl.exe was not found.", "wsl --install")
     target = select_wsl_distro(distro, wsl=wsl)
     try:
-        proc = _run(build_wsl_probe_argv(wsl, target))
+        proc = _run(build_wsl_probe_argv(wsl, target), cancellable=True)
     except OSError as exc:
         return _missing(
             WSL_UNAVAILABLE,
@@ -515,7 +698,7 @@ def probe_wsl_fx(distro: str = "") -> WslFxProbe:
             )
         failure = _text(proc.stderr) or f"exit {proc.returncode}"
         try:
-            listed = _run([wsl, "-l", "-q"])
+            listed = _run([wsl, "-l", "-q"], cancellable=True)
         except (OSError, subprocess.TimeoutExpired) as exc:
             return _missing(WSL_UNAVAILABLE, "Needs WSL", f"wsl.exe failed: {exc}", "wsl --install")
         if listed.returncode != 0:

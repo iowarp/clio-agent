@@ -147,6 +147,16 @@ _A2UI_CATALOG_REASON_DEFINITIONS: dict[str, dict[str, Any]] = {
             "the rest of the request still proceeds"
         ),
     },
+    "a2ui_data_model_surface_diverged": {
+        "severity": "warning",
+        "detail": (
+            "a surface named in a2uiClientDataModel survived rewind on the active "
+            "branch but still has rolled-back post-rewind edits in the durable "
+            "store, so the renderer's cached client data model may carry discarded "
+            "values -- that entry is dropped while non-diverged active surfaces "
+            "and the request itself still proceed"
+        ),
+    },
     "a2ui_client_capabilities_unknown": {
         "severity": "info",
         "detail": (

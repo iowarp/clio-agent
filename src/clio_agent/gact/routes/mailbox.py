@@ -13,6 +13,7 @@ from clio_agent.arc.task_types import CoreReference, MailItem, argument_digest
 from clio_agent.gact.context_references import authorize_context_reference_parts_sync
 from clio_agent.gact.events import Event
 from clio_agent.gact.message_commit import SessionInputBusy, message_commit, require_input_session
+from clio_agent.gact.metrics_counters import conversation_count
 from clio_agent.gact.native_work import now
 from clio_agent.gact.off_loop import join_off_loop
 from clio_agent.gact.session_input import HELD_BY_STOP
@@ -196,7 +197,7 @@ def promote(
             )
         # Read once, before the turn starts: afterwards the runner is always busy.
         busy = app.state.turn_runner.busy(sid)
-        metadata = accepted_message_metadata(request, session, model, parts, busy=busy)
+        metadata = accepted_message_metadata(request, session, model, parts, busy=busy, app=app)
         message = _start_background_user_turn(
             app,
             sid,
@@ -344,7 +345,7 @@ def register_mailbox_routes(app: FastAPI) -> None:
                 history.withdraw_mail(sid, message_id)
                 messages = [row for row in app.state.messages.get(sid, []) if row.id != message_id]
                 app.state.gact_deps.replace_session_messages(app, sid, messages)
-                app.state.sessions.update(sid, message_count=len(messages))
+                app.state.sessions.update(sid, message_count=conversation_count(messages))
                 for event_type in ("message.cancelled", "pending_steer.cancelled"):
                     app.state.bus.publish(Event(type=event_type, session_id=sid, payload=payload))
 

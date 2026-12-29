@@ -107,6 +107,7 @@ def create_test_runtime(
     for name, path in contained_paths.items():
         path.mkdir(parents=True, exist_ok=True)
         environ[name] = str(path)
+    environ.setdefault("CLIO_SECRET_STORE", "memory")
     environ["CLIO_TEST_RUNTIME_DIR"] = str(root)
     environ["USER"] = f"clio-test-{owner_pid}-{run_nonce}"
     return TestRuntime(

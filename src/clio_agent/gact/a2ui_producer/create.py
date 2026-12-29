@@ -99,8 +99,19 @@ def build_create_a2ui_surface_tool() -> Any:
         if app_error is not None:
             return app_error
 
-        existing = _common.existing_surface(app, session_id, surface_id)
+        view = _common.active_surface_view(app, session_id)
+        existing = view.existing(app, session_id, surface_id)
         is_new = existing is None or existing.state == "deleted"
+        if is_new:
+            durable = view.durable_identity(app, session_id, surface_id)
+            if durable is not None and durable.state != "deleted":
+                return refusal(
+                    "a2ui_surface_id_retired",
+                    detail=(
+                        f"Surface id {surface_id!r} belongs to rolled-back history and cannot be "
+                        "reused; choose a new surface_id."
+                    ),
+                )
         if not is_new:
             # Locked per surface: an existing surface's own catalog wins
             # regardless of what this call's catalog_id argument says.
@@ -154,7 +165,20 @@ def build_create_a2ui_surface_tool() -> Any:
                 }
             )
 
-        outcome = _common.apply_messages(app, session_id, messages, catalog_id=resolved_catalog_id)
+        if is_new:
+            outcome = _common.apply_messages(
+                app, session_id, messages, catalog_id=resolved_catalog_id
+            )
+        else:
+            outcome = view.apply_edit_messages(
+                app,
+                session_id,
+                surface_id,
+                messages,
+                existing=existing,
+                new_components=components,
+                replace_data_model=data_model,
+            )
         if isinstance(outcome, dict):
             # A refused batch is never minted/overwritten (#1533 adversarial
             # review): nothing was applied, so the surface's definition
@@ -176,7 +200,7 @@ def build_create_a2ui_surface_tool() -> Any:
 
         result: dict[str, Any] = {
             "rendered": True,
-            "created": surface.id in outcome.created_surface_ids,
+            "created": is_new and surface.id in outcome.created_surface_ids,
             "catalog_id": surface.catalog_id,
             "session_id": session_id,
             "surface_id": surface.id,
@@ -192,7 +216,7 @@ def build_create_a2ui_surface_tool() -> Any:
         if data_bindings:
             # Which views follow their source (live) and which show one version (pinned).
             result["data_bindings"] = data_bindings
-        result.update(_common.surface_registry_fields(outcome))
+        result.update(view.registry_fields(outcome))
         result.update(definition)
         return result
 

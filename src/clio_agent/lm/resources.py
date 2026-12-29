@@ -80,26 +80,32 @@ def close_model_clients(lms: list[Any], primary: BaseException | None = None) ->
 
 
 async def _close(lms: list[Any], primary: BaseException | None) -> None:
+    import asyncio  # noqa: PLC0415
+
     import anyio  # noqa: PLC0415
 
     errors: list[Exception] = []
-    with anyio.CancelScope(shield=True):
-        for lm in reversed(lms):
-            try:
-                await _close_client(lm)
-                from clio_agent.runtime.stream_audit import stream_audit
 
-                stream_audit(
-                    "lm.owned_client.closed", client_id=id(lm), model=str(getattr(lm, "model", ""))
-                )
-            except _ClientCleanupError as failure:
-                exc = failure.__cause__
-                if not isinstance(exc, Exception):
-                    exc = failure
-                errors.append(exc)
-                logger.warning(
-                    "owned model client cleanup failed error_type=%s", type(exc).__name__
-                )
+    async def _close_one(lm: Any) -> None:
+        try:
+            await _close_client(lm)
+            from clio_agent.runtime.stream_audit import stream_audit
+
+            stream_audit(
+                "lm.owned_client.closed", client_id=id(lm), model=str(getattr(lm, "model", ""))
+            )
+        except _ClientCleanupError as failure:
+            exc = failure.__cause__
+            if not isinstance(exc, Exception):
+                exc = failure
+            errors.append(exc)
+            logger.warning("owned model client cleanup failed error_type=%s", type(exc).__name__)
+
+    with anyio.CancelScope(shield=True):
+        if len(lms) == 1:
+            await _close_one(lms[0])
+        elif lms:
+            await asyncio.gather(*(_close_one(lm) for lm in reversed(lms)))
     if errors:
         if primary is not None:
             primary.add_note("Owned model client cleanup also failed; see the runtime log.")

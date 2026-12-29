@@ -427,12 +427,13 @@ class Vault:
         host_id = str(meta.get("host_id") or "").strip() or f"host-{secrets.token_hex(8)}"
         identity = VaultIdentity(id=vault_id, label=vault_label, role=role)
 
-        scope = resolve_home_scope(env=env)
+        scope = resolve_home_scope(config_dir=vault_dir.parent, env=env)
         store = resolve_vault_store(
             vault_dir,
             role=role,
             policy=cfg.policy,
             vault_store=cfg.vault_store,
+            home_scope=scope,
             env=env,
             store_override=store_override,
         )

@@ -181,10 +181,11 @@ async def _apply_turn_prediction(
     # iowarp/clio-agent#17 — a ChainOfThought prediction's ``.reasoning``
     # becomes the turn's `thinking` Part.
     state.thinking_text = str(getattr(state.pred, "reasoning", "") or "")
-    # cost + token rollup — mutate
-    # state.turn_tokens / state.turn_cost from the prediction
-    # or the per-turn LM history slice (see turn_usage.py).
-    roll_up_usage(state, state.pred)
+    # cost + token rollup — mutate state.turn_tokens / state.turn_cost from the
+    # prediction or the per-turn LM history slice (see turn_usage.py). Run off
+    # the event loop so cold tiktoken rank loading or price-map disk reads never
+    # freeze the server loop, while joining finite work cleanly on cancellation.
+    await join_off_loop(roll_up_usage, state, state.pred)
     state.nanoagents = list(getattr(state.pred, "nanoagents_spawned", None) or [])
     for req in getattr(state.pred, "permissions_requested", None) or []:
         src = (

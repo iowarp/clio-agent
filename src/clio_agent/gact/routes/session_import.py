@@ -20,6 +20,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, ValidationError
 
+from clio_agent.gact.metrics_counters import conversation_count
 from clio_agent.gact.off_loop import run_off_loop
 from clio_agent.gact.protocol_v3 import project_for_request, session_to_v3
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo, Message, Session
@@ -162,7 +163,7 @@ def import_transcript(
         app.state.context_files[made.id] = context_files
     app.state.sessions.update(
         made.id,
-        message_count=len(messages),
+        message_count=conversation_count(messages),
         add_tokens_input=sum(message.tokens.input for message in messages),
         add_tokens_output=sum(message.tokens.output for message in messages),
         add_cost_usd=reported_cost_total([{"cost_usd": m.cost_usd} for m in messages]),

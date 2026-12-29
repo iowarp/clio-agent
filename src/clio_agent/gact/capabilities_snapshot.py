@@ -140,11 +140,17 @@ class CapabilityInputs:
     def kick(self) -> None:
         self._wake.set()
 
-    def stop(self, timeout: float = STOP_JOIN_S) -> bool:
-        """Stop the refresher; ``True`` when its thread has ended within ``timeout``."""
+    def signal_stop(self) -> None:
+        """Stop future refreshes and wake waiters immediately without joining."""
 
         self._stop.set()
         self._wake.set()
+        self._release_waiters(None)
+
+    def stop(self, timeout: float = STOP_JOIN_S) -> bool:
+        """Stop the refresher; ``True`` when its thread has ended within ``timeout``."""
+
+        self.signal_stop()
         thread = self._thread
         if thread is not None and thread is not threading.current_thread():
             thread.join(timeout)
@@ -155,15 +161,19 @@ class CapabilityInputs:
         while not self._stop.is_set():
             self._wake.clear()
             app = self._app_ref()
-            if app is None:
+            if app is None or self._stop.is_set():
                 return
             again = self._refresh_once(app)
             del app
-            if not again:
+            if not again and not self._stop.is_set():
                 self._wake.wait(self._refresh_s)
 
     def _refresh_once(self, app: "FastAPI") -> bool:
         """Collect one snapshot; ``True`` when the registry moved during the collection."""
+
+        if self._stop.is_set():
+            self._release_waiters(None)
+            return False
 
         from clio_agent.gact.a2ui_capabilities import agent_capabilities  # noqa: PLC0415
 
@@ -171,10 +181,16 @@ class CapabilityInputs:
         started = time.perf_counter()
         try:
             versions = build_version_info()
+            if self._stop.is_set():
+                self._release_waiters(None)
+                return False
             a2ui = agent_capabilities(app, None)
         except Exception as exc:  # noqa: BLE001 - forwards: the typed response failure
             self._failure = f"{type(exc).__name__}: {exc}"
             logger.warning("capabilities_inputs_refresh_failed reason=%s", exc, exc_info=True)
+            self._release_waiters(None)
+            return False
+        if self._stop.is_set():
             self._release_waiters(None)
             return False
         self._snapshot = CapabilitySnapshot(
@@ -242,6 +258,14 @@ def start(app: "FastAPI") -> None:
     """Start collecting at boot, so the first probe already finds a snapshot."""
 
     inputs_for(app).start()
+
+
+def signal_stop(app: "FastAPI") -> None:
+    """Signal the refresher to stop and unblock waiters without blocking the loop."""
+
+    inputs = getattr(app.state, "capability_inputs", None)
+    if inputs is not None:
+        inputs.signal_stop()
 
 
 def stop(app: "FastAPI") -> None:

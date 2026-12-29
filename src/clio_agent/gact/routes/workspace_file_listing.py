@@ -50,6 +50,7 @@ async def collect_workspace_file_entries(
     limit: int,
     include_hidden: bool = True,
     exclude_service_storage: bool = False,
+    worktree: bool = False,
 ) -> WorkspaceFileWalk:
     """Walk ``root`` off-loop and project managed inputs as visible Sources.
 
@@ -164,6 +165,9 @@ async def collect_workspace_file_entries(
                 walk(child)
 
     await asyncio.to_thread(walk, root)
+
+    if worktree:
+        return WorkspaceFileWalk(entries=entries, truncated=truncated)
 
     sources = getattr(app.state, "connected_storage", None)
     if sources is not None:

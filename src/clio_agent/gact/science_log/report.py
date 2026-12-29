@@ -16,12 +16,15 @@ normalizes every ``science-entry://`` citation to SL1's plain words.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import re
-from dataclasses import dataclass
+from collections.abc import AsyncIterator, Mapping, Sequence
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NoReturn
 
 from clio_agent.gact import context as _ctx
 from clio_agent.gact.agents.tool_instrumentation import native_tool
@@ -77,6 +80,10 @@ CHECK_KIND_LABELS: dict[str, str] = {
 _SAFE_STUDY_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
 
 
+class StudyReportStaleDraftError(ValueError):
+    """Raised when study history or parent transcript rewound while a report was drafting."""
+
+
 @dataclass
 class _ReportWrite:
     """Last attempt for one study, shared by all its branches in this server."""
@@ -85,6 +92,16 @@ class _ReportWrite:
     phase: str = "starting"
     side_id: str = ""
     error: str | None = None
+    settled: asyncio.Event = field(default_factory=asyncio.Event)
+    loop: asyncio.AbstractEventLoop | None = None
+    baseline_entry_ids: tuple[str, ...] | None = None
+    baseline_digest: str = ""
+    baseline_parent_created_at: str = ""
+    baseline_parent_cleared_at: str | None = None
+    baseline_parent_rollback_marker: tuple[int, str] | None = None
+    baseline_parent_user_msg_ids: tuple[str, ...] | None = None
+    observed_entry_ids: set[str] = field(default_factory=set)
+    stale_error: str | None = None
 
     @property
     def writing(self) -> bool:
@@ -95,11 +112,180 @@ def _attempt(app: "FastAPI", study: str) -> _ReportWrite | None:
     return getattr(app.state, "study_report_writes", {}).get(study)
 
 
-def report_log_read(app: "FastAPI", session_id: str, study: str) -> None:
-    """Advance only the active writer, after its first successful study read."""
+def _parent_cleared_at(parent: Any) -> str:
+    meta = getattr(parent, "metadata", None)
+    if not isinstance(meta, Mapping):
+        return ""
+    return str(meta.get("transcript_cleared_at") or "")
+
+
+def _parent_rollback_marker(parent: Any) -> tuple[int, str]:
+    meta = getattr(parent, "metadata", None)
+    if not isinstance(meta, Mapping):
+        return (0, "")
+    raw_history = meta.get("rollback_history")
+    count = len(raw_history) if isinstance(raw_history, list) else 0
+    last_rb = meta.get("last_rollback")
+    last_key = (
+        json.dumps(last_rb, sort_keys=True, default=str) if isinstance(last_rb, Mapping) else ""
+    )
+    return (count, last_key)
+
+
+def _owner_loop(
+    app: "FastAPI", attempt: _ReportWrite | None = None
+) -> asyncio.AbstractEventLoop | None:
+    for candidate in (
+        attempt.loop if attempt is not None else None,
+        getattr(getattr(app, "state", None), "mcp_app_loop", None),
+    ):
+        if isinstance(candidate, asyncio.AbstractEventLoop) and candidate.is_running():
+            return candidate
+    return None
+
+
+@asynccontextmanager
+async def _lock_study_transcripts(
+    app: "FastAPI", parent_session_id: str, study: str
+) -> AsyncIterator[None]:
+    """Order report snapshots and promotion with parent/study transcript rewinds and clears."""
+    from clio_agent.gact.off_loop import join_off_loop  # noqa: PLC0415
+    from clio_agent.gact.routes.transcript_change import transcript_write_locks  # noqa: PLC0415
+
+    log = science_log(app)
+    sids = tuple(sorted({parent_session_id, *await join_off_loop(log.study_sessions, study)}))
+    while True:
+        async with transcript_write_locks(app, sids):
+            current = set(await join_off_loop(log.study_sessions, study))
+            current.add(parent_session_id)
+            if current.issubset(sids):
+                yield
+                return
+            sids = tuple(sorted(set(sids) | current))
+
+
+def report_log_read(
+    app: "FastAPI",
+    session_id: str,
+    study: str,
+    *,
+    observed_ids: Sequence[str] | None = None,
+) -> None:
+    """Advance only the active writer and record which study entries it observed."""
     attempt = _attempt(app, study)
-    if attempt and attempt.side_id == session_id and attempt.phase == "reading":
+    if not attempt or attempt.side_id != session_id or not attempt.writing:
+        return
+    if attempt.phase == "reading":
         attempt.phase = "drafting"
+    raw_now = science_log(app).study_entries(study)
+    if observed_ids is None:
+        attempt.observed_entry_ids.update(
+            str(entry.get("id") or "") for entry in raw_now if entry.get("id")
+        )
+        return
+    seen = {str(eid) for eid in observed_ids if eid}
+    attempt.observed_entry_ids.update(seen)
+    for entry in raw_now:
+        if entry.get("type") != "status":
+            continue
+        eid = str(entry.get("id") or "")
+        if not eid:
+            continue
+        targets = {
+            str(link.get("to") or "")
+            for link in (entry.get("links") or ())
+            if isinstance(link, dict) and link.get("to")
+        }
+        if targets & seen:
+            attempt.observed_entry_ids.add(eid)
+
+
+def _validate_inflight_report_entries(
+    app: "FastAPI",
+    parent_session_id: str,
+    study: str,
+    attempt: _ReportWrite,
+) -> list[dict[str, Any]]:
+    """Reject a draft whose study or parent history rewound; return the writer's entry snapshot."""
+
+    def _reject(reason: str, detail: str) -> NoReturn:
+        trace.event(
+            "SCIENCE-REPORT",
+            "study_report_aborted_stale_draft reason=%s session=%s side=%s study=%s detail=%s",
+            reason,
+            parent_session_id,
+            attempt.side_id,
+            study,
+            detail,
+        )
+        raise StudyReportStaleDraftError(
+            "Study history changed while the report was being drafted; the draft was discarded "
+            "so the previous report stays intact. Retry to write a report for the current branch."
+        )
+
+    parent = app.state.sessions.get(parent_session_id)
+    if parent is None or (
+        attempt.baseline_parent_created_at
+        and str(getattr(parent, "created_at", "") or "") != attempt.baseline_parent_created_at
+    ):
+        _reject("parent_session_changed", f"parent={parent_session_id}")
+
+    if attempt.baseline_parent_cleared_at is not None and (
+        _parent_cleared_at(parent) != attempt.baseline_parent_cleared_at
+    ):
+        _reject(
+            "parent_transcript_cleared",
+            f"parent={parent_session_id} cleared_at={_parent_cleared_at(parent)}",
+        )
+
+    if attempt.baseline_parent_rollback_marker is not None and (
+        _parent_rollback_marker(parent) != attempt.baseline_parent_rollback_marker
+    ):
+        _reject(
+            "parent_transcript_rewound",
+            f"parent={parent_session_id} rollback_changed=true",
+        )
+
+    if attempt.baseline_parent_user_msg_ids is not None:
+        current_user_ids = tuple(
+            str(getattr(m, "id", ""))
+            for m in app.state.messages.get(parent_session_id, [])
+            if getattr(m, "role", "") == "user" and getattr(m, "id", "")
+        )
+        expected_users = attempt.baseline_parent_user_msg_ids
+        if current_user_ids[: len(expected_users)] != expected_users:
+            _reject(
+                "parent_transcript_rewound",
+                f"expected_user_msgs={len(expected_users)} "
+                f"current_user_msgs={len(current_user_ids)}",
+            )
+
+    current_raw = science_log(app).study_entries(study)
+    current_ids = [str(entry.get("id") or "") for entry in current_raw if entry.get("id")]
+    current_id_set = set(current_ids)
+
+    expected_observed = attempt.observed_entry_ids
+    missing = sorted(expected_observed - current_id_set)
+    if missing:
+        _reject(
+            "study_entries_removed_or_replaced",
+            f"missing={','.join(missing[:5])} missing_count={len(missing)} "
+            f"current_count={len(current_raw)}",
+        )
+
+    if attempt.baseline_entry_ids is not None:
+        baseline_set = set(attempt.baseline_entry_ids)
+        preserved_order = [eid for eid in current_ids if eid in baseline_set]
+        if tuple(preserved_order) != attempt.baseline_entry_ids:
+            _reject(
+                "study_entries_reordered",
+                f"baseline_count={len(attempt.baseline_entry_ids)} "
+                f"current_count={len(current_raw)}",
+            )
+
+    if expected_observed or attempt.baseline_entry_ids is not None:
+        return [entry for entry in current_raw if str(entry.get("id") or "") in expected_observed]
+    return current_raw
 
 
 #: Latest saved report status per ephemeral side session id.
@@ -163,6 +349,30 @@ def parse_report_header(markdown: str) -> dict[str, Any] | None:
     return parsed if isinstance(parsed, dict) else None
 
 
+def _entries_digest(entries: list[dict[str, Any]]) -> str:
+    """Short deterministic digest over the ordered active study entry IDs."""
+
+    ids = "\0".join(str(entry.get("id") or "") for entry in entries)
+    return hashlib.sha256(ids.encode("utf-8")).hexdigest()[:16]
+
+
+def _parse_utc_dt(value: Any) -> datetime | None:
+    """Parse an ISO-8601 timestamp into an aware UTC datetime, or None."""
+
+    if not isinstance(value, str) or not value.strip():
+        return None
+    raw = value.strip()
+    if raw.endswith("Z"):
+        raw = f"{raw[:-1]}+00:00"
+    try:
+        parsed = datetime.fromisoformat(raw)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
 def format_report_header(
     *,
     study: str,
@@ -170,16 +380,19 @@ def format_report_header(
     entries_at_write: int,
     last_entry_id: str,
     written_at: str,
+    entries_digest: str | None = None,
 ) -> str:
     """Format the line-1 ``<!-- clio-study-report: {...} -->`` metadata comment."""
 
-    payload = {
+    payload: dict[str, Any] = {
         "study": study,
         "version": int(version),
         "entries_at_write": int(entries_at_write),
         "last_entry_id": last_entry_id,
         "written_at": written_at,
     }
+    if entries_digest:
+        payload["entries_digest"] = str(entries_digest)
     return f"{_HEADER_PREFIX}{json.dumps(payload, separators=(',', ':'))}{_HEADER_SUFFIX}"
 
 
@@ -574,15 +787,17 @@ def compile_study_report(
     *,
     version: int,
     written_at: str | None = None,
+    entries: list[dict[str, Any]] | None = None,
 ) -> str:
     """Normalize model prose, inject server-compiled ``## Checks``, and prepend metadata header."""
 
     log = science_log(app)
-    raw_entries = log.study_entries(study)
-    effective_entries = log.effective(study)
+    raw_entries = list(entries) if entries is not None else log.study_entries(study)
+    effective_entries = log.effective(study, entries=raw_entries)
     labels = human_entry_labels(effective_entries)
     entries_at_write = len(raw_entries)
     last_entry_id = str(raw_entries[-1]["id"]) if raw_entries else ""
+    entries_digest = _entries_digest(raw_entries)
     timestamp = written_at or datetime.now(timezone.utc).isoformat()
 
     # Strip any prior header comment if the draft repeated one.
@@ -667,6 +882,7 @@ def compile_study_report(
         entries_at_write=entries_at_write,
         last_entry_id=last_entry_id,
         written_at=timestamp,
+        entries_digest=entries_digest,
     )
     return f"{header}\n\n{body}\n"
 
@@ -691,6 +907,57 @@ def _existing_artifact_version(
         return None, None
     _record, ver = found
     return ver.artifact_id, int(ver.version)
+
+
+def _report_freshness(
+    raw_entries: list[dict[str, Any]],
+    *,
+    entries_at_write: int | None,
+    header_last_entry_id: str | None,
+    header_written_at: str | None,
+    header_entries_digest: str | None,
+) -> tuple[str | None, int, bool]:
+    """Compute ``(exposed_last_entry_id, newer_entries, out_of_date)`` against active entries."""
+
+    active_ids = [str(entry.get("id") or "") for entry in raw_entries]
+    current_entries = len(active_ids)
+    current_last_id = active_ids[-1] if active_ids else ""
+
+    anchor_idx: int | None = None
+    last_entry_missing = False
+    exposed_last_entry_id = header_last_entry_id
+    if header_last_entry_id:
+        try:
+            anchor_idx = active_ids.index(header_last_entry_id)
+        except ValueError:
+            last_entry_missing = True
+            exposed_last_entry_id = None
+
+    count_changed = entries_at_write is not None and current_entries != entries_at_write
+    tail_changed = header_last_entry_id is not None and current_last_id != header_last_entry_id
+    digest_changed = (
+        bool(header_entries_digest) and _entries_digest(raw_entries) != header_entries_digest
+    )
+    out_of_date = bool(last_entry_missing or count_changed or tail_changed or digest_changed)
+    if not out_of_date:
+        return exposed_last_entry_id, 0, False
+
+    count_delta = max(0, current_entries - entries_at_write) if entries_at_write is not None else 0
+    if anchor_idx is not None:
+        return exposed_last_entry_id, max(current_entries - 1 - anchor_idx, count_delta), True
+
+    if last_entry_missing:
+        written_dt = _parse_utc_dt(header_written_at)
+        if written_dt is not None:
+            after_written = sum(
+                1
+                for entry in raw_entries
+                if (entry_dt := _parse_utc_dt(entry.get("created_at"))) is not None
+                and entry_dt > written_dt
+            )
+            return exposed_last_entry_id, max(after_written, count_delta), True
+
+    return exposed_last_entry_id, count_delta, True
 
 
 def report_status(
@@ -733,26 +1000,44 @@ def report_status(
 
     header_version = (
         int(header["version"])
-        if isinstance(header, dict) and isinstance(header.get("version"), int)
+        if isinstance(header, dict)
+        and isinstance(header.get("version"), int)
+        and not isinstance(header.get("version"), bool)
         else None
     )
     version = artifact_version if artifact_version is not None else header_version
     entries_at_write = (
         int(header["entries_at_write"])
-        if isinstance(header, dict) and isinstance(header.get("entries_at_write"), int)
+        if isinstance(header, dict)
+        and isinstance(header.get("entries_at_write"), int)
+        and not isinstance(header.get("entries_at_write"), bool)
         else None
     )
-    last_entry_id = (
+    header_last_entry_id = (
         str(header["last_entry_id"])
         if isinstance(header, dict) and isinstance(header.get("last_entry_id"), str)
         else None
     )
-    newer_entries = (
-        max(0, current_entries - entries_at_write) if exists and entries_at_write is not None else 0
+    header_written_at = (
+        str(header["written_at"])
+        if isinstance(header, dict) and isinstance(header.get("written_at"), str)
+        else None
     )
-    out_of_date = bool(
-        exists and entries_at_write is not None and current_entries > entries_at_write
+    header_entries_digest = (
+        str(header["entries_digest"])
+        if isinstance(header, dict) and isinstance(header.get("entries_digest"), str)
+        else None
     )
+    if exists:
+        last_entry_id, newer_entries, out_of_date = _report_freshness(
+            raw_entries,
+            entries_at_write=entries_at_write,
+            header_last_entry_id=header_last_entry_id,
+            header_written_at=header_written_at,
+            header_entries_digest=header_entries_digest,
+        )
+    else:
+        last_entry_id, newer_entries, out_of_date = None, 0, False
 
     return {
         "path": rel,
@@ -777,6 +1062,8 @@ def save_study_report(
     parent_session_id: str,
     study: str,
     draft_markdown: str,
+    *,
+    entries: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Compile, write ``studies/<study>/report.md``, and mint/advance its artifact version."""
 
@@ -797,7 +1084,11 @@ def save_study_report(
             prev_header = parse_report_header(
                 abs_path.read_text(encoding="utf-8", errors="replace")
             )
-            if isinstance(prev_header, dict) and isinstance(prev_header.get("version"), int):
+            if (
+                isinstance(prev_header, dict)
+                and isinstance(prev_header.get("version"), int)
+                and not isinstance(prev_header.get("version"), bool)
+            ):
                 prev_header_ver = int(prev_header["version"])
         except OSError:
             prev_header_ver = None
@@ -806,7 +1097,9 @@ def save_study_report(
     attempt = _attempt(app, study)
     if attempt and attempt.writing:
         attempt.phase = "compiling"
-    compiled = compile_study_report(app, study, draft_markdown, version=next_version)
+    compiled = compile_study_report(
+        app, study, draft_markdown, version=next_version, entries=entries
+    )
     if attempt and attempt.writing:
         attempt.phase = "saving"
     abs_path.write_text(compiled, encoding="utf-8", newline="\n")
@@ -849,9 +1142,9 @@ def save_study_report(
     return status
 
 
-def write_study_report(markdown: str) -> dict[str, Any]:
-    """Write the compiled study report to ``studies/<study>/report.md`` (report side session only)."""
-
+def _prepare_write_study_report_call(
+    markdown: str,
+) -> dict[str, Any] | tuple["FastAPI", str, str, str, str, _ReportWrite | None]:
     app = _ctx.active_app()
     sid = _ctx.active_session_id()
     if app is None or not sid:
@@ -879,7 +1172,41 @@ def write_study_report(markdown: str) -> dict[str, Any]:
             "error": "empty_report",
             "message": "markdown must be non-empty.",
         }
-    saved = save_study_report(app, parent_sid, study, text)
+    return app, parent_sid, study, sid, text, _attempt(app, study)
+
+
+def _promote_tool_report_sync(
+    app: "FastAPI",
+    parent_sid: str,
+    study: str,
+    sid: str,
+    text: str,
+    attempt: _ReportWrite | None,
+) -> dict[str, Any]:
+    writer_entries: list[dict[str, Any]] | None = None
+    if attempt is not None:
+        if not attempt.writing or attempt.side_id != sid:
+            return {
+                "accepted": False,
+                "error": "stale_report_writer",
+                "message": "This study-report writer is no longer the active report attempt.",
+            }
+        if attempt.stale_error:
+            return {
+                "accepted": False,
+                "error": "study_rewound_during_draft",
+                "message": attempt.stale_error,
+            }
+        try:
+            writer_entries = _validate_inflight_report_entries(app, parent_sid, study, attempt)
+        except StudyReportStaleDraftError as exc:
+            attempt.stale_error = str(exc)
+            return {
+                "accepted": False,
+                "error": "study_rewound_during_draft",
+                "message": str(exc),
+            }
+    saved = save_study_report(app, parent_sid, study, text, entries=writer_entries)
     _SIDE_TURN_RESULTS[sid] = saved
     return {
         "accepted": True,
@@ -890,11 +1217,110 @@ def write_study_report(markdown: str) -> dict[str, Any]:
     }
 
 
+async def _promote_tool_report_locked(
+    app: "FastAPI",
+    parent_sid: str,
+    study: str,
+    sid: str,
+    text: str,
+    attempt: _ReportWrite | None,
+) -> dict[str, Any]:
+    from clio_agent.gact.off_loop import join_off_loop  # noqa: PLC0415
+
+    async with _lock_study_transcripts(app, parent_sid, study):
+        return await join_off_loop(
+            _promote_tool_report_sync, app, parent_sid, study, sid, text, attempt
+        )
+
+
+async def _promote_fallback_report_locked(
+    app: "FastAPI",
+    parent_sid: str,
+    study: str,
+    side_id: str,
+    text: str,
+    attempt: _ReportWrite,
+) -> dict[str, Any]:
+    from clio_agent.gact.off_loop import join_off_loop  # noqa: PLC0415
+
+    def _validate_and_save_fallback() -> dict[str, Any]:
+        if not attempt.writing or attempt.side_id != side_id:
+            raise RuntimeError("This study-report writer is no longer the active report attempt.")
+        if attempt.stale_error:
+            raise StudyReportStaleDraftError(attempt.stale_error)
+        try:
+            writer_entries = _validate_inflight_report_entries(app, parent_sid, study, attempt)
+        except StudyReportStaleDraftError as exc:
+            attempt.stale_error = str(exc)
+            raise
+        trace.event(
+            "SCIENCE-REPORT",
+            "study_report_fallback_compiled reason=model_returned_prose_without_tool "
+            "session=%s side=%s study=%s",
+            parent_sid,
+            side_id,
+            study,
+        )
+        return save_study_report(app, parent_sid, study, text, entries=writer_entries)
+
+    async with _lock_study_transcripts(app, parent_sid, study):
+        return await join_off_loop(_validate_and_save_fallback)
+
+
+async def write_study_report_async(markdown: str) -> dict[str, Any]:
+    """Write the compiled study report ordered with parent transcript rewinds and clears."""
+
+    prepared = _prepare_write_study_report_call(markdown)
+    if isinstance(prepared, dict):
+        return prepared
+    app, parent_sid, study, sid, text, attempt = prepared
+    owner = _owner_loop(app, attempt)
+    if owner is None:
+        from clio_agent.gact.off_loop import join_off_loop  # noqa: PLC0415
+
+        return await join_off_loop(
+            _promote_tool_report_sync, app, parent_sid, study, sid, text, attempt
+        )
+    if asyncio.get_running_loop() is owner:
+        return await _promote_tool_report_locked(app, parent_sid, study, sid, text, attempt)
+    return await asyncio.wrap_future(
+        asyncio.run_coroutine_threadsafe(
+            _promote_tool_report_locked(app, parent_sid, study, sid, text, attempt),
+            owner,
+        )
+    )
+
+
+def write_study_report(markdown: str) -> dict[str, Any]:
+    """Write the compiled study report to ``studies/<study>/report.md`` (report side session only)."""
+
+    prepared = _prepare_write_study_report_call(markdown)
+    if isinstance(prepared, dict):
+        return prepared
+    app, parent_sid, study, sid, text, attempt = prepared
+    owner = _owner_loop(app, attempt)
+    if owner is None:
+        return _promote_tool_report_sync(app, parent_sid, study, sid, text, attempt)
+    try:
+        running = asyncio.get_running_loop()
+    except RuntimeError:
+        running = None
+    if running is owner:
+        raise RuntimeError(
+            "write_study_report cannot be called synchronously on the app event loop; "
+            "await write_study_report_async or call from a worker thread."
+        )
+    return asyncio.run_coroutine_threadsafe(
+        _promote_tool_report_locked(app, parent_sid, study, sid, text, attempt),
+        owner,
+    ).result()
+
+
 def build_write_study_report_tool() -> Any:
     """Native tool exposed exclusively to ``study-report-side`` sessions."""
 
     return native_tool(
-        write_study_report,
+        write_study_report_async,
         presentation="fields:path,version,entries_at_write,error",
         name=WRITE_STUDY_REPORT_TOOL_NAME,
         bookkeeping=True,
@@ -1002,20 +1428,53 @@ async def generate_study_report(app: "FastAPI", session_id: str) -> dict[str, An
         raise ValueError(f"session {session_id} has no workspace directory")
 
     log = science_log(app)
-    study = await run_off_loop(log.study_of, session_id)
+    # Before a study can be claimed, Core I/O owns the lookup through shutdown.
+    study = await app.state.task_history.io.run(log.study_of, session_id)
     if not study:
         raise ValueError(f"session {session_id} is not in a study")
 
     from clio_agent.gact.events import Event  # noqa: PLC0415
 
-    # Claim the study on the event loop, before yielding. A second click in
-    # another tab must not enqueue a second version of the same report.
+    if app.state.turn_runner.closing:
+        raise ValueError("Cannot start a study report during shutdown.")
+    previous = _attempt(app, study)
+    if previous and previous.writing:
+        raise ValueError("A report is already being written for this study.")
+
+    if getattr(app.state, "agent", None) is None:
+        from fastapi import HTTPException  # noqa: PLC0415
+
+        from clio_agent.gact.agent_initialization import agent_not_available_error  # noqa: PLC0415
+        from clio_agent.gact.session_host_agent import ensure_host_agent  # noqa: PLC0415
+        from clio_agent.gact.types import PostMessageRequest  # noqa: PLC0415
+
+        boot = getattr(app.state, "agent_construction_task", None)
+        if boot is not None and not boot.done():
+            await asyncio.shield(boot)
+        if getattr(app.state, "agent", None) is None:
+            await ensure_host_agent(app, session_id, PostMessageRequest(text=""))
+        if getattr(app.state, "agent", None) is None:
+            raise HTTPException(
+                status_code=503,
+                detail=agent_not_available_error(app, session_id).model_dump(exclude_none=True),
+            )
+
+    # Claim the study on the event loop, after all pre-claim awaits. A second
+    # click in another tab must not enqueue a second version of the same report.
+    if app.state.turn_runner.closing:
+        raise ValueError("Cannot start a study report during shutdown.")
+    parent = app.state.sessions.get(session_id)
+    if parent is None:
+        raise LookupError(f"session not found: {session_id}")
     previous = _attempt(app, study)
     if previous and previous.writing:
         raise ValueError("A report is already being written for this study.")
     if not hasattr(app.state, "study_report_writes"):
         app.state.study_report_writes = {}
-    attempt = _ReportWrite(started_at=datetime.now(timezone.utc).isoformat())
+    attempt = _ReportWrite(
+        started_at=datetime.now(timezone.utc).isoformat(),
+        loop=asyncio.get_running_loop(),
+    )
     app.state.study_report_writes[study] = attempt
 
     def publish(status: dict[str, Any]) -> None:
@@ -1066,16 +1525,46 @@ async def generate_study_report(app: "FastAPI", session_id: str) -> dict[str, An
     saved: dict[str, Any] | None = None
     failure: str | None = None
     try:
-        publish(await run_off_loop(report_status, app, session_id, study))
+        publish(await join_off_loop(report_status, app, session_id, study))
         try:
-            entries_before = len(await run_off_loop(log.study_entries, study))
             deps = app.state.gact_deps
+            baseline_snapshot: dict[str, Any] = {}
+
+            def _capture_baseline(dst: str) -> dict[str, Any]:
+                parent_now = app.state.sessions.get(session_id)
+                if parent_now is None or (
+                    str(getattr(parent_now, "created_at", "") or "")
+                    != str(getattr(parent, "created_at", "") or "")
+                ):
+                    raise LookupError(f"session not found: {session_id}")
+                baseline_entries = log.study_entries(study)
+                baseline_ids = tuple(
+                    str(entry.get("id") or "") for entry in baseline_entries if entry.get("id")
+                )
+                copied_msgs = list(app.state.messages.get(dst, []))
+                return {
+                    "entries_before": len(baseline_entries),
+                    "baseline_ids": baseline_ids,
+                    "baseline_digest": _entries_digest(baseline_entries),
+                    "parent_created_at": str(getattr(parent_now, "created_at", "") or ""),
+                    "parent_cleared_at": _parent_cleared_at(parent_now),
+                    "parent_rollback_marker": _parent_rollback_marker(parent_now),
+                    "parent_user_msg_ids": tuple(
+                        str(getattr(m, "id", ""))
+                        for m in copied_msgs
+                        if getattr(m, "role", "") == "user" and getattr(m, "id", "")
+                    ),
+                    "copied_ids": {str(getattr(m, "id", "")) for m in copied_msgs},
+                }
 
             async def _copy(src: str, dst: str) -> int:
                 attempt.phase = "copying"
-                return await join_off_loop(
-                    copy_conversation, app, src, dst, user_messages_only=True
-                )
+                async with _lock_study_transcripts(app, session_id, study):
+                    count = await join_off_loop(
+                        copy_conversation, app, src, dst, user_messages_only=True
+                    )
+                    baseline_snapshot.update(await join_off_loop(_capture_baseline, dst))
+                    return count
 
             async with open_report_side_session(
                 app,
@@ -1087,9 +1576,20 @@ async def generate_study_report(app: "FastAPI", session_id: str) -> dict[str, An
                 attempt.side_id = side.id
                 attempt.phase = "reading"
                 _SIDE_TURN_RESULTS.pop(side.id, None)
-                copied_ids = {
-                    str(getattr(m, "id", "")) for m in app.state.messages.get(side.id, [])
-                }
+                entries_before = int(baseline_snapshot["entries_before"])
+                baseline_ids = tuple(baseline_snapshot["baseline_ids"])
+                attempt.baseline_entry_ids = baseline_ids
+                attempt.baseline_digest = str(baseline_snapshot["baseline_digest"])
+                attempt.observed_entry_ids = set(baseline_ids)
+                attempt.baseline_parent_created_at = str(baseline_snapshot["parent_created_at"])
+                attempt.baseline_parent_cleared_at = str(baseline_snapshot["parent_cleared_at"])
+                attempt.baseline_parent_rollback_marker = baseline_snapshot[
+                    "parent_rollback_marker"
+                ]
+                attempt.baseline_parent_user_msg_ids = tuple(
+                    baseline_snapshot["parent_user_msg_ids"]
+                )
+                copied_ids = set(baseline_snapshot["copied_ids"])
                 prompt = build_report_prompt(study)
                 await join_off_loop(deps.start_background_user_turn, side.id, side, prompt)
 
@@ -1104,6 +1604,8 @@ async def generate_study_report(app: "FastAPI", session_id: str) -> dict[str, An
             ]
             saved = _SIDE_TURN_RESULTS.pop(side_id, None)
             if saved is None:
+                if attempt.stale_error:
+                    raise StudyReportStaleDraftError(attempt.stale_error)
                 turn_err = _side_turn_error(side_messages)
                 if turn_err:
                     trace.event(
@@ -1129,21 +1631,19 @@ async def generate_study_report(app: "FastAPI", session_id: str) -> dict[str, An
                         "Study report writer finished without calling write_study_report or "
                         "returning report Markdown."
                     )
-                trace.event(
-                    "SCIENCE-REPORT",
-                    "study_report_fallback_compiled reason=model_returned_prose_without_tool "
-                    "session=%s side=%s study=%s",
-                    session_id,
-                    side_id,
-                    study,
-                )
-                # Keep the study claimed until both the file write and version mint settle.
-                saved = await join_off_loop(
-                    save_study_report, app, session_id, study, fallback_text
+
+                # Keep the study claimed and ordered with parent rewinds/clears through
+                # validation, compilation, file write, and version mint.
+                saved = await _promote_fallback_report_locked(
+                    app, session_id, study, side_id, fallback_text, attempt
                 )
 
-            entries_after = len(await run_off_loop(log.study_entries, study))
-            if entries_after != entries_before:
+            after_entries = await join_off_loop(log.study_entries, study)
+            entries_after = len(after_entries)
+            if (
+                entries_after != entries_before
+                or _entries_digest(after_entries) != attempt.baseline_digest
+            ):
                 trace.event(
                     "SCIENCE-REPORT",
                     "study_report_log_count_changed session=%s study=%s before=%d after=%d",
@@ -1193,13 +1693,17 @@ async def generate_study_report(app: "FastAPI", session_id: str) -> dict[str, An
             final_status.update(
                 writing=False, phase=attempt.phase, error=failure, started_at=attempt.started_at
             )
-            publish(final_status)
+            try:
+                publish(final_status)
+            finally:
+                attempt.settled.set()
     return final_status
 
 
 __all__ = [
     "CHECKS_PLACEHOLDER",
     "CHECK_KIND_LABELS",
+    "StudyReportStaleDraftError",
     "WRITE_STUDY_REPORT_TOOL_NAME",
     "active_target_ids",
     "build_checks_markdown",
@@ -1217,4 +1721,5 @@ __all__ = [
     "save_study_report",
     "standing_conclusion",
     "write_study_report",
+    "write_study_report_async",
 ]

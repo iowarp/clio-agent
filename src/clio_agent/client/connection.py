@@ -255,7 +255,14 @@ def _launch_env(
         connection.isolated_home = tempfile.mkdtemp(prefix="clio-home-")
     home = on.home or connection.isolated_home or ""
     env, unset = home_environment(home, own_vault=on.own_vault)
-    env = {**(TEMPORARY_HOME_ENV if on.isolated else {}), **given, **env, **launched}
+    ephemeral_vault = {"CLIO_SECRET_STORE": "memory"} if (on.isolated and on.own_vault) else {}
+    env = {
+        **(TEMPORARY_HOME_ENV if on.isolated else {}),
+        **ephemeral_vault,
+        **given,
+        **env,
+        **launched,
+    }
     return env, (*unset, *drop)
 
 

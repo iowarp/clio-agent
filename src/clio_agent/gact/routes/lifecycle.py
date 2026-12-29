@@ -86,6 +86,7 @@ def _owner_shutdown(
     return JSONResponse(
         status_code=status.HTTP_202_ACCEPTED,
         content={"status": "stopping", "exit_path": outcome.exit_path},
+        headers={"Connection": "close"},
     )
 
 

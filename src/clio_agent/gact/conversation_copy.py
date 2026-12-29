@@ -176,6 +176,7 @@ def create_branch(
 
     from clio_agent.gact.conversation_origin import FORK_ORIGIN_KEY  # noqa: PLC0415
     from clio_agent.gact.message_marks import saved_message_marks  # noqa: PLC0415
+    from clio_agent.gact.metrics_counters import counts_toward_conversation  # noqa: PLC0415
     from clio_agent.gact.runtime.permission_policies import (  # noqa: PLC0415
         inherit_child_session_policies,
     )
@@ -204,18 +205,18 @@ def create_branch(
         if invocation
         else None
     )
-    copied = copy_conversation(
-        app, source.id, branch.id, at, open_turn=open_turn, fork_call=fork_call
-    )
+    copy_conversation(app, source.id, branch.id, at, open_turn=open_turn, fork_call=fork_call)
     messages = app.state.messages.get(branch.id, [])
+    visible_messages = [message for message in messages if counts_toward_conversation(message)]
+    visible_count = len(visible_messages)
     app.state.sessions.update(
         branch.id,
-        message_count=copied,
+        message_count=visible_count,
         metadata_patch={
             FORK_ORIGIN_KEY: {
                 "session_id": source.id,
-                "message_id": messages[-1].id if messages else "",
-                "message_count": copied,
+                "message_id": visible_messages[-1].id if visible_messages else "",
+                "message_count": visible_count,
                 "title": source.title,
                 "created_at": branch.created_at,
                 **(origin or {}),

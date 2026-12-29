@@ -39,6 +39,7 @@ class Owner:
         self.workspace = root / "workspace"
         self.workspace.mkdir(parents=True)
         self.env = dict(os.environ)
+        self.env.setdefault("CLIO_SECRET_STORE", "memory")
         self.env.update(
             {
                 "CLIO_AGENT_HOME": str(root / "home"),

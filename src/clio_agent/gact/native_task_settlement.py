@@ -232,7 +232,10 @@ async def cancel(
 
     def intent() -> None:
         with self.history.serialized():
-            current = self._current(handle)
+            current = self.history.confirmed_snapshot(handle)
+            if current is None:
+                self._control_holds.discard(handle)
+                return
             if current.cancellation_requested_at is None:
                 self.history.record_snapshot(
                     current.model_copy(
@@ -261,8 +264,12 @@ async def cancel(
             )
 
             async def retry_provider_cancel() -> None:
-                if not self._resources_closed:
-                    await self.cancel(handle)
+                if self._resources_closed:
+                    return
+                if await self.history.io.run(self.history.confirmed_snapshot, handle) is None:
+                    self._control_holds.discard(handle)
+                    return
+                await self.cancel(handle)
 
             self.recovery.defer("provider-cancel-delivery:" + handle, retry_provider_cancel)
             reason = str(error)
@@ -284,7 +291,10 @@ async def cancel(
         if not live_leg and recover_provider is not None:
 
             async def reconnect_cancel() -> bool:
-                latest = await self.history.io.run(self._current, handle)
+                latest = await self.history.io.run(self.history.confirmed_snapshot, handle)
+                if latest is None:
+                    self._control_holds.discard(handle)
+                    return True
                 if latest.terminal_at is not None or handle in self._calls:
                     return True
                 if latest.submission is None:
@@ -369,7 +379,10 @@ async def _deliver_cancel(self: NativeTools, handle: str) -> bool:
     """Retry cancellation only against this submission's adopted native identity."""
     if self._resources_closed:
         return True  # durable intent survives; closed RPC resources cannot deliver it
-    current = self._current(handle)
+    current = self.history.confirmed_snapshot(handle)
+    if current is None:
+        self._control_holds.discard(handle)
+        return True
     if current.terminal_at is not None:
         return True
     if (

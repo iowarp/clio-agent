@@ -129,6 +129,98 @@ class ChangedFile:
 
 
 @dataclass(frozen=True)
+class RemoteRecord:
+    name: str
+    url: str
+    host: str = ""
+    hosted: bool = False
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "name": self.name,
+            "url": self.url,
+            "host": self.host,
+            "hosted": self.hosted,
+        }
+
+
+@dataclass(frozen=True)
+class CommitRecord:
+    sha: str
+    short_sha: str
+    subject: str
+    author: str = ""
+    authored_at: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "sha": self.sha,
+            "short_sha": self.short_sha,
+            "subject": self.subject,
+            "author": self.author,
+            "authored_at": self.authored_at,
+        }
+
+
+@dataclass(frozen=True)
+class CommitResult:
+    worktree_path: Path
+    commit_sha: str
+    branch: str
+    message: str
+    summary: str
+    files_changed: list[str]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "worktree_path": str(self.worktree_path),
+            "commit_sha": self.commit_sha,
+            "branch": self.branch,
+            "message": self.message,
+            "summary": self.summary,
+            "files_changed": list(self.files_changed),
+        }
+
+
+@dataclass(frozen=True)
+class PushResult:
+    worktree_path: Path
+    remote: str
+    branch: str
+    pushed: bool
+    output: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "worktree_path": str(self.worktree_path),
+            "remote": self.remote,
+            "branch": self.branch,
+            "pushed": self.pushed,
+            "output": self.output,
+        }
+
+
+@dataclass(frozen=True)
+class PullRequestResult:
+    worktree_path: Path
+    url: str
+    number: int | None
+    title: str
+    base: str
+    draft: bool
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "worktree_path": str(self.worktree_path),
+            "url": self.url,
+            "number": self.number,
+            "title": self.title,
+            "base": self.base,
+            "draft": self.draft,
+        }
+
+
+@dataclass(frozen=True)
 class WorktreeRecord:
     path: Path
     head: str
@@ -145,14 +237,23 @@ class RepoInspection:
     dirty: bool
     branches: list[str]
     worktrees: list[WorktreeRecord]
+    is_git_repo: bool = True
+    path: Path | None = None
+    detached: bool = False
+    remotes: list[RemoteRecord] = field(default_factory=list)
+    reason: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return {
-            "repo_root": str(self.repo_root),
+            "is_git_repo": self.is_git_repo,
+            "path": str(self.path if self.path is not None else self.repo_root),
+            "repo_root": str(self.repo_root) if self.is_git_repo else "",
             "head_commit": self.head_commit,
             "branch": self.branch,
+            "detached": self.detached,
             "dirty": self.dirty,
             "branches": list(self.branches),
+            "remotes": [r.to_dict() for r in self.remotes],
             "worktrees": [
                 {
                     "path": str(w.path),
@@ -163,6 +264,7 @@ class RepoInspection:
                 }
                 for w in self.worktrees
             ],
+            "reason": self.reason,
         }
 
 
@@ -190,15 +292,41 @@ class WorktreeStatus:
     base_commit: str | None
     dirty: bool
     files: list[ChangedFile]
+    is_git_repo: bool = True
+    repo_root: Path | None = None
+    base_branch: str = ""
+    detached: bool = False
+    staged_count: int = 0
+    unstaged_count: int = 0
+    untracked_count: int = 0
+    ahead: int = 0
+    behind: int = 0
+    remotes: list[RemoteRecord] = field(default_factory=list)
+    commits: list[CommitRecord] = field(default_factory=list)
+    commits_truncated: bool = False
+    reason: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return {
+            "is_git_repo": self.is_git_repo,
+            "reason": self.reason,
             "worktree_path": str(self.worktree_path),
+            "repo_root": str(self.repo_root) if self.repo_root is not None else "",
             "head_commit": self.head_commit,
             "branch": self.branch,
+            "detached": self.detached,
             "base_commit": self.base_commit,
+            "base_branch": self.base_branch,
             "dirty": self.dirty,
+            "staged_count": self.staged_count,
+            "unstaged_count": self.unstaged_count,
+            "untracked_count": self.untracked_count,
+            "ahead": self.ahead,
+            "behind": self.behind,
+            "remotes": [r.to_dict() for r in self.remotes],
             "files": [f.to_dict() for f in self.files],
+            "commits": [c.to_dict() for c in self.commits],
+            "commits_truncated": self.commits_truncated,
         }
 
 

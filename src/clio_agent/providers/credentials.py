@@ -149,7 +149,15 @@ def resolve(provider: str, credential_ref: str = "") -> str:
         except CredentialMissing:
             pass
         except VaultError:
-            return ""
+            if not credential_ref.strip().startswith("managed-server:"):
+                return ""
+        if credential_ref.strip().startswith("managed-server:"):
+            try:
+                stored = vault.secret(f"provider-key/{credential_ref.strip()}")
+                if stored and stored.strip():
+                    return stored.strip()
+            except VaultError:
+                return ""
         if site_vault or not vault.settings.policy.allow_env_credential_seeding:
             return ""
         return os.environ.get(_named_account_env_var(provider, account), "").strip()

@@ -323,6 +323,7 @@ def register_artifacts_routes(app: FastAPI, deps: "GactDeps") -> None:
         before: str | None = None,
         include_children: bool = False,
         include_used: bool = False,
+        scope: str = "durable",
     ) -> dict[str, Any]:
         """List THIS session's artifacts (newest-first, paginated), SESSION-scoped.
 
@@ -348,7 +349,22 @@ def register_artifacts_routes(app: FastAPI, deps: "GactDeps") -> None:
         duplicated into ``used``. With ``include_children``, a descendant's uses
         count too. Flag off (the default): BYTE-IDENTICAL to before this param
         existed — no ``used``/``include_used`` key at all.
+
+        ``?scope=active`` (OPTIONAL, default ``durable``): projects ``artifacts``,
+        ``used``, ``count``, ``child_session_ids``, versions, heads, aliases, and
+        pagination onto the authoritative active conversation branch (excluding
+        rewound turns, discarded descendants, and pre-``/clear`` history) and echoes
+        ``"scope": "active"`` on every page. Unscoped / ``scope=durable`` preserves
+        the historical durable contract byte-identically.
         """
+        if scope not in ("durable", "active"):
+            raise _artifact_error(
+                status_code=400,
+                error="invalid_scope",
+                message=f"invalid scope: {scope!r}; expected 'durable' or 'active'",
+                details={"scope": scope},
+                recoverable=True,
+            )
         workspace_id = _session_workspace_id(app, sid)
         if workspace_id is None:
             raise _artifact_error(
@@ -359,34 +375,71 @@ def register_artifacts_routes(app: FastAPI, deps: "GactDeps") -> None:
             )
         registry = get_registry(app)  # a sync route: FastAPI runs it off the event loop
         child_ids: list[str] = []
-        if not include_children:
-            records = registry.list_for_workspace(workspace_id)
-        else:
-            from clio_agent.gact.session_descendants import descendant_session_ids  # noqa: PLC0415
+        used_records: list[ArtifactRecord] = []
+        if scope == "active":
+            from clio_agent.gact.artifacts.active_projection import (  # noqa: PLC0415
+                project_session_artifacts_active,
+            )
 
-            child_ids = descendant_session_ids(app, sid)
-            workspaces = [workspace_id]
-            for child in child_ids:
-                child_ws = _session_workspace_id(app, child)
-                if child_ws and child_ws not in workspaces:
-                    workspaces.append(child_ws)
-            records = []
-            seen_records: set[tuple[str, str]] = set()
-            for ws in workspaces:
-                for record in registry.list_for_workspace(ws):
-                    key = (record.workspace_id, record.name)
-                    if key not in seen_records:
-                        seen_records.add(key)
-                        records.append(record)
-        # SESSION-scoped, not workspace-scoped (owner defect, 2026-08-05): a shared
-        # workspace's records are only visible here if at least one version was
-        # produced by THIS session or, with include_children, a descendant session —
-        # otherwise a brand-new sibling session in a busy workspace inherits artifacts
-        # it never produced. A matched record is returned WHOLE (every version, not
-        # only the matching ones) — simplest honest semantics per the route's existing
-        # convention (versions are never sliced elsewhere in this listing).
-        allowed_session_ids = {sid, *child_ids}
-        records = [record for record in records if produced_by(record, allowed_session_ids)]
+            projection = project_session_artifacts_active(
+                app,
+                sid,
+                workspace_id=workspace_id,
+                registry=registry,
+                include_children=include_children,
+                include_used=include_used,
+            )
+            child_ids = projection.child_ids
+            records = projection.produced_records
+            used_records = projection.used_records
+        else:
+            if not include_children:
+                records = registry.list_for_workspace(workspace_id)
+            else:
+                from clio_agent.gact.session_descendants import (  # noqa: PLC0415
+                    descendant_session_ids,
+                )
+
+                child_ids = descendant_session_ids(app, sid, include_peer_continuations=False)
+                workspaces = [workspace_id]
+                for child in child_ids:
+                    child_ws = _session_workspace_id(app, child)
+                    if child_ws and child_ws not in workspaces:
+                        workspaces.append(child_ws)
+                records = []
+                seen_records: set[tuple[str, str]] = set()
+                for ws in workspaces:
+                    for record in registry.list_for_workspace(ws):
+                        key = (record.workspace_id, record.name)
+                        if key not in seen_records:
+                            seen_records.add(key)
+                            records.append(record)
+            # SESSION-scoped, not workspace-scoped (owner defect, 2026-08-05): a shared
+            # workspace's records are only visible here if at least one version was
+            # produced by THIS session or, with include_children, a descendant session —
+            # otherwise a brand-new sibling session in a busy workspace inherits artifacts
+            # it never produced. A matched record is returned WHOLE (every version, not
+            # only the matching ones) — simplest honest semantics per the route's existing
+            # convention (versions are never sliced elsewhere in this listing).
+            allowed_session_ids = {sid, *child_ids}
+            records = [record for record in records if produced_by(record, allowed_session_ids)]
+            if include_used:
+                produced_keys = {(r.workspace_id, r.name) for r in records}
+                used_artifact_ids: set[str] = set()
+                for scope_sid in allowed_session_ids:
+                    used_artifact_ids |= registry.used_artifact_ids_for_session(scope_sid)
+                seen_used_keys: set[tuple[str, str]] = set()
+                for artifact_id in used_artifact_ids:
+                    found = registry.get_by_artifact_id(artifact_id)
+                    if found is None:
+                        continue
+                    used_record, _used_version = found
+                    key = (used_record.workspace_id, used_record.name)
+                    if key in produced_keys or key in seen_used_keys:
+                        continue
+                    seen_used_keys.add(key)
+                    used_records.append(used_record)
+                used_records.sort(key=lambda r: (r.workspace_id, r.name))
         page, next_cursor = _paginate_records(records, limit=_clamp_limit(limit), before=before)
         _audit(
             app,
@@ -396,6 +449,7 @@ def register_artifacts_routes(app: FastAPI, deps: "GactDeps") -> None:
             returned=len(page),
             include_children=include_children,
             include_used=include_used,
+            scope=scope,
         )
         wire = _record_wire_attributed if include_children else _record_wire
         body: dict[str, Any] = {
@@ -403,27 +457,12 @@ def register_artifacts_routes(app: FastAPI, deps: "GactDeps") -> None:
             "count": len(records),
             "next_cursor": next_cursor,
         }
+        if scope == "active":
+            body["scope"] = "active"
         if include_children:
             body["include_children"] = True
             body["child_session_ids"] = child_ids
         if include_used:
-            produced_keys = {(r.workspace_id, r.name) for r in records}
-            used_artifact_ids: set[str] = set()
-            for scope_sid in allowed_session_ids:
-                used_artifact_ids |= registry.used_artifact_ids_for_session(scope_sid)
-            seen_used_keys: set[tuple[str, str]] = set()
-            used_records: list[ArtifactRecord] = []
-            for artifact_id in used_artifact_ids:
-                found = registry.get_by_artifact_id(artifact_id)
-                if found is None:
-                    continue
-                used_record, _used_version = found
-                key = (used_record.workspace_id, used_record.name)
-                if key in produced_keys or key in seen_used_keys:
-                    continue
-                seen_used_keys.add(key)
-                used_records.append(used_record)
-            used_records.sort(key=lambda r: (r.workspace_id, r.name))
             body["include_used"] = True
             body["used"] = [_record_wire(r, registry, app=app) for r in used_records]
         return body

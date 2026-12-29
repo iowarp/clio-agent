@@ -124,6 +124,16 @@ def prestart_s() -> float:
     )
 
 
+def _stopping(app: Any) -> bool:
+    """Return True once download teardown or managed shutdown has been latched."""
+
+    from clio_agent.runtime import own_downloads  # noqa: PLC0415
+
+    return own_downloads.is_stopping() or (
+        getattr(getattr(app, "state", None), "managed_shutdown_owner", None) is not None
+    )
+
+
 def prestart(app: Any, record: Any) -> str | None:
     """Start ``record``'s page servers now and hold them; return the page's context id.
 
@@ -131,6 +141,8 @@ def prestart(app: Any, record: Any) -> str | None:
     declares no page. The page's context is the one its first open would create.
     """
 
+    if _stopping(app):
+        return None
     seconds = prestart_s()
     loop = getattr(getattr(app, "state", None), "mcp_app_loop", None)
     if seconds <= 0 or not isinstance(loop, asyncio.AbstractEventLoop) or not _has_page(record):
@@ -154,11 +166,17 @@ def prestart(app: Any, record: Any) -> str | None:
         )
         return None
 
-    async def _prepare_context_and_host() -> str:
+    async def _prepare_context_and_host() -> str | None:
+        if _stopping(app):
+            return None
         await server_boot.await_task_runtime_ready(app)
+        if _stopping(app):
+            return None
         ctx = await plugin_pages(app).context(
             str(record.id), page, create=True, warmup_trigger="page_prestart"
         )
+        if _stopping(app):
+            return None
         # Ensure the model-less tool host exists so prestart spawns the page's MCP
         # server immediately in the background instead of deferring behind LM discovery.
         await tool_host.ensure_tool_host(app)
@@ -167,6 +185,8 @@ def prestart(app: Any, record: Any) -> str | None:
     context = asyncio.run_coroutine_threadsafe(_prepare_context_and_host(), loop).result(
         timeout=120
     )
+    if context is None or _stopping(app):
+        return None
     # A context made now already started with page_prestart; one that existed starts now.
     session_warmup.start_session_warmup(app, context, trigger="page_prestart")
     session_warmup.hold_session_fleet(app, context, seconds=seconds)
@@ -225,6 +245,8 @@ def schedule_prebuilt_at_boot(app: Any) -> threading.Thread | None:
     behind :func:`schedule_once` / ``first_chat_gate``.
     """
 
+    if _stopping(app):
+        return None
     try:
         if not enabled():
             return None
@@ -233,14 +255,20 @@ def schedule_prebuilt_at_boot(app: Any) -> threading.Thread | None:
         return None
 
     def run() -> None:
+        if _stopping(app):
+            return
         try:
             records = _pending(app, prebuilt_only=True)
         except (ClioError, OSError, RuntimeError, ValueError) as exc:
             logger.warning("plugin prebuilt boot not started error=%r", exc)
             return
         for record in records:
+            if _stopping(app):
+                return
             if not _built(prebuild(app, record)):
                 continue
+            if _stopping(app):
+                return
             try:
                 prestart(app, record)
             except (ClioError, OSError, RuntimeError, ValueError) as exc:
@@ -260,6 +288,8 @@ def schedule_once(app: Any) -> threading.Thread | None:
     """
 
     global _LISTED  # noqa: PLW0603 - one process-wide flag
+    if _stopping(app):
+        return None
     with _LOCK:
         if _LISTED:
             return None
@@ -275,11 +305,16 @@ def schedule_once(app: Any) -> threading.Thread | None:
                 from clio_agent.gact import first_chat_gate  # noqa: PLC0415
 
                 await first_chat_gate.wait_for_background_slot(app)
+                if _stopping(app):
+                    return
                 schedule(app)
 
-            loop.call_soon_threadsafe(
-                lambda: loop.create_task(_deferred(), name="clio-plugin-prebuild-deferred")
-            )
+            def _spawn() -> None:
+                app.state.plugin_prebuild_deferred_task = loop.create_task(
+                    _deferred(), name="clio-plugin-prebuild-deferred"
+                )
+
+            loop.call_soon_threadsafe(_spawn)
             return None
     return schedule(app)
 
@@ -287,6 +322,8 @@ def schedule_once(app: Any) -> threading.Thread | None:
 def schedule(app: Any) -> threading.Thread | None:
     """Start building every trusted installed page plugin not built yet; never raises."""
 
+    if _stopping(app):
+        return None
     try:
         if not enabled():
             return None
@@ -295,14 +332,20 @@ def schedule(app: Any) -> threading.Thread | None:
         return None
 
     def run() -> None:
+        if _stopping(app):
+            return
         try:
             records = _pending(app)
         except (ClioError, OSError, RuntimeError, ValueError) as exc:  # never fails an install
             logger.warning("plugin prebuild not started error=%r", exc)
             return
         for record in records:
+            if _stopping(app):
+                return
             if not _built(prebuild(app, record)):
                 continue
+            if _stopping(app):
+                return
             try:
                 prestart(app, record)
             except (ClioError, OSError, RuntimeError, ValueError) as exc:  # first open starts it

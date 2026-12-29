@@ -182,6 +182,7 @@ def boot_server(
         env["CLIO_STREAM_AUDIT_LOG"] = str(sse_log.resolve())
     # Plugin stdio servers name a bare command; ``python`` must be this interpreter.
     env["PATH"] = str(Path(sys.executable).parent) + os.pathsep + env.get("PATH", "")
+    env.setdefault("CLIO_SECRET_STORE", "memory")
     if extra_env:
         env.update(extra_env)
     return subprocess.Popen(

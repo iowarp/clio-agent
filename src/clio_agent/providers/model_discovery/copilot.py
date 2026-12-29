@@ -49,8 +49,8 @@ LIST_MODELS_TIMEOUT_S = 60.0
 NO_ENABLED_MODELS_MESSAGE = "The signed-in GitHub account lists no enabled Copilot models."
 
 
-async def _list_models() -> list[Any]:
-    """Start a short-lived runtime under CLIO's GitHub token and read its model list."""
+def _prepare_copilot_client_inputs() -> tuple[Any, dict[str, Any]]:
+    """Load the Copilot SDK and resolve token/runtime paths off the event loop."""
     from clio_agent.gact.server_boot import ensure_dspy_preloaded  # noqa: PLC0415
     from clio_agent.providers.copilot.auth import github_token  # noqa: PLC0415
     from clio_agent.providers.copilot.options import (  # noqa: PLC0415
@@ -68,9 +68,45 @@ async def _list_models() -> list[Any]:
         runtime_path=runtime_path(),
         working_directory=str(copilot_home()),
     )
+    return copilot, kwargs
+
+
+async def _stop_discovery_client(client: Any) -> None:
+    """Stop a short-lived discovery CopilotClient cleanly, surviving outer cancellation."""
+    from clio_agent.providers.copilot.session_lifecycle import (  # noqa: PLC0415
+        stop_copilot_client,
+    )
+    from clio_agent.providers.phase_bounds import (  # noqa: PLC0415
+        kill_owned_client_process_tree,
+    )
+
+    stop_task = asyncio.create_task(stop_copilot_client(client))
+    cancelled = False
+    while not stop_task.done():
+        try:
+            await asyncio.shield(stop_task)
+        except asyncio.CancelledError:
+            cancelled = True
+            if stop_task.cancelled():
+                kill_owned_client_process_tree(client, provider_id="copilot")
+                break
+    if stop_task.cancelled():
+        kill_owned_client_process_tree(client, provider_id="copilot")
+    elif not stop_task.cancelled() and stop_task.done():
+        try:
+            stop_task.result()
+        except Exception:  # noqa: BLE001 - teardown must not mask discovery cancellation/errors
+            pass
+    if cancelled:
+        raise asyncio.CancelledError
+
+
+async def _list_models() -> list[Any]:
+    """Start a short-lived runtime under CLIO's GitHub token and read its model list."""
+    copilot, kwargs = await asyncio.to_thread(_prepare_copilot_client_inputs)
     client = copilot.CopilotClient(**kwargs)
-    await client.start()
     try:
+        await client.start()
         status = await client.get_auth_status()
         if not status.isAuthenticated:
             raise CopilotAuthRequiredError(
@@ -78,7 +114,7 @@ async def _list_models() -> list[Any]:
             )
         return list(await client.list_models())
     finally:
-        await client.stop()
+        await _stop_discovery_client(client)
 
 
 def _limits(model: Any) -> tuple[int | None, int | None, str]:
@@ -160,6 +196,50 @@ def rows_from_models(models: list[Any]) -> tuple[list[dict[str, Any]], list[dict
     return offered, rejected
 
 
+def _result_from_models(models: list[Any]) -> ProviderDiscoveryResult:
+    offered, rejected = rows_from_models(models)
+    if not offered:
+        return ProviderDiscoveryResult(
+            provider="copilot",
+            discovered=[],
+            source=COPILOT_SOURCE,
+            failed_reason=NO_ENABLED_MODELS_MESSAGE,
+            rejected=rejected,
+        )
+    return ProviderDiscoveryResult(
+        provider="copilot",
+        discovered=offered,
+        source=COPILOT_SOURCE,
+        default_model=offered[0]["id"],
+        rejected=rejected,
+    )
+
+
+async def discover_copilot_async() -> ProviderDiscoveryResult:
+    """Read the signed-in account's Copilot models directly on the running event loop.
+
+    Running ``_list_models`` on the caller's loop (instead of ``to_thread(run_in_new_loop)``)
+    lets shutdown cancel the probe immediately and stop the short-lived Copilot runtime
+    cleanly rather than stranding ``copilot-runtime`` on an un-cancellable worker thread.
+    """
+    try:
+        models = await asyncio.wait_for(_list_models(), LIST_MODELS_TIMEOUT_S)
+    except asyncio.CancelledError:
+        raise
+    except CopilotError as exc:
+        return ProviderDiscoveryResult(
+            provider="copilot", discovered=[], source=COPILOT_SOURCE, failed_reason=str(exc)
+        )
+    except teardown_errors() as exc:
+        return ProviderDiscoveryResult(
+            provider="copilot",
+            discovered=[],
+            source=COPILOT_SOURCE,
+            failed_reason=f"GitHub Copilot model list unavailable: {type(exc).__name__}: {exc}",
+        )
+    return _result_from_models(models)
+
+
 def discover_copilot() -> ProviderDiscoveryResult:
     """Read the signed-in account's Copilot models (blocking; run off the event loop).
 
@@ -181,22 +261,7 @@ def discover_copilot() -> ProviderDiscoveryResult:
             source=COPILOT_SOURCE,
             failed_reason=f"GitHub Copilot model list unavailable: {type(exc).__name__}: {exc}",
         )
-    offered, rejected = rows_from_models(models)
-    if not offered:
-        return ProviderDiscoveryResult(
-            provider="copilot",
-            discovered=[],
-            source=COPILOT_SOURCE,
-            failed_reason=NO_ENABLED_MODELS_MESSAGE,
-            rejected=rejected,
-        )
-    return ProviderDiscoveryResult(
-        provider="copilot",
-        discovered=offered,
-        source=COPILOT_SOURCE,
-        default_model=offered[0]["id"],
-        rejected=rejected,
-    )
+    return _result_from_models(models)
 
 
 __all__ = [
@@ -204,6 +269,7 @@ __all__ = [
     "NO_ENABLED_MODELS_MESSAGE",
     "POLICY_REJECTION_CODES",
     "discover_copilot",
+    "discover_copilot_async",
     "discovered_row",
     "rows_from_models",
 ]

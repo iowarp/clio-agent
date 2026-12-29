@@ -128,6 +128,7 @@ class TurnRunner:
         self._turns: dict[str, _TurnResources] = {}
         self._pumps: dict[str, asyncio.Task[None]] = {}
         self._signals: dict[str, int] = {}
+        self._admitted_turns: dict[str, int] = {}
         self._closing = False
         #: Sessions being deleted: nothing admits a turn for them (a wake, an outcome).
         self._retired: set[str] = set()
@@ -158,6 +159,7 @@ class TurnRunner:
         with self._lock:
             self._retired.discard(sid)
             self._signals.pop(sid, None)
+            self._admitted_turns.pop(sid, None)
 
     def retired(self, sid: str) -> bool:
         """Whether ``sid``'s admission is closed for its deletion."""
@@ -255,10 +257,12 @@ class TurnRunner:
                             continue
                         return  # policy-vetoed input stays pending; no spin
                     turn_id, coroutine = admitted
-                    if resources.stop.is_set() or self._closing or self.retired(sid):
-                        coroutine.close()
-                        continue  # Retirement holds this trigger; buffered work is rechecked next.
-                    resources.handle = TurnHandle(sid, turn_id, resources.handle.started_at)
+                    with self._lock:
+                        if resources.stop.is_set() or self._closing or sid in self._retired:
+                            coroutine.close()
+                            continue  # Retirement holds this trigger; buffered work is rechecked next.
+                        resources.handle = TurnHandle(sid, turn_id, resources.handle.started_at)
+                        self._admitted_turns[sid] = self._admitted_turns.get(sid, 0) + 1
                     turn_activity.started(sid)
                     resources.active = True
                     resources.task = asyncio.create_task(self.revision_gate.run(coroutine))
@@ -458,27 +462,39 @@ class TurnRunner:
         with self._lock:
             return tuple(self._turns)
 
-    def working(self, sid: str) -> bool:
+    def working(self, sid: str, *, include_transcript_replacement: bool = True) -> bool:
         """Reserved for real work: a turn, its retirement or a runtime change.
 
         An admission check that has not admitted anything is not work, so an idle
         session whose pump is only looking for pending input reads as idle.
+        Pass ``include_transcript_replacement=False`` when Stop inspects whether
+        a turn is running; a finite transcript replacement is not a stoppable turn.
         """
         with self._lock:
             resources = self._turns.get(sid)
-            return resources is not None and not resources.probing
+            return (
+                resources is not None
+                and not resources.probing
+                and (include_transcript_replacement or not resources.replacing_transcript)
+            )
 
-    async def settle_admission(self, sid: str, timeout: float = 10.0) -> None:
+    async def settle_admission(
+        self, sid: str, timeout: float = 10.0, *, replace_transcript: bool = False
+    ) -> None:
         """Wait (app loop only) until no admission check holds ``sid``'s slot.
 
         A guard that needs the slot calls this first, so a check started by an
         earlier change's release cannot refuse it. A check that admits a turn
-        leaves the slot reserved; the caller then sees real work.
+        leaves the slot reserved; the caller then sees real work. A transcript
+        replacement refuses immediately while an input commit owns ``sid``, so
+        it does not wait behind a probe that is itself blocked on that commit.
         """
         loop = asyncio.get_running_loop()
         deadline = loop.time() + timeout
         while True:
             with self._lock:
+                if replace_transcript and sid in self._input_commits:
+                    return
                 resources = self._turns.get(sid)
                 if resources is None or not resources.probing:
                     return
@@ -664,13 +680,49 @@ class TurnRunner:
             resources.cancel_scheduled = True
 
     def request_stop(self, sid: str) -> threading.Event | None:
-        """Synchronously close a reserved segment, including asynchronous admission preflight."""
+        """Synchronously close a stoppable segment, including asynchronous admission preflight.
+
+        A finite transcript replacement (Clear/Undo/Rewind) runs on an idle session and
+        must finish intact; Stop/pause/control calls must not claim it or abort streams.
+        """
         with self._lock:
             resources = self._turns.get(sid)
-            if resources is None:
+            if resources is None or resources.replacing_transcript:
                 return None
             self._request_stop(resources)
             return resources.stop
+
+    def capture_stop(self, sid: str) -> tuple[threading.Event | None, int]:
+        """Synchronously close any stoppable segment and record the admitted-turn sequence.
+
+        A finite transcript replacement (Clear/Undo/Rewind) runs on an idle session and
+        must finish intact; Stop must not transition it to ``stopping`` or abort streams.
+        """
+        with self._lock:
+            resources = self._turns.get(sid)
+            if resources is not None and resources.replacing_transcript:
+                return (None, self._admitted_turns.get(sid, 0))
+            if resources is not None:
+                self._request_stop(resources)
+            return (
+                resources.stop if resources is not None else None,
+                self._admitted_turns.get(sid, 0),
+            )
+
+    def turn_superseded(
+        self, sid: str, reservation: threading.Event | None, admitted_at_entry: int
+    ) -> bool:
+        """Whether a turn admitted after ``capture_stop`` has started or now occupies ``sid``."""
+        with self._lock:
+            if self._admitted_turns.get(sid, 0) != admitted_at_entry:
+                return True
+            resources = self._turns.get(sid)
+            return (
+                resources is not None
+                and not resources.probing
+                and not resources.replacing_transcript
+                and resources.stop is not reservation
+            )
 
     @on_owner_loop
     async def stop(self, sid: str, *, reservation: threading.Event | None = None) -> None:

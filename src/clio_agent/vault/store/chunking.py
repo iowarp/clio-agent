@@ -146,6 +146,8 @@ def write_chunked(
     old_manifest: tuple[str, int] | None = None
     existing = backend.get_raw(scope_key)
     if existing is not None:
+        if existing == f"{INLINE_PREFIX}{value}" and utf16_len(value) <= max_units:
+            return 1
         try:
             old_manifest = parse_chunked_manifest(existing)
         except SecretChunkCorruptedError:
@@ -156,6 +158,13 @@ def write_chunked(
         if old_manifest is not None:
             _best_effort_delete_chunks(backend, scope_key, old_manifest[0], old_manifest[1])
         return 1
+
+    if old_manifest is not None:
+        try:
+            if read_chunked(backend, scope_key) == value:
+                return old_manifest[1]
+        except SecretChunkCorruptedError:
+            pass
 
     chunks = split_utf16_chunks(value, max_units=max_units)
     generation = secrets.token_hex(16)

@@ -33,12 +33,28 @@ class CommentTargetError(RuntimeError):
 
 
 def resolve_workspace_file(app: "FastAPI", workspace_id: str, path: str) -> tuple[Path, Path]:
-    from clio_agent.gact.artifacts.minting import _contained, _workspace_root  # noqa: PLC0415
+    from fastapi import HTTPException  # noqa: PLC0415
 
-    root = _workspace_root(app, workspace_id)
+    from clio_agent.gact.artifacts.minting import _contained, _workspace_root  # noqa: PLC0415
+    from clio_agent.gact.routes.workspace_file_scope import (  # noqa: PLC0415
+        http_error_parts,
+        is_session_file_scope,
+        resolve_workspace_file_scope,
+    )
+
+    if is_session_file_scope(workspace_id):
+        try:
+            root: Path | None = resolve_workspace_file_scope(app, workspace_id).root
+        except HTTPException as exc:
+            status, code, msg = http_error_parts(exc)
+            raise CommentTargetError(status, code, msg) from exc
+    else:
+        root = _workspace_root(app, workspace_id)
     if root is None:
         raise CommentTargetError(404, "workspace_not_found", f"workspace not found: {workspace_id}")
     candidate = Path(path)
+    if is_session_file_scope(workspace_id) and candidate.is_absolute():
+        raise CommentTargetError(403, "path_outside_workspace", "the file is outside the worktree")
     absolute = (candidate if candidate.is_absolute() else root / candidate).resolve(strict=False)
     if not _contained(absolute, root):
         raise CommentTargetError(403, "path_outside_workspace", "the file is outside the workspace")

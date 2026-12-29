@@ -35,15 +35,23 @@ def register_work_controls_routes(app: FastAPI) -> None:
         from clio_agent.gact.goal_control import launch_pending_goal
         from clio_agent.gact.off_loop import run_off_loop
 
+        def _apply_work_action() -> dict[str, Any]:
+            result = control_work(app, sid, kind, identity, body.action)
+            if body.action == "restart":
+                conversation_stop_hold.resume(app.state.sessions, sid)
+                conversation_restart_hold.release(app.state.sessions, sid)
+            return result
+
         try:
-            result = await run_off_loop(control_work, app, sid, kind, identity, body.action)
+            result = await run_off_loop(_apply_work_action)
         except LookupError as exc:
             raise HTTPException(404, detail=str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(409, detail=str(exc)) from exc
         if body.action == "restart":
-            conversation_stop_hold.resume(app.state.sessions, sid)
-            conversation_restart_hold.release(app.state.sessions, sid)
+            conversations = getattr(app.state, "conversations", None)
+            if conversations is not None:
+                conversations.signal_pending()
         if kind == "goal" and body.action == "restart":
             await launch_pending_goal(app, sid)
         return result

@@ -53,7 +53,12 @@ print("RESULT " + json.dumps(out))
 
 
 def _probe(home: Path, mode: str, fill: int = 0) -> dict[str, object]:
-    env = {**os.environ, "CLIO_AGENT_HOME": str(home), "CTP_LOG_LEVEL": "error"}
+    env = {
+        **os.environ,
+        "CLIO_SECRET_STORE": os.environ.get("CLIO_SECRET_STORE", "memory"),
+        "CLIO_AGENT_HOME": str(home),
+        "CTP_LOG_LEVEL": "error",
+    }
     env.pop("CLIO_USER_DIR", None)
     done = subprocess.run(
         [sys.executable, "-c", _PROBE, str(Path(__file__).resolve().parent), mode, str(fill)],
@@ -71,7 +76,12 @@ def _probe(home: Path, mode: str, fill: int = 0) -> dict[str, object]:
 
 def _hold_attached(home: Path) -> subprocess.Popen[str]:
     """A process that stays attached, so the warm-attach probe finds a daemon."""
-    env = {**os.environ, "CLIO_AGENT_HOME": str(home), "CTP_LOG_LEVEL": "error"}
+    env = {
+        **os.environ,
+        "CLIO_SECRET_STORE": os.environ.get("CLIO_SECRET_STORE", "memory"),
+        "CLIO_AGENT_HOME": str(home),
+        "CTP_LOG_LEVEL": "error",
+    }
     env.pop("CLIO_USER_DIR", None)
     code = (
         "import sys; sys.path.insert(0, sys.argv[1]); import _bench_common as bc; "

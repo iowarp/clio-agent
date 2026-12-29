@@ -29,6 +29,7 @@ import logging
 import sys
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -213,27 +214,30 @@ def start_plugin_sync(app: FastAPI) -> asyncio.Task:
             ready_event.set()
 
     async def _deferred_marketplace() -> None:
-        if requested is not None:
-            from clio_agent.gact import first_chat_gate  # noqa: PLC0415
+        try:
+            if requested is not None:
+                from clio_agent.gact import first_chat_gate  # noqa: PLC0415
 
-            # A host can be ready while the gate still awaits other providers.
-            # Cancel only our own waiters, never the shared startup tasks.
-            async with asyncio.TaskGroup() as group:
-                background = group.create_task(first_chat_gate.wait_for_background_slot(app))
-                demand = group.create_task(requested.wait())
-                done, pending = await asyncio.wait(
-                    (background, demand), return_when=asyncio.FIRST_COMPLETED
-                )
-                for waiter in pending:
-                    waiter.cancel()
-                if background in done:
-                    background.result()
-        await boot_timing.timed(
-            app,
-            "marketplace",
-            _run_with_retries(),
-            lambda _: (plugins.ready_error or {}).get("reason", "ok"),
-        )
+                # A host can be ready while the gate still awaits other providers.
+                # Cancel only our own waiters, never the shared startup tasks.
+                async with asyncio.TaskGroup() as group:
+                    background = group.create_task(first_chat_gate.wait_for_background_slot(app))
+                    demand = group.create_task(requested.wait())
+                    done, pending = await asyncio.wait(
+                        (background, demand), return_when=asyncio.FIRST_COMPLETED
+                    )
+                    for waiter in pending:
+                        waiter.cancel()
+                    if background in done:
+                        background.result()
+            await boot_timing.timed(
+                app,
+                "marketplace",
+                _run_with_retries(),
+                lambda _: (plugins.ready_error or {}).get("reason", "ok"),
+            )
+        finally:
+            ready_event.set()
 
     task = asyncio.create_task(_deferred_marketplace(), name="clio-marketplace-sync")
     app.state.plugin_sync_task = task
@@ -388,7 +392,7 @@ _MCP_SDK_PRELOAD_LOCK = threading.Lock()
 _MCP_SDK_PRELOADED = False
 
 
-def ensure_mcp_sdk_preloaded() -> None:
+def ensure_mcp_sdk_preloaded(*, should_stop: Callable[[], bool] | None = None) -> bool:
     """Import ``mcp``, ``mcp.client`` submodules, and ``fastmcp`` once under a lock.
 
     ``mcp`` 2.x eagerly imports ``mcp.client`` and its submodules from package
@@ -397,22 +401,34 @@ def ensure_mcp_sdk_preloaded() -> None:
     points, Python's per-module ``_ModuleLock`` raises ``_DeadlockError``.
     Serializing the first import under a normal lock completes the package
     graph once before any concurrent worker touches it.
+
+    When ``should_stop`` is supplied (background boot preload) and returns
+    ``True`` before all modules finish loading, stops at the next import
+    boundary and leaves the preload flag unset so a later live caller still
+    completes the remaining imports.
     """
     global _MCP_SDK_PRELOADED  # noqa: PLW0603
     if _MCP_SDK_PRELOADED:
-        return
+        return True
+    if should_stop is not None and should_stop():
+        return False
     with _MCP_SDK_PRELOAD_LOCK:
         if _MCP_SDK_PRELOADED:
-            return
+            return True
+        if should_stop is not None and should_stop():
+            return False
         for attempt in range(1, _MCP_SDK_IMPORT_ATTEMPTS + 1):
             try:
-                _import_mcp_sdk()
+                if not _import_mcp_sdk(should_stop=should_stop):
+                    return False
                 break
             except _IMPORT_DEADLOCK as exc:
                 # A thread outside this lock imported an ``mcp`` submodule first and holds
                 # its module lock while it waits for the package this import is running.
                 # Python breaks that cycle by failing this side; the other import then
                 # completes, and importing again finds the modules it loaded.
+                if should_stop is not None and should_stop():
+                    return False
                 if attempt == _MCP_SDK_IMPORT_ATTEMPTS:
                     raise
                 logger.warning(
@@ -424,6 +440,7 @@ def ensure_mcp_sdk_preloaded() -> None:
                 time.sleep(0.05 * attempt)
 
         _MCP_SDK_PRELOADED = True
+        return True
 
 
 _MCP_SDK_IMPORT_ATTEMPTS = 5
@@ -431,25 +448,36 @@ _MCP_SDK_IMPORT_ATTEMPTS = 5
 _IMPORT_DEADLOCK: type[BaseException] = getattr(
     sys.modules["importlib._bootstrap"], "_DeadlockError", RuntimeError
 )
+# Import ``mcp`` top-down before ``fastmcp`` so dependency locks complete in one
+# order and early shutdown can abort before entering ``fastmcp``'s larger graph.
+_MCP_SDK_MODULES: tuple[str, ...] = (
+    "mcp",
+    "mcp.client",
+    "mcp.client._probe",
+    "mcp.client.auth",
+    "mcp.client.auth.oauth2",
+    "mcp.client.session",
+    "mcp.client.stdio",
+    "fastmcp",
+    "fastmcp.client.client",
+)
 
 
-def _import_mcp_sdk() -> None:
-    import fastmcp  # noqa: F401, PLC0415
-    import fastmcp.client.client  # noqa: F401, PLC0415
-    import mcp  # noqa: F401, PLC0415
-    import mcp.client  # noqa: F401, PLC0415
-    import mcp.client._probe  # noqa: F401, PLC0415
-    import mcp.client.auth  # noqa: F401, PLC0415
-    import mcp.client.auth.oauth2  # noqa: F401, PLC0415
-    import mcp.client.session  # noqa: F401, PLC0415
-    import mcp.client.stdio  # noqa: F401, PLC0415
+def _import_mcp_sdk(*, should_stop: Callable[[], bool] | None = None) -> bool:
+    import importlib  # noqa: PLC0415
+
+    for module_name in _MCP_SDK_MODULES:
+        if should_stop is not None and should_stop():
+            return False
+        importlib.import_module(module_name)
+    return True
 
 
 _DSPY_PRELOAD_LOCK = threading.Lock()
 _DSPY_PRELOADED = False
 
 
-def ensure_dspy_preloaded() -> Any:
+def ensure_dspy_preloaded(*, should_stop: Callable[[], bool] | None = None) -> Any:
     """Import ``dspy`` and ``dspy.lm15`` once under a single-flight lock.
 
     ``dspy/__init__.py`` eagerly executes ``from dspy import lm15 as lm15``
@@ -461,15 +489,26 @@ def ensure_dspy_preloaded() -> Any:
     raising ``_DeadlockError: deadlock detected by _ModuleLock('dspy.lm15')``.
     Serializing the first import under a normal lock completes the package
     graph top-down once before any concurrent worker touches it.
+
+    When ``should_stop`` is supplied (boot construction) and returns ``True``,
+    aborts before the next import boundary and returns ``None`` so early
+    shutdown does not pull ``dspy`` into memory or stall executor teardown.
     """
     global _DSPY_PRELOADED  # noqa: PLW0603
+    if should_stop is not None and should_stop():
+        return None
     if _DSPY_PRELOADED:
         import dspy  # noqa: PLC0415
 
         return dspy
     with _DSPY_PRELOAD_LOCK:
+        if should_stop is not None and should_stop():
+            return None
         if not _DSPY_PRELOADED:
             import dspy  # noqa: PLC0415
+
+            if should_stop is not None and should_stop():
+                return None
             import dspy.lm15  # noqa: F401, PLC0415
 
             _DSPY_PRELOADED = True
@@ -479,7 +518,7 @@ def ensure_dspy_preloaded() -> Any:
     return dspy
 
 
-def ensure_agent_sdk_preloaded() -> Any:
+def ensure_agent_sdk_preloaded(*, should_stop: Callable[[], bool] | None = None) -> Any:
     """Serialize the heavy SDK imports required to construct ``ClioAgent``.
 
     Always loads ``mcp``/``fastmcp`` before ``dspy`` so every agent-build entry
@@ -487,8 +526,9 @@ def ensure_agent_sdk_preloaded() -> Any:
     tool host, and ``PUT /v1/providers/lm``) uses one defined order and never
     races package ``_ModuleLock`` graphs.
     """
-    ensure_mcp_sdk_preloaded()
-    return ensure_dspy_preloaded()
+    if not ensure_mcp_sdk_preloaded(should_stop=should_stop):
+        return None
+    return ensure_dspy_preloaded(should_stop=should_stop)
 
 
 async def await_task_runtime_ready(app: FastAPI) -> bool:
@@ -510,13 +550,54 @@ def start_mcp_sdk_preload(app: FastAPI) -> asyncio.Future[None] | None:
     """Overlap only shared SDK imports with real Windows server startup."""
     if sys.platform != "win32" or not getattr(app.state, "server_boot", False):
         return None
+    from clio_agent.arc import runtime_stop as arc_runtime_stop  # noqa: PLC0415
     from clio_agent.gact import boot_timing  # noqa: PLC0415
 
     def _preload() -> None:
+        if arc_runtime_stop.is_runtime_shutdown_requested():
+            return
         with boot_timing.step(app, "task_sdk_preload"):
-            ensure_mcp_sdk_preloaded()
+            ensure_mcp_sdk_preloaded(should_stop=arc_runtime_stop.is_runtime_shutdown_requested)
 
     return asyncio.get_running_loop().run_in_executor(None, _preload)
+
+
+def _discard_abandoned_result(fut: asyncio.Future[Any]) -> None:
+    if not fut.cancelled():
+        fut.exception()
+
+
+async def _await_or_stop(future_or_task: asyncio.Future[Any], runtime_stop: asyncio.Event) -> bool:
+    """Wait for ``future_or_task`` unless ``runtime_stop`` fires first.
+
+    Returns ``True`` when shutdown fired (the caller must abort startup without
+    launching task runtime resources), ``False`` when ``future_or_task`` finished.
+    """
+    from contextlib import suppress  # noqa: PLC0415
+
+    if runtime_stop.is_set():
+        if not future_or_task.done():
+            future_or_task.add_done_callback(_discard_abandoned_result)
+            future_or_task.cancel()
+        else:
+            _discard_abandoned_result(future_or_task)
+        return True
+    stop_waiter = asyncio.create_task(runtime_stop.wait())
+    try:
+        await asyncio.wait({future_or_task, stop_waiter}, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        if not stop_waiter.done():
+            stop_waiter.cancel()
+            with suppress(asyncio.CancelledError):
+                await stop_waiter
+    if runtime_stop.is_set():
+        if not future_or_task.done():
+            future_or_task.add_done_callback(_discard_abandoned_result)
+            future_or_task.cancel()
+        else:
+            _discard_abandoned_result(future_or_task)
+        return True
+    return False
 
 
 def start_task_runtime(
@@ -531,28 +612,61 @@ def start_task_runtime(
     ``lifespan`` yields lets uvicorn bind and serve ``/v1/health`` immediately.
     Any failure before ``run_lifespan`` settles ``readiness`` so waiters never
     hang forever and ``/v1/health`` + API refusals report the failure in plain
-    words.
+    words. If ``runtime_stop`` is set before startup completes, abort immediately
+    without starting task-runtime services.
     """
     app.state.task_runtime_readiness = readiness
 
     async def _run() -> tuple[BaseException, ...]:
         import importlib  # noqa: PLC0415
 
+        from clio_agent.arc import runtime_stop as arc_runtime_stop  # noqa: PLC0415
         from clio_agent.gact import boot_timing  # noqa: PLC0415
 
+        def _shutting_down() -> bool:
+            return runtime_stop.is_set() or arc_runtime_stop.is_runtime_shutdown_requested()
+
         def _load_task_runtime() -> Any:
-            if sdk_preload is None:
-                ensure_mcp_sdk_preloaded()
+            if _shutting_down():
+                return None
+            if sdk_preload is None and not ensure_mcp_sdk_preloaded(should_stop=_shutting_down):
+                return None
+            if _shutting_down():
+                return None
             return importlib.import_module("clio_agent.gact.task_runtime")
 
         try:
+            if _shutting_down():
+                if not readiness.done():
+                    readiness.cancel()
+                return ()
             if sdk_preload is not None:
-                await sdk_preload
-            task_runtime = await boot_timing.timed(
-                app,
-                "task_runtime_import",
-                asyncio.to_thread(_load_task_runtime),
+                if await _await_or_stop(sdk_preload, runtime_stop):
+                    if not readiness.done():
+                        readiness.cancel()
+                    return ()
+                sdk_preload.result()
+            if _shutting_down():
+                if not readiness.done():
+                    readiness.cancel()
+                return ()
+            import_task = asyncio.create_task(
+                boot_timing.timed(
+                    app,
+                    "task_runtime_import",
+                    asyncio.to_thread(_load_task_runtime),
+                ),
+                name="clio-task-runtime-import",
             )
+            if await _await_or_stop(import_task, runtime_stop):
+                if not readiness.done():
+                    readiness.cancel()
+                return ()
+            task_runtime = import_task.result()
+            if task_runtime is None or _shutting_down():
+                if not readiness.done():
+                    readiness.cancel()
+                return ()
             return await task_runtime.run_lifespan(app, readiness, runtime_stop)
         except asyncio.CancelledError:
             if not readiness.done():
@@ -735,28 +849,44 @@ def mark_real_server(app: "FastAPI") -> None:
     move_user_mcp_secrets_out()  # secrets live under the read rule's blocked store
 
 
-async def close_request_owners(app: "FastAPI") -> None:
+async def close_request_owners(app: "FastAPI") -> asyncio.Task[None] | None:
     """Close the owners that only serve requests, once the loop serves none any more.
 
     Pending MCP browser sign-ins are released before the document store closes. This
     is the first shutdown step, so it also arms the shutdown budget (shutdown_budget).
+    Returns the background join task for the read-only capabilities refresher so
+    lifespan teardown can overlap it with producer/Core shutdown instead of
+    serializing its join ahead of them.
     """
     from clio_agent.gact import shutdown_budget  # noqa: PLC0415
 
     shutdown_budget.begin(app)
     from clio_agent.gact import capabilities_snapshot  # noqa: PLC0415
 
-    # A request-only owner: its refresher thread must not outlive the server.
-    await asyncio.to_thread(capabilities_snapshot.stop, app)
+    # Signal stop immediately and join concurrently with producer/Core teardown so a
+    # cold A2UI catalog scan cannot serialize ahead of cancelling boot producers.
+    capabilities_snapshot.signal_stop(app)
+    capabilities_stop_task: asyncio.Task[None] | None = None
+    if getattr(app.state, "capability_inputs", None) is not None:
+        capabilities_stop_task = asyncio.create_task(
+            asyncio.to_thread(capabilities_snapshot.stop, app),
+            name="clio-capabilities-stop",
+        )
     from clio_agent.gact import shared_result  # noqa: PLC0415
 
     shared_result.close_all(app)  # polled-route collections (health, MCP inventory)
     from clio_agent.gact import host_semantics_boot  # noqa: PLC0415
 
     await host_semantics_boot.stop(app)  # HS4 grant sync, before the stores it reads close
-    from clio_agent.gact.routes.session_creation import close_creation_executor  # noqa: PLC0415
+    # Created lazily by the first session-creation request; avoid cold-importing Tier-1
+    # session routes on the event loop (or contending with chat_core_mount_task's import lock)
+    # during cold Quit when no executor exists.
+    if getattr(app.state, "session_creation_executor", None) is not None:
+        from clio_agent.gact.routes.session_creation import (  # noqa: PLC0415
+            close_creation_executor,
+        )
 
-    close_creation_executor(app)
+        close_creation_executor(app)
     boot_doctor = getattr(app.state, "health_boot_task", None)
     if boot_doctor is not None:
         boot_doctor.cancel()  # its probe thread ends on its own 1 s timeouts
@@ -767,6 +897,7 @@ async def close_request_owners(app: "FastAPI") -> None:
     document_store = getattr(app.state, "document_store", None)
     if document_store is not None:
         await asyncio.to_thread(document_store.close)
+    return capabilities_stop_task
 
 
 _PROCESS_ARC_LOCK = threading.Lock()

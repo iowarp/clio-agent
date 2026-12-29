@@ -707,6 +707,7 @@ def _gate_environment(args: argparse.Namespace, xdg: Path) -> dict[str, str]:
     instance = xdg / "clio-home"
     return {
         **os.environ,
+        "CLIO_SECRET_STORE": os.environ.get("CLIO_SECRET_STORE", "memory"),
         "CLIO_AGENT_HOME": str(instance),
         **{
             f"CLIO_AGENT_{role.upper()}_DIR": str(instance / role)

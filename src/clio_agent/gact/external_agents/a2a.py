@@ -43,6 +43,7 @@ from clio_agent.gact.external_agents.types import (
     SettingsCallback,
     as_mapping,
 )
+from clio_agent.gact.off_loop import join_cleanup
 
 logger = logging.getLogger(__name__)
 
@@ -77,7 +78,229 @@ class _A2aSession:
     on_settings: SettingsCallback | None = None
     turn_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     settings_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    cancel_tasks: set[asyncio.Task[Any]] = field(default_factory=set)
     exchange: asyncio.Task[ExternalAgentTurnOutcome] | None = None
+
+
+def _extract_parts_text(parts: Any) -> str:
+    """Extract text content from an A2A message or artifact ``parts`` sequence."""
+    if not isinstance(parts, Sequence) or isinstance(parts, (str, bytes)):
+        return ""
+    chunks: list[str] = []
+    for part in parts:
+        p = as_mapping(part)
+        if p.get("kind") == "text" or p.get("type") == "text" or "text" in p:
+            raw = p.get("text")
+            if isinstance(raw, str) and raw:
+                chunks.append(raw)
+    return "\n".join(chunks)
+
+
+class _A2aStreamAccumulator:
+    """Accumulates A2A SSE frames while honoring append/replace and snapshot dedup.
+
+    Handles direct ``message`` frames, ``status-update`` messages, singular
+    ``artifact-update`` chunks (``append=True`` incremental append vs
+    ``append=False``/omitted initial or replacement chunk), and plural
+    ``artifacts`` on final ``Task`` snapshots without duplicating streamed text.
+    """
+
+    def __init__(self) -> None:
+        self._artifact_order: list[str] = []
+        self._artifacts: dict[str, str] = {}
+        self._streamed_artifacts: dict[str, str] = {}
+        self._message_chunks: list[str] = []
+        self._seen_message_ids: set[str] = set()
+        self._last_status_text: str = ""
+        self._has_emitted_any: bool = False
+
+    def _artifacts_text(self) -> str:
+        return "\n".join(
+            self._artifacts[key] for key in self._artifact_order if self._artifacts[key]
+        )
+
+    def _emit_delta(self, text: str, *, separate_block: bool = False) -> list[str]:
+        if not text:
+            return []
+        prefix = "\n" if (separate_block and self._has_emitted_any) else ""
+        self._has_emitted_any = True
+        return [f"{prefix}{text}"]
+
+    def _artifact_key(self, art: Mapping[str, Any], *, append: bool) -> str:
+        raw_id = str(art.get("artifactId") or art.get("id") or art.get("name") or "").strip()
+        if raw_id:
+            return raw_id
+        if append and self._artifact_order:
+            return self._artifact_order[-1]
+        return "__default__"
+
+    def _ensure_artifact(self, art_id: str) -> None:
+        if art_id not in self._artifacts:
+            self._artifact_order.append(art_id)
+            self._artifacts[art_id] = ""
+            self._streamed_artifacts[art_id] = ""
+
+    def ingest(self, result: Mapping[str, Any]) -> list[str]:
+        """Process one SSE ``result`` object and return live text deltas to emit."""
+        deltas: list[str] = []
+        kind = str(result.get("kind") or "").lower()
+
+        # 1. Direct Message frame (top-level parts).
+        direct_text = _extract_parts_text(result.get("parts"))
+        if direct_text:
+            msg_id = str(result.get("messageId") or "").strip()
+            if not msg_id or msg_id not in self._seen_message_ids:
+                if msg_id:
+                    self._seen_message_ids.add(msg_id)
+                separate = bool(self._has_emitted_any and not self._message_chunks)
+                self._message_chunks.append(direct_text)
+                deltas.extend(self._emit_delta(direct_text, separate_block=separate))
+
+        # 2. Singular artifact-update frame (`result["artifact"]`).
+        singular_art = as_mapping(result.get("artifact"))
+        if singular_art:
+            append = bool(result.get("append", False))
+            art_id = self._artifact_key(singular_art, append=append)
+            self._ensure_artifact(art_id)
+            text = _extract_parts_text(singular_art.get("parts"))
+            if append:
+                self._artifacts[art_id] += text
+                emitted = self._streamed_artifacts[art_id]
+                current = self._artifacts[art_id]
+                if current.startswith(emitted):
+                    delta = current[len(emitted) :]
+                    if delta:
+                        separate = not emitted
+                        self._streamed_artifacts[art_id] = current
+                        deltas.extend(self._emit_delta(delta, separate_block=separate))
+            else:
+                # Replacement (or initial) chunk: hold buffered until append=True or
+                # stream completion so a later replacement never pollutes the ledger.
+                self._artifacts[art_id] = text
+                emitted = self._streamed_artifacts[art_id]
+                if emitted and text.startswith(emitted):
+                    delta = text[len(emitted) :]
+                    if delta:
+                        self._streamed_artifacts[art_id] = text
+                        deltas.extend(self._emit_delta(delta))
+
+        # 3. Plural artifacts on a Task snapshot (`result["artifacts"]`).
+        raw_artifacts = result.get("artifacts")
+        if isinstance(raw_artifacts, Sequence) and not isinstance(raw_artifacts, (str, bytes)):
+            for idx, raw_art in enumerate(raw_artifacts):
+                art = as_mapping(raw_art)
+                text = _extract_parts_text(art.get("parts"))
+                raw_id = str(
+                    art.get("artifactId") or art.get("id") or art.get("name") or ""
+                ).strip()
+                if not raw_id and text and text in self._artifacts.values():
+                    continue
+                if (
+                    raw_id
+                    and raw_id not in self._artifacts
+                    and "__default__" in self._artifacts
+                    and text
+                    and self._artifacts["__default__"] == text
+                ):
+                    continue
+                if raw_id:
+                    art_id = raw_id
+                elif idx == 0 and "__default__" in self._artifacts:
+                    art_id = "__default__"
+                else:
+                    art_id = f"__snapshot_{idx}"
+                self._ensure_artifact(art_id)
+                self._artifacts[art_id] = text
+                emitted = self._streamed_artifacts[art_id]
+                if emitted and text.startswith(emitted):
+                    delta = text[len(emitted) :]
+                    if delta:
+                        self._streamed_artifacts[art_id] = text
+                        deltas.extend(self._emit_delta(delta))
+
+        # 4. TaskStatus message (`result["status"]["message"]`).
+        status_obj = as_mapping(result.get("status"))
+        status_msg = as_mapping(status_obj.get("message"))
+        status_text = _extract_parts_text(status_msg.get("parts"))
+        if status_text:
+            msg_id = str(status_msg.get("messageId") or "").strip()
+            is_snapshot_or_final = (
+                kind == "task"
+                or "artifacts" in result
+                or result.get("final") is True
+                or str(status_obj.get("state") or "").lower() in {"completed", "done"}
+            )
+            duplicate = bool(msg_id and msg_id in self._seen_message_ids)
+            if not duplicate and is_snapshot_or_final:
+                if status_text == self._last_status_text:
+                    duplicate = True
+                elif self._artifacts and status_text == self._artifacts_text():
+                    duplicate = True
+                elif self._message_chunks and status_text == "".join(self._message_chunks):
+                    duplicate = True
+            if not duplicate:
+                if msg_id:
+                    self._seen_message_ids.add(msg_id)
+                self._last_status_text = status_text
+                separate = bool(self._has_emitted_any and not self._message_chunks)
+                self._message_chunks.append(status_text)
+                deltas.extend(self._emit_delta(status_text, separate_block=separate))
+
+        return deltas
+
+    def flush_unemitted(self) -> list[str]:
+        """Emit finalized buffered artifacts once the stream closes."""
+        art_joined = self._artifacts_text()
+        msg_text = "".join(self._message_chunks)
+        if art_joined and msg_text and art_joined == msg_text:
+            for key in self._artifact_order:
+                self._streamed_artifacts[key] = self._artifacts[key]
+            return []
+        deltas: list[str] = []
+        for key in self._artifact_order:
+            text = self._artifacts[key]
+            emitted = self._streamed_artifacts[key]
+            if not text or emitted:
+                continue
+            self._streamed_artifacts[key] = text
+            deltas.extend(self._emit_delta(text, separate_block=True))
+        return deltas
+
+    def reply_text(self) -> str:
+        """Return the final deduplicated reply text across messages and artifacts."""
+        msg_text = "".join(self._message_chunks)
+        art_joined = self._artifacts_text()
+        if msg_text and art_joined:
+            if msg_text == art_joined:
+                return art_joined
+            return f"{msg_text}\n{art_joined}"
+        return art_joined or msg_text
+
+
+def _extract_a2a_text(message_or_task: Mapping[str, Any]) -> str:
+    """Extract text from a non-streaming A2A Message, Task, or artifact payload."""
+    sections: list[str] = []
+    direct = _extract_parts_text(message_or_task.get("parts"))
+    if direct:
+        sections.append(direct)
+    status_msg = as_mapping(as_mapping(message_or_task.get("status")).get("message"))
+    status_text = _extract_parts_text(status_msg.get("parts"))
+    artifact_texts: list[str] = []
+    singular = as_mapping(message_or_task.get("artifact"))
+    if singular:
+        text = _extract_parts_text(singular.get("parts"))
+        if text:
+            artifact_texts.append(text)
+    artifacts = message_or_task.get("artifacts")
+    if isinstance(artifacts, Sequence) and not isinstance(artifacts, (str, bytes)):
+        for art in artifacts:
+            text = _extract_parts_text(as_mapping(art).get("parts"))
+            if text:
+                artifact_texts.append(text)
+    if status_text and (not artifact_texts or status_text != "\n".join(artifact_texts)):
+        sections.append(status_text)
+    sections.extend(artifact_texts)
+    return "\n".join(sections)
 
 
 class A2aExternalAgent(ExternalAgent):
@@ -88,6 +311,7 @@ class A2aExternalAgent(ExternalAgent):
     def __init__(self, declaration: ExternalAgentDeclaration) -> None:
         super().__init__(declaration)
         self._sessions: dict[str, _A2aSession] = {}
+        self._closing_sessions: dict[int, tuple[_A2aSession, int]] = {}
         self._cached_card: dict[str, Any] | None = None
 
     def _base_headers(self, *, opt_in_settings: bool = False) -> dict[str, str]:
@@ -413,28 +637,7 @@ class A2aExternalAgent(ExternalAgent):
         return rec
 
     def _extract_text(self, message_or_task: Mapping[str, Any]) -> str:
-        chunks: list[str] = []
-        for source in (
-            message_or_task.get("parts"),
-            as_mapping(as_mapping(message_or_task.get("status")).get("message")).get("parts"),
-        ):
-            if isinstance(source, Sequence) and not isinstance(source, (str, bytes)):
-                for part in source:
-                    p = as_mapping(part)
-                    if p.get("kind") == "text" or p.get("type") == "text" or "text" in p:
-                        text = str(p.get("text") or "")
-                        if text:
-                            chunks.append(text)
-        artifacts = message_or_task.get("artifacts")
-        if isinstance(artifacts, Sequence) and not isinstance(artifacts, (str, bytes)):
-            for art in artifacts:
-                parts = as_mapping(art).get("parts")
-                if isinstance(parts, Sequence) and not isinstance(parts, (str, bytes)):
-                    for part in parts:
-                        text = str(as_mapping(part).get("text") or "")
-                        if text:
-                            chunks.append(text)
-        return "\n".join(chunks)
+        return _extract_a2a_text(message_or_task)
 
     def _check_settings_context(
         self, result: Mapping[str, Any] | None, requested: str, rec: _A2aSession | None = None
@@ -659,7 +862,12 @@ class A2aExternalAgent(ExternalAgent):
                 outcome = await rec.exchange
             except asyncio.CancelledError:
                 self._check_session(rec)
-                await self.cancel(session_id)
+                try:
+                    await self.cancel(session_id)
+                except asyncio.CancelledError:
+                    self._check_session(rec)
+                    raise
+                self._check_session(rec)
                 outcome = ExternalAgentTurnOutcome(status="cancelled", stop_reason="cancelled")
             finally:
                 rec.exchange = None
@@ -720,7 +928,7 @@ class A2aExternalAgent(ExternalAgent):
         }
         headers = self._base_headers(opt_in_settings=rec.supports_settings_ext)
         headers["accept"] = "text/event-stream"
-        chunks: list[str] = []
+        acc = _A2aStreamAccumulator()
         final_state = ""
         saw_result = False
         saw_direct_message = False
@@ -784,11 +992,9 @@ class A2aExternalAgent(ExternalAgent):
                             on_settings,
                             context_id=str(ext_meta.get("contextId") or result_ctx),
                         )
-                    text = self._extract_text(result)
-                    if text:
-                        chunks.append(text)
+                    for delta in acc.ingest(result):
                         if on_event is not None:
-                            on_event({"type": "text_delta", "turn_id": turn_id, "text": text})
+                            on_event({"type": "text_delta", "turn_id": turn_id, "text": delta})
                     if str(result.get("kind") or "").lower() == "message" or (
                         str(result.get("role") or "").lower() == "agent" and "status" not in result
                     ):
@@ -805,11 +1011,14 @@ class A2aExternalAgent(ExternalAgent):
             return ExternalAgentTurnOutcome(
                 status="failed",
                 stop_reason=err_dict["error"],
-                reply_text="".join(chunks),
+                reply_text=acc.reply_text(),
                 error=err_dict,
             )
 
-        reply = "".join(chunks)
+        for delta in acc.flush_unemitted():
+            if on_event is not None:
+                on_event({"type": "text_delta", "turn_id": turn_id, "text": delta})
+        reply = acc.reply_text()
         if not saw_result:
             return ExternalAgentTurnOutcome(
                 status="failed",
@@ -858,15 +1067,17 @@ class A2aExternalAgent(ExternalAgent):
             task_id, context_id = rec.active_task_id, rec.context_id
         else:
             return {"cancelled": False, "reason": "no_active_task"}
-        try:
-            result = as_mapping(
-                await self._rpc(
-                    rec.endpoint_url,
-                    "tasks/cancel",
-                    {"id": task_id},
-                    opt_in_settings=rec.supports_settings_ext,
-                )
+        rpc_task = asyncio.create_task(
+            self._rpc(
+                rec.endpoint_url,
+                "tasks/cancel",
+                {"id": task_id},
+                opt_in_settings=rec.supports_settings_ext,
             )
+        )
+        rec.cancel_tasks.add(rpc_task)
+        try:
+            result = as_mapping(await rpc_task)
             if (
                 result.get("id") != task_id
                 or result.get("contextId") != context_id
@@ -878,8 +1089,14 @@ class A2aExternalAgent(ExternalAgent):
             if rec.uncertain_tasks.get(task_id) == context_id:
                 del rec.uncertain_tasks[task_id]
             return {"cancelled": True, "task_id": task_id}
+        except asyncio.CancelledError:
+            if self._sessions.get(session_id) is not rec:
+                return {"cancelled": False, "reason": "external_agent_plugin_changed"}
+            raise
         except ExternalAgentError as exc:
             return {"cancelled": False, "reason": exc.reason, "message": str(exc)}
+        finally:
+            rec.cancel_tasks.discard(rpc_task)
 
     async def list_settings(self, session_id: str) -> ExternalAgentSettingsState:
         rec = self._sessions.get(session_id)
@@ -973,17 +1190,38 @@ class A2aExternalAgent(ExternalAgent):
         del cleanup_home, instance_home, metadata
         rec = self._sessions.pop(session_id, None)
         if rec is not None:
-            await self._stop_exchanges([rec])
+            await join_cleanup(self._stop_exchanges([rec]))
 
     async def aclose(self) -> None:
-        sessions = list(self._sessions.values())
+        sessions_by_id: dict[int, _A2aSession] = {id(rec): rec for rec in self._sessions.values()}
         self._sessions.clear()
-        await self._stop_exchanges(sessions)
+        for key, (rec, _) in list(self._closing_sessions.items()):
+            sessions_by_id.setdefault(key, rec)
+        if sessions_by_id:
+            await join_cleanup(self._stop_exchanges(list(sessions_by_id.values())))
 
-    @staticmethod
-    async def _stop_exchanges(sessions: Sequence[_A2aSession]) -> None:
-        exchanges = [rec.exchange for rec in sessions if rec.exchange is not None]
-        for exchange in exchanges:
-            exchange.cancel()
-        if exchanges:
-            await asyncio.wait(exchanges)  # run_turn owns each result or exception
+    async def _stop_exchanges(self, sessions: Sequence[_A2aSession]) -> None:
+        for rec in sessions:
+            key = id(rec)
+            _, count = self._closing_sessions.get(key, (rec, 0))
+            self._closing_sessions[key] = (rec, count + 1)
+        try:
+            tasks = [
+                task
+                for rec in sessions
+                for task in (rec.exchange, *list(rec.cancel_tasks))
+                if task is not None and not task.done()
+            ]
+            for task in tasks:
+                task.cancel()
+            if tasks:
+                await asyncio.wait(tasks)  # callers own each result or exception
+        finally:
+            for rec in sessions:
+                key = id(rec)
+                current = self._closing_sessions.get(key)
+                if current is not None:
+                    if current[1] <= 1:
+                        self._closing_sessions.pop(key, None)
+                    else:
+                        self._closing_sessions[key] = (current[0], current[1] - 1)
