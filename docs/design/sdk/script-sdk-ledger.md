@@ -821,6 +821,13 @@ owner reviewed how a peer is declared and used and decided the following. Each i
   hold the code, a Claude agent that listed the peer handed the bug report to it, read the
   triager's answer and checked it (40 s; plain request: evidence of the agent's choice).
   The token was in no output and in no file under CLIO's folders.
+- **CI on `develop` after the merge (ef61957fd):** `static`, `contract` and
+  `e2e (ubuntu-latest)` pass; the first two failed on `develop` before it. The Linux
+  desktop build failed because the app's voice feature needs the ALSA development
+  library, which the bundle workflows did not install: `libasound2-dev` is added to
+  `clio-bundles.yml` (the release build) and `desktop-bundle-smoke.yml`. The Windows
+  "Desktop install steps" job failed on its 60 s launch budget (83.6 s measured); it
+  failed in four of the seven runs before this one and is not touched here.
 - **Not run:** a third-party A2A client or a real editor against a served agent; a
   script's ACP peer with a real program other than the test double; macOS and Windows.
 
