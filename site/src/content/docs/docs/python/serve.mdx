@@ -142,14 +142,14 @@ An agent in another CLIO calls it as a peer, with the address of the card and th
 
 ## Over ACP
 
-An ACP client, such as an editor, starts the script and talks to it on stdin and stdout, in version 1 of the protocol. In the client's settings, give the command and its arguments: `python` and `/path/to/serve_agent.py --acp`.
+An ACP client, such as an editor, starts the script and talks to it on stdin and stdout, in version 1 of the protocol. The agent's side of it is the one of the [protocol's Python SDK](https://github.com/agentclientprotocol/python-sdk). In the client's settings, give the command and its arguments: `python` and `/path/to/serve_agent.py --acp`.
 
 - The client names the folder, and the agent works there. `workspace=` is refused.
 - Each ACP session is a conversation. Its id is the CLIO session's, so the client can load it again later. The client then gets the whole conversation: what was said, and each tool call with its result.
 - A prompt is text, links to files, and files sent inside it. Images and sound are refused, as the agent says when it introduces itself.
 - The person in the editor answers the agent: permission for each call that can change something, and its questions. A client that shows no questions (it does not say it supports elicitation) has the agent told so, and the agent goes on. `attended=` puts your functions in the person's place, and `approval=` says what is asked, as for [any run you answer](/docs/python/answer-the-agent/).
 - Tool calls are sent with their input, status and result.
-- The client's `session/cancel` stops the run at CLIO, and the prompt is answered `cancelled`. So does `$/cancel_request` for the prompt. When the client leaves (it closes stdin), what still runs is cancelled and the script ends. A client that kills the script without either leaves the run going at CLIO until it ends by itself.
+- The client's `session/cancel` stops the run at CLIO, and the prompt is answered `cancelled`. `$/cancel_request` for the prompt stops the run too, and the prompt is answered with the protocol's error for it, `-32800`. When the client leaves (it closes stdin), what still runs is cancelled and the script ends. A client that kills the script without either leaves the run going at CLIO until it ends by itself.
 - The agent has the MCP servers its class defines (`mcp = [McpServer(...)]`). Servers a client offers are not used: ACP gives an agent no way to decline them, so the session opens, the first answer starts with a note that names them, and a line on stderr says the same.
 
 While it serves, what your script prints goes to stderr, because stdout belongs to the protocol. Print nothing to stdout before you call `serve`.

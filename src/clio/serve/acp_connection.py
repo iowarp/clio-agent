@@ -16,13 +16,14 @@ from __future__ import annotations
 import asyncio
 import concurrent.futures
 import contextlib
+import io
 import logging
 import os
 import socket
 import sys
 import threading
 from collections.abc import Awaitable, Callable, Coroutine
-from typing import TYPE_CHECKING, Any, BinaryIO
+from typing import TYPE_CHECKING, Any
 
 from acp import run_agent
 from acp.core import DEFAULT_STDIO_BUFFER_LIMIT_BYTES
@@ -79,8 +80,9 @@ class _Stdio:
     def __init__(self) -> None:
         sys.stdout.flush()
         self._kept = (os.dup(0), os.dup(1))
-        self._inbound: BinaryIO = os.fdopen(os.dup(0), "rb", buffering=0)
-        self._outbound: BinaryIO = os.fdopen(os.dup(1), "wb")
+        # Unbuffered: a thread that is held up in one keeps no lock the program's end needs.
+        self._inbound = io.FileIO(os.dup(0), "rb")
+        self._outbound = io.FileIO(os.dup(1), "wb")
         nothing = os.open(os.devnull, os.O_RDONLY)
         os.dup2(nothing, 0)
         os.close(nothing)
@@ -106,8 +108,8 @@ class _Stdio:
     def _write(self, copied: socket.socket) -> None:
         try:
             while data := copied.recv(_CHUNK):
-                self._outbound.write(data)
-                self._outbound.flush()
+                while data:
+                    data = data[self._outbound.write(data) :]
         except (OSError, ValueError):  # the client is gone, which ends what is read too
             logger.debug("the ACP client reads no more", exc_info=True)
         with contextlib.suppress(OSError):
