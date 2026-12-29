@@ -848,10 +848,12 @@ async def accept_message_async(
     (:mod:`clio_agent.gact.summon`).
     """
     from clio_agent.gact import summon
-    from clio_agent.gact.off_loop import join_off_loop
+    from clio_agent.gact.off_loop import join_off_loop, run_off_loop
+    from clio_agent.gact.plugin_update_follow import follow_before_turn
 
     typed_output.request_metadata(req)  # a schema that cannot be used: a typed 422
     require_input_session(app, sid)
+    await run_off_loop(follow_before_turn, app, sid)
     summons = await summon.plan_for_request(app, sid, req)
     await prepare_message_runtime(app, sid, req)
     prepared = await prepare_references(app, sid, req)

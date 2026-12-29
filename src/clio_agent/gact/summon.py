@@ -6,7 +6,8 @@ only for a name the session's agent has. Nothing starts before the turn: each su
 is a CLIO addition ahead of the person's message, recorded when the turn's agent loop
 starts, and the agent keeps every tool.
 
-* ``subagent``, ``workflow``, ``flow``: the addition (a core injection) says the person
+* ``subagent`` (a defined subagent, or a peer on the conversation), ``workflow``,
+  ``flow``: the addition (a core injection) says the person
   asked for that target and which call starts it. The agent writes the brief and sets
   the call's parameters from the whole conversation. When a call of this turn names a
   summoned target, the person is recorded as its starter; a summoned target no call
@@ -114,17 +115,14 @@ def _agent_servers(app: "FastAPI", sid: str, resolution: Any) -> dict[str, dict[
 def _known(app: "FastAPI", sid: str) -> tuple[Any, dict[str, list[dict[str, Any]]]]:
     """The session's resolution and, per kind, the rows a person can summon."""
 
-    from clio_agent.gact.agents.resolution import delegable_subagents, session_resolution
+    from clio_agent.gact.agents.resolution import session_resolution, spawn_targets
     from clio_agent.gact.plugin_offer import offerable  # noqa: PLC0415
     from clio_agent.plugins.workflows import resolution_workflows  # noqa: PLC0415
 
     resolution = session_resolution(app, sid)
     servers = _agent_servers(app, sid, resolution)
     return resolution, {
-        SUBAGENT: [
-            {"id": row["id"], "plugin": row["plugin"], "description": row["description"]}
-            for row in delegable_subagents(resolution)
-        ],
+        SUBAGENT: spawn_targets(resolution),
         SERVER: [{"name": name, **row} for name, row in sorted(servers.items())],
         WORKFLOW: [
             {

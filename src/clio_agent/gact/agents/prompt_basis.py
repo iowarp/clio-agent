@@ -231,7 +231,9 @@ def plugin_change_note(app: Any, session_id: str) -> str:
     from clio_agent.gact.agents.resolution import (  # noqa: PLC0415
         SessionAgentUnavailable,
         session_resolution,
+        spawn_targets,
     )
+    from clio_agent.gact.plugin_offer import summary  # noqa: PLC0415 - import cycle
 
     added_tools = [str(n) for n in _metadata(app, session_id).get(DEFERRED_ADDED_KEY) or ()]
     where = {"app": app, "session_id": session_id}
@@ -250,11 +252,17 @@ def plugin_change_note(app: Any, session_id: str) -> str:
     change = pending_change(basis, current)
     if not change["pending"]:
         return tools_line
+    tool_names = set(current.tool_names)
     lines: list[str | None] = [_say(PLUGIN_CHANGE_SOURCE, **where)]
     if change["removed"]:
         lines.append(_say("plugin_change_removed", **where, plugins=", ".join(change["removed"])))
     for plugin_id in change["added"]:
-        lines.append(_say("plugin_change_added", **where, plugin=plugin_id))
+        agents = [
+            {"id": row["id"], "description": summary(row["description"])}
+            for row in (spawn_targets(current) if "spawn_agent_task" in tool_names else ())
+            if row["plugin"] == plugin_id
+        ]
+        lines.append(_say("plugin_change_added", **where, plugin=plugin_id, agents=agents))
         lines += [
             fragment["text"].strip()
             for section in current.prompt.get("sections") or ()

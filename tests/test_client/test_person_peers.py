@@ -180,3 +180,39 @@ def test_a_conversation_and_a_script_have_a_persons_peer_by_its_id(client: ClioC
     ).json()
     assert bare.id == "bare"
     assert [row["reason"] for row in left["removed"]] == ["peer_removed"]
+
+
+def test_a_conversation_follows_its_persons_peer(client: ClioClient) -> None:
+    """The routes the app reads: ``@`` names, the pinned agent and why a peer left it."""
+
+    client.peers.add("publisher", command="python3", description="Publishes notes")
+    sid = client._request("POST", "/v1/sessions", json={}).json()["id"]
+
+    def names() -> tuple[dict[str, str], set[str]]:
+        found = client._request("GET", f"/v1/sessions/{sid}/summon-targets").json()
+        plugins = {row["id"] for row in found["plugins"]}
+        return {row["id"]: row["description"] for row in found["subagents"]}, plugins
+
+    agents, plugins = names()
+    assert "publisher" in plugins and "publisher" not in agents
+
+    # Added by its id alone: the conversation keeps the full reference, so it can tell later
+    # that the person removed a peer.
+    agent = client._request(
+        "PATCH", f"/v1/sessions/{sid}/agent", json={"add": ["publisher"], "apply": "note"}
+    ).json()
+    assert agent["delta"]["add"] == ["clio-peers/publisher"]
+    agents, plugins = names()
+    assert agents["publisher"] == "Publishes notes" and "publisher" not in plugins
+
+    client.peers.change("publisher", description="Prints posters")
+    assert names()[0]["publisher"] == "Prints posters"
+
+    client.peers.remove("publisher")
+    agents, plugins = names()
+    assert "publisher" not in agents and "publisher" not in plugins
+    left = client._request("GET", f"/v1/sessions/{sid}/agent").json()["resolution"]["removed"]
+    assert [row["reason"] for row in left if row["id"] == "publisher"] == ["peer_removed"]
+
+    client.peers.add("publisher", command="python3", description="Is back")
+    assert names()[0]["publisher"] == "Is back"

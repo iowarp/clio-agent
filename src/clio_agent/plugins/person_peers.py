@@ -207,6 +207,57 @@ def records(installed: Iterable[PluginRecord]) -> list[PluginRecord]:
     return out
 
 
+def revision() -> tuple[int, int, int]:
+    """What changes whenever the file the peers are in is written, by any process.
+
+    For a reader that looks often (:mod:`clio_agent.gact.plugin_update_follow`): it costs a
+    look at the file, not a read of it.
+    """
+
+    try:
+        stat = user_config_path().stat()
+    except OSError:
+        return (0, 0, 0)
+    return (stat.st_ino, stat.st_size, stat.st_mtime_ns)
+
+
+def changed(resolution: Any, installed: Iterable[PluginRecord]) -> list[str]:
+    """The person's peers that are not in a conversation the way they are configured now.
+
+    One it was pinned with that the person has changed or removed since, and one it lost
+    because the person removed it (:data:`PEER_REMOVED`) that is there again. The
+    configuration is read only for a conversation that has, or lost, such a peer.
+    """
+
+    pinned = [row for row in resolution.plugins if row.get("marketplace") == PEER_MARKETPLACE]
+    lost = [row["id"] for row in resolution.removed if row.get("reason") == PEER_REMOVED]
+    if not pinned and not lost:
+        return []
+    now = {record.id: record.executable_digest for record in records(installed)}
+    return [
+        *(row["id"] for row in pinned if now.get(row["id"]) != row.get("executable_digest")),
+        *(peer_id for peer_id in lost if peer_id in now),
+    ]
+
+
+def with_marketplace(delta: Any, resolution: Any) -> Any:
+    """``delta`` with each person's peer it added named with its marketplace.
+
+    A peer may be added by its id alone. Once the person has removed it, that id says nothing
+    of what it was, so the conversation keeps the full reference.
+    """
+
+    from clio_agent.plugins.resolve import Delta  # noqa: PLC0415 - import cycle
+
+    peers = {
+        str(row["id"]) for row in resolution.plugins if row.get("marketplace") == PEER_MARKETPLACE
+    }
+    if not peers.intersection(delta.add):
+        return delta
+    named = tuple(f"{PEER_MARKETPLACE}/{ref}" if ref in peers else ref for ref in delta.add)
+    return Delta(named, delta.remove)
+
+
 def drop_removed(delta: Any, installed: Iterable[PluginRecord]) -> tuple[Any, list[dict[str, str]]]:
     """``delta`` without the peers a person has removed, and a ``removed`` row for each."""
 
@@ -561,14 +612,17 @@ __all__ = [
     "add",
     "card_text",
     "change",
+    "changed",
     "drop_removed",
     "entries",
     "is_persons",
     "locked_by",
     "records",
     "remove",
+    "revision",
     "shown",
     "stored_card",
     "taken_by",
     "token",
+    "with_marketplace",
 ]
