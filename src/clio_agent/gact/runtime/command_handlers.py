@@ -18,6 +18,7 @@ from fastapi import HTTPException
 from clio_agent.arc.clock import utcnow_iso
 from clio_agent.gact.events import Event
 from clio_agent.gact.off_loop import run_off_loop
+from clio_agent.gact.transcript_reads import session_messages
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
 
 if TYPE_CHECKING:
@@ -105,7 +106,7 @@ async def _cache_stats(
 async def _dump_trace(
     app: "FastAPI", deps: "GactDeps", sess: "Session", body: Mapping[str, Any]
 ) -> str:
-    log = app.state.messages.get(sess.id, [])
+    log = await session_messages(app, sess.id)
     last = next((m for m in reversed(log) if m.role == "assistant"), None)
     if last is None:
         return "no assistant turns yet"

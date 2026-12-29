@@ -7,7 +7,9 @@ from fastapi.responses import JSONResponse
 
 from clio_agent.gact.protocol_v3 import project_for_request, session_to_v3
 from clio_agent.gact.routes._body import json_body
+from clio_agent.gact.routes.transcript_change import transcript_change
 from clio_agent.gact.session_kind import session_kind
+from clio_agent.gact.transcript_reads import session_messages
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo, Session
 
 
@@ -63,24 +65,29 @@ def register_session_fork_route(app: FastAPI) -> None:
                     )
                 ).model_dump(exclude_none=True),
             )
-        if target and not any(message.id == target for message in app.state.messages.get(sid, [])):
-            raise HTTPException(
-                status_code=404,
-                detail=ErrorEnvelope(
-                    error=ErrorInfo(
-                        error="not_found",
-                        message=f"message not found in this conversation: {target}",
-                        details={"session_id": sid, "message_id": target},
-                        recoverable=False,
-                    )
-                ).model_dump(exclude_none=True),
-            )
         from clio_agent.gact.conversation_copy import create_branch  # noqa: PLC0415
         from clio_agent.gact.off_loop import run_off_loop  # noqa: PLC0415
 
-        new_sess = await run_off_loop(
-            create_branch, app, sess, title=str(body.get("title") or ""), at=target
-        )
+        # One step: a message removed between the check and the copy would otherwise
+        # turn "through this message" into a copy of the whole conversation.
+        async with transcript_change(app, sid, require_idle=False) as current:
+            if target and not any(
+                message.id == target for message in await session_messages(app, sid)
+            ):
+                raise HTTPException(
+                    status_code=404,
+                    detail=ErrorEnvelope(
+                        error=ErrorInfo(
+                            error="not_found",
+                            message=f"message not found in this conversation: {target}",
+                            details={"session_id": sid, "message_id": target},
+                            recoverable=False,
+                        )
+                    ).model_dump(exclude_none=True),
+                )
+            new_sess = await run_off_loop(
+                create_branch, app, current, title=str(body.get("title") or ""), at=target
+            )
         return project_for_request(
             request,
             v2=lambda: JSONResponse(

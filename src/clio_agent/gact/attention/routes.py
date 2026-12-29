@@ -38,6 +38,7 @@ from clio_agent.gact.attention.surface_selection import (
     bind_surface_selection,
     validate_surface_reference,
 )
+from clio_agent.gact.transcript_reads import session_messages
 from clio_agent.provenance_config import attention_capture_enabled
 
 if TYPE_CHECKING:
@@ -158,7 +159,7 @@ def register_attention_routes(app: FastAPI) -> None:
     ) -> dict[str, Any]:
         from clio_agent.gact.attention.content_references import message_content_references
 
-        message = next((m for m in app.state.messages.get(sid, []) if m.id == mid), None)
+        message = next((m for m in await session_messages(app, sid) if m.id == mid), None)
         if message is None:
             raise HTTPException(status_code=404, detail="Message not found in this session")
         rows = await run_in_threadpool(message_content_references, message)

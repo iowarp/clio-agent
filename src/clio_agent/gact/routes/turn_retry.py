@@ -32,6 +32,7 @@ from clio_agent.gact.providers.config import _model_ref_dict, _model_ref_is_empt
 from clio_agent.gact.runtime.globals import _new_attempt_id, _new_message_id
 from clio_agent.gact.runtime.retention import enforce_dict_bound
 from clio_agent.gact.session_model_ref import remember_session_model
+from clio_agent.gact.transcript_reads import session_messages
 from clio_agent.gact.types import (
     ErrorEnvelope,
     ErrorInfo,
@@ -89,7 +90,7 @@ def register_turn_retry_routes(app: FastAPI, deps: "GactDeps") -> None:
     )
     async def retry_turn(sid: str, message_id: str, req: RetryTurnRequest) -> TurnAttempt:
         sess = require_input_session(app, sid)
-        messages = app.state.messages.get(sid, [])
+        messages = await session_messages(app, sid)
         source = next((m for m in messages if m.id == message_id), None)
         if source is None:
             raise HTTPException(

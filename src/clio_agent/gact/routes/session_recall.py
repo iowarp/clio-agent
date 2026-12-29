@@ -464,7 +464,7 @@ def register_session_recall_routes(app: FastAPI, deps: "GactDeps") -> None:
                 caller=caller_map,
                 policy=policy,
             )
-        summary = _recall_session_summary(app, target_sid, caller_id=sid)
+        summary = await run_off_loop(_recall_session_summary, app, target_sid, caller_id=sid)
         audit = _recall_tool_audit(
             app,
             tool_name="session_read_summary",

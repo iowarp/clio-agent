@@ -23,6 +23,7 @@ from clio_agent.gact.compaction import (
     compact_session_context,
 )
 from clio_agent.gact.context_rollback import follow_rollback
+from clio_agent.gact.conversation_restart_hold import undo_start
 from clio_agent.gact.events import Event
 from clio_agent.gact.message_marks import validated_session_metadata
 from clio_agent.gact.message_submission_errors import session_not_found
@@ -44,6 +45,7 @@ from clio_agent.gact.side_sessions import (
     same_report_writer,
     side_session_guard,
 )
+from clio_agent.gact.transcript_reads import session_messages
 from clio_agent.gact.turn_runner import TurnAdmissionError
 from clio_agent.gact.types import (
     ErrorEnvelope,
@@ -512,9 +514,10 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
             )
         async with transcript_change(app, sid) as current:
             _require_undoable(current)
-            messages, carried = split_preserved_a2ui(list(app.state.messages.get(sid, [])))
-            deleted = messages[-count:]
-            kept = [*messages[: max(0, len(messages) - count)], *carried]
+            messages, carried = split_preserved_a2ui(await session_messages(app, sid))
+            start = undo_start(messages, count)
+            deleted = messages[start:]
+            kept = [*messages[:start], *carried]
             deps.guard_direct_destructive_action(
                 app,
                 session_id=sid,
@@ -635,7 +638,7 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
         mode: str,
         manager: ExternalAgentManager | None,
     ) -> dict[str, Any]:
-        messages = list(app.state.messages.get(sid, []))
+        messages = await session_messages(app, sid)
         target_index = next(
             (index for index, message in enumerate(messages) if message.id == target_message_id),
             -1,

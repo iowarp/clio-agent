@@ -19,6 +19,7 @@ from clio_agent.arc.response_feedback import (
 )
 from clio_agent.gact.off_loop import run_off_loop
 from clio_agent.gact.server_boot import process_arc
+from clio_agent.gact.transcript_reads import session_messages
 from clio_agent.gact.types import Message, Session
 
 logger = logging.getLogger(__name__)
@@ -68,14 +69,16 @@ def register_response_feedback_routes(app: FastAPI) -> None:
             raise _error(404, "not_found", "Session not found.")
         return value
 
-    def message(sid: str, message_id: str) -> Message:
+    async def message(sid: str, message_id: str) -> tuple[Message, list[Message]]:
+        """The rated answer, and the transcript it was found in."""
         session(sid)
-        value = next((row for row in app.state.messages.get(sid, []) if row.id == message_id), None)
+        rows = await session_messages(app, sid)
+        value = next((row for row in rows if row.id == message_id), None)
         if value is None:
             raise _error(404, "not_found", "Message not found in this session.")
         if value.role != "assistant":
             raise _error(422, "response_not_rateable", "Only assistant responses can be rated.")
-        return value
+        return value, rows
 
     def ledger() -> ResponseFeedbackLedger:
         arc = process_arc(app)
@@ -104,7 +107,7 @@ def register_response_feedback_routes(app: FastAPI) -> None:
     )
     async def get_response_feedback(sid: str, message_id: str) -> ResponseFeedbackState:
         """Read the durable rating for an assistant message."""
-        message(sid, message_id)
+        await message(sid, message_id)
         value = await persist_or_read(lambda: ledger().current(sid, message_id))
         return ResponseFeedbackState(feedback=value)
 
@@ -115,17 +118,13 @@ def register_response_feedback_routes(app: FastAPI) -> None:
         sid: str, message_id: str, body: RateResponseRequest
     ) -> ResponseFeedbackState:
         """Save a rating plus recorded answer/prompt provenance to clio-core."""
-        reply = message(sid, message_id)
+        reply, rows = await message(sid, message_id)
         if not reply.stop_reason or reply.metadata.get("live"):
             raise _error(
                 409, "response_not_settled", "Wait for the response to finish before rating."
             )
         prompt = next(
-            (
-                row
-                for row in app.state.messages.get(sid, [])
-                if row.id == reply.turn_id and row.role == "user"
-            ),
+            (row for row in rows if row.id == reply.turn_id and row.role == "user"),
             None,
         )
         recorded_model = reply.metadata.get("effective_model")

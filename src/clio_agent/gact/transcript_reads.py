@@ -1,4 +1,9 @@
-"""Read stored conversations for search without making them resident (R6).
+"""Read stored conversations: for a coroutine, and for search.
+
+A coroutine reads a conversation through :func:`session_messages`. Another writer may
+hold the conversation: after a restart, recovery does while the conversation is still
+cold. On the event loop that read cannot wait, so it is refused
+(``transcript_lane_busy``); off the loop it waits for the writer.
 
 Search, recall and the Evidence board look across every conversation of a workspace.
 Reading them through ``app.state.messages[...]`` would make each one resident (its
@@ -21,13 +26,29 @@ from typing import TYPE_CHECKING
 from clio_agent.arc.lane_chunking import chunk_scope
 from clio_agent.arc.lane_generations import current_base
 from clio_agent.arc.segment_cache import transient_reads
+from clio_agent.gact.off_loop import run_off_loop
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
 
     from clio_agent.gact.types import Message
 
-__all__ = ["read_transcript", "transcript_may_contain"]
+__all__ = ["read_transcript", "session_messages", "transcript_may_contain"]
+
+
+async def session_messages(app: "FastAPI", session_id: str) -> list["Message"]:
+    """A session's messages for a coroutine: a snapshot, read off the loop when cold.
+
+    A route that changes the conversation from what it read calls this inside
+    :func:`~clio_agent.gact.routes.transcript_change.transcript_change`, which keeps
+    turns, accepted input and restart recovery out until the change is written.
+    """
+    messages = app.state.messages
+    if (resident := getattr(messages, "get_if_resident", None)) is not None:
+        rows = resident(session_id)
+        if rows is not None:
+            return list(rows)
+    return await run_off_loop(lambda: list(messages.get(session_id, [])))
 
 
 def read_transcript(app: "FastAPI", session_id: str) -> list["Message"]:

@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Collection, Sequence
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from clio_agent.arc.task_types import MailItem
 from clio_agent.gact.native_work import now
@@ -30,6 +30,9 @@ from clio_agent.gact.task_interruption_messages import (
     is_legacy_jargon_notice,
     read_submission_arguments,
 )
+
+if TYPE_CHECKING:
+    from clio_agent.gact.types import Message
 
 logger = logging.getLogger(__name__)
 
@@ -89,6 +92,20 @@ def is_post_boot_wake(
     if item.id in held_mail_ids:
         return False
     return bool(item.created_at and item.created_at >= boot_started_at)
+
+
+def undo_start(messages: Sequence[Message], count: int) -> int:
+    """Where undoing the last ``count`` messages begins in ``messages``.
+
+    A restart notice is not one of them: recovery may add it while an undo waits, and
+    the undo would then remove the notice instead of the reply the person meant. A
+    notice after that point goes with it.
+    """
+    for index in range(len(messages) - 1, -1, -1):
+        count -= not (messages[index].metadata or {}).get(RESTART_MARKER_KEY)
+        if count <= 0:
+            return index
+    return 0
 
 
 def is_held(sessions: Any, sid: str) -> bool:
@@ -315,15 +332,18 @@ def hold(
     marker_id = existing_marker_id
     if emit_marker:
         try:
-            marker_id = _upsert_marker_message(
-                app,
-                sid,
-                _format_marker_text(summary_lines, interrupted=interrupted),
-                boot_id=boot_id,
-                restarted_at=restarted_at,
-                pending_count=len(pending),
-                existing_marker_id=existing_marker_id,
-            )
+            # Updating the marker rewrites the transcript from what was just read: a
+            # message accepted in between would be lost, so acceptance waits.
+            with history.serialized():
+                marker_id = _upsert_marker_message(
+                    app,
+                    sid,
+                    _format_marker_text(summary_lines, interrupted=interrupted),
+                    boot_id=boot_id,
+                    restarted_at=restarted_at,
+                    pending_count=len(pending),
+                    existing_marker_id=existing_marker_id,
+                )
         except Exception:  # noqa: BLE001 - hold must still engage even if transcript write fails
             logger.exception(
                 "Restart marker write failed reason=restart_marker_write_failed session=%s",

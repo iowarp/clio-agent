@@ -21,6 +21,7 @@ from clio_agent.gact.runtime.session_recall_search import (
 )
 from clio_agent.gact.session_records import PageQuery
 from clio_agent.gact.side_sessions import is_read_only_side_session
+from clio_agent.gact.transcript_reads import session_messages
 
 SEARCH_AGENT = "clio/clio-search"
 FILE_PREFIX_BYTES = 512 * 1024
@@ -310,7 +311,7 @@ async def read_search_source(
         or session.metadata.get("side_session")
     ):
         raise ValueError("Conversation is unavailable in this workspace")
-    messages = app.state.messages.get(session_id, [])
+    messages = await session_messages(app, session_id)
     selected_messages = (
         [message for message in messages if message.id == message_id]
         if message_id

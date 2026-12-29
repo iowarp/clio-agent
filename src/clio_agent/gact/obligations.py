@@ -34,7 +34,11 @@ from typing import TYPE_CHECKING, Any
 
 from clio_agent.errors import ClioError
 from clio_agent.gact import conversation_restart_hold
-from clio_agent.gact.conversation_recovery import open_work_sessions, restore_session
+from clio_agent.gact.conversation_recovery import (
+    hold_after_restart,
+    open_work_sessions,
+    restore_session,
+)
 
 if TYPE_CHECKING:
     from clio_agent.gact.conversations import Conversations
@@ -243,13 +247,7 @@ class Obligations:
                     for item in owed
                 ):
                     continue
-                await history.io.run(
-                    conversation_restart_hold.hold,
-                    conversations.app,
-                    session_id,
-                    boot_id=conversations._boot_id,
-                    restarted_at=conversations._boot_started_at,
-                )
+                await hold_after_restart(conversations, session_id)
             if self._running:
                 await asyncio.wait(set(self._running))
         except BaseException as error:
@@ -305,13 +303,7 @@ class Obligations:
             for item in owed
         )
         if owed and not has_post_boot_person:
-            await history.io.run(
-                conversation_restart_hold.hold,
-                conversations.app,
-                session_id,
-                boot_id=conversations._boot_id,
-                restarted_at=conversations._boot_started_at,
-            )
+            await hold_after_restart(conversations, session_id)
             self._wanted.discard(session_id)
             self.held.discard(session_id)
             self._resolve_waiters(session_id)

@@ -35,6 +35,7 @@ LANE_BUSY_REASON = "transcript_lane_busy"
 STORE_NOT_ATTACHED_REASON = "transcript_store_not_attached"
 STORE_UNAVAILABLE_REASON = "transcript_store_unavailable"
 BOOT_FAILED_REASON = "transcript_boot_failed"
+RECOVERY_UNAVAILABLE_REASON = "transcript_recovery_unavailable"
 
 
 class TranscriptFileRequiredError(ConfigError):
@@ -59,9 +60,10 @@ class TranscriptFileRequiredError(ConfigError):
 class TranscriptNotReadyError(ClioError):
     """A transcript read cannot be served right now; retrying it will succeed.
 
-    Raised only with the file copy off, where clio-core is the one store: on a
-    loop thread while another writer holds the session's lane, or while the
-    process ARC is not attached yet. Served as a 503 with ``recoverable: true``.
+    Raised on a loop thread while another writer holds the session's lane (a coroutine
+    reads through :func:`~clio_agent.gact.transcript_reads.session_messages`, which
+    waits instead), while the process ARC is not attached yet, or when a change must
+    wait for a restart recovery that cannot finish. Served as a 503 with ``recoverable: true``.
     """
 
     def __init__(self, session_id: str, reason: str, message: str) -> None:
@@ -511,6 +513,7 @@ def boot_transcript_store(app: "FastAPI", root: Path) -> None:
 __all__ = [
     "BOOT_FAILED_REASON",
     "LANE_BUSY_REASON",
+    "RECOVERY_UNAVAILABLE_REASON",
     "STORE_NOT_ATTACHED_REASON",
     "STORE_UNAVAILABLE_REASON",
     "TRANSCRIPT_FILE_ENV",
