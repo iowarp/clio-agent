@@ -1,24 +1,31 @@
-"""Journeys: an agent served over ACP, with CLIO and with the test as its client.
+"""Journeys: an agent served over ACP, with CLIO and with the protocol's own SDK as its client.
 
-The served agent's own model is the scripted one.
+The served agent's own model is the scripted one. Everything the served agent writes to the
+SDK is held against the protocol's models (``tests/fixtures/acp_sdk_wire.py``).
 """
 
 from __future__ import annotations
 
-import json
-import subprocess
+import asyncio
+import base64
 import sys
 import threading
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
 import pytest
+from acp import Client, RequestError, schema, spawn_agent_process
+from acp.connection import StreamDirection, StreamEvent
 from conftest import MODEL_ID, REPO, Clio, tool_turn, wait_for
-from test_script_serve import EXAMPLE, _env, _plugin
+from test_script_serve import EXAMPLE, QUESTION, _env, _plugin
 
 from clio import AcpExternalAgent, Allow, AskedPermission, Attended, Deny, Status
 from clio.deploy import Remote, shared_client
+
+sys.path.insert(0, str(REPO / "tests" / "fixtures"))
+
+from acp_sdk_wire import problems  # noqa: E402  # pyright: ignore[reportMissingImports]
 
 # Each boots a real server (clio-core daemon included) before the first call.
 pytestmark = [pytest.mark.e2e, pytest.mark.timeout(600)]
@@ -116,87 +123,175 @@ def test_clio_starts_a_served_agent_over_acp(own_clio: Callable[..., Clio], tmp_
             cancelled = events.finish()
             assert seen.is_set() and cancelled.status == Status.cancelled, cancelled.error
 
-            # CLIO stops a peer's program when it cancels a turn, so the program is gone
-            # before it can stop its own run: the next journey has a client that stays.
+            def stopped() -> bool:
+                rows = runs_it.get("/v1/sessions?include_all_workspaces=true")["sessions"]
+                states = [row["status"] for row in rows]
+                return "cancelled" in states and "running" not in states
+
+            # Well inside the model's 60 s: CLIO gave the program the time to stop its run.
+            wait_for(stopped, 20, "the served agent's own run to be cancelled at its server")
     finally:
         shared_client(target).close()
 
 
-def _acp(program: subprocess.Popen[bytes]) -> tuple[Callable[..., None], Callable[[Any], Any]]:
-    """Speak ACP to ``program`` as an editor does: ``send(method, params, id=)`` and
-    ``answer(id)``, which waits for the response to that request."""
+NOTE = {"path": "cause.txt", "content": "the unit is dropped\n"}
 
-    assert program.stdin is not None and program.stdout is not None
-    answers: dict[Any, Any] = {}
-    arrived = threading.Condition()
 
-    def read() -> None:
-        assert program.stdout is not None
-        for line in program.stdout:
-            message = json.loads(line)
-            if "method" not in message and "id" in message:
-                with arrived:
-                    answers[message["id"]] = message
-                    arrived.notify_all()
+class Editor(Client):
+    """The person's end of an editor that is written with the protocol's own SDK."""
 
-    threading.Thread(target=read, daemon=True).start()
+    def __init__(self) -> None:
+        self.received: list[dict[str, Any]] = []
+        self.sent: list[dict[str, Any]] = []
+        self.updates: list[Any] = []
+        self.allowed: list[str] = []
+        self.questions: list[tuple[str, list[str]]] = []
 
-    def send(method: str, params: dict[str, Any], id: int | None = None) -> None:  # noqa: A002
-        assert program.stdin is not None
-        message = {"jsonrpc": "2.0", "method": method, "params": params}
-        program.stdin.write(json.dumps(message | ({} if id is None else {"id": id})).encode())
-        program.stdin.write(b"\n")
-        program.stdin.flush()
+    def observe(self, event: StreamEvent) -> None:
+        kept = self.received if event.direction is StreamDirection.INCOMING else self.sent
+        kept.append(event.message)
 
-    def answer(id: Any) -> Any:  # noqa: A002
-        with arrived:
-            assert arrived.wait_for(lambda: id in answers, 120), f"no answer to request {id}"
-            return answers[id].get("result", answers[id])
+    async def session_update(self, session_id: str, update: Any, **_kwargs: Any) -> None:
+        self.updates.append(update)
 
-    return send, answer
+    async def request_permission(
+        self, session_id: str, tool_call: Any, options: list[Any], **_kwargs: Any
+    ) -> schema.RequestPermissionResponse:
+        self.allowed.append(tool_call.tool_call_id)
+        chosen = next(row for row in options if row.kind == "allow_once")
+        outcome = schema.AllowedOutcome(outcome="selected", option_id=chosen.option_id)
+        return schema.RequestPermissionResponse(outcome=outcome)
+
+    async def create_elicitation(
+        self, message: str, mode: Any, **_kwargs: Any
+    ) -> schema.AcceptElicitationResponse:
+        ((name, field),) = mode.requested_schema.properties.items()
+        self.questions.append((message, [option.title for option in field.one_of]))
+        content = {name: field.one_of[0].const}
+        return schema.AcceptElicitationResponse(action="accept", content=content)
+
+    def said(self, since: int = 0) -> list[tuple[str, str]]:
+        """The updates from ``since`` on: the text of each message, and each tool call."""
+
+        out: list[tuple[str, str]] = []
+        for update in self.updates[since:]:
+            kind = update.session_update
+            if kind in ("tool_call", "tool_call_update"):
+                out.append((kind, f"{update.tool_call_id} {update.status}"))
+            elif out and out[-1][0] == kind:
+                out[-1] = (kind, out[-1][1] + update.content.text)
+            else:
+                out.append((kind, update.content.text))
+        return out
 
 
 @pytest.mark.timeout(600)
-def test_a_client_that_cancels_stops_the_served_agents_run(
-    own_clio: Callable[..., Clio], tmp_path: Path
-) -> None:
+def test_an_sdk_client_drives_a_served_agent(own_clio: Callable[..., Clio]) -> None:
     clio = own_clio("runs-it")
     clio.start()
-    clio.model.play([{"when": {"user": "take long"}, "reply": {"text": "Done.", "delay_s": 60}}])
-    program = subprocess.Popen(
-        [sys.executable, "-B", str(EXAMPLE), "--acp", "--model", f"lm_studio/{MODEL_ID}"],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        env=_env(clio, PYTHONPATH=str(REPO / "src")),
+    clio.model.play(
+        [
+            *tool_turn("note the cause", "write_file", NOTE, say="Noting it.", then="Written."),
+            *tool_turn("which one", "ask_user", QUESTION, say="I will ask.", then="Asked."),
+            {"when": {"user": "look at this"}, "reply": {"text": "Looked."}},
+            {"when": {"user": "take long"}, "reply": {"text": "Done.", "delay_s": 60}},
+        ]
     )
-    try:
-        send, answer = _acp(program)
-        send("initialize", {"protocolVersion": 1, "clientCapabilities": {}}, id=1)
-        assert answer(1)["protocolVersion"] == 1
-        send("session/new", {"cwd": str(clio.workspace), "mcpServers": []}, id=2)
-        session = answer(2)["sessionId"]
-        prompt = [{"type": "text", "text": "This will take long."}]
-        send("session/prompt", {"sessionId": session, "prompt": prompt}, id=3)
-        wait_for(
-            lambda: any("take long" in str(r["messages"]) for r in clio.model.requests()),
-            90,
-            "the served agent to reach its model",
+    asyncio.run(_edit(clio))
+
+
+async def _edit(clio: Clio) -> None:
+    editor, cwd = Editor(), str(clio.workspace)
+    argv = [sys.executable, "-B", str(EXAMPLE), "--acp", "--model", f"lm_studio/{MODEL_ID}"]
+    env = _env(clio, PYTHONPATH=str(REPO / "src"))
+    async with spawn_agent_process(
+        editor,
+        *argv,
+        env=env,
+        transport_kwargs={"shutdown_timeout": 30.0},
+        use_unstable_protocol=True,
+        observers=[editor.observe],
+    ) as (agent, program):
+
+        async def refused(asking: Awaitable[Any]) -> int:
+            with pytest.raises(RequestError) as error:
+                await asking
+            return error.value.code
+
+        def text(words: str) -> schema.TextContentBlock:
+            return schema.TextContentBlock(type="text", text=words)
+
+        async def runs(count: int, status: str) -> None:
+            """Wait until ``count`` runs of the agent were ``status`` at its server."""
+
+            def reached() -> bool:
+                rows = clio.get("/v1/sessions?include_all_workspaces=true")["sessions"]
+                return [row["status"] for row in rows].count(status) == count
+
+            # Well inside the model's 60 s: the run was stopped, it did not end.
+            await asyncio.to_thread(wait_for, reached, 20, f"{count} {status} at the server")
+
+        async def working(times: int) -> None:
+            def reached() -> bool:
+                asked = [r for r in clio.model.requests() if "take long" in r["user"].lower()]
+                return len(asked) >= times
+
+            await asyncio.to_thread(wait_for, reached, 90, "the agent to reach its model")
+
+        shows = schema.ElicitationCapabilities(form=schema.ElicitationFormCapabilities())
+        known = await agent.initialize(1, schema.ClientCapabilities(elicitation=shows))
+        assert known.protocol_version == 1 and known.agent_info.name == "triage"
+        assert known.agent_capabilities.load_session and not known.auth_methods
+        # What it does not do, it refuses with the protocol's error.
+        assert await refused(agent.authenticate("any")) == -32602
+        assert await refused(agent.list_sessions()) == -32601
+        server = schema.McpServerStdio(name="mine", command="mine", args=[], env=[])
+        assert await refused(agent.new_session(cwd, mcp_servers=[server])) == -32602
+        assert await refused(agent.load_session(cwd, "nothing")) == -32002
+
+        session = (await agent.new_session(cwd)).session_id
+        wrote = await agent.prompt(session, [text("Please note the cause.")])
+        assert wrote.stop_reason == "end_turn", clio.explain()
+        assert (clio.workspace / "cause.txt").read_text("utf-8") == NOTE["content"]
+        (allowed,) = editor.allowed
+        assert ("tool_call_update", f"{allowed} completed") in editor.said()
+        assert editor.said()[-1] == ("agent_message_chunk", "Written.")
+
+        asked = await agent.prompt(session, [text("Ask me which one.")])
+        assert asked.stop_reason == "end_turn", clio.explain()
+        assert editor.questions == [("Which database is it?", ["Staging", "Live"])]
+
+        blob = schema.BlobResourceContents(
+            uri="file:///elsewhere/trace.bin", blob=base64.b64encode(b"\x00\x01").decode()
         )
-        send("session/cancel", {"sessionId": session})
-        assert answer(3)["stopReason"] == "cancelled", clio.explain()
+        attached = schema.EmbeddedResourceContentBlock(type="resource", resource=blob)
+        looked = await agent.prompt(session, [text("Look at this."), attached])
+        assert looked.stop_reason == "end_turn", clio.explain()
+        assert "trace.bin" in str(clio.model.requests()[-1]["messages"])
 
-        def stopped() -> bool:
-            rows = clio.get("/v1/sessions?include_all_workspaces=true")["sessions"]
-            states = [row["status"] for row in rows]
-            return "cancelled" in states and "running" not in states
+        before = len(editor.updates)
+        live = editor.said()
+        assert (await agent.load_session(cwd, session)) is not None
+        again = editor.said(before)
+        assert ("user_message_chunk", "Please note the cause.") in again
+        assert ("tool_call", f"{allowed} completed") in again
+        answers = [
+            "".join(t for k, t in rows if k == "agent_message_chunk") for rows in (live, again)
+        ]
+        assert answers[0] == answers[1]
 
-        # Well inside the model's 60 s: the run was stopped at its server, it did not end.
-        wait_for(stopped, 20, "the served agent's own run to be cancelled at its server")
-    finally:
-        assert program.stdin is not None
-        program.stdin.close()  # the client leaves, and the program ends
-        try:
-            program.wait(30)
-        except subprocess.TimeoutExpired:
-            program.kill()
-            pytest.fail("the served program did not end when its client left")
+        held = asyncio.create_task(agent.prompt(session, [text("This will take long.")]))
+        await working(1)
+        await agent.cancel(session)
+        assert (await held).stop_reason == "cancelled", clio.explain()
+        await runs(1, "cancelled")
+
+        # Giving up on the request itself, which the SDK tells the agent.
+        other = (await agent.new_session(cwd)).session_id
+        held = asyncio.create_task(agent.prompt(other, [text("This will take long too.")]))
+        await working(2)
+        held.cancel()
+        await runs(2, "cancelled")
+    # The client left, and the program ended by itself.
+    assert program.returncode == 0
+    assert not problems(editor.received, editor.sent)
