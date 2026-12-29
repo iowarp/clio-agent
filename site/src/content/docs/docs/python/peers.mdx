@@ -180,6 +180,71 @@ for session in client.peers.sessions(ClioCoder):
 | `diff(session_id)` | The checkout's change since it started |
 | `land(session_id, ...)`, `cancel(session_id)` | As above, for any session |
 
+## From a flow
+
+A [flow](/docs/sdk/flows/) is a procedure in Python that calls peers as its steps, with no model deciding whether to. It lives in a trusted plugin, in `ai.iowarp.clio/flows/`:
+
+```py title="ai.iowarp.clio/flows/peer_round.py"
+from clio import A2aExternalAgent, CodeTask, Flow
+from clio.marketplace.default import ClioCoder
+
+
+class Weather(A2aExternalAgent):
+    id = "weather"
+    subagent = "weather"
+    plugins = ["station-forecast"]
+
+
+class PeerRound(Flow):
+    id = "peer-round"
+    description = "Ask several peers at once"
+
+    async def forward(self, task, ctx):
+        # Two coders on one repository, each in a checkout and on a branch of its own.
+        parser, export = await ctx.gather(
+            [
+                ctx.call(ClioCoder, CodeTask(task="Write the parser note.")),
+                ctx.call(ClioCoder, CodeTask(task="Write the export note.")),
+            ]
+        )
+        # A coder and an A2A agent. A peer that fails does not lose the other's result.
+        coder, station = await ctx.gather(
+            [
+                ctx.call(ClioCoder, CodeTask(task="Write the weather note.")),
+                ctx.call(Weather, "Oslo forecast"),
+            ],
+            return_exceptions=True,
+        )
+        forecast = f"failed: {station}" if isinstance(station, Exception) else station.reply
+        branches = [parser.report.branch, export.report.branch]
+        return {"answer": f"Review {branches}. Weather: {forecast}"}
+```
+
+An agent runs it when its class names the flow and carries the plugins of the flow and of each peer it calls:
+
+```py
+from clio.marketplace.default import StandardAgent, coding
+
+
+class Desk(StandardAgent):
+    plugins = [coding, "station-forecast", "peer-round"]
+    flow = "peer-round"
+
+
+result = Desk.run("Ask the peers.", workspace="path/to/repository")
+```
+
+| In `forward` | What you get |
+|---|---|
+| `await ctx.call(ClioCoder, CodeTask(...))` | The result, once the peer has ended. `.report` is a `CodeReport`, `.reply` its text, `.handle` its task. An A2A peer takes text and has `.reply` only |
+| `await ctx.start(ClioCoder, CodeTask(...))` | The task's handle, as soon as it is accepted. The peer works on after the flow has returned |
+| `await ctx.gather([ctx.call(...), ...])` | Every result, in the order of the calls, which run at the same time. `limit=1` runs them one after the other |
+
+- When a call fails, the others finish their work first. Then `ctx.gather` raises `GatherFailed`, whose `results` holds each result or error. With `return_exceptions=True` the error stands in the failed call's place instead.
+- `ctx.call(..., model="ollama/qwen3")` gives one coder a model of its own. A model no account serves refuses that call (`CallRefused`).
+- Cancelling the run stops the peers it is waiting for.
+- Coders that change the same lines conflict when you land the second branch.
+
 ## A2A peers
 
 An A2A peer is an agent at an address, reached with the Agent2Agent protocol. The server's operator gives the address and token in `config.yaml`; a script cannot.
