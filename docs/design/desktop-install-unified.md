@@ -398,7 +398,9 @@ fixes this.
   aren't measured.
 - **CI** (3db792f8a): the macOS `desktop-install` job now launches the app it just installed,
   first and second, with `--agent-home` pointing at that install's prepared data, and
-  `check_budgets.py --desktop` holds it to the 60 s `backend_ready_seconds` budget. The macOS
+  `check_budgets.py --desktop` checks it against the 60 s `backend_ready_seconds` budget
+  (since 2026-12-29 a number over it is reported, not failed: one unchanged Windows build
+  measured 55-95 s across runs; a launch that never becomes ready still fails). The macOS
   launches in the release `desktop` job get the same `--agent-home`. Before this, they
   measured a cold home and redid the whole prepare.
 

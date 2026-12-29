@@ -5,9 +5,11 @@ name: Install and startup matrix
 # reported in the job summary and the job carries on; at the end of each job the steps
 # whose numbers are known and stable are held to their budgets (scripts/ci/
 # install_budgets.json, checked by scripts/ci/check_budgets.py), which fails the job with
-# the step and the number. Steps without a budget stay report-only. The crash job kills
-# Clio with SIGKILL during flow-heavy work and fails when anything acknowledged was lost
-# (docs/design/install-and-startup-implementation.md, A0, A4 and R7).
+# the step and the number. Steps without a budget stay report-only, and so does the
+# desktop's launch to ready: a shared runner decides that number (55-95 s for one unchanged
+# build), so it is reported with a warning, and only a launch that never becomes ready
+# fails. The crash job kills Clio with SIGKILL during flow-heavy work and fails when
+# anything acknowledged was lost (docs/design/install-and-startup-implementation.md, A0, A4 and R7).
 
 on:
   # Every PR to main runs the whole matrix (it is the release gate); develop runs it
@@ -632,9 +634,9 @@ jobs:
             done
             if [ -f "$TIMINGS" ]; then python3 scripts/ci/record_step.py --file "$TIMINGS" --summary; else echo "No step ran."; fi
           } >> "$GITHUB_STEP_SUMMARY"
-      # The desktop budgets: package install < 180 s and launch to ready < 60 s (every
-      # launch receipt; the first launch must have one).
-      - name: Enforce budgets (desktop install < 180 s, launch to ready < 60 s)
+      # Package install < 180 s fails the job. Launch to ready < 60 s is reported; both
+      # launches must have a receipt, which only a launch that became ready writes.
+      - name: Enforce budgets (desktop install < 180 s, both launches become ready)
         if: always() && steps.asset.outputs.path
         shell: bash
         run: |
