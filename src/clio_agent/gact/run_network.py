@@ -355,8 +355,13 @@ def refused_tool(app: Any, session_id: str, name: str, args: Mapping[str, Any]) 
     return ""
 
 
-def browser_decision(app: Any, session_id: str, host: str, decision: str) -> str:
+def browser_decision(
+    app: Any, session_id: str, host: str, decision: str, port: int | None = None
+) -> str:
     """A page's host for ``session_id``, given what the person's rules say of it.
+
+    ``port`` is the page's own port: an entry of the run's list that names a port
+    (``127.0.0.1:9321``) covers that port only. Without it, the web's two ports are tried.
 
     ``decision`` is ``allow``, ``deny``, ``ask`` or ``""`` (no rule). The answer is the same
     unless the run has a list, or nobody is there to ask.
@@ -366,7 +371,8 @@ def browser_decision(app: Any, session_id: str, host: str, decision: str) -> str
     from clio_agent.gact.unattended import is_unattended  # noqa: PLC0415
 
     hosts = allowed_hosts(app, session_id)
-    if hosts is not None and not any(covers(hosts, host, port) for port in (443, 80)):
+    ports = (port,) if port else (443, 80)
+    if hosts is not None and not any(covers(hosts, host, each) for each in ports):
         return "deny"
     if decision == "" and hosts is not None:
         return "allow"

@@ -84,7 +84,16 @@ _NOT_GRANTABLE = frozenset(
 _questions: dict[tuple[str, str], "asyncio.Future[bool]"] = {}
 
 
-def decision_for(app: Any, session_id: str, host: str) -> str:
+def _port(parts: Any) -> int | None:
+    """The port a URL names or its scheme implies; ``None`` when it names an invalid one."""
+    try:
+        named = parts.port
+    except ValueError:
+        return None
+    return named or {"https": 443, "http": 80}.get(parts.scheme.lower())
+
+
+def decision_for(app: Any, session_id: str, host: str, port: int | None = None) -> str:
     """``allow``, ``deny``, ``ask`` (a rule says ask every time) or ``""`` (no rule: ask)
     for ``host`` in this session. A run's own list of hosts narrows what the rules say, and
     a run nobody watches is never told to ask
@@ -92,7 +101,7 @@ def decision_for(app: Any, session_id: str, host: str) -> str:
     from clio_agent.gact.run_network import browser_decision  # noqa: PLC0415
 
     ruled = _ruled(app, session_id, host)
-    return ruled if app is None else browser_decision(app, session_id, host.strip(), ruled)
+    return ruled if app is None else browser_decision(app, session_id, host.strip(), ruled, port)
 
 
 def denied(app: Any, session_id: str, host: str, *, page: str = "") -> BrowserError:
@@ -175,7 +184,7 @@ def tool_allowed_reason(
             scheme = parts.scheme.lower()
             host = (parts.hostname or "").strip().lower()
             if scheme in _WEB_SCHEMES and host:
-                decision = decision_for(app, session_id, host)
+                decision = decision_for(app, session_id, host, _port(parts))
                 if decision == "deny":
                     return None
                 if decision == "allow":
@@ -201,7 +210,7 @@ def tool_allowed_reason(
     if record is None or record.closed or record.session_id != session_id:
         return None
     host = record.host()
-    if host and decision_for(app, session_id, host) == "allow":
+    if host and decision_for(app, session_id, host, _port(urlsplit(record.url()))) == "allow":
         return (
             REASON_HOST_GRANTED,
             f"browser tool {tool_name!r} allowed by host grant for {host!r}",
@@ -390,7 +399,7 @@ async def _decide(service: "BrowserService", record: "PageRecord", url: str) -> 
     inflight = record.inflight
     if inflight is not None:
         inflight.navigated = True
-    decision = decision_for(service.app, record.session_id, host)
+    decision = decision_for(service.app, record.session_id, host, _port(parts))
     if decision == "allow":
         return True
     if inflight is None:  # the person's browsing, or the page's own: it loads
@@ -462,7 +471,7 @@ async def admit_call(
 
     certificates.check_call(service, record, navigates=navigates)
     host = (parts.hostname or "").lower()
-    decision = decision_for(service.app, record.session_id, host)
+    decision = decision_for(service.app, record.session_id, host, _port(parts))
     if decision == "allow" or _allowed_in_call(record, host, decision):
         return
     if (
