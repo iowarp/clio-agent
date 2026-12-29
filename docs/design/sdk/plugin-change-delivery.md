@@ -36,6 +36,8 @@ Under `note`:
   request's native tool list keeps only what the cached prompt had, and the note
   introduces each new tool by name, arguments and description. Use is less
   reliable than a listed tool, and the compaction makes it a listed tool.
+  The agents, flows, workflows, scripted tools and skills they bring are named in the
+  note only; the text of the listed tools and of the prompt does not change.
 * **Hooks** follow the pinned resolution at once.
 * **MCP servers** are the union of the basis's and the pinned resolution's, so
   anything the model can still see or was told about can run.
