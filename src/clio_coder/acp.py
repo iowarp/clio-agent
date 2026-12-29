@@ -1,335 +1,471 @@
-"""clio-coder's ACP endpoint. Engine and client requests can cross in flight."""
+"""clio-coder as an ACP agent: the SDK's agent side to the client, its client side to fx.
+
+:class:`CodingAgent` answers the client. What only the engine can do it asks of fx over a
+second ACP connection, and :class:`EngineClient` answers what fx asks in turn. Each request
+runs in a task of its own, so the two directions can cross, and a cancelled request is
+cancelled at the other end too.
+"""
 
 from __future__ import annotations
 
-import json
+import asyncio
+import contextlib
+import functools
 import os
-import queue
-import subprocess
 import sys
-import threading
-from typing import Any, BinaryIO
+from collections.abc import Callable, Coroutine, Iterator, Mapping
+from pathlib import Path
+from typing import Any, Concatenate, cast
+from uuid import uuid4
 
-from clio_coder import __version__, engines, fx_adapter, provider_auth
+from acp import Agent, Client, RequestError, run_agent, schema
+from pydantic import BaseModel
+
+from clio_coder import __version__, engines, fx_adapter
 from clio_coder.checkpoints import CHECKPOINT_ERRORS, Checkpoints
+from clio_coder.engine_wire import HOOK, connect
 from clio_coder.progress import Progress
+from clio_coder.provider_auth import EngineAccess
 from clio_coder.types import CoderError
 
-
-def _reply(identity: Any, result: dict[str, Any]) -> dict[str, Any]:
-    return {"jsonrpc": "2.0", "id": identity, "result": result}
+_ENGINE_LINE_LIMIT = 16 * 1024 * 1024
 
 
-def _error(identity: Any, exc: Exception) -> dict[str, Any]:
-    reason = getattr(exc, "reason", "coder_request_failed")
-    return {
-        "jsonrpc": "2.0",
-        "id": identity,
-        "error": {
-            "code": -32000,
-            "message": str(exc),
-            "data": {"reason": reason, **getattr(exc, "details", {})},
-        },
-    }
+def wire(model: BaseModel) -> dict[str, Any]:
+    """A message as it is on the wire."""
+    return model.model_dump(mode="json", by_alias=True, exclude_none=True, exclude_unset=True)
 
 
-class CodingSession:
-    """One isolated coding session, including its engine request identities and checkpoints."""
+def _refusing[**P, T](
+    method: Callable[Concatenate[CodingAgent, P], Coroutine[Any, Any, T]],
+) -> Callable[Concatenate[CodingAgent, P], Coroutine[Any, Any, T]]:
+    """Answer the client's request with why it cannot be done, or with fx's own error."""
+
+    @functools.wraps(method)
+    async def answer(self: CodingAgent, *args: P.args, **kwargs: P.kwargs) -> T:
+        try:
+            return await method(self, *args, **kwargs)
+        except RequestError as exc:
+            raise self.access.explain(exc) if self.access else exc from exc
+        except ConnectionError:
+            # The engine is gone, so this process ends: that is the answer, with its exit code.
+            return await asyncio.Future()
+        except (*CHECKPOINT_ERRORS, KeyError, TypeError) as exc:
+            reason = getattr(exc, "reason", "coder_request_failed")
+            details = getattr(exc, "details", {})
+            raise RequestError(-32603, str(exc), {"reason": reason, **details}) from exc
+
+    return cast("Callable[Concatenate[CodingAgent, P], Coroutine[Any, Any, T]]", answer)
+
+
+class CodingAgent(Agent):
+    """One isolated coding session, served to one client by one engine process."""
 
     def __init__(
-        self,
-        sid: str,
-        workspace: dict[str, Any],
-        command: tuple[str, ...],
-        model: str,
+        self, sid: str, workspace: dict[str, Any], command: tuple[str, ...], model: str
     ) -> None:
-        self.model = model
-        self.setup: dict[str, Any] | None = None
-        self.setting: tuple[str, dict[str, Any]] | None = None
-        self.requested = ""
-        self.applied: set[str] = set()
-        self.owned_options: set[str] = set()
         self.workspace = workspace
+        self.model = model
         self.points = Checkpoints(sid, workspace, command)
-        self.pending: dict[int | str, str] = {}
-        self.questions: dict[int | str, str] = {}
         self.progress = Progress()
-        self.remote = ""
-        self.session_params: dict[str, Any] = {}
-        self.steering = False
-        self.rewind: dict[str, Any] | None = None
-        self.before_rewind = ""
+        self.client: Client
+        self.engine: Agent
+        self.access: EngineAccess | None = None
+        self.session = ""
+        self.prompting = False
+        self.rewinding = False
+        self._requests = 0
+        self._steering = False
+        self._options_owned = {"mode", "provider"} | ({"model"} if model else set())
+        self._setup: dict[str, Any] = {}
+        self._before_rewind = ""
 
-    def _options(self, result: dict[str, Any]) -> None:
+    def on_connect(self, conn: Client) -> None:
+        self.client = conn
+        if self.access:
+            self.access.client = conn
+
+    # -- the state of the session ----------------------------------------------- #
+
+    def _check(self, session_id: str) -> None:
+        if not self.session or session_id != self.session or self.rewinding:
+            raise CoderError("Session is not ready or has changed", reason="session_busy")
+
+    @contextlib.contextmanager
+    def _request(self) -> Iterator[None]:
+        """Count a request that must not overlap a new session or a rewind."""
+        self._requests += 1
+        try:
+            yield
+        finally:
+            self._requests -= 1
+
+    @property
+    def _idle(self) -> bool:
+        return not self._requests and not self.rewinding
+
+    def public_options(self, options: list[Any] | None) -> list[Any] | None:
         """The account, model and permission ceiling belong to the launching client."""
-        if "configOptions" not in result:
-            return
-        owned = {"mode", "provider"} | ({"model"} if self.model else set())
-        self.owned_options.update(owned)
-        result["configOptions"] = [
-            opt for opt in result["configOptions"] if opt["id"] not in self.owned_options
-        ]
+        if options is None:
+            return None
+        return [option for option in options if option.id not in self._options_owned]
 
-    def _negotiate(self, frame: dict[str, Any], remote: str) -> dict[str, Any] | None:
-        """Finish startup under the original request id before accepting any prompt."""
-        if self.setup is not None:
-            assert self.setting is not None
-            method, params = self.setting
-            result = self.setup["result"]
-            if method == "session/set_config_option":
-                options = frame["result"].get("configOptions")
-                if not options or not any(
-                    opt["id"] == params["configId"] and opt["currentValue"] == params["value"]
-                    for opt in options
-                ):
-                    raise CoderError(
-                        "Engine did not confirm the required setting", reason="setting_unconfirmed"
-                    )
-                result["configOptions"] = options
-            elif method == "session/set_mode":
-                result["modes"]["currentModeId"] = params["modeId"]
-            else:
-                result["models"]["currentModelId"] = params["modelId"]
-            frame["result"] = result
-            self.setting = None
-        options = frame["result"].get("configOptions") or []
-        if not any(
-            opt.get("id") == "provider" and opt.get("currentValue") == "clio_direct"
-            for opt in options
-        ):
-            raise CoderError("Engine did not select clio_direct", reason="provider_unconfirmed")
-        for category, value in (("mode", "ask"), ("model", self.model)):
-            if not value:
-                continue
-            change = engines.setting_request(frame["result"], remote, category, value)
-            if change:
-                if category in self.applied:
-                    raise CoderError(
-                        f"Engine reset the required {category}", reason="setting_unconfirmed"
-                    )
-                self.applied.add(category)
-                if self.setup is None:
-                    self.setup = frame
-                self.setting = change
-                return {
-                    "jsonrpc": "2.0",
-                    "id": frame["id"],
-                    "method": change[0],
-                    "params": change[1],
-                }
-        self.setup = None
-        self._options(frame["result"])
-        meta = frame["result"].setdefault("_meta", {})
-        version = meta.get("fx", {}).get("hooksVersion")
+    async def _settled(self, session: str, state: Any) -> dict[str, Any]:
+        """Finish an engine session before any prompt: what the client is told of it."""
+        options = await engines.settle(self.engine, session, state.config_options, self.model)
+        self.session = session
+        if self.access:
+            self.access.session = session
+        meta = dict(state.field_meta or {})
+        version = (meta.get("fx") or {}).get("hooksVersion")
         meta["hooks"] = (
             {"version": 1, "captureContent": False}
             if type(version) is int and version == 1
             else {"reason": "engine_hooks_not_negotiated"}
         )
-        return None
+        return {"config_options": self.public_options(options), "field_meta": meta}
 
-    def from_client(self, frame: dict[str, Any]) -> tuple[bool, dict[str, Any] | None]:
-        """Return (to_engine, frame). Permission replies keep the engine's id untouched."""
-        method = frame.get("method")
-        if not method:
-            if "id" in frame:
-                self.questions.pop(frame["id"], None)
-            return True, frame
-        if "id" not in frame:
-            return (True, frame) if method == "session/cancel" else (False, None)
-        identity = frame["id"]
-        params = frame.setdefault("params", {})
-        if identity in self.pending:
-            raise CoderError("Duplicate request id", reason="duplicate_request")
-        if method == "initialize":
-            caps = params.setdefault("clientCapabilities", {})
-            caps.setdefault("_meta", {})["fx"] = {"configOptionUpdates": True}
-            caps.setdefault("session", {})["notices"] = {}
-        elif method in ("session/new", "session/load", "session/resume"):
-            if self.pending or self.remote:
-                raise CoderError("Use one engine process per session", reason="session_busy")
-            self.requested = params["sessionId"] if method != "session/new" else ""
-            self.applied.clear()
-            self.session_params = {"cwd": params["cwd"], "mcpServers": params.get("mcpServers", [])}
-            fx_adapter.session_params(params, self.workspace, new=method == "session/new")
-        elif method.startswith("session/") and (
-            not self.remote or params.get("sessionId") != self.remote or self.rewind or self.setup
-        ):
-            raise CoderError("Session is not ready or has changed", reason="session_busy")
-        elif (
-            method == "session/set_mode"
-            or (method == "session/set_model" and self.model)
-            or (
-                method == "session/set_config_option"
-                and params.get("configId") in self.owned_options
-            )
-        ):
+    async def _open(
+        self, cwd: str, servers: list[Any] | None, *, resume: bool = False, **more: Any
+    ) -> dict[str, Any]:
+        """Have the engine start a session, or take up the one named by ``session_id``.
+
+        ``resume`` takes it up without saying again what was said in it.
+        """
+        given = [
+            self.access.mcp_server(row)
+            if self.access and isinstance(row, schema.AcpMcpServer)
+            else row
+            for row in fx_adapter.session_servers(servers)
+        ]
+        more["fx"] = {"hooks": {"captureContent": False}}
+        if known := more.get("session_id", ""):
+            again = self.engine.resume_session if resume else self.engine.load_session
+            loaded = await again(cwd=cwd, mcp_servers=given, **more)
+            return await self._settled(known, loaded or schema.LoadSessionResponse())
+        prompt = fx_adapter.session_prompt(self.workspace, more.pop("system_prompt", None))
+        made = await self.engine.new_session(
+            cwd=cwd, mcp_servers=given, system_prompt=prompt, **more
+        )
+        return await self._settled(made.session_id, made)
+
+    async def _first(self, cwd: str, servers: list[Any] | None, **more: Any) -> dict[str, Any]:
+        if not self._idle or self.session:
+            raise CoderError("Use one engine process per session", reason="session_busy")
+        with self._request():
+            self._setup = {"cwd": cwd, "servers": servers}
+            return await self._open(cwd, servers, **more)
+
+    # -- what a client asks ------------------------------------------------------ #
+
+    @_refusing
+    async def initialize(
+        self,
+        protocol_version: int,
+        client_capabilities: schema.ClientCapabilities | None = None,
+        client_info: schema.Implementation | None = None,
+        **meta: Any,
+    ) -> schema.InitializeResponse:
+        caps = (client_capabilities or schema.ClientCapabilities()).model_copy()
+        caps.field_meta = {**(caps.field_meta or {}), "fx": {"configOptionUpdates": True}}
+        caps.session = (caps.session or schema.ClientSessionCapabilities()).model_copy()
+        caps.session.notices = schema.NoticeCapabilities()
+        with self._request():
+            answer = await self.engine.initialize(protocol_version, caps, client_info, **meta)
+        has = answer.agent_capabilities or schema.AgentCapabilities()
+        self._steering = ((has.field_meta or {}).get("fx") or {}).get("steering") is True
+        if self.workspace:
+            # The engine reaches the client's own MCP server through EngineAccess.
+            has.mcp_capabilities = has.mcp_capabilities or schema.McpCapabilities()
+            has.mcp_capabilities.acp = True
+        if has.session_capabilities:  # one process has one session
+            has.session_capabilities.list = None
+        return schema.InitializeResponse(
+            protocol_version=answer.protocol_version,
+            agent_capabilities=has,
+            agent_info=schema.Implementation(name="clio-coder", version=__version__),
+            auth_methods=answer.auth_methods,
+            field_meta={
+                **(answer.field_meta or {}),
+                "engine": "fx",
+                "steering": {"supported": self._steering},
+                "checkpoints": {
+                    "supported": bool(self.workspace),
+                    "idempotentRecovery": bool(self.workspace),
+                },
+            },
+        )
+
+    @_refusing
+    async def authenticate(self, method_id: str, **meta: Any) -> schema.AuthenticateResponse | None:
+        return await self.engine.authenticate(method_id, **meta)
+
+    @_refusing
+    async def new_session(
+        self,
+        cwd: str,
+        additional_directories: list[str] | None = None,
+        mcp_servers: list[Any] | None = None,
+        system_prompt: schema.SystemPrompt | None = None,
+        config_options: list[Any] | None = None,
+        **meta: Any,
+    ) -> schema.NewSessionResponse:
+        meta.update(additional_directories=additional_directories, config_options=config_options)
+        state = await self._first(cwd, mcp_servers, system_prompt=system_prompt, **meta)
+        return schema.NewSessionResponse(session_id=self.session, **state)
+
+    @_refusing
+    async def load_session(
+        self,
+        cwd: str,
+        session_id: str,
+        mcp_servers: list[Any] | None = None,
+        additional_directories: list[str] | None = None,
+        system_prompt: schema.SystemPrompt | None = None,
+        config_options: list[Any] | None = None,
+        **meta: Any,
+    ) -> schema.LoadSessionResponse:
+        meta.update(
+            additional_directories=additional_directories,
+            system_prompt=system_prompt,
+            config_options=config_options,
+        )
+        state = await self._first(cwd, mcp_servers, session_id=session_id, **meta)
+        return schema.LoadSessionResponse(**state)
+
+    @_refusing
+    async def resume_session(
+        self,
+        session_id: str,
+        cwd: str,
+        additional_directories: list[str] | None = None,
+        mcp_servers: list[Any] | None = None,
+        system_prompt: schema.SystemPrompt | None = None,
+        config_options: list[Any] | None = None,
+        **meta: Any,
+    ) -> schema.ResumeSessionResponse:
+        meta.update(
+            additional_directories=additional_directories,
+            system_prompt=system_prompt,
+            config_options=config_options,
+        )
+        state = await self._first(cwd, mcp_servers, session_id=session_id, resume=True, **meta)
+        return schema.ResumeSessionResponse(**state)
+
+    @_refusing
+    async def close_session(
+        self, session_id: str, **meta: Any
+    ) -> schema.CloseSessionResponse | None:
+        self._check(session_id)
+        with self._request():
+            return await self.engine.close_session(session_id, **meta)
+
+    @_refusing
+    async def set_config_option(
+        self, config_id: str, session_id: str, value: str | bool, **meta: Any
+    ) -> schema.SetSessionConfigOptionResponse:
+        self._check(session_id)
+        if config_id in self._options_owned:
             raise CoderError("Setting controlled by the launcher", reason="host_owned_setting")
-        elif method == "_session/steering":
-            if (
-                not self.steering
-                or params.get("sessionId") != self.remote
-                or "session/prompt" not in self.pending.values()
-            ):
-                return False, _reply(identity, {"outcome": "promptRequired"})
-            frame["method"] = "session/prompt"
-            fx_adapter.steer_params(params)
-        elif method == "session/prompt":
-            if "session/prompt" in self.pending.values():
-                raise CoderError("Session is not idle or has changed", reason="session_busy")
-            self.progress.start(identity, params["prompt"])
-        elif method in ("_session/prepare_rewind", "_session/rewind"):
-            if self.pending or not self.remote or params.get("sessionId") != self.remote:
-                raise CoderError("Rewind requires the idle session", reason="checkpoint_busy")
-            if method == "_session/prepare_rewind":
-                self.before_rewind = self.points.snapshot()
-                return False, _reply(identity, {"id": self.before_rewind, "files": True})
-            before, self.before_rewind = self.before_rewind, ""
-            point, mode = params["checkpoint"], params["mode"]
-            if not self.workspace or not isinstance(point, dict):
-                raise CoderError("No checkpoint for this session", reason="checkpoint_missing")
-            if mode in ("files", "paired") and (not before or before != params.get("before")):
-                raise CoderError("Recovery snapshot changed", reason="checkpoint_binding_changed")
-            if mode == "files":
-                archive = self.points.restore(
-                    point, before, recovering=params.get("recovering") is True
-                )
-                return False, _reply(identity, {"sessionId": self.remote, "archive": archive})
-            if mode not in ("paired", "summary"):
-                raise CoderError("Invalid rewind mode", reason="invalid_rewind_mode")
-            if not self.points.command:
-                raise CoderError("No local session history", reason="checkpoint_no_native_session")
-            new_params = dict(self.session_params)
-            self.applied.clear()
-            if mode == "paired":
-                new_params["sessionId"] = self.points.clone(point)
-                params["clone"] = new_params["sessionId"]
-            fx_adapter.session_params(new_params, self.workspace, new=mode == "summary")
-            self.rewind = params
-            frame["method"] = "session/load" if mode == "paired" else "session/new"
-            frame["params"] = new_params
-        self.pending[identity] = method
-        return True, frame
+        with self._request():
+            answer = await self.engine.set_config_option(config_id, session_id, value, **meta)
+        options = self.public_options(answer.config_options if answer else [])
+        return schema.SetSessionConfigOptionResponse(config_options=options or [])
 
-    def from_engine(self, frame: dict[str, Any]) -> dict[str, Any] | None:
-        """Expose safe hook facts and translate engine extensions to the client contract."""
-        if "method" in frame:
-            if frame["method"] == "elicitation/create" and "id" in frame:
-                if token := frame["params"].pop("elicitationId", None):
-                    self.questions[frame["id"]] = token
-            if frame["method"] == "elicitation/complete":
-                # fx closes URL prompts by token; clients know only the original RPC id.
-                token = frame["params"].get("elicitationId")
-                for request_id, pending in self.questions.items():
-                    if pending == token:
-                        return {
-                            "jsonrpc": "2.0",
-                            "method": "notifications/cancelled",
-                            "params": {"requestId": request_id},
-                        }
-                return None
-            if frame["method"] == "libfx/hook":
-                if "session/prompt" not in self.pending.values():
-                    return None
-                return {
-                    "jsonrpc": "2.0",
-                    "method": "_session/hook",
-                    "params": {"sessionId": self.remote, **fx_adapter.hook_frame(frame["params"])},
-                }
-            if frame["method"] == "session/update" and self.rewind is not None:
-                return None
-            if frame["method"] == "session/update":
-                update = frame["params"]["update"]
-                if update.get("sessionUpdate") == "config_option_update":
-                    self._options(update)
-                elif "command_result" in update:
-                    fx_adapter.command_output(update)
-            return frame
-        method = self.pending.pop(frame["id"], None)
-        result = frame.get("result")
-        if method in ("session/new", "session/load", "session/resume", "_session/rewind"):
-            if not isinstance(result, dict):
-                self.rewind = self.setup = self.setting = None
-                return frame
-            requested = self.rewind.get("clone", "") if self.rewind else self.requested
-            original = self.setup["result"] if self.setup else result
-            remote = original.get("sessionId") or requested
-            if not isinstance(remote, str) or not remote or (requested and remote != requested):
-                raise CoderError(
-                    "Engine session identity mismatch", reason="session_identity_mismatch"
-                )
-            if request := self._negotiate(frame, remote):
-                self.pending[frame["id"]] = method
-                return request
-            result = frame["result"]
-        if method == "_session/rewind":
-            rewind, self.rewind = self.rewind, None
-            if not isinstance(result, dict) or rewind is None:
-                return frame
-            if rewind["mode"] == "paired":
-                result["sessionId"] = result.get("sessionId") or rewind["clone"]
-                if result["sessionId"] != rewind["clone"]:
-                    raise CoderError(
-                        "Loaded a different session", reason="checkpoint_history_changed"
-                    )
-                result["archive"] = self.points.restore(rewind["checkpoint"], rewind["before"])
-            self.remote = result["sessionId"]
-        if not isinstance(result, dict):
-            return frame
-        if method == "initialize":
-            result["agentInfo"] = {"name": "clio-coder", "version": __version__}
-            if self.workspace:
-                # The installed supervisor adapts ACP MCP to a private fx stdio server.
-                result["agentCapabilities"].setdefault("mcpCapabilities", {})["acp"] = True
-            caps = result.get("agentCapabilities", {}).get("_meta", {}).get("fx", {})
-            self.steering = caps.get("steering") is True
-            meta = result.setdefault("_meta", {})
-            meta["engine"] = "fx"
-            meta["steering"] = {"supported": self.steering}
-            meta["checkpoints"] = {
-                "supported": bool(self.workspace),
-                "idempotentRecovery": bool(self.workspace),
-            }
-        elif method in ("session/new", "session/load", "session/resume"):
-            self.remote = result.get("sessionId") or self.requested
-        elif method == "session/set_config_option":
-            self._options(result)
-        elif method == "_session/steering":
-            delivery = fx_adapter.steer_result(result)
-            frame["result"] = delivery
-            if delivery["outcome"] == "startedNewTurn":
-                frame["result"] = {**result, **delivery}
-                if self.workspace:
-                    frame["result"].setdefault("_meta", {})["checkpoint"] = self.points.capture(
-                        self.remote
-                    )
-        elif method == "session/prompt":
-            reason = result.get("stopReason")
-            if reason in fx_adapter.STOP_REASONS:
-                result["stopReason"] = fx_adapter.STOP_REASONS[reason]
-            if self.workspace and reason:
-                result.setdefault("_meta", {})["checkpoint"] = self.points.capture(self.remote)
-        return frame
+    @_refusing
+    async def set_session_mode(self, session_id: str, mode_id: str, **_meta: Any) -> None:
+        raise CoderError("Setting controlled by the launcher", reason="host_owned_setting")
+
+    async def cancel(self, session_id: str, **meta: Any) -> None:
+        with contextlib.suppress(ConnectionError):
+            await self.engine.cancel(session_id, **meta)
+
+    @_refusing
+    async def prompt(
+        self, session_id: str, prompt: list[Any], **meta: Any
+    ) -> schema.PromptResponse:
+        self._check(session_id)
+        if self.prompting:
+            raise CoderError("Session is not idle or has changed", reason="session_busy")
+        with self._request():
+            self.progress.start(uuid4().hex, [wire(block) for block in prompt])
+            self.prompting = True
+            stop = ""
+            try:
+                answer = await self.engine.prompt(session_id, prompt, **meta)
+                stop = answer.stop_reason
+            finally:
+                self.prompting = False
+                await self.tell(self.progress.finish(stop))
+            return await self._with_checkpoint(answer)
+
+    async def _with_checkpoint(self, answer: schema.PromptResponse) -> schema.PromptResponse:
+        if self.workspace:
+            point = await asyncio.to_thread(self.points.capture, self.session)
+            answer.field_meta = {**(answer.field_meta or {}), "checkpoint": point}
+        return answer
+
+    @_refusing
+    async def ext_method(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
+        if method == "session/steering":
+            return await self._steer(params)
+        if method not in ("session/prepare_rewind", "session/rewind"):
+            raise RequestError.method_not_found(f"_{method}")
+        if not self._idle or not self.session or params.get("sessionId") != self.session:
+            raise CoderError("Rewind requires the idle session", reason="checkpoint_busy")
+        self.rewinding = True
+        try:
+            if method == "session/rewind":
+                return await self._rewind(params)
+            self._before_rewind = await asyncio.to_thread(self.points.snapshot)
+            return {"id": self._before_rewind, "files": True}
+        finally:
+            self.rewinding = False
+
+    async def _steer(self, params: Mapping[str, Any]) -> dict[str, Any]:
+        """Give the running prompt more to go on, where the engine still takes it."""
+        if not self._steering or params.get("sessionId") != self.session or not self.prompting:
+            return {"outcome": "promptRequired"}
+        request = schema.PromptRequest.model_validate(params)
+        meta = fx_adapter.steer_meta(request.field_meta or {})
+        with self._request():
+            answer = await self.engine.prompt(request.session_id, request.prompt, **meta)
+            delivery = fx_adapter.steer_result(wire(answer))
+            if delivery["outcome"] != "startedNewTurn":
+                return dict(delivery)
+            return {**wire(await self._with_checkpoint(answer)), **delivery}
+
+    async def _rewind(self, params: Mapping[str, Any]) -> dict[str, Any]:
+        """Restore the files of a checkpoint, the conversation up to it, or both."""
+        before, self._before_rewind = self._before_rewind, ""
+        point, mode = params["checkpoint"], params["mode"]
+        if not self.workspace or not isinstance(point, dict):
+            raise CoderError("No checkpoint for this session", reason="checkpoint_missing")
+        if mode in ("files", "paired") and (not before or before != params.get("before")):
+            raise CoderError("Recovery snapshot changed", reason="checkpoint_binding_changed")
+        if mode == "files":
+            archive = await asyncio.to_thread(
+                self.points.restore, point, before, recovering=params.get("recovering") is True
+            )
+            return {"sessionId": self.session, "archive": archive}
+        if mode not in ("paired", "summary"):
+            raise CoderError("Invalid rewind mode", reason="invalid_rewind_mode")
+        if not self.points.command:
+            raise CoderError("No local session history", reason="checkpoint_no_native_session")
+        more: dict[str, Any] = {}
+        if mode == "paired":
+            more["session_id"] = await asyncio.to_thread(self.points.clone, point)
+        state = await self._open(self._setup["cwd"], self._setup["servers"], **more)
+        result = wire(schema.NewSessionResponse(session_id=self.session, **state))
+        if mode == "paired":
+            result["archive"] = await asyncio.to_thread(self.points.restore, point, before)
+        return result
+
+    # -- what the engine reports -------------------------------------------------- #
+
+    async def tell(self, notice: Mapping[str, Any] | None) -> None:
+        """Send the client a notice about the session, or nothing."""
+        if notice:
+            await self.client.session_update(
+                self.session, schema.SessionUpdateNotice.model_validate(notice)
+            )
 
 
-def _read(stream: BinaryIO, client: bool, frames: queue.Queue[tuple[bool, bytes]]) -> None:
-    control = b""
-    try:
-        for line in stream:
-            if not client and os.name == "nt" and (control or b"\0" in line):
-                # A UTF-16 wsl.exe error spans multiple byte-oriented ACP lines.
-                control += line[: 4096 - len(control)]
-                if len(control) == 4096:
-                    break
-                continue
-            frames.put((client, line))
-        if control:
-            from clio_coder.wsl import wsl_error_code
+class EngineClient(Client):
+    """The client of fx: passes on what it says and asks, in the contract of ours."""
 
-            code = wsl_error_code(control) or "Invalid Windows engine output"
-            print(f"clio-coder: {code}", file=sys.stderr, flush=True)
-    finally:
-        frames.put((client, b""))
+    def __init__(self, agent: CodingAgent) -> None:
+        self.agent = agent
+        #: The SDK starts these handlers in the order of the messages; this keeps it.
+        self._order = asyncio.Lock()
+
+    async def session_update(self, session_id: str, update: Any, **meta: Any) -> None:
+        async with self._order:
+            agent = self.agent
+            if agent.rewinding:
+                return
+            notice = agent.progress.update(wire(update))
+            await agent.tell(notice)
+            if isinstance(update, schema.ToolCallStart | schema.ToolCallProgress):
+                if notice is not None:  # a report of a subagent, not a call to show
+                    return
+                # fx sends what is new of a call, where ACP replaces what was there.
+                update.field_meta = {**(update.field_meta or {}), "clio": {"adds": True}}
+            elif isinstance(update, schema.ConfigOptionUpdate):
+                update.config_options = agent.public_options(update.config_options) or []
+            await agent.client.session_update(session_id, update, **meta)
+
+    async def request_permission(
+        self, session_id: str, tool_call: schema.ToolCallUpdate, options: list[Any], **meta: Any
+    ) -> schema.RequestPermissionResponse:
+        async with self._order:  # after the call it is about
+            pass
+        return await self.agent.client.request_permission(session_id, tool_call, options, **meta)
+
+    async def create_elicitation(self, message: str, mode: Any, **meta: Any) -> Any:
+        async with self._order:
+            pass
+        return await self.agent.client.create_elicitation(message, mode, **meta)
+
+    async def complete_elicitation(self, elicitation_id: str, **meta: Any) -> None:
+        await self.agent.client.complete_elicitation(elicitation_id, **meta)
+
+    async def ext_notification(self, method: str, params: dict[str, Any]) -> None:
+        if method != HOOK:
+            return
+        if self.agent.access:
+            self.agent.access.hook(params)
+        if self.agent.prompting:
+            frame = {"sessionId": self.agent.session, **fx_adapter.hook_frame(params)}
+            await self.agent.client.ext_notification("session/hook", frame)
+
+
+async def _end(engine: asyncio.subprocess.Process) -> None:
+    """Close the engine's input, and end it when it does not end on that."""
+    assert engine.stdin
+    engine.stdin.close()
+    for stop in (engine.terminate, engine.kill):
+        try:
+            await asyncio.wait_for(engine.wait(), 3)
+            return
+        except TimeoutError:
+            with contextlib.suppress(ProcessLookupError):
+                stop()
+    await engine.wait()
+
+
+async def _serve(argv: list[str], agent: CodingAgent, env: dict[str, str] | None) -> int:
+    environ = dict(os.environ if env is None else env)
+    expected = environ.pop("CLIO_CODER_PROVIDER_CONFIG", "")
+    with contextlib.ExitStack() as stack:
+        if agent.workspace and os.name == "posix":
+            agent.access = stack.enter_context(EngineAccess(Path(environ["FX_HOME"]), expected))
+            environ.update(agent.access.env)
+        engine = await asyncio.create_subprocess_exec(
+            *argv,
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            env=environ,
+            limit=_ENGINE_LINE_LIMIT,
+        )
+        agent.engine = link = connect(EngineClient(agent), engine)  # type: ignore[abstract]
+        work: list[asyncio.Task[Any]] = [
+            asyncio.create_task(run_agent(agent, use_unstable_protocol=True)),
+            asyncio.create_task(engine.wait()),
+        ]
+        if agent.access:
+            work.append(asyncio.create_task(agent.access.serve(engine.pid)))
+        try:
+            done, _ = await asyncio.wait(work, return_when=asyncio.FIRST_COMPLETED)
+            for task in done:
+                task.result()
+        finally:
+            for task in work:
+                task.cancel()
+            await asyncio.gather(*work, return_exceptions=True)
+            await _end(engine)
+            await link.close()
+    return engine.returncode or 0
 
 
 def serve(
@@ -340,72 +476,16 @@ def serve(
     env: dict[str, str] | None = None,
     model: str = "",
 ) -> int:
-    """Serve full-duplex ACP on stdio. The host's fence also covers the engine child."""
+    """Serve ACP on stdio until the client leaves or the engine ends.
+
+    The host's fence also covers the engine child.
+    """
     # Retain the full verified engine command, including the guest write fence, for forks.
     command = tuple(argv[:-1]) if argv[-1] == "acp" else ()
-    session = CodingSession(sid, workspace, command, model)
-    if workspace and os.name == "posix":
-        argv = [sys.executable, "-I", provider_auth.__file__, *argv]
-    frames: queue.Queue[tuple[bool, bytes]] = queue.Queue(maxsize=128)
-    with subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env) as engine:
-        assert engine.stdin and engine.stdout
-        # A separate descriptor keeps an engine exit from hanging interpreter shutdown
-        # on a reader waiting for the next client frame.
-        client = os.fdopen(os.dup(sys.stdin.fileno()), "rb")
-        for source, is_client in ((client, True), (engine.stdout, False)):
-            threading.Thread(target=_read, args=(source, is_client, frames), daemon=True).start()
-        try:
-            while True:
-                incoming, line = frames.get()
-                if not line:
-                    break
-                frame = json.loads(line)
-                try:
-                    if incoming:
-                        to_engine, outgoing = session.from_client(frame)
-                    else:
-                        notice = None
-                        if frame.get("method") == "session/update" and not session.rewind:
-                            update = frame["params"]["update"]
-                            notice = session.progress.update(update)
-                            if notice is not None and update.get("sessionUpdate") in (
-                                "tool_call",
-                                "tool_call_update",
-                            ):
-                                if not notice:
-                                    continue
-                                frame["params"]["update"], notice = notice, None
-                        elif "method" not in frame:
-                            notice = session.progress.finish(frame)
-                        if notice:
-                            notification = {
-                                "jsonrpc": "2.0",
-                                "method": "session/update",
-                                "params": {"sessionId": session.remote, "update": notice},
-                            }
-                            sys.stdout.buffer.write(json.dumps(notification).encode() + b"\n")
-                            sys.stdout.buffer.flush()
-                        outgoing = session.from_engine(frame)
-                        to_engine = (
-                            outgoing is not None and "method" not in frame and "method" in outgoing
-                        )
-                except (*CHECKPOINT_ERRORS, KeyError, TypeError) as exc:
-                    if not incoming:
-                        session.rewind = session.setup = session.setting = None
-                    to_engine, outgoing = False, _error(frame.get("id"), exc)
-                if outgoing is not None:
-                    dest = engine.stdin if to_engine else sys.stdout.buffer
-                    dest.write(json.dumps(outgoing, separators=(",", ":")).encode() + b"\n")
-                    dest.flush()
-        finally:
-            engine.stdin.close()
-            try:
-                engine.wait(timeout=3)
-            except subprocess.TimeoutExpired:
-                engine.terminate()
-                try:
-                    engine.wait(timeout=3)
-                except subprocess.TimeoutExpired:
-                    engine.kill()
-                    engine.wait()
-        return engine.returncode
+    agent = CodingAgent(sid, workspace, command, model)  # type: ignore[abstract]
+    code = asyncio.run(_serve(argv, agent, env))
+    if os.name == "nt":
+        # The SDK reads stdin on a thread there, which would stop the interpreter from ending.
+        sys.stdout.flush()
+        os._exit(code)
+    return code

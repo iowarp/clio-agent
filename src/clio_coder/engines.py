@@ -1,58 +1,72 @@
-"""Negotiate fx's ACP options by ID: provider and speed also have category model."""
+"""Settle fx's options for a session: the launching client owns the account, model and mode."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Sequence
 from typing import Any
+
+from acp.interfaces import Agent
 
 from clio_coder.types import CoderError
 
 
-def _values(options: list[dict[str, Any]]) -> list[str]:
+def _values(option: Any) -> list[str]:
+    """What a select offers, grouped or not."""
     return [
-        str(item["value"])
-        for group in options
-        for item in group.get("options", [group])
-        if "value" in item
+        choice.value
+        for row in getattr(option, "options", None) or ()
+        for choice in getattr(row, "options", None) or [row]
     ]
 
 
-def setting_request(
-    result: Mapping[str, Any], remote: str, category: str, want: str
-) -> tuple[str, dict[str, Any]] | None:
-    """Prefer the advertised option over legacy modes/models, including grouped selects."""
-    options = result.get("configOptions") or []
-    for option in options:
-        if option.get("id") != category:
-            continue
-        values = _values(option.get("options") or [])
-        if category == "model" and want not in values and f"clio_direct/{want}" in values:
-            want = f"clio_direct/{want}"
-        if option.get("currentValue") == want:
-            return None
-        if want not in values:
-            raise CoderError(
-                f"Engine does not offer {category} {want!r}", reason=f"{category}_unmapped"
-            )
-        return "session/set_config_option", {
-            "sessionId": remote,
-            "configId": option["id"],
-            "value": want,
-        }
-    listing = result.get(f"{category}s")
-    if listing is None:
-        raise CoderError(
-            f"Engine did not advertise {category} controls", reason=f"{category}_unmapped"
-        )
-    current = "currentModeId" if category == "mode" else "currentModelId"
-    if listing.get(current) == want:
+def _change(options: Sequence[Any], name: str, want: str) -> tuple[str, str] | None:
+    """The option and value to set so that ``name`` is ``want``; ``None`` when it is.
+
+    Options are found by ID: fx's provider and speed options also have category model.
+    """
+    option = next((row for row in options if row.id == name), None)
+    if option is None:
+        raise CoderError(f"Engine did not advertise {name} controls", reason=f"{name}_unmapped")
+    values = _values(option)
+    if name == "model" and want not in values and f"clio_direct/{want}" in values:
+        want = f"clio_direct/{want}"
+    if option.current_value == want:
         return None
-    if category == "mode" and not any(
-        m.get("id") == want for m in listing.get("availableModes", [])
-    ):
-        raise CoderError("Engine does not offer its asking mode", reason="mode_unmapped")
-    if category == "model" and not any(
-        m.get("modelId") == want for m in listing.get("availableModels", [])
-    ):
-        raise CoderError(f"Engine does not offer model {want!r}", reason="model_unmapped")
-    return f"session/set_{category}", {"sessionId": remote, f"{category}Id": want}
+    if want not in values:
+        raise CoderError(f"Engine does not offer {name} {want!r}", reason=f"{name}_unmapped")
+    return option.id, want
+
+
+def _provider_chosen(options: Sequence[Any]) -> bool:
+    return any(row.id == "provider" and row.current_value == "clio_direct" for row in options)
+
+
+async def settle(
+    engine: Agent, session: str, options: Sequence[Any] | None, model: str
+) -> list[Any]:
+    """Have the engine ask before it acts, on the launcher's model and nobody else's account.
+
+    Returns:
+        The engine's options as they are afterwards.
+    """
+    current = list(options or ())
+    applied: set[str] = set()
+    while True:
+        if not _provider_chosen(current):
+            raise CoderError("Engine did not select clio_direct", reason="provider_unconfirmed")
+        change = None
+        for name, want in (("mode", "ask"), ("model", model)):
+            if want and (change := _change(current, name, want)):
+                break
+        if change is None:
+            return current
+        name, value = change
+        if name in applied:
+            raise CoderError(f"Engine reset the required {name}", reason="setting_unconfirmed")
+        applied.add(name)
+        reply = await engine.set_config_option(config_id=name, session_id=session, value=value)
+        current = list(reply.config_options if reply else ())
+        if not any(row.id == name and row.current_value == value for row in current):
+            raise CoderError(
+                "Engine did not confirm the required setting", reason="setting_unconfirmed"
+            )

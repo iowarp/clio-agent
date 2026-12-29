@@ -11,6 +11,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
+#: This package's version, as in its ``pyproject.toml``. CLIO starts no older coder.
+VERSION = "0.2.0"
+
 TerminalStatus = Literal["completed", "failed", "cancelled", "unavailable", "refused"]
 
 

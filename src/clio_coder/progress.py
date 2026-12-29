@@ -68,17 +68,15 @@ class Progress:
         self.context: tuple[int, int] | None = None
         self.compact: str | None = None
 
-    def start(self, identity: int | str, prompt: list[dict[str, Any]]) -> None:
+    def start(self, identity: str, prompt: list[dict[str, Any]]) -> None:
         self.calls.clear()
         text = "".join(part.get("text", "") for part in prompt if part.get("type") == "text")
-        self.compact = str(identity) if text.strip() == "/compact" else None
+        self.compact = identity if text.strip() == "/compact" else None
 
-    def finish(self, frame: Mapping[str, Any]) -> dict[str, Any] | None:
-        if not self.compact or self.compact != str(frame.get("id")):
-            return None
+    def finish(self, stop: str) -> dict[str, Any] | None:
+        """The end of the prompt last started, when that was a compaction."""
         identity, self.compact = self.compact, None
-        stop = _mapping(frame.get("result")).get("stopReason")
-        if stop == "cancelled":
+        if not identity or stop == "cancelled":
             return None
         status = "completed" if stop == "end_turn" else "failed"
         return _notice(

@@ -1,11 +1,12 @@
 [project]
 name = "clio-coder"
-version = "0.1.0"
+version = "0.2.0"
 description = "CLIO Coding Agent (clio-coder) powered by vercel-labs/fx over ACP."
 readme = "README.md"
 license = { text = "BSD-3-Clause" }
 requires-python = ">=3.12"
 dependencies = [
+    "agent-client-protocol>=1.2.0,<2",
     "httpx>=0.28.1",
     "psutil>=5.9.0; sys_platform == 'darwin'",
 ]
@@ -24,6 +25,7 @@ only-include = [
     "checkpoints.py",
     "fx_adapter.py",
     "object_store.py",
+    "engine_wire.py",
     "engines.py",
     "task_report.py",
     "__init__.py",
@@ -31,6 +33,7 @@ only-include = [
     "fx_home.py",
     "fx_packaging.py",
     "git_ops.py",
+    "git_publish.py",
     "guest_host.py",
     "guest_peer.py",
     "guest_transport.py",
@@ -39,6 +42,7 @@ only-include = [
     "provider_auth.py",
     "progress.py",
     "types.py",
+    "worktree_files.py",
     "wsl.py",
 ]
 
@@ -51,6 +55,7 @@ include = [
     "checkpoints.py",
     "fx_adapter.py",
     "object_store.py",
+    "engine_wire.py",
     "engines.py",
     "task_report.py",
     "__init__.py",
@@ -58,6 +63,7 @@ include = [
     "fx_home.py",
     "fx_packaging.py",
     "git_ops.py",
+    "git_publish.py",
     "guest_host.py",
     "guest_peer.py",
     "guest_transport.py",
@@ -66,6 +72,7 @@ include = [
     "provider_auth.py",
     "progress.py",
     "types.py",
+    "worktree_files.py",
     "wsl.py",
     "README.md",
     "pyproject.toml",

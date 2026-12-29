@@ -25,7 +25,7 @@ from clio_coder.fx_packaging import (
     resolve_fx_binary,
 )
 from clio_coder.task_report import prepare_task, task_brief, task_report
-from clio_coder.types import CoderError, LandStrategy
+from clio_coder.types import VERSION, CoderError, LandStrategy
 from clio_coder.wsl import (
     HOST_GIT_UNSUPPORTED,
     probe_wsl_fx,
@@ -482,6 +482,7 @@ class CoderLauncher:
         env["PYTHONDONTWRITEBYTECODE"] = "1"
         plan["argv"] = (str(installed_entry_point()), "acp", "--session", sid)
         plan.setdefault("metadata", {})["expected_agent_name"] = "clio-coder"
+        plan["metadata"]["expected_agent_version"] = VERSION
         plan["metadata"]["inherit_env"] = False
         return plan
 
@@ -583,6 +584,7 @@ class CoderLauncher:
             "mcp_servers": tuple(dict(row) for row in mcp_servers),
             "metadata": {
                 "expected_agent_name": "clio-coder",
+                "expected_agent_version": VERSION,
                 "inherit_env": False,
                 "distro": probe.distro,
                 "wsl_distro": probe.distro,

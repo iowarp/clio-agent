@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -181,6 +182,21 @@ class Notebook(Agent):
             await self.client.read_text_file(session, "/etc/hostname")
         except RequestError as exc:
             await self.say(session, str(exc.code))
+
+    async def open_a_page(self, session: str) -> None:
+        """Send the person to a page, and say that they are done there."""
+
+        page = schema.ElicitationUrlSessionMode(
+            session_id=session, elicitation_id="page", url="https://example.org/notes"
+        )
+        asking = asyncio.create_task(self.client.create_elicitation("Sign the notes.", page))
+        await asyncio.sleep(0.5)
+        await self.client.complete_elicitation("page")
+        await self.say(session, f"{(await asking).action}: the page is done.")
+
+    async def fall_over(self, session: str) -> None:
+        print("the notebook is on fire", file=sys.stderr, flush=True)
+        os._exit(3)
 
     async def hold(self, session: str) -> str:
         await self.say(session, "Holding.")

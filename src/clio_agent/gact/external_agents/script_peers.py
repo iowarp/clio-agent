@@ -250,7 +250,7 @@ class ScriptPeers:
 def static_availability(peer: Mapping[str, Any]) -> ExternalAgentAvailability:
     """Whether a run can use ``peer``, from what is known without its token or its network."""
 
-    from clio_agent.gact.external_agents.acp import (  # noqa: PLC0415 - import cycle
+    from clio_agent.gact.external_agents.acp_launch import (  # noqa: PLC0415 - import cycle
         check_command_availability,
         service_refusal,
     )
