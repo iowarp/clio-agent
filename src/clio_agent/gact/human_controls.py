@@ -118,7 +118,7 @@ async def intervene(
     # Even an exact handle checks the alias index in Core. Keep Stop off the writer queue.
     current = await run_off_loop(TaskAccess(history, caller).require, handle, "control")
     if action == "stop" and not stop_reservation_captured:
-        stop_reservation = app.state.turn_runner.request_stop(current.owner.session_id)
+        stop_reservation, _ = app.state.turn_runner.capture_stop(current.owner.session_id)
     identity, stamp = "intervention_" + uuid4().hex, now()
     intent = {
         "id": identity,
@@ -166,7 +166,9 @@ async def intervene(
 
         app.state.conversations.retain_control(identity, asyncio.create_task(stop()))
         with app.state.turn_runner.holding(sid, reservation) as still_stopping:
-            busy = app.state.turn_runner.working(sid)  # a check for pending input is not work
+            busy = app.state.turn_runner.working(
+                sid, include_transcript_replacement=False
+            )  # a check for pending input or transcript replacement is not a turn
         effect = {
             "handle": handle,
             "turn_stop_requested": stopping,
