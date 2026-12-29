@@ -292,20 +292,33 @@ def _upgrade_bootstrap_session(app: Any, session_id: str, previous: str) -> Reso
 def promote_stand_in(app: Any, session_id: str, pinned: Resolution) -> Resolution | None:
     """Move a conversation off the built-in stand-in for ``clio/standard``, if it is on it.
 
+    A turn runs on one pin throughout, so a conversation on a turn stays on the stand-in
+    until the turn ends (:func:`~clio_agent.gact.plugin_update_follow.follow_before_turn`).
+
     Returns:
-        The full agent's resolution, or ``None`` when ``pinned`` is not the stand-in or the
-        marketplace's agent is not ready to take its place: the marketplace sync promotes the
-        conversation as it ends, and its first message waits for that.
+        The full agent's resolution, or ``None`` when ``pinned`` is not the stand-in, a turn
+        is running, or the marketplace's agent is not ready to take its place: the
+        marketplace sync promotes the conversation as it ends, and its first message waits
+        for that.
     """
+
+    from clio_agent.gact.session_settings_change import turn_running  # noqa: PLC0415
 
     svc = plugin_service(app)
     if not svc.is_bootstrap_standard(pinned) or not svc.has_installed_default_agent():
+        return None
+    if turn_running(app, session_id):
         return None
     return _upgrade_bootstrap_session(app, session_id, pinned.digest)
 
 
 def upgrade_bootstrap_sessions(app: Any) -> list[str]:
-    """Promote every session pinned to the bootstrap fallback once the marketplace lands."""
+    """Promote every session pinned to the bootstrap fallback once the marketplace lands.
+
+    One on a turn is promoted when its turn ends.
+    """
+    from clio_agent.runtime import trace  # noqa: PLC0415
+
     svc = plugin_service(app)
     if not svc.has_installed_default_agent():
         return []
@@ -326,6 +339,8 @@ def upgrade_bootstrap_sessions(app: Any) -> list[str]:
             continue
         if promote_stand_in(app, sid, current) is not None:
             upgraded.append(sid)
+        elif svc.is_bootstrap_standard(current):
+            trace.event("PLUGINS", "bootstrap_standard_upgrade_deferred_busy session=%s", sid)
     return upgraded
 
 

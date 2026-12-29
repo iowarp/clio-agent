@@ -40,7 +40,9 @@ from clio_agent.gact.conversation_recovery import _confirm_segment_write
 from clio_agent.gact.core_recovery import CoreRecovery
 from clio_agent.gact.flow_restart import to_latest_flow_assignment
 from clio_agent.gact.native_work import now
+from clio_agent.gact.off_loop import run_off_loop
 from clio_agent.gact.owner_loop import on_owner_loop
+from clio_agent.gact.plugin_update_follow import follow_before_turn
 from clio_agent.gact.runtime.turn_cancellation_info import ended_by_shutdown
 from clio_agent.gact.session_input import (
     admission_trigger,
@@ -413,6 +415,10 @@ class Conversations:
                     details.context_epoch_after,
                 )
 
+        if not (self._closing or self.runner.retired(sid) or self.history.requires_recovery):
+            # The slot is held and no turn runs: a change that waited for the last turn to
+            # end lands here, before the next one starts.
+            await run_off_loop(follow_before_turn, self.app, sid)
         segment = await self.history.io.run(select)
         if segment is None and not self.runner.retired(sid):
 
