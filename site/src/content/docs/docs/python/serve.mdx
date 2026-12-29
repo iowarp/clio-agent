@@ -94,7 +94,7 @@ curl -s http://127.0.0.1:9100/ \
        "parts": [{"text": "parse_duration(\"90\") returns 0"}]}}}'
 ```
 
-The reply is a task, whose artifact holds the answer as text. With an [`output_schema`](/docs/python/results/), the typed value is there too, as a data part. The protocol keeps a number as a floating-point one, so a whole number beyond 2^53 loses digits there.
+The reply is a task, whose artifact holds the answer as text. With an [`output_schema`](/docs/python/results/), the typed value is there too, as a data part. The protocol keeps every number as a floating-point one: `3` arrives as `3.0`, and a whole number beyond 2^53 loses digits.
 
 The server is the one of the protocol's SDK. It speaks A2A 1.0 and, at the same address, 0.3, which is what a request without the `A2A-Version` header is in. Both are on the card.
 

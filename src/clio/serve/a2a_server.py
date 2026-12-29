@@ -15,6 +15,7 @@ import asyncio
 import contextlib
 import hmac
 import logging
+import os
 import queue
 import re
 import socket
@@ -106,6 +107,7 @@ logger = logging.getLogger("clio.serve")
 # stderr, some with a traceback; a script that configures logging still gets them.
 for _name in (
     "a2a.server.routes.jsonrpc_dispatcher",
+    "a2a.server.request_handlers.request_handler",
     "a2a.compat.v0_3.jsonrpc_adapter",
     "a2a.utils.version_validator",
 ):
@@ -123,7 +125,7 @@ _MAX_CONTEXT_ID = 256
 _GATHER_S = 0.05
 #: How long a cancelled task may take to stop before it is called cancelled all the same.
 _CANCEL_S = 25.0
-#: How long callers get, when serving stops, to receive how their tasks ended.
+#: How long tasks get, when serving stops, to end, and callers then to hear how they did.
 _STOP_S = 3.0
 #: Ended tasks a caller can still ask for.
 _KEPT_TASKS = 1000
@@ -602,7 +604,8 @@ class Server:
         try:
             listening = socket.create_server((host, port), family=family, backlog=128)
         except OSError as exc:
-            said = f"A2A cannot listen at {host} port {port}: {exc.strerror or exc}"
+            why = os.strerror(exc.errno) if exc.errno else exc
+            said = f"A2A cannot listen at {host} port {port}: {why}"
             raise OSError(exc.errno, said) from exc
         self._port = listening.getsockname()[1]
         return listening
@@ -636,8 +639,14 @@ class Server:
         answering = asyncio.create_task(self._http.serve(sockets=[listening]))
         self._running.set()
         await self._closed.wait()
-        # Its conversations are closed, and callers that wait are told how their tasks ended.
-        # What is left after that are streams of tasks that wait for an answer.
+        # Its conversations are closed: callers that wait are told how their tasks ended.
+        left = [task for task in runner.tasks.values() if not task.ended.is_set()]
+        with contextlib.suppress(TimeoutError):
+            async with asyncio.timeout(_STOP_S):
+                await asyncio.gather(*(task.ended.wait() for task in left))
+        for task in left:
+            if not task.ended.is_set():
+                task.fail("The agent is no longer served")
         await asyncio.wait({answering}, timeout=_STOP_S)
         await handler.aclose()
         await answering
