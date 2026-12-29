@@ -246,13 +246,18 @@ def build_spawn_runtime_tools(
         "Omit to delegate to a copy of yourself: your plugins, tools and model, starting "
         "with only the task."
     )
+    # One subagent a line, as "- id: what it does", in a fixed order: the model reads a
+    # list more reliably than a run-on sentence, and an order that changes between turns
+    # would change the tool's text and miss the provider's prompt cache.
+    listed = "\n".join(
+        f"- {row['id']}: {row['description'] or 'no description'}"
+        for row in sorted(subagents, key=lambda row: str(row["id"]))
+    )
+    installed = "Or an installed agent such as clio/standard, started with only the task."
     targets = (
-        copy
-        + " Or one of your subagents: "
-        + "; ".join(f"{row['id']} ({row['description'] or 'no description'})" for row in subagents)
-        + ". Or an installed agent such as clio/standard, started with only the task."
+        f"{copy} Or one of your subagents:\n{listed}\n{installed}"
         if subagents
-        else copy + " Or an installed agent such as clio/standard, started with only the task."
+        else f"{copy} {installed}"
     )
     strategy_schema = {
         "anyOf": [
