@@ -9,6 +9,7 @@ from uuid import uuid4
 from clio_agent.gact.conversation_copy import copy_conversation, stored_messages
 from clio_agent.gact.external_agents.types import ExternalAgentError
 from clio_agent.gact.message_marks import saved_message_marks
+from clio_agent.gact.metrics_counters import conversation_count
 from clio_agent.gact.session_store import _delete_session_messages
 
 
@@ -64,7 +65,7 @@ def recover_transcript(app: Any, sid: str, pending: dict[str, Any]) -> None:
     app.state.gact_deps.replace_session_messages(app, sid, rows)
     store.update(
         sid,
-        message_count=len(rows),
+        message_count=conversation_count(rows),
         metadata_patch={
             "last_rollback": archive.metadata.get("last_rollback"),
             "message_marks": saved_message_marks(archive.metadata),

@@ -36,6 +36,7 @@ import threading
 from collections.abc import Iterable
 from typing import TYPE_CHECKING, Optional
 
+from clio_agent.gact.metrics_counters import conversation_count
 from clio_agent.runtime import trace
 
 if TYPE_CHECKING:
@@ -256,7 +257,11 @@ def _close_transcript(app: "FastAPI", session_id: str, messages: Optional[list["
             "SESSION", "restart_interrupted session=%s reason=%s", session_id, SETTLE_FAILED_REASON
         )
         return False
-    sessions.update(session_id, message_count=len(durable), metadata_patch=_mark(pending=False))
+    sessions.update(
+        session_id,
+        message_count=conversation_count(durable),
+        metadata_patch=_mark(pending=False),
+    )
     trace.event(
         "SESSION",
         "restart_interrupted session=%s messages=%s transcript=closed",

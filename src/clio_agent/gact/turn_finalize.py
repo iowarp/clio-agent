@@ -26,6 +26,7 @@ from clio_agent.gact.events import Event, EventBus, _publish_transcript_event
 from clio_agent.gact.file_changes import stamp_turn_file_changes
 from clio_agent.gact.hooks.answer import apply_answer_hooks
 from clio_agent.gact.memory.turn_use import attach_turn_memory
+from clio_agent.gact.metrics_counters import conversation_count
 from clio_agent.gact.part_atom_minter import (
     close_turn_minter,
     failed_finalize_identity,
@@ -461,7 +462,7 @@ def publish_finalized_turn(
         "session_projection",
         lambda: state.app.state.sessions.update(
             state.sid,
-            message_count=len(state.app.state.messages.get(state.sid, [])),
+            message_count=conversation_count(state.app.state.messages.get(state.sid, [])),
             usage_totals=state.publication_usage,
             usage_by_model=state.publication_model_usage,
             metadata_patch=metadata_patch,
@@ -770,7 +771,9 @@ def publish_failed_finalize(
     getattr(app.state, "live_assistant_parts", {}).pop(sid, None)
     getattr(app.state, "live_assistant_part_keys", {}).pop(sid, None)
     if sess is not None:
-        app.state.sessions.update(sid, message_count=len(app.state.messages.get(sid, [])))
+        app.state.sessions.update(
+            sid, message_count=conversation_count(app.state.messages.get(sid, []))
+        )
     publish_turn_settled_status(
         app,
         sid,
