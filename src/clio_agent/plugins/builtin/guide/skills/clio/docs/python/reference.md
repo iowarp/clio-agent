@@ -897,7 +897,7 @@ Something the agent can do, as its card lists it for a caller that chooses an ag
 | `id` | Its id, which a caller may require. |
 | `description` | What it does, for whoever decides to call the agent. |
 | `name` | Its name. Default: the id. |
-| `tags` | Words to find it by. |
+| `tags` | Words to find it by. Default: the id. |
 | `examples` | Messages it is for. |
 
 ### `ACP`
@@ -1593,6 +1593,145 @@ What `land` did. Nothing changed unless `landed` is true.
 Where a peer comes from.
 
 One of `PeerSource.plugin`, `PeerSource.person`, `PeerSource.script`.
+
+### `PeerCard`
+
+```py
+PeerCard(
+    *,
+    name: str = "",
+    description: str = "",
+    version: str = "",
+    provider: clio_agent.client.api.peers.PeerProvider | None = None,
+    skills: list[clio_agent.client.api.peers.PeerSkill] = ...,
+    fetched_at: str = "",
+    card_url: str = "",
+    documentation_url: str = "",
+    icon_url: str = "",
+    protocol: clio_agent.client.api.peers.PeerInterface | None = None,
+    interfaces: list[clio_agent.client.api.peers.PeerInterface] = ...,
+    capabilities: clio_agent.client.api.peers.PeerCapabilities = ...,
+    input_modes: list[str] = ...,
+    output_modes: list[str] = ...,
+    auth: clio_agent.client.api.peers.PeerAuth = ...,
+    signed: bool = False,
+    usable: bool = False,
+    problems: list[clio_agent.client.api.peers.PeerProblem] = ...,
+    **extra_data,
+)
+```
+
+An agent's card, read now (`check`), and whether CLIO can call the agent.
+
+| Argument | Meaning |
+|---|---|
+| `card_url` | Where it was found. |
+| `protocol` | What CLIO would call; `None` when it can call nothing the card offers. |
+| `signed` | Whether the card carries signatures. CLIO does not verify them. |
+| `problems` | Why it is not usable. |
+
+### `StoredPeerCard`
+
+```py
+StoredPeerCard(
+    *,
+    name: str = "",
+    description: str = "",
+    version: str = "",
+    provider: clio_agent.client.api.peers.PeerProvider | None = None,
+    skills: list[clio_agent.client.api.peers.PeerSkill] = ...,
+    fetched_at: str = "",
+    **extra_data,
+)
+```
+
+What an agent said of itself when a peer was added, or last refreshed.
+
+| Argument | Meaning |
+|---|---|
+| `fetched_at` | When it was read, in ISO 8601; empty for a card that is not stored. |
+
+### `PeerSkill`
+
+```py
+PeerSkill(
+    *,
+    id: str,
+    name: str = "",
+    description: str = "",
+    tags: list[str] = ...,
+    examples: list[str] = ...,
+    input_modes: list[str] = ...,
+    output_modes: list[str] = ...,
+    **extra_data,
+)
+```
+
+A skill an agent's card lists.
+
+| Argument | Meaning |
+|---|---|
+| `id` | What `required_skills` takes. |
+| `examples` | Requests it is good for, in the agent's words. |
+
+### `PeerProblem`
+
+```py
+PeerProblem(*, code: str, message: str = "", **extra_data)
+```
+
+Why CLIO cannot call an agent, and what to do about it.
+
+| Argument | Meaning |
+|---|---|
+| `code` | Such as `a2a_token_required` or `a2a_binding_unsupported`. |
+
+### `PeerAuth`
+
+```py
+PeerAuth(
+    *,
+    required: bool = False,
+    schemes: list[str] = ...,
+    supported: bool = True,
+    token_given: bool = False,
+    **extra_data,
+)
+```
+
+What an agent needs to be called.
+
+| Argument | Meaning |
+|---|---|
+| `schemes` | Such as `bearer`, `basic`, `api_key`, `oauth2`, `openid` or `mtls`. |
+| `supported` | Whether CLIO can give what is required. |
+
+### `PeerInterface`
+
+```py
+PeerInterface(
+    *,
+    binding: str = "",
+    version: str = "",
+    url: str = "",
+    usable: bool = True,
+    **extra_data,
+)
+```
+
+An address an agent answers at.
+
+| Argument | Meaning |
+|---|---|
+| `binding` | `JSONRPC`, `HTTP+JSON` or `GRPC`. |
+| `version` | The version of the A2A protocol spoken there. |
+| `usable` | Whether CLIO can call it. |
+
+### `PeerTextSource`
+
+Who says the title or description of a peer that a person added.
+
+One of `PeerTextSource.person`, `PeerTextSource.card`.
 
 ## What the client returns
 
