@@ -417,6 +417,14 @@ class ExternalAgentDeclaration:
     client_capabilities: dict[str, Any] = field(default_factory=dict)
     plugin_root: str = ""
     trusted: bool = False
+    #: The one session it is for, when that session's script defined the peer.
+    session_id: str = ""
+
+    @property
+    def key(self) -> str:
+        """What the manager knows the peer by: its id, or its id in the session it is for."""
+
+        return f"{self.id}@{self.session_id}" if self.session_id else self.id
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -454,6 +462,12 @@ class ExternalAgent(ABC):
     @property
     def id(self) -> str:
         return self.declaration.id
+
+    @property
+    def key(self) -> str:
+        """What the manager knows it by (:attr:`ExternalAgentDeclaration.key`)."""
+
+        return self.declaration.key
 
     def has_live_session(self, session_id: str) -> bool:
         """Whether ``session_id`` currently has a live underlying connection/worker."""

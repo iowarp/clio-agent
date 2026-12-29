@@ -506,7 +506,7 @@ def _check_entries(builder: _Builder, entries: list[Entry]) -> None:
             if record.marketplace == SCRIPT_MARKETPLACE:
                 builder.error(
                     "plugin_untrusted",
-                    f"the script that defines {record.id!r} brings MCP servers or subagents "
+                    f"the script that defines {record.id!r} brings MCP servers, peers or subagents "
                     "that no run of it has trusted yet; run the agent from its script first",
                     record.id,
                 )
@@ -614,6 +614,15 @@ def _collect(builder: _Builder, entries: list[Entry]) -> dict[str, Any]:
             )
         if peer := record.external_agent.get("subagent"):
             alias = peer["id"]
+            if alias in sub_owner:
+                builder.error(
+                    "subagent_collision",
+                    f"subagent {alias!r} is defined by both {sub_owner[alias]} and {record.id}",
+                    record.id,
+                )
+            sub_owner[alias] = record.id
+        for peer in record.peers:
+            alias = peer["subagent"]["id"]
             if alias in sub_owner:
                 builder.error(
                     "subagent_collision",
@@ -753,6 +762,10 @@ def _finish(
                     if (peer := entry.record.external_agent)
                     else {}
                 ),
+                # A script's own peers, whole: the session reads them from its resolution.
+                **(
+                    {"peers": [dict(row) for row in peers]} if (peers := entry.record.peers) else {}
+                ),
             }
             for entry in entries
         ],
@@ -887,6 +900,10 @@ def peer_targets(resolution: Resolution) -> list[dict[str, str]]:
         {**alias, "plugin": plugin["id"], "peer_id": plugin["peer"]["id"]}
         for plugin in resolution.plugins
         if (alias := plugin.get("peer", {}).get("subagent"))
+    ] + [
+        {**peer["subagent"], "plugin": plugin["id"], "peer_id": peer["id"]}
+        for plugin in resolution.plugins
+        for peer in plugin.get("peers", ())
     ]
 
 

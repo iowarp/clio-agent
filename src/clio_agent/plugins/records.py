@@ -238,6 +238,9 @@ class PluginRecord:
     platforms: tuple[str, ...] = ()
     #: Optional external agent declaration (``protocol``: ``acp`` | ``a2a``).
     external_agent: dict[str, Any] = field(default_factory=dict)
+    #: The peers a script defines, in the script's own plugin
+    #: (:func:`clio_agent.plugins.script_declarations.peer_record`).
+    peers: tuple[dict[str, Any], ...] = ()
 
     def __post_init__(self) -> None:
         # A plugin whose one server is a known clio-kit server follows that server's
@@ -267,7 +270,8 @@ class PluginRecord:
         python = self.format == "agent-plugins" and bool(
             tools or self.subagents or self.kernel_bindings or self.python_pending
         )
-        return bool(self.mcp_servers or hooks or self.flows or python or self.external_agent)
+        peers = self.external_agent or self.peers
+        return bool(self.mcp_servers or hooks or self.flows or python or peers)
 
     def tool_names(self) -> list[str]:
         return [tool.name for tool in self.tools]
@@ -337,4 +341,5 @@ class PluginRecord:
             host=dict(data.get("host") or {}),
             platforms=tuple(data.get("platforms") or ()),
             external_agent=dict(data.get("external_agent") or {}),
+            peers=tuple(dict(row) for row in data.get("peers") or ()),
         )

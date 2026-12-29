@@ -123,6 +123,7 @@ WORKSPACE_PROTECTED_KEYS: tuple[str, ...] = (
     "tools.file_policy.allow_symlinks",
     "tools.mcp.elicitation.url_trusted_origins",
     "code.covering_postures",
+    "external_agents",
     "fleet.delegation",
     "gact.auth",
     "gact.cors",

@@ -15,6 +15,7 @@ from typing import Any
 
 from clio_agent.gact.auth import has_valid_bearer, is_loopback_address, peer_address_from_scope
 from clio_agent.gact.external_agents.acp import AcpExternalAgent
+from clio_agent.gact.external_agents.script_peers import is_script_binding
 from clio_agent.gact.external_agents.types import ExternalAgentError, ExternalAgentTurnOutcome
 from clio_agent.gact.off_loop import join_cleanup, run_off_loop
 from clio_agent.gact.peer_user import loopback_peer_is_server_user
@@ -57,7 +58,8 @@ def command_rows(app: Any, sid: str) -> list[dict[str, Any]]:
     manager = getattr(app.state, "external_agents", None)
     if manager is None or not (binding := manager.session_binding(sid)):
         return []
-    if binding.get("protocol") != "acp":
+    # A script's own peer has no launcher, so no commands.
+    if binding.get("protocol") != "acp" or is_script_binding(binding):
         return []
     try:
         agent, launcher = _owner(manager, binding)

@@ -1,7 +1,12 @@
-"""HTTP routes for plugin-declared external agents (ACP & A2A).
+"""HTTP routes for external agents (ACP & A2A).
 
-* ``GET  /v1/external-agents`` — catalog of installed external-agent plugins with
-  live platform/runtime availability (hover reasons) and A2A Agent Cards.
+* ``GET  /v1/external-agents`` — every peer: of an installed plugin, added by the person,
+  or defined by a script (``source``), with live platform/runtime availability (hover
+  reasons) and A2A Agent Cards.
+* ``POST /v1/external-agents`` — add a peer of the person's own.
+* ``PATCH /v1/external-agents/{agent_id}`` — change one, or the address and token of an A2A
+  peer a plugin declares. No answer has a token.
+* ``DELETE /v1/external-agents/{agent_id}`` — remove a peer of the person's own.
 * ``GET  /v1/external-agents/{agent_id}/availability`` — live availability probe.
 * ``GET  /v1/external-agents/{agent_id}/sessions`` — cursor-paged sessions bound
   to an external agent (optional ``workspace_id`` filter).
@@ -17,12 +22,14 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from fastapi import FastAPI, HTTPException, Request
 
+from clio_agent.gact import plugin_authoring
+from clio_agent.gact.agents.resolution import plugin_service
 from clio_agent.gact.external_agents.binding import (
     resolve_bound_cwd,
     resolve_standalone_cwd,
@@ -42,6 +49,7 @@ from clio_agent.gact.routes.external_agent_workspace import (
 )
 from clio_agent.gact.session_records import InvalidCursorError, PageQuery, encode_cursor
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
+from clio_agent.plugins import person_peers
 
 if TYPE_CHECKING:
     from clio_agent.gact.routes.deps import GactDeps
@@ -182,7 +190,49 @@ def register_external_agent_routes(app: FastAPI, deps: "GactDeps") -> None:
             rows = await _manager(app).list_agents()
         except ExternalAgentError as exc:
             raise _http_error(exc) from exc
-        return {"agents": rows, "external_agents": rows}
+        source = await run_off_loop(person_peers.locked_by)
+        locked = {"source": source} if source else None
+        return {"agents": rows, "external_agents": rows, "locked": locked}
+
+    async def _configure(act: Callable[..., Any], *args: Any) -> Any:
+        """Change the person's peers, and have every surface that lists them read again."""
+
+        def with_installed() -> Any:
+            service = plugin_service(app)
+            service.ready()  # a new server is still installing plugins, whose ids are taken
+            return act(*args, service.store.records())
+
+        try:
+            result = await join_off_loop(with_installed)
+        except person_peers.PeerRefused as exc:
+            refused = ExternalAgentError(str(exc), reason=exc.code, **exc.details)
+            raise _http_error(refused) from exc
+        plugin_authoring.installed_changed(app)
+        await _manager(app).retire_changed_plugins()
+        return result
+
+    async def _one(agent_id: str) -> dict[str, Any]:
+        try:
+            rows = await _manager(app).list_agents(only=agent_id)
+        except ExternalAgentError as exc:
+            raise _http_error(exc) from exc
+        return {"agent": rows[0] if rows else None}
+
+    @app.post("/v1/external-agents", status_code=201)
+    async def add_external_agent(request: Request) -> dict[str, Any]:
+        body = await json_body(request, route="POST /v1/external-agents")
+        return await _one(await _configure(person_peers.add, body))
+
+    @app.patch("/v1/external-agents/{agent_id}")
+    async def change_external_agent(agent_id: str, request: Request) -> dict[str, Any]:
+        body = await json_body(request, route="PATCH /v1/external-agents/{agent_id}")
+        await _configure(person_peers.change, agent_id, body)
+        return await _one(agent_id)
+
+    @app.delete("/v1/external-agents/{agent_id}")
+    async def remove_external_agent(agent_id: str) -> dict[str, Any]:
+        await _configure(person_peers.remove, agent_id)
+        return {"id": agent_id, "removed": True}
 
     @app.get("/v1/external-agents/{agent_id}/availability")
     async def get_external_agent_availability(agent_id: str) -> dict[str, Any]:
@@ -221,8 +271,7 @@ def register_external_agent_routes(app: FastAPI, deps: "GactDeps") -> None:
         limit: int = 20,
         cursor: str = "",
     ) -> dict[str, Any]:
-        mgr = _manager(app)
-        if mgr.get_declaration(agent_id) is None:
+        if not await run_off_loop(_manager(app).knows, agent_id):
             raise _http_error(
                 ExternalAgentError(
                     f"External agent {agent_id!r} is not installed",

@@ -1176,8 +1176,11 @@ def load_plugin(root: Path, *, marketplace: str = "", trusted: bool) -> PluginRe
     parts = _PythonParts()
     script_tools: tuple[ToolRecord, ...] = ()
     script_hooks: tuple[HookRecord, ...] = ()
+    script_peers: tuple[dict[str, Any], ...] = ()
     if marketplace == SCRIPT_MARKETPLACE:  # only a script has functions to answer with
-        script_tools, script_hooks, script_diags = read_script_declarations(clio_dir, plugin)
+        script_tools, script_hooks, script_peers, script_diags = read_script_declarations(
+            clio_dir, plugin
+        )
         diagnostics += script_diags
     if trusted:
         parts = _python_parts(root, plugin, texts)
@@ -1297,6 +1300,7 @@ def load_plugin(root: Path, *, marketplace: str = "", trusted: bool) -> PluginRe
         host=host,
         platforms=tuple(str(p) for p in ext.get("platforms") or ()),
         external_agent=parts.peers[0] if len(parts.peers) == 1 else {},
+        peers=script_peers,
     )
     if kind == "pack":
         content = [

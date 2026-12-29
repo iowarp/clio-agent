@@ -52,6 +52,8 @@ class MissingKind(StrEnum):
     plugin = "plugin"
     #: An ``McpServer`` of the script.
     server = "server"
+    #: A peer the script defines.
+    peer = "peer"
     data = "data"
 
 
@@ -314,12 +316,17 @@ def _unread(kind: MissingKind, name: str, what: str, secret: Secret) -> Missing:
 
 
 def _servers(cls: type[Agent]) -> list[Missing]:
-    from clio.script_plugin import _secrets  # noqa: PLC0415 - import cycle
+    from clio.script_plugin import secret_uses  # noqa: PLC0415 - import cycle
 
     return [
-        _unread(MissingKind.server, server.name, key, secret)
-        for server, key, _variable, secret in _secrets(cls)
-        if not secret.available
+        _unread(
+            MissingKind.peer if use.kind == "peer" else MissingKind.server,
+            use.name,
+            use.key,
+            use.secret,
+        )
+        for use in secret_uses(cls)
+        if not use.secret.available
     ]
 
 

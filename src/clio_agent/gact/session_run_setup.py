@@ -5,7 +5,8 @@
 its marketplace when it is named as ``marketplace/id``, and each plugin it needs:
 :mod:`clio_agent.gact.run_trust`), admits ``flow``
 through the same check ``run_flow`` uses (adding the plugin that provides it when the
-agent lacks it, and trusting an untrusted one only in an unattended run), and writes
+agent lacks it, and trusting an untrusted one only in an unattended run), trusts what a
+script's own agent brings itself when that script makes the session (``from_script``), and writes
 the server-owned metadata: ``agent_flow`` without ``input`` or ``depth`` (the
 agent's-own-flow branch of :func:`clio_agent.flows.runner.run_agent_flow`),
 ``unattended`` and ``run_limits``. :func:`store_settings` writes ``session_settings``, and
@@ -29,6 +30,8 @@ from clio_agent.gact.unattended import (
     record_trusted,
     reserved_keys,
 )
+from clio_agent.plugins import script_content
+from clio_agent.plugins.records import SCRIPT_MARKETPLACE
 
 if TYPE_CHECKING:
     from clio_agent.gact.session_settings import SettingRefused
@@ -238,6 +241,7 @@ def prepare_run(
         AGENT_REF_KEY,
         default_agent_ref,
         default_conversation_mode,
+        plugin_service,
         prepare_session_agent,
     )
     from clio_agent.gact.flow_tools import flow_refusal  # noqa: PLC0415
@@ -257,6 +261,10 @@ def prepare_run(
             _trust(app, market, run)
             trusted.append((market, market))
         trust_needed()
+    elif req.from_script and requested.startswith(f"{SCRIPT_MARKETPLACE}/"):
+        script_content.trust(
+            plugin_service(app).store, requested.partition("/")[2], reason=run_trust.SCRIPT_REASON
+        )
     resolution = prepare_session_agent(
         app, metadata, requested, conversation_mode=conversation_mode
     )

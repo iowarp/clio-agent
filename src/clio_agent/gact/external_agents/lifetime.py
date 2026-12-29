@@ -74,7 +74,7 @@ class PeerRegistry:
             with self._lock:
                 if not self.current(revision):
                     raise ExternalAgentError("Peer catalog changed", reason="plugin_store_changed")
-                owner = self.agents.get(decl.id)
+                owner = self.agents.get(decl.key)
                 if owner is not None:
                     if owner.declaration == decl:
                         return owner
@@ -82,14 +82,14 @@ class PeerRegistry:
                         "Peer is being replaced", reason="external_agent_plugin_changed"
                     )
                 if candidate is not None:
-                    self.agents[decl.id] = candidate
+                    self.agents[decl.key] = candidate
                     return candidate
             # Protocol constructors are extensible. Recheck ownership after calling one.
             candidate = create(decl)
 
-    def retiring(self, agent_id: str) -> bool:
+    def retiring(self, key: str) -> bool:
         """A successor must not start a transport or acquire grants until teardown ends."""
-        return agent_id in self._retiring.values()
+        return key in self._retiring.values()
 
     @asynccontextmanager
     async def session(
@@ -140,7 +140,7 @@ class PeerRegistry:
         # A transport can call back into the manager while closing. Join only
         # the retirements we own, outside the lock, even on request cancellation.
         if detached:
-            tasks = {asyncio.create_task(retire(agent)): agent.id for agent in detached}
+            tasks = {asyncio.create_task(retire(agent)): agent.key for agent in detached}
             self._retiring.update(tasks)
             try:
                 await join_cleanup(self._join(list(tasks)))

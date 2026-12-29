@@ -28,6 +28,7 @@ SECTIONS: list[tuple[str, tuple[str, ...], str]] = [
             "agents",
             "agent_tasks",
             "peers",
+            "external_agents",
             "plugins",
             "connectors",
             "workflows",
@@ -270,8 +271,15 @@ KEY_NOTES: dict[str, str] = {
         "life. Default 10000: nothing bounds how many scripts run, the person stops them."
     ),
     "peers": (
-        "Operator-only A2A bindings by peer ID. Set card to the Agent Card URL and optional "
-        "auth.bearer_env to a CLIO_PEER_ variable name, never to the credential itself."
+        "External agents by peer ID, from the user's file alone. For an A2A peer a plugin "
+        "declares: card, the Agent Card URL, and optional auth.bearer_env, the name of a "
+        "CLIO_PEER_ variable, never the credential itself. An entry with a protocol is a peer "
+        "of the person's own, which Settings writes; a token entered there is in the vault."
+    ),
+    "external_agents.allow_script_defined": (
+        "Whether a script may define external agents of its own: a program CLIO starts, or an "
+        "address it sends text to. Set false, or lock it in a managed policy, to allow only "
+        "installed ones and those a person added."
     ),
     "plugins.join_set_up": (
         "Whether a plugin the person has set up (its manifest setup.files hold a value) joins "

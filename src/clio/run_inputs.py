@@ -1,8 +1,8 @@
 """What a run brings to its own conversation: its plugins' inputs, secrets and model key.
 
 A class names a plugin with its inputs (``home_assistant(url=..., token=...)``), an
-instance or a run may give others (``configure=[...]``), and an ``McpServer`` of the script
-reads secrets. They travel with the session (``inputs`` of ``POST /v1/sessions``,
+instance or a run may give others (``configure=[...]``), and an ``McpServer`` or a peer of
+the script takes secrets. They travel with the session (``inputs`` of ``POST /v1/sessions``,
 :mod:`clio_agent.gact.session_inputs`) and never with the agent's definition: the server
 uses them for that session tree alone, and holds the secrets in memory.
 """

@@ -1,10 +1,17 @@
-"""Runnable peer declarations. Only a trusted server plugin supplies the transport."""
+"""Runnable peer classes: the ones a plugin on the server declares, and a script's own.
+
+A plugin's class says what the peer is; where an A2A one is, and the token it takes, is the
+operator's to say, so :meth:`ExternalAgent.declaration` refuses both. A script's own class
+(:func:`defined_by_script`) says everything itself, and travels as data with the agent that
+uses it (:meth:`ExternalAgent.script_declaration`).
+"""
 
 from __future__ import annotations
 
 from collections.abc import Mapping
 from enum import StrEnum
 from typing import Any, ClassVar
+from urllib.parse import urlsplit
 
 from pydantic import (
     BaseModel,
@@ -19,6 +26,7 @@ from clio.agent import Agent, AgentDefinitionError, _first_sentence
 from clio.settings import Approval
 from clio.versions import valid_plugin_id
 from clio_agent.client.names import ChangeKind, ServerWord, Status, named
+from clio_agent.client.secret import Secret
 
 
 class PeerProtocol(StrEnum):
@@ -252,15 +260,86 @@ def _word[Word: StrEnum](cls: type, attribute: str, words: type[Word]) -> None:
     setattr(cls, attribute, words(value))
 
 
+#: What a class may not say for a peer: a plugin's has it from the operator, and a script's
+#: own says ``card`` and ``auth``.
+_OPERATORS = ("url", "card", "headers", "auth", "token", "env")
+_LOOPBACK = frozenset({"127.0.0.1", "::1", "localhost"})
+
+
+def card_problem(card: Any, *, with_token: bool = False) -> str:
+    """Why ``card`` cannot be an A2A peer's address, or ``""``.
+
+    Args:
+        card: The address of its agent card, or of the server that has one.
+        with_token: A token is sent there, so the way must be private.
+    """
+
+    if not isinstance(card, str) or not card.strip():
+        return "is empty; give the address of its agent card, such as https://host/agent"
+    try:
+        parsed = urlsplit(card.strip())
+        usable = bool(parsed.hostname) and parsed.port != 0
+    except ValueError:
+        return "is not an address"
+    if parsed.scheme not in {"http", "https"} or not usable:
+        return "is not an http:// or https:// address"
+    if parsed.username is not None or parsed.query or parsed.fragment:
+        return "has a user name, a query or a fragment. Give the address alone, and a token as auth"
+    if with_token and parsed.scheme != "https" and parsed.hostname not in _LOOPBACK:
+        return "is http://, where a token could be read on its way. Use https://"
+    return ""
+
+
+def token_variable(agent_id: str, peer_id: str) -> str:
+    """The variable that holds the token of the peer ``peer_id`` that ``agent_id`` brings.
+
+    Both sides work it out from the ids, so a definition cannot name another variable of the
+    server's. CLIO hides ``CLIO_SECRET_`` names from the commands an agent runs.
+    """
+
+    text = f"CLIO_SECRET_SCRIPT_{agent_id}_PEER_{peer_id}_TOKEN"
+    return "".join(char if char.isalnum() else "_" for char in text).upper()
+
+
+def _peer_classes(cls: type) -> list[type]:
+    """``cls`` and the peer classes below it, without the bases this module defines."""
+
+    return [
+        klass
+        for klass in cls.__mro__
+        if issubclass(klass, ExternalAgent) and klass.__module__ != __name__
+    ]
+
+
+def defined_by_script(cls: type) -> bool:
+    """Whether ``cls`` says itself where its peer is, and names no plugin that would.
+
+    Such a class is a script's own peer: an A2A class with a ``card``, or an ACP class with a
+    ``command``. One that names ``plugins``, as those of :mod:`clio.marketplace.default` do,
+    or a launcher, selects a peer that a plugin on the server declares.
+    """
+
+    if cls.__module__ == __name__ or not issubclass(cls, ExternalAgent):
+        return False  # the bases define no peer
+    if any(klass.__dict__.get("plugins") for klass in _peer_classes(cls)):
+        return False
+    if issubclass(cls, A2aExternalAgent):
+        return bool(cls.card)
+    return issubclass(cls, AcpExternalAgent) and bool(cls.command) and not cls.launcher
+
+
 class ExternalAgent(Agent):
-    """A plugin-owned peer, run and continued like an Agent.
+    """A peer: an agent outside CLIO's own loop, run and continued like an Agent.
 
     A peer takes fewer settings than an agent: :mod:`clio.peer_settings` refuses the ones it
     cannot honour before a session is made.
 
-    Declare one concrete subclass in ``ai.iowarp.clio/peers``. ``subagent`` is its
-    optional alias for delegation. Scripts select a peer, never send a launcher,
-    endpoint or credential to install on the server.
+    A script defines its own with :class:`A2aExternalAgent` or :class:`AcpExternalAgent`:
+    its ``id`` comes from the class name, its description from the docstring, and the name an
+    agent delegates to it by, ``subagent``, is the id unless the class sets one.
+
+    A plugin declares one concrete subclass in ``ai.iowarp.clio/peers``, with an ``id``; its
+    ``subagent`` is optional.
     """
 
     without = [plugin for plugin in Agent.plugins if plugin != "core"]
@@ -275,6 +354,8 @@ class ExternalAgent(Agent):
     surfaces: ClassVar[tuple[str, ...]] = ()
     profile: ClassVar[str] = "generic"
     client_capabilities: ClassVar[dict[str, Any]] = {}
+    #: Whether ``subagent`` is the id because no class wrote one.
+    __derived_subagent__: ClassVar[bool] = False
 
     @classmethod
     def _complete_identity(cls) -> None:
@@ -286,12 +367,20 @@ class ExternalAgent(Agent):
         is_peer, named_here, has_role = "id" in own, "name" in own, "role" in own
         # A script specializing a concrete peer changes settings, not the peer it selects.
         parent = cls.__base__
+        scripts = defined_by_script(cls)
         if parent is not None and issubclass(parent, Agent) and getattr(parent, "protocol", None):
-            if "id" not in vars(cls) and not parent.__derived_id__:
+            selects = not parent.__derived_id__
+            if defined_by_script(parent):  # another address or program is another peer
+                selects = "card" not in own and "command" not in own
+            if "id" not in vars(cls) and selects:
                 cls.id = parent.id
-            elif "id" in vars(cls) and "plugins" not in vars(cls):
+            elif "id" in vars(cls) and "plugins" not in vars(cls) and not scripts:
                 cls.plugins = [cls.id]
         super()._complete_identity()
+        if "subagent" in own:
+            cls.__derived_subagent__ = False
+        elif scripts and (cls.__derived_subagent__ or not cls.subagent):
+            cls.subagent, cls.__derived_subagent__ = str(cls.id), True
         if is_peer and not named_here:
             cls.name = cls.title or cls.__name__
         if is_peer and not has_role:
@@ -305,9 +394,63 @@ class ExternalAgent(Agent):
             raise AgentDefinitionError(f"{cls.__name__} needs an explicit peer id")
         if cls.subagent and (cls.subagent == "self" or not valid_plugin_id(cls.subagent)):
             raise AgentDefinitionError(f"{cls.__name__} has an invalid subagent alias")
-        for key in ("url", "card", "headers", "auth", "token", "env"):
-            if hasattr(cls, key):
+        for key in _OPERATORS:
+            if getattr(cls, key, None):
                 raise AgentDefinitionError(f"{cls.__name__}.{key} belongs to the operator")
+        record = cls._declared()
+        if issubclass(cls, AcpExternalAgent) and cls.protocol == PeerProtocol.acp:
+            if not cls.command.strip() and not cls.launcher.get("module"):
+                raise AgentDefinitionError(f"{cls.__name__} needs command or launcher.module")
+            if cls.command:
+                record.update(command=cls.command, args=list(cls.args))
+            if cls.launcher:
+                record["launcher"] = dict(cls.launcher)
+        elif issubclass(cls, A2aExternalAgent) and cls.protocol == PeerProtocol.a2a:
+            record["skills"] = list(cls.required_skills)
+        else:
+            raise AgentDefinitionError("Use AcpExternalAgent or A2aExternalAgent")
+        return record
+
+    @classmethod
+    def script_declaration(cls) -> dict[str, Any]:
+        """The record of a script's own peer, sent with the agent that uses it.
+
+        It says that a token is needed and never holds one: the value goes with each
+        session (:mod:`clio.run_inputs`).
+
+        Raises:
+            AgentDefinitionError: The class is no script's own peer, or sets what one cannot
+                have.
+        """
+
+        name = cls.__name__
+        if not defined_by_script(cls) or not valid_plugin_id(str(cls.id)):
+            raise AgentDefinitionError(f"{name} is not a peer that a script defines")
+        if cls.subagent == "self" or not valid_plugin_id(cls.subagent):
+            raise AgentDefinitionError(
+                f"{name}.subagent is {cls.subagent!r}; use lowercase letters, digits and hyphens"
+            )
+        for attribute in ("task_type", "report_type"):
+            if getattr(cls, attribute) is not None:
+                raise AgentDefinitionError(
+                    f"{name} sets {attribute}, which needs a plugin's launcher. CLIO sends this "
+                    "peer text and reads text back: leave it out, and read result.text"
+                )
+        record = {**cls._declared(), "title": cls.title or cls.name}
+        if issubclass(cls, A2aExternalAgent):
+            return {
+                **record,
+                "card": cls.card.strip(),
+                "auth": cls.auth is not None,
+                "skills": list(cls.required_skills),
+            }
+        assert issubclass(cls, AcpExternalAgent)
+        return {**record, "command": cls.command.strip(), "args": list(cls.args)}
+
+    @classmethod
+    def _declared(cls) -> dict[str, Any]:
+        """What the record of any peer has."""
+
         description = cls.description or (cls.__doc__ or "").strip()
         record: dict[str, Any] = {
             "id": cls.id,
@@ -323,17 +466,6 @@ class ExternalAgent(Agent):
         }
         if cls.subagent:
             record["subagent"] = {"id": cls.subagent, "description": description}
-        if issubclass(cls, AcpExternalAgent) and cls.protocol == PeerProtocol.acp:
-            if not cls.command.strip() and not cls.launcher.get("module"):
-                raise AgentDefinitionError(f"{cls.__name__} needs command or launcher.module")
-            if cls.command:
-                record.update(command=cls.command, args=list(cls.args))
-            if cls.launcher:
-                record["launcher"] = dict(cls.launcher)
-        elif issubclass(cls, A2aExternalAgent) and cls.protocol == PeerProtocol.a2a:
-            record["skills"] = list(cls.required_skills)
-        else:
-            raise AgentDefinitionError("Use AcpExternalAgent or A2aExternalAgent")
         return record
 
     @classmethod
@@ -358,24 +490,115 @@ class ExternalAgent(Agent):
         return payload["task"], payload
 
 
+def _texts(cls: type, attribute: str) -> None:
+    """Refuse a list of texts that is one text, or holds something else."""
+
+    value = getattr(cls, attribute)
+    if not isinstance(value, list | tuple) or not all(isinstance(item, str) for item in value):
+        raise AgentDefinitionError(
+            f"{cls.__name__}.{attribute} takes a tuple of text, such as ('one',); got {value!r}"
+        )
+
+
+def _not_taken(cls: type, attributes: Mapping[str, str]) -> None:
+    """Refuse what a script might write that the class would otherwise ignore."""
+
+    for attribute, instead in attributes.items():
+        if getattr(cls, attribute, None):
+            raise AgentDefinitionError(f"{cls.__name__}.{attribute} is not used: {instead}")
+
+
 class AcpExternalAgent(ExternalAgent):
-    """A trusted local ACP command or launcher."""
+    """A peer that is a program on CLIO's machine, spoken to over ACP.
+
+    A script's own names the program. CLIO starts it on the machine CLIO runs on, inside the
+    write fence::
+
+        class Notebook(AcpExternalAgent):
+            '''Publishes a notebook from the workspace.'''
+
+            command = "notebook-agent"
+            args = ("acp",)
+            workspace_mode = PeerWorkspace.cwd
+    """
 
     protocol = PeerProtocol.acp
+    #: The program: its name on CLIO's ``PATH``, or its path there.
     command: ClassVar[str] = ""
     args: ClassVar[tuple[str, ...]] = ()
     launcher: ClassVar[dict[str, str]] = {}
 
+    @classmethod
+    def _check_definition(cls) -> None:
+        super()._check_definition()
+        _texts(cls, "args")
+        if defined_by_script(cls):
+            _not_taken(
+                cls,
+                {
+                    "card": "it is an A2A peer's. Build on A2aExternalAgent for an agent at an "
+                    "address",
+                    "auth": "a program signs in by itself",
+                    "env": "the program gets the environment of the CLIO server",
+                },
+            )
+
 
 class A2aExternalAgent(ExternalAgent):
-    """A remote A2A peer whose address and credentials the server operator binds by id."""
+    """A peer at an address, spoken to over A2A.
+
+    A script's own says where its agent card is, and the token it takes, if any::
+
+        class Weather(A2aExternalAgent):
+            '''Gives the forecast for a city.'''
+
+            card = "https://weather.example.org/.well-known/agent-card.json"
+            auth = Secret.env("WEATHER_TOKEN")
+            required_skills = ("forecast",)
+
+    Without ``card``, the class selects a peer that a plugin declares or a person added,
+    whose address is set on the server.
+    """
 
     protocol = PeerProtocol.a2a
+    #: The address of its agent card, or of the server that has one at the usual place.
+    card: ClassVar[str] = ""
+    #: The bearer token it takes. It goes with each session, never with the definition.
+    auth: ClassVar[Secret | None] = None
+    #: The ids of skills its agent card must list.
     required_skills: ClassVar[tuple[str, ...]] = ()
 
     @classmethod
     def _check_definition(cls) -> None:
         super()._check_definition()
+        name = cls.__name__
+        _texts(cls, "required_skills")
+        if cls.auth is not None and not isinstance(cls.auth, Secret):
+            raise AgentDefinitionError(
+                f"{name}.auth takes a Secret, such as Secret.env('WEATHER_TOKEN')"
+            )
+        written = "card" in vars(cls) and cls.__module__ != __name__
+        if (written or cls.card) and (
+            problem := card_problem(cls.card, with_token=cls.auth is not None)
+        ):
+            raise AgentDefinitionError(f"{name}.card {problem}")
+        if defined_by_script(cls):
+            _not_taken(
+                cls,
+                {
+                    "url": "write the address as card",
+                    "token": "write it as auth = Secret.env(...)",
+                    "headers": "a token goes in auth = Secret.env(...)",
+                    "env": "it does not run on CLIO's machine",
+                    "command": "it is an ACP peer's. Build on AcpExternalAgent for a program",
+                },
+            )
+        elif cls.card or cls.auth is not None:
+            where = "plugins" if cls.card else "no card"
+            raise AgentDefinitionError(
+                f"{name} has {where}, so its peer is one the server knows, and its address and "
+                "token are set there. For an agent of your own, write card and leave plugins out"
+            )
         for attribute in ("task_type", "report_type"):
             if getattr(cls, attribute) is not None:
                 raise AgentDefinitionError(

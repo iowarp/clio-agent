@@ -33,7 +33,9 @@ def check(name: str, value: Any) -> Any:
 
 
 def session_fields(given: dict[str, Any]) -> dict[str, Any]:
-    return {"unattended": False} if given.get("attended") is not None else {}
+    # The script stands behind the agent it defines, as in an unattended run.
+    fields = {"unattended": False, "from_script": True}
+    return fields if given.get("attended") is not None else {}
 
 
 def before_session(run: Run, given: dict[str, Any]) -> None:
