@@ -232,6 +232,12 @@ class PluginService:
         self.ready()
 
     def _use_bootstrap_standard(self) -> bool:
+        """Whether the built-in stand-in may answer for ``clio/standard``.
+
+        Ask before reading the store: the sync writes the store and then clears its flag, so
+        the other order can find neither the installed agent nor the stand-in.
+        """
+
         return self._install_default and (
             self._background_sync_active or self.ready_error is not None
         )
@@ -477,8 +483,9 @@ class PluginService:
     # ----------------------------------------------------------------- agents
     def agents(self) -> list[AgentEntry]:
         self._ensure_ready_for_read()
+        stand_in = self._use_bootstrap_standard()
         specs = self.store.agent_specs()
-        if DEFAULT_AGENT not in specs and self._use_bootstrap_standard():
+        if DEFAULT_AGENT not in specs and stand_in:
             specs[DEFAULT_AGENT] = _bootstrap_standard_entry().spec
         out = [AgentEntry(ref, ref.split("/", 1)[0], spec) for ref, spec in sorted(specs.items())]
         for ref, user_agent in sorted(self.store.user_agents().items()):
@@ -515,6 +522,7 @@ class PluginService:
             if record is None:
                 raise AgentNotFound(text)
             return script_entry(self, name, record, seen=_seen | {name})
+        stand_in = self._use_bootstrap_standard()
         specs = self.store.agent_specs()
         if "/" in name:
             matches = [(name, specs[name])] if name in specs else []
@@ -525,7 +533,7 @@ class PluginService:
                 if len(preferred) != 1:
                     raise AgentNotFound(text, reason="agent_ambiguous")
                 matches = preferred
-        if not matches and name in (DEFAULT_AGENT, "standard") and self._use_bootstrap_standard():
+        if not matches and name in (DEFAULT_AGENT, "standard") and stand_in:
             matches = [(DEFAULT_AGENT, _bootstrap_standard_entry().spec)]
         if not matches:
             raise AgentNotFound(text)
@@ -658,6 +666,7 @@ class PluginService:
         # leaves with a typed ``removed`` row instead of failing (``connectors.follow``).
         from clio_agent.connectors.follow import drop_off  # noqa: PLC0415
 
+        syncing = self._use_bootstrap_standard()
         installed = self.store.records()
         applied, dropped = drop_off(user_delta.then(delta), installed)
         catalog = self.catalog(extra)
@@ -665,7 +674,7 @@ class PluginService:
         if root.marketplace == SCRIPT_MARKETPLACE:  # a script's own agent, saved as it resolved
             named += [str(row.ref) for row in root.spec.plugins]
         first = delta.add if new is None else new
-        if self._use_bootstrap_standard():
+        if syncing:
             first = named  # the plugins are not here yet, which is not that they left
         gone = named_gone.gone(named, catalog, new=first)
         dropped = [*dropped, *gone]

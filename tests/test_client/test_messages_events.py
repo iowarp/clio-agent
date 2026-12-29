@@ -105,9 +105,7 @@ def test_live_sse_consume_of_a_stubbed_turn(client: ClioClient, app: Any) -> Non
         types = [e.type for e in seen]
         # Durable root-task acceptance precedes dispatch/running and uses the
         # same handle returned in the SDK acknowledgement.
-        # A conversation that is brought up to date as the message arrives may say so
-        # first (``session.updated``); the acceptance is the first event of the turn.
-        first = next(event for event in seen if event.type != "session.updated")
+        first = seen[0]
         assert first.type == "task.updated", types
         accepted = first.payload
         assert isinstance(ack.task_handle, str) and ack.task_handle.startswith("task_")
