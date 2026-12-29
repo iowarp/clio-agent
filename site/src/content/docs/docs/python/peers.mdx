@@ -133,6 +133,7 @@ class Notebook(AcpExternalAgent):
 ```
 
 - The class's name gives the peer's id, and the docstring is what an agent decides by when it hands work over. Write the docstring for that reader.
+- An A2A class needs no docstring. Without one, the agent is told what the peer's own card says: its description and its skills. CLIO reads the card when the run starts, and the text stays the same for that run.
 - A peer of yours runs directly (`Triager.run(...)`, `.session()`, `.stream()`), goes in `peers = [...]`, and takes `attended`, `timeout` and the rest of [what a peer takes](#what-a-peer-takes).
 - A program you name starts inside CLIO's sandbox, like every peer, and gets none of CLIO's own credentials.
 - The operator of a server can forbid peers defined by scripts (`external_agents.allow_script_defined: false`). The run is then refused with `script_peers_not_allowed` before anything starts.
@@ -140,14 +141,17 @@ class Notebook(AcpExternalAgent):
 A person adds a peer for every conversation in the app, under **Settings, Peers**, and a script can do the same on a server it manages:
 
 ```py
-client.peers.add("station", card="https://weather.example.org",
-                 token=Secret.env("STATION_TOKEN"), title="Weather station",
-                 description="Gives the forecast for a city.")
-client.peers.change("station", card="https://weather2.example.org", token=Secret.env("STATION_TOKEN"))
+token = Secret.env("STATION_TOKEN")
+card = client.peers.check("https://weather.example.org", token=token)   # reads it, adds nothing
+print(card.name, card.description, [skill.name for skill in card.skills])
+if not card.usable:
+    raise SystemExit([problem.message for problem in card.problems])
+client.peers.add("station", card="https://weather.example.org", token=token)
+client.peers.change("station", description="Ask it about the weather in Norway.")
 client.peers.remove("station")
 ```
 
-A peer added that way is kept in the person's configuration, its token in CLIO's vault, and any agent can list it by its id.
+A peer added that way is kept in the person's configuration, its token in CLIO's vault, and any agent can list it by its id. See [what a peer's card says](#what-a-peers-card-says) for the name and description it gets.
 
 ## What a peer takes
 
@@ -239,6 +243,7 @@ for session in client.peers.sessions(ClioCoder):
 | Method | What it does |
 |---|---|
 | `list()`, `get(peer)` | The peers the server offers |
+| `check(address, token=...)`, `check(peer)` | The agent card, read now ([above](#what-a-peers-card-says)) |
 | `availability(peer)` | Whether one can start now; if not, the reason and the fix |
 | `sessions(peer)` | Its conversations, newest first |
 | `settings(session_id)`, `set(session_id, setting, value)` | The settings the peer itself offers for a conversation |
@@ -310,11 +315,30 @@ result = Desk.run("Ask the peers.", workspace="path/to/repository")
 - Cancelling the run stops the peers it is waiting for.
 - Coders that change the same lines conflict when you land the second branch.
 
+## What a peer's card says
+
+An A2A agent describes itself in its agent card, and that is what CLIO reads a peer from: its name, what it does, its skills, who provides it, where it answers and what it needs to be called.
+
+- `client.peers.check(...)` reads the card of an address, of a peer the server has (`"station"`, or its class) or of a class in your script, and returns a `PeerCard`. It is true when CLIO can call the agent. If not, `problems` says why and what to do: the agent wants a token, or speaks nothing CLIO speaks.
+- A peer added without a `title` or a `description` takes them from its card. The description is followed by the peer's skills, and is what an agent decides by when it hands work over.
+- CLIO keeps the card as it was when the peer was added, so the text your agents read does not change by itself. When the live card says something else, the peer's `card_changed` is true, and `client.peers.change("station", refresh_card=True)` takes the new one.
+- An address whose card cannot be read is refused, with the reason in `.error`. Give a `title` to add the peer all the same.
+
 ## What A2A carries
 
-- An A2A peer is sent text and returns text. It takes no `CodeTask` and returns no typed report.
+CLIO calls an agent through the client of the protocol's own SDK (`a2a-sdk`), so any agent that follows the protocol works, whoever wrote it:
+
+| | CLIO speaks |
+|---|---|
+| Protocol versions | 1.x, and 0.3 |
+| Bindings | JSON-RPC and HTTP+JSON. An agent that offers only gRPC is refused with `a2a_binding_unsupported` |
+| Sign-in | A bearer token, or none. The access token of an OAuth or OpenID sign-in can be given as the token; CLIO does not do that sign-in itself |
+
+- The card is found at the address you give, or below it at `/.well-known/agent-card.json` or `/.well-known/agent.json`.
+- The agent must answer on the server its card came from (`a2a_invalid_endpoint` if not), because that is where the token goes.
+- An A2A peer is sent text and returns text. It takes no `CodeTask` and returns no typed report. Structured data it sends is shown as JSON, a linked file as its address, and a file sent whole is only named.
 - Files of the workspace named in `files=` are sent as text.
-- CLIO speaks the protocol's 0.3 form and reads the task states of 1.0.
+- CLIO does not check the signatures of a card, and does not use push notifications or the extended card.
 - An operator can also bind the address of a peer that a plugin declares, under `peers:` in `config.yaml`. A peer of your own needs none of that.
 
 ## When something goes wrong
@@ -326,4 +350,5 @@ result = Desk.run("Ask the peers.", workspace="path/to/repository")
 | `result.error.code` is `not_a_git_repo` or `invalid_base_ref` | The workspace is no Git repository, or has no commit yet |
 | `TypeError` or `ValueError` before the session is made | A setting the peer does not take, or a task that allows more than the run |
 | A run that ends only at its `timeout` | The coder could not reach its model from inside the sandbox |
+| `result.error.code` is `a2a_token_refused` | The agent wants a token, or refused yours |
 | `Status.input_required`, `Status.auth_required` | An A2A peer is waiting: continue the same session |
