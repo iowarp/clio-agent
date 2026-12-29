@@ -2055,10 +2055,10 @@ browser.max_pages: 12
 browser.person_window_s: 2.0
 
 # CLIO_BROWSER_PREPARE_AT_START  (bool)  <- src/clio_agent/gact/browser/settings.py
-# Download CLIO's Chromium when the server starts without it, so the first
-# browser open does not wait; turn off to fetch it only at install or at
-# first use. A server a script started never does: it fetches Chromium, and
-# the document packages, when an agent first uses them.
+# Download CLIO's Chromium in the background as soon as an agent with the
+# browser plugin is loaded: the default agent when CLIO starts, a
+# conversation's agent when it is created or opened. Turn off to fetch it
+# only at install or when a page is first opened, which then waits for it.
 browser.prepare_at_start: true
 
 # CLIO_BROWSER_PROFILE  (str)  <- src/clio_agent/gact/browser/settings.py

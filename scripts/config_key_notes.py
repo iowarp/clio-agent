@@ -173,10 +173,10 @@ KEY_NOTES: dict[str, str] = {
         "Width in pixels of the live view's frames; lower it for a slow connection."
     ),
     "browser.prepare_at_start": (
-        "Download CLIO's Chromium when the server starts without it, so the first browser "
-        "open does not wait; turn off to fetch it only at install or at first use. A server "
-        "a script started never does: it fetches Chromium, and the document packages, when "
-        "an agent first uses them."
+        "Download CLIO's Chromium in the background as soon as an agent with the browser "
+        "plugin is loaded: the default agent when CLIO starts, a conversation's agent when it "
+        "is created or opened. Turn off to fetch it only at install or when a page is first "
+        "opened, which then waits for it."
     ),
     "a2ui.max_message_bytes": (
         "Byte ceiling on one encoded A2UI server-to-client message; raise only for trusted "

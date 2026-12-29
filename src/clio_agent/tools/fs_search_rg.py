@@ -40,7 +40,7 @@ from fastmcp.tools import ToolResult
 from mcp.types import TextContent
 
 from clio_agent import conf
-from clio_agent.runtime import trace
+from clio_agent.runtime import managed_runtimes, trace
 from clio_agent.runtime.cancellation import cancellation_requested
 from clio_agent.runtime.ripgrep import RipgrepMissing, ripgrep_executable
 from clio_agent.tools.file_policy import FileAccessPolicy, validate_non_empty_string
@@ -113,6 +113,8 @@ def _run(arguments: list[str], cwd: Path, searched: Path) -> tuple[list[str], bo
         ToolError: ripgrep is missing, the turn was stopped, or ripgrep failed with
             nothing to show (a bad pattern or glob, or an error that is not a path's).
     """
+    if (answer := managed_runtimes.wait(managed_runtimes.RIPGREP)) is not None:
+        raise ToolError(f"{answer['reason']}: {answer['message']}")
     try:
         executable = str(ripgrep_executable())
     except RipgrepMissing as exc:

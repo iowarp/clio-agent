@@ -95,12 +95,9 @@ def mark_agent_ready(app: Any, agent: Any, *, boot: bool = False) -> None:
 
         start_deferred_warmups(app)  # conversations opened while the agent was starting
         if launch_settings.started_by_script():
-            # The script's own agent is prepared with its conversation. The default agent's
-            # servers and the page plugins' are not built for an agent that is not theirs.
-            logger.info(
-                "launch warm-up and page prebuild not started reason=%s",
-                launch_settings.REASON_PREPARED_ON_FIRST_USE,
-            )
+            # A script names its agent with each conversation, which prepares that one: there
+            # is no default agent to warm up, and no page a person may open.
+            logger.info("launch warm-up not started reason=server_started_by_script")
             return
         if loop is not None and loop.is_running():
             # Keep launch MCP warmups and page-server ``uv sync`` prebuilds

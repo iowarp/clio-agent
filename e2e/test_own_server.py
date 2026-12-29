@@ -4,8 +4,7 @@
 outside the workspace, on a server started without it the fence stops the same command,
 and a server that runs already refuses the setting. A server started with a telemetry
 collector exports a run in the caller's trace, and its agents' commands do not inherit what
-it was started with. The server downloads neither a browser nor the document packages for
-agents that did not use them. The last case runs
+it was started with. The last case runs
 ``examples/sdk/own_server.py`` twice: the second run finds the server the first one left
 up, which then stops by itself.
 """
@@ -36,13 +35,11 @@ from clio.marketplace.default import StandardAgent
 from clio_agent import conf
 from clio_agent.client.connection import SettingRefused
 from clio_agent.client.deploy import _close_shared
-from clio_agent.launch_settings import REASON_PREPARED_ON_FIRST_USE, SERVER_OWN_ENV
+from clio_agent.launch_settings import SERVER_OWN_ENV
 
 pytestmark = pytest.mark.e2e
 
 EXAMPLE = REPO / "examples" / "sdk" / "own_server.py"
-#: What the harness turns off for the servers it starts. A script's server needs neither.
-PREPARE_AT_START = ("CLIO_BROWSER_PREPARE_AT_START", "CLIO_SKIP_BACKGROUND_PACKAGE_PREP")
 PAGE = REPO / "site" / "src" / "content" / "docs" / "docs" / "python" / "where-clio-runs.mdx"
 
 
@@ -77,13 +74,9 @@ def script(own_clio: Callable[..., Clio]) -> Iterator[Clio]:
     env = {
         key: value
         for key, value in machine.env().items()
-        if key not in ("CLIO_AUTH_TOKEN", "CLIO_SERVE_MANAGED", *PREPARE_AT_START)
+        if key not in ("CLIO_AUTH_TOKEN", "CLIO_SERVE_MANAGED")
     }
-    env |= {
-        "CLIO_PORT": str(_free_port()),
-        # A browser download would need this program: one begun by mistake fetches nothing.
-        "PLAYWRIGHT_NODEJS_PATH": str(machine.home / "no-node"),
-    }
+    env |= {"CLIO_PORT": str(_free_port())}
     before = dict(os.environ)
     os.environ.clear()
     os.environ.update(env)
@@ -110,19 +103,6 @@ def _play_write(machine: Clio, target: Path) -> None:
             then="Tried it.",
         )
     )
-
-
-def _assert_nothing_prepared() -> None:
-    """The script's server left the browser and the document packages to a first use."""
-
-    def outcomes() -> dict[str, str] | None:
-        boot = shared_client()._request("GET", "/v1/health", timeout=60).json()["boot"]
-        found = {step["name"]: step["outcome"] for step in boot["steps"]}
-        steps = {name: found.get(name) for name in ("browser_runtime", "managed_packages")}
-        return steps if all(steps.values()) else None
-
-    steps = wait_for(outcomes, 120, "the server to decide what it prepares at start")
-    assert set(steps.values()) == {REASON_PREPARED_ON_FIRST_USE}, steps
 
 
 @pytest.fixture
@@ -166,7 +146,6 @@ def test_only_a_server_the_script_starts_runs_without_the_fence(
     result = fenced.run("Please write the file.")
     assert result.status == "completed", f"{result.error}{script.explain()}"
     assert not (outside / "fenced.txt").exists()
-    _assert_nothing_prepared()
     fenced = result.settings["sandbox"]
     assert (fenced.value["state"], fenced.source) == (f"on ({row['mechanism']})", "server")
 

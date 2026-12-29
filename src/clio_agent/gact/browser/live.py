@@ -668,6 +668,12 @@ def _on_page_change(kind: str, record: Any) -> None:
         _close_viewers(record.id)  # their last state says closed; nothing more will come
 
 
+#: Seconds a person's open waits for the browser's download before the app is told
+#: ``browser_runtime_preparing``: the app then says so in the tab, asks again by itself and
+#: opens the page when the download is finished.
+_PERSON_RUNTIME_WAIT_S = 1.0
+
+
 def _open_for_person(
     svc: Any,
     session_id: str,
@@ -696,6 +702,7 @@ def _open_for_person(
                     page_presentation.present(record, chosen, url)
                 svc.submit(record.page.reload())
             return record
+    svc.runtime_ready(_PERSON_RUNTIME_WAIT_S)
     record = svc.wait(svc.open(session_id, label, presentation=chosen, url=url))
     record.last_person_input = time.monotonic()
     svc.submit(record.page.goto(url))

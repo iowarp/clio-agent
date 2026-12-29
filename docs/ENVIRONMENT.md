@@ -530,7 +530,7 @@ These deliberately bypass the config store (a shared file must not be able to re
 | `CLIO_SECRET_VARIABLES` | unmigrated | `src/clio_agent/gact/infrastructure/node_service.py` |
 | `CLIO_SEMANTIC_TRACE_BACKEND` | unmigrated | `src/clio_agent/provenance_config.py` |
 | `CLIO_SHUTDOWN_BUDGET_S` | unmigrated | `src/clio_agent/gact/shutdown_budget.py` |
-| `CLIO_SKIP_BACKGROUND_PACKAGE_PREP` | unmigrated | `src/clio_agent/runtime/managed_packages_bg.py` |
+| `CLIO_SKIP_BACKGROUND_PACKAGE_PREP` | unmigrated | `src/clio_agent/runtime/managed_runtimes.py` |
 | `CLIO_STARTED_BY_SCRIPT` | unmigrated | `src/clio_agent/launch_settings.py` |
 | `CLIO_STOP_WITH_LAST_CLIENT` | unmigrated | `src/clio_agent/gact/attached_clients.py`, `src/clio_agent/launch_settings.py` |
 | `CLIO_STORAGE_GITHUB_APP_URL` | unmigrated | `src/clio_agent/gact/storage/github_oauth.py` |
@@ -549,9 +549,11 @@ These deliberately bypass the config store (a shared file must not be able to re
 | `CLIO_VAULT_STORE` | bootstrap | `src/clio_agent/vault/store/__init__.py` |
 | `CLIO_VLLM_ATTN_CONNECTOR` | unmigrated | `src/clio_agent/gact/infrastructure/native_vllm.py` |
 
-## What a server prepares when it starts
+## What CLIO downloads for an agent's plugins
 
-A server a person starts and keeps (the desktop's, `clio start`, `clio-agent serve`) downloads CLIO's Chromium (`browser.prepare_at_start`) and the document packages (`CLIO_SKIP_BACKGROUND_PACKAGE_PREP=1` turns that off) in the background. A server a script starts downloads neither, whatever these say: the first browser or document tool call starts the download. That call, and any later one while it runs, waits up to about 15 seconds and then answers `browser_runtime_preparing` or `managed_packages_preparing`. `GET /v1/health` names the steps such a server skipped with `script_started_prepares_on_first_use`. CLIO marks its own script servers with `CLIO_STOP_WITH_LAST_CLIENT` or `CLIO_STARTED_BY_SCRIPT`; do not set either by hand.
+Some plugins' tools run on programs CLIO downloads once: a Chromium (`browser`), Office and the document packages (`document-runtime`, which every document plugin requires), Tectonic (`latex`), ripgrep (`workspace`) and the GitHub CLI (`shell`). They are downloaded in the background as soon as an agent with such a plugin is loaded, on every kind of server: the default agent when CLIO starts, a conversation's agent when it is created or opened. A script's server has no default agent, so only the script's agents decide. An agent without those plugins downloads nothing.
+
+A tool that needs one that is not ready waits until it is, and shows the progress on its row. `browser.prepare_at_start=false` leaves Chromium, and `CLIO_SKIP_BACKGROUND_PACKAGE_PREP=1` the others, to the first tool that needs them. `GET /v1/health` lists each as a step of its `boot` block. CLIO marks its own script servers with `CLIO_STOP_WITH_LAST_CLIENT` or `CLIO_STARTED_BY_SCRIPT`; do not set either by hand.
 
 ## Owned elsewhere
 

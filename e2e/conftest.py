@@ -45,11 +45,11 @@ from clio_agent.client import ClioClient, ClioOptions, Message  # noqa: E402
 
 MODEL_ID = "clio-scripted"
 
-# The harness starts servers as a person does (``clio-agent serve``), and such a server
-# begins to download CLIO's browser and document packages into its home, which is a fresh
-# one per journey here. No journey uses either, so both are off; one that does sets them
-# back in its server's ``extra_env``. A server a script starts prepares neither whatever
-# these say: ``test_own_server.py`` removes them and checks that.
+# Most journeys' agents carry the browser, the document tools and a shell, as CLIO's own
+# does, and loading such an agent downloads what its plugins need: hundreds of megabytes
+# into the fresh home of each journey, for tools no journey calls. Both switches are off, so
+# only a tool that needs a download would start it. ``test_plugin_downloads.py`` turns them
+# on, with a stand-in installer.
 os.environ.setdefault("CLIO_BROWSER_PREPARE_AT_START", "0")
 os.environ.setdefault("CLIO_SKIP_BACKGROUND_PACKAGE_PREP", "1")
 NOTHING = {"text": "Nothing is scripted for that."}

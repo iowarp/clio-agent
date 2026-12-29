@@ -9,7 +9,7 @@ import logging
 import os
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from contextlib import nullcontext
 from pathlib import Path
 from threading import Lock
@@ -53,6 +53,9 @@ from clio_agent.runtime.prewarm import prewarm_runtime_if_cold as prewarm_runtim
 from clio_agent.runtime.ripgrep import ensure_ripgrep
 from clio_agent.runtime.tectonic import ensure_tectonic
 
+#: The programs an install prepares beside Office and the document packages.
+PROGRAMS = ("gh", "rg", "tectonic")
+
 
 def _timed[T](timings: dict[str, float] | None, key: str, work: Callable[[], T]) -> T:
     """Run ``work`` and record its seconds under ``key`` when timings are collected."""
@@ -89,10 +92,13 @@ def prepare_managed_packages(
     cache_root: Path | None = None,
     progress: Callable[[str], None] | None = None,
     timings: dict[str, float] | None = None,
+    tools: Collection[str] = PROGRAMS,
 ) -> dict[str, Any]:
     """Prepare package caches without qualifying protection or saving an install receipt.
 
     ``timings``, when given, receives each sub-job's seconds (the install reports them).
+    ``tools`` are the programs prepared beside Office and the document packages; the
+    install receipt needs ``gh``.
     """
     _timed(timings, "protect_runtime", protect_bundled_runtime)
     workspace.mkdir(parents=True, exist_ok=True)
@@ -112,6 +118,9 @@ def prepare_managed_packages(
         "gh": "GitHub CLI",
         "rg": "File search",
         "tectonic": "LaTeX",
+    }
+    components = {
+        key: label for key, label in components.items() if key not in PROGRAMS or key in tools
     }
 
     with package_preparation.preparing(cache_root, components=components) as tracker:
@@ -158,12 +167,8 @@ def prepare_managed_packages(
                     ),
                 )
                 for key, label, fn in tool_specs
+                if key in tools
             }
-            github_job, ripgrep_job, tectonic_job = (
-                tool_jobs["gh"],
-                tool_jobs["rg"],
-                tool_jobs["tectonic"],
-            )
             tracker.update("packages", "preparing", detail="Setting up document tools...")
             result = _timed(
                 timings,
@@ -182,18 +187,13 @@ def prepare_managed_packages(
                 )
             tracker.update("packages", "ready")
             office = office_job.result()
-            github = github_job.result()
-            ripgrep = ripgrep_job.result()
-            tectonic = tectonic_job.result()
+            programs = {key: job.result() for key, job in tool_jobs.items()}
         result["native_tools"]["soffice"] = {"status": "available", "path": office}
         result["capabilities"]["office_render_recalculate"] = "available"
-        result["native_tools"]["gh"] = {
-            "status": "available",
-            "path": str(github),
-            "authentication": "clio_account",
-        }
-        result["native_tools"]["rg"] = {"status": "available", "path": str(ripgrep)}
-        result["native_tools"]["tectonic"] = {"status": "available", "path": str(tectonic)}
+        for key, path in programs.items():
+            result["native_tools"][key] = {"status": "available", "path": str(path)}
+        if "gh" in programs:
+            result["native_tools"]["gh"]["authentication"] = "clio_account"
     return result
 
 
@@ -206,8 +206,12 @@ def install_document_runtime(
     reuse_installed: bool = False,
     reuse_prepared: bool = False,
     timings: dict[str, float] | None = None,
+    tools: Collection[str] = PROGRAMS,
 ) -> dict[str, Any]:
-    """Verify packages and protection before publishing a complete installation receipt."""
+    """Verify packages and protection before publishing a complete installation receipt.
+
+    ``tools`` are :func:`prepare_managed_packages`'s.
+    """
     workspace.mkdir(parents=True, exist_ok=True)
     if cache_root is None:
         from clio_agent.runtime.legacy_cache_cleanup import (  # noqa: PLC0415
@@ -245,7 +249,7 @@ def install_document_runtime(
                 ),
             )
             result = prepare_managed_packages(
-                workspace, cache_root=cache_root, progress=report, timings=timings
+                workspace, cache_root=cache_root, progress=report, timings=timings, tools=tools
             )
             protection = protection_job.result()
     else:
@@ -459,11 +463,6 @@ def _main() -> None:
         "--background-worker",
         action="store_true",
         help="Internal: run only the deferred optional package preparation in the background.",
-    )
-    parser.add_argument(
-        "--without-browser",
-        action="store_true",
-        help="Internal: a background worker that leaves Chromium to the first browser use.",
     )
     args = parser.parse_args()
     from clio_agent.runtime import managed_packages_bg  # noqa: PLC0415

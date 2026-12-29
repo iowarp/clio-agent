@@ -5,11 +5,11 @@ the browser service starts, as h5py waits for the first HDF5 request. The Chromi
 matching that Playwright release is downloaded by Playwright's own installer into CLIO's
 cache (``<cache>/browser/playwright-<version>``) by the installer's package step
 (:func:`prepare_at_install`, beside the other packages), so the desktop bundle does not grow
-and the first browser use does not wait for it. A person's server that starts without it (a
-launch that ran no install step: a new CLIO home, an updated runtime, a failed install-time
-fetch) starts the same download at once (:func:`prepare_at_start`); a server a script
-started leaves it to the first browser use. A browser use that comes before the download
-finishes joins it. The installer's temporary files stay in CLIO's cache and go when it ends
+and the first browser use does not wait for it. A server without it (no install step ran: a
+new CLIO home, an updated runtime, a failed install-time fetch) starts the same download
+when it loads an agent that has the browser plugin (:func:`prepare`, through
+:mod:`clio_agent.runtime.managed_runtimes`). A browser use that comes before the download
+finishes waits for it. The installer's temporary files stay in CLIO's cache and go when it ends
 (:mod:`clio_agent.gact.browser.staging`). When the
 runtime pins the Chromium archive (``clio-node.json``, written at build time), CLIO
 downloads it itself, keeps only bytes matching its SHA-256 and unpacks it on several
@@ -44,7 +44,7 @@ from importlib import metadata
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from clio_agent import launch_settings, paths
+from clio_agent import paths
 from clio_agent.gact.browser import driver, staging
 from clio_agent.gact.browser.settings import BrowserError
 from clio_agent.runtime import package_preparation, trace
@@ -61,7 +61,8 @@ __all__ = [
     "install_failure",
     "missing_libraries",
     "playwright_version",
-    "prepare_at_start",
+    "prepare",
+    "preparing",
     "preparing_answer",
     "probe_browser",
     "record_sandbox",
@@ -75,10 +76,14 @@ REASON_NOT_INSTALLED = "browser_runtime_not_installed"
 _INSTALL_TIMEOUT_S = 1800
 #: Seconds the pinned Chromium download may wait for its next bytes.
 _READ_TIMEOUT_S = 60
-#: What a first use is told about the wait: the download's size decides it.
-EXPECTED_WAIT = "about 200 MB, usually one to a few minutes depending on the connection"
-#: Seconds a browser action waits before its row says that the browser is downloading.
-_SILENT_WAIT_S = 1.0
+#: The download's size, said until the installer reports it.
+EXPECTED_SIZE = "about 200 MB"
+_PROGRESS_LOCK = threading.Lock()
+#: How far this process's download is (``percent``, ``size``), as its installer reports it.
+_progress: dict[str, Any] = {}
+#: A progress line of Playwright's installer, and the line that names what it downloads.
+_PERCENT = re.compile(r"\|\s*(\d+)% of ([\d.]+ MiB)")
+_TITLE = re.compile(r"^Downloading (.+?)(?: \(playwright| from |$)")
 _LOCK = threading.Lock()
 #: The executable's name inside a Chrome for Testing folder, by platform.
 _EXECUTABLES = ("chrome", "chrome.exe", "Google Chrome for Testing", "Chromium")
@@ -184,10 +189,16 @@ def _fetch_pinned(pin: dict[str, Any], root: Path) -> Path:
             urllib.request.urlopen(request, timeout=_READ_TIMEOUT_S) as answer,  # noqa: S310
             archive.open("wb") as out,
         ):
+            total, done = int(answer.headers.get("Content-Length") or 0), 0
             while chunk := answer.read(1 << 20):
                 _abort_if_stopping()
                 out.write(chunk)
                 digest.update(chunk)
+                done += len(chunk)
+                if total:
+                    size = f"{total / 1048576:.0f} MiB"
+                    with _PROGRESS_LOCK:
+                        _progress.update(percent=done * 100 // total, size=size)
         _abort_if_stopping()
         if digest.hexdigest() != str(pin["sha256"]):
             raise ValueError("the Chromium archive does not match its recorded SHA-256")
@@ -284,6 +295,19 @@ def _unpack_chromium(archive: Path, root: Path, revision: str) -> bool:
     return True
 
 
+def _read_output(process: subprocess.Popen[str]) -> str:
+    """The installer's output to its end, its Chromium progress noted as it comes."""
+    lines, title = [], ""
+    for line in process.stdout or ():
+        lines.append(line)
+        if named := _TITLE.match(line):
+            title = named.group(1).lower()
+        if "chrom" in title and (seen := _PERCENT.search(line)):
+            with _PROGRESS_LOCK:
+                _progress.update(percent=int(seen.group(1)), size=seen.group(2))
+    return "".join(lines)
+
+
 def _run_install(
     node: str, cli: str, root: Path, names: tuple[str, ...] = ("chromium",)
 ) -> subprocess.CompletedProcess:
@@ -302,13 +326,20 @@ def _run_install(
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
+            encoding="utf-8",
+            errors="replace",
+            low_priority=True,
         )
         temporary.started(process.pid)
-        try:
-            stdout, stderr = process.communicate(timeout=_INSTALL_TIMEOUT_S)
-        except BaseException:
-            kill_tree(process)
-            raise
+        with concurrent.futures.ThreadPoolExecutor(2, "clio-browser-install-output") as reading:
+            output = reading.submit(_read_output, process)
+            errors = reading.submit(lambda: process.stderr.read() if process.stderr else "")
+            try:
+                process.wait(timeout=_INSTALL_TIMEOUT_S)
+            except BaseException:
+                kill_tree(process)
+                raise
+            stdout, stderr = output.result(), errors.result()
     return subprocess.CompletedProcess(process.args, process.returncode, stdout, stderr)
 
 
@@ -417,6 +448,8 @@ def ensure_chromium() -> Path:
         try:
             return _install_chromium(root)
         finally:
+            with _PROGRESS_LOCK:
+                _progress.clear()
             staging.remove_unfinished(root)  # nothing, unless it failed or was stopped
 
 
@@ -522,6 +555,7 @@ def _download_in_background(task: concurrent.futures.Future[Path]) -> None:
                 )
                 break
             try:
+                driver.ensure_node()
                 found = ensure_chromium()
                 error = None
                 break
@@ -602,110 +636,87 @@ def _start_download() -> concurrent.futures.Future[Path]:
     return task
 
 
-def prepare_at_start() -> concurrent.futures.Future[dict[str, Any]]:
-    """Start fetching the managed Chromium when a server starts without it.
+def prepare() -> concurrent.futures.Future[dict[str, Any]]:
+    """Make the managed browser ready to run: Playwright's Node.js and CLIO's Chromium.
 
-    Only the install step (:func:`prepare_at_install`) fetched it before, and only an
-    explicit install runs that step. A desktop launch checks its packages with
-    ``--reuse-installed``, even for a first or updated runtime, and ``clio-agent serve``
-    or ``clio start`` never runs it. On a new CLIO home, or after a Playwright update (a new
-    ``playwright-<version>`` folder), the first browser open paid for the download. The
-    server's start now fetches it on every launch path; a browser use that comes first
-    joins the same download (:func:`chromium_for_action`). The download runs on its own
-    daemon thread, so a server that stops never waits for it. A server a script started
-    fetches nothing here: its agents may never open a page, and one that does starts the
-    download itself.
+    On a new CLIO home, or after a Playwright update (a new ``playwright-<version>``
+    folder), no install step fetched them: a desktop launch checks its packages with
+    ``--reuse-installed``, and ``clio-agent serve`` or ``clio start`` never runs that step.
+    :mod:`clio_agent.runtime.managed_runtimes` calls this when an agent with the browser is
+    loaded, and when a call needs the browser; both join one download. It runs on its own
+    daemon thread, so a server that stops never waits for it.
 
-    The future resolves to a typed outcome: ``status`` is ``ready``, ``skipped``,
-    ``preparing`` (another process is downloading) or ``failed``, with its ``reason``.
+    The future ends with ``status`` ``ready`` or ``failed``, and its ``reason``.
     """
-    import time  # noqa: PLC0415
-
     from clio_agent.gact.browser import settings  # noqa: PLC0415
 
     outcome: concurrent.futures.Future[dict[str, Any]] = concurrent.futures.Future()
-    started = time.monotonic()
 
-    def answer(status: str, reason: str, **detail: Any) -> None:
-        detail["seconds"] = round(time.monotonic() - started, 1)
-        trace.event("BROWSER", "prepare at start status=%s reason=%s %s", status, reason, detail)
-        if not outcome.cancelled():  # the server stopped first; the download still finishes
-            outcome.set_result({"status": status, "reason": reason, **detail})
+    def answer(status: str, reason: str, message: str = "") -> None:
+        trace.event("BROWSER", "prepare status=%s reason=%s %s", status, reason, message)
+        outcome.set_result({"status": status, "reason": reason, "message": message})
 
     try:
-        if launch_settings.started_by_script():
-            answer("skipped", launch_settings.REASON_PREPARED_ON_FIRST_USE)
-        elif not settings.prepare_at_start():
-            answer("skipped", "browser_prepare_at_start_off")
-        elif not playwright_version():
-            answer("skipped", REASON_NOT_INSTALLED)
+        if not playwright_version():
+            answer("failed", REASON_NOT_INSTALLED, "the playwright package is not installed")
         elif settings.backend() != "managed" or settings.channel() != "chromium":
-            answer(
-                "skipped",
-                "browser_runtime_not_used",
-                backend=settings.backend(),
-                channel=settings.channel(),
-            )
-        else:
-            found = chromium_executable(browsers_root())
-            if found is not None:
-                answer("ready", "browser_runtime_present", chromium=str(found))
+            answer("ready", "browser_runtime_not_used")  # the person's own browser
+        elif driver.ready() and chromium_executable() is not None:
+            answer("ready", "browser_runtime_present")
     except (OSError, ValueError) as exc:
-        answer("failed", "browser_settings_invalid", error=str(exc))
+        answer("failed", "browser_settings_invalid", str(exc))
+    except BrowserError as exc:
+        answer("failed", exc.reason, exc.message)
     if outcome.done():
         return outcome
-    trace.event("BROWSER", "prepare at start downloading root=%s", browsers_root())
 
     def settle(task: concurrent.futures.Future[Path]) -> None:
-        try:
-            found = task.result()
-        except BrowserError as exc:
-            status = "preparing" if exc.reason == REASON_PREPARING else "failed"
-            answer(status, exc.reason, error=exc.message)
-        except (ImportError, OSError, ValueError, subprocess.SubprocessError) as exc:
-            answer("failed", REASON_INSTALL_FAILED, error=str(exc))
+        exc = task.exception()
+        if exc is None:
+            answer("ready", "browser_runtime_downloaded")
+        elif isinstance(exc, BrowserError):
+            answer("failed", exc.reason, exc.message)
         else:
-            answer("ready", "browser_runtime_downloaded", chromium=str(found))
+            answer("failed", REASON_INSTALL_FAILED, str(exc))
 
     _start_download().add_done_callback(settle)
     return outcome
 
 
 def chromium_for_action(wait_s: float) -> Path:
-    """The Chromium executable for a browser action, waiting at most ``wait_s`` for it.
+    """The Chromium executable to launch, which :func:`prepare` has made ready.
 
-    The first use downloads Chromium, which can take minutes. The download runs on its
-    own thread and outlives the
-    action; while it runs, the action gets ``browser_runtime_preparing`` instead of a
-    timeout, and a later action finds the browser installed (iowarp/clio-agent#1975). A wait
-    of more than a second is shown on the waiting tool's row.
+    Waits at most ``wait_s`` for a download that began since; it carries on without the
+    action.
 
     Raises:
         BrowserError: ``browser_runtime_preparing`` while the download runs,
             ``browser_runtime_install_failed`` when it failed.
     """
-    from clio_agent.gact.agents.tool_progress import report_tool_progress  # noqa: PLC0415
-
-    task = _start_download()
-    wait_s = max(0.0, wait_s)
-    noticed = min(wait_s, _SILENT_WAIT_S)
-    with contextlib.suppress(concurrent.futures.TimeoutError):
-        return task.result(timeout=noticed)
-    report_tool_progress(f"Downloading the browser (first use only; {EXPECTED_WAIT})...")
     try:
-        return task.result(timeout=wait_s - noticed)
+        return _start_download().result(timeout=max(0.0, wait_s))
     except concurrent.futures.TimeoutError:
-        answer = _preparing()
+        answer = preparing()
         raise BrowserError(REASON_PREPARING, answer["message"], status=answer["status"]) from None
 
 
-def _preparing() -> dict[str, Any]:
+def preparing() -> dict[str, Any]:
+    """The typed answer while the browser is downloaded; ``progress_text`` says how far."""
+    if driver.fetch_state():
+        return driver.preparing()
+    with _PROGRESS_LOCK:
+        percent, size = _progress.get("percent"), _progress.get("size") or EXPECTED_SIZE
+    how_far = f"{percent}% of {size}" if percent is not None else size
+    if percent == 100:
+        how_far = f"{size} downloaded, unpacking"
     return {
         "status": "preparing",
         "reason": REASON_PREPARING,
+        "progress": {"step": "chromium", "percent": percent},
+        "progress_text": f"Downloading the browser, first use only: {how_far}",
         "message": (
-            f"The browser is being downloaded for this computer (first use only; {EXPECTED_WAIT}). "
-            "Try again in a minute, or continue with work that does not need it."
+            f"The browser is being downloaded for this computer (first use only: {how_far}). "
+            "Try again when it is finished, or continue with work that does not need it."
         ),
     }
 
@@ -717,7 +728,7 @@ def preparing_answer() -> dict[str, Any] | None:
         return None
     if int(record.get("pid") or 0) == os.getpid():
         return None
-    return _preparing()
+    return preparing()
 
 
 _MISSING = re.compile(r"(lib[\w.+-]+\.so[\w.]*)")

@@ -102,6 +102,12 @@ class BootTimeline:
             result.append(await awaitable)
             return result[0]
 
+    def run(self, name: str, work: Callable[[], T], judge: Callable[[T], str]) -> T:
+        """Do ``work`` as the step ``name`` and return its result (``judge``: :meth:`timed`)."""
+        with self._step(name, judge) as result:
+            result.append(work())
+            return result[0]
+
     def mark(self, name: str) -> None:
         """Record the first time ``name`` happened."""
         at = self.now()

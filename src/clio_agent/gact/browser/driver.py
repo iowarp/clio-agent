@@ -47,7 +47,9 @@ __all__ = [
     "ensure_node",
     "fetch_state",
     "node_path",
+    "preparing",
     "preparing_answer",
+    "ready",
 ]
 
 MANIFEST = "clio-node.json"
@@ -191,6 +193,11 @@ def node_path() -> Path | None:
     return _fetched(record) if record is not None else None
 
 
+def ready() -> bool:
+    """Whether Playwright's driver can start without fetching its Node.js."""
+    return node_path() is not None or manifest() is None
+
+
 def fetch_state() -> dict[str, Any]:
     """This process's fetch progress (``attempt``, ``bytes``, ``total``, ``error``), if any."""
     with _STATE_LOCK:
@@ -206,7 +213,8 @@ def _megabytes(count: int) -> str:
     return f"{count / 1_000_000:.0f}"
 
 
-def _preparing() -> dict[str, Any]:
+def preparing() -> dict[str, Any]:
+    """The typed answer while the driver is fetched; ``progress_text`` says how far it is."""
     state = fetch_state()
     total = int(state.get("total") or 0)
     done = int(state.get("bytes") or 0)
@@ -230,6 +238,7 @@ def _preparing() -> dict[str, Any]:
             "total": total,
             "attempt": attempt,
         },
+        "progress_text": f"Downloading the browser's Node.js, first use only{progress}{retry}",
         "message": (
             "The browser's Node.js driver is being downloaded for this computer "
             f"(first use only){progress}{retry}. Try again in a few seconds."
@@ -248,7 +257,7 @@ def preparing_answer() -> dict[str, Any] | None:
         return None
     if int(record.get("pid") or 0) == os.getpid():
         return None
-    return _preparing()
+    return preparing()
 
 
 def _download(record: dict[str, Any], archive: Path) -> None:
@@ -477,7 +486,7 @@ def driver_for_action(wait_s: float) -> None:
     try:
         task.result(timeout=max(0.0, wait_s))
     except concurrent.futures.TimeoutError:
-        answer = _preparing()
+        answer = preparing()
         raise BrowserError(
             REASON_PREPARING,
             answer["message"],

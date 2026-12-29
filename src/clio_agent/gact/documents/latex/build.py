@@ -215,6 +215,7 @@ def build_project(
         LatexBuildError: Tectonic is unavailable, the fence cannot compose, or the build was
             stopped.
     """
+    from clio_agent.runtime import managed_runtimes  # noqa: PLC0415
     from clio_agent.runtime.tectonic import (  # noqa: PLC0415 - provisioning on demand
         BUNDLE_URL,
         TectonicMissing,
@@ -222,6 +223,8 @@ def build_project(
         tectonic_executable,
     )
 
+    if (answer := managed_runtimes.wait(managed_runtimes.TECTONIC)) is not None:
+        raise LatexBuildError(answer["reason"], answer["message"])
     try:
         tectonic = tectonic_executable()
     except TectonicMissing as exc:

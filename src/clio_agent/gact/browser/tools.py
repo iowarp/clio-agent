@@ -164,6 +164,7 @@ def browser_open(
 
     svc = service()
     same = [page_info(r) for r in svc.session_pages(session_id) if url and _same_url(r, url)]
+    svc.runtime_ready()
     record = svc.wait(
         svc.open(session_id, name, call_ids=active_call_ids(), presentation=chosen, url=url)
     )

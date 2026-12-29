@@ -29,8 +29,6 @@ STOP_WITH_LAST_CLIENT_ENV = "CLIO_STOP_WITH_LAST_CLIENT"
 #: Set (to ``1``) on a script's server that does not stop that way: one inside the
 #: script's process, and one it leaves running on another machine.
 STARTED_BY_SCRIPT_ENV = "CLIO_STARTED_BY_SCRIPT"
-#: Typed outcome of a preparation such a server leaves to the first use.
-REASON_PREPARED_ON_FIRST_USE = "script_started_prepares_on_first_use"
 #: What whoever started a server tells that one server about itself. A command its agents
 #: run does not get it: a CLIO started there would take over settings that are not its own.
 SERVER_OWN_ENV = frozenset(
@@ -49,9 +47,9 @@ LAUNCH_SETTING_LOCKED = "launch_setting_locked"
 def started_by_script() -> bool:
     """Whether a script started this server, not a person who keeps it.
 
-    Such a server downloads nothing at start for agents that may never need it: the
-    browser, the document packages and the page plugins' servers are prepared when they
-    are first used.
+    Such a server has no default agent to load when it starts: a script names its agent
+    with each conversation, and what that agent needs is prepared then
+    (:mod:`clio_agent.gact.agent_runtimes`).
     """
 
     return "1" in (
@@ -153,7 +151,6 @@ __all__ = [
     "started_by_script",
     "LAUNCH_SETTINGS_ENV",
     "LAUNCH_SETTING_LOCKED",
-    "REASON_PREPARED_ON_FIRST_USE",
     "SERVER_OWN_ENV",
     "STARTED_BY_SCRIPT_ENV",
     "STOP_WITH_LAST_CLIENT_ENV",
