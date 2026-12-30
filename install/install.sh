@@ -1346,7 +1346,8 @@ source_install_plan() {
 # Node.js. The "runtime" archive is install_runtime_archive's.
 start_install_downloads() {
   [ -n "$1" ] && [ -s "$1" ] || return 0
-  if plan_capable "$1" defers-optional-packages; then
+  # Offline use (--prepare-tool-servers) wants everything now.
+  if [ "$OPT_PREPARE_TOOL_SERVERS" != 1 ] && plan_capable "$1" defers-optional-packages; then
     DESKTOP_PLAN_DEFERS_OPTIONAL=1
     return 0
   fi
@@ -1886,14 +1887,11 @@ print(max(v for _, v in found) if sys.argv[1] == "stable" else max(found)[1])
       warn "could not install from release $tag's runtime archive; installing from PyPI instead"
     fi
   fi
-  # The browser archives (Node.js and Chromium, from the runtime's pin) only the prebuilt agent uses.
-  # When the release plan defers optional packages (and --prepare-tool-servers was not requested),
-  # npm and Chromium are prepared in the background inside the installed app instead of
-  # extending the foreground install span.
-  if [ "$runtime_first" = 1 ] && [ "$runtime_installed" = 1 ]; then
-    if [ "$OPT_PREPARE_TOOL_SERVERS" = 1 ] || ! plan_capable "$install_plan" defers-optional-packages; then
-      start_install_downloads "$install_plan" "npm browser"
-    fi
+  # The browser archives, from the runtime's pin, only the prebuilt agent uses. When the
+  # release plan defers optional packages, npm and Chromium are prepared in the background
+  # by the installed app instead of extending the foreground install.
+  if [ "$runtime_installed" = 1 ]; then
+    start_install_downloads "$install_plan" "npm browser"
   elif [ "$runtime_first" = 1 ]; then
     start_install_downloads "$install_plan"
   fi
