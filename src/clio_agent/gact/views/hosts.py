@@ -183,8 +183,15 @@ class HostQuestions:
             asked = [row for row in self._waiting.values() if row.view.opening.id == opening]
         for question in asked:
             question.withdrawn.set()
-            if question.view.opening.session_id is None:
-                self._forget(app, question)
+            self._forget(app, question)
+
+    def _close_ended(self, app: Any) -> None:
+        """Withdraw what views asked that have ended since, so they hold up no new question."""
+        with self._lock:
+            asked = {row.view.opening.id for row in self._waiting.values()}
+        for opening in asked:
+            if view_openings(app).get(app, opening) is None:
+                self.close(app, opening)
 
     def _question(self, opening: str, host: str) -> _Question | None:
         with self._lock:
@@ -210,6 +217,7 @@ class HostQuestions:
         )
         if rule == "deny":
             return "outcome=denied_by_rule"
+        self._close_ended(app)
         question = _Question(view, host)
         with self._lock:
             if self._refusal(question) in self._refused:
@@ -290,8 +298,11 @@ class HostQuestions:
 
     def _forget(self, app: Any, question: _Question) -> None:
         opening = question.view.opening
+        key = (*question.view.source.plugin, question.host)
         with self._lock:
-            self._waiting.pop((*question.view.source.plugin, question.host), None)
+            if self._waiting.get(key) is not question:
+                return  # Withdrawn already, and perhaps asked again since.
+            del self._waiting[key]
         if opening.session_id is None:
             row = ViewHostSettled(opening=opening.id, host=question.host)
             _publish(app, VIEW_HOST_SETTLED, row.encode())

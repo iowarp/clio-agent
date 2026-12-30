@@ -126,7 +126,7 @@ def frame_headers(address: str, *, report: str, script: str, style: str) -> dict
     return {
         **_COMMON,
         "Content-Security-Policy": "; ".join(policy),
-        "Connection-Allowlist": _allowlist(f"{address}*"),
+        "Connection-Allowlist": _allowlist(f"{address}*", report),
     }
 
 
@@ -167,7 +167,7 @@ def page_headers(address: str, network: Sequence[str], *, report: str) -> dict[s
         **_COMMON,
         "Content-Security-Policy": "; ".join(policy),
         "Connection-Allowlist": _allowlist(
-            f"{address}*", *(f"{host}/*" for host in [*secure, *sockets])
+            f"{address}*", report, *(f"{host}/*" for host in [*secure, *sockets])
         ),
         # A document without an origin loads its modules and WebAssembly across origins.
         "Access-Control-Allow-Origin": "*",

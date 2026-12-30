@@ -115,15 +115,17 @@ def test_an_opening_serves_its_page_and_nothing_else(views: _Views) -> None:
     assert [row["name"] for row in opening["companions"]] == ["salt.bin"]
     assert opening["network"] == ["api.example.org"]
     page = f"http://{HOST}/v1/views/{opening['id']}/page/"
+    report = f"http://{HOST}/v1/views/{opening['id']}/report"
 
     frame = views.client.get(opening["frame"])
     policy = _policy(frame)
     assert frame.status_code == 200
     assert policy["frame-src"] == [page]
+    assert policy["report-uri"] == [report]
     assert policy["sandbox"] == ["allow-scripts"]
     assert policy["default-src"] == ["'none'"]
     assert f"{page}crystal.html" in frame.text
-    assert frame.headers["connection-allowlist"] == f'("{page}*")'
+    assert frame.headers["connection-allowlist"] == f'("{page}*" "{report}")'
 
     script = views.client.get(f"{page}crystal.js", headers={"Origin": "null"})
     policy = _policy(script)
@@ -138,7 +140,7 @@ def test_an_opening_serves_its_page_and_nothing_else(views: _Views) -> None:
     assert policy["sandbox"] == ["allow-scripts"]
     assert "'self'" not in script.headers["content-security-policy"]
     assert script.headers["connection-allowlist"] == (
-        f'("{page}*" "https://api.example.org/*" "wss://api.example.org/*")'
+        f'("{page}*" "{report}" "https://api.example.org/*" "wss://api.example.org/*")'
     )
 
     assert views.client.post(f"{page}crystal.js").status_code == 405
@@ -342,6 +344,15 @@ def test_a_page_cannot_flood_the_person_with_questions(views: _Views) -> None:
     assert views.client.delete(f"{views.openings}/{opening['id']}").status_code == 204
     assert [kind for kind, _ in _events(views)[before:]] == ["view.host.settled"] * 2
     assert _report(views, opening, "https://late.example.net/") == 404
+
+    # A view nobody closed ends with its lease, and its questions with it.
+    left = views.open()
+    for number in range(20, 23):
+        assert _report(views, left, f"https://h{number}.example.net/") == 204
+    views.now += LEASE_SECONDS + 1
+    assert _report(views, views.open(), "https://h23.example.net/") == 204
+    kinds = [kind for kind, _ in _events(views)[-4:]]
+    assert kinds == ["view.host.settled"] * 3 + ["view.host.requested"]
 
 
 def test_in_a_conversation_the_question_is_a_permission(views: _Views) -> None:
