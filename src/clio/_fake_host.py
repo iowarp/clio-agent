@@ -35,6 +35,7 @@ from clio._host_rules import (
     not_started,
     path_names,
     step_into,
+    web_method,
     yes_options,
 )
 from clio.hooks.calls import ArtifactEdge, ArtifactUse, CallRecord, ContextSize
@@ -1039,6 +1040,7 @@ class _Paths:
 class _Web:
     def __init__(self, host: FakeHost) -> None:
         self._given: Mapping[str, Any] = host.world.given.get("web") or {}
+        self._access = host.access
 
     async def request(
         self,
@@ -1050,12 +1052,13 @@ class _Web:
         sign_in: str = "",
         timeout: float | None = None,
     ) -> WebResponse:
+        method = web_method(self._access, method)
         parts = urlsplit(url)
         if parts.scheme not in ("http", "https") or not parts.netloc:
             raise HostError(HostReason.invalid, f"{url!r} is no http:// or https:// address")
         if parts.netloc not in self._given:
             raise HostError(HostReason.host_not_allowed, f"{parts.netloc} is not declared")
-        answer = await _called(self._given[parts.netloc], method.upper(), parts.path, sign_in)
+        answer = await _called(self._given[parts.netloc], method, parts.path, sign_in)
         if isinstance(answer, WebResponse):
             return answer
         return WebResponse(200, body=json.dumps(answer).encode(), url=url)

@@ -258,14 +258,44 @@ def _plugins(client: ClioClient, inputs: run_inputs.PluginInputs) -> list[Missin
             raise ServerSetupError(exc.info.message) from exc
         raise
     return [
-        _input(row, variables.get((row["plugin"], row["key"]), ""))
+        _input(
+            row,
+            variables.get((row["plugin"], row["key"]), ""),
+            _connection_subject(client, row.get("connection") or ""),
+        )
         for row in answer.json()["missing"]
     ]
 
 
-def _input(row: Mapping[str, str], variable: str) -> Missing:
+def _connection_subject(client: ClioClient, connection: str) -> str:
+    if not connection:
+        return ""
+    return _subject(client, "storage", connection) or _subject(client, "model", connection)
+
+
+def _input(row: Mapping[str, str], variable: str, subject: str = "") -> Missing:
     plugin, key, kind, connector = row["plugin"], row["key"], row["kind"], row["connector"]
     call = plugin.replace("-", "_").replace(".", "_")
+    if kind == "needs_secret":
+
+        def keep(client: ClioClient, answer: str) -> str:
+            path = f"/v1/plugins/{row['marketplace']}/{plugin}/sign-ins/{key}"
+            client._request("PUT", path, json={"secret": answer})
+            return ""
+
+        variable = re.sub(r"\W", "_", f"{plugin}_{key}").upper()
+        return Missing(
+            MissingKind.plugin, plugin, f"needs its {row['label']}", variable=variable, _save=keep
+        )
+    if kind.startswith("needs_sign_in"):
+        again = " again" if kind == "needs_sign_in_again" else ""
+        return Missing(
+            MissingKind.plugin,
+            plugin,
+            f"needs a {row['label']} sign-in{again}",
+            secret=False,
+            _subject=subject,
+        )
     if kind == "sign-in":
         fix = f"Turn {connector} on and sign in to it once in CLIO, under Extensions"
         return Missing(

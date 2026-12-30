@@ -1,14 +1,15 @@
-"""The processes a session owns beyond its turn: ``run_code`` kernels and browser pages.
+"""The processes a session owns beyond its turn: ``run_code`` kernels, browser pages and the
+programs of its plugins.
 
-One owner for stopping them, so every exit path stops both (BR23):
+One owner for stopping them, so every exit path stops them all (BR23):
 
-- deleting a session stops its kernels and its streams and closes its pages
+- deleting a session stops its kernels, its plugins' programs and its streams and closes its pages
   (:func:`close_session_processes`);
 - a child session's pages close when its task settles (:func:`close_child_pages`); its last
   screenshot stays in its transcript. A background script the child started outlives it
   (CT6) and may still drive those pages, so while the child runs one the close waits, and
   happens when its last script ends (:func:`script_started`, :func:`script_ended`);
-- the server's shutdown stops every kernel and browser (:func:`close_all_processes`). A
+- the server's shutdown stops every kernel, program and browser (:func:`close_all_processes`). A
   managed shutdown ends in ``os._exit``, which skips ``atexit``, so this is called
   explicitly from the server's lifespan.
 """
@@ -58,7 +59,7 @@ def script_ended(session_id: str, handle: str) -> None:
 
 
 def close_session_processes(app: Any, session_id: str) -> None:
-    """Stop a deleted session's kernels, streams, and browser pages.
+    """Stop a deleted session's kernels, plugins' programs, streams, and browser pages.
 
     External-agent session disposal is owned by ``routes/session_delete.py``
     (which snapshots the session's ``external_agent`` binding before the
@@ -66,10 +67,12 @@ def close_session_processes(app: Any, session_id: str) -> None:
     """
     from clio_agent.gact.browser import service as browser  # noqa: PLC0415
     from clio_agent.gact.code_mode import kernels  # noqa: PLC0415
+    from clio_agent.plugin_host.processes import close_programs  # noqa: PLC0415
 
     with _LOCK:
         _PAGES_AFTER_SCRIPTS.discard(session_id)
     kernels.close_session(session_id)
+    close_programs(session_id)
     streams = getattr(app.state, "streams", None)
     stopped = streams.stop_session(session_id) if streams is not None else 0
     closed = browser.close_session(session_id)
@@ -112,9 +115,11 @@ def close_child_pages(session_id: str) -> None:
 
 
 def close_all_processes() -> None:
-    """Stop every kernel and browser (server shutdown)."""
+    """Stop every kernel, plugin's program and browser (server shutdown)."""
     from clio_agent.gact.browser import service as browser  # noqa: PLC0415
     from clio_agent.gact.code_mode import kernels  # noqa: PLC0415
+    from clio_agent.plugin_host.processes import close_programs  # noqa: PLC0415
 
     browser.close_all()
     kernels.close_all()
+    close_programs()

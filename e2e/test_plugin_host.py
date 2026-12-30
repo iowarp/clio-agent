@@ -52,7 +52,7 @@ async def look(ev, host: PluginHost):
     # The conversation's tools are there while the agent works, so not at the end of a turn.
     read = await host.tools.call("shell_bash", {"command": "echo from the plugin"})
     await host.records.append("own", {
-        "call": [read.tool, read.origin, str(read.status)],
+        "call": [read.tool, read.origin, str(read.status), read.parent],
         "result": json.dumps(read.result),
         "tools": [tool.name for tool in await host.tools.listed()],
     })
@@ -79,7 +79,7 @@ async def report(ev, host: PluginHost):
         "field": await host.calls.field(calls[0].ref, "stdout"),
         "own": own.body,
         "ran": [call.origin for call in ran],
-        "seen": [row.body["command"] for row in seen],
+        "seen": [[row.body["command"], row.call] for row in seen],
         "model": [done.text, done.model, done.usage.output_tokens > 0],
         "helper": [str(helper.state), str(helper.result), helper.name],
         "roles": [str(message.role) for message in view.messages],
@@ -90,6 +90,25 @@ async def report(ev, host: PluginHost):
     await host.records.append("report", body)
     (await host.paths.data() / "report.json").write_text(json.dumps(body))
 '''
+CONTEXT_HOOKS = '''\
+"""Keeps the context small while the agent works."""
+
+from clio import On, Power, hook
+from clio.host import PluginHost
+
+
+@hook(On.tool_result, tools="shell_bash", may=[Power.change])
+async def tidy(ev, host: PluginHost):
+    command = ev.arguments["command"]
+    if command == "echo reading-4":
+        parts = [part for message in (await host.context.view()).messages for part in message.parts]
+        results = {part.text.split("reading-")[1][0]: part for part in parts
+                   if part.type == "tool_result"}
+        await host.context.replace(results["1"].id, "The first reading was fine.")
+        await host.context.retire([results["2"].id])
+    if command == "echo reading-6":
+        await host.context.compact("Keep the numbers")
+'''
 HELPER = """\
 from clio import Subagent
 
@@ -97,14 +116,34 @@ lab_helper = Subagent("lab-helper", prompt="You check finds.", description="Chec
 """
 
 
-def _plugin(root: Path) -> Path:
+def _plugin(root: Path, files: dict[str, str]) -> Path:
     folder = root / "lab-watch"
-    for name, text in {"hooks/watch.py": HOOKS, "subagents/helper.py": HELPER}.items():
+    for name, text in files.items():
         path = folder / "ai.iowarp.clio" / name
         path.parent.mkdir(parents=True)
         path.write_text(text, encoding="utf-8")
     (folder / "plugin.json").write_text(json.dumps(MANIFEST), encoding="utf-8")
     return folder
+
+
+def _conversation(clio: Clio, files: dict[str, str]) -> str:
+    """A conversation whose agent has the plugin, installed and trusted."""
+
+    market = clio.post(
+        "/v1/plugins/marketplaces", {"source": str(_plugin(clio.root, files))}, timeout=120.0
+    )["marketplace"]
+    trusted = clio.post(f"/v1/plugins/marketplaces/{market}/trust", timeout=120.0)
+    assert not trusted.get("errors") and not trusted.get("diagnostics"), trusted
+    created = {"workspace_id": "ws_default", "approval_mode": "bypass"}
+    sid = clio.post("/v1/sessions", created)["id"]
+    joined = httpx.patch(
+        f"{clio.url}/v1/sessions/{sid}/agent",
+        json={"add": ["lab-watch"]},
+        headers=clio._headers(),
+        timeout=120.0,
+    )
+    assert joined.status_code == 200, joined.text
+    return str(sid)
 
 
 # Boots its own server (clio-core daemon included) and runs a turn and a subagent.
@@ -127,20 +166,7 @@ def test_a_plugin_follows_the_agent_through_its_host_alone(
             ),
         ]
     )
-    market = clio.post(
-        "/v1/plugins/marketplaces", {"source": str(_plugin(clio.root))}, timeout=120.0
-    )["marketplace"]
-    trusted = clio.post(f"/v1/plugins/marketplaces/{market}/trust", timeout=120.0)
-    assert not trusted.get("errors") and not trusted.get("diagnostics"), trusted
-    created = {"workspace_id": "ws_default", "approval_mode": "bypass"}
-    sid = clio.post("/v1/sessions", created)["id"]
-    joined = httpx.patch(
-        f"{clio.url}/v1/sessions/{sid}/agent",
-        json={"add": ["lab-watch"]},
-        headers=clio._headers(),
-        timeout=120.0,
-    )
-    assert joined.status_code == 200, joined.text
+    sid = _conversation(clio, {"hooks/watch.py": HOOKS, "subagents/helper.py": HELPER})
     with clio.client() as client:
         client.messages.post(sid, "look at the find")
         wait_for(
@@ -158,8 +184,9 @@ def test_a_plugin_follows_the_agent_through_its_host_alone(
 
     assert told["field"].strip() == "42", told
     # The agent's command is seen; the plugin's own command is not shown to itself.
-    assert told["seen"] == ["echo 42"], told
-    assert told["own"]["call"] == ["shell_bash", "plugin", "completed"], told
+    # What a hook wrote on a call hangs on that call.
+    assert told["seen"] == [["echo 42", told["agent_call"]]], told
+    assert told["own"]["call"] == ["shell_bash", "plugin", "completed", told["agent_call"]], told
     assert "from the plugin" in told["own"]["result"] and "shell_bash" in told["own"]["tools"]
     assert sorted(told["ran"]) == ["agent", "plugin"], told
     assert told["model"][0] == "It holds 42." and told["model"][2], told
@@ -174,3 +201,48 @@ def test_a_plugin_follows_the_agent_through_its_host_alone(
     assert not any("from the plugin" in text for text in asked), clio.explain()
     # What the plugin's subagent answered went to the plugin, and started no turn of the agent.
     assert len(answers) == 1, [answer.text() for answer in answers]
+
+
+# Boots its own server (clio-core daemon included) and runs a turn of six commands.
+@pytest.mark.timeout(900)
+def test_a_plugin_keeps_the_context_small_while_the_agent_works(
+    own_clio: Callable[..., Clio],
+) -> None:
+    clio = own_clio()
+    clio.start()
+    readings = [
+        {
+            "when": {"user": "take six readings", "step": step},
+            "reply": {"calls": [{"name": "bash", "arguments": {"command": f"echo reading-{n}"}}]},
+        }
+        for step, n in enumerate(range(1, 7))
+    ]
+    clio.model.play(
+        [
+            {"when": {"system": "THE-READINGS-SO-FAR"}, "reply": {"text": "All six are taken."}},
+            {
+                "when": {"user": "Keep the numbers"},
+                "reply": {"text": "THE-READINGS-SO-FAR: six were taken."},
+            },
+            *readings,
+        ]
+    )
+    sid = _conversation(clio, {"hooks/tidy.py": CONTEXT_HOOKS})
+    with clio.client() as client:
+        client.messages.post(sid, "take six readings")
+        wait_for(
+            lambda: (
+                len(client.messages.list(sid)) > 1 and client.sessions.get(sid).status == "idle"
+            ),
+            300,
+            "the turn to end",
+        )
+        said = [m.text() for m in client.messages.list(sid) if m.role == "assistant"]
+    asked = [[text for _, text in row["messages"]] for row in clio.model.requests()]
+    whole = ["\n".join(texts) for texts in asked]
+    (before,) = [text for text in whole if "reading-3" in text and "reading-4" not in text]
+    assert "reading-1" in before and "reading-2" in before, clio.explain()
+    fifth = next(text for text in whole if "reading-4" in text)
+    assert "The first reading was fine." in fifth and "reading-3" in fifth, clio.explain()
+    assert "reading-1" not in fifth and "reading-2" not in fifth, fifth
+    assert "All six are taken." in said[-1], clio.explain()

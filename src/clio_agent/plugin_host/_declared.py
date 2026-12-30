@@ -35,6 +35,12 @@ def installed(app: Any, session_id: str, plugin: str) -> Installed | None:
     return Installed(_read(root, digest), str(row.get("marketplace") or ""), Path(root))
 
 
+def declaration_of(record: Any) -> PluginDeclaration:
+    """What the installed plugin of ``record`` declares."""
+
+    return _read(str(record.root), f"{record.executable_digest}{record.text_digest}")
+
+
 @lru_cache(maxsize=256)
 def _read(root: str, digest: str) -> PluginDeclaration:
     """The declaration of the files at ``root``, once for each content they have had."""
@@ -46,4 +52,4 @@ def _read(root: str, digest: str) -> PluginDeclaration:
     return PluginClassReader().read(PluginSource.at(root))
 
 
-__all__ = ["Installed", "installed"]
+__all__ = ["Installed", "declaration_of", "installed"]
