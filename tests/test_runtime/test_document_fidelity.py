@@ -5,8 +5,8 @@ these checks decide. The test needs three things and is skipped, with the reason
 
 - the built helper and a Node.js, as `test_document_helper.py` does (`tools/document-helper/ci.md`);
 - PyMuPDF, which draws and measures both PDFs;
-- for the larger files, the corpus's archive (`CLIO_DOCUMENTS_CORPUS`, or its address in
-  `corpus.json`).
+- for the larger files, the corpus's archive, which only `CLIO_DOCUMENTS_CORPUS` names: the files in
+  the repository are enough for the test.
 
 A pair that fails is a finding about the helper. Its limits below are the plan's, and are not
 raised to make a file pass.
@@ -23,7 +23,7 @@ import subprocess
 import sys
 import unicodedata
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from difflib import SequenceMatcher
@@ -36,6 +36,12 @@ from typing import Any
 import numpy as np
 import pytest
 
+from clio_agent.runtime.document_fonts import (
+    fonts_for,
+    installed_fonts,
+    pack_folder,
+    read_pack,
+)
 from clio_agent.runtime.document_helper_contract import (
     ConversionRequest,
     DocumentHelperError,
@@ -882,49 +888,16 @@ def command() -> list[str]:
 
 
 @pytest.fixture(scope="module")
-def fonts() -> tuple[HelperFont, ...]:
-    """The fonts of this computer, the free replacements of Office's own first."""
-    from PIL import ImageFont
-
-    if shutil.which("fc-list"):
-        listed = subprocess.run(
-            ["fc-list", "--format", "%{file}\n"], capture_output=True, encoding="utf-8", check=True
-        ).stdout.splitlines()
-    else:
-        folders = (Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts", Path("/Library/Fonts"))
-        folders += (Path("/System/Library/Fonts"),)
-        listed = [str(path) for folder in folders for path in folder.rglob("*")]
-    found = []
-    for name in sorted(set(listed)):
-        path = Path(name)
-        if path.suffix.lower() not in {".ttf", ".otf", ".ttc"}:
-            continue
-        for face in range(64 if path.suffix.lower() == ".ttc" else 1):
-            try:
-                family, style = ImageFont.truetype(name, 12, index=face).getname()
-            except OSError:
-                # Past the last face of a collection, or a font no library reads.
-                break
-            style = (style or "").lower()
-            found.append(
-                HelperFont(
-                    family or path.stem,
-                    path,
-                    "bold" in style,
-                    "italic" in style or "oblique" in style,
-                    face,
-                )
-            )
-    first = ("Carlito", "Caladea", "Liberation Sans", "Liberation Serif", "Liberation Mono")
-    if not found:
-        pytest.skip("No TrueType or OpenType font was found on this computer.")
-
-    def rank(font: HelperFont) -> tuple[int, bool, str, bool, bool]:
-        # Unifont is made of dots: it is the last choice for a character nothing else has.
-        place = first.index(font.family) if font.family in first else len(first)
-        return place, "Unifont" in font.family, font.family, font.bold, font.italic
-
-    return tuple(sorted(found, key=rank))
+def fonts(
+    command: list[str], tmp_path_factory: pytest.TempPathFactory
+) -> Callable[[Path], tuple[HelperFont, ...]]:
+    """The fonts for one file, chosen as CLIO chooses them."""
+    try:
+        pack = read_pack(pack_folder(Path(command[-1])))
+    except DocumentHelperError as error:
+        pytest.skip(f"{error} See tools/document-helper/ci.md.")
+    installed = installed_fonts(cache=tmp_path_factory.mktemp("fonts") / "installed.json")
+    return lambda source: fonts_for(source, installed, pack)
 
 
 @pytest.fixture(scope="module")
@@ -962,7 +935,7 @@ def archive_folder() -> Path:
 def test_a_pdf_is_faithful_to_office(
     entry: Any,
     command: list[str],
-    fonts: tuple[HelperFont, ...],
+    fonts: Callable[[Path], tuple[HelperFont, ...]],
     results: dict[str, Comparison],
     tmp_path: Path,
 ) -> None:
@@ -979,7 +952,7 @@ def test_a_pdf_is_faithful_to_office(
         now=datetime.fromisoformat(entry.office.exported or entry.fetched).replace(
             hour=12, tzinfo=UTC
         ),
-        fonts=fonts,
+        fonts=fonts(source),
     )
     try:
         run = subprocess.run(
@@ -1013,7 +986,8 @@ def test_the_table_of_this_run(
     lines = [
         "",
         f"{'file':30} {'pages':>9} {'on page':>8} {'in file':>8} {'in order':>8} {'layout':>7}"
-        f" {'missing':>8} {'blank':>6} {'black':>6} {'apart':>6}  verdict",
+        f" {'missing':>8} {'blank':>6} {'black':>6} {'apart':>6} {'texts':>6} {'moved':>6} {'turned':>7}"
+        f" {'colour':>7} {'lines':>6}  verdict",
     ]
     names = {entry.id: entry.source.name for entry in CORPUS.pairs()}
     for name, result in results.items():
@@ -1021,7 +995,8 @@ def test_the_table_of_this_run(
         lines.append(
             f"{names[name][:30]:30} {pages:>9} {result.on_page:8.1%} {result.in_file:8.1%}"
             f" {result.in_order:8.1%} {result.layout:7.2f} {len(result.missing):8} {len(result.blank):6}"
-            f" {len(result.black):6} {len(result.apart):6}  {result.verdict}"
+            f" {len(result.black):6} {len(result.apart):6} {result.placed:6} {len(result.moved):6}"
+            f" {len(result.turned):7} {len(result.recoloured):7} {len(result.lines):6}  {result.verdict}"
         )
         lines += [f"{'':32}{finding}" for finding in result.findings()]
         if result.replaced:

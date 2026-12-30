@@ -4,8 +4,8 @@
  *     npm ci --ignore-scripts
  *     node build.mjs [--output FOLDER] [--source FOLDER] [--without NN]
  *
- * Writes `document-helper.mjs`, `document-helper.json` (its size, SHA-256 and versions) and
- * `licenses/`. `--source` builds a source tree as it is, for work on a patch; `--without` leaves
+ * Writes `document-helper.mjs`, `document-helper.json` (its size, SHA-256 and versions),
+ * `licenses/`, and `fonts/` with the pack of `fonts.json`. `--source` builds a source tree as it is, for work on a patch; `--without` leaves
  * one patch out, for that patch's test.
  */
 import { createHash } from 'node:crypto';
@@ -14,6 +14,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { build } from 'esbuild';
+import { packFonts } from './fonts.mjs';
 import { HERE, UPSTREAM, dependencyEdits, patches, preparedSource } from './upstream.mjs';
 
 const PACKAGE = JSON.parse(readFileSync(join(HERE, 'package.json'), 'utf8'));
@@ -173,5 +174,7 @@ if (process.argv[1] && existsSync(process.argv[1]) && resolve(process.argv[1]) =
 			without: { type: 'string', multiple: true },
 		},
 	});
-	console.log(JSON.stringify(await buildHelper(values), null, 2));
+	const built = await buildHelper(values);
+	const fonts = await packFonts(join(values.output, 'fonts'));
+	console.log(JSON.stringify({ ...built, fonts }, null, 2));
 }
