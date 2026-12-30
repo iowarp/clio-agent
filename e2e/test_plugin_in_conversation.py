@@ -240,16 +240,9 @@ def test_clio_makes_a_tab_and_the_person_accepts_it_on_its_card(
     assert seen["containment"] == "contained"
     assert clio.get(f"{here}?engine=firefox")["question"]["containment"] == "requests_only"
 
-    # The review reads the version asked about, in a conversation that can change nothing.
-    code = next(clio.home.rglob(f"{asked['version_id']}/package/**/plugin.py"))
-    reads = tool_turn(
-        "was asked whether to use the plugin bench",
-        "read_file",
-        {"path": str(code)},
-        say="Reading.",
-        then="It counts runs, and nothing else.",
-    )
-    clio.model.play([*reads, *rules])
+    # The review reads the version asked about: its files are in the one request it makes.
+    says = {"text": "It counts runs, and nothing else. I was sent: {{user}}"}
+    clio.model.play([{"when": {"user": "whether to use the plugin bench"}, "reply": says}, *rules])
     started = clio.post(f"{here}/review", timeout=120)["review"]
     assert started["state"] == "running"
 
@@ -259,15 +252,17 @@ def test_clio_makes_a_tab_and_the_person_accepts_it_on_its_card(
 
     review = wait_for(reviewed, 240, f"the review{clio.explain()}")
     assert review["state"] == "done" and review["text"].startswith("It counts runs"), review
-    read = [said for role, said in clio.model.requests()[-1]["messages"] if role == "tool"]
-    assert "from clio import Plugin, Tab" in read[-1], read
+    assert "1| from clio import Plugin, Tab" in review["text"], review
+    assert not clio.model.requests()[-1]["offered"]
     assert talk.question()["id"] == row["id"], "the review answered for the person"
 
     # The app hears that the open conversation has it, once the turn that made it is over.
     with talk.watched() as heard:
         talk.answer(row, action="allow")
         said = told(talk)
-        talk.told_of(heard, asked["ref"], "joined")
+        joined = talk.told_of(heard, asked["ref"], "joined")
+    # Enough for the app to open the tab by itself: it is new, and CLIO made it here.
+    assert joined["made_here"] and [it["name"] for it in joined["views"]] == ["runs"], joined
     assert said.startswith("accepted:") and "from the next message" in said, said
     assert "There are 2" in talk.results("Please count them.", "There are")[-1]
     assert tabs() == ["bench/runs"] and ran()
@@ -534,4 +529,5 @@ def test_a_person_keeps_applying_their_changes(own_clio: Callable[..., Clio]) ->
         talk.answer(offered, action="allow")
         talk.ended()
         assert "weigh" in talk.tools()
-        wait_for(lambda: any("scales" in it["payload"]["plugins"] for it in heard), 60, "the event")
+        added = talk.told_of(heard, shown["ref"], "joined")
+        assert not added["made_here"], added

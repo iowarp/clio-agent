@@ -259,7 +259,7 @@ def add_to_conversation(app: Any, session_id: str, refs: list[str]) -> list[str]
     )
     prompt_basis.settle_basis(app, session_id)
     session_warmup.start_session_warmup(app, session_id, trigger="agent_changed")
-    announce(app, session_id, previous, resolution)
+    announce(app, session_id, previous, resolution, accepted=added)
     return added
 
 
@@ -548,7 +548,8 @@ _STATE_MESSAGES = {
     PluginState.accepted: (
         "The person accepted {plugin}. It is in effect from the next message, here and in "
         "{where}. In this turn its tools cannot be called and its tabs, hooks and skills are "
-        "not there yet, so do not say that they are. It needs no offer_plugin."
+        "not there yet, so do not say that they are. CLIO's app opens a tab it adds by itself "
+        "once this turn ends. It needs no offer_plugin."
     ),
     PluginState.accepted_here: (
         "{plugin} may run in this conversation, which is on bypass, and in no other: the "

@@ -200,7 +200,8 @@ class ToolPart(Part):
     kind: Literal[PartKind.tool] = PartKind.tool
     #: It claims CLIO's own tool ``name``; the plugin has no code for it.
     native: bool = False
-    read_only: bool = False
+    #: ``True``: it changes nothing; ``False``: it changes files; ``None``: not said.
+    read_only: bool | None = None
     #: The default permission it declares; ``None``: from ``read_only``.
     permission: Action | None = None
     callers: Callers | None = None

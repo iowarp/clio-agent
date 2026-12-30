@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -30,9 +31,13 @@ def installed(app: Any, session_id: str, plugin: str) -> Installed | None:
     row = first((row for row in rows if str(row.get("id")) == plugin), None)
     if row is None or not row.get("root"):
         return None
-    root = str(row["root"])
-    digest = f"{row.get('executable_digest')}{row.get('text_digest')}"
-    return Installed(_read(root, digest), str(row.get("marketplace") or ""), Path(root))
+    return Installed(declared_by(row), str(row.get("marketplace") or ""), Path(str(row["root"])))
+
+
+def declared_by(row: Mapping[str, Any]) -> PluginDeclaration:
+    """What the copy named by ``row``, a plugin of a resolution, declares."""
+
+    return _read(str(row["root"]), f"{row.get('executable_digest')}{row.get('text_digest')}")
 
 
 def declaration_of(record: Any) -> PluginDeclaration:
@@ -56,4 +61,4 @@ def _read(root: str, digest: str) -> PluginDeclaration:
     return PluginClassReader().read(PluginSource.at(root))
 
 
-__all__ = ["Installed", "declaration_of", "installed"]
+__all__ = ["Installed", "declaration_of", "declared_by", "installed"]

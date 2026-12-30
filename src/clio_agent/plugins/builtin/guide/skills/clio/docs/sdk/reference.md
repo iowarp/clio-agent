@@ -83,7 +83,7 @@ Raises `VersionRangeError` (from `clio.versions`) for an invalid id or range. Se
 @tool
 def name(...): ...
 
-@tool(name="", description="", read_only=False, defer=None, callers=None, permission=None)
+@tool(name="", description="", read_only=None, defer=None, callers=None, permission=None)
 def name(...): ...
 
 shell_bash = native_tool("shell_bash", defer=None, callers=None, permission=None)

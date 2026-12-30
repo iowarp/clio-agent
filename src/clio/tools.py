@@ -64,7 +64,8 @@ class ToolSpec:
     function: Callable[..., Any]
     description: str = ""
     title: str = ""
-    read_only: bool = False
+    #: True: it changes nothing; False: it changes files; None: the author does not say.
+    read_only: bool | None = None
     #: True: offered by name and loaded with ``search_tools``; None: the plugin decides.
     defer: bool | None = None
     #: Who may call it: ``direct``, ``code`` or ``both``; None: the default (``both``).
@@ -154,7 +155,7 @@ def tool(
     name: str = "",
     description: str = "",
     title: str = "",
-    read_only: bool = False,
+    read_only: bool | None = None,
     defer: bool | None = None,
     callers: Callers | None = None,
     permission: Action | None = None,
@@ -164,7 +165,9 @@ def tool(
     """Declare a Python tool. Usable bare (``@tool``) or with options.
 
     ``title`` is an optional plain human title shown in Settings, approvals and the
-    transcript (when empty, the tool's real name is shown). ``defer=True`` offers it
+    transcript (when empty, the tool's real name is shown). ``read_only=True`` says that it
+    changes nothing, and ``read_only=False`` that it changes files: the plugin's card says
+    either. ``defer=True`` offers it
     by name only until ``search_tools`` loads its schema. ``callers`` and
     ``permission`` are the plugin's defaults and ``timeout`` is the most seconds a call
     may take. ``replaces`` names the tool of another plugin that this one stands in for,

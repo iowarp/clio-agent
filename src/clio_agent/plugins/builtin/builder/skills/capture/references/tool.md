@@ -12,7 +12,7 @@ def beam_profile_fwhm(positions: list[float], intensities: list[float]) -> dict:
 - The arguments, their types and defaults are the tool's parameters.
 - `read_only=True` when it only reads: it then runs without asking. `permission=Action.allow`
   lets one that changes something run without asking; keep it for tools that touch nothing but
-  the plugin's own records. The card shows both.
+  the plugin's own records. A tool that writes files says `read_only=False`. The card shows each.
 - It returns plain data. A wrong input raises an exception that says what is wrong.
 - `async def` with `host: PluginHost` when it uses CLIO (`references/plugin-file.md`).
 - `timeout=` is the most seconds of a call. `replaces=workspace.tools.fs_read_file` has it run in

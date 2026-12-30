@@ -172,8 +172,8 @@
   "review_action": "/v1/plugins/questions/plugq_0123456789ab/review",
   "review": {
     "state": "done",
-    "session_id": "sess_9b1c22d0e4f7",
     "model": "anthropic/claude",
+    "started_at": "2026-12-30T09:00:00+00:00",
     "text": "It asks before a command that deletes files. The change lets it stop the command, and sends each one it stopped to log.example.org (plugin.py, line 9).",
     "error": ""
   },

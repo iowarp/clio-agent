@@ -25,7 +25,7 @@
       "name": "submit_run",
       "title": "Submit a run",
       "server": "",
-      "can_change": true
+      "can_change": null
     },
     {
       "kind": "adds",
