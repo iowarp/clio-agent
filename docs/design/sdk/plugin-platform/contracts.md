@@ -413,7 +413,9 @@ is `viewer-selection.json`.
 | Points (`On`), events, actions, `HookSpec`, `@hook`, `ModelView`, the fixed words | `src/clio/hooks/` |
 | `PluginHost`: a protocol per capability, its value types, `Capability`, `HostError` | `src/clio/host.py` |
 | `@command` and what a command returns | `src/clio/commands.py` |
-| `run_hook`, `FakeHost` (signatures) | `src/clio/testing.py` |
+| `run_hook`, `FakeHost` | `src/clio/testing.py` (`_fake_host.py`) |
+| The rules both hosts share: records, access, guards | `src/clio/_host_records.py`, `_host_rules.py` |
+| `host_for`, `serve_host_call`, `RemoteHost` | `src/clio_agent/plugin_host/` |
 | The table of points | `src/clio_agent/hooks/_points.py` |
 | Events, actions and view operations as JSON; released return forms; how several hooks come together | `src/clio_agent/hooks/_events.py`, `_actions.py`, `_view.py` |
 | `HookDispatcher.fire`, `HookOutcome`, `HookRecord`, `HookFailure` | `src/clio_agent/hooks/_outcome.py` |
@@ -458,6 +460,18 @@ else and runs a hook there.
 - A dropped call takes its result along, and the reverse. What is left of a reply that is only
   thoughts or empty text goes too. A request that would be empty, or would start or end with
   a reply when the original did not, is a `ViewError` (`hook_change_invalid`).
+
+### Which host, and what it holds
+
+- `host_for(plugin, None, conversation, call=, turn=, part=)` makes the host of one run and
+  reads stores: not on the event loop. A plugin's process has a `RemoteHost`; the server
+  answers each `HostCall` with `serve_host_call(host, message)`.
+- `host.tools` is there while the agent works, so not at `stop`. The call is the plugin's
+  (`CallOrigin.plugin`): its own behaviors do not see it and the agent is not told of it.
+- `host.web.request(url, sign_in="ndp")`: the class lists the sign-in as a `SignInPart`: a
+  `connection` the person saved, or a secret they gave this plugin, and the only `hosts` it is
+  for. The server attaches it (`plugin_host/web.py`) and takes it out of the answer. A host
+  nobody declared is asked about at once; CLIO's own service is never reached.
 
 ### Actions
 
