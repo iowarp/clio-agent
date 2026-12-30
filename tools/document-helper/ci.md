@@ -63,9 +63,7 @@ Office.
 
    The Python tests are skipped where the program was not built, as in the ordinary contract job.
    Here the only skips allowed are those that name `CLIO_DOCUMENTS_CORPUS`: this job has the files
-   in the repository and no archive. The larger files are for work on the library. One pair fails
-   today and keeps the job red until it is decided: `lean-sectors-pt` names Georgia, which the pack
-   has no font of the same widths for.
+   in the repository and no archive. The larger files are for work on the library.
 
 5. **What the job keeps:** `dist/` as an artifact, for the release job and for the comparison with
    Microsoft Office's PDFs.
@@ -98,12 +96,12 @@ jq -n --arg asset "$name" \
 ```
 
 - The archive has one folder, `document-helper/`, with `document-helper.mjs`,
-  `document-helper.json`, `licenses/` and `fonts/` (20 fonts, 7.1 MB, under the SIL Open Font License
+  `document-helper.json`, `licenses/` and `fonts/` (24 fonts, 8.1 MB, under the SIL Open Font License
   1.1). The licences have to stay beside the program and the fonts.
 - `release_install_plan.py` gets `--helper-pack` and writes a `helper` line in place of the `office`
   line, for every target.
-- The desktop bundles hold the folder unpacked: it is 21 MB, and 8.4 MB in the download, 7.1 MB and
-  3.7 MB of them the fonts.
+- The desktop bundles hold the folder unpacked: it is 21.5 MB, and 8.8 MB in the download, 8.1 MB and
+  4.0 MB of them the fonts.
 - The server finds the program in its document tools' folder and compares it with the SHA-256 in
   `document-helper.json` after unpacking. `helper_version` in every answer tells the PDFs of two
   versions apart.

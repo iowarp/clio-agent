@@ -20,6 +20,21 @@ How to turn one into a pull request:
 
 When a patch is in a release, `../ci.md` ("A newer `ooxml-core`") says how it is found out and deleted.
 
+## Known differences
+
+These seven pairs of the corpus (all in the archive, none in the repository) still differ from Office's
+PDF with every patch below. They are the list for the next work on the library.
+
+| Pair | What differs | Likely cause |
+| --- | --- | --- |
+| `freeze-drying-talk` | Slide 5 has a line colour missing, slide 33 a blank drawing; five texts moved (4, 30, 38, 43) | WordArt with an outline is drawn without it; the equation of a trendline with a layout of its own is a line's height off; lines of equations have other heights |
+| `identifiers-talk` | Two line colours missing on slide 2 | WordArt with an outline is drawn without it |
+| `research-data-training` | One link on slide 29 moved | Not looked into |
+| `root-growth-figures` | 26 labels on slides 3 and 4 moved | The figures of the `.ppt` space their letters out, which is not read |
+| `open-data-overview-ja` | Four texts moved | The Japanese font of the computer has other widths than Meiryo UI, and no bold |
+| `families-guide-hindi` | One fragment moved | Office's PDF cuts a joined letter in another place |
+| `wealth-transfers` | 63 of 8,267 texts moved | Mostly parts of equations: Cambria Math is replaced, and scripts and fractions are set by other measures |
+
 ## 01: `fix(pdf): draw text beside a character no font has`
 
 A character that none of the given fonts has made the whole drawing around it throw, so a
