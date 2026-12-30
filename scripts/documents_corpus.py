@@ -157,6 +157,8 @@ class CorpusEntry:
         pdf: Office's PDF of it.
         pages: The pages of that PDF.
         fonts: The fonts in that PDF.
+        sheets: The sheets of the workbook that PDF holds, when its publisher exported one and not
+            the workbook; empty for all that are shown. The README says what has to show it.
     """
 
     id: str
@@ -174,6 +176,7 @@ class CorpusEntry:
     pdf: CorpusFile | None = None
     pages: int | None = None
     fonts: tuple[str, ...] = field(default=())
+    sheets: tuple[str, ...] = field(default=())
 
     @property
     def files(self) -> tuple[CorpusFile, ...]:
@@ -214,6 +217,7 @@ def _entry(raw: dict[str, Any]) -> CorpusEntry:
             "store": CorpusStore(raw["store"]),
             "aims": tuple(raw["aims"]),
             "fonts": tuple(raw.get("fonts", ())),
+            "sheets": tuple(raw.get("sheets", ())),
             "office": OfficeExport(**raw["office"]),
             "source": CorpusFile(**raw["source"]),
             "pdf": CorpusFile(**raw["pdf"]) if raw.get("pdf") else None,

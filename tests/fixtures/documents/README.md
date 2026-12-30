@@ -44,19 +44,45 @@ The limits are constants at the top of `test_document_fidelity.py`, each with it
 - **Text in the file.** Nothing may be missing, wherever it is.
 - **Objects.** Every picture, table, chart and shape of a page has something drawn in its place, and
   is not an empty box. What the helper reports as left out counts as missing too.
+- **Text in its place.** A label, a cell or a line that is whole on both pages stands within a
+  fiftieth of the page's diagonal of where Office put it, reads in the same direction and has the
+  same colour. In a Word document, and under a paragraph whose lines break elsewhere, a text may move
+  down the page as far as an object may. Slanted text that Office prints as a drawing is compared by
+  the drawing's shape. The number of texts compared is `placed` in the table.
+- **Lines.** Every colour Office draws lines in is on the helper's page for at least half their
+  length: the line of a series in the wrong colour, a missing frame.
 - **Layout.** The ink is in the same cells of a coarse grid. This is what finds a table whose
   columns are too wide and that was made smaller to fit.
 - **Black boxes.** No part of a page is solid black where Office's is light.
 - **Joined letters.** Arabic and Indic letters change shape beside each other. If each has one shape
   only, the text was drawn letter by letter and cannot be read.
 
-What the checks do not see: the weight and the colour of text, thin lines that are missing from a
-table, and the exact place of a label in a chart. Indic text is not compared as text, because
-Office's own PDFs name the wrong letters for joined shapes. Look at both PDFs before you call a file
-done.
+What the checks do not see: the weight of text, the colour of areas, one missing line among others of
+its colour, and the place of a line of running text that breaks elsewhere, as text in a replaced
+font does. Indic text is not compared as text, because Office's own PDFs name the wrong letters for
+joined shapes. Look at both PDFs before you call a file done.
 
 A file that fails is a finding about the helper. Fix the helper. Do not remove the file or raise a
 limit to make it pass.
+
+## A PDF of one sheet
+
+Excel exports the sheets that are chosen, and so does Acrobat's add-in. Nothing in the workbook says
+which they were: other workbooks here have one sheet chosen too, and their PDFs hold every sheet.
+`sheets` in an entry names the sheets its PDF holds, and only their pages are compared. Set it when
+all of this is so, and say it in the pull request:
+
+1. The PDF has fewer pages than the workbook has visible sheets with something to print. A sheet
+   that is hidden, empty or outside its print area needs no `sheets`.
+2. The pages of the named sheets, by their print areas and "fit to" settings, are as many as the
+   PDF's.
+3. The titles, notes and column headings of the sheets left out are nowhere in the PDF. Numbers can
+   be in both: a chart's sheet shows them as labels.
+
+| Entry | Visible sheets | The PDF |
+| --- | --- | --- |
+| `road-mileage-chart` | `vmt421c`, a chart fitted to one page; `data`, 2 pages | 1 page: the chart. The headings of `data` are not in it. |
+| `travel-density-chart` | `tc-201c`, three charts fitted to one page; `Data`, 2 pages | 1 page: the charts. The headings of `Data` are not in it. |
 
 ## How a workbook is judged
 

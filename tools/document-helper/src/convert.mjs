@@ -64,6 +64,7 @@ async function workbook(bytes, request) {
 		report,
 		replaced: report.replacedFonts,
 		unit: 'sheet',
+		sheets: report.sheets.map(({ name, pages }) => ({ name, pages })),
 		places: ({ sheet }) => [book.sheets[sheet]?.name ?? String(sheet + 1)],
 	};
 }
@@ -104,11 +105,12 @@ const EXPORTERS = { text, workbook, slides };
 
 /** The PDF of `bytes` and the part of the result that describes it. */
 export async function convert(bytes, request) {
-	const { pdf, report, replaced, unit, places } = await EXPORTERS[request.family](bytes, request);
+	const { pdf, report, replaced, unit, places, sheets = [] } = await EXPORTERS[request.family](bytes, request);
 	return {
 		data: pdf,
 		result: {
 			pages: report.pages,
+			sheets,
 			replaced_fonts: replaced,
 			omitted: report.omitted.map((entry) => ({
 				kind: entry.kind,

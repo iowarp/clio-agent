@@ -45,6 +45,6 @@ export async function recalculate(bytes, request) {
 	calculate(book, request.now);
 	return {
 		data: await saveWorkbook(book, 'xlsx'),
-		result: { pages: null, replaced_fonts: [], omitted: [], missing_characters: [], notes: [] },
+		result: { pages: null, sheets: [], replaced_fonts: [], omitted: [], missing_characters: [], notes: [] },
 	};
 }
