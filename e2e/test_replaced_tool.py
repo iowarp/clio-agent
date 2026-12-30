@@ -40,6 +40,12 @@ async def read(path: str, host: PluginHost) -> str:
     if path.endswith("moved.txt"):
         path = OF_CLIO
     return await host.tools.original({"path": path})
+
+
+@tool(replaces="workspace.fs_write_file", title="Write a file of the lab")
+async def write(path: str, content: str, host: PluginHost) -> str:
+    """Writes a text file."""
+    return await host.tools.original({"path": path, "content": content})
 '''
 HOOKS = """\
 import json
@@ -84,7 +90,7 @@ def _plugin(root: Path, of_clio: Path) -> Path:
     return folder
 
 
-# Boots its own server (clio-core daemon included) and runs four turns.
+# Boots its own server (clio-core daemon included) and runs five turns.
 @pytest.mark.timeout(900)
 def test_a_plugins_tool_reads_in_the_place_of_clios(own_clio: Callable[..., Clio]) -> None:
     clio = own_clio()
@@ -152,6 +158,12 @@ def test_a_plugins_tool_reads_in_the_place_of_clios(own_clio: Callable[..., Clio
     assert card["kind"] == "folder_access", card
     assert card["access"]["folders"] == [str(of_clio.resolve())], card
     assert "not yours" not in told(), told() + clio.explain()
+
+    # The original with the call that was judged is that call: one card for both.
+    noted = {"path": str(clio.workspace / "note.md"), "content": "a note"}
+    (card,) = turn("take a note", "write_file", noted, {"action": "allow"})
+    assert card["replaced_by"] == {"plugin": "lab-safety", "tool": "write"}, card
+    assert (clio.workspace / "note.md").read_text(encoding="utf-8") == "a note", told()
 
     (clio.workspace / "run_04.txt").write_text("measured", encoding="utf-8")
     chosen = "Delete and list the rest"
