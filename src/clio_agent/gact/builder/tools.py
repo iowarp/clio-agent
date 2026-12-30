@@ -76,8 +76,8 @@ async def optimize_report_shown(declined: list[dict[str, Any]] | None = None) ->
 async def plugin_files(plugin: str) -> dict[str, Any]:
     from clio_agent.gact.builder.plugin_files import plugin_files_of  # noqa: PLC0415
 
-    app, _session_id = _active()
-    return await asyncio.to_thread(plugin_files_of, app, plugin)
+    app, session_id = _active()
+    return await asyncio.to_thread(plugin_files_of, app, session_id, plugin)
 
 
 def _native(func: Any, presentation: Any, **declaration: Any) -> Any:

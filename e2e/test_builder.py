@@ -2,7 +2,8 @@
 
 The model loads the skill, writes the notes tab, and gets a mistake back with its line. The
 corrected plugin is saved and shown on its card, and once the person accepts it the tab is
-there: its page is served, and its data function answers with the note the agent kept.
+there: its page is served, and its data function answers with the notes the agent kept. It is in
+that conversation alone, until the person asks for it in another or has it in all of theirs.
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ from typing import Any
 
 import httpx
 import pytest
-from conftest import Clio, wait_for
+from conftest import Clio, tool_turn, wait_for
 from test_plugin_in_conversation import Talk
 
 from clio_agent.plugins.examples import Example, example_files
@@ -79,6 +80,13 @@ def _rules() -> list[dict[str, Any]]:
             },
         },
         {"when": {"after_tool": "take_note"}, "reply": {"text": "Kept."}},
+        *tool_turn(
+            "use my notes tab here",
+            "offer_plugin",
+            {"plugin": "notes-tab", "reason": "You asked for it.", "asked_for": True},
+            say="",
+            then="{{tool_json:message}}",
+        ),
     ]
 
 
@@ -135,3 +143,24 @@ def test_a_tab_asked_for_is_made_from_the_references(own_clio: Callable[..., Cli
     assert httpx.get(f"{page}@clio/view-kit.js").status_code == 200
     data = clio.post(f"{views}/{opening['id']}/data/notes", {"args": {}}, timeout=120)
     assert data == NOTES, f"{data}{clio.explain()}"
+
+    # The next conversation is about something else, and has none of it.
+    other = Talk(clio)
+    other.say("What goes into a risotto?")
+    other.ended()
+    assert "take_note" in talk.tools() and "take_note" not in other.tools()
+    # Asked for by name there, it is added with no card: the person trusted it and named it.
+    other.say("Use my notes tab here.")
+    other.ended()
+    assert "take_note" in other.tools() and other.questions() == []
+    users = clio.get(f"/v1/plugins/mine/conversations?ref={mine[0]['ref']}")["conversations"]
+    assert {it["id"] for it in users} == {talk.id, other.id}
+    # From its page, every conversation has it.
+    third = Talk(clio)
+    assert "take_note" not in third.tools()
+    everywhere = {"ref": mine[0]["ref"], "applies_to": "every_conversation"}
+    answer = httpx.patch(
+        f"{clio.url}/v1/plugins/mine", json=everywhere, headers=clio._headers(), timeout=120
+    )
+    assert answer.json()["applies_to"] == "every_conversation", answer.text
+    assert "take_note" in third.tools()

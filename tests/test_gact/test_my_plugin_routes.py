@@ -78,8 +78,8 @@ def test_a_workspace_lists_its_projects_plugins_and_the_persons(
     assert accepted["running"] and accepted["waiting"] is None and not accepted["can_undo"]
     assert _refused(server.post("/v1/plugins/mine/undo", json=asked)) == (409, "nothing_to_undo")
     assert mine(workspace_id=workspace)["bench"] == accepted
-    picked = server.patch("/v1/plugins/mine", json=asked | {"only_when_picked": True})
-    assert picked.json()["only_when_picked"]
+    picked = server.patch("/v1/plugins/mine", json=asked | {"applies_to": "here"})
+    assert picked.json()["applies_to"] == "here"
 
 
 def test_a_person_takes_the_approval_of_a_host_back(server: TestClient) -> None:

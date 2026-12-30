@@ -9,7 +9,8 @@ keeps running, and nothing of a new one does.
 * A version is asked about in one conversation at a time. When the person writes in another
   while nobody watches the first, the question moves to them.
 * Nobody is asked in a script's run, in a subagent's session or in a page's, and not about a
-  plugin set to "Only when I pick it" that the conversation has not picked.
+  plugin that applies only in other conversations. A plugin CLIO just made is asked about only
+  in the conversation it was made in.
 * What CLIO wrote is asked about by the tool that wrote it (:mod:`.authored_trust`). Only when
   that turn ended without an answer is it asked about here.
 * An answer given elsewhere (My plugins, a file that is gone or changed again) settles the
@@ -32,19 +33,20 @@ from pathlib import Path
 from typing import Any
 
 from clio.settings import UnattendedTrust
-from clio_agent.gact import unattended_trust
+from clio_agent.gact import plugin_scope, unattended_trust
 from clio_agent.gact.gate_decision import GateDecision
 from clio_agent.gact.runtime.app_state import per_app_dict
 from clio_agent.gact.runtime.grants import GRANTOR_USER
 from clio_agent.gact.trust_question import (
-    AppliesTo,
     PluginQuestion,
     Problem,
+    chosen,
     content_of,
     placed_question,
     wants_keeping,
 )
 from clio_agent.plugins import authored, personal_state
+from clio_agent.plugins.applies_to import AppliesTo
 from clio_agent.plugins.personal import PersonalPlugins, Waiting
 from clio_agent.plugins.personal_state import Place
 from clio_agent.plugins.records import PluginRecord
@@ -153,9 +155,12 @@ def _applies(app: Any, session_id: str, files: PersonalPlugins, row: Waiting) ->
     """Whether the version would be used here, and nobody is about to be asked by CLIO."""
 
     market, _, plugin = row.ref.partition("/")
-    if _being_written(app, files, plugin, row):
+    if _being_written(app, files, row):
         return False
-    if not files.store.only_when_picked(market, plugin):
+    if row.choices:  # what CLIO made for one conversation is no matter of another
+        made = plugin_scope.conversation_of(app, plugin_scope.made_in(files, row.ref))
+        return made == session_id
+    if row.applies_to is not AppliesTo.here:
         return True
     from clio_agent.gact.agents.resolution import (  # noqa: PLC0415
         SessionAgentUnavailable,
@@ -169,17 +174,16 @@ def _applies(app: Any, session_id: str, files: PersonalPlugins, row: Waiting) ->
     return any((it["marketplace"], it["id"]) == (market, plugin) for it in held)
 
 
-def _being_written(app: Any, files: PersonalPlugins, plugin: str, row: Waiting) -> bool:
+def _being_written(app: Any, files: PersonalPlugins, row: Waiting) -> bool:
     """Whether CLIO wrote this version in a turn that still runs, which asks itself."""
 
     from clio_agent.gact.session_settings_change import turn_running  # noqa: PLC0415
 
-    if row.place is not Place.personal:
-        return False
     record = candidate(files, row.ref)
     if record is None:
         return False
-    found = authored.authorship(files.store.root, plugin, Path(record.root))
+    name = authored.record_name(record.marketplace, record.id)
+    found = authored.authorship(files.store.root, name, Path(record.root))
     return found is not None and turn_running(app, str(found.get("session_id") or ""))
 
 
@@ -222,7 +226,7 @@ def _ask(app: Any, files: PersonalPlugins, row: Waiting, mine: _Asked) -> None:
                 mine.withdrawn,
             )
             try:
-                decided(app, files, question, answer)
+                decided(app, session_id, files, question, answer)
             except StoreError as exc:
                 problem = Problem(code=exc.code, message=str(exc))
                 logger.warning("plugin not accepted reason=%s ref=%s", exc.code, row.ref)
@@ -253,7 +257,7 @@ def _answer_alone(
     waiting for the person."""
 
     if answer is UnattendedTrust.accept:
-        accept_alone(app, files, question)
+        accept_alone(app, session_id, files, question)
     about = unattended_trust.TrustQuestion(
         unattended_trust.TrustAbout.plugin,
         subject=question.ref,
@@ -288,12 +292,17 @@ def gate_card(question: PluginQuestion) -> dict[str, Any]:
 
 
 def decided(
-    app: Any, files: PersonalPlugins, question: PluginQuestion, answer: GateDecision
+    app: Any,
+    session_id: str,
+    files: PersonalPlugins,
+    question: PluginQuestion,
+    answer: GateDecision,
 ) -> PluginRecord | None:
-    """Do what the person answered about a plugin file: accept it, or not ask again.
+    """Do what the person answered about a plugin file: accept it where they chose, or not ask
+    again. One that applies only where it is added is added to the conversation they answered in.
 
     Returns:
-        The version that runs from the next message; ``None`` after a no, or when nobody
+        The version that runs from the next message, in the place it is in now; ``None`` after a no, or when nobody
         answered.
 
     Raises:
@@ -315,10 +324,12 @@ def decided(
         return there
     if not by_person:
         return None
-    return _accept(app, files, question, keep=wants_keeping(row))
+    return _accept(app, session_id, files, question, chosen(question, row), keep=wants_keeping(row))
 
 
-def accept_alone(app: Any, files: PersonalPlugins, question: PluginQuestion) -> PluginRecord:
+def accept_alone(
+    app: Any, session_id: str, files: PersonalPlugins, question: PluginQuestion
+) -> PluginRecord:
     """Accept the version of a question nobody was asked, in a conversation that accepts what
     it would ask (:mod:`clio_agent.gact.unattended_trust`).
 
@@ -327,18 +338,32 @@ def accept_alone(app: Any, files: PersonalPlugins, question: PluginQuestion) -> 
     """
 
     return accepted_already(files, question) or _accept(
-        app, files, question, keep=False, seen=False
+        app, session_id, files, question, None, keep=False, seen=False
     )
 
 
 def _accept(
-    app: Any, files: PersonalPlugins, question: PluginQuestion, *, keep: bool, seen: bool = True
+    app: Any,
+    session_id: str,
+    files: PersonalPlugins,
+    question: PluginQuestion,
+    applies_to: AppliesTo | None,
+    *,
+    keep: bool,
+    seen: bool = True,
 ) -> PluginRecord:
     from clio_agent.gact.plugin_authoring import installed_changed  # noqa: PLC0415
 
-    record = files.accept(question.ref, question.version_id, keep_applying=keep, seen=seen)
-    if question.applies_to is AppliesTo.here:  # accepting it is no word about where it applies
-        files.only_when_picked(question.ref, True)
+    record = files.accept(
+        question.ref, question.version_id, keep_applying=keep, seen=seen, applies_to=applies_to
+    )
+    if (applies_to or question.applies_to) is AppliesTo.here:
+        ref = f"{record.marketplace}/{record.id}"
+        if why := plugin_scope.use_in(app, session_id, ref):
+            logger.warning(
+                "plugin not added reason=plugin_does_not_fit ref=%s session=%s: %s",
+                *(ref, session_id, why),
+            )
     installed_changed(app)
     return record
 
@@ -346,11 +371,22 @@ def _accept(
 def accepted_already(files: PersonalPlugins, question: PluginQuestion) -> PluginRecord | None:
     """The version of a question when it runs by now: it was accepted in My plugins."""
 
-    market, _, plugin = question.ref.partition("/")
-    state = files.store.view()
-    entry = state["marketplaces"].get(market)
-    running = personal_state.running(state, entry, plugin) if entry else None
-    return running if running and content_of(running) == question.content else None
+    return _running(files.store.view(), question.ref, question.content)
+
+
+def _running(state: Mapping[str, Any], ref: str, content: str) -> PluginRecord | None:
+    """The running version of a plugin file whose files are ``content``, in its place or, once
+    it was moved there, in another."""
+
+    market, _, plugin = ref.partition("/")
+    markets = state["marketplaces"]
+    moved = [name for name, entry in markets.items() if entry.get("place") and name != market]
+    for name in (market, *moved):
+        entry = markets.get(name)
+        runs = personal_state.running(state, entry, plugin) if entry else None
+        if runs is not None and content_of(runs) == content:
+            return runs
+    return None
 
 
 def candidate(files: PersonalPlugins, ref: str) -> PluginRecord | None:
@@ -406,8 +442,7 @@ def settle(app: Any) -> None:
         if entry and waits is not None and version_id(waits.root) == held["version_id"]:
             if not personal_state.is_aside(entry, plugin, waits.root):
                 continue
-        runs = personal_state.running(state, entry, plugin) if entry else None
-        accepted = runs is not None and content_of(runs) == held.get("content")
+        accepted = _running(state, f"{market}/{plugin}", str(held.get("content"))) is not None
         row["reason"] = row["settled_by"] = SETTLED_ELSEWHERE
         resolve_permission(app, pid, "allow" if accepted else "deny", grantor="system")
 

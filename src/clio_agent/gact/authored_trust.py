@@ -7,13 +7,13 @@ wrote it (``make_plugin``), when it is added with ``offer_plugin``, given to a c
 difference to that: the person's own files, a project's and a marketplace's ask as CLIO's own
 do, and a managed policy can forbid the first two (:func:`policy_refusal`).
 
-* A plugin file (:mod:`clio_agent.plugins.personal`) is accepted: it applies to all of the
-  person's conversations, or to those of the workspace, unless it is set to "Only when I pick
-  it". A marketplace's is trusted, and used where it was asked for.
+* A plugin file (:mod:`clio_agent.plugins.personal`) is accepted, and applies where
+  :class:`~clio_agent.plugins.applies_to.AppliesTo` says: what CLIO made in the conversation it
+  was made in, unless the person chooses more on the card. A marketplace's is trusted, and used
+  where it was asked for.
 * Where nobody is there, on bypass and in a script's run, the setting of
   :mod:`clio_agent.gact.unattended_trust` answers, on the record. On bypass a yes does what the
-  person's own would, except that a plugin CLIO wrote in that same conversation, and that is
-  used in no other, is allowed there alone. In a script's run it ends with the run.
+  person's own would without choosing more. In a script's run it ends with the run.
 * A plugin with only text parts needs no trust step, but a project's: its text came with the
   repository.
 
@@ -34,10 +34,12 @@ from clio_agent.gact.runtime.grants import GRANTOR_USER
 from clio_agent.gact.trust_question import (
     PluginQuestion,
     TrustKind,
+    chosen,
     market_question,
     placed_question,
 )
 from clio_agent.plugins import authored, personal_state
+from clio_agent.plugins.applies_to import AppliesTo
 from clio_agent.plugins.personal import PersonalPlugins, PluginFileRow
 from clio_agent.plugins.personal_state import Place
 from clio_agent.plugins.store import BUILTIN_MARKETPLACE, StoreError
@@ -64,10 +66,14 @@ class PluginState(StrEnum):
 def clio_session(store: Any, record: Any) -> str:
     """The conversation in which Clio wrote ``record``'s installed files, or empty."""
 
-    if record.marketplace != authored.PRIVATE_MARKETPLACE:
+    if not authored.in_place(record.marketplace):
         return ""
-    found = authored.authorship(store.root, record.id, Path(record.root))
+    found = authored.authorship(store.root, _name(record), Path(record.root))
     return str(found.get("session_id") or "") if found else ""
+
+
+def _name(record: Any) -> str:
+    return authored.record_name(record.marketplace, record.id)
 
 
 def trust_row(store: Any, record: Any) -> dict[str, Any]:
@@ -77,7 +83,7 @@ def trust_row(store: Any, record: Any) -> dict[str, Any]:
     by_clio = bool(session)
     market = store.marketplaces().get(record.marketplace) or {}
     trusted = (market.get("trusted_digests") or {}).get(record.id, "")
-    changed = authored.changed_since(store.root, record.id, trusted) if by_clio else None
+    changed = authored.changed_since(store.root, _name(record), trusted) if by_clio else None
     return {
         "plugin": record.id,
         "marketplace": record.marketplace,
@@ -175,24 +181,6 @@ def trust_plugin(store: Any, row: dict[str, Any], *, reason: str, run: str = "")
     )
 
 
-def _only_here(session_id: str, store: Any, record: Any) -> bool:
-    """Whether a yes with nobody there is for this conversation alone: CLIO wrote the plugin in
-    it and nowhere else, and no other conversation has it by itself."""
-
-    if clio_session(store, record) != session_id:
-        return False
-    written = (authored.history(store.root, record.id) or {}).get("versions") or []
-    if any(
-        version.get("session_id") != session_id or version.get("rewrote_person")
-        for version in written
-    ):
-        return False
-    state = store.view()
-    entry = state["marketplaces"][record.marketplace]
-    runs = personal_state.running(state, entry, record.id)
-    return runs is None or store.only_when_picked(record.marketplace, record.id)
-
-
 def _question(
     files: PersonalPlugins, record: Any, row: PluginFileRow | None, where: str, more: dict[str, Any]
 ) -> PluginQuestion:
@@ -282,11 +270,11 @@ async def permit_plugin(
             )
             if not await asyncio.to_thread(is_unattended, app, session_id):  # recorded there
                 await asyncio.to_thread(unattended_trust.record, app, session_id, about, alone)
-            if state is PluginState.accepted_here:
+            if isinstance(accepted, dict):  # until a script's run ends
                 return accepted
         elif row is not None:
             accepted = await asyncio.to_thread(
-                plugin_questions.decided, app, files, question, decision
+                plugin_questions.decided, app, session_id, files, question, decision
             )
         else:
             accepted = await asyncio.to_thread(_trust_market, app, store, record, decision)
@@ -301,13 +289,15 @@ async def permit_plugin(
             PluginState.declined if by_person else PluginState.waiting,
             **said,
         )
+    state = state if unasked else PluginState.accepted
     said_yes = "accepted" if row is not None else "allowed_to_use"
     return {
         "trusted": True,
         "plugin": record.id,
         "asked": True,
-        "state": PluginState.accepted.value,
-        "applies_to": question.applies_to.value,
+        "state": state.value,
+        "ref": f"{accepted.marketplace}/{accepted.id}",
+        "applies_to": (chosen(question, answered) or question.applies_to).value,
         "trust_reason": BYPASS_REASON if unasked else said_yes,
         **said,
     }
@@ -354,22 +344,23 @@ def _trust_alone(
     record: Any,
     row: PluginFileRow | None,
 ) -> tuple[Any, PluginState]:
-    """Trust a plugin nobody was asked about: until a script's run ends, for a conversation on
-    bypass alone, or as the person's own yes there would."""
+    """Trust a plugin nobody was asked about: until a script's run ends, or as the person's own
+    yes in a conversation on bypass would, which for what CLIO made is for that conversation."""
 
     from clio_agent.gact.plugin_authoring import installed_changed  # noqa: PLC0415
     from clio_agent.gact.unattended import is_unattended  # noqa: PLC0415
 
     store = files.store
-    if is_unattended(app, session_id) or _only_here(session_id, store, record):
-        return _trust_here(app, session_id, store, record), PluginState.accepted_here
+    if is_unattended(app, session_id):
+        return _trust_for_run(app, session_id, store, record), PluginState.accepted_here
     if row is not None:
-        accepted = plugin_questions.accept_alone(app, files, question)
+        accepted = plugin_questions.accept_alone(app, session_id, files, question)
     else:
         trust_plugin(store, trust_row(store, record), reason=BYPASS_REASON)
         installed_changed(app)
         accepted = record
-    return accepted, PluginState.accepted
+    here = row is not None and question.applies_to is AppliesTo.here
+    return accepted, PluginState.accepted_here if here else PluginState.accepted
 
 
 def _trust_market(app: Any, store: Any, record: Any, decision: GateDecision) -> Any:
@@ -382,28 +373,25 @@ def _trust_market(app: Any, store: Any, record: Any, decision: GateDecision) -> 
     return record
 
 
-def _trust_here(app: Any, session_id: str, store: Any, record: Any) -> dict[str, Any]:
-    """Trust what CLIO wrote in a conversation on bypass, for that conversation; in a script's
-    run, until the run ends."""
+def _trust_for_run(app: Any, session_id: str, store: Any, record: Any) -> dict[str, Any]:
+    """Trust a plugin in a script's run, until the run ends."""
 
     from clio_agent.gact import run_trust, unattended  # noqa: PLC0415
     from clio_agent.gact.plugin_authoring import installed_changed  # noqa: PLC0415
 
-    row, run = trust_row(store, record), ""
-    if unattended.is_unattended(app, session_id):
-        run = unattended.run_root(app, session_id).id
-    reason = run_trust.REASON if run else BYPASS_REASON
-    trust_plugin(store, row, reason=reason, run=run)
+    run = unattended.run_root(app, session_id).id
+    trust_plugin(store, trust_row(store, record), reason=run_trust.REASON, run=run)
     installed_changed(app)
-    if run:
-        unattended.record_trusted(app, session_id, record.id, marketplace=record.marketplace)
-        run_trust.end_with_run(app, run)
+    unattended.record_trusted(app, session_id, record.id, marketplace=record.marketplace)
+    run_trust.end_with_run(app, run)
     return {
         "trusted": True,
         "plugin": record.id,
         "asked": True,
         "state": PluginState.accepted_here.value,
-        "trust_reason": reason,
+        "ref": f"{record.marketplace}/{record.id}",
+        "applies_to": AppliesTo.here.value,
+        "trust_reason": run_trust.REASON,
     }
 
 

@@ -1251,8 +1251,8 @@ def host_parameter(function: Callable[..., Any]) -> str:
 
 __all__ = [
     "CAPABILITIES",
+    "FREE_FOR_DATA",
     "OWN_GROUP",
-    "LISTED_FOR_DATA",
     "READ_ONLY",
     "Answer",
     "AnsweredBy",

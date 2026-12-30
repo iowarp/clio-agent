@@ -228,6 +228,9 @@ def test_clio_makes_a_tab_and_the_person_accepts_it_on_its_card(
     # Its code runs in a confined process of its own where this computer can confine one,
     # and the card says "runs with your own access" only where it cannot.
     assert ("own_access" in kinds) is (not asked["can_confine"])
+    # It is for this conversation, and the person can choose more.
+    assert asked["applies_to"] == "here"
+    assert asked["applies_to_choices"] == ["here", "workspace", "every_conversation"]
     assert asked["difference"] is None and any("Runs" in line for line in asked["text"])
     # What is confined can be kept applying.
     keep = ["keep_applying"] if asked["can_confine"] else []

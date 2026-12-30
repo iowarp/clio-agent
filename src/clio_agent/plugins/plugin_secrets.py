@@ -64,4 +64,17 @@ def forget_plugin_secrets(marketplaces: Iterable[str], plugin: str = "") -> None
             logger.info("a removed plugin's secret was deleted key=%s", key)
 
 
-__all__ = ["forget_plugin_secrets", "plugin_secret", "set_plugin_secret"]
+def move_plugin_secrets(old: str, new: str, plugin: str) -> None:
+    """Have what was given to ``plugin`` of one marketplace be that of the same in another: its
+    file was moved."""
+
+    from clio_agent.vault import get_vault  # noqa: PLC0415
+
+    vault, had = get_vault(), _key(old, plugin, "")
+    for key in vault.list_secret_names():
+        if key.startswith(had) and (value := vault.secret(key)):
+            vault.set_secret(_key(new, plugin, key.removeprefix(had)), value)
+            vault.delete_secret(key)
+
+
+__all__ = ["forget_plugin_secrets", "move_plugin_secrets", "plugin_secret", "set_plugin_secret"]

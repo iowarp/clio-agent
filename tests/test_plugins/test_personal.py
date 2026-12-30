@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from clio_agent.plugins import personal, run_holds
+from clio_agent.plugins.applies_to import AppliesTo
 from clio_agent.plugins.environment_gc import collect_unused_environments
 from clio_agent.plugins.environments import PluginEnvironments
 from clio_agent.plugins.personal import ChangeKind, PersonalPlugins, Place, Waiting
@@ -411,7 +412,7 @@ def test_an_accepted_file_is_in_every_conversation_that_does_not_leave_it_out(
     assert {"notes", "field"} <= set(service.resolve("lab/lab", project=project).plugin_ids)
     assert "notes" not in service.resolve("lab/lab", delta=Delta(remove=("notes",))).plugin_ids
     assert "notes" not in service.resolve("lab/lab", mine=False).plugin_ids
-    files.only_when_picked(OWN, True)
+    files.set_applies_to(OWN, AppliesTo.here)
     assert "notes" not in service.resolve("lab/lab").plugin_ids
     assert "notes" in service.resolve("lab/lab", delta=Delta((OWN,))).plugin_ids
 

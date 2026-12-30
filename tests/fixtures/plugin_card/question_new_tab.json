@@ -10,8 +10,13 @@
   "place": "personal",
   "path": "/home/ada/.config/clio-agent/my-plugins/run-board",
   "workspace_id": "",
-  "applies_to": "every_conversation",
-  "where": "your conversations",
+  "applies_to": "here",
+  "applies_to_choices": [
+    "here",
+    "workspace",
+    "every_conversation"
+  ],
+  "where": "this conversation",
   "author": "Clio",
   "authored_by_clio": true,
   "card": {
@@ -23,30 +28,6 @@
     "description": "Shows the runs of the instrument as they come in.",
     "confined": false,
     "lines": [
-      {
-        "subject": "tool_call",
-        "tools": [],
-        "tool_patterns": [],
-        "kind": "sees"
-      },
-      {
-        "subject": "tool_result",
-        "tools": [],
-        "tool_patterns": [],
-        "kind": "sees"
-      },
-      {
-        "subject": "background_task",
-        "tools": [],
-        "tool_patterns": [],
-        "kind": "sees"
-      },
-      {
-        "subject": "artifact",
-        "tools": [],
-        "tool_patterns": [],
-        "kind": "sees"
-      },
       {
         "kind": "online",
         "host": "runs.example.org",
@@ -163,10 +144,6 @@
   "file": "",
   "text": [
     "Run board",
-    "  Can see the tool calls it makes",
-    "  Can see the results of its tools",
-    "  Can see the background tasks",
-    "  Can see the files the conversation made",
     "  Goes online to runs.example.org",
     "  Uses a secret you give it, Run server, on runs.example.org",
     "  Adds a tab: Runs (runs)",

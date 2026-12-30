@@ -66,6 +66,7 @@ def register_viewer_routes(app: FastAPI) -> None:
         resource: str | None = None,
         clio_viewer: bool = False,
         declined: Annotated[list[str] | None, Query()] = None,
+        session_id: str = "",
     ) -> dict[str, Any]:
         require_workspace(workspace)
         named = [
@@ -83,18 +84,25 @@ def register_viewer_routes(app: FastAPI) -> None:
                 "Name one file: path, artifact with version, or resource.",
             )
         if not files:
-            return (await asyncio.to_thread(viewer_list, app, workspace)).encode()
+            return (await asyncio.to_thread(viewer_list, app, workspace, session_id)).encode()
         file = _read(_File, "file", files[0]).root
         try:
             found = await viewers_for(
-                app, workspace, file, clio_viewer=clio_viewer, declined=declined or ()
+                app,
+                workspace,
+                file,
+                clio_viewer=clio_viewer,
+                declined=declined or (),
+                session_id=session_id,
             )
         except PageSourceError as exc:
             raise _error(404, exc.reason.value, str(exc)) from exc
         return found.encode()
 
     @app.put("/v1/workspaces/{workspace}/views/viewers/choice")
-    async def choose_viewer(workspace: str, request: Request) -> dict[str, Any]:
+    async def choose_viewer(
+        workspace: str, request: Request, session_id: str = ""
+    ) -> dict[str, Any]:
         require_workspace(workspace)
         try:
             body = await request.json()
@@ -110,7 +118,7 @@ def register_viewer_routes(app: FastAPI) -> None:
             )
         known = {CLIO_VIEWER, TEXT_VIEWER, None}
         if choice.viewer not in known:
-            listed = await asyncio.to_thread(viewer_list, app, workspace)
+            listed = await asyncio.to_thread(viewer_list, app, workspace, session_id)
             if choice.viewer not in {row.id for row in listed.viewers}:
                 raise _error(
                     404,
@@ -121,4 +129,4 @@ def register_viewer_routes(app: FastAPI) -> None:
             await asyncio.to_thread(set_viewer_choice, choice.file_type, choice.viewer)
         except ChoiceNotSaved as exc:
             raise _error(500, "viewer_choice_not_saved", str(exc)) from exc
-        return (await asyncio.to_thread(viewer_list, app, workspace)).encode()
+        return (await asyncio.to_thread(viewer_list, app, workspace, session_id)).encode()

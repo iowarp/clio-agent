@@ -615,10 +615,11 @@ class PluginService:
         new: Iterable[str] | None = None,
         mine: bool = True,
         project: str | Path | None = None,
+        given: Iterable[str] = (),
     ) -> Resolution:
         """Resolve an agent (with optional conversation mode and session delta) and pin it.
 
-        ``new``, ``mine`` and ``project`` are as for :meth:`resolve_entry`.
+        ``new``, ``mine``, ``project`` and ``given`` are as for :meth:`resolve_entry`.
         """
 
         return self.resolve_entry(
@@ -630,6 +631,7 @@ class PluginService:
             new=new,
             mine=mine,
             project=project,
+            given=given,
         )
 
     def resolve_entry(
@@ -644,6 +646,7 @@ class PluginService:
         new: Iterable[str] | None = None,
         mine: bool = True,
         project: str | Path | None = None,
+        given: Iterable[str] = (),
     ) -> Resolution:
         """:meth:`resolve` for an entry in hand, such as one that is not stored yet.
 
@@ -657,7 +660,8 @@ class PluginService:
 
         The person's plugin files that apply to every conversation are in it unless ``mine``
         is off, and so are those of ``project``, the folder of the conversation's workspace
-        (:mod:`clio_agent.plugins.personal`). A script runs what its class names, so its agent
+        (:mod:`clio_agent.plugins.personal`), and ``given``, those that apply only where they are
+        added and that the conversation has. A script runs what its class names, so its agent
         has none of them, and neither has an agent defined with no plugins. One that does not
         fit the agent, such as one with a tool of the same name, is left out with a ``removed``
         row and a warning: a file must not keep a person from their conversations.
@@ -666,7 +670,7 @@ class PluginService:
         user_delta, root = self._user_delta(entry)
         scripted = SCRIPT_MARKETPLACE in (root.marketplace, entry.ref.split("/", 1)[0])
         alone = not entry.spec.plugins and not user_delta.add
-        own: tuple[str, ...] = ()
+        own: tuple[str, ...] = tuple(given)
         if mine and not scripted and not alone:
             files = PersonalPlugins(self.store, project)
             try:
@@ -674,7 +678,7 @@ class PluginService:
             except (StoreError, OSError) as exc:
                 # What was accepted goes on; the next look tries again.
                 logger.error("plugin files not read reason=plugin_files_unreadable: %r", exc)
-            own = files.applied()
+            own = tuple(dict.fromkeys((*files.applied(), *own)))
 
         def resolved(own: tuple[str, ...]) -> Resolution:
             return self._resolve_entry(

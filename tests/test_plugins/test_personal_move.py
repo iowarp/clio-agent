@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from clio_agent.plugins import authored
+from clio_agent.plugins.applies_to import AppliesTo
 from clio_agent.plugins.personal import PersonalPlugins
 from clio_agent.plugins.service import PluginService
 from clio_agent.plugins.store import PluginStore, StoreError
@@ -52,7 +53,7 @@ def test_every_plugin_moves_with_what_the_person_decided(old: Path) -> None:
             before[f"private-local/{name}"]["root"].split("/plugins/", 1)[1]
         )
     # They were in the conversations they were picked for, and stay so until the person says.
-    assert files.applied() == () and all(row.only_when_picked for row in rows.values())
+    assert files.applied() == () and {row.applies_to for row in rows.values()} == {AppliesTo.here}
     # Nothing is read as changed.
     assert files.refresh() == ()
 
@@ -65,7 +66,7 @@ def test_every_plugin_moves_with_what_the_person_decided(old: Path) -> None:
 
     files.accept("private-local/reader", changed.version)
     files.undo("private-local/reader")
-    files.only_when_picked("private-local/counter", False)
+    files.set_applies_to("private-local/counter", AppliesTo.every_conversation)
     assert files.applied() == ("private-local/counter",)
     assert PluginStore(old).view() == store.view()
 

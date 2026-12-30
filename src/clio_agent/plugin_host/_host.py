@@ -21,12 +21,12 @@ from clio_agent.plugin_host.paths import HostPaths
 from clio_agent.plugin_host.processes import HostProcesses
 from clio_agent.plugin_host.questions import HostQuestions
 from clio_agent.plugin_host.records import HostRecords
-from clio_agent.tools.step_place import STEP_PLACE
 from clio_agent.plugin_host.session import HostSession
 from clio_agent.plugin_host.settings import HostSettings
 from clio_agent.plugin_host.tasks import HostTasks
 from clio_agent.plugin_host.tools import HostTools
 from clio_agent.plugin_host.web import HostWeb
+from clio_agent.tools.step_place import STEP_PLACE
 
 if TYPE_CHECKING:
     from clio_agent.plugins.declaration import PluginDeclaration

@@ -5,7 +5,8 @@ A plugin file is a ``.py`` file or a folder in one of two places:
 =================  =======================================  ================================
 Place              Folder                                   Applies to
 =================  =======================================  ================================
-``personal``       ``my-plugins/`` in CLIO's configuration  Every conversation of the person
+``personal``       ``my-plugins/`` in CLIO's configuration  Every conversation of the person,
+                                                            or those it was added to
 ``project``        ``.clio-agent/shared/plugins/``          The conversations of the workspace
 =================  =======================================  ================================
 
@@ -41,7 +42,9 @@ from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from clio_agent.plugins import applies_to as places
 from clio_agent.plugins import authored, personal_packages, personal_state
+from clio_agent.plugins.applies_to import AppliesTo
 from clio_agent.plugins.builtin_records import BUILTIN_MARKETPLACE
 from clio_agent.plugins.card import Card, CardDifference, CardSetting, card, difference
 from clio_agent.plugins.code import CodeHome, home_of
@@ -132,6 +135,10 @@ class Waiting:
     can_keep_applying: bool
     #: The person said no to this version, or went back from it: they are not asked again.
     set_aside: bool
+    #: Where it applies once accepted, when the person does not choose.
+    applies_to: AppliesTo
+    #: What they can choose as they accept it: for the first version of what CLIO made.
+    choices: tuple[AppliesTo, ...]
 
 
 @dataclass(frozen=True)
@@ -153,7 +160,9 @@ class PluginFileRow:
     left_out: tuple[dict[str, str], ...]
     #: Where else a plugin has this id. Until one of them is renamed it applies nowhere.
     taken_by: tuple[str, ...]
-    only_when_picked: bool
+    applies_to: AppliesTo
+    #: Where it can be set to apply, from here.
+    choices: tuple[AppliesTo, ...]
     keep_applying: bool
     approved_hosts: tuple[str, ...]
     #: ``POST api.example.org``: what its code that only reads may send there.
@@ -377,7 +386,7 @@ class PersonalPlugins:
         if current is not None and _same(current, record):
             state["pending"].pop(f"{folder.market}/{plugin}", None)
             return None
-        by_clio = own and authored.authorship(self.store.root, plugin, file) is not None
+        by_clio = own and self._by_clio(folder, plugin, file)
         known = any(row["root"] == record.root for row in personal_state.versions(entry, plugin))
         text = own and not record.has_executable_parts
         if current is None:
@@ -394,8 +403,8 @@ class PersonalPlugins:
             personal_state.wait(state, entry, record)
             return ChangeKind.waiting
         if current is None and not known and by_clio:
-            # What CLIO wrote reaches a conversation when it is picked, until the person
-            # accepts it for all of theirs.
+            # What CLIO wrote reaches a conversation when it is added there, until the person
+            # has it apply to more.
             entry.setdefault("only_when_picked", {})[plugin] = True
         self._keep(folder, personal_state.accept(state, entry, record))
         return ChangeKind.applied
@@ -460,7 +469,8 @@ class PersonalPlugins:
             diagnostics=tuple(problems),
             left_out=tuple(row["left_out"]),
             taken_by=tuple(taken),
-            only_when_picked=self.store.only_when_picked(market, plugin),
+            applies_to=self._applies_to(folder, plugin),
+            choices=self._choices(),
             keep_applying=bool((entry.get("keep_applying") or {}).get(plugin)),
             approved_hosts=self.store.approved_hosts(market, plugin),
             approved_methods=self.store.approved(market, plugin, Approved.method),
@@ -469,15 +479,15 @@ class PersonalPlugins:
         )
 
     def find(self, plugin: str) -> Path | None:
-        """The person's own file of ``plugin``, by its id, or by its name while a mistake keeps
-        the id from being read; ``None`` when there is none."""
+        """The file of ``plugin``, by its id, or by its name while a mistake keeps the id from
+        being read; ``None`` when there is none. The person's own come before the project's."""
 
         self.refresh()
         return next(
             (
                 folder.path / name
                 for folder, _entry, name, row in self._files()
-                if folder.place is Place.personal and plugin in (row["plugin"], Path(name).stem)
+                if plugin in (row["plugin"], Path(name).stem)
             ),
             None,
         )
@@ -535,6 +545,7 @@ class PersonalPlugins:
             return None
         current = personal_state.running(state, entry, plugin)
         packages, now = _packages(record), _packages(current) if current else ()
+        made = self._made_first(entry, folder, record)
         return Waiting(
             ref=f"{folder.market}/{plugin}",
             place=folder.place,
@@ -547,14 +558,102 @@ class PersonalPlugins:
             packages_changed=packages != now,
             can_keep_applying=self._can_keep(folder, record),
             set_aside=personal_state.is_aside(entry, plugin, record.root),
+            applies_to=AppliesTo.here if made else self._applies_to(folder, plugin),
+            choices=self._choices() if made else (),
         )
+
+    # ------------------------------------------------------------- where it applies
+
+    def _by_clio(self, folder: _Folder, plugin: str, files: Path) -> bool:
+        name = authored.record_name(folder.market, plugin)
+        return authored.authorship(self.store.root, name, files) is not None
+
+    def _made_first(self, entry: Mapping[str, Any], folder: _Folder, record: PluginRecord) -> bool:
+        """Whether a version is the first of a plugin CLIO made: it applies where it was made,
+        and the person can choose more. In a project's folder somebody chose already."""
+
+        first = folder.place is Place.personal and not entry["accepted"].get(record.id)
+        return first and self._by_clio(folder, record.id, Path(record.root))
+
+    def _applies_to(self, folder: _Folder, plugin: str) -> AppliesTo:
+        picked = self.store.only_when_picked(folder.market, plugin)
+        return places.applies_to(folder.place, picked)
+
+    def _choices(self) -> tuple[AppliesTo, ...]:
+        there = {folder.place for folder in self._folders()}
+        needs = {
+            AppliesTo.workspace: Place.project,
+            AppliesTo.every_conversation: Place.personal,
+        }
+        return tuple(to for to in AppliesTo if to not in needs or needs[to] in there)
+
+    def set_applies_to(self, ref: str, to: AppliesTo) -> str:
+        """Set where a plugin applies. Its file is moved when that is another place.
+
+        ``here`` names no conversation: :mod:`clio_agent.gact.plugin_scope` does.
+
+        Returns:
+            The plugin's reference from now on.
+
+        Raises:
+            StoreError: ``plugin_not_installed``; ``applies_to_not_offered``: there is no project
+                here, or a policy turned the place off; ``plugin_file_taken``;
+                ``plugin_files_unreadable``.
+        """
+
+        folder, plugin = self._folder(ref)
+        if not any(
+            other == folder and row["plugin"] == plugin for other, _, _, row in self._files()
+        ):
+            raise _not_there(ref)
+        there = self._place_for(folder, to)
+        if there != folder:
+            ref = places.move(
+                self.store,
+                plugin,
+                (folder.market, folder.place, folder.path),
+                (there.market, there.place, there.path, there.project),
+            )
+        with self._changing() as state:
+            entry = state["marketplaces"][there.market]
+            self._set_picked(entry, plugin, to is AppliesTo.here)
+            runs = personal_state.running(state, entry, plugin)
+            if runs is not None and not self._can_keep(there, runs):
+                (entry.get("keep_applying") or {}).pop(plugin, None)
+        self.refresh()
+        return ref
+
+    def _place_for(self, folder: _Folder, to: AppliesTo) -> _Folder:
+        """The place a plugin of ``folder`` is in once it applies to ``to``."""
+
+        if to not in self._choices():
+            raise StoreError(
+                "applies_to_not_offered", f"a plugin cannot be set to apply to {to.value} here"
+            )
+        if to is AppliesTo.here:
+            return folder
+        wanted = Place.project if to is AppliesTo.workspace else Place.personal
+        return next(it for it in self._folders() if it.place is wanted)
+
+    @staticmethod
+    def _set_picked(entry: dict[str, Any], plugin: str, on: bool) -> None:
+        if on:
+            entry.setdefault("only_when_picked", {})[plugin] = True
+        else:
+            (entry.get("only_when_picked") or {}).pop(plugin, None)
 
     def applied(self) -> tuple[str, ...]:
         """The plugins that apply to every conversation here, by reference.
 
-        Those are the accepted ones the person did not set to "Only when I pick it", and
-        whose id no other plugin has.
+        Those are the usable ones that do not apply only where they are added.
         """
+
+        return tuple(
+            ref for ref in self.usable() if not self.store.only_when_picked(*ref.split("/", 1))
+        )
+
+    def usable(self) -> tuple[str, ...]:
+        """The accepted plugins whose id no other plugin has, by reference."""
 
         state, ids = self.store.view(), self._ids()
         found: list[str] = []
@@ -565,7 +664,6 @@ class PersonalPlugins:
                 and not row["others"]
                 and not _elsewhere(ids, folder, plugin)
                 and personal_state.plugin_allowed(plugin)
-                and not self.store.only_when_picked(folder.market, plugin)
                 and personal_state.running(state, entry, plugin) is not None
             ):
                 found.append(f"{folder.market}/{plugin}")
@@ -582,28 +680,44 @@ class PersonalPlugins:
     # ------------------------------------------------------------------- deciding
 
     def accept(
-        self, ref: str, version: str, *, keep_applying: bool = False, seen: bool = True
+        self,
+        ref: str,
+        version: str,
+        *,
+        keep_applying: bool = False,
+        seen: bool = True,
+        applies_to: AppliesTo | None = None,
     ) -> PluginRecord:
-        """The person accepts a version: it runs from the next message.
-
-        A plugin of theirs then applies to all of their conversations, and one of the project's
-        to those of its workspace, unless they set it to "Only when I pick it".
+        """The person accepts a version: it runs from the next message, where it applies.
 
         Args:
             ref: The plugin, as ``marketplace/id``.
             version: The version they saw (:attr:`Waiting.version`).
             keep_applying: Later changes to its code and text apply without a question.
             seen: They saw its card. In a conversation that accepts everything nobody did.
+            applies_to: Where it is to apply. Its file is moved when that is another place, and
+                the record returned is of that. Without it, :attr:`Waiting.applies_to`.
 
         Raises:
             StoreError: ``plugin_not_installed``; ``trust_content_changed``: another version
                 waits by now; ``plugin_id_taken``; ``keep_applying_not_offered``;
-                ``requirements_failed``: the packages it needs cannot be had.
+                ``requirements_failed``: the packages it needs cannot be had; as
+                :meth:`set_applies_to`.
         """
 
         from clio_agent.plugins import own_access, seen_cards  # noqa: PLC0415 - heavy
 
         folder, plugin = self._folder(ref)
+        if applies_to is not None and self._place_for(folder, applies_to) != folder:
+            self._candidate(self.store.view(), folder, plugin, version)
+            before = self._applies_to(folder, plugin)
+            moved = self.set_applies_to(ref, applies_to)
+            try:
+                return self.accept(moved, version, keep_applying=keep_applying, seen=seen)
+            except StoreError:
+                back = self.set_applies_to(moved, places.applies_to(folder.place, False))
+                self.set_applies_to(back, before)
+                raise
         taken = _elsewhere(self._ids(), folder, plugin)
         for other, _entry, name, row in self._files():
             if other == folder and row["plugin"] == plugin and row["others"]:
@@ -622,11 +736,14 @@ class PersonalPlugins:
             if keep_applying and not self._can_keep(folder, record):
                 raise _no_keeping(ref)
             first = not entry["accepted"].get(plugin)
+            made = self._made_first(entry, folder, record)
             accepted = personal_state.accept(state, entry, record)
             personal_state.end_run_hold(state, folder.market, plugin)
             entry["trust_reason"], entry["trusted_at"] = "accepted", personal_state.now()
-            if first:
-                (entry.get("only_when_picked") or {}).pop(plugin, None)
+            if applies_to is not None:
+                self._set_picked(entry, plugin, applies_to is AppliesTo.here)
+            elif first:
+                self._set_picked(entry, plugin, made)
             if keep_applying:
                 entry.setdefault("keep_applying", {})[plugin] = True
             seen_cards.note(entry, [plugin], seen=seen)
@@ -635,8 +752,7 @@ class PersonalPlugins:
             self._keep(folder, accepted)
             personal_state.close(state, self.store.root, folder.market)
         personal_packages.install(accepted)
-        if folder.place is Place.personal:
-            authored.forget_before(self.store.root, plugin)
+        authored.forget_before(self.store.root, authored.record_name(folder.market, plugin))
         return accepted
 
     def update_packages(self, ref: str) -> bool:
@@ -674,7 +790,7 @@ class PersonalPlugins:
         with self._changing() as state:
             entry, record = self._candidate(state, folder, plugin, version)
             personal_state.set_aside(entry, plugin, record.root)
-        if folder.place is Place.personal and authored.put_back(self.store.root, plugin):
+        if authored.put_back(self.store.root, plugin, folder.market, folder.path):
             self.refresh()  # the person's file is as it was before CLIO rewrote it
 
     def undo(self, ref: str) -> PluginRecord:
@@ -725,20 +841,6 @@ class PersonalPlugins:
                 entry.setdefault("keep_applying", {})[plugin] = True
             else:
                 (entry.get("keep_applying") or {}).pop(plugin, None)
-
-    def only_when_picked(self, ref: str, on: bool) -> None:
-        """Set a plugin to "Only when I pick it", or have it apply to every conversation here.
-
-        Raises:
-            StoreError: ``plugin_not_installed``.
-        """
-
-        folder, plugin = self._folder(ref)
-        if not any(
-            other == folder and row["plugin"] == plugin for other, _, _, row in self._files()
-        ):
-            raise _not_there(ref)
-        self.store.set_only_when_picked(folder.market, plugin, on)
 
     def _candidate(
         self, state: dict[str, Any], folder: _Folder, plugin: str, version: str = ""
