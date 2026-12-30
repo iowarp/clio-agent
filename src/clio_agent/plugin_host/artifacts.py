@@ -26,7 +26,7 @@ def _made(record: Any, version: Any) -> ArtifactVersion:
         version=version.version,
         name=record.name,
         path=version.path or "",
-        kind=str(version.kind),
+        kind=str(getattr(version.kind, "value", version.kind)),
         role=str(producer.get("role") or producer.get("designation") or ""),
         media_type=mimetypes.guess_type(version.path or record.name)[0] or "",
         sha256=str(version.evidence.sha256 or ""),

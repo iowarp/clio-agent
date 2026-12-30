@@ -24,6 +24,7 @@ own process, in a process of its own, and from ``clio.testing.FakeHost``.
 from __future__ import annotations
 
 import inspect
+import json
 from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -60,6 +61,8 @@ class Capability(StrEnum):
     settings = "settings"
     #: The plugin's own folders.
     paths = "paths"
+    #: Requests to the hosts the plugin declares, with the person's sign-in when it needs one.
+    web = "web"
     #: The file a viewer has open.
     file = "file"
 
@@ -135,6 +138,13 @@ class HostReason(StrEnum):
     context_unknown = "context_unknown"
     compaction_failed = "compaction_failed"
     file_unavailable = "file_unavailable"
+    #: The plugin does not declare the host and the person did not add it, or it is CLIO itself.
+    host_not_allowed = "host_not_allowed"
+    #: The plugin's class lists no sign-in with this name, or not for this host.
+    sign_in_unknown = "sign_in_unknown"
+    #: The person has no such connection saved, or did not give the plugin's secret.
+    sign_in_missing = "sign_in_missing"
+    request_failed = "request_failed"
 
 
 class HostError(Exception):
@@ -1013,6 +1023,72 @@ class Tasks(Protocol):
 
 
 # --------------------------------------------------------------------------- #
+# web
+# --------------------------------------------------------------------------- #
+
+
+@dataclass(frozen=True)
+class WebResponse:
+    """What a host answered. A failure of the request itself is a :class:`HostError`; a status
+    such as 404 is an answer."""
+
+    status: int
+    #: The names in lowercase.
+    headers: Mapping[str, str] = field(default_factory=dict)
+    body: bytes = b""
+    #: Where the answer came from, after redirects.
+    url: str = ""
+
+    @property
+    def ok(self) -> bool:
+        """The status is one of success."""
+
+        return 200 <= self.status < 300
+
+    @property
+    def text(self) -> str:
+        """The body as text."""
+
+        return self.body.decode("utf-8", "replace")
+
+    def json(self) -> Any:
+        """The body as JSON data."""
+
+        return json.loads(self.body)
+
+
+@runtime_checkable
+class Web(Protocol):
+    """Requests to the hosts of ``network``, and to those the person added.
+
+    ``sign_in`` names a sign-in the plugin's class lists: a connection the person saved in
+    CLIO, or a secret they gave this plugin. CLIO adds it to the request on its way out, only
+    for the hosts the sign-in is listed for. The plugin's code never has it.
+    """
+
+    async def request(
+        self,
+        url: str,
+        *,
+        method: str = "GET",
+        headers: Mapping[str, str] | None = None,
+        body: str | bytes = b"",
+        sign_in: str = "",
+        timeout: float | None = None,
+    ) -> WebResponse:
+        """Send a request and give the whole answer.
+
+        A host the plugin did not declare is not reached before the person was asked and added
+        it. CLIO's own service is never reached. A redirect is followed to an allowed host only,
+        and takes the sign-in along only to a host it is for.
+
+        Raises:
+            HostError: ``host_not_allowed``, ``sign_in_unknown``, ``sign_in_missing`` or
+                ``request_failed``.
+        """
+
+
+# --------------------------------------------------------------------------- #
 # settings, paths, file
 # --------------------------------------------------------------------------- #
 
@@ -1108,6 +1184,9 @@ class PluginHost(Protocol):
     def paths(self) -> Paths: ...
 
     @property
+    def web(self) -> Web: ...
+
+    @property
     def file(self) -> OpenFile: ...
 
 
@@ -1125,6 +1204,7 @@ CAPABILITIES: Mapping[Capability, type[Any]] = {
     Capability.tasks: Tasks,
     Capability.settings: Settings,
     Capability.paths: Paths,
+    Capability.web: Web,
     Capability.file: OpenFile,
 }
 
@@ -1208,5 +1288,7 @@ __all__ = [
     "Tools",
     "TurnState",
     "ViewRows",
+    "Web",
+    "WebResponse",
     "host_parameter",
 ]

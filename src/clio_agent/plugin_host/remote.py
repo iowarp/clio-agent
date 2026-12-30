@@ -18,6 +18,8 @@ from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 from uuid import uuid4
 
+from pydantic_core import PydanticSerializationError
+
 from clio._host_records import plain
 from clio._host_rules import GuardedHost, HostAccess
 from clio.host import (
@@ -67,7 +69,11 @@ class RemoteHost(GuardedHost):
             HostError: What the server says it failed for.
         """
 
-        call = HostCall(uuid4().hex, self._during, capability, method, _wire.to_data(given))
+        try:
+            data = _wire.to_data(given)
+        except PydanticSerializationError as exc:
+            raise HostError(HostReason.invalid, f"{method} takes plain data: {exc}") from exc
+        call = HostCall(uuid4().hex, self._during, capability, method, data)
         answer = await self._send(call)
         if isinstance(answer, Result):
             return answer.value

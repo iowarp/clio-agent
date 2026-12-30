@@ -23,6 +23,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 from clio._host_records import ARTIFACT_PREFIX, CALL_PREFIX, KeptRecord, RecordBook, plain
@@ -66,6 +67,7 @@ from clio.host import (
     ToolInfo,
     TurnState,
     ViewRows,
+    WebResponse,
 )
 
 type Tool = Callable[..., Any]
@@ -161,6 +163,8 @@ class FakeHost(GuardedHost):
               With none left nobody is there.
             - ``models``: for each role the text it answers, or a function of the request.
             - ``settings``: the value of each setting.
+            - ``web``: for each host what it answers: a function of ``(method, path, sign_in)``
+              that gives a :class:`~clio.host.WebResponse` or data. Another host is not allowed.
             - ``subagents``: for each what it answers, or a function of its task.
             - ``tasks``: :class:`TaskHandle` values that are there already.
             - ``file``: the open file and its companions, name to bytes, the open one first.
@@ -1032,6 +1036,31 @@ class _Paths:
         return folder
 
 
+class _Web:
+    def __init__(self, host: FakeHost) -> None:
+        self._given: Mapping[str, Any] = host.world.given.get("web") or {}
+
+    async def request(
+        self,
+        url: str,
+        *,
+        method: str = "GET",
+        headers: Mapping[str, str] | None = None,
+        body: str | bytes = b"",
+        sign_in: str = "",
+        timeout: float | None = None,
+    ) -> WebResponse:
+        parts = urlsplit(url)
+        if parts.scheme not in ("http", "https") or not parts.netloc:
+            raise HostError(HostReason.invalid, f"{url!r} is no http:// or https:// address")
+        if parts.netloc not in self._given:
+            raise HostError(HostReason.host_not_allowed, f"{parts.netloc} is not declared")
+        answer = await _called(self._given[parts.netloc], method.upper(), parts.path, sign_in)
+        if isinstance(answer, WebResponse):
+            return answer
+        return WebResponse(200, body=json.dumps(answer).encode(), url=url)
+
+
 class _File:
     def __init__(self, host: FakeHost) -> None:
         self._host = host
@@ -1078,6 +1107,7 @@ _PARTS: Mapping[Capability, Callable[[FakeHost], Any]] = {
     Capability.tasks: _Tasks,
     Capability.settings: _Settings,
     Capability.paths: _Paths,
+    Capability.web: _Web,
     Capability.file: _File,
 }
 

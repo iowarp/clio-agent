@@ -121,7 +121,9 @@ class ServerWorld:
 
     def __init__(self, app: FastAPI, client: TestClient, folder: Path) -> None:
         self.app, self.client, self.folder = app, client, folder
-        made = client.post("/v1/workspaces", json={"path": str(folder)}, headers=HEADERS)
+        made = client.post(
+            "/v1/workspaces", json={"name": "bench", "root_path": str(folder)}, headers=HEADERS
+        )
         assert made.status_code in (200, 201), made.text
         self.workspace = made.json()["id"]
         self._calls = 0
@@ -142,7 +144,9 @@ class ServerWorld:
         from clio_agent.arc.task_types import BackendReference, TaskOwner, TaskSnapshot
         from clio_agent.gact.assignment_anchor import anchor_assignment
 
-        name = self._session("helper", parent_session_id=of)
+        name = self._session(
+            "helper", parent_session_id=of, metadata={"session_type": "agent_task"}
+        )
         history, stamp = self.app.state.task_history, datetime.now(UTC).isoformat()
         parent = anchor_assignment(self.app, of, "work")
         handle = f"task_{name}"

@@ -108,6 +108,20 @@ class HostScope:
 
         return f"{CALL_PREFIX}{session_id or self.session_id}/{call_id}"
 
+    def waiter(self) -> Any:
+        """Who waits for a task of this conversation, for ``TaskOperations.wait``.
+
+        A turn's own wait ends when the turn is stopped. With no turn there is none to stop,
+        and the wait is not that of the conversation's last, ended one.
+        """
+
+        from dataclasses import replace  # noqa: PLC0415
+
+        caller = self.state.conversations.caller(self.require_conversation())
+        own = self.history.latest_assignment(self.session_id)
+        running = own is not None and own.terminal_at is None
+        return caller if running else replace(caller, human_action=True)
+
     # ---- which conversations -------------------------------------------------------
 
     def below(self) -> set[str]:

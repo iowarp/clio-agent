@@ -25,6 +25,7 @@ from clio_agent.plugin_host.session import HostSession
 from clio_agent.plugin_host.settings import HostSettings
 from clio_agent.plugin_host.tasks import HostTasks
 from clio_agent.plugin_host.tools import HostTools
+from clio_agent.plugin_host.web import HostWeb
 
 if TYPE_CHECKING:
     from clio_agent.plugins.declaration import PluginDeclaration
@@ -42,6 +43,7 @@ _PARTS: Mapping[Capability, Callable[[HostScope], Any]] = {
     Capability.tasks: HostTasks,
     Capability.settings: HostSettings,
     Capability.paths: HostPaths,
+    Capability.web: HostWeb,
     Capability.file: HostFile,
 }
 

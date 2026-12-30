@@ -1,0 +1,353 @@
+"""``host.web``: requests to the hosts a plugin may reach, with a sign-in CLIO adds.
+
+The request leaves from the server, so the sign-in is attached here and nowhere earlier: the
+plugin's code names it, and never has it. What is attached is
+
+* a connection the person saved (:mod:`clio_agent.vault`), renewed when it is due, or
+* a secret the person gave this one plugin, kept in the vault under its name.
+
+It goes only to the hosts the plugin's card lists for it, over TLS unless that is this computer,
+and is taken out of the answer should the host say it back. A host nobody declared is asked
+about at once, as when a page of the plugin tries one; CLIO's own service is never reached.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import socket
+import threading
+from collections.abc import Mapping
+from typing import Any
+from urllib.parse import urljoin, urlsplit
+
+from clio.host import HostError, HostReason, WebResponse
+from clio_agent.gact.off_loop import run_off_loop
+from clio_agent.plugin_host._scope import HostScope
+from clio_agent.plugins.declaration import SignInPart
+
+#: The most bytes of one answer.
+MAX_BYTES = 64 * 1024 * 1024
+#: How many redirects are followed.
+_MAX_HOPS = 5
+_REDIRECTS = frozenset({301, 302, 303, 307, 308})
+#: Headers that say who asks or for how long the line stays open: CLIO's to set.
+_NOT_ITS_OWN = frozenset({"host", "content-length", "connection", "transfer-encoding"})
+
+
+def _secret_name(plugin: str, name: str) -> str:
+    return f"plugin-secret/{plugin}/{name}"
+
+
+def set_plugin_secret(plugin: str, name: str, value: str | None) -> None:
+    """Keep the secret the person gave a plugin for one of its sign-ins; ``None`` forgets it."""
+
+    from clio_agent.vault import get_vault  # noqa: PLC0415
+
+    if value is None:
+        get_vault().delete_secret(_secret_name(plugin, name))
+    else:
+        get_vault().set_secret(_secret_name(plugin, name), value)
+
+
+class HostWeb:
+    """:class:`clio.host.Web`."""
+
+    def __init__(self, scope: HostScope) -> None:
+        self._scope = scope
+
+    async def request(
+        self,
+        url: str,
+        *,
+        method: str = "GET",
+        headers: Mapping[str, str] | None = None,
+        body: str | bytes = b"",
+        sign_in: str = "",
+        timeout: float | None = None,
+    ) -> WebResponse:
+        """:meth:`clio.host.Web.request`."""
+
+        part = self._sign_in(sign_in) if sign_in else None
+        given = {name.lower(): str(value) for name, value in (headers or {}).items()}
+        if refused := sorted(_NOT_ITS_OWN & set(given)):
+            raise HostError(HostReason.invalid, f"CLIO sets {', '.join(refused)} itself")
+        if part is not None and part.header.lower() in given:
+            raise HostError(HostReason.invalid, f"CLIO sets {part.header} for {part.name}")
+        data = body.encode() if isinstance(body, str) else body
+        if part is not None and _entry(url) not in part.hosts:
+            raise HostError(
+                HostReason.sign_in_unknown,
+                f"{part.name} is for {', '.join(part.hosts)}, not for {_entry(url)}",
+            )
+        secret = await run_off_loop(self._secret, part) if part is not None else ""
+        try:
+            async with asyncio.timeout(timeout):
+                return await self._sent(method.upper(), url, given, data, part, secret)
+        except TimeoutError as exc:
+            raise HostError(
+                HostReason.request_failed, f"{_entry(url)} did not answer in {timeout:g} seconds"
+            ) from exc
+
+    async def _sent(
+        self,
+        method: str,
+        url: str,
+        headers: dict[str, str],
+        body: bytes,
+        part: SignInPart | None,
+        secret: str,
+    ) -> WebResponse:
+        import httpx  # noqa: PLC0415
+
+        async with httpx.AsyncClient(follow_redirects=False, timeout=None) as client:
+            for _ in range(_MAX_HOPS + 1):
+                await self._check(url)
+                sent = dict(headers)
+                if part is not None and _entry(url) in part.hosts:
+                    if urlsplit(url).scheme != "https" and not _is_here(url):
+                        raise HostError(
+                            HostReason.invalid, f"{part.name} is sent over https:// only"
+                        )
+                    sent[part.header] = f"{part.scheme} {secret}".strip()
+                try:
+                    async with client.stream(method, url, headers=sent, content=body) as answer:
+                        status, said = answer.status_code, dict(answer.headers)
+                        data = await _read(answer)
+                except httpx.HTTPError as exc:
+                    # The message of some errors has the address, never a header.
+                    raise HostError(
+                        HostReason.request_failed, f"{_entry(url)}: {type(exc).__name__}: {exc}"
+                    ) from exc
+                self._note(method, url, status, part)
+                to = said.get("location") if status in _REDIRECTS else None
+                if not to:
+                    return _answer(status, said, data, url, secret)
+                url = urljoin(url, to)
+                if status == 303 or (status in (301, 302) and method == "POST"):
+                    method, body = "GET", b""
+                    headers.pop("content-type", None)
+        raise HostError(HostReason.request_failed, f"{_entry(url)} redirects without end")
+
+    # ---- where it may go ------------------------------------------------------------
+
+    async def _check(self, url: str) -> None:
+        """Raise unless the plugin may send this request; ask about a host nobody declared."""
+
+        from clio_agent.gact.views.hosts import is_clio, reachable_hosts  # noqa: PLC0415
+        from clio_agent.plugins.network_hosts import (  # noqa: PLC0415
+            HostPlace,
+            check_host,
+            place_of,
+        )
+
+        entry, scope = _entry(url), self._scope
+        if place_of(entry) is HostPlace.internet and urlsplit(url).scheme != "https":
+            raise HostError(HostReason.invalid, f"{entry} is reached over https:// only")
+        try:
+            check_host(entry)
+        except ValueError as exc:
+            raise HostError(HostReason.invalid, f"{entry} {exc}") from exc
+        port = _port(url)
+        if any(map(is_clio, (entry, *await _addresses(url, port)))):
+            raise HostError(HostReason.host_not_allowed, f"{entry} is CLIO's own service")
+        declared = scope.declaration.network if scope.declaration is not None else ()
+        if entry in await run_off_loop(
+            reachable_hosts, scope.app, scope.marketplace, scope.plugin, declared
+        ):
+            return
+        if not await run_off_loop(self._asked, entry, port):
+            raise HostError(
+                HostReason.host_not_allowed,
+                f"{scope.plugin} does not list {entry} in network, and it was not added",
+            )
+
+    def _asked(self, entry: str, port: int) -> bool:
+        """Ask the person whether to add a host, as for a page of the plugin. Once: a "no"
+        holds for the plugin in this conversation while the server runs."""
+
+        from clio_agent.gact import permission_gate as gate  # noqa: PLC0415
+        from clio_agent.gact.runtime.grants import _host_action_for  # noqa: PLC0415
+        from clio_agent.gact.unattended import is_unattended  # noqa: PLC0415
+        from clio_agent.gact.views.hosts import approve_host  # noqa: PLC0415
+        from clio_agent.plugins.network_hosts import place_of, split_host  # noqa: PLC0415
+
+        scope, sid = self._scope, self._scope.session_id
+        host = split_host(entry)[0]
+        rule = _host_action_for(scope.app, workspace_id=scope.workspace_id, host=host, port=port)
+        refused = _refused(scope.app)
+        key = (scope.plugin, entry, sid)
+        if rule == "deny" or not sid or key in refused or is_unattended(scope.app, sid):
+            return False
+        title = (scope.declaration.title if scope.declaration is not None else "") or scope.plugin
+        card = {
+            "kind": "native",
+            "permission_title": f"Let {title} connect to {entry}",
+            "summary": f"{title} wants to connect to {entry}, which the plugin does not list. "
+            f"Allowing adds it to what {title} may reach.",
+            "answers": ["allow", "deny"],
+            "consent": {"scope": "plugin_host", "plugin": title, "host": entry, "lasting": True},
+        }
+        answer = gate._ask_person(
+            scope.app,
+            sid,
+            "plugin_view_host",
+            {"host": entry, "place": place_of(entry).value, "plugin": scope.plugin, "view": ""},
+            card,
+            entry,
+            gate.script_grants.approval_mode(scope.state.sessions.get(sid)),
+            "ask",
+            threading.Event(),
+        )
+        if answer == "allow":
+            approve_host(scope.app, scope.marketplace, scope.plugin, entry)
+            return True
+        if getattr(answer, "outcome", "") == "cancelled":
+            raise HostError(HostReason.stopped, "the turn was stopped before the person's answer")
+        refused.add(key)
+        return False
+
+    # ---- the sign-in ----------------------------------------------------------------
+
+    def _sign_in(self, name: str) -> SignInPart:
+        declared = self._scope.declaration
+        parts = declared.of(SignInPart) if declared is not None else ()
+        part = next((part for part in parts if part.name == name), None)
+        if part is None:
+            raise HostError(
+                HostReason.sign_in_unknown, f"the plugin's class lists no sign-in {name!r}"
+            )
+        return part
+
+    def _secret(self, part: SignInPart) -> str:
+        from clio_schemas.vault import ApiKey, Bearer, VaultError  # noqa: PLC0415
+
+        from clio_agent.vault import get_vault  # noqa: PLC0415
+
+        if not part.connection:
+            value = get_vault().secret(_secret_name(self._scope.plugin, part.name))
+            if not value:
+                raise HostError(
+                    HostReason.sign_in_missing,
+                    f"{part.title or part.name} is not set: give it on the plugin's page",
+                )
+            return value
+        try:
+            found = get_vault().get(part.connection)
+        except VaultError as exc:
+            raise HostError(HostReason.sign_in_missing, str(exc)) from exc
+        if isinstance(found.secret, Bearer):
+            return str(found.secret.token).strip()
+        if isinstance(found.secret, ApiKey):
+            return str(found.secret.key).strip()
+        raise HostError(
+            HostReason.sign_in_missing,
+            f"the saved {part.connection} connection has no token a request can carry",
+        )
+
+    def _note(self, method: str, url: str, status: int, part: SignInPart | None) -> None:
+        """Keep that the plugin sent a request: where to and as whom, not what."""
+
+        from clio_agent.gact.runtime.globals import _emit_semantic_event  # noqa: PLC0415
+
+        scope, entry = self._scope, _entry(url)
+        if not scope.session_id:
+            return
+        _emit_semantic_event(
+            scope.app,
+            scope.session_id,
+            EVENT_TYPE,
+            turn_id=scope.turn,
+            status="completed",
+            summary=f"{scope.plugin} sent a request to {entry}.",
+            actor={"role": "plugin", "plugin": scope.plugin},
+            subject={"host": entry, "call": scope.call},
+            payload={
+                "plugin": scope.plugin,
+                "host": entry,
+                "method": method,
+                "status": status,
+                "sign_in": part.name if part is not None else "",
+                "call": scope.call,
+            },
+        )
+
+
+#: The semantic event of a request a plugin sent.
+EVENT_TYPE = "plugin.web.request"
+
+
+def _refused(app: Any) -> set[tuple[str, str, str]]:
+    found = getattr(app.state, "plugin_refused_hosts", None)
+    if found is None:
+        found = app.state.plugin_refused_hosts = set()
+    return found  # type: ignore[no-any-return]
+
+
+def _port(url: str) -> int:
+    parts = urlsplit(url)
+    return parts.port or (443 if parts.scheme == "https" else 80)
+
+
+def _entry(url: str) -> str:
+    """The host of an address, written as in ``network``.
+
+    Raises:
+        HostError: ``invalid`` when the text is no address of a web service.
+    """
+
+    from clio_agent.plugins.network_hosts import HostPlace, place_of  # noqa: PLC0415
+
+    try:
+        parts = urlsplit(url)
+        host, port = (parts.hostname or "").lower(), _port(url)
+    except ValueError:
+        host = ""
+    if not host or parts.scheme not in ("http", "https") or parts.username is not None:
+        raise HostError(HostReason.invalid, f"{url!r} is no http:// or https:// address")
+    usual = {443} if place_of(host) is HostPlace.internet else {80, 443}
+    return host if port in usual else f"{host}:{port}"
+
+
+def _is_here(url: str) -> bool:
+    from clio_agent.plugins.network_hosts import HostPlace, place_of  # noqa: PLC0415
+
+    return place_of(_entry(url)) is HostPlace.this_computer
+
+
+async def _addresses(url: str, port: int) -> list[str]:
+    """What a name stands for, so that no name for this computer hides CLIO's own service."""
+
+    try:
+        found = await asyncio.get_running_loop().getaddrinfo(
+            urlsplit(url).hostname, port, family=socket.AF_INET, type=socket.SOCK_STREAM
+        )
+    except OSError:
+        return []  # a proxy may know it; otherwise the request says that nobody does
+    return [f"{row[4][0]}:{port}" for row in found]
+
+
+async def _read(answer: Any) -> bytes:
+    parts, size = [], 0
+    async for part in answer.aiter_bytes():
+        size += len(part)
+        if size > MAX_BYTES:
+            raise HostError(
+                HostReason.request_failed, f"the answer is larger than {MAX_BYTES >> 20} MB"
+            )
+        parts.append(part)
+    return b"".join(parts)
+
+
+def _answer(
+    status: int, headers: dict[str, str], body: bytes, url: str, secret: str
+) -> WebResponse:
+    """The answer as the plugin gets it: a sign-in a host says back is taken out."""
+
+    if secret:
+        body = body.replace(secret.encode(), b"[sign-in]")
+        headers = {name: value.replace(secret, "[sign-in]") for name, value in headers.items()}
+        url = url.replace(secret, "[sign-in]")
+    return WebResponse(status, {name.lower(): value for name, value in headers.items()}, body, url)
+
+
+__all__ = ["EVENT_TYPE", "HostWeb", "set_plugin_secret"]

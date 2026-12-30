@@ -80,8 +80,9 @@ class HostQuestions:
         sid = self._scope.session_id
         caller = await history.io.run(self._scope.state.conversations.caller, sid)
         await history.io.run(self._post, caller, question, offered, about, handle)
+        waiter = await history.io.run(self._scope.waiter)
         try:
-            waited = await self._scope.state.task_operations.wait(caller, handle, "all")
+            waited = await self._scope.state.task_operations.wait(waiter, handle, "all")
         except asyncio.CancelledError:
             if not keep:
                 await asyncio.shield(history.io.run(self._withdraw, handle))

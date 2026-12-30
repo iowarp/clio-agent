@@ -33,6 +33,7 @@ from clio.host import (
     Settings,
     Tasks,
     Tools,
+    Web,
 )
 
 
@@ -192,6 +193,10 @@ class GuardedHost:
     @property
     def paths(self) -> Paths:
         return cast(Paths, self.use(Capability.paths))
+
+    @property
+    def web(self) -> Web:
+        return cast(Web, self.use(Capability.web))
 
     @property
     def file(self) -> OpenFile:

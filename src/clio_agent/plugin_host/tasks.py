@@ -145,9 +145,7 @@ class HostTasks:
         app = self._scope.app
 
         async def ended() -> None:
-            caller = await self._scope.history.io.run(
-                app.state.conversations.caller, self._scope.session_id
-            )
+            caller = await self._scope.history.io.run(self._scope.waiter)
             await app.state.task_operations.wait(
                 caller, found.handle, "all", timeout, include_terminal_results=False
             )
@@ -378,7 +376,8 @@ class HostTasks:
                 app, caller, subagent, whole, f"{call}~plugin:{uuid4().hex}"
             )
             if handle := accepted.get("handle"):
-                _forget_when_done(app, sid, caller, str(handle))
+                waiter = await history.io.run(self._scope.waiter)
+                _forget_when_done(app, sid, waiter, str(handle))
             return accepted
 
         try:
