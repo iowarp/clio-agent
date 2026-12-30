@@ -32,6 +32,21 @@ The owner's decisions that bind this plan:
 - What cannot run on Linux is handed over as prompts for the other systems, as with
   today's Windows brief.
 - Fixed words are names, never strings; nothing is ignored silently; no dead code kept.
+- Security never silently wins over a feature the person asked for. Where a protection
+  cannot be given (an engine that cannot fully contain a page, a machine with no fence
+  for a worker), CLIO says so and asks; the person's trust decides, and a "no" is the
+  person's choice. A view or a plugin is never refused only because the engine or the
+  fence is weaker.
+- What a person must know to trust a plugin is said at the moment of trust and nowhere
+  else: on the plugin's card in the app, and on the permission question when the agent
+  asks to load one. That is where "Have CLIO review it" lives (the agent reads the
+  plugin's files and reports what they do) and where the card says what a page could do
+  on this engine. Once the person trusted it, a tab appears live with no further warning:
+  a person asks CLIO for a new tab, accepts once, and it is there.
+- A page or a plugin's code that tries a host its plugin did not declare is blocked, and
+  the person is asked at once whether to add that host to the approved sites. Approved
+  hosts are stored with the person's trust of the plugin and shown on the card apart
+  from the declared ones.
 
 Four read-only studies mapped the plans onto the code (clio-agent `0a28603f2`, gact-tui
 `122003bc5`, marketplace `61d88f5`). What they found changes the plans in places, listed
