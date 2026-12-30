@@ -186,9 +186,10 @@ def _appends_changes(config: LMProviderConfig) -> bool:
     if _resolved_litellm_prefix(config) != "anthropic":
         return False
     from clio_agent.lm import append_only_wire  # noqa: PLC0415
+    from clio_agent.providers.anthropic_models import appends_changes  # noqa: PLC0415
 
     append_only_wire.install()
-    return append_only_wire.appends_changes(config.model)
+    return appends_changes(config.model)
 
 
 def _max_request_images() -> int | None:

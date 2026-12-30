@@ -196,10 +196,9 @@ REASONING_LEVELS_UNKNOWN = "reasoning_levels_unknown"
 #: model's own default applies instead of a disable it may refuse.
 REASONING_OFF_NOT_EVIDENCED = "reasoning_off_not_evidenced"
 
-#: Transports where "off" holds for every model they serve: anthropic's off is
-#: an omitted field (the API default), claude_code's is the Agent SDK's own
-#: ``thinking={"type": "disabled"}`` option.
-_TRANSPORT_OFF_DIALECTS: frozenset[str] = frozenset({"anthropic", "claude_code"})
+#: Transports where "off" holds for every model they serve: claude_code's is the
+#: Agent SDK's own ``thinking={"type": "disabled"}`` option.
+_TRANSPORT_OFF_DIALECTS: frozenset[str] = frozenset({"claude_code"})
 
 
 def off_sendable(
@@ -391,12 +390,14 @@ def thinking_wire(
 
     if dialect == "anthropic":
         if off:
-            return {}  # the API default is thinking off; nothing to send.
+            # The engine's own word; how a model is told, if it must be, is
+            # append_only_wire's (a current model thinks unless it is told not to).
+            return {"reasoning_effort": "off"}
         if control == "reasoning_effort":
             value = _effort_value(decision, wire_level)
             return {"reasoning_effort": value} if value is not None else {}
-        # control == "anthropic_thinking": a token budget (LiteLLM's own
-        # `thinking={"type":"enabled","budget_tokens":N}` kwarg).
+        # control == "anthropic_thinking": a model of before effort levels (4.5 and
+        # earlier), the only ones that take a token budget; a later one refuses it.
         budget = _budget_for_level(decision, wire_level, budget_tokens)
         if budget is None:
             return {}

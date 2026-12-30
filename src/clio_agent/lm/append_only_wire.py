@@ -33,6 +33,13 @@ from collections.abc import Iterator, Mapping, Sequence
 from importlib import import_module
 from typing import Any
 
+from clio_agent.providers.anthropic_models import (
+    appends_changes,
+    checks_history,
+    effort_levels,
+    thinking_off,
+)
+
 #: The key of ``Request.config.extensions`` that carries the head. It never reaches the wire.
 HEAD_KEY = "clio_request_head"
 #: The provider and kind of the continuation state that makes a message a change.
@@ -42,49 +49,12 @@ BINDING_BETA = "thinking-binding-controls-2026-08-01"
 TOOLS_BETA = "inline-tools-2026-09-15"
 CLEAR_BETA = "mid-conversation-system-clear-at-2026-08-21"
 
-#: The first version of each family that checks a thinking block against its conversation.
-_CHECKED_FROM = {
-    "opus": (5, 5),
-    "sonnet": (5, 5),
-    "haiku": (5, 5),
-    "fable": (5, 1),
-    "mythos": (5, 1),
-}
-#: The first version of each family that takes system messages and tool changes in ``messages``.
-_APPENDS_FROM = {
-    "opus": (4, 8),
-    "sonnet": (5, 5),
-    "haiku": (5, 5),
-    "fable": (5, 0),
-    "mythos": (5, 0),
-}
-_MODEL = re.compile(r"claude-(opus|sonnet|haiku|fable|mythos)-(\d+)(?:[-.](\d{1,2}))?(?!\d)")
-
 #: Typed reasons for a thought the API left out, by the reason the API gives.
 DROPPED_REASONS = {
     "prefix_binding_mismatch": "thinking_dropped_history_changed",
     "model_binding_mismatch": "thinking_dropped_other_model",
     "organization_binding_mismatch": "thinking_dropped_other_account",
 }
-
-
-def _from(model: str, first: Mapping[str, tuple[int, int]]) -> bool:
-    found = _MODEL.search(model.lower())
-    if found is None:
-        return False
-    return (int(found[2]), int(found[3] or 0)) >= first[found[1]]
-
-
-def checks_history(model: str) -> bool:
-    """Whether ``model`` checks each thinking block against the conversation before it."""
-
-    return _from(model, _CHECKED_FROM)
-
-
-def appends_changes(model: str) -> bool:
-    """Whether ``model`` takes a change of instructions or tools as an appended message."""
-
-    return _from(model, _APPENDS_FROM)
 
 
 # --------------------------------------------------------------------------- #
@@ -171,17 +141,47 @@ def shape(request: Any, payload: dict[str, Any]) -> dict[str, Any]:
     if head is not None:
         _put_head(payload, head)
     payload["messages"] = _messages(request, payload["messages"])
-    thinking = payload.get("thinking")
-    if checks_history(request.model) and (thinking or {}).get("type", "adaptive") == "adaptive":
-        # Asked for by name, or the API would refuse the whole request. The summary of what
-        # the model thought is what CLIO shows; without asking, the text comes back empty.
-        payload["thinking"] = {
-            "type": "adaptive",
-            "display": "summarized",
-            **(thinking or {}),
-            "block_binding": {"prefix_mismatch_behavior": "drop_block"},
-        }
+    _put_thinking(request, payload)
     return payload
+
+
+def _put_thinking(request: Any, payload: dict[str, Any]) -> None:
+    """The ``thinking`` object as the model takes it; effort says how much it thinks."""
+
+    model, reasoning = request.model, request.config.reasoning
+    given = dict(payload.get("thinking") or {})
+    if given.get("type") == "enabled":
+        if effort_levels(model):  # the engine does not know this model yet: 400 on every one
+            given = {"type": "adaptive"}
+            payload["output_config"] = {
+                **payload.get("output_config", {}),
+                "effort": reasoning.effort,
+            }
+            payload["max_tokens"] -= payload["thinking"]["budget_tokens"]
+        elif (request.config.max_tokens or 0) > given["budget_tokens"]:
+            # The engine adds the budget to the cap, which is the model's limit already.
+            payload["max_tokens"] = request.config.max_tokens
+    if reasoning is not None and reasoning.is_off and (off := thinking_off(model)):
+        given = {"type": off}
+    if checks_history(model):
+        if given.get("type", "adaptive") == "adaptive":
+            # Asked for by name, or the API would refuse the whole request.
+            binding = {"prefix_mismatch_behavior": "drop_block"}
+            given = {"type": "adaptive", **given, "block_binding": binding}
+        else:  # the setting goes with thinking only: with it off, no earlier thought is sent
+            _leave_out_thoughts(payload["messages"])
+    if given.get("type") == "adaptive" and "xhigh" in effort_levels(model):
+        # What CLIO shows of the thinking. These models send it empty unless asked.
+        given.setdefault("display", "summarized")
+    if given:
+        payload["thinking"] = given
+
+
+def _leave_out_thoughts(messages: Sequence[dict[str, Any]]) -> None:
+    for message in messages:
+        if message["role"] == "assistant":
+            said = [b for b in message["content"] if "thinking" not in str(b.get("type"))]
+            message["content"] = said or [{"type": "text", "text": "(no answer)"}]
 
 
 def _put_head(payload: dict[str, Any], head: Mapping[str, Any]) -> None:
@@ -372,11 +372,9 @@ __all__ = [
     "DROPPED_REASONS",
     "HEAD_KEY",
     "TOOLS_BETA",
-    "appends_changes",
     "betas_for",
     "change_message",
     "change_of",
-    "checks_history",
     "head_of",
     "install",
     "note_transformations",

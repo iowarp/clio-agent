@@ -16,6 +16,8 @@ from typing import Any
 
 from dspy.lm15 import Config, Reasoning
 
+from clio_agent.providers.thinking_levels import bucket_level
+
 __all__ = ["UnmappedGenerationSetting", "config_from_lm_kwargs"]
 
 #: Settings the engine or the LM object own -- not per-request generation options.
@@ -63,6 +65,9 @@ def config_from_lm_kwargs(kwargs: Mapping[str, Any]) -> Config:
                     f"reasoning effort {value!r} has no lm15 Reasoning spelling; "
                     "the provider's engine must send it"
                 ) from exc
+        elif name == "thinking" and isinstance(value, Mapping) and "budget_tokens" in value:
+            budget = int(value["budget_tokens"])  # a model whose dial is a token budget
+            fields["reasoning"] = Reasoning(effort=bucket_level(budget), thinking_budget=budget)
         elif name == "extra_body" and isinstance(value, Mapping):
             # OpenAI-compatible servers read these at the payload top level; lm15
             # forwards extensions verbatim into the payload.

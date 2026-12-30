@@ -198,7 +198,8 @@ class LMProviderConfig:
     claude_code_transport: Literal["sdk"] = "sdk"
     # Reasoning/thinking budget (explicit token override). Mapped per-provider
     # in create_lm via lm.dialect_wire.thinking_wire (model's own ThinkingSpec):
-    #   anthropic → thinking={"type":"enabled","budget_tokens":N}
+    #   anthropic → a token budget for the models before effort levels (4.5 and
+    #   earlier); later ones take thinking_level only
     #   claude_code → SDK ClaudeAgentOptions.thinking budget
     #   openai/openai-compat → reasoning_effort bucketed from N
     # 0 = unset (defers to thinking_level / the provider default).
