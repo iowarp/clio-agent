@@ -81,6 +81,7 @@ def synthesize_codex_profile(
     (:func:`clio_agent.runtime.read_rules.fence_read_spec`), as the file tools apply them:
     reading anywhere reads the root minus the blocked paths; with it off the child reads
     Codex's ``:minimal`` platform set plus its permitted roots, minus the blocked paths.
+    A root the spec reopens under a blocked folder is kept (:func:`_reopen`).
     """
     writes = [str(Path(r)) for r in write_roots]
     if read_roots is not None:
@@ -113,13 +114,18 @@ def synthesize_codex_profile(
     for protected_root in denied:
         filesystem[str(protected_root)] = "deny"
     if read_spec is not None:
+        kept = {root: _reopened_mode(root, read_spec, writes) for root in read_spec.reopened}
         for blocked in read_spec.denied:
             filesystem = {
                 path: access
                 for path, access in filesystem.items()
-                if path.startswith(":") or not Path(path).resolve().is_relative_to(blocked)
+                if path in kept
+                or path.startswith(":")
+                or not Path(path).resolve().is_relative_to(blocked)
             }
             filesystem[str(blocked)] = "deny"
+        if kept:
+            _reopen(filesystem, kept, writes, linux=platform.startswith("linux") and not mxc)
     if platform.startswith("linux") and not mxc:
         for socket_root in linux_control_socket_masks(writes):
             filesystem.setdefault(socket_root, "deny")
@@ -141,6 +147,36 @@ def synthesize_codex_profile(
         profile["network"].update(_LINUX_MANAGED_NET)
     validate_codex_profile(profile)
     return profile
+
+
+def _reopened_mode(root: str, spec: "FenceReadSpec", writes: Sequence[str]) -> str:
+    """``write`` for a reopened root that is writable territory itself, else ``read``."""
+    path = Path(root)
+    hidden = max((len(str(d)) for d in spec.denied if path.is_relative_to(d)), default=0)
+    granted = (str(Path(write).resolve()) for write in writes)
+    shown = max((len(g) for g in granted if path.is_relative_to(g)), default=0)
+    return "write" if shown >= hidden else "read"
+
+
+def _reopen(
+    filesystem: dict[str, str], kept: dict[str, str], writes: Sequence[str], *, linux: bool
+) -> None:
+    """Grant ``kept`` again under the denied folders that hold them, in place.
+
+    On Linux bubblewrap mounts an empty folder over a denied one, and Codex reopens only a
+    writable folder inside it. A denied folder with a readable root inside is therefore not
+    denied there: Landlock, applied inside this fence, withholds its contents
+    (:func:`clio_agent.runtime.sandbox.wrap_confined`). Codex only keeps it unwritable.
+    """
+    filesystem.update(kept)
+    if not linux:
+        return
+    readable = [Path(root) for root, mode in kept.items() if mode == "read"]
+    for path in [path for path, mode in filesystem.items() if mode == "deny"]:
+        if any(root.is_relative_to(path) for root in readable):
+            del filesystem[path]
+            if any(Path(path).is_relative_to(root) for root in writes):
+                filesystem[path] = "read"
 
 
 #: Non-public IPv4 ranges a child may name as an address (loopback stays direct under MXC).

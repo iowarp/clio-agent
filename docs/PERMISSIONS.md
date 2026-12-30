@@ -84,13 +84,18 @@ The gate decides in this order:
    **One read rule set.** What any tool may read is decided by ordinary
    permission rules of kind `fs_read`, in the same store Settings > Permissions
    shows (`permission_policies.json`; owner `clio_agent/runtime/read_rules.py`).
-   CLIO seeds two of them once, in the shipped priority band, recorded under
+   CLIO seeds three of them once, in the shipped priority band, recorded under
    `seeded_default_rules` so an edited or removed one is never re-added
    (`gact/runtime/default_read_rules.py`):
 
    - **Allow: read anywhere** (`read-anywhere`, path `*`). On by default.
    - **Block: read stored secrets** (`read-stored-secrets`, path
      `:stored_secrets`): sign-in tokens and API keys. Block wins over Allow.
+   - **Block: read CLIO's own folders** (`read-clio-folders`, path
+     `:clio_folders`): CLIO's settings, trust records, conversations and logs
+     (`runtime/protected_folders.py` has the list). What tools run from or are
+     handed stays readable: the plugin store, caches, installed services,
+     connected copies, a workspace's own state, plans and scratch.
 
    A read is decided in order: a Block rule that names the path refuses it with
    the typed code `read_blocked` (never a card: no grant opens it); the
@@ -102,9 +107,8 @@ The gate decides in this order:
    asking; otherwise the read asks for the folder. A Block rule with path `*`
    turns reading anywhere off.
 
-   Only credentials are blocked by default, because a fenced shell or a
-   third-party tool that could read them could send them out. Histories, other
-   conversations, `config.yaml` and `mcp.yaml` are ordinary readable data. The
+   These are blocked because a fenced shell or a third-party tool that could
+   read them could send them out. The
    fence blocks paths, not parts of files, so every stored secret lives under
    the secret store `storage-auth` (`paths.secret_store_dir()`): the connected
    storage vault (the GitHub account Copilot signs in with), provider API keys,
@@ -130,13 +134,31 @@ The gate decides in this order:
    read roots are its permitted folders plus what its command needs to run (its
    program's folder and a venv's base interpreter, each folder on `PATH`, and
    the OS's own `:minimal` set), not a fixed list. The spawn record names the
-   outcome (`read_anywhere`, `read_rule: enforced`); a fence that cannot
-   enforce it records `read_rule: read_rule_unenforced` (Linux Landlock and the
-   floor never deny reads; the Office Seatbelt denies blocked paths but cannot
-   scope reads when reading anywhere is off), and a Block pattern no fence
+   outcome (`read_anywhere`, `read_rule: enforced`); a fence that does not
+   enforce it records `read_rule: read_rule_unenforced` (the floor; the Office
+   Seatbelt when reading anywhere is off; Landlock when the writable territory
+   contains a blocked folder), and a Block pattern no fence
    folder expresses (a wildcard mid-path) is listed under `read_rule_unfenced`
    while the file tools still apply it. Deny entries cover what exists at
-   spawn.
+   spawn. Landlock can only allow, so there the rules are applied as an allow
+   list of everything beside the blocked paths, worked out at each start;
+   names can still be listed, contents cannot be read.
+
+   **Strict reads.** `sandbox.strict_reads` turns reading anywhere off whatever
+   the rules say. An organization locks it in a managed policy; a workspace's
+   file cannot set it.
+
+   **A plugin's worker reads less** (`runtime/read_profiles.py`). It is started
+   with a `ReadProfile`: stored secrets, every CLIO folder (other plugins' data
+   included) and the person's keys, sign-ins and browser profiles are closed to
+   it, whatever the person's rules say, while its own folder, environment and
+   data and the folders it writes stay open. `sandbox.protected_folders` adds
+   folders; `sandbox.strict_reads_plugins` names plugins that read only their
+   own folders. A Linux Codex fence applies such a profile through Landlock
+   inside it. A spawn whose fence cannot apply it has `reads_enforced` false,
+   and the caller decides whether to start it.
+   `python -m clio_agent.runtime.sandbox_conformance` proves the profile on
+   this computer with a real child under each fence it has.
 
    Folder requests: a managed built-in write (`fs_write_file`, `fs_edit_file`)
    outside permitted roots parks on a `kind="folder_access"` request first.
