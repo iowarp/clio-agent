@@ -118,9 +118,7 @@ def reachable_hosts(
         session_id: The conversation. In a script's run it is also what the run accepted with
             nobody there.
     """
-    from clio_agent.gact.unattended_trust import TrustAbout, accepted  # noqa: PLC0415
-
-    of_run = accepted(app, session_id, TrustAbout.host, plugin)
+    of_run = unattended_trust.accepted(app, session_id, TrustAbout.host, plugin)
     hosts = dict.fromkeys([*declared, *approved_hosts(app, marketplace, plugin), *of_run])
     return tuple(host for host in hosts if not is_clio(host, service))
 
