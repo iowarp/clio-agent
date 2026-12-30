@@ -92,7 +92,9 @@ def card_text(card: Card) -> list[str]:
             said.append(words)
         else:
             rows.append(f"  {_line(line)}")
-    if card.confined and not any(isinstance(line, OnlineLine | SignInLine) for line in card.lines):
+    if card.confined and not any(
+        isinstance(line, OnlineLine | SignInLine | IdentityLine) for line in card.lines
+    ):
         if card.kind is PluginKind.plugin:
             rows.append("  Goes online nowhere")
     if card.description or said:

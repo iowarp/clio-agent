@@ -244,6 +244,8 @@ class Peer(Row):
     #: The program of an ``acp`` peer that a person or a script defines.
     command: str = ""
     args: list[str] = Field(default_factory=list)
+    #: The names of the variables of CLIO's environment that program is given.
+    env: list[str] = Field(default_factory=list)
     #: ``worktree`` for one that works in a git worktree of its own.
     workspace_mode: str = ""
     #: The address of an ``a2a`` peer.
@@ -468,6 +470,7 @@ class Peers(Namespace):
         required_skills: Sequence[str] = (),
         command: str | None = None,
         args: Sequence[str] = (),
+        env: Sequence[str] = (),
         workspace_mode: PeerWorkspace | None = None,
         title: str = "",
         description: str = "",
@@ -484,6 +487,8 @@ class Peers(Namespace):
             required_skills: Skills its agent card must list.
             command: The program.
             args: The program's arguments.
+            env: The names of variables of CLIO's environment it is given. It gets the basic
+                ones (``PATH``, your folders, language, temp, proxy) and no other.
             workspace_mode: Where the program works. Default: ``PeerWorkspace.cwd``.
             title: What people see. Default: the name on its card, or for a program the id.
             description: What it does. An agent decides by this whether to use it. Default:
@@ -503,10 +508,10 @@ class Peers(Namespace):
                 "peers.add takes card= for an agent at an address, or command= for a program"
             )
         a2a = card is not None
-        stray = (args or workspace_mode is not None) if a2a else (token or required_skills)
+        stray = (args or env or workspace_mode is not None) if a2a else (token or required_skills)
         if stray:
             raise TypeError(
-                "args and workspace_mode are for a program (command=), and token and "
+                "args, env and workspace_mode are for a program (command=), and token and "
                 "required_skills for an agent at an address (card=)"
             )
         body = {
@@ -518,6 +523,7 @@ class Peers(Namespace):
                 required_skills=list(required_skills) or None,
                 command=command,
                 args=list(args) or None,
+                env=list(env) or None,
                 workspace_mode=workspace_mode,
                 title=title or None,
                 description=description or None,
@@ -536,6 +542,7 @@ class Peers(Namespace):
         required_skills: Sequence[str] | None = None,
         command: str | None = None,
         args: Sequence[str] | None = None,
+        env: Sequence[str] | None = None,
         workspace_mode: PeerWorkspace | None = None,
         title: str | None = None,
         description: str | None = None,
@@ -555,6 +562,7 @@ class Peers(Namespace):
             required_skills: See :meth:`add`.
             command: See :meth:`add`.
             args: See :meth:`add`.
+            env: See :meth:`add`.
             workspace_mode: See :meth:`add`.
             title: See :meth:`add`. ``""`` goes back to the default.
             description: See :meth:`add`. ``""`` goes back to the default.
@@ -575,6 +583,7 @@ class Peers(Namespace):
             required_skills=None if required_skills is None else list(required_skills),
             command=command,
             args=None if args is None else list(args),
+            env=None if env is None else list(env),
             workspace_mode=workspace_mode,
             title=title,
             description=description,

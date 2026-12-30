@@ -161,6 +161,7 @@ A peer that is a program on CLIO's machine, spoken to over ACP.
 | Argument | Meaning |
 |---|---|
 | `command` | The program: its name on CLIO's `PATH`, or its path there. |
+| `env` | The names of the variables it is given beside the basic ones (`PATH`, the account's folders, language, temp, proxy), such as `("NOTEBOOK_KEY",)`. It inherits no other. A script's come from the script's environment; a plugin's are secrets the person gives. |
 
 ### `A2aExternalAgent`
 
