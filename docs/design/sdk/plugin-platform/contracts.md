@@ -731,7 +731,7 @@ Python files beside it, and what those import of the plugin.
 
 ```python
 files = PersonalPlugins(store, project)    # project: the workspace's folder, or None
-files.refresh(outside_fence=False)         # PluginChange per changed file: applied, waiting,
+files.refresh()                            # PluginChange per changed file: applied, waiting,
                                            # mistake or removed. Nothing changed: one stat walk
 files.waiting()                            # what the person is to be asked: card, difference
 files.accept(ref, version, keep_applying=False)
@@ -778,6 +778,7 @@ version runs, under `version_id(root)`, and removed with the plugin.
 | Changed | My plugins | A project |
 | --- | --- | --- |
 | Text (`.md`, pictures), nothing the card shows | applies | waits |
+| Anything CLIO wrote with `make_plugin`, its text too | waits | waits |
 | Code, nothing the card shows | waits; applies with "Keep applying my changes" | the same |
 | Anything the card shows | waits | waits |
 | A version accepted before in this place, and not undone | applies | applies |
@@ -786,7 +787,14 @@ version runs, under `version_id(root)`, and removed with the plugin.
 A new plugin waits, but one of the person's own with text only. "Keep applying my changes" is
 offered where the code is confined: not with a flow, a launcher or an `@host_call` function, not
 where `home_of(market)` is the server or no fence is enforced, and not for a project on Landlock.
-`refresh(outside_fence=True)` suspends it for what is found then.
+`refresh()` suspends it for a change found after a command or a connector's server ran outside
+the sandbox since the last look (`runtime/sandbox_outside.py`: `spawn` counts them, `ran_since`
+answers for the whole process).
+
+**CLIO rewriting the person's own.** `make_plugin` with the name of a plugin the person wrote
+writes where its file is. What they had is kept (`<store>/authorship/<name>.before/`) until they
+answer: `accept` drops it, `decline` puts it back, and so does a failed check. A file under that
+name that holds another plugin is `name_taken_by_file`.
 
 **Undo** puts back what runs. The file is not changed: its version waits, set aside, and nobody is
 asked about it until the file changes.
@@ -908,7 +916,9 @@ A policy refuses with `plugin_place_off` or `plugin_not_allowed`, and nobody is 
 plugin files of its pin differ, or when one of them changed. One that only joins comes as a note
 (`prompt_basis.hold_basis`); a changed or removed one rebuilds the prompt. `session.updated` with
 `reason: plugin_updated` has `files: [{ref, kind, title, can_undo}]`, `kind` being `joined`, `changed`
-or `left`: what "Lab Safety changed", **See what changed** and **Undo** are shown from.
+or `left`, and is published whenever a conversation's plugins change: a plugin taken up,
+`offer_plugin`, `PATCH /v1/sessions/{sid}/agent`, a mode or a connector
+(`plugin_update_follow.announce`). It is what "Lab Safety changed", **See what changed** and **Undo** are shown from.
 `resolve_for_session` names the project of the session; for one not created yet pass
 `workspace_id` (`prepare_session_agent` takes it too). A session whose metadata has `from_script`,
 or that is unattended, has no plugin files.

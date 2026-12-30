@@ -218,6 +218,16 @@ def optimize_report_shown(args: Mapping[str, Any], result: Any, structured: Any)
     return {"action": action, "summary": summary, "blocks": blocks}
 
 
+#: What became of the version, by ``PluginState``.
+_PLUGIN_STATES = {
+    "accepted": "Accepted: in effect from the next message",
+    "accepted_here": "In this conversation only, from the next message",
+    "declined": "Declined: nothing of this version runs",
+    "waiting": "Waiting for your answer: nothing of this version runs",
+    "refused": "Not used",
+}
+
+
 def make_plugin_presentation(
     args: Mapping[str, Any], result: Any, structured: Any
 ) -> dict[str, Any]:
@@ -298,12 +308,25 @@ def make_plugin_presentation(
                     "severity": "warning",
                 }
             )
-    trust = (
-        "Asked about once, when first used"
-        if row.get("executable") and not row.get("trusted")
-        else ("Text only: no trust step" if not row.get("executable") else "Trusted")
-    )
-    blocks.append({"id": "trust", "type": "text", "label": "Trust", "text": trust})
+    state = str(row.get("state") or "")
+    trust = _PLUGIN_STATES.get(state, "")
+    if state == "waiting" and row.get("trusted"):
+        trust = "Text only: added where it is offered and accepted"
+    blocks.append({"id": "trust", "type": "text", "label": "In use", "text": trust or state})
+    if row.get("comment"):
+        blocks.append(
+            {"id": "comment", "type": "text", "label": "You said", "text": str(row["comment"])}
+        )
+    if state == "refused":
+        blocks.append(
+            {
+                "id": "refusal",
+                "type": "text",
+                "label": "Refused",
+                "text": str(row.get("error") or row.get("reason") or ""),
+                "severity": "error",
+            }
+        )
     return {
         "action": action,
         "subject": "plugin",

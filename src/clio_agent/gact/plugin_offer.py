@@ -384,8 +384,10 @@ def search_note(rows: list[dict[str, Any]]) -> str:
     )
 
 
-def _match(app: Any, wanted: str) -> tuple[str, Any]:
-    """``("connector", entry)``, ``("plugin", record)`` or ``("", None)`` for ``wanted``."""
+def _match(app: Any, wanted: str, session_id: str) -> tuple[str, Any]:
+    """``("connector", entry)``, ``("plugin", record)``, ``("untrusted", record)`` for a plugin
+    the person is asked to trust first, or ``("", None)`` for ``wanted``. The plugins of the
+    project ``session_id`` works in count too."""
 
     from clio_agent.connectors import state  # noqa: PLC0415
     from clio_agent.gact.agents.resolution import plugin_service  # noqa: PLC0415
@@ -402,15 +404,19 @@ def _match(app: Any, wanted: str) -> tuple[str, Any]:
                 return "connector", entries[record.follows]
             if record in offered:
                 return "plugin", record
-            from clio_agent.gact.authored_trust import clio_session  # noqa: PLC0415
-
-            if record.valid and clio_session(plugin_service(app).store, record):
-                # Written by Clio and not trusted yet: offered with its review (B7).
-                return "authored", record
     for record in offered:
         peer = _peer(record)
         if peer and key in {record.id, _ref(record), peer["title"].casefold()}:
             return "plugin", record
+    from clio_agent.gact.authored_trust import find_record, needs_trust  # noqa: PLC0415
+
+    found = find_record(app, wanted.strip(), session_id)
+    if found is not None and found.valid and found.kind == "plugin" and not found.follows:
+        store = plugin_service(app).store
+        if needs_trust(store, found):
+            return "untrusted", found
+        if store.project_of(found.marketplace):
+            return "plugin", found
     return "", None
 
 
@@ -779,8 +785,8 @@ async def _add_unattended(app: Any, session_id: str, record: Any, reason: str) -
     return {**result, "reason": reason}
 
 
-async def _offer_authored(app: Any, session_id: str, record: Any, reason: str) -> dict[str, Any]:
-    """A plugin Clio wrote, not trusted yet: one question with its review, then it joins."""
+async def _offer_untrusted(app: Any, session_id: str, record: Any, reason: str) -> dict[str, Any]:
+    """A plugin that is not trusted yet: one question with its card, then it joins."""
 
     from clio_agent.gact.authored_trust import permit_plugin  # noqa: PLC0415
     from clio_agent.gact.connector_follow import ConnectorAddError, add_plugins  # noqa: PLC0415
@@ -854,7 +860,7 @@ async def offer_plugin(
 
         return not_applicable("a connector is offered, not searched for")
     if plugin.strip():  # offered whether or not it is in the list (OL-D3, OL-F6)
-        kind, found = await asyncio.to_thread(_match, app, plugin)
+        kind, found = await asyncio.to_thread(_match, app, plugin, session_id)
         if values and kind != "connector":
             from clio_agent.gact.connector_offer_values import not_applicable  # noqa: PLC0415
 
@@ -878,8 +884,8 @@ async def offer_plugin(
                 result = await _offer_plugin(app, session_id, found, reason, required=required)
             summon.started(claimed, _summon_outcome(found.id, result))
             return result
-        if kind == "authored":
-            return await _offer_authored(app, session_id, found, reason)
+        if kind == "untrusted":
+            return await _offer_untrusted(app, session_id, found, reason)
     from clio_agent.gact import offer_search  # noqa: PLC0415
     from clio_agent.gact.offer_list import listed, overlay_or_default  # noqa: PLC0415
 

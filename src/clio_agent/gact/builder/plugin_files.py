@@ -17,12 +17,13 @@ SKIPPED = (".pyc", ".png", ".jpg", ".jpeg", ".gif", ".whl", ".zip", ".nrrd")
 
 
 def read_plugin(folder: Path) -> dict[str, Any]:
-    """Every text file under ``folder``: ``files`` by relative path, and what was left out."""
+    """Every text file under ``folder``, or the one file it is: ``files`` by relative path, and what was left out."""
     files: dict[str, str] = {}
     cut: list[str] = []
     left_out: list[str] = []
-    for path in sorted(p for p in folder.rglob("*") if p.is_file()):
-        name = path.relative_to(folder).as_posix()
+    single = folder.is_file()
+    for path in [folder] if single else sorted(p for p in folder.rglob("*") if p.is_file()):
+        name = "plugin.py" if single else path.relative_to(folder).as_posix()
         if "__pycache__" in name or path.suffix.lower() in SKIPPED:
             left_out.append(name)
             continue
@@ -45,11 +46,11 @@ def read_plugin(folder: Path) -> dict[str, Any]:
 def plugin_files_of(app: Any, name: str) -> dict[str, Any]:
     """The files of the person's own plugin ``name``; a typed refusal when there is none."""
     from clio_agent.gact.agents.resolution import plugin_service  # noqa: PLC0415
-    from clio_agent.plugins import authored  # noqa: PLC0415
+    from clio_agent.plugins.personal import PersonalPlugins  # noqa: PLC0415
 
     name = name.strip()
-    folder = authored.plugin_folder(Path(plugin_service(app).store.root), name)
-    if not name or "/" in name or "\\" in name or not folder.is_dir():
+    folder = PersonalPlugins(plugin_service(app).store).find(name) if name else None
+    if folder is None:
         return {
             "read": False,
             "reason": "plugin_not_found",
