@@ -291,7 +291,7 @@ def import_plugin_module(root: Path, relative: str) -> types.ModuleType:
     package = _package_name(root)
     if package not in sys.modules:
         module = types.ModuleType(package)
-        module.__path__ = [str(clio_dir)]
+        module.__path__ = [win_extended_path(clio_dir.absolute())]
         module.__package__ = package
         sys.modules[package] = module
     parts = Path(relative).with_suffix("").parts
@@ -299,7 +299,7 @@ def import_plugin_module(root: Path, relative: str) -> types.ModuleType:
         name = ".".join((package, *parts[:depth]))
         if name not in sys.modules:
             sub = types.ModuleType(name)
-            sub.__path__ = [str(clio_dir.joinpath(*parts[:depth]))]
+            sub.__path__ = [win_extended_path(clio_dir.joinpath(*parts[:depth]).absolute())]
             sub.__package__ = name
             sys.modules[name] = sub
     return import_module_typed(".".join((package, *parts)), relative)
