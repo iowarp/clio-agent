@@ -31,11 +31,11 @@ import difflib
 import hashlib
 import json
 import os
+import secrets
 import shutil
 import signal
 import subprocess
 import sys
-import tempfile
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import asdict
 from pathlib import Path
@@ -193,7 +193,11 @@ def run_scrubbed(script: str, argv: Sequence[str]) -> int | None:
     signal.signal(signal.SIGTERM, lambda _number, _frame: sys.exit(143))
     if os.environ.get(_CHILD):
         return None
-    scratch = Path(tempfile.mkdtemp(prefix="clio-baseline-", dir="/tmp"))
+    # Letters and digits only, and always eight of them: a name that starts with an
+    # underscore is split by a conversation's list of paths, and a longer one moves where a
+    # summary cuts a line. Either makes the baseline report a difference that is not one.
+    scratch = Path("/tmp") / f"clio-baseline-{secrets.token_hex(4)}"
+    scratch.mkdir(mode=0o700)
     try:
         env = {name: os.environ[name] for name in _KEPT if name in os.environ}
         env["PYTHONPATH"] = os.pathsep.join(

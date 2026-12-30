@@ -121,7 +121,7 @@ class HostModels:
         # full the conversation's context is.
         ledger = open_ledger()
         try:
-            lm, _ = model_route(provider, model)
+            lm, _ = model_route(provider, model, role)
             config = _generation(lm) or Config()
             if asked.max_tokens is not None:
                 from dataclasses import replace  # noqa: PLC0415

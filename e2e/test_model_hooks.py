@@ -166,8 +166,10 @@ def test_hooks_hide_text_route_and_stop_requests(
         # The request after the tools goes to the other model, and the next one back.
         assert [body["model"] for body in ours] == [MODEL_ID, SMALL, MODEL_ID], clio.explain()
         big, small = f"lm_studio/{MODEL_ID}", f"lm_studio/{SMALL}"
-        assert asked[:2] == [("agent", big, ""), ("agent", big, big)]
-        assert asked[2][:2] == ("agent", big)
+        assert asked == [("agent", big, ""), ("agent", big, big), ("agent", big, small)]
+        # Each turn is counted under the model that gave its answer.
+        usage = clio.get(f"/v1/sessions/{chat.id}/usage")
+        assert small in json.dumps(usage) and big in json.dumps(usage), usage
 
         # A model nobody has: the conversation's own answers, and the turn says so.
         assert chat.run("Ask nowhere.").text == "Still me.", clio.explain()

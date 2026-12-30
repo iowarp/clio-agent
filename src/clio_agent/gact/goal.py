@@ -208,9 +208,7 @@ def _judge_route(app: Any, session_id: str = "") -> tuple[Any, Any]:
     if fleet_role_configured("goals") or fleet_settings()["judges"]["goals"] is not None:
         return judge_route("goals", caller, adapter, session_id)
     if not model:
-        from clio_agent.gact.fleet.fast_model import fast_route  # noqa: PLC0415
-
-        return fast_route(caller, adapter, session_id)
+        return judge_route("goals", caller, adapter, session_id)
     from clio_agent.lm.secondary import (  # noqa: PLC0415
         SecondarySettings,
         resolve_secondary_lm,

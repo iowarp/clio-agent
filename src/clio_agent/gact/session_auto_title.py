@@ -25,7 +25,9 @@ from typing import TYPE_CHECKING, Any
 
 import dspy
 
+from clio.hooks.words import Purpose
 from clio_agent import conf
+from clio_agent.gact import context
 from clio_agent.gact.events import Event
 from clio_agent.gact.off_loop import join_off_loop, run_off_loop
 from clio_agent.gact.types import Session
@@ -294,7 +296,7 @@ def _generate_title_sync(provider_id: str, model_id: str, excerpt: str) -> str:
     """Run one isolated off-turn DSPy Predict call to name the conversation."""
     from clio_agent.gact.fleet_settings import model_route  # noqa: PLC0415
 
-    lm, adapter = model_route(provider_id, model_id)
+    lm, adapter = model_route(provider_id, model_id, Purpose.title)
     predict = dspy.Predict(_SessionTitleSignature)
     ctx: dict[str, Any] = {"lm": lm}
     if adapter is not None:
@@ -357,6 +359,8 @@ async def _yield_for_turn_bringup(app: "FastAPI", session_id: str) -> None:
 async def _run_fast_title(app: "FastAPI", session_id: str, text: str, immediate_title: str) -> None:
     from clio_agent.gact.fleet_settings import ModelRouteUnavailable  # noqa: PLC0415
 
+    context.set_app(app)  # this task's own context: hooks of the conversation see the request
+    context.set_session_id(session_id)
     await _yield_for_turn_bringup(app, session_id)
     started = time.monotonic()
     choice = await resolve_fast_title_model(app, session_id)

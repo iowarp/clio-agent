@@ -76,6 +76,11 @@ def roll_up_usage(state: "TurnState", pred: Any) -> None:
         pred: The forward prediction to harvest usage from.
     """
 
+    # A hook may have sent the turn's requests to another model: the turn names that one.
+    from clio_agent.lm.model_routes import answered_runtime  # noqa: PLC0415
+
+    state.agent_runtime = answered_runtime(state.agent_runtime, state.calls_start)
+
     # cost + token rollup. Real DSPy
     # predictions don't always populate .tokens / .cost_usd
     # directly — sum the turn's calls (works across threads + streaming).

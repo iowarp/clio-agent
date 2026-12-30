@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
+from clio.hooks.words import Purpose
 from clio_agent.gact.fleet_settings import JudgeModel, fleet_settings, model_route, role_choice
 
 MemoryRole = Literal["memory_extract", "memory_consolidate"]
@@ -216,7 +217,7 @@ def memory_model(role: MemoryRole) -> tuple[Any, Any, dict[str, str]]:
             from clio_agent.gact.memory.runtime import memory_service  # noqa: PLC0415
 
             update_run(memory_service(app).store, run_id, {"models": {"curator": identity}})
-    lm, adapter = model_route(identity["provider_id"], identity["model_id"])
+    lm, adapter = model_route(identity["provider_id"], identity["model_id"], Purpose.memory)
     return lm, adapter, identity
 
 

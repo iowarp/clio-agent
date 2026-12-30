@@ -24,8 +24,10 @@ import dspy
 from dspy.lm15 import Message, TextPart, ThinkingPart, ToolCallPart, ToolResultPart
 from dspy.utils.exceptions import AdapterParseError
 
+from clio.hooks.words import Purpose
 from clio_agent import conf
 from clio_agent.gact.agents.typed_output import requested_by
+from clio_agent.lm.model_points import with_points
 from clio_agent.providers.stateful_common import outside_stateful_scope
 
 _log = logging.getLogger(__name__)
@@ -118,7 +120,7 @@ def extract(
         "trajectory", dspy.InputField(), type_=str
     )
     trajectory = trajectory_text(steps)
-    with outside_stateful_scope(), dspy.context(lm=lm):
+    with outside_stateful_scope(), dspy.context(lm=with_points(lm, Purpose.answer)):
         try:
             pred = dspy.ChainOfThought(fallback)(**inputs, trajectory=trajectory)
         except AdapterParseError as error:
