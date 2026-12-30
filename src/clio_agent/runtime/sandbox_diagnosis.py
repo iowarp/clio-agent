@@ -87,6 +87,12 @@ DENIAL_SIGNATURES: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("EPERM", re.compile(r"\bEPERM\b")),
 )
 
+#: "It is not there": what a fence that hides a closed folder makes a program say.
+_MISSING = re.compile(
+    r"\bNo such file or directory\b|\[Errno 2\]|\bENOENT\b|\[WinError [23]\]", re.IGNORECASE
+)
+_BEFORE_MISSING = re.compile(r"(\S+): No such file or directory", re.IGNORECASE)
+
 #: #2139: AppKit LibreOffice aborts (SIGABRT) under the macOS shell fence.
 _OFFICE_COMMAND = re.compile(r"\b(?:soffice|libreoffice)\b", re.IGNORECASE)
 _ABORT_EXIT_CODES = (134, -6)
@@ -250,9 +256,9 @@ def diagnose_boundary(
             signature="ERROR_CANT_ACCESS_FILE",
         )
     signature, lines = _denial_lines(unwrapped(text) if platform.startswith("win") else text)
-    if not signature:
-        return None
     flavor = _flavor(platform)
+    if not signature:
+        return _hidden_read(text, cwd, write_roots, mechanism, flavor, seam)
     candidates = _line_candidates(lines, flavor)
     if not candidates:
         return BoundaryDiagnosis(
@@ -291,8 +297,11 @@ def diagnose_boundary(
             message=_narrowed_message(write_roots, CONFIRMED),
             signature=signature,
         )
-    roots = _dedupe(nearest_existing_parent(p, platform=platform) for p in blocked)
     reading = blocked[0] in unread
+    roots = _dedupe(
+        _ask_for(p, platform) if reading else nearest_existing_parent(p, platform=platform)
+        for p in blocked
+    )
     return BoundaryDiagnosis(
         kind=rd.KIND_READ_DENIED if reading else KIND_WRITE_DENIED,
         confidence=CONFIRMED,
@@ -498,6 +507,51 @@ def _account_may_write(path: str, flavor: _Flavor) -> bool:
     if not target.exists():
         target = Path(nearest_existing_parent(path))
     return os.access(target, os.W_OK)
+
+
+def _hidden_read(
+    text: str,
+    cwd: Path | str | None,
+    write_roots: Sequence[Path | str],
+    mechanism: str,
+    flavor: _Flavor,
+    seam: Seam,
+) -> BoundaryDiagnosis | None:
+    """A read of a path the fence hides: the program says it is missing, and it is there.
+
+    The Linux fence shows an empty folder in place of a closed one. Only a path that exists
+    on this host and that the person would be asked about counts, so a file that is really
+    missing is never taken for a sandbox block.
+    """
+    if not flavor.native:
+        return None
+    named: list[str] = []
+    for line in text.splitlines():
+        if _MISSING.search(line):
+            named += [q for q in _quoted(line) if _path_like(q, flavor, quoted=True)]
+            named += [match.group(1).strip(_TRIM) for match in _BEFORE_MISSING.finditer(line)]
+    paths = _dedupe(_resolve(name, cwd, flavor) for name in named)
+    hidden = [p for p in rd.unreadable(paths, write_roots) if os.path.exists(p)]
+    if not hidden:
+        return None
+    roots = _dedupe(_ask_for(path, sys.platform) for path in hidden)
+    return BoundaryDiagnosis(
+        kind=rd.KIND_READ_DENIED,
+        confidence=CONFIRMED,
+        mechanism=mechanism,
+        paths=tuple(hidden),
+        request_roots=tuple(roots),
+        message=rd.read_denied_message(roots, seam=seam),
+        signature="ENOENT",
+    )
+
+
+def _ask_for(path: str, platform: str) -> str:
+    """What to ask the person about to read ``path``: itself when a rule names it, else its
+    folder."""
+    if rd.asked_for(path):
+        return str(_resolved(Path(path)))
+    return nearest_existing_parent(path, platform=platform)
 
 
 def _privilege_message(paths: Sequence[str], seam: Seam) -> str:

@@ -424,7 +424,9 @@ class FileAccessPolicy:
         if decision.action == read_rules.ACTION_ASK and not self.allows_source_read(resolved):
             raise self._error(
                 code="outside_allowed_roots",
-                message=(
+                message=f"The person is asked before this is read ({decision.reason}): {resolved}"
+                if decision.asked_for
+                else (
                     f"Path is outside the folders this conversation may read: {resolved}. "
                     "Reading anywhere is turned off in the read rules."
                 ),

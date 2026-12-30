@@ -221,7 +221,8 @@ def grant_folders(app: Any, session_id: str, row: dict[str, Any]) -> bool:
     def grant(folder: str) -> dict[str, Any]:
         return run_folders.grant(app, session_id, row, folder)
 
-    apply_folder_permission(app, row, "allow_workspace", "user", grant=grant)
+    action = "allow_session" if row["access"]["access"] == "read" else "allow_workspace"
+    apply_folder_permission(app, row, action, "user", grant=grant)
     folders = ", ".join(row["access"]["folders"])
     record_approved(app, session_id, f"Folder access: {folders}", {"granted": "run"})
     return True

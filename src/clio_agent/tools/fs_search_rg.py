@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import subprocess
 import time
 from collections.abc import Sequence
@@ -42,6 +43,7 @@ from mcp.types import TextContent
 from clio_agent import conf
 from clio_agent.runtime import managed_runtimes, trace
 from clio_agent.runtime.cancellation import cancellation_requested
+from clio_agent.runtime.landlock_exec import readable_beside
 from clio_agent.runtime.ripgrep import RipgrepMissing, ripgrep_executable
 from clio_agent.tools.file_policy import FileAccessPolicy, validate_non_empty_string
 from clio_agent.tools.result_room import ResultRoom, result_room
@@ -98,6 +100,31 @@ def _target(path: str) -> Path:
     if candidate.is_dir():
         return policy.validate_read_directory(path)
     return policy.validate_read(path, field="path")
+
+
+def _closed_under(target: Path) -> list[Path]:
+    """What the read rules close under ``target``, for a search to leave out.
+
+    ripgrep runs in CLIO's own process tree, outside the sandbox, so a search over a folder
+    that holds a closed one (the home folder, CLIO's own) must be told.
+    """
+    from clio_agent.runtime.read_rules import closed_paths  # noqa: PLC0415 - import cycle
+
+    if not target.is_dir():
+        return []
+    closed, opened = closed_paths()
+    inside = [str(path) for path in opened]
+    return [
+        Path(entry)
+        for path in closed
+        if path.is_relative_to(target)
+        for entry in readable_beside(str(path), inside)
+    ]
+
+
+def _leave_out(path: Path, cwd: Path) -> str:
+    """ripgrep's glob for leaving out exactly ``path``."""
+    return "!/" + re.sub(r"([\[\]{}*?\\!])", r"\\\1", path.relative_to(cwd).as_posix())
 
 
 def _run(arguments: list[str], cwd: Path, searched: Path) -> tuple[list[str], bool, list[str]]:
@@ -174,6 +201,20 @@ _NOTE_RESERVE = 600
 RG_MESSAGES_SAVED = "rg_messages_saved"
 #: Traced: saving them failed, so the result carries them all inline (and its own spill).
 RG_MESSAGES_UNSAVED = "rg_messages_unsaved"
+
+
+def _notes(
+    messages: list[str], room_chars: int, head: dict[str, Any]
+) -> tuple[list[str], dict[str, Any]]:
+    """What the search left out because the read rules close it, then ripgrep's messages."""
+    left_out = [str(path) for path in head.get("not_searched") or ()]
+    if not left_out:
+        return _messages_note(messages, room_chars)
+    line = "Not searched, because the read rules close them: " + ", ".join(left_out[:20])
+    if len(left_out) > 20:
+        line += f" (+{len(left_out) - 20:,} more)"
+    note, kept = _messages_note(messages, room_chars - len(line) - 1)
+    return [line, *note], kept
 
 
 def _messages_note(messages: list[str], room_chars: int) -> tuple[list[str], dict[str, Any]]:
@@ -254,8 +295,15 @@ def search_files(
     offset = max(0, int(offset))
     target = _target(path)
     cwd = target if target.is_dir() else target.parent
-    base = _query_arguments(query, regex, case_sensitive, file_glob)
+    closed = _closed_under(target)
+    # ripgrep lets the last glob that matches decide, so the closed paths come last.
+    base = [
+        *_query_arguments(query, regex, case_sensitive, file_glob),
+        *(part for path in closed for part in ("--glob", _leave_out(path, cwd))),
+    ]
     head = {"path": str(target), "query": query, "mode": mode, "regex": regex, "glob": file_glob}
+    if closed:
+        head["not_searched"] = [str(entry) for entry in closed]
     if mode in ("files", "count"):
         rows, timed_out, messages = _run(
             ["--count-matches", "--with-filename", *base, "--", str(target)], cwd, target
@@ -272,7 +320,7 @@ def search_files(
                 text += f". {SKIPPED_NOTE}"
             if timed_out:
                 text += " (search stopped at its time limit; counts are partial)"
-            note, kept = _messages_note(messages, result_room().chars - len(text) - 1)
+            note, kept = _notes(messages, result_room().chars - len(text) - 1, head)
             return _result(
                 "\n".join([text, *note]),
                 {
@@ -295,7 +343,7 @@ def search_files(
         lines += [f"{_shown(name, cwd)}  ({count})" for name, count in shown]
         if truncated:
             lines.append(_more(len(counts) - following, "files", timed_out, following))
-        note, kept = _messages_note(messages, result_room().chars - _chars(lines))
+        note, kept = _notes(messages, result_room().chars - _chars(lines), head)
         lines += note
         files = [{"path": name, "matches": count} for name, count in shown]
         structured = {**head, "files": files, "total_files": len(counts), "truncated": truncated}
@@ -399,7 +447,7 @@ def _content_result(
         shown, used = shown + 1, used + size
     by_room = shown < len(found)
     # ripgrep's messages fill the room the matches leave; the rest go to a file.
-    note, kept = _messages_note(messages, room.chars - _HEADER_RESERVE - used)
+    note, kept = _notes(messages, room.chars - _HEADER_RESERVE - used, head)
     text = _content_text(found, shown, head, total, offset, timed_out, room, by_room, note)
     # The model's tokenizer can count more than four characters a token: keep what fits.
     while shown > 1 and not room.fits(text):

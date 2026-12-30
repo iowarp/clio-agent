@@ -744,7 +744,9 @@ def register_interaction_routes(app: FastAPI, deps: "GactDeps") -> None:
             if not offered(permission, action):
                 raise _error(422, "validation_error", "permission response action is invalid")
             if permission.get("kind") == "folder_access" and action not in permission["actions"]:
-                raise _error(422, "validation_error", "Choose Deny or Allow for workspace")
+                raise _error(
+                    422, "validation_error", f"Choose one of: {', '.join(permission['actions'])}"
+                )
             # P2.6 parity with ``POST /v1/permissions/{pid}``: an approved PreToolUse
             # defer may carry the modify/synthesize the approval decides. Dropping it
             # here made the normalized responder a strictly weaker door for the same
