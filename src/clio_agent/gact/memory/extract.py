@@ -187,14 +187,13 @@ def extract_candidates(
         raise ExtractError("memory_extract_empty", "nothing new to read")
     lm, adapter, identity = memory_model("memory_extract")
     by_id = {item.id: item for item in items}
+    from clio_agent.gact import context  # noqa: PLC0415
     from clio_agent.gact.usage import _usage_from_turn_calls  # noqa: PLC0415
     from clio_agent.runtime.turn_lm_ledger import (  # noqa: PLC0415
         close_ledger,
         ledger_calls,
         open_ledger,
     )
-
-    from clio_agent.gact import context  # noqa: PLC0415
 
     ledger = open_ledger()
     # The conversation's hooks see what of it goes to a model, here as in a turn.
