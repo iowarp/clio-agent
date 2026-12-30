@@ -31,6 +31,9 @@ TUI/HTTP surface aren't tracked here.
 
 ### Changed
 
+- `PUT` and `POST /v1/policies` refuse a rule with a field no rule has (422, `policy_errors`
+  names the field and the one that was probably meant). `pattern` on a `domain` rule was
+  saved and matched nothing.
 - The command of a `hooks.json` entry, and of an imported Claude Code plugin's hook, runs in
   the conversation's sandbox and no longer sees the server's environment. A hook that wrote
   outside the workspace, or used a token from the server's environment, now fails, and its
