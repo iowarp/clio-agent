@@ -303,9 +303,7 @@ def build_dispatcher(*, cwd: Path | None = None) -> Dispatcher:
     def path(text: str) -> Path | None:
         return Path(text.strip()).expanduser() if text.strip() else None
 
-    only = path(
-        conf.resolve("hooks.config", env="CLIO_HOOKS_CONFIG", default="", cast=conf.as_str)
-    )
+    only = path(conf.resolve("hooks.config", env="CLIO_HOOKS_CONFIG", default="", cast=conf.as_str))
     store = path(
         conf.resolve(
             "hooks.trust_store", env="CLIO_HOOKS_TRUST_STORE", default="", cast=conf.as_str

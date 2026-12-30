@@ -86,7 +86,7 @@ def after_tool(event: ToolResultEvent) -> Any:
         return event.output
     assert isinstance(outcome.event, ToolResultEvent)
     result = outcome.event.output
-    if result is not event.output and result != event.output:
+    if any("change" in record.applied for record in outcome.records):
         note = hook_note("result_replaced")
         injections.note("hook", note)
         result = f"{note}\n\n{_text(result)}"

@@ -274,7 +274,7 @@ class _Chain:
         except ValueError as wrong:
             note.fail(HookFailure.hook_change_invalid, str(wrong))
             return
-        if after == self.event:
+        if _same(after, self.event):
             return  # it gave back what it got
         self._remember(action, given, note)
         self.event = after
@@ -284,7 +284,10 @@ class _Chain:
     def _remember(self, action: Change, given: HookEvent, note: _Note) -> None:
         """The values before and after a change; of a view, its operations."""
 
-        after = actions_to_json(given, [action])[0]["fields"]
+        try:
+            after = actions_to_json(given, [action])[0]["fields"]
+        except ValueError:  # bytes that are no text, or a cycle: the change stands
+            after = {name: str(value) for name, value in action.fields.items()}
         note.after |= {str(name): value for name, value in after.items()}
         note.before |= {
             str(name): getattr(self.event, self.row.changes[name])
@@ -343,7 +346,7 @@ class _Chain:
             if self._refused(hook, action, note) or not isinstance(action, Change):
                 continue
             try:
-                if changed(self.event, action) != self.event:
+                if not _same(changed(self.event, action), self.event):
                     self._remember(action, given, note)
             except ValueError as wrong:
                 note.fail(HookFailure.hook_change_invalid, str(wrong))
@@ -399,6 +402,15 @@ class _Note:
         self.failure = self.failure or failure
         self.message = "; ".join(filter(None, (self.message, message)))
         self.closes = self.closes or closes
+
+
+def _same(one: HookEvent, other: HookEvent) -> bool:
+    """Whether two events say the same. A value that cannot be compared counts as another."""
+
+    try:
+        return bool(one == other)
+    except Exception:  # noqa: BLE001 - a tool's result may be of any type
+        return False
 
 
 def _takes(row: HookPoint) -> str:
