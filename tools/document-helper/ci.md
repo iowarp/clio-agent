@@ -4,14 +4,23 @@ This is a job description. No workflow file runs it yet.
 
 ## Job `document-helper`
 
-Runs on a pull request that changes `tools/document-helper/**`,
-`src/clio_agent/runtime/document_helper_contract.py` or
-`tests/test_runtime/test_document_helper.py`, and in every release build. One Linux runner
+Runs on a pull request that changes the helper or its Python side, and on nothing else:
+
+- `tools/document-helper/**`
+- `src/clio_agent/runtime/document_helper_contract.py`, `src/clio_agent/runtime/document_fonts.py`
+- `tests/test_runtime/test_document_{helper,fonts,fidelity,recalculation}.py`,
+  `scripts/documents_corpus.py` and `tests/fixtures/documents/**`
+
+A release does not compare documents with Office again. It takes the program this job built for the
+same sources, and runs steps 1 to 3 when there is none. Everywhere else the Python tests of step 4
+are skipped, and say that the helper was not built. One Linux runner
 (`ubuntu-24.04`) is enough for the build: the program is the same file on every system. The tests of
 step 4 also run on `windows-latest` and `macos-latest`, with the file of step 2.
 
-It needs `github.com` (Git, for the pinned commit of `ooxml-core`) and `registry.npmjs.org`. It
-needs no LibreOffice and no Microsoft Office.
+It needs `github.com` (Git, for the pinned commit of `ooxml-core`), `registry.npmjs.org`, and for
+the fonts `raw.githubusercontent.com` and one of the addresses of the Liberation archive in
+`fonts.json`. Behind a proxy set `NODE_USE_ENV_PROXY=1`. It needs no LibreOffice and no Microsoft
+Office.
 
 1. **Node.js and the packages.** The version is the one CLIO installs with
    `nodejs-wheel-binaries`; change both together.
@@ -24,7 +33,9 @@ needs no LibreOffice and no Microsoft Office.
 
 2. **The build.** It fetches the commit in `upstream.json`, compares the source with the SHA-256
    there, runs `git apply --check` for every patch before it applies it, checks the edits of
-   `patches/dependencies.json`, and bundles. Any of these that does not hold fails the job.
+   `patches/dependencies.json`, and bundles. It then downloads the font pack of `fonts.json` (once:
+   `.fonts/` keeps it) and compares every file with its SHA-256. Any of these that does not hold
+   fails the job.
 
    ```sh
    node build.mjs
@@ -45,11 +56,16 @@ needs no LibreOffice and no Microsoft Office.
    npm test
    cd ../..
    uv run --frozen --no-sync python -B scripts/run_tests.py \
-     tests/test_runtime/test_document_helper.py -q -rs
+     tests/test_runtime/test_document_helper.py tests/test_runtime/test_document_fonts.py \
+     tests/test_runtime/test_document_fidelity.py \
+     tests/test_runtime/test_document_recalculation.py -q -rs
    ```
 
-   The Python test is skipped where the program was not built, as in the ordinary contract job. Here
-   a skip is a failure: check that the last line has no `skipped`.
+   The Python tests are skipped where the program was not built, as in the ordinary contract job.
+   Here the only skips allowed are those that name `CLIO_DOCUMENTS_CORPUS`: this job has the files
+   in the repository and no archive. The larger files are for work on the library. One pair fails
+   today and keeps the job red until it is decided: `lean-sectors-pt` names Georgia, which the pack
+   has no font of the same widths for.
 
 5. **What the job keeps:** `dist/` as an artifact, for the release job and for the comparison with
    Microsoft Office's PDFs.
@@ -82,10 +98,12 @@ jq -n --arg asset "$name" \
 ```
 
 - The archive has one folder, `document-helper/`, with `document-helper.mjs`,
-  `document-helper.json` and `licenses/`. The licences have to stay beside the program.
+  `document-helper.json`, `licenses/` and `fonts/` (20 fonts, 7.1 MB, under the SIL Open Font License
+  1.1). The licences have to stay beside the program and the fonts.
 - `release_install_plan.py` gets `--helper-pack` and writes a `helper` line in place of the `office`
   line, for every target.
-- The desktop bundles hold the folder unpacked: it is 13 MB, and 4.7 MB in the download.
+- The desktop bundles hold the folder unpacked: it is 21 MB, and 8.4 MB in the download, 7.1 MB and
+  3.7 MB of them the fonts.
 - The server finds the program in its document tools' folder and compares it with the SHA-256 in
   `document-helper.json` after unpacking. `helper_version` in every answer tells the PDFs of two
   versions apart.
