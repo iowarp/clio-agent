@@ -636,12 +636,24 @@ def card(declaration: PluginDeclaration, setting: CardSetting | None = None) -> 
     )
 
 
-def connection_title(connection: Connection) -> str:
-    """The name a person knows a connection by."""
+def sign_in_lines(declaration: PluginDeclaration) -> tuple[SignInLine, ...]:
+    """The line of each sign-in, which a question about trust shows without the whole card."""
 
     from clio_agent.vault.catalog import default_catalog  # noqa: PLC0415
 
-    return default_catalog().require(connection).title
+    known = default_catalog()
+    views = Capability.web in declaration.capabilities and bool(declaration.of(DataPart))
+    return tuple(
+        SignInLine(
+            name=part.name,
+            title=part.title,
+            connection=part.connection,
+            connection_title=known.require(part.connection).title if part.connection else "",
+            hosts=part.hosts,
+            views=views,
+        )
+        for part in declaration.of(SignInPart)
+    )
 
 
 def difference(
@@ -712,6 +724,7 @@ def _access(declaration: PluginDeclaration, setting: CardSetting) -> Iterable[Ca
 def _parts(declaration: PluginDeclaration) -> Iterable[CardLine]:
     """What each part does and brings, in the order they were listed."""
 
+    yield from sign_in_lines(declaration)
     for part in declaration.parts:
         match part:
             case HookPart():
@@ -744,16 +757,6 @@ def _parts(declaration: PluginDeclaration) -> Iterable[CardLine]:
                 )
                 for name in part.secrets:
                     yield SecretLine(name=name, part=part.kind, holder=part.name, host=host)
-            case SignInPart():
-                yield SignInLine(
-                    name=part.name,
-                    title=part.title,
-                    connection=part.connection,
-                    connection_title=connection_title(part.connection) if part.connection else "",
-                    hosts=part.hosts,
-                    views=Capability.web in declaration.capabilities
-                    and bool(declaration.of(DataPart)),
-                )
             case TabPart():
                 view = ViewKind.page if part.navigation else ViewKind.tab
                 yield ViewLine(view=view, name=part.name, title=part.title, titles=part.titles)
@@ -769,6 +772,8 @@ def _parts(declaration: PluginDeclaration) -> Iterable[CardLine]:
                 yield SeesLine(subject=Subject.file)
                 if part.edits:  # it proposes; the person's Save writes
                     yield ChangesLine(subject=Subject.file, power=Power.change)
+            case SignInPart():
+                continue  # its line is above
             case _:
                 yield AddsLine(part=part.kind, name=part.name, title=part.title)
                 if isinstance(part, ToolPart) and part.replaces:

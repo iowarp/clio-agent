@@ -8,7 +8,7 @@ from enum import StrEnum
 from clio_schemas.vault import Upkeep
 from pydantic import BaseModel, ConfigDict
 
-from clio_agent.plugins.card import connection_title
+from clio_agent.plugins.card import sign_in_lines
 from clio_agent.plugins.declaration import Connection, PluginDeclaration, SignInPart
 from clio_agent.plugins.plugin_secrets import plugin_secret
 
@@ -37,20 +37,24 @@ class SignInRow(BaseModel):
     connection: Connection | None = None
     connection_title: str = ""
     hosts: tuple[str, ...]
+    #: The plugin's views read from the hosts with it too.
+    views: bool = False
     state: SignInState
 
 
 def sign_in_rows(marketplace: str, declaration: PluginDeclaration) -> tuple[SignInRow, ...]:
     """The sign-ins of a plugin with their states. It reads the vault and asks no service."""
 
+    lines = {line.name: line for line in sign_in_lines(declaration)}
     return tuple(
         SignInRow(
             name=part.name,
             title=part.title,
             description=part.description,
             connection=part.connection,
-            connection_title=connection_title(part.connection) if part.connection else "",
+            connection_title=lines[part.name].connection_title,
             hosts=part.hosts,
+            views=lines[part.name].views,
             state=_state(marketplace, declaration.id, part),
         )
         for part in declaration.of(SignInPart)

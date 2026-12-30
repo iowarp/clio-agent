@@ -41,6 +41,9 @@ def clio_session(store: Any, record: Any) -> str:
 def trust_row(store: Any, record: Any) -> dict[str, Any]:
     """What a trust ask names: the plugin, who wrote it, what changed, where to review it."""
 
+    from clio_agent.plugin_host._declared import declaration_of  # noqa: PLC0415
+    from clio_agent.plugins.card import sign_in_lines  # noqa: PLC0415
+
     session = clio_session(store, record)
     by_clio = bool(session)
     market = store.marketplaces().get(record.marketplace) or {}
@@ -59,6 +62,10 @@ def trust_row(store: Any, record: Any) -> dict[str, Any]:
         "review_url": f"/v1/plugins/{record.id}/review"
         if record.marketplace == authored.PRIVATE_MARKETPLACE
         else f"/v1/plugins/{record.marketplace}/review",
+        # Said in the question itself: which of the person's sign-ins it uses, and where.
+        "sign_ins": [
+            line.model_dump(mode="json") for line in sign_in_lines(declaration_of(record))
+        ],
         # Executable files changed since the version the person trusted (None: never).
         "changed_since_trusted": changed,
     }
