@@ -8,11 +8,17 @@ First choose where it shows:
 | The same drawing each time from a file of theirs | A skill that says how (`examples/training-curves`) |
 | Something that stays beside a conversation and fills as it goes, or has controls | **A tab** |
 | Something of its own, whatever the conversation | **A page in the left bar**: a `Tab` with `navigation=True`, one per plugin |
-| To look at a kind of file | **A viewer** |
+| To look at a kind of file ("when I open a .scan file I only get text") | **A viewer** |
 | Another system's own screen, served by that system | An MCP App (`references/app.md`) |
 
 A viewer opens files with or without a conversation. A tab belongs to a conversation. When the
 thing to see is a file, make a viewer, not a tab with a file picker.
+
+A viewer you made opens its files once the person accepted the card, in the place of plain text, and
+the card says so: "Opens your .scan files, in place of plain text." Name the types themselves in
+`files` (`*.scan`): a narrower pattern, such as `run_*.txt`, is only under **Open with…**. For a type
+that has a viewer already (a table, a picture, a PDF, a mesh, a web page, a document, a plugin's) the
+card asks, and leaves it as it is unless they tick it. So list only the types they asked about.
 
 Load the closest example whole and change it:
 
@@ -98,7 +104,7 @@ a button or an editor.
 
 ## Trying it
 
-A tab is there once the person accepted it and this turn ended; a viewer is under **Open with**
-of its files, and opens them by itself once they pick it for the file type: tell them so. With
-their file open in it, `look_at_view` in a later message shows you what they see: correct what is
+A tab is there once the person accepted it and this turn ended. A viewer is there at once: the types
+in `opens` of the result open with it, and a file that is open already changes to it. For another
+type of its files it is under **Open with…** in the file's **Open options**. With their file open in it, `look_at_view` in a later message shows you what they see: correct what is
 wrong. You cannot look at a tab: ask the person how it looks.

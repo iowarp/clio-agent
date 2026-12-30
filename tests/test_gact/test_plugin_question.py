@@ -24,7 +24,7 @@ from clio_agent.gact.trust_question import PluginQuestion
 from tests.test_plugins.helpers import write
 
 FIXTURES = Path(__file__).parents[1] / "fixtures"
-QUESTIONS = ("new_tab", "change", "project", "marketplace_flow")
+QUESTIONS = ("new_tab", "new_viewer", "change", "project", "marketplace_flow")
 BENCH = """
     from clio import Plugin, tool
 

@@ -449,11 +449,29 @@ own and reads nothing of the conversation.
 
 The first that applies:
 
-1. What the person picked for the file type, while that viewer fits.
+1. What the person picked for the file type, while that viewer fits. A viewer CLIO made for them is
+   picked by accepting its card (below).
 2. CLIO's default: a viewer flagged `default` from CLIO's own origins, then the viewer the
    app itself has (PDF, image, table).
 3. Another viewer from CLIO's own origins, by marketplace, plugin and view id.
 4. Text.
+
+**A viewer CLIO made** (`gact/views/made_viewers.py`) is there because the person asked for it, so
+accepting its card picks it for each type of file that opened as plain text. For a type that has a
+viewer, the app's own (`app-viewers.json`: the server's list, to which `clioViewerOf` is held) or a
+plugin's that opens it, the card has an unticked choice, and without it the viewer stays under **Open
+with**. The question has the types in `opens`, a row being `{file_type, view, title, now, now_title}` with
+`now` one of `text`, `clio` and `plugin`; only what a new version adds is there. The answer's `input` has
+the ticked ones, `{"opens": [".csv"]}`, and `POST .../mine/accept` takes the same. The types are those a
+pattern names whole (`*.scan`, `POSCAR`); a narrower one picks nothing. A plugin from a marketplace and a
+file the person saved keep the rule above.
+
+The pick is kept with the plugin (`opens` of its place's record; `opens` of a row of `GET
+/v1/plugins/mine` and of `files` in `session.updated`). So it holds where the plugin applies, moves
+with it and goes with it: `choices` of a `ViewerList` has it for the conversations that have the
+plugin, over what was picked before, and the last one accepted wins. Picking something else for the
+type under **Open with** in such a conversation ends it. An open file changes to the viewer when
+the list is read again, which `plugins.updated` has the app do.
 
 A viewer of a plugin that applies only in some conversations (`applies_to: here`) is listed for
 those alone: `GET .../views/viewers?session_id=` and `PUT .../views/viewers/choice?session_id=` take
@@ -1024,8 +1042,10 @@ the person declined is not asked about again. An answer given in My plugins clos
 (`reason: plugin_settled_elsewhere`). On bypass the setting `trust.unattended` answers. With `accept` a plugin CLIO wrote in that conversation, and that
 no other has by itself, runs there with no question.
 
+The `opens` of the question is above, under "Which viewer opens a file".
+
 **What a tool's result says.** `state` is `accepted` (from the next message), `accepted_here` (on
-bypass, for this conversation), with `applies_to` and `ref`, and with `message`, which says where it is used;
+bypass, for this conversation), with `applies_to`, `ref` and `opens` (the types of file its viewers open now), and with `message`, which says where it is used;
 `declined` (with the person's `comment`), `waiting` or `refused`, from the store and the answer.
 A policy refuses with `plugin_place_off` or `plugin_not_allowed`, and nobody is asked.
 

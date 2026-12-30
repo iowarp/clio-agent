@@ -150,6 +150,7 @@
   "sign_in_states": [],
   "can_confine": true,
   "has_page": false,
+  "opens": [],
   "containment": null,
   "answers": [
     {

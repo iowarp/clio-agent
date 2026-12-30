@@ -6,7 +6,8 @@
 ``GET /v1/plugins/mine/changes``                What the waiting version of ``ref`` changes, as text;
                                                 ``applied``: what the running one changed
 ``POST /v1/plugins/mine/accept``                ``{ref, version, workspace_id?, keep_applying?,
-                                                applies_to?}``
+                                                applies_to?, opens?}``: ``opens`` are types of
+                                                file that have a viewer already
 ``POST /v1/plugins/mine/decline``               ``{ref, version, workspace_id?}``
 ``POST /v1/plugins/mine/undo``                  ``{ref, workspace_id?}``
 ``POST /v1/plugins/mine/update-packages``       ``{ref, workspace_id?}``: newer packages wait then
@@ -36,6 +37,7 @@ from clio_agent.gact.plugin_authoring import installed_changed
 from clio_agent.gact.project_plugins import workspace_project
 from clio_agent.gact.routes._body import json_body
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
+from clio_agent.gact.views import made_viewers
 from clio_agent.gact.views.hosts import withdraw_host
 from clio_agent.plugins.applies_to import AppliesTo
 from clio_agent.plugins.personal import PersonalPlugins, PluginFileRow, Waiting
@@ -108,6 +110,7 @@ def file_row(row: PluginFileRow) -> dict[str, Any]:
         "approved_methods": list(row.approved_methods),
         "approved_sign_ins": list(row.approved_sign_ins),
         "can_undo": row.can_undo,
+        "opens": list(row.opens),
     }
 
 
@@ -212,7 +215,7 @@ def register_my_plugin_routes(app: FastAPI) -> None:
     @app.post("/v1/plugins/mine/accept")
     async def accept(request: Request) -> dict[str, Any]:
         def act(files: PersonalPlugins, ref: str, body: dict[str, Any]) -> str:
-            to = scope(body)
+            to, new = scope(body), made_viewers.offered(files, ref)
             record = files.accept(
                 ref,
                 text(body, "version"),
@@ -220,6 +223,7 @@ def register_my_plugin_routes(app: FastAPI) -> None:
                 applies_to=to,
             )
             ref = f"{record.marketplace}/{record.id}"
+            made_viewers.keep(files.store, ref, made_viewers.agreed(new, body))
             row = next(row for row in files.listed() if row.ref == ref)
             # What CLIO made for one conversation is added there.
             return plugin_scope.change(app, files, ref, row.applies_to)

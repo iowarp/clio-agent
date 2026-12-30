@@ -24,6 +24,7 @@ from urllib.parse import urlencode
 from pydantic import BaseModel, ConfigDict, Field
 
 from clio_agent.gact.views.contract import Containment, ViewEngine
+from clio_agent.gact.views.made_viewers import OpensFiles, OpensNow, offered
 from clio_agent.plugins import authored
 from clio_agent.plugins.applies_to import AppliesTo
 from clio_agent.plugins.card import (
@@ -177,6 +178,10 @@ class PluginQuestion(_Payload):
     can_confine: bool = False
     #: It has a page of its own.
     has_page: bool = False
+    #: The types of file it has a new viewer for, when CLIO made it: a yes has it open those
+    #: that are plain text now. For another the person is asked, and the answer has the types
+    #: they ticked as ``opens`` in its ``input``.
+    opens: tuple[OpensFiles, ...] = ()
     #: How well the asking app's engine keeps that page in; ``None``: no page, or the app did
     #: not say which engine it is (``GET .../questions/{id}?engine=&engine_version=``).
     containment: Containment | None = None
@@ -255,6 +260,7 @@ def placed_question(
         version_id=waiting.version,
         place=waiting.place,
         path=str(waiting.path),
+        opens=offered(files, waiting.ref),
         applies_to=waiting.applies_to,
         applies_to_choices=tuple(
             to
@@ -344,6 +350,9 @@ def _question(
     if changed is not None:
         same = f"Its {'code' if more['code_changed'] else 'text'} changed. "
         text = difference_text(changed) or [f"{same}What it can do, by its card, is the same."]
+    for row in more.get("opens", ()):
+        if row.now is OpensNow.text:
+            text.append(f"Opens your {row.file_type} files, in place of plain text")
     if approved := kept[Approved.host]:
         text.append(f"You let it reach {', '.join(approved)} before")
     if sends := kept[Approved.method]:

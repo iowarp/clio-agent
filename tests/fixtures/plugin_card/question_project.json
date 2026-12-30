@@ -60,6 +60,7 @@
   "sign_in_states": [],
   "can_confine": false,
   "has_page": false,
+  "opens": [],
   "containment": null,
   "answers": [
     {

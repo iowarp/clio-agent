@@ -171,6 +171,8 @@ class PluginFileRow:
     approved_sign_ins: tuple[str, ...]
     #: There is an earlier version to go back to.
     can_undo: bool
+    #: The types of file its viewers open by the person's yes to it.
+    opens: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -476,6 +478,7 @@ class PersonalPlugins:
             approved_methods=self.store.approved(market, plugin, Approved.method),
             approved_sign_ins=self.store.approved(market, plugin, Approved.sign_in),
             can_undo=current is not None and any(it["root"] != current.root for it in kept),
+            opens=tuple(sorted((entry.get("opens") or {}).get(plugin) or ())),
         )
 
     def find(self, plugin: str) -> Path | None:

@@ -26,8 +26,8 @@ from clio_agent.gact.views.contract import (
     ViewOpeningRefusal,
     WorkspaceFileSource,
 )
+from clio_agent.gact.views.made_viewers import with_made
 from clio_agent.gact.views.selection import SelectionReason, file_type_key, select_viewer
-from clio_agent.gact.views.viewer_choices import viewer_choices
 from clio_agent.plugins.declaration import TabPart, ViewerPart
 from clio_agent.plugins.manifest_parts import ManifestParts
 from clio_agent.plugins.view_pages import declared_views, page_file
@@ -241,7 +241,18 @@ def viewer_list(app: Any, workspace_id: str, session_id: str = "") -> ViewerList
     from clio_agent.plugins.personal import PersonalPlugins  # noqa: PLC0415
 
     PersonalPlugins(_store(app), workspace_project(app, workspace_id)).refresh()
-    return ViewerList(viewers=_viewer_rows(app, workspace_id, session_id), choices=viewer_choices())
+    rows = _viewer_rows(app, workspace_id, session_id)
+    choices = with_made(_store(app), viewer_refs(app, workspace_id), rows)
+    return ViewerList(viewers=rows, choices=choices)
+
+
+def viewer_refs(app: Any, workspace_id: str) -> dict[str, str]:
+    """The reference of each plugin a viewer may be of, by id."""
+
+    return {
+        name: f"{record.marketplace}/{name}"
+        for name, record in viewer_plugins(app, workspace_id).items()
+    }
 
 
 async def _file_name(app: Any, workspace_id: str, file: FileSource) -> str:

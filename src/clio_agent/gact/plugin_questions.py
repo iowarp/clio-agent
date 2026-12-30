@@ -45,6 +45,7 @@ from clio_agent.gact.trust_question import (
     placed_question,
     wants_keeping,
 )
+from clio_agent.gact.views import made_viewers
 from clio_agent.plugins import authored, personal_state
 from clio_agent.plugins.applies_to import AppliesTo
 from clio_agent.plugins.personal import PersonalPlugins, Waiting
@@ -329,7 +330,15 @@ def decided(
         return there
     if not by_person:
         return None
-    return _accept(app, session_id, files, question, chosen(question, row), keep=wants_keeping(row))
+    return _accept(
+        app,
+        session_id,
+        files,
+        question,
+        chosen(question, row),
+        keep=wants_keeping(row),
+        answer=row.get("resolution_input"),
+    )
 
 
 def accept_alone(
@@ -356,14 +365,16 @@ def _accept(
     *,
     keep: bool,
     seen: bool = True,
+    answer: Mapping[str, Any] | None = None,
 ) -> PluginRecord:
     from clio_agent.gact.plugin_authoring import installed_changed  # noqa: PLC0415
 
     record = files.accept(
         question.ref, question.version_id, keep_applying=keep, seen=seen, applies_to=applies_to
     )
+    ref = f"{record.marketplace}/{record.id}"
+    made_viewers.keep(files.store, ref, made_viewers.agreed(question.opens, answer))
     if (applies_to or question.applies_to) is AppliesTo.here:
-        ref = f"{record.marketplace}/{record.id}"
         if why := plugin_scope.use_in(app, session_id, ref):
             logger.warning(
                 "plugin not added reason=plugin_does_not_fit ref=%s session=%s: %s",

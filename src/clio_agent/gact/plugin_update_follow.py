@@ -140,6 +140,7 @@ class _Moved:
         be gone back to, the views it has and had not, and whether CLIO wrote it here."""
 
         from clio_agent.gact.project_plugins import session_plugins  # noqa: PLC0415
+        from clio_agent.gact.views import made_viewers  # noqa: PLC0415
 
         kinds = {ref: kind for kind in ("joined", "changed", "left") for ref in getattr(self, kind)}
         files = session_plugins(app, session_id)
@@ -159,6 +160,7 @@ class _Moved:
                     "title": (card.title if card else "") or title or ref.partition("/")[2],
                     "can_undo": row is not None and row.can_undo,
                     "views": views,
+                    "opens": made_viewers.opened_by(files.store, ref),
                     "made_here": self._made_in(app, files.store, ref) == session_id,
                 }
             )

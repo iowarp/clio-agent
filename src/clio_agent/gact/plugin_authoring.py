@@ -37,6 +37,7 @@ from clio_agent.gact.agents.resolution import (
 from clio_agent.gact.agents.tool_instrumentation import native_tool
 from clio_agent.gact.authored_trust import PluginState
 from clio_agent.gact.off_loop import schedule_off_loop
+from clio_agent.gact.views import made_viewers
 from clio_agent.plugins import authored
 from clio_agent.plugins.applies_to import AppliesTo
 from clio_agent.plugins.check import check
@@ -639,6 +640,7 @@ async def _standing(
     """Ask the person about the version just written, and say what became of it: ``state``
     (:class:`~.authored_trust.PluginState`), ``trusted``, ``message`` and their ``comment``."""
 
+    store = plugin_service(app).store
     if row.waiting is None and row.running is not None:
         if not record.has_executable_parts and row.applies_to is AppliesTo.here:
             message = _TEXT_ONLY.format(plugin=record.id)
@@ -674,12 +676,33 @@ async def _standing(
         # Accepting it added it: this says why when it could not.
         if why := await asyncio.to_thread(plugin_scope.use_in, app, session_id, permit["ref"]):
             message = _NOT_ADDED.format(plugin=record.id, why=why.rstrip("."))
+    if permit.get("trusted"):
+        opens = await asyncio.to_thread(made_viewers.opened_by, store, str(permit["ref"]))
+        said["opens"] = opens
+        message += _opening(opens, made_viewers.types_of(record))
     return {
         "state": state.value,
         "trusted": bool(permit.get("trusted")),
         **said,
         "message": message,
     }
+
+
+def _opening(opens: list[str], all_types: list[str]) -> str:
+    """What the model reads of the files the plugin's viewers are for."""
+
+    said = ""
+    if opens:
+        said += (
+            f" {', '.join(opens)} files open with its viewer now, by themselves, and one that is "
+            "open already changes to it: do not send the person to Open with."
+        )
+    if other := [kind for kind in all_types if kind not in opens]:
+        said += (
+            f" {', '.join(other)} files go on opening as before, because the person did not have "
+            "its viewer open them: it is under Open with… in such a file's Open options."
+        )
+    return said
 
 
 def _description() -> str:

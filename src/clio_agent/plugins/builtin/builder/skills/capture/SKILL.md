@@ -77,7 +77,7 @@ with hyphens, and the class for that name: `BeamNotes` is `beam-notes`.
 
 The call then waits while the person reads the card: what the plugin can see, change, stop and
 reach, or, for a new version, what is different. Its `state` says what they decided, and
-`message` what that means. Say no more than it does:
+`message` what that means. Say no more than it does; `opens` has the types of file that open with its viewer now:
 
 | `state` | It means |
 | --- | --- |

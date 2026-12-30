@@ -122,6 +122,7 @@
   ],
   "can_confine": false,
   "has_page": true,
+  "opens": [],
   "containment": null,
   "answers": [
     {

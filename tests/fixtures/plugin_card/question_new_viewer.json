@@ -1,0 +1,131 @@
+{
+  "trust_kind": "add_plugin",
+  "question_id": "plugq_00112233aabb",
+  "plugin": "scan-plot",
+  "marketplace": "private-local",
+  "ref": "private-local/scan-plot",
+  "version": "0.1.0",
+  "version_id": "7b52009b64fd0a2a",
+  "content": "1f2e3d:0099aa",
+  "place": "personal",
+  "path": "/home/ada/.config/clio-agent/my-plugins/scan-plot",
+  "workspace_id": "",
+  "applies_to": "here",
+  "applies_to_choices": [
+    "here",
+    "workspace",
+    "every_conversation"
+  ],
+  "where": "this conversation",
+  "author": "Clio",
+  "authored_by_clio": true,
+  "card": {
+    "id": "scan-plot",
+    "version": "0.1.0",
+    "kind": "plugin",
+    "title": "Scan plot",
+    "author": "",
+    "description": "Plots a scan of the beamline.",
+    "confined": true,
+    "lines": [
+      {
+        "subject": "file",
+        "tools": [],
+        "tool_patterns": [],
+        "kind": "sees"
+      },
+      {
+        "kind": "view",
+        "view": "viewer",
+        "name": "plot",
+        "title": "Scan plot",
+        "titles": {},
+        "files": [
+          "*.scan",
+          "*.csv",
+          "*.trace"
+        ],
+        "companions": []
+      }
+    ],
+    "findings": []
+  },
+  "difference": null,
+  "code_changed": true,
+  "files": {
+    "added": [
+      "plugin.py",
+      "views/scan.html"
+    ],
+    "removed": [],
+    "changed": []
+  },
+  "changed_since_trusted": null,
+  "packages": [],
+  "packages_bytes": null,
+  "approved_hosts": [],
+  "approved_methods": [],
+  "approved_sign_ins": [],
+  "sign_ins": [],
+  "sign_in_states": [],
+  "can_confine": true,
+  "has_page": true,
+  "opens": [
+    {
+      "file_type": ".scan",
+      "view": "plot",
+      "title": "Scan plot",
+      "now": "text",
+      "now_title": ""
+    },
+    {
+      "file_type": ".csv",
+      "view": "plot",
+      "title": "Scan plot",
+      "now": "clio",
+      "now_title": ""
+    },
+    {
+      "file_type": ".trace",
+      "view": "plot",
+      "title": "Scan plot",
+      "now": "plugin",
+      "now_title": "Oscilloscope"
+    }
+  ],
+  "containment": null,
+  "answers": [
+    {
+      "id": "accept",
+      "action": "allow",
+      "input": null
+    },
+    {
+      "id": "keep_applying",
+      "action": "allow",
+      "input": {
+        "keep_applying": true
+      }
+    },
+    {
+      "id": "decline",
+      "action": "deny",
+      "input": null
+    }
+  ],
+  "review_url": "/v1/plugins/scan-plot/review",
+  "changes_url": "/v1/plugins/mine/changes?ref=private-local/scan-plot",
+  "review_action": "/v1/plugins/questions/plugq_00112233aabb/review",
+  "review": null,
+  "problem": null,
+  "flow": "",
+  "file": "",
+  "text": [
+    "Scan plot",
+    "  Can see the file you open in it",
+    "  Adds a viewer: Scan plot (plot) for *.scan, *.csv, *.trace",
+    "  What the author says it does:",
+    "    Plots a scan of the beamline.",
+    "Opens your .scan files, in place of plain text"
+  ]
+}
