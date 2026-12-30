@@ -519,11 +519,17 @@ class RunResult:
     error: ErrorInfo | None = None
     #: The plugins trusted for the run.
     trusted: list[str] = field(default_factory=list)
-    #: Tool input requests approved without a person (``bypass``): question and answer.
+    #: What a tool or an offer asked and got its declared answer without a person: question
+    #: and answer.
     approved: list[dict[str, Any]] = field(default_factory=list)
     #: What needed a person and none was there (a connector offer): ``what``, ``why``,
     #: ``reason`` (``unattended_no_person``), the asking ``session_id`` and ``refused_at``.
     refused: list[dict[str, Any]] = field(default_factory=list)
+    #: The questions of trust nobody was there for, and what the setting ``unattended_trust``
+    #: answered. Each has ``about`` (``plugin``, ``host``, ``folder``, ...), ``subject``,
+    #: ``question``, ``plugin``, ``hook``, ``answer`` (``accept`` or ``refuse``), ``reason``,
+    #: ``session_id``, ``at``, ``last_at`` and ``times``.
+    unattended_answers: list[dict[str, Any]] = field(default_factory=list)
     usage: Usage = field(default_factory=Usage)
     #: The completed message; ``session.rewind(to=...)`` takes it. If a Stop hook
     #: elicited a duplicate, ``text`` reads the original answer without repeating it here.

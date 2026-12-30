@@ -310,6 +310,8 @@ def test_a_blocked_host_is_asked_about_and_added(views: _Views) -> None:
         "host": "data.example.net",
         "place": "internet",
         "needs_https": False,
+        "method": "",
+        "sign_in": "",
     }
     assert _events(views) == [("view.host.requested", asked)]
 
@@ -327,7 +329,10 @@ def test_a_blocked_host_is_asked_about_and_added(views: _Views) -> None:
     reply = views.client.post(answers, json={"host": "data.example.net", "allow": True})
     assert reply.status_code == 204
     assert _events(views)[1:] == [
-        ("view.host.settled", {"opening": opening["id"], "host": "data.example.net"}),
+        (
+            "view.host.settled",
+            {"opening": opening["id"], "host": "data.example.net", "method": "", "sign_in": ""},
+        ),
         ("view.reload", {"opening": opening["id"], "approved": ["data.example.net"]}),
     ]
     script = views.client.get(f"/v1/views/{opening['id']}/page/crystal.js")

@@ -161,11 +161,14 @@ class FakeHost(GuardedHost):
             - ``calls``: :class:`CallRecord` values. :meth:`record_call` makes one.
             - ``tools``: a function for each tool, by its name.
             - ``questions``: the answers, in order: the text chosen, or an :class:`Answer`.
-              With none left nobody is there.
+              With none left nobody is there, and a question that takes a yes gets
+              one unless it says ``unattended=Unattended.deny``.
             - ``models``: for each role the text it answers, or a function of the request.
             - ``settings``: the value of each setting.
             - ``web``: for each host what it answers: a function of ``(method, path, sign_in)``
-              that gives a :class:`~clio.host.WebResponse` or data. Another host is not allowed.
+              that gives a :class:`~clio.host.WebResponse` or data. Another host is not allowed,
+              nor is another method than ``GET`` or ``HEAD`` for code that only reads: CLIO would
+              ask the person, and here they said no.
             - ``subagents``: for each what it answers, or a function of its task.
             - ``tasks``: :class:`TaskHandle` values that are there already.
             - ``file``: the open file and its companions, name to bytes, the open one first.
@@ -758,11 +761,9 @@ class _Questions:
             )
             answer = replace(answer, approved=answer.choice in yes)
         else:
-            allowed = unattended is Unattended.allow
+            allowed = bool(yes) and unattended is not Unattended.deny
             answer = Answer(
-                choice=yes[0] if allowed and yes else "",
-                answered_by=AnsweredBy.policy,
-                approved=allowed and bool(yes),
+                choice=yes[0] if allowed else "", answered_by=AnsweredBy.policy, approved=allowed
             )
         here.tasks[handle] = replace(task, state=TaskState.completed, ended_at=_now())
         if key:

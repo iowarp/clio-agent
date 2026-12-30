@@ -2,12 +2,14 @@
 
 The scripted model gives the answers, so these prove that each script runs and that its own
 check passes, not that a model would do the work. The pages show excerpts of these files
-(``scripts/gen_sdk_reference.py --check``).
+(``scripts/gen_sdk_reference.py --check``). The tests on the page about testing a plugin need no
+server.
 """
 
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -15,6 +17,8 @@ from typing import Any
 
 import pytest
 from conftest import MODEL_ID, REPO, Clio, tool_turn
+
+from clio_agent.plugins.examples import EXAMPLES as BUILDER_EXAMPLES
 
 pytestmark = pytest.mark.e2e
 
@@ -159,3 +163,20 @@ def test_the_nightly_job_says_who_has_to_act(clio: Clio, tmp_path: Path) -> None
     unset = run(clio, tmp_path, *job, "openrouter/some/model", code=2)
     assert "cannot run on this machine yet" in unset.stderr
     assert "openrouter/some/model: no API key" in unset.stderr
+
+
+@pytest.mark.timeout(120)
+def test_the_tests_of_a_plugin_pass_as_the_page_shows_them(tmp_path: Path) -> None:
+    shutil.copy(REPO / "examples" / "plugins" / "test_plugins.py", tmp_path)
+    shutil.copy(BUILDER_EXAMPLES / "ask_first.py", tmp_path)
+    shutil.copytree(BUILDER_EXAMPLES / "notes-tab", tmp_path / "notes-tab")
+    done = subprocess.run(  # noqa: S603 - fixed argv
+        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "test_plugins.py"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=100,
+        check=False,
+    )
+    assert done.returncode == 0 and "3 passed" in done.stdout, f"{done.stdout}\n{done.stderr}"

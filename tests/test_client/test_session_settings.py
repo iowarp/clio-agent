@@ -37,6 +37,7 @@ BLOCK: dict[str, Any] = {
     "sandbox.network": {"allow": ["pypi.org"]},
     "hooks.mode": {"conversation": "watch", "plugins": {"lab": "off"}, "behaviors": {}},
     "hooks.turn_start": "now",
+    "trust.unattended": "refuse",
 }
 
 

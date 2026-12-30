@@ -194,10 +194,10 @@ def _read_released(event: HookEvent, raw: Mapping[str, Any]) -> tuple[Action, ..
             found.append(Deny(reason or "denied by hook"))
     elif decision == "ask":
         question = reason or "A hook asks whether this may go on. Continue?"
-        always = bool(raw.get("always"))
-        # A question that must be asked is a refusal where nobody can answer it.
-        nobody = Unattended.deny if always else Unattended.allow
-        found.append(Ask(question, always=always, unattended=nobody))
+        said = str(raw.get("unattended") or Unattended.allow)
+        if said not in set(Unattended):
+            raise NotAnAction(f"a hook returned unattended={said!r}: {', '.join(Unattended)}")
+        found.append(Ask(question, always=bool(raw.get("always")), unattended=Unattended(said)))
     elif decision == "defer":
         found.append(Defer(reason))
     elif decision == "modify":

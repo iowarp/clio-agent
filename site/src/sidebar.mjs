@@ -82,6 +82,33 @@ export const sidebar = [
 		],
 	},
 	{
+		label: 'Plugins',
+		items: [
+			{ label: 'What a plugin is', slug: 'docs/plugins' },
+			{ label: 'Ask CLIO for one', slug: 'docs/plugins/ask-clio' },
+			{ label: 'Trust and safety', slug: 'docs/plugins/trust' },
+			{ label: 'Write a plugin file', slug: 'docs/plugins/write-a-file' },
+			{
+				label: 'The parts',
+				items: [
+					{ label: 'A tool', slug: 'docs/plugins/tools' },
+					{ label: 'A behavior', slug: 'docs/plugins/behaviors' },
+					{ label: 'A tab', slug: 'docs/plugins/tabs' },
+					{ label: 'A viewer', slug: 'docs/plugins/viewers' },
+					{ label: 'Commands and skills', slug: 'docs/plugins/commands-and-skills' },
+					{ label: 'Settings and secrets', slug: 'docs/plugins/settings-and-secrets' },
+					{ label: 'Packages and programs', slug: 'docs/plugins/packages-and-programs' },
+					{ label: 'Going online', slug: 'docs/plugins/going-online' },
+				],
+			},
+			{ label: 'Check and test', slug: 'docs/plugins/check-and-test' },
+			{ label: 'Share it', slug: 'docs/plugins/share' },
+			{ label: 'The package, file by file', slug: 'docs/plugins/package' },
+			{ label: 'Reference', slug: 'docs/plugins/reference' },
+			{ label: 'For models: one page', slug: 'docs/plugins/for-models' },
+		],
+	},
+	{
 		label: 'CLIO SDK',
 		collapsed: true,
 		items: [
@@ -112,7 +139,7 @@ export const sidebar = [
 		label: 'Extend & build',
 		collapsed: true,
 		items: [
-			{ label: 'Plugins, agents & MCP servers', slug: 'docs/plugins-and-connectors' },
+			{ label: 'Agents, plugins & MCP servers', slug: 'docs/plugins-and-connectors' },
 			{ label: 'Plugin marketplaces', slug: 'docs/extensions-catalog' },
 			{ label: 'Hooks and context injections', slug: 'docs/hooks-and-injections' },
 			{
@@ -170,8 +197,6 @@ export const sidebar = [
 				collapsed: true,
 				items: [
 					{ label: 'Overview', slug: 'docs/sdk' },
-					{ label: 'Build a plugin', slug: 'docs/sdk/build-a-plugin' },
-					{ label: 'Plugins', slug: 'docs/sdk/plugins' },
 					{ label: 'Agents', slug: 'docs/sdk/agents' },
 					{ label: 'Flows', slug: 'docs/sdk/flows' },
 					{ label: 'Workflows', slug: 'docs/sdk/workflows' },

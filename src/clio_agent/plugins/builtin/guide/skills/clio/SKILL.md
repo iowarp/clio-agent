@@ -36,17 +36,19 @@ behind the words:
 
 | They say | Look at |
 | --- | --- |
-| "make me a tab", "a page for...", "add a button to CLIO", "show X live beside the chat" | CLIO makes it: the `capture` skill, a tab. To read about it: `sdk/build-a-plugin.md`, `plugins-and-connectors.md` |
-| "show my files of type X", "a viewer for...", "open .xyz files in CLIO" | CLIO makes it: the `capture` skill, a viewer. What it opens already: `working-with-files.md` |
-| "ask me before Z", "stop it from doing Y", "never touch W" | CLIO makes it: the `capture` skill, a behavior. What a behavior can do: `hooks-and-injections.md`; the settings for what runs without asking: `security-and-sandbox.md` |
+| "make me a tab", "a page for...", "add a button to CLIO", "show X live beside the chat" | CLIO makes it: the `capture` skill, a tab. To read about it: `plugins/ask-clio.md`, `plugins/tabs.md` |
+| "show my files of type X", "a viewer for...", "open .xyz files in CLIO" | CLIO makes it: the `capture` skill, a viewer. To read about it: `plugins/viewers.md`. What CLIO opens already: `working-with-files.md` |
+| "ask me before Z", "stop it from doing Y", "never touch W" | CLIO makes it: the `capture` skill, a behavior. What a behavior can do: `plugins/behaviors.md`; the settings for what runs without asking: `security-and-sandbox.md` |
 | "make it remember a rule", "always do X" | CLIO makes it: the `capture` skill, instructions; for the person themselves: `memory.md` |
-| "do these steps every time", "a recipe", "a checklist" | skills and flows (`sdk/plugins.md`, `flows.md`, `sdk/flows.md`) |
+| "do these steps every time", "a recipe", "a checklist" | skills and flows (`plugins/commands-and-skills.md`, `flows.md`, `sdk/flows.md`) |
 | "connect to my instrument's / lab's service", "use my account on..." | connections and connectors (`plugins-and-connectors.md`, `credentials.md`, `extensions-catalog.md`) |
 | "a helper", "a second opinion", "split the work" | subagents and background work (`subagents.md`, `following-work.md`) |
 | "watch it live", "keep an eye on" | streams and live sources (`automations-and-long-runs.md`, `data-sources/ndp.md`) |
 | "keep a record of what we found", "lab notebook" | the science log (`science-log.md`) |
 | "it remembers / forgot something about me" | long-term memory (`memory.md`) |
-| "turn this into something reusable", "make a plugin" | `/capture` (the `capture` skill), `plugins-and-connectors.md`, `sdk/build-a-plugin.md` |
+| "turn this into something reusable", "make a plugin" | `/capture` (the `capture` skill), `plugins/index.md`, `plugins/write-a-file.md` |
+| "can I trust this plugin", "what does the card mean", "what can it see" | `plugins/trust.md`, `plugins/ask-clio.md` |
+| "share my plugin", "publish it", "plugin check says..." | `plugins/share.md`, `plugins/check-and-test.md`, `plugins/reference.md` |
 | "it asked me something", "it's waiting for me" | `sessions.md`, `following-work.md` |
 | "it refused", "it is not allowed to" | `security-and-sandbox.md`, `troubleshooting.md` |
 

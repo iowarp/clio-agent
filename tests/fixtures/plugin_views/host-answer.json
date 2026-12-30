@@ -2,11 +2,21 @@
   "rows": [
     {
       "host": "api.example.org",
-      "allow": true
+      "allow": true,
+      "method": "",
+      "sign_in": ""
     },
     {
       "host": "beamline-7:8443",
-      "allow": false
+      "allow": false,
+      "method": "",
+      "sign_in": ""
+    },
+    {
+      "host": "api.example.org",
+      "allow": true,
+      "method": "POST",
+      "sign_in": ""
     }
   ],
   "refused": [

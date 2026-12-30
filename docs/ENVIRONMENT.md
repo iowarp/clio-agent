@@ -456,6 +456,7 @@ These resolve through `clio_agent.conf`: a value under the dotted key in `config
 | `CLIO_TRANSCRIPT_FILE` | `transcript.file` | bool | `true` | `src/clio_agent/gact/transcript_file.py` |
 | `CLIO_TRANSCRIPT_PAGE_CHARS` | `limits.transcript_page_chars` | int | `1048576` | `src/clio_agent/gact/protocol/v3/tool_reference.py` |
 | `CLIO_TRANSIENT_PROVIDER_RETRY_DELAYS` | `limits.transient_provider_retry_delays` | list | _(unset)_ | `src/clio_agent/agent.py` |
+| `CLIO_TRUST_UNATTENDED` | `trust.unattended` | str | `accept` | `src/clio_agent/gact/unattended_trust.py` |
 | `CLIO_UNKNOWN_WINDOW_RESULT_TOKENS` | `tools.unknown_window_result_tokens` | int | `25000` | `src/clio_agent/tools/result_room.py` |
 | `CLIO_VARIANTS_MAX_N` | `variants.max_n` | int | `8` | `src/clio_agent/gact/agents/variant_drafts.py` |
 | `CLIO_VIEW_PDF_MAX_PAGES` | `limits.view_pdf_max_pages` | int | `100` | `src/clio_agent/gact/view_pdf_tool.py` |

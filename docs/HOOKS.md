@@ -119,9 +119,11 @@ one with it. A program of `hooks.json` does there what the [answer](#answer-stdo
   hooks ask, the card has each question with its own answers, and the call runs when every one
   got a yes. The agent reads the answer that was chosen and the person's comment. A yes is also
   the ordinary approval of that exact call; a folder, leaving the sandbox and trusting code are
-  still asked. In the `bypass` approval mode the answer is yes, recorded with the reason
-  `hook_ask_approval_mode_bypass`, unless the question must always be asked. Where nobody is
-  there, as in a script, `unattended` decides, recorded with `hook_ask_unattended`.
+  still asked. In the `bypass` approval mode and in a script's run nobody is there, and the
+  setting `trust.unattended` answers ([Trust when nobody is there](PERMISSIONS.md#trust-when-nobody-is-there)).
+  Its yes has the reason `hook_ask_approval_mode_bypass` or `hook_ask_unattended`. A question with
+  `always` is asked in `bypass` too, and one with `unattended` set to `deny` is refused in a script's
+  run. Neither lifts a setting that refuses.
 * **Some calls cannot be changed**: one an outside agent makes, and CLIO's own questions about
   one exact action. A change or an answer there refuses the call with `hook_change_unsupported`.
 * **`Stop`** does not run when the person stopped the turn. `submit`, with which an agent ends

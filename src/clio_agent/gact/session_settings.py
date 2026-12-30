@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from clio_agent import conf
-from clio_agent.gact import run_network, run_sandbox
+from clio_agent.gact import run_network, run_sandbox, unattended_trust
 from clio_agent.hooks import _mode as hook_mode
 from clio_agent.hooks import turn_start
 from clio_agent.tools.tool_settings import (
@@ -302,6 +302,11 @@ ELIGIBLE: dict[str, Setting] = {
             turn_start.APPLY_KEY,
             turn_start.check_apply,
             lambda _app, _account: turn_start.server_apply(),
+        ),
+        Setting(
+            unattended_trust.TRUST_KEY,
+            unattended_trust.check_setting,
+            lambda _app, _account: unattended_trust.server_setting().value,
         ),
     )
 }

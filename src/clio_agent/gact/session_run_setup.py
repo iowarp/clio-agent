@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException
 
+from clio.settings import UnattendedTrust
 from clio_agent.gact import run_trust
 from clio_agent.gact.run_trust import Trusted, brought_by_script, delta_of, trust_for_run
 from clio_agent.gact.session_inputs import Accepted, InputsRefused, accept, record
@@ -30,6 +31,7 @@ from clio_agent.gact.unattended import (
     record_trusted,
     reserved_keys,
 )
+from clio_agent.gact.unattended_trust import setting_in
 from clio_agent.plugins import script_content
 from clio_agent.plugins.records import SCRIPT_MARKETPLACE
 
@@ -177,7 +179,7 @@ def _untrusted_market(app: Any, requested: str) -> str:
 
 
 def _flow_plugin(
-    app: Any, resolution: Any, flow_id: str, *, unattended: bool, run: str
+    app: Any, resolution: Any, flow_id: str, *, accepts: bool, run: str
 ) -> tuple[str, list[Trusted]]:
     """The plugin to add so the agent can run ``flow_id`` (``""``: it can already, or no
     plugin has it), and what was trusted for it."""
@@ -200,7 +202,7 @@ def _flow_plugin(
     found = untrusted_flow(store, flow_id)
     if found is None:
         return "", []  # flow_refusal names it as not resolved
-    if not unattended:
+    if not accepts:
         raise FlowRefused(
             {
                 "reason": "flow_not_trusted",
@@ -247,6 +249,9 @@ def prepare_run(
     )
     from clio_agent.gact.flow_tools import flow_refusal  # noqa: PLC0415
 
+    # Before a session there is nobody to put a question to: only ``accept`` trusts, and
+    # without it the agent resolves as for a person, who is told what is not trusted.
+    accepts = setting_in(metadata) is UnattendedTrust.accept
     trusted: list[Trusted] = []
 
     def trust_needed() -> None:
@@ -254,7 +259,7 @@ def prepare_run(
         mode = conversation_mode
         if mode is None:
             mode = default_conversation_mode(app)
-        found = trust_for_run(app, ref, delta_of(metadata), mode, run=run)
+        found = trust_for_run(app, ref, delta_of(metadata), mode, run=run, only_script=not accepts)
         trusted.extend(row for row in found if row not in trusted)
 
     if req.from_script or req.unattended:
@@ -262,7 +267,7 @@ def prepare_run(
         metadata[FROM_SCRIPT_KEY] = True
     where = str(req.workspace_id or "")
     if req.unattended:
-        if market := _untrusted_market(app, requested):
+        if accepts and (market := _untrusted_market(app, requested)):
             _trust(app, market, run)
             trusted.append((market, market))
         trust_needed()
@@ -286,7 +291,7 @@ def prepare_run(
     )
     if req.flow is not None:
         flow_plugin, trusted_for_it = _flow_plugin(
-            app, resolution, req.flow.id, unattended=req.unattended, run=run
+            app, resolution, req.flow.id, accepts=req.unattended and accepts, run=run
         )
         trusted += trusted_for_it
         if flow_plugin:

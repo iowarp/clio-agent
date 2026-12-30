@@ -36,17 +36,18 @@ You can register your lab's own Git repository as a private or public marketplac
 - **In the UI:** Open **Settings → Plugins & marketplaces → Marketplaces**, click **Add marketplace**, and enter the repository URL or local path.
 - **From the CLI:**
   ```bash
-  clio-agent plugin marketplace add https://github.com/your-lab/clio-plugins
-  clio-agent plugin update
+  clio-agent plugin install https://github.com/your-lab/clio-plugins
+  clio-agent plugin trust clio-plugins
+  clio-agent plugin update clio-plugins
   ```
 
 ## Trust and updates
 
-Plugins that ship executable code (flows, hooks, or local MCP servers) start **untrusted** until you review and trust their installed version. Updating a plugin whose executable files changed prompts you to review and trust the new version before it runs.
+No code of a plugin runs before you accept it. CLIO shows a card of what the plugin can see, change, stop and reach, and an update that changes code waits for a new yes while the version you trusted goes on. [Trust and safety](/docs/plugins/trust/) explains the card.
 
 ## Next steps
 
 <CardGrid>
   <LinkCard title="Plugins and connectors" description="Configure plugins, specialist agents, and MCP servers." href="/docs/plugins-and-connectors/" />
-  <LinkCard title="Plugin SDK" description="Author and publish your own CLIO plugin." href="/docs/sdk/plugins/" />
+  <LinkCard title="Share a plugin" description="Export a plugin of yours, and publish it in a marketplace." href="/docs/plugins/share/" />
 </CardGrid>

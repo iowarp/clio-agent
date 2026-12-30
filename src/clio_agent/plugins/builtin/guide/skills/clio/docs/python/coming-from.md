@@ -165,7 +165,7 @@ The CLIO and LangChain versions return typed data. The Flue and pi versions retu
 - **Orchestrate agents from a script.** Chains and graphs are not part of this SDK yet. You can call one agent after another in plain Python, or write a [flow in a plugin](docs/sdk/flows.md), which the server runs. If the graph is the point of your program, LangGraph is made for it.
 - **Run without a server.** A script starts one when none is running, which takes a few seconds. `Local(in_process=True)` puts it inside your script instead, but [a process can start it only once](docs/python/where-clio-runs.md#inside-your-script).
 - **Rent a sandbox.** The agent works in a folder of the machine CLIO runs on. That can be [another machine](docs/python/remote-ssh.md), but CLIO has no adapter for remote sandbox providers as Flue has.
-- **Keep your functions after the script ends.** Tools and hooks written in a script answer only while it runs. [Put them in a plugin](docs/sdk/build-a-plugin.md) to have them always.
+- **Keep your functions after the script ends.** Tools and hooks written in a script answer only while it runs. [Put them in a plugin](docs/plugins/write-a-file.md) to have them always.
 - **Offer a library for other languages.** The script SDK is Python only.
 
 ## Where to find what you know

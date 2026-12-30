@@ -26,7 +26,9 @@ from typing import TYPE_CHECKING, Any
 from clio.hooks import HOOK_EVENTS, On
 from clio.hooks.actions import Ask, Defer
 from clio.hooks.events import HookEvent, PromptSubmitEvent
-from clio.hooks.words import Power, PromptSource, Unattended
+from clio.hooks.words import Power, PromptSource
+from clio.settings import UnattendedTrust
+from clio_agent.gact import unattended_trust
 from clio_agent.gact.events import Event
 from clio_agent.gact.runtime.globals import _emit_semantic_event
 from clio_agent.gact.turn_settle_status import publish_turn_settled_status
@@ -48,7 +50,6 @@ _EVENT = HOOK_EVENTS[On.prompt_submit]
 PROMPT_KEY = "hook_prompt"
 #: The reply a hook gave for the turn that runs: its loop records it and asks no model.
 HOOK_ANSWER: ContextVar[str | None] = ContextVar("clio_hook_answer", default=None)
-_NOBODY = "a behavior asks the person about this message, and nobody is there to answer"
 
 
 @dataclass(frozen=True)
@@ -184,7 +185,7 @@ def admitted(
             raise HookRefused(outcome.denied.reason, name_of(outcome.ended))
         question = _question(app, session_id, outcome)
         if question is None:
-            raise HookRefused(_NOBODY, name_of(outcome.questions[0]))
+            raise HookRefused(_nobody(), name_of(outcome.questions[0]))
         return _judged(text, outcome, question)
 
 
@@ -198,8 +199,12 @@ def expanded(app: Any, session_id: str, outcome: HookOutcome) -> str:
     with in_conversation(app, session_id):
         question = _question(app, session_id, outcome)
     if question is None:
-        raise HookRefused(_NOBODY, name_of(outcome.questions[0]))
+        raise HookRefused(_nobody(), name_of(outcome.questions[0]))
     return question
+
+
+def _nobody() -> str:
+    return unattended_trust.refused_message("what a hook asks about this message")
 
 
 def _has_text(event: HookEvent) -> None:
@@ -289,7 +294,7 @@ def run_user_prompt_submit(
         refusal = outcome.denied.reason if outcome.denied is not None else None
         question = "" if refusal is not None else _question(state.app, state.sid, outcome)
         if question is None:
-            refusal = _NOBODY
+            refusal = _nobody()
         if refusal is not None:
             blocked = PermissionError(refusal or f"blocked by a {_EVENT} hook")
             _settle_blocked(state, blocked, update_retry_attempt=update_retry_attempt)
@@ -345,19 +350,29 @@ def _apply(state: TurnState, judged: Judged) -> None:
 
 
 def _question(app: Any, session_id: str, outcome: HookOutcome) -> str | None:
-    """What to ask the person: ``""`` for nothing, ``None`` when nobody is there to ask."""
+    """What to ask the person: ``""`` for nothing, ``None`` when the run refuses with nobody there."""
 
-    from clio_agent.gact.unattended import is_unattended  # noqa: PLC0415 - app layer
-
-    asks = [item.action for item in outcome.questions if isinstance(item.action, Ask)]
     held = [item.action for item in outcome.taken if isinstance(item.action, Defer)]
-    if asks and is_unattended(app, session_id):
-        if any(ask.unattended is Unattended.deny for ask in asks):
-            return None
-        asks = []
-    session = app.state.sessions.get(session_id)
-    if str(getattr(session, "approval_mode", "") or "") == "bypass":
-        asks = [ask for ask in asks if ask.always]
+    asks: list[Ask] = []
+    refused = False
+    for item in outcome.questions:
+        if not isinstance(ask := item.action, Ask):
+            continue
+        about = unattended_trust.TrustQuestion(
+            unattended_trust.TrustAbout.hook,
+            subject=_EVENT,
+            question=ask.question,
+            plugin=item.plugin,
+            hook=item.hook,
+            always=ask.always,
+            unattended=ask.unattended,
+        )
+        answer = unattended_trust.answer_alone(app, session_id, about)
+        refused = refused or answer is UnattendedTrust.refuse
+        if answer is UnattendedTrust.ask:
+            asks.append(ask)
+    if refused:
+        return None
     if not asks and not held:
         return ""
     texts = [ask.question for ask in asks] + [defer.reason for defer in held]

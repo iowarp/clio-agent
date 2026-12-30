@@ -121,6 +121,7 @@ WORKSPACE_PROTECTED_KEYS: tuple[str, ...] = (
     "hooks.plugin_turns",
     "hooks.trust_store",
     "permissions",
+    "trust",
     "tools.permissions",
     "tools.callers",
     "tools.write_ahead",

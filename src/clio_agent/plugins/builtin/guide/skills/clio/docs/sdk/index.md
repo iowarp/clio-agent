@@ -88,10 +88,10 @@ The conversation keeps that result for its whole life. A plugin update reaches t
 
 ## Where to start
 
-- [Build your first plugin](docs/sdk/build-a-plugin.md): A tool, a skill, a prompt fragment, a hook, a subagent, a flow and an agent, checked, installed and used.
+- [Plugins](docs/plugins/index.md): Ask CLIO for a plugin, or write a plugin file: one Python file, used in the next message.
 - [Write a flow](docs/sdk/flows.md): Call tools and subagents from Python, in parallel, with questions to the person and steps that survive a restart.
 - [Workflows as data](docs/sdk/workflows.md): Steps, dependencies and editors that may extend a running workflow.
 - [What's available](docs/sdk/available.md): The built-in plugins, flows, tools and hook events, and the plugins and agents in the clio marketplace.
-- [Plugin reference](docs/sdk/plugins.md): Every file a plugin may contain, and the rules CLIO checks.
+- [Plugin reference](docs/plugins/reference.md): Every attribute, decorator, moment and finding.
 - [Agent reference](docs/sdk/agents.md): Agent classes, plugin references and version ranges, flows and model requirements.
 - [SDK reference](docs/sdk/reference.md): Every class and function in clio and the flow runtime.

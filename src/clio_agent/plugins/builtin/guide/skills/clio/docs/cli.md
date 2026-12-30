@@ -94,7 +94,9 @@ When protected execution (the OS sandbox) is off, the agent's tools can change a
 | `clio-agent plugin update NAME` and `clio-agent plugin uninstall NAME` | Updates or removes a marketplace. An update that changes executable parts waits for `trust` again. |
 | `clio-agent plugin list` and `clio-agent plugin agents` | Lists marketplaces with their plugins, or the installed agents including the ones you saved. |
 | `clio-agent plugin resolve AGENT` | Shows what an agent is made of. `--add` and `--remove` try plugin changes; `--prompt` prints its composed prompt. |
-| `clio-agent plugin check PATH` | Checks a plugin folder or marketplace before you install it, with a typed reason for each problem. `--installed NAME` checks an installed marketplace. |
+| `clio-agent plugin new NAME` | Starts a plugin of your own from a working one, in My plugins, or in this folder with `--here`. `--tab`, `--viewer EXT` and `--behavior` choose what it starts as; without one it has a tool. |
+| `clio-agent plugin check PATH` | Prints what a plugin file, folder or package can do and every mistake in it, and runs nothing of it. It also checks a marketplace folder, and `--installed NAME` checks an installed one. |
+| `clio-agent plugin export PATH --out DIR` | Writes a plugin as a package, to [share it](docs/plugins/share.md). `--version`, `--author` and `--license` give what the class does not. |
 
 > **Note**
 >

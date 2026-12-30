@@ -142,6 +142,7 @@ The list is part of the session's record, so it is the same after the server res
 | `result.error` | `None` when completed or waiting. For failure or cancellation, `code`, `message` and `details`, which is always a dict. [Errors](docs/python/errors.md#in-the-result) lists the codes |
 | `result.raise_for_status()` | A `RunFailed` exception unless the run completed; else the result itself |
 | `result.settings` | Every setting of the run, with its value and who gave it |
+| `result.unattended_answers` | What was [trusted with nobody there](docs/python/settings.md#what-may-be-trusted-with-nobody-there), or refused: plugins, their hosts and what they ask |
 | `result.trusted`, `.approved`, `.refused` | The plugins trusted for the run, what was allowed without a person, and what was refused |
 | `result.session_id` | The conversation, which you can open in CLIO or [go on with](docs/python/run.md#once-or-in-a-conversation) |
 

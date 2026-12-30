@@ -70,7 +70,7 @@ from clio_agent.plugins.personal_versions import (
 )
 from clio_agent.plugins.plugin_secrets import forget_plugin_secrets
 from clio_agent.plugins.records import Diagnostic, PluginRecord
-from clio_agent.plugins.store import StoreError
+from clio_agent.plugins.store import Approved, StoreError
 from clio_agent.runtime import sandbox_outside
 from clio_agent.runtime.managed_runtimes import download_bytes
 
@@ -156,6 +156,10 @@ class PluginFileRow:
     only_when_picked: bool
     keep_applying: bool
     approved_hosts: tuple[str, ...]
+    #: ``POST api.example.org``: what its code that only reads may send there.
+    approved_methods: tuple[str, ...]
+    #: ``ndp ndp.example.org``: where it may use a sign-in, beside what they connected.
+    approved_sign_ins: tuple[str, ...]
     #: There is an earlier version to go back to.
     can_undo: bool
 
@@ -459,6 +463,8 @@ class PersonalPlugins:
             only_when_picked=self.store.only_when_picked(market, plugin),
             keep_applying=bool((entry.get("keep_applying") or {}).get(plugin)),
             approved_hosts=self.store.approved_hosts(market, plugin),
+            approved_methods=self.store.approved(market, plugin, Approved.method),
+            approved_sign_ins=self.store.approved(market, plugin, Approved.sign_in),
             can_undo=current is not None and any(it["root"] != current.root for it in kept),
         )
 
@@ -575,7 +581,9 @@ class PersonalPlugins:
 
     # ------------------------------------------------------------------- deciding
 
-    def accept(self, ref: str, version: str, *, keep_applying: bool = False) -> PluginRecord:
+    def accept(
+        self, ref: str, version: str, *, keep_applying: bool = False, seen: bool = True
+    ) -> PluginRecord:
         """The person accepts a version: it runs from the next message.
 
         A plugin of theirs then applies to all of their conversations, and one of the project's
@@ -585,6 +593,7 @@ class PersonalPlugins:
             ref: The plugin, as ``marketplace/id``.
             version: The version they saw (:attr:`Waiting.version`).
             keep_applying: Later changes to its code and text apply without a question.
+            seen: They saw its card. In a conversation that accepts everything nobody did.
 
         Raises:
             StoreError: ``plugin_not_installed``; ``trust_content_changed``: another version
@@ -592,7 +601,7 @@ class PersonalPlugins:
                 ``requirements_failed``: the packages it needs cannot be had.
         """
 
-        from clio_agent.plugins import own_access  # noqa: PLC0415 - heavy
+        from clio_agent.plugins import own_access, seen_cards  # noqa: PLC0415 - heavy
 
         folder, plugin = self._folder(ref)
         taken = _elsewhere(self._ids(), folder, plugin)
@@ -601,14 +610,14 @@ class PersonalPlugins:
                 taken.append(str(folder.path / name))
         if taken:
             raise StoreError(FindingCode.plugin_id_taken.value, str(_taken("", plugin, taken)))
-        entry, seen = self._candidate(self.store.view(), folder, plugin, version)
-        if keep_applying and not self._can_keep(folder, seen):
+        entry, shown = self._candidate(self.store.view(), folder, plugin, version)
+        if keep_applying and not self._can_keep(folder, shown):
             raise _no_keeping(ref)
         self._find_packages(folder, plugin)
         confined = can_confine(folder.market)  # it may start a process: not under the lock
         with self._changing() as state:
             entry, record = self._candidate(state, folder, plugin)
-            if _files(record) != _files(seen):  # its packages may be there now, and no more
+            if _files(record) != _files(shown):  # its packages may be there now, and no more
                 raise _changed(plugin)
             if keep_applying and not self._can_keep(folder, record):
                 raise _no_keeping(ref)
@@ -620,7 +629,8 @@ class PersonalPlugins:
                 (entry.get("only_when_picked") or {}).pop(plugin, None)
             if keep_applying:
                 entry.setdefault("keep_applying", {})[plugin] = True
-            if not confined:  # the card said so
+            seen_cards.note(entry, [plugin], seen=seen)
+            if seen and not confined:  # the card said so
                 own_access.cover(entry, [plugin])
             self._keep(folder, accepted)
             personal_state.close(state, self.store.root, folder.market)

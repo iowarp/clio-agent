@@ -10,9 +10,10 @@ do, and a managed policy can forbid the first two (:func:`policy_refusal`).
 * A plugin file (:mod:`clio_agent.plugins.personal`) is accepted: it applies to all of the
   person's conversations, or to those of the workspace, unless it is set to "Only when I pick
   it". A marketplace's is trusted, and used where it was asked for.
-* In a conversation that runs in bypass, a plugin CLIO wrote in that same conversation, and
-  that is used in no other, is allowed on the record without a question. Bypass never trusts
-  anything else.
+* Where nobody is there, on bypass and in a script's run, the setting of
+  :mod:`clio_agent.gact.unattended_trust` answers, on the record. On bypass a yes does what the
+  person's own would, except that a plugin CLIO wrote in that same conversation, and that is
+  used in no other, is allowed there alone. In a script's run it ends with the run.
 * A plugin with only text parts needs no trust step, but a project's: its text came with the
   repository.
 
@@ -26,7 +27,8 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
-from clio_agent.gact import plugin_questions
+from clio.settings import UnattendedTrust
+from clio_agent.gact import plugin_questions, unattended_trust
 from clio_agent.gact.gate_decision import GateDecision
 from clio_agent.gact.runtime.grants import GRANTOR_USER
 from clio_agent.gact.trust_question import (
@@ -39,6 +41,9 @@ from clio_agent.plugins import authored, personal_state
 from clio_agent.plugins.personal import PersonalPlugins, PluginFileRow
 from clio_agent.plugins.personal_state import Place
 from clio_agent.plugins.store import BUILTIN_MARKETPLACE, StoreError
+
+#: Why a plugin was trusted in a conversation on bypass: nobody saw its card.
+BYPASS_REASON = "authored_bypass"
 
 
 class PluginState(StrEnum):
@@ -140,14 +145,20 @@ def _refused(
 def _ask(
     app: Any, tool: str, question: PluginQuestion, call: dict[str, Any], *, unasked: bool
 ) -> GateDecision:
-    """Put the question to the conversation's permission gate, and wait for the person."""
+    """Put the question to the conversation's permission gate, and wait for the person.
+
+    ``unasked``: nobody is there and the run accepts. The gate's rules still judge the call."""
 
     gate = app.state.make_permission_gate()
     return gate(
         tool,
         {**question.encode(), **call},
-        # Only a plugin Clio wrote in THIS conversation follows its approval mode.
-        {**plugin_questions.gate_card(question), "always_ask": not unasked},
+        {
+            **plugin_questions.gate_card(question),
+            "always_ask": not unasked,
+            "trust_question": True,
+            "trust_accepted": unasked,
+        },
         changeable=False,  # the answer is about this plugin, whatever a hook would make of it
     )
 
@@ -164,13 +175,10 @@ def trust_plugin(store: Any, row: dict[str, Any], *, reason: str, run: str = "")
     )
 
 
-def _unasked(app: Any, session_id: str, store: Any, record: Any) -> bool:
-    """Whether the approval mode of this conversation answers for the plugin: it is on bypass,
-    CLIO wrote it, in this conversation alone, and no other conversation has it by itself."""
+def _only_here(session_id: str, store: Any, record: Any) -> bool:
+    """Whether a yes with nobody there is for this conversation alone: CLIO wrote the plugin in
+    it and nowhere else, and no other conversation has it by itself."""
 
-    session = app.state.sessions.get(session_id)
-    if getattr(session, "approval_mode", "") != "bypass":
-        return False
     if clio_session(store, record) != session_id:
         return False
     written = (authored.history(store.root, record.id) or {}).get("versions") or []
@@ -225,6 +233,7 @@ async def permit_plugin(
     """
 
     from clio_agent.gact.project_plugins import session_plugins  # noqa: PLC0415
+    from clio_agent.gact.unattended import is_unattended  # noqa: PLC0415
 
     files = session_plugins(app, session_id)
     store = files.store
@@ -251,15 +260,31 @@ async def permit_plugin(
         session = app.state.sessions.get(session_id)
         more["workspace_id"] = str(getattr(session, "workspace_id", "") or "")
     question = await asyncio.to_thread(_question, files, record, row, where, more)
-    unasked = await asyncio.to_thread(_unasked, app, session_id, store, record)
+    alone = await asyncio.to_thread(unattended_trust.what_now, app, session_id)
+    about = _about(question, record)
+    if alone is UnattendedTrust.refuse:
+        await asyncio.to_thread(unattended_trust.record, app, session_id, about, alone)
+        return _refused(
+            unattended_trust.REASON_REFUSED,
+            record.id,
+            unattended_trust.refused_message(f"using {record.id!r}"),
+            PluginState.waiting,
+        )
+    unasked = alone is UnattendedTrust.accept
     decision = await asyncio.to_thread(_ask, app, tool, question, call, unasked=unasked)
     answered = plugin_questions.answered_row(app, question.question_id) or {}
     comment = str(answered.get("comment") or "")
     said = {"comment": comment} if comment else {}
     try:
         if unasked and decision == "allow":
-            return await asyncio.to_thread(_trust_here, app, session_id, store, record)
-        if row is not None:
+            accepted, state = await asyncio.to_thread(
+                _trust_alone, app, session_id, files, question, record, row
+            )
+            if not await asyncio.to_thread(is_unattended, app, session_id):  # recorded there
+                await asyncio.to_thread(unattended_trust.record, app, session_id, about, alone)
+            if state is PluginState.accepted_here:
+                return accepted
+        elif row is not None:
             accepted = await asyncio.to_thread(
                 plugin_questions.decided, app, files, question, decision
             )
@@ -276,13 +301,14 @@ async def permit_plugin(
             PluginState.declined if by_person else PluginState.waiting,
             **said,
         )
+    said_yes = "accepted" if row is not None else "allowed_to_use"
     return {
         "trusted": True,
         "plugin": record.id,
         "asked": True,
         "state": PluginState.accepted.value,
         "applies_to": question.applies_to.value,
-        "trust_reason": "accepted" if row is not None else "allowed_to_use",
+        "trust_reason": BYPASS_REASON if unasked else said_yes,
         **said,
     }
 
@@ -311,6 +337,41 @@ def _cannot_ask(plugin: str, row: PluginFileRow | None) -> dict[str, Any] | None
     )
 
 
+def _about(question: PluginQuestion, record: Any) -> unattended_trust.TrustQuestion:
+    return unattended_trust.TrustQuestion(
+        unattended_trust.TrustAbout.plugin,
+        subject=f"{record.marketplace}/{record.id}",
+        question=str(plugin_questions.gate_card(question)["summary"]),
+        plugin=record.id,
+    )
+
+
+def _trust_alone(
+    app: Any,
+    session_id: str,
+    files: PersonalPlugins,
+    question: PluginQuestion,
+    record: Any,
+    row: PluginFileRow | None,
+) -> tuple[Any, PluginState]:
+    """Trust a plugin nobody was asked about: until a script's run ends, for a conversation on
+    bypass alone, or as the person's own yes there would."""
+
+    from clio_agent.gact.plugin_authoring import installed_changed  # noqa: PLC0415
+    from clio_agent.gact.unattended import is_unattended  # noqa: PLC0415
+
+    store = files.store
+    if is_unattended(app, session_id) or _only_here(session_id, store, record):
+        return _trust_here(app, session_id, store, record), PluginState.accepted_here
+    if row is not None:
+        accepted = plugin_questions.accept_alone(app, files, question)
+    else:
+        trust_plugin(store, trust_row(store, record), reason=BYPASS_REASON)
+        installed_changed(app)
+        accepted = record
+    return accepted, PluginState.accepted
+
+
 def _trust_market(app: Any, store: Any, record: Any, decision: GateDecision) -> Any:
     from clio_agent.gact.plugin_authoring import installed_changed  # noqa: PLC0415
 
@@ -331,7 +392,7 @@ def _trust_here(app: Any, session_id: str, store: Any, record: Any) -> dict[str,
     row, run = trust_row(store, record), ""
     if unattended.is_unattended(app, session_id):
         run = unattended.run_root(app, session_id).id
-    reason = run_trust.REASON if run else "authored_bypass"
+    reason = run_trust.REASON if run else BYPASS_REASON
     trust_plugin(store, row, reason=reason, run=run)
     installed_changed(app)
     if run:

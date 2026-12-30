@@ -375,12 +375,14 @@ def _ask(
             "scope": "workspace",
         },
     }
-    from clio_agent.gact.unattended import grant_folders  # noqa: PLC0415
+    from clio_agent.gact.unattended import grant_folders, is_unattended  # noqa: PLC0415
 
-    if grant_folders(app, sid, row):
-        return (
-            GateDecision.allow()
-        )  # a script run: every permission is granted (deny rules held above)
+    if reading and is_unattended(app, sid):
+        if (alone := _read_alone(app, sid, row)) is not None:
+            return alone
+    elif grant_folders(app, sid, row):
+        # A script's run: folders are granted like any permission (deny rules held above).
+        return GateDecision.allow()
     # Human resolution may run immediately after the row becomes visible.
     app.state.permission_events[pid] = event
     app.state.permissions[pid] = row
@@ -422,6 +424,29 @@ def _ask(
         f"continue with permitted files or explain the alternative.{said}",
         answers=answers,
     )
+
+
+def _read_alone(app: FastAPI, sid: str, row: dict[str, Any]) -> GateDecision | None:
+    """What a script's run does with a question about reading; ``None``: it waits for a person
+    (:mod:`clio_agent.gact.unattended_trust`)."""
+    from clio.settings import UnattendedTrust  # noqa: PLC0415
+    from clio_agent.gact import unattended_trust  # noqa: PLC0415
+    from clio_agent.gact.unattended import grant_folders  # noqa: PLC0415
+
+    paths = ", ".join(row["access"]["folders"])
+    about = unattended_trust.TrustQuestion(
+        unattended_trust.TrustAbout.file, subject=paths, question=str(row["summary"])
+    )
+    alone = unattended_trust.answer_alone(app, sid, about)
+    if alone is UnattendedTrust.ask:
+        return None
+    if alone is UnattendedTrust.refuse:
+        return GateDecision.deny(
+            unattended_trust.refused_message(f"reading {paths}"),
+            reason=unattended_trust.REASON_REFUSED,
+        )
+    grant_folders(app, sid, row, noted=True)
+    return GateDecision.allow()
 
 
 def apply_folder_permission(

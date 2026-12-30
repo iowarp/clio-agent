@@ -135,7 +135,7 @@ SECTIONS: tuple[Section, ...] = (
     Section(
         "Tools, sandbox and network",
         "/docs/python/settings/",
-        names=tuple("ToolPolicy All Mode Sandbox Network Host".split()),
+        names=tuple("ToolPolicy All Mode Sandbox Network Host UnattendedTrust".split()),
     ),
     Section(
         "Data sources",
@@ -206,16 +206,10 @@ SECTIONS: tuple[Section, ...] = (
     ),
     Section(
         "For plugin authors",
-        "/docs/sdk/reference/",
-        "`clio` also holds what a plugin is written with. A script that runs agents needs none "
-        "of it.",
-        names=tuple(
-            (
-                "Plugin Reminder Role RoleKind Setting SignIn Connection Tab Viewer view_data "
-                "Runtime Platform"
-            ).split()
-        ),
-        table=tuple("Pack PromptFile native_tool host_call Flow Workflow Step".split()),
+        "/docs/plugins/reference/",
+        "`clio` also holds what a plugin is written with: its class, its values and its fixed "
+        "words. A script that runs agents needs none of it.",
+        table=tuple("Flow Workflow Step".split()),
         columns=("Name", "What it is"),
     ),
 )
@@ -237,14 +231,15 @@ SAYS: dict[str, str] = {
     "`description` fits the work.",
     "tool": "Makes a function a tool of the agent. Usable bare (`@tool`) or with options.",
     "hook": "Makes a function a hook on an event, one of `HOOK_EVENTS`. The function returns "
-    "nothing, or one of `hook.allow(context)`, `hook.deny(reason)` and `hook.replace(output)`.",
+    "nothing to let the event go on, or an action such as `hook.deny(reason)`, `hook.add(text)` or "
+    "`hook.replace(output)`.",
     "HookEvent": "What a hook is given.",
     "Power": "What a hook may do, for `may`: `@hook(On.tool_call, may=[Power.ask])`. A hook that "
     "returns something `may` does not list is refused.",
     "Shows": "How a reply is shown while a hook that may change it has not run yet: held back "
     "(`Shows.after`), or shown as it comes and then replaced (`Shows.live`).",
     "Purpose": "What a request to the model is for, to narrow a model hook with `purposes`.",
-    "Unattended": "What a hook's question does when nobody is there to answer it.",
+    "Unattended": "What a behavior wants of its question where nobody can be reached.",
     "ModelView": "What the model is about to read, which a `before_model` hook may change.",
     "command": "Makes a function a command of a plugin, which a person runs by its name.",
     "PluginHost": "What a plugin's code can use of CLIO: one attribute per capability its class "
@@ -400,7 +395,7 @@ SAYS: dict[str, str] = {
     "WorkflowError": "A workflow cannot run as written",
     # Plugin authors
     "Pack": "A plugin that only names other plugins",
-    "PromptFile": "A prompt read from a file of the plugin",
+    "PromptFile": 'A prompt read from a file of the plugin: `PromptFile("prompts/reviewer.md")`',
     "native_tool": "Claims a tool CLIO has for the plugin that brings it",
     "host_call": "The server's side of a call from code the agent runs",
     "Flow": "What a message runs, in place of the agent's own loop",
@@ -452,13 +447,21 @@ ARGUMENTS: dict[str, dict[str, str]] = {
         "callers": "`direct`, `code` or `both`: who may call it.",
         "permission": "`allow`, `ask` or `deny`: the default for it.",
         "timeout": "The most seconds one call may take.",
+        "replaces": "In a plugin: the tool this one runs in place of, such as "
+        "`workspace.tools.fs_read_file`.",
     },
     "hook": {
         "event": "When it is called, one of `HOOK_EVENTS`.",
         "id": "Its name, when it is not the function's.",
         "before": "Hooks that this one goes before, by id.",
         "after": "Hooks that this one goes after, by id.",
-        "tools": "A regular expression: only calls of tools whose whole name matches.",
+        "title": "What it is called where a person sees it.",
+        "may": "The powers it uses, as names: `[Power.ask]`. Anything else it returns is refused.",
+        "tools": "Only calls of these: tools, as in `[shell.tools.shell_bash]`, or a regular "
+        "expression over their whole names.",
+        "purposes": "Only requests to the model for these, by `Purpose` or the name of a role.",
+        "shows": "How a reply is shown until a hook that may change it has run (`Shows`).",
+        "timeout": "The most seconds it may take.",
         "fail_closed": "`True`: an exception in it, or a script that has ended, refuses.",
     },
     "Sampling": {
@@ -483,9 +486,12 @@ ARGUMENTS: dict[str, dict[str, str]] = {
     "RunResult": {
         "session_id": "The conversation, which can be opened in CLIO or continued.",
         "error": "Why the run failed or was cancelled (`ErrorInfo`), else `None`.",
-        "approved": "What was approved with nobody there: each question and its answer.",
+        "approved": "What a tool or an offer asked and got its declared answer: each question "
+        "and its answer.",
         "refused": "What needed a person, or the script's functions refused: `what`, `why`, "
         "`reason` and `session_id`.",
+        "unattended_answers": "What was trusted or refused with nobody there: `answer`, `about`, "
+        "`subject`, `question`, `plugin`, `hook`, `reason`, `session_id` and `times`.",
         "message_id": "The completed message's ID, for `chat.rewind(to=...)`. If a Stop hook "
         "elicits a duplicate answer, `text` returns the original and this ID stays with the "
         "final message.",

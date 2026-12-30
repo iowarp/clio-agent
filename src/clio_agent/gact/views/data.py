@@ -2,7 +2,9 @@
 
 A data function reads and changes nothing: its ``PluginHost`` is of
 :attr:`~clio_agent.plugin_host.HostAccess.data`, whatever the plugin's class lists. It is no
-tool, so no model sees it, it asks for no permission and it is not in the call ledger.
+tool, so no model sees it, and it is not in the call ledger. Another request than a read from
+the hosts of the plugin's sign-ins is asked about (:mod:`clio_agent.plugin_host.reach`), and the
+time a person takes to answer is not the function's.
 
 ``POST .../openings/{opening}/data/{name}`` answers a value as JSON and bytes as they are, with
 ``X-Clio-Data`` saying which. ``ETag`` is of the content, so an app that follows a function asks
@@ -17,6 +19,8 @@ import contextvars
 import hashlib
 import json
 import logging
+import time
+from collections.abc import Coroutine
 from functools import lru_cache, partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -35,13 +39,15 @@ from clio_agent.gact.views.protocol import (
 if TYPE_CHECKING:
     from clio_agent.gact.views.openings import OpenView
     from clio_agent.plugin_host import ServerHost
+    from clio_agent.plugin_host._scope import OpenedView, PersonWaits
     from clio_agent.plugins.declaration import PluginDeclaration
 
 __all__ = ["DATA_SECONDS", "read_data"]
 
 logger = logging.getLogger(__name__)
 
-#: A page waits this long for one result, and then reads ``timed_out``.
+#: A page waits this long for one result, and then reads ``timed_out``. The time a person is
+#: asked something does not count.
 DATA_SECONDS = 60.0
 
 
@@ -67,9 +73,10 @@ def _check_declared(view: OpenView, name: str) -> None:
         )
 
 
-def _host(app: Any, view: OpenView, name: str) -> ServerHost:
+def _host(app: Any, opened: OpenedView, name: str) -> ServerHost:
     from clio_agent.plugin_host import HostAccess, OpenedFile, host_for  # noqa: PLC0415
 
+    view = opened.view
     opening = view.opening
     marketplace, plugin = view.source.plugin
     file = opening.file
@@ -87,6 +94,7 @@ def _host(app: Any, view: OpenView, name: str) -> ServerHost:
         marketplace=marketplace,
         root=view.source.root,
         file=OpenedFile(opened_paths(app, view), file.media_type) if file else None,
+        opened=opened,
     )
 
 
@@ -112,11 +120,31 @@ def _encoded(name: str, result: Any) -> tuple[bytes, str]:
     return body, kind
 
 
+async def _within(work: Coroutine[Any, Any, Any], seconds: float, waits: PersonWaits) -> Any:
+    """Await ``work`` for ``seconds``, not counting the time a person is asked something.
+
+    Raises:
+        TimeoutError: It took longer; it is stopped.
+    """
+    task, began = asyncio.ensure_future(work), time.monotonic()
+    try:
+        while (left := seconds + waits.seconds() - (time.monotonic() - began)) > 0:
+            done, _ = await asyncio.wait({task}, timeout=max(left, 0.1))
+            if done:
+                return task.result()
+        raise TimeoutError
+    finally:
+        if not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+
 def _run(app: Any, view: OpenView, asked: DataParams, seconds: float) -> tuple[bytes, str]:
     """Run the function where its plugin's code runs, waited for on a loop of its own, so what
     it holds up is no one else."""
     from clio.host import HostError  # noqa: PLC0415
     from clio_agent.hooks._worker_messages import ErrorReason  # noqa: PLC0415
+    from clio_agent.plugin_host._scope import OpenedView  # noqa: PLC0415
     from clio_agent.plugins.code import PluginCodeError  # noqa: PLC0415
     from clio_agent.plugins.declaration import PartKind  # noqa: PLC0415
     from clio_agent.plugins.running import (  # noqa: PLC0415
@@ -128,14 +156,13 @@ def _run(app: Any, view: OpenView, asked: DataParams, seconds: float) -> tuple[b
 
     _check_declared(view, asked.name)
     try:
-        host = _host(app, view, asked.name)
+        opened = OpenedView(view)
+        host = _host(app, opened, asked.name)
 
         async def call() -> Any:
             await ready_to_run(host)
-            async with asyncio.timeout(seconds):
-                return await run_part(
-                    host, PartKind.data, asked.name, {"request": dict(asked.args)}
-                )
+            work = run_part(host, PartKind.data, asked.name, {"request": dict(asked.args)})
+            return await _within(work, seconds, opened.waits)
 
         result = asyncio.run(call())
     except TimeoutError as exc:

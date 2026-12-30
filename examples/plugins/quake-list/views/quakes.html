@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>Earthquakes</title>
+    <link rel="stylesheet" href="@clio/view-kit.css" />
+    <script type="module" src="quakes.js"></script>
+    <style>
+      main { padding: var(--space-4); }
+      tbody tr { cursor: pointer; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <p id="status" role="status"></p>
+      <table>
+        <thead><tr><th scope="col">Magnitude</th><th scope="col">Place</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </main>
+  </body>
+</html>

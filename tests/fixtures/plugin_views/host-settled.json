@@ -2,7 +2,15 @@
   "rows": [
     {
       "opening": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
-      "host": "api.example.org"
+      "host": "api.example.org",
+      "method": "",
+      "sign_in": ""
+    },
+    {
+      "opening": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
+      "host": "api.example.org",
+      "method": "POST",
+      "sign_in": ""
     }
   ],
   "refused": [
