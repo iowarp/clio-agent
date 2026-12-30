@@ -1,0 +1,91 @@
+{
+  "id": "lab-safety",
+  "version": "",
+  "kind": "plugin",
+  "title": "Lab Safety",
+  "description": "Hides patient ids, and asks before deleting files.",
+  "author": "",
+  "license": "",
+  "homepage": "",
+  "keywords": [],
+  "category": "",
+  "platforms": [],
+  "requires": [],
+  "members": [],
+  "model": {},
+  "prefers": {},
+  "instructions": "Raw data is in raw/ and is never edited.",
+  "catalogs": [],
+  "parts": [
+    {
+      "name": "list_runs",
+      "title": "",
+      "description": "Lists the instrument runs in a folder.",
+      "powers": [],
+      "file": "plan_example.py",
+      "line": 13,
+      "attr": "list_runs",
+      "kind": "tool",
+      "native": false,
+      "read_only": true,
+      "permission": null,
+      "callers": null,
+      "defer": null,
+      "timeout_s": null,
+      "replaces": ""
+    },
+    {
+      "name": "hide_patient_ids",
+      "title": "Hide patient ids",
+      "description": "Replaces patient ids before a message is sent to a model.",
+      "powers": [
+        "change"
+      ],
+      "file": "plan_example.py",
+      "line": 19,
+      "attr": "hide_patient_ids",
+      "kind": "hook",
+      "point": "before_model",
+      "declares_powers": true,
+      "tools": [],
+      "tool_pattern": "",
+      "purposes": [],
+      "shows": null,
+      "fail_closed": true,
+      "timeout_s": null,
+      "before": [],
+      "after": [],
+      "command": []
+    },
+    {
+      "name": "confirm_delete",
+      "title": "Ask before deleting files",
+      "description": "Asks before a command that deletes files or runs as administrator.",
+      "powers": [
+        "ask"
+      ],
+      "file": "plan_example.py",
+      "line": 27,
+      "attr": "confirm_delete",
+      "kind": "hook",
+      "point": "tool_call",
+      "declares_powers": true,
+      "tools": [
+        "shell_bash"
+      ],
+      "tool_pattern": "",
+      "purposes": [],
+      "shows": null,
+      "fail_closed": false,
+      "timeout_s": null,
+      "before": [],
+      "after": [],
+      "command": []
+    }
+  ],
+  "network": [],
+  "capabilities": [],
+  "requirements": [],
+  "runtimes": [],
+  "findings": []
+}

@@ -106,7 +106,16 @@ class Reader:
             return read(*args, **kwargs)
         except Unreadable as problem:
             self.findings.extend(problem.findings)
-            return None
+        except RecursionError:
+            self.findings.append(
+                Finding(
+                    code=FindingCode.plugin_not_readable,
+                    message="A value of this plugin is nested too deeply to read.",
+                    file=self.source.class_file,
+                    fix="Write it in fewer levels.",
+                )
+            )
+        return None
 
     def declaration(self, plugin: str) -> PluginDeclaration:
         """The declaration of what was read, with one part per name and kind."""
@@ -492,28 +501,32 @@ def _makers(node: ast.AST | None) -> Iterator[ast.AST]:
 
 
 def _unread_makers(module: SourceModule, used: set[int]) -> Iterator[Finding]:
-    """Each place a part is made that is not a plain definition at the top of the file."""
+    """Each place that makes a part, or may, and is no plain definition at the top of the file."""
 
+    apart = set(used)
+    for statement in module.tree.body:
+        if isinstance(statement, ast.Assign):
+            apart.add(id(statement.value))  # another name for the maker, which lookups follow
     for node in ast.walk(module.tree):
-        places: list[ast.AST] = []
-        if isinstance(node, ast.Call):
-            places = [node.func, *node.args]
-        elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
-            places = [
-                decorator.func if isinstance(decorator, ast.Call) else decorator
-                for decorator in node.decorator_list
-            ]
-        for place in places:
-            if id(place) in used or not isinstance(place, ast.Name | ast.Attribute):
-                continue
-            made = module.what_is(place)
-            if isinstance(made, Name) and made.path in PART_MAKERS - {"host_call"}:
-                yield module.finding(
-                    place,
-                    f"A part is made here with {made.path} where CLIO cannot read it.",
-                    "Define it at the top level of the file, under a name that does not start "
-                    "with _.",
-                )
+        if isinstance(node, ast.Attribute):
+            apart.add(id(node.value))  # ``hook.deny``
+        elif isinstance(node, ast.arg | ast.AnnAssign) and node.annotation is not None:
+            apart.update(map(id, ast.walk(node.annotation)))
+        elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and node.returns is not None:
+            apart.update(map(id, ast.walk(node.returns)))
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+            if node.func.id in ("isinstance", "issubclass"):
+                apart.update(id(inner) for argument in node.args for inner in ast.walk(argument))
+    for node in ast.walk(module.tree):
+        if id(node) in apart or not isinstance(node, ast.Name | ast.Attribute):
+            continue
+        made = module.what_is(node)
+        if isinstance(made, Name) and made.path in PART_MAKERS - {"host_call"}:
+            yield module.finding(
+                node,
+                f"A part is made here with {made.path} where CLIO cannot read it.",
+                "Define it at the top level of the file, under a name that does not start with _.",
+            )
 
 
 def not_one_class(module: SourceModule, names: list[str]) -> Unreadable:

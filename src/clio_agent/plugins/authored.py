@@ -36,6 +36,7 @@ from typing import Any
 
 from clio.versions import valid_plugin_id
 from clio_agent.platform_paths import remove_tree
+from clio_agent.plugins.declaration import FlowPart, HookPart, SubagentPart, ToolPart
 from clio_agent.plugins.loader import is_text_file
 from clio_agent.plugins.marketplace import NATIVE_INDEX
 
@@ -293,82 +294,34 @@ def changed_since(store_root: Path, name: str, trusted_digest: str) -> list[str]
 # ------------------------------------------------------------------ the review
 
 
-def _constant(node: ast.AST) -> Any:
-    try:
-        return ast.literal_eval(node)
-    except ValueError:
-        return None
+def _parts(folder: Path, relative: str) -> tuple[dict[str, list[dict[str, Any]]], bool]:
+    """The flows, tools, hooks and subagents a file declares, and whether all could be read."""
 
+    from clio_agent.plugins.class_reader import PluginClassReader  # noqa: PLC0415
+    from clio_agent.plugins.source import PluginSource, SourceForm  # noqa: PLC0415
 
-def _decorator(node: ast.AST) -> tuple[str, list[Any], dict[str, Any]]:
-    call = node if isinstance(node, ast.Call) else None
-    target = call.func if call else node
-    name = target.id if isinstance(target, ast.Name) else getattr(target, "attr", "")
-    args = [_constant(a) for a in call.args] if call else []
-    kwargs = {k.arg: _constant(k.value) for k in call.keywords if k.arg} if call else {}
-    return str(name), args, kwargs
-
-
-def _parts(tree: ast.Module, relative: str) -> dict[str, list[dict[str, Any]]]:
-    """Flows, tools, hooks and subagents a module declares, read without importing it."""
-
+    source = PluginSource(folder.resolve(), SourceForm.released)
+    parts, findings = PluginClassReader().module(source, relative)
     found: dict[str, list[dict[str, Any]]] = {
         "flows": [],
         "tools": [],
         "hooks": [],
         "subagents": [],
     }
-    for node in tree.body:
-        if isinstance(node, ast.ClassDef):
-            attrs: dict[str, Any] = {}
-            for item in node.body:
-                if isinstance(item, ast.Assign) and len(item.targets) == 1:
-                    target = item.targets[0]
-                    if isinstance(target, ast.Name):
-                        attrs[target.id] = _constant(item.value)
-            if isinstance(attrs.get("id"), str) and attrs["id"]:
-                found["flows"].append(
-                    {
-                        "id": attrs["id"],
-                        "description": str(attrs.get("description") or ""),
-                        "shape": str(attrs.get("shape") or ""),
-                        "file": relative,
-                    }
-                )
-        elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
-            doc = (ast.get_docstring(node) or "").strip().split("\n\n")[0]
-            for decorator in node.decorator_list:
-                name, args, kwargs = _decorator(decorator)
-                if name == "tool":
-                    found["tools"].append(
-                        {
-                            "name": str(kwargs.get("name") or node.name),
-                            "description": str(kwargs.get("description") or doc),
-                            "read_only": bool(kwargs.get("read_only")),
-                            "file": relative,
-                        }
-                    )
-                elif name == "hook":
-                    found["hooks"].append(
-                        {
-                            "id": str(kwargs.get("id") or node.name),
-                            "event": str(args[0] if args else kwargs.get("event") or ""),
-                            "tools": str(kwargs.get("tools") or ""),
-                            "description": doc,
-                            "file": relative,
-                        }
-                    )
-        elif isinstance(node, ast.Assign) and isinstance(node.value, ast.Call):
-            name, args, kwargs = _decorator(node.value)
-            if name == "Subagent" and args and isinstance(args[0], str):
-                found["subagents"].append(
-                    {
-                        "id": args[0],
-                        "description": str(kwargs.get("description") or ""),
-                        "file": relative,
-                    }
-                )
-    return found
+    for part in parts:
+        about = {"description": part.description, "file": relative}
+        if isinstance(part, FlowPart):
+            found["flows"].append({"id": part.name, "shape": part.shape, **about})
+        elif isinstance(part, ToolPart) and not part.native:
+            found["tools"].append({"name": part.name, "read_only": part.read_only, **about})
+        elif isinstance(part, HookPart):
+            tools = part.tool_pattern or ", ".join(part.tools)
+            found["hooks"].append(
+                {"id": part.name, "event": part.point.value, "tools": tools, **about}
+            )
+        elif isinstance(part, SubagentPart):
+            found["subagents"].append({"id": part.name, **about})
+    return found, not findings
 
 
 def _reach(tree: ast.Module) -> set[str]:
@@ -427,7 +380,10 @@ def review(folder: Path) -> dict[str, Any]:
         except SyntaxError:
             unreadable.append(relative)
             continue
-        for kind, rows in _parts(tree, relative).items():
+        declared, readable = _parts(folder, relative)
+        if not readable:
+            unreadable.append(relative)
+        for kind, rows in declared.items():
             parts[kind].extend(rows)
         reach |= _reach(tree)
     clio = (manifest.get("extensions") or {}).get("ai.iowarp.clio") or {}

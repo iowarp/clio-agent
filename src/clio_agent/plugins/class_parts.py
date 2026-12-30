@@ -786,7 +786,9 @@ class PartMaker:
         except (TypeError, ValueError, ClioSDKError) as exc:
             reason = re.sub(r"^McpServer '[^']*': ", "", str(exc))
             raise made.module.unreadable(
-                made.node, f"This MCP server cannot be used: {reason}.".replace("..", "."), ""
+                made.node,
+                f"This MCP server cannot be used: {reason}.".replace("..", "."),
+                "Correct it.",
             ) from None
         entry = server.entry(self.plugin)
         return McpServerPart(
@@ -905,7 +907,11 @@ class PartMaker:
             )
         auth, address = facts.get("auth"), facts.text("card").strip()
         if address and (problem_text := card_problem(address, with_token=auth is not None)):
-            refuse("card", f"`card` {problem_text}.".replace("..", "."), "")
+            refuse(
+                "card",
+                f"`card` {problem_text}.",
+                'Write card = "https://host/agent", the address of the agent or of its card.',
+            )
         secrets: tuple[str, ...] = ()
         if auth is not None:
             made = auth if isinstance(auth, Made) else Made("", module, facts.fields["auth"].node)

@@ -1,0 +1,418 @@
+{
+  "id": "crystals",
+  "version": "0.2.0",
+  "kind": "plugin",
+  "title": "Crystals",
+  "description": "Shows crystal structures and their bond lengths.",
+  "author": "A. Person",
+  "license": "",
+  "homepage": "",
+  "keywords": [
+    "crystal"
+  ],
+  "category": "",
+  "platforms": [
+    "linux",
+    "darwin"
+  ],
+  "requires": [
+    "shell@>=1",
+    "pdf@^1",
+    "web",
+    "coding"
+  ],
+  "members": [],
+  "model": {
+    "context_tokens": 32000
+  },
+  "prefers": {
+    "role": "small"
+  },
+  "instructions": "Structures come from materialsproject.org.",
+  "catalogs": [
+    "catalogs/crystal"
+  ],
+  "parts": [
+    {
+      "name": "structures",
+      "title": "Structures",
+      "description": "",
+      "powers": [],
+      "file": "plugin.py",
+      "line": 39,
+      "attr": "",
+      "kind": "tab",
+      "navigation": false,
+      "titles": {},
+      "icon": "gem",
+      "page": "views/structures.html",
+      "resource": "",
+      "server": ""
+    },
+    {
+      "name": "library",
+      "title": "Library",
+      "description": "",
+      "powers": [],
+      "file": "plugin.py",
+      "line": 102,
+      "attr": "",
+      "kind": "tab",
+      "navigation": true,
+      "titles": {},
+      "icon": "",
+      "page": "views/library.html",
+      "resource": "",
+      "server": ""
+    },
+    {
+      "name": "crystal",
+      "title": "Crystal",
+      "description": "",
+      "powers": [],
+      "file": "plugin.py",
+      "line": 104,
+      "attr": "",
+      "kind": "viewer",
+      "titles": {
+        "es": "Cristal"
+      },
+      "icon": "",
+      "files": [
+        "*.cif"
+      ],
+      "companions": [
+        "*.cube"
+      ],
+      "page": "views/crystal.html",
+      "edits": true,
+      "default": false
+    },
+    {
+      "name": "structures",
+      "title": "",
+      "description": "The structures of the conversation.",
+      "powers": [],
+      "file": "plugin.py",
+      "line": 43,
+      "attr": "structures",
+      "kind": "data"
+    },
+    {
+      "name": "read_structure",
+      "title": "",
+      "description": "Reads a structure.",
+      "powers": [],
+      "file": "parts/reading.py",
+      "line": 16,
+      "attr": "read_structure",
+      "kind": "tool",
+      "native": false,
+      "read_only": true,
+      "permission": "allow",
+      "callers": "direct",
+      "defer": null,
+      "timeout_s": 20.0,
+      "replaces": "workspace.fs_read_file"
+    },
+    {
+      "name": "bond_lengths",
+      "title": "",
+      "description": "Lists the bond lengths of a structure.",
+      "powers": [],
+      "file": "parts/reading.py",
+      "line": 22,
+      "attr": "bond_lengths",
+      "kind": "tool",
+      "native": false,
+      "read_only": false,
+      "permission": null,
+      "callers": null,
+      "defer": null,
+      "timeout_s": null,
+      "replaces": ""
+    },
+    {
+      "name": "view_pdf",
+      "title": "",
+      "description": "",
+      "powers": [],
+      "file": "plugin.py",
+      "line": 115,
+      "attr": "",
+      "kind": "tool",
+      "native": true,
+      "read_only": false,
+      "permission": null,
+      "callers": null,
+      "defer": true,
+      "timeout_s": null,
+      "replaces": ""
+    },
+    {
+      "name": "check_units",
+      "title": "Check the units",
+      "description": "Corrects a length without a unit.",
+      "powers": [
+        "change",
+        "again"
+      ],
+      "file": "plugin.py",
+      "line": 63,
+      "attr": "check_units",
+      "kind": "hook",
+      "point": "after_model",
+      "declares_powers": true,
+      "tools": [],
+      "tool_pattern": "",
+      "purposes": [
+        "agent",
+        "summary"
+      ],
+      "shows": "after",
+      "fail_closed": false,
+      "timeout_s": 30.0,
+      "before": [],
+      "after": [
+        "lab-safety.hide_patient_ids"
+      ],
+      "command": []
+    },
+    {
+      "name": "cite",
+      "title": "",
+      "description": "Written before may= existed.",
+      "powers": [
+        "note",
+        "check",
+        "revise"
+      ],
+      "file": "plugin.py",
+      "line": 71,
+      "attr": "cite",
+      "kind": "hook",
+      "point": "answer",
+      "declares_powers": false,
+      "tools": [],
+      "tool_pattern": "cad_.*",
+      "purposes": [],
+      "shows": null,
+      "fail_closed": false,
+      "timeout_s": null,
+      "before": [],
+      "after": [],
+      "command": []
+    },
+    {
+      "name": "read-log",
+      "title": "Show which files were read",
+      "description": "Lists the files the agent read.",
+      "powers": [],
+      "file": "plugin.py",
+      "line": 49,
+      "attr": "read_log",
+      "kind": "command",
+      "aliases": []
+    },
+    {
+      "name": "report",
+      "title": "",
+      "description": "Writes the report of a structure.",
+      "powers": [],
+      "file": "plugin.py",
+      "line": 119,
+      "attr": "",
+      "kind": "skill",
+      "path": "skills/report",
+      "text": ""
+    },
+    {
+      "name": "name-a-crystal",
+      "title": "",
+      "description": "How to name a crystal",
+      "powers": [],
+      "file": "plugin.py",
+      "line": 120,
+      "attr": "",
+      "kind": "skill",
+      "path": "",
+      "text": "Use its formula."
+    },
+    {
+      "name": "look-again",
+      "title": "",
+      "description": "",
+      "powers": [],
+      "file": "plugin.py",
+      "line": 122,
+      "attr": "",
+      "kind": "reminder",
+      "event": "turn_start",
+      "text": "Look at the structure again."
+    },
+    {
+      "name": "summary",
+      "title": "",
+      "description": "Writes the summary",
+      "powers": [],
+      "file": "plugin.py",
+      "line": 124,
+      "attr": "",
+      "kind": "role",
+      "role": "text",
+      "prefers": {
+        "role": "small"
+      }
+    },
+    {
+      "name": "sorter",
+      "title": "",
+      "description": "Sorts structures",
+      "powers": [],
+      "file": "plugin.py",
+      "line": 125,
+      "attr": "",
+      "kind": "role",
+      "role": "classifier",
+      "prefers": {}
+    },
+    {
+      "name": "limit",
+      "title": "Most rows",
+      "description": "",
+      "powers": [],
+      "file": "plugin.py",
+      "line": 127,
+      "attr": "",
+      "kind": "setting",
+      "default": 20
+    },
+    {
+      "name": "reader",
+      "title": "",
+      "description": "",
+      "powers": [],
+      "file": "plugin.py",
+      "line": 129,
+      "attr": "",
+      "kind": "subagent",
+      "prompt": "",
+      "prompt_file": "skills/report/SKILL.md",
+      "plugins": [
+        "shell"
+      ],
+      "tools": [
+        "read_structure"
+      ],
+      "prefers": {},
+      "flow": "react",
+      "max_iters": 0,
+      "structured_outputs": {},
+      "internal": false,
+      "derive": null,
+      "effects": null
+    },
+    {
+      "name": "compare-structures",
+      "title": "",
+      "description": "Compares two structures.",
+      "powers": [],
+      "file": "compare.py",
+      "line": 6,
+      "attr": "Compare",
+      "kind": "flow",
+      "shape": "sequence(read, compare)"
+    },
+    {
+      "name": "weather",
+      "title": "",
+      "description": "Gives the forecast for a city.",
+      "powers": [],
+      "file": "plugin.py",
+      "line": 75,
+      "attr": "Weather",
+      "kind": "peer",
+      "protocol": "a2a",
+      "address": "https://weather.example.org/agent",
+      "command": [],
+      "launcher": "",
+      "secrets": [
+        "WEATHER_TOKEN"
+      ]
+    },
+    {
+      "name": "notebook",
+      "title": "",
+      "description": "Publishes a notebook.",
+      "powers": [],
+      "file": "plugin.py",
+      "line": 82,
+      "attr": "Notebook",
+      "kind": "peer",
+      "protocol": "acp",
+      "address": "",
+      "command": [
+        "notebook-agent",
+        "acp"
+      ],
+      "launcher": "launchers/notebook.py:NotebookLauncher",
+      "secrets": []
+    },
+    {
+      "name": "docs",
+      "title": "",
+      "description": "",
+      "powers": [],
+      "file": "plugin.py",
+      "line": 134,
+      "attr": "",
+      "kind": "mcp_server",
+      "entry": {
+        "type": "streamable-http",
+        "url": "https://docs.example.org/mcp",
+        "headers": {
+          "X-Key": "${DOCS_TOKEN}"
+        }
+      },
+      "settings": {
+        "required": true
+      },
+      "secrets": [
+        "DOCS_TOKEN"
+      ]
+    },
+    {
+      "name": "stats",
+      "title": "",
+      "description": "",
+      "powers": [],
+      "file": "plugin.py",
+      "line": 137,
+      "attr": "",
+      "kind": "mcp_server",
+      "entry": {
+        "type": "stdio",
+        "command": "uv",
+        "args": [
+          "run",
+          "${PLUGIN_ROOT}/parts"
+        ]
+      },
+      "settings": {},
+      "secrets": []
+    }
+  ],
+  "network": [
+    "api.materialsproject.org"
+  ],
+  "capabilities": [
+    "calls"
+  ],
+  "requirements": [
+    "pymatgen>=2026.1"
+  ],
+  "runtimes": [
+    "tectonic"
+  ],
+  "findings": []
+}

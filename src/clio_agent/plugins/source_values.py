@@ -18,6 +18,7 @@ a key.
 from __future__ import annotations
 
 import ast
+import builtins
 import difflib
 import importlib
 import importlib.util
@@ -256,8 +257,15 @@ class SourceModule:
             if isinstance(node, ast.Global):
                 for name in node.names:
                     self._add(name, None, node.lineno)
-        for name, line in _changes(self.tree, frozenset()):
-            self.changed.setdefault(name, line)
+        for name, line in _changes(self.tree):
+            self.changed[name] = min(line, self.changed.get(name, line))
+
+    @property
+    def _limit(self) -> Path:
+        """The folder a relative import of this file stays in."""
+
+        top = self.modules.top
+        return top if self.path.is_relative_to(top) else self.modules.source.root
 
     # ------------------------------------------------------------------- findings
 
@@ -360,6 +368,8 @@ class SourceModule:
         """
 
         binding = self.bindings.get(name)
+        if binding is None and hasattr(builtins, name):
+            return Outside("builtins")
         if binding is None:
             if self.stars:
                 raise self.unreadable(
@@ -466,7 +476,7 @@ class SourceModule:
         folder = self.path.parent
         for _ in range(statement.level - 1):
             folder = folder.parent
-        if not folder.is_relative_to(self.modules.top):
+        if not folder.is_relative_to(self._limit):
             raise Unreadable(
                 self.finding(
                     statement,
@@ -493,7 +503,7 @@ class SourceModule:
             path = folder / "__init__.py" if (folder / "__init__.py").is_file() else None
         if path is None:
             return None
-        if not path.resolve().is_relative_to(self.modules.top.resolve()):
+        if not path.resolve().is_relative_to(self._limit.resolve()):
             raise Unreadable(
                 self.finding(
                     statement,
@@ -725,7 +735,7 @@ class SourceModule:
 
         try:
             return self.value(node)
-        except Unreadable:
+        except (Unreadable, RecursionError):
             return None
 
     def part_decorator(self, node: ast.expr) -> str:
@@ -842,26 +852,28 @@ def _locals(node: ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda) -> frozen
     return frozenset(names - shared)
 
 
-def _changes(node: ast.AST, hidden: frozenset[str]) -> Iterator[tuple[str, int]]:
-    """The names of the file whose value ``node`` changes in place, with the line."""
+def _changes(tree: ast.AST) -> Iterator[tuple[str, int]]:
+    """The names of the file whose value something in it changes in place, with the line."""
 
-    if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda):
-        hidden |= _locals(node)
-    target: ast.AST | None = None
-    if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
-        if node.func.attr in _CHANGERS:
-            target = node.func.value
-    elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.args:
-        if node.func.id in ("setattr", "delattr"):
-            target = node.args[0]
-    elif isinstance(node, ast.Attribute | ast.Subscript) and not isinstance(node.ctx, ast.Load):
-        target = node.value
-    while isinstance(target, ast.Attribute | ast.Subscript):
-        target = target.value
-    if isinstance(target, ast.Name) and target.id not in hidden:
-        yield target.id, getattr(node, "lineno", 0)
-    for child in ast.iter_child_nodes(node):
-        yield from _changes(child, hidden)
+    stack: list[tuple[ast.AST, frozenset[str]]] = [(tree, frozenset())]
+    while stack:
+        node, hidden = stack.pop()
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda):
+            hidden |= _locals(node)
+        target: ast.AST | None = None
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+            if node.func.attr in _CHANGERS:
+                target = node.func.value
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.args:
+            if node.func.id in ("setattr", "delattr"):
+                target = node.args[0]
+        elif isinstance(node, ast.Attribute | ast.Subscript) and not isinstance(node.ctx, ast.Load):
+            target = node.value
+        while isinstance(target, ast.Attribute | ast.Subscript):
+            target = target.value
+        if isinstance(target, ast.Name) and target.id not in hidden:
+            yield target.id, getattr(node, "lineno", 0)
+        stack.extend((child, hidden) for child in ast.iter_child_nodes(node))
 
 
 def _written(node: ast.AST) -> str:

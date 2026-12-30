@@ -2,9 +2,9 @@
 
 The module gives a script the marketplace's plugins, packs and agents as names an editor
 completes: one ``MarketplacePlugin`` per plugin and one ``Agent`` subclass per shipped
-agent, plus the plugins CLIO itself ships. Plugins are read as files; their tools and
-subagents come from the syntax tree, so no plugin code runs. The agent classes are
-imported the way CLIO imports them.
+agent, plus the plugins CLIO itself ships. Plugins are read as files, by the reader the
+server uses (:mod:`clio_agent.plugins.class_reader`), so no plugin code runs. The agent
+classes are imported the way CLIO imports them.
 
     uv run python scripts/generate_marketplace_module.py [--marketplace PATH] [--check]
 
@@ -15,7 +15,6 @@ plugin; ``--check`` (CI) fails when the committed module is stale.
 from __future__ import annotations
 
 import argparse
-import ast
 import json
 import keyword
 import re
@@ -26,6 +25,11 @@ from collections.abc import Iterator
 from enum import Enum
 from pathlib import Path
 from typing import Any
+
+from clio_agent.plugins.class_reader import PluginClassReader
+from clio_agent.plugins.declaration import PluginDeclaration, SubagentPart, ToolPart
+from clio_agent.plugins.source import PluginSource
+from clio_agent.plugins.source_values import Name
 
 REPO = Path(__file__).resolve().parents[1]
 TARGET = REPO / "src" / "clio" / "marketplace" / "default.py"
@@ -80,51 +84,14 @@ def _tuple(items: list[str]) -> str:
     return "(" + "".join(f"{item}, " for item in items) + ")"
 
 
-def _calls(tree: ast.AST, function: str) -> Iterator[ast.Call]:
-    for node in ast.walk(tree):
-        if (
-            isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Name)
-            and node.func.id == function
-        ):
-            yield node
+def _declaration(root: Path, reader: PluginClassReader) -> PluginDeclaration:
+    """What a plugin's files declare. Stops when some of it cannot be read."""
 
-
-def _constant(call: ast.Call, keyword_name: str) -> str:
-    """The string a call names its result by: its first argument, or a keyword."""
-
-    given = [kw.value for kw in call.keywords if kw.arg == keyword_name]
-    for value in [*call.args[:1], *given]:
-        if isinstance(value, ast.Constant) and isinstance(value.value, str):
-            return value.value
-    return ""
-
-
-def _modules(root: Path, folder: str) -> Iterator[tuple[Path, ast.Module]]:
-    for path in sorted((root / EXTENSION / folder).glob("*.py")):
-        if path.name != "__init__.py":
-            yield path, ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-
-
-def _declared_tools(root: Path) -> Iterator[str]:
-    """The names of a plugin's ``native_tool(...)`` and ``@tool`` declarations."""
-
-    for path, tree in _modules(root, "tools"):
-        for call in _calls(tree, "native_tool"):
-            name = _constant(call, "name")
-            if not name:
-                raise SystemExit(f"{path}:{call.lineno}: native_tool needs a literal name")
-            yield name
-        for node in ast.walk(tree):
-            if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
-                continue
-            for decorator in node.decorator_list:
-                call_name = ""
-                if isinstance(decorator, ast.Call):
-                    call_name = _constant(decorator, "name")
-                    decorator = decorator.func
-                if isinstance(decorator, ast.Name) and decorator.id == "tool":
-                    yield call_name or node.name
+    declaration = reader.read(PluginSource.at(root))
+    if declaration.findings:
+        rows = [f"{root}/{f.file}:{f.line}: {f.message} {f.fix}" for f in declaration.findings]
+        raise SystemExit("\n".join(rows))
+    return declaration
 
 
 def _server_tools(root: Path) -> Iterator[str]:
@@ -150,75 +117,37 @@ def _server_tools(root: Path) -> Iterator[str]:
             yield f"{server}_{row['name']}"
 
 
-def _subagents(root: Path) -> Iterator[str]:
-    for path, tree in _modules(root, "subagents"):
-        for call in _calls(tree, "Subagent"):
-            name = _constant(call, "name") or _constant(call, "id")
-            if not name:
-                raise SystemExit(f"{path}:{call.lineno}: Subagent needs a literal name")
-            yield name
+def _peer(root: Path, plugin: str, reader: PluginClassReader) -> dict[str, Any] | None:
+    """The peer class of a plugin as source, from what its file states of it."""
 
-
-#: The names of fixed words a peer's declaration may use, from ``clio``.
-_PEER_WORDS = frozenset({"PeerProtocol", "PeerWorkspace"})
-
-
-def _peer(root: Path, plugin: str) -> dict[str, Any] | None:
-    """Generate the peer class from literal declarations, never importing plugin code."""
-
-    found = []
-    for path, tree in _modules(root, "peers"):
-        for node in tree.body:
-            if not isinstance(node, ast.ClassDef) or node.name.startswith("_"):
-                continue
-            if len(node.bases) != 1 or not isinstance(node.bases[0], ast.Name):
-                raise SystemExit(f"{path}:{node.lineno}: expected a concrete peer declaration")
-            base = node.bases[0].id
-            if base not in {"AcpExternalAgent", "A2aExternalAgent"}:
-                raise SystemExit(f"{path}:{node.lineno}: unsupported peer base {base}")
-            imports = {base}
-            lines = [f"\nclass {node.name}({base}):", f"    plugins = [{_python_name(plugin)}]"]
-            alias = ""
-            for field in node.body:
-                if isinstance(field, ast.Expr) and isinstance(field.value, ast.Constant):
-                    continue
-                if not (
-                    isinstance(field, ast.Assign)
-                    and len(field.targets) == 1
-                    and isinstance(field.targets[0], ast.Name)
-                ):
-                    raise SystemExit(f"{path}:{field.lineno}: expected a literal peer field")
-                name = field.targets[0].id
-                if name in {"task_type", "report_type"}:
-                    if not isinstance(field.value, ast.Name):
-                        raise SystemExit(f"{path}:{field.lineno}: use a public SDK type")
-                    value = field.value.id
-                    imports.add(value)
-                elif (
-                    isinstance(field.value, ast.Attribute)
-                    and isinstance(field.value.value, ast.Name)
-                    and field.value.value.id in _PEER_WORDS
-                ):
-                    words = field.value.value.id
-                    value = f"{words}.{field.value.attr}"
-                    imports.add(words)
-                else:
-                    literal = ast.literal_eval(field.value)
-                    if name == "subagent":
-                        alias = literal
-                    value = repr(literal)
-                lines.append(f"    {name} = {value}")
-            found.append(
-                {
-                    "name": node.name,
-                    "source": "\n".join(lines) + "\n",
-                    "imports": imports,
-                    "alias": alias,
-                }
-            )
-    if len(found) > 1:
+    peers = reader.peers(PluginSource.at(root))
+    if len(peers) > 1:
         raise SystemExit(f"{root}: expected only one peer")
-    return found[0] if found else None
+    if not peers:
+        return None
+    (facts,) = peers
+    name = facts.definition.name
+    imports = {facts.base}
+    lines = [f"\nclass {name}({facts.base}):", f"    plugins = [{_python_name(plugin)}]"]
+    for key, field in facts.fields.items():
+        value = field.value
+        if key in ("card", "auth"):
+            continue  # where the peer is, the server knows: a script only names it
+        if isinstance(value, Enum):
+            imports.add(type(value).__name__)
+            written = _setting(value)
+        elif isinstance(value, Name):  # a type of clio's, such as CodeTask
+            imports.add(value.path)
+            written = value.path
+        else:
+            written = repr(value)
+        lines.append(f"    {key} = {written}")
+    return {
+        "name": name,
+        "source": "\n".join(lines) + "\n",
+        "imports": imports,
+        "alias": facts.text("subagent"),
+    }
 
 
 def _python_name(plugin_id: str) -> str:
@@ -257,8 +186,11 @@ def _plugin_folder(root: Path, connectors: dict[str, Any]) -> tuple[str, dict[st
     extension = (manifest.get("extensions") or {}).get(EXTENSION) or {}
     plugin_id = str(manifest["name"])
     follows = str(extension.get("follows") or "")
-    peer = _peer(root, plugin_id)
-    subagents = set(_subagents(root))
+    # A name of this marketplace may be newer than the module this writes.
+    reader = PluginClassReader(any_marketplace_name=True)
+    declaration = _declaration(root, reader)
+    peer = _peer(root, plugin_id, reader)
+    subagents = {part.name for part in declaration.of(SubagentPart)}
     if peer and peer["alias"]:
         subagents.add(peer["alias"])
     if follows and follows not in connectors:
@@ -267,7 +199,9 @@ def _plugin_folder(root: Path, connectors: dict[str, Any]) -> tuple[str, dict[st
         "title": str(extension.get("title") or plugin_id),
         "description": str(manifest.get("description") or ""),
         "kind": str(extension.get("kind") or "plugin"),
-        "tool_names": sorted({*_declared_tools(root), *_server_tools(root)}),
+        "tool_names": sorted(
+            {*(part.name for part in declaration.of(ToolPart)), *_server_tools(root)}
+        ),
         "subagent_names": sorted(subagents),
         "peer": peer,
         "inputs": connectors[follows].needs if follows else (),

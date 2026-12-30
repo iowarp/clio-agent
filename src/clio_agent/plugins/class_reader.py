@@ -29,7 +29,7 @@ from packaging.utils import canonicalize_name
 from clio._rules import NAMESPACE, SKILL_FILE
 from clio.agent import _kebab
 from clio.host import READ_ONLY
-from clio.versions import valid_plugin_id
+from clio.versions import PluginRef, parse_version, valid_plugin_id
 from clio_agent.plugins.class_parts import (
     PEER_BASES,
     ClassFacts,
@@ -182,6 +182,8 @@ class _Class(Reader):
         self.listed: set[int] = set()
         #: What each part was made from, for the rule that some need a file of their own.
         self.made_from: list[tuple[Part, Definition]] = []
+        #: The plugins that bring the marketplace peers it lists.
+        self.brought: set[str] = set()
         #: The attributes that cannot be read.
         self.unread: set[str] = set()
 
@@ -198,6 +200,10 @@ class _Class(Reader):
             plugin = self._id(facts) or fallback
             self.maker = PartMaker(self.modules, plugin)
             self._attributes(facts)
+            requires = self.facts.get("requires", ())
+            have = {PluginRef.parse(ref).id for ref in requires}
+            more = sorted(ref for ref in self.brought if PluginRef.parse(ref).id not in have)
+            self.facts["requires"] = (*requires, *more)
             self.facts["kind"] = PluginKind.pack if facts.base == "Pack" else PluginKind.plugin
             self._forgotten(facts)
             self._own_modules()
@@ -226,7 +232,7 @@ class _Class(Reader):
         assert facts is not None
         for name, problem in facts.unread.items():
             self.unread.add(name)
-            if name in ATTRIBUTES or not name.startswith("_"):
+            if name in ATTRIBUTES or name == "members":
                 self.findings.extend(problem.findings)
         return facts
 
@@ -284,7 +290,15 @@ class _Class(Reader):
         if name == "instructions":
             self.facts[name] = textwrap.dedent(facts.text(name)).strip()
         elif name in FACTS:
-            self.facts[name] = facts.text(name).strip()
+            text = facts.text(name).strip()
+            if name == "version" and text:
+                try:
+                    parse_version(text)
+                except ValueError:
+                    raise module.unreadable(
+                        node, "This is not a version.", 'Write one such as "1.0.0".'
+                    ) from None
+            self.facts[name] = text
         elif name in ("model", "prefers"):
             made = Made(name, module, node, {name: value}, {name: node})
             self.facts[name] = self.maker.preferences(value, made, name)
@@ -418,6 +432,11 @@ class _Class(Reader):
                         f"`{value.name}` is a {is_a.value}, and `{name}` lists others.",
                         f"List it in {_LIST_OF[is_a]}.",
                     )
+                for decorator in value.node.decorator_list:
+                    # One behind a name that cannot be followed says so itself.
+                    value.module.value(
+                        decorator.func if isinstance(decorator, ast.Call) else decorator
+                    )
                 raise self._wrong(
                     module,
                     node,
@@ -430,8 +449,7 @@ class _Class(Reader):
         elif kind is PartKind.peer and (brings := getattr(value, "plugins", None)):
             # A peer of a marketplace: its plugin brings it.
             refs = {str(getattr(ref, "ref", ref)) for ref in brings}
-            known = self.facts.get("requires", ())
-            self.facts["requires"] = tuple(dict.fromkeys((*known, *sorted(refs))))
+            self.brought.update(refs)
             return None
         raise self._wrong(
             module,
