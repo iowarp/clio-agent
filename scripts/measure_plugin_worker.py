@@ -9,6 +9,7 @@ version of a plugin on a computer), ``new_process`` is every later first use in 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import os
 import statistics
@@ -76,7 +77,8 @@ async def _measure(app: Any, conversations: list[str]) -> dict[str, Any]:
     for _ in range(CALLS):
         began = time.perf_counter()
         await asyncio.to_thread(host_for, "probe", None, first, app=app)
-        function([], [])
+        with contextlib.redirect_stdout(sys.stderr):
+            function([], [])
         here.append(time.perf_counter() - began)
     return {
         "first_ever_s": round(starts[0], 2),
