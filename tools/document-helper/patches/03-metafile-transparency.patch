@@ -1,0 +1,211 @@
+Subject: fix(drawingml): keep the transparent parts of a Windows metafile
+Upstream: open as a pull request with this title at https://github.com/ChristopherVR/ooxml
+Test: test/metafiles.test.mjs
+
+A metafile was replayed on a black canvas and saved as a picture without transparency. It is
+now replayed over white and over black, and the difference is its transparency. The converter
+it goes through, `emf-converter`, drops the alpha of 32-bit pictures: `dependencies.json`
+holds that part, to be offered to that project as its own pull request.
+---
+diff --git a/src/core/drawingml/metafile-picture.ts b/src/core/drawingml/metafile-picture.ts
+index 6d425436..0ef4236d 100644
+--- a/src/core/drawingml/metafile-picture.ts
++++ b/src/core/drawingml/metafile-picture.ts
+@@ -1,5 +1,6 @@
+ import type { SvgNode } from 'emf-converter';
+ import { decodeBase64 } from '../digest';
++import { combinesWithBackground, replayTransparent } from './metafile-transparency';
+ import { inspectRasterImageStructure, RASTER_IMAGE_LIMITS } from './raster-image';
+ 
+ /**
+@@ -152,7 +153,9 @@ export async function convertMetafilePicture<T>(
+ 			svgTreeToString,
+ 		} = await import('emf-converter');
+ 		let svg: ReturnType<typeof prepareMetafileSvg>;
+-		if (request.vector) {
++		// A drawing cannot show a bitmap that is combined with the page under it; pixels can.
++		const combines = combinesWithBackground(bytes);
++		if (request.vector && !combines) {
+ 			const info = await getMetafileInfo(bytes, {
+ 				maxRecords: METAFILE_PICTURE_OPTIONS.maxRecords,
+ 			});
+@@ -181,15 +184,17 @@ export async function convertMetafilePicture<T>(
+ 		// The converter can paint things like hatch brushes that a PDF SVG writer cannot.
+ 		// Device-coordinate bounds can be much larger than the printed picture. Replaying at
+ 		// the picture's display size bounds per-record raster work.
+-		const raster = await convertMetafileToImageData(bytes, {
+-			...METAFILE_PICTURE_OPTIONS,
+-			maxWidth: Math.min(METAFILE_PICTURE_OPTIONS.maxWidth, Math.max(1, Math.ceil(request.width))),
+-			maxHeight: Math.min(
+-				METAFILE_PICTURE_OPTIONS.maxHeight,
+-				Math.max(1, Math.ceil(request.height)),
+-			),
+-			...(request.fonts?.length ? { fonts: [...request.fonts] } : {}),
+-		});
++		const replay = (metafile: Uint8Array) =>
++			convertMetafileToImageData(metafile, {
++				...METAFILE_PICTURE_OPTIONS,
++				maxWidth: Math.min(METAFILE_PICTURE_OPTIONS.maxWidth, Math.max(1, Math.ceil(request.width))),
++				maxHeight: Math.min(
++					METAFILE_PICTURE_OPTIONS.maxHeight,
++					Math.max(1, Math.ceil(request.height)),
++				),
++				...(request.fonts?.length ? { fonts: [...request.fonts] } : {}),
++			});
++		const raster = await (combines ? replayTransparent(bytes, replay) : replay(bytes));
+ 		if (raster)
+ 			return { raster: { width: raster.width, height: raster.height, rgba: raster.data } };
+ 		// Clip paths are approximated as vectors, which still beats a missing picture.
+diff --git a/src/core/drawingml/metafile-transparency.ts b/src/core/drawingml/metafile-transparency.ts
+new file mode 100644
+index 00000000..bd9c8ed3
+--- /dev/null
++++ b/src/core/drawingml/metafile-transparency.ts
+@@ -0,0 +1,147 @@
++/**
++ * Metafiles whose bitmaps are combined with what is already drawn. A picture with transparent
++ * parts is often recorded as a mask (`SRCAND`) and the picture on black (`SRCPAINT` or
++ * `SRCINVERT`), which only works on the page itself: replayed on their own, the transparent
++ * parts come out black. Such a metafile is replayed over white and over black, and the
++ * difference of the two gives each pixel's own colour and opacity.
++ */
++
++/** Pixels as 8-bit RGBA. */
++interface Pixels {
++	width: number;
++	height: number;
++	data: Uint8ClampedArray;
++}
++
++const WHITENESS = 0x00ff0062;
++const BLACKNESS = 0x00000042;
++/** Records that take a raster operation, with where it is. */
++const EMF_BLITS: Readonly<Record<number, number>> = { 76: 40, 77: 40, 78: 40, 81: 68 };
++const WMF_BLITS = new Set([0x0922, 0x0940, 0x0b23, 0x0b41, 0x0f43]);
++const WMF_WINDOW = new Set([0x0103, 0x020b, 0x020c]);
++
++/** Whether a ternary raster operation's result depends on what is under it. */
++const readsDestination = (operation: number) => {
++	const table = (operation >>> 16) & 0xff;
++	// 0xaa leaves the destination as it is: such a record draws nothing.
++	return table !== 0xaa && (table & 0x55) !== ((table >> 1) & 0x55);
++};
++
++const isEmf = (view: DataView) => view.byteLength >= 88 && view.getUint32(0, true) === 1;
++
++function* emfRecords(view: DataView) {
++	for (let at = 0; at + 8 <= view.byteLength; ) {
++		const type = view.getUint32(at, true);
++		const size = view.getUint32(at + 4, true);
++		if (size < 8 || at + size > view.byteLength) return;
++		yield { type, at, size };
++		if (type === 14) return;
++		at += size;
++	}
++}
++
++const wmfStart = (view: DataView) => (view.getUint32(0, true) === 0x9ac6cdd7 ? 22 : 0) + 18;
++
++function* wmfRecords(view: DataView) {
++	for (let at = wmfStart(view); at + 6 <= view.byteLength; ) {
++		const size = view.getUint32(at, true) * 2;
++		const type = view.getUint16(at + 4, true);
++		if (size < 6 || at + size > view.byteLength || type === 0) return;
++		yield { type, at, size };
++		at += size;
++	}
++}
++
++/** Whether a bitmap of the metafile is combined with what is under it. */
++export function combinesWithBackground(bytes: Uint8Array): boolean {
++	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
++	if (isEmf(view)) {
++		for (const { type, at, size } of emfRecords(view)) {
++			const operation = EMF_BLITS[type];
++			if (
++				operation !== undefined &&
++				size >= operation + 4 &&
++				readsDestination(view.getUint32(at + operation, true))
++			)
++				return true;
++		}
++		return false;
++	}
++	for (const { type, at, size } of wmfRecords(view))
++		if (WMF_BLITS.has(type) && size >= 10 && readsDestination(view.getUint32(at + 6, true)))
++			return true;
++	return false;
++}
++
++function withRecord(bytes: Uint8Array, at: number, record: DataView) {
++	const out = new Uint8Array(bytes.length + record.byteLength);
++	out.set(bytes.subarray(0, at));
++	out.set(new Uint8Array(record.buffer), at);
++	out.set(bytes.subarray(at), at + record.byteLength);
++	return out;
++}
++
++/** The metafile with everything it draws on filled first, by one more record at its start. */
++function overBackground(bytes: Uint8Array, operation: number): Uint8Array {
++	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
++	if (isEmf(view)) {
++		const record = new DataView(new ArrayBuffer(100));
++		record.setUint32(0, 76, true);
++		record.setUint32(4, 100, true);
++		for (const [index, value] of [-32768, -32768, 65535, 65535].entries()) {
++			record.setInt32(8 + index * 4, index < 2 ? value : 32767, true);
++			record.setInt32(24 + index * 4, value, true);
++		}
++		record.setUint32(40, operation, true);
++		record.setFloat32(52, 1, true);
++		record.setFloat32(64, 1, true);
++		const out = withRecord(bytes, view.getUint32(4, true), record);
++		const header = new DataView(out.buffer);
++		header.setUint32(48, out.length, true);
++		header.setUint32(52, header.getUint32(52, true) + 1, true);
++		return out;
++	}
++	// The window's origin and size, and the save before them, come first.
++	let at = wmfStart(view);
++	for (const { type, at: start, size } of wmfRecords(view)) {
++		if (!WMF_WINDOW.has(type) && type !== 0x001e) break;
++		at = start + size;
++	}
++	const record = new DataView(new ArrayBuffer(18));
++	record.setUint32(0, 9, true);
++	record.setUint16(4, 0x061d, true);
++	record.setUint32(6, operation, true);
++	for (const [index, value] of [32767, 32767, -16384, -16384].entries())
++		record.setInt16(10 + index * 2, value, true);
++	const out = withRecord(bytes, at, record);
++	const header = new DataView(out.buffer, wmfStart(view) - 18);
++	header.setUint32(6, header.getUint32(6, true) + 9, true);
++	return out;
++}
++
++/** The replay of a metafile that `combinesWithBackground`, with the opacity it has on a page. */
++export async function replayTransparent(
++	bytes: Uint8Array,
++	replay: (bytes: Uint8Array) => Promise<Pixels | null>,
++): Promise<Pixels | null> {
++	const light = await replay(overBackground(bytes, WHITENESS));
++	const dark = light && (await replay(overBackground(bytes, BLACKNESS)));
++	if (!light || !dark || light.data.length !== dark.data.length) return null;
++	const data = new Uint8ClampedArray(light.data.length);
++	for (let at = 0; at < data.length; at += 4) {
++		const own = light.data[at + 3]! / 255;
++		const other = dark.data[at + 3]! / 255;
++		let difference = 0;
++		for (let channel = 0; channel < 3; channel++)
++			difference +=
++				light.data[at + channel]! * own +
++				255 * (1 - own) -
++				dark.data[at + channel]! * other;
++		const alpha = Math.min(1, Math.max(0, 1 - difference / 765));
++		if (alpha < 1 / 255) continue;
++		for (let channel = 0; channel < 3; channel++)
++			data[at + channel] = (dark.data[at + channel]! * other) / alpha;
++		data[at + 3] = alpha * 255;
++	}
++	return { width: light.width, height: light.height, data };
++}

@@ -1,0 +1,499 @@
+Subject: fix(pdf): draw text beside a character no font has
+Upstream: open as a pull request with this title at https://github.com/ChristopherVR/ooxml
+Test: test/characters.test.mjs
+
+A character that none of the given fonts has made the whole drawing around it throw, so a
+table, a chart, a title or a slide was left out. The text is now split by font, the character
+is drawn as a question mark, and the report names it and every font that was replaced.
+---
+diff --git a/src/core/docx/pdf-export/export-pdf.ts b/src/core/docx/pdf-export/export-pdf.ts
+index f57015fd..1ec6eaf0 100644
+--- a/src/core/docx/pdf-export/export-pdf.ts
++++ b/src/core/docx/pdf-export/export-pdf.ts
+@@ -464,6 +464,7 @@ export async function exportDocxPdf(
+ 			symbolGlyph,
+ 			pairKerning: readKerning,
+ 			symbolUnicode: wordPdfSymbolUnicode,
++			missing: report.missingCharacters,
+ 		}),
+ 		measurer,
+ 		report,
+diff --git a/src/core/docx/pdf-export/pdf-report.ts b/src/core/docx/pdf-export/pdf-report.ts
+index f39fa220..9c975c89 100644
+--- a/src/core/docx/pdf-export/pdf-report.ts
++++ b/src/core/docx/pdf-export/pdf-report.ts
+@@ -169,7 +169,8 @@ export type DocxPdfOmittedKind =
+ export class DocxPdfReportBuilder {
+ 	readonly #embedded = new Set<string>();
+ 	readonly #substituted = new Map<string, string>();
+-	readonly #missing = new Set<string>();
++	/** Characters no font has, which a drawing's text adds to as well. */
++	readonly missingCharacters = new Set<string>();
+ 	readonly #omitted = new Map<
+ 		string,
+ 		{ kind: DocxPdfOmittedKind; reason: string; pages: Set<number> }
+@@ -190,7 +191,7 @@ export class DocxPdfReportBuilder {
+ 		if (!this.#substituted.has(family)) this.#substituted.set(family, standardFont);
+ 	}
+ 	missing(character: string): void {
+-		this.#missing.add(character);
++		this.missingCharacters.add(character);
+ 	}
+ 	omitted(kind: DocxPdfOmittedKind, reason: string): void {
+ 		const key = `${kind}\u0000${reason}`;
+@@ -218,7 +219,7 @@ export class DocxPdfReportBuilder {
+ 			substitutedFonts: [...this.#substituted]
+ 				.map(([family, standardFont]) => ({ family, standardFont }))
+ 				.sort((a, b) => a.family.localeCompare(b.family)),
+-			missingCharacters: [...this.#missing],
++			missingCharacters: [...this.missingCharacters],
+ 			...(this.#measurement ? { fontMeasurement: this.#measurement } : {}),
+ 			omitted: [...this.#omitted.values()].map(({ kind, reason, pages: on }) => ({
+ 				kind,
+diff --git a/src/core/pdf/directed-text.ts b/src/core/pdf/directed-text.ts
+index e8e78aca..f8c1d3f4 100644
+--- a/src/core/pdf/directed-text.ts
++++ b/src/core/pdf/directed-text.ts
+@@ -123,7 +123,10 @@ export function directedPdfText(
+ 		if (!face || !glyphs) {
+ 			const shown = Array.from(text, (char) => {
+ 				const known = writer.encodeWinAnsi(char);
+-				if (known === undefined) missingGlyphs = true;
++				if (known === undefined) {
++					missingGlyphs = true;
++					fonts.missing?.add(char);
++				}
+ 				return known ?? '?';
+ 			}).join('');
+ 			return {
+diff --git a/src/core/pdf/write/pdf-drawing-font.ts b/src/core/pdf/write/pdf-drawing-font.ts
+index d763c1f0..266d2c30 100644
+--- a/src/core/pdf/write/pdf-drawing-font.ts
++++ b/src/core/pdf/write/pdf-drawing-font.ts
+@@ -42,6 +42,73 @@ export function resolvePdfTextFont(
+ 		: { kind: 'standard', baseFont: 'ZapfDingbats', encoded: marker };
+ }
+ 
++/** Consecutive characters of a run that one font writes. */
++export interface PdfTextPiece {
++	text: string;
++	/** Absent when no font has the text and the font set does not collect such characters. */
++	font: PdfTextFont | undefined;
++}
++
++/**
++ * The run in the pieces its fonts write. Text the run's own font has all of stays whole. With a
++ * font set that collects missing characters (`PdfFontSet.missing`), each other character goes to
++ * the first font that has it, and one no font has is written as `?` and collected, so a single
++ * character does not take the drawing it is in with it.
++ */
++export function pdfTextPieces(
++	text: string,
++	family: string,
++	bold: boolean,
++	italic: boolean,
++	fonts?: PdfFontSet,
++): PdfTextPiece[] {
++	const whole = resolvePdfTextFont(text, family, bold, italic, fonts);
++	const note = ({ text: part, font }: PdfTextPiece) => {
++		if (font && part.trim())
++			fonts?.wrote(family, font.kind === 'embedded' ? font.font.family : font.baseFont);
++	};
++	if (
++		!fonts?.missing ||
++		whole?.kind === 'standard' ||
++		(whole && (fonts.writes(family, whole.font) || !fonts.has(family)))
++	) {
++		note({ text, font: whole });
++		return [{ text, font: whole }];
++	}
++	const pieces: PdfTextPiece[] = [];
++	for (const character of text) {
++		const last = pieces.at(-1);
++		// A mark stays with the letter it is on when that letter's font has it.
++		if (
++			last?.font?.kind === 'embedded' &&
++			/\p{M}/u.test(character) &&
++			last.font.font.covers(character)
++		) {
++			last.text += character;
++			continue;
++		}
++		let font = resolvePdfTextFont(character, family, bold, italic, fonts);
++		let shown = character;
++		if (!font) {
++			fonts.missing.add(character);
++			shown = '?';
++			font = resolvePdfTextFont(shown, family, bold, italic, fonts);
++		}
++		if (last?.font?.kind === 'embedded' && font?.kind === 'embedded' && last.font.font === font.font)
++			last.text += shown;
++		else if (
++			last?.font?.kind === 'standard' &&
++			font?.kind === 'standard' &&
++			last.font.baseFont === font.baseFont
++		) {
++			last.text += shown;
++			last.font = { ...font, encoded: last.font.encoded + font.encoded };
++		} else pieces.push({ text: shown, font });
++	}
++	for (const piece of pieces) note(piece);
++	return pieces;
++}
++
+ /** Whether some font (supplied or standard) can write `text` as visible PDF text. */
+ export function canWritePdfText(
+ 	text: string,
+diff --git a/src/core/pdf/write/pdf-embedded-font.ts b/src/core/pdf/write/pdf-embedded-font.ts
+index a7c7bb68..d55a2253 100644
+--- a/src/core/pdf/write/pdf-embedded-font.ts
++++ b/src/core/pdf/write/pdf-embedded-font.ts
+@@ -343,6 +343,14 @@ export class PdfFontSet {
+ 	readonly embedAll: boolean;
+ 	/** The supplied family that stands in for a family no file is named for, if any. */
+ 	readonly #substitute: ((family: string) => string | undefined) | undefined;
++	/**
++	 * The characters no font could write. When the set is there, each is written as `?` and added
++	 * to it; without it, a drawing whose text has such a character is refused, for a caller that
++	 * can draw it as a picture instead.
++	 */
++	readonly missing: Set<string> | undefined;
++	/** The families no file was supplied for, with the fonts that wrote their text. */
++	readonly replaced = new Map<string, Set<string>>();
+ 	constructor(
+ 		files: readonly PdfFontFile[] = [],
+ 		options: {
+@@ -363,9 +371,12 @@ export class PdfFontSet {
+ 			 * (raises the file to PDF 1.6): the table readers of `loadOpenTypeReader`.
+ 			 */
+ 			openType?: OpenTypeReader;
++			/** Collects the characters no font has (see `missing`). */
++			missing?: Set<string>;
+ 		} = {},
+ 	) {
+ 		this.embedAll = !!options.embedAll;
++		this.missing = options.missing;
+ 		this.#substitute = options.substitute;
+ 		this.fonts = files.flatMap((file) => {
+ 			const font = PdfEmbeddedFont.create(
+@@ -383,6 +394,24 @@ export class PdfFontSet {
+ 	get size(): number {
+ 		return this.fonts.length;
+ 	}
++	/**
++	 * Notes that text asking for `family` was written with the font `used`. A character that font
++	 * lacks and another one writes is no replacement of the family.
++	 */
++	wrote(family: string, used: string): void {
++		const wanted = (family.split(',')[0] ?? '').trim().replace(/^['"]|['"]$/g, '');
++		if (!wanted || this.replaced.get(wanted)?.has(used)) return;
++		const name = wanted.toLowerCase();
++		if (this.fonts.some((font) => font.family.toLowerCase() === name)) return;
++		if (this.has(family) && !this.familyNames(family).includes(used.toLowerCase())) return;
++		this.replaced.set(wanted, (this.replaced.get(wanted) ?? new Set()).add(used));
++	}
++	/** `replaced` as pairs, in the order of the families' names. */
++	get replacements(): { wanted: string; used: string }[] {
++		return [...this.replaced]
++			.flatMap(([wanted, fonts]) => [...fonts].map((used) => ({ wanted, used })))
++			.sort((a, b) => a.wanted.localeCompare(b.wanted, 'en'));
++	}
+ 	/**
+ 	 * The glyphless font of this document's invisible text layer, for text over a picture of it
+ 	 * that no supplied font can write (one font for every page, created on first use).
+diff --git a/src/core/pdf/write/pdf-static-text.ts b/src/core/pdf/write/pdf-static-text.ts
+index e3f5d480..bb97a6ef 100644
+--- a/src/core/pdf/write/pdf-static-text.ts
++++ b/src/core/pdf/write/pdf-static-text.ts
+@@ -5,6 +5,7 @@ import {
+ 	type PdfFontFile,
+ 	type PdfPairKerning,
+ } from './pdf-embedded-font';
++import { primaryFamily } from './pdf-drawing-font';
+ import { encodeWinAnsi, pdfBaseFont, pdfTextWidth } from './pdf-fonts';
+ import { RankedPdfFontSet } from './pdf-ranked-font-set';
+ import type { PdfVectorPage } from './pdf-vector';
+@@ -31,11 +32,15 @@ export function staticPdfFonts(
+ 	);
+ 	// The fonts and substitutions are fixed for the export: each family and style is ranked once.
+ 	return new RankedPdfFontSet(options.fonts, {
++		missing: new Set(),
+ 		embedAll: options.pdfA === true,
+ 		truncateWidths: options.truncateWidths === true,
+ 		...(options.openType && { openType: options.openType }),
+ 		...(pairKerning && { pairKerning }),
+-		substitute: (family) => substitutions.get(family.trim().toLowerCase()),
++		// A drawing's text lists its family with what to use instead of it: the first is the one named.
++		substitute: (family) =>
++			substitutions.get(family.trim().toLowerCase()) ??
++			substitutions.get(primaryFamily(family).toLowerCase()),
+ 	});
+ }
+ 
+@@ -209,6 +214,21 @@ export function pdfCssFontMetrics(fonts: PdfFontSet, resolveFamily?: (family: st
+ 	};
+ }
+ 
++/** Records what wrote `text`, and its characters when no font has them. */
++function noteFont(
++	text: string,
++	family: string,
++	face: PdfEmbeddedFont | undefined,
++	base: string,
++	fonts: PdfFontSet,
++) {
++	if (!text.trim()) return;
++	if (!face && fonts.missing)
++		for (const character of text)
++			if (encodeWinAnsi(character) === undefined) fonts.missing.add(character);
++	fonts.wrote(family, face?.family ?? base);
++}
++
+ /** Measures and paints using the same embedded or standard font. */
+ export function staticPdfText(text: string, style: StaticPdfTextStyle, fonts: PdfFontSet) {
+ 	const { family, size, bold = false, italic = false } = style;
+@@ -228,6 +248,7 @@ export function staticPdfText(text: string, style: StaticPdfTextStyle, fonts: Pd
+ 			: prefers || winAnsi === undefined
+ 				? fonts.pick(family, bold, italic, text)
+ 				: undefined;
++		noteFont(text, family, face, base, fonts);
+ 		return encodedRun(
+ 			text,
+ 			face,
+@@ -239,6 +260,7 @@ export function staticPdfText(text: string, style: StaticPdfTextStyle, fonts: Pd
+ 			style.roundGlyphPositions,
+ 		);
+ 	}
++	for (const run of runs) noteFont(run.text, family, run.face, base, fonts);
+ 	const measured = runs.map(({ text, face }) =>
+ 		encodedRun(
+ 			text,
+diff --git a/src/core/pdf/write/pdf-svg-letters.ts b/src/core/pdf/write/pdf-svg-letters.ts
+index 2592b10f..3e370fc2 100644
+--- a/src/core/pdf/write/pdf-svg-letters.ts
++++ b/src/core/pdf/write/pdf-svg-letters.ts
+@@ -4,7 +4,7 @@
+  * one colour (`paintPdfText`).
+  */
+ import { paintPdfText, type PdfPaintedText } from './pdf-drawing';
+-import { resolvePdfTextFont } from './pdf-drawing-font';
++import { pdfTextPieces, type PdfTextPiece } from './pdf-drawing-font';
+ import type { PdfFontSet } from './pdf-embedded-font';
+ import { pdfTextWidth } from './pdf-fonts';
+ import { parsePath } from './pdf-path';
+@@ -104,8 +104,10 @@ export function drawSvgTextOnPath(
+ 	const italic = attribute('font-style') === 'italic';
+ 	const written = attribute('font-family');
+ 	const family = familyOf?.(written) ?? written;
+-	const letters = [...(line.textContent ?? '')].flatMap((char) => {
+-		const font = resolvePdfTextFont(char, family, bold, italic, fonts);
++	const letters = [...(line.textContent ?? '')].flatMap((source) => {
++		const [{ text: char, font }] = pdfTextPieces(source, family, bold, italic, fonts) as [
++			PdfTextPiece,
++		];
+ 		if (!font) throw new PdfFallback('text outside the WinAnsi character set');
+ 		const em =
+ 			font.kind === 'embedded' ? font.font.width(char) : pdfTextWidth(font.encoded, font.baseFont);
+diff --git a/src/core/pdf/write/pdf-svg-text.ts b/src/core/pdf/write/pdf-svg-text.ts
+index 3d6d8397..24633b86 100644
+--- a/src/core/pdf/write/pdf-svg-text.ts
++++ b/src/core/pdf/write/pdf-svg-text.ts
+@@ -4,7 +4,7 @@ import type { PdfVectorPage } from './pdf-vector';
+ import { PdfFontSet } from './pdf-embedded-font';
+ import type { SvgTextLayer } from './pdf-svg-text-layer';
+ import { PDF_SYMBOL_FONT, pdfTextWidth } from './pdf-fonts';
+-import { resolvePdfTextFont, type PdfTextFont } from './pdf-drawing-font';
++import { pdfTextPieces, resolvePdfTextFont, type PdfTextFont } from './pdf-drawing-font';
+ import { paintPdfText, type PdfPaintedText } from './pdf-drawing';
+ import { childElements, descendantElements } from './pdf-svg-dom';
+ import {
+@@ -297,70 +297,77 @@ function drawRow(
+ 		const italic = (inherited(span, 'font-style') ?? '') === 'italic';
+ 		const symbols = symbolFont(span);
+ 		const shaped = shapedSpans.get(span);
+-		const font = symbols ?? shaped?.font ?? resolvePdfTextFont(raw, family, bold, italic, fonts);
+-		if (!font && !layer) throw new PdfFallback('text outside the WinAnsi character set');
+-		const letterSpacing = number(span.getAttribute('letter-spacing'));
+-		const decoration = inherited(span, 'text-decoration') ?? '';
+-		const encoded = font?.kind === 'standard' ? font.encoded : raw;
+-		const characters = [...encoded];
+-		const count = shaped?.count ?? characters.length;
+-		const face = font?.kind === 'embedded' ? font.font : undefined;
+-		const pairAdjustments =
+-			face && !shaped && inherited(span, 'font-kerning') === 'normal'
+-				? characters.slice(1).map((right, i) => face.kern(characters[i]!, right) * 1000)
+-				: undefined;
+-		// Device advances carry the line layout. Legacy kerning still offsets the second glyph.
+-		const glyphPlacements =
+-			pairPlacement && face?.font.tables.has('kern') && !face.font.tables.has('GPOS')
+-				? pairAdjustments?.map((value) => value / 2)
+-				: undefined;
+-		const kerning = glyphPlacements ? undefined : pairAdjustments;
+-		const glyphWidth =
+-			(shaped?.width ??
+-				(font?.kind === 'standard'
+-					? pdfTextWidth(encoded, font.baseFont)
+-					: (face ?? layer!.font).width(raw))) *
+-				size +
+-			((kerning?.reduce((sum, value) => sum + value, 0) ?? 0) * size) / 1000;
+-		const requestedWidth =
+-			span.getAttribute('lengthAdjust') === 'spacingAndGlyphs'
+-				? number(span.getAttribute('textLength'), 0)
+-				: 0;
+-		const requestedScale = symbols
+-			? number(span.getAttribute('data-pdf-symbol-scale'), 1)
+-			: requestedWidth / glyphWidth;
+-		const glyphScale = requestedScale >= 0.01 && requestedScale <= 100 ? requestedScale : 1;
+-		const width = glyphWidth * glyphScale + letterSpacing * count;
+-		total += width;
+-		chars += count;
+-		const blanks = encoded.split(' ').length - 1;
+-		spaces += blanks;
+-		runs.push({
+-			text: encoded,
+-			source: raw,
+-			font,
+-			size,
+-			color,
+-			alpha: alpha * color.a * number(inherited(span, 'fill-opacity'), 1),
+-			shift,
+-			underline: decoration.includes('underline'),
+-			strike: decoration.includes('line-through'),
+-			letterSpacing,
+-			...(kerning && { kerning }),
+-			...(glyphPlacements && { glyphPlacements }),
+-			own: shaped?.spacing,
+-			count,
+-			spaces: blanks,
+-			width,
+-			glyphScale,
+-			link: span.getAttribute('data-pdf-text-link'),
+-			...(symbols && {
+-				own: {
+-					replacementText: [...raw].map((text, index) => ({ index, text })),
+-					...(italic && { skew: OBLIQUE }),
+-				},
+-			}),
+-		});
++		const pieces =
++			symbols || shaped
++				? [{ text: raw, font: symbols ?? shaped?.font }]
++				: layer
++					? [{ text: raw, font: resolvePdfTextFont(raw, family, bold, italic, fonts) }]
++					: pdfTextPieces(raw, family, bold, italic, fonts);
++		for (const { text: part, font } of pieces) {
++			if (!font && !layer) throw new PdfFallback('text outside the WinAnsi character set');
++			const letterSpacing = number(span.getAttribute('letter-spacing'));
++			const decoration = inherited(span, 'text-decoration') ?? '';
++			const encoded = font?.kind === 'standard' ? font.encoded : part;
++			const characters = [...encoded];
++			const count = shaped?.count ?? characters.length;
++			const face = font?.kind === 'embedded' ? font.font : undefined;
++			const pairAdjustments =
++				face && !shaped && inherited(span, 'font-kerning') === 'normal'
++					? characters.slice(1).map((right, i) => face.kern(characters[i]!, right) * 1000)
++					: undefined;
++			// Device advances carry the line layout. Legacy kerning still offsets the second glyph.
++			const glyphPlacements =
++				pairPlacement && face?.font.tables.has('kern') && !face.font.tables.has('GPOS')
++					? pairAdjustments?.map((value) => value / 2)
++					: undefined;
++			const kerning = glyphPlacements ? undefined : pairAdjustments;
++			const glyphWidth =
++				(shaped?.width ??
++					(font?.kind === 'standard'
++						? pdfTextWidth(encoded, font.baseFont)
++						: (face ?? layer!.font).width(part))) *
++					size +
++				((kerning?.reduce((sum, value) => sum + value, 0) ?? 0) * size) / 1000;
++			const requestedWidth =
++				span.getAttribute('lengthAdjust') === 'spacingAndGlyphs' && pieces.length === 1
++					? number(span.getAttribute('textLength'), 0)
++					: 0;
++			const requestedScale = symbols
++				? number(span.getAttribute('data-pdf-symbol-scale'), 1)
++				: requestedWidth / glyphWidth;
++			const glyphScale = requestedScale >= 0.01 && requestedScale <= 100 ? requestedScale : 1;
++			const width = glyphWidth * glyphScale + letterSpacing * count;
++			total += width;
++			chars += count;
++			const blanks = encoded.split(' ').length - 1;
++			spaces += blanks;
++			runs.push({
++				text: encoded,
++				source: part,
++				font,
++				size,
++				color,
++				alpha: alpha * color.a * number(inherited(span, 'fill-opacity'), 1),
++				shift,
++				underline: decoration.includes('underline'),
++				strike: decoration.includes('line-through'),
++				letterSpacing,
++				...(kerning && { kerning }),
++				...(glyphPlacements && { glyphPlacements }),
++				own: shaped?.spacing,
++				count,
++				spaces: blanks,
++				width,
++				glyphScale,
++				link: span.getAttribute('data-pdf-text-link'),
++				...(symbols && {
++					own: {
++						replacementText: [...part].map((text, index) => ({ index, text })),
++						...(italic && { skew: OBLIQUE }),
++					},
++				}),
++			});
++		}
+ 	}
+ 	if (!runs.length) return;
+ 	const deviceFontSize = number(row.getAttribute('data-pdf-device-font-size'));
+diff --git a/src/core/pptx/pdf-export/index.ts b/src/core/pptx/pdf-export/index.ts
+index 7bd376f4..a5ff03c1 100644
+--- a/src/core/pptx/pdf-export/index.ts
++++ b/src/core/pptx/pdf-export/index.ts
+@@ -68,6 +68,10 @@ export interface PptxPdfReport {
+ 	pages: number;
+ 	embeddedFonts: string[];
+ 	substitutedFonts: string[];
++	/** Families no font file was supplied for, and the font that wrote their text instead. */
++	replacedFonts: { wanted: string; used: string }[];
++	/** Characters no available font could write, drawn as `?`. */
++	missingCharacters: string[];
+ 	omitted: { kind: string; reason: string; slides: number[] }[];
+ 	notes: string[];
+ 	pdfA?: { part: 2; level: 'B' | 'U'; conformant: boolean };
+@@ -391,6 +395,8 @@ export async function exportPptxPdf(data: PptxData, options: PptxPdfOptions = {}
+ 			),
+ 		],
+ 		substitutedFonts: [...new Set(pages.flatMap((page) => [...page.fonts.values()]))],
++		replacedFonts: fonts.replacements,
++		missingCharacters: [...(fonts.missing ?? [])].sort(),
+ 		omitted: [...omitted.values()],
+ 		notes: [...notes],
+ 		...(options.pdfA && { pdfA: { part: 2, level, conformant: level === 'U' } }),
+diff --git a/src/core/xlsx/pdf-export/index.ts b/src/core/xlsx/pdf-export/index.ts
+index 7b50670c..2a961708 100644
+--- a/src/core/xlsx/pdf-export/index.ts
++++ b/src/core/xlsx/pdf-export/index.ts
+@@ -130,6 +130,10 @@ export interface XlsxPdfReport {
+ 	sheets: { index: number; name: string; pages: number }[];
+ 	embeddedFonts: string[];
+ 	substitutedFonts: string[];
++	/** Families no font file was supplied for, and the font that wrote their text instead. */
++	replacedFonts: { wanted: string; used: string }[];
++	/** Characters no available font could write, drawn as `?`. */
++	missingCharacters: string[];
+ 	omitted: { sheet: number; kind: string; reason: string }[];
+ 	notes: string[];
+ 	pdfA?: { part: 2; level: 'B' | 'U'; conformant: boolean };
+@@ -843,6 +847,8 @@ export async function exportXlsxPdf(input: Workbook, options: XlsxPdfOptions = {
+ 			),
+ 		],
+ 		substitutedFonts: [...new Set(pages.flatMap((page) => [...page.fonts.values()]))],
++		replacedFonts: fonts.replacements,
++		missingCharacters: [...(fonts.missing ?? [])].sort(),
+ 		omitted: [...omitted.values()],
+ 		notes: [...notes],
+ 		...(options.pdfA && { pdfA: { part: 2, level, conformant: level === 'U' } }),

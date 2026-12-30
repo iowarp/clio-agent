@@ -7,7 +7,7 @@ only when its bytes match the app's own pin. One line per file, readable by bash
     kind sha256 bytes name url
 
 A first ``capability WORD`` line says the app waits for a download still in progress
-(``office.INSTALLER_PLAN_CAPABILITY``), so the installer may prepare before its downloads
+(``installer_downloads.INSTALLER_PLAN_CAPABILITY``), so the installer may prepare before its downloads
 finish; readers that predate it skip lines without five fields.
 
 The pins are read from the source (``office.py``, ``document_runtime.py``) without
@@ -39,6 +39,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 OFFICE = ROOT / "src/clio_agent/runtime/document_stack/office.py"
+INSTALLER_DOWNLOADS = ROOT / "src/clio_agent/runtime/installer_downloads.py"
 DOCUMENT_RUNTIME = ROOT / "src/clio_agent/runtime/document_runtime.py"
 MANAGED_PACKAGES_BG = ROOT / "src/clio_agent/runtime/managed_packages_bg.py"
 TARGETS = {
@@ -66,7 +67,8 @@ def _constants(path: Path, *names: str) -> dict[str, object]:
 
 def capability() -> str:
     """What this release's app does with the installer's downloads (one word)."""
-    return str(_constants(OFFICE, "INSTALLER_PLAN_CAPABILITY")["INSTALLER_PLAN_CAPABILITY"])
+    plan = _constants(INSTALLER_DOWNLOADS, "INSTALLER_PLAN_CAPABILITY")
+    return str(plan["INSTALLER_PLAN_CAPABILITY"])
 
 
 def capabilities() -> list[str]:
