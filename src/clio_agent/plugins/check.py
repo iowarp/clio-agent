@@ -1,11 +1,16 @@
 """``clio-agent plugin check``: the install resolver, run in the editor and in CI.
 
-Checks a plugin folder, a marketplace folder, or an installed marketplace. For
-every plugin it loads the package exactly as install does and resolves it
-beside ``core``; for every agent class it runs ``spec()`` and the full stage 2
-resolution. Unresolved ids, missing prompt files, tool collisions, hook cycles,
-untrusted executable parts and fragment size budgets fail (or warn) here
+Checks a plugin (a file, a folder or a package), a marketplace folder, or an installed
+marketplace. For every plugin it loads the files exactly as install does and resolves it
+beside ``core``; for every agent class it takes the spec and the full stage 2
+resolution. A part that cannot be read, unresolved ids, missing prompt files, tool
+collisions, hook cycles and fragment size budgets fail (or warn) here
 instead of in a user's session.
+
+Nothing that is checked runs or is imported, whether or not anyone has accepted it. What
+only running a file would show (it raises when it is imported) is for the plugin's first use.
+
+For one plugin the report has its card too: what it can see, change, stop and reach.
 """
 
 from __future__ import annotations
@@ -18,13 +23,18 @@ from typing import Any
 from clio.agent import AgentSpec, PluginSelection
 from clio.versions import PluginRef
 from clio_agent.injections.check import injection_diagnostics
+from clio_agent.plugins.card import Card, CardSetting, card
+from clio_agent.plugins.card_text import card_text
+from clio_agent.plugins.class_reader import PluginClassReader
 from clio_agent.plugins.commands import BUILTIN_ROOT, command_diagnostics
 from clio_agent.plugins.kernel_bindings import diagnostics as kernel_binding_diagnostics
 from clio_agent.plugins.loader import PluginLoadError
 from clio_agent.plugins.marketplace import read_marketplace
+from clio_agent.plugins.package_files import package_files
 from clio_agent.plugins.records import Diagnostic, PluginRecord
 from clio_agent.plugins.resolve import ResolutionError, resolve_agent
 from clio_agent.plugins.service import PluginService
+from clio_agent.plugins.source import PluginSource
 
 
 @dataclass
@@ -53,6 +63,8 @@ class CheckReport:
     source: str
     targets: list[CheckTarget] = field(default_factory=list)
     diagnostics: list[Diagnostic] = field(default_factory=list)
+    #: What the plugin can do, when one plugin alone was checked.
+    card: Card | None = None
 
     @property
     def ok(self) -> bool:
@@ -66,22 +78,33 @@ class CheckReport:
             "ok": self.ok,
             "targets": [target.to_dict() for target in self.targets],
             "diagnostics": [row.to_dict() for row in self.diagnostics],
+            **({"card": self.card.model_dump(mode="json")} if self.card else {}),
         }
 
     def render(self) -> str:
         lines = [f"plugin check {self.source}"]
+        if self.card:
+            lines += ["", *card_text(self.card), ""]
         for row in self.diagnostics:
-            lines.append(f"  {row.severity.upper()}: {row}")
+            lines += _shown(row, f"  {row.severity.upper()}: {row}")
         for target in self.targets:
             mark = "ok  " if target.ok else "FAIL"
             lines.append(f"{mark} {target.kind} {target.id}")
             for row in target.diagnostics:
-                lines.append(f"     {row.severity}: {row.message} [{row.code}]")
+                lines += _shown(row, f"     {row.severity}: {row.message} [{row.code}]")
         passed = sum(1 for t in self.targets if t.ok)
         lines.append(
             f"{passed}/{len(self.targets)} passed" + ("" if self.ok else " -- check failed")
         )
         return "\n".join(lines)
+
+
+def _shown(row: Diagnostic, text: str) -> list[str]:
+    """A diagnostic for a person: what is wrong, then where it is and what to do about it."""
+
+    where = f"{row.file}:{row.line}" if row.file and row.line else row.file
+    about = ": ".join(filter(None, (where, row.fix)))
+    return [text, f"       {about}"] if about else [text]
 
 
 def _probe_spec(plugin: PluginRecord) -> AgentSpec:
@@ -110,17 +133,40 @@ def _resolve(
     return [Diagnostic(**row) for row in resolution.diagnostics]
 
 
-def _syntax(root: Path) -> list[Diagnostic]:
-    """Compile (never run) every Python file of a folder checked without trust."""
+def _syntax(record: PluginRecord) -> list[Diagnostic]:
+    """Compile (never run) the plugin's Python files that nothing else has reported."""
 
+    root = Path(record.root)
+    if not root.is_dir():  # a plugin file, which the reader has parsed
+        return []
+    source = PluginSource.at(root) if record.format == "agent-plugins" else None
+    told = {row.file for row in record.diagnostics if row.severity == "error"}
     found: list[Diagnostic] = []
-    for path in sorted(root.rglob("*.py")):
+    for path in sorted(package_files(root)):
+        if path.suffix != ".py":
+            continue
+        file = source.relative(path) if source else path.relative_to(root).as_posix()
+        if file in told:
+            continue
         try:
-            compile(path.read_text(encoding="utf-8"), str(path), "exec", dont_inherit=True)
-        except (SyntaxError, UnicodeDecodeError, ValueError) as exc:
-            relative = path.relative_to(root).as_posix()
-            found.append(Diagnostic("error", "python_syntax", f"{relative}: {exc}", root.name))
+            compile(path.read_bytes(), str(path), "exec", dont_inherit=True)
+        except (SyntaxError, ValueError) as exc:
+            line = getattr(exc, "lineno", None) or 0
+            fix = "Correct the line. The mistake may be on the line above it."
+            found.append(
+                Diagnostic("error", "python_syntax", f"{file}: {exc}", record.id, file, line, fix)
+            )
     return found
+
+
+def _card(record: PluginRecord) -> Card | None:
+    """The card of a plugin read from CLIO's formats."""
+
+    if record.format != "agent-plugins":
+        return None
+    declaration = PluginClassReader().read(PluginSource.at(record.root))
+    own = Path(record.root).is_relative_to(BUILTIN_ROOT)
+    return card(declaration, CardSetting(pinned=own))
 
 
 def _undescribed_servers(record: PluginRecord) -> list[Diagnostic]:
@@ -155,9 +201,8 @@ def check(
 ) -> CheckReport:
     """Check a folder (``path``) or an installed marketplace (``installed``).
 
-    ``trusted=False`` checks a folder no one has trusted yet (a plugin Clio just
-    wrote): its Python is compiled for syntax but never imported, so its classes are
-    checked after the trust step instead.
+    ``trusted=False`` says that no one has trusted the folder yet (a plugin Clio just wrote):
+    the report then warns that its Python does not run until then, and lists no agent classes.
     """
 
     service = service or PluginService()
@@ -200,11 +245,13 @@ def check(
         try:
             contents = read_marketplace(path.resolve(), trusted=trusted)
         except (PluginLoadError, OSError, json.JSONDecodeError) as exc:
-            report.diagnostics.append(Diagnostic("error", "plugin_invalid", str(exc), path.name))
+            report.diagnostics.append(
+                exc.diagnostic(path.name)
+                if isinstance(exc, PluginLoadError)
+                else Diagnostic("error", "plugin_invalid", str(exc), path.name)
+            )
             return report
         report.diagnostics.extend(contents.diagnostics)
-        if not trusted:
-            report.diagnostics.extend(_syntax(path.resolve()))
         if contents.git_plugins or contents.federated:
             report.diagnostics.append(
                 Diagnostic(
@@ -222,6 +269,7 @@ def check(
     for record in records:
         target = CheckTarget("plugin", f"{record.id}@{record.version}")
         target.diagnostics.extend(record.diagnostics)
+        target.diagnostics.extend(_syntax(record))
         target.diagnostics.extend(_undescribed_servers(record))
         target.diagnostics.extend(injection_diagnostics(record))
         target.diagnostics.extend(kernel_binding_diagnostics(record))
@@ -245,4 +293,6 @@ def check(
         target = CheckTarget("agent", f"{market}/{spec.id}")
         target.diagnostics.extend(_resolve(service, spec, market, extra))
         report.targets.append(target)
+    if len(records) == 1 and not specs:
+        report.card = _card(records[0])
     return report

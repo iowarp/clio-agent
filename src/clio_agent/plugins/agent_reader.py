@@ -48,7 +48,7 @@ def load_agent_specs(root: Path, marketplace: str) -> tuple[list[AgentSpec], lis
         try:
             spec = klass.spec()
         except AgentDefinitionError as exc:
-            problem = f"{klass.__name__}: {exc}"
+            problem = str(exc)
             diagnostics.append(
                 Diagnostic("error", "agent_invalid", problem, marketplace, file, 0, _CORRECT)
             )
@@ -200,7 +200,7 @@ class _Agents:
         try:
             return cast("type[Agent]", type(klass.name, bases, values))
         except (AgentDefinitionError, TypeError, ValueError) as exc:
-            raise Unreadable(module.finding(node, f"{klass.name}: {exc}", _CORRECT)) from None
+            raise Unreadable(module.finding(node, f"{exc}", _CORRECT)) from None
 
     def _base(self, module: SourceModule, node: ast.expr) -> type[Agent]:
         value = module.value(node)
