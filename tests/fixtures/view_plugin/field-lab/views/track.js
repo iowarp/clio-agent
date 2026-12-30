@@ -8,6 +8,8 @@ let loaded = 0;
 
 const view = await connect({
   control: async ({ id }) => {
+    if (id === 'guide') await view.link('https://example.org/reading-a-track');
+    if (id === 'reference') await compare();
     if (id !== 'turn') return;
     backwards = !backwards;
     await load();
@@ -20,6 +22,12 @@ const view = await connect({
     bytes: new TextEncoder().encode(`height\n${[...heights].join('\n')}\n`).buffer,
   }),
 });
+
+/** Asks a host the plugin does not declare, which is the person's to allow. */
+async function compare() {
+  const answer = await fetch('https://reference.example.net/line').catch(() => undefined);
+  readout.textContent = answer?.ok ? 'Compared.' : 'The reference could not be reached.';
+}
 
 /** The first value and the last by themselves, then all of it: three ranges of one version. */
 async function read() {
@@ -40,6 +48,10 @@ async function load() {
     (view.companions.length ? `, with ${view.companions[0].name}` : '');
   await view.controls({
     buttons: [{ id: 'turn', label: 'Turn around', icon: 'arrow-right', pressed: backwards }],
+    menu: [
+      { id: 'reference', label: 'Compare with the reference', icon: 'link' },
+      { id: 'guide', label: 'How to read a track', icon: 'info' },
+    ],
     facts: [{ text: `${heights.length} points` }],
     exports: [{ id: 'csv', label: 'CSV', description: `Read ${loaded} bytes` }],
   });

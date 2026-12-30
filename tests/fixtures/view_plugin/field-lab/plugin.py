@@ -1,26 +1,26 @@
-"""A plugin of one tab and one viewer that use the kit. A test fixture.
+"""A plugin of a tab, a page in the left bar and a viewer that use the kit. A test fixture.
 
-``views/notes.html`` follows a data function over the plugin's records, and ``views/track.html``
-draws a file it reads by range. gact-tui's ``journey-plugin-view.spec.ts`` drives both.
+``views/notes.html`` follows a data function over the calls of the plugin's tool, and
+``views/track.html`` draws a file it reads by range. gact-tui's ``journey-plugin-view.spec.ts``
+drives both.
 """
 
 import struct
 
-from clio import Capability, Plugin, PluginHost, Tab, Viewer, tool, view_data
+from clio import Plugin, PluginHost, Tab, Viewer, tool, view_data
 
 
-@tool(title="Note down")
-async def note_down(text: str, host: PluginHost) -> str:
+@tool(title="Note down", defer=False)
+def note_down(text: str) -> str:
     """Keeps a field note of this conversation."""
-    await host.records.append("note", {"text": text})
     return "Kept."
 
 
 @view_data("notes")
 async def notes(request: dict, host: PluginHost):
     """The conversation's field notes, the oldest first."""
-    page = await host.records.query("note")
-    return {"title": request.get("title", ""), "notes": [row.body["text"] for row in page.records]}
+    calls = await host.calls.query(tool="note_down")
+    return {"title": request.get("title", ""), "notes": [call.arguments["text"] for call in calls]}
 
 
 @view_data("reversed")
@@ -43,7 +43,10 @@ class FieldLab(Plugin):
     id = "field-lab"
     title = "Field lab"
     version = "1.0.0"
-    tabs = [Tab("notes", title="Field notes", icon="list", page="views/notes.html")]
+    tabs = [
+        Tab("notes", title="Field notes", icon="list", page="views/notes.html"),
+        Tab("bench", title="Bench", icon="list", page="views/notes.html", navigation=True),
+    ]
     viewers = [
         Viewer(
             "track",
@@ -55,4 +58,3 @@ class FieldLab(Plugin):
     ]
     data = [notes, reversed_track, broken]
     tools = [note_down]
-    capabilities = [Capability.records]
