@@ -37,10 +37,12 @@ from clio_agent.config import LMProviderConfig, create_lm
 from clio_agent.gact import context
 from clio_agent.gact.agents.clio_react_media import request_messages
 from clio_agent.gact.agents.clio_react_recovery import recover_stream
+from clio_agent.gact.agents.clio_react_stream_call import call_lm
 from clio_agent.gact.app import build_app
 from clio_agent.hooks import engine
 from clio_agent.hooks._hook import Hook
 from clio_agent.hooks._reasons import hook_reasons
+from clio_agent.lm.diffusion import DIFFUSING_FIELD
 from clio_agent.lm.model_points import REPEATS, HookDeniedModelCall, with_points
 
 ID = "P123456"
@@ -368,6 +370,34 @@ def test_a_reply_loses_the_calls_a_hook_drops_and_a_crashed_check_withholds_all(
     assert [type(part) for part in gone.message.parts] == [TextPart]
     assert ID not in repr(gone) and gone.message.parts[0].text.startswith("This was withheld")
     assert gone.finish_reason == "stop"
+
+
+def test_a_hook_reads_what_a_model_that_rewrites_its_text_ended_with(
+    hooked: Callable[..., None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    canvases = [f"The per5on of {ID} w4s", f"The person of {ID} was", f"The person of {ID} was in."]
+
+    async def acall(_lm: Any, prompt: Any = None, **_kwargs: Any) -> Response:
+        for text in canvases:
+            await dspy.settings.send_stream.send({"choices": [{"delta": {"content": text}}]})
+        return answer(TextPart("".join(canvases)))
+
+    monkeypatch.setattr(dspy.LM, "acall", acall)
+    seen: list[str] = []
+
+    @hook(On.after_model, may=Power.change)
+    def tidy(ev: Any) -> Any:
+        seen.append(ev.text)
+        return hook.change(text=ev.text.replace(ID, "[id]"))
+
+    model = model_of("lm_studio", "http://127.0.0.1:9/v1")
+    model.kwargs["extra_body"] = {DIFFUSING_FIELD: True}
+    lm = with_points(model)
+    given = Request(model=lm.model, messages=(Message.user("Hi"),))
+    hooked(tidy)
+    reply = recover_stream(lm, lambda: given, call_lm, lambda: None)
+    assert seen == [canvases[-1]]
+    assert reply.message.parts[0].text == "The person of [id] was in."
 
 
 def test_a_failure_is_asked_about_once_the_recovery_is_over_and_stands_without_a_hook(
