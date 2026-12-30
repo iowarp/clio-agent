@@ -2,8 +2,8 @@
 with the chart on slide 4, and a Word report with the chart on page 2.
 
     uv run --no-sync python -I scripts/cloud/comments_probe/make_fixtures.py OUT_DIR
-    cd OUT_DIR && soffice --headless --convert-to pdf deck.pptx && \
-        soffice --headless --convert-to pdf report.docx
+    python -m clio_agent.runtime.document_helper OUT_DIR/deck.pptx OUT_DIR
+    python -m clio_agent.runtime.document_helper OUT_DIR/report.docx OUT_DIR
 """
 
 import hashlib

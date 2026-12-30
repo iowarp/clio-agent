@@ -164,7 +164,7 @@ def test_the_manifest_declares_parts_and_access(tmp_path: Path) -> None:
         ({"capabilities": ["vault"]}, "vault"),
         ({"requirements": ["tool @ https://example.org/tool.whl"]}, "an address or a folder"),
         ({"requirements": ["./local"]}, "not a Python package"),
-        ({"runtimes": ["libreoffice"]}, "libreoffice"),
+        ({"runtimes": ["inkscape"]}, "inkscape"),
         ({"roles": {"summary": {}}}, "description"),
         ({"roles": {"summary": {"description": "x", "kind": "judge"}}}, "judge"),
         ({"settings": [{"name": "limit", "title": "Most rows"}]}, "default"),
