@@ -25,7 +25,7 @@ from enum import StrEnum
 from functools import cache
 from typing import Any
 
-from clio.definition import attributes
+from clio.definition import Owner, attributes
 
 
 class Effort(StrEnum):
@@ -98,7 +98,7 @@ def __getattr__(name: str) -> dict[str, str]:
 
 #: What an agent is. Changing one of these makes a different agent, so only a class can.
 #: :mod:`clio.definition` adds the attributes its modules register.
-_DEFINITION = frozenset(
+DEFINITION = frozenset(
     {
         "id",
         "version",
@@ -115,7 +115,7 @@ _DEFINITION = frozenset(
 
 
 def _is_definition(name: str) -> bool:
-    return name in _DEFINITION or name in attributes()
+    return name in DEFINITION or name in attributes(Owner.agent)
 
 
 @dataclass(frozen=True)

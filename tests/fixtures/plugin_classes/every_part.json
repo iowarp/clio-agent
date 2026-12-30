@@ -1,0 +1,321 @@
+{
+  "id": "bench-work",
+  "version": "1.2.0",
+  "kind": "plugin",
+  "title": "Bench Work",
+  "description": "Weighs samples and keeps the units right.",
+  "author": "A. Person",
+  "license": "MIT",
+  "homepage": "",
+  "keywords": [
+    "scale",
+    "units"
+  ],
+  "category": "",
+  "platforms": [
+    "linux",
+    "windows"
+  ],
+  "requires": [
+    "pdf@>=1.0",
+    "shell",
+    "coding"
+  ],
+  "members": [],
+  "model": {
+    "vision": true
+  },
+  "prefers": {
+    "role": "small"
+  },
+  "instructions": "Weigh before you write.\n\nNever round.",
+  "catalogs": [],
+  "parts": [
+    {
+      "name": "weigh",
+      "title": "Weigh",
+      "description": "Weighs a sample.\n\nThe scale is read three times.",
+      "powers": [],
+      "file": "every_part.py",
+      "line": 40,
+      "attr": "weigh",
+      "kind": "tool",
+      "native": false,
+      "read_only": false,
+      "permission": "ask",
+      "callers": "direct",
+      "defer": null,
+      "timeout_s": 30.0,
+      "replaces": ""
+    },
+    {
+      "name": "read_file",
+      "title": "",
+      "description": "Reads a file, with its units.",
+      "powers": [],
+      "file": "every_part.py",
+      "line": 49,
+      "attr": "read_file",
+      "kind": "tool",
+      "native": false,
+      "read_only": false,
+      "permission": null,
+      "callers": null,
+      "defer": null,
+      "timeout_s": null,
+      "replaces": "workspace.fs_read_file"
+    },
+    {
+      "name": "task_list",
+      "title": "List the tasks",
+      "description": "",
+      "powers": [],
+      "file": "every_part.py",
+      "line": 100,
+      "attr": "",
+      "kind": "tool",
+      "native": true,
+      "read_only": false,
+      "permission": null,
+      "callers": null,
+      "defer": null,
+      "timeout_s": null,
+      "replaces": ""
+    },
+    {
+      "name": "units",
+      "title": "",
+      "description": "Writes every length in millimetres.",
+      "powers": [
+        "change",
+        "again"
+      ],
+      "file": "every_part.py",
+      "line": 61,
+      "attr": "units",
+      "kind": "hook",
+      "point": "after_model",
+      "declares_powers": true,
+      "tools": [],
+      "tool_pattern": "",
+      "purposes": [
+        "summary"
+      ],
+      "shows": "live",
+      "fail_closed": false,
+      "timeout_s": null,
+      "before": [],
+      "after": [],
+      "command": []
+    },
+    {
+      "name": "keep_units",
+      "title": "",
+      "description": "Reminds the agent of the units.",
+      "powers": [
+        "change",
+        "add"
+      ],
+      "file": "every_part.py",
+      "line": 66,
+      "attr": "keep_units",
+      "kind": "hook",
+      "point": "tool_result",
+      "declares_powers": false,
+      "tools": [],
+      "tool_pattern": "fs_.*|shell_bash",
+      "purposes": [],
+      "shows": null,
+      "fail_closed": false,
+      "timeout_s": 2.5,
+      "before": [
+        "units"
+      ],
+      "after": [],
+      "command": []
+    },
+    {
+      "name": "begin",
+      "title": "",
+      "description": "Starts the log of the bench.",
+      "powers": [
+        "add"
+      ],
+      "file": "every_part.py",
+      "line": 72,
+      "attr": "begin",
+      "kind": "hook",
+      "point": "session_start",
+      "declares_powers": false,
+      "tools": [],
+      "tool_pattern": "",
+      "purposes": [],
+      "shows": null,
+      "fail_closed": false,
+      "timeout_s": null,
+      "before": [],
+      "after": [],
+      "command": []
+    },
+    {
+      "name": "weights",
+      "title": "Show the last weights",
+      "description": "Lists what was weighed.",
+      "powers": [],
+      "file": "every_part.py",
+      "line": 55,
+      "attr": "weights",
+      "kind": "command",
+      "aliases": [],
+      "arguments": ""
+    },
+    {
+      "name": "units",
+      "title": "",
+      "description": "How this bench writes units: always.",
+      "powers": [],
+      "file": "every_part.py",
+      "line": 103,
+      "attr": "",
+      "kind": "skill",
+      "path": "",
+      "text": "Lengths are in millimetres.\n\nMasses are in grams: \"quoted\", with a colon."
+    },
+    {
+      "name": "zero",
+      "title": "",
+      "description": "",
+      "powers": [],
+      "file": "every_part.py",
+      "line": 105,
+      "attr": "",
+      "kind": "reminder",
+      "event": "turn_start",
+      "text": "Zero the scale first."
+    },
+    {
+      "name": "late",
+      "title": "",
+      "description": "",
+      "powers": [],
+      "file": "every_part.py",
+      "line": 106,
+      "attr": "",
+      "kind": "reminder",
+      "event": "plan_stale",
+      "text": "The plan is old."
+    },
+    {
+      "name": "scale",
+      "title": "",
+      "description": "",
+      "powers": [],
+      "file": "every_part.py",
+      "line": 109,
+      "attr": "",
+      "kind": "mcp_server",
+      "entry": {
+        "type": "streamable-http",
+        "url": "https://scale.example.org/mcp",
+        "headers": {
+          "X-Key": "${SCALE_TOKEN}"
+        }
+      },
+      "settings": {},
+      "secrets": [
+        "SCALE_TOKEN"
+      ],
+      "files": []
+    },
+    {
+      "name": "checker",
+      "title": "",
+      "description": "Checks weights.",
+      "powers": [],
+      "file": "every_part.py",
+      "line": 116,
+      "attr": "",
+      "kind": "subagent",
+      "prompt": "Check the weights.",
+      "prompt_file": "",
+      "plugins": [],
+      "tools": null,
+      "prefers": {},
+      "flow": "react",
+      "max_iters": 0,
+      "structured_outputs": {},
+      "internal": false,
+      "derive": null,
+      "effects": null
+    },
+    {
+      "name": "notebook",
+      "title": "",
+      "description": "Keeps the notebook of the bench.",
+      "powers": [],
+      "file": "every_part.py",
+      "line": 76,
+      "attr": "Notebook",
+      "kind": "peer",
+      "protocol": "acp",
+      "address": "",
+      "command": [
+        "notebook-agent",
+        "acp"
+      ],
+      "launcher": "",
+      "secrets": []
+    },
+    {
+      "name": "summary",
+      "title": "",
+      "description": "Writes the summary",
+      "powers": [],
+      "file": "every_part.py",
+      "line": 119,
+      "attr": "",
+      "kind": "role",
+      "role": "text",
+      "prefers": {
+        "role": "small"
+      }
+    },
+    {
+      "name": "kind",
+      "title": "",
+      "description": "Names the kind of sample",
+      "powers": [],
+      "file": "every_part.py",
+      "line": 120,
+      "attr": "",
+      "kind": "role",
+      "role": "classifier",
+      "prefers": {}
+    },
+    {
+      "name": "offset",
+      "title": "Offset in grams",
+      "description": "Added to every weight",
+      "powers": [],
+      "file": "every_part.py",
+      "line": 122,
+      "attr": "",
+      "kind": "setting",
+      "default": 0.5
+    }
+  ],
+  "network": [
+    "scale.example.org"
+  ],
+  "capabilities": [
+    "settings",
+    "models"
+  ],
+  "requirements": [
+    "pymatgen>=2026.1"
+  ],
+  "runtimes": [
+    "tectonic"
+  ],
+  "findings": []
+}

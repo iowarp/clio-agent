@@ -1,4 +1,4 @@
-"""``subagents``: subagents the script defines (:class:`clio.subagent.Subagent`).
+"""``subagents``: subagents of its own (:class:`clio.subagent.Subagent`).
 
 The agent starts one with the delegation tools it already has. A subclass has its parent's
 subagents too; one with the id of a parent's replaces it.
@@ -7,67 +7,91 @@ subagents too; one with the id of a parent's replaces it.
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
-from clio.definition import declared
-from clio.errors import AgentDefinitionError
+from clio.definition import BOTH, Owner, Sink, declared, owner_of, refuse
+from clio.definition._lists import a_list, at, counted, inside, wrong
 from clio.subagent import PromptFile, Subagent
 from clio.versions import VersionRangeError, valid_plugin_id
 
-if TYPE_CHECKING:
-    from clio.script_plugin import ScriptPlugin
+ATTRIBUTES = {"subagents": "subagents of its own (`Subagent`)"}
+APPLIES_TO = BOTH
+HOLDS = (Subagent,)
 
-ATTRIBUTES = {"subagents": "subagents the script defines"}
 
-
-def check(cls: type, name: str, value: Any) -> None:
+def check(owner: type, name: str, value: Any) -> None:
     """Each entry is a ``Subagent`` that the server can use, and no two share an id."""
 
-    where = f"{cls.__name__}.{name}"
-    if not isinstance(value, list | tuple):
-        raise AgentDefinitionError(f"{where} must be a list of Subagent; got {value!r}")
+    where = f"{owner.__name__}.{name}"
+    of_plugin = owner_of(owner) is Owner.plugin
     seen: set[str] = set()
-    for entry in value:
+    for entry in a_list(owner, name, value, "Subagent"):
         if not isinstance(entry, Subagent):
-            raise AgentDefinitionError(f"{where} holds {entry!r}, which is not a Subagent")
-        if problem := _problem(entry):
-            raise AgentDefinitionError(f"{where}: subagent {entry.id!r} {problem}")
+            raise wrong(owner, name, entry, "which is not a Subagent")
+        if of_plugin and isinstance(entry.prompt, PromptFile):
+            inside(owner, name, entry.prompt.path)
+        if problem := _problem(entry, of_plugin):
+            raise refuse(owner, f"{where}: subagent {entry.id!r} {problem}")
         if entry.id in seen:
-            raise AgentDefinitionError(f"{where} has two subagents with the id {entry.id!r}")
+            raise refuse(owner, f"{where} has two subagents with the id {entry.id!r}")
         seen.add(entry.id)
 
 
-def content(cls: type, plugin: ScriptPlugin) -> None:
+def content(owner: type, sink: Sink) -> None:
     """Each subagent as data, which the server reads without running anything."""
 
-    for subagent in _subagents(cls).values():
-        plugin.add(
+    for subagent in _subagents(owner).values():
+        sink.add(
             f"ai.iowarp.clio/subagents/{subagent.id}.json",
             json.dumps(subagent.describe(), indent=2, sort_keys=True),
         )
 
 
-def describe(cls: type) -> str:
+def declare(owner: type, name: str) -> dict[str, Any]:
+    """Each subagent, with its prompt or the file that holds it."""
+
+    parts = []
+    for subagent in _subagents(owner).values():
+        row = subagent.describe()
+        prompt, own = row.pop("prompt"), row.pop("id")
+        parts.append(
+            {
+                **row,
+                "kind": "subagent",
+                "name": own,
+                "prompt": prompt.get("text", ""),
+                "prompt_file": prompt.get("file", ""),
+                "derive": row["derive"] or None,
+                "effects": row["effects"] or None,
+                **at(owner, subagent._place),
+            }
+        )
+    return {"parts": parts}
+
+
+def describe(owner: type) -> str:
     """For the banner."""
 
-    count = len(_subagents(cls))
-    return f"{count} subagent{'s' if count != 1 else ''}" if count else ""
+    return counted(_subagents(owner), "subagent")
 
 
-def _subagents(cls: type) -> dict[str, Subagent]:
+def _subagents(owner: type) -> dict[str, Subagent]:
     found: dict[str, Subagent] = {}
-    for _klass, entries in declared(cls, "subagents"):
+    for _klass, entries in declared(owner, "subagents"):
         found |= {entry.id: entry for entry in entries}
     return found
 
 
-def _problem(subagent: Subagent) -> str:
+def _problem(subagent: Subagent, of_plugin: bool) -> str:
     """What the server would refuse, said where the subagent is written."""
 
     if not valid_plugin_id(subagent.id):
         return "needs an id of lowercase letters, digits and single hyphens"
-    if isinstance(subagent.prompt, PromptFile) or not str(subagent.prompt or "").strip():
-        return "needs its prompt as text: a script has no plugin folder to read it from"
+    if isinstance(subagent.prompt, PromptFile):
+        if not of_plugin:
+            return "needs its prompt as text: a script has no plugin folder to read it from"
+    elif not str(subagent.prompt or "").strip():
+        return "needs a prompt"
     if (subagent.derive or "") not in ("", "caller") or (subagent.derive and subagent.plugins):
         return "can name plugins or derive=Derive.caller, and nothing else for derive"
     if (subagent.effects or "") not in ("", "read"):

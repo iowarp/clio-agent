@@ -26,12 +26,9 @@ further -- the moment it is set, by raising
 ``turn_prologue_guard`` needs to settle the turn typed instead of either
 crashing on unset fields or mislabeling it ``turn_prologue_never_ran``. The
 ``UserPromptSubmit`` hook dispatch is handed the SAME token
-(``cancel_event=state.turn_cancel_event``): a hook subprocess already spawned
-when the cancel fires is killed (its whole process tree) by
-:mod:`clio_agent.gact.hooks.adapters`, which raises
-:class:`~clio_agent.gact.hooks.wire.HookCancelled` -- treated identically to
-the checkpoint signal. Any exception that is NOT one of these two cancel
-signals is a REAL prologue crash: :func:`prepare_turn_off_loop` records it on
+(``state.turn_cancel_event``): a hook that runs when the cancel fires is ended
+(a program with its whole process tree), and the same signal is raised. Any
+other exception is a REAL prologue crash: :func:`prepare_turn_off_loop` records it on
 ``state.prologue_error`` and flips the phase to ``"failed"`` so the guard can
 settle with the actual cause.
 """
@@ -219,7 +216,7 @@ def _prepare_turn_off_loop_steps(
     if state.context_file_error is not None:
         return "proceed"
     _check_not_cancelled(state)
-    from clio_agent.gact.hooks.user_prompt import run_user_prompt_submit  # noqa: PLC0415
+    from clio_agent.hooks.user_prompt import run_user_prompt_submit  # noqa: PLC0415
 
     with bringup_timing.timer_for_session(state.app, state.sid).phase("prologue.prompt_hooks"):
         return run_user_prompt_submit(state, update_retry_attempt=update_retry_attempt)
@@ -230,7 +227,7 @@ def prepare_turn_off_loop(state: "TurnState", *, update_retry_attempt: Callable[
 
     Sets :attr:`~clio_agent.gact.turn_state.TurnState.prologue_phase` on entry
     (``"running"``) and exit (``"completed"`` on a clean return). A
-    ``TurnCancelledDuringPrologue``/``HookCancelled`` escaping :func:`
+    ``TurnCancelledDuringPrologue`` escaping :func:`
     _prepare_turn_off_loop_steps` leaves the phase at ``"running"`` (re-raised
     unchanged, no ``prologue_error``) -- ``turn_prologue_guard`` reads that as
     "cancelled mid-prologue". Any OTHER exception (the deferred transcript job
@@ -239,12 +236,10 @@ def prepare_turn_off_loop(state: "TurnState", *, update_retry_attempt: Callable[
     the guard settles with the REAL cause instead of a fabricated one.
     """
 
-    from clio_agent.gact.hooks.wire import HookCancelled  # noqa: PLC0415
-
     state.prologue_phase = PROLOGUE_RUNNING
     try:
         outcome = _prepare_turn_off_loop_steps(state, update_retry_attempt=update_retry_attempt)
-    except (TurnCancelledDuringPrologue, HookCancelled):
+    except TurnCancelledDuringPrologue:
         raise
     except BaseException as exc:  # noqa: BLE001 - carry the REAL cause to the guard
         state.prologue_error = exc

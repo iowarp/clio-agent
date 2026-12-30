@@ -402,6 +402,13 @@ def _order_hooks(entries: list[Entry], builder: _Builder) -> list[dict[str, Any]
 
 
 def _hook_dict(hook: Any) -> dict[str, Any]:
+    # What an author may say besides. It is there only when said, so that a resolution pinned
+    # before a hook could say it keeps its digest.
+    said = {
+        name: list(value) if isinstance(value, tuple) else value
+        for name in ("title", "may", "timeout", "purposes", "shows", "env")
+        if (value := getattr(hook, name)) or (name == "may" and value is not None)
+    }
     return {
         "id": hook.id,
         "event": hook.event,
@@ -415,6 +422,7 @@ def _hook_dict(hook: Any) -> dict[str, Any]:
         "before": list(hook.before),
         "after": list(hook.after),
         "fail_closed": hook.fail_closed,
+        **said,
         **({"offline": hook.offline} if hook.kind == "script" else {}),
     }
 

@@ -212,7 +212,8 @@ Events map one to one onto CLIO hook events:
 
 An `answer` hook sees the settled answer in `ev.answer` and may return `note`,
 `check` (`{"passed": bool, "text": str}`) and `answer` (a revision shown with
-`reason`; the original is kept). A hook times out after 30 seconds.
+`reason`; the original is kept). A hook has no time limit unless it declares
+`timeout=`.
 
 A hook's id is `<plugin>.<id or function name>`; `before`/`after` names without
 a dot are qualified with the same plugin. `tools` is an anchored regular

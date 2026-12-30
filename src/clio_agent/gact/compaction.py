@@ -576,22 +576,21 @@ def _summarize_record_fold(
     summarize: Summarize | None,
 ) -> dict[str, Any]:
     from clio_agent.gact.compaction_record import RecordWriteError, write_record  # noqa: PLC0415
-    from clio_agent.gact.hooks import dispatch_pre_compact  # noqa: PLC0415
     from clio_agent.gact.recall_context_tool import context_search_available  # noqa: PLC0415
+    from clio_agent.hooks.lifecycle import before_compaction  # noqa: PLC0415
 
     sess = app.state.sessions.get(sid)
-    dispatch_pre_compact(
+    added = before_compaction(
         session_id=sid,
         cwd=str(getattr(sess, "workspace_root", "") or ""),
-        payload={
-            "message_count": len(plan.summarize),
-            "transcript_chars": len(plan.transcript),
-            "trigger": trigger,
-        },
+        records=plan.summarize,
+        transcript=plan.transcript,
+        asked=trigger == "manual",
     )
     summary = _summary(app, sid, plan, focus, summarize)
     search_enabled = context_search_available(app.state.arc)
     text = summary_text(summary, base["compaction_id"], search_enabled=search_enabled)
+    text = "\n\n".join(filter(None, (text, added)))
     compacted = _covered_rows(app, sid, base["turn_id"], plan)
     kept = _kept_rows(app, sid, plan)
     part = summarization_part(

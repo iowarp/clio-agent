@@ -87,7 +87,8 @@
       "settings": {},
       "secrets": [
         "DOCS_TOKEN"
-      ]
+      ],
+      "files": []
     },
     {
       "name": "weather",

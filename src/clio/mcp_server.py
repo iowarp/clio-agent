@@ -24,7 +24,7 @@ from enum import StrEnum
 from pathlib import Path, PurePosixPath
 from typing import Any, Literal
 
-from clio._paths import beside_caller
+from clio._paths import Place, beside_caller, placed
 from clio._rules import validate_server
 from clio.errors import AgentDefinitionError
 from clio.names import named
@@ -97,6 +97,7 @@ class McpServer:
     optional: bool = False
     start_timeout: float | None = None
     timeout: float | None = None
+    _place: Place = placed()
 
     @classmethod
     def stdio(

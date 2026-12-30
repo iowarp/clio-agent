@@ -237,6 +237,8 @@ class CommandPart(Part):
 
     kind: Literal[PartKind.command] = PartKind.command
     aliases: tuple[str, ...] = ()
+    #: What the person may write after its name, as its help shows it.
+    arguments: str = ""
 
 
 class SkillPart(Part):
@@ -331,6 +333,8 @@ class McpServerPart(Part):
     settings: dict[str, Any] = Field(default_factory=dict)
     #: The names of the secrets it is given.
     secrets: tuple[str, ...] = ()
+    #: The plugin's files it ships with (``McpServer.stdio(files=)``), relative to its folder.
+    files: tuple[str, ...] = ()
 
     @field_validator("entry")
     @classmethod

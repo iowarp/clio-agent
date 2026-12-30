@@ -10,7 +10,7 @@ from typing import Any
 from clio.hooks import actions
 from clio.hooks.events import HookEvent
 from clio.hooks.points import HOOK_EVENTS, On
-from clio.hooks.words import Power, Shows, Unattended
+from clio.hooks.words import ChangeField, Power, Shows, Unattended
 from clio.names import named
 
 
@@ -166,22 +166,22 @@ class _HookDecorator:
         return wrap
 
     @staticmethod
-    def allow(context: str = "") -> dict[str, Any]:
+    def allow(context: str = "") -> actions.Allow | actions.Add:
         """Let it go on; ``context`` is added to what the agent reads."""
 
-        return {"decision": "allow", "additional_context": context}
+        return actions.Add(context) if context else actions.Allow()
 
     @staticmethod
-    def deny(reason: str) -> dict[str, Any]:
+    def deny(reason: str) -> actions.Deny:
         """Refuse it. The agent reads ``reason``; for ``stop`` it goes back to work on it."""
 
-        return {"decision": "deny", "reason": reason}
+        return actions.Deny(reason)
 
     @staticmethod
-    def replace(output: Any, reason: str = "") -> dict[str, Any]:
+    def replace(output: Any, reason: str = "") -> actions.Change:
         """Give ``output`` in place of a tool's result, or of the final answer."""
 
-        return {"output": output, "reason": reason}
+        return actions.Change({ChangeField.result: output}, reason=reason)
 
     @staticmethod
     def ask(

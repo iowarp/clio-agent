@@ -61,7 +61,7 @@ def agent_class(tmp_path: Path) -> type[StandardAgent]:
         """A bug triager."""
 
         instructions = "Reproduce before you fix."
-        skills = [skill]
+        skills = [skill, Skill.text("units", 'Units: "SI", always', "Lengths are in metres.")]
         mcp = [
             McpServer.stdio(
                 "stats",
@@ -118,6 +118,9 @@ def test_what_a_class_brings_reaches_its_session_and_no_plugin_list(
     skill = next(row for row in resolution["skills"] if row["id"] == "read-logs")
     assert skill["plugin"] == "triage"
     assert (Path(skill["path"]).parent / "logo.png").read_bytes() == b"\x89PNG\xff\x00"
+    written = next(row for row in resolution["skills"] if row["id"] == "units")
+    assert written["description"] == 'Units: "SI", always'
+    assert "Lengths are in metres." in Path(written["path"]).read_text(encoding="utf-8")
     server = resolution["mcp_servers"]["stats"]
     assert server["required"] is True and server["offered_tools"] == ["x"]
     assert [row["id"] for row in resolution["subagents"] if row["plugin"] == "triage"] == ["critic"]

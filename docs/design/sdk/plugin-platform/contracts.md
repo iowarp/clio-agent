@@ -116,7 +116,9 @@ Under `extensions."ai.iowarp.clio"` of `plugin.json`:
   both. Ids are unique across tabs, the page (`page` when it states none) and viewers.
 - `page` is an HTML file, relative to the plugin's folder: `ai.iowarp.clio/source/` in an
   exported package, the package's root in one with no `source/`. Only its shape is checked
-  here; whether it exists is for the reader of the files.
+  here; whether it exists is for `plugins/view_pages.py`, which reads the files. A view is
+  served the top folder its page is in (`views/` for `views/crystal.html`), and nothing
+  outside it.
 - `files` and `companions` are patterns over a file's name, ignoring case, with no folder and
   at most 100 characters.
 - `default` asks that the viewer opens its files before the person picks one. Any plugin may
@@ -279,6 +281,18 @@ The desktop app is the slow part today: `gact_http` returns every body as base64
 `content: "page"`. `ViewerRow` has `files`, `companions`, `edits` and what the selection rule
 needs: `origin`, `default`, `only_when_picked`, `workspace_id`. `ViewerList` adds the
 person's `choices`.
+
+| Where the rows are | What they hold |
+| --- | --- |
+| `GET /v1/sessions/{session}/plugin-tabs` | A `PageTabRow` for each page tab of the plugins the conversation's agent carries, after the A2UI tabs |
+| `GET /v1/plugin-pages` | A `PageTabRow` with `placement: "primary"`, and `page`, `plugin_ref` and `context_session_id` as in every row there. `POST .../open` answers it with its context and no surfaces; the view is then opened in that context |
+| `GET /v1/workspaces/{workspace}/views/viewers` | The `ViewerList`: every viewer of the installed and trusted plugins |
+| The same with one of `path`, `artifact` and `version`, or `resource` | The viewers that fit that file, in the order of **Open with**, and `file_type`, `viewer`, `why` and `open_with`. The app says with `clio_viewer=true` that it has a viewer of its own, and with `declined`, once for each, which viewers answered `clio/unsupported` |
+| `PUT /v1/workspaces/{workspace}/views/viewers/choice` | Takes `{file_type, viewer}`; `viewer: null` clears the choice. Answers the new `ViewerList` |
+
+A tab or page opens only in a conversation whose agent carries the plugin, and ends when it is
+taken out. A plugin's id names its views, so one plugin has each id for viewers: CLIO's own
+comes before one from another marketplace.
 
 `POST /v1/workspaces/{workspace}/views/openings` takes a `ViewOpeningRequest`
 (`{engine, view, placement, session_id, file}`) and answers a `ViewOpening`, or one of
@@ -502,3 +516,61 @@ One JSON object a line. The server sends `call` and `cancel`, the process sends 
 while a call runs, and either side answers `result` or `error` under the id it was asked with.
 A cancelled call is still answered (`cancelled`). A hook's result is a list of actions; an
 unreadable return is an `error` with `not_data`. Bytes travel as base64.
+
+## Reading a plugin
+
+| Module (`src/clio_agent/plugins/`) | Holds |
+| --- | --- |
+| `source.py` | `PluginSource`: a file, a folder, a package with a class, or a released package |
+| `class_reader.py` | `PluginClassReader.read(source) -> PluginDeclaration` |
+| `package_reader.py` | What a package's manifest, text files and Python folders declare |
+| `class_parts.py` | One part from what its file states about it |
+| `source_values.py` | The values a file states, from its syntax tree; `SIGNATURES` of `clio`'s types |
+
+```python
+source = PluginSource.at(path)              # SourceProblem, with a finding: no plugin there
+declaration = PluginClassReader().read(source)
+code, text = source.digests()               # the two digests of trust
+```
+
+Nothing is imported or run, and `read` does not raise for what a plugin's files hold: what is
+wrong is in `declaration.findings`, and what it is about is left out.
+
+- `source.root` is what is installed. `source.base` is the folder as the author sees it:
+  `ai.iowarp.clio/source/` in a package with a class, else the root. `file` of a part, of a
+  finding and `path` of a skill start at `base`; a file of the package around `source/` is
+  named from the root. `source.locate(name)` gives the file of either.
+- `source.resolve(written)` looks up a path of the author's, and refuses one outside `base`.
+- `line` is the line of the `def`, of the `class`, or of the call that makes the part.
+- `attr` is empty for what is written in a list and for text files.
+- A package with a class takes from its manifest and text files what the class does not say:
+  a version, the skills, `servers`, `connections`, `kernel_bindings`. In a folder with a
+  `plugin.json` beside `plugin.py`, a thing said in both is `manifest_invalid`.
+- A peer of a marketplace in `peers` adds the plugin that brings it to `requires`.
+- A value of the wrong kind in a class, text in place of a name included, is
+  `plugin_not_readable`; a file the class names that is not there is `plugin_part_missing`.
+- In a released package, what the loader says of skills, `mcp.json`, `hooks.json`, commands
+  and subagent files stays in the loader's diagnostics.
+
+`capability_not_listed`, `part_needs_own_module` and "in no list" look at the class's file, the
+Python files beside it, and what those import of the plugin.
+
+## The plugin class
+
+| Contract | Where |
+| --- | --- |
+| One module per attribute, for `Agent` and `Plugin`: `ATTRIBUTES`, `APPLIES_TO`, `HOLDS`, `check`, `declare`, `content`, `record`, `describe` | `src/clio/definition/__init__.py` |
+| `declaration(plugin)`: what a class that is here already declares, as the JSON of `PluginDeclaration` | `src/clio/plugin.py` |
+| `Skill.text`, `Reminder`, `Role`, `Setting`, `Tab`, `Viewer`, `view_data`, `Runtime`, `Platform` | `src/clio/` |
+
+- The class reader and `declaration` give the same for a file without mistakes.
+  `tests/fixtures/plugin_classes/*.json` are the declarations both must give.
+- `line` is the line of a function's `def`, of a class, or of the call that made a value. A part
+  written outside the plugin's folder has neither `file` nor `line`.
+- A part's `title` is what the author wrote. A plugin's own is the words of its class name when
+  it states none.
+- The page in the left bar is a `Tab` with `navigation=True`.
+- A peer of a marketplace is no part: its plugin joins `requires`.
+- A mistake in a value is a `PluginDefinitionError` at the `class` statement. Its `problem` is the
+  finding code, where the mistake has one. What a class cannot know while it is defined (a
+  skill's folder that is missing, a decorated function in no list) is in `findings`.

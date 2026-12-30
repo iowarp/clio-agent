@@ -1,0 +1,171 @@
+{
+  "id": "crystals",
+  "version": "",
+  "kind": "plugin",
+  "title": "Crystal structures",
+  "description": "Shows crystal structures and their bond lengths.",
+  "author": "",
+  "license": "",
+  "homepage": "",
+  "keywords": [],
+  "category": "",
+  "platforms": [],
+  "requires": [],
+  "members": [],
+  "model": {},
+  "prefers": {},
+  "instructions": "",
+  "catalogs": [
+    "catalogs/lab"
+  ],
+  "parts": [
+    {
+      "name": "structures",
+      "title": "Structures",
+      "description": "",
+      "powers": [],
+      "file": "plugin.py",
+      "line": 36,
+      "attr": "",
+      "kind": "tab",
+      "navigation": false,
+      "titles": {},
+      "icon": "gem",
+      "page": "views/structures.html",
+      "resource": "",
+      "server": ""
+    },
+    {
+      "name": "library",
+      "title": "Library",
+      "description": "",
+      "powers": [],
+      "file": "plugin.py",
+      "line": 37,
+      "attr": "",
+      "kind": "tab",
+      "navigation": true,
+      "titles": {},
+      "icon": "",
+      "page": "views/library.html",
+      "resource": "",
+      "server": ""
+    },
+    {
+      "name": "crystal",
+      "title": "Crystal",
+      "description": "",
+      "powers": [],
+      "file": "plugin.py",
+      "line": 40,
+      "attr": "",
+      "kind": "viewer",
+      "titles": {
+        "es": "Cristal"
+      },
+      "icon": "",
+      "files": [
+        "*.cif"
+      ],
+      "companions": [
+        "*.cube"
+      ],
+      "page": "views/crystal.html",
+      "edits": true,
+      "default": false
+    },
+    {
+      "name": "structures",
+      "title": "",
+      "description": "The structures of the conversation.",
+      "powers": [],
+      "file": "plugin.py",
+      "line": 20,
+      "attr": "structures",
+      "kind": "data"
+    },
+    {
+      "name": "bond_lengths",
+      "title": "",
+      "description": "The bond lengths in a structure.",
+      "powers": [],
+      "file": "bonds.py",
+      "line": 7,
+      "attr": "bond_lengths",
+      "kind": "tool",
+      "native": false,
+      "read_only": true,
+      "permission": null,
+      "callers": null,
+      "defer": null,
+      "timeout_s": null,
+      "replaces": ""
+    },
+    {
+      "name": "report",
+      "title": "",
+      "description": "How to report a structure.",
+      "powers": [],
+      "file": "plugin.py",
+      "line": 52,
+      "attr": "",
+      "kind": "skill",
+      "path": "skills/report",
+      "text": ""
+    },
+    {
+      "name": "reader",
+      "title": "",
+      "description": "",
+      "powers": [],
+      "file": "plugin.py",
+      "line": 53,
+      "attr": "",
+      "kind": "subagent",
+      "prompt": "",
+      "prompt_file": "prompt/reader.md",
+      "plugins": [],
+      "tools": null,
+      "prefers": {},
+      "flow": "react",
+      "max_iters": 0,
+      "structured_outputs": {},
+      "internal": false,
+      "derive": null,
+      "effects": null
+    },
+    {
+      "name": "weather",
+      "title": "",
+      "description": "Says how humid the lab is.",
+      "powers": [],
+      "file": "plugin.py",
+      "line": 25,
+      "attr": "Weather",
+      "kind": "peer",
+      "protocol": "a2a",
+      "address": "",
+      "command": [],
+      "launcher": "",
+      "secrets": []
+    },
+    {
+      "name": "second-look",
+      "title": "",
+      "description": "Has a reader check a structure before the person sees it.",
+      "powers": [],
+      "file": "flows.py",
+      "line": 6,
+      "attr": "SecondLook",
+      "kind": "flow",
+      "shape": "sequence(read, check)"
+    }
+  ],
+  "network": [
+    "api.materialsproject.org"
+  ],
+  "capabilities": [],
+  "requirements": [],
+  "runtimes": [],
+  "findings": []
+}
