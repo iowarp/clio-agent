@@ -78,12 +78,16 @@ READ_ONLY: Mapping[Capability, frozenset[str]] = {
             "is_unattended",
             "agent",
             "plugin_source",
+            "mode",
+            "folder",
             "plan",
             "turn",
+            "rewound_at",
+            "about",
         }
     ),
     Capability.records: frozenset({"query", "tail", "get", "groups"}),
-    Capability.calls: frozenset({"resolve", "field", "turn_calls", "query"}),
+    Capability.calls: frozenset({"resolve", "field", "turn_calls", "query", "view_rows"}),
     Capability.tasks: frozenset({"query", "observe"}),
     Capability.artifacts: frozenset({"get", "query", "read"}),
     Capability.file: frozenset({"info", "companions", "read", "path"}),
@@ -204,6 +208,52 @@ class TurnState:
     waiting: bool = False
 
 
+class ConversationOrigin(StrEnum):
+    """How a conversation came to be."""
+
+    #: The person, or a script, started it.
+    started = "started"
+    #: The person went on from an earlier message of another one.
+    branch = "branch"
+    #: An agent went on beside itself.
+    fork = "fork"
+    #: An agent gave it a task.
+    subagent = "subagent"
+    #: It is a step of a workflow.
+    step = "step"
+
+
+@dataclass(frozen=True)
+class ConversationInfo:
+    """What another conversation is, for a list of branches or subagents.
+
+    Attributes:
+        id: The conversation.
+        title: Its title, or the name its subagent was given.
+        agent: Its agent, as ``plugin/agent``.
+        origin: How it came to be.
+        parent: The conversation it came from; empty for one that was started.
+        note: What it was made for, in the words of whoever made it.
+        step: The step of the workflow it is.
+        folder: The folder of its own it works in, when it has one.
+        task: The task that runs it (``host.tasks.observe``).
+        state: How far that task is.
+        created_at: When it was made.
+    """
+
+    id: str
+    title: str = ""
+    agent: str = ""
+    origin: ConversationOrigin = ConversationOrigin.started
+    parent: str = ""
+    note: str = ""
+    step: str = ""
+    folder: str = ""
+    task: str = ""
+    state: TaskState | None = None
+    created_at: str = ""
+
+
 class PluginSource(StrEnum):
     """How this plugin came to a conversation."""
 
@@ -262,6 +312,14 @@ class Session(Protocol):
     def plugin_source(self) -> PluginSource:
         """How this plugin came to the conversation."""
 
+    @property
+    def mode(self) -> str:
+        """The mode of the conversation, such as ``science`` or ``coding``."""
+
+    @property
+    def folder(self) -> str:
+        """The folder the conversation works in: its own, or the workspace's."""
+
     async def status(self, text: str) -> None:
         """Show one line beside the message box, with the plugin's name; empty clears it."""
 
@@ -270,6 +328,19 @@ class Session(Protocol):
 
     async def turn(self) -> TurnState | None:
         """The turn that runs, or the last one; ``None`` before the first."""
+
+    async def rewound_at(self) -> str:
+        """When the person last rewound or cleared this conversation; empty when never.
+
+        Work that takes a while reads it before and after: what it was made from may be gone.
+        """
+
+    async def about(self, conversation: str) -> ConversationInfo:
+        """What a conversation is: one of this tree, or one that holds records of the plugin.
+
+        Raises:
+            HostError: ``scope_unavailable`` for any other.
+        """
 
 
 # --------------------------------------------------------------------------- #
@@ -333,9 +404,9 @@ class NewRecord:
         body: What it says, as data.
         links: What it belongs to. Every record a link names must exist where the plugin can
             read it.
-        group: The set it is part of, across conversations, such as one study or one board.
-            Empty: it is in none. ``self`` (:data:`OWN_GROUP`): it starts a group that has its
-            id.
+        group: The set it is part of, across conversations, such as one study or one board: the
+            id of the record that started it. Empty: it is in none. ``self``
+            (:data:`OWN_GROUP`): it starts one.
         key: What makes it one record: the same key in the same conversation gives back the
             first one and writes nothing. Empty: the key of the tool call that writes it with
             its place in that call, so a call that is run again writes nothing twice.
@@ -370,6 +441,9 @@ class Record:
     call: str = ""
     #: When it was written, as ISO 8601 text.
     created_at: str = ""
+    #: It was written in a part that was rewound or cleared, or needs a record that was. Only
+    #: a query with ``undone=True`` returns one.
+    undone: bool = False
 
 
 @dataclass(frozen=True)
@@ -439,7 +513,7 @@ class Records(Protocol):
     async def append_all(
         self, records: Sequence[NewRecord], *, revision: str = ""
     ) -> tuple[Record, ...]:
-        """Write all of them or none. A link may name one before it by its ``key``."""
+        """Write all of them or none. A link and a ``group`` may name one before it by its ``key``."""
 
     async def query(
         self,
@@ -494,11 +568,30 @@ class Records(Protocol):
 # --------------------------------------------------------------------------- #
 
 
+@dataclass(frozen=True)
+class ViewRows:
+    """Rows a tool result gave for a view by name, in its ``_meta``.
+
+    A later result with the same ``group`` and ``key`` takes the place of an earlier one.
+    """
+
+    view: str
+    rows: tuple[Mapping[str, Any], ...]
+    group: str = ""
+    key: str = ""
+    #: The call that gave them.
+    call: str = ""
+    at: str = ""
+
+
 @runtime_checkable
 class Calls(Protocol):
     """The tool calls of this conversation and of the subagents under it. Read-only.
 
     A fork has the calls it copied. A call the person rewound past is unknown.
+
+    ``query`` and ``view_rows`` also read another conversation of the workspace that holds
+    records of the plugin: it was there when they were written, and could read them then.
     """
 
     async def resolve(self, ref: str) -> CallRecord:
@@ -521,8 +614,13 @@ class Calls(Protocol):
     async def turn_calls(self) -> tuple[CallRecord, ...]:
         """The calls of this turn, in order."""
 
-    async def query(self, *, since: str = "", tool: str = "") -> tuple[CallRecord, ...]:
+    async def query(
+        self, *, since: str = "", tool: str = "", conversation: str = ""
+    ) -> tuple[CallRecord, ...]:
         """This conversation's calls in order, from ``since`` (ISO 8601 text) on."""
+
+    async def view_rows(self, view: str, *, conversation: str = "") -> tuple[ViewRows, ...]:
+        """What the calls gave for ``view``, the newest of each ``group`` and ``key``."""
 
 
 # --------------------------------------------------------------------------- #
@@ -865,6 +963,10 @@ class TaskHandle:
     about: tuple[str, ...] = ()
     #: What a question asks.
     question: str = ""
+    #: The answers a question offers.
+    options: tuple[str, ...] = ()
+    #: What it is doing, in its own words.
+    progress: str = ""
     started_at: str = ""
     ended_at: str = ""
 
@@ -877,7 +979,11 @@ class Tasks(Protocol):
         """Run ``work`` beside the turn. It goes on when the call that started it returns.
 
         One task with a name runs at a time: while it runs, the same name gives that one back.
+        When CLIO stops, it ends as failed: what it has done belongs in ``host.records``.
         """
+
+    async def progress(self, text: str) -> None:
+        """In the work of ``background``: say what it is doing. Views that follow see it."""
 
     async def start_subagent(
         self, subagent: str, task: str, *, with_messages: bool = False
@@ -888,9 +994,13 @@ class Tasks(Protocol):
         """
 
     async def query(
-        self, *, sort: TaskSort | None = None, running: bool = False
+        self, *, sort: TaskSort | None = None, running: bool = False, conversation: str = ""
     ) -> tuple[TaskHandle, ...]:
-        """The tasks, the oldest first; with ``running`` only those that have not ended."""
+        """The tasks, the oldest first; with ``running`` only those that have not ended.
+
+        ``conversation`` gives those of another conversation of the workspace that holds records
+        of the plugin.
+        """
 
     async def observe(self, task: str | TaskHandle) -> TaskHandle:
         """How a task is now."""
@@ -1063,6 +1173,8 @@ __all__ = [
     "CompletionRequest",
     "Context",
     "ContextSize",
+    "ConversationInfo",
+    "ConversationOrigin",
     "FileInfo",
     "HostError",
     "HostReason",
@@ -1095,5 +1207,6 @@ __all__ = [
     "ToolInfo",
     "Tools",
     "TurnState",
+    "ViewRows",
     "host_parameter",
 ]

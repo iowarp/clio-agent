@@ -55,6 +55,7 @@ class CallRecord:
         task: The task that goes on with the call after it returned, if any.
         conversation: The conversation that made it.
         origin: Where the call came from.
+        parent: The reference of the call whose script made this one; empty for any other.
         agent: The agent that made it.
         model: The model that agent ran on, as ``provider/model``.
         changed_by: The plugins and behaviors that changed or answered it, in order.
@@ -76,6 +77,7 @@ class CallRecord:
     task: str = ""
     conversation: str = ""
     origin: CallOrigin = CallOrigin.agent
+    parent: str = ""
     agent: str = ""
     model: str = ""
     changed_by: tuple[str, ...] = ()
