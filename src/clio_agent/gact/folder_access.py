@@ -129,6 +129,8 @@ def _requested(name: str, args: Mapping[str, Any]) -> dict[str, read_rules.ReadR
             return {}
     policy = FileAccessPolicy.from_env()
     folders: dict[str, read_rules.ReadRule | None] = {}
+    if name == "shell_bash" and not args.get("outside_sandbox"):
+        folders |= _named_reads(str(args.get("command") or ""), args.get("cwd"))
     for raw, directory in paths:
         path = Path(raw).expanduser()
         # Grounding normally happens at dispatch; keep direct gate callers consistent.
@@ -189,14 +191,53 @@ def _requested(name: str, args: Mapping[str, Any]) -> dict[str, read_rules.ReadR
     return folders
 
 
+def _named_reads(command: str, cwd: Any) -> dict[str, read_rules.ReadRule | None]:
+    """The paths a command names that the person is asked about first.
+
+    Asked before it runs: the sandbox hides them, so the command would only report a file
+    that is there as missing. Where it names files, the question is about those and not the
+    folders beside them (``ls -ld``): a yes to one file is not a yes to every conversation.
+    """
+    from clio_agent.runtime.command_paths import named_paths  # noqa: PLC0415
+    from clio_agent.tools.execution import get_active_tool_workspace_root  # noqa: PLC0415
+
+    base = cwd if isinstance(cwd, str) and cwd else get_active_tool_workspace_root()
+    asked: dict[str, read_rules.ReadRule | None] = {}
+    answered = False
+    for named in named_paths(command, Path(base or Path.cwd()).expanduser()):
+        path = named.resolve(strict=False)
+        decision = read_rules.read_decision(path)
+        if decision.asked_for:
+            asked.setdefault(str(path), decision.rule)
+        elif not path.is_dir() and read_rules.opened_by_answer(path):
+            answered = True
+    files = {path: rule for path, rule in asked.items() if not Path(path).is_dir()}
+    if files or answered:
+        return files
+    return {
+        path: rule
+        for path, rule in asked.items()
+        if not any(other != path and Path(path).is_relative_to(other) for other in asked)
+    }
+
+
 #: The answers to a question about reading: for this conversation, or from now on.
 READ_ANSWERS = ("deny", "allow_session", "allow_workspace")
 
 
 def read_question(paths: list[str]) -> str:
     """The title of a question about reading ``paths``."""
-    named = ", ".join(Path(path).name or path for path in paths)
-    return f"Allow reading {named}?"
+    return f"Allow reading {', '.join(_spoken(path) for path in paths)}?"
+
+
+def _spoken(path: str) -> str:
+    """A file by its name; a folder whole, since CLIO's folders share one name."""
+    if not Path(path).is_dir():
+        return Path(path).name or path
+    try:
+        return str(Path("~") / Path(path).relative_to(Path.home()))
+    except (RuntimeError, ValueError):
+        return path
 
 
 def read_reason(paths: list[str]) -> str:
@@ -239,6 +280,25 @@ def request_folder_access(
     return _ask(app, sid, session, name, args, rest, reading=False)
 
 
+def _open_offer(app: FastAPI, sid: str, folders: list[str]) -> str:
+    """The id of the question a stopped command left open about these paths, or ``""``.
+
+    The call now asking takes that question over, so the person sees one card.
+    """
+    from clio_agent.gact.sandbox_folder_offer import ORIGIN_SANDBOX_BOUNDARY  # noqa: PLC0415
+
+    for pid, row in list(app.state.permissions.items()):
+        if (
+            row.get("origin") == ORIGIN_SANDBOX_BOUNDARY
+            and row.get("status") == "pending"
+            and row.get("session_id") == sid
+            and row["access"]["access"] == "read"
+            and set(row["access"]["folders"]) <= set(folders)
+        ):
+            return str(pid)
+    return ""
+
+
 def _ask(
     app: FastAPI,
     sid: str,
@@ -268,7 +328,8 @@ def _ask(
             == "deny"
         ):
             return GateDecision.deny(f"Folder access denied by policy: {folder}")
-    pid = f"perm_{uuid.uuid4().hex[:12]}"
+    pid = _open_offer(app, sid, folders) if reading else ""
+    pid = pid or f"perm_{uuid.uuid4().hex[:12]}"
     event = threading.Event()
     # The held call's own identity: the waiting row it projects now is the row that
     # later runs, finishes or is denied (and links the permission to it).
@@ -343,8 +404,9 @@ def _ask(
     said = f" They said: {comment}" if comment else ""
     if reading:
         return GateDecision.deny(
-            f"The person declined reading {', '.join(folders)}: {read_reason(folders)} Do not "
-            f"try another way to read it; continue without it or say what you need from it.{said}"
+            f"The person declined reading {', '.join(folders)}, so this did not run. "
+            f"{read_reason(folders)} It exists: do not report it as missing. Do not try another "
+            f"way to read it; continue without it or say what you need from it.{said}"
         )
     return GateDecision.deny(
         "The user declined folder access. Do not retry that path without a new user request; "

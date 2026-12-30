@@ -218,7 +218,7 @@ def test_an_ordinary_command_reads_anything_but_sign_ins_and_clio_records(
     assert _readable(fence, tried, _writes(home), None) == set(tried) - closed
 
 
-def test_a_yes_to_one_clio_file_opens_that_file_only(
+def test_a_yes_opens_what_it_was_given_for_and_no_more(
     fence: sandbox.SandboxResult, home: Home, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The rule the person's answer leaves, read from the store a server keeps it in."""
@@ -231,6 +231,11 @@ def test_a_yes_to_one_clio_file_opens_that_file_only(
     tried = [home.vault, home.settings, beside, home.conversation, home.plugin]
     opened = _readable(fence, tried, _writes(home), None)
     assert opened == {home.settings, home.plugin}
+
+    # A yes to the folder opens what is in it, but never the sign-ins it holds.
+    allow["path_pattern"] = str(home.settings.parent)
+    saved.write_text(json.dumps({"policies": [allow, allow], "seeded_default_rules": {}}))
+    assert _readable(fence, tried, _writes(home), None) == {home.settings, beside, home.plugin}
 
 
 def test_what_a_command_reads_in_clio_folders_it_cannot_change(

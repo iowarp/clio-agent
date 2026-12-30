@@ -211,6 +211,7 @@ def diagnose_boundary(
     platform: str = sys.platform,
     seam: Seam = "shell",
     narrowed: bool = False,
+    stdout: str = "",
 ) -> BoundaryDiagnosis | None:
     """Diagnose one failed confined call; ``None`` when the fence did not cause it.
 
@@ -222,11 +223,18 @@ def diagnose_boundary(
     ``narrowed`` says the territory was cut down for this call (plan mode, a read-only
     task, a workflow step's own folder), where no folder grant widens it, so the message
     names the folders the call may write instead of a retry. An exit code of 0 is no
-    failure and gets nothing.
+    failure and gets nothing but the reads the fence kept it from (:func:`_kept_reads`).
+    ``stdout`` is looked at for those alone, since a command may send its errors there.
     """
-    if not mechanism or mechanism == "none" or exit_code == 0:
+    if not mechanism or mechanism == "none":
         return None
     text = (stderr or "")[-_MAX_SCAN_CHARS:]
+    flavor = _flavor(platform)
+    said = f"{text}\n{(stdout or '')[-_MAX_SCAN_CHARS:]}"
+    if kept := _kept_reads(said, command or "", cwd, write_roots, mechanism, flavor, seam):
+        return kept
+    if exit_code == 0:
+        return None
     if exit_code == ELEVATION_EXIT_CODE or _ELEVATION_TEXT.search(text):
         return BoundaryDiagnosis(
             kind=KIND_ELEVATION_REQUIRED,
@@ -256,9 +264,8 @@ def diagnose_boundary(
             signature="ERROR_CANT_ACCESS_FILE",
         )
     signature, lines = _denial_lines(unwrapped(text) if platform.startswith("win") else text)
-    flavor = _flavor(platform)
     if not signature:
-        return _hidden_read(text, cwd, write_roots, mechanism, flavor, seam)
+        return None
     candidates = _line_candidates(lines, flavor)
     if not candidates:
         return BoundaryDiagnosis(
@@ -322,6 +329,7 @@ def diagnose_confined(
     cwd: Path | str | None,
     seam: Seam = "shell",
     narrowed: bool | None = None,
+    stdout: str = "",
 ) -> dict[str, Any] | None:
     """The ``boundary`` payload for a seam holding its spawn's ``SandboxResult``.
 
@@ -342,6 +350,7 @@ def diagnose_confined(
         mechanism=str(getattr(confinement, "mechanism", "") or ""),
         seam=seam,
         narrowed=_scope_narrowed() if narrowed is None else narrowed,
+        stdout=stdout,
     )
     return diagnosis.to_payload() if diagnosis is not None else None
 
@@ -509,40 +518,61 @@ def _account_may_write(path: str, flavor: _Flavor) -> bool:
     return os.access(target, os.W_OK)
 
 
-def _hidden_read(
+def _kept_reads(
     text: str,
+    command: str,
     cwd: Path | str | None,
     write_roots: Sequence[Path | str],
     mechanism: str,
     flavor: _Flavor,
     seam: Seam,
 ) -> BoundaryDiagnosis | None:
-    """A read of a path the fence hides: the program says it is missing, and it is there.
+    """The reads the fence kept the command from, by what its programs printed.
 
-    The Linux fence shows an empty folder in place of a closed one. Only a path that exists
-    on this host and that the person would be asked about counts, so a file that is really
-    missing is never taken for a sandbox block.
+    A closed path reads as denied, or as missing: the Linux fence shows an empty folder in
+    its place. Only a path that exists on this host and that the person would be asked about
+    counts, so a file that is really missing is never taken for a sandbox block. The exit
+    code does not matter: the last part of a command line may succeed after an earlier one
+    was refused.
+
+    A path the command asked for is ``confirmed``, and the person is asked. One it only came
+    across (a search of the whole disk) is ``possible``: the model is told, nobody is asked.
+    So is a folder beside a file the person already answered about for this command.
     """
     if not flavor.native:
         return None
+    from clio_agent.runtime.command_paths import named_paths, words_of  # noqa: PLC0415
+
     named: list[str] = []
     for line in text.splitlines():
-        if _MISSING.search(line):
-            named += [q for q in _quoted(line) if _path_like(q, flavor, quoted=True)]
-            named += [match.group(1).strip(_TRIM) for match in _BEFORE_MISSING.finditer(line)]
-    paths = _dedupe(_resolve(name, cwd, flavor) for name in named)
-    hidden = [p for p in rd.unreadable(paths, write_roots) if os.path.exists(p)]
-    if not hidden:
+        if not (_MISSING.search(line) or any(p.search(line) for _, p in DENIAL_SIGNATURES)):
+            continue
+        named += [q for q in _quoted(line) if _path_like(q, flavor, quoted=True)]
+        named += [m.group(1).strip(_TRIM) for m in _BEFORE_MISSING.finditer(line)]
+        named += _line_candidates([line], flavor)
+    if not named:
         return None
-    roots = _dedupe(_ask_for(path, sys.platform) for path in hidden)
+    # A relative name in the output is from wherever the command had moved to.
+    mentioned = named_paths(command, cwd or "/")
+    bases = [cwd, *(path for path in mentioned if _is_dir(path))]
+    paths = _dedupe(_resolve(name, base, flavor) for name in _dedupe(named) for base in bases)
+    kept = [p for p in paths if os.path.exists(p) and rd.unreadable([p], write_roots)]
+    if not kept:
+        return None
+    words = words_of(command)
+    answered = any(rd.opened_by_answer(path) for path in mentioned)
+    wanted = [p for p in kept if Path(p).name in words and not (answered and _is_dir(Path(p)))]
+    roots = _dedupe(_ask_for(path, sys.platform) for path in wanted)
     return BoundaryDiagnosis(
         kind=rd.KIND_READ_DENIED,
-        confidence=CONFIRMED,
+        confidence=CONFIRMED if wanted else POSSIBLE,
         mechanism=mechanism,
-        paths=tuple(hidden),
+        paths=tuple(wanted or kept),
         request_roots=tuple(roots),
-        message=rd.read_denied_message(roots, seam=seam),
-        signature="ENOENT",
+        message=rd.read_denied_message(roots, seam=seam)
+        if wanted
+        else rd.passed_over_message(kept),
+        signature="ENOENT" if _MISSING.search(text) else "EACCES",
     )
 
 
