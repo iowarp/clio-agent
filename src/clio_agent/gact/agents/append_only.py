@@ -23,6 +23,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from types import SimpleNamespace
 from typing import Any
@@ -204,8 +205,8 @@ def _difference(loop: Any, head: Mapping[str, Any], segments: Sequence[Any]) -> 
     if gone := [name for name in offered if name not in wanted]:
         made["remove"] = gone
     if (now := _digest(loop.system)) != told:
-        made["instructions"] = changed_instructions(str(head["system"]), loop.system)
-        made["instructions_digest"] = now
+        if text := changed_instructions(str(head["system"]), loop.system):
+            made["instructions"], made["instructions_digest"] = text, now
     return made
 
 
@@ -232,46 +233,57 @@ def _said(change: Mapping[str, Any]) -> str:
     return "\n".join(lines)
 
 
-_HEADING = re.compile(r"^#{1,6} .*$", re.MULTILINE)
+#: Where a piece of a prompt starts: after an empty line, at a heading, at an item of a list.
+_PIECE = re.compile(r"\n(?:[ \t]*\n)+|\n(?=#{1,6} |- |\* |\d+\. )")
 
 
-def _sections(text: str) -> dict[str, str]:
-    """The text by its Markdown headings; what is before the first is under ``""``."""
+def _pieces(text: str) -> list[tuple[str, str]]:
+    """The paragraphs and list items of a prompt, each with the heading it is under."""
 
-    starts = [0, *(m.start() for m in _HEADING.finditer(text) if m.start()), len(text)]
-    made: dict[str, str] = {}
-    for start, end in zip(starts, starts[1:], strict=False):
-        body = text[start:end].strip()
-        first = body.partition("\n")[0]
-        heading = first if first.startswith("#") else ""
-        key, count = heading, 1
-        while key in made:
-            count += 1
-            key = f"{heading} ({count})"
-        made[key] = body
+    made: list[tuple[str, str]] = []
+    heading = ""
+    for piece in _PIECE.split(text):
+        if not piece.strip():
+            continue
+        heading = piece.strip() if piece.startswith("#") else heading
+        made.append((heading, piece.rstrip()))
     return made
+
+
+def _under_headings(pieces: Iterable[tuple[str, str]]) -> str:
+    lines: list[str] = []
+    under = ""
+    for heading, piece in pieces:
+        if heading and heading != under and piece.strip() != heading:
+            lines.append(heading)
+        under = heading
+        lines.append(piece)
+    return "\n\n".join(lines)
 
 
 def changed_instructions(began: str, now: str) -> str:
     """How the system prompt ``now`` differs from the one the conversation ``began`` with.
 
-    The sections that changed, or the whole of it when that is shorter. Each such text is
-    complete on its own, so the newest one stands for all before it.
+    The paragraphs and list items that came and those that went, or the whole prompt when that
+    is shorter. Each such text is complete on its own, so the newest one stands for all before
+    it. ``""`` when only the order or the spacing differs.
     """
 
+    old, new = Counter(_pieces(began)), Counter(_pieces(now))
+    came = [piece for piece in dict.fromkeys(_pieces(now)) if new[piece] > old[piece]]
+    went = [piece for piece in dict.fromkeys(_pieces(began)) if old[piece] > new[piece]]
     if began == now:
         return "Your instructions are again the ones this conversation began with."
-    old, new = _sections(began), _sections(now)
+    if not came and not went:
+        return ""
     parts = [
         "Your instructions changed. This is how they differ from the ones this conversation "
         "began with; it takes the place of any such note before it."
     ]
-    parts += [f"This part is now:\n\n{body}" for key, body in new.items() if old.get(key) != body]
-    parts += [
-        f"This part no longer applies: {key or body}"
-        for key, body in old.items()
-        if key not in new and body
-    ]
+    if went:
+        parts.append(f"This no longer applies:\n\n{_under_headings(went)}")
+    if came:
+        parts.append(f"This applies from here on:\n\n{_under_headings(came)}")
     text = "\n\n".join(parts)
     if len(text) < len(now):
         return text
