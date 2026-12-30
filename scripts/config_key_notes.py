@@ -301,6 +301,18 @@ KEY_NOTES: dict[str, str] = {
         "Minutes the process a plugin's code runs in waits for its next call before CLIO ends it; "
         "the next call starts another. Raise it for a plugin that is slow to start."
     ),
+    "plugins.my_plugins": (
+        "Whether the person's own plugin files (my-plugins/ in the configuration folder) are "
+        "used. A managed policy can set it false."
+    ),
+    "plugins.project_plugins": (
+        "Whether a project's plugin files (.clio-agent/shared/plugins/ in the workspace) are "
+        "used, once the person accepts them. A managed policy can set it false."
+    ),
+    "plugins.allowed_files": (
+        "The ids of the plugin files that may be used, the person's own and a project's alike; "
+        "empty allows all. For a managed policy."
+    ),
     "connectors.catalog_dirs": (
         "More folders of connector entries, separated like PATH, read after the shipped "
         "catalogs/connectors; a later folder cannot replace an entry. Set it for test fixtures."

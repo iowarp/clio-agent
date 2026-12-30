@@ -116,6 +116,11 @@ sandbox.strict_reads: false
 # conversation's folders; the rest read anything but protected folders.
 # sandbox.strict_reads_plugins:  # computed at runtime: nobody
 
+# CLIO_SANDBOX_UNCONFINED_PLUGINS  (bool)  <- src/clio_agent/plugins/own_access.py
+# Whether a plugin may run where nothing can confine its process, once the
+# person allowed it; turn it off in a managed policy to forbid that.
+sandbox.unconfined_plugins: true
+
 # CLIO_RELEASE_MANIFEST_URL  (str)  <- src/clio_agent/gact/routes/latest_release.py
 # Release manifest the server reads to report the latest CLIO release to
 # clients; point at a mirror or a fork's releases feed.
@@ -592,6 +597,11 @@ fleet.usage_poll_seconds: 300
 # token entered there is in the vault.
 # peers:  # computed at runtime: {}
 
+# CLIO_ALLOWED_PLUGIN_FILES  (list)  <- src/clio_agent/plugins/personal_state.py
+# The ids of the plugin files that may be used, the person's own and a
+# project's alike; empty allows all. For a managed policy.
+# plugins.allowed_files:  # default unset; resolved in code
+
 # CLIO_DEFAULT_MARKETPLACE  (str)  <- src/clio_agent/plugins/service.py
 # Source of the shipped default marketplace (a folder or git URL); unset
 # uses the bundled marketplace, else the pinned default URL. Point it at a
@@ -604,17 +614,34 @@ fleet.usage_poll_seconds: 300
 # of the plugin list in Settings or the request removes it.
 plugins.join_set_up: true
 
+# CLIO_MY_PLUGINS  (bool)  <- src/clio_agent/plugins/personal_state.py
+# Whether the person's own plugin files (my-plugins/ in the configuration
+# folder) are used. A managed policy can set it false.
+plugins.my_plugins: true
+
 # CLIO_PLUGINS_OFFER_LISTED  (int)  <- src/clio_agent/gact/plugin_offer.py
 # How many plugins and connectors not in a conversation the session facts
 # name, so the agent can offer one; the total is always given and
 # offer_plugin with no plugin lists them all.
 plugins.offer_listed: 20
 
+# CLIO_PROJECT_PLUGINS  (bool)  <- src/clio_agent/plugins/personal_state.py
+# Whether a project's plugin files (.clio-agent/shared/plugins/ in the
+# workspace) are used, once the person accepts them. A managed policy can
+# set it false.
+plugins.project_plugins: true
+
 # CLIO_PLUGIN_STORE  (str)  <- src/clio_agent/plugins/service.py
 # Folder holding installed marketplaces, plugin snapshots, user agents and
 # pinned session resolutions; unset uses <config>/plugins. Set it for an
 # isolated or shared store.
 # plugins.store_root:  # default unset; resolved in code
+
+# CLIO_PLUGINS_WORKER_IDLE_MINUTES  (str)  <- src/clio_agent/hooks/_workers.py
+# Minutes the process a plugin's code runs in waits for its next call before
+# CLIO ends it; the next call starts another. Raise it for a plugin that is
+# slow to start.
+plugins.worker_idle_minutes: "10.0"
 
 # CLIO_SCHEDULER_JITTER_WINDOW_S  (int)  <- src/clio_agent/gact/scheduler.py
 # Seconds-wide window a schedule's fire time is deterministically jittered

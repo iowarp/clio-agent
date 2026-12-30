@@ -9,6 +9,7 @@ from pathlib import Path
 from clio_agent.plugins.environment_errors import PluginPackagesError
 from clio_agent.plugins.environment_lock import LOCK_FILE, Lock
 from clio_agent.plugins.environments import Environment, PluginEnvironments
+from clio_agent.plugins.personal_versions import lock_of, version_id
 from clio_agent.runtime import trace
 
 #: The locks made here, by the plugin's folder and requirements: one for the server's life.
@@ -16,34 +17,22 @@ _MADE: dict[tuple[Path, tuple[str, ...]], Lock] = {}
 _MADE_LOCK = threading.Lock()
 
 
-def version_of(root: Path) -> str:
-    """What names an installed version: the folder of the plugin store that holds it.
-
-    An environment is kept while the store names that folder
-    (:mod:`clio_agent.plugins.environment_gc`).
-    """
-
-    parts = root.parts
-    if "snapshots" in parts[:-2]:
-        return parts[len(parts) - parts[::-1].index("snapshots") + 1]
-    return root.name
-
-
 def lock_for(root: Path, requirements: Sequence[str]) -> Lock:
     """The exact packages of the version at ``root``.
 
-    They are kept beside its package (``pylock.toml``), or a package brings them. Without
-    either, the present versions that meet ``requirements`` are looked up and used while the
-    server runs.
+    A plugin file's are kept with the version the person accepted
+    (:mod:`clio_agent.plugins.personal_versions`), and a package may bring them
+    (``pylock.toml``). Without either, the present versions that meet ``requirements`` are
+    looked up and used while the server runs.
 
     Raises:
         PluginPackagesError: They cannot be had.
     """
 
-    for file in (root.parent / LOCK_FILE, root / LOCK_FILE):
-        if not file.is_file():
-            continue
-        kept = Lock.parse(file.read_text(encoding="utf-8"))
+    if (accepted := lock_of(root)) is not None:
+        return accepted
+    if (brought := root / LOCK_FILE).is_file():
+        kept = Lock.parse(brought.read_text(encoding="utf-8"))
         if kept.covers(requirements):
             return kept
     with _MADE_LOCK:
@@ -65,7 +54,7 @@ def environment_for(
     """
 
     lock = lock_for(root, requirements)
-    return PluginEnvironments().prepare(f"{marketplace}/{plugin}", version_of(root), lock)
+    return PluginEnvironments().prepare(f"{marketplace}/{plugin}", version_id(root), lock)
 
 
-__all__ = ["PluginPackagesError", "environment_for", "lock_for", "version_of"]
+__all__ = ["PluginPackagesError", "environment_for", "lock_for"]

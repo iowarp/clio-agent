@@ -41,6 +41,7 @@ __all__ = [
     "host_questions",
     "is_clio",
     "reachable_hosts",
+    "withdraw_host",
 ]
 
 logger = logging.getLogger(__name__)
@@ -48,8 +49,6 @@ logger = logging.getLogger(__name__)
 #: The questions one plugin may have open at once. A host beyond them is asked about when the
 #: page tries it again.
 MAX_WAITING = 3
-#: Where an approval is kept in the plugin store's record of a marketplace, by plugin.
-_KEY = "approved_hosts"
 _USUAL_PORTS = {"http": 80, "https": 443, "ws": 80, "wss": 443}
 #: What a navigation is reported under. A host is never a frame, so there is nothing to add:
 #: a page opens an address with ``clio/link``.
@@ -65,32 +64,31 @@ def _store(app: Any) -> Any:
     return plugin_service(app).store
 
 
-def _holder(state: dict[str, Any], marketplace: str) -> dict[str, Any]:
-    """What holds a marketplace's approvals. CLIO's own plugins have no marketplace record
-    and cannot be removed, so theirs are beside them."""
-    from clio_agent.plugins.builtin_records import BUILTIN_MARKETPLACE  # noqa: PLC0415
-
-    if marketplace == BUILTIN_MARKETPLACE:
-        return state
-    return state["marketplaces"].get(marketplace) or {}
-
-
 def approved_hosts(app: Any, marketplace: str, plugin: str) -> tuple[str, ...]:
     """The hosts the person approved for a plugin, apart from those it declares."""
-    state = _store(app)._view().state
-    return tuple((_holder(state, marketplace).get(_KEY) or {}).get(plugin) or ())
+    return tuple(_store(app).approved_hosts(marketplace, plugin))
 
 
 def approve_host(app: Any, marketplace: str, plugin: str, host: str) -> None:
     """Keep the person's approval of ``host`` for a plugin, until the plugin is removed."""
-    store = _store(app)
-    with store.lock:
-        state = store.read_state()
-        holder = _holder(state, marketplace)
-        kept = holder.setdefault(_KEY, {}).setdefault(plugin, [])
-        if host not in kept:
-            kept.append(host)
-            store._write_state(state)
+    _store(app).approve_host(marketplace, plugin, host)
+
+
+def withdraw_host(app: Any, marketplace: str, plugin: str, host: str) -> bool:
+    """Take the person's approval of ``host`` back; ``False``: they had not given it.
+
+    The plugin's open views load again without it.
+    """
+    if not _store(app).withdraw_host(marketplace, plugin, host):
+        return False
+    _reload_views(app, (marketplace, plugin))
+    return True
+
+
+def _reload_views(app: Any, plugin: tuple[str, str]) -> None:
+    approved = list(approved_hosts(app, *plugin))
+    for opening in view_openings(app).of_plugin(plugin):
+        _publish(app, VIEW_RELOAD, ViewReload(opening=opening, approved=approved).encode())
 
 
 def reachable_hosts(
@@ -407,9 +405,7 @@ class HostQuestions:
                 self._refused.add(self._refusal(question))
         self._forget(app, question)
         if allow:
-            approved = list(approved_hosts(app, *plugin))
-            for opening in view_openings(app).of_plugin(plugin):
-                _publish(app, VIEW_RELOAD, ViewReload(opening=opening, approved=approved).encode())
+            _reload_views(app, plugin)
 
     def _forget(self, app: Any, question: _Question) -> None:
         opening = question.view.opening

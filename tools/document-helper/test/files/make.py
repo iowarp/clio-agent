@@ -1,5 +1,5 @@
 """Makes the test files again: ``python make.py`` in a folder with python-docx, python-pptx,
-openpyxl and Pillow, and LibreOffice (``soffice``) for the formats those do not write.
+openpyxl, Pillow and fontTools, and LibreOffice (``soffice``) for the formats those do not write.
 
 The files are kept in Git, so neither the build nor the tests run this. Some are not made here but
 taken from the test files of ooxml-core (Apache-2.0), most of them saved by Microsoft Office:
@@ -18,6 +18,7 @@ import docx
 import openpyxl
 from docx.enum.section import WD_SECTION
 from docx.oxml import parse_xml
+from layouts import layouts
 from lxml import etree
 from metafiles import CASES
 from openpyxl.chart import BarChart, LineChart, Reference
@@ -312,6 +313,7 @@ if __name__ == "__main__":
         charts,
         glow,
         metafiles,
+        layouts,
         converted,
     ):
         make()

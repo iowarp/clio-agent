@@ -49,3 +49,14 @@ test('without patch 08 they are refused or incomplete', async () => {
 	assert.ok(cell.pixels.share(near(0, 0, 0)) > 0.4);
 	for (const name of ['book.xls', 'book.ods']) assert.equal(convert(name, { helper }).pages, 1, name);
 });
+
+test('an .xls prints its print area alone, with the text box on it', async () => {
+	const drawn = await pages('area.xls');
+	assert.equal(drawn.length, 1);
+	assert.match(drawn[0].text, /Inside 1.*Inside 5.*Text in a box/u);
+	assert.doesNotMatch(drawn[0].text, /Outside/u);
+	assert.deepEqual(drawn.answer.omitted, []);
+	const without = await pages('area.xls', { helper: await helperWithout('14') });
+	assert.match(without.map(({ text }) => text).join(' '), /Outside/u);
+	assert.doesNotMatch(without[0].text, /Text in a box/u);
+});

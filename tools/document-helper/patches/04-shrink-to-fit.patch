@@ -7,7 +7,7 @@ than a line high. It stops at a quarter of its size, and stays as it is where sh
 not help, which is what PowerPoint does.
 ---
 diff --git a/src/core/pptx/converter/svg-text-lines.ts b/src/core/pptx/converter/svg-text-lines.ts
-index 84c780b6..4745fff3 100644
+index 84c780b..4745fff 100644
 --- a/src/core/pptx/converter/svg-text-lines.ts
 +++ b/src/core/pptx/converter/svg-text-lines.ts
 @@ -192,6 +192,9 @@ export const svgTextBaselines = (lines: readonly SvgLine[], geometry: SvgTextGeo

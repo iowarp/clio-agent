@@ -18,9 +18,9 @@ from clio_agent.gact.local_publish_routes import publish_error, publish_status, 
 from clio_agent.gact.marketplace_submit import submission_status, submit_to_marketplace
 from clio_agent.gact.plugin_authoring import installed_changed
 from clio_agent.gact.routes._body import json_body
+from clio_agent.gact.routes.my_plugins import register_my_plugin_routes
 from clio_agent.plugins.local import (
     MAX_BYTES,
-    PRIVATE_MARKETPLACE,
     archive_files,
     create_local,
 )
@@ -30,6 +30,8 @@ from clio_agent.plugins.store import StoreError
 
 def register_extension_routes(app: FastAPI) -> None:
     """Expose one authoring owner and read-only registry metadata, never eager connections."""
+
+    register_my_plugin_routes(app)
 
     async def install(body: dict[str, Any]) -> dict[str, Any]:
         service = plugin_service(app)
@@ -63,7 +65,7 @@ def register_extension_routes(app: FastAPI) -> None:
                 return {
                     "root": str(root),
                     "agents_directory": str(agents_directory),
-                    "plugins_directory": str(root / "local" / PRIVATE_MARKETPLACE / "plugins"),
+                    "plugins_directory": str(store.my_plugins),
                     "agents": [
                         {
                             "ref": ref,

@@ -18,3 +18,20 @@ test('without patch 09 they are left out', async () => {
 	assert.deepEqual(convert('slicers.xlsx', { helper }).omitted.map(({ kind }) => kind), ['slicer']);
 	assert.deepEqual(convert('timeline.xlsx', { helper }).omitted.map(({ kind }) => kind), ['timeline']);
 });
+
+const at = ({ items }, text) => items.find(({ str }) => str.startsWith(text)).transform[4];
+
+test('columns are as wide as in Arial 6 for a Normal font Windows lacks, and a title is whole', async () => {
+	const [page] = await pages('columns.xlsx');
+	// Thirty characters of 28 units and the margin: 3.4 points each.
+	const width = at(page, 'Right') - at(page, 'Left');
+	assert.ok(width > 95 && width < 106, `${width}`);
+	assert.match(page.text, /Across all three of these columns, from its first letter/u);
+	// It starts in the sheet's own margin, not to the left of it.
+	assert.ok(at(page, 'Across') > at(page, 'Left'));
+});
+
+test('without patch 12 the columns have the width of a standard font', async () => {
+	const [page] = await pages('columns.xlsx', { helper: await helperWithout('12') });
+	assert.ok(at(page, 'Right') - at(page, 'Left') > 115);
+});

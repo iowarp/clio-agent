@@ -787,7 +787,7 @@ def check_marketplace_update(
         "message": "",
     }
 
-    if name == "private-local" or not source or is_local(source):
+    if not source or is_local(source):
         return {**base, "status": "local"}
     if pinned:
         return {**base, "status": "pinned", "remote_commit": installed_commit}
@@ -908,6 +908,9 @@ def marketplace_row_dict(name: str, entry: Mapping[str, Any]) -> dict[str, Any]:
         "trust_reason": entry.get("trust_reason", ""),
         "default": bool(entry.get("default")),
         "parent": entry.get("parent", ""),
+        # ``personal`` or ``project`` for a folder of plugin files, and that project's folder.
+        "place": entry.get("place", ""),
+        "project": entry.get("project", ""),
         "installed_at": entry.get("installed_at", ""),
         "diagnostics": entry.get("diagnostics") or [],
     }
@@ -965,6 +968,10 @@ def build_marketplace_entry(
         "trusted": default or bool(previous.get("trusted")),
         "trust_reason": "default_marketplace" if default else previous.get("trust_reason", ""),
         "trusted_digests": dict(previous.get("trusted_digests") or {}),
+        # What the person set for its plugins, until a plugin leaves the marketplace.
+        "approved_hosts": dict(previous.get("approved_hosts") or {}),
+        "only_when_picked": dict(previous.get("only_when_picked") or {}),
+        "own_access": dict(previous.get("own_access") or {}),
         "installed_at": previous.get("installed_at") or now,
         "updated_at": now,
         "diagnostics": [],
@@ -1097,6 +1104,20 @@ def update_marketplace_checked(
     ref = str(entry.get("ref") or "")
     installed_commit = str(entry.get("commit") or "")
     pinned = bool(entry.get("pinned"))
+
+    if entry.get("place"):
+        from clio_agent.plugins.personal import PersonalPlugins  # noqa: PLC0415 - it uses this
+
+        changed = PersonalPlugins(store, entry.get("project") or None).refresh()
+        return _unchanged_summary(
+            store,
+            market,
+            store.marketplaces().get(market) or entry,
+            commit="",
+            remote_commit="",
+            updated=bool(changed),
+            up_to_date=not changed,
+        )
 
     if pinned:
         pin_msg = (

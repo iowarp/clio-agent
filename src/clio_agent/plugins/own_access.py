@@ -36,7 +36,7 @@ __all__ = [
     "forbidden",
 ]
 
-#: Where it is kept in the plugin store's record of a marketplace: the plugins' ids.
+#: Where it is kept in the plugin store's record of a marketplace, by plugin.
 _KEY = "own_access"
 _LOCK = threading.Lock()
 _PROVEN: dict[int, bool] = {}
@@ -120,12 +120,12 @@ def cover(entry: dict[str, Any], plugins: Iterable[str]) -> None:
 
     if can_confine():
         return
-    entry[_KEY] = sorted({*(entry.get(_KEY) or ()), *plugins})
+    entry.setdefault(_KEY, {}).update(dict.fromkeys(plugins, True))
 
 
 def _covered(store: Any, marketplace: str, plugin: str) -> bool:
-    entry = store.read_state()["marketplaces"].get(marketplace) or {}
-    return plugin in (entry.get(_KEY) or ())
+    entry = store.view()["marketplaces"].get(marketplace) or {}
+    return plugin in (entry.get(_KEY) or {})
 
 
 def allow_start(scope: HostScope) -> None:
@@ -168,12 +168,9 @@ def allow_start(scope: HostScope) -> None:
         )
         return
     _ask(scope, title)
-    with store.lock:
-        kept = store.read_state()
-        entry = kept["marketplaces"].get(scope.marketplace)
-        if entry is not None:
-            entry[_KEY] = sorted({*(entry.get(_KEY) or ()), scope.plugin})
-            store._write_state(kept)
+    with store.changing() as kept:
+        if (entry := kept["marketplaces"].get(scope.marketplace)) is not None:
+            entry.setdefault(_KEY, {})[scope.plugin] = True
 
 
 def _ask(scope: HostScope, title: str) -> None:
