@@ -2,8 +2,7 @@
 
 The model loads the skill, writes the notes tab, and gets a mistake back with its line. The
 corrected plugin is saved and shown on its card, and once the person accepts it the tab is
-there: its page is served, the agent's note and one written in the page are in what its data
-function answers.
+there: its page is served, and its data function answers with the note the agent kept.
 """
 
 from __future__ import annotations
@@ -39,7 +38,7 @@ def _rules() -> list[dict[str, Any]]:
         **right,
         "plugin.py": right["plugin.py"].replace("    capabilities = [Capability.records]\n", ""),
         "views/notes.html": right["views/notes.html"].replace(
-            '<button id="keep">', '<button id="keep" onclick="keep()">'
+            '<ul id="notes">', '<ul id="notes" onclick="pick()">'
         ),
     }
 

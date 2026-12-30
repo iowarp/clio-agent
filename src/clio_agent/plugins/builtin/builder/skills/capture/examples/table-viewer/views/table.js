@@ -18,7 +18,7 @@ sort = view.context.memory ?? {};
 
 /** The rows of a CSV text. A quoted cell may hold commas, line ends and doubled quotes. */
 function parse(text) {
-  const cells = /(?:"((?:[^"]|"")*)"|([^,\r\n]*))(,|\r?\n|$)/gy;
+  const cells = /(?:"((?:[^"]|"")*)"|([^",\r\n][^,\r\n]*|))(,|\r?\n|$)/gy;
   const table = [];
   for (let row = []; cells.lastIndex < text.length || row.length; ) {
     const cell = cells.exec(text);

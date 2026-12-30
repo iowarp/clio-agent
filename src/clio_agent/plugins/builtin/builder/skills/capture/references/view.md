@@ -8,7 +8,7 @@ First choose where it shows:
 | The same drawing each time from a file of theirs | A skill that says how (`examples/training-curves`) |
 | Something that stays beside a conversation and fills as it goes, or has controls | **A tab** |
 | Something of its own, whatever the conversation | **A page in the left bar**: a `Tab` with `navigation=True`, one per plugin |
-| To open a kind of file, by looking or by editing | **A viewer** |
+| To look at a kind of file | **A viewer** |
 | Another system's own screen, served by that system | An MCP App (`references/app.md`) |
 
 A viewer opens files with or without a conversation. A tab belongs to a conversation. When the
@@ -19,14 +19,14 @@ Load the closest example whole and change it:
 - `examples/notes-tab/`: a tab, a tool and what they share.
 - `examples/live-plot/`: a chart that grows; colours for both themes; a CSV export.
 - `examples/table-viewer/`: a viewer; reading the file, selection, remembered settings.
-- `examples/tracker-tab/`: a service with a key, a button in CLIO's frame, a model's answer.
+- `examples/tracker-tab/`: a service with a key, buttons in CLIO's frame, a tool that asks a model.
 
 ## In the class
 
 ```text
 Tab("notes", title="Notes", icon="list", page="views/notes.html")
 Viewer("table", title="Table", icon="table", files=["*.csv"], page="views/table.html",
-       companions=["*.meta"], edits=True)     # both optional
+       companions=["*.meta"])      # files beside it that the page reads too; optional
 ```
 
 Icons: arrow-left, arrow-right, atom, axis-3d, box, boxes, camera, chart-line, check,
@@ -63,20 +63,18 @@ view.ready();                                 // it has drawn: takes the loading
 | --- | --- |
 | `(await view.data('name', {args})).value` | A data function's result, once. Bytes come as `.bytes` |
 | `view.follow('name', {args}, ({ value }) => {...}, (error) => {...})` | The result now and each time the conversation's records, calls, tasks or artifacts change it |
-| `await view.callTool('name', {args})` | One of the plugin's own tools: `.content[0].text`, `.isError`. It asks as any call does, unless the tool has `permission=Action.allow` |
 | `await view.readAll()`, `await view.read(start, length)` | The open file: an `ArrayBuffer`; `{bytes, size, version}`. `{target: {kind: 'companion', name}}` for one beside it |
-| `await view.propose([{ target: { kind: 'open' }, bytes }], 'What changed')` | Offers an edited file to CLIO's **Save**. The viewer has `edits=True` |
 | `view.controls({ buttons, modes, menu, facts, exports, contents })` | The controls in CLIO's frame, the whole set each time. A button is `{id, label, icon}`, with `pressed` or `disabled`; a fact `{text}`; an export `{id, label}` |
 | `view.selection({ label, locator, text })` | What the person picked, offered as **Add to message** |
 | `view.state(['line', ...])` | A viewer: what is on screen, for the agent when it looks |
 | `view.remember(value)` | Comes back as `view.context.memory` after a reload |
-| `view.draft(text)`, `view.link(url)`, `view.open({ kind: 'file', path })` | Text in the message box; an address, after a click; something in CLIO |
+| `view.draft(text)`, `view.link(url)`, `view.open({ kind: 'file', path })` | A text in the message box, which the person sends; an address, after their click; something in CLIO |
 | `await view.unsupported('why')` | This file cannot be shown: the next viewer opens it |
 
 Handlers of `connect`, all optional: `control({ id, value })`, `focus(locator)`,
 `fileChanged()`, `export(id)` giving `{name, mimeType, bytes}`, `contents()` giving text for
-Copy, `context()` after a change of theme, `proposal({ state })` after an edit. `view.context`
-has `locale` and `theme`; `view.file` the name and size.
+Copy, `context()` after a change of theme. `view.context` has `locale` and `theme`; `view.file`
+the name and size.
 
 ## A data function
 
@@ -88,9 +86,15 @@ async def points(request: dict, host: PluginHost):
 
 `request` is the `args` of the page. It returns plain data or `bytes`, reads and never changes
 anything, and is no tool, so the agent does not see it. For the agent to put something in a
-view, give the plugin a tool that writes a record and a function that reads it. For a page to
-change something, have it call that tool. `await host.file.read()` is a viewer's open file, for
-a format Python reads better than the page does.
+view, give the plugin a tool that writes a record and a function that reads it.
+
+In a viewer, `await host.file.read()` is the open file, for a format that Python reads better
+than the page does.
+
+A page shows; it cannot call a tool, start work, ask a model or save a file. For a button that
+does something, `view.draft('Summarize the open issues')` puts the request in the message box,
+and the agent does it with the plugin's tool once the person sends it. Say so when they ask for
+a button or an editor.
 
 ## Trying it
 

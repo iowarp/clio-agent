@@ -29,7 +29,7 @@ Load `references/plugin-file.md` and the files of the part, all in one call:
 | Something that stays on screen beside the conversation, or a page of its own | Tab, page | `references/view.md`, `examples/notes-tab/plugin.py`, `examples/notes-tab/views/notes.html`, `examples/notes-tab/views/notes.js` |
 | A chart that fills as the work goes on | Tab | `references/view.md`, `examples/live-plot/plugin.py`, `examples/live-plot/views/plot.html`, `examples/live-plot/views/plot.js`, `examples/live-plot/views/plot.css` |
 | Seeing or editing a kind of file | Viewer | `references/view.md`, `examples/table-viewer/plugin.py`, `examples/table-viewer/views/table.html`, `examples/table-viewer/views/table.js` |
-| A service that needs a key, or a button that asks a model | Tab, tool | `references/view.md`, `references/access.md`, `examples/tracker-tab/plugin.py`, `examples/tracker-tab/views/issues.html`, `examples/tracker-tab/views/issues.js` |
+| A service that needs a key, or a tool that asks a model | Tab, tool | `references/view.md`, `references/access.md`, `examples/tracker-tab/plugin.py`, `examples/tracker-tab/views/issues.html`, `examples/tracker-tab/views/issues.js` |
 | The same drawing of a file each time | Skill that draws a view | `references/view.md`, `examples/training-curves/plugin.py`, `examples/training-curves/skills/training-curves/SKILL.md` |
 | A rule that must hold ("never write to raw/", "ask me before sudo") | Behavior | `references/hook.md`, `examples/ask_first.py` |
 | The same computation again | Tool | `references/tool.md`, `examples/beam_profile.py` |

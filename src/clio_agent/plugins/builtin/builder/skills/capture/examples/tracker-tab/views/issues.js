@@ -1,9 +1,10 @@
 import { connect } from './@clio/view-kit.js';
 
-const [summary, list] = ['summary', 'issues'].map((id) => document.getElementById(id));
+const [status, list] = ['status', 'issues'].map((id) => document.getElementById(id));
 
 const view = await connect({
-  control: ({ id }) => (id === 'refresh' ? load() : summarize()),
+  control: ({ id }) => 
+    id === 'refresh' ? load() : view.draft('Summarize the open issues in the tracker.'),
 });
 
 /** A service of its own does not tell CLIO when it changes, so this asks again on Refresh. */
@@ -15,21 +16,11 @@ async function load() {
         Object.assign(document.createElement('li'), { textContent: title }),
       ),
     );
-    summary.textContent = value.length ? '' : 'No open issues.';
+    status.textContent = value.length ? '' : 'No open issues.';
   } catch (error) {
-    summary.textContent = error.message; // such as a key that was not given yet
+    status.textContent = error.message; // such as a key that was not given yet
   }
   view.ready();
-}
-
-async function summarize() {
-  summary.textContent = 'Summarizing…';
-  try {
-    const { content } = await view.callTool('summarize_issues');
-    summary.textContent = content[0].text;
-  } catch (error) {
-    summary.textContent = error.message;
-  }
 }
 
 await view.controls({
