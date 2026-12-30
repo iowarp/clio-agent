@@ -87,7 +87,7 @@ STATE_VERSION = 1
 #: The reader's version. Bump it when reading an installed snapshot gives a different
 #: record than before (a hook event the importer maps, ``follows`` (3) now read): installed
 #: marketplaces are then re-read from their own snapshots, without fetching.
-READER_VERSION = 3
+READER_VERSION = 4
 
 
 class StoreError(RuntimeError):
@@ -486,13 +486,11 @@ class PluginStore:
                 )
                 continue
             snapshot = self._snapshot(market, path)
-            if (snapshot / "plugin.json").is_file():
+            if (snapshot / "plugin.json").is_file() or (snapshot / "plugin.py").is_file():
                 try:
                     records.append(load_plugin(snapshot, marketplace=market, trusted=False))
                 except PluginLoadError as exc:
-                    diagnostics.append(
-                        Diagnostic("error", "plugin_load_failed", str(exc), pin.name)
-                    )
+                    diagnostics.append(exc.diagnostic(pin.name))
             else:
                 records.append(import_claude_plugin(snapshot, entry=pin.entry, marketplace=market))
         return records, diagnostics, cached
@@ -778,7 +776,7 @@ class PluginStore:
         try:
             return load_plugin(Path(record.root), marketplace=market, trusted=True), True
         except PluginLoadError as exc:
-            diagnostics.append(Diagnostic("error", "plugin_invalid", str(exc), record.id))
+            diagnostics.append(exc.diagnostic(record.id))
             return record, False
 
     @staticmethod

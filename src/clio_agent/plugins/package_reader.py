@@ -14,7 +14,7 @@ from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
-from clio._rules import NAMESPACE, SKILL_FILE
+from clio._rules import NAMESPACE, SKILL_FILE, id_from
 from clio.versions import PluginRef
 from clio_agent.hooks._points import point_of
 from clio_agent.plugins.class_parts import (
@@ -28,6 +28,7 @@ from clio_agent.plugins.class_parts import (
 )
 from clio_agent.plugins.declaration import (
     CommandPart,
+    DataPart,
     HookPart,
     KernelBindingPart,
     McpServerPart,
@@ -40,8 +41,11 @@ from clio_agent.plugins.declaration import (
     ReminderPart,
     SkillPart,
     SubagentPart,
+    TabPart,
+    ViewerPart,
 )
 from clio_agent.plugins.findings import MANIFEST_FILE, Finding, FindingCode, ManifestError
+from clio_agent.plugins.library import is_library_manifest, library_skills
 from clio_agent.plugins.manifest import (
     clio_extension,
     manifest_parts,
@@ -65,6 +69,7 @@ from clio_agent.plugins.source_values import (
     Unreadable,
     near,
 )
+from clio_agent.plugins.view_pages import view_file
 
 #: The attributes of a ``Plugin`` class that are one text.
 FACTS = ("title", "version", "author", "license", "homepage", "category")
@@ -81,10 +86,22 @@ _IDENTITY = ("id", "version", "requires", "members", "model", "prefers", "kind")
 _FOLDER_OF: Mapping[PartKind, str] = {
     PartKind.tool: "tools",
     PartKind.hook: "hooks",
+    PartKind.data: "data",
     PartKind.subagent: "subagents",
     PartKind.flow: "flows",
     PartKind.peer: "peers",
 }
+
+
+def _words(kind: PartKind) -> str:
+    return kind.value.replace("_", " ")
+
+
+def _same(one: Part, other: Part) -> bool:
+    """Whether two parts say the same, wherever each is written."""
+
+    place = {"file", "line", "attr"}
+    return one.model_dump(exclude=place) == other.model_dump(exclude=place)
 
 
 class Reader:
@@ -98,6 +115,8 @@ class Reader:
         self.maker = PartMaker(modules, "plugin")
         #: The fields of the declaration that are not parts.
         self.facts: dict[str, Any] = {}
+        #: The ``ai.iowarp.clio`` object of a clio-coder library package, when it is one.
+        self.library: dict[str, Any] | None = None
 
     def tried[**Given, Result](
         self, read: Callable[Given, Result], *args: Given.args, **kwargs: Given.kwargs
@@ -120,7 +139,13 @@ class Reader:
         return None
 
     def declaration(self, plugin: str) -> PluginDeclaration:
-        """The declaration of what was read, with one part per name and kind."""
+        """The declaration of what was read, with one part per name and kind.
+
+        Parts of two kinds may have one name. Where CLIO keeps two kinds in one place, that
+        place says so: a tab and a viewer (:mod:`.manifest_parts` and the class reader), a
+        command and a skill, both typed as ``/name`` (:mod:`.commands`), and a subagent and a
+        peer, both what work is handed to (:mod:`.resolve`).
+        """
 
         if link := self.source.outside_link():
             self.findings.append(link)
@@ -131,8 +156,8 @@ class Reader:
                 self.findings.append(
                     Finding(
                         code=FindingCode.plugin_not_readable,
-                        message=f"Two parts are called `{part.name}`, the other in {first.file}"
-                        + (f" on line {first.line}." if first.line else "."),
+                        message=f"Two parts are called `{part.name}`, both a {_words(key[0])}, the other in "
+                        f"{first.file}" + (f" on line {first.line}." if first.line else "."),
                         file=part.file,
                         line=part.line,
                         fix="Give one of them another name.",
@@ -154,6 +179,10 @@ class Reader:
             return {}, {}
         try:
             manifest, _ = read_manifest(self.source.root)
+            stated = (manifest.get("extensions") or {}).get(NAMESPACE) or {}
+            if is_library_manifest(stated):  # clio-coder's dialect: it has none of CLIO's keys
+                self.library = stated
+                return manifest, {}
             return manifest, clio_extension(manifest, manifest["name"])
         except ManifestError as problem:
             self.findings.append(problem.finding)
@@ -192,6 +221,15 @@ class Reader:
         plugin = manifest.get("name", "")
         root, clio_dir = self.source.root, self.source.root / NAMESPACE
         yield from self._skills(root / "skills")
+        if self.library is not None:
+            for row in library_skills(root, plugin, self.library)[0]:
+                file = self.source.relative(Path(row.path))
+                yield SkillPart(
+                    name=row.id,
+                    description=row.description,
+                    path=self.source.relative(Path(row.path).parent),
+                    file=file,
+                )
         entries, _ = read_mcp_config(root, plugin)
         rows = ext.get("servers") or {}
         for name, entry in entries.items():
@@ -210,11 +248,12 @@ class Reader:
                 file=MANIFEST_FILE,
             )
         yield from self._hook_commands(plugin)
-        for folder in self.command_folders():
+        for folder in self.source.command_folders:
             yield from self._commands(folder, plugin)
         yield from self._injections(clio_dir / "injections", plugin)
         declared = manifest_parts(ext, plugin)
-        for view in (*declared.tabs, *declared.viewers):
+        views: tuple[TabPart | ViewerPart, ...] = (*declared.tabs, *declared.viewers)
+        for view in views:
             self._page_exists(view)
             yield view
         yield from (
@@ -231,28 +270,30 @@ class Reader:
                 file=str(row["source"]),
             )
 
-    def command_folders(self) -> tuple[Path, ...]:
-        """The folders whose Markdown files are commands."""
-
-        return (self.source.root / NAMESPACE / "commands",)
-
     def package_catalogs(self) -> tuple[str, ...]:
         """The names of the A2UI catalogs a package ships."""
 
         folder = self.source.root / NAMESPACE / "a2ui"
         return tuple(sorted(path.parent.name for path in folder.glob("*/catalog.json")))
 
-    def _page_exists(self, view: Any) -> None:
+    def _page_exists(self, view: TabPart | ViewerPart) -> None:
         page = view.page
-        if page and not (self.source.base / page).is_file():
-            self.findings.append(
-                Finding(
-                    code=FindingCode.manifest_invalid,
-                    message=f"`{view.name}` shows `{page}`, and there is no such file.",
-                    file=MANIFEST_FILE,
-                    fix="Correct the path, or put the page there.",
-                )
+        if not page or view_file(self.source.base, page) is not None:
+            return
+        outside = (self.source.base / page).is_file()
+        code = FindingCode.plugin_path_outside if outside else FindingCode.manifest_invalid
+        why = "a link to a file outside the plugin's folder" if outside else ""
+        self.findings.append(
+            Finding(
+                code=code,
+                message=f"`{view.name}` shows `{page}`, "
+                + (f"which is {why}." if why else "and there is no such file."),
+                file=MANIFEST_FILE,
+                fix="Put a copy there in place of the link."
+                if outside
+                else "Correct the path, or put the page there.",
             )
+        )
 
     def _skills(self, folder: Path) -> Iterator[SkillPart]:
         for file in sorted(folder.glob(f"*/{SKILL_FILE}")):
@@ -323,29 +364,92 @@ class FolderReader(Reader):
         kind = str(ext.get("kind") or "plugin")
         own = self.source.root / NAMESPACE / CLASS_FILE
         if own.is_file() and (identity := self.tried(self._identity, own)):
+            self._said_twice(identity, manifest, ext)
+            identity.pop("id")
             kind = identity.pop("kind", "") or kind
             self.facts |= {name: value for name, value in identity.items() if value}
         self.facts["kind"] = PluginKind(kind)
+        written = list(self._python_parts())
         if manifest:
-            self.parts.extend(self.package_parts(manifest, ext))
-        self.parts.extend(self._python_parts())
+            stated = list(self.package_parts(manifest, ext))
+            self.parts.extend(self._without_data(stated, written))
+        self.parts.extend(written)
         self.parts.extend(self._subagent_files(plugin))
         return self.declaration(plugin)
 
+    def _without_data(self, stated: list[Part], written: list[Part]) -> Iterator[Part]:
+        """``stated`` without the data functions: ``data`` of the manifest lists the names of
+        functions in ``ai.iowarp.clio/data/``, and each function is the part."""
+
+        functions = {part.name for part in written if isinstance(part, DataPart)}
+        for part in stated:
+            if not isinstance(part, DataPart):
+                yield part
+            elif part.name not in functions:
+                folder = f"{NAMESPACE}/{_FOLDER_OF[PartKind.data]}"
+                self.findings.append(
+                    Finding(
+                        code=FindingCode.plugin_part_missing,
+                        message=f"`data` lists `{part.name}`, and no function in {folder}/ is it.",
+                        file=MANIFEST_FILE,
+                        fix=f'Write the function there under @view_data("{part.name}"), or '
+                        "take the name out of `data`.",
+                    )
+                )
+
+    def _said_twice(
+        self, identity: Mapping[str, Any], manifest: Mapping[str, Any], ext: Mapping[str, Any]
+    ) -> None:
+        """What ``plugin.py`` and ``plugin.json`` both state must be the same."""
+
+        stated = {
+            "id": manifest.get("name"),
+            "version": manifest.get("version"),
+            "kind": ext.get("kind"),
+            "requires": self.facts.get("requires"),
+            "members": self.facts.get("members"),
+        }
+        for name, there in stated.items():
+            here = identity.get(name)
+            if name in ("requires", "members"):
+                here, there = sorted(here or ()), sorted(there or ())
+            elif name == "kind" and there:
+                here = here or "plugin"
+            if here and there and here != there:
+                self.findings.append(
+                    Finding(
+                        code=FindingCode.manifest_invalid,
+                        message=f"plugin.py and {MANIFEST_FILE} state different {name}: "
+                        f"{here!r} and {there!r}.",
+                        file=f"{NAMESPACE}/{CLASS_FILE}",
+                        fix="Give both the same, or state it in one of them.",
+                    )
+                )
+
     def _python_parts(self) -> Iterator[Part]:
-        for folder in PYTHON_FOLDERS:
-            for path in sorted((self.source.root / NAMESPACE / folder).glob("*.py")):
-                if path.name == "__init__.py":
-                    continue
-                for part in self.module(path):
-                    self._in_its_folder(part, folder)
-                    yield part
+        found: list[tuple[Any, str]] = [
+            (part, folder)
+            for folder in PYTHON_FOLDERS
+            for path in sorted((self.source.root / NAMESPACE / folder).glob("*.py"))
+            if path.name != "__init__.py"
+            for part in self.module(path)
+        ]
+        at_home = {
+            (part.kind, part.name): part
+            for part, folder in found
+            if _FOLDER_OF.get(part.kind) == folder
+        }
+        for part, folder in found:
+            home = at_home.get((part.kind, part.name))
+            if home is None:
+                self._in_its_folder(part, folder)
+            elif home is not part and _FOLDER_OF.get(part.kind) != folder and _same(home, part):
+                continue  # the part again where it is used, as a peer in the flow that asks it
+            yield part
 
     def _in_its_folder(self, part: Any, folder: str) -> None:
         wanted = _FOLDER_OF.get(part.kind, "")
-        if wanted == folder:
-            return
-        what = f"`{part.name}` is a {part.kind.value.replace('_', ' ')}"
+        what = f"`{part.name}` is a {_words(part.kind)}"
         self.findings.append(
             Finding(
                 code=FindingCode.plugin_part_wrong_kind,
@@ -419,7 +523,10 @@ class FolderReader(Reader):
                         FindingCode.plugin_attribute_unknown,
                     )
                 )
-        return _identity_facts(self.maker, module, values, nodes)
+        identity = _identity_facts(self.maker, module, values, nodes)
+        name = found[0][0]
+        made = isinstance(module.bindings[name].node, ast.ClassDef)
+        return {"id": str(values.get("id") or (id_from(name) if made else "")), **identity}
 
     # ------------------------------------------------------------------- one module
 

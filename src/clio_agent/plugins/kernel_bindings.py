@@ -74,6 +74,11 @@ def check_shape(value: Any, plugin: str) -> None:
             raise ManifestError(f"{where}.{name}.requires is a list of tool names")
 
 
+def _problem(code: str, message: str, plugin: str, file: str, line: int = 0) -> Diagnostic:
+    fix = "Correct the file, or kernel_bindings in plugin.json."
+    return Diagnostic("error", code, message, plugin, file, line, fix)
+
+
 def load(
     root: Path, value: Any, plugin: str
 ) -> tuple[tuple[KernelBindingRecord, ...], list[Diagnostic]]:
@@ -84,13 +89,15 @@ def load(
         path = (root / str(entry["source"])).resolve()
         if not path.is_relative_to(root.resolve()):
             problems.append(
-                Diagnostic("error", "kernel_binding_outside", f"{name}: source escapes", plugin)
+                _problem("kernel_binding_outside", f"{name}: source escapes", plugin, "plugin.json")
             )
             continue
         try:
             text = path.read_text(encoding="utf-8")
         except OSError as exc:
-            problems.append(Diagnostic("error", "kernel_binding_missing", f"{name}: {exc}", plugin))
+            problems.append(
+                _problem("kernel_binding_missing", f"{name}: {exc}", plugin, str(entry["source"]))
+            )
             continue
         records.append(
             KernelBindingRecord(
@@ -114,23 +121,25 @@ def diagnostics(record: Any) -> list[Diagnostic]:
             compile(tree, binding.source, "exec", dont_inherit=True)
         except SyntaxError as exc:
             found.append(
-                Diagnostic(
-                    "error",
+                _problem(
                     "kernel_binding_syntax",
                     f"{binding.name}: {binding.source}:{exc.lineno}: {exc.msg}",
                     record.id,
+                    binding.source,
+                    exc.lineno or 0,
                 )
             )
             continue
         for module, line in _imports(tree):
             if module.split(".")[0] not in sys.stdlib_module_names:
                 found.append(
-                    Diagnostic(
-                        "error",
+                    _problem(
                         "kernel_binding_import",
                         f"{binding.name}: {binding.source}:{line} imports {module!r}, which is "
                         "not in the standard library; a kernel binding is standard library only",
                         record.id,
+                        binding.source,
+                        line,
                     )
                 )
         if "export" not in {
@@ -141,11 +150,11 @@ def diagnostics(record: Any) -> list[Diagnostic]:
             if isinstance(t, ast.Name)
         }:
             found.append(
-                Diagnostic(
-                    "error",
+                _problem(
                     "kernel_binding_no_export",
                     f"{binding.name}: {binding.source} assigns no module-level export",
                     record.id,
+                    binding.source,
                 )
             )
     return found
@@ -215,11 +224,13 @@ def _host_calls(binding: str, row: Mapping[str, Any]) -> dict[str, Any]:
     if not host or not root:
         return {}
     from clio.tools import HostCallSpec  # noqa: PLC0415
-    from clio_agent.plugins.loader import PluginImportError, import_plugin_module  # noqa: PLC0415
+    from clio_agent.plugins.code import PluginCodeError, import_file  # noqa: PLC0415
+    from clio_agent.plugins.source import PluginSource, SourceProblem  # noqa: PLC0415
 
     try:
-        module = import_plugin_module(Path(root), host.removeprefix(_PREFIX))
-    except PluginImportError as exc:
+        source = PluginSource.at(root)
+        module = import_file(source, source.root / host)
+    except (PluginCodeError, SourceProblem) as exc:
         trace.event("CODE", "kernel_binding_host_unloaded name=%s error=%s", binding, exc)
         return {}
     calls: dict[str, Any] = {}

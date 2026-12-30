@@ -9,7 +9,6 @@ from __future__ import annotations
 import asyncio
 import json
 import threading
-import time
 from collections.abc import Callable, Iterator
 from dataclasses import replace
 from pathlib import Path
@@ -167,13 +166,15 @@ def test_what_a_hook_may_not_do_is_refused_by_name() -> None:
 
 def test_a_stopped_turn_ends_a_hook_that_does_not_return() -> None:
     stop, release = threading.Event(), threading.Event()
-    waits = Hook.of(hook(On.tool_call, id="waits")(lambda _ev: release.wait(60)))
+
+    def stop_the_turn_and_wait(_ev: HookEvent) -> None:
+        stop.set()  # the turn is stopped while this hook runs, not some time after it began
+        release.wait()
+
+    waits = Hook.of(hook(On.tool_call, id="waits")(stop_the_turn_and_wait))
     never = Hook.of(hook(On.tool_call, id="x-never")(lambda _ev: hook.deny("no")))
-    threading.Timer(0.2, stop.set).start()
-    started = time.monotonic()
     outcome = Dispatcher([waits, never]).fire(On.tool_call, CALL, stop)
     release.set()
-    assert time.monotonic() - started < 10
     assert outcome.stopped and outcome.still_running and outcome.denied is None
     assert [record.hook for record in outcome.records] == ["waits"]
 

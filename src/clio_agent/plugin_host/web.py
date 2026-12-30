@@ -66,6 +66,8 @@ class HostWeb:
                 HostReason.sign_in_unknown,
                 f"{part.name} is for {', '.join(part.hosts)}, not for {_entry(url)}",
             )
+        if part is not None and part.connection is not None:
+            await run_off_loop(self._own_host, part, _entry(url))
         secret = await run_off_loop(self._secret, part) if part is not None else ""
         try:
             async with asyncio.timeout(timeout):
@@ -91,6 +93,8 @@ class HostWeb:
                 await self._check(url)
                 sent = dict(headers)
                 if part is not None and _entry(url) in part.hosts:
+                    if part.connection is not None:
+                        await run_off_loop(self._own_host, part, _entry(url))
                     if urlsplit(url).scheme != "https" and not _is_here(url):
                         raise HostError(
                             HostReason.invalid, f"{part.name} is sent over https:// only"
@@ -215,6 +219,44 @@ class HostWeb:
                 HostReason.sign_in_unknown, f"the plugin's class lists no sign-in {name!r}"
             )
         return part
+
+    def _own_host(self, part: SignInPart, entry: str) -> None:
+        """Raise unless the connection may be used at a host: one of its own service, or an
+        endpoint of the person's.
+
+        The person was asked about an endpoint when they set it up in CLIO, or on the plugin's
+        card, which names it with the connection. A run nobody attends trusts its plugins with
+        no question, so there only one that was set up counts.
+        """
+
+        from clio_agent.gact.unattended import is_unattended  # noqa: PLC0415
+        from clio_agent.providers.api_hosts import provider_api_hosts  # noqa: PLC0415
+
+        scope = self._scope
+        assert part.connection is not None
+        known = provider_api_hosts(part.connection)
+        if known is not None:
+            if entry not in known:
+                raise HostError(
+                    HostReason.host_not_allowed,
+                    f"the {part.connection} sign-in goes to {', '.join(sorted(known))} only, not "
+                    f"to {entry}. To ask a model, use host.models",
+                )
+        elif is_unattended(scope.app, scope.session_id) and entry not in self._endpoints():
+            raise HostError(
+                HostReason.host_not_allowed,
+                f"nobody was asked about using the {part.connection} sign-in at {entry}: connect "
+                "that endpoint in CLIO first",
+            )
+
+    def _endpoints(self) -> set[str]:
+        """The NDP endpoints the person connected with their sign-in."""
+
+        storage = getattr(self._scope.app.state, "connected_storage", None)
+        if storage is None:
+            return set()
+        rows = storage.ndp_endpoints.connections(self._scope.workspace_id, include_hidden=True)
+        return {_entry(row.url) for row in rows if row.authentication == "ndp"}
 
     def _secret(self, part: SignInPart) -> str:
         from clio_schemas.vault import ApiKey, Bearer, VaultError  # noqa: PLC0415

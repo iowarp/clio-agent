@@ -7,6 +7,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, Request, WebSocket, status
 
 from clio_agent.gact.auth import has_valid_bearer
+from clio_agent.gact.infrastructure.app_state import initialize_infrastructure_state
 from clio_agent.gact.infrastructure.configuration_keys import (
     UnknownConfigurationKeyError,
     validate_configuration_keys,
@@ -26,10 +27,8 @@ from clio_agent.gact.infrastructure.models import (
     UpdateTargetRequest,
 )
 from clio_agent.gact.infrastructure.runtime import InfrastructureRuntime
-from clio_agent.gact.infrastructure.served_defaults import ollama_context_default_lookup
 from clio_agent.gact.infrastructure.server_parameters import GpuDeviceError
 from clio_agent.gact.infrastructure.store import InfrastructureStore
-from clio_agent.gact.infrastructure.transport import InfrastructureTransportRegistry
 from clio_agent.gact.infrastructure.transport_admission import (
     refuse_transport,
     transport_refusal,
@@ -45,36 +44,19 @@ from clio_agent.gact.routes.infrastructure_storage import register_infrastructur
 from clio_agent.gact.routes.runtime_packages import register_runtime_packages_routes
 from clio_agent.gact.routes.search import register_search_routes
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
-from clio_agent.providers.capabilities.server_defaults import (
-    register_context_default_lookup,
-)
 
 
 def register_infrastructure_routes(app: FastAPI, state_root: Path) -> None:
     """Install CLIO's infrastructure runtime and register its control plane."""
 
-    path = Path(state_root) / "infrastructure.json"
-    durable_store = InfrastructureStore(path)
-
-    def update_state(target_id: str, state: str) -> None:
-        try:
-            durable_store.set_transport_state(target_id, state)
-        except KeyError:
-            return
-
-    transports = InfrastructureTransportRegistry(update_state)
-    app.state.infrastructure_store = durable_store
-    app.state.infrastructure_transports = transports
-    app.state.infrastructure_runtime = InfrastructureRuntime(durable_store, transports)
+    if getattr(app.state, "infrastructure_store", None) is None:
+        initialize_infrastructure_state(app, state_root)
     register_infrastructure_storage_routes(app)
     register_infrastructure_model_routes(app)
     register_infrastructure_provenance_routes(app)
     register_infrastructure_operation_routes(app)
     register_runtime_packages_routes(app)
     register_search_routes(app)
-    # Discovery learns the default context a CLIO-deployed Ollama applies before
-    # a model loads (no Ollama endpoint reports it).
-    register_context_default_lookup("infrastructure", ollama_context_default_lookup(durable_store))
 
     def store() -> InfrastructureStore:
         return app.state.infrastructure_store

@@ -328,6 +328,9 @@ def _sign_ins(rows: list[Any], where: str) -> tuple[SignInPart, ...]:
                 f"{at}.hosts must name the hosts the sign-in is for",
                 fix='Write each as "api.example.org"',
             )
+        given = tuple(_host(host, f"{at}.hosts") for host in hosts)
+        if connection is not None:
+            _own_hosts(connection, given, f"{at}.hosts")
         words = {key: entry.get(key, usual) for key, usual in _SIGN_IN_USUAL.items()}
         for key, value in words.items():
             if not isinstance(value, str) or not (
@@ -339,11 +342,26 @@ def _sign_ins(rows: list[Any], where: str) -> tuple[SignInPart, ...]:
             title=title or "",
             description=_text(entry, "description", at),
             connection=connection,
-            hosts=tuple(_host(host, f"{at}.hosts") for host in hosts),
+            hosts=given,
             **words,
             file=MANIFEST_FILE,
         )
     return tuple(sign_ins.values())
+
+
+def _own_hosts(connection: Connection, hosts: tuple[str, ...], where: str) -> None:
+    """A provider's key goes to the provider alone."""
+
+    from clio_agent.providers.api_hosts import provider_api_hosts  # noqa: PLC0415
+
+    known = provider_api_hosts(connection)
+    if known is not None and (others := [host for host in hosts if host not in known]):
+        raise ManifestError(
+            f"{where}: {', '.join(others)} is not a host of {connection}, and the person's "
+            "sign-in to it goes nowhere else",
+            fix=f"Use {', '.join(sorted(known))}. To ask a model, use host.models: a "
+            "provider's key goes only to the provider",
+        )
 
 
 _SIGN_IN_USUAL = {key: str(SignInPart.model_fields[key].default) for key in ("header", "scheme")}

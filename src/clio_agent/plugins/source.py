@@ -39,7 +39,7 @@ CLASS_FILE = "plugin.py"
 #: Where a package keeps the author's folder, unchanged.
 SOURCE_FOLDER = f"{NAMESPACE}/source"
 #: The folders of ``ai.iowarp.clio/`` that hold the Python parts of a package without a class.
-PYTHON_FOLDERS = ("tools", "hooks", "subagents", "flows", "peers")
+PYTHON_FOLDERS = ("tools", "hooks", "data", "subagents", "flows", "peers")
 
 
 class SourceForm(StrEnum):
@@ -112,6 +112,29 @@ class PluginSource:
         """The plugin's folder as its author sees it (see the module docstring)."""
 
         return self.root / SOURCE_FOLDER if self.form is SourceForm.package else self.root
+
+    @property
+    def python_root(self) -> Path:
+        """The folder the plugin's Python is in: where a relative import of it stays."""
+
+        return self.root / NAMESPACE if self.form is SourceForm.released else self.base
+
+    @property
+    def command_folders(self) -> tuple[Path, ...]:
+        """The folders whose Markdown files are commands. With a class that is ``commands/``
+        too: another host reads it, so an author may write it."""
+
+        if self.form is SourceForm.file:
+            return ()
+        inside = self.root / NAMESPACE
+        starts = (inside,) if self.form is SourceForm.released else (self.base, inside, self.root)
+        return tuple(dict.fromkeys(start / "commands" for start in starts))
+
+    @property
+    def path(self) -> Path:
+        """What :meth:`at` finds this plugin by: its file, or its folder."""
+
+        return self.root / self.name if self.form is SourceForm.file else self.root
 
     @property
     def class_file(self) -> str:

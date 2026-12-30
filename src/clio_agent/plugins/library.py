@@ -21,7 +21,7 @@ from typing import Any
 
 from clio_agent.plugins.frontmatter import FrontmatterError, split_frontmatter
 from clio_agent.plugins.manifest import within
-from clio_agent.plugins.records import Diagnostic, SkillRecord
+from clio_agent.plugins.records import Diagnostic, Severity, SkillRecord
 
 #: The keys that mark the dialect (CLIO's own extension has none of them).
 LIBRARY_FIELDS = frozenset({"manifestVersion", "resources", "components", "compatibility", "evals"})
@@ -29,6 +29,15 @@ LIBRARY_FIELDS = frozenset({"manifestVersion", "resources", "components", "compa
 
 def is_library_manifest(ext: dict[str, Any]) -> bool:
     return "manifestVersion" in ext
+
+
+def _problem(severity: Severity, code: str, message: str, plugin: str) -> Diagnostic:
+    fix = (
+        "CLIO uses only its skills."
+        if code == "library_component_unmapped"
+        else "Correct components in plugin.json, or the SKILL.md it names."
+    )
+    return Diagnostic(severity, code, message, plugin, "plugin.json", 0, fix)
 
 
 def library_skills(
@@ -42,7 +51,7 @@ def library_skills(
     components = ext.get("components")
     if not isinstance(components, list):
         return [], [
-            Diagnostic("error", "library_manifest_invalid", "components must be a list", plugin)
+            _problem("error", "library_manifest_invalid", "components must be a list", plugin)
         ]
     for component in components:
         if not isinstance(component, dict):
@@ -55,7 +64,7 @@ def library_skills(
         skill_file = (root / str(component.get("path") or "")).resolve()
         if not within(root, skill_file) or not skill_file.is_file():
             diagnostics.append(
-                Diagnostic(
+                _problem(
                     "warning",
                     "skill_invalid",
                     f"skill {component_id}: {component.get('path')!r} is not a file in the plugin",
@@ -67,7 +76,7 @@ def library_skills(
             meta, _ = split_frontmatter(skill_file.read_text(encoding="utf-8"))
         except (OSError, UnicodeDecodeError, FrontmatterError) as exc:
             diagnostics.append(
-                Diagnostic("warning", "skill_invalid", f"skill {component_id}: {exc}", plugin)
+                _problem("warning", "skill_invalid", f"skill {component_id}: {exc}", plugin)
             )
             continue
         meta = meta or {}
@@ -75,7 +84,7 @@ def library_skills(
         description = str(meta.get("description") or "").strip()
         if name != component_id or not description:
             diagnostics.append(
-                Diagnostic(
+                _problem(
                     "warning",
                     "skill_invalid",
                     f"skill {component_id}: SKILL.md must name it and describe it",
@@ -86,7 +95,7 @@ def library_skills(
         skills.append(SkillRecord(id=name, description=description, path=str(skill_file)))
     for kind, ids in sorted(unmapped.items()):
         diagnostics.append(
-            Diagnostic(
+            _problem(
                 "warning",
                 "library_component_unmapped",
                 f"clio-coder {kind} components have no CLIO counterpart: {', '.join(ids)}",

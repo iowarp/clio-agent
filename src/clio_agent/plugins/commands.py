@@ -13,6 +13,7 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
+from clio._rules import NAMESPACE
 from clio_agent.plugins.frontmatter import FrontmatterError, split_frontmatter
 from clio_agent.plugins.records import CommandRecord, Diagnostic
 
@@ -59,6 +60,16 @@ def command_files(base: Path) -> list[tuple[Path, str]]:
     return found
 
 
+def file_in_package(path: Path, label: str) -> str:
+    """The command file ``path``, in the subfolder ``label``, from its package's folder."""
+
+    base = path.parent
+    for _ in Path(label).parts:
+        base = base.parent
+    parts = path.relative_to(base.parent).parts
+    return "/".join((NAMESPACE, *parts) if base.parent.name == NAMESPACE else parts)
+
+
 def read_commands(base: Path, plugin: str) -> tuple[list[CommandRecord], list[Diagnostic]]:
     """The command records under ``base`` and a diagnostic for each file that cannot be read."""
 
@@ -68,7 +79,15 @@ def read_commands(base: Path, plugin: str) -> tuple[list[CommandRecord], list[Di
         meta, _body, problem = read_command_meta(path)
         if problem:
             problems.append(
-                Diagnostic("warning", "command_invalid", f"{path.name}: {problem}", plugin)
+                Diagnostic(
+                    "warning",
+                    "command_invalid",
+                    f"{path.name}: {problem}",
+                    plugin,
+                    file_in_package(path, label),
+                    1,
+                    "Start the file with a block between two --- lines, as YAML, or with none.",
+                )
             )
         records.append(
             CommandRecord(
@@ -107,13 +126,18 @@ def command_diagnostics(
     may not share a name.
     """
 
+    def where_of(command: CommandRecord) -> str:
+        if not command.path:
+            return command.module
+        return file_in_package(Path(command.path), command.label)
+
     commands = list(commands)
     skills = set(skills)
     reserved = set() if builtin else builtin_command_names()
     found: list[Diagnostic] = []
     seen: dict[str, str] = {}
     for command in commands:
-        where = Path(command.path).name
+        where = Path(command.path or command.module).name
         if command.handler and not builtin:
             found.append(
                 Diagnostic(
@@ -121,6 +145,9 @@ def command_diagnostics(
                     "command_handler_not_builtin",
                     f"{where} names handler {command.handler!r}; only built-in plugins may",
                     plugin,
+                    where_of(command),
+                    0,
+                    "Remove handler, and write the prompt in the file.",
                 )
             )
         if command.id in reserved:
@@ -130,6 +157,9 @@ def command_diagnostics(
                     "command_name_reserved",
                     f"{where}: /{command.id} is a built-in command",
                     plugin,
+                    where_of(command),
+                    0,
+                    "Give the command another name.",
                 )
             )
         if command.id in skills:
@@ -139,6 +169,9 @@ def command_diagnostics(
                     "command_skill_clash",
                     f"{where}: /{command.id} is both a command and a skill of this plugin",
                     plugin,
+                    where_of(command),
+                    0,
+                    "Give one of the two another name.",
                 )
             )
         if command.id in seen:
@@ -148,9 +181,12 @@ def command_diagnostics(
                     "command_duplicate",
                     f"{where}: /{command.id} is also {seen[command.id]}",
                     plugin,
+                    where_of(command),
+                    0,
+                    "Give one of the two another name.",
                 )
             )
-        seen.setdefault(command.id, command.path)
+        seen.setdefault(command.id, command.path or command.module)
     for skill in sorted(skills & reserved):
         found.append(
             Diagnostic(
@@ -158,6 +194,9 @@ def command_diagnostics(
                 "command_name_reserved",
                 f"skill {skill}: /{skill} is a built-in command",
                 plugin,
+                f"skills/{skill}/SKILL.md",
+                1,
+                "Give the skill another name.",
             )
         )
     return found
@@ -170,6 +209,7 @@ __all__ = [
     "command_diagnostics",
     "command_files",
     "command_name",
+    "file_in_package",
     "read_command_meta",
     "read_commands",
 ]

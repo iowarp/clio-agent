@@ -29,7 +29,6 @@ from clio_agent.gact.views.contract import (
 from clio_agent.gact.views.selection import SelectionReason, file_type_key, select_viewer
 from clio_agent.gact.views.viewer_choices import viewer_choices
 from clio_agent.plugins.declaration import TabPart, ViewerPart
-from clio_agent.plugins.findings import ManifestError
 from clio_agent.plugins.manifest_parts import ManifestParts
 from clio_agent.plugins.view_pages import declared_views, page_file
 from clio_agent.tools.request_locale import localized
@@ -79,16 +78,7 @@ def plugin_title(record: PluginRecord) -> str:
 
 
 def _views(record: PluginRecord) -> ManifestParts:
-    try:
-        return declared_views(record)
-    except ManifestError as exc:
-        logger.warning(
-            "plugin views left out plugin=%s marketplace=%s reason=manifest_unreadable %s",
-            record.id,
-            record.marketplace,
-            exc,
-        )
-        return ManifestParts()
+    return declared_views(record)
 
 
 # -- where a plugin comes from --------------------------------------------------------------

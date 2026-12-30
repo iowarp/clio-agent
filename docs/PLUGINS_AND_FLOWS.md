@@ -33,9 +33,12 @@ pdf/
     └── a2ui/<id>/       # A2UI catalogs (catalog.json)
 ```
 
-Every folder is optional. Python under `ai.iowarp.clio/` is imported only when
-the plugin is trusted (see [Trust](#trust)); the folder is imported as a private
-package, so plugin modules may import each other relatively.
+Every folder is optional. CLIO reads the Python under `ai.iowarp.clio/` to list, check and
+resolve a plugin, and runs none of it. A module is imported when an agent uses a part of a
+trusted plugin (see [Trust](#trust)); the folder is imported as a private
+package, so plugin modules may import each other relatively. A value that only running the
+file would tell, such as a tool made in a loop, is the error `plugin_not_readable`. A part in
+the folder of another kind is used, with the warning `plugin_part_wrong_kind`.
 
 ### plugin.json
 
@@ -66,7 +69,7 @@ Any other field in the namespace fails the load.
 `plugin.py` declares exactly one `Plugin` or `Pack`, as a subclass or an
 instance. It carries identity and requirements only. When both `plugin.py`
 and `plugin.json` state the id, version, kind, `requires` or `members`, they
-must agree (`plugin_declaration_conflict`).
+must agree (`manifest_invalid`).
 
 ```python
 from clio import Pack, Plugin, Requires
@@ -246,7 +249,7 @@ Fields: `id`, `prompt` (a `PromptFile` or literal text), `plugins`,
 `description` (tells the delegating agent when to use it), `tools` (optional
 allowlist), `prefers`, `flow` (default `react`), `max_iters` and
 `structured_outputs` (for example `{"workflow_state": True}`). A missing prompt
-file is `prompt_file_missing`.
+file is `plugin_part_missing`.
 
 A defined subagent arrives and leaves with its plugin. Its child session
 resolves `core`, the owning plugin and its own `plugins`, and composes its
@@ -484,8 +487,8 @@ Executable parts are `mcp.json`, `.mcp.json`, `hooks/hooks.json`, every `.py`
 file under `ai.iowarp.clio/`, and the scripts an imported hook command runs.
 Each plugin record carries separate digests of its executable and text parts.
 
-Before the trust step, an untrusted marketplace's plugins load only their text
-parts (a `plugin_untrusted` warning), its agent classes are not imported
+Before the trust step, an untrusted marketplace's plugins are listed with their parts and
+none of their Python runs (a `plugin_untrusted` warning), its agent classes are not listed
 (`marketplace_untrusted`), and any agent that resolves one of its plugins with
 executable parts fails with `plugin_untrusted`. The trust step
 (`clio-agent plugin trust <name>` or `POST /v1/plugins/marketplaces/{name}/trust`)
@@ -520,7 +523,9 @@ Tool mapping: `Read` → `fs_read_file`, `Glob` → `fs_list_directory`, `Grep` 
 ## clio-agent plugin
 
 ```text
-clio-agent plugin check PATH                  run the install resolver on a folder
+clio-agent plugin check PATH                  read a plugin (file, folder or package) or a
+                                              marketplace, and print what is wrong and, for
+                                              one plugin, its card; nothing of it runs
 clio-agent plugin check --installed NAME      ... on an installed marketplace
 clio-agent plugin install SOURCE [--ref R] [--commit C] [--name N]
 clio-agent plugin trust NAME                  the explicit trust step

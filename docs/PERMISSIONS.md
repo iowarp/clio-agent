@@ -44,7 +44,8 @@ person answers.
 Policy updates are atomic. `PUT /v1/policies` rejects malformed rows with a
 structured `422 invalid_request` and leaves the previous policy set unchanged;
 the backend never silently drops typoed scopes/actions or stores rules that it
-cannot enforce.
+cannot enforce. A field no rule has is refused too, with the field that was meant: a
+`domain` rule written with `pattern` instead of `host_pattern` would match nothing.
 
 `POST` and `DELETE` change one rule without racing another writer of the list. A rule's
 `id` is computed from what it says (scope, action, patterns, modes), not from its

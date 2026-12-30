@@ -34,7 +34,12 @@ _WORD = re.compile(r"[A-Za-z][A-Za-z0-9-]{0,63}")
 
 
 class Connection(StrEnum):
-    """A connection a person can save in CLIO, whose token or key a request can carry."""
+    """A connection a person can save in CLIO, whose token or key a request can carry.
+
+    It goes only to the hosts of its own service, such as ``api.github.com`` for ``github``. NDP
+    endpoints are the person's own, so ``ndp`` takes the host of theirs. To ask a model, use
+    ``host.models`` in place of the provider's key.
+    """
 
     ndp = "ndp"
     globus = "globus"
@@ -42,24 +47,12 @@ class Connection(StrEnum):
     google_drive = "google_drive"
     dropbox = "dropbox"
     box = "box"
-    onedrive = "onedrive"
-    obsidian = "obsidian"
     argonne = "argonne"
     anthropic = "anthropic"
     openai = "openai"
     gemini = "gemini"
     openrouter = "openrouter"
-    deepseek = "deepseek"
-    xai = "xai"
-    mistral = "mistral"
-    groq = "groq"
     mercury = "mercury"
-    together = "together"
-    fireworks = "fireworks"
-    perplexity = "perplexity"
-    cerebras = "cerebras"
-    cohere = "cohere"
-    sambanova = "sambanova"
 
 
 @dataclass(frozen=True)
@@ -69,7 +62,7 @@ class SignIn:
     Attributes:
         name: What the code names it by: letters, digits, ``_`` and ``-``.
         hosts: The only hosts it is sent to, such as ``api.example.org``. They need not be in
-            ``network`` too.
+            ``network`` too. With a ``connection``, they are hosts of its service.
         connection: The person's saved connection it uses (:class:`Connection`). Without one it
             is a secret the person gives this plugin.
         title: For a secret of the plugin's own, what the person is asked for, such as

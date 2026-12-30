@@ -29,7 +29,6 @@ from functools import cache
 from pathlib import Path
 from typing import Any, Final
 
-from clio._rules import NAMESPACE
 from clio.marketplace.objects import MarketplacePlugin, Names, ToolRef
 from clio.mcp_server import PluginData, PluginPath, PluginRoot
 from clio.runtime import Platform
@@ -199,7 +198,7 @@ class Modules:
         self.source = source
         self.any_marketplace_name = any_marketplace_name
         #: Where a relative import may reach: a released package's parts live a folder down.
-        self.top = source.root / NAMESPACE if source.form is SourceForm.released else source.base
+        self.top = source.python_root
         self._loaded: dict[Path, SourceModule] = {}
 
     def load(self, path: Path) -> SourceModule:

@@ -27,14 +27,24 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from clio._rules import NAMESPACE
 from clio_agent.plugins.records import Diagnostic, WorkflowRecord
 
 #: ``{name}`` in a step input: a declared input's value at run time.
 _PLACEHOLDER = re.compile(r"\{([A-Za-z_][A-Za-z0-9_-]*)\}")
 
 
-def _diag(plugin: str, code: str, message: str, path: Path) -> Diagnostic:
-    return Diagnostic("error", code, f"{path.name}: {message}", plugin)
+def _diag(plugin: str, code: str, message: str, path: Path, line: int = 0) -> Diagnostic:
+    return Diagnostic(
+        "error",
+        code,
+        f"{path.name}: {message}",
+        plugin,
+        f"{NAMESPACE}/workflows/{path.name}",
+        line,
+        "Correct the file. A workflow is a JSON object with steps, and an input for each "
+        "{name} they use.",
+    )
 
 
 def _texts(value: Any) -> list[str]:
@@ -73,7 +83,9 @@ def read_workflows(folder: Path, plugin: str) -> tuple[list[WorkflowRecord], lis
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
-            diagnostics.append(_diag(plugin, "workflow_unreadable", str(exc), path))
+            diagnostics.append(
+                _diag(plugin, "workflow_unreadable", str(exc), path, getattr(exc, "lineno", 0))
+            )
             continue
         if not isinstance(data, dict):
             diagnostics.append(_diag(plugin, "workflow_invalid", "not a JSON object", path))
@@ -168,8 +180,6 @@ def resolution_workflows(resolution: Any) -> list[tuple[str, WorkflowRecord]]:
     Read from each resolved plugin's own folder (a pinned snapshot), so a resolution
     digest does not change because workflows exist.
     """
-
-    from clio_agent.plugins.manifest import NAMESPACE  # noqa: PLC0415
 
     found: list[tuple[str, WorkflowRecord]] = []
     for row in getattr(resolution, "plugins", None) or []:

@@ -1,0 +1,195 @@
+"""The plugin card in English, for ``clio-agent plugin check``.
+
+:mod:`.card` works out what a plugin can do as lines of data, and the app writes them in the
+person's language. This writes the same lines for a terminal, one sentence each. What the
+author says of the plugin comes last and is marked as the author's words.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+
+from clio_agent.plugins.card import (
+    AddsLine,
+    BehaviorLine,
+    Card,
+    CardLine,
+    ChangesLine,
+    ConnectionLine,
+    DownloadsLine,
+    HandsWorkLine,
+    InstallsLine,
+    OnlineLine,
+    OwnAccessLine,
+    ProjectLine,
+    ReplacesLine,
+    RequiresLine,
+    RunsLine,
+    SecretLine,
+    SeesLine,
+    SignInLine,
+    StartsLine,
+    StopsLine,
+    Subject,
+    UsesLine,
+    ViewLine,
+)
+from clio_agent.plugins.declaration import PartKind, PluginKind, Power, Shows
+from clio_agent.plugins.network_hosts import HostPlace
+
+_SUBJECTS = {
+    Subject.message: "your messages",
+    Subject.reply: "the agent's replies",
+    Subject.tool_call: "the tool calls it makes",
+    Subject.tool_result: "the results of its tools",
+    Subject.instructions: "the agent's instructions",
+    Subject.tools: "the tools it has",
+    Subject.model_request: "what is sent to the model",
+    Subject.model: "which model answers",
+    Subject.context: "what the agent reads beside the conversation",
+    Subject.turn: "the agent's work on a message",
+    Subject.compaction: "how a long conversation is shortened",
+    Subject.subagent_task: "the tasks of its subagents",
+    Subject.subagent_answer: "the answers of its subagents",
+    Subject.conversation: "when a conversation starts, ends or is branched",
+    Subject.background_task: "the background tasks",
+    Subject.artifact: "the files the conversation made",
+    Subject.file: "the file you open in it",
+}
+_CHANGES = {
+    Power.answer: "Can answer in place of what gives",
+    Power.add: "Can add to",
+    Power.route: "Can choose",
+    Power.again: "Can repeat",
+    Power.compact: "Can change",
+    Power.finish: "Can end",
+    Power.follow_up: "Can start more of",
+    Power.note: "Can add a note to",
+    Power.check: "Can add a check to",
+    Power.revise: "Can revise",
+}
+#: The kinds of part whose own word would not read well here.
+_PARTS = {PartKind.data: "a function its pages read", PartKind.mcp_server: "an MCP server"}
+
+
+def _part(kind: PartKind) -> str:
+    return _PARTS.get(kind) or f"a {kind.value.replace('_', ' ')}"
+
+
+def card_text(card: Card) -> list[str]:
+    """The card, one line of text for each of its lines, and the author's words."""
+
+    by = f" by {card.author}" if card.author else ""
+    rows = [f"{card.title or card.id}{by}"]
+    said: list[str] = []
+    for line in card.lines:
+        if isinstance(line, BehaviorLine):
+            words = ": ".join(filter(None, (line.title or line.name, line.description)))
+            said.append(words)
+        else:
+            rows.append(f"  {_line(line)}")
+    if card.confined and not any(isinstance(line, OnlineLine | SignInLine) for line in card.lines):
+        if card.kind is PluginKind.plugin:
+            rows.append("  Goes online nowhere")
+    if card.description or said:
+        rows.append("  What the author says it does:")
+        rows += [f"    {text}" for text in filter(None, (card.description, *said))]
+    return rows
+
+
+def _of(tools: Iterable[str], patterns: Iterable[str]) -> str:
+    """Which tools a line is about, when it is not about every one."""
+
+    named = [*tools, *(f"those that match {pattern}" for pattern in patterns)]
+    return f" ({', '.join(named)})" if named else ""
+
+
+def _named(name: str, title: str) -> str:
+    return f"{title} ({name})" if title and title != name else name
+
+
+def _line(line: CardLine) -> str:
+    match line:
+        case SeesLine():
+            return f"Can see {_SUBJECTS[line.subject]}{_of(line.tools, line.tool_patterns)}"
+        case ChangesLine():
+            when = ""
+            if line.shows is not None:
+                when = (
+                    " before you see them"
+                    if line.shows is Shows.after
+                    else " after you have seen them"
+                )
+            can = _CHANGES.get(line.power, "Can change")
+            return f"{can} {_SUBJECTS[line.subject]}{when}{_of(line.tools, line.tool_patterns)}"
+        case StopsLine():
+            can = "Can ask you about" if line.power is Power.ask else "Can stop"
+            return f"{can} {_SUBJECTS[line.subject]}{_of(line.tools, line.tool_patterns)}"
+        case OnlineLine():
+            host = f"{line.host}:{line.port}" if line.port else line.host
+            by = f", with its server {line.server}" if line.server else ""
+            match line.place:
+                case HostPlace.this_computer:
+                    return f"Connects to a program on this computer: {host}{by}"
+                case HostPlace.local_network:
+                    return f"Connects to your own network: {host}{by}"
+            return f"Goes online to {host}{by}"
+        case RunsLine():
+            what = f"every tool of its server {line.name}"
+            if line.part is PartKind.tool:
+                what = _named(line.name, line.title)
+                what += f" of its server {line.server}" if line.server else ""
+            can = "can change files" if line.can_change else "can only read"
+            return f"Runs without asking {what}, which {can}"
+        case ReplacesLine():
+            return f"Runs {line.tool} in place of {line.replaced}"
+        case StartsLine():
+            what = "its server" if line.part is PartKind.mcp_server else "its behavior"
+            return f"Starts the program `{' '.join(line.command)}` for {what} {line.name}"
+        case HandsWorkLine():
+            where = f"an agent at {line.host}" if line.host else "an agent at an address you choose"
+            if line.launcher:
+                where = f"an agent its own code starts ({line.launcher})"
+            elif line.command:
+                where = f"the program `{' '.join(line.command)}` on this computer"
+            return f"Hands work to {where}: {_named(line.name, line.title)}"
+        case SecretLine():
+            where = f" with {line.host}" if line.host else f" with {line.holder}"
+            return f"Uses your {line.name}{where}"
+        case ConnectionLine():
+            return f"Uses your saved connection {line.connection}"
+        case SignInLine():
+            what = (
+                f"your saved connection {line.connection_title}"
+                if line.connection
+                else f"a secret you give it, {line.title or line.name}"
+            )
+            views = ". Its views read from there with it too" if line.views else ""
+            return f"Uses {what}, on {', '.join(line.hosts)}{views}"
+        case InstallsLine():
+            return f"Installs {line.requirement}"
+        case DownloadsLine():
+            size = f", about {line.size_bytes / 1e6:.0f} MB" if line.size_bytes else ""
+            return f"Downloads {line.runtime.value}{size}, the first time it is used here"
+        case RequiresLine():
+            source = f" from {line.marketplace}" if line.marketplace else ""
+            wanted = " ".join(filter(None, (line.plugin, line.range)))
+            return f"{'Holds' if line.member else 'Needs'} the plugin {wanted}{source}"
+        case UsesLine():
+            return f"Uses {line.capability.value} of CLIO"
+        case ViewLine():
+            files = f" for {', '.join(line.files)}" if line.files else ""
+            return f"Adds a {line.view.value}: {_named(line.name, line.title)}{files}"
+        case AddsLine():
+            return f"Adds {_part(line.part)}: {_named(line.name, line.title)}"
+        case OwnAccessLine():
+            if line.part is None:
+                return "Runs with your own access to this computer"
+            what = f"{line.name}, {_part(line.part)}"
+            return f"One part runs with your own access to this computer: {what}"
+        case ProjectLine():
+            return "In this project, from its files"
+    raise TypeError(f"a line of the card has no sentence: {line!r}")
+
+
+__all__ = ["card_text"]

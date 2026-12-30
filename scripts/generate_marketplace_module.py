@@ -3,8 +3,8 @@
 The module gives a script the marketplace's plugins, packs and agents as names an editor
 completes: one ``MarketplacePlugin`` per plugin and one ``Agent`` subclass per shipped
 agent, plus the plugins CLIO itself ships. Plugins are read as files, by the reader the
-server uses (:mod:`clio_agent.plugins.class_reader`), so no plugin code runs. The agent
-classes are imported the way CLIO imports them.
+server uses (:mod:`clio_agent.plugins.class_reader`), and so are the agent
+classes (:mod:`clio_agent.plugins.agent_reader`), so nothing of the marketplace runs.
 
     uv run python scripts/generate_marketplace_module.py [--marketplace PATH] [--check]
 
@@ -234,24 +234,12 @@ def _plugins(marketplace_root: Path, marketplace: str) -> dict[str, tuple[str, d
 def _agent_classes(root: Path, marketplace: str) -> list[type[Any]]:
     """The marketplace's registered agent classes, each parent before its children."""
 
-    from clio.agent import Agent  # noqa: PLC0415
-    from clio_agent.plugins.marketplace import load_agent_specs  # noqa: PLC0415
+    from clio_agent.plugins.agent_reader import read_agent_classes  # noqa: PLC0415
 
-    specs, diagnostics = load_agent_specs(root, marketplace)
+    classes, diagnostics = read_agent_classes(root, marketplace)
     if diagnostics:
         raise SystemExit("\n".join(str(row) for row in diagnostics))
-    shipped = {spec.id for spec in specs}
-    found: dict[str, type[Any]] = {}
-    pending = [(Agent, 0)]
-    depth: dict[str, int] = {}
-    while pending:
-        klass, level = pending.pop()
-        pending += [(child, level + 1) for child in klass.__subclasses__()]
-        if klass.__module__.startswith("_clio_marketplace_") and klass.id in shipped:
-            found[klass.id], depth[klass.id] = klass, level
-    if set(found) != shipped:
-        raise SystemExit(f"agent classes not found: {sorted(shipped - set(found))}")
-    return sorted(found.values(), key=lambda klass: (depth[klass.id], klass.id))
+    return sorted(classes, key=lambda klass: (len(klass.__mro__), klass.id))
 
 
 def _class_name(klass: type[Any]) -> str:

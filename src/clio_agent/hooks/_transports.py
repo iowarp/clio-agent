@@ -40,7 +40,7 @@ class PythonTransport:
     def _function(hook: Hook) -> Any:
         if hook.run.function is not None:
             return hook.run.function
-        from clio_agent.plugins.loader import load_attribute  # noqa: PLC0415 - app layer
+        from clio_agent.plugins.code import load_attribute  # noqa: PLC0415 - app layer
 
         try:
             found = load_attribute(hook.run.root, hook.run.module, hook.run.attr)

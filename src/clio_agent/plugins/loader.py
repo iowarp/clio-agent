@@ -1,15 +1,16 @@
-"""Load a native Agent Plugins package into a :class:`PluginRecord`.
+"""Load a plugin into a :class:`PluginRecord`, from its files and without running them.
 
-Reads ``plugin.json`` against Agent Plugins 1.0.0 plus the ``ai.iowarp.clio``
-extension, then the folder conventions::
+A plugin is a file, a folder with ``plugin.py``, or an Agent Plugins 1.0.0 package
+(:mod:`.source`). :class:`~.class_reader.PluginClassReader` reads what it declares: the class's
+lists, or in a released package each part in the folder of its kind. This module adds what
+only a package's text files hold::
 
-    plugin.json, skills/, mcp.json
-    ai.iowarp.clio/plugin.py, tools/, hooks/, subagents/, peers/, commands/, flows/, prompt/, a2ui/
+    plugin.json, skills/, mcp.json, hooks/hooks.json
+    ai.iowarp.clio/prompt/, commands/, workflows/, kernel/
 
-A subagent may also be data, ``subagents/<id>.json`` (:mod:`.subagent_files`), which needs
-no import. Python in ``ai.iowarp.clio/`` is imported only when the plugin is trusted. An
-untrusted plugin still loads its text parts and digests, so the trust step can
-show what it would run.
+and the digests trust is kept by. Nothing here imports the plugin: a record lists the parts
+of a plugin nobody has accepted, which is what the trust step shows, and
+:mod:`~clio_agent.plugins.code` is where an accepted one runs.
 """
 
 from __future__ import annotations
@@ -19,61 +20,54 @@ import contextvars
 import copy
 import dataclasses
 import hashlib
-import importlib
-import importlib.util
 import json
 import os
 import re
-import sys
-import traceback
-import types
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from pathlib import Path, PurePath, PurePosixPath
-from typing import Any, Literal
+from typing import Any
 
-from clio.external import ExternalAgent
-from clio.hooks import HOOK_EVENTS, HookSpec
-from clio.plugin import declaration_of
-from clio.subagent import Subagent
-from clio.tools import NativeToolRef, ToolSpec
-from clio.versions import PluginRef
+from clio._rules import skill_identity, skill_problem
 from clio_agent.platform_paths import win_extended_path
+from clio_agent.plugins.class_parts import SKILL_FIX
+from clio_agent.plugins.class_reader import PluginClassReader
 from clio_agent.plugins.commands import read_commands
+from clio_agent.plugins.declaration import PluginDeclaration, PluginKind
+from clio_agent.plugins.findings import FindingCode, ManifestError
 from clio_agent.plugins.frontmatter import FrontmatterError, split_frontmatter
 from clio_agent.plugins.library import is_library_manifest, library_skills
 from clio_agent.plugins.manifest import (
     NAMESPACE,
-    ManifestError,
     clio_extension,
-    host_semantics,
-    manifest_parts,
     read_manifest,
     read_mcp_config,
     within,
 )
 from clio_agent.plugins.package_files import package_files
+from clio_agent.plugins.record_parts import record_parts
 from clio_agent.plugins.records import (
     FRAGMENT_SECTIONS,
     FRAGMENT_SESSIONS,
     FRAGMENT_WHEN_KEYS,
     SCRIPT_MARKETPLACE,
-    CatalogRecord,
+    CommandRecord,
     Diagnostic,
-    FlowRecord,
     FragmentRecord,
-    HookRecord,
     PluginRecord,
+    Severity,
     SkillRecord,
-    SubagentRecord,
-    ToolRecord,
 )
 from clio_agent.plugins.script_declarations import read_script_declarations
-from clio_agent.plugins.skill_rules import skill_identity, skill_problem
+from clio_agent.plugins.source import (
+    CLASS_FILE,
+    PYTHON_FOLDERS,
+    PluginSource,
+    SourceForm,
+    SourceProblem,
+)
 from clio_agent.plugins.subagent_files import read_subagents
-from clio_agent.plugins.view_pages import declared_pages, page_diagnostics
 from clio_agent.plugins.workflows import read_workflows
 
-_PYTHON_DIRS = ("tools", "hooks", "subagents", "flows", "peers")
 #: Files whose change needs the trust step again (design: executable parts).
 _EXECUTABLE_GLOBS = ("mcp.json", ".mcp.json", "hooks/hooks.json", f"{NAMESPACE}/**/*.py")
 #: Files that only describe or instruct: a change to them applies without the trust
@@ -86,21 +80,16 @@ _TEXT_FILES = frozenset({"plugin.json", ".claude-plugin/plugin.json", "LICENSE",
 
 
 class PluginLoadError(ValueError):
-    """The package cannot be loaded at all (fatal manifest error)."""
+    """The plugin cannot be loaded at all: there is none, or its manifest is not valid."""
 
+    def diagnostic(self, plugin: str = "") -> Diagnostic:
+        """What is wrong, as a row of a stored record. Of a :class:`ManifestError` or a
+        :class:`SourceProblem` it is the finding itself, with its file and what to do."""
 
-class PluginImportError(PluginLoadError):
-    """A plugin or marketplace Python module raised while importing."""
-
-
-def import_module_typed(name: str, label: str) -> types.ModuleType:
-    """Import ``name``; any failure of the imported (untrusted) code is a typed error."""
-
-    try:
-        return importlib.import_module(name)
-    except Exception as exc:
-        detail = traceback.format_exception_only(type(exc), exc)[-1].strip()
-        raise PluginImportError(f"{label}: {detail}") from exc
+        finding = getattr(self.__cause__, "finding", None)
+        if finding is not None:
+            return finding.diagnostic(plugin)
+        return Diagnostic("error", "plugin_invalid", str(self), plugin)
 
 
 _ROOT_TOKENS = ("${PLUGIN_ROOT}", "${CLAUDE_PLUGIN_ROOT}")
@@ -292,56 +281,7 @@ def carry_digests(source: Path, copy: Path) -> None:
             memo[copied] = (size, mtime, digest)
 
 
-def _package_name(root: Path) -> str:
-    digest = hashlib.sha256(str(root.resolve()).encode("utf-8")).hexdigest()[:16]
-    return f"_clio_plugin_{digest}"
-
-
-def import_plugin_module(root: Path, relative: str) -> types.ModuleType:
-    """Import ``ai.iowarp.clio/<relative>`` of the plugin at ``root``.
-
-    The plugin's ``ai.iowarp.clio`` folder becomes a private package, so plugin
-    files may import each other relatively. Imports are cached per resolved root,
-    and an installed plugin's root changes with its version.
-    """
-
-    clio_dir = root / NAMESPACE
-    package = _package_name(root)
-    if package not in sys.modules:
-        module = types.ModuleType(package)
-        module.__path__ = [str(clio_dir)]
-        module.__package__ = package
-        sys.modules[package] = module
-    parts = Path(relative).with_suffix("").parts
-    for depth in range(1, len(parts)):
-        name = ".".join((package, *parts[:depth]))
-        if name not in sys.modules:
-            sub = types.ModuleType(name)
-            sub.__path__ = [str(clio_dir.joinpath(*parts[:depth]))]
-            sub.__package__ = name
-            sys.modules[name] = sub
-    return import_module_typed(".".join((package, *parts)), relative)
-
-
-def load_attribute(root: str | Path, module: str, attr: str) -> Any:
-    """Return ``attr`` of a plugin module recorded at load time."""
-
-    return getattr(import_plugin_module(Path(root), module), attr)
-
-
-def _python_files(clio_dir: Path, folder: str) -> list[Path]:
-    base = clio_dir / folder
-    ext_base = win_extended_path(base.absolute())
-    if not os.path.isdir(ext_base):
-        return []
-    return sorted(
-        base / name
-        for name in os.listdir(ext_base)
-        if name.endswith(".py") and name != "__init__.py"
-    )
-
-
-def _skills(
+def read_skills(
     root: Path, plugin: str, only: Sequence[str] | None = None
 ) -> tuple[list[SkillRecord], list[Diagnostic]]:
     """The plugin's skills: every folder under ``skills/``, or exactly the folders
@@ -349,6 +289,11 @@ def _skills(
 
     out: list[SkillRecord] = []
     diagnostics: list[Diagnostic] = []
+
+    def wrong(code: str, message: str, file: str, line: int, fix: str) -> None:
+        severity: Severity = "error" if code == "skills_invalid" else "warning"
+        diagnostics.append(Diagnostic(severity, code, message, plugin, file, line, fix))
+
     if only is not None:
         children = []
         for relative in only:
@@ -356,14 +301,9 @@ def _skills(
             if not within(root, child) or not os.path.isfile(
                 win_extended_path((child / "SKILL.md").absolute())
             ):
-                diagnostics.append(
-                    Diagnostic(
-                        "warning",
-                        "skill_missing",
-                        f"listed skill {relative!r} is not a skill folder",
-                        plugin,
-                    )
-                )
+                message = f"listed skill {relative!r} is not a skill folder"
+                fix = "Put a SKILL.md there, or correct the path."
+                wrong("skill_missing", message, relative, 0, fix)
                 continue
             children.append(child)
     else:
@@ -372,7 +312,9 @@ def _skills(
         if not os.path.exists(ext_skills):
             return [], []
         if not os.path.isdir(ext_skills) or not within(root, skills_dir):
-            return [], [Diagnostic("error", "skills_invalid", "skills is not a directory", plugin)]
+            fix = "Make it a folder that holds one folder for each skill."
+            wrong("skills_invalid", "skills is not a directory", "skills", 0, fix)
+            return [], diagnostics
         children = sorted(skills_dir / name for name in os.listdir(ext_skills))
     for child in children:
         skill_file = child / "SKILL.md"
@@ -380,19 +322,17 @@ def _skills(
         ext_skill = win_extended_path(skill_file.absolute())
         if not os.path.isdir(ext_child) or not os.path.isfile(ext_skill):
             continue
+        file = os.path.relpath(skill_file, root).replace(os.sep, "/")
         if not within(root, skill_file):
-            diagnostics.append(
-                Diagnostic("warning", "skill_outside_root", f"skill {child.name} escapes", plugin)
-            )
+            fix = "Put a copy there in place of the link."
+            wrong("skill_outside_root", f"skill {child.name} escapes", file, 0, fix)
             continue
         try:
             with open(ext_skill, encoding="utf-8") as fh:
                 raw_skill = fh.read()
             meta, _ = split_frontmatter(raw_skill)
         except (OSError, UnicodeDecodeError, FrontmatterError) as exc:
-            diagnostics.append(
-                Diagnostic("warning", "skill_invalid", f"skill {child.name}: {exc}", plugin)
-            )
+            wrong("skill_invalid", f"skill {child.name}: {exc}", file, 1, SKILL_FIX)
             continue
         name, description = skill_identity(meta)
         # A skill installed on its own is the plugin's root, held in a folder
@@ -400,35 +340,33 @@ def _skills(
         own_root = child.resolve() == root.resolve()
         problem = skill_problem(name, description, folder=None if own_root else child.name)
         if problem:
-            diagnostics.append(
-                Diagnostic("warning", "skill_invalid", f"skill {child.name}: {problem}", plugin)
-            )
+            wrong("skill_invalid", f"skill {child.name}: {problem}", file, 1, SKILL_FIX)
             continue
         if len(description) > 1024:
             # Over the Agent Skills limit, but the skill itself is fine: keep it, say so.
-            diagnostics.append(
-                Diagnostic(
-                    "warning",
-                    "skill_description_long",
-                    f"skill {child.name}: description is {len(description)} characters, "
-                    "over the 1024 the Agent Skills format allows",
-                    plugin,
-                )
+            message = (
+                f"skill {child.name}: description is {len(description)} characters, "
+                "over the 1024 the Agent Skills format allows"
             )
+            wrong("skill_description_long", message, file, 1, "Shorten its description.")
         out.append(SkillRecord(id=name, description=description, path=str(skill_file)))
     return out, diagnostics
 
 
-def _fragments_and_texts(
-    clio_dir: Path, plugin: str
-) -> tuple[list[FragmentRecord], dict[str, str], list[Diagnostic]]:
+def _fragments(clio_dir: Path, plugin: str) -> tuple[list[FragmentRecord], list[Diagnostic]]:
+    """The prompt fragments below ``prompt/``: its files that name a ``section``."""
+
     prompt_dir = clio_dir / "prompt"
     fragments: list[FragmentRecord] = []
-    texts: dict[str, str] = {}
     diagnostics: list[Diagnostic] = []
+
+    def wrong(relative: str, problem: str, fix: str) -> None:
+        file, message = f"{NAMESPACE}/{relative}", f"{relative}: {problem}"
+        diagnostics.append(Diagnostic("error", "fragment_invalid", message, plugin, file, 1, fix))
+
     ext_prompt_dir = win_extended_path(prompt_dir.absolute())
     if not os.path.isdir(ext_prompt_dir):
-        return fragments, texts, diagnostics
+        return fragments, diagnostics
     md_paths: list[Path] = []
     for directory, _dirs, files in os.walk(ext_prompt_dir):
         rel = os.path.relpath(directory, ext_prompt_dir)
@@ -443,13 +381,10 @@ def _fragments_and_texts(
                 raw_text = fh.read()
             meta, body = split_frontmatter(raw_text)
         except (OSError, UnicodeDecodeError, FrontmatterError) as exc:
-            diagnostics.append(
-                Diagnostic("error", "fragment_invalid", f"{relative}: {exc}", plugin)
-            )
+            wrong(relative, str(exc), "Correct the block between the two --- lines, which is YAML.")
             continue
         if meta is None or "section" not in meta:
-            texts[relative] = body.strip()
-            continue
+            continue  # the text of a subagent's prompt
         fragment_id = str(meta.get("id") or "")
         section = str(meta.get("section") or "")
         when = meta.get("when") or {}
@@ -465,9 +400,7 @@ def _fragments_and_texts(
         elif str(when.get("session") or "") not in FRAGMENT_SESSIONS:
             problem = f"when.session must be one of {', '.join(sorted(FRAGMENT_SESSIONS - {''}))}"
         if problem:
-            diagnostics.append(
-                Diagnostic("error", "fragment_invalid", f"{relative}: {problem}", plugin)
-            )
+            wrong(relative, problem, "Correct it in the block between the two --- lines.")
             continue
         fragments.append(
             FragmentRecord(
@@ -483,321 +416,23 @@ def _fragments_and_texts(
                 when_models=tuple(str(m) for m in when.get("models") or ()),
             )
         )
-    return fragments, texts, diagnostics
-
-
-def _catalogs(clio_dir: Path) -> list[CatalogRecord]:
-    base = clio_dir / "a2ui"
-    ext_base = win_extended_path(base.absolute())
-    if not os.path.isdir(ext_base):
-        return []
-    return [
-        CatalogRecord(id=name, path=str(base / name))
-        for name in sorted(os.listdir(ext_base))
-        if os.path.isdir(os.path.join(ext_base, name))
-        and os.path.isfile(os.path.join(ext_base, name, "catalog.json"))
-    ]
-
-
-def _qualify(plugin: str, names: tuple[str, ...]) -> tuple[str, ...]:
-    return tuple(name if "." in name else f"{plugin}.{name}" for name in names)
-
-
-class _PythonParts:
-    def __init__(self) -> None:
-        self.declaration: dict[str, Any] | None = None
-        self.tools: list[ToolRecord] = []
-        self.hooks: list[HookRecord] = []
-        self.subagents: list[SubagentRecord] = []
-        self.peers: list[dict[str, Any]] = []
-        self.flows: list[FlowRecord] = []
-        self.diagnostics: list[Diagnostic] = []
-
-
-def _import(root: Path, relative: str, plugin: str, parts: _PythonParts) -> types.ModuleType | None:
-    try:
-        return import_plugin_module(root, relative)
-    except PluginImportError as exc:
-        parts.diagnostics.append(Diagnostic("error", "plugin_import_failed", str(exc), plugin))
-        return None
-
-
-def _defined_here(module: types.ModuleType) -> list[tuple[str, Any]]:
-    return [(name, value) for name, value in vars(module).items() if not name.startswith("_")]
-
-
-def _flow_base() -> type[Any] | None:
-    """``Flow``, once some flow module has imported it; ``None`` while none has.
-
-    A flow subclasses ``Flow``, so a module defining one has imported ``clio.flow`` (and
-    its engine) itself: a plugin without flows never loads it.
-    """
-
-    module = sys.modules.get("clio.flow")
-    return getattr(module, "Flow", None)
-
-
-def _static_flows(path: Path, relative: str, plugin: str) -> _PythonParts | None:
-    """The flows module ``path`` declares, read without importing it; ``None`` to import it.
-
-    Importing a flows module runs its imports (DSPy and the flow engine) only to read each
-    flow's ``id``, ``description`` and ``shape``; the class itself is imported when the flow
-    runs (``flows.runner``).
-    """
-
-    from clio_agent.plugins.class_reader import read_flows  # noqa: PLC0415 - it reads this module
-
-    flows = read_flows(path, relative)
-    if flows is None:
-        return None
-    parts = _PythonParts()
-    parts.flows = [
-        FlowRecord(
-            id=flow.name,
-            module=relative,
-            attr=flow.attr,
-            description=flow.description,
-            shape=flow.shape,
-        )
-        for flow in flows
-    ]
-    return parts
-
-
-def _python_parts(root: Path, plugin: str, texts: dict[str, str]) -> _PythonParts:
-    parts = _PythonParts()
-    clio_dir = root / NAMESPACE
-    if (clio_dir / "plugin.py").is_file():
-        module = _import(root, "plugin.py", plugin, parts)
-        if module is not None:
-            found = [
-                declaration_of(value)
-                for _, value in _defined_here(module)
-                if getattr(value, "__module__", module.__name__) == module.__name__
-                or not isinstance(value, type)
-            ]
-            declarations = [d for d in found if d is not None]
-            if len(declarations) != 1:
-                parts.diagnostics.append(
-                    Diagnostic(
-                        "error",
-                        "plugin_declaration_invalid",
-                        f"plugin.py must declare exactly one Plugin or Pack, found {len(declarations)}",
-                        plugin,
-                    )
-                )
-            else:
-                parts.declaration = declarations[0].describe()
-    for folder in _PYTHON_DIRS:
-        for path in _python_files(clio_dir, folder):
-            relative = path.relative_to(clio_dir).as_posix()
-            static = _static_flows(path, relative, plugin) if folder == "flows" else None
-            if static is not None:
-                parts.flows.extend(static.flows)
-                parts.diagnostics.extend(static.diagnostics)
-                continue
-            module = _import(root, relative, plugin, parts)
-            if module is None:
-                continue
-            flow = _flow_base() if folder == "flows" else None
-            for attr, value in _defined_here(module):
-                if folder == "tools" and isinstance(value, ToolSpec):
-                    parts.tools.append(
-                        ToolRecord(
-                            name=value.name,
-                            kind="python",
-                            module=relative,
-                            attr=attr,
-                            description=value.description,
-                            title=value.title,
-                            read_only=value.read_only,
-                            defer=value.defer,
-                            callers=value.callers,
-                            permission=value.permission,
-                        )
-                    )
-                elif folder == "tools" and isinstance(value, NativeToolRef):
-                    parts.tools.append(
-                        ToolRecord(
-                            name=value.name,
-                            kind="native",
-                            title=value.title,
-                            defer=value.defer,
-                            callers=value.callers,
-                            permission=value.permission,
-                        )
-                    )
-                elif folder == "hooks" and isinstance(value, HookSpec):
-                    parts.hooks.append(
-                        HookRecord(
-                            id=f"{plugin}.{value.id}",
-                            event=HOOK_EVENTS[value.event],
-                            kind="python",
-                            module=relative,
-                            attr=attr,
-                            tools=value.tools,
-                            before=_qualify(plugin, value.before),
-                            after=_qualify(plugin, value.after),
-                            fail_closed=bool(value.fail_closed),
-                            title=value.title,
-                            may=None if value.may is None else tuple(map(str, value.may)),
-                            timeout=value.timeout,
-                            purposes=value.purposes,
-                            shows=str(value.shows or ""),
-                        )
-                    )
-                elif folder == "subagents" and isinstance(value, Subagent):
-                    record = _subagent_record(value, texts, root, plugin, parts)
-                    if record is not None:
-                        parts.subagents.append(record)
-                elif (
-                    folder == "peers"
-                    and isinstance(value, type)
-                    and issubclass(value, ExternalAgent)
-                    and value.__module__ == module.__name__
-                ):
-                    try:
-                        parts.peers.append(value.declaration())
-                    except (TypeError, ValueError) as exc:
-                        parts.diagnostics.append(
-                            Diagnostic("error", "peer_invalid", f"{relative}:{attr}: {exc}", plugin)
-                        )
-                elif (
-                    flow is not None
-                    and isinstance(value, type)
-                    and issubclass(value, flow)
-                    and value is not flow
-                    and value.__module__ == module.__name__
-                ):
-                    if not value.id:  # type: ignore[attr-defined]
-                        parts.diagnostics.append(
-                            Diagnostic(
-                                "error", "flow_invalid", f"{relative}:{attr} has no id", plugin
-                            )
-                        )
-                        continue
-                    parts.flows.append(
-                        FlowRecord(
-                            id=value.id,  # type: ignore[attr-defined]
-                            module=relative,
-                            attr=attr,
-                            description=value.description or (value.__doc__ or "").strip(),  # type: ignore[attr-defined]
-                            shape=str(getattr(value, "shape", "") or ""),
-                        )
-                    )
-    return parts
-
-
-def _subagent_record(
-    value: Subagent, texts: dict[str, str], root: Path, plugin: str, parts: _PythonParts
-) -> SubagentRecord | None:
-    described = value.describe()
-    prompt = described["prompt"]
-    if "file" in prompt:
-        relative = str(prompt["file"])
-        path = root / NAMESPACE / relative
-        if relative in texts:
-            text = texts[relative]
-        elif path.is_file() and within(root, path):
-            text = path.read_text(encoding="utf-8").strip()
-        else:
-            parts.diagnostics.append(
-                Diagnostic(
-                    "error",
-                    "prompt_file_missing",
-                    f"subagent {value.id!r}: prompt file {NAMESPACE}/{relative} does not exist",
-                    plugin,
-                )
-            )
-            return None
-    else:
-        text = str(prompt.get("text") or "")
-    invalid: list[tuple[str, str]] = []
-    if described["derive"] not in {"", "caller"}:
-        invalid.append(
-            (
-                "subagent_derive_invalid",
-                f"derive must be 'caller' or empty, not {described['derive']!r}",
-            )
-        )
-    elif described["derive"] == "caller" and described["plugins"]:
-        invalid.append(
-            (
-                "subagent_derive_conflict",
-                "derives its plugins from the caller and cannot also name plugins",
-            )
-        )
-    if described["effects"] not in {"", "read"}:
-        invalid.append(
-            (
-                "subagent_effects_invalid",
-                f"effects must be 'read' or empty, not {described['effects']!r}",
-            )
-        )
-    if invalid:
-        parts.diagnostics.extend(
-            Diagnostic("error", code, f"subagent {value.id!r}: {message}", plugin)
-            for code, message in invalid
-        )
-        return None
-    return SubagentRecord(
-        id=described["id"],
-        description=described["description"],
-        prompt=text,
-        plugins=tuple(described["plugins"]),
-        tools=tuple(described["tools"]) if described["tools"] is not None else None,
-        prefers=described["prefers"],
-        flow=described["flow"],
-        max_iters=described["max_iters"],
-        structured_outputs=described["structured_outputs"],
-        internal=described["internal"],
-        derive=described["derive"],
-        effects=described["effects"],
-    )
-
-
-def _merge_refs(
-    plugin: str, field: str, *sources: Iterable[str]
-) -> tuple[tuple[str, ...], list[Diagnostic]]:
-    lists = [tuple(str(PluginRef.parse(v)) for v in source) for source in sources if source]
-    if len({tuple(sorted(values)) for values in lists}) > 1:
-        return lists[0], [
-            Diagnostic(
-                "error",
-                "plugin_declaration_conflict",
-                f"plugin.py and plugin.json declare different {field}",
-                plugin,
-            )
-        ]
-    return (lists[0] if lists else ()), []
+    return fragments, diagnostics
 
 
 @dataclasses.dataclass(frozen=True)
-class _StaticParts:
-    """What a package's files say without importing its Python (the same trusted or not)."""
+class _Reading:
+    """What a plugin's files say: the same for every marketplace, trusted or not."""
 
-    manifest: dict[str, Any]
-    plugin: str
-    ext: dict[str, Any]
-    servers: dict[str, Any]
-    host: Any
-    pages: tuple[str, ...]
-    exec_digest: str
-    text_digest: str
-    skills: tuple[SkillRecord, ...]
-    fragments: tuple[FragmentRecord, ...]
-    texts: dict[str, str]
-    commands: tuple[Any, ...]
-    workflows: tuple[Any, ...]
-    file_hooks: tuple[HookRecord, ...]
-    subagents: tuple[SubagentRecord, ...]
+    declaration: PluginDeclaration
+    #: The fields of the record.
+    fields: dict[str, Any]
     diagnostics: tuple[Diagnostic, ...]
     has_python: bool
 
 
-#: Within :func:`loading_once`, the folder holding immutable packages and their static parts.
-_STATIC_LOADS: contextvars.ContextVar[tuple[str, dict[str, _StaticParts]] | None] = (
-    contextvars.ContextVar("clio_plugin_static_loads", default=None)
+#: Within :func:`loading_once`, the folder holding immutable packages and what they say.
+_READINGS: contextvars.ContextVar[tuple[str, dict[str, _Reading]] | None] = contextvars.ContextVar(
+    "clio_plugin_readings", default=None
 )
 
 
@@ -805,270 +440,261 @@ _STATIC_LOADS: contextvars.ContextVar[tuple[str, dict[str, _StaticParts]] | None
 def loading_once(immutable: Path) -> Iterator[None]:
     """Read each package below ``immutable`` once, however many times it loads.
 
-    An install loads a package untrusted, then trusted once the digests allow; only the
-    Python parts differ. Below ``immutable`` (the store's content-addressed snapshots,
-    never written after their copy) the files read the first time are reused.
+    An install loads a package before its digests are trusted and again after. Below
+    ``immutable`` (the store's content-addressed snapshots, never written after their copy)
+    what was read the first time is used again.
     """
 
     prefix = os.path.join(os.path.abspath(immutable), "")
-    token = _STATIC_LOADS.set((prefix, {})) if _STATIC_LOADS.get() is None else None
+    token = _READINGS.set((prefix, {})) if _READINGS.get() is None else None
     try:
         yield
     finally:
         if token is not None:
-            _STATIC_LOADS.reset(token)
+            _READINGS.reset(token)
 
 
-def _static_parts(root: Path) -> _StaticParts:
-    memo = _STATIC_LOADS.get()
-    key = str(root)
-    if memo is not None and key.startswith(memo[0]) and key in memo[1]:
-        return memo[1][key]
-    static = _read_static_parts(root)
+def _read_once(source: PluginSource) -> _Reading:
+    memo = _READINGS.get()
+    key = str(source.path)
     if memo is not None and key.startswith(memo[0]):
-        memo[1][key] = static
-    return static
+        if key not in memo[1]:
+            memo[1][key] = _read(source)
+        return memo[1][key]
+    return _read(source)
 
 
-def _read_static_parts(root: Path) -> _StaticParts:
+def _manifest(source: PluginSource) -> tuple[dict[str, Any], dict[str, Any], list[Diagnostic]]:
+    """The manifest, its ``ai.iowarp.clio`` object, and warnings about it."""
+
+    if source.manifest is None:
+        return {}, {}, []
     try:
-        manifest, diagnostics = read_manifest(root)
-        plugin = manifest["name"]
-        raw = dict((manifest.get("extensions") or {}).get(NAMESPACE) or {})
-        library = raw if is_library_manifest(raw) else None
-        ext = {} if library is not None else clio_extension(manifest, plugin)
+        manifest, diagnostics = read_manifest(source.root)
+        stated = dict((manifest.get("extensions") or {}).get(NAMESPACE) or {})
+        library = is_library_manifest(stated)
+        return (
+            manifest,
+            stated if library else clio_extension(manifest, manifest["name"]),
+            diagnostics,
+        )
     except ManifestError as exc:
         raise PluginLoadError(str(exc)) from exc
-    servers, server_diags = read_mcp_config(root, plugin)
-    for namespace, connection in (ext.get("connections") or {}).items():
-        if namespace in servers:
-            raise PluginLoadError(
-                f"{plugin}: connection namespace {namespace!r} is already declared"
-            )
-        servers[namespace] = {"type": "clio-connection", "connection": connection}
-    try:
-        host = host_semantics(ext, plugin, servers)
-    except ManifestError as exc:
-        raise PluginLoadError(str(exc)) from exc
-    exec_digest, text_digest = tree_digests(root, referenced=referenced_files(root, servers))
-    skills, skill_diags = _skills(root, plugin)
+
+
+def _read(source: PluginSource) -> _Reading:
+    from clio_agent.plugins import kernel_bindings  # noqa: PLC0415
+
+    manifest, ext, diagnostics = _manifest(source)
+    declaration = PluginClassReader().read(source)
+    plugin = declaration.id
+    released = source.form is SourceForm.released
+    diagnostics += [
+        # A released part in the folder of another kind is used as what it is.
+        finding.diagnostic(
+            plugin,
+            "warning"
+            if released and finding.code is FindingCode.plugin_part_wrong_kind
+            else "error",
+        )
+        for finding in declaration.findings
+    ]
+    library = ext if is_library_manifest(ext) else None
     if library is not None:
-        mapped, library_diags = library_skills(root, plugin, library)
-        known = {skill.id for skill in skills}
-        skills += [skill for skill in mapped if skill.id not in known]
-        skill_diags += library_diags
-    clio_dir = root / NAMESPACE
-    fragments, texts, fragment_diags = _fragments_and_texts(clio_dir, plugin)
-    commands, command_diags = read_commands(clio_dir / "commands", plugin)
-    workflows, workflow_diags = read_workflows(clio_dir / "workflows", plugin)
-    command_diags += workflow_diags
-    # A native package's hooks/hooks.json is Claude Code's hook file, read the same way.
-    from clio_agent.plugins.claude_code import _hooks as hooks_file  # noqa: PLC0415
+        ext = {}
+    fields, problems = record_parts(source, declaration, ext)
+    diagnostics += problems
+    bindings, problems = kernel_bindings.load(source.root, ext.get("kernel_bindings"), plugin)
+    diagnostics += problems
+    fragments: list[FragmentRecord] = []
+    if source.form is not SourceForm.file:
+        diagnostics += read_mcp_config(source.root, plugin)[1]
+        diagnostics += read_skills(source.root, plugin)[1]
+        if library is not None:
+            diagnostics += library_skills(source.root, plugin, library)[1]
+        clio_dir = source.root / NAMESPACE
+        fragments, problems = _fragments(clio_dir, plugin)
+        diagnostics += problems
+        commands: dict[str, CommandRecord] = {}
+        for folder in source.command_folders:
+            found, problems = read_commands(folder, plugin)
+            diagnostics += problems
+            if released:
+                commands |= {row.path: row for row in found}
+            else:  # an exported package has the same command for another host too
+                known = {row.id for row in (*commands.values(), *fields["commands"])}
+                commands |= {row.path: row for row in found if row.id not in known}
+        fields["commands"] = (*commands.values(), *fields["commands"])
+        fields["workflows"], problems = read_workflows(clio_dir / "workflows", plugin)
+        diagnostics += problems
+        # A package's hooks/hooks.json is Claude Code's hook file, read the same way.
+        from clio_agent.plugins.claude_code import _hooks as hooks_file  # noqa: PLC0415
 
-    file_hooks, hook_diags, _scripts = hooks_file(root, plugin)
-    diagnostics += skill_diags + server_diags + fragment_diags + command_diags + hook_diags
-    views = manifest_parts(ext, plugin)
-    diagnostics += page_diagnostics(root, views, plugin)
-    declared, subagent_diags = read_subagents(clio_dir, plugin)
-    parts = _PythonParts()
-    records = [_subagent_record(row, texts, root, plugin, parts) for row in declared]
-    diagnostics += subagent_diags + parts.diagnostics
-    has_python = (
-        any(_python_files(clio_dir, name) for name in _PYTHON_DIRS)
-        or (clio_dir / "plugin.py").is_file()
+        hooks, problems, _scripts = hooks_file(source.root, plugin)
+        diagnostics += problems
+        fields["hooks"] = (*fields["hooks"], *hooks)
+        diagnostics += read_subagents(clio_dir, plugin)[1]
+    if declaration.instructions:
+        path = str(source.locate(source.class_file))
+        fragments.append(
+            FragmentRecord(f"{plugin}.instructions", "domain", declaration.instructions, path)
+        )
+    executable, text = source.digests(fields["mcp_servers"])
+    diagnostics += _workflow_state(ext.get("workflow_state"), plugin)
+    fields |= {
+        "version": declaration.version or "0.0.0",
+        "description": declaration.description,
+        "kind": declaration.kind.value,
+        "requires": declaration.requires,
+        "members": declaration.members,
+        "model": declaration.model,
+        "prefers": declaration.prefers,
+        "fragments": tuple(fragments),
+        "workflows": tuple(fields.get("workflows", ())),
+        "kernel_bindings": bindings,
+        "network": declaration.network,
+        "capabilities": tuple(word.value for word in declaration.capabilities),
+        "requirements": declaration.requirements,
+        "runtimes": tuple(word.value for word in declaration.runtimes),
+        "workflow_state": ext.get("workflow_state"),
+        "executable_digest": executable,
+        "text_digest": text,
+        "keywords": declaration.keywords,
+        "category": declaration.category,
+        "follows": str(ext.get("follows") or ""),
+        "platforms": declaration.platforms,
+        "pages": tuple(row.page for row in (*fields["tabs"], *fields["viewers"])),
+    }
+    clio_dir = source.root / NAMESPACE
+    has_python = not released or any(
+        path.name != "__init__.py"
+        for folder in PYTHON_FOLDERS
+        for path in (clio_dir / folder).glob("*.py")
     )
-    return _StaticParts(
-        manifest=manifest,
-        plugin=plugin,
-        ext=ext,
-        servers=servers,
-        host=host,
-        pages=tuple(page for _view, page in declared_pages(views)),
-        exec_digest=exec_digest,
-        text_digest=text_digest,
-        skills=tuple(skills),
-        fragments=tuple(fragments),
-        texts=texts,
-        commands=tuple(commands),
-        workflows=tuple(workflows),
-        file_hooks=tuple(file_hooks),
-        subagents=tuple(record for record in records if record is not None),
-        diagnostics=tuple(diagnostics),
-        has_python=has_python,
+    return _Reading(
+        declaration,
+        fields,
+        _once(diagnostics),
+        has_python or (clio_dir / CLASS_FILE).is_file(),
     )
+
+
+def _once(rows: Iterable[Diagnostic]) -> tuple[Diagnostic, ...]:
+    """``rows`` without what the class reader and a reader of text files both say."""
+
+    kept: dict[tuple[str, int, str], Diagnostic] = {}
+    for row in rows:
+        kept.setdefault((row.file, row.line, row.message.rstrip(".")), row)
+    return tuple(kept.values())
+
+
+def _workflow_state(value: Any, plugin: str) -> list[Diagnostic]:
+    """What is wrong with the manifest's ``workflow_state``."""
+
+    if value is None:
+        return []
+    from clio_agent.gact.workflow_state.schema import WorkflowStateSchema  # noqa: PLC0415
+
+    try:
+        WorkflowStateSchema.model_validate(value)
+    except ValueError as exc:
+        message = f"workflow_state does not match the workflow_state schema: {exc}"
+        fix = "Correct workflow_state in plugin.json."
+        return [
+            Diagnostic("error", "workflow_state_invalid", message, plugin, "plugin.json", 0, fix)
+        ]
+    return []
 
 
 def load_plugin(root: Path, *, marketplace: str = "", trusted: bool) -> PluginRecord:
-    """Load the native plugin at ``root``. Raises :class:`PluginLoadError` if fatal."""
+    """The record of the plugin at ``root``, a file, a folder or a package.
 
-    root = root.resolve()
-    static = _static_parts(root)
-    manifest, plugin = static.manifest, static.plugin
+    Args:
+        root: Where it is.
+        marketplace: Where it comes from.
+        trusted: The person accepted these files. Until then ``python_pending`` says that its
+            code may not run; its parts are listed either way.
+
+    Raises:
+        PluginLoadError: There is no plugin there, or its manifest is not valid.
+    """
+
+    try:
+        source = PluginSource.at(root)
+    except SourceProblem as exc:
+        raise PluginLoadError(str(exc)) from exc
+    reading = _read_once(source)
+    plugin = reading.declaration.id
     # Each record owns its tables: a record's consumers may adjust them in place.
-    ext = copy.deepcopy(static.ext)
-    servers = copy.deepcopy(static.servers)
-    host = copy.deepcopy(static.host)
-    exec_digest, text_digest = static.exec_digest, static.text_digest
-    skills, fragments, texts = static.skills, static.fragments, dict(static.texts)
-    commands, workflows, file_hooks = static.commands, static.workflows, static.file_hooks
-    diagnostics = list(static.diagnostics)
-    has_python = static.has_python
-    clio_dir = root / NAMESPACE
-    parts = _PythonParts()
-    script_tools: tuple[ToolRecord, ...] = ()
-    script_hooks: tuple[HookRecord, ...] = ()
-    script_peers: tuple[dict[str, Any], ...] = ()
+    fields = copy.deepcopy(reading.fields)
+    diagnostics = list(reading.diagnostics)
     if marketplace == SCRIPT_MARKETPLACE:  # only a script has functions to answer with
-        script_tools, script_hooks, script_peers, script_diags = read_script_declarations(
-            clio_dir, plugin
-        )
-        diagnostics += script_diags
-    if trusted:
-        parts = _python_parts(root, plugin, texts)
-        diagnostics += parts.diagnostics
-        if _python_files(clio_dir, "peers") and len(parts.peers) != 1:
-            diagnostics.append(
-                Diagnostic(
-                    "error",
-                    "peer_invalid",
-                    f"peers/ must define one external agent, found {len(parts.peers)}",
-                    plugin,
-                )
-            )
-    elif has_python:
+        tools, hooks, peers, problems = read_script_declarations(source.root / NAMESPACE, plugin)
+        fields["tools"] = (*fields["tools"], *tools)
+        fields["hooks"] = (*fields["hooks"], *hooks)
+        fields["peers"] = peers
+        diagnostics += problems
+    pending = reading.has_python and not trusted
+    if pending:
         diagnostics.append(
             Diagnostic(
                 "warning",
                 "plugin_untrusted",
-                "Python parts were not loaded because the plugin is not trusted",
+                "None of its Python runs until the plugin is trusted",
                 plugin,
             )
         )
-    declaration = parts.declaration or {}
-    if declaration and declaration.get("id") != plugin:
-        diagnostics.append(
-            Diagnostic(
-                "error",
-                "plugin_declaration_conflict",
-                f"plugin.py declares id {declaration.get('id')!r} but plugin.json names {plugin!r}",
-                plugin,
-            )
-        )
-    kind: Literal["plugin", "pack"] = (
-        "pack" if (declaration.get("kind") or ext.get("kind")) == "pack" else "plugin"
-    )
-    if declaration and ext.get("kind") and declaration.get("kind") != ext.get("kind"):
-        diagnostics.append(
-            Diagnostic(
-                "error",
-                "plugin_declaration_conflict",
-                "plugin.py and plugin.json disagree on kind",
-                plugin,
-            )
-        )
-    requires, conflict = _merge_refs(
-        plugin, "requires", declaration.get("requires") or (), ext.get("requires") or ()
-    )
-    diagnostics += conflict
-    members, conflict = _merge_refs(
-        plugin, "members", declaration.get("members") or (), ext.get("members") or ()
-    )
-    diagnostics += conflict
-    version = str(manifest.get("version") or declaration.get("version") or "0.0.0")
-    if declaration.get("version") and declaration["version"] != version:
-        diagnostics.append(
-            Diagnostic(
-                "error",
-                "plugin_declaration_conflict",
-                f"plugin.py version {declaration['version']!r} differs from plugin.json {version!r}",
-                plugin,
-            )
-        )
-    workflow_state = ext.get("workflow_state")
-    if workflow_state is not None:
-        from clio_agent.gact.workflow_state.schema import WorkflowStateSchema  # noqa: PLC0415
-
-        try:
-            WorkflowStateSchema.model_validate(workflow_state)
-        except ValueError as exc:
-            diagnostics.append(
-                Diagnostic(
-                    "error",
-                    "workflow_state_invalid",
-                    f"workflow_state does not match the workflow_state schema: {exc}",
-                    plugin,
-                )
-            )
-    from clio_agent.plugins import kernel_bindings  # noqa: PLC0415
-
-    bindings, binding_problems = kernel_bindings.load(root, ext.get("kernel_bindings"), plugin)
-    diagnostics += binding_problems
     record = PluginRecord(
         id=plugin,
-        version=version,
-        description=str(manifest.get("description") or ""),
-        kind=kind,
         format="agent-plugins",
-        root=str(root),
+        root=str(source.path),
         marketplace=marketplace,
-        requires=requires,
-        members=members,
-        model=dict(declaration.get("model") or ext.get("model") or {}),
-        prefers=dict(declaration.get("prefers") or ext.get("prefers") or {}),
-        skills=tuple(skills),
-        mcp_servers=servers,
-        tools=(*parts.tools, *script_tools),
-        hooks=(*parts.hooks, *file_hooks, *script_hooks),
-        subagents=(*static.subagents, *parts.subagents),
-        flows=tuple(parts.flows),
-        fragments=tuple(fragments),
-        commands=tuple(commands),
-        workflows=tuple(workflows),
-        catalogs=tuple(
-            [CatalogRecord(id=str(c), path="") for c in ext.get("catalogs") or ()]
-            + _catalogs(clio_dir)
-        ),
-        workflow_state=workflow_state,
-        kernel_bindings=bindings,
         diagnostics=tuple(diagnostics),
-        executable_digest=exec_digest,
-        text_digest=text_digest,
-        keywords=tuple(manifest.get("keywords") or ()),
-        category=str(ext.get("category") or manifest.get("category") or ""),
-        python_pending=has_python and not trusted,
-        disclosure={key: ext[key] for key in ("defer", "servers") if key in ext},
-        follows=str(ext.get("follows") or ""),
-        host=host,
-        pages=static.pages,
-        platforms=tuple(str(p) for p in ext.get("platforms") or ()),
-        external_agent=parts.peers[0] if len(parts.peers) == 1 else {},
-        peers=script_peers,
+        python_pending=pending,
+        **fields,
     )
-    if kind == "pack":
-        content = [
-            name
-            for name, present in (
-                ("skills", record.skills),
-                ("MCP servers", record.mcp_servers),
-                ("tools", record.tools),
-                ("hooks", record.hooks),
-                ("subagents", record.subagents),
-                ("peers", record.external_agent),
-                ("flows", record.flows),
-            )
-            if present
-        ]
-        if content or not members:
-            message = (
-                f"a pack holds only membership, but this one has {', '.join(content)}"
-                if content
-                else "a pack must list its members"
-            )
-            record = _with(record, Diagnostic("error", "pack_invalid", message, plugin))
+    if reading.declaration.kind is PluginKind.pack:
+        if problem := _pack_problem(record):
+            record = dataclasses.replace(record, diagnostics=(*record.diagnostics, problem))
     return record
 
 
-def _with(record: PluginRecord, diagnostic: Diagnostic) -> PluginRecord:
-    from dataclasses import replace  # noqa: PLC0415
+def _pack_problem(record: PluginRecord) -> Diagnostic | None:
+    """A pack is a list of other plugins, and has parts of its own in no form."""
 
-    return replace(record, diagnostics=(*record.diagnostics, diagnostic))
+    content = [
+        name
+        for name, present in (
+            ("skills", record.skills),
+            ("MCP servers", record.mcp_servers),
+            ("tools", record.tools),
+            ("hooks", record.hooks),
+            ("subagents", record.subagents),
+            ("peers", record.external_agent),
+            ("flows", record.flows),
+        )
+        if present
+    ]
+    if record.members and not content:
+        return None
+    message = (
+        f"a pack holds only membership, but this one has {', '.join(content)}"
+        if content
+        else "a pack must list its members"
+    )
+    fix = "Put its parts in a plugin, and list that one as a member."
+    return Diagnostic("error", "pack_invalid", message, record.id, "", 0, fix if content else "")
+
+
+__all__ = [
+    "PluginLoadError",
+    "carry_digests",
+    "file_digest",
+    "hashing_once",
+    "is_text_file",
+    "load_plugin",
+    "loading_once",
+    "read_skills",
+    "referenced_files",
+    "tree_digests",
+]

@@ -30,13 +30,15 @@ from typing import Any
 from clio.versions import PluginRef, VersionRangeError, valid_plugin_id
 from clio_agent.plugins.command_text import expand_plugin_text
 from clio_agent.plugins.commands import read_commands
+from clio_agent.plugins.findings import line_of
 from clio_agent.plugins.frontmatter import FrontmatterError, split_frontmatter
-from clio_agent.plugins.loader import _skills, referenced_files, tree_digests
+from clio_agent.plugins.loader import read_skills, referenced_files, tree_digests
 from clio_agent.plugins.manifest import validate_server, within
 from clio_agent.plugins.records import (
     Diagnostic,
     HookRecord,
     PluginRecord,
+    Severity,
     SkillRecord,
     SubagentRecord,
 )
@@ -78,7 +80,9 @@ HOOK_EVENT_MAP: dict[str, str] = {
 }
 
 _PLUGIN_ROOT = "${CLAUDE_PLUGIN_ROOT}"
-_EXECUTABLE_GLOBS = (".mcp.json", "hooks/hooks.json")
+_MANIFEST = ".claude-plugin/plugin.json"
+_HOOKS_FILE = "hooks/hooks.json"
+_EXECUTABLE_GLOBS = (".mcp.json", _HOOKS_FILE)
 
 
 def _claude_manifest(root: Path) -> dict[str, Any]:
@@ -92,29 +96,39 @@ def _claude_manifest(root: Path) -> dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
+def _line(exc: Exception) -> int:
+    """The line JSON stops at; 0 for a file that cannot be read at all."""
+
+    return int(getattr(exc, "lineno", 0))
+
+
+def _mcp_problem(code: str, message: str, plugin: str, line: int) -> Diagnostic:
+    fix = "Correct .mcp.json. The plugin has none of the servers that are wrong in it."
+    return Diagnostic("error", code, message, plugin, ".mcp.json", line, fix)
+
+
 def _servers(root: Path, plugin: str) -> tuple[dict[str, dict[str, Any]], list[Diagnostic]]:
     path = root / ".mcp.json"
     if not path.is_file():
         return {}, []
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        text = path.read_text(encoding="utf-8")
+        data = json.loads(text)
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-        return {}, [Diagnostic("error", "mcp_config_invalid", f".mcp.json: {exc}", plugin)]
+        return {}, [_mcp_problem("mcp_config_invalid", f".mcp.json: {exc}", plugin, _line(exc))]
     raw = data.get("mcpServers", data) if isinstance(data, dict) else {}
     servers: dict[str, dict[str, Any]] = {}
     diagnostics: list[Diagnostic] = []
     for name, entry in (raw or {}).items():
         if not isinstance(entry, dict):
-            diagnostics.append(
-                Diagnostic(
-                    "error", "mcp_server_invalid", f"server {name!r} is not an object", plugin
-                )
-            )
+            message, line = f"server {name!r} is not an object", line_of(text, str(name))
+            diagnostics.append(_mcp_problem("mcp_server_invalid", message, plugin, line))
             continue
         converted = _server(entry)
         error = validate_server(root, str(name), converted)
         if error:
-            diagnostics.append(Diagnostic("error", "mcp_server_invalid", error, plugin))
+            line = line_of(text, str(name))
+            diagnostics.append(_mcp_problem("mcp_server_invalid", error, plugin, line))
             continue
         servers[str(name)] = converted
     return servers, diagnostics
@@ -165,7 +179,9 @@ def map_matcher(matcher: str) -> tuple[str, list[str]]:
     return "|".join(re.escape(name) for name in names), unmapped
 
 
-def lossy_diagnostic(tokens: list[str], where: str, plugin: str) -> list[Diagnostic]:
+def lossy_diagnostic(
+    tokens: list[str], where: str, plugin: str, file: str, line: int = 0
+) -> list[Diagnostic]:
     """A ``tool_mapped_lossy`` warning when ``tokens`` name a partially mapped tool."""
 
     lossy = [token for token in dict.fromkeys(tokens) if token in LOSSY_TOOL_MAP]
@@ -173,7 +189,8 @@ def lossy_diagnostic(tokens: list[str], where: str, plugin: str) -> list[Diagnos
         return []
     detail = "; ".join(LOSSY_TOOL_MAP[token] for token in lossy)
     message = f"{where} maps {', '.join(lossy)} to CLIO tools that differ: {detail}"
-    return [Diagnostic("warning", "tool_mapped_lossy", message, plugin)]
+    fix = "Name CLIO's own tools in a plugin written for CLIO, where the difference matters."
+    return [Diagnostic("warning", "tool_mapped_lossy", message, plugin, file, line, fix)]
 
 
 def _hooks(root: Path, plugin: str) -> tuple[list[HookRecord], list[Diagnostic], list[Path]]:
@@ -181,23 +198,29 @@ def _hooks(root: Path, plugin: str) -> tuple[list[HookRecord], list[Diagnostic],
     if not path.is_file():
         return [], [], []
     diagnostics: list[Diagnostic] = []
+
+    def found(severity: Severity, code: str, message: str, line: int, fix: str) -> None:
+        diagnostics.append(Diagnostic(severity, code, message, plugin, _HOOKS_FILE, line, fix))
+
     scripts: list[Path] = []
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        text = path.read_text(encoding="utf-8")
+        data = json.loads(text)
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-        return [], [Diagnostic("error", "hooks_invalid", f"hooks/hooks.json: {exc}", plugin)], []
+        found("error", "hooks_invalid", f"{_HOOKS_FILE}: {exc}", _line(exc), "Correct the file.")
+        return [], diagnostics, []
     hooks: list[HookRecord] = []
     events = data.get("hooks", {}) if isinstance(data, dict) else {}
     for event, groups in (events or {}).items():
+        line = line_of(text, str(event))
         clio_event = HOOK_EVENT_MAP.get(event)
         if clio_event is None:
-            diagnostics.append(
-                Diagnostic(
-                    "warning",
-                    "hook_event_unmapped",
-                    f"hook event {event!r} has no CLIO equivalent and does not run",
-                    plugin,
-                )
+            found(
+                "warning",
+                "hook_event_unmapped",
+                f"hook event {event!r} has no CLIO equivalent and does not run",
+                line,
+                f"Use one of {', '.join(HOOK_EVENT_MAP)}, or a @hook of clio's.",
             )
             continue
         for group_index, group in enumerate(groups or []):
@@ -208,27 +231,27 @@ def _hooks(root: Path, plugin: str) -> tuple[list[HookRecord], list[Diagnostic],
                 matcher = str(group.get("matcher") or "")
                 pattern, unmapped = map_matcher(matcher)
                 tokens = [token.strip() for token in matcher.split("|")]
-                diagnostics.extend(lossy_diagnostic(tokens, f"{event} matcher", plugin))
+                diagnostics.extend(
+                    lossy_diagnostic(tokens, f"{event} matcher", plugin, _HOOKS_FILE, line)
+                )
             if unmapped:
-                diagnostics.append(
-                    Diagnostic(
-                        "warning",
-                        "hook_matcher_unmapped",
-                        f"{event} matcher names tools with no CLIO equivalent: {', '.join(unmapped)}",
-                        plugin,
-                    )
+                found(
+                    "warning",
+                    "hook_matcher_unmapped",
+                    f"{event} matcher names tools with no CLIO equivalent: {', '.join(unmapped)}",
+                    line,
+                    f"CLIO knows {', '.join(TOOL_MAP)}.",
                 )
                 if not pattern:
                     continue
             for hook_index, entry in enumerate(group.get("hooks") or []):
                 if entry.get("type") != "command":
-                    diagnostics.append(
-                        Diagnostic(
-                            "warning",
-                            "hook_type_unsupported",
-                            f"{event} hook type {entry.get('type')!r} is not supported",
-                            plugin,
-                        )
+                    found(
+                        "warning",
+                        "hook_type_unsupported",
+                        f"{event} hook type {entry.get('type')!r} is not supported",
+                        line,
+                        'CLIO runs a hook of the type "command" from this file.',
                     )
                     continue
                 command = str(entry.get("command") or "")
@@ -237,9 +260,8 @@ def _hooks(root: Path, plugin: str) -> tuple[list[HookRecord], list[Diagnostic],
                 try:
                     argv = shlex.split(command)
                 except ValueError as exc:
-                    diagnostics.append(
-                        Diagnostic("error", "hooks_invalid", f"{event} command: {exc}", plugin)
-                    )
+                    message = f"{event} command: {exc}"
+                    found("error", "hooks_invalid", message, line, "Correct its quotes.")
                     continue
                 if not argv:
                     continue
@@ -250,9 +272,9 @@ def _hooks(root: Path, plugin: str) -> tuple[list[HookRecord], list[Diagnostic],
                 try:
                     declared = tuple(check_name(name) for name in entry.get("env") or ())
                 except ValueError as exc:
-                    diagnostics.append(
-                        Diagnostic("error", "hooks_invalid", f"{event} env: {exc}", plugin)
-                    )
+                    message = f"{event} env: {exc}"
+                    fix = "List the names of variables, without their values."
+                    found("error", "hooks_invalid", message, line, fix)
                     continue
                 hooks.append(
                     HookRecord(
@@ -271,7 +293,7 @@ def _hooks(root: Path, plugin: str) -> tuple[list[HookRecord], list[Diagnostic],
 
 
 def _preloaded_skills(
-    meta: dict[str, Any], name: str, plugin: str, skills: dict[str, SkillRecord]
+    meta: dict[str, Any], name: str, plugin: str, skills: dict[str, SkillRecord], file: str
 ) -> tuple[str, list[Diagnostic]]:
     """The ``skills:`` an agent preloads, as Claude Code injects them: each one's whole text."""
 
@@ -300,6 +322,9 @@ def _preloaded_skills(
                 "skill_unmapped",
                 f"subagent {name!r} preloads skills this plugin does not have: {', '.join(missing)}",
                 plugin,
+                file,
+                1,
+                "Add those skills to the plugin, or take them out of skills.",
             )
         ]
         if missing
@@ -317,11 +342,14 @@ def _subagents(
     out: list[SubagentRecord] = []
     diagnostics: list[Diagnostic] = []
     for path in sorted(base.glob("*.md")):
+        file = f"agents/{path.name}"
         try:
             meta, body = split_frontmatter(path.read_text(encoding="utf-8"))
         except (OSError, UnicodeDecodeError, FrontmatterError) as exc:
+            fix = "Start the file with a block between two --- lines, as YAML."
+            message = f"{path.name}: {exc}"
             diagnostics.append(
-                Diagnostic("error", "subagent_invalid", f"{path.name}: {exc}", plugin)
+                Diagnostic("error", "subagent_invalid", message, plugin, file, 1, fix)
             )
             continue
         meta = meta or {}
@@ -343,7 +371,7 @@ def _subagents(
                 if mapped[1] not in providers:
                     providers.append(mapped[1])
             tokens = [str(t).strip() for t in listed]
-            diagnostics.extend(lossy_diagnostic(tokens, f"subagent {name!r}", plugin))
+            diagnostics.extend(lossy_diagnostic(tokens, f"subagent {name!r}", plugin, file, 1))
         if unmapped:
             # The agent still imports, with the tools CLIO has; the rest are named here.
             diagnostics.append(
@@ -352,9 +380,12 @@ def _subagents(
                     "tool_unmapped",
                     f"subagent {name!r} runs without {', '.join(unmapped)}: no CLIO equivalent",
                     plugin,
+                    file,
+                    1,
+                    f"CLIO knows {', '.join(TOOL_MAP)}.",
                 )
             )
-        preloaded, skill_diags = _preloaded_skills(meta, name, plugin, skills or {})
+        preloaded, skill_diags = _preloaded_skills(meta, name, plugin, skills or {}, file)
         diagnostics.extend(skill_diags)
         prefers = {"model": str(meta["model"])} if meta.get("model") else {}
         if meta.get("effort"):
@@ -394,6 +425,9 @@ def _unmapped_components(root: Path, manifest: dict[str, Any], plugin: str) -> l
             "component_unmapped",
             f"{item} has no CLIO equivalent and does not load",
             plugin,
+            "" if "/" in item else _MANIFEST,
+            0,
+            "Nothing to do, unless the plugin needs it.",
         )
         for item in found
     ]
@@ -412,7 +446,13 @@ def import_claude_plugin(
     if not valid_plugin_id(plugin):
         diagnostics.append(
             Diagnostic(
-                "error", "plugin_name_invalid", f"plugin name {plugin!r} is not a valid id", plugin
+                "error",
+                "plugin_name_invalid",
+                f"plugin name {plugin!r} is not a valid id",
+                plugin,
+                _MANIFEST,
+                0,
+                "Use lowercase letters, digits and single hyphens, at most 64.",
             )
         )
     dependencies: list[str] = []
@@ -421,14 +461,17 @@ def import_claude_plugin(
         try:
             dependencies.append(str(PluginRef.parse(str(name))))
         except VersionRangeError as exc:
-            diagnostics.append(Diagnostic("error", "dependency_invalid", str(exc), plugin))
+            fix = 'Name a plugin, with a range when it needs one, such as "pdf@^1".'
+            diagnostics.append(
+                Diagnostic("error", "dependency_invalid", str(exc), plugin, _MANIFEST, 0, fix)
+            )
     # A marketplace entry (or the plugin's manifest) may name exactly which skill
     # folders this plugin brings; several plugins can then share one source folder.
     listed = entry.get("skills", manifest.get("skills"))
     if isinstance(listed, str):
         listed = [listed]
     only = [str(item) for item in listed] if isinstance(listed, list) else None
-    skills, skill_diags = _skills(root, plugin, only)
+    skills, skill_diags = read_skills(root, plugin, only)
     servers, server_diags = _servers(root, plugin)
     hooks, hook_diags, scripts = _hooks(root, plugin)
     subagents, subagent_diags = _subagents(root, plugin, {skill.id: skill for skill in skills})

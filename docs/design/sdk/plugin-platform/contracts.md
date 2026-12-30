@@ -475,6 +475,10 @@ else and runs a hook there.
   server attaches it (`plugin_host/web.py`) for those hosts only and takes it out of the answer.
   A host nobody declared is asked about at once and looked up only after the yes; CLIO's own
   service is never reached.
+- A `connection` goes only to its own service (`providers/api_hosts.py`, from the catalogs CLIO
+  has): another host is a finding when the plugin is read, and refused when it asks. The
+  endpoints of `ndp` are the person's: one they connected in CLIO, or one they read on the
+  card and trusted. In a run nobody attends, only one they connected.
 - A tool marked read-only sends `GET` and `HEAD`. So does a data function, to the hosts of
   `sign_ins` only and only when the class lists `Capability.web`; the card's line says so
   (`views`).
@@ -570,6 +574,15 @@ wrong is in `declaration.findings`, and what it is about is left out.
 - `source.resolve(written)` looks up a path of the author's, and refuses one outside `base`.
 - `line` is the line of the `def`, of the `class`, or of the call that makes the part.
 - `attr` is empty for what is written in a list and for text files.
+- A released package has its data functions in `ai.iowarp.clio/data/*.py`, as its tools and
+  hooks are in folders of theirs. The function under `@view_data` is the part. `data` in the
+  manifest lists the same names for other readers: it makes no second part, and a name with no
+  function there is `plugin_part_missing`.
+- A name is unique within a kind. Two kinds share names only where CLIO keeps them in one
+  place, which reports it: a tab and a viewer (one id opens either), a command and a skill
+  (`/name`, `plugins/commands.py`), a subagent and a peer's subagent (what work is handed to,
+  `plugins/resolve.py`). A part stated again, in the same words, in the file that uses it (a
+  peer in the flow that asks it) is one part: the one in its own folder.
 - A package with a class takes from its manifest and text files what the class does not say:
   a version, the skills, `servers`, `connections`, `kernel_bindings`. A folder
   may hold the same files beside `plugin.py`, with or without a `plugin.json`: `mcp.json`,
@@ -584,6 +597,31 @@ wrong is in `declaration.findings`, and what it is about is left out.
 
 `capability_not_listed`, `part_needs_own_module` and "in no list" look at the class's file, the
 Python files beside it, and what those import of the plugin.
+
+## Loading a plugin, and running its code
+
+| Module (`src/clio_agent/plugins/`) | Holds |
+| --- | --- |
+| `loader.py` | `load_plugin(path, marketplace=, trusted=) -> PluginRecord`, for every form; `PluginLoadError.diagnostic()` |
+| `record_parts.py` | The rows of a record from a declaration |
+| `agent_reader.py` | A marketplace's `agents/*.py`, read; the classes are made again on `clio.Agent` |
+| `code.py` | The one place that imports a plugin: `load_code`, `load_attribute`, `import_file` |
+| `card_text.py` | The card in English, for `plugin check` |
+
+- Listing, checking, reviewing, trusting and resolving import nothing. `trusted` says only
+  whether `python_pending` is set: a record nobody accepted lists its parts all the same.
+- `record.root` is what `PluginSource.at` takes: a file for a plugin file, else the folder. A
+  row's `module` starts in `source.python_root`.
+- `load_code(source, declaration, marketplace=)` gives `{(kind, name): object}` for the parts
+  with code. A worker is one more `CodeHome`: `home_of(marketplace)` chooses it and `_LOADERS`
+  has its loader. `PluginCodeError.finding` is `plugin_import_failed` or `plugin_part_missing`.
+- `PluginRecord` has `reminders` (of the class; `injections/` is read by its own package),
+  `roles`, `settings`, `tabs` and `viewers` (those with a page), `data`, `network`,
+  `capabilities`, `requirements`, `runtimes`; `ToolRecord.replaces`; a `CommandRecord` with
+  `attr` runs a function; a `SkillRecord` with no `path` has its `text`.
+- Every `Diagnostic` of a plugin's files has `file`, `line` and `fix`. Each finding of the
+  reader is an error, but a released part in the folder of another kind, which is used.
+- A plugin brings one peer. A second is an error until the peers' manager takes several.
 
 ## The plugin class
 
@@ -639,3 +677,64 @@ Python files beside it, and what those import of the plugin.
   the package's own. The keys in `packager.CLASS_KEYS` come from the class alone.
 - `report.parts` says for each part whether `any_host` or `clio` runs it. `report.marketplace` is
   what the public marketplace would refuse; it does not stop an export.
+
+## A plugin's Python packages
+
+| Module (`src/clio_agent/plugins/`) | Holds |
+| --- | --- |
+| `environments.py` | `PluginEnvironments`: `lock`, `size`, `start`, `prepare`, `find`, `remove`, `collect`; `Environment` |
+| `environment_lock.py` | `Lock`, `LOCK_FILE`, `LockPlatform` |
+| `environment_errors.py` | `PluginPackagesError`, `PackageProblem` |
+| `environment_authoring.py` | The copy of `clio` a plugin's process imports |
+
+**The lock** is one text file, `pylock.toml`, the standard form (PEP 751) as `uv` writes it,
+with what it was made for in a table of its own:
+
+```toml
+[tool.clio]
+python = "3.14"
+platforms = ["linux-x64", "linux-arm64", "macos-arm64", "windows-x64"]
+requirements = ["pymatgen>=2026.1"]
+```
+
+Whoever keeps an accepted version writes `lock.text` as `pylock.toml` beside the snapshot's
+card and declaration, and reads it back with `Lock.parse`. It is part of what was accepted:
+`lock.digest` goes into the version's digest, and a changed lock asks again.
+`lock.covers(declaration.requirements)` is false when the plugin's list has changed since.
+Every plugin has one; without requirements it names no package and is made without an index.
+
+- It names wheels only, each with its SHA-256. A source package, an address and a path are
+  refused. `lock.platforms` has the kinds of computer for which every package has a wheel:
+  this one always, and another only when all have.
+- It is for one Python (`3.14`). When CLIO moves to another, `prepare` answers
+  `package_lock_outdated` and the person selects Update packages.
+
+**The environment** is `<data>/pe/<plugin>/<lock>/`, one for each plugin and lock.
+`prepare(plugin_id, version_digest, lock)` gives an `Environment`:
+
+| Field | Is |
+| --- | --- |
+| `root` | The virtual environment: the plugin's packages with pydantic, and none of CLIO's |
+| `python` | Its interpreter, made from the Python that runs CLIO |
+| `authoring` | `<data>/pe/clio-<digest>/`, a folder holding a copy of the running CLIO's `clio` and nothing else |
+
+`environment.command(script, *arguments)` is how a plugin's process starts: it puts
+`authoring` first on `sys.path` and runs `script`, with `-I -B`. `clio` is not in
+`site-packages`, because an update of CLIO changes it and not the packages. The process
+needs to read `root`, `authoring` and the Python installation, and to write none of them.
+
+**The version digest** given to `start` and `prepare` is how an environment is kept. It stays
+while the plugin store's state, a script's content or a pinned resolution names that digest,
+as a value or as a folder of a path (`plugins/environment_gc.py`).
+
+**Failures** are one `PluginPackagesError` with a `PackageProblem` as `reason`, a `detail`, a
+`fix` and the `finding` (`requirements_failed`). The background worker keeps it in its record,
+so `prepare` raises the same one in every server that waits.
+
+## Runtimes
+
+`runtimes` names programs of `clio.Runtime`. `managed_runtimes.RUNTIMES` is keyed by the same
+names, and no list says which plugin needs which: `Resolution.runtimes` is what the plugins
+of a conversation state, and `gact/agent_runtimes.py` prepares it.
+`managed_runtimes.download_bytes()` gives the sizes for `CardSetting.download_bytes`. The
+documents have none, so their line has a null size.

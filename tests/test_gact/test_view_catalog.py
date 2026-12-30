@@ -184,8 +184,10 @@ def test_a_page_that_is_not_in_the_plugin_is_found_when_it_is_read(tmp_path: Pat
     folder = source / "ai.iowarp.clio" / "source"
     shutil.copytree(CRYSTAL_LAB / "views", folder / "views")
     shutil.rmtree(source / "views")
-    (folder / "plugin.py").write_text("")
-    assert check(source).ok
+    (folder / "plugin.py").write_text(
+        "from clio import Plugin\n\n\nclass CrystalLab(Plugin):\n    pass\n"
+    )
+    assert not [row for row in check(source).targets[0].diagnostics if "views/" in row.message]
 
 
 def _package(folder: Path, name: str, row: dict[str, Any]) -> None:

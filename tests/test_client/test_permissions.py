@@ -42,21 +42,29 @@ def gated_client(tmp_path: Path) -> Any:
     transport.close()
 
 
-def _wait_for_pending(client: ClioClient, timeout: float = 10.0) -> Any:
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
+def _wait_for_pending(client: ClioClient, session_id: str) -> Any:
+    """The question the turn asks; fails when the turn ends without one.
+
+    A turn that waits for its answer is running, so no clock of its own is needed: the
+    per-test limit ends one that neither asks nor ends.
+    """
+
+    ran = False
+    while True:
         rows = client.permissions.list(status="pending").permissions
         if rows:
             return rows[0]
+        running = client.sessions.get(session_id).status == "running"
+        assert running or not ran, "the turn ended without asking"
+        ran = running
         time.sleep(0.05)
-    raise TimeoutError("no pending permission appeared")
 
 
 def test_permission_requested_then_responded(gated_client: ClioClient) -> None:
     sess = gated_client.sessions.create(title="perm test")
     gated_client.messages.post(sess.id, text="please delete the scratch dir")
 
-    pending = _wait_for_pending(gated_client)
+    pending = _wait_for_pending(gated_client, sess.id)
     assert pending.status == "pending"
     assert pending.session_id == sess.id
     assert pending.tool_call.tool_name == "shell.exec"
@@ -79,7 +87,7 @@ def test_permission_requested_then_responded(gated_client: ClioClient) -> None:
 def test_permission_list_filters_by_session(gated_client: ClioClient) -> None:
     sess = gated_client.sessions.create(title="filter test")
     gated_client.messages.post(sess.id, text="do the risky thing")
-    _wait_for_pending(gated_client)
+    _wait_for_pending(gated_client, sess.id)
 
     listing = gated_client.permissions.list(session_id=sess.id, status="pending")
     assert len(listing.permissions) == 1

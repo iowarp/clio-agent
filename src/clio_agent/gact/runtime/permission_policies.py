@@ -62,6 +62,7 @@ from clio_agent.gact.runtime.permission_actions import (
     is_over_wide_browser_host_pattern,
     site_domain_for_host,
 )
+from clio_agent.gact.runtime.policy_fields import unknown_field_message, unknown_fields
 from clio_agent.runtime.relay_sites import RELAY_SITES
 
 if TYPE_CHECKING:
@@ -175,6 +176,11 @@ def _validate_permission_policies(
         action = action_raw.strip().lower() if isinstance(action_raw, str) else ""
         policy_has_errors = False
 
+        for field in unknown_fields(policy):
+            policy_has_errors = True
+            errors.append(
+                {"index": index, "field": field, "message": unknown_field_message(policy, field)}
+            )
         if scope not in _PERMISSION_POLICY_SCOPES:
             policy_has_errors = True
             errors.append(
@@ -351,6 +357,28 @@ def _validate_permission_policies(
     return clean, errors
 
 
+def _without_unknown_fields(rows: list[Any]) -> list[Any]:
+    """``rows`` without the fields no rule has, which an earlier version saved unread.
+
+    The rule itself stays: dropping a stored ``deny`` for a field that never did anything
+    would loosen what is in force.
+    """
+
+    kept: list[Any] = []
+    for row in rows:
+        unknown = unknown_fields(row) if isinstance(row, dict) else []
+        if unknown:
+            logger.warning(
+                "dropped fields no permission rule has reason=policy_unknown_field_dropped "
+                "fields=%s rule=%s",
+                ",".join(unknown),
+                json.dumps(row, sort_keys=True, default=str),
+            )
+            row = {key: value for key, value in row.items() if key not in unknown}
+        kept.append(row)
+    return kept
+
+
 def _load_permission_policies(path: Path | None) -> list[dict[str, Any]]:
     """Load persisted permission policies, ignoring invalid rows."""
 
@@ -363,7 +391,7 @@ def _load_permission_policies(path: Path | None) -> list[dict[str, Any]]:
     raw = data.get("policies", []) if isinstance(data, Mapping) else []
     if not isinstance(raw, list):
         return []
-    clean, errors = _validate_permission_policies(raw)
+    clean, errors = _validate_permission_policies(_without_unknown_fields(raw))
     for err in errors:
         if err.get("message") == "browser_host allow host_pattern cannot be a public suffix":
             idx = err.get("index")

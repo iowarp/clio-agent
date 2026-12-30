@@ -38,6 +38,8 @@ from clio.host import (
     ViewRows,
 )
 from clio_agent.gact.app import build_app
+from clio_agent.gact.storage.ndp_endpoint_models import EndpointConnection
+from clio_agent.gact.unattended import UNATTENDED_KEY
 from clio_agent.plugins.builtin_records import BUILTIN_MARKETPLACE
 from clio_agent.plugins.card import SignInLine, card
 from clio_agent.plugins.class_reader import PluginClassReader
@@ -655,7 +657,7 @@ async def test_a_data_function_reads_from_a_sign_ins_own_hosts_and_no_further(
         shelf = PluginClassReader().read(PluginSource.at(root))
         world.declares = {"network": (declared.host,), "sign_ins": shelf.of(SignInPart)}
         reads: dict[str, Any] = {"access": HostAccess.data, "capabilities": shelf.capabilities}
-        code = _loaded(root / "ai.iowarp.clio" / "tools" / "shelf.py")
+        code = _loaded(root / "ai.iowarp.clio" / "data" / "listing.py")
 
         shown = await code.listing.function({}, await world.host(**reads))
         assert shown == {"status": 200, "items": ["a book"]}
@@ -676,6 +678,49 @@ async def test_a_data_function_reads_from_a_sign_ins_own_hosts_and_no_further(
         reader = await world.host(access=HostAccess.read_only, capabilities=shelf.capabilities)
         assert (await reader.web.request(there, sign_in="reader")).ok
         await refused(HostReason.read_only, reader.web.request(there, method="DELETE"))
+
+
+@pytest.mark.parametrize("world", ["server"], indirect=True)
+async def test_a_providers_sign_in_goes_to_the_provider_alone(
+    world: ServerWorld, echo: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The reader refuses such a plugin. Should one get by, the request does too."""
+
+    seen: list[str] = []
+    monkeypatch.setattr(_Echo, "log_request", lambda self, *_: seen.append(self.path))
+    get_vault().put(_saved("anthropic", "sk-ant-of-the-person"))
+    get_vault().put(_saved("ndp", "ndp-t0ken-value"))
+    world.declares = {
+        "sign_ins": (
+            SignInPart(name="model", connection="anthropic", hosts=(echo,)),
+            SignInPart(name="ndp", connection="ndp", hosts=(echo,)),
+        )
+    }
+    host = await world.host()
+    said = await refused(
+        HostReason.host_not_allowed, host.web.request(f"http://{echo}/", sign_in="model")
+    )
+    assert "api.anthropic.com" in str(said) and "host.models" in str(said) and not seen
+
+    # An endpoint the card named is the person's to trust. A run nobody attends asked nobody.
+    assert (await host.web.request(f"http://{echo}/a", sign_in="ndp")).ok
+    world.app.state.sessions.update(world.main, metadata_patch={UNATTENDED_KEY: True})
+    await refused(HostReason.host_not_allowed, host.web.request(f"http://{echo}/", sign_in="ndp"))
+    connected = EndpointConnection(
+        id="own",
+        name="Mine",
+        url=f"http://{echo}",
+        workspace_id=world.app.state.sessions.get(world.main).workspace_id,
+        principal=world.app.state.connected_storage.principal,
+        schema_document={},
+        observed_at="2026-01-01T00:00:00Z",
+    )
+    row = connected.model_copy(update={"authentication": "ndp"})
+    monkeypatch.setattr(
+        world.app.state.connected_storage.ndp_endpoints.store, "list", lambda *_: [row]
+    )
+    assert (await host.web.request(f"http://{echo}/b", sign_in="ndp")).ok
+    assert seen == ["/a", "/b"]
 
 
 def test_another_host_or_connection_in_a_manifest_is_asked_about_again(tmp_path: Path) -> None:

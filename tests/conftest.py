@@ -243,6 +243,21 @@ def floor_sandbox(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _restore_sandbox_state():
+    """End each test with the sandbox this process had before it.
+
+    A server's start installs the machine's real sandbox for the whole process. Left in
+    place, a later test's commands ran confined after a test that starts a server and
+    unconfined alone, so the same test passed by itself and failed in a full run.
+    """
+    from clio_agent.runtime import sandbox as _sandbox
+
+    before = _sandbox.current_state()
+    yield
+    _sandbox._STATE = before
+
+
+@pytest.fixture(autouse=True)
 def _remove_short_roots(monkeypatch):
     """Remove the short roots (socket links, uv cache stand-ins) a test's deep folders got.
 

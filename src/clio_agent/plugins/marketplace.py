@@ -11,30 +11,27 @@ Two formats:
   pinned by commit. Client-specific index files outside that format (such as
   ``.clio-kit/catalogue.json``) are not read.
 
-Agent classes are Python, so they are imported only for a trusted marketplace.
+One plugin alone is read too: a plugin file, a folder with ``plugin.py`` or a package.
+
+Nothing here runs a file of the marketplace. Its plugins and its agent classes are read
+(:mod:`.loader`, :mod:`.agent_reader`), and an untrusted marketplace lists no agents.
 """
 
 from __future__ import annotations
 
-import hashlib
 import json
-import sys
-import types
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
-from clio.agent import Agent, AgentDefinitionError, AgentSpec, from_bare
+from clio.agent import AgentSpec
+from clio_agent.plugins.agent_reader import load_agent_specs
 from clio_agent.plugins.claude_code import import_claude_plugin
 from clio_agent.plugins.library import is_library_manifest
-from clio_agent.plugins.loader import (
-    PluginImportError,
-    PluginLoadError,
-    import_module_typed,
-    load_plugin,
-)
+from clio_agent.plugins.loader import PluginLoadError, load_plugin
 from clio_agent.plugins.manifest import within
 from clio_agent.plugins.records import Diagnostic, PluginRecord
+from clio_agent.plugins.source import CLASS_FILE
 
 NATIVE_INDEX = Path("ai.iowarp.clio") / "marketplace.json"
 CLAUDE_INDEX = Path(".claude-plugin") / "marketplace.json"
@@ -83,6 +80,8 @@ def _library_manifest(root: Path) -> bool:
 def detect_format(root: Path) -> str:
     if (root / CLAUDE_INDEX).is_file():
         return "claude-code"
+    if (root / CLASS_FILE).is_file() or (root.is_file() and root.suffix == ".py"):
+        return "plugin"
     if (root / NATIVE_INDEX).is_file() or (root / "plugins").is_dir():
         return "agent-plugins"
     claude = (root / ".claude-plugin" / "plugin.json").is_file()
@@ -212,73 +211,6 @@ def read_claude_marketplace(root: Path, name_hint: str = "") -> MarketplaceConte
     return contents
 
 
-def _agent_package(root: Path) -> str:
-    digest = hashlib.sha256(str(root.resolve()).encode("utf-8")).hexdigest()[:16]
-    return f"_clio_marketplace_{digest}"
-
-
-def load_agent_specs(root: Path, marketplace: str) -> tuple[list[AgentSpec], list[Diagnostic]]:
-    """Import ``agents/*.py`` once and freeze every agent class to its spec."""
-
-    agents_dir = root / "agents"
-    if not agents_dir.is_dir():
-        return [], []
-    package = _agent_package(root)
-    if package not in sys.modules:
-        module = types.ModuleType(package)
-        module.__path__ = [str(root)]
-        sys.modules[package] = module
-        agents_pkg = types.ModuleType(f"{package}.agents")
-        agents_pkg.__path__ = [str(agents_dir)]
-        sys.modules[f"{package}.agents"] = agents_pkg
-    specs: dict[str, AgentSpec] = {}
-    diagnostics: list[Diagnostic] = []
-    for path in sorted(agents_dir.glob("*.py")):
-        if path.name == "__init__.py":
-            continue
-        try:
-            module = import_module_typed(f"{package}.agents.{path.stem}", f"agents/{path.name}")
-        except PluginImportError as exc:
-            diagnostics.append(Diagnostic("error", "agent_import_failed", str(exc), marketplace))
-            continue
-        for value in vars(module).values():
-            if (
-                isinstance(value, type)
-                and issubclass(value, Agent)
-                and value is not Agent
-                and value.__module__ == module.__name__
-                and value.__dict__.get("id")
-                # A helper base class has an id only because every class derives one.
-                and not value.__dict__.get("__derived_id__")
-            ):
-                try:
-                    spec = value.spec()
-                    if getattr(value, "bare", False):  # written for CLIO 0.9.7
-                        spec = from_bare(spec)
-                except AgentDefinitionError as exc:
-                    diagnostics.append(
-                        Diagnostic(
-                            "error",
-                            "agent_invalid",
-                            f"{value.__name__}: {exc}",
-                            marketplace,
-                        )
-                    )
-                    continue
-                if spec.id in specs:
-                    diagnostics.append(
-                        Diagnostic(
-                            "error",
-                            "agent_duplicate",
-                            f"agent id {spec.id!r} is defined twice",
-                            marketplace,
-                        )
-                    )
-                    continue
-                specs[spec.id] = spec
-    return list(specs.values()), diagnostics
-
-
 def _native_index(root: Path, name_hint: str) -> MarketplaceContents:
     """A native marketplace's identity and its pinned git plugins, from its index alone."""
 
@@ -341,7 +273,7 @@ def read_native_marketplace(
             contents.plugins.extend(imported.plugins)
             contents.diagnostics.extend(imported.diagnostics)
         except PluginLoadError as exc:
-            contents.diagnostics.append(Diagnostic("error", "plugin_invalid", str(exc), child.name))
+            contents.diagnostics.append(exc.diagnostic(child.name))
     if trusted:
         specs, diagnostics = load_agent_specs(root, name)
         contents.agents.extend(specs)
@@ -351,7 +283,7 @@ def read_native_marketplace(
             Diagnostic(
                 "warning",
                 "marketplace_untrusted",
-                "agent classes are imported after the trust step",
+                "agent classes are listed after the trust step",
                 name,
             )
         )
@@ -367,7 +299,8 @@ def read_marketplace(root: Path, *, trusted: bool, name_hint: str = "") -> Marke
     if kind == "agent-plugins":
         return read_native_marketplace(root, trusted=trusted, name_hint=name_hint)
     if kind == "plugin":
-        record = load_plugin(root, marketplace=name_hint or root.name, trusted=trusted)
+        alone = name_hint or (root.stem.replace("_", "-") if root.is_file() else root.name)
+        record = load_plugin(root, marketplace=alone, trusted=trusted)
         return MarketplaceContents(
             name=name_hint or record.id, format="agent-plugins", plugins=[record]
         )
