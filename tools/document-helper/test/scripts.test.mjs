@@ -19,9 +19,9 @@ function strokes({ width, data }, top, bottom) {
 	}
 	return count;
 }
-/** The sizes of the Arabic words, down the page. */
+/** The sizes of the words in Arabic and Devanagari, down the page. */
 const sizes = ({ items }) =>
-	items.filter(({ str }) => str.includes('محد')).map(({ transform }) => Math.round(Math.hypot(transform[2], transform[3])));
+	items.filter(({ str }) => /محد|\u0915/u.test(str)).map(({ transform }) => Math.round(Math.hypot(transform[2], transform[3])));
 /** The strokes of the first line, which is the Arabic word. */
 const joints = ({ pixels }) => strokes(pixels, 72, 118);
 const japanese = ({ items }) =>

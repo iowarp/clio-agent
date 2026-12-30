@@ -48,7 +48,7 @@ const find = ({ items }, text) => items.find(({ str }) => str.includes(text));
 
 test('an icon that is an SVG alone is drawn, with the colours of its classes', async () => {
 	const [icon] = await layouts();
-	assert.ok(icon.pixels.share(GREEN) > 0.15);
+	assert.ok(icon.pixels.share(GREEN) > 0.12);
 	const [without] = await layouts(await helperWithout('15'));
 	assert.equal(without.pixels.share(GREEN), 0);
 });

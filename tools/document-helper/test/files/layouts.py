@@ -31,7 +31,7 @@ from pptx.util import Inches, Pt
 
 HERE = Path(__file__).parent
 W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
-SQUARE = "あい、。「」（）　"  # noqa: RUF001 - full-width marks are the point
+SQUARE = "あい、。「」（）　\u0915"  # noqa: RUF001 - full-width marks are the point
 JOINED = {"محد"[0]: "meem", "محد"[1]: "hah", "محد"[2]: "dal"}
 
 
@@ -94,7 +94,7 @@ def shapes_font() -> None:
 
 
 def scripts() -> None:
-    """An Arabic word, marked as right-to-left, as complex script and not at all, and Japanese."""
+    """An Arabic word, right-to-left and as complex script, Devanagari not so marked, and Japanese."""
     file = docx.Document()
     section = file.sections[0]
     # Ten and three fifths of a 20 pt square.
@@ -117,7 +117,7 @@ def scripts() -> None:
     shapes = fonts.format("Shape Test")
     add("محد", f'{shapes}<w:rtl/><w:sz w:val="80"/><w:szCs w:val="80"/>')
     add("محد", f'{shapes}<w:cs/><w:sz w:val="16"/><w:szCs w:val="48"/>')
-    add("محد", f'{shapes}<w:sz w:val="16"/><w:szCs w:val="48"/>')
+    add("\u0915" * 3, f'{shapes}<w:sz w:val="16"/><w:szCs w:val="48"/>')
     square = f'{shapes}<w:sz w:val="40"/><w:lang w:eastAsia="ja-JP"/>'
     add("あああああ」（いいいい", square)  # noqa: RUF001 - full-width marks are the point
     file.save(HERE / "scripts.docx")

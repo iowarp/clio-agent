@@ -125,13 +125,17 @@ index af6d58c..0954a59 100644
  	const units = Math.round((screenPoints / 0.75) * (standard.units / standard.pixels));
  	return (units * 72) / PRINT_UNITS_PER_INCH;
 diff --git a/src/core/xlsx/pdf-export/print-metrics.ts b/src/core/xlsx/pdf-export/print-metrics.ts
-index b3e600c..98e1e2e 100644
+index b3e600c..349c617 100644
 --- a/src/core/xlsx/pdf-export/print-metrics.ts
 +++ b/src/core/xlsx/pdf-export/print-metrics.ts
-@@ -1,9 +1,10 @@
+@@ -1,9 +1,14 @@
  import { staticPdfText, type PdfFontSet } from '../../pdf/write';
  import { isEastAsianLetter } from '../../text/east-asian';
 +import { designTextWidthEm } from '../../text/font-metrics/advance-width';
++import {
++	namedFontVerticalMetrics,
++	officeFontVerticalMetrics,
++} from '../../text/font-metrics/vertical-metrics';
  import { TWIPS_PER_INCH, TWIPS_PER_POINT } from '../../units/constants';
  import { rangeContains } from '../address';
  import { createPrintGridMetrics, type GridMetrics } from '../layout/metrics';
@@ -140,7 +144,7 @@ index b3e600c..98e1e2e 100644
  import { cellFont, fontFamilyName } from '../layout/style-view';
  import type { FontView } from '../layout/types';
  import type { PrintWrap } from '../layout/wrap-fit';
-@@ -37,6 +38,11 @@ const STANDARD_DIGIT_ADVANCE = new Map([
+@@ -37,6 +42,11 @@ const STANDARD_DIGIT_ADVANCE = new Map([
  	['arial', 1139 / 2048],
  ]);
  
@@ -152,7 +156,7 @@ index b3e600c..98e1e2e 100644
  function digitAdvance(font: Font, family: string, fonts: PdfFontSet): number | undefined {
  	const supplied = fonts.fonts.find(
  		(face) =>
-@@ -45,11 +51,27 @@ function digitAdvance(font: Font, family: string, fonts: PdfFontSet): number | u
+@@ -45,11 +55,32 @@ function digitAdvance(font: Font, family: string, fonts: PdfFontSet): number | u
  			face.italic === !!font.italic &&
  			face.covers(DIGITS),
  	);
@@ -179,13 +183,18 @@ index b3e600c..98e1e2e 100644
 +function measuredFont(workbook: Workbook, fonts: PdfFontSet): Font {
 +	const font = workbook.styles[0]?.font ?? {};
 +	const family = fontFamilyName(font, workbook.theme).trim().toLowerCase();
-+	if (digitAdvance({ size: font.size ?? 11 }, family, fonts) !== undefined) return font;
++	if (
++		digitAdvance({ size: font.size ?? 11 }, family, fonts) !== undefined ||
++		officeFontVerticalMetrics(family) ||
++		namedFontVerticalMetrics(family)
++	)
++		return font;
 +	const { scheme: _scheme, ...own } = font;
 +	return { ...own, name: 'Arial' };
  }
  
  /**
-@@ -66,16 +88,39 @@ const PRINT_DIGIT_UNITS = new Map([
+@@ -66,16 +97,44 @@ const PRINT_DIGIT_UNITS = new Map([
  	['calibri 16', 67],
  ]);
  
@@ -196,9 +205,14 @@ index b3e600c..98e1e2e 100644
 + * columns, which its author saw and printed: rounded to the pixels of another screen they move by up
 + * to a tenth for a small font.
 + */
-+function savedScreenDpi(sheet: Worksheet): number {
++function savedScreenDpi(sheet: Worksheet, standard: number): number {
 +	const height = sheet.defaultRowHeight;
-+	if (sheet.format?.customHeight || hasImplicitDefaultRowHeight(sheet) || !(height > 0))
++	if (
++		sheet.format?.customHeight ||
++		hasImplicitDefaultRowHeight(sheet) ||
++		// Not a height another screen would give this font.
++		Math.abs(height - standard) > 0.75
++	)
 +		return SCREEN_DPI;
 +	return (
 +		[SCREEN_DPI, 120, 144, 168, 192].find((dpi) => {
@@ -230,7 +244,7 @@ index b3e600c..98e1e2e 100644
  	};
  }
  
-@@ -160,15 +205,31 @@ export function pdfGridMetrics(
+@@ -160,15 +219,31 @@ export function pdfGridMetrics(
  	printTextAt?: (row: number, col: number) => string | undefined,
  	displayScale = 1,
  ): PdfGridMetrics {
@@ -239,14 +253,14 @@ index b3e600c..98e1e2e 100644
  	const family = fontFamilyName(font, workbook.theme).trim().toLowerCase();
  	const { size = 11, bold = false, italic = false } = font;
 -	const printed = (screen: number) => printAutomaticRowPoints(screen, family, size, bold, italic);
-+	const screenDpi = calcProfile ? SCREEN_DPI : savedScreenDpi(sheet);
-+	// The printer's rows were measured beside those of a 96 dpi screen. The standard row of another
-+	// screen prints half way to them: 14.5 pt of Calibri 11 (15 pt at 96 dpi) as 14.28 pt, 14 pt
-+	// beside a standard row of 12.5 pt (12.75 pt) of Arial 10 as 13.68 pt.
 +	// MS Gothic 11 is 13.5 pt high at 96 dpi.
 +	const standardLine = isHalfSquare(family)
 +		? Math.ceil(size * (96 / 72) * 1.2) * 0.75
 +		: lineHeightPoints(size, family, font);
++	const screenDpi = calcProfile ? SCREEN_DPI : savedScreenDpi(sheet, standardLine);
++	// The printer's rows were measured beside those of a 96 dpi screen. The standard row of another
++	// screen prints half way to them: 14.5 pt of Calibri 11 (15 pt at 96 dpi) as 14.28 pt, 14 pt
++	// beside a standard row of 12.5 pt (12.75 pt) of Arial 10 as 13.68 pt.
 +	const screenRow =
 +		screenDpi === SCREEN_DPI
 +			? 1
@@ -265,7 +279,7 @@ index b3e600c..98e1e2e 100644
  		points = printed(standard) ?? standard;
  	} else if (!calcProfile && workbook.format !== 'xlsb') {
  		// An authored height prints at the same device ratio (15 pt Calibri 11 rows print 14.52 pt).
-@@ -176,7 +237,7 @@ export function pdfGridMetrics(
+@@ -176,7 +251,7 @@ export function pdfGridMetrics(
  		// to 30 pt prints 30 pt apart.
  		points = printed(points) ?? points;
  	}

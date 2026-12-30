@@ -8,10 +8,10 @@ of the named font are known (Aptos, Segoe UI, and now Arial Black) the lines bre
 the letters are spread to fill them.
 ---
 diff --git a/src/core/docx/pdf-export/font-measurer.ts b/src/core/docx/pdf-export/font-measurer.ts
-index c78e528..ce5a7df 100644
+index c78e528..8b2792d 100644
 --- a/src/core/docx/pdf-export/font-measurer.ts
 +++ b/src/core/docx/pdf-export/font-measurer.ts
-@@ -14,12 +14,17 @@ import type { PdfPairKerning, PdfSymbolGlyph } from '../../pdf/write/pdf-embedde
+@@ -14,12 +14,27 @@ import type { PdfPairKerning, PdfSymbolGlyph } from '../../pdf/write/pdf-embedde
  import { pairKerning, type PairKerning } from '../../text/truetype/kerning';
  import { clusterAdvance, shapeWordGlyphs } from './word-glyphs';
  import { wordOfficeVerticalMetrics } from '../../text/font-metrics/vertical-metrics';
@@ -26,10 +26,20 @@ index c78e528..ce5a7df 100644
 +/** Listed with a substitute that looks like them and has widths of its own. */
 +const LOOK_ALIKE = /^(?:aptos.*|calibri light)$/u;
 +
++/** Whether a font was made with the widths and heights of another (Carlito for Calibri). */
++function isClone(family: string, wanted: string): boolean {
++	const name = wanted.trim().toLowerCase();
++	return (
++		Object.hasOwn(METRIC_FONT_SUBSTITUTES, name) &&
++		METRIC_FONT_SUBSTITUTES[name]!.fallbacks.includes(family) &&
++		!LOOK_ALIKE.test(name)
++	);
++}
++
  export interface FontFileMeasurer extends TextMeasurer {
  	readonly files: DocxPdfFontFiles;
  	/**
-@@ -159,11 +164,35 @@ export function createFontFileMeasurer(
+@@ -159,11 +174,32 @@ export function createFontFileMeasurer(
  			? { em: em + estimate.widthOf(missing, spec) / spec.sizePx, hasMissing: true }
  			: { em, hasMissing: false };
  	};
@@ -37,10 +47,7 @@ index c78e528..ce5a7df 100644
 +	const ownAdvances = (text: string, spec: LayoutFontSpec, face: FontFace): number | undefined => {
 +		const wanted = spec.family.trim().toLowerCase();
 +		if (spec.smallCaps || face.family.toLowerCase() === wanted) return undefined;
-+		const clones = Object.hasOwn(METRIC_FONT_SUBSTITUTES, wanted)
-+			? METRIC_FONT_SUBSTITUTES[wanted]!.fallbacks
-+			: [];
-+		if (clones.includes(face.family) && !LOOK_ALIKE.test(wanted)) return undefined;
++		if (isClone(face.family, wanted)) return undefined;
 +		let em = designTextWidthEm(text, spec.family, spec.bold);
 +		if (em === undefined) {
 +			// Text with other characters: each as wide as in the stand-in.
@@ -65,6 +72,15 @@ index c78e528..ce5a7df 100644
  		const kern = spec.kerning === 'normal';
  		if (!spec.smallCaps) {
  			const emKey = `${spec.family}\u0000${spec.fallback ?? ''}\u0000${spec.bold ? 1 : 0}${spec.italic ? 1 : 0}${kern ? 1 : 0}\u0000${spec.ligatures ?? ''}\u0000${spec.numSpacing ?? ''}\u0000${spec.numForm ?? ''}\u0000${text}`;
+@@ -189,7 +225,7 @@ export function createFontFileMeasurer(
+ 		// Another font in the place of one Office has: the lines keep the height of its own.
+ 		const wanted = spec.authoredFamily ?? spec.family;
+ 		const office =
+-			face.family.toLowerCase() === wanted.trim().toLowerCase()
++			face.family.toLowerCase() === wanted.trim().toLowerCase() || isClone(face.family, wanted)
+ 				? undefined
+ 				: wordOfficeVerticalMetrics(wanted);
+ 		if (office) {
 diff --git a/src/core/text/font-metrics/advance-width.ts b/src/core/text/font-metrics/advance-width.ts
 index 4901d08..7875048 100644
 --- a/src/core/text/font-metrics/advance-width.ts

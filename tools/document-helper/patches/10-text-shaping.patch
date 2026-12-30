@@ -308,7 +308,7 @@ index d55a225..f2bd4d3 100644
  		const symbolCode =
  			(rawCode >= 0xf000 && rawCode <= 0xf0ff) ||
 diff --git a/src/core/pdf/write/pdf-svg-directed.ts b/src/core/pdf/write/pdf-svg-directed.ts
-index 3ad2212..36923a3 100644
+index 3ad2212..cbaf0e0 100644
 --- a/src/core/pdf/write/pdf-svg-directed.ts
 +++ b/src/core/pdf/write/pdf-svg-directed.ts
 @@ -11,7 +11,8 @@ import { arabicForms, hasArabicLetters, type ArabicForm } from '../../text/arabi
@@ -321,12 +321,16 @@ index 3ad2212..36923a3 100644
  import { resolvePdfTextFont } from './pdf-drawing-font';
  import type { PdfFontSet } from './pdf-embedded-font';
  import { encodeWinAnsi, pdfTextWidth } from './pdf-fonts';
-@@ -93,11 +94,11 @@ function directedParts(
+@@ -93,11 +94,15 @@ function directedParts(
  		if (withoutBidiControls(char)) own.push(forms[unit]);
  		unit += char.length;
  	}
 -	const joined = hasArabicLetters(text) || /\p{M}/u.test(text);
-+	const joined = needsShaping(text) || hasArabicLetters(text) || /\p{M}/u.test(text);
++	// Hebrew letters are shaped for their points alone and stand apart.
++	const joined =
++		needsShaping(text.replace(/\p{Script=Hebrew}/gu, '')) ||
++		hasArabicLetters(text) ||
++		/\p{M}/u.test(text);
  	return directedRuns({ encodeWinAnsi }, text, style, fonts, rtl, own).map(
  		({ face, text: shown, glyphs }) => {
  			if (!face || !glyphs) return plain(shown);
@@ -335,7 +339,7 @@ index 3ad2212..36923a3 100644
  			// Joined letters take no letter spacing, and neither do marks.
  			const count = joined ? 0 : glyphs.length;
  			const font = { kind: 'embedded', font: face, named: fonts.has(family) } as const;
-@@ -127,7 +128,8 @@ function lineParts(row: Element, spans: readonly Element[], writer: Writer): Par
+@@ -127,7 +132,8 @@ function lineParts(row: Element, spans: readonly Element[], writer: Writer): Par
  	});
  	const own = inherited(row, 'direction') === 'rtl' ? 'rtl' : 'ltr';
  	const bidi = row.getAttribute('unicode-bidi');

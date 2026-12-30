@@ -39,17 +39,21 @@ index 1e4beeb..a11a895 100644
  			? (formatting.fontSizeComplexScript ?? formatting.fontSize)
  			: formatting.fontSize;
 diff --git a/src/core/docx/layout/script-fonts.ts b/src/core/docx/layout/script-fonts.ts
-index 4a47e42..bbd0d86 100644
+index 4a47e42..acb4819 100644
 --- a/src/core/docx/layout/script-fonts.ts
 +++ b/src/core/docx/layout/script-fonts.ts
-@@ -120,6 +120,16 @@ function hintedSegments(
+@@ -120,6 +120,20 @@ function hintedSegments(
  	return pieces;
  }
  
++const RIGHT_TO_LEFT_LETTER =
++	/[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Thaana}]/u;
++
 +/**
 + * Whether a run takes the complex script font, size, bold and italic for all of its text: one
-+ * marked `w:cs` or `w:rtl`. The letters alone change only the font: Word draws a Hindi heading at
-+ * `w:sz` and in the weight of `w:b`, and a Persian one, whose run is `w:rtl`, at `w:szCs`.
++ * marked `w:cs` or `w:rtl`. The letters alone change only the font, and the size where they are
++ * written from right to left: Word draws a Hindi heading at `w:sz` and in the weight of `w:b`, and a
++ * Persian one, whose run is `w:rtl`, at `w:szCs`.
 + */
 +export const isComplexScriptRun = (
 +	run: { rtl?: boolean | undefined },
@@ -59,7 +63,7 @@ index 4a47e42..bbd0d86 100644
  /** The font of each script slot of a run whose ASCII font is `latin`. */
  export function scriptFonts(
  	latin: string,
-@@ -148,7 +158,7 @@ export function scriptLayoutRuns(
+@@ -148,7 +162,7 @@ export function scriptLayoutRuns(
  	theme: ThemeCatalog | undefined,
  ): LayoutRun[] {
  	if (
@@ -68,49 +72,33 @@ index 4a47e42..bbd0d86 100644
  		!run.text ||
  		run.hidden ||
  		run.object ||
-@@ -158,7 +168,6 @@ export function scriptLayoutRuns(
- 		return [run];
+@@ -159,6 +173,8 @@ export function scriptLayoutRuns(
  	const latin = run.fontFamily || DEFAULT_FONT_FAMILY;
  	const fonts = scriptFonts(latin, formatting, theme);
--	const complexSize = formatting.fontSizeComplexScript ?? run.fontSizePt;
+ 	const complexSize = formatting.fontSizeComplexScript ?? run.fontSizePt;
++	const sizeOf = (text: string) =>
++		RIGHT_TO_LEFT_LETTER.test(text) ? complexSize : run.fontSizePt;
  	// A right-to-left run takes its complex script font, whatever the hint (a `w:cs` run returned
  	// above).
  	const hinted =
-@@ -167,8 +176,7 @@ export function scriptLayoutRuns(
- 		!hinted &&
+@@ -168,7 +184,7 @@ export function scriptLayoutRuns(
  		fonts.hAnsi === latin &&
  		fonts.eastAsia === latin &&
--		fonts.complexScript === latin &&
+ 		fonts.complexScript === latin &&
 -		complexSize === run.fontSizePt
-+		fonts.complexScript === latin
++		sizeOf(run.text) === run.fontSizePt
  	)
  		return [run];
  	const { breakAfter, ...style } = run;
-@@ -185,9 +193,8 @@ export function scriptLayoutRuns(
+@@ -185,7 +201,7 @@ export function scriptLayoutRuns(
  		? hintedSegments(run.text, fonts, eastAsian)
  		: segmentByFontSlot(run.text, fonts)) {
  		const fontFamily = piece.fontFamily;
 -		const fontSizePt = piece.script === 'complexScript' ? complexSize : run.fontSizePt;
++		const fontSizePt = sizeOf(piece.text);
  		const previous = pieces.at(-1);
--		if (previous && previous.fontFamily === fontFamily && previous.fontSizePt === fontSizePt) {
-+		if (previous && previous.fontFamily === fontFamily) {
+ 		if (previous && previous.fontFamily === fontFamily && previous.fontSizePt === fontSizePt) {
  			previous.text += piece.text;
- 			previous.sourceLength = previous.text.length;
- 		} else {
-@@ -196,12 +203,11 @@ export function scriptLayoutRuns(
- 				text: piece.text,
- 				fontFamily,
- 				sourceLength: piece.text.length,
--				...(fontSizePt !== undefined && { fontSizePt }),
- 			});
- 		}
- 	}
- 	const last = pieces.at(-1);
--	if (pieces.length === 1 && last?.fontFamily === latin && last.fontSizePt === run.fontSizePt)
-+	if (pieces.length === 1 && last?.fontFamily === latin)
- 		return [run];
- 	if (last && breakAfter) last.breakAfter = breakAfter;
- 	return pieces;
 diff --git a/src/core/docx/load/legacy-doc/sections.ts b/src/core/docx/load/legacy-doc/sections.ts
 index b62527e..21a840e 100644
 --- a/src/core/docx/load/legacy-doc/sections.ts
