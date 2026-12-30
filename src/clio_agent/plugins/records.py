@@ -30,6 +30,12 @@ class Diagnostic:
     code: str
     message: str
     plugin: str = ""
+    #: Where it is (:class:`clio_agent.plugins.findings.Finding`): the file, relative to the
+    #: plugin's folder, and the line in it. Empty and 0 when the row does not say.
+    file: str = ""
+    line: int = 0
+    #: What to do about it.
+    fix: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

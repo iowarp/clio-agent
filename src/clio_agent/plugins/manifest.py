@@ -2,12 +2,20 @@
 
 Implements the normative rules of the Agent Plugins Specification v1.0.0
 (sections 4, 5, 7.2 and 8) for ``plugin.json`` and ``mcp.json``, plus the
-validation CLIO defines for its own ``ai.iowarp.clio`` extension namespace.
+validation CLIO defines for its own ``ai.iowarp.clio`` extension namespace. The keys that
+declare parts of a plugin and what it may reach are read by :mod:`.manifest_parts`.
+
+A key of that namespace this CLIO does not know refuses the plugin
+(``manifest_key_unknown``): what CLIO does not know it cannot put on the plugin's card or
+enforce. A marketplace that uses a new key states the first CLIO that knows it as its
+``min_clio_version``, so an older one is asked to update instead.
+
 Schemas are never fetched while loading a plugin.
 """
 
 from __future__ import annotations
 
+import difflib
 import json
 import re
 from collections.abc import Mapping
@@ -16,6 +24,17 @@ from typing import Any
 from urllib.parse import urlparse
 
 from clio.versions import PluginRef, VersionRangeError, valid_plugin_id
+from clio_agent.plugins.findings import FindingCode, ManifestError
+from clio_agent.plugins.manifest_parts import (
+    NEWER_CLIO,
+    ManifestParts,
+    check_id,
+    check_object,
+    check_page,
+    check_title,
+    check_titles,
+    parse_parts,
+)
 from clio_agent.plugins.records import Diagnostic
 from clio_agent.plugins.server_limits import SERVER_LIMIT_FIELDS, limits_problem
 
@@ -57,14 +76,21 @@ _EXTENSION_FIELDS = (
     "navigation",
     "setup",
     "platforms",
+    "viewers",
+    "data",
+    "network",
+    "capabilities",
+    "requirements",
+    "runtimes",
+    "roles",
+    "settings",
 )
 SUPPORTED_PLATFORMS = ("linux", "darwin", "windows")
 #: Providers a plugin may ask account grants from (HS4); CLIO's own sign-in covers each.
 ACCOUNT_PROVIDERS = ("github", "google_drive", "globus", "ndp")
-_TAB_FIELDS = {"id", "title", "titles", "icon", "server", "resource"}
+_TAB_FIELDS = ("id", "title", "titles", "icon", "server", "resource", "page")
 #: The id of a plugin's ``navigation`` page when it names none.
 NAVIGATION_ID = "page"
-_TAB_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
 _HTTPS_ORIGIN = re.compile(r"^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?$")
 #: ``elicitation.audience``: the plugin's servers ask the person, never an agent helper.
 ELICITATION_AUDIENCE = "person"
@@ -83,10 +109,6 @@ _SERVER_TOOL_FIELDS = ("callers", "permission", "timeout_s")
 _STDIO_FIELDS = {"type", "command", "args", "env", "cwd"}
 _REMOTE_FIELDS = {"type", "url", "headers"}
 _RESERVED_ENV = {"PLUGIN_ROOT", "PLUGIN_DATA"}
-
-
-class ManifestError(ValueError):
-    """``plugin.json`` violates a fatal rule; the plugin must not load."""
 
 
 def within(root: Path, candidate: Path) -> bool:
@@ -262,18 +284,26 @@ def _check_host_semantics(ext: Mapping[str, Any], plugin: str) -> None:
             if navigation is not None and index == len(tabs) - 1
             else f"{plugin}: {NAMESPACE}.tabs[{index}]"
         )
-        if not isinstance(tab, dict) or set(tab) - _TAB_FIELDS:
-            raise ManifestError(f"{where} may set only {', '.join(sorted(_TAB_FIELDS))}")
-        tab_id = tab.get("id")
-        if not isinstance(tab_id, str) or not _TAB_ID.match(tab_id) or tab_id in seen:
-            raise ManifestError(f"{where}.id must be a unique id of a-z, 0-9 and '-'")
-        seen.add(tab_id)
-        title = tab.get("title")
-        if not isinstance(title, str) or not 1 <= len(title.strip()) <= 40:
-            raise ManifestError(f"{where}.title must be text of 1 to 40 characters")
-        _check_titles(tab.get("titles"), f"{where}.titles")
+        check_object(tab, _TAB_FIELDS, where)
+        check_id(tab.get("id"), where, seen)
+        check_title(tab.get("title"), f"{where}.title")
+        check_titles(tab.get("titles"), f"{where}.titles")
         if "icon" in tab and not isinstance(tab["icon"], str):
             raise ManifestError(f"{where}.icon must be an icon name")
+        if ("page" in tab) == ("resource" in tab):
+            raise ManifestError(
+                f"{where} must name one of page and resource",
+                fix="Give page, an HTML file of the plugin, or resource, an a2ui:// address "
+                "of its MCP server",
+            )
+        if "page" in tab:
+            check_page(tab["page"], f"{where}.page")
+            if "server" in tab:
+                raise ManifestError(
+                    f"{where}.server goes with resource, and this one has a page",
+                    fix="Remove server",
+                )
+            continue
         if "server" in tab and (not isinstance(tab["server"], str) or not tab["server"]):
             raise ManifestError(f"{where}.server must name a server in mcp.json")
         resource = tab.get("resource")
@@ -328,24 +358,6 @@ def _check_host_semantics(ext: Mapping[str, Any], plugin: str) -> None:
         )
 
 
-def _check_titles(titles: Any, where: str) -> None:
-    """``titles``: optional, the ``title`` in other languages, ``{BCP 47 tag: text}``."""
-    from clio_agent.tools.request_locale import normalize  # noqa: PLC0415
-
-    if titles is None:
-        return
-    if not isinstance(titles, dict) or not all(
-        isinstance(tag, str)
-        and normalize(tag) == tag
-        and isinstance(text, str)
-        and 1 <= len(text.strip()) <= 40
-        for tag, text in titles.items()
-    ):
-        raise ManifestError(
-            f"{where} must map language tags (such as es or pt-BR) to text of 1 to 40 characters"
-        )
-
-
 def _data_relative(path: Any) -> bool:
     """A relative path that stays inside ``PLUGIN_DATA`` (no root, drive or ``..``)."""
 
@@ -361,7 +373,8 @@ def host_semantics(
     """The plugin's normalized ``title``, ``tabs``, ``navigation``, ``accounts``,
     ``elicitation`` and ``setup``.
 
-    ({} for none.) Each tab, and the navigation page, names its server: the declared
+    ({} for none.) A tab or page that shows a ``page`` of the plugin is not in here, because
+    no server mounts it: :func:`manifest_parts` has it. Each tab, and the navigation page, names its server: the declared
     one, or the plugin's only server. ``title`` is the plugin's readable name, for the
     host's UI. ``setup.files`` are the plugin's own state files under ``PLUGIN_DATA``
     that say the person has set it up (:mod:`clio_agent.plugins.setup_state`).
@@ -393,10 +406,10 @@ def host_semantics(
             row["titles"] = {tag: text.strip() for tag, text in tab["titles"].items()}
         return row
 
-    tabs = [normalized(tab) for tab in ext.get("tabs") or []]
+    tabs = [normalized(tab) for tab in ext.get("tabs") or [] if "page" not in tab]
     if tabs:
         out["tabs"] = tabs
-    if ext.get("navigation"):
+    if ext.get("navigation") and "page" not in ext["navigation"]:
         out["navigation"] = normalized({"id": NAVIGATION_ID, **ext["navigation"]})
     accounts = [
         {"provider": row["provider"], "scopes": list(row.get("scopes") or [])}
@@ -424,7 +437,7 @@ def clio_extension(manifest: Mapping[str, Any], plugin: str) -> dict[str, Any]:
     ext = dict((manifest.get("extensions") or {}).get(NAMESPACE) or {})
     unknown = sorted(set(ext) - set(_EXTENSION_FIELDS))
     if unknown:
-        raise ManifestError(f"{plugin}: unknown {NAMESPACE} field(s): {', '.join(unknown)}")
+        raise _unknown_keys(unknown, plugin)
     from clio_agent.plugins.kernel_bindings import check_shape  # noqa: PLC0415
 
     check_shape(ext.get("kernel_bindings"), plugin)
@@ -477,7 +490,34 @@ def clio_extension(manifest: Mapping[str, Any], plugin: str) -> dict[str, Any]:
         )
     if kind == "pack" and not ext.get("members"):
         raise ManifestError(f"{plugin}: a pack must list its members")
+    manifest_parts(ext, plugin)
     return ext
+
+
+def manifest_parts(ext: Mapping[str, Any], plugin: str) -> ManifestParts:
+    """The parts and access ``ext`` (:func:`clio_extension`) declares, as typed values.
+
+    Raises:
+        ManifestError: A value is not valid; its ``finding`` says which and what to write.
+    """
+
+    return parse_parts(ext, f"{plugin}: {NAMESPACE}", NAVIGATION_ID)
+
+
+def _unknown_keys(unknown: list[str], plugin: str) -> ManifestError:
+    """The refusal of keys this CLIO does not know, with the way out for both sides."""
+
+    near = {
+        key: match[0]
+        for key in unknown
+        if (match := difflib.get_close_matches(key, _EXTENSION_FIELDS, n=1))
+    }
+    meant = " ".join(f"Did you mean {name!r} in place of {key!r}?" for key, name in near.items())
+    return ManifestError(
+        f"{plugin}: unknown {NAMESPACE} field(s): {', '.join(unknown)}",
+        code=FindingCode.manifest_key_unknown,
+        fix=f"{meant} {NEWER_CLIO}".strip(),
+    )
 
 
 def read_mcp_config(root: Path, plugin: str) -> tuple[dict[str, dict[str, Any]], list[Diagnostic]]:

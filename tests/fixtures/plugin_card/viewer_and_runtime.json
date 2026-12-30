@@ -1,0 +1,129 @@
+{
+  "id": "crystals",
+  "version": "0.2.0",
+  "kind": "plugin",
+  "title": "Crystals",
+  "author": "A. Person",
+  "description": "Shows crystal structures and their bond lengths.",
+  "confined": true,
+  "lines": [
+    {
+      "subject": "tool_call",
+      "tools": [],
+      "tool_patterns": [],
+      "kind": "sees"
+    },
+    {
+      "subject": "tool_result",
+      "tools": [],
+      "tool_patterns": [],
+      "kind": "sees"
+    },
+    {
+      "subject": "background_task",
+      "tools": [],
+      "tool_patterns": [],
+      "kind": "sees"
+    },
+    {
+      "subject": "artifact",
+      "tools": [],
+      "tool_patterns": [],
+      "kind": "sees"
+    },
+    {
+      "subject": "file",
+      "tools": [],
+      "tool_patterns": [],
+      "kind": "sees"
+    },
+    {
+      "subject": "file",
+      "tools": [],
+      "tool_patterns": [],
+      "kind": "changes",
+      "power": "change",
+      "shows": null
+    },
+    {
+      "kind": "online",
+      "host": "api.materialsproject.org",
+      "server": ""
+    },
+    {
+      "kind": "online",
+      "host": "docs.example.org",
+      "server": "docs"
+    },
+    {
+      "kind": "hands_work",
+      "name": "weather",
+      "title": "Weather",
+      "protocol": "a2a",
+      "address": "https://weather.example.org/agent",
+      "host": "weather.example.org",
+      "command": [],
+      "launcher": ""
+    },
+    {
+      "kind": "secret",
+      "name": "DOCS_TOKEN",
+      "part": "mcp_server",
+      "holder": "docs",
+      "host": "docs.example.org"
+    },
+    {
+      "kind": "downloads",
+      "runtime": "tectonic",
+      "size_bytes": 40000000
+    },
+    {
+      "kind": "requires",
+      "plugin": "shell",
+      "range": "^1",
+      "marketplace": "",
+      "member": false
+    },
+    {
+      "kind": "uses",
+      "capability": "records"
+    },
+    {
+      "kind": "view",
+      "view": "tab",
+      "name": "structures",
+      "title": "Structures",
+      "titles": {},
+      "files": [],
+      "companions": []
+    },
+    {
+      "kind": "view",
+      "view": "viewer",
+      "name": "crystal",
+      "title": "Crystal",
+      "titles": {
+        "es": "Cristal"
+      },
+      "files": [
+        "*.cif"
+      ],
+      "companions": [
+        "*.cube"
+      ]
+    },
+    {
+      "kind": "adds",
+      "part": "data",
+      "name": "structures",
+      "title": ""
+    },
+    {
+      "kind": "adds",
+      "part": "mcp_server",
+      "name": "docs",
+      "title": ""
+    }
+  ],
+  "findings": []
+}

@@ -1,0 +1,118 @@
+{
+  "id": "crystals",
+  "version": "0.2.0",
+  "kind": "plugin",
+  "title": "Crystals",
+  "description": "Shows crystal structures and their bond lengths.",
+  "author": "A. Person",
+  "license": "",
+  "homepage": "",
+  "keywords": [],
+  "category": "",
+  "platforms": [],
+  "requires": [
+    "shell@^1"
+  ],
+  "members": [],
+  "model": {},
+  "prefers": {},
+  "instructions": "",
+  "catalogs": [],
+  "parts": [
+    {
+      "name": "structures",
+      "title": "Structures",
+      "description": "",
+      "powers": [],
+      "file": "plugin.py",
+      "line": 14,
+      "attr": "",
+      "kind": "tab",
+      "navigation": false,
+      "titles": {},
+      "icon": "gem",
+      "page": "views/structures.html",
+      "resource": "",
+      "server": ""
+    },
+    {
+      "name": "crystal",
+      "title": "Crystal",
+      "description": "",
+      "powers": [],
+      "file": "plugin.py",
+      "line": 15,
+      "attr": "",
+      "kind": "viewer",
+      "titles": {
+        "es": "Cristal"
+      },
+      "icon": "",
+      "files": [
+        "*.cif"
+      ],
+      "companions": [
+        "*.cube"
+      ],
+      "page": "views/crystal.html",
+      "edits": true
+    },
+    {
+      "name": "structures",
+      "title": "",
+      "description": "The structures of the conversation.",
+      "powers": [],
+      "file": "plugin.py",
+      "line": 6,
+      "attr": "structures",
+      "kind": "data"
+    },
+    {
+      "name": "docs",
+      "title": "",
+      "description": "",
+      "powers": [],
+      "file": "plugin.py",
+      "line": 16,
+      "attr": "",
+      "kind": "mcp_server",
+      "entry": {
+        "type": "streamable-http",
+        "url": "https://docs.example.org/mcp",
+        "headers": {
+          "Authorization": "Bearer ${DOCS_TOKEN}"
+        }
+      },
+      "settings": {},
+      "secrets": [
+        "DOCS_TOKEN"
+      ]
+    },
+    {
+      "name": "weather",
+      "title": "Weather",
+      "description": "",
+      "powers": [],
+      "file": "plugin.py",
+      "line": 17,
+      "attr": "",
+      "kind": "peer",
+      "protocol": "a2a",
+      "address": "https://weather.example.org/agent",
+      "command": [],
+      "launcher": "",
+      "secrets": []
+    }
+  ],
+  "network": [
+    "api.materialsproject.org"
+  ],
+  "capabilities": [
+    "records"
+  ],
+  "requirements": [],
+  "runtimes": [
+    "tectonic"
+  ],
+  "findings": []
+}

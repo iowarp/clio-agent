@@ -1,0 +1,117 @@
+{
+  "id": "lab-safety",
+  "old_version": "1.0.0",
+  "new_version": "1.1.0",
+  "added": [
+    {
+      "subject": "tool_call",
+      "tools": [
+        "shell_bash"
+      ],
+      "tool_patterns": [],
+      "kind": "stops",
+      "power": "deny"
+    },
+    {
+      "kind": "online",
+      "host": "api.example.org",
+      "server": ""
+    },
+    {
+      "kind": "runs",
+      "part": "tool",
+      "name": "submit_run",
+      "title": "Submit a run",
+      "server": "",
+      "can_change": true
+    },
+    {
+      "kind": "adds",
+      "part": "tool",
+      "name": "submit_run",
+      "title": "Submit a run"
+    }
+  ],
+  "removed": [
+    {
+      "kind": "online",
+      "host": "registry.example.org",
+      "server": ""
+    }
+  ],
+  "changed": [
+    {
+      "before": {
+        "kind": "behavior",
+        "name": "hide_patient_ids",
+        "title": "Hide patient ids",
+        "description": "Replaces patient ids before a message is sent to a model.",
+        "point": "before_model",
+        "powers": [
+          "change"
+        ],
+        "declares_powers": true,
+        "tools": [],
+        "tool_pattern": "",
+        "purposes": [],
+        "shows": null,
+        "fail_closed": true
+      },
+      "after": {
+        "kind": "behavior",
+        "name": "hide_patient_ids",
+        "title": "Hide patient ids",
+        "description": "Replaces patient ids before a message is sent to a model.",
+        "point": "before_model",
+        "powers": [
+          "change"
+        ],
+        "declares_powers": true,
+        "tools": [],
+        "tool_pattern": "",
+        "purposes": [],
+        "shows": null,
+        "fail_closed": false
+      }
+    },
+    {
+      "before": {
+        "kind": "behavior",
+        "name": "confirm_delete",
+        "title": "Ask before deleting files",
+        "description": "Asks before a command that deletes files or runs as administrator.",
+        "point": "tool_call",
+        "powers": [
+          "ask"
+        ],
+        "declares_powers": true,
+        "tools": [
+          "shell_bash"
+        ],
+        "tool_pattern": "",
+        "purposes": [],
+        "shows": null,
+        "fail_closed": false
+      },
+      "after": {
+        "kind": "behavior",
+        "name": "confirm_delete",
+        "title": "Ask before deleting files",
+        "description": "Asks before a command that deletes files or runs as administrator.",
+        "point": "tool_call",
+        "powers": [
+          "ask",
+          "deny"
+        ],
+        "declares_powers": true,
+        "tools": [
+          "shell_bash"
+        ],
+        "tool_pattern": "",
+        "purposes": [],
+        "shows": null,
+        "fail_closed": false
+      }
+    }
+  ]
+}

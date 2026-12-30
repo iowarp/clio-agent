@@ -1,0 +1,43 @@
+{
+  "id": "run-lister",
+  "version": "",
+  "kind": "plugin",
+  "title": "Run Lister",
+  "description": "Lists instrument runs.",
+  "author": "",
+  "license": "",
+  "homepage": "",
+  "keywords": [],
+  "category": "",
+  "platforms": [],
+  "requires": [],
+  "members": [],
+  "model": {},
+  "prefers": {},
+  "instructions": "",
+  "catalogs": [],
+  "parts": [
+    {
+      "name": "list_runs",
+      "title": "",
+      "description": "Lists the instrument runs in a folder.",
+      "powers": [],
+      "file": "run_lister.py",
+      "line": 7,
+      "attr": "list_runs",
+      "kind": "tool",
+      "native": false,
+      "read_only": true,
+      "permission": null,
+      "callers": null,
+      "defer": null,
+      "timeout_s": null,
+      "replaces": ""
+    }
+  ],
+  "network": [],
+  "capabilities": [],
+  "requirements": [],
+  "runtimes": [],
+  "findings": []
+}
