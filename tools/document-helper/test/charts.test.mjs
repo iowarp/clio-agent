@@ -1,7 +1,7 @@
 /** Fault 6: what a chart leaves to its defaults. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { helperWithout, near, pages } from './support.mjs';
+import { helperWithout, near, office, pages } from './support.mjs';
 
 const count = (text, words) => text.split(words).length - 1;
 
@@ -38,4 +38,42 @@ test('an axis from zero has round steps, in the units it names', async () => {
 	const [without] = await pages('axis.xlsx', { helper: await helperWithout('13') });
 	assert.doesNotMatch(without.text, /Millions/u);
 	assert.doesNotMatch(without.text, /[ ^]7\.0/u);
+});
+
+/** Where a text of a chart saved by Excel is: `[x, y, across]`, `across` being 0 for a turned one. */
+const place = ({ items }, text) => {
+	const { transform } = items.find(({ str }) => str.trim() === text);
+	return [transform[4], transform[5], transform[0]];
+};
+const MILEAGE = office('road-mileage-chart.xls');
+
+test('the labels of a crowded axis are turned as Excel turns them', async () => {
+	const turned = ([page]) => page.items.find(({ str }) => str === '1900').transform[1];
+	assert.ok(turned(await pages(MILEAGE)) > 4);
+	assert.equal(turned(await pages(MILEAGE, { helper: await helperWithout('22') })), 0);
+});
+
+test("a line without a colour has the one of the theme's line style", async () => {
+	const drawn = ([{ pixels }]) => pixels.share(near(152, 185, 84, 2));
+	assert.ok(drawn(await pages(MILEAGE)) > 0.00005);
+	assert.equal(drawn(await pages(MILEAGE, { helper: await helperWithout('23') })), 0);
+});
+
+test('a label moved by hand is where Excel prints it', async () => {
+	// Of Excel's own PDF of the workbook.
+	const [x, y] = [210, 371];
+	const off = ([page]) => {
+		const at = place(page, '111.0 Gal');
+		return Math.hypot(at[0] - x, at[1] - y);
+	};
+	assert.ok(off(await pages(office('fuel-gallons-chart.xlsx'))) < 4);
+	assert.ok(off(await pages(office('fuel-gallons-chart.xlsx'), { helper: await helperWithout('24') })) > 10);
+});
+
+test('a trendline has its equation in its own colour, with raised exponents', async () => {
+	const [, { text, pixels }] = await pages('talk.pptx');
+	assert.match(text, /y = 1x 2 \+ 0x \+ 2 R² = 1/u);
+	assert.ok(pixels.share(near(255, 0, 0)) > 0.0001);
+	const [, without] = await pages('talk.pptx', { helper: await helperWithout('29') });
+	assert.match(without.text, /x\^2/u);
 });
