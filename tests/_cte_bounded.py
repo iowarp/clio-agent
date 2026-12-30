@@ -42,7 +42,7 @@ DEFAULT_CALL_BOUND_S = 15.0
 # handshake + ``initialize_cte``): 1.88 s measured cold, bounded at ~16x.
 DEFAULT_ATTACH_BOUND_S = 30.0
 
-_BOUNDED_METHODS = ("put", "get", "exists", "delete", "clear", "search")
+_BOUNDED_METHODS = ("put", "get", "exists", "delete", "search")
 
 _installed = False
 
@@ -71,6 +71,20 @@ def _wrap_op(name: str, original: Callable[..., Any]) -> Callable[..., Any]:
         bound = _bound_from_env(CALL_BOUND_ENV, DEFAULT_CALL_BOUND_S)
         with _hang_guard.bounded_native_call(bound):
             return original(self, *args, **kwargs)
+
+    return bounded
+
+
+def _wrap_clear_rpc(original: Callable[..., Any]) -> Callable[..., Any]:
+    # clear() lists and deletes every record of every kind: bound each of its RPCs, never
+    # their sum, which grows with what a test stored and with the machine's load.
+    @functools.wraps(original)
+    def bounded(store: Any, *args: Any, **kwargs: Any) -> Any:
+        if not _is_real_binding(store):
+            return original(store, *args, **kwargs)
+        bound = _bound_from_env(CALL_BOUND_ENV, DEFAULT_CALL_BOUND_S)
+        with _hang_guard.bounded_native_call(bound):
+            return original(store, *args, **kwargs)
 
     return bounded
 
@@ -111,8 +125,12 @@ def install() -> None:
     global _installed
     if _installed:
         return
+    from clio_agent.arc import storage  # noqa: PLC0415
     from clio_agent.arc.storage import ClioCoreStore  # noqa: PLC0415
 
+    storage.guarded_store_rpc = _wrap_clear_rpc(  # type: ignore[attr-defined]
+        storage.guarded_store_rpc  # what ClioCoreStore.clear calls
+    )
     for name in _BOUNDED_METHODS:
         setattr(ClioCoreStore, name, _wrap_op(name, getattr(ClioCoreStore, name)))
     ClioCoreStore.scan = _wrap_scan(ClioCoreStore.scan)  # type: ignore[method-assign]
