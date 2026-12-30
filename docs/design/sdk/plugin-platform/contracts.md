@@ -116,7 +116,9 @@ Under `extensions."ai.iowarp.clio"` of `plugin.json`:
   both. Ids are unique across tabs, the page (`page` when it states none) and viewers.
 - `page` is an HTML file, relative to the plugin's folder: `ai.iowarp.clio/source/` in an
   exported package, the package's root in one with no `source/`. Only its shape is checked
-  here; whether it exists is for the reader of the files.
+  here; whether it exists is for `plugins/view_pages.py`, which reads the files. A view is
+  served the top folder its page is in (`views/` for `views/crystal.html`), and nothing
+  outside it.
 - `files` and `companions` are patterns over a file's name, ignoring case, with no folder and
   at most 100 characters.
 - `default` asks that the viewer opens its files before the person picks one. Any plugin may
@@ -275,6 +277,18 @@ The desktop app is the slow part today: `gact_http` returns every body as base64
 `content: "page"`. `ViewerRow` has `files`, `companions`, `edits` and what the selection rule
 needs: `origin`, `default`, `only_when_picked`, `workspace_id`. `ViewerList` adds the
 person's `choices`.
+
+| Where the rows are | What they hold |
+| --- | --- |
+| `GET /v1/sessions/{session}/plugin-tabs` | A `PageTabRow` for each page tab of the plugins the conversation's agent carries, after the A2UI tabs |
+| `GET /v1/plugin-pages` | A `PageTabRow` with `placement: "primary"`, and `page`, `plugin_ref` and `context_session_id` as in every row there. `POST .../open` answers it with its context and no surfaces; the view is then opened in that context |
+| `GET /v1/workspaces/{workspace}/views/viewers` | The `ViewerList`: every viewer of the installed and trusted plugins |
+| The same with one of `path`, `artifact` and `version`, or `resource` | The viewers that fit that file, in the order of **Open with**, and `file_type`, `viewer`, `why` and `open_with`. The app says with `clio_viewer=true` that it has a viewer of its own, and with `declined`, once for each, which viewers answered `clio/unsupported` |
+| `PUT /v1/workspaces/{workspace}/views/viewers/choice` | Takes `{file_type, viewer}`; `viewer: null` clears the choice. Answers the new `ViewerList` |
+
+A tab or page opens only in a conversation whose agent carries the plugin, and ends when it is
+taken out. A plugin's id names its views, so one plugin has each id for viewers: CLIO's own
+comes before one from another marketplace.
 
 `POST /v1/workspaces/{workspace}/views/openings` takes a `ViewOpeningRequest`
 (`{engine, view, placement, session_id, file}`) and answers a `ViewOpening`, or one of

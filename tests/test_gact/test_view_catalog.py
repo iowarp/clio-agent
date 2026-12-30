@@ -273,6 +273,15 @@ def test_the_person_picks_a_viewer_for_a_type_of_file(server: _Server) -> None:
     assert path.read_text() == "gact: 3\n"
 
 
+def test_an_artifact_is_a_file_too(server: _Server, tmp_path: Path) -> None:
+    server.install(CRYSTAL_LAB)
+    (tmp_path / "project" / "salt.cif").write_text("data_NaCl")
+    pin = f"/v1/sessions/{server.session()}/artifacts/pin"
+    made = server.client.post(pin, json={"path": "salt.cif"}).json()["pinned"]
+    got = server.viewers(artifact=made["artifact_id"], version=1)
+    assert (got["file_type"], got["open_with"]) == (".cif", ["crystal-lab/crystal", "text"])
+
+
 def test_a_file_is_named_one_way(server: _Server) -> None:
     def refused(**query: Any) -> tuple[int, str]:
         reply = server.client.get(f"{server.views}/viewers", params=query)

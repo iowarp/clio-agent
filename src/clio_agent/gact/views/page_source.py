@@ -85,7 +85,7 @@ def _find(record: PluginRecord, name: str, placement: ViewPlacement) -> TabPart 
 
 
 def page_source(
-    app: Any, view: str, placement: ViewPlacement, session_id: str | None
+    app: Any, view: str, placement: ViewPlacement, session_id: str | None = None
 ) -> PageSource:
     """The page of ``view`` (``<plugin>/<view>``) in the installed version of its plugin.
 
@@ -93,7 +93,8 @@ def page_source(
         app: The app.
         view: The view's id.
         placement: Where it is to show.
-        session_id: The conversation it is opened in, or a left-bar page's own context.
+        session_id: The conversation it is opened in, or a left-bar page's own context. A
+            viewer needs none.
 
     Raises:
         PageSourceError: The plugin is off, has no such view, or its page is missing.
