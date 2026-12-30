@@ -658,6 +658,9 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
                 pass
 
         async def _close_traces_telemetry_and_provenance() -> None:
+            from clio_agent.hooks import engine as hook_engine  # noqa: PLC0415
+
+            await asyncio.to_thread(hook_engine.close)  # bounded; hooks that only look at events
             # Drain + stop the off-loop semantic-trace writer so no events are lost on shutdown.
             _trace_backend = getattr(app.state, "semantic_trace_backend", None)
             _trace_close = getattr(_trace_backend, "close", None)

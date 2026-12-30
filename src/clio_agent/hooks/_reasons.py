@@ -35,8 +35,8 @@ DETAILS: dict[str, str] = {
         "running: the refusal may be that command's, and starting it again would loop"
     ),
     "hook_events_dropped": (
-        "SemanticEvent hooks are slower than the events come, so the oldest waiting ones were "
-        "left out"
+        "SemanticEvent hooks were slower than the events came, or the server stopped: runs that "
+        "waited were left out"
     ),
     "hook_unparseable_stdout": (
         "the hook exited 0 and printed something that is not its answer in JSON; it counts as "

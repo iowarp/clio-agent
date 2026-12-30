@@ -419,8 +419,12 @@ class _Call:
 
         told: dict[str, Any] = {}
         if self.after.view != self.event.view:
+            # The messages that are not as they were; one that was left out is not among them.
+            old = self.event.view.messages
             told["messages"] = [
-                {"role": str(m.role), "content": m.text} for m in self.after.view.messages
+                {"role": str(m.role), "content": m.text}
+                for m in self.after.view.messages
+                if m not in old
             ]
         if params := _changed_params(self.event, self.after):
             told["params"] = params

@@ -76,6 +76,13 @@ class Observer:
                 self._ready.wait(left)
             return True
 
+    def close(self, timeout: float) -> None:
+        """Give the runs that are left ``timeout`` seconds, then leave them out."""
+
+        if not self.drain(timeout):
+            left = len(self._waiting)
+            record_hook_reason(DROPPED, hook_id="", event="", left=left, why="the server stopped")
+
     def _work(self) -> None:
         while True:
             with self._ready:

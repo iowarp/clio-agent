@@ -122,10 +122,10 @@ class Dispatcher:
             if hook.match.matches(event) and modes.of(hook) is not HookMode.off:
                 self._observer.put(hook, event)
 
-    def drain(self, timeout: float) -> bool:
-        """Give the hooks that look at events ``timeout`` seconds to finish; whether they did."""
+    def close(self, timeout: float) -> None:
+        """The server stops: the hooks that look at events get ``timeout`` seconds more."""
 
-        return self._observer.drain(timeout)
+        self._observer.close(timeout)
 
     def _run(self, hook: Hook, event: HookEvent, cancel: threading.Event | None) -> Any:
         return self._by_kind[hook.run.kind].run(hook, event, cancel)
@@ -269,6 +269,16 @@ def installed() -> Dispatcher | None:
     return _INSTALLED
 
 
+def close(timeout: float = 2.0) -> None:
+    """:meth:`Dispatcher.close` on the server's dispatcher.
+
+    A desktop app that closes gives its whole server about three seconds.
+    """
+
+    if _INSTALLED is not None:
+        _INSTALLED.close(timeout)
+
+
 def fire(
     point: On,
     payload: HookEvent,
@@ -322,6 +332,7 @@ __all__ = [
     "BACKEND",
     "Dispatcher",
     "build_dispatcher",
+    "close",
     "fire",
     "install",
     "installed",
