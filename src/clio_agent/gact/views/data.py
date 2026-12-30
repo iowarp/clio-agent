@@ -17,7 +17,6 @@ import contextvars
 import hashlib
 import json
 import logging
-from collections.abc import Awaitable, Callable
 from functools import lru_cache, partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -55,12 +54,10 @@ def _declaration(root: Path) -> PluginDeclaration:
     return PluginClassReader().read(PluginSource.at(root))
 
 
-def _function(view: OpenView, name: str) -> Callable[..., Awaitable[Any]]:
-    from clio_agent.plugins.code import PluginCodeError, load_code  # noqa: PLC0415
-    from clio_agent.plugins.declaration import DataPart, PartKind  # noqa: PLC0415
-    from clio_agent.plugins.source import PluginSource  # noqa: PLC0415
+def _check_declared(view: OpenView, name: str) -> None:
+    from clio_agent.plugins.declaration import DataPart  # noqa: PLC0415
 
-    marketplace, plugin = view.source.plugin
+    _, plugin = view.source.plugin
     declaration = _declaration(view.source.root)
     if not any(part.name == name for part in declaration.of(DataPart)):
         raise ViewProtocolError(
@@ -68,11 +65,6 @@ def _function(view: OpenView, name: str) -> Callable[..., Awaitable[Any]]:
             f"The {plugin} plugin has no data function named {name}. Its class lists them "
             "in data = [...].",
         )
-    try:
-        code = load_code(PluginSource.at(view.source.root), declaration, marketplace=marketplace)
-    except PluginCodeError as exc:
-        raise ViewProtocolError(ViewErrorReason.plugin_failed, str(exc)) from exc
-    return code[PartKind.data, name]
 
 
 def _host(app: Any, view: OpenView, name: str) -> ServerHost:
@@ -121,26 +113,49 @@ def _encoded(name: str, result: Any) -> tuple[bytes, str]:
 
 
 def _run(app: Any, view: OpenView, asked: DataParams, seconds: float) -> tuple[bytes, str]:
-    """Load the function and run it on a loop of its own, so what it holds up is no one else."""
+    """Run the function where its plugin's code runs, waited for on a loop of its own, so what
+    it holds up is no one else."""
     from clio.host import HostError  # noqa: PLC0415
+    from clio_agent.hooks._worker_messages import ErrorReason  # noqa: PLC0415
+    from clio_agent.plugins.code import PluginCodeError  # noqa: PLC0415
+    from clio_agent.plugins.declaration import PartKind  # noqa: PLC0415
+    from clio_agent.plugins.running import (  # noqa: PLC0415
+        PartFailed,
+        WorkerUnavailable,
+        ready_to_run,
+        run_part,
+    )
 
-    function = _function(view, asked.name)
+    _check_declared(view, asked.name)
     try:
         host = _host(app, view, asked.name)
 
         async def call() -> Any:
+            await ready_to_run(host)
             async with asyncio.timeout(seconds):
-                return await function(dict(asked.args), host)
+                return await run_part(
+                    host, PartKind.data, asked.name, {"request": dict(asked.args)}
+                )
 
         result = asyncio.run(call())
     except TimeoutError as exc:
         raise ViewProtocolError(
             ViewErrorReason.timed_out, f"{asked.name} did not answer within {seconds:g} seconds."
         ) from exc
-    except HostError as exc:
+    except (HostError, PluginCodeError, WorkerUnavailable) as exc:
         raise ViewProtocolError(ViewErrorReason.plugin_failed, f"{asked.name}: {exc}") from exc
     except ViewProtocolError:
         raise
+    except PartFailed as exc:
+        logger.warning(
+            "view data failed view=%s name=%s at=%s: %s",
+            view.opening.view,
+            asked.name,
+            exc.where,
+            exc,
+        )
+        said = f" failed: {exc.code}: {exc}" if exc.reason is ErrorReason.raised else f": {exc}"
+        raise ViewProtocolError(ViewErrorReason.plugin_failed, f"{asked.name}{said}") from exc
     except Exception as exc:
         # The plugin's own words; the traceback is for the log.
         logger.warning(

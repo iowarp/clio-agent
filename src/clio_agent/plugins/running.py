@@ -22,8 +22,8 @@ from clio.host import host_parameter
 from clio_agent.gact.off_loop import run_off_loop
 from clio_agent.hooks import _worker_messages as wire
 from clio_agent.hooks._worker import PartFailed, WorkerUnavailable
-from clio_agent.hooks._workers import run_in_worker
-from clio_agent.plugins.code import WorkerPart, load_code
+from clio_agent.hooks._workers import run_in_worker, worker_for
+from clio_agent.plugins.code import CodeHome, WorkerPart, home_of, load_code
 from clio_agent.plugins.declaration import PartKind
 from clio_agent.plugins.source import PluginSource
 
@@ -90,6 +90,20 @@ async def run_part(
     return await run_off_loop(lambda: function(given, **named))
 
 
+async def ready_to_run(host: ServerHost) -> None:
+    """Have what runs ``host``'s plugin be there, for a caller that limits the code's time: the
+    first use of a plugin installs its packages and starts its process.
+
+    Raises:
+        WorkerUnavailable: The plugin's process is not there, and why.
+    """
+
+    scope = host.scope
+    needs = scope.declaration.requirements if scope.declaration is not None else ()
+    if home_of(scope.marketplace, needs) is CodeHome.worker:
+        await run_off_loop(worker_for, host)
+
+
 def _answer(value: Any) -> Any:
     if value is None:
         return None
@@ -97,4 +111,4 @@ def _answer(value: Any) -> Any:
     return _ANSWERS[word](text)
 
 
-__all__ = ["PartFailed", "WorkerUnavailable", "run_part"]
+__all__ = ["PartFailed", "WorkerUnavailable", "ready_to_run", "run_part"]

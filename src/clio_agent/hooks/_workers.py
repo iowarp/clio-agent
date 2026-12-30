@@ -104,6 +104,8 @@ class _Slot:
     worker: PluginWorker | None = None
     shape: _Shape | None = None
     app: Any = None
+    #: The conversation has the plugin. A viewer may open there without that.
+    follows: bool = False
 
 
 _SLOTS: dict[_For, _Slot] = {}
@@ -150,6 +152,7 @@ def worker_for(host: ServerHost, stopped: threading.Event | None = None) -> Plug
             if worker is not None and worker.alive:
                 _let_go(worker)
             slot.worker, slot.shape = None, shape
+            slot.follows = bool(key.session_id) and _has_plugin(key, slot)
             slot.worker = _started(host, shape, stopped)
             return slot.worker
 
@@ -349,7 +352,7 @@ def end_unwanted() -> None:
 
 
 def _unwanted(key: _For, slot: _Slot, worker: PluginWorker) -> str:
-    if key.session_id and not _has_plugin(key, slot):
+    if slot.follows and not _has_plugin(key, slot):
         return "plugin_left_the_conversation"
     if not worker.busy and time.monotonic() - worker.last_used > idle_minutes() * 60:
         return "idle"
