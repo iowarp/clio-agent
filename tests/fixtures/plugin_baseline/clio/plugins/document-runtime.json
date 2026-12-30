@@ -1,6 +1,6 @@
 {
  "id": "document-runtime",
- "version": "1.0.1",
+ "version": "1.0.2",
  "marketplace": "clio",
  "kind": "plugin",
  "format": "agent-plugins",
@@ -26,6 +26,9 @@
  "peers": [],
  "workflow_state": null,
  "python_pending": false,
+ "runtimes": [
+  "documents"
+ ],
  "tools": [
   {
    "name": "prepare_document_runtime",

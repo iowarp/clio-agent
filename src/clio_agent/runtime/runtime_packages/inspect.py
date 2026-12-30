@@ -272,9 +272,9 @@ def inspect_python(
     env_dir = document_python_env()
     python = document_python_executable(env_dir)
     additions = python_additions_dir()
-    from clio_agent.runtime.document_runtime import _document_uv  # noqa: PLC0415
+    from clio_agent.runtime.uv_environments import clio_uv  # noqa: PLC0415
 
-    uv = _document_uv()
+    uv = clio_uv()
     tool_version = _uv_version(uv) if uv else None
     error: str | None = None
     doc_state = package_preparation.document_runtime_state()

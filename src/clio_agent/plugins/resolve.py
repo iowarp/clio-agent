@@ -161,6 +161,12 @@ class Resolution:
         return [row["id"] for row in self.plugins]
 
     @property
+    def runtimes(self) -> list[str]:
+        """The programs its plugins' tools run on, as the plugins state them."""
+
+        return list(dict.fromkeys(name for row in self.plugins for name in row.get("runtimes", ())))
+
+    @property
     def tool_names(self) -> list[str]:
         return [row["name"] for row in self.tools]
 
@@ -766,6 +772,7 @@ def _finish(
                 "executable_digest": entry.record.executable_digest,
                 "text_digest": entry.record.text_digest,
                 "follows": entry.record.follows,
+                **({"runtimes": list(runtimes)} if (runtimes := entry.record.runtimes) else {}),
                 **(
                     {
                         "peer": {

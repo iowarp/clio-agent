@@ -278,13 +278,31 @@ class SettingPart(Part):
     default: bool | int | float | str
 
 
+class Connection(StrEnum):
+    """A connection the person can save whose token or key a request can carry, by its id in
+    the vault's catalog. A sign-in to a subscription is not among them: ``host.models`` uses it.
+    """
+
+    ndp = "ndp"
+    globus = "globus"
+    github = "github"
+    google_drive = "google_drive"
+    dropbox = "dropbox"
+    box = "box"
+    argonne = "argonne"
+    anthropic = "anthropic"
+    openai = "openai"
+    gemini = "gemini"
+    openrouter = "openrouter"
+    mercury = "mercury"
+
+
 class SignInPart(Part):
     """A sign-in CLIO adds to requests of ``host.web``, which the plugin's code never sees."""
 
     kind: Literal[PartKind.sign_in] = PartKind.sign_in
-    #: The connection of the person's it uses, by its id in the vault's catalog: ``ndp``.
-    #: Empty: a secret of the plugin's own, which the person gives it.
-    connection: str = ""
+    #: The person's saved connection it uses; ``None``: a secret the person gives this plugin.
+    connection: Connection | None = None
     #: The only hosts it is sent to, written as in ``network``.
     hosts: tuple[str, ...] = Field(min_length=1)
     #: The header that carries it, and the word before it there; empty for none.

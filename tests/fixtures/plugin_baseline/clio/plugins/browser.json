@@ -1,6 +1,6 @@
 {
  "id": "browser",
- "version": "1.1.0",
+ "version": "1.1.1",
  "marketplace": "clio",
  "kind": "plugin",
  "format": "agent-plugins",
@@ -27,6 +27,9 @@
  "peers": [],
  "workflow_state": null,
  "python_pending": false,
+ "runtimes": [
+  "chromium"
+ ],
  "tools": [
   {
    "name": "browser_open",

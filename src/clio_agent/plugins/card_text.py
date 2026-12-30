@@ -27,6 +27,7 @@ from clio_agent.plugins.card import (
     RunsLine,
     SecretLine,
     SeesLine,
+    SignInLine,
     StartsLine,
     StopsLine,
     Subject,
@@ -87,7 +88,7 @@ def card_text(card: Card) -> list[str]:
             said.append(words)
         else:
             rows.append(f"  {_line(line)}")
-    if card.confined and not any(isinstance(line, OnlineLine) for line in card.lines):
+    if card.confined and not any(isinstance(line, OnlineLine | SignInLine) for line in card.lines):
         if card.kind is PluginKind.plugin:
             rows.append("  Goes online nowhere")
     if card.description or said:
@@ -157,6 +158,14 @@ def _line(line: CardLine) -> str:
             return f"Uses your {line.name}{where}"
         case ConnectionLine():
             return f"Uses your saved connection {line.connection}"
+        case SignInLine():
+            what = (
+                f"your saved connection {line.connection_title}"
+                if line.connection
+                else f"a secret you give it, {line.title or line.name}"
+            )
+            views = ". Its views read from there with it too" if line.views else ""
+            return f"Uses {what}, on {', '.join(line.hosts)}{views}"
         case InstallsLine():
             return f"Installs {line.requirement}"
         case DownloadsLine():

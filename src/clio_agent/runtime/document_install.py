@@ -26,7 +26,6 @@ from clio_agent.runtime.document_install_receipt import (
 )
 from clio_agent.runtime.document_runtime import (
     DocumentRuntimeError,
-    _document_uv,
     document_runtime_cache_root,
     prepare_document_runtime,
     prepare_office_runtime,
@@ -52,6 +51,7 @@ from clio_agent.runtime.prewarm import prewarm_runtime_files
 from clio_agent.runtime.prewarm import prewarm_runtime_if_cold as prewarm_runtime_if_cold
 from clio_agent.runtime.ripgrep import ensure_ripgrep
 from clio_agent.runtime.tectonic import ensure_tectonic
+from clio_agent.runtime.uv_environments import clio_uv
 
 #: The programs an install prepares beside Office and the document packages.
 PROGRAMS = ("gh", "rg", "tectonic")
@@ -298,7 +298,7 @@ def _take_prepared(
     """
     protect_bundled_runtime()
     result = take_prepared_receipt(workspace, cache_root=cache_root)
-    if result is not None and result.get("uv") != _document_uv():
+    if result is not None and result.get("uv") != clio_uv():
         result = None
     if progress is not None:
         progress(
@@ -327,29 +327,60 @@ def prune_after_install() -> dict[str, Any]:
     return {"status": "pruned", "freed_bytes": pruned.bytes_freed, "evicted": pruned.count}
 
 
-def collect_snapshots_after_install() -> dict[str, Any]:
-    """Remove superseded marketplace snapshots at the end of an install or upgrade.
+def collect_plugins_after_install() -> dict[str, dict[str, Any]]:
+    """Remove what no plugin uses any more at the end of an install or upgrade.
 
-    Gated like the MCP cache prune: skipped with a typed reason while a peer clio
-    process (a running server, which may read a snapshot) is alive; ``clio-agent doctor
-    --gc`` collects the same snapshots on demand.
+    That is superseded marketplace snapshots, and environments of Python packages. Gated
+    like the MCP cache prune: skipped with a typed reason while a peer clio process (a
+    running server, which may read one) is alive; ``clio-agent doctor --gc`` collects the
+    same on demand.
     """
+    from clio_agent.plugins.environment_gc import collect_unused_environments  # noqa: PLC0415
     from clio_agent.plugins.service import plugin_store_root  # noqa: PLC0415
     from clio_agent.plugins.snapshot_gc import collect_superseded_snapshots  # noqa: PLC0415
     from clio_agent.runtime.disk_gc import live_peer_clio_processes  # noqa: PLC0415
 
     if list(live_peer_clio_processes(sharing="config")):
-        return {"status": "skipped", "reason": "marketplace_snapshots_skipped_live"}
+        return {
+            "marketplace_snapshots": {
+                "status": "skipped",
+                "reason": "marketplace_snapshots_skipped_live",
+            },
+            "plugin_environments": {
+                "status": "skipped",
+                "reason": "plugin_environments_skipped_live",
+            },
+        }
+    root = plugin_store_root()
+    result: dict[str, dict[str, Any]] = {}
     try:
-        collected = collect_superseded_snapshots(plugin_store_root())
+        collected = collect_superseded_snapshots(root)
+        result["marketplace_snapshots"] = {
+            "status": "collected",
+            "freed_bytes": collected.bytes_freed,
+            "removed": len(collected.removed),
+            "kept": collected.kept,
+        }
     except (OSError, ValueError) as error:
-        return {"status": "failed", "reason": "marketplace_snapshot_gc_failed", "error": str(error)}
-    return {
-        "status": "collected",
-        "freed_bytes": collected.bytes_freed,
-        "removed": len(collected.removed),
-        "kept": collected.kept,
-    }
+        result["marketplace_snapshots"] = {
+            "status": "failed",
+            "reason": "marketplace_snapshot_gc_failed",
+            "error": str(error),
+        }
+    try:
+        rows = collect_unused_environments(root)
+        result["plugin_environments"] = {
+            "status": "collected",
+            "freed_bytes": sum(row["bytes"] for row in rows),
+            "removed": len(rows),
+        }
+    except (OSError, ValueError) as error:
+        result["plugin_environments"] = {
+            "status": "failed",
+            "reason": "plugin_environment_gc_failed",
+            "error": str(error),
+        }
+    return result
 
 
 def _report_warnings() -> None:
@@ -569,7 +600,7 @@ def _main() -> None:
             # while the packages are still prepared (each scan of the process table took
             # 0.4-1.4 s after them).
             maintenance["mcp_cache"] = prune_after_install()
-            maintenance["marketplace_snapshots"] = collect_snapshots_after_install()
+            maintenance |= collect_plugins_after_install()
         _signal_core_ready(migrations, marketplace_result)
         result = installation.result()
         browser_result = browser.result()

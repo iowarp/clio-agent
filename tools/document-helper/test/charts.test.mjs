@@ -30,3 +30,12 @@ test('without patch 06 the titles are missing', async () => {
 	assert.ok(count(slide.text, 'Across title') < 2 || count(slide.text, 'Visitors') < 3);
 	assert.ok(count(sheet.text, 'Visitors') < 4);
 });
+
+test('an axis from zero has round steps, in the units it names', async () => {
+	const [{ text }] = await pages('axis.xlsx');
+	assert.match(text, /0\.0.*1\.0.*2\.0.*6\.0.*7\.0/u);
+	assert.match(text, /Millions/u);
+	const [without] = await pages('axis.xlsx', { helper: await helperWithout('13') });
+	assert.doesNotMatch(without.text, /Millions/u);
+	assert.doesNotMatch(without.text, /[ ^]7\.0/u);
+});

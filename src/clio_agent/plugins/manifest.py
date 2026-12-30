@@ -81,6 +81,7 @@ _EXTENSION_FIELDS = (
     "runtimes",
     "roles",
     "settings",
+    "sign_ins",
 )
 SUPPORTED_PLATFORMS = ("linux", "darwin", "windows")
 #: Providers a plugin may ask account grants from (HS4); CLIO's own sign-in covers each.

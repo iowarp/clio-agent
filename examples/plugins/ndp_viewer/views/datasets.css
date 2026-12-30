@@ -1,0 +1,5 @@
+body { font: 14px/1.5 system-ui, sans-serif; margin: 1rem; color-scheme: light dark; }
+form { display: flex; gap: 0.5rem; align-items: end; }
+ul { list-style: none; padding: 0; }
+li { padding: 0.75rem 0; border-bottom: 1px solid color-mix(in srgb, currentColor 20%, transparent); }
+li p { margin: 0.25rem 0 0; opacity: 0.8; }

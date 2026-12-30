@@ -265,12 +265,13 @@ class BrowserService:
         """
         if settings.profile() in self.profiles:
             return
+        from clio.runtime import Runtime  # noqa: PLC0415
         from clio_agent.runtime import managed_runtimes  # noqa: PLC0415
 
         operator = settings.action_timeout_s()
         if limit_s is None and operator is not None:
             limit_s = operator * 0.9
-        answer = managed_runtimes.wait(managed_runtimes.CHROMIUM, limit_s=limit_s)
+        answer = managed_runtimes.wait(Runtime.chromium, limit_s=limit_s)
         if answer is not None:
             raise BrowserError(
                 answer["reason"],

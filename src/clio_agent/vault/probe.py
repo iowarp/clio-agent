@@ -8,6 +8,7 @@ import httpx
 from clio_schemas.vault import ApiKey, Bearer, Credential, ProbeStatus
 
 __all__ = [
+    "SIGN_IN_URLS",
     "ProbeResult",
     "probe_credential",
 ]
@@ -20,6 +21,24 @@ class ProbeResult:
     status: ProbeStatus
     http_status: int | None = None
     detail: str = ""
+
+
+#: Where a saved sign-in is tried, by provider. The first is the usual one.
+SIGN_IN_URLS: dict[str, tuple[str, ...]] = {
+    "openrouter": ("https://openrouter.ai/api/v1/auth/key",),
+    "anthropic": ("https://api.anthropic.com/v1/models",),
+    "github": ("https://api.github.com/user",),
+    "argonne": ("https://inference-api.alcf.anl.gov/resource_server/sophia/models",),
+    # Its login service, its transfers and its compute endpoints.
+    "globus": (
+        "https://auth.globus.org/v2/oauth2/userinfo",
+        "https://transfer.api.globus.org/v0.10/task_list?limit=1",
+        "https://compute.api.globus.org/v2/endpoints",
+    ),
+    "gdrive": ("https://www.googleapis.com/drive/v3/about?fields=user",),
+    "dropbox": ("https://api.dropboxapi.com/2/users/get_current_account",),
+    "box": ("https://api.box.com/2.0/users/me",),
+}
 
 
 def _bearer_or_key(credential: Credential) -> str | None:
@@ -44,14 +63,14 @@ def _probe_target(credential: Credential) -> tuple[str, str, dict[str, str]] | N
     if provider == "openrouter":
         return (
             "GET",
-            "https://openrouter.ai/api/v1/auth/key",
+            SIGN_IN_URLS["openrouter"][0],
             {"Authorization": f"Bearer {token}"},
         )
 
     if provider == "anthropic":
         return (
             "GET",
-            "https://api.anthropic.com/v1/models",
+            SIGN_IN_URLS["anthropic"][0],
             {
                 "x-api-key": token,
                 "anthropic-version": "2023-06-01",
@@ -61,7 +80,7 @@ def _probe_target(credential: Credential) -> tuple[str, str, dict[str, str]] | N
     if provider in {"copilot", "github"}:
         return (
             "GET",
-            "https://api.github.com/user",
+            SIGN_IN_URLS["github"][0],
             {
                 "Authorization": f"Bearer {token}",
                 "Accept": "application/vnd.github+json",
@@ -71,7 +90,7 @@ def _probe_target(credential: Credential) -> tuple[str, str, dict[str, str]] | N
     if provider == "argonne":
         url = credential.metadata.get(
             "probe_url",
-            "https://inference-api.alcf.anl.gov/resource_server/sophia/models",
+            SIGN_IN_URLS["argonne"][0],
         )
         return ("GET", url, {"Authorization": f"Bearer {token}"})
 
@@ -81,11 +100,11 @@ def _probe_target(credential: Credential) -> tuple[str, str, dict[str, str]] | N
             return ("GET", custom, {"Authorization": f"Bearer {token}"})
         res_and_scopes = " ".join([credential.resource or "", *credential.scopes]).lower()
         if "transfer.api.globus.org" in res_and_scopes:
-            url = "https://transfer.api.globus.org/v0.10/task_list?limit=1"
+            url = SIGN_IN_URLS["globus"][1]
         elif "funcx" in res_and_scopes or "facd7ccc-c5f4-42aa-916b-a0e270e2c2a9" in res_and_scopes:
-            url = "https://compute.api.globus.org/v2/endpoints"
+            url = SIGN_IN_URLS["globus"][2]
         else:
-            url = "https://auth.globus.org/v2/oauth2/userinfo"
+            url = SIGN_IN_URLS["globus"][0]
         return ("GET", url, {"Authorization": f"Bearer {token}"})
 
     if provider == "ndp":
@@ -97,21 +116,21 @@ def _probe_target(credential: Credential) -> tuple[str, str, dict[str, str]] | N
     if provider in {"gdrive", "google_drive"}:
         return (
             "GET",
-            "https://www.googleapis.com/drive/v3/about?fields=user",
+            SIGN_IN_URLS["gdrive"][0],
             {"Authorization": f"Bearer {token}"},
         )
 
     if provider == "dropbox":
         return (
             "POST",
-            "https://api.dropboxapi.com/2/users/get_current_account",
+            SIGN_IN_URLS["dropbox"][0],
             {"Authorization": f"Bearer {token}"},
         )
 
     if provider == "box":
         return (
             "GET",
-            "https://api.box.com/2.0/users/me",
+            SIGN_IN_URLS["box"][0],
             {"Authorization": f"Bearer {token}"},
         )
 

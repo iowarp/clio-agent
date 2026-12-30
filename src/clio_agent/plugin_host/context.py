@@ -123,7 +123,7 @@ class HostContext:
             _ask_for(self._scope.app, sid, focus)
             return
 
-        await join_off_loop(_compacted, self._scope.app, sid, "manual", focus, "")
+        await join_off_loop(_compacted, self._scope.app, sid, focus)
 
     # ---- where it is ----------------------------------------------------------------
 
@@ -323,32 +323,29 @@ def _ask_for(app: Any, sid: str, focus: str) -> None:
         asked[sid] = focus
 
 
-def compact_if_asked(app: Any, sid: str, scope: str) -> bool:
-    """Compact the context of the turn that runs, when a plugin asked for it.
+def take_asked_compaction(app: Any, sid: str) -> str | None:
+    """The focus of the compaction a plugin asked for while the turn runs; ``None`` for none.
 
-    The loop calls this between two steps, where it compacts a context that is too full: a
+    The loop takes it between two steps, where it compacts a context that is too full: a
     turn's context can change only there.
     """
 
     with _ASKED_LOCK:
         asked = getattr(app.state, "plugin_compactions", None) or {}
-        if sid not in asked:
-            return False
-        focus = asked.pop(sid)
-    _compacted(app, sid, "auto", focus, scope)
-    return True
+        focus: str | None = asked.pop(sid, None)
+        return focus
 
 
-def _compacted(app: Any, sid: str, trigger: Any, focus: str, scope: str) -> None:
+def _compacted(app: Any, sid: str, focus: str) -> None:
     from clio_agent.gact.compaction import (  # noqa: PLC0415
         CompactionError,
         compact_session_context,
     )
 
     try:
-        compact_session_context(app, sid, trigger=trigger, focus=focus, scope=scope)
+        compact_session_context(app, sid, trigger="manual", focus=focus)
     except CompactionError as exc:
         raise HostError(HostReason.compaction_failed, exc.message) from exc
 
 
-__all__ = ["HostContext", "compact_if_asked", "view_messages"]
+__all__ = ["HostContext", "take_asked_compaction", "view_messages"]

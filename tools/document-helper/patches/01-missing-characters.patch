@@ -7,7 +7,7 @@ table, a chart, a title or a slide was left out. The text is now split by font, 
 is drawn as a question mark, and the report names it and every font that was replaced.
 ---
 diff --git a/src/core/docx/pdf-export/export-pdf.ts b/src/core/docx/pdf-export/export-pdf.ts
-index f57015fd..1ec6eaf0 100644
+index f57015f..1ec6eaf 100644
 --- a/src/core/docx/pdf-export/export-pdf.ts
 +++ b/src/core/docx/pdf-export/export-pdf.ts
 @@ -464,6 +464,7 @@ export async function exportDocxPdf(
@@ -19,7 +19,7 @@ index f57015fd..1ec6eaf0 100644
  		measurer,
  		report,
 diff --git a/src/core/docx/pdf-export/pdf-report.ts b/src/core/docx/pdf-export/pdf-report.ts
-index f39fa220..9c975c89 100644
+index f39fa22..9c975c8 100644
 --- a/src/core/docx/pdf-export/pdf-report.ts
 +++ b/src/core/docx/pdf-export/pdf-report.ts
 @@ -169,7 +169,8 @@ export type DocxPdfOmittedKind =
@@ -51,7 +51,7 @@ index f39fa220..9c975c89 100644
  			omitted: [...this.#omitted.values()].map(({ kind, reason, pages: on }) => ({
  				kind,
 diff --git a/src/core/pdf/directed-text.ts b/src/core/pdf/directed-text.ts
-index e8e78aca..f8c1d3f4 100644
+index e8e78ac..f8c1d3f 100644
 --- a/src/core/pdf/directed-text.ts
 +++ b/src/core/pdf/directed-text.ts
 @@ -123,7 +123,10 @@ export function directedPdfText(
@@ -67,7 +67,7 @@ index e8e78aca..f8c1d3f4 100644
  			}).join('');
  			return {
 diff --git a/src/core/pdf/write/pdf-drawing-font.ts b/src/core/pdf/write/pdf-drawing-font.ts
-index d763c1f0..266d2c30 100644
+index d763c1f..266d2c3 100644
 --- a/src/core/pdf/write/pdf-drawing-font.ts
 +++ b/src/core/pdf/write/pdf-drawing-font.ts
 @@ -42,6 +42,73 @@ export function resolvePdfTextFont(
@@ -145,7 +145,7 @@ index d763c1f0..266d2c30 100644
  export function canWritePdfText(
  	text: string,
 diff --git a/src/core/pdf/write/pdf-embedded-font.ts b/src/core/pdf/write/pdf-embedded-font.ts
-index a7c7bb68..d55a2253 100644
+index a7c7bb6..d55a225 100644
 --- a/src/core/pdf/write/pdf-embedded-font.ts
 +++ b/src/core/pdf/write/pdf-embedded-font.ts
 @@ -343,6 +343,14 @@ export class PdfFontSet {
@@ -202,7 +202,7 @@ index a7c7bb68..d55a2253 100644
  	 * The glyphless font of this document's invisible text layer, for text over a picture of it
  	 * that no supplied font can write (one font for every page, created on first use).
 diff --git a/src/core/pdf/write/pdf-static-text.ts b/src/core/pdf/write/pdf-static-text.ts
-index e3f5d480..bb97a6ef 100644
+index e3f5d48..bb97a6e 100644
 --- a/src/core/pdf/write/pdf-static-text.ts
 +++ b/src/core/pdf/write/pdf-static-text.ts
 @@ -5,6 +5,7 @@ import {
@@ -269,7 +269,7 @@ index e3f5d480..bb97a6ef 100644
  		encodedRun(
  			text,
 diff --git a/src/core/pdf/write/pdf-svg-letters.ts b/src/core/pdf/write/pdf-svg-letters.ts
-index 2592b10f..3e370fc2 100644
+index 2592b10..3e370fc 100644
 --- a/src/core/pdf/write/pdf-svg-letters.ts
 +++ b/src/core/pdf/write/pdf-svg-letters.ts
 @@ -4,7 +4,7 @@
@@ -295,7 +295,7 @@ index 2592b10f..3e370fc2 100644
  		const em =
  			font.kind === 'embedded' ? font.font.width(char) : pdfTextWidth(font.encoded, font.baseFont);
 diff --git a/src/core/pdf/write/pdf-svg-text.ts b/src/core/pdf/write/pdf-svg-text.ts
-index 3d6d8397..24633b86 100644
+index 3d6d839..24633b8 100644
 --- a/src/core/pdf/write/pdf-svg-text.ts
 +++ b/src/core/pdf/write/pdf-svg-text.ts
 @@ -4,7 +4,7 @@ import type { PdfVectorPage } from './pdf-vector';
@@ -450,7 +450,7 @@ index 3d6d8397..24633b86 100644
  	if (!runs.length) return;
  	const deviceFontSize = number(row.getAttribute('data-pdf-device-font-size'));
 diff --git a/src/core/pptx/pdf-export/index.ts b/src/core/pptx/pdf-export/index.ts
-index 7bd376f4..a5ff03c1 100644
+index 7bd376f..a5ff03c 100644
 --- a/src/core/pptx/pdf-export/index.ts
 +++ b/src/core/pptx/pdf-export/index.ts
 @@ -68,6 +68,10 @@ export interface PptxPdfReport {
@@ -474,7 +474,7 @@ index 7bd376f4..a5ff03c1 100644
  		notes: [...notes],
  		...(options.pdfA && { pdfA: { part: 2, level, conformant: level === 'U' } }),
 diff --git a/src/core/xlsx/pdf-export/index.ts b/src/core/xlsx/pdf-export/index.ts
-index 7b50670c..2a961708 100644
+index 7b50670..2a96170 100644
 --- a/src/core/xlsx/pdf-export/index.ts
 +++ b/src/core/xlsx/pdf-export/index.ts
 @@ -130,6 +130,10 @@ export interface XlsxPdfReport {

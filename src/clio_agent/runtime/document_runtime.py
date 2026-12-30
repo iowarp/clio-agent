@@ -22,7 +22,6 @@ from typing import Any
 
 from filelock import FileLock
 
-from clio_agent.providers.dependencies import _uv_executable
 from clio_agent.runtime.document_office import (
     office_profile_templates,
     office_runtime_root,
@@ -38,7 +37,6 @@ from clio_agent.runtime.document_stack.process import (
     wait_process,
 )
 from clio_agent.runtime.document_venv import (
-    _built_for_this_interpreter,
     _document_uv_cache,
     _installer_wheel_root,
     _set_environment_home,
@@ -54,6 +52,14 @@ from clio_agent.runtime.package_preparation import (
     record_javascript_failure,
 )
 from clio_agent.runtime.runtime_packages.layout import ensure_python_additions_pth
+from clio_agent.runtime.uv_environments import (
+    built_for_this_interpreter,
+    clio_uv,
+    environment_python,
+    no_window,
+    pinned_install_command,
+    venv_command,
+)
 
 STACK_ROOT = Path(__file__).resolve().parent / "document_stack"
 PNPM_VERSION = "12.9.1"
@@ -85,20 +91,6 @@ class DocumentRuntimeError(RuntimeError):
     """The prepared runtime could not be installed or verified."""
 
 
-def _document_uv() -> str | None:
-    """Prefer Clio's bundled uv, then PATH or the installed distribution's scripts."""
-    bundled = bundled_root()
-    if bundled is not None:
-        candidate = bundled / "bin" / ("uv.exe" if os.name == "nt" else "uv")
-        if candidate.is_file():
-            return str(candidate)
-    found = _uv_executable(sys.executable)
-    if found:
-        return found
-    packaged = Path(sys.executable).parent / ("uv.exe" if os.name == "nt" else "uv")
-    return str(packaged) if packaged.is_file() else None
-
-
 #: Package installs and their verification commands are infrastructure steps with a
 #: bound. The probes and helpers that answer an agent's document action have none.
 INSTALL_STEP_TIMEOUT_S = 180.0
@@ -112,9 +104,6 @@ def _run(
     timeout: float | None = INSTALL_STEP_TIMEOUT_S,
     accepted_exit_codes: tuple[int, ...] = (0,),
 ) -> str:
-    flags: dict[str, Any] = {}
-    if os.name == "nt":
-        flags["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
     try:
         process = subprocess.Popen(
             command,
@@ -126,7 +115,7 @@ def _run(
             text=True,
             encoding="utf-8",
             errors="replace",
-            **flags,
+            **no_window(),
         )
     except OSError as exc:
         raise DocumentRuntimeError(f"Could not launch {Path(command[0]).name}: {exc}") from exc
@@ -237,7 +226,7 @@ def inspect_execution_runtime(workspace: Path) -> dict[str, Any]:
     )
     if not isinstance(inventory, dict) or inventory.get("inventory_scope") != "execution_host":
         raise DocumentRuntimeError("Execution inventory did not describe the current host")
-    uv = _document_uv()
+    uv = clio_uv()
     inventory.update(
         {
             "status": "ready",
@@ -346,10 +335,10 @@ def _python_runtime(
     for name in ("pyproject.toml", "uv.lock"):
         shutil.copyfile(STACK_ROOT / name, project / name)
     environment = cache / "py"
-    python = environment / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    python = environment_python(environment)
     if not os.path.lexists(environment) and _adopt_prelaid("python", environment):
         _set_environment_home(environment)
-    repair = python.is_file() and _built_for_this_interpreter(environment)
+    repair = python.is_file() and built_for_this_interpreter(environment)
     if not repair and os.path.lexists(environment):
         # A dangling or foreign base cannot be repaired in place: ``uv venv`` refuses an
         # existing directory, and reusing it would keep another installation's Python.
@@ -397,26 +386,17 @@ def _python_runtime(
     if requirements is not None:
         assert runtime is not None  # A verified wheel bundle can only come from a runtime.
         if not repair:
-            _run(
-                [uv, "venv", "--no-managed-python", "--python", sys.executable, str(environment)],
-                cwd=project,
-                env=env,
-            )
+            _run(venv_command(uv, environment), cwd=project, env=env)
         _run(
-            [
+            pinned_install_command(
                 uv,
-                "pip",
-                "sync",
-                "--python",
-                str(python),
-                str(requirements),
+                environment,
+                requirements,
                 "--no-index",
                 "--find-links",
                 str(runtime / "document-wheels"),
-                "--require-hashes",
-                "--only-binary=:all:",
                 *(["--reinstall"] if repair else []),
-            ],
+            ),
             cwd=project,
             env=env,
         )
@@ -692,7 +672,7 @@ def prepare_document_runtime(
     scratch = scratch_root(workspace, create=False)
     for name in ("output", "javascript"):
         policy.validate_write(str(scratch / name / "manifest.json"), create_parent=True)
-    uv = _document_uv()
+    uv = clio_uv()
     if not uv:
         raise DocumentRuntimeError(
             "uv is unavailable on the execution host; install uv or use a Clio runtime bundle that includes it"

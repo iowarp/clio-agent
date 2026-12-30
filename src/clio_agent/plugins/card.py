@@ -24,6 +24,7 @@ from clio.versions import PluginRef
 from clio_agent.client.names import Action
 from clio_agent.plugins.declaration import (
     Capability,
+    Connection,
     DataPart,
     HookPart,
     McpServerPart,
@@ -281,9 +282,13 @@ class SignInLine(_Line):
     kind: Literal[LineKind.sign_in] = LineKind.sign_in
     name: str
     title: str = ""
-    #: The person's saved connection; empty: a secret of the plugin's own.
-    connection: str = ""
+    #: The person's saved connection; ``None``: a secret of the plugin's own.
+    connection: Connection | None = None
+    #: What the connection is called; empty without one.
+    connection_title: str = ""
     hosts: tuple[str, ...]
+    #: Its views read from the hosts with it too, without a tool being called.
+    views: bool = False
 
     def key(self) -> tuple[Any, ...]:
         return (self.kind, self.name)
@@ -631,6 +636,26 @@ def card(declaration: PluginDeclaration, setting: CardSetting | None = None) -> 
     )
 
 
+def sign_in_lines(declaration: PluginDeclaration) -> tuple[SignInLine, ...]:
+    """The line of each sign-in, which a question about trust shows without the whole card."""
+
+    from clio_agent.vault.catalog import default_catalog  # noqa: PLC0415
+
+    known = default_catalog()
+    views = Capability.web in declaration.capabilities and bool(declaration.of(DataPart))
+    return tuple(
+        SignInLine(
+            name=part.name,
+            title=part.title,
+            connection=part.connection,
+            connection_title=known.require(part.connection).title if part.connection else "",
+            hosts=part.hosts,
+            views=views,
+        )
+        for part in declaration.of(SignInPart)
+    )
+
+
 def difference(
     old: PluginDeclaration, new: PluginDeclaration, setting: CardSetting | None = None
 ) -> CardDifference:
@@ -699,6 +724,7 @@ def _access(declaration: PluginDeclaration, setting: CardSetting) -> Iterable[Ca
 def _parts(declaration: PluginDeclaration) -> Iterable[CardLine]:
     """What each part does and brings, in the order they were listed."""
 
+    yield from sign_in_lines(declaration)
     for part in declaration.parts:
         match part:
             case HookPart():
@@ -731,13 +757,6 @@ def _parts(declaration: PluginDeclaration) -> Iterable[CardLine]:
                 )
                 for name in part.secrets:
                     yield SecretLine(name=name, part=part.kind, holder=part.name, host=host)
-            case SignInPart():
-                yield SignInLine(
-                    name=part.name,
-                    title=part.title,
-                    connection=part.connection,
-                    hosts=part.hosts,
-                )
             case TabPart():
                 view = ViewKind.page if part.navigation else ViewKind.tab
                 yield ViewLine(view=view, name=part.name, title=part.title, titles=part.titles)
@@ -753,6 +772,8 @@ def _parts(declaration: PluginDeclaration) -> Iterable[CardLine]:
                 yield SeesLine(subject=Subject.file)
                 if part.edits:  # it proposes; the person's Save writes
                     yield ChangesLine(subject=Subject.file, power=Power.change)
+            case SignInPart():
+                continue  # its line is above
             case _:
                 yield AddsLine(part=part.kind, name=part.name, title=part.title)
                 if isinstance(part, ToolPart) and part.replaces:

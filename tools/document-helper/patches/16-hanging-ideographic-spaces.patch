@@ -1,0 +1,50 @@
+Subject: fix(text): let ideographic spaces hang past the end of a line
+Upstream: open as a pull request with this title at https://github.com/ChristopherVR/ooxml
+Test: test/slides.test.mjs
+
+A run of full-width spaces at the end of a line made empty lines of its own and pushed the text
+after it off the slide, with nothing in the report. Office leaves the spaces past the margin.
+---
+diff --git a/src/core/text/wrap-styled-runs.ts b/src/core/text/wrap-styled-runs.ts
+index 4e214ea..d3ddd99 100644
+--- a/src/core/text/wrap-styled-runs.ts
++++ b/src/core/text/wrap-styled-runs.ts
+@@ -62,6 +62,7 @@ function splitEastAsian(token: string, sets: KinsokuSets): string[] {
+ /**
+  * Format-neutral horizontal flow, retaining run properties and explicit empty lines.
+  * A word can span formatting runs; automatic line edges discard separating spaces.
++ * Ideographic spaces past the end of a line hang there, as Office leaves them, and start no line.
+  * Nonbreaking spaces remain inside words. The host owns font measurement and units.
+  */
+ export function wrapStyledRuns<T extends { text: string }>(
+@@ -111,8 +112,11 @@ export function wrapStyledRuns<T extends { text: string }>(
+ 	const lineWidth = () => (result.length ? maxWidth : (options.firstLineWidth ?? maxWidth));
+ 	const line = new StyledLine(measure);
+ 	let spaces: Piece<T>[] = [];
++	/** Spaces hang past the end of this line, so nothing else fits on it. */
++	let full = false;
+ 	const flush = () => {
+ 		result.push(line.take());
++		full = false;
+ 		spaces = [];
+ 	};
+ 	if (!wraps) {
+@@ -136,11 +140,17 @@ export function wrapStyledRuns<T extends { text: string }>(
+ 			spaces = group.pieces;
+ 			continue;
+ 		}
++		const blank = group.pieces.every(({ text }) => /^\u3000+$/u.test(text));
++		if (full && blank) continue;
+ 		const separator = line.empty ? [] : spaces;
+ 		const wordWidth = options.breakWords ? line.widthOf(group.pieces) : 0;
+ 		const extended = line.with([...separator, ...group.pieces]);
+ 		spaces = [];
+-		if (!line.empty && extended.total > lineWidth()) flush();
++		if (blank && !line.empty && extended.total > lineWidth()) {
++			full = true;
++			continue;
++		}
++		if (!line.empty && (full || extended.total > lineWidth())) flush();
+ 		else if (!options.breakWords || wordWidth <= lineWidth()) {
+ 			line.append([...separator, ...group.pieces], extended);
+ 			continue;

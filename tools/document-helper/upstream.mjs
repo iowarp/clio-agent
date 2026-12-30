@@ -61,11 +61,17 @@ function sourceHash(folder) {
 	return hash.digest('hex');
 }
 
+/** The numbers a patch's header says it is written on top of (`Needs: 05, 06`). */
+const needs = (patch) =>
+	/^Needs: (.+)$/mu.exec(readFileSync(join(PATCHES, patch), 'utf8').split('\n---\n', 1)[0])?.[1].split(', ') ??
+	[];
+
 /**
  * The folder of the library's source, patched.
  *
  * @param {{without?: string[]}} options Numbers of patches to leave out, which a patch's own test
- *   does to show the fault it fixes. Such a tree has its own folder.
+ *   does to show the fault it fixes. The patches that need one of them are left out with it.
+ *   Such a tree has its own folder.
  */
 export function preparedSource({ without = [] } = {}) {
 	const skipped = new Set(without);
@@ -78,6 +84,7 @@ export function preparedSource({ without = [] } = {}) {
 	if (found !== UPSTREAM.sha256)
 		throw new Error(`The source of ${UPSTREAM.tag} has SHA-256 ${found}, not ${UPSTREAM.sha256}.`);
 	for (const patch of patches()) {
+		if (needs(patch).some((number) => skipped.has(number))) skipped.add(patch.slice(0, 2));
 		if (skipped.has(patch.slice(0, 2))) continue;
 		git(folder, 'apply', '--check', join(PATCHES, patch));
 		git(folder, 'apply', join(PATCHES, patch));

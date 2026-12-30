@@ -218,7 +218,11 @@ def _dispatch(
     call: GatedCall, hooked: HookedCall, reads: bool, seen: frozenset[str]
 ) -> HookOutcome:
     """Fire the hooks once on the call as it stands and take their change or answer."""
-    from clio_agent.hooks.tool_points import fire_tool_call, says_of_itself  # noqa: PLC0415
+    from clio_agent.hooks.tool_points import (  # noqa: PLC0415
+        current_call_reference,
+        fire_tool_call,
+        says_of_itself,
+    )
 
     outcome = fire_tool_call(
         ToolCallEvent(
@@ -227,6 +231,7 @@ def _dispatch(
             cwd=str(getattr(call.session, "workspace_root", "") or ""),
             tool_name=call.name,
             tool_input=dict(hooked.arguments),
+            call=current_call_reference(call.session_id),
             changeable=call.changeable,
             **says_of_itself(call.name, call.context),
         ),

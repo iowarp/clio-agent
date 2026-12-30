@@ -1,0 +1,87 @@
+{
+  "id": "ndp-viewer",
+  "version": "0.1.0",
+  "kind": "plugin",
+  "title": "NDP viewer",
+  "description": "Browses a catalog that needs a sign-in.",
+  "author": "A. Person",
+  "license": "",
+  "homepage": "",
+  "keywords": [],
+  "category": "",
+  "platforms": [],
+  "requires": [],
+  "members": [],
+  "model": {},
+  "prefers": {},
+  "instructions": "",
+  "catalogs": [],
+  "parts": [
+    {
+      "name": "catalog",
+      "title": "Catalog",
+      "description": "",
+      "powers": [],
+      "file": "plugin.json",
+      "line": 0,
+      "attr": "",
+      "kind": "tab",
+      "navigation": false,
+      "titles": {},
+      "icon": "",
+      "page": "views/catalog.html",
+      "resource": "",
+      "server": ""
+    },
+    {
+      "name": "listing",
+      "title": "",
+      "description": "",
+      "powers": [],
+      "file": "plugin.json",
+      "line": 0,
+      "attr": "",
+      "kind": "data"
+    },
+    {
+      "name": "ndp",
+      "title": "",
+      "description": "",
+      "powers": [],
+      "file": "plugin.json",
+      "line": 0,
+      "attr": "",
+      "kind": "sign_in",
+      "connection": "ndp",
+      "hosts": [
+        "catalog.example.org",
+        "files.example.org"
+      ],
+      "header": "Authorization",
+      "scheme": "Bearer"
+    },
+    {
+      "name": "tracker",
+      "title": "Tracker API key",
+      "description": "",
+      "powers": [],
+      "file": "plugin.json",
+      "line": 0,
+      "attr": "",
+      "kind": "sign_in",
+      "connection": null,
+      "hosts": [
+        "tracker.example.org"
+      ],
+      "header": "X-Key",
+      "scheme": ""
+    }
+  ],
+  "network": [],
+  "capabilities": [
+    "web"
+  ],
+  "requirements": [],
+  "runtimes": [],
+  "findings": []
+}

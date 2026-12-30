@@ -39,7 +39,7 @@ needs no LibreOffice and no Microsoft Office.
    ```
 
 4. **The tests**, for the built file. Those of a patch also build the helper without it and expect
-   the fault. Allow ten minutes.
+   the fault. Allow twenty minutes.
 
    ```sh
    npm test
@@ -85,7 +85,7 @@ jq -n --arg asset "$name" \
   `document-helper.json` and `licenses/`. The licences have to stay beside the program.
 - `release_install_plan.py` gets `--helper-pack` and writes a `helper` line in place of the `office`
   line, for every target.
-- The desktop bundles hold the folder unpacked: it is 13 MB, and 4.4 MB in the download.
+- The desktop bundles hold the folder unpacked: it is 13 MB, and 4.7 MB in the download.
 - The server finds the program in its document tools' folder and compares it with the SHA-256 in
   `document-helper.json` after unpacking. `helper_version` in every answer tells the PDFs of two
   versions apart.
