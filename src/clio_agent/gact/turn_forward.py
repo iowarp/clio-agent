@@ -247,7 +247,7 @@ async def _forward_turn_leased(state: "TurnState") -> Any:
     timer.end_phase("agent.resolution")
     turn_def = withhold_session_tools(state.app, state.sid, turn_def)
     dynamic_agent = apply_session_tool_allowlist(state.app, turn_def, session_id=state.sid)
-    agent_runtimes.load(state.app, resolution.plugin_ids, why="turn")
+    agent_runtimes.load(state.app, resolution.runtimes, why="turn")
     state.active_agent_id = dynamic_agent.id
     _ctx.set_primary_agent_id(state.active_agent_id)
     routing_mode = getattr(state.sess, "routing_mode", "auto") or "auto"

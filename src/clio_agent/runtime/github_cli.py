@@ -5,10 +5,8 @@ from __future__ import annotations
 import hashlib
 import io
 import os
-import platform
 import subprocess
 import sys
-import sysconfig
 import tarfile
 import tempfile
 import threading
@@ -22,33 +20,40 @@ import httpcore  # noqa: F401
 import httpx
 
 from clio_agent import paths
+from clio_agent.runtime.release_assets import Assets, ReleaseAsset, host
 
 VERSION = "2.102.0"
-# Official cli/cli release asset digests, pinned with the version.
-ASSETS = {
-    ("win32", "amd64"): (
+# Official cli/cli release asset digests and sizes, pinned with the version.
+ASSETS: Assets = {
+    ("win32", "amd64"): ReleaseAsset(
         "windows_amd64.zip",
         "ae64e556ecc240b200f7eba60d550e4bb60d78e860e69dd88c449405b86067f4",
+        15_512_013,
     ),
-    ("win32", "arm64"): (
+    ("win32", "arm64"): ReleaseAsset(
         "windows_arm64.zip",
         "5dcf12aa8525eabd0c46ec414f323ab6cf65229fc2cd46543cc705001bbaf223",
+        13_907_525,
     ),
-    ("linux", "amd64"): (
+    ("linux", "amd64"): ReleaseAsset(
         "linux_amd64.tar.gz",
         "bb766f710eef8ede859c18578c72c327597cd4c8a85b06001b1f3843c6019386",
+        15_319_960,
     ),
-    ("linux", "arm64"): (
+    ("linux", "arm64"): ReleaseAsset(
         "linux_arm64.tar.gz",
         "7862c86c72f43df3a2d93ddde6f473285b4e2af61b494849846827e513ef6484",
+        13_917_794,
     ),
-    ("darwin", "amd64"): (
+    ("darwin", "amd64"): ReleaseAsset(
         "macOS_amd64.zip",
         "b245f24eb2bf5f75b426b4c26da3651a107f8d5b6f4fddfbfccc5679041378b3",
+        15_995_994,
     ),
-    ("darwin", "arm64"): (
+    ("darwin", "arm64"): ReleaseAsset(
         "macOS_arm64.zip",
         "da922c20d1792e5b2cbf375593d7a658acf034c12c84e007e71c76ef959c337e",
+        14_359_983,
     ),
 }
 _LOCK = threading.RLock()
@@ -81,20 +86,10 @@ def _binary(archive: bytes, name: str) -> bytes:
 
 
 def _installation(cache_root: Path | None) -> tuple[str, str, Path]:
-    machine = (platform.machine() or sysconfig.get_platform().rsplit("-", 1)[-1]).lower()
-    architecture = (
-        "arm64"
-        if machine in {"aarch64", "arm64"}
-        else "amd64"
-        if machine in {"x86_64", "amd64"}
-        else machine
-    )
     try:
-        suffix, digest = ASSETS[(sys.platform, architecture)]
+        suffix, digest, _ = ASSETS[host()]
     except KeyError as exc:
-        raise RuntimeError(
-            f"Managed GitHub CLI is unavailable on {sys.platform}/{machine}"
-        ) from exc
+        raise RuntimeError(f"Managed GitHub CLI is unavailable on {'/'.join(host())}") from exc
     root = (
         (cache_root or paths.user_cache_dir() / "github-cli")
         / VERSION

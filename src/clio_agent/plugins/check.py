@@ -27,6 +27,7 @@ from clio_agent.plugins.card import Card, CardSetting, card
 from clio_agent.plugins.card_text import card_text
 from clio_agent.plugins.class_reader import PluginClassReader
 from clio_agent.plugins.commands import BUILTIN_ROOT, command_diagnostics
+from clio_agent.plugins.declaration import RuntimeId
 from clio_agent.plugins.kernel_bindings import diagnostics as kernel_binding_diagnostics
 from clio_agent.plugins.loader import PluginLoadError
 from clio_agent.plugins.marketplace import read_marketplace
@@ -35,6 +36,7 @@ from clio_agent.plugins.records import Diagnostic, PluginRecord
 from clio_agent.plugins.resolve import ResolutionError, resolve_agent
 from clio_agent.plugins.service import PluginService
 from clio_agent.plugins.source import PluginSource
+from clio_agent.runtime.managed_runtimes import download_bytes
 
 
 @dataclass
@@ -177,7 +179,8 @@ def _card(record: PluginRecord) -> Card | None:
         return None
     declaration = PluginClassReader().read(PluginSource.at(record.root))
     own = Path(record.root).is_relative_to(BUILTIN_ROOT)
-    return card(declaration, CardSetting(pinned=own))
+    known = {RuntimeId(name.value): size for name, size in download_bytes().items()}
+    return card(declaration, CardSetting(pinned=own, download_bytes=known))
 
 
 def _undescribed_servers(record: PluginRecord) -> list[Diagnostic]:
