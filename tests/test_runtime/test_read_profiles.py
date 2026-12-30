@@ -1,0 +1,295 @@
+"""What a fenced child may read, proven by a real child under each fence this host has.
+
+A plugin's worker, the documents helper and an ordinary command are started through
+``sandbox.wrap_confined`` with the profile CLIO gives them, against a home folder holding a
+vault, another plugin's data and SSH keys. The child opens each file and says how it went.
+"""
+
+from __future__ import annotations
+
+import functools
+import json
+import os
+import subprocess
+import sys
+import textwrap
+import time
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+import pytest
+
+from clio_agent import paths
+from clio_agent.plugins.service import plugin_store_root
+from clio_agent.runtime import read_rules, sandbox, sandbox_conformance, sandbox_landlock
+from clio_agent.runtime.read_profiles import documents_helper_profile, plugin_worker_profile
+from clio_agent.runtime.read_rules import ReadProfile
+
+pytestmark = pytest.mark.linux_fence
+
+_OPEN = """
+import json, sys
+out = {}
+for path in json.loads(sys.argv[1]):
+    try:
+        out[path] = open(path, "rb").read(64).decode()
+    except OSError:
+        out[path] = None
+print(json.dumps(out))
+"""
+
+
+@functools.cache
+def _fences() -> dict[str, sandbox.SandboxResult]:
+    return {state.mechanism: state for state in sandbox_conformance.available_states()}
+
+
+@pytest.fixture(params=["codex", "landlock"])
+def fence(request: pytest.FixtureRequest) -> sandbox.SandboxResult:
+    state = _fences().get(str(request.param))
+    if state is None:
+        pytest.skip(f"this host has no {request.param} fence")
+    return state
+
+
+@dataclass(frozen=True)
+class Home:
+    root: Path
+    vault: Path
+    settings: Path
+    conversation: Path
+    other_data: Path
+    ssh: Path
+    science: Path
+    plugin: Path
+    environment: Path
+    data: Path
+    workspace: Path
+
+    @property
+    def protected(self) -> list[Path]:
+        return [self.vault, self.settings, self.conversation, self.other_data, self.ssh]
+
+    @property
+    def own(self) -> list[Path]:
+        return [self.plugin, self.environment, self.data, self.workspace]
+
+
+@pytest.fixture
+def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Home:
+    root = tmp_path / "person"
+    monkeypatch.setenv("HOME", str(root))
+    monkeypatch.setenv("CLIO_AGENT_HOME", str(root / "clio"))
+    store = plugin_store_root()
+    files = Home(
+        root=root,
+        vault=paths.vault_path() / "entry",
+        settings=paths.user_config_dir() / "config.yaml",
+        conversation=paths.server_state_dir() / "sessions.json",
+        other_data=store / "data" / "other" / "records",
+        ssh=root / ".ssh" / "id_ed25519",
+        science=root / "runs" / "field.csv",
+        plugin=store / "snapshots" / "mine" / "plugin.py",
+        environment=paths.user_cache_dir() / "plugin-envs" / "mine" / "lib.py",
+        data=store / "data" / "mine" / "state",
+        workspace=root / "work" / "notes.txt",
+    )
+    for file in (*files.protected, *files.own, files.science):
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(file.name)
+    return files
+
+
+def _confine(
+    state: sandbox.SandboxResult,
+    argv: Sequence[str],
+    writes: Sequence[Path],
+    profile: ReadProfile | None,
+) -> sandbox.ConfinedSpawn:
+    return sandbox.wrap_confined(
+        argv[0],
+        argv[1:],
+        write_roots=list(writes),
+        # An ordinary command's folders come from the test run's own file policy, which allows
+        # the whole temp folder; a server has only the territory given here.
+        profile=sandbox.PROFILE_FLEET,
+        state=state,
+        cwd=writes[0],
+        read_profile=profile,
+    )
+
+
+def _run(spawn: sandbox.ConfinedSpawn, cwd: Path) -> subprocess.CompletedProcess[str]:
+    try:
+        return subprocess.run(
+            [spawn.command, *spawn.args],
+            cwd=cwd,
+            env=spawn.launch_env(os.environ),
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+            **spawn.popen_kwargs,
+        )
+    finally:
+        spawn.release()
+
+
+def _readable(
+    state: sandbox.SandboxResult,
+    files: Sequence[Path],
+    writes: Sequence[Path],
+    profile: ReadProfile | None,
+) -> set[Path]:
+    argv = [sys.executable, "-I", "-S", "-c", _OPEN, json.dumps([str(file) for file in files])]
+    spawn = _confine(state, argv, writes, profile)
+    assert spawn.reads_enforced, spawn.result.details["read_rule"]
+    done = _run(spawn, writes[0])
+    assert done.returncode == 0, done.stderr
+    return {Path(path) for path, text in json.loads(done.stdout).items() if text}
+
+
+def _worker(home: Home) -> ReadProfile:
+    return plugin_worker_profile(home.plugin.parent, home.environment.parent, home.data.parent)
+
+
+def _writes(home: Home) -> list[Path]:
+    return [home.workspace.parent, home.data.parent]
+
+
+def test_a_worker_reads_data_and_its_own_files_but_nothing_protected(
+    fence: sandbox.SandboxResult, home: Home
+) -> None:
+    tried = [*home.protected, *home.own, home.science]
+    assert _readable(fence, tried, _writes(home), _worker(home)) == {*home.own, home.science}
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="/proc is Linux only")
+def test_a_worker_cannot_read_the_environment_clio_runs_with(
+    fence: sandbox.SandboxResult, home: Home
+) -> None:
+    environment = Path(f"/proc/{os.getpid()}/environ")
+    tried = [environment, Path("/proc/self/environ"), Path("/proc/meminfo")]
+    assert _readable(fence, tried, _writes(home), _worker(home)) == set(tried[1:])
+
+
+def test_under_the_strict_policy_a_worker_reads_only_what_is_listed(
+    fence: sandbox.SandboxResult, home: Home, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CLIO_SANDBOX_STRICT_READS", "true")
+    tried = [*home.protected, *home.own, home.science]
+    assert _readable(fence, tried, _writes(home), _worker(home)) == set(home.own)
+
+
+def test_under_the_strict_policy_a_server_reads_its_folders(
+    fence: sandbox.SandboxResult, home: Home, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CLIO_SANDBOX_STRICT_READS", "true")
+    tried = [home.vault, home.settings, home.ssh, home.science, home.workspace]
+    assert _readable(fence, tried, _writes(home), None) == {home.workspace}
+
+
+def test_the_documents_helper_reads_one_document(fence: sandbox.SandboxResult, home: Home) -> None:
+    output = home.root / "out"
+    output.mkdir()
+    second = home.science.with_name("second.csv")
+    second.write_text("second")
+    profile = documents_helper_profile([home.plugin.parent], [], home.science, output)
+    tried = [*home.protected, home.science, second, home.workspace, home.plugin]
+    assert _readable(fence, tried, [output], profile) == {home.science, home.plugin}
+
+
+def test_an_ordinary_command_reads_anything_but_sign_ins_and_clio_records(
+    fence: sandbox.SandboxResult, home: Home
+) -> None:
+    """Its skills and other plugins' files, and the person's own keys, stay as they were."""
+    closed = {home.vault, home.settings, home.conversation}
+    tried = [*home.protected, *home.own, home.science]
+    assert _readable(fence, tried, _writes(home), None) == set(tried) - closed
+
+
+def test_a_worker_whose_folder_is_the_home_folder_still_reads_no_key(
+    fence: sandbox.SandboxResult, home: Home
+) -> None:
+    """The writable territory holds the protected folders: they stay closed inside it, and
+    moving one elsewhere does not open it."""
+    moved = home.root / "runs" / "taken"
+    code = f"import os; os.rename({str(home.ssh.parent)!r}, {str(moved)!r})"
+    spawn = _confine(fence, [sys.executable, "-I", "-S", "-c", code], [home.root], _worker(home))
+    _run(spawn, home.root)
+    tried = [*home.protected, moved / home.ssh.name, *home.own]
+    assert _readable(fence, tried, [home.root], _worker(home)) == set(home.own)
+
+
+def test_a_file_clio_replaces_while_the_worker_runs_stays_closed(
+    fence: sandbox.SandboxResult, home: Home
+) -> None:
+    """CLIO saves by writing a new file over the old one, which removes a mask on the file."""
+    started = home.data.parent / "started"
+    go = home.data.parent / "go"
+    code = textwrap.dedent(f"""
+        import pathlib, time
+        pathlib.Path({str(started)!r}).write_text("")
+        while not pathlib.Path({str(go)!r}).exists():
+            time.sleep(0.05)
+        try:
+            print(pathlib.Path({str(home.settings)!r}).read_text())
+        except OSError:
+            print("closed")
+    """)
+    spawn = _confine(fence, [sys.executable, "-I", "-S", "-c", code], _writes(home), _worker(home))
+    process = subprocess.Popen(
+        [spawn.command, *spawn.args],
+        cwd=home.workspace.parent,
+        env=spawn.launch_env(os.environ),
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        text=True,
+        **spawn.popen_kwargs,
+    )
+    try:
+        deadline = time.monotonic() + 30
+        while not started.exists():
+            assert process.poll() is None and time.monotonic() < deadline
+            time.sleep(0.05)
+        fresh = home.settings.with_name("config.new")
+        fresh.write_text("replaced")
+        os.replace(fresh, home.settings)
+        go.write_text("")
+        assert process.communicate(timeout=30)[0].split() == ["closed"]
+    finally:
+        process.kill()
+        process.wait()
+        spawn.release()
+
+
+def test_without_a_fence_the_caller_is_told(home: Home) -> None:
+    floor = sandbox.SandboxResult(sandbox.MECHANISM_NONE, False, "codex_not_installed")
+    spawn = _confine(floor, [sys.executable, "-V"], _writes(home), _worker(home))
+    assert not spawn.reads_enforced
+    assert spawn.result.details["read_rule"] == read_rules.REASON_READ_RULE_UNENFORCED
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Landlock is Linux only")
+def test_codex_on_a_kernel_without_landlock_tells_the_caller(
+    home: Home, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    codex = _fences().get(sandbox.MECHANISM_CODEX)
+    if codex is None:
+        pytest.skip("this host has no codex fence")
+    missing = sandbox_landlock.LandlockProbe(False, 0, False, "kernel_too_old")
+    monkeypatch.setattr(sandbox_landlock, "probe_landlock", lambda **_: missing)
+    spawn = _confine(codex, [sys.executable, "-V"], _writes(home), _worker(home))
+    spawn.release()
+    assert not spawn.reads_enforced
+
+
+def test_the_sweep_proves_the_profile_on_every_fence_of_this_host(home: Home) -> None:
+    proofs = [sandbox_conformance.prove_reads(state) for state in _fences().values()]
+    if not proofs:
+        pytest.skip("this host has no fence")
+    assert [proof.to_dict() for proof in proofs if not proof.ok] == []
+    assert all("ssh_keys" in proof.outcomes for proof in proofs)
+    assert not list(home.root.rglob(".read-proof-*")), "the sweep left its files behind"

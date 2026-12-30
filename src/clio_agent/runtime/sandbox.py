@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Any, Literal, Optional
 
 from clio_agent import paths
-from clio_agent.runtime import read_rules
+from clio_agent.runtime import landlock_exec, read_rules, sandbox_landlock
 from clio_agent.runtime.fence_loopback_agent import MXC_LOOPBACK_DETAILS
 from clio_agent.runtime.fence_powershell import execution_policy_env
 from clio_agent.runtime.fenced_removal import remove_tree
@@ -132,6 +132,16 @@ class ConfinedSpawn:
     #: Private directories created for this spawn alone, removed by :meth:`release`.
     cleanup_dirs: tuple[str, ...] = ()
     codex_layer: LayerHold | None = None  # the spawn's Codex ``-p`` layer, dropped on release
+
+    @property
+    def reads_enforced(self) -> bool:
+        """Whether this spawn's fence applies its read rules, a :class:`ReadProfile` included.
+
+        False is :data:`~clio_agent.runtime.read_rules.REASON_READ_RULE_UNENFORCED` in
+        ``result.details["read_rule"]``: the child would read with the person's own access,
+        and the caller decides whether to start it.
+        """
+        return self.result.details.get("read_rule") == read_rules.READ_RULE_ENFORCED
 
     def launch_env(self, env: Mapping[str, str]) -> dict[str, str]:
         """Add fence launcher inputs to a filtered environment, applying policy last."""
@@ -291,7 +301,6 @@ def _resolve_backend(
 
     # Linux fallback: the native Landlock rung → floor. (win32/darwin have no fallback rung.)
     if platform.startswith("linux"):
-        from clio_agent.runtime import landlock_exec  # noqa: PLC0415
         from clio_agent.runtime.sandbox_landlock import (  # noqa: PLC0415
             REASON_NET_UNSUPPORTED as REASON_LANDLOCK_NET_UNSUPPORTED,
         )
@@ -580,6 +589,60 @@ class SandboxCompositionError(RuntimeError):
     """A fence prefix could not be composed at spawn time — typed, loud (no silent hole)."""
 
 
+def _landlock_reads(
+    spec: read_rules.FenceReadSpec, write_roots: Sequence[Path] | Sequence[str], *, own: bool
+) -> landlock_exec.Reads | None:
+    """What the Landlock shim is told to let a child read; ``None`` leaves reads open.
+
+    Landlock cannot deny a folder under an allowed one, so a write territory that holds a
+    protected folder is allowed entry by entry, and what the child then creates at its top
+    is not readable. A child with a profile of its own (``own``) takes that; an ordinary one
+    keeps its reads open, and its record says so.
+    """
+    from clio_agent.runtime.storage_access import storage_access_roots  # noqa: PLC0415
+
+    writes = [Path(root).expanduser().resolve() for root in write_roots]
+    denied = list(dict.fromkeys((*spec.denied, *storage_access_roots()[1])))
+    if not own and any(path.is_relative_to(root) for path in denied for root in writes):
+        return None
+    roots = [
+        root
+        for root in (*spec.roots, *(str(root) for root in writes))
+        if not any(Path(root).resolve().is_relative_to(path) for path in denied)
+    ]
+    return landlock_exec.Reads(
+        denied=tuple(str(path) for path in denied),
+        roots=tuple(dict.fromkeys((*roots, *spec.reopened))),
+        strict=not spec.anywhere,
+        names=not own and spec.anywhere,
+    )
+
+
+def _reads_inside_codex(
+    spec: read_rules.FenceReadSpec, write_roots: Sequence[Path] | Sequence[str]
+) -> tuple[landlock_exec.Reads | None, bool]:
+    """``(reads, enforced)`` of a :class:`ReadProfile` under Codex on Linux.
+
+    Codex cannot reopen a folder for reading under a denied one there, so a profile that
+    needs it (a plugin's own folder lies in CLIO's) is applied by Landlock inside Codex's
+    fence. On a kernel without Landlock it is not applied, and the spawn says so.
+    """
+    writes = [str(Path(root).expanduser().resolve()) for root in write_roots]
+    nested = any(
+        Path(root).is_relative_to(path)
+        for root in spec.reopened
+        if root not in writes
+        for path in spec.denied
+    )
+    if not nested:
+        return None, True
+    if not sandbox_landlock.probe_landlock().available:
+        return None, False
+    reads = _landlock_reads(spec, write_roots, own=True)
+    assert reads is not None  # ``own`` always gets a list
+    return reads._replace(writes=False), True
+
+
 def _compose_fence_prefix(
     state: SandboxResult,
     profile: Profile,
@@ -591,15 +654,17 @@ def _compose_fence_prefix(
     cwd: Path | str | None = None,
     office: bool = False,
     office_pipe_dir: str | None = None,
-    requested: Sequence[str] = (),
-    projected_reads: read_rules.FenceReadSpec | None = None,
-) -> tuple[str, list[str]]:
+    reads: read_rules.FenceReadSpec,
+    own_reads: bool = False,
+) -> tuple[str, list[str], bool]:
     """Compose the active fence's argv prefix around ``(command, args)`` (B-codex / Landlock).
 
     Per active mechanism: Codex delegates to :func:`sandbox_codex.compose_codex_spawn`; Landlock
     prepends its ``landlock_exec`` shim. Any failure raises :class:`SandboxCompositionError` so the
     spawn fails loud, never unconfined. ``profile``/``proxy_port`` are accepted for seam parity but
     are not consumed by the surviving backends (Codex/Landlock derive everything from the roots).
+    ``reads`` is what the child may read, ``own_reads`` whether a :class:`ReadProfile` said so.
+    The last value returned is whether this composition applies it.
     """
     mechanism = state.mechanism
     roots: list[str] = [str(r) for r in write_roots]
@@ -608,25 +673,22 @@ def _compose_fence_prefix(
             # #2139: AppKit LibreOffice needs two mach services Codex cannot grant.
             from clio_agent.runtime import sandbox_office_seatbelt  # noqa: PLC0415
 
-            return sandbox_office_seatbelt.office_seatbelt_prefix(
+            launch = sandbox_office_seatbelt.office_seatbelt_prefix(
                 roots, command, args, pipe_dir=office_pipe_dir
             )
+            # It denies the blocked paths and leaves every other read open.
+            return *launch, reads.anywhere and not own_reads
         if mechanism == MECHANISM_CODEX:
             from clio_agent.runtime import sandbox_codex  # noqa: PLC0415
 
-            reads = read_rules.fence_read_spec(profile, roots, command, [*args, *requested])
-            if projected_reads is not None:
-                # A dedicated guest gets the controller's translated filesystem, not
-                # unrestricted access to its own host, other peers or control sockets.
-                if projected_reads.anywhere or projected_reads.unfenced or not reads.anywhere:
-                    raise SandboxCompositionError("Cannot project the controller read policy")
-                reads = read_rules.FenceReadSpec(
-                    False,
-                    roots=projected_reads.roots,
-                    denied=(*reads.denied, *projected_reads.denied),
-                )
+            enforced = True
+            if own_reads and sys.platform.startswith("linux"):
+                inner, enforced = _reads_inside_codex(reads, roots)
+                if inner is not None:
+                    prefix = sandbox_landlock.landlock_shim_prefix([], reads=inner)
+                    command, args = prefix[0], [*prefix[1:], command, *args]
             binary = str(state.details.get("codex_binary") or sandbox_codex.CODEX_BINARY_NAME)
-            return sandbox_codex.compose_codex_spawn(
+            fenced = sandbox_codex.compose_codex_spawn(
                 roots,
                 command,
                 args,
@@ -636,16 +698,18 @@ def _compose_fence_prefix(
                 windows_sandbox=str(state.details.get("codex", {}).get("implementation", "")),
                 read_spec=reads,
             )
+            return *fenced, enforced
         if mechanism == MECHANISM_LANDLOCK:
-            from clio_agent.runtime import landlock_exec, sandbox_landlock  # noqa: PLC0415
-
             refused = sorted(
                 sandbox_landlock.clio_server_ports()
                 if int(state.details.get("landlock_abi", 0)) >= landlock_exec.ABI_NET
                 else set()
             )
-            prefix = sandbox_landlock.landlock_shim_prefix(roots, refuse_connect_ports=refused)
-            return prefix[0], [*prefix[1:], command, *args]
+            allowed = _landlock_reads(reads, roots, own=own_reads)
+            prefix = sandbox_landlock.landlock_shim_prefix(
+                roots, refuse_connect_ports=refused, reads=allowed
+            )
+            return prefix[0], [*prefix[1:], command, *args], allowed is not None
     except Exception as exc:  # noqa: BLE001 — re-raised typed; a fence hole must never be silent
         raise SandboxCompositionError(
             f"fence composition failed mechanism={mechanism} reason={type(exc).__name__}: {exc}"
@@ -667,7 +731,7 @@ def wrap_confined(
     office: bool = False,
     egress_root: Path | str | None = None,
     container_env: Optional[Mapping[str, str]] = None,
-    projected_reads: read_rules.FenceReadSpec | None = None,
+    read_profile: read_rules.ReadProfile | None = None,
 ) -> ConfinedSpawn:
     """Compose the confined spawn plan for a resolved ``(command, args)`` (#975/#976).
 
@@ -687,15 +751,11 @@ def wrap_confined(
     ``container_env`` names ``TEMP``/``TMP``/``LOCALAPPDATA`` values the caller chose in
     granted territory; on Windows' MXC fence they are set inside the container, where MXC
     would otherwise replace them (:func:`_mxc_container_env`). Elsewhere it is unused.
+    ``read_profile`` limits what the child reads beyond the person's read rules
+    (:mod:`.read_profiles`). A spawn whose fence cannot apply it is still returned, with
+    ``reads_enforced`` false: the caller decides whether such a child may run.
     """
     resolved_state = state or current_state()
-    if projected_reads is not None and not (
-        resolved_state
-        and resolved_state.active
-        and resolved_state.mechanism == MECHANISM_CODEX
-        and sys.platform.startswith("linux")
-    ):
-        raise SandboxCompositionError("Projected reads require an active Linux Codex fence")
     if resolved_state is None:
         resolved_state = SandboxResult(
             mechanism=MECHANISM_NONE,
@@ -705,7 +765,14 @@ def wrap_confined(
         )
 
     cmd: str = command
-    requested = [command, *args]  # the read rules see it before helpers fold it into one string
+    roots = [str(root) for root in write_roots]
+    reads = (
+        read_rules.profile_read_spec(read_profile, roots, command)
+        if read_profile is not None
+        else read_rules.fence_read_spec(profile, roots, command, args)
+    )
+    reads_enforced = False
+
     from clio_agent.runtime.storage_access import require_storage_fence  # noqa: PLC0415
 
     try:
@@ -713,6 +780,8 @@ def wrap_confined(
             resolved_state.mechanism,
             resolved_state.active,
             tuple(Path(root) for root in write_roots),
+            reads_enforced=resolved_state.mechanism == MECHANISM_LANDLOCK
+            and _landlock_reads(reads, roots, own=read_profile is not None) is not None,
         )
     except PermissionError as exc:
         raise SandboxCompositionError(str(exc)) from exc
@@ -732,7 +801,6 @@ def wrap_confined(
     )
     office_pipe_dir: str | None = None
     codex_layer: LayerHold | None = None
-
     # Active backend: fence prefix INNER (pdeathsig outermost below). Every active backend opens a
     # per-child egress channel. For codex this is Recipe A: the proxy overlay lands on the spawned
     # process — which IS the codex PARENT — and codex chains its managed child proxy to clio's
@@ -778,7 +846,7 @@ def wrap_confined(
         if container_env:
             cmd, arg_list = _with_container_env(cmd, arg_list, container_env)
         try:
-            cmd, arg_list = _compose_fence_prefix(
+            cmd, arg_list, reads_enforced = _compose_fence_prefix(
                 resolved_state,
                 profile,
                 cmd,
@@ -788,8 +856,8 @@ def wrap_confined(
                 cwd=cwd,
                 office=office,
                 office_pipe_dir=office_pipe_dir,
-                requested=requested,
-                projected_reads=projected_reads,
+                reads=reads,
+                own_reads=read_profile is not None,
             )
         except BaseException:
             if office_pipe_dir is not None:
@@ -815,11 +883,7 @@ def wrap_confined(
             # B4: the per-child egress channel id (empty on the floor) — so a caller can close it.
             "net_child_id": net_child_id,
             "office_seatbelt": office_seatbelt,
-            # Codex applies the read rules, Office Seatbelt only its blocks (others typed).
-            **read_rules.fence_detail(
-                blocks=resolved_state.active and resolved_state.mechanism == MECHANISM_CODEX,
-                scopes=not office_seatbelt,
-            ),
+            **read_rules.fence_detail(reads, enforced=reads_enforced),
         },
     )
     return ConfinedSpawn(

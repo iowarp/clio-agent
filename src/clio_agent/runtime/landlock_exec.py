@@ -2,12 +2,19 @@
 
 Landlock restricts the CALLING thread before ``exec``, so a confined subprocess must apply
 its own ruleset. The :mod:`clio_agent.runtime.sandbox_landlock` rung composes
-``python -m clio_agent.runtime.landlock_exec <write_root>... -- <command> <args>...``; this
+``python landlock_exec.py <write_root>... -- <command> <args>...``; this
 module parses that argv, applies a Landlock fs **write** fence granting write access ONLY
 beneath the given roots — plus WRITE_FILE on the standard writable device nodes
-(``/dev/null`` etc.) so ordinary children are not broken — with reads/execs everywhere still
-allowed (an fs-write fence, matching the rung's contract), then ``execvp``s the real command
-so the child runs confined.
+(``/dev/null`` etc.) so ordinary children are not broken — then ``execvp``s the real command
+so the child runs confined. It runs by its file path, not as a module, so nothing of CLIO's
+package is imported on the way.
+
+Reads stay open unless the argv has ``--reads=<json>`` (:class:`Reads`). Landlock only
+allows, it cannot deny a folder under an allowed one, so what a child may not read is
+applied as an allow list of everything beside it (:func:`readable_beside`), worked out here,
+just before the ``exec``. A file that appears later beside a protected folder is therefore
+not readable either. ``writes`` off in that JSON applies the reads alone: that is how the
+Codex fence on Linux, which cannot reopen a folder for reading under a denied one, gets it.
 
 The handled write-access set is ABI-adaptive: on Landlock ABI >= 2 (kernel >= 5.19 — the
 common case, and precisely the Ubuntu 24.04+ hosts where bwrap is broken and this rung is THE
@@ -31,7 +38,7 @@ rule at a time. The rule names a port, not a host, so those port numbers are ref
 every host. On an older ABI no network rule is applied; the ladder records that
 (``landlock_net_unsupported``).
 
-Kept tiny + import-light (ctypes + os only) so it starts fast on every confined spawn. The
+Kept tiny + import-light (the standard library only) so it starts fast on every confined spawn. The
 argv split (:func:`parse_argv`) is pure and unit-tested; the syscall application only runs
 on Linux at exec time (exercised in the live gate + WSL smoke).
 """
@@ -39,8 +46,11 @@ on Linux at exec time (exercised in the live gate + WSL smoke).
 from __future__ import annotations
 
 import ctypes
+import json
 import os
 import sys
+from collections.abc import Sequence
+from typing import NamedTuple
 
 # Landlock syscall numbers (stable across arches — assigned together in 5.13).
 _NR_CREATE_RULESET = 444
@@ -58,13 +68,18 @@ ABI_NET = 4
 _NET_CONNECT_TCP = 1 << 1
 #: The leading option naming ports a confined child may not connect to.
 REFUSE_CONNECT_OPTION = "--refuse-connect="
+#: The option, after the one above, saying what the child may read (:class:`Reads` as JSON).
+READS_OPTION = "--reads="
 
 # prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) — required before an unprivileged restrict_self.
 _PR_SET_NO_NEW_PRIVS = 38
 
 # fs access-right bits (ABI 1). The WRITE-family set below is "handled" (restricted
 # everywhere) and "allowed" beneath each root; EXECUTE(1<<0)/READ_FILE(1<<2)/READ_DIR(1<<3)
-# are deliberately NOT handled, so reads + execs stay unrestricted (fs WRITE fence only).
+# are not handled unless ``--reads`` asks for it; EXECUTE never is.
+_FS_READ_FILE = 1 << 2
+_FS_READ_DIR = 1 << 3
+_READ_ACCESS = _FS_READ_FILE | _FS_READ_DIR
 _FS_WRITE_FILE = 1 << 1
 _FS_REMOVE_DIR = 1 << 4
 _FS_REMOVE_FILE = 1 << 5
@@ -111,6 +126,86 @@ _WRITABLE_DEV_NODES = (
 #: (``multiprocessing`` locks and pools). srt/bwrap mount a private one; the native rung
 #: grants the host's, as it grants the temp dir, or every multiprocessing child fails.
 _SHARED_MEMORY_DIR = "/dev/shm"
+#: What any program reads to start, for a child that reads only what is listed: the folders
+#: Codex's ``:minimal`` set names, the kernel's own files and the resolver's configuration.
+PLATFORM_READS = (
+    "/bin",
+    "/sbin",
+    "/usr",
+    "/etc",
+    "/lib",
+    "/lib32",
+    "/lib64",
+    "/libx32",
+    "/nix/store",
+    "/run/current-system/sw",
+    "/run/systemd/resolve",
+    "/proc",
+    "/sys/devices/system",
+    "/sys/fs/cgroup",
+    "/dev/pts",
+    "/dev/shm",
+)
+
+
+class Reads(NamedTuple):
+    """What a child reads: everything beside ``denied``, or with ``strict`` only ``roots``.
+
+    A root under a denied folder stays readable; of two that cover a path the longer one
+    decides. ``names`` lets the child list every folder, so only contents are withheld.
+    ``writes`` off applies no write fence (another fence already does).
+    """
+
+    denied: tuple[str, ...] = ()
+    roots: tuple[str, ...] = ()
+    strict: bool = False
+    names: bool = False
+    writes: bool = True
+
+    def option(self) -> str:
+        """This as the shim's ``--reads=`` argument."""
+        return READS_OPTION + json.dumps(self._asdict(), separators=(",", ":"))
+
+
+def _under(path: str, root: str) -> bool:
+    return path == root or path.startswith(root.rstrip("/") + "/")
+
+
+def readable_beside(top: str, denied: Sequence[str], opened: Sequence[str] = ()) -> list[str]:
+    """The fewest paths under ``top`` that cover all of it but ``denied``.
+
+    ``denied`` and ``opened`` are real paths. ``opened`` ones are readable again under a
+    denied folder; where two cover a path the longer one decides, and ``opened`` wins a tie.
+    A link is left out, since what it leads to is reached by its real path.
+    """
+    found: list[str] = []
+    rules = [(rule, True) for rule in opened] + [(rule, False) for rule in denied]
+
+    def visit(path: str, real: str) -> None:
+        covering = [rule for rule in rules if _under(real, rule[0])]
+        readable = max(covering, key=lambda rule: (len(rule[0]), rule[1]), default=("", True))[1]
+        inner = {rule for rule, shown in rules if shown != readable and _under(rule, real)}
+        if not inner - {real}:
+            if readable:
+                found.append(path)
+            return
+        try:
+            with os.scandir(path) as listing:
+                entries = sorted((entry.name, entry.is_symlink()) for entry in listing)
+        except OSError:
+            return  # the person cannot list it either
+        for name, link in entries:
+            child = os.path.join(path, name)
+            if link:
+                continue
+            target = os.path.join(real, name)
+            if readable and not any(_under(rule, target) for rule in inner):
+                found.append(child)  # an ordinary neighbour: nothing in it differs
+            else:
+                visit(child, target)
+
+    visit(top, os.path.realpath(top))
+    return found
 
 
 class _RulesetAttr(ctypes.Structure):
@@ -131,12 +226,12 @@ class _PathBeneathAttr(ctypes.Structure):
     _fields_ = [("allowed_access", ctypes.c_uint64), ("parent_fd", ctypes.c_int32)]
 
 
-def parse_shim_argv(argv: list[str]) -> tuple[list[int], list[str], list[str]]:
-    """Split ``[--refuse-connect=<ports>] <root>... -- <command> <args>...``.
+def parse_shim_argv(argv: list[str]) -> tuple[list[int], Reads | None, list[str], list[str]]:
+    """Split ``[--refuse-connect=<ports>] [--reads=<json>] <root>... -- <command> <args>...``.
 
-    Returns ``(refused_ports, roots, command_argv)``. The option is recognised only as the
-    first argument, so a root can never be mistaken for it. Raises ``ValueError`` on a
-    malformed option, as :func:`parse_argv` does on a malformed split.
+    Returns ``(refused_ports, reads, roots, command_argv)``. The options are recognised only
+    before the first root, so a root can never be mistaken for one. Raises ``ValueError`` on
+    a malformed option, as :func:`parse_argv` does on a malformed split.
     """
     refused: list[int] = []
     if argv and argv[0].startswith(REFUSE_CONNECT_OPTION):
@@ -148,8 +243,16 @@ def parse_shim_argv(argv: list[str]) -> tuple[list[int], list[str], list[str]]:
         if any(not 1 <= port <= 65535 for port in refused):
             raise ValueError(f"landlock_exec {REFUSE_CONNECT_OPTION} names a port out of range")
         argv = argv[1:]
+    reads: Reads | None = None
+    if argv and argv[0].startswith(READS_OPTION):
+        try:
+            raw = json.loads(argv[0][len(READS_OPTION) :])
+            reads = Reads(**{**raw, "denied": tuple(raw["denied"]), "roots": tuple(raw["roots"])})
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError(f"landlock_exec {READS_OPTION} is not a read list") from exc
+        argv = argv[1:]
     roots, command_argv = parse_argv(argv)
-    return refused, roots, command_argv
+    return refused, reads, roots, command_argv
 
 
 def parse_argv(argv: list[str]) -> tuple[list[str], list[str]]:
@@ -243,8 +346,28 @@ def _allow_connect_except(libc: ctypes.CDLL, ruleset_fd: int, refused: set[int])
             raise OSError(ctypes.get_errno(), f"landlock_add_rule failed for port {port}")
 
 
-def apply_write_fence(
-    roots: list[str], refused_connect_ports: list[int] | tuple[int, ...] = ()
+def _readable(reads: Reads) -> list[str]:
+    """Every path to allow reading under, for ``reads``."""
+    tops = (*PLATFORM_READS, *_WRITABLE_DEV_NODES, *reads.roots) if reads.strict else ("/",)
+    found = [
+        path
+        for top in dict.fromkeys(tops)
+        for path in readable_beside(top, reads.denied, reads.roots)
+    ]
+    if reads.names or "/proc" not in found:
+        return found
+    # A child held to a list does not read other processes' environments either: CLIO's own
+    # holds the person's keys. Its /proc is itself and the entries that name no process.
+    found.remove("/proc")
+    own = str(os.getpid())  # kept across the exec
+    entries = [name for name in os.listdir("/proc") if name == own or not name.isdigit()]
+    return [*found, *(f"/proc/{name}" for name in entries if name not in ("self", "thread-self"))]
+
+
+def apply_fence(
+    roots: list[str],
+    refused_connect_ports: list[int] | tuple[int, ...] = (),
+    reads: Reads | None = None,
 ) -> None:
     """Apply a Landlock fs WRITE fence granting write access only beneath ``roots`` (+ dev nodes).
 
@@ -256,7 +379,8 @@ def apply_write_fence(
     granted only beneath the roots, so an out-of-root reparent stays denied). The standard
     writable device nodes (:data:`_WRITABLE_DEV_NODES`, ``/dev/null`` etc.) are granted
     WRITE_FILE so ordinary children are not broken by the fence. On ABI >= 4, TCP connect
-    to ``refused_connect_ports`` is refused and every other port stays allowed.
+    to ``refused_connect_ports`` is refused and every other port stays allowed. ``reads``
+    adds the read fence, or stands alone when its ``writes`` is off.
     """
     libc = ctypes.CDLL(None, use_errno=True)
     # No-new-privs first, or restrict_self is rejected for an unprivileged process.
@@ -266,7 +390,13 @@ def apply_write_fence(
     abi = _supported_abi(libc)
     if abi < 1:
         raise OSError(ctypes.get_errno() or 38, "landlock unavailable (create_ruleset version)")
-    handled = handled_access_for_abi(abi)
+    writable = handled_access_for_abi(abi)
+    if reads is not None and not reads.writes:
+        # Landlock refuses every cross-directory rename unless a rule allows it, so a
+        # reads-only fence still handles REFER, and allows it everywhere.
+        writable = _FS_REFER if abi >= _ABI_REFER else 0
+        roots = ["/"]
+    handled = writable | (_READ_ACCESS if reads is not None else 0)
     refuse_net = bool(refused_connect_ports) and abi >= ABI_NET
 
     attr: ctypes.Structure = (
@@ -280,12 +410,19 @@ def apply_write_fence(
     if ruleset_fd < 0:
         raise OSError(ctypes.get_errno(), "landlock_create_ruleset failed")
     try:
-        for root in roots:
-            _add_path_rule(libc, ruleset_fd, root, handled)
-        # Standard writable device nodes — WRITE_FILE only (never MAKE/REMOVE, never all of /dev).
-        for node in _WRITABLE_DEV_NODES:
-            _add_path_rule(libc, ruleset_fd, node, _FS_WRITE_FILE)
-        _add_path_rule(libc, ruleset_fd, _SHARED_MEMORY_DIR, handled)
+        for root in roots if writable else ():
+            _add_path_rule(libc, ruleset_fd, root, writable)
+        if reads is None or reads.writes:
+            # Standard writable device nodes: WRITE_FILE only (never MAKE/REMOVE, never /dev).
+            for node in _WRITABLE_DEV_NODES:
+                _add_path_rule(libc, ruleset_fd, node, _FS_WRITE_FILE)
+            _add_path_rule(libc, ruleset_fd, _SHARED_MEMORY_DIR, writable)
+        if reads is not None:
+            for path in _readable(reads):
+                access = _READ_ACCESS if os.path.isdir(path) else _FS_READ_FILE
+                _add_path_rule(libc, ruleset_fd, path, access)
+            if reads.names:
+                _add_path_rule(libc, ruleset_fd, "/", _FS_READ_DIR)
         if refuse_net:
             _allow_connect_except(libc, ruleset_fd, set(refused_connect_ports))
         if _syscall(libc, _NR_RESTRICT_SELF, ctypes.c_int(ruleset_fd), ctypes.c_uint(0)) != 0:
@@ -295,19 +432,19 @@ def apply_write_fence(
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Parse argv, apply the write fence, then ``execvp`` the real command (never returns on ok).
+    """Parse argv, apply the fence, then ``execvp`` the real command (never returns on ok).
 
     On a parse or fence-application failure prints ``reason=<...>`` to stderr and returns a
     non-zero exit WITHOUT exec — the confined spawn fails loud rather than running unconfined.
     """
     raw = list(sys.argv[1:] if argv is None else argv)
     try:
-        refused, roots, command_argv = parse_shim_argv(raw)
+        refused, reads, roots, command_argv = parse_shim_argv(raw)
     except ValueError as exc:
         print(f"landlock_exec reason=argv_malformed detail={exc}", file=sys.stderr)
         return EXIT_FENCE_FAILED
     try:
-        apply_write_fence(roots, refused)
+        apply_fence(roots, refused, reads)
     except OSError as exc:
         print(f"landlock_exec reason=landlock_apply_failed detail={exc}", file=sys.stderr)
         return EXIT_FENCE_FAILED

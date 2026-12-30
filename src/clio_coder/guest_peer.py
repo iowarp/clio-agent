@@ -20,13 +20,13 @@ from clio_coder.guest_transport import splice
 
 def _filesystem(config: dict[str, Any], fx: Path) -> tuple[list[str], Any]:
     """Translate the final host policy, retaining nested read-only and denied mounts."""
-    from clio_agent.runtime.read_rules import FenceReadSpec
+    from clio_agent.runtime.read_rules import ReadProfile
 
     home = Path(config["env"]["FX_HOME"])
     expected = Path.home() / ".local/state/clio-coder/sessions"
     if home.resolve(strict=True).parent != expected or home.is_symlink():
         raise RuntimeError("Unowned guest session directory")
-    reads = [sys.prefix, str(fx.parent)]
+    reads = [Path(sys.prefix), fx.parent]
     denied = [
         path
         for name in ("/run/WSL", "/mnt/wsl", "/mnt/wslg", "/init")
@@ -34,10 +34,10 @@ def _filesystem(config: dict[str, Any], fx: Path) -> tuple[list[str], Any]:
     ]
     writes = [str(home)]
     if config.get("probe"):
-        return writes, FenceReadSpec(False, roots=tuple(reads), denied=tuple(denied))
+        return writes, ReadProfile(tuple(denied), tuple(reads), strict=True)
     for raw, mode in config["filesystem"].items():
         if raw == ":root" and mode == "read":
-            reads.extend(str(p) for p in Path("/mnt").glob("[a-z]") if p.is_mount())
+            reads.extend(p for p in Path("/mnt").glob("[a-z]") if p.is_mount())
             continue
         if raw == ":minimal" and mode == "read":
             continue
@@ -53,14 +53,14 @@ def _filesystem(config: dict[str, Any], fx: Path) -> tuple[list[str], Any]:
         if mode == "deny":
             denied.append(path)
         elif mode == "read":
-            reads.append(str(path))
+            reads.append(path)
         elif mode == "write":
             writes.append(str(path))
         else:
             raise RuntimeError("Unknown Windows file grant")
     if config["cwd"] not in writes:
         raise RuntimeError("The coding worktree is not writable")
-    return writes, FenceReadSpec(False, roots=tuple(reads), denied=tuple(denied))
+    return writes, ReadProfile(tuple(denied), tuple(reads), strict=True)
 
 
 def _missing_masks(writes: list[str]) -> list[Path]:
@@ -214,13 +214,15 @@ class Peer:
             sys.executable,
             ["-I", "-B", "-m", "clio_coder", "acp", "--session", config["sid"]],
             write_roots=writes,
-            projected_reads=reads,
+            read_profile=reads,
             cwd=config["cwd"],
             profile=sandbox.PROFILE_SHELL,
         )
         try:
             if not plan.result.active or plan.result.details.get("net_enforcement") != "proxy":
                 raise RuntimeError("Missing guest network fence")
+            if not plan.reads_enforced:
+                raise RuntimeError("Missing guest read fence")
             env = plan.launch_env(
                 {
                     **config["env"],
