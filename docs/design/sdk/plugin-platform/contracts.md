@@ -503,6 +503,74 @@ and `MERGES` (chained, ends the pass, last wins, collected, joined).
 A Python hook with no `may` has `released_powers(point)`. It then answers what it always could,
 and at points where a refusal had no effect before (`subagent_start`, `pre_compact`) it has one.
 
+### The question card
+
+A call has one card, whatever the number of hooks that ask. It is a permission row
+(`permission.requested`, `GET /v1/permissions`, the payload of `GET /v1/interactions`), and
+`tests/fixtures/hook_question/card.json` is its `hook` object:
+
+| Field of the row | Meaning |
+| --- | --- |
+| `summary` | The questions as text, for a client that knows nothing below |
+| `tool_call.input` | The arguments the call would run with |
+| `actions` | `allow`, `deny` |
+| `hook.questions[]` | One for each hook that asks: `hook` (its id), `plugin`, `title`, `question`, `options`, and `approves`, the options that mean yes. A question without options of its own has `Yes` and `No`. |
+| `hook.changed`, `hook.original_input` | Hooks changed the call: the arguments before |
+| `hook.answered`, `hook.result` | A hook answered in the tool's place: what the agent would read |
+| `hook.changed_by[]` | Who did: `hook`, `plugin`, `title`, `did` (`change` or `answer`) |
+| `hook.ids` | The ids of the hooks that ask |
+| `replaced_by` | On any card: `{plugin, tool}`, the plugin's tool that runs under this name |
+
+`POST /v1/permissions/{id}` takes `choices`, the answer to each question by its hook's id, and
+`answer`, the comment. With `choices` the `action` may be left out: `allow` when every answer means
+yes, else `deny`. Without them, `allow` is the first answer of each question that means yes, so two
+buttons still work. `invalid_choice` (422): an answer the card does not offer, a question left
+open, or an `action` that says something else. `POST /v1/interactions/...` takes `choices` in its
+`metadata`. The card of a deferred call has the same `hook` object.
+
+The agent reads the answer that was chosen, and the comment. `GateDecision.answers` has both for
+the caller of the gate.
+
+### The call's record
+
+`gact/call_ledger.py` is what writes it. The `tool_call` part, and `tool.call.started`, show the
+arguments that ran. Their metadata (the payload) says how they came to be:
+
+| Key | Meaning |
+| --- | --- |
+| `original_input` | The arguments as they were first written, when something changed them |
+| `changed_by` | Ids of the hooks that changed or answered the call, in order; `person` for a person who approved a deferred call with a change of their own |
+| `hooks[]` | `hook`, `plugin`, `title`, `returned`, `applied`, and where there is one: `before` and `after` by field, `failure`, `message`, `mode` when it was only watched |
+| `answers[]` | `by` (`person`, `reviewer`, `policy`), `action`, `about` (`call`, `hook`, `folder_access`, ...), `comment`, `reason` of one nobody gave, and `choices[]`: `hook`, `question`, `choice` |
+| `replaced_by` | `{plugin, tool}` |
+
+An answer that came while the call ran (a script's approval) is on the `tool_result` part.
+
+- A change is checked against the tool's schema as part of the hook's run. One the tool cannot
+  take is `hook_change_invalid`: it is not made, the call goes on as it was, and the agent is told.
+  With `fail_closed` the call is refused.
+- `tool_result` fires once for every call that ran or was answered: a raised error with its text,
+  a page's call with the text of the server's result. `add` is for an agent to read, so for a
+  page's call it is `hook_action_unsupported`. An error of the MCP protocol itself ends the turn:
+  hooks see it and cannot change it. A stopped call has no result.
+- `tool_batch` has the calls' whole records.
+
+### A tool in the place of another
+
+- The row of the replacement has the original's `name` and place in `tools`, `own_name`, and the
+  original's row as `original` (`plugins/replacing.py`).
+- Errors of the resolution: `tool_replaced_twice`, `replaced_tool_missing`,
+  `tool_not_replaceable` (a tool of `core`, or one the agent's loop makes) and
+  `replacement_less_strict`. The stricter of the two default permissions holds.
+- It counts as read-only only when both say so. What only a connected server says is seen when
+  the agent is built: the mark is then ignored, with `replacement_read_only_ignored` in the trace.
+- The gate asks about it exactly what it would ask about the original.
+  `host.tools.original(arguments)` with the arguments that were judged is the same call. With
+  others it is judged from the start, and the person is asked again.
+- The original's run has its own row, with `parent_call_id` and `calling_plugin`.
+- A tool of a plugin with a `PluginHost` parameter gets one
+  (`gact/agents/plugin_tools.py`): `read_only` for a tool that counts as one.
+
 ### Records
 
 `host.records` holds what the Science log needs, and a discussion board needs the same.

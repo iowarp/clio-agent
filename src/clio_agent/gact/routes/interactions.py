@@ -234,6 +234,7 @@ def _permission_interaction(app: FastAPI, row: Mapping[str, Any]) -> PendingInte
             **({"consent": row["consent"]} if isinstance(row.get("consent"), Mapping) else {}),
             **({"hook": row["hook"]} if isinstance(row.get("hook"), Mapping) else {}),
             **({"choices": row["choices"]} if row.get("choices") else {}),
+            **({"replaced_by": row["replaced_by"]} if row.get("replaced_by") else {}),
             **(
                 {"standing_scope": row["standing_scope"]}
                 if isinstance(row.get("standing_scope"), Mapping)

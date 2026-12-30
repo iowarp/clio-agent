@@ -134,6 +134,7 @@ def _allowed_session_tools(app: Any, session_id: str) -> dict[str, Any]:
     from clio_agent.gact.agents.builders import _gateway_and_namespace_tools  # noqa: PLC0415
     from clio_agent.gact.agents.native_tool_registry import GATEWAY_TOOLS  # noqa: PLC0415
     from clio_agent.gact.agents.person_servers import attach_person_servers  # noqa: PLC0415
+    from clio_agent.gact.agents.replaced_tools import replacing_rows  # noqa: PLC0415
     from clio_agent.gact.agents.resolution import (  # noqa: PLC0415
         resolution_agent_def,
         session_resolution,
@@ -154,10 +155,12 @@ def _allowed_session_tools(app: Any, session_id: str) -> dict[str, Any]:
         if _is_root_session(app, session_id):
             attach_person_servers(executor, picked, failures, [])
         definitions = executor.get_all_tool_definitions()
+    # A plugin's tool stands in for these, and it runs in CLIO's own agent only.
+    replaced = replacing_rows(resolution)
     return {
         name: definitions[name]
         for name in picked
-        if name in definitions and not _is_engine_owned(name)
+        if name in definitions and name not in replaced and not _is_engine_owned(name)
     }
 
 

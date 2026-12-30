@@ -8,7 +8,7 @@ reason in the hook's record.
 from __future__ import annotations
 
 import threading
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from clio.hooks import HOOK_EVENTS, On
@@ -22,7 +22,7 @@ from clio.hooks.events import (
     SubagentStopEvent,
 )
 from clio.hooks.view import TextPart, ViewMessage, ViewRole
-from clio.hooks.words import CompactReason, Power, TurnStatus
+from clio.hooks.words import CallStatus, CompactReason, Power, TurnStatus
 from clio_agent.hooks import _waiting, engine
 from clio_agent.tools.harness_notes import HOOK_MARKER
 
@@ -158,13 +158,11 @@ def before_compaction(
 
 
 def tools_ran(tools: Sequence[Any], *, session_id: str, turn_id: str, cwd: str) -> None:
-    """Fire ``tool_batch`` once for the calls of a turn that is over."""
+    """Fire ``tool_batch`` once for the calls of a turn that is over, as CLIO recorded them."""
 
-    calls = tuple(
-        CallRecord(ref="", tool=str(row.get("name") or row.get("tool") or ""))
-        for row in tools
-        if isinstance(row, dict)
-    )
+    dispatcher = engine.installed()
+    if dispatcher is None or not dispatcher.runs_on(On.tool_batch, session_id):
+        return
     engine.fire(
         On.tool_batch,
         StepEndEvent(
@@ -172,10 +170,43 @@ def tools_ran(tools: Sequence[Any], *, session_id: str, turn_id: str, cwd: str) 
             session_id=session_id,
             turn_id=turn_id,
             cwd=cwd,
-            calls=calls,
+            calls=_records_of([row for row in tools if isinstance(row, dict)], session_id),
         ),
         lacks=_BATCH_LACKS,
     )
+
+
+def _records_of(rows: Sequence[Mapping[str, Any]], session_id: str) -> tuple[CallRecord, ...]:
+    """The calls ``rows`` name, from the conversation's record of each."""
+
+    from clio_agent.gact.context import active_app  # noqa: PLC0415 - app layer
+    from clio_agent.plugin_host._call_results import (  # noqa: PLC0415
+        RecordedCalls,
+        read_only_calls,
+    )
+
+    app = active_app()
+    if app is None:
+        return tuple(CallRecord(ref="", tool=str(row.get("name") or "")) for row in rows)
+    recorded, reads_only = RecordedCalls(app, session_id), read_only_calls(app)
+    found = []
+    for row in rows:
+        name = str(row.get("call_id") or "")
+        if name in recorded.calls:
+            found.append(recorded.record(name, reads_only=reads_only))
+        else:  # a call with no row in the conversation, such as a page's
+            found.append(
+                CallRecord(
+                    ref="",
+                    tool=str(row.get("name") or row.get("tool") or ""),
+                    arguments=dict(row.get("args") or {}),
+                    original=dict(row.get("args") or {}),
+                    result=row.get("result"),
+                    status=CallStatus.completed if row.get("ok", True) else CallStatus.failed,
+                    conversation=session_id,
+                )
+            )
+    return tuple(found)
 
 
 __all__ = [

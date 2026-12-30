@@ -42,6 +42,7 @@ __all__ = [
     "GatedCall",
     "HookedCall",
     "hook_call",
+    "judged_arguments",
     "own_call",
 ]
 
@@ -54,19 +55,30 @@ REASON_HOOK_ASK_UNATTENDED = "hook_ask_unattended"
 
 #: The call a tool's own body is running for, and the hooks that saw it: a tool that asks
 #: the gate itself (``run_python``, ``connected_data_connect``) asks about the same call.
-_RAN: ContextVar[tuple[str, frozenset[str]]] = ContextVar(
-    "clio_call_hooks_ran", default=("", frozenset())
+_RAN: ContextVar[tuple[str, frozenset[str], Mapping[str, Any] | None]] = ContextVar(
+    "clio_call_hooks_ran", default=("", frozenset(), None)
 )
 
 
 @contextlib.contextmanager
-def own_call(name: str = "", ran: frozenset[str] = frozenset()) -> Iterator[None]:
-    """Run a tool's body as the call of ``name`` the hooks ``ran`` saw (none: a new call)."""
-    token = _RAN.set((name, ran))
+def own_call(
+    name: str = "",
+    ran: frozenset[str] = frozenset(),
+    arguments: Mapping[str, Any] | None = None,
+) -> Iterator[None]:
+    """Run a tool's body as the call of ``name`` with ``arguments`` that the hooks ``ran`` saw
+    (none: a new call)."""
+    token = _RAN.set((name, ran, arguments))
     try:
         yield
     finally:
         _RAN.reset(token)
+
+
+def judged_arguments(name: str) -> Mapping[str, Any] | None:
+    """The arguments the gate allowed the running call of ``name`` with; ``None`` outside one."""
+    own, _, arguments = _RAN.get()
+    return arguments if own == name else None
 
 
 @dataclass(frozen=True)
@@ -157,7 +169,7 @@ def hook_call(call: GatedCall, arguments: Mapping[str, Any]) -> HookedCall | Gat
         The call to judge, or the refusal that ends it here.
     """
     hooked = HookedCall(dict(arguments))
-    own, ran = _RAN.get()
+    own, ran, _ = _RAN.get()
     seen = ran if own == call.name else frozenset[str]()
     reads = call.read_only(hooked.arguments)
     outcomes = [_dispatch(call, hooked, reads, seen)]

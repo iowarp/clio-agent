@@ -682,6 +682,7 @@ def _make_tool_observer(app: "FastAPI"):
                         "name": name,
                         "call_id": call_id,
                         "args": bounded_tool_call_input(name, args),
+                        **call_ledger.original_args(name),
                         "ok": ok,
                         **({"outcome": outcome} if outcome else {}),
                         **call_timing_fields,

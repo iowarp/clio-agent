@@ -24,15 +24,19 @@ from typing import Any
 from clio_agent.tools.tool_observation import call_facts
 
 __all__ = [
+    "ORIGINAL_ARGS",
     "PERSON",
     "answer_of",
     "automatic_answer",
     "completed_fields",
+    "original_args",
     "record",
     "record_replacement",
     "started_fields",
 ]
 
+#: In a row of ``tools_called``: the arguments as they were first written.
+ORIGINAL_ARGS = "original_args"
 #: In ``changed_by``: the person changed the call when they approved it.
 PERSON = "person"
 #: What a hook did that makes the call another one, in the words of the actions.
@@ -118,11 +122,6 @@ def record_replacement(plugin: str, tool: str) -> None:
 def started_fields(name: str) -> dict[str, Any]:
     """The record of the call of ``name`` that starts here."""
 
-    from clio_agent.gact.agents.tool_instrumentation import (  # noqa: PLC0415 - import cycle
-        bounded_tool_call_input,
-    )
-    from clio_agent.tools.view_only_results import recorded_arguments  # noqa: PLC0415
-
     facts = call_facts()
     if facts is None:
         return {}
@@ -130,11 +129,30 @@ def started_fields(name: str) -> dict[str, Any]:
     kept: dict[str, Any] = {
         key: list(facts[key]) for key in ("changed_by", "hooks", "answers") if facts.get(key)
     }
-    if (original := facts.get("original_input")) is not None:
-        kept["original_input"] = bounded_tool_call_input(name, recorded_arguments(original))
+    if (original := _original(name, facts)) is not None:
+        kept["original_input"] = original
     if replaced := facts.get("replaced_by"):
         kept["replaced_by"] = replaced
     return kept
+
+
+def original_args(name: str) -> dict[str, Any]:
+    """:data:`ORIGINAL_ARGS` for a row of ``tools_called``, when something changed the call."""
+
+    original = _original(name, call_facts() or {})
+    return {} if original is None else {ORIGINAL_ARGS: original}
+
+
+def _original(name: str, facts: Mapping[str, Any]) -> dict[str, Any] | None:
+    from clio_agent.gact.agents.tool_instrumentation import (  # noqa: PLC0415 - import cycle
+        bounded_tool_call_input,
+    )
+    from clio_agent.tools.view_only_results import recorded_arguments  # noqa: PLC0415
+
+    original = facts.get("original_input")
+    if original is None:
+        return None
+    return bounded_tool_call_input(name, recorded_arguments(original))
 
 
 def completed_fields() -> dict[str, Any]:

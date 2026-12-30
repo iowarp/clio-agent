@@ -43,6 +43,9 @@ class LiveToolScope:
     namespaces: set[str] = field(default_factory=set)
     #: The person's own servers among them, as plugin-server rows (``person_servers``).
     person_servers: dict[str, dict[str, Any]] = field(default_factory=dict)
+    #: What the servers' tools go through before the agent gets them: a plugin's tool in the
+    #: place of one (:mod:`clio_agent.gact.agents.replaced_tools`).
+    replaced: Callable[[list[Any]], list[Any]] = list
 
 
 def refresh_executor_tools(executor: Any) -> None:
@@ -177,7 +180,9 @@ def live_tool_refresher(scope: LiveToolScope) -> LiveToolRefresher | None:
         return None
     if not hasattr(scope.executor, "refresh_changed_namespaces"):
         return None
-    return LiveToolRefresher(scope.executor, scope.namespaces)
+    return LiveToolRefresher(
+        scope.executor, scope.namespaces, lambda tools: _wrap_for_agent(scope.replaced(tools))
+    )
 
 
 def agent_tool_refresher(scope: LiveToolScope) -> Any:

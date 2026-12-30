@@ -604,6 +604,19 @@ class SyncMCPToolExecutor(SyncNamespacePreparationMixin):
             return str(base) if base is not None else ""
         return ""
 
+    def bind_paths(self, name: str) -> None:
+        """Tell this context's checks which arguments of ``name`` are paths, and from where."""
+        tool_paths.bind_call(name, self._mcp_tools.get(name))
+        _bind_server_cwd(name, self._server_cwd(name))
+
+    def gate_context(self, name: str) -> dict[str, Any]:
+        """What the permission gate is told of the tool ``name``: what its server says of it."""
+        definition = self._mcp_tools.get(name)
+        said = _declared_mcp_permission_context(
+            name, definition, self._async_executor._namespace_servers
+        )
+        return {**(said or {}), "input_schema": _tool_input_schema(definition)}
+
     def _call_tool_inner(
         self,
         name: str,
@@ -627,24 +640,14 @@ class SyncMCPToolExecutor(SyncNamespacePreparationMixin):
         # The call runs exactly as the agent asked: a relative path is the server's to
         # resolve, against its working directory; a failed call gets a "did you mean"
         # hint, never a rewrite.
-        tool_paths.bind_call(name, self._mcp_tools.get(name))  # its paths
+        self.bind_paths(name)
         effective_args = dict(args)
-        _bind_server_cwd(name, self._server_cwd(name))
 
         approval = task_calls.capture_approval(name) if permission_gate else None
         decision_seen: Any = None
         changed = False
         if permission_gate is not None:
-            tool_definition = self._mcp_tools.get(name)
-            permission_context = {
-                **(
-                    _declared_mcp_permission_context(
-                        name, tool_definition, self._async_executor._namespace_servers
-                    )
-                    or {}
-                ),
-                "input_schema": _tool_input_schema(tool_definition),
-            }
+            permission_context = self.gate_context(name)
             try:
                 decision = _invoke_permission_gate(
                     permission_gate,
