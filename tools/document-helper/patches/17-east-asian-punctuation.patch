@@ -1,0 +1,298 @@
+Subject: feat(docx): squeeze full-width punctuation and end pages on the line grid as Word does
+Upstream: open as a pull request with this title at https://github.com/ChristopherVR/ooxml
+Test: test/scripts.test.mjs
+
+With `characterSpacingControl`, Word takes the blank half out of two marks in a row, and part of
+it elsewhere to keep one more character on the line. Lines broke a character early and pages ran
+over. The line heights of the Japanese and Chinese fonts are found by their own names too, the
+room a line grid leaves below the last line may pass the margin, and the number of a note gets no
+space for another script.
+---
+diff --git a/src/core/docx/layout/adapter.ts b/src/core/docx/layout/adapter.ts
+index a11a895..ba84855 100644
+--- a/src/core/docx/layout/adapter.ts
++++ b/src/core/docx/layout/adapter.ts
+@@ -452,7 +452,7 @@ export function adaptDocumentModel(
+ 			theme: model.theme,
+ 			fontFallbacks: model.fontFallbacks,
+ 			embeddedFonts: model.embeddedFonts,
+-			compatibilityKey: `${addParagraphSpacing ? 1 : 0}${squeeze ? 1 : 0}${halfAverageSqueeze ? 1 : 0}${keepSpaceBeforePageBreak ? 1 : 0}${keepWrappingFloatsAboveBottomMargin ? 1 : 0}${compatibility.doNotExpandShiftReturn ? 1 : 0}${forgetLastTab ? 1 : 0}${honoursLayoutInCell(compatibility) ? 1 : 0}${model.doNotBreakWrappedTables ? 1 : 0}${openType ? 1 : 0}${model.usesImplicitNormalStyle ? 1 : 0}${model.compatibilityMode ?? ''}${balancedSpaces ?? ''}`,
++			compatibilityKey: `${addParagraphSpacing ? 1 : 0}${squeeze ? 1 : 0}${halfAverageSqueeze ? 1 : 0}${model.characterSpacingControl ? 1 : 0}${keepSpaceBeforePageBreak ? 1 : 0}${keepWrappingFloatsAboveBottomMargin ? 1 : 0}${compatibility.doNotExpandShiftReturn ? 1 : 0}${forgetLastTab ? 1 : 0}${honoursLayoutInCell(compatibility) ? 1 : 0}${model.doNotBreakWrappedTables ? 1 : 0}${openType ? 1 : 0}${model.usesImplicitNormalStyle ? 1 : 0}${model.compatibilityMode ?? ''}${balancedSpaces ?? ''}`,
+ 			defaultTabStopTwips: model.defaultTabStopTwips,
+ 			formFieldShading: model.formFieldShading,
+ 			overrideTableStyleFontSizeAndJustification: model.overrideTableStyleFontSizeAndJustification,
+@@ -1119,6 +1119,7 @@ export function adaptDocumentModel(
+ 			id: paragraph.id,
+ 			...(!squeeze ? { squeezeJustifiedSpaces: false as const } : {}),
+ 			...(halfAverageSqueeze ? { squeezeSpacesToHalfAverage: true as const } : {}),
++			...(model.characterSpacingControl ? { compressPunctuation: true as const } : {}),
+ 			...(compatibility.generation === 'modern' ? { usePictureRunFontForLeading: true } : {}),
+ 			...(resolved.snapToGrid === false ? { snapToGrid: false as const } : {}),
+ 			...(forgetLastTab ? { forgetLastTabAlignment: true } : {}),
+diff --git a/src/core/docx/layout/input.ts b/src/core/docx/layout/input.ts
+index f6a3004..d293f9a 100644
+--- a/src/core/docx/layout/input.ts
++++ b/src/core/docx/layout/input.ts
+@@ -360,6 +360,8 @@ export interface LayoutParagraph {
+ 	 * character width, absorb the overflow (#751).
+ 	 */
+ 	squeezeSpacesToHalfAverage?: true;
++	/** `w:characterSpacingControl`: the blank half of full-width punctuation may be taken out. */
++	compressPunctuation?: true;
+ 	/**
+ 	 * Compatibility modes before 15: a tab that reaches past the line's right limit stays on the
+ 	 * line, and the text after it goes on on that line, past the margin, up to the next line break.
+diff --git a/src/core/docx/layout/line-metrics.ts b/src/core/docx/layout/line-metrics.ts
+index 53b6822..81165a0 100644
+--- a/src/core/docx/layout/line-metrics.ts
++++ b/src/core/docx/layout/line-metrics.ts
+@@ -369,7 +369,8 @@ export function lineMetrics(
+ 		return {
+ 			heightPx: heightPx + lift,
+ 			baselinePx: baselinePx + lift,
+-			extraBelowPx: 0,
++			// The grid's room below the text may pass the bottom margin (Word 16).
++			extraBelowPx: Math.max(0, heightPx - baselinePx - below),
+ 			uncountedPx: lift,
+ 		};
+ 	}
+diff --git a/src/core/docx/layout/paragraph-layout.ts b/src/core/docx/layout/paragraph-layout.ts
+index 2240e43..327f029 100644
+--- a/src/core/docx/layout/paragraph-layout.ts
++++ b/src/core/docx/layout/paragraph-layout.ts
+@@ -1,5 +1,6 @@
+ import type { LayoutFontSpec, TextMeasurer } from './measure';
+ import { bidiLineOrder, mirrorSeparatedLine, orderSeparatedLine } from './bidi-order';
++import { blankSide, pairSqueezeEm, squeezePunctuation } from './punctuation-squeeze';
+ import { gluedCarry, tokenPosition, type BreakToken, type TokenPosition } from './text-breaks';
+ import { findHyphenSplit, lineUsedWidthPx } from './hyphenate-line';
+ import { fittingWordPrefix } from './word-overflow';
+@@ -329,6 +330,8 @@ function measureParagraph(
+ 	// How far the line's spaces may shrink before mode 15, each to half its font's average
+ 	// character width (#751).
+ 	let lineSpaceHalfAverageShrinkPx = 0;
++	/** The blank halves of the punctuation on the line, which may give way to another character. */
++	let linePunctuationPx = 0;
+ 	// Width of the tags on the line that Word does not count when it breaks it (#415).
+ 	let lineUncountedPx = 0;
+ 	const compressedLines = new Set<number>();
+@@ -530,6 +533,12 @@ function measureParagraph(
+ 	const kernAfter = (index: number): number => {
+ 		const token = tokens[index];
+ 		const next = tokens[index + 1];
++		if (paragraph.compressPunctuation && token?.kind === 'word' && next?.kind === 'word') {
++			const em = pairSqueezeEm(token.text, next.text);
++			const sizePx = fonts[token.runIndex]?.sizePx ?? 0;
++			const wide = (each: BreakToken) => each.kind === 'word' && blankSide(each.text, tokenWidth(each), sizePx);
++			if (em && wide(token) && wide(next)) return -em * sizePx;
++		}
+ 		if (
+ 			(token?.kind !== 'word' && token?.kind !== 'space') ||
+ 			(next?.kind !== 'word' && next?.kind !== 'space')
+@@ -598,6 +607,16 @@ function measureParagraph(
+ 			if (!halfAverageSqueeze || typeof balanced === 'number') fixedSpaces?.add(i);
+ 		}
+ 	}
++	/** The blank half of a full-width mark on the line. */
++	const blankHalfPx = (index: number): number => {
++		const token = tokens[index];
++		if (!paragraph.compressPunctuation || token?.kind !== 'word') return 0;
++		const sizePx = fonts[token.runIndex]?.sizePx ?? 0;
++		const side = blankSide(token.text, tokenWidth(token), sizePx);
++		// A mark that opens the line stays whole, and two marks in a row share one gap.
++		const shares = side === 'before' && ((index && kerns[index - 1]) || 0) < 0;
++		return side === 'after' || (side && !shares && placed.length > 0) ? sizePx / 2 : 0;
++	};
+ 	const ends = new Set(['tab', 'lineBreak', 'pageBreak', 'columnBreak']);
+ 	const beforeStart = tokens[startIndex - 1]?.kind;
+ 	let keepLeadingSpaces =
+@@ -639,6 +658,7 @@ function measureParagraph(
+ 	// Width of the punctuation hanging past each line's end, which alignment does not count.
+ 	const hangingPx = new Map<number, number>();
+ 	const squeezedLines = new Set<number>();
++	const punctuationLines = new Set<number>();
+ 	// The first fragment after each line's last tab, where justification starts (#442).
+ 	const afterTabs = new Map<number, number>();
+ 	const flushTabLines = new Set<number>();
+@@ -801,6 +821,7 @@ function measureParagraph(
+ 		lineSpaceShrinkUnits = 0;
+ 		lineSpaceExpandUnits = 0;
+ 		lineSpaceHalfAverageShrinkPx = 0;
++		linePunctuationPx = 0;
+ 		lineUncountedPx = 0;
+ 		keepLeadingSpaces = false;
+ 		jump = undefined;
+@@ -1125,8 +1146,20 @@ function measureParagraph(
+ 				: advance;
+ 		const overflowPx =
+ 			token.kind === 'word' && !uncounted ? countedWidthPx + fitAdvance - limit : 0;
++		const ownPunctuationPx = blankHalfPx(tokenIndex);
++		const squeezesMarks =
++			overflowPx > 0 &&
++			hasPrecedingContent() &&
++			// Half of the blank for a character that may start the next line, all of it for one that
++			// may not, whose own blank passes the margin.
++			overflowPx <=
++				(ownPunctuationPx && token.kind === 'word' && token.glue
++					? linePunctuationPx + ownPunctuationPx
++					: linePunctuationPx / 2) +
++					1e-6;
+ 		const squeezed =
+ 			overflowPx > 0 &&
++			!squeezesMarks &&
+ 			// Spaces that open the line do not squeeze: the word goes to the next line (Word 16).
+ 			hasPrecedingContent() &&
+ 			(halfAverageSqueeze
+@@ -1192,6 +1225,7 @@ function measureParagraph(
+ 		const fits =
+ 			pastMargin ||
+ 			squeezed ||
++			squeezesMarks ||
+ 			(token.kind === 'word' && token.text === '\u3000') ||
+ 			(alignedEndPx !== undefined &&
+ 				token.kind !== 'tab' &&
+@@ -1393,6 +1427,8 @@ function measureParagraph(
+ 				: {}),
+ 		});
+ 		if (squeezed && lineWidthPx + advance > limit) squeezedLines.add(lineIndex);
++		if (squeezesMarks) punctuationLines.add(lineIndex);
++		linePunctuationPx += ownPunctuationPx;
+ 		lineWidthPx += borderRoom + (token.kind === 'tab' ? width : advance + spacePx);
+ 		if (uncounted) {
+ 			lineUncountedPx += advance;
+@@ -1468,6 +1504,8 @@ function measureParagraph(
+ 		const ordered =
+ 			afterTabs.has(index) || !!parts ? compressed : (order?.(compressed) ?? compressed);
+ 		const alignmentWidth = width + (hangingPx.get(index) ?? 0);
++		if (punctuationLines.has(index) && !parts && !tabbed)
++			squeezePunctuation(ordered, alignedTextWidth(ordered) - alignmentWidth);
+ 		if (
+ 			(effectiveAlign === 'center' || effectiveAlign === 'right') &&
+ 			!parts &&
+diff --git a/src/core/docx/layout/paragraph-tokens.ts b/src/core/docx/layout/paragraph-tokens.ts
+index 969aec9..467b8e3 100644
+--- a/src/core/docx/layout/paragraph-tokens.ts
++++ b/src/core/docx/layout/paragraph-tokens.ts
+@@ -284,7 +284,10 @@ function applyAutoSpace(paragraph: LayoutParagraph, tokens: BreakToken[]): void
+ 		if (previous.text.charCodeAt(prevLen - 1) < 0x2e80 && token.text.charCodeAt(0) < 0x2e80)
+ 			continue;
+ 		const run = paragraph.runs[previous.runIndex];
+-		if (!run || run.synthetic || paragraph.runs[token.runIndex]?.synthetic) continue;
++		const next = paragraph.runs[token.runIndex];
++		if (!run || run.synthetic || next?.synthetic) continue;
++		// The number of a note and other raised or lowered characters get no space (Word 16).
++		if (run.script || next?.script) continue;
+ 		const kind = eastAsianAutoSpace(
+ 			graphemesOf(previous.text).at(-1) ?? '',
+ 			graphemesOf(token.text)[0] ?? '',
+diff --git a/src/core/docx/layout/punctuation-squeeze.ts b/src/core/docx/layout/punctuation-squeeze.ts
+new file mode 100644
+index 0000000..f56856e
+--- /dev/null
++++ b/src/core/docx/layout/punctuation-squeeze.ts
+@@ -0,0 +1,64 @@
++// The blank half of full-width punctuation (`w:characterSpacingControl`), measured in PDFs that
++// Word 16 made. Between two marks it is always taken: `」（` is one and a half characters wide.
++// Elsewhere Word takes it when that keeps one more character on the line, the same part of every
++// one: up to a quarter of the mark, or the whole half for a mark that may not start the next line.
++// The blank half of the mark that ends the line passes the margin.
++import type { LayoutFragment } from './result';
++
++const CLOSING = /^[、。，．」』）〕］｝〉》】｠〗〙]$/u;
++const OPENING = /^[「『（〔［｛〈《【｟〖〘]$/u;
++/** A proportional font has no blank half to take. */
++const FULL_WIDTH_EM = 0.9;
++
++/** Which side of a full-width mark is blank, if `text` is one. */
++export function blankSide(
++	text: string,
++	widthPx: number,
++	sizePx: number,
++): 'before' | 'after' | undefined {
++	if (widthPx < sizePx * FULL_WIDTH_EM) return undefined;
++	if (CLOSING.test(text)) return 'after';
++	return OPENING.test(text) ? 'before' : undefined;
++}
++
++/** What Word leaves out between two marks that follow each other, in em: none, or half of one. */
++export function pairSqueezeEm(left: string, right: string): number {
++	const taken =
++		(CLOSING.test(left) && (CLOSING.test(right) || OPENING.test(right))) ||
++		(OPENING.test(left) && OPENING.test(right));
++	return taken ? 0.5 : 0;
++}
++
++/** Takes `overflowPx` out of the blank halves of a line's marks. */
++export function squeezePunctuation(fragments: LayoutFragment[], overflowPx: number): void {
++	let last = fragments.length - 1;
++	while (last >= 0 && /^[ \u3000]$/u.test(fragments[last]!.text)) last--;
++	const gaps: { after: number; roomPx: number }[] = [];
++	let left = overflowPx;
++	for (let index = 0; index <= last; index++) {
++		const fragment = fragments[index]!;
++		const sizePx = ((fragment.fontSizePt ?? 0) * 4) / 3;
++		const widthPx = fragment.widthPx - (fragment.kernAfterPx ?? 0);
++		const side = blankSide(fragment.text, widthPx, sizePx);
++		if (!side) continue;
++		// The mark that ends the line keeps its place; its blank half passes the margin.
++		if (side === 'after' && index === last) {
++			left -= sizePx / 2;
++			continue;
++		}
++		const after = side === 'after' ? index : index - 1;
++		if (after >= 0 && !gaps.some((gap) => gap.after === after)) gaps.push({ after, roomPx: sizePx / 2 });
++	}
++	if (left <= 0 || !gaps.length) return;
++	const share = Math.min(1, left / gaps.reduce((sum, { roomPx }) => sum + roomPx, 0));
++	const taken = new Map(gaps.map(({ after, roomPx }) => [after, roomPx * share]));
++	let shift = 0;
++	for (const [index, fragment] of fragments.entries()) {
++		fragment.xPx -= shift;
++		const px = taken.get(index);
++		if (px === undefined) continue;
++		fragment.widthPx -= px;
++		fragment.kernAfterPx = (fragment.kernAfterPx ?? 0) - px;
++		shift += px;
++	}
++}
+diff --git a/src/core/text/font-metrics/vertical-metrics.ts b/src/core/text/font-metrics/vertical-metrics.ts
+index 9896260..eab459f 100644
+--- a/src/core/text/font-metrics/vertical-metrics.ts
++++ b/src/core/text/font-metrics/vertical-metrics.ts
+@@ -26,9 +26,22 @@ export interface VerticalMetrics {
+ const EAST_ASIAN_OFFICE_METRICS: VerticalMetrics = { ascent: 220 / 256, descent: 36 / 256 };
+ 
+ const NAMED_METRICS: ReadonlyMap<string, VerticalMetrics> = new Map(
+-	['ms mincho', 'ms pmincho', 'ms gothic', 'ms pgothic', 'ms ui gothic', 'simsun', 'nsimsun'].map(
+-		(name) => [name, EAST_ASIAN_OFFICE_METRICS],
+-	),
++	[
++		'ms mincho',
++		'ms pmincho',
++		'ms gothic',
++		'ms pgothic',
++		'ms ui gothic',
++		'simsun',
++		'nsimsun',
++		// The names Japanese and Chinese Office writes, in their usual widths.
++		'ms 明朝',
++		'ms p明朝',
++		'ms ゴシック',
++		'ms pゴシック',
++		'宋体',
++		'新宋体',
++	].map((name) => [name, EAST_ASIAN_OFFICE_METRICS]),
+ );
+ 
+ /**
+@@ -36,7 +49,9 @@ const NAMED_METRICS: ReadonlyMap<string, VerticalMetrics> = new Map(
+  * PowerPoint knows by name, else `undefined`. Matching ignores case.
+  */
+ export function namedFontVerticalMetrics(family: string | undefined): VerticalMetrics | undefined {
+-	return family ? NAMED_METRICS.get(family.trim().toLowerCase()) : undefined;
++	return family
++		? NAMED_METRICS.get(family.normalize('NFKC').trim().toLowerCase())
++		: undefined;
+ }
+ 
+ /**

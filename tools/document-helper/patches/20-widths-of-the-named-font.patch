@@ -1,0 +1,117 @@
+Subject: fix(docx): measure text in the font the document names
+Upstream: open as a pull request with this title at https://github.com/ChristopherVR/ooxml
+Test: test/documents.test.mjs
+Needs: 05, 10, 11
+
+A font of other widths that stands in for an Office font moved the line breaks. Where the widths
+of the named font are known (Aptos, Segoe UI, and now Arial Black) the lines break by them, and
+the letters are spread to fill them.
+---
+diff --git a/src/core/docx/pdf-export/font-measurer.ts b/src/core/docx/pdf-export/font-measurer.ts
+index c78e528..8b2792d 100644
+--- a/src/core/docx/pdf-export/font-measurer.ts
++++ b/src/core/docx/pdf-export/font-measurer.ts
+@@ -14,12 +14,27 @@ import type { PdfPairKerning, PdfSymbolGlyph } from '../../pdf/write/pdf-embedde
+ import { pairKerning, type PairKerning } from '../../text/truetype/kerning';
+ import { clusterAdvance, shapeWordGlyphs } from './word-glyphs';
+ import { wordOfficeVerticalMetrics } from '../../text/font-metrics/vertical-metrics';
++import { designTextWidthEm, hasDesignAdvances } from '../../text/font-metrics/advance-width';
++import { METRIC_FONT_SUBSTITUTES } from '../../text/metric-font-family';
+ import { officeAverageCharWidthEm } from '../../text/font-metrics/average-char-width';
+ import { smallCapsRuns } from '../caps-display';
+ import { DocxPdfFontFiles, type DocxPdfFontMatch, type FontFace } from './font-files';
+ 
+ export { createEstimatedMeasurer } from './estimated-measurer';
+ 
++/** Listed with a substitute that looks like them and has widths of its own. */
++const LOOK_ALIKE = /^(?:aptos.*|calibri light)$/u;
++
++/** Whether a font was made with the widths and heights of another (Carlito for Calibri). */
++function isClone(family: string, wanted: string): boolean {
++	const name = wanted.trim().toLowerCase();
++	return (
++		Object.hasOwn(METRIC_FONT_SUBSTITUTES, name) &&
++		METRIC_FONT_SUBSTITUTES[name]!.fallbacks.includes(family) &&
++		!LOOK_ALIKE.test(name)
++	);
++}
++
+ export interface FontFileMeasurer extends TextMeasurer {
+ 	readonly files: DocxPdfFontFiles;
+ 	/**
+@@ -159,11 +174,32 @@ export function createFontFileMeasurer(
+ 			? { em: em + estimate.widthOf(missing, spec) / spec.sizePx, hasMissing: true }
+ 			: { em, hasMissing: false };
+ 	};
++	/** The width in the font the document names, where a font of other widths stands in for it. */
++	const ownAdvances = (text: string, spec: LayoutFontSpec, face: FontFace): number | undefined => {
++		const wanted = spec.family.trim().toLowerCase();
++		if (spec.smallCaps || face.family.toLowerCase() === wanted) return undefined;
++		if (isClone(face.family, wanted)) return undefined;
++		let em = designTextWidthEm(text, spec.family, spec.bold);
++		if (em === undefined) {
++			// Text with other characters: each as wide as in the stand-in.
++			em = 0;
++			for (const char of text) {
++				const advance =
++					designTextWidthEm(char, spec.family, spec.bold) ??
++					(hasDesignAdvances(spec.family) ? faceWidth(char, face, spec, false).em : undefined);
++				if (advance === undefined) return undefined;
++				em += advance;
++			}
++		}
++		return em * spec.sizePx;
++	};
+ 	const measure = (raw: string, spec: LayoutFontSpec): number => {
+ 		const text =
+ 			raw.includes('\uFE0F') || raw.includes('\uFE0E') ? raw.replace(/[\uFE0E\uFE0F]/g, '') : raw;
+ 		const face = faceOf(spec);
+ 		if (!face) return estimate.widthOf(text, spec);
++		const own = ownAdvances(text, spec, face);
++		if (own !== undefined) return own;
+ 		const kern = spec.kerning === 'normal';
+ 		if (!spec.smallCaps) {
+ 			const emKey = `${spec.family}\u0000${spec.fallback ?? ''}\u0000${spec.bold ? 1 : 0}${spec.italic ? 1 : 0}${kern ? 1 : 0}\u0000${spec.ligatures ?? ''}\u0000${spec.numSpacing ?? ''}\u0000${spec.numForm ?? ''}\u0000${text}`;
+@@ -189,7 +225,7 @@ export function createFontFileMeasurer(
+ 		// Another font in the place of one Office has: the lines keep the height of its own.
+ 		const wanted = spec.authoredFamily ?? spec.family;
+ 		const office =
+-			face.family.toLowerCase() === wanted.trim().toLowerCase()
++			face.family.toLowerCase() === wanted.trim().toLowerCase() || isClone(face.family, wanted)
+ 				? undefined
+ 				: wordOfficeVerticalMetrics(wanted);
+ 		if (office) {
+diff --git a/src/core/text/font-metrics/advance-width.ts b/src/core/text/font-metrics/advance-width.ts
+index 4901d08..7875048 100644
+--- a/src/core/text/font-metrics/advance-width.ts
++++ b/src/core/text/font-metrics/advance-width.ts
+@@ -2,6 +2,18 @@ import { DESIGN_ADVANCES } from './design-advances.generated';
+ import { POWERPOINT_DESIGN_ADVANCES } from './design-advances-powerpoint.generated';
+ 
+ const FIRST = 32;
++/**
++ * Arial Black, which has no bold face of its own: the advances in Word's PDFs of documents that
++ * use it. It is a quarter wider than what usually stands in for it.
++ */
++const ARIAL_BLACK =
++	'333 333 500 660 667 1000 889 278 389 389 556 660 333 333 333 278 667 667 667 667 667 667 667 667 667 667 ' +
++	'333 333 660 660 660 611 740 778 778 778 778 722 667 833 833 389 667 833 667 944 833 833 722 833 778 722 ' +
++	'722 833 778 1000 778 778 722 389 278 389 660 500 333 667 667 667 667 667 389 667 667 333 333 667 333 1000 ' +
++	'667 667 667 667 444 611 444 667 611 944 667 611 556 389 278 389 660';
++const MORE_ADVANCES: typeof DESIGN_ADVANCES = {
++	'arial black': { regular: ARIAL_BLACK, bold: ARIAL_BLACK },
++};
+ const decoded = new Map<string, readonly number[]>();
+ 
+ function advances(family: string, bold: boolean): readonly number[] | undefined {
+@@ -15,7 +27,9 @@ function advances(family: string, bold: boolean): readonly number[] | undefined
+ 		? DESIGN_ADVANCES[name]
+ 		: Object.hasOwn(POWERPOINT_DESIGN_ADVANCES, name)
+ 			? POWERPOINT_DESIGN_ADVANCES[name]
+-			: undefined;
++			: Object.hasOwn(MORE_ADVANCES, name)
++				? MORE_ADVANCES[name]
++				: undefined;
+ 	if (!table) return undefined;
+ 	const values = (bold ? table.bold : table.regular).split(' ').map(Number);
+ 	decoded.set(key, values);

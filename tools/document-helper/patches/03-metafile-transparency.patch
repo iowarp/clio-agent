@@ -8,7 +8,7 @@ it goes through, `emf-converter`, drops the alpha of 32-bit pictures: `dependenc
 holds that part, to be offered to that project as its own pull request.
 ---
 diff --git a/src/core/drawingml/metafile-picture.ts b/src/core/drawingml/metafile-picture.ts
-index 6d425436..0ef4236d 100644
+index 6d42543..0ef4236 100644
 --- a/src/core/drawingml/metafile-picture.ts
 +++ b/src/core/drawingml/metafile-picture.ts
 @@ -1,5 +1,6 @@
@@ -58,7 +58,7 @@ index 6d425436..0ef4236d 100644
  		// Clip paths are approximated as vectors, which still beats a missing picture.
 diff --git a/src/core/drawingml/metafile-transparency.ts b/src/core/drawingml/metafile-transparency.ts
 new file mode 100644
-index 00000000..bd9c8ed3
+index 0000000..bd9c8ed
 --- /dev/null
 +++ b/src/core/drawingml/metafile-transparency.ts
 @@ -0,0 +1,147 @@

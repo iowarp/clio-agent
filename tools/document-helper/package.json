@@ -19,6 +19,7 @@
     "esbuild": "0.28.2",
     "fast-xml-parser": "5.12.2",
     "fflate": "0.8.4",
+    "harfbuzzjs": "1.6.4",
     "jpeg-js": "0.4.4",
     "jszip": "3.10.2",
     "mtx-decompressor": "1.9.0",

@@ -21,3 +21,9 @@ test('without patch 03 those parts are black', async () => {
 	const drawn = await pages('metafiles.pptx', { helper: await helperWithout('03') });
 	assert.ok(drawn.some(({ pixels }) => pixels.share(BLACK) > 0.05));
 });
+
+test('text a metafile keeps as the glyph numbers of Arial is read', async () => {
+	const text = (drawn) => drawn[2].text.replaceAll(' ', '');
+	assert.match(text(await pages('layouts.pptx')), /Numbers/u);
+	assert.doesNotMatch(text(await pages('layouts.pptx', { helper: await helperWithout('18') })), /Numbers/u);
+});
