@@ -2,8 +2,8 @@
 
 A hook there has no say in the answer. It may follow up: its text starts another turn once this
 one has let go of the conversation, and that turn says who started it. The person's Stop ends
-what would follow too, until they write again. How many turns in a row plugins may start is
-:data:`LIMIT_KEY`; past it the person is asked, and nobody there means no.
+what would follow too, until they write again. How many turns in a row plugins may start is the
+setting ``hooks.plugin_turns``; past it the person is asked, and nobody there means no.
 """
 
 from __future__ import annotations
@@ -24,9 +24,6 @@ from clio_agent.hooks.prompt_source import FOLLOW_UP_KEY, PLUGIN_TURNS_KEY, sour
 if TYPE_CHECKING:
     from clio_agent.gact.types import Message
 
-LIMIT_KEY = "hooks.plugin_turns"
-LIMIT_ENV = "CLIO_HOOKS_PLUGIN_TURNS"
-_LIMIT = 5
 #: The typed reason of a follow-up that did not start.
 NOT_FOLLOWED = "hook_follow_up_refused"
 
@@ -73,7 +70,10 @@ def turn_settled(
 def _limit() -> int:
     from clio_agent import conf  # noqa: PLC0415 - app layer
 
-    return max(int(conf.resolve(LIMIT_KEY, env=LIMIT_ENV, default=_LIMIT, cast=conf.as_int)), 0)
+    given = conf.resolve(
+        "hooks.plugin_turns", env="CLIO_HOOKS_PLUGIN_TURNS", default=5, cast=conf.as_int
+    )
+    return max(int(given), 0)
 
 
 def _start(app: Any, session_id: str, follow: list[Taken], turns: int) -> None:
@@ -113,4 +113,4 @@ def _ask_first(app: Any, session_id: str, follow: list[Taken], turns: int) -> No
     record_hook_reason(NOT_FOLLOWED, hook_id=asked.hook, session_id=session_id, error=refused)
 
 
-__all__ = ["LIMIT_KEY", "NOT_FOLLOWED", "turn_settled"]
+__all__ = ["NOT_FOLLOWED", "turn_settled"]

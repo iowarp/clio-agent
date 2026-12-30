@@ -7,6 +7,7 @@ meant, and no operation on a model's view makes a request a provider would refus
 
 from __future__ import annotations
 
+import asyncio
 import json
 import subprocess
 import sys
@@ -35,6 +36,7 @@ from clio.hooks.words import (
     Unattended,
 )
 from clio.host import CAPABILITIES, READ_ONLY, Capability, PluginHost
+from clio.testing import HookDidNotCount, run_hook
 from clio_agent.hooks import POINTS, accepts, point_of
 from clio_agent.hooks._actions import (
     NotAnAction,
@@ -284,6 +286,33 @@ def test_a_point_takes_the_actions_of_its_row(point: On) -> None:
     assert accepts(row, act.Allow())
     assert not accepts(row, act.Defer())
     assert accepts(row, act.Defer(), configured=True) is row.defers
+
+
+@pytest.mark.parametrize("point", EVENTS)
+def test_a_behavior_is_tried_at_every_point(point: On) -> None:
+    row, event = POINTS[point], EVENTS[point]
+    seen: list[ev.HookEvent] = []
+    returned: Any = None
+    can = {power: action for power, action in ACTIONS.items() if power in row.actions}
+    if row.changes:
+        name = next(iter(row.changes))
+        can[Power.change] = hook.change(**{name: CHANGES[name]})
+
+    @hook(point, title="Tries all", may=sorted(row.actions))
+    def tries(ev: ev.HookEvent) -> Any:
+        seen.append(ev)
+        return returned
+
+    for returned in (None, *can.values()):
+        after, actions = asyncio.run(run_hook(tries, event))
+        assert actions == (() if returned is None else (returned,))
+        assert (after != event) is isinstance(returned, act.Change)
+    assert seen and all(given == event for given in seen)
+
+    returned = next(ACTIONS[power] for power in reversed(ACTIONS) if power not in row.actions)
+    with pytest.raises(HookDidNotCount) as refused:
+        asyncio.run(run_hook(tries, event))
+    assert refused.value.reason == "hook_action_unsupported"
 
 
 @pytest.mark.parametrize(

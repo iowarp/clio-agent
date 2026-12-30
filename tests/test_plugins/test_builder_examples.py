@@ -63,11 +63,13 @@ def test_the_references_name_files_that_are_there() -> None:
         assert any(path.startswith(f"examples/{name}") for path in named), f"nothing names {name}"
 
 
-def test_the_table_of_moments_is_the_one_hooks_run_by() -> None:
+def test_the_tables_of_moments_are_the_one_hooks_run_by() -> None:
     text = (SKILL / "references/hook.md").read_text(encoding="utf-8")
+    page = (Path(__file__).parents[2] / "docs/HOOKS.md").read_text(encoding="utf-8")
     for row in POINTS.values():
         powers = ", ".join(f"`{word}`" for word in Power if word in row.actions)
-        assert f"| `{row.point}` | {row.when} | {powers or 'it only looks'} |" in text
+        told = f"| `{row.point}` | {row.when} | {powers or 'it only looks'} |"
+        assert told in text and f"| `{row.event}` {told}" in page
 
 
 def test_the_guide_sends_people_to_pages_that_are_there() -> None:

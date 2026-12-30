@@ -6,14 +6,19 @@ The answer's keys are those :func:`~clio_agent.hooks._actions.read_returned` rea
 from __future__ import annotations
 
 import json
+from dataclasses import fields
 from typing import Any
 
 from clio.hooks.events import AfterModelEvent, BeforeModelEvent, HookEvent
+from clio_agent.hooks._events import event_to_json
 from clio_agent.hooks._hook import annotations_of
 from clio_agent.hooks._reasons import record_hook_reason
 
 #: On every envelope, so that its form can change without breaking a program silently.
 SCHEMA_VERSION = 1
+
+#: Fields of an event that have a place of their own in the envelope.
+_ELSEWHERE = {field.name for field in fields(HookEvent)} - {"answer"} | {"point"}
 
 #: The decisions, the strictest last.
 _STRICTNESS = ("allow", "modify", "synthesize", "ask", "defer", "deny")
@@ -33,6 +38,10 @@ def envelope(event: HookEvent, hook_id: str) -> dict[str, Any]:
     payload = dict(event.payload) if event.payload is not None else None
     if isinstance(event, BeforeModelEvent | AfterModelEvent) and payload is not None:
         body["model_request"] = payload.pop("request", None)
+    elif event.tool_name is None and type(event) is not HookEvent:
+        # The rest of the event by its own names. What programs always read stays as it was.
+        typed = {key: value for key, value in event_to_json(event).items() if key not in _ELSEWHERE}
+        payload = {**typed, **(payload or {})}
     said = {
         "tool_name": event.tool_name,
         "tool_input": dict(event.tool_input) if event.tool_input is not None else None,
