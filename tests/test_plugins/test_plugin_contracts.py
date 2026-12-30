@@ -30,7 +30,7 @@ from clio_agent.plugins.records import PluginRecord
 from tests.test_plugins.helpers import plugin
 
 FIXTURES = Path(__file__).parents[1] / "fixtures"
-CARDS = ("read_only_tool", "changing_hook", "viewer_and_runtime")
+CARDS = ("read_only_tool", "changing_hook", "viewer_and_runtime", "sign_ins")
 #: What the runtimes download on the system the golden cards are of.
 SETTING = CardSetting(download_bytes={RuntimeId.tectonic: 40_000_000})
 VIEWER = {"id": "crystal", "title": "Crystal", "files": ["*.cif"], "page": "views/crystal.html"}

@@ -21,6 +21,7 @@ import dataclasses
 import hashlib
 import importlib
 import importlib.util
+import json
 import os
 import re
 import sys
@@ -178,6 +179,20 @@ def is_text_file(relative: str) -> bool:
     return PurePosixPath(relative).suffix.lower() in _TEXT_SUFFIXES or relative in _TEXT_FILES
 
 
+def _access_stated(manifest: Path) -> bytes:
+    """What a manifest lets the plugin's code reach, as text to digest; empty for nothing.
+
+    The card shows it at the moment of trust, so a version that states other hosts, sign-ins
+    or capabilities is asked about again, like one with other code.
+    """
+    try:
+        ext = json.loads(manifest.read_text(encoding="utf-8"))["extensions"]["ai.iowarp.clio"]
+        stated = {key: ext[key] for key in ("capabilities", "network", "sign_ins") if ext.get(key)}
+    except (KeyError, TypeError, AttributeError, ValueError, OSError):
+        return b""  # it states none, or is no manifest, which the reader says
+    return json.dumps(stated, sort_keys=True).encode() if stated else b""
+
+
 def tree_digests(
     root: Path,
     executable_globs: Iterable[str] = _EXECUTABLE_GLOBS,
@@ -202,6 +217,8 @@ def tree_digests(
         target = exec_hash if not text or (named and path.resolve() in named) else text_hash
         target.update(relative.encode("utf-8") + b"\0")
         target.update(file_digest(path))
+        if relative == "plugin.json" and target is text_hash:
+            exec_hash.update(_access_stated(path))
     return exec_hash.hexdigest(), text_hash.hexdigest()
 
 

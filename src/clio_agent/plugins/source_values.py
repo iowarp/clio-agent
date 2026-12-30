@@ -53,6 +53,7 @@ SIGNATURES: Final[Mapping[str, str]] = {
     "Reminder": "name event text",
     "Role": "description * title prefers kind",
     "Setting": "name title default * description",
+    "SignIn": "name * hosts connection title description header scheme",
     "Subagent": (
         "id prompt plugins description tools prefers flow max_iters structured_outputs internal "
         "derive effects"
@@ -84,6 +85,7 @@ _WORDS: Final[Mapping[str, type[StrEnum]]] = {
     "Power": words.Power,
     "Shows": words.Shows,
     "Capability": words.Capability,
+    "Connection": words.Connection,
     "Runtime": words.RuntimeId,
     "RoleKind": words.RoleKind,
     "PeerProtocol": words.PeerProtocol,

@@ -26,7 +26,7 @@ from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
 from clio._rules import NAMESPACE, SKILL_FILE, id_from, words_of
-from clio.host import READ_ONLY
+from clio.host import LISTED_FOR_DATA, READ_ONLY
 from clio.runtime import Platform
 from clio.versions import PluginRef, parse_version, valid_plugin_id
 from clio_agent.plugins.class_parts import (
@@ -96,6 +96,7 @@ _LISTS: Mapping[str, tuple[PartKind, str]] = {
     "tabs": (PartKind.tab, "Tab(...)"),
     "viewers": (PartKind.viewer, "Viewer(...)"),
     "settings": (PartKind.setting, "Setting(...)"),
+    "sign_ins": (PartKind.sign_in, "SignIn(...)"),
 }
 _LIST_OF = {kind: name for name, (kind, _) in _LISTS.items()} | {PartKind.role: "roles"}
 #: The kind of part each decorator makes.
@@ -469,6 +470,7 @@ class _Class(Reader):
             (PartKind.tab, "Tab"): self.maker.view,
             (PartKind.viewer, "Viewer"): self.maker.view,
             (PartKind.setting, "Setting"): self.maker.view,
+            (PartKind.sign_in, "SignIn"): self.maker.view,
         }
         make = makers.get((kind, value.path))
         return make(value) if make else None
@@ -643,7 +645,7 @@ class _Class(Reader):
                 if not isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef):
                     continue
                 reads = decorator_of(Definition(module, function)) == "view_data"
-                allowed = listed | (set(READ_ONLY) if reads else set())
+                allowed = listed | (READ_ONLY.keys() - LISTED_FOR_DATA if reads else set())
                 hosts = host_parameters(module, function)
                 for node in ast.walk(function):
                     if (

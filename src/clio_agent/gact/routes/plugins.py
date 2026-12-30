@@ -205,8 +205,12 @@ def _query_delta(request: Request) -> Delta:
 def register_plugin_routes(app: FastAPI, deps: "GactDeps") -> None:
     """Register the plugin, agent and session-agent routes."""
     from clio_agent.gact.routes.extensions import register_extension_routes  # noqa: PLC0415
+    from clio_agent.gact.routes.plugin_sign_ins import (  # noqa: PLC0415
+        register_plugin_sign_in_routes,
+    )
 
     register_extension_routes(app)
+    register_plugin_sign_in_routes(app)
 
     async def installed_changed() -> None:
         plugin_authoring.installed_changed(app)

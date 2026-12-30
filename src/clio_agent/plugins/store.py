@@ -65,6 +65,7 @@ from clio_agent.plugins.marketplace import (
     read_marketplace,
 )
 from clio_agent.plugins.package_files import outside_link, source_stamp
+from clio_agent.plugins.plugin_secrets import forget_plugin_secrets
 from clio_agent.plugins.records import SCRIPT_MARKETPLACE, Diagnostic, PluginRecord
 from clio_agent.plugins.sources import (
     FetchedSource,
@@ -999,6 +1000,10 @@ class PluginStore:
                 detached, detach_failures = detach_cached(cache_root, name)
                 detached_caches.extend(detached)
                 failures.extend(detach_failures)
+        try:
+            forget_plugin_secrets(removed)
+        except Exception as exc:  # noqa: BLE001 - said below; the marketplace is gone
+            failures.append(f"the secrets given to its plugins: {type(exc).__name__}")
         for trash in detached_caches:
             try:
                 remove_tree(trash)
@@ -1007,7 +1012,7 @@ class PluginStore:
         if failures:
             raise StoreError(
                 "marketplace_files_not_removed",
-                f"marketplace {market!r} was removed, but its downloaded files could not be "
+                f"marketplace {market!r} was removed, but this of it could not be "
                 "deleted: " + "; ".join(failures),
             )
         return removed

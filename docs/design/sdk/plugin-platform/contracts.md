@@ -468,10 +468,23 @@ else and runs a hook there.
   answers each `HostCall` with `serve_host_call(host, message)`.
 - `host.tools` is there while the agent works, so not at `stop`. The call is the plugin's
   (`CallOrigin.plugin`): its own behaviors do not see it and the agent is not told of it.
-- `host.web.request(url, sign_in="ndp")`: the class lists the sign-in as a `SignInPart`: a
-  `connection` the person saved, or a secret they gave this plugin, and the only `hosts` it is
-  for. The server attaches it (`plugin_host/web.py`) and takes it out of the answer. A host
-  nobody declared is asked about at once; CLIO's own service is never reached.
+- `host.web.request(url, sign_in="ndp")` uses a sign-in of the class's `sign_ins`:
+  `SignIn("ndp", connection=Connection.ndp, hosts=[...])` for a connection the person saved, or
+  `SignIn("tracker", title="Tracker API key", hosts=[...])` for a secret they give this plugin.
+  The manifest key is `sign_ins`, the part a `SignInPart`, the card's line a `SignInLine`. The
+  server attaches it (`plugin_host/web.py`) for those hosts only and takes it out of the answer.
+  A host nobody declared is asked about at once and looked up only after the yes; CLIO's own
+  service is never reached.
+- A tool marked read-only sends `GET` and `HEAD`. So does a data function, to the hosts of
+  `sign_ins` only and only when the class lists `Capability.web`; the card's line says so
+  (`views`).
+- `plugins/plugin_secrets.py` holds what a person gives one plugin, by marketplace, plugin and
+  name: `plugin_secret`, `set_plugin_secret`, `forget_plugin_secrets`. `GET /v1/plugins/
+  {marketplace}/{plugin}/sign-ins` gives each with its `SignInState`; `PUT .../{name}` with
+  `{"secret"}` keeps one. A script's `check` lists what is missing. The review of a plugin has
+  its `cards`, each with its sign-ins.
+- A manifest that states other `sign_ins`, `network` or `capabilities` changes the digest a
+  person trusted, so it is asked about again.
 
 ### Actions
 

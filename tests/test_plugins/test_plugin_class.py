@@ -27,6 +27,7 @@ from clio.host import Capability
 from clio.plugin import declaration
 from clio.role import RoleKind
 from clio.runtime import Platform, Runtime
+from clio.sign_in import Connection
 from clio.tool_schema import input_schema
 from clio_agent.hooks._points import point_of, released_powers
 from clio_agent.plugins import declaration as server
@@ -34,6 +35,7 @@ from clio_agent.plugins.class_reader import PluginClassReader
 from clio_agent.plugins.findings import FindingCode
 from clio_agent.plugins.manifest import SUPPORTED_PLATFORMS
 from clio_agent.plugins.source import PluginSource
+from clio_agent.vault.catalog import default_catalog
 
 FIXTURES = Path(__file__).parents[1] / "fixtures"
 #: A plugin's file, its class and the golden declaration of both.
@@ -92,6 +94,7 @@ def test_the_class_reader_says_the_same_of_the_file(name: str) -> None:
         (Capability, server.Capability),
         (Runtime, server.RuntimeId),
         (RoleKind, server.RoleKind),
+        (Connection, server.Connection),
         (PeerProtocol, server.PeerProtocol),
     ],
 )
@@ -99,6 +102,21 @@ def test_the_words_an_author_writes_are_the_ones_the_server_reads(
     author: type[StrEnum], reader: type[StrEnum]
 ) -> None:
     assert {word.name: word.value for word in author} == {word.name: word.value for word in reader}
+
+
+def test_each_connection_has_a_token_or_a_key_a_request_can_carry() -> None:
+    """The names are the vault's, and none is a sign-in to a subscription or a password."""
+
+    kinds = {
+        name: {kind.kind for kind in spec.kinds}
+        for name in Connection
+        if (spec := default_catalog().get(name)) is not None
+    }
+    assert set(kinds) == set(Connection)
+    assert not any(
+        found & {"key_pair", "password", "host_cloud", "chatgpt_plan", "setup_token"}
+        for found in kinds.values()
+    )
 
 
 def test_the_two_sides_agree_on_the_rest() -> None:
@@ -162,6 +180,9 @@ class Wrong(Plugin):
         ("runtimes = ['tectonic']", None, "write Runtime.tectonic"),
         ("capabilities = [Capability.calls, 'records']", None, "write Capability.records"),
         ("network = ['https://example.org/x']", None, "exact name of a computer"),
+        ("sign_ins = [SignIn('a', connection='ndp', hosts=['x.org'])]", None, "Connection.ndp"),
+        ("sign_ins = [SignIn('a', hosts=['x.org'])]", None, "what the person is asked for"),
+        ("sign_ins = [SignIn('a', title='A', hosts=[])]", None, "needs the hosts it is for"),
         ("requirements = ['x @ https://example.org/x.whl']", None, "not a package"),
         ("members = ['pdf']", None, "only a Pack"),
         ("id = 'Not An Id'", None, "lowercase"),

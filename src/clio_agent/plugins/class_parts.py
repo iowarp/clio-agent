@@ -39,6 +39,7 @@ from clio.versions import PluginRef, valid_plugin_id
 from clio_agent.hooks._points import point_of, released_powers
 from clio_agent.plugins.declaration import (
     CommandPart,
+    Connection,
     DataPart,
     FlowPart,
     HookPart,
@@ -971,9 +972,12 @@ class PartMaker:
     # --------------------------------------------------------- what the manifest checks
 
     def view(self, made: Made) -> Part:
-        """``Tab(...)``, ``Viewer(...)`` or ``Setting(...)``, by the manifest's rules."""
+        """``Tab(...)``, ``Viewer(...)``, ``Setting(...)`` or ``SignIn(...)``, by the manifest's
+        rules."""
 
-        key = {"Tab": "tabs", "Viewer": "viewers", "Setting": "settings"}[made.path]
+        keys = {"Tab": "tabs", "Viewer": "viewers", "Setting": "settings", "SignIn": "sign_ins"}
+        key = keys[made.path]
+        _Arguments(made).word("connection", Connection)
         row = {name: value for name, value in made.arguments.items() if value is not None}
         for name, value in row.items():
             if isinstance(value, tuple):

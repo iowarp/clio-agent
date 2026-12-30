@@ -72,7 +72,7 @@ FACTS = ("title", "version", "author", "license", "homepage", "category")
 ATTRIBUTES = frozenset(
     {*FACTS, "id", "instructions", "keywords", "platforms", "requires", "model", "prefers"}
     | {"tools", "hooks", "commands", "data", "skills", "reminders", "subagents", "flows"}
-    | {"peers", "mcp", "tabs", "viewers", "settings", "roles", "catalogs"}
+    | {"peers", "mcp", "tabs", "viewers", "settings", "sign_ins", "roles", "catalogs"}
     | {"capabilities", "network", "requirements", "runtimes"}
 )
 #: What a class in a released package's ``ai.iowarp.clio/plugin.py`` says.
@@ -217,7 +217,12 @@ class Reader:
         for view in (*declared.tabs, *declared.viewers):
             self._page_exists(view)
             yield view
-        yield from (*declared.data, *declared.roles, *declared.settings)
+        yield from (
+            *declared.data,
+            *declared.roles,
+            *declared.settings,
+            *declared.sign_ins,
+        )
         for name, row in (ext.get("kernel_bindings") or {}).items():
             yield KernelBindingPart(
                 name=name,

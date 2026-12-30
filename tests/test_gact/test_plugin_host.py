@@ -38,15 +38,22 @@ from clio.host import (
     ViewRows,
 )
 from clio_agent.gact.app import build_app
+from clio_agent.plugins.builtin_records import BUILTIN_MARKETPLACE
 from clio_agent.plugins.card import SignInLine, card
+from clio_agent.plugins.class_reader import PluginClassReader
 from clio_agent.plugins.declaration import SignInPart
+from clio_agent.plugins.loader import tree_digests
+from clio_agent.plugins.plugin_secrets import set_plugin_secret
+from clio_agent.plugins.source import PluginSource
 from clio_agent.vault import get_vault
+from tests.fixtures.protected_service import protected_service, shelf_plugin
 
 from ._host_worlds import HEADERS, PLUGIN, FakeWorld, ServerWorld, WorkerWorld, declaration
 
 pytestmark = pytest.mark.timeout(600)  # a real server and clio-core on a shared machine
 
 World = FakeWorld | ServerWorld
+FIXTURES = Path(__file__).parents[1] / "fixtures"
 
 
 @pytest.fixture(params=["fake", "server", "worker"])
@@ -442,8 +449,15 @@ async def test_programs_run_with_a_clean_environment_and_can_be_talked_to(
     sleep = [sys.executable, "-c", "import time; time.sleep(60)"]
     await refused(HostReason.process_timed_out, host.processes.run(sleep, timeout=0.3))
 
-
-# ---- the rest -------------------------------------------------------------------------
+    # ---- the rest -------------------------------------------------------------------------
+    if isinstance(world, ServerWorld):  # it ends with its conversation
+        left = await host.processes.start(sleep)
+        gone = await asyncio.to_thread(
+            world.client.delete, f"/v1/sessions/{world.main}", headers=HEADERS
+        )
+        assert gone.is_success, gone.text
+        async with asyncio.timeout(20):
+            assert await left.wait() != 0
 
 
 async def test_the_session_says_which_conversation_this_is(world: World) -> None:
@@ -555,9 +569,8 @@ def _saved(provider: str, key: str) -> Credential:
 async def test_a_request_goes_to_a_declared_host_with_a_sign_in_the_plugin_never_has(
     world: ServerWorld, echo: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from clio_agent.plugin_host.web import set_plugin_secret
 
-    signed = SignInPart(name="lab", hosts=(echo,), header="X-Key", scheme="Key")
+    signed = SignInPart(name="lab", title="Lab key", hosts=(echo,), header="X-Key", scheme="Key")
     person = SignInPart(name="ndp", connection="ndp", hosts=(echo,), header="X-Key", scheme="")
     world.declares = {"network": (echo, "localhost"), "sign_ins": (signed, person)}
     host = await world.host()
@@ -566,7 +579,7 @@ async def test_a_request_goes_to_a_declared_host_with_a_sign_in_the_plugin_never
     assert (await host.web.request(f"http://{echo}/none")).status == 404
 
     await refused(HostReason.sign_in_missing, host.web.request(f"http://{echo}/", sign_in="lab"))
-    set_plugin_secret(PLUGIN, "lab", "s3cr3t-value")
+    set_plugin_secret(BUILTIN_MARKETPLACE, PLUGIN, "lab", "s3cr3t-value")
     seen: list[str] = []
     monkeypatch.setattr(_Echo, "log_request", lambda self, *_: seen.append(self.headers["X-Key"]))
     answer = await host.web.request(f"http://{echo}/a", sign_in="lab")
@@ -631,12 +644,66 @@ async def test_a_host_nobody_declared_is_asked_about_and_a_yes_is_kept(
     assert (await allowed.web.request(f"http://{echo}/again")).ok  # kept with the plugin's trust
 
 
+@pytest.mark.parametrize("world", ["server", "worker"], indirect=True)
+async def test_a_data_function_reads_from_a_sign_ins_own_hosts_and_no_further(
+    world: ServerWorld, tmp_path: Path
+) -> None:
+    get_vault().put(_saved("ndp", "ndp-t0ken-value"))
+    token = "Bearer ndp-t0ken-value"
+    with protected_service(authorization=token) as service, protected_service() as declared:
+        root = shelf_plugin(FIXTURES / "plugins" / "shelf", tmp_path, service.host)
+        shelf = PluginClassReader().read(PluginSource.at(root))
+        world.declares = {"network": (declared.host,), "sign_ins": shelf.of(SignInPart)}
+        reads: dict[str, Any] = {"access": HostAccess.data, "capabilities": shelf.capabilities}
+        code = _loaded(root / "ai.iowarp.clio" / "tools" / "shelf.py")
+
+        shown = await code.listing.function({}, await world.host(**reads))
+        assert shown == {"status": 200, "items": ["a book"]}
+        assert [headers["authorization"] for _, headers in service.asked] == [token]
+
+        host = await world.host(**reads)
+        there = f"http://{service.host}/items"
+        await refused(HostReason.read_only, host.web.request(there, method="POST", body="{}"))
+        # The page reaches a host of ``network`` itself, and nobody is asked about another.
+        for other in (declared.host, "data.example.org"):
+            scheme = "http" if other == declared.host else "https"
+            await refused(HostReason.host_not_allowed, host.web.request(f"{scheme}://{other}/"))
+        assert len(service.asked) == 1 and not declared.asked
+        # Without the capability on the card, a page's data function has none of it.
+        unlisted = await world.host(access=HostAccess.data, capabilities=[Capability.calls])
+        with pytest.raises(CapabilityNotGranted):
+            await unlisted.web.request(there)
+        reader = await world.host(access=HostAccess.read_only, capabilities=shelf.capabilities)
+        assert (await reader.web.request(there, sign_in="reader")).ok
+        await refused(HostReason.read_only, reader.web.request(there, method="DELETE"))
+
+
+def test_another_host_or_connection_in_a_manifest_is_asked_about_again(tmp_path: Path) -> None:
+    """A manifest's text may change under a person's trust, and what the code reaches not."""
+
+    root = shelf_plugin(FIXTURES / "plugins" / "shelf", tmp_path, "127.0.0.1:8811")
+    manifest = root / "plugin.json"
+    text = manifest.read_text(encoding="utf-8")
+
+    def executable(changed: str) -> str:
+        manifest.write_text(changed, encoding="utf-8")
+        return tree_digests(root)[0]
+
+    before = executable(text)
+    assert executable(text.replace("Shows the shelf", "Lists the shelf")) == before
+    for old, new in (
+        ("127.0.0.1:8811", "example.org"),
+        ('"ndp"', '"github"'),
+        ('"web"', '"tools"'),
+    ):
+        assert executable(text.replace(old, new)) != before
+
+
 # ---- enough for a plugin of one's own -------------------------------------------------
 
 
-def _notebook() -> Any:
-    path = Path(__file__).parents[1] / "fixtures" / "plugins" / "lab-notebook" / "plugin.py"
-    spec = importlib.util.spec_from_file_location("lab_notebook", path)
+def _loaded(path: Path) -> Any:
+    spec = importlib.util.spec_from_file_location(f"{path.parent.name}_{path.stem}", path)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module  # where the types of its functions are looked up
@@ -645,7 +712,7 @@ def _notebook() -> Any:
 
 
 async def test_a_lab_notebook_is_built_on_the_host_alone(world: World) -> None:
-    book = _notebook()
+    book = _loaded(FIXTURES / "plugins" / "lab-notebook" / "plugin.py")
     listed = book.LabNotebook.capabilities
 
     async def host(conversation: str = "", call: str = "", **kind: Any) -> PluginHost:

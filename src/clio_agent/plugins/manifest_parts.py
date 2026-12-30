@@ -1,6 +1,7 @@
 """The keys of ``ai.iowarp.clio`` that declare parts of a plugin and what it may reach.
 
-``tabs`` and ``navigation``, ``viewers``, ``data``, ``roles`` and ``settings`` declare parts;
+``tabs`` and ``navigation``, ``viewers``, ``data``, ``roles``, ``settings`` and ``sign_ins``
+declare parts;
 ``network``, ``capabilities``, ``requirements`` and ``runtimes`` say what the plugin's code
 reaches and needs. :func:`parse_parts` checks them and gives the values the class reader
 gives (:mod:`.declaration`), so a released package and a class are described alike.
@@ -24,11 +25,13 @@ from pydantic import BaseModel, ConfigDict
 from clio.model import Prefers
 from clio_agent.plugins.declaration import (
     Capability,
+    Connection,
     DataPart,
     RoleKind,
     RolePart,
     RuntimeId,
     SettingPart,
+    SignInPart,
     TabPart,
     ViewerPart,
 )
@@ -50,6 +53,9 @@ _VIEWER_FIELDS = (
 )
 _ROLE_FIELDS = ("title", "description", "kind", "prefers")
 _SETTING_FIELDS = ("name", "title", "description", "default")
+_SIGN_IN_FIELDS = ("name", "title", "description", "connection", "hosts", "header", "scheme")
+#: The name of a header, and the word before the sign-in in it.
+_HEADER_WORD = re.compile(r"[A-Za-z][A-Za-z0-9-]{0,63}")
 
 
 #: What a person and an author do about a word only a newer CLIO knows.
@@ -70,6 +76,7 @@ class ManifestParts(BaseModel):
     data: tuple[DataPart, ...] = ()
     roles: tuple[RolePart, ...] = ()
     settings: tuple[SettingPart, ...] = ()
+    sign_ins: tuple[SignInPart, ...] = ()
     network: tuple[str, ...] = ()
     capabilities: tuple[Capability, ...] = ()
     requirements: tuple[str, ...] = ()
@@ -102,6 +109,7 @@ def parse_parts(ext: Mapping[str, Any], where: str, navigation_id: str) -> Manif
         data=tuple(DataPart(name=name, file=MANIFEST_FILE) for name in _names(ext, "data", where)),
         roles=_roles(ext.get("roles", {}), f"{where}.roles"),
         settings=_settings(_list(ext, "settings", where), f"{where}.settings"),
+        sign_ins=_sign_ins(_list(ext, "sign_ins", where), f"{where}.sign_ins"),
         network=tuple(
             _host(host, f"{where}.network[{index}]")
             for index, host in enumerate(_unique(ext, "network", where))
@@ -298,6 +306,47 @@ def _settings(rows: list[Any], where: str) -> tuple[SettingPart, ...]:
             file=MANIFEST_FILE,
         )
     return tuple(settings.values())
+
+
+def _sign_ins(rows: list[Any], where: str) -> tuple[SignInPart, ...]:
+    sign_ins: dict[str, SignInPart] = {}
+    for index, row in enumerate(rows):
+        at = f"{where}[{index}]"
+        entry = check_object(row, _SIGN_IN_FIELDS, at)
+        name = _name(entry.get("name"), f"{at}.name")
+        if name in sign_ins:
+            raise ManifestError(f"{at}.name {name!r} is used twice")
+        connection = entry.get("connection")
+        if connection is not None:
+            connection = _word(connection, f"{at}.connection", Connection)
+        title = entry.get("title")
+        if title is not None or connection is None:
+            title = check_title(title, f"{at}.title")
+        hosts = _unique(entry, "hosts", at)
+        if not hosts:
+            raise ManifestError(
+                f"{at}.hosts must name the hosts the sign-in is for",
+                fix='Write each as "api.example.org"',
+            )
+        words = {key: entry.get(key, usual) for key, usual in _SIGN_IN_USUAL.items()}
+        for key, value in words.items():
+            if not isinstance(value, str) or not (
+                _HEADER_WORD.fullmatch(value) or (key == "scheme" and not value)
+            ):
+                raise ManifestError(f"{at}.{key} {value!r} must be one word")
+        sign_ins[name] = SignInPart(
+            name=name,
+            title=title or "",
+            description=_text(entry, "description", at),
+            connection=connection,
+            hosts=tuple(_host(host, f"{at}.hosts") for host in hosts),
+            **words,
+            file=MANIFEST_FILE,
+        )
+    return tuple(sign_ins.values())
+
+
+_SIGN_IN_USUAL = {key: str(SignInPart.model_fields[key].default) for key in ("header", "scheme")}
 
 
 def _host(value: str, where: str) -> str:

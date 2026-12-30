@@ -1,0 +1,78 @@
+{
+  "id": "ndp-viewer",
+  "version": "0.1.0",
+  "kind": "plugin",
+  "title": "NDP viewer",
+  "author": "A. Person",
+  "description": "Browses a catalog that needs a sign-in.",
+  "confined": true,
+  "lines": [
+    {
+      "subject": "tool_call",
+      "tools": [],
+      "tool_patterns": [],
+      "kind": "sees"
+    },
+    {
+      "subject": "tool_result",
+      "tools": [],
+      "tool_patterns": [],
+      "kind": "sees"
+    },
+    {
+      "subject": "background_task",
+      "tools": [],
+      "tool_patterns": [],
+      "kind": "sees"
+    },
+    {
+      "subject": "artifact",
+      "tools": [],
+      "tool_patterns": [],
+      "kind": "sees"
+    },
+    {
+      "kind": "sign_in",
+      "name": "ndp",
+      "title": "",
+      "connection": "ndp",
+      "connection_title": "National Data Platform",
+      "hosts": [
+        "catalog.example.org",
+        "files.example.org"
+      ],
+      "views": true
+    },
+    {
+      "kind": "sign_in",
+      "name": "tracker",
+      "title": "Tracker API key",
+      "connection": null,
+      "connection_title": "",
+      "hosts": [
+        "tracker.example.org"
+      ],
+      "views": true
+    },
+    {
+      "kind": "uses",
+      "capability": "web"
+    },
+    {
+      "kind": "view",
+      "view": "tab",
+      "name": "catalog",
+      "title": "Catalog",
+      "titles": {},
+      "files": [],
+      "companions": []
+    },
+    {
+      "kind": "adds",
+      "part": "data",
+      "name": "listing",
+      "title": ""
+    }
+  ],
+  "findings": []
+}
