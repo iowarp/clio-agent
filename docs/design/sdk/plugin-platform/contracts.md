@@ -579,11 +579,21 @@ Python files beside it, and what those import of the plugin.
 
 | Module (`src/clio_agent/plugins/`) | Holds |
 | --- | --- |
-| `packager.py` | `package(declaration, source) -> dict[path, PackageFile]`: the Agent Plugins package |
+| `packager.py` | `package(declaration, source) -> dict[path, PackageFile]`: the Agent Plugins package; `pack` also says what it left out |
+| `package_contents.py` | What of the author's folder ships |
 | `package_check.py` | `standard_findings`, `validate` (with the marketplace's checks), `manifest_out_of_date` |
 | `export.py` | `export(source, out, sharing=, store=) -> ExportReport` |
 | `schemas/` | Copies of the marketplace's `schemas/`; `scripts/check_agent_plugins_schemas.py` holds them equal |
 
+- **What ships.** A package has `plugin.py` and each file or folder beside it that the class, or a
+  file that ships, names; a folder ships whole, and what looks like a credential never does. A
+  `README`, a license, `plugin.json`, `mcp.json`, `hooks/` and `ai.iowarp.clio/` need no naming.
+  Version control, caches, environments and editor files are left out of every folder. A file
+  whose name is made while the code runs is brought by naming its folder in the code.
+  `pack(declaration, source)` gives `files`, `left_out` (path and reason: `not_named`,
+  `credential`, `tooling`) and `findings`; `report.left_out` says the same. A credential that a
+  part names is `plugin_part_missing`, and nothing is exported. The rule is
+  `package_contents.py`; the backup of the local marketplace uses it too.
 - `package` works without a version, so the store can use it for a snapshot. Only `export`
   asks for a version, an author and a license (`report.missing`, given as `Sharing`).
 - `${PLUGIN_ROOT}` is the package's root. A path in the class starts in the author's folder, so

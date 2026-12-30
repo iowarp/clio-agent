@@ -32,6 +32,7 @@ from clio_agent.plugins.declaration import (
 from clio_agent.plugins.findings import MANIFEST_FILE, Finding, FindingCode, ManifestError
 from clio_agent.plugins.manifest import read_mcp_config
 from clio_agent.plugins.package_check import standard_findings, validate
+from clio_agent.plugins.package_contents import LeftOut
 from clio_agent.plugins.package_files import outside_link
 from clio_agent.plugins.packager import (
     CLAUDE_FILE,
@@ -40,7 +41,7 @@ from clio_agent.plugins.packager import (
     MCP_FILE,
     PackageFiles,
     needs_no_clio,
-    package,
+    pack,
     tree,
     write_file,
 )
@@ -128,6 +129,8 @@ class ExportReport(_Data):
     folder: str = ""
     #: The files of the package.
     files: tuple[str, ...] = ()
+    #: What of the plugin's folder is not in the package, and why. A folder ends with ``/``.
+    left_out: tuple[LeftOut, ...] = ()
     #: Files of an earlier export that the plugin no longer makes, removed from ``folder``.
     removed: tuple[str, ...] = ()
     parts: tuple[ExportedPart, ...] = ()
@@ -149,7 +152,8 @@ def export(
     """Write the package of a plugin to ``out/<its id>/``.
 
     An earlier export there is brought up to date, and other files in it stay. A package
-    written over itself (``out`` is the folder it is in) gets the files its class makes now.
+    written over itself (``out`` is the folder it is in) gets the files its class makes now, and
+    nothing of it is deleted: what is left out stays on this computer beside it.
 
     Args:
         source: The plugin.
@@ -164,16 +168,19 @@ def export(
     declaration, findings = _shared(PluginClassReader().read(source), sharing or Sharing())
     findings += [*declaration.findings, *_unusable_servers(source)]
     files: PackageFiles = {}
+    left_out: tuple[LeftOut, ...] = ()
     if not findings:
         try:
-            files = package(declaration, source)
-            findings += standard_findings(files)
+            packed = pack(declaration, source)
+            files, left_out = packed.files, packed.left_out
+            findings += [*packed.findings, *standard_findings(files)]
         except (ManifestError, SourceProblem) as problem:
             findings.append(problem.finding)
     report = ExportReport(
         plugin=declaration.id,
         version=declaration.version,
         files=tuple(files),
+        left_out=left_out,
         parts=tuple(_parts(declaration)),
         missing=tuple(fact for fact in ShareFact if not getattr(declaration, fact.value)),
         findings=tuple(dict.fromkeys(findings)),
@@ -181,7 +188,7 @@ def export(
     if report.findings or report.missing:
         return report
     folder = _target(source, out.resolve() / declaration.id, declaration.id)
-    removed = _write(files, folder)
+    removed = _write(files, folder, clean=folder != source.root)
     return report.model_copy(
         update={
             "folder": str(folder),
@@ -328,13 +335,18 @@ def _target(source: PluginSource, folder: Path, plugin: str) -> Path:
     return folder
 
 
-def _write(files: PackageFiles, folder: Path) -> tuple[str, ...]:
-    """Bring ``folder`` to ``files``. The files of an earlier export that went."""
+def _write(files: PackageFiles, folder: Path, *, clean: bool) -> tuple[str, ...]:
+    """Bring ``folder`` to ``files``, and return the files of an earlier export that went.
+
+    ``clean``: such files may go. Not in the author's own package.
+    """
 
     there = tree(folder) if folder.exists() else {}
     for path, file in files.items():
         if there.get(path) != file:
             write_file(folder / path, file)
+    if not clean:
+        return ()
     gone = tuple(path for path in there if path not in files and path.startswith(_MADE))
     for path in gone:
         (folder / path).unlink()

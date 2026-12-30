@@ -8,11 +8,12 @@
     hooks/hooks.json         its hooks that are commands
     commands/                its commands that are text
     .claude-plugin/          its MCP servers for Claude Code, which does not read mcp.json
-    ai.iowarp.clio/source/   ``plugin.py`` and everything beside it, unchanged
+    ai.iowarp.clio/source/   ``plugin.py`` and what it names, unchanged
 
-The author's folder stays whole in ``source/``, so a path in the class means the same there,
-and making the package again from it gives the same files. A server and a command hook start in
-the package, one level above: their ``${PLUGIN_ROOT}/x`` and ``./x`` become the same file in
+The author's folder is in ``source/`` as it was, without what nothing names and what looks like
+a credential (:mod:`.package_contents`), so a path in the class means the same there,
+and making the package again from it gives the same files. A server and a command hook start
+in the package, one level above: their ``${PLUGIN_ROOT}/x`` and ``./x`` become the same file in
 ``source/`` (:func:`from_source`).
 
 What the class does not say comes from a ``plugin.json`` beside ``plugin.py``: the keys no
@@ -48,8 +49,15 @@ from clio_agent.plugins.declaration import (
     TabPart,
     ViewerPart,
 )
-from clio_agent.plugins.findings import MANIFEST_FILE
+from clio_agent.plugins.findings import MANIFEST_FILE, Finding
 from clio_agent.plugins.manifest import read_manifest
+from clio_agent.plugins.package_contents import (
+    AT_THE_TOP,
+    Contents,
+    LeftOut,
+    contents,
+    shareable,
+)
 from clio_agent.plugins.package_files import package_files
 from clio_agent.plugins.server_limits import SERVER_LIMIT_FIELDS
 from clio_agent.plugins.servers import CLIO_SUPPLIED_VARIABLES, references_variable
@@ -98,11 +106,6 @@ CLASS_KEYS = (
 )
 #: What the class says of a server in its manifest row (``McpServer.limits``).
 _CLASS_SERVER_KEYS = (*SERVER_LIMIT_FIELDS, "timeout_s")
-#: Files beside the class that a repository or the marketplace looks for at the top.
-_AT_THE_TOP = re.compile(
-    r"(readme|licen[cs]e|notice|changelog)([.-][^/]*)?|tools\.json|lint-denylist\.txt|\.lint-l3",
-    re.IGNORECASE,
-)
 #: What Claude Code calls the two folders a server is told of.
 _CLAUDE_NAMES = {
     "${PLUGIN_ROOT}": "${CLAUDE_PLUGIN_ROOT}",
@@ -123,13 +126,32 @@ class PackageFile:
 type PackageFiles = dict[str, PackageFile]
 
 
-def package(declaration: PluginDeclaration, source: PluginSource) -> PackageFiles:
-    """The files of the package a plugin makes, by path with ``/``, in name order.
+@dataclass(frozen=True)
+class Packed:
+    """A package, and what of the plugin's folder is not in it."""
 
-    A folder and a single file become a package. A package with a class is made again: what
-    the class states is generated anew, and every other file of it stays. A released package
-    has no class, so its files are as they are. Where a file would say the same as the one
-    that is there, that one is kept, its formatting included.
+    #: By path with ``/``, in name order.
+    files: PackageFiles
+    left_out: tuple[LeftOut, ...] = ()
+    #: What the plugin uses and the package cannot have.
+    findings: tuple[Finding, ...] = ()
+
+
+def package(declaration: PluginDeclaration, source: PluginSource) -> PackageFiles:
+    """The files of the package a plugin makes: :func:`pack` without what it left out."""
+
+    return pack(declaration, source).files
+
+
+def pack(declaration: PluginDeclaration, source: PluginSource) -> Packed:
+    """The package a plugin makes.
+
+    A folder and a single file become a package, with what
+    :mod:`~clio_agent.plugins.package_contents` takes of the folder. A package with a class is
+    made again: what the class states is generated anew, and the files around ``source/`` stay.
+    A released package has no class, so its files are as they are. What looks like a
+    credential, or belongs to a tool, is in none of them. Where a file would say the same as
+    the one that is there, that one is kept, its formatting included.
 
     Args:
         declaration: What the class reader gave for ``source``. A version, author or license
@@ -144,25 +166,47 @@ def package(declaration: PluginDeclaration, source: PluginSource) -> PackageFile
     if link := source.outside_link():
         raise SourceProblem(link)
     if source.form is SourceForm.released:
-        there = tree(source.root)
+        kept = shareable(source.root)
         hand = _written(source.root)
-        return _kept(there, {MANIFEST_FILE: _json(_facts(declaration, hand, sharing=True))})
+        manifest = {MANIFEST_FILE: _json(_facts(declaration, hand, sharing=True))}
+        return Packed(_kept(_files(source.root, kept), manifest), kept.left_out)
     if source.form is not SourceForm.package:
+        took = contents(declaration, source)
         hand = _written(source.root) if source.manifest else {}
-        return dict(sorted(_made(declaration, declaration, source, hand).items()))
+        made = _made(declaration, declaration, source, took, hand)
+        return Packed(dict(sorted(made.items())), took.left_out, took.findings)
     own = PluginSource.at(source.base)
     stated = PluginClassReader().read(own)
+    took = contents(stated, own)
     hand = _class_keys_removed(_written(source.root), stated)
     if own.manifest is not None:
         hand = _over(hand, _written(own.root))
-    return _kept(tree(source.root), _made(declaration, stated, own, hand))
+    inside = f"{SOURCE_FOLDER}/"
+    kept = shareable(source.root)
+    around = {
+        path: file
+        for path, file in _files(source.root, kept).items()
+        if not path.startswith(inside)
+    }
+    left = [row for row in kept.left_out if not row.path.startswith(inside)]
+    left += [row.model_copy(update={"path": inside + row.path}) for row in took.left_out]
+    made = _made(declaration, stated, own, took, hand)
+    return Packed(
+        _kept(around, made),
+        tuple(sorted(left, key=lambda row: row.path)),
+        took.findings,
+    )
+
+
+def _files(root: Path, took: Contents) -> PackageFiles:
+    return {path: read_file(root / path) for path in took.files}
 
 
 def tree(root: Path) -> PackageFiles:
     """The files of a folder as they are, without caches and environments."""
 
     return {
-        path.relative_to(root).as_posix(): _file(path)
+        path.relative_to(root).as_posix(): read_file(path)
         for path in sorted(package_files(root), key=lambda path: path.relative_to(root).as_posix())
     }
 
@@ -217,7 +261,11 @@ def from_source(value: str) -> str:
 
 
 def _made(
-    whole: PluginDeclaration, stated: PluginDeclaration, own: PluginSource, hand: Mapping[str, Any]
+    whole: PluginDeclaration,
+    stated: PluginDeclaration,
+    own: PluginSource,
+    took: Contents,
+    hand: Mapping[str, Any],
 ) -> PackageFiles:
     """What the author's folder makes.
 
@@ -225,17 +273,17 @@ def _made(
         whole: What is so of the plugin, for the facts.
         stated: What the author's folder states, for its parts.
         own: The author's folder, or the single file.
+        took: The files of it that ship.
         hand: The manifest the person wrote.
     """
 
-    files: PackageFiles = {}
-    for row in own.files():
-        name = CLASS_FILE if own.form is SourceForm.file else row.path
-        files[f"{SOURCE_FOLDER}/{name}"] = _file(own.root / row.path)
-    if own.form is not SourceForm.file:
-        files |= _brought_out(own.root)
+    theirs = _files(own.root, took)
+    if own.form is SourceForm.file:
+        theirs = dict.fromkeys((CLASS_FILE,), theirs[own.name]) if theirs else {}
+    files = {f"{SOURCE_FOLDER}/{path}": file for path, file in theirs.items()}
+    files |= _brought_out(theirs)
     for skill in stated.of(SkillPart):
-        files |= _skill(skill, own)
+        files |= _skill(skill, theirs)
     servers = {
         part.name: _entry(part.entry) for part in stated.of(McpServerPart) if not part.connection
     }
@@ -260,18 +308,18 @@ def _made(
     return files
 
 
-def _brought_out(root: Path) -> PackageFiles:
+def _brought_out(theirs: PackageFiles) -> PackageFiles:
     """The files beside the class that are read at the top of a package."""
 
     files: PackageFiles = {}
-    for name, file in tree(root).items():
+    for name, file in theirs.items():
         if name == HOOKS_FILE:
             files[name] = _hooks_from_source(file)
         elif name.startswith(f"{NAMESPACE}/") and not name.startswith(f"{SOURCE_FOLDER}/"):
             files[name] = file
             if name.startswith(f"{_CLIO_COMMANDS}/") and name.endswith(".md"):
                 files[COMMANDS_FOLDER + name.removeprefix(_CLIO_COMMANDS)] = file
-        elif _AT_THE_TOP.fullmatch(name):
+        elif AT_THE_TOP.fullmatch(name):
             files[name] = file
     return files
 
@@ -332,15 +380,22 @@ def _to_source(match: re.Match[str]) -> str:
     return f"${{{match[1]}}}/{SOURCE_FOLDER}"
 
 
-def _skill(part: SkillPart, own: PluginSource) -> PackageFiles:
+def _skill(part: SkillPart, theirs: PackageFiles) -> PackageFiles:
     to = f"skills/{part.name}"
     if not part.path:
         text = Skill.text(part.name, part.description, part.text).file()
         return {f"{to}/{SKILL_FILE}": PackageFile(text.encode("utf-8"))}
-    return {f"{to}/{name}": file for name, file in tree(own.locate(part.path)).items()}
+    folder = "" if part.path == "." else f"{part.path}/"
+    return {
+        f"{to}/{path.removeprefix(folder)}": file
+        for path, file in theirs.items()
+        if path.startswith(folder)
+    }
 
 
-def _file(path: Path) -> PackageFile:
+def read_file(path: Path) -> PackageFile:
+    """One file as it is."""
+
     long = win_extended_path(path.absolute())
     with open(long, "rb") as file:
         return PackageFile(file.read(), os.name != "nt" and os.access(long, os.X_OK))
@@ -524,9 +579,12 @@ __all__ = [
     "MCP_FILE",
     "PackageFile",
     "PackageFiles",
+    "Packed",
     "from_source",
     "needs_no_clio",
+    "pack",
     "package",
+    "read_file",
     "same",
     "tree",
     "write_file",

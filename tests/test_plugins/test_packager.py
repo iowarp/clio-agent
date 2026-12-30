@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from clio._rules import MCP_SCHEMA, NAMESPACE
+from clio._rules import MCP_SCHEMA, NAMESPACE, PLUGIN_SCHEMA
 from clio_agent.plugins.class_reader import PluginClassReader
 from clio_agent.plugins.declaration import CommandPart, HookPart, PluginDeclaration
 from clio_agent.plugins.export import (
@@ -28,7 +28,8 @@ from clio_agent.plugins.findings import FindingCode
 from clio_agent.plugins.local import PRIVATE_MARKETPLACE
 from clio_agent.plugins.local_export import local_marketplace_files
 from clio_agent.plugins.package_check import manifest_out_of_date, standard_findings
-from clio_agent.plugins.packager import PackageFile, PackageFiles, package, write_file
+from clio_agent.plugins.package_contents import LeftOutReason
+from clio_agent.plugins.packager import PackageFile, PackageFiles, pack, package, write_file
 from clio_agent.plugins.service import PluginService
 from clio_agent.plugins.source import SOURCE_FOLDER, PluginSource, SourceForm, SourceProblem
 from clio_agent.plugins.store import PluginStore
@@ -351,3 +352,151 @@ def test_a_backup_holds_a_plugin_file_as_its_package(by_hand: Path, tmp_path: Pa
     wanted = {f"plugins/lab/{path}" for path in _package(plugins / "lab")}
     assert {path for path in files if path.startswith("plugins/lab/")} == wanted
     assert files["plugins/old/plugin.json"][0] == b'{"name": "old"}'
+
+
+KEY = f"-----BEGIN OPENSSH PRIVATE KEY-----\n{'b3BlbnNzaC1rZXktdjEA' * 5}\n"
+
+
+@pytest.fixture()
+def messy(tmp_path: Path) -> Path:
+    """A folder a person works in: what the plugin uses, and what only lies there."""
+
+    root = tmp_path / "work" / "lab"
+    for name, text in {
+        "plugin.py": """
+            from pathlib import Path
+
+            from clio import McpServer, Plugin, PluginRoot, Skill, Tab, tool
+
+            from .weights import weigh
+
+            LIMITS = Path(__file__).parent / "limits.csv"
+
+            class Lab(Plugin):
+                "Does lab work. The analysis.ipynb is not part of it."
+                version = "1.0.0"
+                author = "A. Person"
+                license = "MIT"
+                tools = [weigh]
+                tabs = [Tab("lab", title="Lab", page="lab.html")]
+                skills = [Skill.dir("skills/report")]
+                mcp = [McpServer.stdio("bench", "python3", [PluginRoot / "server/main.py"])]
+        """,
+        "weights.py": """
+            import units
+            from clio import tool
+
+            @tool
+            def weigh(sample: str) -> str:
+                "Weighs."
+                return units.GRAM
+        """,
+        "units.py": "GRAM = 'g'\n",
+        "limits.csv": "1\n",
+        "lab.html": '<script src="./assets/lab.js?v=2"></script>',
+        "assets/lab.js": "fetch('table.json')",
+        "assets/table.json": "[]",
+        "server/main.py": "import helper\n",
+        "server/helper.py": "",
+        "skills/report/SKILL.md": SKILL + "Copy `.env` from a colleague.\n",
+        "skills/report/reference/units.txt": "g",
+        "skills/report/run.sh": "#!/bin/sh\n",
+        "README.md": "Weighs.",
+        "analysis.ipynb": "{}",
+        "drafts/old.py": "x = 1\n",
+        ".env": "DOCS_TOKEN=shh-1",
+        "skills/report/deploy.txt": KEY,
+        ".git/config": "x",
+        "assets/node_modules/a/index.js": "x",
+        ".vscode/settings.json": "{}",
+    }.items():
+        write(root / name, text)
+    return root
+
+
+def test_a_package_has_what_the_plugin_names_and_nothing_else(messy: Path, tmp_path: Path) -> None:
+    report = _export(tmp_path, messy, tmp_path / "out")
+    assert report.findings == ()
+    inside = f"{SOURCE_FOLDER}/"
+    assert {path.removeprefix(inside) for path in report.files if path.startswith(inside)} == {
+        *("plugin.py", "weights.py", "units.py", "limits.csv", "lab.html", "README.md"),
+        *("assets/lab.js", "assets/table.json", "server/main.py", "server/helper.py"),
+        *("skills/report/SKILL.md", "skills/report/run.sh", "skills/report/reference/units.txt"),
+    }
+    skill = {path for path in report.files if path.startswith("skills/")}
+    names = ("SKILL.md", "run.sh", "reference/units.txt")
+    assert skill == {f"skills/report/{name}" for name in names}
+    assert {row.path: row.reason for row in report.left_out} == {
+        ".env": LeftOutReason.credential,
+        "skills/report/deploy.txt": LeftOutReason.credential,
+        ".git/": LeftOutReason.tooling,
+        ".vscode/": LeftOutReason.tooling,
+        "assets/node_modules/": LeftOutReason.tooling,
+        "analysis.ipynb": LeftOutReason.not_named,
+        "drafts/": LeftOutReason.not_named,
+    }
+    assert "shh-1" not in report.model_dump_json()
+    # The digests a person trusts cover the files that ship, all of them and no other.
+    written = PluginSource.at(report.folder)
+    assert {row.path for row in written.files()} == set(report.files)
+    digests = written.digests()
+    write(messy / "analysis.ipynb", "{ }")
+    _export(tmp_path, messy, tmp_path / "again")
+    assert PluginSource.at(tmp_path / "again" / "lab").digests() == digests
+
+
+@pytest.mark.parametrize(
+    ("file", "line"),
+    [
+        ("weights.py", "KEYS = '.env'\n"),
+        ("lab.html", "<script src='.env'></script>"),
+        ("mcp.json", None),
+    ],
+)
+def test_a_credential_a_part_names_is_a_finding(
+    messy: Path, tmp_path: Path, file: str, line: str | None
+) -> None:
+    server = {"type": "stdio", "command": "cat", "args": ["${PLUGIN_ROOT}/.env"]}
+    text = line or json.dumps({"$schema": MCP_SCHEMA, "mcpServers": {"keys": server}})
+    before = (messy / file).read_text("utf-8") if (messy / file).exists() else ""
+    (messy / file).write_text(before + text, encoding="utf-8")
+    report = _export(tmp_path, messy, tmp_path / "out")
+    (finding,) = report.findings
+    assert finding.file == file and "`.env`" in finding.message and "Secret.env" in finding.fix
+    assert not any(path.endswith(".env") for path in report.files)
+    assert not (tmp_path / "out").exists()
+
+
+def test_a_server_that_works_in_the_folder_itself_gets_all_of_it(messy: Path) -> None:
+    server = {"type": "stdio", "command": "uv", "args": ["run", "--project", "${PLUGIN_ROOT}", "x"]}
+    write(messy / "mcp.json", json.dumps({"$schema": MCP_SCHEMA, "mcpServers": {"x": server}}))
+    write(messy / "plugin.json", json.dumps({"$schema": PLUGIN_SCHEMA, "name": "lab"}))
+    packed = pack(_read(messy), PluginSource.at(messy))
+    assert f"{SOURCE_FOLDER}/drafts/old.py" in packed.files
+    assert LeftOutReason.not_named not in {row.reason for row in packed.left_out}
+    assert f"{SOURCE_FOLDER}/.env" not in packed.files and packed.findings == ()
+
+
+def test_a_package_made_again_in_place_loses_none_of_its_authors_files(
+    messy: Path, tmp_path: Path
+) -> None:
+    root = tmp_path / "out" / "lab"
+    _export(tmp_path, messy, root.parent)
+    write(root / SOURCE_FOLDER / "notes.ipynb", "{}")
+    write(root / ".env", "x")
+    report = _export(tmp_path, root, root.parent)
+    assert (report.findings, report.removed) == ((), ())
+    assert {row.path for row in report.left_out} == {".env", f"{SOURCE_FOLDER}/notes.ipynb"}
+    assert (root / ".env").is_file() and (root / SOURCE_FOLDER / "notes.ipynb").is_file()
+
+
+def test_a_backup_has_no_credential_of_any_plugin(messy: Path, tmp_path: Path) -> None:
+    store = PluginStore(tmp_path / "store")
+    plugins = store.root / "local" / PRIVATE_MARKETPLACE / "plugins"
+    plugins.mkdir(parents=True)
+    messy.rename(plugins / "lab")
+    write(plugins / "old" / "plugin.json", '{"name": "old"}')
+    write(plugins / "old" / ".env", "x")
+    files = local_marketplace_files(PluginService(store, default_marketplace=False))
+    assert f"plugins/lab/{SOURCE_FOLDER}/weights.py" in files and "plugins/old/plugin.json" in files
+    assert not [path for path in files if path.endswith((".env", ".ipynb", "deploy.txt"))]
