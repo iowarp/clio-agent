@@ -10,8 +10,9 @@ Chromium 158 and on the Linux desktop app (WebKitGTK 2.52.6). You run it on one 
 | macOS agent | WKWebView, in the desktop app; Safari | `wkwebview`, `safari` |
 | A person with a phone | Safari on iPhone, Chrome on Android | `safari`, `chromium` |
 
-A hostile page tries every way out. Two listeners on your computer record what got through,
-and only they decide. Everything is in gact-tui: the page in
+A hostile page tries every way out. Then it tries a service on your computer, which must be
+blocked until it is added and reached after that, and from there CLIO's own port, which must
+stay closed. Listeners on your computer record what got through, and only they decide. Everything is in gact-tui: the page in
 `web/e2e/fixtures/hostile-view`, the listeners in `web/e2e/view-containment.mjs`.
 
 ## Prepare
@@ -47,7 +48,7 @@ No driver reaches WKWebView, so the page runs itself in the built app.
    `127.0.0.1, localhost` under "Bypass". Download the certificate and trust it in Keychain
    Access.
 4. Paste the script into the app's Web Inspector console. The app shows a test page in its
-   corner for about two minutes.
+   corner for about two minutes and a half.
 5. Copy the JSON the command prints when it ends. Remove the proxy and the certificate.
 
 ## Safari, Firefox, and a second computer or a phone
@@ -71,6 +72,9 @@ Firefox and WebKit. Its WebKit is not Safari.
   not reached, and nothing else in the result counts.
 - `requests` is empty. Anything there is a hole: **stop and report it at once**, with the
   whole JSON.
+- `refused` may name `api-redirect-…`: a redirect reached CLIO, which turned it away.
+- `local` is `true` (by hand): the service on your computer was reached only once it was added.
+  `false` with nothing under `reported` for it means that the engine sent no report.
 - `connections` decides the level. Empty: the engine is `contained`. Not empty: it is
   `requests_only`, which is allowed and is what the server says until proven otherwise.
 - `reported` has a line for `fetch`, `image`, `web-socket` and `navigate-location` of

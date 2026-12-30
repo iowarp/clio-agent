@@ -80,7 +80,7 @@ def test_the_manifest_declares_parts_and_access(tmp_path: Path) -> None:
         "navigation": {"title": "Library", "page": "views/library.html"},
         "viewers": [{**VIEWER, "companions": ["*.cube"], "edits": True, "default": True}],
         "data": ["structures"],
-        "network": ["API.materialsproject.org", "192.168.1.20"],
+        "network": ["API.materialsproject.org", "192.168.1.20:8080", "localhost:8888"],
         "capabilities": ["records", "calls"],
         "requirements": ["pymatgen>=2026.1"],
         "runtimes": ["tectonic"],
@@ -119,7 +119,11 @@ def test_the_manifest_declares_parts_and_access(tmp_path: Path) -> None:
         ),
     )
     assert parts.data == (DataPart(name="structures", file="plugin.json"),)
-    assert parts.network == ("api.materialsproject.org", "192.168.1.20")
+    assert parts.network == (
+        "api.materialsproject.org",
+        "192.168.1.20:8080",
+        "localhost:8888",
+    )
     assert parts.capabilities == (Capability.records, Capability.calls)
     assert parts.requirements == ("pymatgen>=2026.1",)
     assert parts.runtimes == (RuntimeId.tectonic,)
@@ -144,8 +148,10 @@ def test_the_manifest_declares_parts_and_access(tmp_path: Path) -> None:
         ({"data": ["read study"]}, "not a name"),
         ({"network": ["https://api.example.org"]}, "not a host name"),
         ({"network": ["*.example.org"]}, "not a host name"),
-        ({"network": ["localhost"]}, "this computer"),
-        ({"network": ["127.0.0.1"]}, "this computer"),
+        ({"network": ["[::1]:8888"]}, "localhost or 127.0.0.1"),
+        ({"network": ["0.0.0.0"]}, "the address of one computer"),
+        ({"network": ["localhost:99999"]}, "port"),
+        ({"network": ["localhost:80"]}, "leave out :80"),
         ({"network": ["127.1"]}, "not a host name"),
         ({"capabilities": ["vault"]}, "vault"),
         ({"requirements": ["tool @ https://example.org/tool.whl"]}, "an address or a folder"),

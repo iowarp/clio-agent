@@ -57,6 +57,8 @@
     {
       "kind": "online",
       "host": "registry.example.org",
+      "port": null,
+      "place": "internet",
       "server": ""
     },
     {

@@ -106,7 +106,9 @@
     }
   ],
   "network": [
-    "api.materialsproject.org"
+    "api.materialsproject.org",
+    "localhost:8888",
+    "10.0.0.5"
   ],
   "capabilities": [
     "records"

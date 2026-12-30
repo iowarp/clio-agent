@@ -94,8 +94,8 @@ def _service(request: Request) -> str:
     if address is None:
         raise _refusal(
             ViewOpeningRefusal.view_address_unsupported,
-            "A plugin's page cannot be shown at this address. Open CLIO at 127.0.0.1 or by "
-            "a host name.",
+            "A plugin's page cannot be shown at an IPv6 address such as [::1]. Open CLIO at "
+            "localhost, 127.0.0.1 or a host name.",
         )
     return address
 
@@ -186,7 +186,8 @@ def register_view_routes(app: FastAPI) -> None:
         except ValueError as exc:
             raise _error(422, "invalid_request", str(exc)) from exc
         if hosts:
-            await asyncio.to_thread(host_questions(app).report, app, view, hosts)
+            service = _service(request)
+            await asyncio.to_thread(host_questions(app).report, app, view, hosts, service=service)
         return Response(status_code=204)
 
     @app.get("/v1/views/{opening}/frame")
@@ -214,7 +215,7 @@ def register_view_routes(app: FastAPI) -> None:
         service = _service(request)
 
         def read() -> tuple[Path | None, tuple[str, ...]]:
-            hosts = reachable_hosts(app, *view.source.plugin, view.source.network)
+            hosts = reachable_hosts(app, *view.source.plugin, view.source.network, service=service)
             return view_file(view.source.folder, path), hosts
 
         target, hosts = await asyncio.to_thread(read)

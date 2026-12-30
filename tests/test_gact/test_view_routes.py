@@ -18,7 +18,10 @@ from fastapi.testclient import TestClient
 
 from clio_agent.gact.agents.resolution import plugin_service
 from clio_agent.gact.app import build_app
+from clio_agent.gact.views.hosts import approve_host, reachable_hosts
 from clio_agent.gact.views.openings import LEASE_SECONDS, ViewOpenings
+from clio_agent.gact.views.page_source import page_source
+from clio_agent.gact.views.protocol import ViewPlacement
 
 HOST = "127.0.0.1:17800"
 TOKEN = "a-bearer-token"
@@ -171,6 +174,13 @@ def test_only_the_two_view_routes_are_open_to_a_frame(
             "origin_not_allowed",
         ), path
 
+    # As an image or a script, which carries no origin; a redirect makes a page do that.
+    embed = {"Sec-Fetch-Mode": "no-cors", "Sec-Fetch-Site": "cross-site"}
+    assert views.client.get(files[1], headers=embed).status_code == 200
+    assert views.client.get("/v1/sessions", headers=embed).status_code == 403
+    embed["Sec-Fetch-Site"] = "same-origin"
+    assert views.client.get("/v1/sessions", headers=embed).status_code == 200
+
     # From another computer, by a name nobody configured: the opening admits its own files.
     views.app.state.peer_address_getter = lambda _scope: "192.0.2.7"
     views.client.headers["Host"] = "beamline.example:17800"
@@ -289,12 +299,14 @@ def test_a_blocked_host_is_asked_about_and_added(views: _Views) -> None:
         "plugin_title": "Crystals",
         "title": "Crystal",
         "host": "data.example.net",
+        "place": "internet",
+        "needs_https": False,
     }
     assert _events(views) == [("view.host.requested", asked)]
 
     # What the person could not add, or need not, is no question.
     for address in (
-        *("https://api.example.org/declared", "https://localhost:9/", "https://127.0.0.1/"),
+        *("https://api.example.org/declared", "https://[::1]:8888/", "https://0.0.0.0/"),
         *("http://plain.example.net/", "inline", "data", "https://*.example.net/"),
     ):
         assert _report(views, opening, address) == 204, address
@@ -377,3 +389,60 @@ def test_in_a_conversation_the_question_is_a_permission(views: _Views) -> None:
     assert _events(views) == [
         ("view.reload", {"opening": opening["id"], "approved": ["data.example.net"]})
     ]
+
+
+def test_this_computer_and_the_local_network_are_asked_about_too(views: _Views) -> None:
+    opening = views.open()
+    for address in ("http://127.0.0.1:8888/api", "ws://10.0.0.5/", "http://beamline-7:9000/"):
+        assert _report(views, opening, address) == 204
+    asked = [(row["host"], row["place"], row["needs_https"]) for _kind, row in _events(views)]
+    assert asked == [
+        ("127.0.0.1:8888", "this_computer", False),
+        ("10.0.0.5", "local_network", False),
+        ("beamline-7:9000", "local_network", False),
+    ]
+    answers = f"{views.openings}/{opening['id']}/hosts"
+    reply = views.client.post(answers, json={"host": "127.0.0.1:8888", "allow": True})
+    assert reply.status_code == 204
+    script = views.client.get(f"/v1/views/{opening['id']}/page/crystal.js")
+    reached = _policy(script)["connect-src"]
+    for scheme in ("http", "https", "ws", "wss"):
+        assert f"{scheme}://127.0.0.1:8888" in reached
+
+
+def test_over_https_a_plain_address_on_the_network_needs_https(views: _Views) -> None:
+    views.client.base_url = f"https://{HOST}"
+    opening = views.open()
+    for address in ("http://10.0.0.5:8080/", "http://localhost:8888/"):
+        assert _report(views, opening, address) == 204
+    asked = {row["host"]: row["needs_https"] for _kind, row in _events(views)}
+    assert asked == {"10.0.0.5:8080": True, "localhost:8888": False}
+
+
+def test_clio_itself_stays_closed_whatever_was_approved(
+    views: _Views, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The app reached the server on 17800 through a forward; it listens on 9100.
+    monkeypatch.setattr("clio_agent.server_port._CLAIMED", 9100)
+    monkeypatch.setenv("CLIO_GACT_ALLOWED_HOSTS", "clio.example.org")
+    opening = views.open()
+    own = [
+        *("127.0.0.1:17800", "localhost:17800", "127.0.0.2:17800", "x.localhost:17800"),
+        *("localhost:9100", "clio.example.org:9100"),
+    ]
+    for host in own:
+        assert _report(views, opening, f"https://{host}/v1/sessions") == 204
+    assert _events(views) == []
+    source = page_source(views.app, "crystals/crystal", ViewPlacement.viewer)
+    for host in (*own, "localhost:8888"):
+        approve_host(views.app, *source.plugin, host)
+    # The plugin's worker gets the same answer.
+    assert reachable_hosts(views.app, *source.plugin, own[:1], service=f"http://{HOST}") == (
+        "localhost:8888",
+    )
+    script = views.client.get(f"/v1/views/{opening['id']}/page/crystal.js")
+    page = f"http://{HOST}/v1/views/{opening['id']}/page/"
+    named = {source for source in _policy(script)["connect-src"] if "17800" in source}
+    assert named == {page}
+    assert "9100" not in script.headers["content-security-policy"]
+    assert "9100" not in script.headers["connection-allowlist"]

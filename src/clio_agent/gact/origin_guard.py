@@ -27,6 +27,10 @@ and WebSocket upgrade:
 3. A read is refused with the same ``403`` when it names ``Origin: null``: that is a
    document without an origin, such as a plugin's page, which may load its own files
    (:func:`clio_agent.gact.views.policy.is_view_route`) and nothing else of CLIO's.
+   So is one marked ``Sec-Fetch-Mode: no-cors`` and ``Sec-Fetch-Site: cross-site``: an
+   image, a style or a script another site embeds. Its answer cannot be read as text, but a
+   script runs and an image shows its size. A plugin's page can cause one, by a redirect from
+   a host it may reach. The app reads files with ``fetch`` and shows them from memory.
 
 Allowed origins (:func:`browser_origin_allowed`, also used by the Desktop SSH
 transport socket) are the Desktop WebView's own, the configured
@@ -193,8 +197,11 @@ def trust_refusal(scope: Scope) -> TrustRefusal | None:
         return None
     origin = headers.get("origin")
     if method not in STATE_CHANGING_METHODS:
-        if origin == "null":
-            return TrustRefusal("origin_not_allowed", "origin='null'")
+        embedded = headers.get("sec-fetch-mode", "").lower() == "no-cors"
+        if origin == "null" or (embedded and headers.get("sec-fetch-site") == "cross-site"):
+            return TrustRefusal(
+                "origin_not_allowed", f"origin={origin!r} cross-site embed={embedded}"
+            )
         return None
     fetch_site = headers.get("sec-fetch-site", "").lower()
     if origin is not None and browser_origin_allowed(origin, scope, headers):

@@ -27,7 +27,7 @@
           "version": "sha256:77aa"
         }
       ],
-      "network": ["api.materialsproject.org", "beamline-7", "192.168.1.20"],
+      "network": ["api.materialsproject.org", "beamline-7", "192.168.1.20", "localhost:8888"],
       "approved": ["data.example.org:8443"],
       "off": [
         {
@@ -248,7 +248,7 @@
       }
     },
     {
-      "why": "this computer as a host",
+      "why": "every address at once",
       "row": {
         "id": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
         "frame": "/v1/views/q3X0f2m7Lk9_ZpR-1vBcD4eH/frame",
@@ -276,7 +276,7 @@
             "version": "sha256:77aa"
           }
         ],
-        "network": ["localhost"],
+        "network": ["0.0.0.0"],
         "approved": [],
         "off": [
           {
@@ -303,7 +303,7 @@
       }
     },
     {
-      "why": "a name of this computer",
+      "why": "an IPv6 address",
       "row": {
         "id": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
         "frame": "/v1/views/q3X0f2m7Lk9_ZpR-1vBcD4eH/frame",
@@ -331,7 +331,7 @@
             "version": "sha256:77aa"
           }
         ],
-        "network": ["app.localhost"],
+        "network": ["[::1]:8888"],
         "approved": [],
         "off": [
           {
@@ -358,7 +358,7 @@
       }
     },
     {
-      "why": "a numeric address",
+      "why": "a port that is none",
       "row": {
         "id": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
         "frame": "/v1/views/q3X0f2m7Lk9_ZpR-1vBcD4eH/frame",
@@ -386,7 +386,7 @@
             "version": "sha256:77aa"
           }
         ],
-        "network": ["127.0.0.1"],
+        "network": ["127.0.0.1:0"],
         "approved": [],
         "off": [
           {
