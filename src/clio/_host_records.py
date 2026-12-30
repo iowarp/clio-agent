@@ -47,6 +47,8 @@ class KeptRecord:
         needs: The ids and references that must still be there for it to be there.
         at: The conversation of each record in ``needs`` that another conversation wrote.
         turn: The turn that wrote it, for one written outside a call.
+        step: The step of the agent whose calls ran beside the one that wrote it.
+        place: The place of that call in the step.
     """
 
     record: Record
@@ -54,6 +56,8 @@ class KeptRecord:
     needs: frozenset[str] = frozenset()
     at: Mapping[str, str] = field(default_factory=dict)
     turn: str = ""
+    step: str = ""
+    place: int = 0
 
 
 def plain(value: Any, where: str) -> Any:
@@ -97,6 +101,22 @@ def _kinds(kind: str | Sequence[str]) -> tuple[str, ...]:
     return tuple(sorted({kind} if isinstance(kind, str) and kind else set(kind)))
 
 
+def _in_order(rows: Iterable[KeptRecord]) -> list[KeptRecord]:
+    """``rows`` in the order they were written, with one exception: the calls of one step run at
+    the same time, so what they wrote is put in the order of the calls, in the places it has."""
+
+    found = sorted(rows, key=lambda row: row.record.created_at)
+    steps: dict[str, list[int]] = {}
+    for number, row in enumerate(found):
+        if row.step:
+            steps.setdefault(row.step, []).append(number)
+    for numbers in steps.values():
+        called = sorted((found[number] for number in numbers), key=lambda row: row.place)
+        for number, row in zip(numbers, called, strict=True):
+            found[number] = row
+    return found
+
+
 def _digest(ids: Iterable[str]) -> str:
     return hashlib.sha256("\0".join(ids).encode()).hexdigest()[:20]
 
@@ -106,17 +126,25 @@ class RecordBook(ABC):
 
     ``conversation`` is empty for a view opened outside one: it then reads the workspace, and
     writes nothing. ``part`` names what runs in the call: a tool and a hook on its call count
-    their records apart.
+    their records apart. ``step`` is the step of the agent that made the call, and its place there.
     """
 
     def __init__(
-        self, plugin: str, conversation: str, *, call: str = "", turn: str = "", part: str = ""
+        self,
+        plugin: str,
+        conversation: str,
+        *,
+        call: str = "",
+        turn: str = "",
+        part: str = "",
+        step: tuple[str, int] = ("", 0),
     ) -> None:
         self.plugin = plugin
         self.conversation = conversation
         self.call = call
         self.turn = turn
         self._part = part
+        self._step = step
         self._place = 0
 
     # ---- what a store provides ------------------------------------------------------
@@ -264,7 +292,7 @@ class RecordBook(ABC):
                         dict.fromkeys([first.conversation, *(row.conversation for row in rows)])
                     ),
                     size=len(rows),
-                    last_at=rows[-1].created_at,
+                    last_at=max(row.created_at for row in rows),
                 )
             )
         return tuple(sorted(found, key=lambda group: group.first.created_at))
@@ -367,6 +395,8 @@ class RecordBook(ABC):
             needs=frozenset(needs),
             at=at,
             turn="" if self.call else self.turn,
+            step=self._step[0],
+            place=self._step[1],
         )
 
     def _target(self, to: str, by_key: Mapping[str, Record], at: dict[str, str]) -> str:
@@ -416,7 +446,7 @@ class RecordBook(ABC):
         return tuple(self.tree()) if what == "tree" else (name,)
 
     def _rows(self, asked: tuple[str, str]) -> list[Record]:
-        """The records of a set, the oldest first, each with ``undone`` settled."""
+        """The records of a set, in order (:func:`_in_order`), each with ``undone`` settled."""
 
         members = self._members(asked)
         what, name = asked
@@ -424,11 +454,10 @@ class RecordBook(ABC):
         if what == "group":
             rows = [row for row in rows if row.record.group == name]
         gone = self._gone(rows)
-        found = [
+        return [
             replace(row.record, undone=True) if row.record.id in gone else row.record
-            for row in rows
+            for row in _in_order(rows)
         ]
-        return sorted(found, key=lambda row: row.created_at)
 
     def _gone(self, rows: Sequence[KeptRecord]) -> set[str]:
         """The ids of the rows that are undone, themselves or by what they need."""

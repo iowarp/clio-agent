@@ -5,7 +5,7 @@ something on it. State what the plugin uses and nothing more: each addition is a
 
 | In the class | What it gives | On the card |
 | --- | --- | --- |
-| `capabilities = [Capability.records]` | `host.records` in its code (`references/plugin-file.md`) | Uses records of CLIO |
+| `capabilities = [Capability.records]` | `host.records` in its code (`references/plugin-file.md`) | Keeps records of its own. They are the plugin's and no other's: nothing of the conversation is read. `calls`, `context`, `tasks`, `artifacts` and `session` read the conversation, which the card lists under "Can see" |
 | `network = ["api.example.org"]` | Its pages and code may reach that host: `fetch`, a library, a map. Exact names, no `https://` or `*`; `localhost:8888` for this computer | Goes online |
 | `sign_ins = [SignIn(...)]` | `host.web.request(url, sign_in="name")`, for its hosts only | Uses your key, and where |
 | `roles = {"summary": Role("Writes the summary")}` | `host.models.complete("summary", text)`, on the model the person picks | Adds a role |

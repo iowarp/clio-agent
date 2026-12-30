@@ -46,6 +46,8 @@ def _to_event(plugin: str, row: KeptRecord) -> dict[str, Any]:
         **record,
         "key": row.key,
         "turn": row.turn,
+        "step": row.step,
+        "place": row.place,
         "needs": sorted(row.needs),
         "at": dict(row.at),
     }
@@ -67,6 +69,8 @@ def _of_event(event: dict[str, Any]) -> KeptRecord:
         needs=frozenset(event["needs"]),
         at=event["at"],
         turn=event["turn"],
+        step=event.get("step", ""),
+        place=event.get("place", 0),
     )
 
 
@@ -140,7 +144,12 @@ class StoredRecords(RecordBook):
 
     def __init__(self, scope: HostScope) -> None:
         super().__init__(
-            scope.plugin, scope.session_id, call=scope.call, turn=scope.turn, part=scope.part
+            scope.plugin,
+            scope.session_id,
+            call=scope.call,
+            turn=scope.turn,
+            part=scope.part,
+            step=scope.step,
         )
         self.scope = scope
         self._index = scope.history.index

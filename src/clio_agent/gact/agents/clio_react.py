@@ -96,6 +96,7 @@ from clio_agent.lm.engines.text_tools import CALLABLE_TOOL_DEFS, CALLABLE_TOOLS,
 from clio_agent.lm.request_builder import sendable_lm_kwargs
 from clio_agent.lm.request_config import config_from_lm_kwargs
 from clio_agent.runtime.fresh_loop import run_in_new_loop
+from clio_agent.tools.step_place import at_place
 
 logger = logging.getLogger(__name__)
 
@@ -618,7 +619,13 @@ class _Loop:
         """Run the step's calls concurrently on the bounded pool; in call order."""
         if len(calls) == 1:
             return [self._call(calls[0])]
-        return run_bounded(calls, self._call, thread_name_prefix="clio-tool")
+        step = f"step_{uuid.uuid4().hex[:12]}"
+
+        def run(placed: tuple[int, ToolCallPart]) -> _CallOutcome:
+            with at_place(step, placed[0]):
+                return self._call(placed[1])
+
+        return run_bounded(list(enumerate(calls)), run, thread_name_prefix="clio-tool")
 
     def _call(self, call: ToolCallPart) -> _CallOutcome:
         if call.name == INVALID_TOOL_CALL:

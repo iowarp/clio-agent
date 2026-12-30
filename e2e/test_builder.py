@@ -13,7 +13,7 @@ from typing import Any
 
 import httpx
 import pytest
-from conftest import Clio, tool_turn, wait_for
+from conftest import Clio, wait_for
 from test_plugin_in_conversation import Talk
 
 from clio_agent.plugins.examples import Example, example_files
@@ -21,6 +21,7 @@ from clio_agent.plugins.examples import Example, example_files
 pytestmark = pytest.mark.e2e
 
 ASKED = "somewhere to keep notes"
+NOTES = ["The pump is loud", "The valve leaks", "The fan is fine"]
 GUIDES = [
     "references/plugin-file.md",
     "references/view.md",
@@ -28,6 +29,13 @@ GUIDES = [
     "examples/notes-tab/views/notes.html",
     "examples/notes-tab/views/notes.js",
 ]
+
+
+def _loads(user: str, tool: str) -> list[dict[str, Any]]:
+    """The first step of a turn whose tool is only named in the prompt."""
+
+    call = {"name": "search_tools", "arguments": {"query": f"+{tool}"}}
+    return [{"when": {"user": user, "step": 0}, "reply": {"calls": [call]}}]
 
 
 def _rules() -> list[dict[str, Any]]:
@@ -62,9 +70,15 @@ def _rules() -> list[dict[str, Any]]:
         then(3, {"calls": makes(wrong)}),
         then(4, {"calls": makes(right)}),
         then(5, {"text": "{{tool_json:state}}: {{tool_json:message}}"}),
-        *tool_turn(
-            "the pump is loud", "take_note", {"text": "The pump is loud"}, say="", then="Kept."
-        ),
+        # Three notes in one step: they are kept in the order they were taken.
+        *_loads("the pump is loud", "take_note"),
+        {
+            "when": {"user": "the pump is loud", "after_tool": "search_tools"},
+            "reply": {
+                "calls": [{"name": "take_note", "arguments": {"text": note}} for note in NOTES]
+            },
+        },
+        {"when": {"after_tool": "take_note"}, "reply": {"text": "Kept."}},
     ]
 
 
@@ -120,4 +134,4 @@ def test_a_tab_asked_for_is_made_from_the_references(own_clio: Callable[..., Cli
     assert httpx.get(f"{page}notes.js").text == files["views/notes.js"]
     assert httpx.get(f"{page}@clio/view-kit.js").status_code == 200
     data = clio.post(f"{views}/{opening['id']}/data/notes", {"args": {}}, timeout=120)
-    assert data == ["The pump is loud"], f"{data}{clio.explain()}"
+    assert data == NOTES, f"{data}{clio.explain()}"

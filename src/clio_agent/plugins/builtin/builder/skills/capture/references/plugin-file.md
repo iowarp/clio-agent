@@ -55,5 +55,7 @@ await host.web.request(url, sign_in="tracker")           # .status, .json(), .te
 host.session.workspace; await host.paths.data()          # a folder of its own that stays
 ```
 
-`capabilities` lists each one used (`[Capability.records]`); a missing one is a finding. Data
-functions read records, calls, tasks, artifacts and the open file without listing them.
+`capabilities` lists each one used (`[Capability.records]`); a missing one is a finding. A data
+function reads its plugin's own records and the open file without listing them. List `records`
+and nothing wider for a plugin that keeps things of its own: `calls`, `context`, `tasks`,
+`artifacts` and `session` let it read the conversation, and the card says so.

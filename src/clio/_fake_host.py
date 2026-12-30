@@ -196,6 +196,7 @@ class FakeHost(GuardedHost):
         self.conversation = self.world.add(ConversationOrigin.started)
         self._during = ""
         self._turn = ""
+        self._step = ("", 0)
         here = self.world.conversations[self.conversation]
         for call in given.get("calls") or ():
             here.calls.append(
@@ -222,12 +223,17 @@ class FakeHost(GuardedHost):
         other.conversation = conversation
         other._during = changes.get("call", "")
         other._turn = changes.get("turn", "")
+        other._step = changes.get("step", ("", 0))
         return other
 
-    def during(self, call: str) -> FakeHost:
-        """The host the code of one tool call gets."""
+    def during(self, call: str, *, step: str = "", place: int = 0) -> FakeHost:
+        """The host the code of one tool call gets.
 
-        return self._at(self.conversation, call=call)
+        ``step`` names the step of the agent that made several calls at once, and ``place`` is
+        this one's place among them.
+        """
+
+        return self._at(self.conversation, call=call, step=(step, place))
 
     def in_turn(self, turn: str) -> FakeHost:
         """The host a hook gets in one turn, outside a call."""
@@ -469,7 +475,9 @@ class _Context:
 
 class _Book(RecordBook):
     def __init__(self, host: FakeHost) -> None:
-        super().__init__(host.plugin, host.conversation, call=host._during, turn=host._turn)
+        super().__init__(
+            host.plugin, host.conversation, call=host._during, turn=host._turn, step=host._step
+        )
         self.world = host.world
         self.host = host
 

@@ -84,6 +84,7 @@ class HostScope:
         root: The folder of the plugin.
         part: What of the plugin runs, by name: a tool, a hook's id. A tool and a hook on its
             call have the same ``call``.
+        step: The step of the agent that made the call, and the call's place in it.
         tools: The tools the agent has now, by name.
         original: The tool this one replaces.
         file: The file a viewer has open.
@@ -101,6 +102,7 @@ class HostScope:
     marketplace: str = ""
     root: Path | None = None
     part: str = ""
+    step: tuple[str, int] = ("", 0)
     tools: Mapping[str, Any] | None = None
     original: Any = None
     file: OpenedFile | None = None

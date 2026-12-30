@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
+from clio.host import Capability
 from clio_agent.plugins.card import (
     AddsLine,
     BehaviorLine,
@@ -216,6 +217,8 @@ def _line(line: CardLine) -> str:
             source = f" from {line.marketplace}" if line.marketplace else ""
             wanted = " ".join(filter(None, (line.plugin, line.range)))
             return f"{'Holds' if line.member else 'Needs'} the plugin {wanted}{source}"
+        case UsesLine(capability=Capability.records):
+            return "Keeps records of its own"
         case UsesLine():
             return f"Uses {line.capability.value} of CLIO"
         case ViewLine():

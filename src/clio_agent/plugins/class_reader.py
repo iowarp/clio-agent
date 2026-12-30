@@ -26,7 +26,7 @@ from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
 from clio._rules import NAMESPACE, SKILL_FILE, id_from, words_of
-from clio.host import LISTED_FOR_DATA, READ_ONLY
+from clio.host import FREE_FOR_DATA
 from clio.runtime import Platform
 from clio.versions import PluginRef, parse_version, valid_plugin_id
 from clio_agent.plugins.class_parts import (
@@ -629,7 +629,7 @@ class _Class(Reader):
                 if not isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef):
                     continue
                 reads = decorator_of(Definition(module, function)) == "view_data"
-                allowed = listed | (READ_ONLY.keys() - LISTED_FOR_DATA if reads else set())
+                allowed = listed | (FREE_FOR_DATA if reads else set())
                 hosts = host_parameters(module, function)
                 for node in ast.walk(function):
                     if (

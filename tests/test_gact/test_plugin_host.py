@@ -94,8 +94,11 @@ async def test_a_host_offers_what_the_class_lists_and_a_data_function_only_reads
         assert host.session.id
 
     data = await world.host(access=HostAccess.data, capabilities=[])
-    assert len(await data.records.query("note")) == 1  # it lists nothing and reads
-    assert data.session.id == world.main
+    assert len(await data.records.query("note")) == 1  # its own, which it need not list
+    with pytest.raises(CapabilityNotGranted):  # the card says what is read beyond that
+        await data.calls.query()
+    with pytest.raises(CapabilityNotGranted):
+        assert data.session.id
     await refused(HostReason.read_only, data.records.append("note", {}))
     with pytest.raises(HostError) as never:
         await data.models.complete("summary", "x")
@@ -138,6 +141,23 @@ async def test_records_are_found_by_kind_body_link_and_page(world: World) -> Non
         host.records.append("note", {}, links=[RecordLink("after", "r_none")]),
     )
     await refused(HostReason.invalid, host.records.append("note", {"when": object()}))
+
+
+async def test_records_are_in_append_order_and_those_of_one_step_in_the_order_of_its_calls(
+    world: World,
+) -> None:
+    host = await world.host()
+    await host.records.append("note", {"text": "before"})
+    # The agent made two calls at once, and the code of the second one wrote first.
+    refs = [world.call(world.main, "take_note") for _ in range(2)]
+    pair = [await world.host(call=ref, step=("s1", at)) for at, ref in enumerate(refs)]
+    for at in (1, 0):
+        await pair[at].records.append("note", {"text": f"call {at}"})
+        await pair[at].records.append("note", {"text": f"call {at} again"})
+    await host.records.append("note", {"text": "after"})
+    page = await host.records.query("note")
+    kept = ["before", "call 0", "call 0 again", "call 1", "call 1 again", "after"]
+    assert [row.body["text"] for row in page] == kept
 
 
 async def test_a_plugin_has_no_way_to_another_plugins_records(world: World) -> None:
