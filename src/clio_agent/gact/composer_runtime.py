@@ -18,14 +18,13 @@ from clio_agent.gact.resource_processing import (
 logger = logging.getLogger(__name__)
 
 
-def initialize_composer_state(app: Any, session_store_path: Path) -> None:
+def initialize_composer_state(app: Any, state_root: Path) -> None:
     """Install the durable composer stores.
 
     Pending feedback is recovered into Core during application startup, after
     the confirmed writer and conversation operations are available.
     """
 
-    state_root = session_store_path.parent
     app.state.legacy_message_intents_path = state_root / "message_intents.json"
     max_resource_bytes = conf.resolve(
         "resources.max_bytes",

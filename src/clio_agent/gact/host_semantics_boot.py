@@ -1,8 +1,8 @@
 """Wire host semantics (HS1 to HS5) into the GACT app.
 
-:func:`install` runs at app build: server-owned A2UI surfaces (HS1) and the plugin
-tab routes (HS3). :func:`start` and :func:`stop` run with the server's lifespan, keep
-plugin account grant files current (HS4) and move open sessions onto an updated
+:func:`install` adds the plugin tab routes (HS3) when their group mounts. :func:`start`
+and :func:`stop` run with the server's lifespan, install server-owned A2UI surfaces (HS1),
+keep plugin account grant files current (HS4) and move open sessions onto an updated
 plugin (HS3). Nothing here names a particular
 plugin or server; see ``docs/design/host-semantics-contract.md``.
 """
@@ -14,7 +14,7 @@ from typing import Any
 
 
 def install(app: Any) -> None:
-    """Install the server-surface observer and the plugin tab, page and resource routes."""
+    """Install the plugin tab, page and resource routes."""
 
     from clio_agent.gact.routes.activity import register_activity_routes  # noqa: PLC0415
     from clio_agent.gact.routes.compute import register_compute_routes  # noqa: PLC0415
@@ -25,9 +25,7 @@ def install(app: Any) -> None:
     from clio_agent.gact.routes.server_resources import (  # noqa: PLC0415
         register_server_resource_routes,
     )
-    from clio_agent.gact.server_surfaces import install_server_surfaces  # noqa: PLC0415
 
-    install_server_surfaces(app)
     register_activity_routes(app)
     register_compute_routes(app)
     register_host_theme_routes(app)
@@ -38,11 +36,13 @@ def install(app: Any) -> None:
 
 
 def start(app: Any) -> asyncio.Task[None]:
-    """Start the unified AuthEngine grant-file sync (HS4) and plugin update follow (HS3)."""
+    """Start server surfaces (HS1), the grant-file sync (HS4) and plugin update follow (HS3)."""
 
     from clio_agent.auth.engine import get_auth_engine  # noqa: PLC0415
     from clio_agent.gact import plugin_update_follow  # noqa: PLC0415
+    from clio_agent.gact.server_surfaces import install_server_surfaces  # noqa: PLC0415
 
+    install_server_surfaces(app)
     plugin_update_follow.start(app)
     engine = get_auth_engine(app)
     return engine.grant_observer.start()

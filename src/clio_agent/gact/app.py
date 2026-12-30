@@ -66,7 +66,7 @@ from clio_agent.gact.protocol.json_charset import install_json_charset
 from clio_agent.gact.protocol.negotiation import install_protocol_negotiation
 from clio_agent.gact.runtime.rework_state import (
     initialize_session_defaults,
-    install_lazy_a2ui_store,
+    install_lazy_state,
 )
 from clio_agent.gact.semantic_events import (
     SemanticEventSink,
@@ -996,7 +996,7 @@ def build_app(
     # per-session pub/sub. POST /messages
     # publishes; /v1/sessions/{sid}/events subscribers consume.
     app.state.bus = EventBus()
-    install_lazy_a2ui_store(app, session_store_path.parent)
+    install_lazy_state(app, session_store_path.parent)
     trace_root = (
         paths.user_state_dir() / "traces"
         if session_store_path.parent == paths.server_state_dir()

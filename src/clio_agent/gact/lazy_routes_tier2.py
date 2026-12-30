@@ -24,6 +24,7 @@ ALL_TIER2_GROUPS: tuple[str, ...] = (
 )
 
 _TIER2_PREFIX_MAP: tuple[tuple[tuple[str, ...], str], ...] = (
+    (("/v1/mcp", "/v1/connectors", "/v1/plugins/offer-list"), "mcp"),
     (
         (
             "/v1/plugins",
@@ -39,19 +40,30 @@ _TIER2_PREFIX_MAP: tuple[tuple[tuple[str, ...], str], ...] = (
             "/v1/skills",
             "/v1/blueprints",
             "/v1/host",
+            "/v1/extensions",
         ),
         "plugins",
     ),
-    (("/v1/mcp",), "mcp"),
     (("/v1/a2ui",), "a2ui"),
     (
-        ("/v1/composer", "/v1/slash", "/v1/mentions", "/v1/snippets", "/v1/provider-catalog"),
+        (
+            "/v1/composer",
+            "/v1/slash",
+            "/v1/mentions",
+            "/v1/snippets",
+            "/v1/provider-catalog",
+            "/v1/fleet",
+            "/v1/folder-attachments",
+        ),
         "composer",
     ),
-    (("/v1/artifacts", "/v1/documents"), "artifacts"),
+    (
+        ("/v1/artifacts", "/v1/documents", "/v1/document-", "/v1/streams", "/v1/transforms"),
+        "artifacts",
+    ),
     (("/v1/catalog", "/v1/commands", "/v1/tools"), "catalog"),
-    (("/v1/permissions", "/v1/interactions"), "interactions"),
-    (("/v1/tasks", "/v1/questions"), "tasks"),
+    (("/v1/permissions", "/v1/interactions", "/v1/policies"), "interactions"),
+    (("/v1/tasks", "/v1/questions", "/v1/studies"), "tasks"),
     (("/v1/browser",), "browser"),
     (("/v1/voice",), "voice"),
     (
@@ -71,6 +83,12 @@ _TIER2_PREFIX_MAP: tuple[tuple[tuple[str, ...], str], ...] = (
             "/v1/telemetry",
             "/v1/otel",
             "/v1/org",
+            "/v1/fetch",
+            "/v1/limits",
+            "/v1/runtime",
+            "/v1/search",
+            "/v1/session-export-downloads",
+            "/v1/session-recall",
         ),
         "session_extras",
     ),
@@ -92,6 +110,21 @@ _WORKSPACE_SUBPATH_GROUPS: dict[str, str] = {
 }
 
 
+# A deferred group's own segments under ``/v1/sessions/{sid}/``; the first that matches wins.
+_SESSION_SUBPATH_GROUPS: tuple[tuple[tuple[str, ...], str], ...] = (
+    (("/source-ranges/", "/source-range-stats/"), "connected_storage"),
+    (("/file-views/",), "mcp"),
+    (
+        ("/comment-sessions", "/plugin-assets/", "/references/", "/transforms", "/export/bundle"),
+        "artifacts",
+    ),
+    (("/commands/", "/summon-targets"), "catalog"),
+    (("/async-tasks/", "/scripts/"), "tasks"),
+    (("/attention", "/variant-runs"), "memory_context"),
+    (("/session-recall/",), "session_extras"),
+)
+
+
 def workspace_tier2_group(path: str) -> str | None:
     """Return the deferred group owning a ``/v1/workspaces/{wid}/...`` path, if any."""
     parts = path.split("/")
@@ -102,7 +135,7 @@ def workspace_tier2_group(path: str) -> str | None:
 
 
 def tier2_groups_for_path(path: str) -> tuple[str, ...]:
-    """Return the specific Tier-2 group(s) owning ``path``, or ``()`` to mount all."""
+    """Return the specific Tier-2 group(s) owning ``path``, or ``()`` when none is known."""
     if path.startswith("/v1/auth/subjects"):
         return ("connected_storage", "session_extras")
     workspace_group = workspace_tier2_group(path)
@@ -111,6 +144,10 @@ def tier2_groups_for_path(path: str) -> tuple[str, ...]:
     for prefixes, group in _TIER2_PREFIX_MAP:
         if path.startswith(prefixes):
             return (group,)
+    if path.startswith("/v1/sessions/"):
+        for segments, group in _SESSION_SUBPATH_GROUPS:
+            if any(segment in path for segment in segments):
+                return (group,)
     if (
         "/questions" in path
         or "/coordination-grants" in path
@@ -136,7 +173,7 @@ def tier2_groups_for_path(path: str) -> tuple[str, ...]:
     if "/mcp" in path:
         return ("mcp",)
     if (
-        path.endswith("/work")
+        path.endswith(("/work", "/plan"))
         or "/work/" in path
         or any(
             m in path
@@ -165,7 +202,6 @@ def mount_tier2_group(
     group: str,
     app: FastAPI,
     deps: Any,
-    session_store_path: Path,
     data_dir: Path,
 ) -> None:
     """Import and register one Tier-2 route group without loading unrelated groups."""
@@ -204,7 +240,6 @@ def mount_tier2_group(
     elif group == "composer":
         from clio_agent.gact import composer_runtime  # noqa: PLC0415
 
-        composer_runtime.initialize_composer_state(app, session_store_path)
         composer_runtime.register_composer_routes(app, deps)
     elif group == "artifacts":
         from clio_agent.gact.routes import artifact_workspace  # noqa: PLC0415
