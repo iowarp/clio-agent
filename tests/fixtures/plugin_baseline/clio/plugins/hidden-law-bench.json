@@ -1,6 +1,6 @@
 {
  "id": "hidden-law-bench",
- "version": "0.3.3",
+ "version": "0.3.4",
  "marketplace": "clio",
  "kind": "plugin",
  "format": "agent-plugins",
@@ -57,7 +57,7 @@
     ],
     "command": "uv",
     "env": {
-     "BENCH_SECRET_SEED": "${CLIO_SECRET_BENCH_SEED}"
+     "BENCH_SECRET_SEED": "${BENCH_SECRET_SEED}"
     },
     "type": "stdio"
    }

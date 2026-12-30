@@ -111,7 +111,10 @@ def _plugin_store(root: Path) -> None:
     plugin = snapshot / "plugins" / "web"
     state = {
         "version": 1,
-        "marketplaces": {"clio": {"snapshot": str(snapshot), "url": "/install/marketplace"}},
+        "marketplaces": {
+            # An install records which one is CLIO's own; another of that name is taken out.
+            "clio": {"snapshot": str(snapshot), "url": "/install/marketplace", "default": True}
+        },
         "plugins": {
             "clio/web": {
                 "root": str(plugin),

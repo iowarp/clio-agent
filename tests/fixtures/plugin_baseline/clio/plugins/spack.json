@@ -1,6 +1,6 @@
 {
  "id": "spack",
- "version": "1.0.6",
+ "version": "1.0.7",
  "marketplace": "clio",
  "kind": "plugin",
  "format": "agent-plugins",
@@ -26,6 +26,20 @@
  "peers": [],
  "workflow_state": null,
  "python_pending": false,
+ "settings": [
+  {
+   "default": "",
+   "description": "The folder Spack is installed in, where it is not on the search path.",
+   "id": "SPACK_ROOT",
+   "title": "Spack folder"
+  },
+  {
+   "default": "",
+   "description": "The path of the spack program. It comes before the folder and the search path.",
+   "id": "SPACK_MCP_COMMAND",
+   "title": "Spack program"
+  }
+ ],
  "tools": [],
  "hooks": [],
  "fragments": [],
@@ -58,7 +72,9 @@
     ],
     "command": "uv",
     "env": {
-     "SPACK_MCP_PROFILE": "user"
+     "SPACK_MCP_COMMAND": "${SPACK_MCP_COMMAND}",
+     "SPACK_MCP_PROFILE": "user",
+     "SPACK_ROOT": "${SPACK_ROOT}"
     },
     "type": "stdio"
    }

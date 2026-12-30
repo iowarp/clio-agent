@@ -139,7 +139,7 @@ class Notebook(AcpExternalAgent):
 - The class's name gives the peer's id, and the docstring is what an agent decides by when it hands work over. Write the docstring for that reader.
 - An A2A class needs no docstring. Without one, the agent is told what the peer's own card says: its description and its skills. CLIO reads the card when the run starts, and the text stays the same for that run.
 - A peer of yours runs directly (`Triager.run(...)`, `.session()`, `.stream()`), goes in `peers = [...]`, and takes `attended`, `timeout` and the rest of [what a peer takes](#what-a-peer-takes).
-- A program you name starts inside CLIO's sandbox, like every peer, and gets none of CLIO's own credentials.
+- A program you name starts inside CLIO's sandbox, like every peer. It inherits nothing of CLIO's environment beyond what any program needs: the search path, your folders, language, temp and proxy. It signs in with what it keeps in your home folder, or with variables the class names: `env = ("NOTEBOOK_KEY",)`. Their values come from the script's environment and travel with each run, like an A2A peer's token.
 - The operator of a server can forbid peers defined by scripts (`external_agents.allow_script_defined: false`). The run is then refused with `script_peers_not_allowed` before anything starts.
 
 A person adds a peer for every conversation in the app, under **Settings, Peers**, and a script can do the same on a server it manages:

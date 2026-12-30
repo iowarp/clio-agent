@@ -1,6 +1,6 @@
 {
  "id": "clio-relay",
- "version": "1.6.305",
+ "version": "1.6.306",
  "marketplace": "clio",
  "kind": "plugin",
  "format": "agent-plugins",
@@ -127,7 +127,9 @@
      "CLIO_RELAY_GRANT_FILE_GLOBUS": "${CLIO_ACCOUNT_GLOBUS_FILE}",
      "CLIO_RELAY_GRANT_FILE_NDP": "${CLIO_ACCOUNT_NDP_FILE}",
      "CLIO_RELAY_SAVED_SSH_CONFIG": "${CLIO_SAVED_SSH_CONFIG:-}",
-     "CLIO_RELAY_STATE_DIR": "${PLUGIN_DATA}/state"
+     "CLIO_RELAY_STATE_DIR": "${PLUGIN_DATA}/state",
+     "KRB5CCNAME": "${CLIO_KERBEROS_TICKET:-}",
+     "SSH_AUTH_SOCK": "${CLIO_SSH_AGENT:-}"
     },
     "type": "stdio"
    }

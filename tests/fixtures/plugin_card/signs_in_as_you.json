@@ -1,0 +1,43 @@
+{
+  "id": "cluster-runner",
+  "version": "1.0.0",
+  "kind": "plugin",
+  "title": "Cluster Runner",
+  "author": "",
+  "description": "Runs jobs on your clusters.",
+  "confined": true,
+  "lines": [
+    {
+      "kind": "starts",
+      "part": "mcp_server",
+      "name": "runner",
+      "command": [
+        "runner-mcp"
+      ]
+    },
+    {
+      "kind": "secret",
+      "name": "RUNNER_KEY",
+      "part": "mcp_server",
+      "holder": "runner",
+      "host": ""
+    },
+    {
+      "kind": "identity",
+      "identity": "ssh_agent",
+      "holder": "runner"
+    },
+    {
+      "kind": "identity",
+      "identity": "kerberos",
+      "holder": "runner"
+    },
+    {
+      "kind": "adds",
+      "part": "mcp_server",
+      "name": "runner",
+      "title": ""
+    }
+  ],
+  "findings": []
+}

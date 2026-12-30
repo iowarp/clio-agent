@@ -37,6 +37,8 @@ OWN = {
     "API_KEY": "key-in-clios-environment",
 }
 GIVEN = {"first": "osprey-1", "second": "plover-2"}
+#: What a server names to sign in to other machines as the person.
+SIGNS_IN = {"SSH_AUTH_SOCK": "${CLIO_SSH_AGENT:-}", "KRB5CCNAME": "${CLIO_KERBEROS_TICKET:-}"}
 DEFAULTS = {"EXTRA": "none", "PLACE": "attic", "OFFSET": ""}
 
 
@@ -72,7 +74,7 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClie
                 "files": code,
             },
             "second": {
-                "servers": {"second-env": servers(env={"KEY": "${API_KEY}"})},
+                "servers": {"second-env": servers(env={"KEY": "${API_KEY}", **SIGNS_IN})},
                 "files": code,
             },
         },
@@ -198,6 +200,63 @@ async def test_a_script_gives_each_plugin_its_own(client: TestClient, tmp_path: 
     assert started["second-env"].needs_secret == ("API_KEY",)
 
 
+async def test_only_a_server_that_names_the_ssh_agent_gets_it(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session, name = conversation(client), market(client)
+    for owner, value in GIVEN.items():
+        client.put(f"/v1/plugins/{name}/{owner}/sign-ins/API_KEY", json={"secret": value})
+    socket = str(tmp_path / "agent.sock")
+    monkeypatch.setenv("SSH_AUTH_SOCK", socket)
+    monkeypatch.delenv("KRB5CCNAME", raising=False)
+    started = specs(client, session)
+    named = (await told(started["second-env"], tmp_path))["environment"]
+    other = (await told(started["first-env"], tmp_path))["environment"]
+    assert named["SSH_AUTH_SOCK"] == fingerprint(socket) and "SSH_AUTH_SOCK" not in other
+    assert "KRB5CCNAME" not in named  # the person has no ticket: it is not set to nothing
+
+    review = client.get(f"/v1/plugins/{name}/review").json()["cards"]
+    said = {
+        row["card"]["id"]: [
+            (line["identity"], line["holder"])
+            for line in row["card"]["lines"]
+            if line["kind"] == "identity"
+        ]
+        for row in review
+        if row["card"]["id"] in GIVEN
+    }
+    assert said == {
+        "first": [],
+        "second": [("ssh_agent", "second-env"), ("kerberos", "second-env")],
+    }
+
+
+def test_a_prompt_reads_the_plugins_settings_and_nothing_of_clios(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("GITHUB_TOKEN", OWN["GITHUB_TOKEN"])
+    setting = {"name": "LAB", "title": "Lab", "default": "Basement 2"}
+    text = "---\nid: notes.lab\nsection: domain\n---\nThe lab is {{env.LAB}}.%s\n"
+    where = "ai.iowarp.clio/prompt/lab.md"
+    good = plugin(tmp_path, "notes", ext={"settings": [setting]}, files={where: text % ""})
+    from clio_agent.plugins.compose import compose
+    from clio_agent.plugins.loader import load_plugin
+    from clio_agent.plugins.server_variables import setting_texts
+
+    record = load_plugin(good, trusted=True)
+    made = compose(
+        identity={},
+        fragments=[("notes", fragment) for fragment in record.fragments],
+        tools=(),
+        plugins=("notes",),
+        settings={"notes": setting_texts(record)},
+    )
+    assert "The lab is Basement 2." in made.text
+    write(good / where, text % " {{env.GITHUB_TOKEN}}")
+    (row,) = [row for target in check(good).targets for row in target.diagnostics if not target.ok]
+    assert row.code == "plugin_variable_undeclared" and "GITHUB_TOKEN" in row.message
+
+
 @pytest.mark.parametrize(
     "entry",
     [
@@ -229,6 +288,58 @@ def test_a_class_names_a_secret_with_secret_env(tmp_path: Path) -> None:
         report = check(file)
         rows = [row for target in report.targets for row in target.diagnostics]
         assert [row.code for row in rows if row.severity == "error"] == codes
+
+
+async def test_a_peers_program_gets_what_its_class_names(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from clio_agent.gact.external_agents.acp_launch import build_launch_plan
+    from clio_agent.gact.external_agents.peer_process import PeerProcess
+    from clio_agent.gact.external_agents.types import ExternalAgentDeclaration, ExternalAgentError
+    from clio_agent.plugins.plugin_secrets import set_plugin_secret
+
+    show = "import json, os; print(json.dumps(sorted(os.environ)), flush=True)"
+    peer = ExternalAgentDeclaration(
+        id="notebook",
+        plugin_id="notebook",
+        protocol="acp",
+        title="Notebook",
+        marketplace="notes-market",
+        command=sys.executable,
+        args=("-c", show),
+        env=("API_KEY",),
+    )
+
+    def plan() -> Any:
+        return build_launch_plan(
+            peer,
+            None,
+            session_id="s",
+            cwd=str(tmp_path),
+            instance_home=str(tmp_path),
+            proxy_url=None,
+            proxy_token=None,
+            proxy_token_env="CLIO_PROXY",
+            model_id="",
+            model_protocol="",
+            model_metadata=None,
+            mcp_servers=(),
+            metadata=None,
+        )
+
+    with pytest.raises(ExternalAgentError) as lacking:
+        plan()
+    assert lacking.value.reason == "needs_secret" and "API_KEY" in str(lacking.value)
+    set_plugin_secret("notes-market", "notebook", "API_KEY", "heron-3")
+    made = plan()
+    assert made.env == {"API_KEY": "heron-3"}
+    process = await PeerProcess.spawn(made.argv, cwd=made.cwd, env=made.env)
+    try:
+        seen = json.loads(await process.process.stdout.readline())
+    finally:
+        await process.aclose()
+    assert {"API_KEY", "PATH"} <= set(seen)
+    assert not {"ANTHROPIC_API_KEY", "CLIO_AUTH_TOKEN", "GITHUB_TOKEN"} & set(seen)
 
 
 async def test_a_persons_own_server_gets_what_their_file_names(

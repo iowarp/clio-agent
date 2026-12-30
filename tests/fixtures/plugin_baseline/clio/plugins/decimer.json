@@ -1,6 +1,6 @@
 {
  "id": "decimer",
- "version": "1.0.2",
+ "version": "1.0.3",
  "marketplace": "clio",
  "kind": "plugin",
  "format": "agent-plugins",
@@ -27,6 +27,14 @@
  "peers": [],
  "workflow_state": null,
  "python_pending": false,
+ "settings": [
+  {
+   "default": "",
+   "description": "Where the DECIMER model is downloaded to. Empty: your cache folder.",
+   "id": "DECIMER_MCP_CACHE",
+   "title": "Model folder"
+  }
+ ],
  "tools": [],
  "hooks": [],
  "fragments": [],
@@ -54,6 +62,9 @@
      "decimer"
     ],
     "command": "clio-kit",
+    "env": {
+     "DECIMER_MCP_CACHE": "${DECIMER_MCP_CACHE}"
+    },
     "type": "stdio"
    }
   }
