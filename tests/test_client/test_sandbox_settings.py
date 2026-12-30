@@ -13,6 +13,7 @@ from clio import Agent
 from clio.sandbox import Host, Network, Sandbox
 from clio_agent import paths
 from clio_agent.client import ClioClient, ClioOptions, InvalidRequestError, ModelUse
+from clio_agent.gact import run_network
 from clio_agent.gact.browser import host_gate
 from clio_agent.gact.runtime.grants import install_egress_gate
 from clio_agent.gact.session_settings import session_value
@@ -194,7 +195,9 @@ def test_a_run_reaches_the_hosts_it_lists_and_never_waits_for_a_person(
     workspace = client.workspaces.create(name="net", root_path=str(tmp_path / "net")).id
     listing = {"sandbox.network": {"allow": ["pypi.org", "*.example.org", "git.test:22"]}}
     listed = _create(client, listing, unattended=True, workspace_id=workspace)
-    plain = _create(client, {}, unattended=True, workspace_id=workspace)
+    refuses = {"trust.unattended": "refuse"}
+    plain = _create(client, refuses, unattended=True, workspace_id=workspace)
+    accepts = _create(client, {}, unattended=True, workspace_id=workspace)
     no, person_says_no = "egress_not_allowed", "policy_deny"
     for host, port, answer in (
         ("pypi.org", 443, "allow"),
@@ -206,26 +209,30 @@ def test_a_run_reaches_the_hosts_it_lists_and_never_waits_for_a_person(
         ("evil.test", 443, no),
     ):
         assert gate(listed, host, port) == answer, host
-    # Without a list the workspace decides: open, but nobody approves a private address.
+    # Without a list the workspace decides: open, and a private address goes by the setting for
+    # when nobody is there.
     assert gate(plain, "evil.test") == "allow"
     assert gate(plain, "intranet.test", network="private") == no
+    assert gate(accepts, "intranet.test", network="private") == "allow"
     assert gate(listed, "data.example.org", network="private") == "allow"
-    # A page of the browser is decided the same way: there is no question to wait on.
+    # A page of the browser is decided the same way; what is left to ask goes by the setting.
     assert host_gate.decision_for(app, plain["id"], "evil.test") == "allow"
-    assert host_gate.decision_for(app, plain["id"], "localhost") == "deny"
+    assert host_gate.decision_for(app, plain["id"], "localhost") == ""
+    assert run_network.answer_alone(app, plain["id"], "localhost", 80) == "deny"
     assert host_gate.decision_for(app, listed["id"], "evil.test") == "deny"
 
     # A workspace that asks about unknown hosts: the list answers, else it is a refusal.
     app.state.workspaces.get(workspace).config["network_deny_mode"] = True
     assert gate(listed, "pypi.org") == "allow"
     assert gate(plain, "pypi.org") == no
-    assert host_gate.decision_for(app, plain["id"], "pypi.org") == "deny"
+    assert gate(accepts, "pypi.org") == "allow"
+    assert host_gate.decision_for(app, plain["id"], "pypi.org") == ""
 
     # The list never lifts a person's rule.
     _rule(app, "pypi.org", "deny", workspace)
     _rule(app, "data.example.org", "ask", workspace)
     assert gate(listed, "pypi.org") == person_says_no
-    assert gate(listed, "data.example.org") == no
+    assert gate(listed, "data.example.org") == "allow"
     assert not app.state.permissions
 
 
