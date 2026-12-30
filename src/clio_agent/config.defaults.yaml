@@ -592,6 +592,11 @@ fleet.usage_poll_seconds: 300
 # token entered there is in the vault.
 # peers:  # computed at runtime: {}
 
+# CLIO_ALLOWED_PLUGIN_FILES  (list)  <- src/clio_agent/plugins/personal_state.py
+# The ids of the plugin files that may be used, the person's own and a
+# project's alike; empty allows all. For a managed policy.
+# plugins.allowed_files:  # default unset; resolved in code
+
 # CLIO_DEFAULT_MARKETPLACE  (str)  <- src/clio_agent/plugins/service.py
 # Source of the shipped default marketplace (a folder or git URL); unset
 # uses the bundled marketplace, else the pinned default URL. Point it at a
@@ -604,11 +609,22 @@ fleet.usage_poll_seconds: 300
 # of the plugin list in Settings or the request removes it.
 plugins.join_set_up: true
 
+# CLIO_MY_PLUGINS  (bool)  <- src/clio_agent/plugins/personal_state.py
+# Whether the person's own plugin files (my-plugins/ in the configuration
+# folder) are used. A managed policy can set it false.
+plugins.my_plugins: true
+
 # CLIO_PLUGINS_OFFER_LISTED  (int)  <- src/clio_agent/gact/plugin_offer.py
 # How many plugins and connectors not in a conversation the session facts
 # name, so the agent can offer one; the total is always given and
 # offer_plugin with no plugin lists them all.
 plugins.offer_listed: 20
+
+# CLIO_PROJECT_PLUGINS  (bool)  <- src/clio_agent/plugins/personal_state.py
+# Whether a project's plugin files (.clio-agent/shared/plugins/ in the
+# workspace) are used, once the person accepts them. A managed policy can
+# set it false.
+plugins.project_plugins: true
 
 # CLIO_PLUGIN_STORE  (str)  <- src/clio_agent/plugins/service.py
 # Folder holding installed marketplaces, plugin snapshots, user agents and

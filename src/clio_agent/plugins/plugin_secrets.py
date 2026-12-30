@@ -48,13 +48,16 @@ def set_plugin_secret(marketplace: str, plugin: str, name: str, value: str | Non
     get_vault().set_secret(key, value)
 
 
-def forget_plugin_secrets(marketplaces: Iterable[str]) -> None:
-    """Forget what was given to the plugins of marketplaces that were removed."""
+def forget_plugin_secrets(marketplaces: Iterable[str], plugin: str = "") -> None:
+    """Forget what was given to the plugins of marketplaces that were removed, or to the one
+    ``plugin`` of them that was."""
 
     from clio_agent.vault import get_vault  # noqa: PLC0415
 
     vault = get_vault()
-    removed = tuple(f"{_PREFIX}{name}/" for name in marketplaces)
+    removed = tuple(
+        _key(name, plugin, "") if plugin else f"{_PREFIX}{name}/" for name in marketplaces
+    )
     for key in vault.list_secret_names():
         if key.startswith(removed):
             vault.delete_secret(key)

@@ -442,7 +442,7 @@ def test_clio_itself_stays_closed_whatever_was_approved(
     for host in own:
         assert _report(views, opening, f"https://{host}/v1/sessions") == 204
     assert _events(views) == []
-    source = page_source(views.app, "crystals/crystal", ViewPlacement.viewer)
+    source = page_source(views.app, views.workspace, "crystals/crystal", ViewPlacement.viewer)
     for host in (*own, "localhost:8888"):
         approve_host(views.app, *source.plugin, host)
     # The plugin's worker gets the same answer.
