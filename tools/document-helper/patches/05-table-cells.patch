@@ -8,7 +8,7 @@ row grows with its text. In Word tables a solid or a lined shading was left out,
 the pattern's ground alone. (Shading that is too dark is in .ppt tables: patch 08.)
 ---
 diff --git a/src/core/docx/percentage-shading.ts b/src/core/docx/percentage-shading.ts
-index 0cb8b934..b1cc3b4e 100644
+index 0cb8b93..b1cc3b4 100644
 --- a/src/core/docx/percentage-shading.ts
 +++ b/src/core/docx/percentage-shading.ts
 @@ -2,14 +2,34 @@ import { isStShd, type StShd } from './generated/wml-simple-types';
@@ -61,7 +61,7 @@ index 0cb8b934..b1cc3b4e 100644
  		const from = (background >> shift) & 255;
  		const to = (foreground >> shift) & 255;
 diff --git a/src/core/pptx/converter/SvgExporter.ts b/src/core/pptx/converter/SvgExporter.ts
-index dd8c8ece..d73af485 100644
+index dd8c8ec..d73af48 100644
 --- a/src/core/pptx/converter/SvgExporter.ts
 +++ b/src/core/pptx/converter/SvgExporter.ts
 @@ -39,7 +39,9 @@ import {
@@ -138,7 +138,7 @@ index dd8c8ece..d73af485 100644
  		defaults,
  		ctx,
 diff --git a/src/core/pptx/converter/static-table-style.ts b/src/core/pptx/converter/static-table-style.ts
-index 15805f95..9326c8c9 100644
+index 15805f9..9326c8c 100644
 --- a/src/core/pptx/converter/static-table-style.ts
 +++ b/src/core/pptx/converter/static-table-style.ts
 @@ -222,7 +222,17 @@ export function withStaticTableStyles(
@@ -161,7 +161,7 @@ index 15805f95..9326c8c9 100644
  		}));
  		return {
 diff --git a/src/core/pptx/converter/svg-table-cell.ts b/src/core/pptx/converter/svg-table-cell.ts
-index 82d198aa..c84becd1 100644
+index 82d198a..c84becd 100644
 --- a/src/core/pptx/converter/svg-table-cell.ts
 +++ b/src/core/pptx/converter/svg-table-cell.ts
 @@ -48,6 +48,8 @@ export const CELL_EDGE_KEYS = {
@@ -175,7 +175,7 @@ index 82d198aa..c84becd1 100644
  /** Whether the cell says anything about its own lines, so no default grid is drawn for it. */
 diff --git a/src/core/pptx/converter/svg-table-text.ts b/src/core/pptx/converter/svg-table-text.ts
 new file mode 100644
-index 00000000..dc3d96e7
+index 0000000..dc3d96e
 --- /dev/null
 +++ b/src/core/pptx/converter/svg-table-text.ts
 @@ -0,0 +1,94 @@
@@ -274,7 +274,7 @@ index 00000000..dc3d96e7
 +	return segments;
 +}
 diff --git a/src/core/pptx/core/core/builders/table-cell-paragraphs.ts b/src/core/pptx/core/core/builders/table-cell-paragraphs.ts
-index b2ec8d64..86d3cfb4 100644
+index b2ec8d6..86d3cfb 100644
 --- a/src/core/pptx/core/core/builders/table-cell-paragraphs.ts
 +++ b/src/core/pptx/core/core/builders/table-cell-paragraphs.ts
 @@ -84,9 +84,34 @@ function readParagraph(
@@ -313,7 +313,7 @@ index b2ec8d64..86d3cfb4 100644
   * Read each paragraph's own layout in a table cell.
   *
 diff --git a/src/core/pptx/core/types/table.ts b/src/core/pptx/core/types/table.ts
-index 225905c2..f1326d28 100644
+index 225905c..f1326d2 100644
 --- a/src/core/pptx/core/types/table.ts
 +++ b/src/core/pptx/core/types/table.ts
 @@ -12,7 +12,7 @@
@@ -335,7 +335,7 @@ index 225905c2..f1326d28 100644
  
  /**
 diff --git a/src/core/pptx/pdf-export/index.ts b/src/core/pptx/pdf-export/index.ts
-index a5ff03c1..b01887ed 100644
+index a5ff03c..b01887e 100644
 --- a/src/core/pptx/pdf-export/index.ts
 +++ b/src/core/pptx/pdf-export/index.ts
 @@ -20,6 +20,7 @@ import { flattenElementsDeep } from '../core/utils/flatten-elements';

@@ -106,6 +106,7 @@ if TYPE_CHECKING:
         check,
         setup,
     )
+    from clio.sign_in import Connection, SignIn
     from clio.skill import Skill
     from clio.subagent import Derive, Effects, PromptFile, Subagent
     from clio.tools import Callers, host_call, native_tool, tool
@@ -146,6 +147,7 @@ _HOMES: dict[str, str] = {
     "clio.setting": "Setting",
     "clio.settings": "Approval Effort Mode SettingValue",
     "clio.setup_check": "Missing MissingKind MissingSetting Question SetupRequired check setup",
+    "clio.sign_in": "Connection SignIn",
     "clio.skill": "Skill",
     "clio.subagent": "Derive Effects PromptFile Subagent",
     "clio.tools": "Callers host_call native_tool tool",

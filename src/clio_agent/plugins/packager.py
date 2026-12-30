@@ -45,6 +45,7 @@ from clio_agent.plugins.declaration import (
     RoleKind,
     RolePart,
     SettingPart,
+    SignInPart,
     SkillPart,
     TabPart,
     ViewerPart,
@@ -100,6 +101,7 @@ CLASS_KEYS = (
     "data",
     "roles",
     "settings",
+    "sign_ins",
     "network",
     "capabilities",
     "requirements",
@@ -496,6 +498,7 @@ def _extension(
             {**_row(part, _SETTING_KEYS), "default": part.default}
             for part in stated.of(SettingPart)
         ],
+        "sign_ins": [_sign_in(part) for part in stated.of(SignInPart)],
         "network": list(stated.network),
         "capabilities": [word.value for word in stated.capabilities],
         "requirements": list(stated.requirements),
@@ -541,6 +544,15 @@ def _row(part: Part, keys: Mapping[str, str]) -> dict[str, Any]:
 def _role(part: RolePart) -> dict[str, Any]:
     row = _row(part, {"title": "title", "description": "description", "prefers": "prefers"})
     return {**row, **({"kind": part.role.value} if part.role is not RoleKind.text else {})}
+
+
+def _sign_in(part: SignInPart) -> dict[str, Any]:
+    keys = ("name", "title", "description", "connection", "hosts")
+    row = _row(part, dict(zip(keys, keys, strict=True)))
+    for key in ("header", "scheme"):  # an empty scheme says something
+        if (value := getattr(part, key)) != SignInPart.model_fields[key].default:
+            row[key] = value
+    return row
 
 
 def _references(written: Any, refs: Iterable[str]) -> list[str]:

@@ -66,6 +66,7 @@ from clio_agent.plugins.personal_versions import (
     stamp_of,
     version_id,
 )
+from clio_agent.plugins.plugin_secrets import forget_plugin_secrets
 from clio_agent.plugins.records import Diagnostic, PluginRecord
 from clio_agent.plugins.store import StoreError
 from clio_agent.runtime.managed_runtimes import download_bytes
@@ -333,6 +334,16 @@ class PersonalPlugins:
         }
         for plugin in sorted(held - there):
             personal_state.remove(state, entry, plugin)
+            try:
+                forget_plugin_secrets([folder.market], plugin)
+            except Exception as exc:  # noqa: BLE001 - said here; the plugin's file is gone
+                logger.warning(
+                    "a removed plugin's secrets are still saved reason=vault_not_available "
+                    "plugin=%s/%s error=%s",
+                    folder.market,
+                    plugin,
+                    type(exc).__name__,
+                )
             changes.append(PluginChange(ChangeKind.removed, f"{folder.market}/{plugin}"))
         personal_state.close(state, self.store.root, folder.market)
         return changes
@@ -504,7 +515,7 @@ class PersonalPlugins:
             version=version_id(record.root),
             card=self._card(folder, record),
             difference=self._difference(folder, current, record) if current else None,
-            code_changed=current is None or current.executable_digest != record.executable_digest,
+            code_changed=current is None or _code_changed(current, record),
             packages=packages,
             packages_changed=packages != now,
             can_keep_applying=self._can_keep(folder, record),
@@ -861,6 +872,18 @@ def _no_keeping(ref: str) -> StoreError:
         f"the changes of {ref} are asked about one by one, because its code would not be "
         "confined on this computer",
     )
+
+
+def _code_changed(old: PluginRecord, new: PluginRecord) -> bool:
+    """Whether a version runs other code than another.
+
+    The digest of the code also has what a manifest says the code reaches. That is no code, and
+    the card shows it, so a change of the manifest and of text alone is none here.
+    """
+
+    if old.executable_digest == new.executable_digest:
+        return False
+    return bool(authored.changes(Path(old.root), Path(new.root))["executable_changed"])
 
 
 __all__ = [

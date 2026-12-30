@@ -813,7 +813,8 @@ def maybe_autocompact(guard: AutoCompactionGuard) -> None:
     continues and the agent is told (:mod:`.compaction_fallback`). With no measured
     count yet in this binding, the previous turn's durable
     per-scope usage stands in (subscription providers bind a fresh LM per turn).
-    History mode has no compaction; no active app is an audited skip. When the first
+    History mode has no compaction; no active app is an audited skip. A compaction a plugin
+    asked for during the turn runs here too, whatever the threshold. When the first
     measurement after an auto compaction is still over the threshold, it becomes the
     forward's floor (:class:`AutoCompactionGuard`): the next auto compaction runs at
     :func:`compaction_limit`, each crossing below that is an audited skip
@@ -821,7 +822,11 @@ def maybe_autocompact(guard: AutoCompactionGuard) -> None:
     """
     from clio_agent.gact.agents.clio_react_record import arc_scope  # noqa: PLC0415
     from clio_agent.gact.compaction_fallback import carry_on  # noqa: PLC0415
-    from clio_agent.gact.compaction_trigger import compact_auto, crosses  # noqa: PLC0415
+    from clio_agent.gact.compaction_trigger import (  # noqa: PLC0415
+        compact_as_asked,
+        compact_auto,
+        crosses,
+    )
     from clio_agent.gact.runtime.context_tokens import (  # noqa: PLC0415
         _last_prompt_tokens,
         _session_autocompact_preferences,
@@ -833,6 +838,8 @@ def maybe_autocompact(guard: AutoCompactionGuard) -> None:
     app = _ctx.active_app()
     if app is None:
         stream_audit(AUDIT_AUTO_SKIPPED, reason="no_active_app", session_id=session)
+        return
+    if compact_as_asked(guard, app, session, scope):
         return
     sessions = getattr(app.state, "sessions", None)  # a bare loop app has no session store
     metadata = getattr(sessions.get(session) if sessions is not None else None, "metadata", None)

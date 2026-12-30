@@ -169,7 +169,8 @@ class PluginNames(BaseModel):
 
 def missing_inputs(app: Any, plugins: Mapping[str, PluginNames]) -> list[dict[str, Any]]:
     """What a conversation of these plugins would lack, ``[{plugin, connector, key, kind,
-    label, help}]``: each required input that is neither given nor saved.
+    label, help}]``: each required input that is neither given nor saved, and each sign-in of
+    a plugin's own code that is not there.
 
     Raises:
         InputsRefused: A plugin or an input is unknown.
@@ -184,6 +185,7 @@ def missing_inputs(app: Any, plugins: Mapping[str, PluginNames]) -> list[dict[st
     out: list[dict[str, Any]] = []
     for plugin_id, names in plugins.items():
         connector_id, variables = _takes(app, plugin_id)
+        out += _sign_ins(app, plugin_id)
         found = entries.get(connector_id) if connector_id else None
         asked = {*names.given, *names.unread}
         if found is None:
@@ -215,6 +217,32 @@ def missing_inputs(app: Any, plugins: Mapping[str, PluginNames]) -> list[dict[st
             and not service.has_value(found, choice, need)
         ]
     return out
+
+
+def _sign_ins(app: Any, plugin_id: str) -> list[dict[str, Any]]:
+    """What the plugin's own sign-ins lack: its secret, or a connection of the person's."""
+
+    from clio_agent.gact.authored_trust import find_record  # noqa: PLC0415
+    from clio_agent.plugin_host._declared import declaration_of  # noqa: PLC0415
+    from clio_agent.plugins.sign_ins import SignInState, sign_in_rows  # noqa: PLC0415
+
+    record = find_record(app, plugin_id)
+    if record is None:
+        return []
+    return [
+        {
+            "plugin": plugin_id,
+            "marketplace": record.marketplace,
+            "connector": "",
+            "key": row.name,
+            "kind": row.state.value,
+            "connection": row.connection.value if row.connection else "",
+            "label": row.title or row.connection_title,
+            "help": row.description,
+        }
+        for row in sign_in_rows(record.marketplace, declaration_of(record))
+        if row.state is not SignInState.ready
+    ]
 
 
 def _plain(values: Mapping[str, SecretStr]) -> dict[str, str]:

@@ -34,7 +34,7 @@ function replacedInText(measured) {
 
 async function text(bytes, request) {
 	const document = await loaded(() => loadDocument(bytes));
-	const { fonts, fontSubstitutions } = await chooseFonts(document.model, request.fonts);
+	const { fonts, fontSubstitutions } = await chooseFonts(document.model, request.fonts, { plain: false });
 	const { bytes: pdf, report } = await exportDocxPdf(document.model, {
 		fonts,
 		fontSubstitutions,
