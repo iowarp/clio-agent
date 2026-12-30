@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import shutil
 import sys
 from collections.abc import Iterator
 from enum import StrEnum
@@ -18,6 +19,7 @@ from typing import Any
 import pytest
 
 from clio import Agent, AgentDefinitionError, Plugin, PluginDefinitionError, Skill, tool
+from clio._rules import NAMESPACE
 from clio.definition import Owner, modules
 from clio.definition.hooks import RELEASED_POWERS
 from clio.errors import PluginProblem
@@ -27,6 +29,7 @@ from clio.host import Capability
 from clio.plugin import declaration
 from clio.role import RoleKind
 from clio.runtime import Platform, Runtime
+from clio.sign_in import Connection
 from clio.tool_schema import input_schema
 from clio_agent.hooks._points import point_of, released_powers
 from clio_agent.plugins import declaration as server
@@ -34,6 +37,9 @@ from clio_agent.plugins.class_reader import PluginClassReader
 from clio_agent.plugins.findings import FindingCode
 from clio_agent.plugins.manifest import SUPPORTED_PLATFORMS
 from clio_agent.plugins.source import PluginSource
+from clio_agent.providers.api_hosts import provider_api_hosts
+from clio_agent.vault.catalog import default_catalog
+from tests.test_plugins.helpers import plugin
 
 FIXTURES = Path(__file__).parents[1] / "fixtures"
 #: A plugin's file, its class and the golden declaration of both.
@@ -92,6 +98,7 @@ def test_the_class_reader_says_the_same_of_the_file(name: str) -> None:
         (Capability, server.Capability),
         (Runtime, server.RuntimeId),
         (RoleKind, server.RoleKind),
+        (Connection, server.Connection),
         (PeerProtocol, server.PeerProtocol),
     ],
 )
@@ -99,6 +106,113 @@ def test_the_words_an_author_writes_are_the_ones_the_server_reads(
     author: type[StrEnum], reader: type[StrEnum]
 ) -> None:
     assert {word.name: word.value for word in author} == {word.name: word.value for word in reader}
+
+
+def test_each_connection_has_a_key_a_request_can_carry_and_hosts_of_its_own() -> None:
+    """The names are the vault's, and none is a sign-in to a subscription or a password."""
+
+    known = default_catalog()
+    kinds = {name: {kind.kind for kind in known.require(name).kinds} for name in Connection}
+    assert all(known.get(name) is not None and kinds[name] for name in Connection)
+    assert not any(
+        found & {"key_pair", "password", "host_cloud", "chatgpt_plan", "setup_token"}
+        for found in kinds.values()
+    )
+    hosts = {name: provider_api_hosts(name) for name in Connection}
+    assert [name for name, own in hosts.items() if own is None] == [Connection.ndp]
+    assert hosts[Connection.anthropic] == {"api.anthropic.com"}
+    assert hosts[Connection.mercury] == {"api.inceptionlabs.ai"}
+
+
+@pytest.mark.parametrize(
+    ("connection", "host", "right"),
+    [
+        ("anthropic", "anything.example", False),
+        ("anthropic", "api.anthropic.com", True),
+        ("github", "api.github.com.example.org", False),
+        ("google_drive", "www.googleapis.com", True),
+        ("ndp", "endpoint.example.org", True),
+    ],
+)
+def test_a_sign_in_for_another_host_than_its_providers_is_a_finding_in_every_form(
+    connection: str, host: str, right: bool, tmp_path: Path
+) -> None:
+    written = tmp_path / "written.py"
+    line = f"sign_ins = [SignIn('a', connection=Connection.{connection}, hosts=['{host}'])]"
+    written.write_text(
+        f"from clio import Connection, Plugin, SignIn\nclass Written(Plugin):\n    {line}\n",
+        encoding="utf-8",
+    )
+    sign_in = {"name": "a", "connection": connection, "hosts": [host]}
+    package = plugin(tmp_path, "packaged", ext={"sign_ins": [sign_in]})
+    for source in (written, package):
+        read = PluginClassReader().read(PluginSource.at(source))
+        told = [row for row in read.findings if "sign-in" in row.message]
+        assert not told if right else (len(told) == 1 and "host.models" in told[0].fix), source
+        assert len(read.of(server.SignInPart)) == right
+
+
+PEER = """from clio import A2aExternalAgent
+class Weather(A2aExternalAgent):
+    id = 'weather'
+    title = '{title}'
+    subagent = 'weather'
+    card = 'https://weather.example.org/agent'
+"""
+FLOW = """from clio import Flow
+class Forecast(Flow):
+    id = '{name}'
+    async def forward(self, task, ctx):
+        return await ctx.call(Weather, task)
+"""
+
+
+def test_a_name_is_taken_within_a_kind_only(tmp_path: Path) -> None:
+    folder = "ai.iowarp.clio"
+    peer = PEER.format(title="Weather")
+    tools = "from clio import tool\n@tool\ndef weather() -> str:\n    'Says it.'\n"
+
+    def read(name: str, **files: str) -> server.PluginDeclaration:
+        paths = {f"{folder}/{path.replace('__', '/')}.py": text for path, text in files.items()}
+        return PluginClassReader().read(PluginSource.at(plugin(tmp_path, name, files=paths)))
+
+    # A flow, a tool and a peer with one name; the flow's file says again which peer it asks.
+    flow = peer + FLOW.format(name="weather")
+    several = read("several", peers__weather=peer, flows__weather=flow, tools__weather=tools)
+    assert several.findings == ()
+    assert sorted((part.kind.value, part.name) for part in several.parts) == [
+        ("flow", "weather"),
+        ("peer", "weather"),
+        ("tool", "weather"),
+    ]
+    assert several.of(server.PeerPart)[0].file == f"{folder}/peers/weather.py"
+
+    # A copy that says something else, and two of one kind, are clashes.
+    other = PEER.format(title="Another") + FLOW.format(name="forecast")
+    for clash in (
+        read("copy", peers__weather=peer, flows__forecast=other),
+        read("tools", tools__one=tools, tools__two=tools),
+    ):
+        (finding,) = clash.findings
+        assert finding.code == FindingCode.plugin_not_readable
+        assert "parts are called `weather`" in finding.message
+
+
+def test_a_data_function_of_a_package_is_one_part_with_its_name_in_the_manifest(
+    tmp_path: Path,
+) -> None:
+    shelf = tmp_path / "shelf"
+    shutil.copytree(FIXTURES / "plugins" / "shelf", shelf)
+    read = PluginClassReader().read(PluginSource.at(shelf))
+    assert read.findings == ()
+    (listing,) = read.of(server.DataPart)
+    assert (listing.name, listing.file) == ("listing", f"{NAMESPACE}/data/listing.py")
+    assert listing.attr == "listing" and listing.description
+
+    (shelf / listing.file).unlink()
+    gone = PluginClassReader().read(PluginSource.at(shelf))
+    assert [row.code for row in gone.findings] == [FindingCode.plugin_part_missing]
+    assert gone.of(server.DataPart) == ()
 
 
 def test_the_two_sides_agree_on_the_rest() -> None:
@@ -162,6 +276,9 @@ class Wrong(Plugin):
         ("runtimes = ['tectonic']", None, "write Runtime.tectonic"),
         ("capabilities = [Capability.calls, 'records']", None, "write Capability.records"),
         ("network = ['https://example.org/x']", None, "exact name of a computer"),
+        ("sign_ins = [SignIn('a', connection='ndp', hosts=['x.org'])]", None, "Connection.ndp"),
+        ("sign_ins = [SignIn('a', hosts=['x.org'])]", None, "what the person is asked for"),
+        ("sign_ins = [SignIn('a', title='A', hosts=[])]", None, "needs the hosts it is for"),
         ("requirements = ['x @ https://example.org/x.whl']", None, "not a package"),
         ("members = ['pdf']", None, "only a Pack"),
         ("id = 'Not An Id'", None, "lowercase"),

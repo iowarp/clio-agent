@@ -210,7 +210,10 @@ SECTIONS: tuple[Section, ...] = (
         "`clio` also holds what a plugin is written with. A script that runs agents needs none "
         "of it.",
         names=tuple(
-            ("Plugin Reminder Role RoleKind Setting Tab Viewer view_data Runtime Platform").split()
+            (
+                "Plugin Reminder Role RoleKind Setting SignIn Connection Tab Viewer view_data "
+                "Runtime Platform"
+            ).split()
         ),
         table=tuple("Pack PromptFile native_tool host_call Flow Workflow Step".split()),
         columns=("Name", "What it is"),

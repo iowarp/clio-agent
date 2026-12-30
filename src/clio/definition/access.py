@@ -12,6 +12,7 @@ from clio.definition._lists import a_list, inside, unique
 from clio.host import Capability
 from clio.names import named
 from clio.runtime import Runtime
+from clio.sign_in import HOST
 
 ATTRIBUTES = {
     "network": 'the hosts its code and pages reach: `["api.example.org"]`',
@@ -22,7 +23,6 @@ ATTRIBUTES = {
 }
 APPLIES_TO = PLUGIN
 _NAMES: dict[str, type[StrEnum]] = {"capabilities": Capability, "runtimes": Runtime}
-_HOST = re.compile(r"[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*")
 _PACKAGE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\s*(\[[^\]]*\])?\s*([(<>=!~;].*)?")
 
 
@@ -47,12 +47,12 @@ def check(owner: type, name: str, value: Any) -> None:
 
 
 def _host(owner: type, name: str, host: str) -> None:
-    if not _HOST.fullmatch(host):
+    if not HOST.fullmatch(host):
         raise refuse(
             owner,
             f"{owner.__name__}.{name}: {host!r} is not a host name.",
             fix="Write the exact name of a computer, such as api.example.org, with no https://, "
-            "port, path or *.",
+            "path or *. A service on this computer has its port: localhost:8888.",
         )
 
 

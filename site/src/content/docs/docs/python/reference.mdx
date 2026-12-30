@@ -1912,6 +1912,7 @@ What it brings:
 | `mcp` | MCP servers of its own (`McpServer`) |
 | `peers` | External agents it can delegate to, such as ClioCoder |
 | `reminders` | Texts the agent is given at a moment of its work |
+| `sign_ins` | Sign-ins CLIO adds to its requests, which its code never sees (`SignIn`) |
 | `skills` | Skills of its own (`Skill`), or an imported skill folder |
 | `subagents` | Subagents of its own (`Subagent`) |
 | `tools` | Functions the agent can call (`@tool`) |
@@ -2000,6 +2001,39 @@ A value the person can set, read with `host.settings.get(name)`.
 | `title` | Its name in Settings, at most 40 characters. |
 | `default` | Its value until the person changes it: text, a number, true or false. It says which of these the setting takes. |
 | `description` | A sentence under the title. |
+
+### `SignIn`
+
+```py
+SignIn(
+    name: str,
+    *,
+    hosts: Sequence[str],
+    connection: Connection | None = None,
+    title: str = "",
+    description: str = "",
+    header: str = "Authorization",
+    scheme: str = "Bearer",
+)
+```
+
+A sign-in for `host.web.request(..., sign_in=name)`.
+
+| Argument | Meaning |
+|---|---|
+| `name` | What the code names it by: letters, digits, `_` and `-`. |
+| `hosts` | The only hosts it is sent to, such as `api.example.org`. They need not be in `network` too. With a `connection`, they are hosts of its service. |
+| `connection` | The person's saved connection it uses (`Connection`). Without one it is a secret the person gives this plugin. |
+| `title` | For a secret of the plugin's own, what the person is asked for, such as `Tracker API key`. At most 40 characters. |
+| `description` | A sentence under the title, such as where to get the key. |
+| `header` | The header that carries it. |
+| `scheme` | The word before it in the header; empty for none. |
+
+### `Connection`
+
+A connection a person can save in CLIO, whose token or key a request can carry.
+
+One of `Connection.ndp`, `Connection.globus`, `Connection.github`, `Connection.google_drive`, `Connection.dropbox`, `Connection.box`, `Connection.argonne`, `Connection.anthropic`, `Connection.openai`, `Connection.gemini`, `Connection.openrouter`, `Connection.mercury`.
 
 ### `Tab`
 
