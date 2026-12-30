@@ -5,9 +5,9 @@ Three lists, each answered as paths on this computer:
 * :func:`clio_folders`: every folder CLIO keeps for itself (settings, records, stores,
   installed plugins and their data, caches), for this home and for the person's own home
   when this one was moved. A plugin's worker reads none of them but its own parts.
-* :func:`clio_private_paths`: the part of those an ordinary command or file tool may not
-  read either (settings, trust records, conversations, logs). What such a tool runs from or
-  is handed stays readable: the plugin store, caches, a workspace's state, scratch.
+* :func:`clio_closed`: the part of those an ordinary command or file tool reads only when the
+  person says so (settings, trust records, conversations, logs). What such a tool runs from
+  or is handed stays readable: the plugin store, caches, a workspace's state, scratch.
 * :func:`person_folders`: the person's keys and sign-ins: SSH, GnuPG, cloud, Git, package
   registries, password stores and browser profiles.
 
@@ -337,7 +337,7 @@ def _is_private(role: str, name: str) -> bool:
 
 
 def is_clio_private(path: Path | str) -> bool:
-    """Whether ``path`` is in the part of CLIO's folders no command or file tool reads.
+    """Whether ``path`` is in the part of CLIO's folders the person is asked about first.
 
     The innermost CLIO folder holding the path decides, so the one-folder layout works.
     CLIO's folders themselves can be listed; what is private in them cannot be read.
@@ -353,27 +353,40 @@ def is_clio_private(path: Path | str) -> bool:
     return False
 
 
-def clio_private_paths() -> tuple[Path, ...]:
-    """The existing entries :func:`is_clio_private` covers, as a fence denies them."""
-    found: list[Path] = []
+def clio_closed() -> tuple[tuple[Path, ...], tuple[Path, ...]]:
+    """``(closed, open)``: what a fence denies of CLIO's folders, and what in it stays readable.
+
+    A folder is closed whole, not entry by entry: CLIO saves a file by putting a new one in
+    its place, and a rule about the old file would not cover the new one.
+    """
+    closed: list[Path] = []
+    readable: list[Path] = []
     for home in _role_roots():
-        inner = set(home.values())
         for role, root in home.items():
-            try:
-                entries = sorted(os.listdir(root))
-            except OSError:
-                continue  # not created yet, or not a folder: nothing of it can be read
-            found += [
-                root / name
-                for name in entries
-                if _is_private(role, name) and not any(_within(r, root / name) for r in inner)
-            ]
-    return tuple(dict.fromkeys(found))
+            if role == "cache" or not root.is_dir():
+                continue
+            if role == "data":
+                closed += [root / name for name in sorted(DATA_PRIVATE)]
+                continue
+            closed.append(root)
+            names = CONFIG_READABLE if role == "config" else STATE_READABLE
+            readable += [root / name for name in sorted(names)]
+        # The one-folder layout keeps the other roles' folders inside the config one.
+        readable += home.values()
+    kept = [path for path in dict.fromkeys(readable) if path not in closed]
+    return tuple(dict.fromkeys(closed)), tuple(kept)
+
+
+def in_clio_folder(path: Path | str) -> bool:
+    """Whether ``path`` is one of CLIO's own folders or inside one."""
+    target = _real(path)
+    return any(_within(target, root) for home in _role_roots() for root in home.values())
 
 
 __all__ = [
+    "clio_closed",
     "clio_folders",
-    "clio_private_paths",
+    "in_clio_folder",
     "is_clio_private",
     "person_folders",
 ]

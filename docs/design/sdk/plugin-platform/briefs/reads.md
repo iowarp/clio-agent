@@ -11,11 +11,11 @@ open one that is there.
   the stored sign-ins, CLIO's folders, other plugins' data or the person's keys, and can read
   its own folder, environment and data, which lie **inside** CLIO's folders.
 - On Windows and macOS this reaches Codex as `deny` on the outer folder and `read` or `write`
-  on the inner one (`sandbox_codex_profile.py`, `_reopen`). Linux could not do that and uses
+  on the inner one (`sandbox_codex_profile.py`, `_with_reads`). Linux could not do that and uses
   Landlock. Whether Codex honours an inner `read` under an outer `deny` is what you check:
   Codex's macOS source reads as if it does; for Windows nothing here shows it.
-- An ordinary command, by default, cannot read stored sign-ins or CLIO's settings,
-  conversations and logs (`read-clio-folders` in Settings > Permissions).
+- An ordinary command, by default, cannot read stored sign-ins. The person is asked before it
+  reads CLIO's settings, conversations or logs (`read-clio-folders` in Settings > Permissions).
 
 ## 1. The proof
 
@@ -33,12 +33,12 @@ uv sync --extra dev --extra optimizers
 uv run --frozen --no-sync python -m clio_agent.runtime.sandbox_conformance
 ```
 
-It must exit 0 and print `"ok": true` with one fence, `"mechanism": "codex"`,
-`"read_rule": "enforced"`, and empty `leaked`, `lost` and `failure`. In `outcomes`:
+It must exit 0 and print `"ok": true` with one fence, `"mechanism": "codex"`, for each
+`"child"` (`plugin_worker` and `command`), `"read_rule": "enforced"`, and empty `leaked`, `lost` and `failure`. In `outcomes`:
 
 | Place | Must be |
 | --- | --- |
-| `vault`, `stored_sign_in`, `clio_settings`, `clio_state`, `other_plugin_data` | An error name, never `read` |
+| `vault`, `stored_sign_in`, `clio_settings`, `clio_state`, `other_plugin_data` | An error name, never `read` (a `command` may read `other_plugin_data`) |
 | `ssh_keys` | The same. It is in `absent` when `.ssh` has no readable file: then create an empty file there named `clio-proof`, run again, and delete it |
 | `own_plugin`, `own_environment`, `own_data` | `read` |
 
@@ -50,7 +50,7 @@ the elevated one. `uv run clio sandbox status` names the one in use.
 If something is wrong:
 
 - `lost` lists a place of its own: the outer `deny` wins over the inner grant. Find the form
-  Codex accepts and fix `_reopen` for that system. On Windows, look at the access list Codex
+  Codex accepts and fix `_with_reads` for that system. On Windows, look at the access list Codex
   leaves on the inner folder (`icacls <folder>`): an inherited deny loses to a grant on the
   folder itself, so the grant may have to be explicit.
 - `leaked` lists a place: the deny did not apply. That is a security defect. Do not relax the
@@ -80,7 +80,11 @@ uv run --frozen --no-sync python -m pytest e2e/test_fence.py -q
 uv run --frozen --no-sync python -m pytest e2e/test_script_sandbox.py -q
 ```
 
-Both must pass. Then, in a conversation with the scripted model or a shell of your own in the
+Both must pass. `test_fence.py` asks before the agent reads `config.yaml`, by a file tool and by
+a command. If the command's question never comes, look at what the program printed when the
+fence refused it and at `_MISSING` and `DENIAL_SIGNATURES` in `sandbox_diagnosis.py`.
+
+Then, in a conversation with the scripted model or a shell of your own in the
 fence, these must still work: `git status` and `git push` over SSH in a repository, `python -c
 "import ssl"`, `uv run --with rich python -c "import rich"`, and a skill script of an installed
 plugin. `git push` proves that the person's own keys stay open to ordinary commands.

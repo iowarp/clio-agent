@@ -7,8 +7,8 @@ the person may edit or remove like any other rule:
 * ``read-anywhere``: Allow, path ``*``. Tools read anywhere on the computer.
 * ``read-stored-secrets``: Block, path :data:`STORED_SECRETS`. Sign-in tokens and API keys
   (CLIO's secret store ``storage-auth``, the Globus and Obsidian sign-ins) are never read.
-* ``read-clio-folders``: Block, path :data:`CLIO_FOLDERS`. CLIO's own settings, trust records,
-  conversations and logs (:mod:`.protected_folders`) are not read either.
+* ``read-clio-folders``: Ask, path :data:`CLIO_FOLDERS`. The person is asked before a tool
+  reads CLIO's own settings, trust records, conversations or logs (:mod:`.protected_folders`).
 
 ``sandbox.strict_reads`` (an organization locks it in a managed policy) turns reading
 anywhere off whatever the rules say, so only what a caller is permitted is read.
@@ -16,16 +16,21 @@ anywhere off whatever the rules say, so only what a caller is permitted is read.
 A decision (:func:`read_decision`) is, in order:
 
 1. a Block rule matches: refused with the typed :data:`REASON_READ_BLOCKED`, never a card;
-2. the path is in the caller's permitted folders (the workspace, its grants, what the
+2. an Ask rule matches, and neither an Allow rule that names the path nor a folder the
+   person permitted inside it opens it: the person is asked for that path;
+3. the path is in the caller's permitted folders (the workspace, its grants, what the
    command runs from): allowed;
-3. an Allow rule matches: allowed, without asking;
-4. otherwise the read asks for the folder (``outside_allowed_roots``).
+4. an Allow rule matches: allowed, without asking;
+5. otherwise the read asks for the folder (``outside_allowed_roots``).
+
+A rule scoped to a conversation or a workspace (what the person's answer leaves) counts only
+there (:func:`_applies`).
 
 A Block rule whose path is ``*`` blocks nothing by itself; it turns reading anywhere off.
 
 The file tools apply :func:`read_decision`. The OS fence applies the same rules
 (:func:`fence_read_spec`): with reading anywhere on, the fenced child reads the whole
-computer minus the blocked paths; with it off, it reads its permitted folders plus what its
+computer minus the blocked paths and those it must ask for; with it off, it reads its permitted folders plus what its
 command needs to run (its interpreter, the folders on ``PATH`` and the OS's own minimum),
 and a read elsewhere fails, is diagnosed (:mod:`.sandbox_diagnosis`) and offers the same
 folder card. A Block rule the fence cannot express (a glob in the middle of a path) is
@@ -66,6 +71,8 @@ READ_RULE_ENFORCED = "enforced"
 REASON_READ_RULE_UNFENCED = "read_rule_unfenced"
 #: Where the policy file lives when the server's is elsewhere (set by the serving process).
 POLICIES_ENV = "CLIO_PERMISSION_POLICIES"
+#: The metadata key naming the folder of the workspace a rule was allowed for.
+WORKSPACE_ROOT = "workspace_root"
 #: The ids CLIO seeds; until seeded, :data:`DEFAULT_READ_RULES` apply as if they were.
 READ_ANYWHERE_ID = "read-anywhere"
 READ_SECRETS_ID = "read-stored-secrets"
@@ -89,6 +96,10 @@ class ReadRule:
     pattern: str
     reason: str = ""
     rule_id: str = ""
+    #: The conversation this rule is for; empty for every one.
+    session: str = ""
+    #: The folder of the workspace this rule is for; empty for every one.
+    workspace: str = ""
 
 
 @dataclass(frozen=True)
@@ -101,6 +112,11 @@ class ReadDecision:
     @property
     def reason(self) -> str:
         return self.rule.reason if self.rule is not None else ""
+
+    @property
+    def asked_for(self) -> bool:
+        """Whether an Ask rule names the path, so the question is about it and not its folder."""
+        return self.action == ACTION_ASK and self.rule is not None
 
 
 @dataclass(frozen=True)
@@ -121,7 +137,7 @@ class ReadProfile:
 class FenceReadSpec:
     """What a fenced child reads: everything (``anywhere``) or ``roots``, minus ``denied``.
 
-    ``reopened`` are the roots a :class:`ReadProfile` keeps readable under a denied folder.
+    ``reopened`` are the paths that stay readable under a denied folder.
     """
 
     anywhere: bool
@@ -134,7 +150,7 @@ class FenceReadSpec:
 DEFAULT_READ_RULES: tuple[ReadRule, ...] = (
     ReadRule(ACTION_ALLOW, "*", "tools read anywhere on this computer", READ_ANYWHERE_ID),
     ReadRule(ACTION_BLOCK, STORED_SECRETS, SECRETS_REASON, READ_SECRETS_ID),
-    ReadRule(ACTION_BLOCK, CLIO_FOLDERS, CLIO_FOLDERS_REASON, READ_CLIO_FOLDERS_ID),
+    ReadRule(ACTION_ASK, CLIO_FOLDERS, CLIO_FOLDERS_REASON, READ_CLIO_FOLDERS_ID),
 )
 
 
@@ -194,6 +210,10 @@ def rules_from_policies(
                 pattern,
                 str(metadata.get("reason") or ""),
                 str(metadata.get("default_id") or ""),
+                session=str(policy.get("scope_id") or "")
+                if policy.get("scope") == "session"
+                else "",
+                workspace=str(metadata.get(WORKSPACE_ROOT) or ""),
             )
         )
     recorded = set(seeded or ())
@@ -201,8 +221,28 @@ def rules_from_policies(
     return (*rules, *missing)
 
 
+def _applies(rule: ReadRule) -> bool:
+    """Whether a scoped rule is for the conversation and workspace a tool now runs in."""
+    if rule.session:
+        from clio_agent.runtime.session_scratch import active_session  # noqa: PLC0415 - cycle
+
+        if active_session() != rule.session:
+            return False
+    if rule.workspace:
+        from clio_agent.tools.file_policy import _active_workspace_root  # noqa: PLC0415 - cycle
+
+        active = _active_workspace_root()
+        return active is not None and _key(active) == _key(_resolve(rule.workspace))
+    return True
+
+
 def current_rules() -> tuple[ReadRule, ...]:
-    """The read rules in force now (the file is re-read when it changes)."""
+    """The read rules in force now, for the conversation a tool runs in."""
+    return tuple(rule for rule in _stored_rules() if _applies(rule))
+
+
+def _stored_rules() -> tuple[ReadRule, ...]:
+    """Every read rule kept (the file is re-read when it changes)."""
     path = policies_path()
     if path is None:
         return DEFAULT_READ_RULES
@@ -308,7 +348,7 @@ def secret_roots() -> tuple[Path, ...]:
 
 
 def _pattern_matches(pattern: str, target: str) -> bool:
-    if pattern in _ALL:
+    if pattern in _ALL or _within(target, _key(pattern)):
         return True
     if pattern == STORED_SECRETS:
         return any(_within(target, _key(root)) for root in secret_roots())
@@ -333,6 +373,9 @@ def read_decision(
         if rule.action == ACTION_BLOCK and rule.pattern not in _ALL:
             if _pattern_matches(rule.pattern, target):
                 return ReadDecision(ACTION_BLOCK, rule)
+    asked = _asked(target, rules)
+    if asked is not None:
+        return ReadDecision(ACTION_ASK, asked)
     keep = (*runtime_read_roots(), *permitted)
     if any(_within(target, _key(_resolve(root))) for root in keep if str(root)):
         return ReadDecision(ACTION_ALLOW)
@@ -342,6 +385,84 @@ def read_decision(
         if rule.action == ACTION_ALLOW and _pattern_matches(rule.pattern, target):
             return ReadDecision(ACTION_ALLOW, rule)
     return ReadDecision(ACTION_ASK)
+
+
+def _granted() -> tuple[Path, ...]:
+    """The folders the person permitted for the workspace a tool now runs in."""
+    from clio_agent.tools.file_policy import (  # noqa: PLC0415 - import cycle
+        _active_workspace_root,
+        _granted_roots_for,
+    )
+
+    active = _active_workspace_root()
+    return _granted_roots_for(active) if active is not None else ()
+
+
+def _names(rule: ReadRule, path: Path | str) -> bool:
+    """Whether ``path`` is one the Ask rule is about: a grant for it answers the rule.
+
+    A grant for a folder around it (the home folder) does not: nobody asked about this.
+    """
+    if rule.pattern == CLIO_FOLDERS:
+        from clio_agent.runtime.protected_folders import in_clio_folder  # noqa: PLC0415
+
+        return in_clio_folder(path)
+    return _pattern_matches(rule.pattern, _key(_resolve(path)))
+
+
+def _asked(target: str, rules: Sequence[ReadRule]) -> ReadRule | None:
+    """The Ask rule that ``target`` must be asked for under, unless the person answered."""
+    for rule in rules:
+        if rule.action != ACTION_ASK or not _pattern_matches(rule.pattern, target):
+            continue
+        allowed = any(
+            r.action == ACTION_ALLOW
+            and r.pattern not in _ALL
+            and _pattern_matches(r.pattern, target)
+            for r in rules
+        )
+        if allowed or any(
+            _within(target, _key(_resolve(root))) and _names(rule, root) for root in _granted()
+        ):
+            return None
+        return rule
+    return None
+
+
+def opened_by_answer(path: Path | str) -> bool:
+    """Whether an Ask rule names ``path`` and a rule the person allowed opened it."""
+    target = _key(_resolve(path))
+    rules = current_rules()
+    asked = any(r.action == ACTION_ASK and _pattern_matches(r.pattern, target) for r in rules)
+    return asked and _asked(target, rules) is None
+
+
+def closed_paths(
+    rules: Sequence[ReadRule] | None = None,
+) -> tuple[tuple[Path, ...], tuple[Path, ...]]:
+    """``(closed, open)``: the paths a tool may not read now, and those open inside them.
+
+    The Block rules' paths and what the Ask rules name, less what the person allowed.
+    """
+    rules = current_rules() if rules is None else rules
+    shut = [r for r in rules if r.action != ACTION_ALLOW and r.pattern not in _ALL]
+    closed, _ = _expand(r for r in shut if r.pattern != CLIO_FOLDERS)
+    opened: list[Path] = []
+    if any(r.pattern == CLIO_FOLDERS for r in shut):
+        from clio_agent.runtime.protected_folders import clio_closed  # noqa: PLC0415
+
+        own, readable = clio_closed()
+        closed += own
+        opened += readable
+    allowed, _ = _expand(r for r in rules if r.action == ACTION_ALLOW and r.pattern not in _ALL)
+    asking = [r for r in shut if r.action == ACTION_ASK]
+    opened += [
+        path for path in (*allowed, *_granted()) if any(_names(rule, path) for rule in asking)
+    ]
+    return (
+        tuple(p for p in dict.fromkeys(closed) if p.exists()),
+        tuple(p for p in dict.fromkeys(_resolve(o) for o in opened) if p.exists()),
+    )
 
 
 def check_read(path: Path | str, permitted: Sequence[Path | str] = ()) -> ReadDecision:
@@ -398,9 +519,13 @@ def _expand(rules: Iterable[ReadRule]) -> tuple[list[Path], list[str]]:
             roots.extend(secret_roots())
             continue
         if rule.pattern == CLIO_FOLDERS:
-            from clio_agent.runtime.protected_folders import clio_private_paths  # noqa: PLC0415
+            # As entries, none of which holds a readable one.
+            from clio_agent.runtime.landlock_exec import readable_beside  # noqa: PLC0415
+            from clio_agent.runtime.protected_folders import clio_closed  # noqa: PLC0415
 
-            roots.extend(clio_private_paths())
+            closed, readable = clio_closed()
+            inside = [str(path) for path in readable]
+            roots.extend(Path(p) for top in closed for p in readable_beside(str(top), inside))
             continue
         head, tail = _split_glob(rule.pattern)
         if tail and set(tail.replace("\\", "/").strip("/")) - {"*"}:
@@ -542,10 +667,18 @@ def fence_read_spec(
 ) -> FenceReadSpec:
     """The read side of a fenced spawn, from the rules in force."""
     rules = current_rules()
-    denied, unfenced = _expand(r for r in rules if _blocks(r))
-    denied = [p for p in denied if p.exists()]
+    if profile == "fleet":
+        # A server is shared by every conversation of its workspace.
+        rules = tuple(rule for rule in rules if not rule.session)
+    _, unfenced = _expand(r for r in rules if _blocks(r))
+    denied, opened = closed_paths(rules)
     if reads_anywhere(rules):
-        return FenceReadSpec(True, denied=tuple(denied), unfenced=tuple(unfenced))
+        return FenceReadSpec(
+            True,
+            denied=denied,
+            unfenced=tuple(unfenced),
+            reopened=tuple(str(path) for path in opened),
+        )
     allowed, unexpressed = _expand(
         r for r in rules if r.action == ACTION_ALLOW and r.pattern not in _ALL
     )
@@ -560,8 +693,11 @@ def fence_read_spec(
     return FenceReadSpec(
         False,
         roots=tuple(existing),
-        denied=tuple(denied),
+        denied=denied,
         unfenced=(*unfenced, *unexpressed),
+        reopened=tuple(
+            root for root in existing if any(_within(_key(root), _key(o)) for o in opened)
+        ),
     )
 
 
@@ -639,6 +775,7 @@ __all__ = [
     "REASON_READ_RULE_UNFENCED",
     "SECRETS_REASON",
     "STORED_SECRETS",
+    "WORKSPACE_ROOT",
     "FenceReadSpec",
     "ReadBlockedError",
     "ReadDecision",
@@ -647,10 +784,12 @@ __all__ = [
     "blocked_roots",
     "caller_permitted",
     "check_read",
+    "closed_paths",
     "command_read_roots",
     "current_rules",
     "fence_detail",
     "fence_read_spec",
+    "opened_by_answer",
     "overlay_excluded_paths",
     "policies_path",
     "profile_read_spec",

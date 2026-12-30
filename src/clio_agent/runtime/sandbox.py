@@ -609,6 +609,7 @@ def _landlock_reads(
         root
         for root in (*spec.roots, *(str(root) for root in writes))
         if not any(Path(root).resolve().is_relative_to(path) for path in denied)
+        or any(Path(root).resolve().is_relative_to(path) for path in spec.reopened)
     ]
     return landlock_exec.Reads(
         denied=tuple(str(path) for path in denied),
@@ -618,29 +619,46 @@ def _landlock_reads(
     )
 
 
-def _reads_inside_codex(
-    spec: read_rules.FenceReadSpec, write_roots: Sequence[Path] | Sequence[str]
-) -> tuple[landlock_exec.Reads | None, bool]:
-    """``(reads, enforced)`` of a :class:`ReadProfile` under Codex on Linux.
+def _linux_reads(
+    spec: read_rules.FenceReadSpec, write_roots: Sequence[Path] | Sequence[str], *, own: bool
+) -> tuple[read_rules.FenceReadSpec, list[str], bool]:
+    """``(spec, prefix, enforced)`` of a Codex spawn on Linux that reopens a denied folder.
 
-    Codex cannot reopen a folder for reading under a denied one there, so a profile that
-    needs it (a plugin's own folder lies in CLIO's) is applied by Landlock inside Codex's
-    fence. On a kernel without Landlock it is not applied, and the spawn says so.
+    Codex denies a folder whole, which holds while CLIO replaces the files in it, but can
+    only bind a folder reopened inside as writable. ``prefix`` runs the child behind Landlock
+    in Codex's fence, which allows writing the child's own territory and nothing else. A
+    child with a :class:`ReadProfile` (``own``) also gets its read list there.
+
+    A single file cannot be bound that way: the folder that holds it is then left to
+    Landlock's read list alone. What neither can apply (no Landlock that lets files move
+    between folders, or one opened file while the writable territory holds the denied
+    folder) is denied entry by entry instead: a file CLIO then replaces is readable, so the
+    spawn is not ``enforced``.
     """
-    writes = [str(Path(root).expanduser().resolve()) for root in write_roots]
-    nested = any(
-        Path(root).is_relative_to(path)
-        for root in spec.reopened
-        if root not in writes
+    if not spec.reopened:
+        return spec, [], True
+    probe = sandbox_landlock.probe_landlock()
+    opened = [Path(path) for path in spec.reopened]
+    files = [path for path in opened if not path.is_dir()]
+    if probe.available and (probe.refer_supported or own):
+        reads = _landlock_reads(spec, write_roots, own=own) if own or files else None
+        if reads is not None or not files:
+            denied = [d for d in spec.denied if not any(file.is_relative_to(d) for file in files)]
+            return (
+                replace(spec, denied=tuple(denied)),
+                sandbox_landlock.landlock_shim_prefix(write_roots, reads=reads),
+                True,
+            )
+    if own:
+        # The caller is told; what it asked to keep readable stays so.
+        denied = [d for d in spec.denied if not any(path.is_relative_to(d) for path in opened)]
+        return replace(spec, denied=tuple(denied), reopened=()), [], False
+    entries = [
+        Path(entry)
         for path in spec.denied
-    )
-    if not nested:
-        return None, True
-    if not sandbox_landlock.probe_landlock().available:
-        return None, False
-    reads = _landlock_reads(spec, write_roots, own=True)
-    assert reads is not None  # ``own`` always gets a list
-    return reads._replace(writes=False), True
+        for entry in landlock_exec.readable_beside(str(path), spec.reopened)
+    ]
+    return replace(spec, denied=tuple(entries), reopened=()), [], False
 
 
 def _compose_fence_prefix(
@@ -682,11 +700,10 @@ def _compose_fence_prefix(
             from clio_agent.runtime import sandbox_codex  # noqa: PLC0415
 
             enforced = True
-            if own_reads and sys.platform.startswith("linux"):
-                inner, enforced = _reads_inside_codex(reads, roots)
-                if inner is not None:
-                    prefix = sandbox_landlock.landlock_shim_prefix([], reads=inner)
-                    command, args = prefix[0], [*prefix[1:], command, *args]
+            if sys.platform.startswith("linux"):
+                reads, inner, enforced = _linux_reads(reads, roots, own=own_reads)
+                if inner:
+                    command, args = inner[0], [*inner[1:], command, *args]
             binary = str(state.details.get("codex_binary") or sandbox_codex.CODEX_BINARY_NAME)
             fenced = sandbox_codex.compose_codex_spawn(
                 roots,

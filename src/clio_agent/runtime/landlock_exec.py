@@ -13,8 +13,11 @@ Reads stay open unless the argv has ``--reads=<json>`` (:class:`Reads`). Landloc
 allows, it cannot deny a folder under an allowed one, so what a child may not read is
 applied as an allow list of everything beside it (:func:`readable_beside`), worked out here,
 just before the ``exec``. A file that appears later beside a protected folder is therefore
-not readable either. ``writes`` off in that JSON applies the reads alone: that is how the
-Codex fence on Linux, which cannot reopen a folder for reading under a denied one, gets it.
+not readable either.
+
+A child of a root server keeps root's file access but not the capabilities that let it look
+into other processes (:data:`_OUTWARD_CAPABILITIES`): with them the kernel hands out another
+process's environment without asking Landlock, and CLIO's own holds the person's keys.
 
 The handled write-access set is ABI-adaptive: on Landlock ABI >= 2 (kernel >= 5.19 — the
 common case, and precisely the Ubuntu 24.04+ hosts where bwrap is broken and this rung is THE
@@ -73,6 +76,12 @@ READS_OPTION = "--reads="
 
 # prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) — required before an unprivileged restrict_self.
 _PR_SET_NO_NEW_PRIVS = 38
+# prctl(PR_CAPBSET_DROP, cap): root regains, on exec, what its bounding set still holds.
+_PR_CAPBSET_READ = 23
+_PR_CAPBSET_DROP = 24
+#: CAP_SYS_PTRACE, CAP_SYS_ADMIN and CAP_PERFMON: each reads another process's memory and
+#: environment past Landlock's own check. An ordinary account has none of them.
+_OUTWARD_CAPABILITIES = (19, 21, 38)
 
 # fs access-right bits (ABI 1). The WRITE-family set below is "handled" (restricted
 # everywhere) and "allowed" beneath each root; EXECUTE(1<<0)/READ_FILE(1<<2)/READ_DIR(1<<3)
@@ -153,14 +162,12 @@ class Reads(NamedTuple):
 
     A root under a denied folder stays readable; of two that cover a path the longer one
     decides. ``names`` lets the child list every folder, so only contents are withheld.
-    ``writes`` off applies no write fence (another fence already does).
     """
 
     denied: tuple[str, ...] = ()
     roots: tuple[str, ...] = ()
     strict: bool = False
     names: bool = False
-    writes: bool = True
 
     def option(self) -> str:
         """This as the shim's ``--reads=`` argument."""
@@ -348,20 +355,13 @@ def _allow_connect_except(libc: ctypes.CDLL, ruleset_fd: int, refused: set[int])
 
 def _readable(reads: Reads) -> list[str]:
     """Every path to allow reading under, for ``reads``."""
-    tops = (*PLATFORM_READS, *_WRITABLE_DEV_NODES, *reads.roots) if reads.strict else ("/",)
-    found = [
+    # The roots by name too: another fence may have closed the folder they are found through.
+    tops = (*PLATFORM_READS, *_WRITABLE_DEV_NODES) if reads.strict else ("/",)
+    return [
         path
-        for top in dict.fromkeys(tops)
+        for top in dict.fromkeys((*tops, *reads.roots))
         for path in readable_beside(top, reads.denied, reads.roots)
     ]
-    if reads.names or "/proc" not in found:
-        return found
-    # A child held to a list does not read other processes' environments either: CLIO's own
-    # holds the person's keys. Its /proc is itself and the entries that name no process.
-    found.remove("/proc")
-    own = str(os.getpid())  # kept across the exec
-    entries = [name for name in os.listdir("/proc") if name == own or not name.isdigit()]
-    return [*found, *(f"/proc/{name}" for name in entries if name not in ("self", "thread-self"))]
 
 
 def apply_fence(
@@ -380,22 +380,23 @@ def apply_fence(
     writable device nodes (:data:`_WRITABLE_DEV_NODES`, ``/dev/null`` etc.) are granted
     WRITE_FILE so ordinary children are not broken by the fence. On ABI >= 4, TCP connect
     to ``refused_connect_ports`` is refused and every other port stays allowed. ``reads``
-    adds the read fence, or stands alone when its ``writes`` is off.
+    adds the read fence.
     """
     libc = ctypes.CDLL(None, use_errno=True)
     # No-new-privs first, or restrict_self is rejected for an unprivileged process.
     if libc.prctl(_PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0:
         raise OSError(ctypes.get_errno(), "prctl(PR_SET_NO_NEW_PRIVS) failed")
 
+    for capability in _OUTWARD_CAPABILITIES if os.geteuid() == 0 else ():
+        if libc.prctl(_PR_CAPBSET_READ, capability, 0, 0, 0) == 1 and (
+            libc.prctl(_PR_CAPBSET_DROP, capability, 0, 0, 0) != 0
+        ):
+            raise OSError(ctypes.get_errno(), f"prctl(PR_CAPBSET_DROP, {capability}) failed")
+
     abi = _supported_abi(libc)
     if abi < 1:
         raise OSError(ctypes.get_errno() or 38, "landlock unavailable (create_ruleset version)")
     writable = handled_access_for_abi(abi)
-    if reads is not None and not reads.writes:
-        # Landlock refuses every cross-directory rename unless a rule allows it, so a
-        # reads-only fence still handles REFER, and allows it everywhere.
-        writable = _FS_REFER if abi >= _ABI_REFER else 0
-        roots = ["/"]
     handled = writable | (_READ_ACCESS if reads is not None else 0)
     refuse_net = bool(refused_connect_ports) and abi >= ABI_NET
 
@@ -410,13 +411,12 @@ def apply_fence(
     if ruleset_fd < 0:
         raise OSError(ctypes.get_errno(), "landlock_create_ruleset failed")
     try:
-        for root in roots if writable else ():
+        for root in roots:
             _add_path_rule(libc, ruleset_fd, root, writable)
-        if reads is None or reads.writes:
-            # Standard writable device nodes: WRITE_FILE only (never MAKE/REMOVE, never /dev).
-            for node in _WRITABLE_DEV_NODES:
-                _add_path_rule(libc, ruleset_fd, node, _FS_WRITE_FILE)
-            _add_path_rule(libc, ruleset_fd, _SHARED_MEMORY_DIR, writable)
+        # Standard writable device nodes: WRITE_FILE only (never MAKE/REMOVE, never /dev).
+        for node in _WRITABLE_DEV_NODES:
+            _add_path_rule(libc, ruleset_fd, node, _FS_WRITE_FILE)
+        _add_path_rule(libc, ruleset_fd, _SHARED_MEMORY_DIR, writable)
         if reads is not None:
             for path in _readable(reads):
                 access = _READ_ACCESS if os.path.isdir(path) else _FS_READ_FILE
