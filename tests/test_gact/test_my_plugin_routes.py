@@ -36,6 +36,7 @@ def _refused(reply: Any) -> tuple[int, str]:
     return reply.status_code, reply.json()["error"]["error"]
 
 
+@pytest.mark.usefixtures("floor_sandbox")  # where nothing is confined, a change always asks
 def test_a_workspace_lists_its_projects_plugins_and_the_persons(
     server: TestClient, tmp_path: Path
 ) -> None:

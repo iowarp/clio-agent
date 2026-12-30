@@ -10,7 +10,7 @@ record has no commit and no snapshot of the whole; beside what every marketplace
                      it (root), what is wrong with it, what of it does not ship
     accepted         by plugin: the versions the person accepted, oldest first, with ``undone``
                      for one they went back from
-    set_aside        by plugin: the version they said no to, or went back from
+    set_aside        by plugin: the versions they said no to, or went back from
     keep_applying    by plugin: true
     only_when_picked, approved_hosts, own_access    as for any marketplace
 
@@ -138,7 +138,14 @@ def forget_settings(entry: dict[str, Any], plugin: str) -> None:
     """A plugin left: what the person set for it goes. That they accepted its versions stays,
     so the same files are not asked about again when they come back."""
 
-    for name in ("approved_hosts", "only_when_picked", "keep_applying", "own_access", "set_aside"):
+    for name in (
+        "approved_hosts",
+        "only_when_picked",
+        "keep_applying",
+        "own_access",
+        "packages",
+        "set_aside",
+    ):
         (entry.get(name) or {}).pop(plugin, None)
 
 
@@ -264,6 +271,22 @@ def accept(
     return record
 
 
+def set_aside(entry: dict[str, Any], plugin: str, root: str) -> None:
+    """The person does not want a version: they are not asked about it again."""
+
+    roots = entry.setdefault("set_aside", {}).setdefault(plugin, [])
+    if root in roots:
+        roots.remove(root)
+    roots.append(root)
+    del roots[:-_VERSIONS_KEPT]
+
+
+def is_aside(entry: Mapping[str, Any], plugin: str, root: str) -> bool:
+    """Whether the person said no to a version, or went back from it."""
+
+    return root in ((entry.get("set_aside") or {}).get(plugin) or ())
+
+
 def wait(state: dict[str, Any], entry: dict[str, Any], record: PluginRecord) -> None:
     """Have a version wait for the person. The one that runs goes on."""
 
@@ -313,7 +336,7 @@ def go_back(state: dict[str, Any], entry: dict[str, Any], plugin: str) -> Plugin
     state["plugins"][key] = earlier.to_dict()
     entry["trusted_digests"][plugin] = earlier.executable_digest
     if key not in state["pending"]:
-        entry.setdefault("set_aside", {})[plugin] = current.root
+        set_aside(entry, plugin, current.root)
         wait(state, entry, current)
     return earlier
 
@@ -418,6 +441,7 @@ __all__ = [
     "end_run_hold",
     "forget_settings",
     "go_back",
+    "is_aside",
     "is_there",
     "my_plugins_folder",
     "now",
@@ -430,6 +454,7 @@ __all__ = [
     "remove",
     "rows_of",
     "running",
+    "set_aside",
     "settings_of",
     "summary",
     "versions",

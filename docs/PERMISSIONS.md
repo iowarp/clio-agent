@@ -194,6 +194,7 @@ The gate decides in this order:
    and the caller decides whether to start it. For a plugin that is the person:
    where nothing can confine it, it runs only once they allowed it to run with
    their own access, and `sandbox.unconfined_plugins` turned off forbids that.
+   Its tools then ask at every call, with the reason `plugin_unconfined`.
    `python -m clio_agent.runtime.sandbox_conformance` proves the profile on
    this computer with a real child under each fence it has.
 

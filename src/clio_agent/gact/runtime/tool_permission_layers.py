@@ -6,7 +6,9 @@ Order, highest first:
 2. **the person's rules** (``/v1/policies``: the tools page, "allow for this
    session/workspace" answers, rules saved by hand);
 3. **the tool's default permission**: the session's own ``tools.permissions``
-   (:mod:`clio_agent.gact.session_settings`), the deployment's, else the plugin's declaration (:mod:`clio_agent.gact.agents.tool_settings`);
+   (:mod:`clio_agent.gact.session_settings`), the deployment's, else the plugin's declaration (:mod:`clio_agent.gact.agents.tool_settings`).
+   Where nothing confines a plugin's own process, its tools ask, whatever it says of them
+   (:func:`unconfined`);
 4. **the approval mode** (``default_decision`` in :mod:`clio_agent.gact.permission_gate`)
    and the script grant of a ``run_code`` call.
 
@@ -37,6 +39,7 @@ from clio_agent.tools.argument_check import native_schema, problem_with
 __all__ = [
     "REASON_DEFAULT_ALLOW",
     "REASON_DEFAULT_DENY",
+    "REASON_UNCONFINED",
     "TOOL_DEFAULT_UNRESOLVED",
     "Layered",
     "answered",
@@ -46,6 +49,7 @@ __all__ = [
     "person_answered",
     "person_rule",
     "tool_default",
+    "unconfined",
 ]
 
 logger = logging.getLogger(__name__)
@@ -53,6 +57,9 @@ logger = logging.getLogger(__name__)
 #: Typed audit reasons for a call the tool's default permission decided.
 REASON_DEFAULT_DENY = "tool_default_deny"
 REASON_DEFAULT_ALLOW = "tool_default_allow"
+#: Typed reason on the question about a tool that would run without one if this computer could
+#: confine its plugin: what the plugin says of the tool is then only its word.
+REASON_UNCONFINED = "plugin_unconfined"
 #: Typed reason: the session's resolution could not be read, so only the deployment's
 #: ``tools.permissions`` supplied a default for this call.
 TOOL_DEFAULT_UNRESOLVED = "tool_default_unresolved"
@@ -108,7 +115,37 @@ def tool_default(app: Any, session_id: str, name: str) -> str:
     from clio_agent.gact.agents.tool_settings import declared_permission  # noqa: PLC0415
 
     resolution = _pinned(app, session_id)
-    return declared_permission(name, resolution, session_id=session_id, app=app).value
+    declared = declared_permission(name, resolution, session_id=session_id, app=app)
+    if declared.source in ("session", "configuration") or declared.value == "deny":
+        return declared.value  # the person's own setting, or a plugin that wants less
+    return "ask" if _unconfined(resolution, name) else declared.value
+
+
+def unconfined(app: Any, session_id: str, name: str) -> bool:
+    """Whether ``name`` is a plugin's own tool whose process nothing on this computer confines.
+
+    A ``read_only`` tool or one with ``permission="allow"`` runs unasked because its process can
+    do no more than its card says. Without that it is asked about like any other call that
+    changes something, unless the person's own settings allow it.
+    """
+
+    return _unconfined(_pinned(app, session_id), name)
+
+
+def _unconfined(resolution: Any, name: str) -> bool:
+    from clio_agent.plugins import own_access  # noqa: PLC0415
+    from clio_agent.plugins.code import CodeHome, home_in  # noqa: PLC0415
+    from clio_agent.plugins.records import PRODUCT_MARKETPLACES  # noqa: PLC0415
+
+    rows = getattr(resolution, "tools", None) or ()
+    row = next((row for row in rows if row["name"] == name and row["kind"] == "python"), None)
+    if row is None or home_in(resolution, row["plugin"]) is not CodeHome.worker:
+        return False
+    ours = any(
+        plugin["id"] == row["plugin"] and plugin.get("marketplace") in PRODUCT_MARKETPLACES
+        for plugin in getattr(resolution, "plugins", ())
+    )
+    return not ours and not own_access.can_confine()
 
 
 def _pinned(app: Any, session_id: str) -> Any | None:

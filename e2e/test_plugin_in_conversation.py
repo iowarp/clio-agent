@@ -9,24 +9,24 @@ The files a person or a project's repository brings are asked about in the same 
 
 from __future__ import annotations
 
+import contextlib
+import json
 import shutil
+import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
 import httpx
+import psutil
 import pytest
 from conftest import MODEL_ID, Clio, tool_turn, wait_for
 
 pytestmark = pytest.mark.e2e
 
 BENCH = '''\
-from pathlib import Path
-
 from clio import Plugin, Tab, tool
-
-Path({trace!r}).open("a").write("ran\\n")
 
 
 @tool(read_only=True)
@@ -52,7 +52,7 @@ def wipe_runs(text: str) -> str:
 '''
 PAGE = "<!doctype html><html><head><title>runs of the bench</title></head><body></body></html>"
 NOTES = '''\
-from clio import Plugin, Skill, tool
+from clio import On, Plugin, Power, Skill, hook, tool
 
 
 @tool(read_only=True)
@@ -60,13 +60,21 @@ def count_notes(text: str) -> str:
     """Counts the notes in a text."""
     return f"{says} {{text.count('note')}}"
 
+{code}
 
 class {name}(Plugin):
     """Counts notes."""
 
     tools = [count_notes]
     skills = [{skills}]
+    {more}
 '''
+
+
+def notes(name: str, says: str, *, skills: str = "", code: str = "", more: str = "") -> str:
+    """A plugin of one file that counts notes."""
+
+    return NOTES.format(name=name, says=says, skills=skills, code=code, more=more)
 
 
 class Talk:
@@ -116,13 +124,35 @@ class Talk:
         return [said for role, said in read if role == "tool" and starts in said]
 
     @contextmanager
-    def watched(self) -> Iterator[None]:
-        """Have the conversation open, as an app does."""
+    def watched(self) -> Iterator[list[dict[str, Any]]]:
+        """Have the conversation open, as an app does; what its events said of its plugins."""
 
         address = f"{self.clio.url}/v1/sessions/{self.id}/events"
-        with httpx.stream("GET", address, headers=self.clio._headers(), timeout=30) as stream:
+        heard: list[dict[str, Any]] = []
+
+        def listen(stream: httpx.Response) -> None:
+            with contextlib.suppress(httpx.HTTPError):  # closed below
+                for line in stream.iter_lines():
+                    if line.startswith("data:") and '"plugin_updated"' in line:
+                        heard.append(json.loads(line.removeprefix("data:")))
+
+        with httpx.stream("GET", address, headers=self.clio._headers(), timeout=None) as stream:
             stream.raise_for_status()
-            yield
+            threading.Thread(target=listen, args=(stream,), daemon=True).start()
+            yield heard
+
+    def told_of(self, heard: list[dict[str, Any]], ref: str, kind: str) -> dict[str, Any]:
+        """The row an event had of the plugin file ``ref``."""
+
+        def row() -> dict[str, Any] | None:
+            for event in heard:
+                assert event["type"] == "session.updated" and event["payload"]["id"] == self.id
+                for found in event["payload"]["files"]:
+                    if (found["ref"], found["kind"]) == (ref, kind):
+                        return found
+            return None
+
+        return wait_for(row, 60, f"the app to hear that {ref} {kind}: {heard}")
 
     def tools(self) -> list[str]:
         view = self.clio.get(f"/v1/sessions/{self.id}/agent", timeout=120)
@@ -147,10 +177,9 @@ def test_clio_makes_a_tab_and_the_person_accepts_it_on_its_card(
 ) -> None:
     clio = own_clio()
     clio.start()
-    ran = clio.root / "ran.txt"
 
     def files(says: str, more: str = "", listed: str = "") -> dict[str, str]:
-        code = BENCH.format(trace=str(ran), says=says, more=more, listed=listed)
+        code = BENCH.format(says=says, more=more, listed=listed)
         return {"plugin.py": code, "pages/runs.html": PAGE}
 
     counting = tool_turn(
@@ -162,13 +191,22 @@ def test_clio_makes_a_tab_and_the_person_accepts_it_on_its_card(
         *_makes("never mind", files("Never")),
         *_makes(
             "count my notes",
-            {"plugin.py": NOTES.format(name="Notes", says="I see", skills="")},
+            {"plugin.py": notes("Notes", "I see")},
             name="notes",
         ),
         *counting,
     ]
     clio.model.play(rules)
     talk = Talk(clio)
+
+    def ran() -> bool:
+        """Whether a plugin's code has run: that is in a process of its own."""
+        assert clio.process is not None
+        for child in psutil.Process(clio.process.pid).children(recursive=True):
+            with contextlib.suppress(psutil.Error):
+                if any(part.endswith("worker_main.py") for part in child.cmdline()):
+                    return True
+        return False
 
     def tabs() -> list[str]:
         rows = clio.get(f"/v1/sessions/{talk.id}/plugin-tabs", timeout=120)["tabs"]
@@ -191,8 +229,10 @@ def test_clio_makes_a_tab_and_the_person_accepts_it_on_its_card(
     # and the card says "runs with your own access" only where it cannot.
     assert ("own_access" in kinds) is (not asked["can_confine"])
     assert asked["difference"] is None and any("Runs" in line for line in asked["text"])
-    assert [it["id"] for it in asked["answers"]] == ["accept", "decline"]
-    assert not ran.exists() and tabs() == [], "something of it was used before it was accepted"
+    # What is confined can be kept applying.
+    keep = ["keep_applying"] if asked["can_confine"] else []
+    assert [it["id"] for it in asked["answers"]] == ["accept", *keep, "decline"]
+    assert not ran() and tabs() == [], "something of it was used before it was accepted"
 
     # The app says which engine it is, and has the level its card shows.
     here = f"/v1/plugins/questions/{asked['question_id']}"
@@ -207,7 +247,7 @@ def test_clio_makes_a_tab_and_the_person_accepts_it_on_its_card(
         "read_file",
         {"path": str(code)},
         say="Reading.",
-        then="It counts runs, and writes a file the card does not name.",
+        then="It counts runs, and nothing else.",
     )
     clio.model.play([*reads, *rules])
     started = clio.post(f"{here}/review", timeout=120)["review"]
@@ -220,14 +260,17 @@ def test_clio_makes_a_tab_and_the_person_accepts_it_on_its_card(
     review = wait_for(reviewed, 240, f"the review{clio.explain()}")
     assert review["state"] == "done" and review["text"].startswith("It counts runs"), review
     read = [said for role, said in clio.model.requests()[-1]["messages"] if role == "tool"]
-    assert "from pathlib import Path" in read[-1], read
+    assert "from clio import Plugin, Tab" in read[-1], read
     assert talk.question()["id"] == row["id"], "the review answered for the person"
 
-    talk.answer(row, action="allow")
-    said = told(talk)
+    # The app hears that the open conversation has it, once the turn that made it is over.
+    with talk.watched() as heard:
+        talk.answer(row, action="allow")
+        said = told(talk)
+        talk.told_of(heard, asked["ref"], "joined")
     assert said.startswith("accepted:") and "from the next message" in said, said
     assert "There are 2" in talk.results("Please count them.", "There are")[-1]
-    assert tabs() == ["bench/runs"]
+    assert tabs() == ["bench/runs"] and ran()
     opening = clio.post(
         "/v1/workspaces/ws_default/views/openings",
         {
@@ -268,8 +311,10 @@ def test_clio_makes_a_tab_and_the_person_accepts_it_on_its_card(
 
     # On bypass, what CLIO writes runs in that conversation with no question, and in no other.
     free = Talk(clio, mode="bypass")
-    free.say("Please count my notes.")
-    said = told(free)
+    with free.watched() as heard:
+        free.say("Please count my notes.")
+        said = told(free)
+        free.told_of(heard, "private-local/notes", "joined")
     assert said.startswith("accepted_here:"), said
     assert "count_notes" in free.tools() and free.questions() == []
     assert "count_notes" not in talk.tools()
@@ -289,7 +334,7 @@ def test_a_saved_file_is_asked_about_where_the_person_is(own_clio: Callable[...,
 
     def put(file: Path, name: str, says: str, skills: str = "") -> None:
         file.parent.mkdir(parents=True, exist_ok=True)
-        file.write_text(NOTES.format(name=name, says=says, skills=skills), encoding="utf-8")
+        file.write_text(notes(name, says, skills=skills), encoding="utf-8")
 
     def guide(text: str) -> None:
         head = "---\nname: counting\ndescription: How to count notes.\n---\n"
@@ -359,3 +404,134 @@ def test_a_saved_file_is_asked_about_where_the_person_is(own_clio: Callable[...,
     first.say("Good night.")
     first.ended()
     assert "count_notes" not in first.tools()
+
+
+# Boots its own server (clio-core daemon included) and runs twelve turns.
+@pytest.mark.timeout(1500)
+def test_a_person_keeps_applying_their_changes(own_clio: Callable[..., Clio]) -> None:
+    clio = own_clio()
+    clio.start()
+    rewrites = tool_turn(
+        "rewrite my plugin",
+        "make_plugin",
+        {"name": "lab-notes", "files": {"plugin.py": notes("LabNotes", "CLIO counts")}},
+        say="Writing it.",
+        then="{{tool_json:state}}: {{tool_json:message}}",
+    )
+    counts = tool_turn(
+        "count them", "count_notes", {"text": "note, note"}, say="Counting.", then="Done."
+    )
+    offers = tool_turn(
+        "weigh this",
+        "offer_plugin",
+        {"plugin": "scales", "reason": "It weighs."},
+        say="Offering it.",
+        then="It is here.",
+    )
+    clio.model.play([*rewrites, *offers, *counts], default={"text": "Hello."})
+    ref = "private-local/lab-notes"
+    file = Path(clio.get("/v1/plugins/mine", timeout=120)["folders"]["personal"]) / "lab_notes.py"
+    file.parent.mkdir(exist_ok=True)
+
+    def save(says: str, **more: str) -> str:
+        text = notes("LabNotes", says, **more)
+        file.write_text(text, encoding="utf-8")
+        return text
+
+    def lines(question: dict[str, Any], which: str) -> list[str]:
+        return [line["kind"] for line in question["tool_call"]["input"]["difference"][which]]
+
+    talk = Talk(clio)
+    talk.say("Good morning.")
+    talk.ended()
+    # An open conversation the model has answered in takes the plugin up by itself: as a note,
+    # which leaves the prompt the model has cached as it is.
+    with talk.watched() as heard:
+        save("There are")
+        row = talk.question()
+        buttons = {it["id"]: it for it in row["tool_call"]["input"]["answers"]}
+        if "keep_applying" not in buttons:
+            assert not row["tool_call"]["input"]["can_confine"]
+            pytest.skip("this computer cannot confine a plugin, so nothing is kept applying")
+        button = buttons["keep_applying"]
+        talk.answer(row, action=button["action"], input=button["input"])
+        talk.told_of(heard, ref, "joined")
+        basis = clio.get(f"/v1/sessions/{talk.id}/agent", timeout=120)["prompt_basis"]
+        assert basis["pending"] and basis["added"] == ["lab-notes"], basis
+        assert "There are 2" in talk.results("Please count them.", "There are")[-1]
+
+        # A change to what the code does applies at the next message, and nobody is asked.
+        save("I count")
+        assert "I count 2" in talk.results("Please count them.", "I count")[-1]
+        assert talk.told_of(heard, ref, "changed")["can_undo"] and talk.questions() == []
+
+    # What the card says is still asked about, and what was accepted goes on meanwhile.
+    save("I ask the world", more='network = ["api.example.org"]')
+    said = talk.results("Please count them.", " 2")
+    online = talk.question()
+    assert "I count 2" in said[-1] and lines(online, "added") == ["online"]
+    talk.answer(online, action="deny")
+    stop = "@hook(On.tool_call, title='Stop it', may=[Power.deny])\ndef stop(ev):\n    pass\n"
+    save("I stop it", code=stop, more="hooks = [stop]")
+    talk.say("Good evening.")
+    power = talk.question()
+    talk.ended()
+    assert "stops" in lines(power, "added")
+    talk.answer(power, action="deny")
+
+    # Turned off, a change to the code alone is asked about again.
+    off = httpx.patch(
+        f"{clio.url}/v1/plugins/mine",
+        json={"ref": ref, "keep_applying": False},
+        headers=clio._headers(),
+        timeout=120,
+    )
+    assert off.status_code == 200 and not off.json()["keep_applying"], off.text
+    save("I see")
+    said = talk.results("Please count them.", " 2")
+    code = talk.question()
+    assert "I count 2" in said[-1] and code["tool_call"]["input"]["code_changed"]
+    assert not any(lines(code, which) for which in ("added", "removed", "changed"))
+    talk.answer(code, action="allow")
+    assert "I see 2" in talk.results("Please count them.", "I see")[-1]
+
+    # A yes that cannot be carried out is asked again with why.
+    text = save("I need", more='requirements = ["clio-has-no-such-package==0.0.1"]')
+    talk.say("Good night.")
+    needs = talk.question()
+    talk.ended()
+    talk.answer(needs, action="allow")
+
+    def again() -> dict[str, Any] | None:
+        return next((it for it in talk.questions() if it["id"] != needs["id"]), None)
+
+    failed = wait_for(again, 240, f"the question again{clio.explain()}")
+    problem = failed["tool_call"]["input"]["problem"]
+    assert problem["code"] == "requirements_failed" and problem["message"], problem
+    talk.answer(failed, action="deny")
+
+    # CLIO may rewrite the person's own file. They say no: the file is as they left it.
+    talk.say("Please rewrite my plugin.")
+    mine = talk.question()
+    assert mine["tool_call"]["input"]["authored_by_clio"] and "CLIO counts" in file.read_text()
+    talk.answer(mine, action="deny")
+    talk.ended()
+    assert file.read_text(encoding="utf-8") == text and talk.questions() == []
+    assert "I see 2" in talk.results("Please count them.", " 2")[-1]
+
+    # A plugin of somebody else's marketplace, not trusted yet: the agent can offer it, and the
+    # same card asks. A yes has it here.
+    scales = clio.root / "scales"
+    scales.mkdir()
+    code = notes("Scales", "It weighs").replace("count_notes", "weigh")
+    (scales / "plugin.py").write_text(code, encoding="utf-8")
+    clio.post("/v1/plugins/marketplaces", {"source": str(scales)}, timeout=120)
+    with talk.watched() as heard:
+        talk.say("Please weigh this.")
+        offered = talk.question()
+        shown = offered["tool_call"]["input"]
+        assert shown["place"] is None and shown["applies_to"] == "here" and shown["card"]
+        talk.answer(offered, action="allow")
+        talk.ended()
+        assert "weigh" in talk.tools()
+        wait_for(lambda: any("scales" in it["payload"]["plugins"] for it in heard), 60, "the event")

@@ -18,7 +18,8 @@ looks, so a remote agent's project is read where it is.
 What runs is the version the person accepted (:mod:`.personal_versions`), never the file. A
 changed file applies by itself or waits:
 
-* the text of a plugin of the person's own (its ``.md`` files and pictures) applies;
+* the text of a plugin of the person's own (its ``.md`` files and pictures) applies, unless
+  CLIO wrote it: what an agent changes is always asked about;
 * code, and anything the card shows, waits, with the difference to the version that runs. After
   "Keep applying my changes" only what the card shows does;
 * a project's plugin waits for every change, its text included, because others write it;
@@ -31,6 +32,7 @@ files that were accepted in a project are never asked about again in it.
 from __future__ import annotations
 
 import logging
+import time
 from collections import Counter
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager, suppress
@@ -69,12 +71,16 @@ from clio_agent.plugins.personal_versions import (
 from clio_agent.plugins.plugin_secrets import forget_plugin_secrets
 from clio_agent.plugins.records import Diagnostic, PluginRecord
 from clio_agent.plugins.store import StoreError
+from clio_agent.runtime import sandbox_outside
 from clio_agent.runtime.managed_runtimes import download_bytes
 
 if TYPE_CHECKING:
     from clio_agent.plugins.store import PluginStore
 
 logger = logging.getLogger(__name__)
+
+#: When this process last looked at a place, by store and marketplace (``time.monotonic``).
+_LOOKS: dict[tuple[str, str], float] = {}
 
 
 class ChangeKind(StrEnum):
@@ -175,9 +181,9 @@ class _Look:
 def can_confine(market: str) -> bool:
     """Whether the code of a plugin file runs in a process this computer confines."""
 
-    from clio_agent.runtime.sandbox import fence_enforced  # noqa: PLC0415 - heavy
+    from clio_agent.plugins import own_access  # noqa: PLC0415 - heavy
 
-    return home_of(market) is not CodeHome.server and fence_enforced()
+    return home_of(market) is not CodeHome.server and own_access.can_confine()
 
 
 class PersonalPlugins:
@@ -222,13 +228,12 @@ class PersonalPlugins:
 
     # ------------------------------------------------------------------ noticing
 
-    def refresh(self, *, outside_fence: bool = False) -> tuple[PluginChange, ...]:
+    def refresh(self) -> tuple[PluginChange, ...]:
         """Notice what changed in the plugin files, and read it.
 
-        Args:
-            outside_fence: A command or a server of a conversation ran outside the fence since
-                the last look, so a change may not be the person's. "Keep applying my changes"
-                is suspended for what is found now.
+        A change found after something ran outside the sandbox since the last look may not be
+        the person's (:func:`~clio_agent.runtime.sandbox_outside.ran_since`), so "Keep applying
+        my changes" is suspended for it.
 
         Returns:
             What became of each changed file. Nothing changed: nothing, after one look at the
@@ -237,7 +242,9 @@ class PersonalPlugins:
 
         changes: list[PluginChange] = []
         for folder in self._folders():
-            changes += self._refresh(folder, outside_fence)
+            key, now = (str(self.store.root), folder.market), time.monotonic()
+            changes += self._refresh(folder, sandbox_outside.ran_since(_LOOKS.get(key, 0.0)))
+            _LOOKS[key] = now
         for change in changes:
             logger.info(
                 "plugin file %s ref=%s file=%s diagnostics=%s",
@@ -323,7 +330,9 @@ class PersonalPlugins:
                     state["plugins"].pop(ref, None)  # a first version that is not in the file now
                 changes.append(PluginChange(ChangeKind.mistake, ref, name, rows))
                 continue
-            kind = self._take(state, entry, folder, reading.record, outside_fence)
+            kind = self._take(
+                state, entry, folder, reading.record, folder.path / name, outside_fence
+            )
             if kind is not None:
                 changes.append(PluginChange(kind, ref, name, reading.diagnostics))
         there = {row["plugin"] for row in files.values()}
@@ -354,6 +363,7 @@ class PersonalPlugins:
         entry: dict[str, Any],
         folder: _Folder,
         record: PluginRecord,
+        file: Path,
         outside_fence: bool,
     ) -> ChangeKind | None:
         """Have a new version of a plugin run or wait; ``None`` when it is the one that runs."""
@@ -363,6 +373,7 @@ class PersonalPlugins:
         if current is not None and _same(current, record):
             state["pending"].pop(f"{folder.market}/{plugin}", None)
             return None
+        by_clio = own and authored.authorship(self.store.root, plugin, file) is not None
         known = any(row["root"] == record.root for row in personal_state.versions(entry, plugin))
         text = own and not record.has_executable_parts
         if current is None:
@@ -371,13 +382,14 @@ class PersonalPlugins:
             told = self._difference(folder, current, record)
             unseen = told is not None and told.empty
             same_code = current.executable_digest == record.executable_digest
-            only_text = own and same_code and (unseen or told is None)
-            kept = bool((entry.get("keep_applying") or {}).get(plugin)) and not outside_fence
+            only_text = own and same_code and (unseen or told is None) and not by_clio
+            kept = bool((entry.get("keep_applying") or {}).get(plugin))
+            kept = kept and not by_clio and not outside_fence
             applies = known or only_text or (kept and unseen and self._can_keep(folder, record))
         if not applies:
             personal_state.wait(state, entry, record)
             return ChangeKind.waiting
-        if current is None and not known and authored.authorship(self.store.root, plugin):
+        if current is None and not known and by_clio:
             # What CLIO wrote reaches a conversation when it is picked, until the person
             # accepts it for all of theirs.
             entry.setdefault("only_when_picked", {})[plugin] = True
@@ -519,7 +531,7 @@ class PersonalPlugins:
             packages=packages,
             packages_changed=packages != now,
             can_keep_applying=self._can_keep(folder, record),
-            set_aside=(entry.get("set_aside") or {}).get(plugin) == record.root,
+            set_aside=personal_state.is_aside(entry, plugin, record.root),
         )
 
     def applied(self) -> tuple[str, ...]:
@@ -571,6 +583,8 @@ class PersonalPlugins:
                 ``requirements_failed``: the packages it needs cannot be had.
         """
 
+        from clio_agent.plugins import own_access  # noqa: PLC0415 - heavy
+
         folder, plugin = self._folder(ref)
         taken = _elsewhere(self._ids(), folder, plugin)
         for other, _entry, name, row in self._files():
@@ -582,6 +596,7 @@ class PersonalPlugins:
         if keep_applying and not self._can_keep(folder, seen):
             raise _no_keeping(ref)
         self._find_packages(folder, plugin)
+        confined = can_confine(folder.market)  # it may start a process: not under the lock
         with self._changing() as state:
             entry, record = self._candidate(state, folder, plugin)
             if _files(record) != _files(seen):  # its packages may be there now, and no more
@@ -596,9 +611,13 @@ class PersonalPlugins:
                 (entry.get("only_when_picked") or {}).pop(plugin, None)
             if keep_applying:
                 entry.setdefault("keep_applying", {})[plugin] = True
+            if not confined:  # the card said so
+                own_access.cover(entry, [plugin])
             self._keep(folder, accepted)
             personal_state.close(state, self.store.root, folder.market)
         personal_packages.install(accepted)
+        if folder.place is Place.personal:
+            authored.forget_before(self.store.root, plugin)
         return accepted
 
     def update_packages(self, ref: str) -> bool:
@@ -625,7 +644,8 @@ class PersonalPlugins:
             raise _no_packages(exc) from exc
 
     def decline(self, ref: str, version: str) -> None:
-        """The person says no to a version: they are not asked about it again.
+        """The person says no to a version: they are not asked about it again. Where CLIO had
+        rewritten a file of theirs, the file is put back.
 
         Raises:
             StoreError: As for :meth:`accept`.
@@ -634,7 +654,9 @@ class PersonalPlugins:
         folder, plugin = self._folder(ref)
         with self._changing() as state:
             entry, record = self._candidate(state, folder, plugin, version)
-            entry.setdefault("set_aside", {})[plugin] = record.root
+            personal_state.set_aside(entry, plugin, record.root)
+        if folder.place is Place.personal and authored.put_back(self.store.root, plugin):
+            self.refresh()  # the person's file is as it was before CLIO rewrote it
 
     def undo(self, ref: str) -> PluginRecord:
         """Have the version accepted before run again, from the next message.

@@ -38,6 +38,7 @@ def follow_connectors(app: Any, session_id: str) -> Any:
         AGENT_RESOLUTION_KEY,
         pin_session_agent,
     )
+    from clio_agent.gact.plugin_update_follow import announce  # noqa: PLC0415
 
     session = app.state.sessions.get(session_id)
     previous = str(((getattr(session, "metadata", None) or {}).get(AGENT_RESOLUTION_KEY)) or "")
@@ -51,6 +52,7 @@ def follow_connectors(app: Any, session_id: str) -> Any:
         resolution.digest,
     )
     session_warmup.start_session_warmup(app, session_id, trigger="connector_changed")
+    announce(app, session_id, previous, resolution)
     return resolution
 
 
@@ -136,6 +138,7 @@ def add_plugins(app: Any, session_id: str, refs: list[str]) -> Any:
         pin_session_agent,
         session_delta,
     )
+    from clio_agent.gact.plugin_update_follow import announce  # noqa: PLC0415
     from clio_agent.plugins.resolve import Delta  # noqa: PLC0415
 
     session = app.state.sessions.get(session_id)
@@ -147,6 +150,7 @@ def add_plugins(app: Any, session_id: str, refs: list[str]) -> Any:
         raise ConnectorAddError(exc.reason, str(exc)) from exc
     prompt_basis.hold_basis(app, session_id, previous)
     session_warmup.start_session_warmup(app, session_id, trigger="agent_changed")
+    announce(app, session_id, previous, resolution)
     return resolution
 
 

@@ -61,12 +61,11 @@ def notice(app: Any, project: str | None) -> bool:
     """Look at the plugin files of the person and of ``project``; whether anything changed."""
 
     from clio_agent.gact.agents.resolution import plugin_service  # noqa: PLC0415
-    from clio_agent.gact.outside_fence import ran_outside  # noqa: PLC0415
     from clio_agent.gact.plugin_authoring import installed_changed  # noqa: PLC0415
 
     files = PersonalPlugins(plugin_service(app).store, project)
     try:
-        changed = bool(files.refresh(outside_fence=ran_outside(app)))
+        changed = bool(files.refresh())
     except (StoreError, OSError) as exc:
         # What was accepted goes on; the next look tries again.
         logger.error("plugin files not read reason=plugin_files_unreadable: %r", exc)
@@ -353,9 +352,8 @@ def settle(app: Any) -> None:
         market, _, plugin = str(held.get("ref") or "").partition("/")
         entry = state["marketplaces"].get(market)
         waits = personal_state.candidate(state, entry, plugin) if entry else None
-        aside = (entry.get("set_aside") or {}).get(plugin) if entry else None
-        if waits is not None and version_id(waits.root) == held["version_id"]:
-            if waits.root != aside:
+        if entry and waits is not None and version_id(waits.root) == held["version_id"]:
+            if not personal_state.is_aside(entry, plugin, waits.root):
                 continue
         runs = personal_state.running(state, entry, plugin) if entry else None
         accepted = runs is not None and content_of(runs) == held.get("content")

@@ -123,8 +123,8 @@ person's field and procedure. It checks the plugin as `clio-agent plugin check` 
 when the check fails, fix the files yourself and call it again; do not show the person
 a diagnostic. When the name is refused:
 
-- `name_taken_by_person`: the person already has a plugin by that name; pick another
-  name, or for a change to their plugin write a variation (`variation_of`).
+- `name_taken_by_file`: a file of that name holds another plugin of theirs; pick another
+  name.
 - `name_taken_by_marketplace`: another marketplace has it; write the person's variation
   under a new name with `variation_of="<marketplace>/<plugin>"`. The original is never
   edited.
