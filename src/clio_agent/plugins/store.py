@@ -21,6 +21,8 @@ a short root on the config drive, see :func:`clio_agent.paths.plugin_store_dir`)
     state.json                     marketplaces, active and pending records, specs, trust
     snapshots/<market>/<digest>/   immutable copies the records point into
     sources/                       git fetch cache keyed by (url, commit)
+    my-plugins/                    the person's plugin files, for a store that is not theirs
+    snapshots/<place>/<digest>/    one version of a plugin file (plugins/personal_versions.py)
     user-agents/<id>.json          parent plus delta, saved from the + menu
     resolved/<digest>.json         pinned session resolutions
 """
@@ -33,6 +35,8 @@ import json
 import logging
 import os
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -45,9 +49,11 @@ from clio_agent.platform_paths import (
     _replace_with_backoff,
     remove_tree,
 )
-from clio_agent.plugins import marketplace_updates, run_holds
+from clio_agent.plugins import marketplace_updates, personal_state, run_holds
 from clio_agent.plugins.builtin_records import BUILTIN_MARKETPLACE, builtin_records
 from clio_agent.plugins.claude_code import import_claude_plugin
+from clio_agent.plugins.environment_errors import PluginPackagesError
+from clio_agent.plugins.findings import ManifestError
 from clio_agent.plugins.loader import (
     PluginLoadError,
     carry_digests,
@@ -65,21 +71,22 @@ from clio_agent.plugins.marketplace import (
     read_marketplace,
 )
 from clio_agent.plugins.package_files import outside_link, source_stamp
+from clio_agent.plugins.personal_versions import write_version
 from clio_agent.plugins.records import SCRIPT_MARKETPLACE, Diagnostic, PluginRecord
+from clio_agent.plugins.source import PluginSource, SourceProblem
 from clio_agent.plugins.sources import (
     FetchedSource,
     SourceError,
     detach_cached,
     fetch,
     fetch_cache_names,
-    is_local,
 )
 from clio_agent.plugins.store_relocation import relocate_plugin_store
 from clio_agent.plugins.user_agent import UserAgent
 
 logger = logging.getLogger(__name__)
 USER_MARKETPLACE = "user"
-PRIVATE_LOCAL_MARKETPLACE = "private-local"
+PRIVATE_LOCAL_MARKETPLACE = personal_state.MY_PLUGINS
 #: ``trusted_digests`` key for a marketplace's ``agents/`` folder (not a valid plugin id).
 AGENTS_DIGEST = "@agents"
 STATE_VERSION = 1
@@ -134,8 +141,42 @@ class PluginStore:
         self.state_path = root / "state.json"
         self.lock = FileLock(str(root / "state.lock"))
         relocate_plugin_store(root, self.lock)  # a moved store: its recorded paths point here
+        self._move_my_plugins()
+
+    @property
+    def my_plugins(self) -> Path:
+        """The folder of the person's own plugin files (:mod:`clio_agent.plugins.personal`)."""
+
+        return personal_state.my_plugins_folder(self.root)
+
+    def _move_my_plugins(self) -> None:
+        from clio_agent.plugins import personal_move  # noqa: PLC0415 - it uses this
+
+        try:
+            personal_move.move(self)
+        except (OSError, StoreError) as exc:
+            # They stay where they are, and the next start goes on.
+            logger.error(
+                "plugin files not moved reason=my_plugins_move_failed to=%s: %r",
+                *(self.my_plugins, exc),
+            )
 
     # ------------------------------------------------------------------ state
+    @contextmanager
+    def changing(self) -> Iterator[dict[str, Any]]:
+        """The stored state to change in place, under the store's lock.
+
+        It is written when the block ends, if it says something else than before. An
+        exception leaves the stored state as it was.
+        """
+
+        with self.lock:
+            state = self.read_state()
+            before = json.dumps(state, sort_keys=True)
+            yield state
+            if json.dumps(state, sort_keys=True) != before:
+                self._write_state(state)
+
     def _empty(self) -> dict[str, Any]:
         return {
             "version": STATE_VERSION,
@@ -198,21 +239,36 @@ class PluginStore:
         _STATE_VIEWS[key] = view
         return view
 
+    def view(self) -> dict[str, Any]:
+        """The stored state for readers: shared, so never to be changed (:meth:`changing`)."""
+
+        return self._view().state
+
     # ---------------------------------------------------------------- reading
     def marketplaces(self) -> dict[str, dict[str, Any]]:
         return dict(self.read_state()["marketplaces"])
 
-    def records(self) -> list[PluginRecord]:
-        """Every usable plugin record: built-ins first, then installed ones."""
+    def records(self, project: str | Path | None = None) -> list[PluginRecord]:
+        """Every usable plugin record: built-ins first, then installed ones.
 
-        return [*builtin_records(), *self.installed_records()]
+        A project's plugins exist only in its workspace, so they are among them only for the
+        ``project`` (its folder) whose they are.
+        """
 
-    def installed_records(self) -> list[PluginRecord]:
-        """The installed plugin records, without the built-ins.
+        return [*builtin_records(), *self.installed_records(project)]
+
+    def installed_records(self, project: str | Path | None = None) -> list[PluginRecord]:
+        """The installed plugin records, without the built-ins; ``project`` as in :meth:`records`.
 
         Reading them never loads the built-ins, whose Python parts import the agent
         engine: the first :meth:`records` in a process pays for that import.
         """
+
+        return self._there(self.every_installed_record(), project)
+
+    def every_installed_record(self) -> list[PluginRecord]:
+        """:meth:`installed_records` with the plugins of every project: for what follows a
+        conversation's own plugins by marketplace and id, never for what offers or picks one."""
 
         view = self._view()
         installed = view.installed
@@ -222,8 +278,19 @@ class PluginStore:
             )
         return list(installed)
 
-    def pending(self) -> list[PluginRecord]:
-        return [PluginRecord.from_dict(row) for row in self.read_state()["pending"].values()]
+    def pending(self, project: str | Path | None = None) -> list[PluginRecord]:
+        """The versions that wait for trust; ``project`` as in :meth:`records`."""
+
+        rows = [PluginRecord.from_dict(row) for row in self._view().state["pending"].values()]
+        return self._there(rows, project)
+
+    def _there(self, records: list[PluginRecord], project: str | Path | None) -> list[PluginRecord]:
+        entries = self._view().state["marketplaces"]
+        return [
+            record
+            for record in records
+            if personal_state.is_there(entries.get(record.marketplace), record.id, project)
+        ]
 
     def holds_run_trust(self) -> bool:
         """Whether an unattended run holds trust here (:mod:`clio_agent.plugins.run_holds`)."""
@@ -233,10 +300,85 @@ class PluginStore:
     def trusted(self, record: PluginRecord) -> bool:
         if record.marketplace == BUILTIN_MARKETPLACE:
             return True
-        market = self._view().state["marketplaces"].get(record.marketplace) or {}
+        state = self._view().state
+        market = state["marketplaces"].get(record.marketplace) or {}
         if not market.get("trusted"):
             return False
+        if market.get("place"):
+            waiting = state["pending"].get(f"{record.marketplace}/{record.id}")
+            if waiting is not None and waiting["root"] == record.root:
+                return False  # its code is the trusted one, and its card is not
         return (market.get("trusted_digests") or {}).get(record.id) == record.executable_digest
+
+    # ----------------------------------------------------- what the person set
+    def approved_hosts(self, market: str, plugin: str) -> tuple[str, ...]:
+        """The hosts the person approved for a plugin, apart from those it declares."""
+
+        return tuple(
+            personal_state.settings_of(self._view().state, market, "approved_hosts", plugin)
+        )
+
+    def approve_host(self, market: str, plugin: str, host: str) -> None:
+        """Keep the person's approval of ``host`` for a plugin, until it is removed.
+
+        Raises:
+            StoreError: ``plugin_not_installed``.
+        """
+
+        with self.changing() as state:
+            hosts = self._settings(state, market, "approved_hosts").setdefault(plugin, [])
+            if host not in hosts:
+                hosts.append(host)
+
+    def withdraw_host(self, market: str, plugin: str, host: str) -> bool:
+        """Take the approval of ``host`` back. ``False``: it was not approved."""
+
+        with self.changing() as state:
+            kept = self._settings(state, market, "approved_hosts")
+            hosts = kept.get(plugin) or []
+            if host not in hosts:
+                return False
+            hosts.remove(host)
+            if not hosts:
+                del kept[plugin]
+            return True
+
+    def only_when_picked(self, market: str, plugin: str) -> bool:
+        """Whether the person set a plugin to "Only when I pick it"."""
+
+        return bool(
+            personal_state.settings_of(self._view().state, market, "only_when_picked", plugin)
+        )
+
+    def set_only_when_picked(self, market: str, plugin: str, on: bool) -> None:
+        """Have a plugin apply, and its viewers open files, only where the person picks it.
+
+        Raises:
+            StoreError: ``plugin_not_installed``.
+        """
+
+        with self.changing() as state:
+            kept = self._settings(state, market, "only_when_picked")
+            if on:
+                kept[plugin] = True
+            else:
+                kept.pop(plugin, None)
+
+    @staticmethod
+    def _settings(state: dict[str, Any], market: str, name: str) -> dict[str, Any]:
+        """The table to change. CLIO's own plugins have no marketplace record and cannot be
+        removed, so theirs is beside those."""
+
+        holder = state if market == BUILTIN_MARKETPLACE else state["marketplaces"].get(market)
+        if holder is None:
+            raise StoreError("plugin_not_installed", f"marketplace {market!r} is not installed")
+        return holder.setdefault(name, {})
+
+    def project_of(self, market: str) -> str:
+        """The folder of the project whose plugins ``market`` holds, or empty."""
+
+        entry = self._view().state["marketplaces"].get(market) or {}
+        return str(entry.get("project") or "")
 
     def agent_specs(self) -> dict[str, AgentSpec]:
         view = self._view()
@@ -260,6 +402,11 @@ class PluginStore:
 
     # ---------------------------------------------------------------- install
     def _snapshot(self, market: str, source: Path) -> Path:
+        if source.is_file():
+            try:
+                return write_version(self.root, market, PluginSource.at(source))
+            except (SourceProblem, ManifestError) as exc:
+                raise StoreError("marketplace_invalid", str(exc)) from exc
         link = outside_link(source)
         if link is not None:
             raise StoreError(
@@ -296,9 +443,12 @@ class PluginStore:
         """Install a marketplace (or a single plugin). Returns a summary.
 
         Only the shipped default marketplace is trusted at install; every other
-        source waits for :meth:`trust`.
+        source waits for :meth:`trust`. The folder of the person's own plugins is read where
+        it is, not installed (:meth:`~clio_agent.plugins.personal.PersonalPlugins.refresh`).
         """
 
+        if name == PRIVATE_LOCAL_MARKETPLACE or source == str(self.my_plugins):
+            return self._read_my_plugins(source)
         with hashing_once(), loading_once(self.root / "snapshots"):
             return self._install(
                 source,
@@ -309,6 +459,19 @@ class PluginStore:
                 parent=parent,
                 tracking=(pinned, floor_commit),
             )
+
+    def _read_my_plugins(self, source: str) -> dict[str, Any]:
+        from clio_agent.plugins.personal import PersonalPlugins  # noqa: PLC0415 - it uses this
+
+        if Path(source) != self.my_plugins:
+            raise StoreError(
+                "marketplace_name_reserved",
+                f"{PRIVATE_LOCAL_MARKETPLACE!r} is the name of the person's own plugins, which "
+                f"are in {self.my_plugins}",
+            )
+        mine = PersonalPlugins(self)
+        mine.refresh()
+        return mine.summary()
 
     def _install(
         self,
@@ -341,7 +504,10 @@ class PluginStore:
             raise StoreError(
                 "marketplace_name_invalid", f"marketplace name {market!r} is not a valid id"
             )
-        if market in (BUILTIN_MARKETPLACE, USER_MARKETPLACE, SCRIPT_MARKETPLACE):
+        reserved = (BUILTIN_MARKETPLACE, USER_MARKETPLACE, SCRIPT_MARKETPLACE)
+        if market in (*reserved, PRIVATE_LOCAL_MARKETPLACE) or market.startswith(
+            personal_state.PROJECT_PREFIX
+        ):
             raise StoreError("marketplace_name_reserved", f"{market!r} is reserved")
         if not default:
             # Checked again under the lock; this only spares a refused install its fetches.
@@ -691,6 +857,7 @@ class PluginStore:
             pid = key.split("/", 1)[1]
             if pid not in {record.id for record in records} | set(held) | failed_plugins:
                 del state["plugins"][key]
+                personal_state.forget_settings(entry, pid)
         held_now = {f"{market}/{rid}" for rid in held}
         for key in [k for k in state["pending"] if k.split("/", 1)[0] == market]:
             if key not in held_now:
@@ -766,6 +933,36 @@ class PluginStore:
         )
         return self._commit_apply(state, market, entry, prepared, preserve_failed=preserve_failed)
 
+    def reapply(
+        self,
+        state: dict[str, Any],
+        market: str,
+        entry: dict[str, Any],
+        *,
+        approve: bool = False,
+        only: frozenset[str] = frozenset(),
+        preserve_failed: bool = False,
+        run: str = "",
+    ) -> dict[str, Any]:
+        """Read what is stored of ``market`` again, with its trust as ``entry`` has it now.
+
+        ``approve``, ``only`` and ``run`` are as for :meth:`trust`.
+        """
+
+        if entry.get("place"):
+            return personal_state.reapply(
+                state, market, entry, self.root, approve=approve, only=only, remember=not run
+            )
+        return self._apply(
+            state,
+            market,
+            Path(str(entry["snapshot"])),
+            entry,
+            approve=approve,
+            only=only,
+            preserve_failed=preserve_failed,
+        )
+
     @staticmethod
     def _load_trusted(
         record: PluginRecord, market: str, diagnostics: list[Diagnostic]
@@ -831,6 +1028,12 @@ class PluginStore:
         until it ends (:mod:`clio_agent.plugins.run_holds`).
         """
 
+        from clio_agent.plugins import personal_packages  # noqa: PLC0415 - it uses this
+
+        try:
+            personal_packages.find_packages(self, market, plugins)
+        except PluginPackagesError as exc:
+            raise StoreError(exc.finding.code.value, str(exc)) from exc
         with self.lock:
             state = self.read_state()
             entry = state["marketplaces"].get(market)
@@ -843,18 +1046,11 @@ class PluginStore:
                     "trust_content_changed",
                     f"marketplace {market!r} changed after it was reviewed; review it again",
                 )
-            current = Path(entry["snapshot"])
             before = run_holds.before_trust(state, market, run) if run else None
             entry["trusted"] = True
             entry["trust_reason"] = reason
-            summary = self._apply(
-                state,
-                market,
-                current,
-                entry,
-                approve=True,
-                only=plugins,
-                preserve_failed=True,
+            summary = self.reapply(
+                state, market, entry, approve=True, only=plugins, preserve_failed=True, run=run
             )
             entry["trusted_at"] = _now()
             if before is not None:
@@ -890,7 +1086,8 @@ class PluginStore:
             for market, entry in stale.items():
                 raw_snapshot = str(entry.get("snapshot") or "").strip()
                 snapshot = Path(raw_snapshot) if raw_snapshot else None
-                if snapshot is None or not snapshot.is_dir():
+                in_place = bool(entry.get("place"))
+                if not in_place and (snapshot is None or not snapshot.is_dir()):
                     entry["diagnostics"] = [
                         *entry.get("diagnostics", []),
                         Diagnostic(
@@ -903,7 +1100,7 @@ class PluginStore:
                     entry["reader"] = READER_VERSION  # reported once, not on every start
                     continue
                 try:
-                    results.append(self._apply(state, market, snapshot, entry))
+                    results.append(self.reapply(state, market, entry))
                 except StoreError as exc:
                     results.append({"marketplace": market, "error": exc.code, "message": str(exc)})
             state["reader"] = READER_VERSION
@@ -923,32 +1120,18 @@ class PluginStore:
     def update(self, market: str) -> dict[str, Any]:
         return marketplace_updates.update_marketplace_checked(self, market)
 
-    @staticmethod
-    def _is_store_local_source(entry: dict[str, Any], root: Path) -> bool:
-        raw_source = str(entry.get("source") or "").strip()
-        if not raw_source or not is_local(raw_source):
-            return False
-        try:
-            local_root = (root / "local").resolve()
-            resolved_src = Path(raw_source).expanduser().resolve()
-        except OSError:
-            return False
-        return resolved_src.is_relative_to(local_root)
-
     def uninstall(self, market: str) -> list[str]:
         """Remove ``market``, the federated marketplaces it brought, and their fetched checkouts.
 
         Afterwards nothing of the marketplace is left in the state or in the fetch cache
         (``sources/``) that another installed marketplace does not also use, so adding it
-        again is a first install. Local source folders (both user-managed external folders
-        and ``private-local`` originals) are never deleted. Snapshots stay for the
+        again is a first install. Local source folders are never deleted. Snapshots stay for the
         conversations that pinned them; :mod:`clio_agent.plugins.snapshot_gc` collects them.
         Returns the marketplaces removed.
 
         Raises:
             StoreError: ``marketplace_not_installed``; ``marketplace_protected`` for the
-                default marketplace or the ``private-local`` collection holding user-authored
-                originals; or ``marketplace_files_not_removed`` when a fetched checkout could
+                default marketplace, the person's own plugins or a project's; or ``marketplace_files_not_removed`` when a fetched checkout could
                 not be deleted (the marketplace is removed from the state either way, and the
                 message names the folder).
         """
@@ -975,13 +1158,11 @@ class PluginStore:
                         "marketplace_protected",
                         f"default marketplace {name!r} cannot be uninstalled",
                     )
-                if name == PRIVATE_LOCAL_MARKETPLACE or self._is_store_local_source(
-                    target_entry, self.root
-                ):
+                if target_entry.get("place"):
                     raise StoreError(
                         "marketplace_protected",
-                        f"private local collection {name!r} holds user-authored originals "
-                        "and cannot be uninstalled",
+                        f"{name!r} is the plugin files in {target_entry['source']}. Remove a "
+                        "file there to take its plugin out",
                     )
             dropped = [markets.pop(name) for name in removed]
             for table in ("plugins", "pending", "agents"):

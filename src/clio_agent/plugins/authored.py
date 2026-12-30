@@ -1,15 +1,15 @@
-"""Plugins Clio writes, kept in the person's private marketplace with who wrote each version.
+"""Plugins Clio writes among the person's own, with who wrote each version.
 
-``make_plugin`` writes a plugin into ``<store>/local/private-local/plugins/<name>``, the
-same marketplace the UI's Create a skill, Upload and Compose a plugin write to
-(:mod:`clio_agent.plugins.local`). Beside the store, ``<store>/authorship/<name>.json``
+``make_plugin`` writes a plugin into the person's ``my-plugins/`` folder
+(:mod:`clio_agent.plugins.personal`), where the UI's Create a skill, Upload and Compose a plugin
+write too (:mod:`clio_agent.plugins.local`). In the store, ``<store>/authorship/<name>.json``
 records every version Clio wrote: the conversation, the digest and file hashes of
 exactly what it wrote, the plugin it is a variation of, and the diff from the version
 before. A plugin counts as Clio-authored only while its folder still matches the last
 version's digest: a file edited any other way makes it the person's.
 
 * Writing the name of a plugin Clio wrote makes its next version.
-* A name the person wrote or uploaded in ``private-local`` is ``name_taken_by_person``.
+* A name the person wrote or uploaded themselves is ``name_taken_by_person``.
 * A name another marketplace (or CLIO itself) provides is ``name_taken_by_marketplace``:
   a change to someone else's plugin is written as the person's variation, under a new
   name, with ``variation_of`` naming the original, which is never edited.
@@ -18,9 +18,6 @@ The review is read from the files without importing them (the plugin may not be
 trusted yet): each flow's id, description and drawn ``shape``, each tool, hook and
 script binding with what it says it does, the tool servers it starts, and what the code
 reaches directly, from its imports and calls.
-
-``migrate`` moves plugins an older CLIO wrote under ``<store>/authored/<name>`` (each its
-own marketplace) into ``private-local`` once, at startup, and deletes ``authored/``.
 """
 
 from __future__ import annotations
@@ -29,21 +26,34 @@ import ast
 import difflib
 import hashlib
 import json
-import logging
+from collections.abc import Iterable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
 
 from clio.versions import valid_plugin_id
 from clio_agent.platform_paths import remove_tree
-from clio_agent.plugins.declaration import FlowPart, HookPart, SubagentPart, ToolPart
+from clio_agent.plugins.class_reader import PluginClassReader
+from clio_agent.plugins.declaration import (
+    FlowPart,
+    HookPart,
+    Part,
+    PluginDeclaration,
+    SubagentPart,
+    ToolPart,
+)
 from clio_agent.plugins.loader import is_text_file
-from clio_agent.plugins.marketplace import NATIVE_INDEX
-
-logger = logging.getLogger(__name__)
+from clio_agent.plugins.personal_state import MY_PLUGINS, my_plugins_folder
+from clio_agent.plugins.source import (
+    CLASS_FILE,
+    SOURCE_FOLDER,
+    PluginSource,
+    SourceForm,
+    SourceProblem,
+)
 
 #: The marketplace every plugin the person owns lands in (UI and ``make_plugin``).
-PRIVATE_MARKETPLACE = "private-local"
+PRIVATE_MARKETPLACE = MY_PLUGINS
 #: What a module reaches when it imports one of these (top-level names).
 _REACH_IMPORTS = {
     "files": {"os", "pathlib", "shutil", "io", "tempfile", "glob", "fileinput"},
@@ -71,11 +81,15 @@ class AuthoredError(ValueError):
 
 
 def private_root(store_root: Path) -> Path:
-    return store_root / "local" / PRIVATE_MARKETPLACE
+    """The folder of the person's own plugins."""
+
+    return my_plugins_folder(store_root)
 
 
 def plugin_folder(store_root: Path, name: str) -> Path:
-    return private_root(store_root) / "plugins" / name
+    """Where Clio writes the plugin ``name``."""
+
+    return private_root(store_root) / name
 
 
 def _record_path(store_root: Path, name: str) -> Path:
@@ -134,17 +148,29 @@ def history(store_root: Path, name: str) -> dict[str, Any] | None:
 
 
 def authorship(store_root: Path, name: str, folder: Path | None = None) -> dict[str, Any] | None:
-    """The last version Clio wrote of ``name`` while ``folder`` (default: its private
-    folder; an installed snapshot's copy to check what runs) still matches it."""
+    """The last version Clio wrote of ``name`` while ``folder`` (default: its folder among the
+    person's plugins; the copy that runs, to check what runs) still matches it."""
 
     record = history(store_root, name)
     folder = folder if folder is not None else plugin_folder(store_root, name)
     if record is None or not folder.is_dir():
         return None
     latest = dict(record["versions"][-1])
-    if folder_digest(folder) != latest.get("digest"):
+    if folder_digest(folder) != latest.get("digest") and not _package_of(folder, latest):
         return None
     return {"name": name, **latest, "versions": len(record["versions"])}
+
+
+def _package_of(folder: Path, version: dict[str, Any]) -> bool:
+    """Whether the package in ``folder`` was made of the files of ``version``: every file of the
+    author's in it is one of those, unchanged. What the packager makes beside them counts for
+    nothing, and neither does a file it left out."""
+
+    source = folder / SOURCE_FOLDER
+    if not (source / CLASS_FILE).is_file():
+        return False
+    wrote = version.get("files") or {}
+    return all(wrote.get(path) == sha for path, sha in file_hashes(source).items())
 
 
 def _diff(before: dict[str, str], after: dict[str, str]) -> dict[str, Any]:
@@ -173,24 +199,22 @@ def _diff(before: dict[str, str], after: dict[str, str]) -> dict[str, Any]:
     }
 
 
+def changes(before: Path | None, after: Path) -> dict[str, Any]:
+    """What one version of a plugin changes in the files of another (``None``: there is none),
+    as the author has them: without what the packager makes beside them."""
+
+    def written(root: Path) -> dict[str, str]:
+        source = root / SOURCE_FOLDER
+        return _read_texts(source if (source / CLASS_FILE).is_file() else root)
+
+    return _diff(written(before) if before else {}, written(after))
+
+
 def _read_texts(folder: Path) -> dict[str, str]:
     return {
         p.relative_to(folder).as_posix(): p.read_text(encoding="utf-8", errors="replace")
         for p in _files(folder)
     }
-
-
-def _ensure_index(store_root: Path) -> None:
-    index = private_root(store_root) / NATIVE_INDEX
-    if index.is_file():
-        return
-    index.parent.mkdir(parents=True, exist_ok=True)
-    index.write_text(
-        json.dumps(
-            {"name": PRIVATE_MARKETPLACE, "description": "Your private local skills and plugins"}
-        ),
-        encoding="utf-8",
-    )
 
 
 def write(
@@ -202,7 +226,7 @@ def write(
     variation_of: str = "",
     taken_elsewhere: str = "",
 ) -> tuple[Path, dict[str, Any]]:
-    """Write ``name`` into the private marketplace; returns its folder and the new version.
+    """Write ``name`` among the person's plugins; returns its folder and the new version.
 
     ``taken_elsewhere`` names the marketplace that already provides a plugin ``name``
     (the caller reads the installed records); such a name is refused. The folder is
@@ -211,8 +235,11 @@ def write(
 
     if not valid_plugin_id(name):
         raise AuthoredError("invalid_plugin_name", f"{name!r} is not a valid plugin name")
-    if "plugin.json" not in files:
-        raise AuthoredError("manifest_missing", "a plugin needs a plugin.json")
+    if not {CLASS_FILE, "plugin.json"} & files.keys():
+        raise AuthoredError(
+            "manifest_missing",
+            f"a plugin needs a {CLASS_FILE} with a Plugin class, or a plugin.json",
+        )
     if taken_elsewhere:
         raise AuthoredError(
             "name_taken_by_marketplace",
@@ -241,9 +268,7 @@ def write(
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(text, encoding="utf-8")
     remove_tree(folder)
-    folder.parent.mkdir(parents=True, exist_ok=True)
     staging.rename(folder)
-    _ensure_index(store_root)
     versions = list(record["versions"]) if record else []
     version = {
         "session_id": session_id,
@@ -256,10 +281,32 @@ def write(
     versions.append(version)
     # An authorship version is its position in the plugin's history, counting from 1.
     version["version"] = len(versions)
+    _save(store_root, name, versions)
+    return folder, version
+
+
+def _save(store_root: Path, name: str, versions: list[dict[str, Any]]) -> None:
     path = _record_path(store_root, name)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({"name": name, "versions": versions}, indent=2), encoding="utf-8")
-    return folder, version
+
+
+def record_first(
+    store_root: Path, name: str, folder: Path, *, session_id: str, written_at: str
+) -> None:
+    """Record that Clio wrote what is in ``folder``, for a plugin from before these records."""
+
+    version = {
+        "version": 1,
+        "session_id": session_id,
+        "digest": folder_digest(folder),
+        "files": file_hashes(folder),
+        "written_at": written_at,
+        "variation_of": "",
+        "diff": None,
+        "migrated_from": "authored",
+    }
+    _save(store_root, name, [version])
 
 
 def note_installed(store_root: Path, name: str, executable_digest: str) -> None:
@@ -294,14 +341,39 @@ def changed_since(store_root: Path, name: str, trusted_digest: str) -> list[str]
 # ------------------------------------------------------------------ the review
 
 
-def _parts(folder: Path, relative: str) -> tuple[dict[str, list[dict[str, Any]]], bool]:
-    """The flows, tools, hooks and subagents a file declares, and whether all could be read."""
+def _of_class(folder: Path) -> PluginDeclaration | None:
+    """What the plugin in ``folder`` states, when it has a class; its parts then name their
+    files from ``folder``."""
 
-    from clio_agent.plugins.class_reader import PluginClassReader  # noqa: PLC0415
-    from clio_agent.plugins.source import PluginSource, SourceForm  # noqa: PLC0415
+    try:
+        source = PluginSource.at(folder)
+    except SourceProblem:
+        return None
+    if source.form is SourceForm.released:
+        return None
+    stated = PluginClassReader().read(source)
+    parts = tuple(
+        part.model_copy(
+            update={"file": source.locate(part.file).relative_to(source.root).as_posix()}
+        )
+        if part.file
+        else part
+        for part in stated.parts
+    )
+    return stated.model_copy(update={"parts": parts})
+
+
+def _in_file(folder: Path, relative: str) -> tuple[Sequence[Part], bool]:
+    """The parts a file of a package without a class declares, and whether all could be read."""
 
     source = PluginSource(folder.resolve(), SourceForm.released)
     parts, findings = PluginClassReader().module(source, relative)
+    return parts, not findings
+
+
+def _rows(parts: Iterable[Part]) -> dict[str, list[dict[str, Any]]]:
+    """The flows, tools, hooks and subagents among ``parts``, as a review lists them."""
+
     found: dict[str, list[dict[str, Any]]] = {
         "flows": [],
         "tools": [],
@@ -309,7 +381,7 @@ def _parts(folder: Path, relative: str) -> tuple[dict[str, list[dict[str, Any]]]
         "subagents": [],
     }
     for part in parts:
-        about = {"description": part.description, "file": relative}
+        about = {"description": part.description, "file": part.file}
         if isinstance(part, FlowPart):
             found["flows"].append({"id": part.name, "shape": part.shape, **about})
         elif isinstance(part, ToolPart) and not part.native:
@@ -321,7 +393,7 @@ def _parts(folder: Path, relative: str) -> tuple[dict[str, list[dict[str, Any]]]
             )
         elif isinstance(part, SubagentPart):
             found["subagents"].append({"id": part.name, **about})
-    return found, not findings
+    return found
 
 
 def _reach(tree: ast.Module) -> set[str]:
@@ -354,12 +426,8 @@ def review(folder: Path) -> dict[str, Any]:
     """What a person reviews before trusting the plugin in ``folder``, read without importing it."""
 
     manifest = _json(folder, "plugin.json")
-    parts: dict[str, list[dict[str, Any]]] = {
-        "flows": [],
-        "tools": [],
-        "hooks": [],
-        "subagents": [],
-    }
+    stated = _of_class(folder)
+    parts = _rows(stated.parts if stated else ())
     reach: set[str] = set()
     unreadable: list[str] = []
     sources: dict[str, str] = {}
@@ -380,11 +448,14 @@ def review(folder: Path) -> dict[str, Any]:
         except SyntaxError:
             unreadable.append(relative)
             continue
-        declared, readable = _parts(folder, relative)
-        if not readable:
-            unreadable.append(relative)
-        for kind, rows in declared.items():
-            parts[kind].extend(rows)
+        if stated is None:
+            declared, readable = _in_file(folder, relative)
+            if not readable:
+                unreadable.append(relative)
+            for kind, rows in _rows(
+                part.model_copy(update={"file": relative}) for part in declared
+            ).items():
+                parts[kind].extend(rows)
         reach |= _reach(tree)
     clio = (manifest.get("extensions") or {}).get("ai.iowarp.clio") or {}
     bindings = [
@@ -403,9 +474,9 @@ def review(folder: Path) -> dict[str, Any]:
         }
     )
     return {
-        "name": str(manifest.get("name") or folder.name),
-        "version": str(manifest.get("version") or ""),
-        "description": str(manifest.get("description") or ""),
+        "name": str(manifest.get("name") or (stated.id if stated else folder.name)),
+        "version": str(manifest.get("version") or (stated.version if stated else "")),
+        "description": str(manifest.get("description") or (stated.description if stated else "")),
         **parts,
         "bindings": bindings,
         "servers": servers,
@@ -416,70 +487,3 @@ def review(folder: Path) -> dict[str, Any]:
         "files": sources,
         "files_truncated": budget < 0,
     }
-
-
-# ------------------------------------------------------------------ migration
-
-
-def migrate(store: Any) -> list[dict[str, Any]]:
-    """Move plugins an older CLIO wrote under ``<store>/authored`` into ``private-local``.
-
-    Each keeps its authorship (one version, the conversation that wrote it) when its files
-    still match what was recorded; its own marketplace is removed, and ``authored/`` with
-    it. A name the private marketplace already has is kept where it is and reported.
-    """
-
-    old = store.root / "authored"
-    if not old.is_dir():
-        return []
-    results: list[dict[str, Any]] = []
-    for folder in sorted(p for p in old.iterdir() if p.is_dir() and not p.name.startswith(".")):
-        name = folder.name
-        try:
-            recorded = json.loads((old / f"{name}.json").read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            recorded = {}
-        unchanged = recorded.get("digest") == folder_digest(folder)
-        target = plugin_folder(store.root, name)
-        if target.exists():
-            results.append({"plugin": name, "moved": False, "reason": "name_taken_by_person"})
-            continue
-        target.parent.mkdir(parents=True, exist_ok=True)
-        remove_tree(target)
-        import shutil  # noqa: PLC0415
-
-        shutil.copytree(folder, target, ignore=shutil.ignore_patterns("__pycache__"))
-        if unchanged:
-            version = {
-                "version": 1,
-                "session_id": str(recorded.get("session_id") or ""),
-                "digest": folder_digest(target),
-                "files": file_hashes(target),
-                "written_at": str(recorded.get("written_at") or ""),
-                "variation_of": "",
-                "diff": None,
-                "migrated_from": "authored",
-            }
-            path = _record_path(store.root, name)
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(
-                json.dumps({"name": name, "versions": [version]}, indent=2), encoding="utf-8"
-            )
-        if name in store.marketplaces():
-            store.uninstall(name)
-        results.append(
-            {
-                "plugin": name,
-                "moved": True,
-                "authored_by_clio": unchanged,
-                # Not "unchanged": its files were edited after Clio wrote them.
-                **({} if unchanged else {"reason": "changed_after_writing"}),
-            }
-        )
-    _ensure_index(store.root)
-    if any(row["moved"] for row in results):
-        store.install(str(private_root(store.root)), name=PRIVATE_MARKETPLACE)
-    remove_tree(old)
-    for row in results:
-        logger.info("authored plugin migrated to private-local: %s", row)
-    return results

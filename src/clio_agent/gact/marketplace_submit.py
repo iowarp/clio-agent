@@ -39,6 +39,7 @@ from clio_agent.plugins.findings import Finding, ManifestError
 from clio_agent.plugins.local import PRIVATE_MARKETPLACE
 from clio_agent.plugins.manifest import _EXTENSION_FIELDS, NAMESPACE
 from clio_agent.plugins.packager import PackageFiles, Packed, pack, write_file
+from clio_agent.plugins.personal import PersonalPlugins
 from clio_agent.plugins.service import PluginService
 from clio_agent.plugins.source import PluginSource, SourceForm, SourceProblem
 from clio_agent.plugins.store import PluginStore
@@ -170,23 +171,14 @@ def _github_message(response: httpx.Response) -> str:
     return f"GitHub returned HTTP {response.status_code}."
 
 
-def _local_root(store: PluginStore) -> Path:
-    return store.root / "local" / PRIVATE_MARKETPLACE
-
-
 def _plugin_dir(store: PluginStore, name: str) -> Path:
     cleaned = name.strip()
     if not valid_plugin_id(cleaned):
         raise PublishError(422, "plugin_name_invalid", f"Plugin name {name!r} is not valid.")
-    base = (_local_root(store) / "plugins").resolve()
-    candidate = (base / cleaned).resolve()
-    if candidate.parent != base or not candidate.is_dir():
-        raise PublishError(
-            404,
-            "plugin_not_found",
-            f"Private plugin {cleaned!r} was not found in your private marketplace.",
-        )
-    return candidate
+    path = PersonalPlugins(store).find(cleaned)
+    if path is None:
+        raise PublishError(404, "plugin_not_found", f"{cleaned!r} was not found in My plugins.")
+    return path
 
 
 def _read_frontmatter(path: Path) -> tuple[dict[str, Any], int]:
@@ -990,7 +982,9 @@ class _Submission:
     manifest: dict[str, Any]
 
 
-def _submission(plugin_dir: Path, store: PluginStore, service: PluginService) -> _Submission:
+def _submission(
+    name: str, plugin_dir: Path, store: PluginStore, service: PluginService
+) -> _Submission:
     """Make the package of a private plugin and check it, without changing the plugin.
 
     What it sends is what ``clio-agent plugin export`` writes
@@ -1010,8 +1004,8 @@ def _submission(plugin_dir: Path, store: PluginStore, service: PluginService) ->
         found = packed.findings
     with tempfile.TemporaryDirectory(prefix="clio-submission-") as folder:
         package_dir = plugin_dir
-        if packed.files and not released:
-            package_dir = Path(folder).resolve() / plugin_dir.name
+        if packed.files and (not released or plugin_dir.name != name):
+            package_dir = Path(folder).resolve() / name
             for path, file in packed.files.items():
                 write_file(package_dir / path, file)
         validation = validate_plugin_for_marketplace(package_dir, store=store, service=service)
@@ -1147,7 +1141,7 @@ def draft_pull_request(
 
 
 def _records_path(store: PluginStore) -> Path:
-    return _local_root(store) / SUBMISSION_RECORD_FILE
+    return store.root / SUBMISSION_RECORD_FILE
 
 
 def _read_records(store: PluginStore) -> dict[str, dict[str, Any]]:
@@ -1428,13 +1422,13 @@ def submission_status(app: FastAPI, plugin_name: str, *, refresh: bool = True) -
     """Return validation, name availability, CLIO's PR draft, and any recorded PR state."""
     service = plugin_service(app)
     service.ready()
-    store = service.store
+    store, plugin_name = service.store, plugin_name.strip()
     try:
         plugin_dir = _plugin_dir(store, plugin_name)
     except PublishError as exc:
         raise publish_error(exc) from exc
 
-    prepared = _submission(plugin_dir, store, service)
+    prepared = _submission(plugin_name, plugin_dir, store, service)
     manifest = prepared.manifest
     signed_in, account_name = github_vault_account(app)
     target_repo = _target_repo()
@@ -1442,7 +1436,7 @@ def submission_status(app: FastAPI, plugin_name: str, *, refresh: bool = True) -
 
     name_available: bool | None = None
     name_check_error = ""
-    saved = _read_records(store).get(plugin_dir.name)
+    saved = _read_records(store).get(plugin_name)
     submission = dict(saved) if isinstance(saved, dict) else None
 
     if signed_in:
@@ -1456,22 +1450,22 @@ def submission_status(app: FastAPI, plugin_name: str, *, refresh: bool = True) -
                 name_available, name_check_error = _check_upstream_name(
                     client,
                     token,
-                    plugin_dir.name,
+                    plugin_name,
                     target_repo=target_repo,
                     target_branch=target_branch,
                 )
                 if submission is not None and refresh:
                     refreshed = _refresh_pr_state(client, token, submission)
                     if refreshed != submission:
-                        _write_record(store, plugin_dir.name, refreshed)
+                        _write_record(store, plugin_name, refreshed)
                     submission = refreshed
         except (PermissionError, httpx.HTTPError) as exc:
             name_check_error = str(exc)
 
     return {
         "plugin": {
-            "name": plugin_dir.name,
-            "ref": f"{PRIVATE_MARKETPLACE}/{plugin_dir.name}",
+            "name": plugin_name,
+            "ref": f"{PRIVATE_MARKETPLACE}/{plugin_name}",
             "version": str(manifest.get("version") or ""),
             "description": str(manifest.get("description") or ""),
         },
@@ -1524,13 +1518,13 @@ def submit_to_marketplace(
 
     service = plugin_service(app)
     service.ready()
-    store = service.store
+    store, plugin_name = service.store, plugin_name.strip()
     try:
         plugin_dir = _plugin_dir(store, plugin_name)
     except PublishError as exc:
         raise publish_error(exc) from exc
 
-    prepared = _submission(plugin_dir, store, service)
+    prepared = _submission(plugin_name, plugin_dir, store, service)
     validation = prepared.validation
     if not validation.ok:
         summary = "; ".join(err.message for err in validation.errors[:3])
@@ -1563,7 +1557,7 @@ def submit_to_marketplace(
     target_branch = _target_branch()
 
     try:
-        files = _files_to_send(plugin_dir.name, prepared.packed.files)
+        files = _files_to_send(plugin_name, prepared.packed.files)
         version = str(prepared.manifest.get("version") or "0.1.0")
 
         with httpx.Client(timeout=_TIMEOUT_S) as client:
@@ -1584,7 +1578,7 @@ def submit_to_marketplace(
             available, name_err = _check_upstream_name(
                 client,
                 token,
-                plugin_dir.name,
+                plugin_name,
                 target_repo=target_repo,
                 target_branch=target_branch,
             )
@@ -1616,7 +1610,7 @@ def submit_to_marketplace(
             fork_owner = fork_full_name.split("/", 1)[0]
             target_owner = target_repo.split("/", 1)[0]
 
-            branch_prefix = f"submit-plugin/{plugin_dir.name}-{version}"
+            branch_prefix = f"submit-plugin/{plugin_name}-{version}"
             branch, commit_sha = _commit_plugin_to_fork_branch(
                 client,
                 token,
@@ -1625,7 +1619,7 @@ def submit_to_marketplace(
                 base_tree_sha=base_tree_sha,
                 branch_prefix=branch_prefix,
                 files=files,
-                commit_message=f"feat({plugin_dir.name}): submit {plugin_dir.name} plugin ({version})",
+                commit_message=f"feat({plugin_name}): submit {plugin_name} plugin ({version})",
             )
 
             pr_head = (
@@ -1651,7 +1645,7 @@ def submit_to_marketplace(
             pr_data = pr_resp.json()
             now_iso = datetime.now(UTC).isoformat()
             record = {
-                "plugin": plugin_dir.name,
+                "plugin": plugin_name,
                 "version": version,
                 "target_repo": target_repo,
                 "base_branch": target_branch,
@@ -1669,7 +1663,7 @@ def submit_to_marketplace(
                 "refreshed_at": now_iso,
                 "refresh_error": "",
             }
-            _write_record(store, plugin_dir.name, record)
+            _write_record(store, plugin_name, record)
     except PublishError as exc:
         raise publish_error(exc) from exc
     except httpx.HTTPError as exc:

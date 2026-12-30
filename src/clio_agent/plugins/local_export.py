@@ -21,9 +21,10 @@ from clio_agent.plugins.class_reader import PluginClassReader
 from clio_agent.plugins.findings import ManifestError
 from clio_agent.plugins.local import MAX_BYTES, PRIVATE_MARKETPLACE
 from clio_agent.plugins.marketplace import NATIVE_INDEX
-from clio_agent.plugins.package_contents import shareable
+from clio_agent.plugins.package_contents import LeftOut, shareable
 from clio_agent.plugins.package_files import outside_link, package_files
-from clio_agent.plugins.packager import PackageFiles, pack, read_file
+from clio_agent.plugins.packager import PackageFiles, Packed, pack, read_file
+from clio_agent.plugins.personal_versions import plugin_files
 from clio_agent.plugins.source import PluginSource, SourceForm, SourceProblem
 from clio_agent.runtime import trace
 
@@ -42,7 +43,7 @@ class LocalExportError(ValueError):
 def agent_source(service: PluginService, ref: str) -> str:
     """Export a variation as ordinary SDK source, preserving selection precedence."""
     entry = service.lookup(ref)
-    resolution = service.resolve(ref, pin=False)
+    resolution = service.resolve(ref, pin=False, mine=False)  # what is shared is the agent's own
     spec = entry.spec
     active = {row["id"]: row for row in resolution.plugins}
     added = [PluginRef.parse(value).id for value in resolution.delta["add"]]
@@ -116,7 +117,7 @@ def export_local_marketplace(service: PluginService) -> bytes:
 def local_marketplace_files(service: PluginService) -> dict[str, tuple[bytes, int]]:
     """The backup's files by marketplace path, with their modes: the ZIP and a GitHub
     publication carry exactly these."""
-    root = service.store.root / "local" / PRIVATE_MARKETPLACE
+    root = service.store.my_plugins
     files: dict[str, tuple[bytes, int]] = {}
     limit = 16 * MAX_BYTES
     size = 0
@@ -128,17 +129,17 @@ def local_marketplace_files(service: PluginService) -> dict[str, tuple[bytes, in
         size += len(data)
         if size > limit:
             raise LocalExportError(
-                413, "Use the marketplace folder to back up this larger collection"
+                413, "Copy the folder of My plugins to back up this larger collection"
             )
         files[path] = (data, mode)
 
     with service.store.lock:
         if root.is_symlink() or (root.is_dir() and outside_link(root) is not None):
-            raise LocalExportError(409, "The local marketplace contains an external link")
+            raise LocalExportError(409, "A plugin in My plugins has a link that leaves its folder")
         if root.is_dir():
             if sum(path.stat().st_size for path in package_files(root)) > limit:
                 raise LocalExportError(
-                    413, "Use the marketplace folder to back up this larger collection"
+                    413, "Copy the folder of My plugins to back up this larger collection"
                 )
             for path, file in _packaged(root).items():
                 add(path, file.data, 0o100755 if file.executable else 0o100644)
@@ -158,28 +159,36 @@ def local_marketplace_files(service: PluginService) -> dict[str, tuple[bytes, in
 
 
 def _packaged(root: Path) -> PackageFiles:
-    """The files of the marketplace in ``root``, with each plugin in it as its package.
+    """The person's plugins as the marketplace of a backup has them: each below ``plugins/``,
+    as its package.
 
     What is left out is what an export leaves out, and is traced by its name.
     """
 
-    took = shareable(root)
-    files = {path: read_file(root / path) for path in took.files}
-    left = list(took.left_out)
-    for folder in sorted((root / "plugins").glob("*")):
-        here = f"plugins/{folder.name}/"
-        try:
-            source = PluginSource.at(folder)
-            if source.form is SourceForm.released:
-                continue
-            packed = pack(PluginClassReader().read(source), source)
-        except (SourceProblem, ManifestError):
-            # Another host's format, or not a package yet: it goes as it is.
-            continue
-        files = {path: file for path, file in files.items() if not path.startswith(here)}
-        files |= {here + path: file for path, file in packed.files.items()}
-        left = [row for row in left if not row.path.startswith(here)]
+    files: PackageFiles = {}
+    left: list[LeftOut] = []
+    for name, path in plugin_files(root).items():
+        packed = _as_package(path)
+        here = f"plugins/{name.removesuffix('.py').replace('_', '-')}/" if path.is_file() else ""
+        here = here or f"plugins/{name}/"
+        files |= {here + inside: file for inside, file in packed.files.items()}
         left += [row.model_copy(update={"path": here + row.path}) for row in packed.left_out]
     for row in left:
         trace.event("PLUGINS", "backup_left_out reason=%s path=%s", row.reason, row.path)
     return files
+
+
+def _as_package(path: Path) -> Packed:
+    """One plugin file as its package. What cannot be packed, such as another host's format or
+    a plugin with a mistake, goes as it is."""
+
+    try:
+        source = PluginSource.at(path)
+        if source.form is not SourceForm.released:
+            return pack(PluginClassReader().read(source), source)
+    except (SourceProblem, ManifestError):
+        pass
+    if path.is_file():
+        return Packed({path.name: read_file(path)})
+    took = shareable(path)
+    return Packed({name: read_file(path / name) for name in took.files}, took.left_out)
