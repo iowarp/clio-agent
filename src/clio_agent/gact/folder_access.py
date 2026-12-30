@@ -278,6 +278,9 @@ def request_folder_access(
         answer = _ask(app, sid, session, name, args, reads, reading=True)
         if answer != "allow" or not rest:
             return answer
+        written = _ask(app, sid, session, name, args, rest, reading=False)
+        written.answers = (*answer.answers, *written.answers)
+        return written
     return _ask(app, sid, session, name, args, rest, reading=False)
 
 

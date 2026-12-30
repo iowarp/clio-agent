@@ -207,7 +207,9 @@ def test_a_command_line_that_names_clio_settings_is_asked_about(
     sandbox makes the closed file look missing. The agent once told the person that the
     file does not exist.
     """
-    person = tmp_path / "person"
+    # A folder on the way named as CLIO's own are, as a checkout often is: naming it is not
+    # naming CLIO's folder.
+    person = tmp_path / "clio-agent" / "person"
     roots = {
         "CONFIG": person / ".config",
         "DATA": person / ".local" / "share",
