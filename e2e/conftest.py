@@ -51,6 +51,8 @@ MODEL_ID = "clio-scripted"
 # only a tool that needs a download would start it. ``test_plugin_downloads.py`` turns them
 # on, with a stand-in installer.
 os.environ.setdefault("CLIO_BROWSER_PREPARE_AT_START", "0")
+# As ``clio_agent`` does at import: a journey may import the A2A SDK before it.
+os.environ.setdefault("OTEL_INSTRUMENTATION_A2A_SDK_ENABLED", "false")
 os.environ.setdefault("CLIO_SKIP_BACKGROUND_PACKAGE_PREP", "1")
 NOTHING = {"text": "Nothing is scripted for that."}
 READY_TIMEOUT_S = float(os.environ.get("CLIO_E2E_READY_TIMEOUT", "300"))

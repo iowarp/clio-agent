@@ -36,6 +36,11 @@ from clio_agent.runtime import package_overlay as _package_overlay
 # Before anything imports a package CLIO installed outside a sealed desktop runtime.
 _package_overlay.activate()
 
+# The A2A SDK instruments itself with a legacy tracer whenever OpenTelemetry is installed,
+# and says at import that the tracer is deprecated. CLIO traces its own calls to peers, so
+# the SDK's tracer stays off unless whoever runs CLIO turns it on.
+os.environ.setdefault("OTEL_INSTRUMENTATION_A2A_SDK_ENABLED", "false")
+
 from clio_agent import _dspy_lazy_proxies  # noqa: E402
 
 _dspy_lazy_proxies.install()

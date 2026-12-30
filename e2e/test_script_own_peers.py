@@ -74,11 +74,19 @@ def _nowhere(clio: Clio, token: str) -> None:
     """No file under the server's home holds ``token``: no record, log or definition."""
 
     needle = token.encode()
-    held = [
-        path
-        for path in clio.home.rglob("*")
-        if path.is_file() and not path.is_symlink() and needle in path.read_bytes()
-    ]
+    held = []
+    for path in clio.home.rglob("*"):
+        if not path.is_file() or path.is_symlink():
+            continue
+        try:
+            found = needle in path.read_bytes()
+        except PermissionError:
+            # Windows refuses to read a lock file another process holds. A lock holds
+            # nothing a person wrote, and any other unreadable file is a failure.
+            assert path.suffix == ".lock", path
+            continue
+        if found:
+            held.append(path)
     assert not held
 
 

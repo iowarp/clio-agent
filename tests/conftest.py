@@ -48,6 +48,8 @@ os.environ["CLIO_GACT_ALLOWED_HOSTS"] = ",".join(sorted({*_ambient_hosts, _TEST_
 # EC2 instance metadata endpoint, 169.254.169.254: a network call, and a multi-second
 # timeout off EC2. Unit tests never reach the network (tests/_network_guard.py).
 os.environ.setdefault("AWS_EC2_METADATA_DISABLED", "true")
+# As ``clio_agent`` does at import: a fixture may import the A2A SDK before it.
+os.environ.setdefault("OTEL_INSTRUMENTATION_A2A_SDK_ENABLED", "false")
 
 # A shell or job that exports CLIO_AGENT_HOME (or a per-role CLIO_AGENT_<ROLE>_DIR)
 # for a real service must not lend that live home to tests: these outrank the

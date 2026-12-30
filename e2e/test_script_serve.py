@@ -123,6 +123,9 @@ class Desk:
                 env=_env(self.clio, TRIAGE_TOKEN=self.token),
                 stdout=log,
                 stderr=log,
+                # On Windows a process can be asked to stop only with Ctrl-Break, and only
+                # in a process group of its own.
+                creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0),
             )
 
         def answers() -> bool:
@@ -133,7 +136,9 @@ class Desk:
 
     def stop(self) -> None:
         if self.process is not None:
-            self.process.send_signal(signal.SIGTERM)
+            # A request to stop, which the program hears: SIGTERM on Windows would end it
+            # at once, and the caller that waits would get a broken connection.
+            self.process.send_signal(getattr(signal, "CTRL_BREAK_EVENT", signal.SIGTERM))
             code, self.process = self.process.wait(60), None
             if os.name != "nt":
                 assert code == 0, self.said()

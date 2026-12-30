@@ -158,16 +158,22 @@ async def aserve(agent: Agent, over: A2A | ACP, **settings: Any) -> Serving:
 
 @contextlib.contextmanager
 def _terminated_as_interrupted() -> Iterator[None]:
-    """Have SIGTERM do what Ctrl-C does, so that what runs is cancelled before the end."""
+    """Have a request to stop do what Ctrl-C does, so that what runs is cancelled before
+    the end: SIGTERM, and on Windows Ctrl-Break, which is what a parent process can send
+    there (a Windows SIGTERM ends the process at once and cannot be heard)."""
 
     if threading.current_thread() is not threading.main_thread():
         yield  # only the main thread may say what a signal does
         return
-    before = signal.signal(signal.SIGTERM, signal.default_int_handler)
+    heard = [signal.SIGTERM]
+    if hasattr(signal, "SIGBREAK"):
+        heard.append(signal.SIGBREAK)
+    before = {number: signal.signal(number, signal.default_int_handler) for number in heard}
     try:
         yield
     finally:
-        signal.signal(signal.SIGTERM, before)
+        for number, handler in before.items():
+            signal.signal(number, handler)
 
 
 __all__ = ["A2A", "ACP", "A2ASkill", "Serving", "aserve", "ask_caller", "serve"]

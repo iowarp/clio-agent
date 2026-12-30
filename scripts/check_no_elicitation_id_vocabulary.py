@@ -39,6 +39,18 @@ BANNED_IDENTIFIERS: tuple[str, ...] = (
 )
 
 
+#: Files that speak ACP, another protocol, through its own SDK. ACP's URL elicitation
+#: (``elicitation/complete``) carries an ``elicitationId``, and the SDK's models and its
+#: ``Client`` interface name it: these files must use that name to implement the SDK's
+#: interface. CLIO's MCP elicitation bridge, which this guard protects, is not involved.
+ACP_SDK_FILES: frozenset[str] = frozenset(
+    {
+        "src/clio_agent/gact/external_agents/acp_client.py",
+        "tests/fixtures/acp_sdk_agent.py",
+    }
+)
+
+
 class Violation(NamedTuple):
     """A banned token found in a scanned source file."""
 
@@ -103,6 +115,8 @@ def check_no_elicitation_id_vocabulary(
         return violations
     for path in sorted(scan_root.rglob("*.py")):
         rel = path.relative_to(base).as_posix()
+        if rel in ACP_SDK_FILES:
+            continue
         text = path.read_text(encoding="utf-8", errors="replace")
         for line, token in scan_source(text):
             violations.append(Violation(rel, line, token))
