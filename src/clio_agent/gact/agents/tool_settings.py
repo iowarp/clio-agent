@@ -43,6 +43,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from clio_agent.gact import session_settings
+from clio_agent.hooks.turn_start import left_out
 from clio_agent.tools.tool_settings import (
     CALLERS_ATTR,
     CALLERS_BOTH,
@@ -55,6 +56,7 @@ from clio_agent.tools.tool_settings import (
 
 __all__ = [
     "TOOL_CALLERS_CODE_UNAVAILABLE",
+    "TOOL_LEFT_OUT",
     "TOOL_PERMISSION_DENY",
     "TOOL_SETTING_UNMATCHED",
     "Declared",
@@ -73,6 +75,8 @@ logger = logging.getLogger(__name__)
 TOOL_CALLERS_CODE_UNAVAILABLE = "tool_callers_code_unavailable"
 #: Typed reason: a tool is blocked by its default permission or a person's rule.
 TOOL_PERMISSION_DENY = "tool_permission_deny"
+#: Typed reason: a ``turn_start`` hook left the tool out of the turn.
+TOOL_LEFT_OUT = "tool_left_out"
 #: Typed reason: the session's settings name a tool this agent does not have, so that
 #: entry changed nothing here.
 TOOL_SETTING_UNMATCHED = "tool_setting_unmatched"
@@ -230,6 +234,11 @@ def _trace_unmatched(known: set[str]) -> None:
 
 def call_refusal(program: Any, name: str) -> str:
     """Why the model may not call ``name`` directly (``""`` when it may)."""
+    if name in left_out(program):
+        return (
+            f"{name} is not available in this turn ({TOOL_LEFT_OUT}): a behavior of this "
+            "conversation left it out."
+        )
     if name in (getattr(program, "_clio_blocked", {}) or {}):
         return (
             f"{name} is blocked by a permission setting ({TOOL_PERMISSION_DENY}); "

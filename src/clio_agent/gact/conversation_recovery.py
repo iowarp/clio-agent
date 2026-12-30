@@ -656,14 +656,14 @@ async def _retired_segment(
     self: Conversations, segment: ConversationSegment, *, stopped: bool
 ) -> None:
     """Reconcile Stop once, after physical retirement and before slot release."""
-    from clio_agent.gact.conversation_assignments import observe_child_lifecycle
+    from clio_agent.gact.conversation_assignments import close_child
     from clio_agent.gact.read_only_outcomes import outcomes_recorded
     from clio_agent.gact.runtime.turn_cancellation_info import turn_cancelled_by_shutdown
 
     await outcomes_recorded(self.app)  # read-only calls' records, written behind replies
     task = self.history.task_snapshot(segment.assignment.handle)
     if task is not None and task.kind == "Subagent" and task.terminal_at is not None:
-        await self.history.io.run(observe_child_lifecycle, self, task, started=False)
+        await close_child(self, task)
     if not stopped:
         return
     sid, handle = segment.session_id, segment.assignment.handle

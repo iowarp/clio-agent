@@ -24,7 +24,8 @@ A change can reach the model three ways (``PATCH /v1/sessions/{sid}/agent``
   wording is the reminder ``clio.reminder.plugin_change`` and its ``plugin_change_*``
   pieces.
 
-Hooks always follow the pinned resolution. The tools that run, the skills
+Hooks always follow the pinned resolution. What they have a turn's prompt say, and the tools they
+leave out, reach the model the same three ways (:mod:`clio_agent.hooks.turn_start`). The tools that run, the skills
 ``load_skill`` accepts and the MCP servers a session mounts are the union of both,
 so nothing the model can still see, or was told about, fails to load. A skill or
 server both have comes from the pinned resolution: ``load_skill`` reads an updated
@@ -117,7 +118,9 @@ def settle_basis(app: Any, session_id: str, *, promote_loaded: bool = True) -> N
     """
 
     from clio_agent.gact.search_tools import promote_loaded_tools  # noqa: PLC0415
+    from clio_agent.hooks.turn_start import prompt_rebuilt  # noqa: PLC0415
 
+    prompt_rebuilt(app, session_id)  # what hooks want of the prompt goes in it too
     if promote_loaded:
         promote_loaded_tools(app, session_id)
     if _metadata(app, session_id).get(PROMPT_BASIS_KEY):

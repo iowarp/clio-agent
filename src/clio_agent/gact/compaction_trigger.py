@@ -150,6 +150,7 @@ def compact_as_asked(guard: Any, app: Any, session: str, scope: str) -> bool:
 
     One that fails is audited and the turn goes on: the context is whole and not too full.
     """
+    from clio.hooks.words import CompactReason  # noqa: PLC0415
     from clio_agent.gact.compaction import (  # noqa: PLC0415
         AUDIT_AUTO_FAILED,
         AUDIT_AUTO_SKIPPED,
@@ -172,6 +173,7 @@ def compact_as_asked(guard: Any, app: Any, session: str, scope: str) -> bool:
         scope=scope,
         # The loop's own request has no place for a focus.
         summarize=None if focus else guard.summarize,
+        reason=CompactReason.asked,
     )
     try:
         result = compact_with_fallback(run, session, scope)

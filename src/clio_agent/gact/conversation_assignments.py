@@ -24,7 +24,6 @@ from clio_agent.arc.task_types import (
     TaskSnapshot,
     argument_digest,
 )
-from clio_agent.gact import context as gact_context
 from clio_agent.gact.assignment_pending import pending_work
 from clio_agent.gact.assignment_response import assignment_failure, assignment_outputs
 from clio_agent.gact.fleet.child_model import warm_model_catalog
@@ -34,11 +33,23 @@ from clio_agent.gact.session_input import input_delivery
 from clio_agent.gact.task_access import TaskCaller
 from clio_agent.gact.task_publication import publish_task_notice
 from clio_agent.gact.turn_settle_status import publish_turn_settled_status
+from clio_agent.hooks import subagents
+from clio_agent.hooks.lifecycle import keep_context
+from clio_agent.hooks.subagents import Starting
 
 if TYPE_CHECKING:
     from clio_agent.gact.conversations import (
         Conversations,
     )
+
+
+#: The task as the caller wrote it, on a child whose ``subagent_start`` hooks changed it.
+ASKED_TASK_KEY = "asked_task"
+
+
+def asked_task(session: Any) -> str | None:
+    """The task the caller gave a child, when a hook gave the child another one."""
+    return (getattr(session, "metadata", None) or {}).get(ASKED_TASK_KEY)
 
 
 @dataclass(frozen=True)
@@ -166,33 +177,122 @@ def clear_model_context(self: Conversations, sid: str, question: str, boundary: 
         )
 
 
-def observe_child_lifecycle(self: Conversations, task: TaskSnapshot, *, started: bool) -> None:
-    """Publish retained observation hooks from the conversation owner's transitions."""
+async def close_child(self: Conversations, task: TaskSnapshot) -> None:
+    """A settled child's pages and servers close with it, or with its last script (BR6).
+
+    For one that was cancelled the ``subagent_stop`` hooks see it here: the others were asked
+    before their answer was recorded (:func:`before_answer`).
+    """
     if task.kind != "Subagent":
         return
-    if not started:  # a settled child's pages close with it, or with its last script (BR6)
-        from clio_agent.gact.child_servers import close_child_servers  # noqa: PLC0415
-        from clio_agent.gact.session_processes import close_child_pages  # noqa: PLC0415
+    from clio_agent.gact.child_servers import close_child_servers  # noqa: PLC0415
+    from clio_agent.gact.off_loop import run_off_loop  # noqa: PLC0415
+    from clio_agent.gact.session_processes import close_child_pages  # noqa: PLC0415
 
-        close_child_pages(task.owner.session_id)  # this runs off the event loop
+    def close() -> None:
+        close_child_pages(task.owner.session_id)
         close_child_servers(self.app, task.owner.session_id)  # its own servers close too
-    from clio_agent.hooks import lifecycle  # noqa: PLC0415
 
-    session = self.sessions.get(task.owner.session_id)
-    workspace = self.app.state.workspaces.get(session.workspace_id) if session is not None else None
-    where = {
-        "session_id": task.owner.session_id,
-        "cwd": str(workspace.root_path) if workspace is not None else "",
-        "task_id": task.handle,
-    }
-    token = gact_context.set_app(self.app)  # a session's plugin hooks are the app's
-    try:
-        if started:
-            lifecycle.subagent_started(self.app, **where)
-        else:
-            lifecycle.subagent_stopped(**where, status=str(task.status))
-    finally:
-        gact_context.reset(token)
+    await self.history.io.run(close)
+    if task.status == "cancelled":
+        await run_off_loop(subagents.stopped, self.app, task)
+
+
+async def before_answer(
+    self: Conversations, segment: ConversationSegment, outcome: ConversationOutcome
+) -> ConversationOutcome:
+    """The outcome as the ``subagent_stop`` hooks leave it, when ``segment`` ends a subagent."""
+    if segment.assignment.kind != "Subagent":
+        return outcome
+
+    def ends() -> TaskSnapshot | None:
+        with self.history.serialized():
+            current = self.history.task_snapshot(segment.assignment.handle)
+            if (
+                current is None
+                or current.turn != segment.assignment.turn
+                or current.terminal_at is not None
+                or current.cancellation_requested_at is not None
+            ):
+                return None
+            details = (
+                AssignmentDetails.model_validate(self.history.read_content(current.details))
+                if current.details
+                else AssignmentDetails()
+            )
+            return current if _settling(self, segment, outcome, current, details).ends else None
+
+    from clio_agent.gact.off_loop import run_off_loop  # noqa: PLC0415
+
+    task = await self.history.io.run(ends)
+    if task is None:
+        return outcome
+    return await run_off_loop(subagents.finished, self.app, task, outcome)
+
+
+@dataclass(frozen=True)
+class _Settling:
+    """What a segment's outcome does to its assignment."""
+
+    disposition: str
+    has_error: bool
+    startup_error: str | None
+    #: The assignment is over with it.
+    ends: bool
+
+
+def _settling(
+    self: Conversations,
+    segment: ConversationSegment,
+    outcome: ConversationOutcome,
+    current: TaskSnapshot,
+    details: AssignmentDetails,
+) -> _Settling:
+    pending = pending_work(self.history, segment.session_id, current.handle)
+    dependencies = [self.history.task_snapshot(handle) for handle in details.dependencies]
+    session = self.sessions.get(segment.session_id)
+    if session is None:
+        raise ValueError("Assignment session is no longer available")
+    has_work = (
+        any(task is not None and task.terminal_at is None for task in pending)
+        or any(task is None or task.terminal_at is None for task in dependencies)
+        or bool(session.metadata.get("execution_gate"))
+        or any(
+            item.delivery == "eligible" and self.eligible(segment.session_id, item)
+            for item in self.history.pending_mail(segment.session_id)
+        )
+    )
+    gated = bool(session.metadata.get("execution_gate")) or any(
+        task is not None
+        and task.kind == "Question"
+        and task.tool in {"hook_defer", "plan_exit"}
+        and task.owner.assignment_id == current.handle
+        and task.terminal_at is None
+        for task in pending
+    )
+    startup_error = self.sessions.startup_retirement_error(segment.session_id)
+    # A standing assignment's check never completes it, so it publishes no
+    # outcome that would wake its owner (agent-task-native-v3 §3).
+    disposition = (
+        "yield"
+        if gated or startup_error or details.standing
+        else outcome.disposition or ("yield" if has_work else "complete")
+    )
+    if disposition not in {"yield", "complete"}:
+        raise ValueError("Invalid assignment disposition")
+    # Empty presentation on a wake is not an execution failure while the
+    # assignment still owns pending work. Retain the diagnostic in last_output;
+    # genuine provider failures and explicit completion retain their outcome.
+    presentation_only = (
+        has_work
+        and outcome.disposition != "complete"
+        and outcome.error is not None
+        and outcome.error.get("error") == "empty_response"
+        and outcome.error.get("recoverable") is True
+    )
+    has_error = outcome.error is not None and not presentation_only
+    ends = not startup_error and not gated and (has_error or disposition == "complete")
+    return _Settling(disposition, has_error, startup_error, ends)
 
 
 def _new_assignment(
@@ -361,7 +461,6 @@ def _finish_segment(
             return None
         if current.cancellation_requested_at is not None:
             return None
-        pending = pending_work(self.history, segment.session_id, current.handle)
         details = (
             AssignmentDetails.model_validate(self.history.read_content(current.details))
             if current.details
@@ -404,48 +503,9 @@ def _finish_segment(
                 input_delivery(attempted, held=True, reason=reason),
                 expected_revision=attempted.revision,
             )
-        dependencies = [self.history.task_snapshot(handle) for handle in details.dependencies]
-        session = self.sessions.get(segment.session_id)
-        if session is None:
-            raise ValueError("Assignment session is no longer available")
-        has_work = (
-            any(task is not None and task.terminal_at is None for task in pending)
-            or any(task is None or task.terminal_at is None for task in dependencies)
-            or bool(session.metadata.get("execution_gate"))
-            or any(
-                item.delivery == "eligible" and self.eligible(segment.session_id, item)
-                for item in self.history.pending_mail(segment.session_id)
-            )
-        )
-        gated = bool(session.metadata.get("execution_gate")) or any(
-            task is not None
-            and task.kind == "Question"
-            and task.tool in {"hook_defer", "plan_exit"}
-            and task.owner.assignment_id == current.handle
-            and task.terminal_at is None
-            for task in pending
-        )
-        startup_error = self.sessions.startup_retirement_error(segment.session_id)
-        # A standing assignment's check never completes it, so it publishes no
-        # outcome that would wake its owner (agent-task-native-v3 §3).
-        disposition = (
-            "yield"
-            if gated or startup_error or details.standing
-            else outcome.disposition or ("yield" if has_work else "complete")
-        )
-        if disposition not in {"yield", "complete"}:
-            raise ValueError("Invalid assignment disposition")
-        # Empty presentation on a wake is not an execution failure while the
-        # assignment still owns pending work. Retain the diagnostic in last_output;
-        # genuine provider failures and explicit completion retain their outcome.
-        presentation_only = (
-            has_work
-            and outcome.disposition != "complete"
-            and outcome.error is not None
-            and outcome.error.get("error") == "empty_response"
-            and outcome.error.get("recoverable") is True
-        )
-        has_error = outcome.error is not None and not presentation_only
+        settling = _settling(self, segment, outcome, current, details)
+        disposition, has_error = settling.disposition, settling.has_error
+        startup_error, settled_terminal = settling.startup_error, settling.ends
         terminal_status = outcome.error_status if has_error else "completed"
         output = self.history.write_content(
             segment.session_id,
@@ -454,9 +514,6 @@ def _finish_segment(
             else assignment_outputs(self.history, details, outcome.outputs),
         )
         stamp = now()
-        settled_terminal = (
-            not startup_error and not gated and (has_error or disposition == "complete")
-        )
         updated_turns = details.turns
         if settled_terminal:
             updated_turns = _settled_turns(
@@ -711,6 +768,19 @@ async def spawn(
     ):
         return refused
 
+    start_as = Starting(assignment)
+    if prepared_parent is not None:  # one accepted before had its hooks then
+        start_as = await join_off_loop(
+            subagents.starting,
+            self.app,
+            session_id=caller.session_id,
+            subagent=agent_id,
+            task=assignment,
+            task_id=handle,
+        )
+        if start_as.refusal is not None:
+            return start_as.refused()
+
     def create() -> TaskSnapshot:
         with self.history.serialized(writing=True):
             validate_assignment_evidence(self.history, caller, pins, app=self.app)
@@ -719,7 +789,7 @@ async def spawn(
             if existing is not None:
                 session = self.sessions.get(existing.owner.session_id)
                 if (
-                    existing.description != assignment
+                    assignment not in (existing.description, asked_task(session))
                     or existing.fork_of != fork_of
                     or existing.owner.human_id != caller.human_id
                     or session is None
@@ -794,6 +864,8 @@ async def spawn(
                 }
             )
             initial_metadata = dict(session_metadata or {})
+            if start_as.task != assignment:
+                initial_metadata[ASKED_TASK_KEY] = assignment
             if normalized_strategy is not None:
                 initial_metadata["variant_strategy"] = normalized_strategy
             if workflow_id is not None:
@@ -818,9 +890,11 @@ async def spawn(
                 raise ValueError("Accepted child approval profile changed")
             if any(child.metadata.get(key) != value for key, value in initial_metadata.items()):
                 raise ValueError("Accepted child execution configuration changed")
+            if existing is None and start_as.context:
+                keep_context(self.sessions, child.id, start_as.context)
             task = existing or self._new_assignment(
                 child.id,
-                assignment,
+                start_as.task,
                 parent.owner.human_id,
                 parent=parent,
                 invocation_id=invocation_id,
@@ -867,7 +941,7 @@ async def spawn(
             content = self.history.write_content(
                 child.id,
                 {
-                    "assignment": assignment,
+                    "assignment": task.description,
                     "parent_handle": parent.handle,
                     "parent_session": caller.session_id,
                     **(
@@ -899,5 +973,5 @@ async def spawn(
         "kind": "Subagent",
         "accepted": True,
         "session_id": task.owner.session_id,
-        "assignment": assignment,
+        "assignment": task.description,
     }

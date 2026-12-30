@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+from functools import partial
 from typing import Any
 from uuid import uuid4
 
@@ -16,7 +17,7 @@ from clio_agent.gact.message_commit import SessionInputBusy, message_commit, req
 from clio_agent.gact.metrics_counters import conversation_count
 from clio_agent.gact.native_work import now
 from clio_agent.gact.off_loop import join_off_loop
-from clio_agent.gact.session_input import HELD_BY_STOP
+from clio_agent.gact.session_input import HELD_BY_STOP, HELD_FOR_OWN_TURN
 from clio_agent.gact.types import (
     ErrorEnvelope,
     ErrorInfo,
@@ -27,6 +28,7 @@ from clio_agent.gact.types import (
     PostMessageResponse,
     Session,
 )
+from clio_agent.hooks.user_prompt import PROMPT_KEY, Judged
 
 
 class PromoteRequest(BaseModel):
@@ -42,7 +44,9 @@ def queued(app: Any, sid: str) -> list[MailItem]:
         (
             item
             for item in app.state.task_history.pending_mail(sid)
-            if item.kind == "composer" and item.delivery in {"queued", "held"}
+            if item.kind == "composer"
+            and item.delivery in {"queued", "held"}
+            and item.held_reason != HELD_FOR_OWN_TURN
         ),
         key=lambda item: (item.queued_order or 0, item.id),
     )
@@ -147,9 +151,19 @@ def _require_available_message_id(
 
 
 def promote(
-    app: Any, sid: str, identity: str, revision: int, *, automatic: bool = False
+    app: Any,
+    sid: str,
+    identity: str,
+    revision: int,
+    *,
+    automatic: bool = False,
+    judged: Judged | None = None,
 ) -> dict[str, Any]:
-    """Validate current provider/resources and promote one item without another mailbox."""
+    """Validate current provider/resources and promote one item without another mailbox.
+
+    ``judged``: what the ``prompt_submit`` hooks made of it. One that is promoted by itself is
+    judged as its turn begins.
+    """
     from clio_agent.gact.composer_runtime import session_autostart_suspended
     from clio_agent.gact.message_submission import (
         _commit_resource_deliveries,
@@ -168,6 +182,8 @@ def promote(
             raise HTTPException(status_code=409, detail="Queued message revision changed")
         value = history.read_content(item.content)
         request = PostMessageRequest.model_validate(value["request"])
+        if judged is not None:
+            request = judged.request(request)
         message_id = request.client_message_id or item.id
         _require_available_message_id(app, sid, message_id, queue_id=item.id)
     prepared = prepare_references_sync(app, session, request)
@@ -198,6 +214,8 @@ def promote(
         # Read once, before the turn starts: afterwards the runner is always busy.
         busy = app.state.turn_runner.busy(sid)
         metadata = accepted_message_metadata(request, session, model, parts, busy=busy, app=app)
+        if judged is not None:
+            metadata[PROMPT_KEY] = judged.to_json()
         message = _start_background_user_turn(
             app,
             sid,
@@ -567,4 +585,16 @@ def register_mailbox_routes(app: FastAPI) -> None:
     @app.post("/v1/sessions/{sid}/queued-messages/{identity}/promote")
     async def send_now(sid: str, identity: str, body: PromoteRequest) -> dict[str, Any]:
         require_session(sid)
-        return await app.state.task_history.io.run(promote, app, sid, identity, body.revision)
+        from clio_agent.gact.message_submission import judge_prompt
+
+        def text() -> str:
+            item = next((item for item in queued(app, sid) if item.id == identity), None)
+            if item is None or item.revision != body.revision:
+                return ""  # ``promote`` says so
+            return PostMessageRequest.model_validate(
+                _queue_value(app, item)["request"]
+            ).extract_text()
+
+        io = app.state.task_history.io
+        judged = await judge_prompt(app, sid, await io.run(text))
+        return await io.run(partial(promote, judged=judged), app, sid, identity, body.revision)

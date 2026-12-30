@@ -79,6 +79,7 @@ def compact_after_overflow(guard: Any, lm: Any) -> bool:
     Returns:
         Whether the context was compacted (the step can be sent again).
     """
+    from clio.hooks.words import CompactReason  # noqa: PLC0415
     from clio_agent.arc import history_mode  # noqa: PLC0415
     from clio_agent.gact import context as _ctx  # noqa: PLC0415
     from clio_agent.gact.agents.clio_react_record import arc_scope  # noqa: PLC0415
@@ -106,6 +107,7 @@ def compact_after_overflow(guard: Any, lm: Any) -> bool:
                     trigger="auto",
                     scope=scope,
                     summarize=held_summarizer(app, session, scope, lm),
+                    reason=CompactReason.overflow,
                 ),
                 session,
                 scope,

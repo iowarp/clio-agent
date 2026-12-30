@@ -201,6 +201,8 @@ class TurnState:
     #: CLIO's own additions for this turn, ``(source, text)`` in order; the agent loop
     #: records each as a message of its own ahead of the user message.
     injections: list[tuple[str, str]] = field(default_factory=list)
+    #: The reply a ``prompt_submit`` hook gave in the agent's place: no model is asked.
+    hook_answer: str | None = None
     # #1334: the user message's deferred ARC transcript persist (staged on the accept
     # path with ``atoms_minted=True``); the turn's off-loop setup runs it FIRST, must-
     # succeed. ``None`` when the accept path minted inline (tests / legacy callers).

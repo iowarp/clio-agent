@@ -64,6 +64,7 @@ def _agent_forks(app: Any, session_id: str) -> list[Any]:
 async def _fork_conversation(
     app: Any, session: Any, note: str, title: str | None, invocation: str
 ) -> dict[str, Any]:
+    from clio.hooks.words import ForkKind  # noqa: PLC0415
     from clio_agent.gact.agent_task_limits import max_forks_per_task  # noqa: PLC0415
     from clio_agent.gact.conversation_copy import create_branch  # noqa: PLC0415
     from clio_agent.gact.conversation_origin import FORK_ORIGIN_KEY  # noqa: PLC0415
@@ -71,6 +72,8 @@ async def _fork_conversation(
     from clio_agent.gact.message_submission import accept_message_async  # noqa: PLC0415
     from clio_agent.gact.off_loop import run_off_loop  # noqa: PLC0415
     from clio_agent.gact.parts import Part  # noqa: PLC0415
+    from clio_agent.hooks._conversation import HOOK_DENIED, HookRefused  # noqa: PLC0415
+    from clio_agent.hooks.lifecycle import before_fork  # noqa: PLC0415
 
     forks = await run_off_loop(_agent_forks, app, session.id)
     branch: Any = next(
@@ -90,6 +93,10 @@ async def _fork_conversation(
             "invocation": invocation,
             "note": note,
         }
+        try:
+            await run_off_loop(before_fork, app, session, "", ForkKind.fork)
+        except HookRefused as refused:
+            return _refused(HOOK_DENIED, refused.reason)
         branch = await run_off_loop(
             create_branch, app, session, title=title or "", open_turn=True, origin=origin
         )

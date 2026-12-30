@@ -1041,10 +1041,21 @@ hooks.defer_timeout: 86400.0
 # administrator's hooks ignore it.
 hooks.mode: "on"
 
+# CLIO_HOOKS_PLUGIN_TURNS  (int)  <- src/clio_agent/hooks/turn_settled.py
+# How many turns in a row plugins may start by themselves before CLIO asks
+# the person; raise it for a plugin that is meant to go on alone.
+hooks.plugin_turns: 5
+
 # CLIO_HOOKS_STOP_LOOP_CAP  (int)  <- src/clio_agent/hooks/stop_loop.py
 # Hard ceiling on Stop-hook-driven turn re-drives within one stop-sequence;
 # raise to allow more self-correction loops before settling.
 hooks.stop_loop_cap: 8
+
+# CLIO_HOOKS_TURN_START  (str)  <- src/clio_agent/hooks/turn_start.py
+# How a change a hook makes to the prompt or the tools reaches a model that
+# has a cached prompt: note (a message says it), now (the prompt is written
+# again) or compact (with the next compaction). A conversation can set its own.
+hooks.turn_start: note
 
 # CLIO_HOOKS_TRUST_STORE  (str)  <- src/clio_agent/hooks/engine.py
 # Override path for the trusted hook-fingerprint store; set to relocate

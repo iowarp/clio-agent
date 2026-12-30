@@ -1,34 +1,249 @@
-"""The hooks on a message, before its turn works on it.
+"""The hooks on a message, when it is admitted.
 
-A refusal ends the turn and keeps the message. A question waits as a durable Question of the
-conversation (:mod:`clio_agent.hooks.turn_approval`) and the message runs after a yes. A change
-is what the agent works on, and context is an addition of its own beside the message.
+A message the person or a script sends is judged before it is accepted (:func:`admitted`), also
+while a turn runs: a refusal accepts nothing and gives the reason, and a change is what the
+conversation has and shows as sent. What hooks said of it is kept on the message
+(:data:`PROMPT_KEY`), and its turn applies the rest.
+
+Any other text that starts a turn (a schedule's, another agent's, a queued message that is sent
+by itself, one that is tried again) is judged as its turn begins (:func:`run_user_prompt_submit`).
+There a refusal ends the turn and keeps the message.
+
+A question waits as a durable Question of the conversation
+(:mod:`clio_agent.hooks.turn_approval`), and the message runs after a yes. A message that waits
+for an answer, or that a hook answers itself, has a turn of its own: sent while the agent works,
+it waits for that turn to end.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import threading
+from collections.abc import Callable, Mapping
+from contextvars import ContextVar
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 from clio.hooks import HOOK_EVENTS, On
 from clio.hooks.actions import Ask, Defer
-from clio.hooks.events import PromptSubmitEvent
-from clio.hooks.words import Power, Unattended
+from clio.hooks.events import HookEvent, PromptSubmitEvent
+from clio.hooks.words import Power, PromptSource, Unattended
 from clio_agent.gact.events import Event
 from clio_agent.gact.runtime.globals import _emit_semantic_event
 from clio_agent.gact.turn_settle_status import publish_turn_settled_status
 from clio_agent.gact.turn_state import TurnCancelledDuringPrologue
 from clio_agent.hooks import _waiting, engine
+from clio_agent.hooks._conversation import HookRefused, in_conversation, name_of
 from clio_agent.hooks._outcome import HookOutcome
 from clio_agent.hooks.defer import suspend_turn_defer
 from clio_agent.hooks.lifecycle import waiting_context
+from clio_agent.hooks.prompt_source import FOLLOW_UP_KEY, source_of, typed_text
+from clio_agent.lm.model_said import notice
 
 if TYPE_CHECKING:
+    from clio_agent.gact.message_contract import PostMessageRequest
     from clio_agent.gact.turn_state import TurnState
 
 _EVENT = HOOK_EVENTS[On.prompt_submit]
-#: The turn is under way already, so nothing can answer in its place yet.
-_LACKS = frozenset({Power.answer})
+#: The metadata of a message that says what hooks made of it. Only the server writes it.
+PROMPT_KEY = "hook_prompt"
+#: The reply a hook gave for the turn that runs: its loop records it and asks no model.
+HOOK_ANSWER: ContextVar[str | None] = ContextVar("clio_hook_answer", default=None)
+_NOBODY = "a behavior asks the person about this message, and nobody is there to answer"
+
+
+@dataclass(frozen=True)
+class Judged:
+    """What the hooks made of a message.
+
+    Attributes:
+        typed: The message as it was written.
+        text: The message as it goes on.
+        context: What the agent reads beside it.
+        question: What the person has to answer before it goes on.
+        answer: The reply a hook gave in the agent's place; ``None``: there is none.
+        by: The behaviors that changed it, answered it or ask about it, by name.
+    """
+
+    typed: str
+    text: str
+    context: str = ""
+    question: str = ""
+    answer: str | None = None
+    by: tuple[str, ...] = ()
+
+    def to_json(self) -> dict[str, Any]:
+        """For the message's metadata: what there is of it."""
+
+        said = {"context": self.context, "question": self.question, "by": list(self.by)}
+        found: dict[str, Any] = {key: value for key, value in said.items() if value}
+        if self.text != self.typed:
+            found["typed"] = self.typed
+        if self.answer is not None:
+            found["answer"] = self.answer
+        return found
+
+    @classmethod
+    def of(cls, metadata: Mapping[str, Any] | None, text: str = "") -> Judged | None:
+        """What a message's ``metadata`` says of it; ``None``: no hook has seen the message."""
+
+        found = (metadata or {}).get(PROMPT_KEY)
+        if not isinstance(found, Mapping):
+            return None
+        return cls(
+            typed=str(found.get("typed") or text),
+            text=text,
+            context=str(found.get("context") or ""),
+            question=str(found.get("question") or ""),
+            answer=str(found["answer"]) if "answer" in found else None,
+            by=tuple(map(str, found.get("by") or ())),
+        )
+
+    def request(self, request: PostMessageRequest) -> PostMessageRequest:
+        """``request`` with the message as it goes on in place of the one typed."""
+
+        if self.text == self.typed:
+            return request
+        parts, put = [], False
+        for part in request.parts:
+            if part.type != "text" or not part.text:
+                parts.append(part)
+            elif not put:
+                parts.append(part.model_copy(update={"text": self.text}))
+                put = True
+        return request.model_copy(update={"parts": parts, "text": None if put else self.text})
+
+
+def needs_own_turn(metadata: Mapping[str, Any]) -> bool:
+    """Whether a message cannot join a turn that runs: it waits for an answer, or has one."""
+
+    judged = Judged.of(metadata)
+    return judged is not None and (bool(judged.question) or judged.answer is not None)
+
+
+def joined(first: Mapping[str, Any], then: Mapping[str, Any]) -> dict[str, Any]:
+    """What two points said of one message: ``prompt_expansion``, then ``prompt_submit``."""
+
+    both = {**first, **then}
+    for key in ("context", "question"):
+        if first.get(key) and then.get(key):
+            both[key] = f"{first[key]}\n{then[key]}"
+    if named := dict.fromkeys([*first.get("by", ()), *then.get("by", ())]):
+        both["by"] = list(named)
+    return both
+
+
+def typed_of(metadata: Mapping[str, Any] | None, text: str) -> str:
+    """What was typed for a message that has ``text`` now."""
+
+    judged = Judged.of(metadata, text)
+    return judged.typed if judged is not None else text
+
+
+def admitted(
+    app: Any,
+    session_id: str,
+    text: str,
+    *,
+    source: PromptSource | None = None,
+    changeable: bool = True,
+) -> Judged | None:
+    """Fire ``prompt_submit`` for a message before it is accepted; ``None``: no hook saw it.
+
+    For a thread of its own, never the event loop's. ``changeable``: its text is what the agent
+    reads. It is not for a command, whose prompt ``prompt_expansion`` changes.
+
+    Raises:
+        HookRefused: A hook refused it.
+    """
+
+    dispatcher = engine.installed()
+    if dispatcher is None:
+        return None
+    with in_conversation(app, session_id):
+        if not dispatcher.runs_on(On.prompt_submit, session_id):
+            return None
+        session = app.state.sessions.get(session_id)
+        lacks: set[Any] = set() if changeable else {Power.change}
+        outcome = engine.fire(
+            On.prompt_submit,
+            PromptSubmitEvent(
+                session_id=session_id,
+                cwd=str(getattr(session, "workspace_root", "") or ""),
+                prompt=text,
+                source=source or source_of(app, session_id),
+                during_turn=bool(app.state.turn_runner.busy(session_id)),
+            ),
+            # The message is not the running turn's: Stop there does not end its hooks.
+            threading.Event(),
+            lacks=frozenset(lacks | _of_the_agent(app, session_id)),
+            check=_has_text,
+        )
+        if not outcome.records:
+            return None
+        if outcome.denied is not None:
+            raise HookRefused(outcome.denied.reason, name_of(outcome.ended))
+        question = _question(app, session_id, outcome)
+        if question is None:
+            raise HookRefused(_NOBODY, name_of(outcome.questions[0]))
+        return _judged(text, outcome, question)
+
+
+def expanded(app: Any, session_id: str, outcome: HookOutcome) -> str:
+    """The question the ``prompt_expansion`` hooks of a command have for the person.
+
+    Raises:
+        HookRefused: One asks, and nobody is there.
+    """
+
+    with in_conversation(app, session_id):
+        question = _question(app, session_id, outcome)
+    if question is None:
+        raise HookRefused(_NOBODY, name_of(outcome.questions[0]))
+    return question
+
+
+def _has_text(event: HookEvent) -> None:
+    if not (event.prompt or "").strip():
+        raise ValueError("a message cannot become empty: refuse it instead")
+
+
+def _of_the_agent(app: Any, session_id: str) -> set[Power]:
+    """What cannot be done to a message of this conversation, because of the agent it is with.
+
+    An agent outside CLIO runs its own turn, and one with a flow of its own does too: neither can
+    be answered for. The first has no turn of CLIO's that could wait for the person.
+    """
+
+    from clio_agent.gact.agents.resolution import (  # noqa: PLC0415 - app layer
+        SessionAgentUnavailable,
+        session_resolution,
+    )
+
+    peers = getattr(app.state, "external_agents", None)
+    if peers is not None and peers.is_external_session(session_id):
+        return {Power.ask, Power.answer}
+    try:
+        flow = session_resolution(app, session_id).agent.get("flow") or {}
+    except SessionAgentUnavailable:  # its turn says so
+        return set()
+    return set() if str(flow.get("id") or "react") == "react" else {Power.answer}
+
+
+def _judged(typed: str, outcome: HookOutcome, question: str) -> Judged:
+    acted = [
+        record.title or record.plugin or record.hook
+        for record in outcome.records
+        if {"change", "answer", "ask", "defer"} & set(record.applied)
+    ]
+    answer = outcome.answered.value if outcome.answered is not None else None
+    return Judged(
+        typed=typed,
+        text=outcome.event.prompt or typed,
+        context=outcome.added(),
+        question=question,
+        answer=None if answer is None else str(answer),
+        by=tuple(dict.fromkeys(acted)),
+    )
 
 
 def run_user_prompt_submit(
@@ -36,7 +251,7 @@ def run_user_prompt_submit(
     *,
     update_retry_attempt: Callable[..., Any],
 ) -> str:
-    """Fire ``prompt_submit`` and apply what came of it. Returns the turn's action.
+    """Apply what the hooks made of the turn's message, firing them if none has seen it.
 
     ``"proceed"``: run the turn. ``"blocked"``: a hook refused, and the conversation settled to
     ``error``. ``"deferred"``: the message waits for the person's answer. The caller ends the
@@ -52,71 +267,101 @@ def run_user_prompt_submit(
     input_id = context.current_turn().input_notification_id
     sessions = state.app.state.sessions
     state.injections += waiting_context(state.app, state.sid)
+    if name := (state.user_msg.metadata or {}).get(FOLLOW_UP_KEY):
+        notice("hook_follow_up", f"{name} started this turn.")
     held = _waiting.take_held(sessions, state.sid, input_id)
-    # Only a person's own yes, bound to this very message, leaves the hooks out.
-    if approved_input(state.app, state.sid, input_id):
-        _apply(state, held)
+    typed = typed_text(state)
+    judged = Judged.of(state.user_msg.metadata, typed)
+    # Only a person's own yes, bound to this very message, leaves the hooks and the question out.
+    approved = approved_input(state.app, state.sid, input_id)
+    if judged is not None:  # the message has the text that goes on already
+        if judged.question and not approved and _suspend(state, judged.question):
+            return "deferred"
+        _apply(state, judged)
         return "proceed"
+    if approved:
+        kept = Judged.of({PROMPT_KEY: held}, typed)
+        judged = replace(kept, typed=typed, text=str(held.get("text") or typed)) if kept else None
+    elif typed:
+        outcome = _fired(state, typed)
+        if outcome.stopped:
+            raise TurnCancelledDuringPrologue(state.turn_id)
+        refusal = outcome.denied.reason if outcome.denied is not None else None
+        question = "" if refusal is not None else _question(state.app, state.sid, outcome)
+        if question is None:
+            refusal = _NOBODY
+        if refusal is not None:
+            blocked = PermissionError(refusal or f"blocked by a {_EVENT} hook")
+            _settle_blocked(state, blocked, update_retry_attempt=update_retry_attempt)
+            return "blocked"
+        judged = _judged(typed, outcome, question or "")
+        if judged.question and _suspend(state, judged.question):
+            waits = {**judged.to_json(), "text": judged.text}
+            _waiting.hold(sessions, state.sid, input_id, waits)
+            return "deferred"
+        _span(state, "completed", "completed", "dispatch completed", {})
+    if judged is not None:
+        state.enriched_text = state.enriched_text.replace(judged.typed, judged.text, 1)
+        _apply(state, judged)
+    return "proceed"
 
-    _span(state, "started", "running", "dispatch started", {"input": state.enriched_text})
-    outcome = engine.fire(
+
+def _fired(state: TurnState, typed: str) -> HookOutcome:
+    """Fire the hooks for text that was admitted with no one looking at it."""
+
+    _span(state, "started", "running", "dispatch started", {"input": typed})
+    lacks: set[Any] = _of_the_agent(state.app, state.sid)
+    if typed not in state.enriched_text:  # another agent's words come with its message
+        lacks |= {Power.change, Power.answer}
+    return engine.fire(
         On.prompt_submit,
         PromptSubmitEvent(
             session_id=state.sid,
             turn_id=state.turn_id,
             cwd=str(getattr(state.sess, "workspace_root", "") or ""),
-            prompt=state.enriched_text,
+            prompt=typed,
+            source=source_of(state.app, state.sid, state.user_msg),
         ),
         state.turn_cancel_event,
-        lacks=_LACKS,
+        lacks=frozenset(lacks),
+        check=_has_text,
     )
-    if outcome.stopped:
-        raise TurnCancelledDuringPrologue(state.turn_id)
-    refusal = outcome.denied.reason if outcome.denied is not None else None
-    question = "" if refusal is not None else _question(state, outcome)
-    if question is None:
-        refusal = "a hook asks the person about this message, and nobody is there to answer"
-    if refusal is not None:
-        blocked = PermissionError(refusal or f"blocked by a {_EVENT} hook")
-        _settle_blocked(state, blocked, update_retry_attempt=update_retry_attempt)
-        return "blocked"
-    text = outcome.event.prompt
-    shaped = _waiting.Shaped(
-        outcome.added(), text if text is not None and text != state.enriched_text else None
-    )
-    if question and _suspend(state, question):
-        _waiting.hold(sessions, state.sid, input_id, shaped)
-        return "deferred"
-    _apply(state, shaped)
-    _span(state, "completed", "completed", "dispatch completed", {})
-    return "proceed"
 
 
-def _apply(state: TurnState, shaped: _waiting.Shaped) -> None:
-    """Give the turn what hooks made of its message."""
+def _apply(state: TurnState, judged: Judged) -> None:
+    """Give the turn what hooks made of its message, and tell the person what they did."""
 
-    if shaped.text is not None:
-        state.enriched_text = shaped.text
-    state.injections += _waiting.as_injection(shaped.context)
+    names = ", ".join(judged.by) or "A behavior"
+    if judged.text != judged.typed:
+        notice(
+            "hook_prompt_changed",
+            f"{names} changed this message before it was sent. It was: {judged.typed}\n"
+            f"It is now: {judged.text}",
+        )
+    if judged.answer is not None:
+        state.hook_answer = judged.answer
+        notice("hook_prompt_answered", f"{names} answered this message. No model was asked.")
+    state.injections += _waiting.as_injection(judged.context)
 
 
-def _question(state: TurnState, outcome: HookOutcome) -> str | None:
+def _question(app: Any, session_id: str, outcome: HookOutcome) -> str | None:
     """What to ask the person: ``""`` for nothing, ``None`` when nobody is there to ask."""
 
     from clio_agent.gact.unattended import is_unattended  # noqa: PLC0415 - app layer
 
     asks = [item.action for item in outcome.questions if isinstance(item.action, Ask)]
     held = [item.action for item in outcome.taken if isinstance(item.action, Defer)]
-    if asks and is_unattended(state.app, state.sid):
+    if asks and is_unattended(app, session_id):
         if any(ask.unattended is Unattended.deny for ask in asks):
             return None
         asks = []
-    if str(getattr(state.sess, "approval_mode", "") or "") == "bypass":
+    session = app.state.sessions.get(session_id)
+    if str(getattr(session, "approval_mode", "") or "") == "bypass":
         asks = [ask for ask in asks if ask.always]
     if not asks and not held:
         return ""
     texts = [ask.question for ask in asks] + [defer.reason for defer in held]
-    return "\n".join(filter(None, texts)) or "A hook asks whether this message may go on."
+    return "\n".join(filter(None, texts)) or "A behavior asks whether this message may go on."
 
 
 def _suspend(state: TurnState, question: str) -> bool:
@@ -209,3 +454,16 @@ def _settle_blocked(
     publish_turn_settled_status(
         state.app, state.sid, "error", payload_extra={"reason": "pre_message hook blocked turn"}
     )
+
+
+__all__ = [
+    "HOOK_ANSWER",
+    "PROMPT_KEY",
+    "Judged",
+    "admitted",
+    "expanded",
+    "joined",
+    "needs_own_turn",
+    "run_user_prompt_submit",
+    "typed_of",
+]

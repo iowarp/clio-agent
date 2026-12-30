@@ -2,15 +2,39 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable, Sequence
+from typing import Any
+
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 
+from clio.hooks.words import ForkKind
 from clio_agent.gact.protocol_v3 import project_for_request, session_to_v3
 from clio_agent.gact.routes._body import json_body
 from clio_agent.gact.routes.transcript_change import transcript_change
 from clio_agent.gact.session_kind import session_kind
 from clio_agent.gact.transcript_reads import session_messages
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo, Session
+from clio_agent.hooks._conversation import HookRefused, http_refusal
+from clio_agent.hooks.lifecycle import before_fork
+
+
+async def require_fork(
+    app: FastAPI, session: Any, message: str | Callable[[Sequence[Any]], str], kind: ForkKind
+) -> None:
+    """Ask the ``session_fork`` hooks, and the person they ask, before anything changes.
+
+    The conversation is not held meanwhile: the person may take their time.
+
+    Raises:
+        HTTPException: 403 ``hook_denied``: one of them refused.
+    """
+    from clio_agent.gact.off_loop import run_off_loop  # noqa: PLC0415
+
+    try:
+        await run_off_loop(before_fork, app, session, message, kind)
+    except HookRefused as refused:
+        raise http_refusal(session.id, refused) from refused
 
 
 def register_session_fork_route(app: FastAPI) -> None:
@@ -68,6 +92,7 @@ def register_session_fork_route(app: FastAPI) -> None:
         from clio_agent.gact.conversation_copy import create_branch  # noqa: PLC0415
         from clio_agent.gact.off_loop import run_off_loop  # noqa: PLC0415
 
+        await require_fork(app, sess, target, ForkKind.fork)
         # One step: a message removed between the check and the copy would otherwise
         # turn "through this message" into a copy of the whole conversation.
         async with transcript_change(app, sid, require_idle=False) as current:

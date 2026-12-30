@@ -3,7 +3,8 @@
 ``session_start`` and ``subagent_start`` run when there is no turn yet, so their context waits
 for the first one. When a hook has a message wait for the person's answer, what the other hooks
 made of that message waits with it, under the message's own id: the turn that runs after a yes
-does not ask the hooks again.
+does not ask the hooks again. What the hooks on a turn's start have the prompt say is kept from
+one turn to the next (:mod:`clio_agent.hooks.turn_start`).
 
 It is one entry of the conversation's metadata, :data:`WAITING_KEY`.
 """
@@ -11,22 +12,12 @@ It is one entry of the conversation's metadata, :data:`WAITING_KEY`.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
 from typing import Any
 
 from clio_agent.injections import fired
 from clio_agent.tools.harness_notes import HOOK_MARKER
 
 WAITING_KEY = "hook_waiting"
-
-
-@dataclass(frozen=True)
-class Shaped:
-    """What hooks made of a message that waits for the person's answer."""
-
-    context: str = ""
-    #: The message as they left it; ``None``: nothing changed it.
-    text: str | None = None
 
 
 def add_context(sessions: Any, session_id: str, text: str) -> None:
@@ -37,10 +28,10 @@ def add_context(sessions: Any, session_id: str, text: str) -> None:
         _keep(sessions, session_id, {**waiting, "context": [*waiting.get("context", []), text]})
 
 
-def hold(sessions: Any, session_id: str, input_id: str, shaped: Shaped) -> None:
-    """Keep what hooks made of the message ``input_id`` while it waits."""
+def hold(sessions: Any, session_id: str, input_id: str, made: Mapping[str, Any]) -> None:
+    """Keep what hooks made of the message ``input_id`` while it waits for the person."""
 
-    held = {"input": input_id, "context": shaped.context, "text": shaped.text}
+    held = {**made, "input": input_id}
     _keep(sessions, session_id, {**_waiting(sessions, session_id), "held": held})
 
 
@@ -55,8 +46,8 @@ def take_context(sessions: Any, session_id: str) -> str:
     return "\n".join(found)
 
 
-def take_held(sessions: Any, session_id: str, input_id: str) -> Shaped:
-    """What was held for the message ``input_id``.
+def take_held(sessions: Any, session_id: str, input_id: str) -> Mapping[str, Any]:
+    """What was held for the message ``input_id``; empty for nothing.
 
     It is forgotten here, and so is what was held for another one, which was refused or
     withdrawn.
@@ -64,12 +55,29 @@ def take_held(sessions: Any, session_id: str, input_id: str) -> Shaped:
 
     waiting = _waiting(sessions, session_id)
     if "held" not in waiting:
-        return Shaped()
+        return {}
     held = waiting.pop("held")
     _keep(sessions, session_id, waiting or None)
-    if not input_id or held.get("input") != input_id:
-        return Shaped()
-    return Shaped(str(held.get("context") or ""), held.get("text"))
+    return held if input_id and held.get("input") == input_id else {}
+
+
+def told(sessions: Any, session_id: str) -> Mapping[str, Any]:
+    """What the turns so far were told by the hooks on their start (:mod:`clio_agent.hooks.turn_start`)."""
+
+    found = _waiting(sessions, session_id).get("turn_start")
+    return found if isinstance(found, Mapping) else {}
+
+
+def keep_told(sessions: Any, session_id: str, value: Mapping[str, Any] | None) -> None:
+    """Keep it for the next turn; ``None`` forgets it."""
+
+    waiting = _waiting(sessions, session_id)
+    if value is None and "turn_start" not in waiting:
+        return
+    waiting.pop("turn_start", None)
+    if value is not None:
+        waiting["turn_start"] = dict(value)
+    _keep(sessions, session_id, waiting or None)
 
 
 def as_injection(text: str) -> list[tuple[str, str]]:
@@ -90,10 +98,11 @@ def _keep(sessions: Any, session_id: str, waiting: dict[str, Any] | None) -> Non
 
 __all__ = [
     "WAITING_KEY",
-    "Shaped",
     "add_context",
     "as_injection",
     "hold",
+    "keep_told",
     "take_context",
     "take_held",
+    "told",
 ]

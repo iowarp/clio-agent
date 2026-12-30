@@ -44,18 +44,23 @@ import re
 import threading
 import uuid
 from collections import OrderedDict
-from collections.abc import Iterator, Mapping
-from contextlib import ExitStack, contextmanager
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
 
+from clio.hooks.words import CompactReason
 from clio_agent import injections
 from clio_agent.arc import history_mode
 from clio_agent.gact import context as _ctx
 from clio_agent.gact.compaction_audit import stream_audit
-from clio_agent.gact.compaction_policy import keep_policy, post_compaction_context, transcript_rows
+from clio_agent.gact.compaction_policy import (
+    context_keeping,
+    keep_policy,
+    post_compaction_context,
+    transcript_rows,
+)
 from clio_agent.gact.compaction_progress import traced_compaction
 from clio_agent.gact.compaction_session import compaction_slot, usage_after_fold
 from clio_agent.gact.compaction_summarizer import Summarize, raise_if_stopped, summarizing
@@ -73,6 +78,8 @@ from clio_agent.gact.summarization_record import (
     summary_text,
 )
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
+from clio_agent.hooks import compaction as points
+from clio_agent.hooks._conversation import HOOK_DENIED, in_conversation
 from clio_agent.platform_paths import atomic_write_text
 
 logger = logging.getLogger(__name__)
@@ -214,6 +221,11 @@ class _ScopePlan:
     folded_rows: frozenset[tuple[str, str]]  # (turn, role) rows with folded segments
     kept_rows: frozenset[tuple[str, str]]  # rows with segments kept verbatim
     transcript: str
+    keep: tuple[str, ...] = ()
+    live: tuple[Any, ...] = ()
+    rendered: tuple[Any, ...] = ()  # the summarized segments, as the model reads them
+    #: What the hooks of the conversation made of it.
+    shaped: points.Shaped = points.Shaped()
 
 
 def _open_turn_id(app: Any, sid: str) -> str:
@@ -237,8 +249,11 @@ def _scopes(app: Any, sid: str, scope: str) -> list[str]:
     return sorted(s for s in app.state.arc.list_segment_scopes(sid) if not s.startswith("_"))
 
 
-def _plan(app: Any, sid: str, scope: str, open_turn: str) -> _ScopePlan | None:
-    """What the policy summarizes in ``scope`` (``None``: nothing to compact)."""
+def _plan(
+    app: Any, sid: str, scope: str, open_turn: str, keep: tuple[str, ...] | None = None
+) -> _ScopePlan | None:
+    """What the policy summarizes in ``scope`` (``None``: nothing to compact), or with
+    ``keep`` everything but those records."""
     from clio_agent.gact.agents.clio_react_record import fold_steps  # noqa: PLC0415
     from clio_agent.gact.agents.context_errors import (  # noqa: PLC0415
         ContextFoldError,
@@ -253,12 +268,16 @@ def _plan(app: Any, sid: str, scope: str, open_turn: str) -> _ScopePlan | None:
     session = app.state.sessions.get(sid)
     active_ws = active_working_state_sources(app, sid, session) if session is not None else None
     try:  # the budget measures a confirmed input's content, not its reference
-        decision = post_compaction_context(
-            live,
-            open_turn_id=open_turn,
-            policy=keep_policy(),
-            read_content=read,
-            active_working_state=active_ws,
+        decision = (
+            context_keeping(live, keep)
+            if keep is not None
+            else post_compaction_context(
+                live,
+                open_turn_id=open_turn,
+                policy=keep_policy(),
+                read_content=read,
+                active_working_state=active_ws,
+            )
         )
         replaced = [s for s in live if s.id in set(decision.summarize)]
         if not replaced or all(s.kind == "summary" for s in replaced):
@@ -272,7 +291,40 @@ def _plan(app: Any, sid: str, scope: str, open_turn: str) -> _ScopePlan | None:
     folded = transcript_rows(live, decision.summarize)
     kept = transcript_rows(live, decision.keep)
     # The summarizer reads the agent's own context; these lines feed code-built indexes.
-    return _ScopePlan(scope, decision.summarize, folded, kept, "\n".join(lines))
+    return _ScopePlan(
+        scope,
+        decision.summarize,
+        folded,
+        kept,
+        "\n".join(lines),
+        keep=decision.keep,
+        live=tuple(live),
+        rendered=tuple(rendered),
+    )
+
+
+def _shaped(
+    app: Any, sid: str, plan: _ScopePlan, open_turn: str, focus: str, reason: CompactReason
+) -> _ScopePlan | None:
+    """The plan as the ``pre_compact`` hooks leave it (``None``: nothing is left to compact)."""
+    session = app.state.sessions.get(sid)
+    shaped = points.before(
+        session_id=sid,
+        turn_id=open_turn,
+        cwd=str(getattr(session, "workspace_root", "") or ""),
+        segments=plan.rendered,
+        transcript=plan.transcript,
+        keep=plan.keep,
+        focus=focus,
+        reason=reason,
+        keeps=lambda names: context_keeping(plan.live, names),
+    )
+    if shaped.refusal is None and shaped.keep is not None:
+        kept = _plan(app, sid, plan.scope, open_turn, shaped.keep)
+        if kept is None:
+            return None
+        plan = kept
+    return replace(plan, shaped=shaped)
 
 
 def _covered_rows(app: Any, sid: str, open_turn: str, plan: _ScopePlan) -> list[str]:
@@ -410,18 +462,6 @@ def forget_system_prompts(session_id: str) -> None:
 # ---------------------------------------------------------------------------
 
 
-@contextmanager
-def _in_conversation(app: Any, sid: str) -> Iterator[None]:
-    """Bind ``sid`` where no turn of it runs: the hooks of a conversation see, and may change or
-    refuse, what a compaction the person asks for sends to a model."""
-
-    with ExitStack() as bound:
-        if _ctx.active_app() is not app or _ctx.active_session_id() != sid:
-            bound.callback(_ctx.reset, _ctx.set_app(app))
-            bound.callback(_ctx.reset, _ctx.set_session_id(sid))
-        yield
-
-
 def compact_session_context(
     app: Any,
     sid: str,
@@ -430,6 +470,7 @@ def compact_session_context(
     focus: str = "",
     scope: str = "",
     summarize: Summarize | None = None,
+    reason: CompactReason | None = None,
 ) -> dict[str, Any]:
     """Compact ``sid``'s agent context. Blocking, off-loop only (store RPCs, LM calls).
 
@@ -443,6 +484,8 @@ def compact_session_context(
         summarize: The running loop's summarizer (the auto trigger), which continues
             the loop's own request; ``None`` reads the segments each scope's compaction
             replaces and asks the session's model (:mod:`clio_agent.gact.compaction_summarizer`).
+        reason: Why, for the hooks of the conversation: asked for when manual, else the
+            threshold. A hook may shape it, and refuse one that is not for an overflow.
 
     Returns:
         ``{session_id, compacted, compactions: [...]}``, one entry per compacted scope
@@ -455,7 +498,8 @@ def compact_session_context(
     Raises:
         CompactionError: session not found (404), History mode (409), a manual
             compaction while a turn runs (409 ``session_busy``), no clio-core
-            context (503), a fold-unreadable context (409), no LM agent (503), the LM
+            context (503), a fold-unreadable context (409), a hook that refuses a manual
+            compaction (403 ``hook_denied``; any other is a typed skip), no LM agent (503), the LM
             call failed (502) or the record / fold could not be written (500).
     """
     if app.state.sessions.get(sid) is None:
@@ -474,7 +518,7 @@ def compact_session_context(
     from clio_agent.gact.agents.prompt_basis import settle_basis  # noqa: PLC0415
 
     with (
-        _in_conversation(app, sid),
+        in_conversation(app, sid),
         compaction_slot(app, sid, trigger),  # manual: 409 session_busy while a turn runs
     ):
         open_turn = _open_turn_id(app, sid)
@@ -491,7 +535,16 @@ def compact_session_context(
             if trigger == "manual":
                 settle_basis(app, sid)
             return _skip(sid, skipped)
-        done = [_compact_scope(app, sid, p, trigger, focus, open_turn, summarize) for p in plans]
+        why = reason or (CompactReason.asked if trigger == "manual" else CompactReason.threshold)
+        plans = [p for p in (_shaped(app, sid, p, open_turn, focus, why) for p in plans) if p]
+        refused = next((p.shaped.refusal for p in plans if p.shaped.refusal is not None), None)
+        if refused is not None:
+            if trigger == "manual":
+                raise CompactionError(403, HOOK_DENIED, refused, {"session_id": sid})
+            return {**_skip(sid, HOOK_DENIED), "message": refused}
+        if not plans:
+            return _skip(sid, SKIP_NOTHING_NEW)
+        done = [_compact_scope(app, sid, p, trigger, why, open_turn, summarize) for p in plans]
         usage_after_fold(app, sid, [p.scope for p in plans])  # its stored usage is stale
         # The history's cache restarts here: plugin changes held as a note join the prompt.
         # Loaded tools stay off the list, which keeps the cached system prompt and tools.
@@ -519,11 +572,12 @@ def _compact_scope(
     sid: str,
     plan: _ScopePlan,
     trigger: str,
-    focus: str,
+    why: CompactReason,
     open_turn: str,
     summarize: Summarize | None,
 ) -> dict[str, Any]:
-    """Compact one scope: started, summary, record, fold, completed (or failed)."""
+    """Compact one scope: started, summary, record, fold, completed (or failed), and the
+    ``post_compact`` hooks either way."""
     base = {
         "session_id": sid,
         "compaction_id": f"cmp_{uuid.uuid4().hex[:16]}",
@@ -531,19 +585,36 @@ def _compact_scope(
         "trigger": trigger,
         "turn_id": open_turn,
     }
+    before = points.size_of(app, sid, plan.scope)
+    session = app.state.sessions.get(sid)
+
+    def ended(**how: str) -> None:
+        points.after(
+            app,
+            session_id=sid,
+            turn_id=open_turn,
+            cwd=str(getattr(session, "workspace_root", "") or ""),
+            reason=why,
+            sizes=(before, points.size_of(app, sid, plan.scope)),
+            **how,
+        )
+
     _event(app, sid, "started", open_turn, base)
     try:
         with traced_compaction(app, sid, base):  # its progress on the semantic trace
-            result = _summarize_record_fold(app, sid, plan, trigger, focus, base, summarize)
+            result = _summarize_record_fold(app, sid, plan, trigger, base, summarize)
     except CompactionError as exc:
         _failed(app, sid, base, exc)
+        ended(error=exc.message)
         raise
     except Exception as exc:  # noqa: BLE001 - reported failed and re-raised typed
         typed = CompactionError(500, "compaction_failed", f"compaction failed: {exc!r}")
         _failed(app, sid, base, typed)
         raise_if_stopped(exc)  # recorded, but the turn stops as the person asked
+        ended(error=typed.message)
         raise typed from exc
     _event(app, sid, "completed", open_turn, {k: v for k, v in result.items() if k != "summary"})
+    ended(summary=result["summary"])
     return result
 
 
@@ -587,26 +658,16 @@ def _summarize_record_fold(
     sid: str,
     plan: _ScopePlan,
     trigger: str,
-    focus: str,
     base: dict[str, Any],
     summarize: Summarize | None,
 ) -> dict[str, Any]:
     from clio_agent.gact.compaction_record import RecordWriteError, write_record  # noqa: PLC0415
     from clio_agent.gact.recall_context_tool import context_search_available  # noqa: PLC0415
-    from clio_agent.hooks.lifecycle import before_compaction  # noqa: PLC0415
 
-    sess = app.state.sessions.get(sid)
-    added = before_compaction(
-        session_id=sid,
-        cwd=str(getattr(sess, "workspace_root", "") or ""),
-        records=plan.summarize,
-        transcript=plan.transcript,
-        asked=trigger == "manual",
-    )
-    summary = _summary(app, sid, plan, focus, summarize)
+    summary = _summary(app, sid, plan, summarize)
     search_enabled = context_search_available(app.state.arc)
     text = summary_text(summary, base["compaction_id"], search_enabled=search_enabled)
-    text = "\n\n".join(filter(None, (text, added)))
+    text = "\n\n".join(filter(None, (text, plan.shaped.added)))
     compacted = _covered_rows(app, sid, base["turn_id"], plan)
     kept = _kept_rows(app, sid, plan)
     part = summarization_part(
@@ -639,7 +700,14 @@ def _summarize_record_fold(
     }
 
 
-def _summary(app: Any, sid: str, plan: _ScopePlan, focus: str, summarize: Summarize | None) -> str:
+def _summary(app: Any, sid: str, plan: _ScopePlan, summarize: Summarize | None) -> str:
+    """The summary of what the plan replaces: a hook's, or the model's."""
+    summary = plan.shaped.summary or _asked_summary(app, sid, plan, summarize)
+    parts = (summary, _compact_exact_evidence_index(plan.transcript))
+    return "\n\n".join(p for p in (*parts, sent_record(app, sid, plan.scope, plan.summarize)) if p)
+
+
+def _asked_summary(app: Any, sid: str, plan: _ScopePlan, summarize: Summarize | None) -> str:
     agent = getattr(app.state, "agent", None)
     if agent is None:
         raise CompactionError(
@@ -652,7 +720,10 @@ def _summary(app: Any, sid: str, plan: _ScopePlan, focus: str, summarize: Summar
 
     try:  # the core template, read at every compaction
         prompt = render_compaction_prompt(
-            focus=focus, files=_context_file_inventory(app, sid), app=app, session_id=sid
+            focus=plan.shaped.focus,
+            files=_context_file_inventory(app, sid),
+            app=app,
+            session_id=sid,
         )
     except CompactionPromptError as exc:
         raise CompactionError(500, exc.reason, str(exc), dict(exc.details or {})) from exc
@@ -668,8 +739,7 @@ def _summary(app: Any, sid: str, plan: _ScopePlan, focus: str, summarize: Summar
         raise CompactionError(
             502, "empty_summary", "the summary LM returned no text; nothing was compacted"
         )
-    parts = (summary.strip(), _compact_exact_evidence_index(plan.transcript))
-    return "\n\n".join(p for p in (*parts, sent_record(app, sid, plan.scope, plan.summarize)) if p)
+    return summary.strip()
 
 
 def _scope_summarize(app: Any, sid: str, scope: str, agent: Any) -> Summarize:
@@ -898,6 +968,8 @@ def maybe_autocompact(guard: AutoCompactionGuard) -> None:
             guard, exc, app, session, scope, last=last, window=window, threshold=threshold
         )
     if not result["compacted"]:  # over the threshold yet nothing folded: say why
+        if result["reason"] == HOOK_DENIED:  # asked again when the rest of the room fills up
+            guard.floor = last
         return stream_audit(AUDIT_AUTO_SKIPPED, reason=result["reason"], session_id=session)
     guard.compaction_id = str(result["compactions"][-1]["compaction_id"])
     guard.awaiting_measurement = True

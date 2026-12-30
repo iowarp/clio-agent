@@ -31,6 +31,7 @@ __all__ = [
     "KeepPolicy",
     "PostCompactionContext",
     "ReadContent",
+    "context_keeping",
     "kept_verbatim",
     "keep_policy",
     "newest_step",
@@ -261,6 +262,26 @@ def post_compaction_context(
     summarize = [sid for i, u in enumerate(units) if i not in kept for sid in u.ids]
     keep = [sid for i, u in enumerate(units) if i in kept for sid in u.ids]
     return PostCompactionContext(summarize=tuple(summarize), keep=tuple(keep))
+
+
+def context_keeping(live: Sequence[Any], names: Collection[str]) -> PostCompactionContext:
+    """The split that keeps exactly the records ``names``, each step and message whole.
+
+    Raises:
+        ValueError: One of them is no record of ``live``, or nothing is left to summarize.
+    """
+    # A confirmed input shows as several parts of one record, ``<id>:<n>``.
+    ids = {seg.id for seg in live}
+    wanted = {name if name in ids else name.rpartition(":")[0] for name in names}
+    if unknown := sorted(set(names) - ids - {n for n in names if n.rpartition(":")[0] in ids}):
+        raise ValueError(f"keep names {', '.join(unknown)}, which the context does not have")
+    units = [(unit, bool(wanted & set(unit.ids))) for unit in _units(live)]
+    summarize = tuple(sid for unit, kept in units if not kept for sid in unit.ids)
+    if not summarize:
+        raise ValueError("keep names every record, so there is nothing left to summarize")
+    return PostCompactionContext(
+        summarize=summarize, keep=tuple(sid for unit, kept in units if kept for sid in unit.ids)
+    )
 
 
 def _latest_steps(units: Sequence[_Unit], turns: Sequence[str], open_turn_id: str) -> list[int]:

@@ -663,7 +663,8 @@ def _start_background_user_turn(
     # This finite request boundary persists input only. TurnRunner owns the
     # decision to inject it into a busy segment or admit an idle session.
     with message_commit(app, sid):
-        from clio_agent.gact.session_input import capture_retry_input
+        from clio_agent.gact.session_input import HELD_FOR_OWN_TURN, capture_retry_input
+        from clio_agent.hooks.user_prompt import needs_own_turn
 
         retry_binding = capture_retry_input(
             owner.history,
@@ -741,6 +742,7 @@ def _start_background_user_turn(
                 ),
             },
         )
+        own_turn = needs_own_turn(user_metadata)
         if mailbox_item is None:
             accepted_input = owner.history.record_mail(
                 MailItem(
@@ -750,6 +752,10 @@ def _start_background_user_turn(
                     kind="human" if message_role == "user" else "hook",
                     content=content,
                     created_at=user_msg.created_at,
+                    # A message that waits for the person, or that a hook answered, has a
+                    # turn of its own: admission releases it when none runs.
+                    delivery="held" if own_turn else "eligible",
+                    held_reason=HELD_FOR_OWN_TURN if own_turn else "",
                 )
             )
         else:
@@ -757,7 +763,8 @@ def _start_background_user_turn(
                 mailbox_item.model_copy(
                     update={
                         "content": content,
-                        "delivery": "eligible",
+                        "delivery": "held" if own_turn else "eligible",
+                        "held_reason": HELD_FOR_OWN_TURN if own_turn else "",
                         "revision": mailbox_item.revision + 1,
                     }
                 ),

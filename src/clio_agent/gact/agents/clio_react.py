@@ -92,6 +92,8 @@ from clio_agent.gact.gate_decision import GateDecision
 from clio_agent.gact.highway_writer import flush_session
 from clio_agent.gact.injection_parts import emit_injection
 from clio_agent.gact.plan_reasoning import PlanEffortSwitch
+from clio_agent.hooks.step_end import Ended, step_ended
+from clio_agent.hooks.user_prompt import HOOK_ANSWER
 from clio_agent.lm.engines.text_tools import CALLABLE_TOOL_DEFS, CALLABLE_TOOLS, INVALID_TOOL_CALL
 from clio_agent.lm.request_builder import sendable_lm_kwargs
 from clio_agent.lm.request_config import config_from_lm_kwargs
@@ -388,6 +390,8 @@ class _Loop:
             repair_unanswered_calls(
                 self.arc, self.session, self.scope, turn_id=self.recorder.turn_id
             )
+            if (said := HOOK_ANSWER.get()) is not None and continue_token is None:
+                return self._answered(said)
             steps = range(self.max_iters) if self.max_iters > 0 else itertools.count()
             for step in steps:
                 self.step = step
@@ -417,8 +421,10 @@ class _Loop:
 
     def _listed_tools(self) -> tuple[FunctionTool, ...]:
         from clio_agent.gact.agents.tool_settings import unlisted_tools  # noqa: PLC0415
+        from clio_agent.hooks.turn_start import hidden  # noqa: PLC0415
 
         unlisted = unlisted_tools(self.agent) - getattr(self, "_loaded", frozenset())
+        unlisted |= hidden(self.agent)  # a behavior left them out of the turn, loaded or not
         return tuple(_function_tool(t) for t in self.agent.tools.values() if t.name not in unlisted)
 
     def _reads_unlisted_calls(self) -> bool:
@@ -482,6 +488,7 @@ class _Loop:
             carry_refusal,
             compact_after_overflow,
         )
+        from clio_agent.hooks.turn_start import say_again  # noqa: PLC0415
 
         _raise_if_cancelled()
         from clio_agent.gact.run_limits import check_before_step  # noqa: PLC0415
@@ -499,6 +506,7 @@ class _Loop:
 
         if self.autocompact.compaction_id != compacted:
             working_state.reinject_after_compaction(self.recorder)
+            say_again(self)
         working_state.offer_person_edit(self.recorder)
         clock.mark("prep")
         attempt = 0
@@ -525,6 +533,7 @@ class _Loop:
                 if not compact_after_overflow(self.autocompact, self.lm):
                     raise
                 working_state.reinject_after_compaction(self.recorder)
+                say_again(self)
                 response = recover_stream(self.lm, request, _call_lm, _raise_if_cancelled)
         except (ContextWindowExceededError, ContextLengthError) as exc:
             return carry_refusal(self._stop("context_window_exceeded"), exc)
@@ -543,7 +552,12 @@ class _Loop:
             self._record(text, thinking, calls, {}, origin)
             clock.mark("record")
             clock.report(self.recorder.session, self.step, 0)
-            if (self.max_iters <= 0 or self.step + 1 < self.max_iters) and self._arrivals():
+            ended = step_ended(self, text=text, thinking=thinking, rows=())
+            if (
+                ended is None
+                and (self.max_iters <= 0 or self.step + 1 < self.max_iters)
+                and self._arrivals()
+            ):
                 # Feedback accepted during this model call must be considered
                 # before closing the turn, even if that call chose no tools.
                 return None
@@ -578,7 +592,38 @@ class _Loop:
         for outcome in outcomes:
             if outcome.escalate is not None:
                 raise outcome.escalate
-        return self._finish_step(calls, outcomes)
+        rows = [
+            {
+                "call_id": refs.get(c.id, "").rpartition("/")[2],
+                "name": c.name,
+                "args": dict(c.input),
+                "result": o.value,
+                "ok": not o.is_error,
+            }
+            for c, o in zip(calls, outcomes, strict=True)
+            if c.name != "submit"  # with which the agent ends its turn: no tool call
+        ]
+        ended = step_ended(self, text=text, thinking=thinking, rows=rows)
+        done = self._finish_step(calls, outcomes)
+        return self._ended_by(ended, text) if done is None and ended is not None else done
+
+    def _ended_by(self, ended: Ended, text: str) -> dspy.Prediction:
+        """A behavior ends the turn after this step: the person reads its reason."""
+        from clio_agent.lm.model_said import notice  # noqa: PLC0415
+
+        notice("hook_turn_finished", ended.text)
+        answer = "\n\n".join(filter(None, (text.strip(), ended.text)))
+        self.recorder.completed({"answer": answer}, self.step + 1)
+        return self._prediction({"answer": answer}, "hook_finished")
+
+    def _answered(self, text: str) -> dspy.Prediction:
+        """The turn's reply that a behavior gave: recorded as the agent's, no model is asked."""
+        self.step, self.span = 0, uuid.uuid4().hex[:16]
+        flush_session(active_app(), self.recorder.session)
+        self.recorder.commit_input(self.step)
+        self._record(text, [], [], {})
+        self.recorder.completed({"answer": text}, 1)
+        return self._prediction({"answer": text}, "hook_answered")
 
     def _finish_step(
         self, calls: list[ToolCallPart], outcomes: list[_CallOutcome]

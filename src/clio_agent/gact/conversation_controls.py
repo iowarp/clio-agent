@@ -833,9 +833,9 @@ async def _cancel_subtree(
         async def confirm_finish() -> None:
             settled = await self.history.io.run(finish)
             if settled is not None:
-                from clio_agent.gact.conversation_assignments import observe_child_lifecycle
+                from clio_agent.gact.conversation_assignments import close_child
 
-                await self.history.io.run(observe_child_lifecycle, self, settled, started=False)
+                await close_child(self, settled)
             self.runner.signal(sid)
 
         try:

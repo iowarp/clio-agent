@@ -12,6 +12,7 @@ import time
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
+from clio.hooks.words import TurnStatus
 from clio_agent.gact import run_trace
 from clio_agent.gact.agents import typed_output
 from clio_agent.gact.artifacts.call_changes import record_turn_end_changes
@@ -63,6 +64,7 @@ from clio_agent.gact.types import (
 from clio_agent.gact.unattended_plan import append_plan
 from clio_agent.gact.usage import capture_reasoning_log
 from clio_agent.hooks.answer import apply_answer_hooks
+from clio_agent.hooks.turn_settled import turn_settled
 from clio_agent.runtime import trace
 
 if TYPE_CHECKING:
@@ -531,20 +533,6 @@ def publish_finalized_turn(
     from clio_agent.gact.documents.comment_replies import replies_step
 
     publication_step(steps, "comment_replies", replies_step(state, assistant_msg), retry=False)
-    if state.tools_called:
-        from clio_agent.hooks.lifecycle import tools_ran
-
-        publication_step(
-            steps,
-            "tool_hook",
-            lambda: tools_ran(
-                state.tools_called,
-                session_id=state.sid,
-                turn_id=state.turn_id,
-                cwd=str(getattr(state.sess, "workspace_root", "") or ""),
-            ),
-            retry=False,
-        )
     from clio_agent.hooks.stop_loop import dispatch_stop_for_turn
 
     decision: list[Any] = []
@@ -584,6 +572,18 @@ def publish_finalized_turn(
         ),
         retry=False,
     )
+    publication_step(
+        steps,
+        "settled_hook",
+        lambda: turn_settled(
+            state.app,
+            session_id=state.sid,
+            message=state.user_msg,
+            answer=str(state.answer_text or ""),
+            status=_status_of(state.error_info, cancelled=state.cancelled_turn),
+        ),
+        retry=False,
+    )
     if not (
         state.cancelled_turn
         and state.error_info is not None
@@ -591,6 +591,13 @@ def publish_finalized_turn(
     ):
         if state.app.state.cancel_events.get(state.sid) is state.turn_cancel_event:
             state.app.state.cancel_events.pop(state.sid, None)
+
+
+def _status_of(error: ErrorInfo | None, *, cancelled: bool) -> TurnStatus:
+    """How the turn ended, for the hooks that hear of it."""
+    if cancelled:
+        return TurnStatus.stopped
+    return TurnStatus.completed if error is None else TurnStatus.failed
 
 
 def settle_failed_finalize(
@@ -780,6 +787,15 @@ def publish_failed_finalize(
         "cancelled" if cancelled else "error",
         payload_extra=_cancellation_fields(error_info) if cancelled else None,
     )
+    began = next((row for row in app.state.messages.get(sid, []) if row.id == turn_id), None)
+    if began is not None:
+        turn_settled(
+            app,
+            session_id=sid,
+            message=began,
+            answer="",
+            status=_status_of(error_info, cancelled=cancelled),
+        )
     if app.state.cancel_events.get(sid) is turn_cancel_event:
         app.state.cancel_events.pop(sid, None)
 

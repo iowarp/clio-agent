@@ -12,19 +12,22 @@ ask the person questions and can be stopped, like any other.
 from __future__ import annotations
 
 import asyncio
+import threading
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
+from fastapi import HTTPException
+
 from clio.hooks import On
 from clio.hooks.events import PromptExpansionEvent
-from clio.hooks.words import Power
-from clio_agent.gact import context as gact_context
 from clio_agent.gact.message_submission import accept_message_async
 from clio_agent.gact.messaging import raise_on_reserved_metadata
 from clio_agent.gact.parts import Part
 from clio_agent.gact.runtime.command_table import command_cwd_for_request
 from clio_agent.gact.types import PostMessageRequest
 from clio_agent.hooks import HookOutcome, engine
+from clio_agent.hooks._conversation import HOOK_DENIED, HookRefused, in_conversation, name_of
+from clio_agent.hooks.user_prompt import PROMPT_KEY, Judged, expanded
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -32,18 +35,25 @@ if TYPE_CHECKING:
     from clio_agent.gact.routes.deps import GactDeps
 
 
-#: The command is answered over HTTP, with no turn that could wait for the person.
-_LACKS = frozenset({Power.ask})
+def _expanded(app: "FastAPI", event: PromptExpansionEvent) -> tuple[HookOutcome, str]:
+    """Fire the expansion hooks: what came of it, and what they ask the person.
+
+    Raises:
+        HookRefused: One refused, or asks and nobody is there.
+    """
+
+    with in_conversation(app, event.session_id):
+        outcome = engine.fire(On.prompt_expansion, event, threading.Event())
+    if outcome.denied is not None:
+        raise HookRefused(outcome.denied.reason, name_of(outcome.ended))
+    return outcome, expanded(app, event.session_id, outcome)
 
 
-def _expanded(app: "FastAPI", event: PromptExpansionEvent) -> HookOutcome:
-    """Fire the expansion hooks with ``app`` active: a session's plugin hooks are its own."""
+def _refused(cmd_id: str, sid: str, reason: str) -> dict[str, Any]:
+    """The answer of a command that a behavior stopped."""
 
-    token = gact_context.set_app(app)
-    try:
-        return engine.fire(On.prompt_expansion, event, lacks=_LACKS)
-    finally:
-        gact_context.reset(token)
+    result = {"type": "refused", "reason": HOOK_DENIED, "message": reason}
+    return {"command": cmd_id, "session_id": sid, "result": result}
 
 
 async def submit_user_command(
@@ -63,8 +73,9 @@ async def submit_user_command(
 
     ``prompt_expansion`` hooks see the expansion first, under Claude Code's
     command name (``plugin:command``): a refusal stops the command with the hook's
-    reason, a change is the prompt the model gets, and context a hook adds reaches
-    the model with the command.
+    reason, a change is the prompt the model gets, context a hook adds reaches the
+    model with the command, and a question waits for the person before the turn. Then the
+    ``prompt_submit`` hooks see what was typed, as with any message.
     ``client_metadata`` carries optional caller transport metadata (such as
     ``a2uiClientCapabilities``) through the same validation and normalization
     path as ``POST /v1/sessions/{sid}/messages``; ``metadata`` remains strictly
@@ -75,31 +86,24 @@ async def submit_user_command(
     raise_on_reserved_metadata(sid, forwarded_metadata)
     plugin = str(command_meta.get("plugin") or "")
     bare = cmd_id.lstrip("/")
-    expansion = await asyncio.to_thread(
-        _expanded,
-        app,
-        PromptExpansionEvent(
-            session_id=sid,
-            cwd=str(command_cwd_for_request(app, sid) or ""),
-            prompt=rendered,
-            command_name=f"{plugin}:{bare}" if plugin else bare,
-            command_args=user_input,
-        ),
-    )
-    if expansion.denied is not None:
-        return {
-            "command": cmd_id,
-            "session_id": sid,
-            "result": {
-                "type": "refused",
-                "reason": "hook_denied",
-                "message": expansion.denied.reason
-                or "a UserPromptExpansion hook stopped this command",
-            },
-        }
+    try:
+        expansion, question = await asyncio.to_thread(
+            _expanded,
+            app,
+            PromptExpansionEvent(
+                session_id=sid,
+                cwd=str(command_cwd_for_request(app, sid) or ""),
+                prompt=rendered,
+                command_name=f"{plugin}:{bare}" if plugin else bare,
+                command_args=user_input,
+            ),
+        )
+    except HookRefused as refused:
+        return _refused(cmd_id, sid, refused.reason)
     rendered = expansion.event.prompt or rendered
     if added := expansion.added():
         rendered = f"{rendered}\n\n{added}"
+    waits = {PROMPT_KEY: Judged(rendered, rendered, question=question).to_json()}
     typed = f"{cmd_id} {user_input}".strip()
     parts = [Part(type="text", text=typed), *(parts or [])]
     # ``agent:`` and ``workflow:`` summon their target as ``@<name>`` does: the agent
@@ -107,25 +111,28 @@ async def submit_user_command(
     for kind, key in (("subagent", "agent"), ("workflow", "workflow")):
         if str(command_meta.get(key) or "").strip():
             parts.append(Part(type="summon", target_kind=kind, target=str(command_meta[key])))
-    acknowledgement, _status = await accept_message_async(
-        app,
-        deps,
-        sid,
-        PostMessageRequest(parts=parts, metadata=forwarded_metadata),
-        internal_model_text=rendered,
-        server_metadata={
-            "command": cmd_id,
-            "command_source": str(command_meta.get("source") or ""),
-            "command_kind": str(command_meta.get("kind") or ""),
-            **({"plugin": str(command_meta["plugin"])} if command_meta.get("plugin") else {}),
-            **(
-                {"loaded_skill": str(command_meta["skill_id"])}
-                if command_meta.get("skill_id")
-                else {}
-            ),
-            **(metadata or {}),
-        },
-    )
+    server_metadata = {
+        "command": cmd_id,
+        "command_source": str(command_meta.get("source") or ""),
+        "command_kind": str(command_meta.get("kind") or ""),
+        **({"plugin": str(command_meta["plugin"])} if command_meta.get("plugin") else {}),
+        **({"loaded_skill": str(command_meta["skill_id"])} if command_meta.get("skill_id") else {}),
+        **(metadata or {}),
+        **(waits if question else {}),
+    }
+    try:
+        acknowledgement, _status = await accept_message_async(
+            app,
+            deps,
+            sid,
+            PostMessageRequest(parts=parts, metadata=forwarded_metadata),
+            internal_model_text=rendered,
+            server_metadata=server_metadata,
+        )
+    except HTTPException as error:
+        if isinstance(error.__cause__, HookRefused):
+            return _refused(cmd_id, sid, error.__cause__.reason)
+        raise
     return {
         "command": cmd_id,
         "session_id": sid,

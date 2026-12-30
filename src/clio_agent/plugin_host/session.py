@@ -30,14 +30,6 @@ _SOURCES = {
     "script": PluginSource.script,
     "core": PluginSource.core,
 }
-#: Who sent a message CLIO wrote into the conversation, by the source it recorded.
-_SENDERS = {
-    "delegation": PromptSource.parent,
-    "peer": PromptSource.parent,
-    "schedule": PromptSource.schedule,
-    "loop": PromptSource.schedule,
-    "hook": PromptSource.plugin,
-}
 #: What CLIO writes into a reply when the person answered or approved something.
 _ANSWERS = ("[CLIO; question_answer;", "[CLIO; approval;")
 
@@ -175,12 +167,11 @@ class HostSession:
         )
 
     def _sender(self, message: Any) -> PromptSource:
-        if message is None or message.role == "user":
-            if self.parent_id:
-                return PromptSource.parent
-            return PromptSource.script if self.is_unattended else PromptSource.person
-        said = first((part.source for part in message.parts if part.type == "injection"), "")
-        return _SENDERS.get(str(said or ""), PromptSource.person)
+        from clio_agent.hooks.prompt_source import source_of  # noqa: PLC0415
+
+        if self.parent_id and (message is None or message.role == "user"):
+            return PromptSource.parent
+        return source_of(self._scope.app, self.id, message)
 
     def _waits(self) -> bool:
         """An open question or approval, or work of the conversation that still runs."""

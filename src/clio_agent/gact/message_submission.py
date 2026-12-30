@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from fastapi import FastAPI, HTTPException
 
+from clio.hooks.words import PromptSource
 from clio_agent.gact import run_trace
 from clio_agent.gact.a2ui_capabilities import (
     A2UICapabilitiesError,
@@ -73,6 +74,14 @@ from clio_agent.gact.types import (
     PostMessageRequest,
     PostMessageResponse,
     Session,
+)
+from clio_agent.hooks._conversation import HookRefused, http_refusal
+from clio_agent.hooks.user_prompt import (
+    PROMPT_KEY,
+    Judged,
+    admitted,
+    joined,
+    typed_of,
 )
 
 if TYPE_CHECKING:
@@ -681,6 +690,10 @@ def open_assignment(owner: Any, sid: str, text: str, identity: str) -> Any:
     )
 
 
+def _has_text(saved: Any) -> bool:
+    return isinstance(saved, dict) and isinstance(saved.get("text"), str)
+
+
 def accept_message(
     app: FastAPI,
     deps: "GactDeps",
@@ -714,7 +727,8 @@ def accept_message(
         accepted = owner.history.mail_item(sid, identity)
         if accepted is not None:
             saved = owner.history.read_content(accepted.content)
-            if not isinstance(saved, dict) or saved.get("text") != text:
+            typed = typed_of(saved.get("metadata"), saved["text"]) if _has_text(saved) else None
+            if typed != typed_of(server_metadata, text):
                 raise HTTPException(
                     status_code=409, detail="Message identity was reused with changed content"
                 )
@@ -798,6 +812,49 @@ def accept_message(
         ), 202
 
 
+def sent_text(app: FastAPI, sid: str, message_id: str, typed: str) -> str:
+    """The text of an accepted message, which a behavior may have made of what was ``typed``."""
+
+    for row in reversed(app.state.messages.get(sid, [])):
+        if row.id == message_id:
+            return "\n".join(p.text for p in row.parts if p.type == "text" and p.text) or typed
+    return typed
+
+
+def _accepted_before(app: FastAPI, sid: str, req: PostMessageRequest) -> bool:
+    """Whether this very message was accepted already: its hooks ran then."""
+
+    history = getattr(app.state, "task_history", None)
+    if history is None or not _idempotency_key(req):
+        return False
+    with history.serialized():
+        return history.mail_item(sid, _message_identity(sid, req)) is not None
+
+
+async def judge_prompt(
+    app: FastAPI,
+    sid: str,
+    text: str,
+    *,
+    command: bool = False,
+    source: PromptSource | None = None,
+) -> Judged | None:
+    """The hooks on a message before it is accepted, off the event loop.
+
+    Raises:
+        HTTPException: 403 ``hook_denied``: a behavior refused it, and nothing was accepted.
+    """
+
+    from clio_agent.gact.off_loop import run_off_loop
+
+    if not text:
+        return None
+    try:
+        return await run_off_loop(admitted, app, sid, text, source=source, changeable=not command)
+    except HookRefused as refused:
+        raise http_refusal(sid, refused) from refused
+
+
 async def prepare_message_runtime(app: FastAPI, sid: str, req: PostMessageRequest) -> None:
     """Prepare the host and provider evidence before admission of a message or retry."""
     await ensure_host_agent(app, sid, req)
@@ -830,6 +887,23 @@ async def accept_message_async(
     await run_off_loop(follow_before_turn, app, sid)
     summons = await summon.plan_for_request(app, sid, req)
     await prepare_message_runtime(app, sid, req)
+    if not await run_off_loop(_accepted_before, app, sid, req):
+        typed = req.extract_text()
+        judged = await judge_prompt(
+            app,
+            sid,
+            typed,
+            command=bool((server_metadata or {}).get("command")),
+            source=PromptSource.parent if (server_metadata or {}).get("fork_note") else None,
+        )
+        if judged is not None:
+            req = judged.request(req)
+            if internal_model_text is not None and internal_model_text.startswith(typed):
+                internal_model_text = judged.text + internal_model_text[len(typed) :]
+            made = judged.to_json()
+            # What a command's own hooks said stays: they saw it first.
+            earlier = dict((server_metadata or {}).get(PROMPT_KEY) or {})
+            server_metadata = {**(server_metadata or {}), PROMPT_KEY: joined(earlier, made)}
     prepared = await prepare_references(app, sid, req)
     if summons:
         server_metadata = {**(server_metadata or {}), summon.SUMMONS_KEY: summons.metadata()}
@@ -849,7 +923,9 @@ __all__ = [
     "PreparedReferences",
     "accept_message",
     "accept_message_async",
+    "judge_prompt",
     "open_assignment",
     "prepare_references",
     "prepare_references_sync",
+    "sent_text",
 ]

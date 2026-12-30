@@ -30,6 +30,7 @@ from typing import Any
 from clio_agent import conf
 from clio_agent.gact import run_network, run_sandbox
 from clio_agent.hooks import _mode as hook_mode
+from clio_agent.hooks import turn_start
 from clio_agent.tools.tool_settings import (
     CALLERS,
     CALLERS_CODE,
@@ -296,6 +297,11 @@ ELIGIBLE: dict[str, Setting] = {
             hook_mode.check_setting,
             lambda _app, _account: hook_mode.server_modes().to_json(),
             hook_mode.combined,
+        ),
+        Setting(
+            turn_start.APPLY_KEY,
+            turn_start.check_apply,
+            lambda _app, _account: turn_start.server_apply(),
         ),
     )
 }

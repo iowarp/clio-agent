@@ -265,7 +265,9 @@ class StepRecorder:
                 ):
                     from clio_agent.gact.messaging import queued_user_input
 
-                    rendered[notification] = queued_user_input(app, self.session, payload)
+                    rendered[notification] = queued_user_input(
+                        app, self.session, payload, joins_turn=True
+                    )
                 else:
                     rendered[notification] = {
                         "text": str(text),
