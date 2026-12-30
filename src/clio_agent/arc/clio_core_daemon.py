@@ -252,6 +252,12 @@ def classify_daemon_rss(
 # --------------------------------------------------------------------------- #
 
 
+#: The daemon a port scan found, by port: ``(pid, create time)``. The scan reads every
+#: socket and every process's open files on the machine, and each guarded RPC samples the
+#: daemon at least once, so without a pidfile the scan cost more than the calls it watched.
+_LISTENERS: dict[int, tuple[int, float]] = {}
+
+
 def _resolve_daemon_pid(
     config_path: str, env: Mapping[str, str] | None
 ) -> tuple[Optional[int], str]:
@@ -276,10 +282,16 @@ def _resolve_daemon_pid(
         pass
 
     port = _resolve_runtime_port(config_path)
+    known = _LISTENERS.get(port)
+    if known is not None and storage._pid_alive(*known):
+        return known[0], "port_scan"
+    _LISTENERS.pop(port, None)
     listener_pid = _pid_listening_on_port(port)
-    if listener_pid is not None:
-        return listener_pid, "port_scan"
-    return None, ""
+    if listener_pid is None:
+        return None, ""
+    if (created := storage._proc_create_time(listener_pid)) is not None:
+        _LISTENERS[port] = (listener_pid, created)
+    return listener_pid, "port_scan"
 
 
 def _pid_listening_on_port(port: int) -> Optional[int]:
