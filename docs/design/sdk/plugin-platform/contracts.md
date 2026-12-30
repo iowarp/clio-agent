@@ -560,3 +560,28 @@ Python files beside it, and what those import of the plugin.
 - A mistake in a value is a `PluginDefinitionError` at the `class` statement. Its `problem` is the
   finding code, where the mistake has one. What a class cannot know while it is defined (a
   skill's folder that is missing, a decorated function in no list) is in `findings`.
+
+## The package of a plugin
+
+| Module (`src/clio_agent/plugins/`) | Holds |
+| --- | --- |
+| `packager.py` | `package(declaration, source) -> dict[path, PackageFile]`: the Agent Plugins package |
+| `package_check.py` | `standard_findings`, `validate` (with the marketplace's checks), `manifest_out_of_date` |
+| `export.py` | `export(source, out, sharing=, store=) -> ExportReport` |
+| `schemas/` | Copies of the marketplace's `schemas/`; `scripts/check_agent_plugins_schemas.py` holds them equal |
+
+- `package` works without a version, so the store can use it for a snapshot. Only `export`
+  asks for a version, an author and a license (`report.missing`, given as `Sharing`).
+- `${PLUGIN_ROOT}` is the package's root. A path in the class starts in the author's folder, so
+  `mcp.json` and `hooks.json` name it as `${PLUGIN_ROOT}/ai.iowarp.clio/source/...`. The entry in
+  a declaration is as the author wrote it: whoever starts a server from the declaration of a
+  package takes the entry of `mcp.json`, or applies `packager.from_source`.
+- The declaration of a package equals that of its folder. For a single file only `file` differs:
+  it is `plugin.py` in the package. An entry of an `mcp.json` or `hooks.json` written by hand
+  has its paths as above.
+- `.claude-plugin/plugin.json` is made when there are MCP servers: Claude Code reads the skills,
+  commands and hooks of a package by itself, and neither `plugin.json` nor `mcp.json`.
+- Keys no attribute has stay as the person wrote them, in `plugin.json` beside `plugin.py` or in
+  the package's own. The keys in `packager.CLASS_KEYS` come from the class alone.
+- `report.parts` says for each part whether `any_host` or `clio` runs it. `report.marketplace` is
+  what the public marketplace would refuse; it does not stop an export.

@@ -1,0 +1,28 @@
+{
+  "name": "crystals",
+  "version": "0.2.0",
+  "description": "Shows crystal structures and their bond lengths.",
+  "author": {
+    "name": "A. Person"
+  },
+  "keywords": [
+    "crystal"
+  ],
+  "mcpServers": {
+    "docs": {
+      "type": "http",
+      "url": "https://docs.example.org/mcp",
+      "headers": {
+        "X-Key": "${DOCS_TOKEN}"
+      }
+    },
+    "stats": {
+      "type": "stdio",
+      "command": "uv",
+      "args": [
+        "run",
+        "${CLAUDE_PLUGIN_ROOT}/ai.iowarp.clio/source/parts"
+      ]
+    }
+  }
+}

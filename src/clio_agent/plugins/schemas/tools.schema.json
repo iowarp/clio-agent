@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://iowarp.github.io/clio-agent-marketplace/schemas/tools.schema.json",
+  "title": "CLIO Plugin MCP Tools Manifest",
+  "description": "Snapshot of a plugin's MCP tools/list response shipped alongside plugin.json so Settings can display tools without starting the server.",
+  "type": "object",
+  "required": ["plugin_version", "tools"],
+  "additionalProperties": false,
+  "properties": {
+    "plugin_version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$",
+      "description": "SemVer version matching plugin.json when this file was generated."
+    },
+    "tools": {
+      "type": "array",
+      "description": "Tool definitions verbatim from the server's MCP tools/list response.",
+      "items": {
+        "type": "object",
+        "required": ["name", "inputSchema"],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "inputSchema": {
+            "type": "object"
+          },
+          "annotations": {
+            "type": "object",
+            "properties": {
+              "title": { "type": "string" },
+              "readOnlyHint": { "type": "boolean" },
+              "destructiveHint": { "type": "boolean" },
+              "idempotentHint": { "type": "boolean" },
+              "openWorldHint": { "type": "boolean" }
+            },
+            "additionalProperties": true
+          }
+        }
+      }
+    }
+  }
+}
