@@ -139,6 +139,27 @@ VALUES = (
     "workflow_state",
     "python_pending",
 )
+#: What a part or a plugin can say since the ``Plugin`` class: compared, and written only
+#: where one says it, so that a plugin that says none of it keeps its file.
+SAID: dict[str, tuple[str, ...]] = {
+    "": (
+        "reminders",
+        "roles",
+        "settings",
+        "tabs",
+        "viewers",
+        "data",
+        "pages",
+        "network",
+        "capabilities",
+        "requirements",
+        "runtimes",
+    ),
+    "tools": ("replaces",),
+    "hooks": ("title", "may", "timeout", "purposes", "shows", "env"),
+    "commands": ("title", "arguments"),
+    "skills": ("text",),
+}
 #: Left out: a rewrite of the loader must change these.
 DROPPED = {
     "": {"root", "executable_digest", "text_digest"},
@@ -147,7 +168,7 @@ DROPPED = {
     "flows": {"module", "attr"},
     "fragments": {"path"},
     "skills": {"path"},
-    "commands": {"path"},
+    "commands": {"path", "module", "attr"},
     "workflows": {"path"},
     "catalogs": {"path"},
     "kernel_bindings": {"source", "digest", "host"},
@@ -362,8 +383,9 @@ class _Reader:
         from clio_agent.injections.declarations import read_dir  # noqa: PLC0415
 
         data = record.to_dict()
-        self._note("", data, {*VALUES, *ROWS, "mcp_servers"})
+        self._note("", data, {*VALUES, *ROWS, *SAID[""], "mcp_servers"})
         out: dict[str, Any] = {key: self.plain(data.get(key)) for key in VALUES}
+        out |= {key: self.plain(data[key]) for key in SAID[""] if data.get(key)}
         for table, fields in ROWS.items():
             out[table] = [self._row(table, fields, row) for row in data.get(table) or ()]
         for table in ("skills", "commands", "catalogs"):
@@ -382,12 +404,14 @@ class _Reader:
         return out
 
     def _row(self, table: str, fields: Sequence[str], row: Mapping[str, Any]) -> dict[str, Any]:
-        self._note(table, row, {*fields})
+        said = SAID.get(table, ())
+        self._note(table, row, {*fields, *said})
         # A schema, a flow's inputs and a subagent's outputs reach the model in their order.
         out = {
             key: self.plain(row.get(key), ordered=key in {"input_schema", "structured_outputs"})
             for key in fields
         }
+        out |= {key: self.plain(row[key]) for key in said if row.get(key) not in ("", None, (), [])}
         if table == "tools" and row.get("kind") == "native":
             if built := self.builtin_tools.get(str(row["name"])):
                 out["title"] = out["title"] or built.title

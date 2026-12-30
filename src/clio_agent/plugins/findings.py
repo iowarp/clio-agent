@@ -7,6 +7,7 @@ plugin is ignored: a part CLIO cannot use is a finding.
 
 from __future__ import annotations
 
+import json
 from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict
@@ -80,6 +81,13 @@ class Finding(BaseModel):
         return Diagnostic(
             severity, self.code.value, self.message, plugin, self.file, self.line, self.fix
         )
+
+
+def line_of(text: str, name: str) -> int:
+    """The first line of the JSON ``text`` that has the key ``name``; 0 when none has."""
+
+    key = f"{json.dumps(name)}"
+    return next((at for at, line in enumerate(text.splitlines(), 1) if key in line), 0)
 
 
 class ManifestError(ValueError):

@@ -45,7 +45,7 @@ def load_flow(resolution: Any, flow_id: str, options: dict[str, Any] | None = No
 def _plugin_flow(resolution: Any, flow_id: str) -> type[Flow]:
     """The class of ``flow_id`` from the resolved plugin that ships it."""
 
-    from clio_agent.plugins.loader import load_attribute  # noqa: PLC0415
+    from clio_agent.plugins.code import load_attribute  # noqa: PLC0415
 
     row = next((row for row in resolution.flows if row["id"] == flow_id), None)
     if row is None:

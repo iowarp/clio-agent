@@ -24,7 +24,7 @@ from typing import Any
 
 from clio._rules import MCP_SCHEMA, NAMESPACE, PLUGIN_SCHEMA, validate_server, within
 from clio.versions import PluginRef, VersionRangeError, valid_plugin_id
-from clio_agent.plugins.findings import FindingCode, ManifestError
+from clio_agent.plugins.findings import MANIFEST_FILE, FindingCode, ManifestError, line_of
 from clio_agent.plugins.manifest_parts import (
     NEWER_CLIO,
     ManifestParts,
@@ -137,6 +137,9 @@ def validate_manifest(
                     "manifest_unknown_field",
                     f"plugin.json field {key!r} is not part of Agent Plugins 1.0.0; ignored",
                     plugin,
+                    MANIFEST_FILE,
+                    0,
+                    "Remove it.",
                 )
             )
     schema = data.get("$schema")
@@ -162,6 +165,9 @@ def validate_manifest(
                     "manifest_invalid_category",
                     "plugin.json category must be a string; ignored",
                     plugin,
+                    MANIFEST_FILE,
+                    0,
+                    "Write it as text.",
                 )
             )
     for key in _STRING_FIELDS:
@@ -185,7 +191,13 @@ def validate_manifest(
     if extensions is not None and not isinstance(extensions, dict):
         warnings.append(
             Diagnostic(
-                "warning", "manifest_extensions_ignored", "extensions is not an object", name
+                "warning",
+                "manifest_extensions_ignored",
+                "extensions is not an object",
+                name,
+                MANIFEST_FILE,
+                0,
+                "Write it as an object.",
             )
         )
         extensions = None
@@ -512,11 +524,13 @@ def read_mcp_config(root: Path, plugin: str) -> tuple[dict[str, dict[str, Any]],
         return {}, []
     diagnostics: list[Diagnostic] = []
     if not path.is_file() or not within(root, path):
-        return {}, [Diagnostic("error", "mcp_config_invalid", "mcp.json is not a file", plugin)]
+        return {}, [_mcp_problem("mcp_config_invalid", "mcp.json is not a file", plugin)]
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        text = path.read_text(encoding="utf-8")
+        data = json.loads(text)
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-        return {}, [Diagnostic("error", "mcp_config_invalid", f"mcp.json: {exc}", plugin)]
+        line = getattr(exc, "lineno", 0)
+        return {}, [_mcp_problem("mcp_config_invalid", f"mcp.json: {exc}", plugin, line)]
     if (
         not isinstance(data, dict)
         or set(data) != {"$schema", "mcpServers"}
@@ -524,8 +538,7 @@ def read_mcp_config(root: Path, plugin: str) -> tuple[dict[str, dict[str, Any]],
         or not isinstance(data.get("mcpServers"), dict)
     ):
         return {}, [
-            Diagnostic(
-                "error",
+            _mcp_problem(
                 "mcp_config_invalid",
                 f"mcp.json must hold exactly $schema ({MCP_SCHEMA}) and an mcpServers object",
                 plugin,
@@ -535,7 +548,13 @@ def read_mcp_config(root: Path, plugin: str) -> tuple[dict[str, dict[str, Any]],
     for name, entry in data["mcpServers"].items():
         error = validate_server(root, str(name), entry)
         if error:
-            diagnostics.append(Diagnostic("error", "mcp_server_invalid", error, plugin))
+            line = line_of(text, str(name))
+            diagnostics.append(_mcp_problem("mcp_server_invalid", error, plugin, line))
             continue
         servers[str(name)] = dict(entry)
     return servers, diagnostics
+
+
+def _mcp_problem(code: str, message: str, plugin: str, line: int = 0) -> Diagnostic:
+    fix = "Correct mcp.json. The plugin has none of the servers that are wrong in it."
+    return Diagnostic("error", code, message, plugin, "mcp.json", line, fix)

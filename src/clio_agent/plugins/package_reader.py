@@ -14,7 +14,7 @@ from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
-from clio._rules import NAMESPACE, SKILL_FILE
+from clio._rules import NAMESPACE, SKILL_FILE, id_from
 from clio.versions import PluginRef
 from clio_agent.hooks._points import point_of
 from clio_agent.plugins.class_parts import (
@@ -40,8 +40,11 @@ from clio_agent.plugins.declaration import (
     ReminderPart,
     SkillPart,
     SubagentPart,
+    TabPart,
+    ViewerPart,
 )
 from clio_agent.plugins.findings import MANIFEST_FILE, Finding, FindingCode, ManifestError
+from clio_agent.plugins.library import is_library_manifest, library_skills
 from clio_agent.plugins.manifest import (
     clio_extension,
     manifest_parts,
@@ -65,6 +68,7 @@ from clio_agent.plugins.source_values import (
     Unreadable,
     near,
 )
+from clio_agent.plugins.view_pages import view_file
 
 #: The attributes of a ``Plugin`` class that are one text.
 FACTS = ("title", "version", "author", "license", "homepage", "category")
@@ -98,6 +102,8 @@ class Reader:
         self.maker = PartMaker(modules, "plugin")
         #: The fields of the declaration that are not parts.
         self.facts: dict[str, Any] = {}
+        #: The ``ai.iowarp.clio`` object of a clio-coder library package, when it is one.
+        self.library: dict[str, Any] | None = None
 
     def tried[**Given, Result](
         self, read: Callable[Given, Result], *args: Given.args, **kwargs: Given.kwargs
@@ -154,6 +160,10 @@ class Reader:
             return {}, {}
         try:
             manifest, _ = read_manifest(self.source.root)
+            stated = (manifest.get("extensions") or {}).get(NAMESPACE) or {}
+            if is_library_manifest(stated):  # clio-coder's dialect: it has none of CLIO's keys
+                self.library = stated
+                return manifest, {}
             return manifest, clio_extension(manifest, manifest["name"])
         except ManifestError as problem:
             self.findings.append(problem.finding)
@@ -192,6 +202,15 @@ class Reader:
         plugin = manifest.get("name", "")
         root, clio_dir = self.source.root, self.source.root / NAMESPACE
         yield from self._skills(root / "skills")
+        if self.library is not None:
+            for row in library_skills(root, plugin, self.library)[0]:
+                file = self.source.relative(Path(row.path))
+                yield SkillPart(
+                    name=row.id,
+                    description=row.description,
+                    path=self.source.relative(Path(row.path).parent),
+                    file=file,
+                )
         entries, _ = read_mcp_config(root, plugin)
         rows = ext.get("servers") or {}
         for name, entry in entries.items():
@@ -210,11 +229,12 @@ class Reader:
                 file=MANIFEST_FILE,
             )
         yield from self._hook_commands(plugin)
-        for folder in self.command_folders():
+        for folder in self.source.command_folders:
             yield from self._commands(folder, plugin)
         yield from self._injections(clio_dir / "injections", plugin)
         declared = manifest_parts(ext, plugin)
-        for view in (*declared.tabs, *declared.viewers):
+        views: tuple[TabPart | ViewerPart, ...] = (*declared.tabs, *declared.viewers)
+        for view in views:
             self._page_exists(view)
             yield view
         yield from (*declared.data, *declared.roles, *declared.settings)
@@ -226,28 +246,30 @@ class Reader:
                 file=str(row["source"]),
             )
 
-    def command_folders(self) -> tuple[Path, ...]:
-        """The folders whose Markdown files are commands."""
-
-        return (self.source.root / NAMESPACE / "commands",)
-
     def package_catalogs(self) -> tuple[str, ...]:
         """The names of the A2UI catalogs a package ships."""
 
         folder = self.source.root / NAMESPACE / "a2ui"
         return tuple(sorted(path.parent.name for path in folder.glob("*/catalog.json")))
 
-    def _page_exists(self, view: Any) -> None:
+    def _page_exists(self, view: TabPart | ViewerPart) -> None:
         page = view.page
-        if page and not (self.source.base / page).is_file():
-            self.findings.append(
-                Finding(
-                    code=FindingCode.manifest_invalid,
-                    message=f"`{view.name}` shows `{page}`, and there is no such file.",
-                    file=MANIFEST_FILE,
-                    fix="Correct the path, or put the page there.",
-                )
+        if not page or view_file(self.source.base, page) is not None:
+            return
+        outside = (self.source.base / page).is_file()
+        code = FindingCode.plugin_path_outside if outside else FindingCode.manifest_invalid
+        why = "a link to a file outside the plugin's folder" if outside else ""
+        self.findings.append(
+            Finding(
+                code=code,
+                message=f"`{view.name}` shows `{page}`, "
+                + (f"which is {why}." if why else "and there is no such file."),
+                file=MANIFEST_FILE,
+                fix="Put a copy there in place of the link."
+                if outside
+                else "Correct the path, or put the page there.",
             )
+        )
 
     def _skills(self, folder: Path) -> Iterator[SkillPart]:
         for file in sorted(folder.glob(f"*/{SKILL_FILE}")):
@@ -318,6 +340,8 @@ class FolderReader(Reader):
         kind = str(ext.get("kind") or "plugin")
         own = self.source.root / NAMESPACE / CLASS_FILE
         if own.is_file() and (identity := self.tried(self._identity, own)):
+            self._said_twice(identity, manifest, ext)
+            identity.pop("id")
             kind = identity.pop("kind", "") or kind
             self.facts |= {name: value for name, value in identity.items() if value}
         self.facts["kind"] = PluginKind(kind)
@@ -326,6 +350,35 @@ class FolderReader(Reader):
         self.parts.extend(self._python_parts())
         self.parts.extend(self._subagent_files(plugin))
         return self.declaration(plugin)
+
+    def _said_twice(
+        self, identity: Mapping[str, Any], manifest: Mapping[str, Any], ext: Mapping[str, Any]
+    ) -> None:
+        """What ``plugin.py`` and ``plugin.json`` both state must be the same."""
+
+        stated = {
+            "id": manifest.get("name"),
+            "version": manifest.get("version"),
+            "kind": ext.get("kind"),
+            "requires": self.facts.get("requires"),
+            "members": self.facts.get("members"),
+        }
+        for name, there in stated.items():
+            here = identity.get(name)
+            if name in ("requires", "members"):
+                here, there = sorted(here or ()), sorted(there or ())
+            elif name == "kind" and there:
+                here = here or "plugin"
+            if here and there and here != there:
+                self.findings.append(
+                    Finding(
+                        code=FindingCode.manifest_invalid,
+                        message=f"plugin.py and {MANIFEST_FILE} state different {name}: "
+                        f"{here!r} and {there!r}.",
+                        file=f"{NAMESPACE}/{CLASS_FILE}",
+                        fix="Give both the same, or state it in one of them.",
+                    )
+                )
 
     def _python_parts(self) -> Iterator[Part]:
         for folder in PYTHON_FOLDERS:
@@ -414,7 +467,10 @@ class FolderReader(Reader):
                         FindingCode.plugin_attribute_unknown,
                     )
                 )
-        return _identity_facts(self.maker, module, values, nodes)
+        identity = _identity_facts(self.maker, module, values, nodes)
+        name = found[0][0]
+        made = isinstance(module.bindings[name].node, ast.ClassDef)
+        return {"id": str(values.get("id") or (id_from(name) if made else "")), **identity}
 
     # ------------------------------------------------------------------- one module
 
