@@ -234,7 +234,9 @@ class ScriptHost:
                     given = arguments(tool.function, call["arguments"])
                 except ValidationError as exc:
                     return _error("invalid", "", _argument_errors(exc))
-                function = limited(tool.function, name, tool.timeout, read_only=bool(tool.read_only))
+                function = limited(
+                    tool.function, name, tool.timeout, read_only=bool(tool.read_only)
+                )
                 value = self._run(call["id"], function, (), given)
                 if isinstance(value, ToolFailure):  # it passed its time limit
                     return _error("timeout", "", "", stopped=value["still_running"] is False)
