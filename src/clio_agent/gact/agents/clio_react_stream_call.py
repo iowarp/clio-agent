@@ -15,8 +15,10 @@ from dspy.utils.exceptions import LMUnexpectedError
 from clio_agent.gact.agents import clio_react_stream as stream
 from clio_agent.gact.agents.clio_react_canvas import SnapshotStream
 from clio_agent.gact.agents.clio_react_recovery import StreamProgress, interrupted_stream
+from clio_agent.gact.agents.clio_react_reply import ShownReply, nothing_shown
 from clio_agent.lm.diffusion import diffusion_requested
 from clio_agent.lm.engines.lm_loop import run_on_lm_loop
+from clio_agent.lm.model_points import AskAgain, HookDeniedModelCall, asking_of
 
 logger = logging.getLogger(__name__)
 
@@ -28,7 +30,14 @@ _CANCEL_POLL_SECONDS = 0.25
 
 
 def call_lm(lm: Any, request: Request) -> Response:
-    """One streamed call: text and thinking reach the live lanes as they arrive."""
+    """One streamed call: text and thinking reach the live lanes as they arrive.
+
+    A reply a hook may change is held back until the hook has run
+    (:class:`~clio_agent.gact.agents.clio_react_reply.ShownReply`).
+
+    Raises:
+        AskAgain: A hook wants another reply; nothing of this one counts.
+    """
     from clio_agent.gact import context as _ctx  # noqa: PLC0415
     from clio_agent.gact.agents.clio_react import (  # noqa: PLC0415
         _raise_if_cancelled,
@@ -44,6 +53,8 @@ def call_lm(lm: Any, request: Request) -> Response:
     # Each model call's text is its own part: the boundary is ordered after the
     # previous call's deltas and before this call's first one.
     note_lm_call_start()
+    asking = asking_of(lm)
+    shown = ShownReply(lm, rewrites=snapshots is not None)
 
     async def run() -> Response:
         send, receive = anyio.create_memory_object_stream[Any](math.inf)
@@ -51,20 +62,43 @@ def call_lm(lm: Any, request: Request) -> Response:
         failure: Exception | None = None
         router = stream.StreamRouter()
         consumed = anyio.Event()
+        amended = False
+
+        async def show(pieces: list[Any], *, unclosed: bool = False) -> None:
+            # Text that is kept back is no answer the person has read: such a call may still
+            # be repeated when its connection breaks.
+            seen = pieces if shown.held else progress.observe(pieces)
+            if shown.pieces(seen, unclosed=unclosed):
+                await anyio.to_thread.run_sync(shown.tell)
 
         async def consume() -> None:
             async with receive:
                 async for chunk in receive:
                     progress.emitted = True
                     progress.saw(chunk)
-                    if snapshots is not None:
-                        stream.route_pieces(progress.observe(snapshots.feed(chunk)))
-                        progress.answer |= bool(snapshots.canvas)
+                    if snapshots is None:
+                        await show(router.feed(chunk))
                         continue
-                    stream.route_pieces(progress.observe(router.feed(chunk)))
+                    with nothing_shown() if shown.held else contextlib.nullcontext():
+                        pieces = snapshots.feed(chunk)
+                    await show(pieces)
+                    progress.answer |= bool(snapshots.canvas) and not shown.held
             if snapshots is None:
-                stream.route_pieces(progress.observe(router.finish()), unclosed=router.incomplete)
+                await show(router.finish(), unclosed=router.incomplete)
             consumed.set()
+
+        async def last_canvas(reply: Response) -> Response:
+            # What such a model streamed last is its reply: hooks are given that.
+            nonlocal amended
+            assert snapshots is not None
+            await send.aclose()
+            await consumed.wait()
+            amended = True
+            with nothing_shown() if shown.held else contextlib.nullcontext():
+                return snapshots.finish(reply, app=_ctx.active_app(), session_id=session_id)
+
+        if asking is not None:
+            asking.amend = last_canvas if snapshots is not None else None
 
         async def watch_cancel() -> None:
             # A cancel lands mid-call too (F038): raising here cancels the call's
@@ -97,10 +131,11 @@ def call_lm(lm: Any, request: Request) -> Response:
                             response = await lm.acall(request)
                 except Exception as exc:
                     failure = exc
-                    logger.warning(
-                        "model stream failed reason=lm_stream_drain_before_raise error_type=%s",
-                        type(exc).__name__,
-                    )
+                    if not isinstance(exc, AskAgain | HookDeniedModelCall):
+                        logger.warning(
+                            "model stream failed reason=lm_stream_drain_before_raise error_type=%s",
+                            type(exc).__name__,
+                        )
                     # Let the consumer finish before this error cancels the task
                     # group. Keep a direct re-raise: failures never become results.
                     finished.set()
@@ -118,7 +153,7 @@ def call_lm(lm: Any, request: Request) -> Response:
             if (
                 leaf is failure
                 and isinstance(leaf, Exception)
-                and (interrupted := interrupted_stream(lm, request, progress, leaf))
+                and (interrupted := interrupted_stream(target(), request, progress, leaf))
             ):
                 raise interrupted from leaf
             leaf.__suppress_context__ = True
@@ -126,13 +161,22 @@ def call_lm(lm: Any, request: Request) -> Response:
         if response is None and handle is not None and handle.aborted:
             raise _turn_cancelled()  # the session cancel closed the stream (abort handle)
         assert response is not None
-        if snapshots is not None:
-            return snapshots.finish(response, app=_ctx.active_app(), session_id=session_id)
+        if snapshots is not None and not amended:
+            return await last_canvas(response)
         return response
+
+    def target() -> Any:
+        """The model that was asked: the one of the loop, or one a hook chose."""
+        return asking.target if asking is not None and asking.target is not None else lm
 
     try:
         # One persistent LM loop: connections survive across steps, turns and agents.
-        return run_on_lm_loop(run)
+        response = run_on_lm_loop(run)
+        shown.settle(response, asking)
+        return response
+    except AskAgain:
+        shown.settle(None, asking)
+        raise
     except LMUnexpectedError as exc:
         # DSPy wraps an engine's own typed error (a refused sign-in, an exhausted plan,
         # a Codex transport failure) as unexpected; the turn classifies the original.

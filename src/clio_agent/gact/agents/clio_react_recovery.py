@@ -4,6 +4,9 @@ DSPy owns retries before it forwards a chunk. Once a stream has started, only
 the agent loop knows that proposed function calls have not executed. Recovery
 here never repeats a step or replays completed tools. Partial reasoning stays
 in the transcript, separated from the new attempt by a service notice.
+
+When a request has failed for good, the hooks on ``model_failed`` are asked, which may have it
+sent again or send it to another model (:mod:`clio_agent.lm.model_points`).
 """
 
 from __future__ import annotations
@@ -68,7 +71,7 @@ class InterruptedModelStream(Exception):
 def interrupted_stream(
     lm: Any, request: Request, progress: StreamProgress, exc: Exception
 ) -> InterruptedModelStream | None:
-    """Recognize only opted-in, typed transport failures before public prose.
+    """Recognize only opted-in, typed transport failures of ``lm`` before public prose.
 
     Custom/stateful engines and provider-native tools own their own recovery. A
     stream that never forwarded a chunk has already used DSPy's retry policy.
@@ -85,12 +88,9 @@ def interrupted_stream(
     while writing a long file. The retry may repeat that sentence live; the
     recorded step comes from the completed reply only.
     """
-    from clio_agent.lm.hooked_lm import effective_lm_for_call  # noqa: PLC0415
-
-    target = effective_lm_for_call(lm, lm)
-    engine = getattr(target, "_engine_spec", None)
+    engine = getattr(lm, "_engine_spec", None)
     if (
-        getattr(target, "_clio_stream_recovery", False) is True
+        getattr(lm, "_clio_stream_recovery", False) is True
         and isinstance(engine, str)
         and engine in {"auto", "lm15"}
         and progress.emitted
@@ -115,6 +115,33 @@ def _notice(attempt: int, maximum: int, delay: float) -> None:
 
 
 def recover_stream(
+    lm: Any,
+    request: Callable[[], Request],
+    call: Callable[[Any, Request], Response],
+    check_cancel: Callable[[], None],
+) -> Response:
+    """The model's reply, over what interrupts it and what hooks make of it.
+
+    A reply a hook refuses is asked for again, and so is a request that failed when a hook on
+    ``model_failed`` says so.
+    """
+    from clio_agent.lm.model_points import AskAgain, after_failure, streaming  # noqa: PLC0415
+
+    with streaming(lm) as asking:
+        while True:
+            try:
+                return _retry_interrupted(
+                    lm, lambda: asking.with_reasons(request()), call, check_cancel
+                )
+            except AskAgain:
+                check_cancel()
+            except Exception as failed:
+                check_cancel()
+                if not after_failure(asking, failed):
+                    raise
+
+
+def _retry_interrupted(
     lm: Any,
     request: Callable[[], Request],
     call: Callable[[Any, Request], Response],

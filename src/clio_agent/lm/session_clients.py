@@ -1,6 +1,6 @@
 """Session-owned work clients; per-forward views share pools, never usage history.
 
-Only registered work forwards enter this owner. Judges and hook-created clients
+Only registered work forwards enter this owner. Judges and the models hooks route to
 retain operation lifetimes. Replacement retires an old client after its final
 lease, so changing configuration cannot close another request's connection.
 """
@@ -120,7 +120,7 @@ def _owner(app: Any) -> SessionModelClients:
 
 @contextmanager
 def session_model(config: LMProviderConfig, scope: str, sid: str) -> Iterator[Any]:
-    """Borrow a session's work pool with isolated history and current model hooks.
+    """Borrow a session's work pool with isolated history.
 
     Credentials are resolved by the caller on every forward. A changed credential,
     endpoint, model or generation configuration replaces the matching scope's
@@ -128,12 +128,12 @@ def session_model(config: LMProviderConfig, scope: str, sid: str) -> Iterator[An
     another session. Outside an app session, clients retain operation cleanup.
     """
     from clio_agent.gact import context  # noqa: PLC0415
-    from clio_agent.lm.hooked_lm import create_hooked_lm, wrap_lm_with_hooks  # noqa: PLC0415
+    from clio_agent.lm.model_points import create_model, with_points  # noqa: PLC0415
 
     with model_resources():
         app = context.active_app()
         if app is None or not sid:
-            yield create_hooked_lm(config)
+            yield create_model(config)
             return
         if app.state.sessions.get(sid) is None:
             raise RuntimeError("The session no longer exists")
@@ -142,13 +142,14 @@ def session_model(config: LMProviderConfig, scope: str, sid: str) -> Iterator[An
         primary: BaseException | None = None
         try:
             close_model_clients(old)
-            # Public DSPy copy: shared owned engines; fresh history/callback list/
-            # request kwargs. This is a view, not another provider client or pool.
-            view = entry.lm.copy()
+            # A copy whose requests fire the hooks' points: shared owned engines; fresh
+            # history/callback list/request kwargs. This is a view, not another provider
+            # client or pool.
+            view = with_points(entry.lm)
             stream_audit(
                 "lm.work_client.leased", session_id=sid, scope=scope, client_id=id(entry.lm)
             )
-            yield wrap_lm_with_hooks(view)
+            yield view
         except BaseException as exc:
             primary = exc
             raise

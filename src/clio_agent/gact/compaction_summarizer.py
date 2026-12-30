@@ -139,7 +139,8 @@ def loop_summarizer(lm: Callable[[], Any], next_request: Callable[[], Request]) 
         from clio_agent.lm.provider_measure import request_chars  # noqa: PLC0415
 
         base = next_request()
-        with summary_model(lm()) as (model, switched):
+        with summary_model(lm()) as (leased, switched):
+            model = _for_summary(leased)
             # At its own effort the summary is not a step of the loop's conversation
             # (a provider keeps one per model and effort): it goes one-shot.
             request = Request(
@@ -163,6 +164,14 @@ def loop_summarizer(lm: Callable[[], Any], next_request: Callable[[], Request]) 
             )
 
     return summarize
+
+
+def _for_summary(lm: Any) -> Any:
+    """``lm`` as the model of a compaction: hooks on its requests are told what they are for."""
+    from clio.hooks.words import Purpose  # noqa: PLC0415
+    from clio_agent.lm.model_points import with_points  # noqa: PLC0415
+
+    return with_points(lm, Purpose.compaction)
 
 
 def _generation(lm: Any) -> Any:
@@ -236,7 +245,6 @@ def scope_summarizer(app: Any, sid: str, scope: str, lm: Any) -> Summarize:
     from clio_agent.gact.agents.context_reader import model_context_segments  # noqa: PLC0415
     from clio_agent.gact.compaction_effort import summary_model  # noqa: PLC0415
     from clio_agent.gact.compaction_stages import fold_to_fit  # noqa: PLC0415
-    from clio_agent.lm.hooked_lm import wrap_lm_with_hooks  # noqa: PLC0415 - model hooks
 
     def summarize(prompt: str) -> str:
         # The loop's own read, with the app's content resolver for confirmed input.
@@ -245,9 +253,9 @@ def scope_summarizer(app: Any, sid: str, scope: str, lm: Any) -> Summarize:
             segments = tuple(s for s in segments if s.id in wanted)
         history = getattr(app.state, "task_history", None)
         messages = fold_steps(model_context_segments(segments, history, sid, scope))
-        with summary_model(lm, sid) as (model, switched):
-            hooked = model if switched else wrap_lm_with_hooks(lm)  # a lease is hooked
-            window, rate = _sizing(hooked)
-            return fold_to_fit(_one_shot(hooked), messages, prompt, window=window, rate=rate)
+        with summary_model(lm, sid) as (leased, _switched):
+            model = _for_summary(leased)
+            window, rate = _sizing(model)
+            return fold_to_fit(_one_shot(model), messages, prompt, window=window, rate=rate)
 
     return summarize

@@ -47,7 +47,12 @@ def resolve_secondary_lm(
     settings: SecondarySettings | None = None,
     retry_temperature: float | None = None,
 ) -> SecondaryLM:
-    """Resolve one secondary call relative to its effective caller."""
+    """Resolve one secondary call relative to its effective caller.
+
+    Its requests are for ``role``, for the hooks that look at them.
+    """
+    from clio_agent.lm.model_points import create_model, with_points  # noqa: PLC0415
+
     if caller_lm is None:
         raise RuntimeError(f"{role} inference has no effective caller LM")
     snapshot = settings if settings is not None else SecondarySettings()
@@ -59,7 +64,7 @@ def resolve_secondary_lm(
             getattr(config, "model", getattr(caller_lm, "model", "")),
             urlparse(str(getattr(config, "api_base", "") or "")).hostname or "default",
         )
-        return SecondaryLM(caller_lm, caller_adapter, True)
+        return SecondaryLM(with_points(caller_lm, role), caller_adapter, True)
     caller = getattr(caller_lm, "_clio_provider_config", None)
     if not isinstance(caller, LMProviderConfig):
         raise RuntimeError(f"explicit {role} identity requires a CLIO-constructed caller LM")
@@ -76,9 +81,7 @@ def resolve_secondary_lm(
         config.model,
         urlparse(config.api_base).hostname or "default",
     )
-    from clio_agent.lm.hooked_lm import create_hooked_lm  # noqa: PLC0415
-
-    return SecondaryLM(create_hooked_lm(config), create_chat_adapter(config), False)
+    return SecondaryLM(create_model(config, role), create_chat_adapter(config), False)
 
 
 __all__ = [

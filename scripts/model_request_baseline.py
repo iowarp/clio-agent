@@ -7,6 +7,8 @@ same requests as a build without the layer), not a test::
 
     python scripts/model_request_baseline.py --write   # record tests/fixtures/model_request_baseline/
     python scripts/model_request_baseline.py --check   # compare; exit 1 and say what differs
+    python scripts/model_request_baseline.py --check --with-hook   # the same, under a hook that
+                                                                   # gives each request back
 
 It starts a real ``clio-agent serve`` on an empty home with the scripted model of the
 journeys (``e2e/conftest.py``), holds one conversation (a plain answer, a tool call, two
@@ -124,7 +126,32 @@ def _picture() -> dict[str, Any]:
     }
 
 
-def record() -> list[tuple[str, dict[str, Any]]]:
+#: A program on a model point that gives back what it got.
+_ECHO = """\
+import json, sys
+
+event = json.load(sys.stdin)
+said = {}
+if event["hook_event_name"] == "BeforeModel":
+    asked = event["model_request"]
+    rows = [row for row in asked["messages"] if row["role"] != "system"]
+    said = {"decision": "modify", "request_patch": {"messages": rows}}
+print(json.dumps(said))
+"""
+
+
+def _give_back(clio: Clio) -> None:
+    """Put the program on every request and every reply of ``clio``."""
+
+    script, config = clio.root / "echo.py", clio.root / "hooks.json"
+    script.write_text(_ECHO, encoding="utf-8")
+    run = {"type": "command", "command": sys.executable, "args": [str(script)]}
+    rows = [{"id": event, "on": [event], "run": run} for event in ("BeforeModel", "AfterModel")]
+    config.write_text(json.dumps({"hooks": rows}), encoding="utf-8")
+    clio.extra_env["CLIO_HOOKS_CONFIG"] = str(config)
+
+
+def record(*, with_hook: bool = False) -> list[tuple[str, dict[str, Any]]]:
     """Hold the conversation; every request body with the step that caused it, in order."""
 
     from conftest import Clio, Model, scripted  # noqa: PLC0415
@@ -142,6 +169,8 @@ def record() -> list[tuple[str, dict[str, Any]]]:
     model.play(_rules())
     root = scratch() / "clio"
     clio = Clio(root, model, workspace=root / "workspace")
+    if with_hook:
+        _give_back(clio)
     try:
         clio.start()
         (clio.workspace / "notes.txt").write_text("The meeting code is heron-41.\n", "utf-8")
@@ -161,6 +190,9 @@ def record() -> list[tuple[str, dict[str, Any]]]:
         step = "after-compaction"
         _say(clio, session, "Are you still there?", "Yes, still here.", [])
         _until_quiet(sent)
+        if with_hook:
+            ran = clio.get(f"/v1/hooks?session_id={session}")["recent_invocations"]
+            assert {row["status"] for row in ran} == {"completed"}, f"the hook did not run: {ran}"
     finally:
         clio.close()
         model.close()
@@ -278,12 +310,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--write", action="store_true", help="record the requests")
     mode.add_argument("--check", action="store_true", help="compare with the recorded requests")
+    parser.add_argument(
+        "--with-hook",
+        action="store_true",
+        help="compare under a hook that gives every request back as it got it",
+    )
     arguments = list(sys.argv[1:] if argv is None else argv)
     args = parser.parse_args(arguments)
+    if args.with_hook and args.write:
+        parser.error("the recorded requests are those of a conversation with no hooks")
     code = run_scrubbed(__file__, arguments)
     if code is not None:
         return code
-    return write_or_check(BASELINE, _files(record()), check=args.check)
+    return write_or_check(BASELINE, _files(record(with_hook=args.with_hook)), check=args.check)
 
 
 if __name__ == "__main__":
