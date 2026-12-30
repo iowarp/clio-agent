@@ -30,7 +30,7 @@ from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from typing import Any
 
-from clio.hooks.words import CallOrigin
+from clio.hooks.words import CallOrigin, Power
 from clio_agent.gact.agents.tool_concurrency import call_workers
 from clio_agent.runtime import trace
 
@@ -295,7 +295,13 @@ class Dispatcher:
             if own_hooks and decision == "allow" and not self.stopped.is_set():
                 came = value if ok else error
                 made = tool_hooks.native_observation(
-                    tool, args, came, is_error=not ok, synthetic=decision.answered
+                    tool,
+                    args,
+                    came,
+                    is_error=not ok,
+                    synthetic=decision.answered,
+                    # A page is told nothing an agent should read.
+                    lacks=frozenset({Power.add} if self.origin is CallOrigin.view else ()),
                 )
                 if made.altered:
                     rewritten.append(made)

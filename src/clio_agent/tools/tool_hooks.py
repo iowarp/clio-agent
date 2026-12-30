@@ -349,10 +349,12 @@ def native_observation(
     *,
     is_error: bool,
     synthetic: bool = False,
+    lacks: frozenset[Power] = frozenset(),
 ) -> HookedResult:
     """A built-in's or plugin Python tool's result after the ``PostToolUse`` hooks.
 
-    Unchanged, its own type kept, when no hook alters it.
+    Unchanged, its own type kept, when no hook alters it. ``lacks`` is what its reader cannot
+    take: a page is told nothing an agent should read.
     """
 
     from clio_agent.tools.execution import current_tool_runtime  # noqa: PLC0415
@@ -364,6 +366,7 @@ def native_observation(
         observation,
         is_error=is_error,
         synthetic=synthetic,
+        lacks=lacks,
     )
 
 
