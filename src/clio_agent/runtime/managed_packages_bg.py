@@ -1,7 +1,6 @@
 """Non-blocking background preparation of heavy optional managed packages.
 
-LibreOffice with its first-start profile seed and the isolated Python and Node.js document
-stack are not needed to start CLIO and chat. Keeping them out of the blocking install path
+The documents helper and the isolated Python and Node.js document packages are not needed to start CLIO and chat. Keeping them out of the blocking install path
 lets fresh Windows installs finish quickly while the same single-code-path worker prepares
 them when an agent that needs them is loaded (:func:`prepare`, through
 :mod:`clio_agent.runtime.managed_runtimes`, which prepares Chromium, Tectonic, ripgrep and
@@ -127,25 +126,21 @@ def _present() -> bool:
     receipt reads thousands of them, which held a restart back by one to two seconds; a tool
     that finds a damaged package repairs it.
     """
+    from clio_agent.runtime.document_helper_contract import DocumentHelperError  # noqa: PLC0415
+    from clio_agent.runtime.document_helper_install import installed_program  # noqa: PLC0415
     from clio_agent.runtime.document_install_receipt import _receipt_path  # noqa: PLC0415
-    from clio_agent.runtime.document_office import office_runtime_root  # noqa: PLC0415
-    from clio_agent.runtime.document_stack.office import executable  # noqa: PLC0415
-    from clio_agent.runtime.document_stack.process import (  # noqa: PLC0415
-        DocumentError,
-        find_native,
-    )
 
     if package_preparation.document_runtime_state().state != "ready":
         return False
     try:
-        office = find_native("soffice") is not None or executable(office_runtime_root()) is not None
-    except DocumentError:  # CLIO_DOCUMENT_SOFFICE names no Office: the tool that needs it says so
-        office = True
-    return office and _receipt_path(None).is_file()
+        helper = installed_program() is not None
+    except DocumentHelperError:  # CLIO_DOCUMENT_HELPER names no file: the conversion says so
+        helper = True
+    return helper and _receipt_path(None).is_file()
 
 
 def prepare() -> concurrent.futures.Future[dict[str, Any]]:
-    """Make the document packages and Office ready, or join the preparation that runs.
+    """Make the document packages and the documents helper ready, or join the preparation that runs.
 
     A detached worker does the work; the future ends when it has, also when another CLIO of
     this home started it.
@@ -258,7 +253,7 @@ def run_deferred_essentials(
     Under ``--defer-optional``, setup only records any requested ``--provider-support``
     kinds (so the server claims them as ``support_restoring`` from its first catalog read
     and installs them after ``task_runtime_ready``) and runs store migrations (which
-    fast-skip on a fresh home). Protected execution, default marketplace sync, Office,
+    fast-skip on a fresh home). Protected execution, default marketplace sync,
     document tools, Chromium, and runtime prewarm run inside the installed app without
     blocking setup or first chat.
     """
@@ -281,13 +276,13 @@ def run_deferred_essentials(
                     "PACKAGES", "record_provider_support failed kind=%s error=%s", kind, exc
                 )
     emit(
-        "CLIO is ready to start; optional document tools, Office, browser and provider "
+        "CLIO is ready to start; optional document tools, browser and provider "
         "support will finish in the background once CLIO is open."
     )
     summary = {
         "status": "ready",
         "runtime_id": "deferred",
-        "office": {"status": "deferred"},
+        "document_helper": {"status": "deferred"},
         "optional_packages": {"status": "deferred", "reason": "starts_after_first_launch_ready"},
         "store_migrations": migrations,
         "browser": {"status": "deferred"},
@@ -318,7 +313,7 @@ def run_background_worker(
     args: argparse.Namespace,
     emit: Callable[[str], None],
 ) -> None:
-    """Run deferred optional packages: Office, the document stack and its ``gh``.
+    """Run deferred optional packages: the document tools and their ``gh``.
 
     Retries transient download/install failures with bounded backoff before settling to
     ``failed``, so brief network blips recover automatically without blocking first use.
@@ -353,10 +348,7 @@ def run_background_worker(
                 if attempt >= max_attempts:
                     raise
                 delay = _BACKGROUND_RETRY_DELAYS_S[attempt - 1]
-                msg = (
-                    f"Retrying Office and document tools setup "
-                    f"(attempt {attempt + 1} of {max_attempts})..."
-                )
+                msg = f"Retrying document tools setup (attempt {attempt + 1} of {max_attempts})..."
                 emit(msg)
                 trace.event(
                     "PACKAGES",
@@ -381,7 +373,7 @@ def run_background_worker(
     summary = {
         "status": result["status"],
         "runtime_id": result["runtime_id"],
-        "office": result["native_tools"]["soffice"],
+        "document_helper": result["native_tools"]["document_helper"],
         "installation": installation_timings,
         "provider_support": providers_result,
         **maintenance,

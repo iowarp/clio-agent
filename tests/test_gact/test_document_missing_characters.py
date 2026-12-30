@@ -62,7 +62,7 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     app.state.artifact_registry = None
     runs: list[Path] = []
 
-    def convert(source: Path, output_dir: Path) -> renditions.ConvertedPdf:
+    def convert(source: Path, output_dir: Path, **_: Any) -> renditions.ConvertedPdf:
         runs.append(source)
         pdf = output_dir / f"{source.stem}.pdf"
         pdf.write_bytes(b"%PDF-1.7 a page with two question marks")

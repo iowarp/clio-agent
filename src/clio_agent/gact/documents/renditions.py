@@ -10,11 +10,11 @@ import shutil
 import tempfile
 import uuid
 from collections.abc import Callable, Mapping
-from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeVar
 
+from clio.runtime import Runtime
 from clio_agent.gact.artifacts.cas import ingest_identity, sha256_file
 from clio_agent.gact.artifacts.minting import mint_artifact_outcome
 from clio_agent.gact.artifacts.records import (
@@ -24,7 +24,8 @@ from clio_agent.gact.artifacts.records import (
     Mechanism,
 )
 from clio_agent.gact.artifacts.registry import get_registry
-from clio_agent.gact.documents.confined_tools import run_confined
+from clio_agent.gact.documents import browser_pdf
+from clio_agent.gact.documents.html_render import HtmlRenderError
 from clio_agent.gact.documents.latex.paper_artifact import DESIGNATION as PAPER_DESIGNATION
 from clio_agent.gact.documents.latex.paper_artifact import mint_paper, paper_name
 from clio_agent.gact.documents.latex.rendition import (
@@ -34,39 +35,52 @@ from clio_agent.gact.documents.latex.rendition import (
     sources_current,
 )
 from clio_agent.platform_paths import win_extended_path
-from clio_agent.runtime.document_helper_contract import DocumentHelperResult
+from clio_agent.runtime import document_helper
+from clio_agent.runtime.document_helper_contract import (
+    DocumentHelperError,
+    DocumentHelperReason,
+    DocumentHelperResult,
+    Omission,
+)
 from clio_agent.runtime.document_stack.process import (
     DocumentError,
-    find_native,
     inherit_parent_access,
     mark_machinery_ignored,
-    office_convert,
     scratch_root,
 )
-from clio_agent.runtime.sandbox import SandboxCompositionError
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
 
 #: Where a render's manifest and a rendition's producer keep the characters no font has.
 MISSING_CHARACTERS = "missing_characters"
+#: Where they keep what else of the document is not in its PDF.
+OMITTED = "omitted"
 
-_RENDER_WORKSPACE: ContextVar[Path | None] = ContextVar("document_render_workspace", default=None)
 _LOGGER = logging.getLogger(__name__)
 _T = TypeVar("_T")
 
 
 class RenditionError(RuntimeError):
-    """A typed document rendition failure."""
+    """A typed document rendition failure.
+
+    ``reason`` is why there is no PDF: a :class:`DocumentHelperReason` when the documents helper
+    gave it, a reason of the browser's for a Markdown or HTML file, else ``rendition_failed``.
+    """
+
+    def __init__(self, message: str, *, reason: str = "rendition_failed") -> None:
+        super().__init__(message)
+        self.reason = reason
 
 
 class RenditionUnavailableError(RenditionError):
-    """No supported local converter is installed, or the managed packages are being prepared.
+    """What converts the document is not on this computer, or is being prepared.
 
-    ``reason`` is the typed cause: ``managed_packages_preparing`` while the first-launch
-    install runs, otherwise ``rendition_unavailable``. ``next_action`` is the plain step for
-    the viewer, ``next_action_key`` its stable message key; ``technical`` holds the raw
-    cause and the terminal repair, for the details a viewer folds away.
+    ``reason`` is the typed cause: ``managed_packages_preparing`` while the documents helper is
+    prepared and ``browser_runtime_preparing`` while the browser is, otherwise why it is not
+    there. ``next_action`` is the plain step for the viewer, ``next_action_key`` its stable
+    message key; ``technical`` holds the raw cause and the terminal repair, for the details a
+    viewer folds away.
     """
 
     def __init__(
@@ -78,8 +92,7 @@ class RenditionUnavailableError(RenditionError):
         next_action_key: str = "",
         technical: str = "",
     ) -> None:
-        super().__init__(message)
-        self.reason = reason
+        super().__init__(message, reason=reason)
         self.next_action = next_action
         self.next_action_key = next_action_key
         self.technical = technical
@@ -91,16 +104,25 @@ class ConvertedPdf:
 
     ``missing_characters`` are the characters no font of the computer or of CLIO has. The PDF
     shows a question mark for each, so whoever shows the PDF has to say which they are.
+    ``omitted`` is what else the document has and the PDF does not.
     """
 
     pdf: Path
     converter: str
     missing_characters: tuple[str, ...] = ()
+    omitted: tuple[Omission, ...] = ()
 
     @classmethod
     def by_helper(cls, result: DocumentHelperResult) -> ConvertedPdf:
         """The PDF of a run of the documents helper."""
-        return cls(result.output, "document-helper", result.missing_characters)
+        return cls(result.output, result.converter, result.missing_characters, result.omitted)
+
+    def lacks(self) -> dict[str, Any]:
+        """What the PDF does not show, as a manifest and a producer keep it."""
+        return {
+            MISSING_CHARACTERS: list(self.missing_characters),
+            OMITTED: [entry.to_json() for entry in self.omitted],
+        }
 
 
 @dataclass(frozen=True)
@@ -111,17 +133,18 @@ class PreparedPdf:
     pdf_sha256: str
     converter: str
     manifest: Path
-    missing_characters: tuple[str, ...] = ()
+    lacks: Mapping[str, Any]
 
 
 class RenditionPreparingError(RenditionUnavailableError):
-    """Office / document tools are actively preparing in the background."""
+    """What converts the document is being prepared: ``runtime`` is ready in a while."""
 
-    def __init__(self, message: str, *, progress: dict[str, Any]) -> None:
+    def __init__(self, message: str, *, progress: dict[str, Any], runtime: Runtime) -> None:
         super().__init__(
             message, reason=str(progress.get("reason") or "managed_packages_preparing")
         )
         self.progress = progress
+        self.runtime = runtime
 
 
 @dataclass(frozen=True)
@@ -142,6 +165,13 @@ def _workspace_root(app: "FastAPI", workspace_id: str) -> Path:
     return Path(root).expanduser().resolve(strict=False)
 
 
+def copy_with_time(source: Path, target: Path) -> None:
+    """Copy a file and the time it was changed, which is the time in its PDF."""
+    shutil.copyfile(win_extended_path(source), win_extended_path(target))
+    changed = os.stat(win_extended_path(source))
+    os.utime(win_extended_path(target), ns=(changed.st_atime_ns, changed.st_mtime_ns))
+
+
 def _source_path(
     workspace_root: Path,
     version: ArtifactVersion,
@@ -156,121 +186,104 @@ def _source_path(
             if sha256_file(candidate) != version.sha256:
                 raise RenditionError("artifact bytes failed their immutable hash check")
             target = temporary_root / Path(name).name
-            shutil.copyfile(win_extended_path(candidate), win_extended_path(target))
+            copy_with_time(candidate, target)
             return target
     if version.path:
         candidate = Path(version.path)
         if os.path.isfile(win_extended_path(candidate)):
             target = temporary_root / Path(name).name
-            shutil.copyfile(win_extended_path(candidate), win_extended_path(target))
+            copy_with_time(candidate, target)
             if version.sha256 and sha256_file(target) != version.sha256:
                 raise RenditionError("artifact bytes failed their immutable hash check")
             return target
     raise RenditionError("artifact bytes are unavailable")
 
 
-def _find_executable(*names: str) -> str | None:
-    for name in names:
-        found = find_native(name)
-        if found:
-            return found
-    return None
+def _require(runtime: Runtime, ready: Callable[[], bool]) -> None:
+    """Return when ``runtime`` can be used, preparing it when it cannot.
 
+    A request is not held through a download: it is answered with how far the preparation is,
+    and asked again.
 
-def _run(command: list[str], *, cwd: Path, office: bool = False) -> None:
-    try:
-        run_confined(
-            command,
-            cwd=cwd,
-            workspace_root=_RENDER_WORKSPACE.get(),
-            office=office,
+    Raises:
+        RenditionPreparingError: It is being prepared.
+        RenditionUnavailableError: It could not be prepared.
+    """
+    from clio_agent.runtime import managed_runtimes  # noqa: PLC0415
+    from clio_agent.runtime.package_preparation import (  # noqa: PLC0415
+        PREPARING_ACTION,
+        PREPARING_ACTION_KEY,
+        REPAIR_ACTION,
+        REPAIR_ACTION_KEY,
+        repair_technical,
+    )
+
+    if ready():
+        return
+    managed = managed_runtimes.RUNTIMES[runtime]
+    running = managed.prepare()
+    concurrent.futures.wait([running], timeout=2.0)
+    if running.done():
+        outcome = running.result()
+        if ready():
+            return
+        raise RenditionUnavailableError(
+            "This document can't be previewed right now: its converter could not be set up.",
+            reason=str(outcome["reason"]),
+            next_action=REPAIR_ACTION,
+            next_action_key=REPAIR_ACTION_KEY,
+            technical=repair_technical(str(outcome.get("message") or outcome["reason"])),
         )
-    except (DocumentError, SandboxCompositionError) as exc:
-        raise RenditionError(str(exc)) from exc
+    busy = managed.preparing()
+    raise RenditionPreparingError(
+        busy["message"],
+        progress={
+            **busy,
+            "next_action": PREPARING_ACTION,
+            "next_action_key": PREPARING_ACTION_KEY,
+        },
+        runtime=runtime,
+    )
 
 
-def _convert_to_pdf(source: Path, output_dir: Path) -> ConvertedPdf:
+def _convert_to_pdf(
+    source: Path, output_dir: Path, *, original: Path | None = None, workspace: Path | None = None
+) -> ConvertedPdf:
+    """Convert a staged copy of ``original``, whose links lead to files of ``workspace``."""
     suffix = source.suffix.lower()
     if suffix == ".pdf":
         return ConvertedPdf(source, "identity")
     if suffix in {".tex", ".ltx"}:
         # LaTeX renders through the one project build (latex.rendition), never here.
         raise RenditionError("LaTeX sources render through the project build")
-    if suffix in {".md", ".markdown", ".html", ".htm"}:
-        pandoc = _find_executable("pandoc")
-        if pandoc is not None:
-            output = output_dir / f"{source.stem}.pdf"
-            command = [pandoc, str(source), "--output", str(output)]
-            typst = _find_executable("typst")
-            if typst is not None:
-                typst_font = os.environ.get("CLIO_DOCUMENT_TYPST_FONT", "").strip()
-                if not typst_font:
-                    typst_font = "Arial" if os.name == "nt" else "DejaVu Serif"
-                command.extend(["--pdf-engine", typst, "--variable", f"mainfont={typst_font}"])
-            _run(command, cwd=source.parent)
-            if not output.is_file():
-                raise RenditionError("pandoc completed without producing a PDF")
-            return ConvertedPdf(output, "pandoc+typst" if typst is not None else "pandoc")
-    from clio_agent.runtime.document_office import (
-        office_profile_templates,
-        office_runtime_root,
-        prepare_office_runtime,
-    )
-    from clio_agent.runtime.document_stack.office import executable as office_executable
-    from clio_agent.runtime.document_stack.process import find_native
-    from clio_agent.runtime.managed_packages_bg import prepare
-    from clio_agent.runtime.package_preparation import (
-        PREPARING_ACTION,
-        PREPARING_ACTION_KEY,
-        REPAIR_ACTION,
-        REPAIR_ACTION_KEY,
-        preparing_result,
-        repair_technical,
-        starting_result,
-    )
+    if suffix in browser_pdf.SUFFIXES:
+        return _print_to_pdf(source, output_dir, original, workspace)
+    try:
+        _require(Runtime.documents, document_helper.ready)
+        # The staged source is in ``output_dir``: the helper writes in a folder of its own.
+        run = document_helper.convert(source, output_dir / "converted")
+    except DocumentHelperError as exc:
+        if exc.reason is DocumentHelperReason.HELPER_MISSING:
+            raise RenditionUnavailableError(str(exc), reason=exc.reason.value) from exc
+        raise RenditionError(str(exc), reason=exc.reason.value) from exc
+    return ConvertedPdf.by_helper(run.result)
 
-    def office_unavailable(exc: DocumentError) -> RenditionUnavailableError:
-        return RenditionUnavailableError(
-            "This document can't be previewed right now: the Office renderer could not be set up.",
-            next_action=REPAIR_ACTION,
-            next_action_key=REPAIR_ACTION_KEY,
-            technical=repair_technical(str(exc)),
-        )
 
-    preparing_step = {"next_action": PREPARING_ACTION, "next_action_key": PREPARING_ACTION_KEY}
-    if (busy := preparing_result()) is not None:
-        raise RenditionPreparingError(busy["message"], progress={**busy, **preparing_step})
-    managed_root = office_runtime_root()
+def _print_to_pdf(
+    source: Path, output_dir: Path, original: Path | None, workspace: Path | None
+) -> ConvertedPdf:
+    from clio_agent.gact.browser import install  # noqa: PLC0415
+    from clio_agent.gact.browser.settings import BrowserError  # noqa: PLC0415
+
+    pdf = output_dir / f"{source.stem}.pdf"
     try:
-        # A bad CLIO_DOCUMENT_SOFFICE override raises here, before setup runs.
-        office_missing = office_executable(managed_root) is None and find_native("soffice") is None
-    except DocumentError as exc:
-        raise office_unavailable(exc) from exc
-    if office_missing:
-        # Office is not yet installed; start non-blocking background preparation instead of
-        # making the document request sit silently through a 60 s download and seed.
-        running = prepare()
-        concurrent.futures.wait([running], timeout=2.0)
-        if not running.done():
-            busy = preparing_result() or starting_result()
-            raise RenditionPreparingError(busy["message"], progress={**busy, **preparing_step})
-    try:
-        soffice = prepare_office_runtime()
-    except DocumentError as exc:
-        raise office_unavailable(exc) from exc
-    try:
-        pdf = office_convert(
-            source,
-            output_dir,
-            "pdf",
-            execute=lambda command, cwd: _run(command, cwd=cwd, office=True),
-            executable_path=soffice,
-            workspace=_RENDER_WORKSPACE.get(),
-            profile_templates=office_profile_templates(),
-        )
-        return ConvertedPdf(pdf, "libreoffice")
-    except DocumentError as exc:
-        raise RenditionError(str(exc)) from exc
+        _require(Runtime.chromium, install.ready)
+        omitted = browser_pdf.print_pdf(source, pdf, original=original, workspace=workspace)
+    except BrowserError as exc:
+        raise RenditionUnavailableError(exc.message, reason=exc.reason) from exc
+    except HtmlRenderError as exc:
+        raise RenditionError(str(exc), reason=exc.code) from exc
+    return ConvertedPdf(pdf, browser_pdf.CONVERTER, omitted=omitted)
 
 
 def find_pdf_rendition(
@@ -325,13 +338,13 @@ def render_pdf(
         raise RenditionError(str(exc)) from exc
 
 
-def missing_characters(record: Mapping[str, Any]) -> tuple[str, ...]:
-    """The characters no font has, of a render's manifest or a rendition's producer.
+def lacks_of(record: Mapping[str, Any]) -> dict[str, Any]:
+    """What the PDF of a render's manifest or a rendition's producer does not show.
 
-    One made before they were kept has none, as has one whose converter does not report them.
+    One made before this was kept lacks nothing that is known.
     """
-    kept = record.get(MISSING_CHARACTERS)
-    return tuple(str(character) for character in kept) if isinstance(kept, list) else ()
+    kept = {key: record.get(key) for key in (MISSING_CHARACTERS, OMITTED)}
+    return {key: list(value) if isinstance(value, list) else [] for key, value in kept.items()}
 
 
 def _prepared_pdf(workspace_root: Path, version: ArtifactVersion) -> PreparedPdf | None:
@@ -383,13 +396,12 @@ def find_prepared_pdf(workspace_root: Path, source_sha256: str) -> PreparedPdf |
                 or sha256_file(pdf) != manifest["pdf_sha256"]
             ):
                 continue
-            converter = str(manifest.get("converter") or "libreoffice (prepared document)")
             return PreparedPdf(
                 pdf,
                 manifest["pdf_sha256"],
-                converter,
+                str(manifest.get("converter") or "prepared document"),
                 manifest_path,
-                missing_characters(manifest),
+                lacks_of(manifest),
             )
         except (OSError, ValueError, TypeError) as exc:
             _LOGGER.debug("Ignoring unavailable prepared PDF manifest %s: %s", candidate, exc)
@@ -400,12 +412,16 @@ def convert_staged(
     workspace_root: Path,
     stage: Callable[[Path], Path],
     publish: Callable[[Path, ConvertedPdf], _T],
+    *,
+    original: Path | None = None,
+    workspace: Path | None = None,
 ) -> _T:
     """Convert one staged source to PDF in a disposable workspace-local run.
 
     ``stage`` copies the immutable source bytes into the run directory and returns that
     copy; ``publish(source, converted)`` keeps the result before the run is
-    removed. The converter runs confined to ``workspace_root``.
+    removed. ``original`` is where the source lies, in ``workspace`` when that is not
+    ``workspace_root``: a Markdown or HTML file names its pictures from there.
     """
     # Each conversion owns a disposable run under workspace-local .tmp.
     with tempfile.TemporaryDirectory(prefix="render-", dir=scratch_root(workspace_root)) as raw:
@@ -414,14 +430,12 @@ def convert_staged(
         # runs the converter. Python's private temporary ACL would exclude it.
         inherit_parent_access(temporary_root)
         source = stage(temporary_root)
-        token = _RENDER_WORKSPACE.set(workspace_root)
         try:
-            try:
-                converted = _convert_to_pdf(source, temporary_root)
-            except (DocumentError, OSError) as exc:
-                raise RenditionError(str(exc)) from exc
-        finally:
-            _RENDER_WORKSPACE.reset(token)
+            converted = _convert_to_pdf(
+                source, temporary_root, original=original, workspace=workspace or workspace_root
+            )
+        except (DocumentError, OSError) as exc:
+            raise RenditionError(str(exc)) from exc
         return publish(source, converted)
 
 
@@ -456,15 +470,12 @@ def _render_pdf(
         )
     prepared = None if is_latex(record.name) else _prepared_pdf(workspace_root, version)
     if is_latex(record.name):
-        token = _RENDER_WORKSPACE.set(workspace_root)
         try:
             converter, latex_producer = build_rendition(
                 version, workspace_root=workspace_root, target=target
             )
         except LatexRenditionError as exc:
             raise RenditionError(str(exc)) from exc
-        finally:
-            _RENDER_WORKSPACE.reset(token)
         try:
             paper, minted = mint_paper(
                 app,
@@ -483,7 +494,7 @@ def _render_pdf(
         )
     if prepared is not None:
         _copy_preview(prepared.pdf, target, prepared.pdf_sha256)
-        converter, missing = prepared.converter, prepared.missing_characters
+        converter, lacks = prepared.converter, prepared.lacks
     else:
 
         def stage(temporary_root: Path) -> Path:
@@ -495,8 +506,13 @@ def _render_pdf(
             _copy_preview(converted.pdf, target)
             return converted
 
-        converted = convert_staged(workspace_root, stage, publish)
-        converter, missing = converted.converter, converted.missing_characters
+        converted = convert_staged(
+            workspace_root,
+            stage,
+            publish,
+            original=Path(version.path) if version.path else None,
+        )
+        converter, lacks = converted.converter, converted.lacks()
     ingested = ingest_identity(target, workspace_root=workspace_root)
     output_name = f"{record.name}.v{version.version}.pdf"
     call_id = f"document-rendition:{version.artifact_id}:{ingested.evidence.sha256}"
@@ -514,7 +530,7 @@ def _render_pdf(
             "source_artifact_id": version.artifact_id,
             "source_sha256": version.sha256,
             "converter": converter,
-            MISSING_CHARACTERS: list(missing),
+            **lacks,
         },
         custody=ingested.custody,
         path=str(target),
@@ -576,6 +592,7 @@ def _copy_preview(source: Path, target: Path, expected_sha256: str = "") -> None
 
 __all__ = [
     "MISSING_CHARACTERS",
+    "OMITTED",
     "ConvertedPdf",
     "PreparedPdf",
     "RenditionError",
@@ -583,7 +600,8 @@ __all__ = [
     "RenditionResult",
     "RenditionUnavailableError",
     "convert_staged",
+    "copy_with_time",
     "find_prepared_pdf",
-    "missing_characters",
+    "lacks_of",
     "render_pdf",
 ]

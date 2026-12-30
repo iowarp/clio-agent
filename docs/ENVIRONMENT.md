@@ -477,7 +477,7 @@ These deliberately bypass the config store (a shared file must not be able to re
 | `CLIO_AUTH_TOKEN` | secret | `src/clio_agent/gact/auth.py`, `src/clio_agent/gact/desktop_boot.py` |
 | `CLIO_BIN_DIR` | unmigrated | `src/clio_agent/gact/infrastructure/native_service_platform.py`, `src/clio_agent/gact/infrastructure/node_models.py`, `src/clio_agent/runtime/tool_isolation.py` |
 | `CLIO_BOOTSTRAP_SYNC_SECONDS` | unmigrated | `src/clio_agent/runtime/office_bootstrap.py` |
-| `CLIO_BUNDLE_EXTRACT_DIR` | unmigrated | `src/clio_agent/gact/browser/driver.py`, `src/clio_agent/runtime/document_stack/process.py` |
+| `CLIO_BUNDLE_EXTRACT_DIR` | unmigrated | `src/clio_agent/gact/browser/driver.py` |
 | `CLIO_CODEX_RELEASE_TOKEN` | unmigrated | `src/clio_agent/runtime/codex_windows_helpers.py` |
 | `CLIO_CODEX_VARIANT` | unmigrated | `src/clio_agent/runtime/status.py` |
 | `CLIO_CORE_ATTACH_ONLY` | unmigrated | `src/clio_agent/arc/home_runtime.py` |
@@ -488,12 +488,9 @@ These deliberately bypass the config store (a shared file must not be able to re
 | `CLIO_DESKTOP_BOOT_HEARTBEAT` | unmigrated | `src/clio_agent/gact/desktop_boot.py` |
 | `CLIO_DESKTOP_MANAGED` | unmigrated | `src/clio_agent/arc/home_runtime.py`, `src/clio_agent/runtime/preparation_workers.py` |
 | `CLIO_DOCUMENT_CONFINED` | unmigrated | `src/clio_agent/runtime/document_stack/process.py` |
-| `CLIO_DOCUMENT_OFFICE_PROFILES` | unmigrated | `src/clio_agent/runtime/document_stack/process.py` |
-| `CLIO_DOCUMENT_OFFICE_ROOT` | unmigrated | `src/clio_agent/runtime/document_stack/process.py` |
-| `CLIO_DOCUMENT_SCRATCH` | unmigrated | `src/clio_agent/runtime/document_stack/process.py` |
-| `CLIO_DOCUMENT_SHORT_TEMP` | unmigrated | `src/clio_agent/runtime/document_stack/process.py` |
+| `CLIO_DOCUMENT_HELPER` | unmigrated | `src/clio_agent/runtime/document_helper_install.py` |
+| `CLIO_DOCUMENT_HELPER_NODE` | unmigrated | `src/clio_agent/runtime/document_helper_install.py` |
 | `CLIO_DOCUMENT_TECTONIC` | unmigrated | `src/clio_agent/runtime/managed_runtimes.py`, `src/clio_agent/runtime/tectonic.py` |
-| `CLIO_DOCUMENT_TYPST_FONT` | unmigrated | `src/clio_agent/gact/documents/renditions.py` |
 | `CLIO_EGRESS_RELAY` | unmigrated | `src/clio_agent/hooks/worker_main.py`, `src/clio_agent/runtime/net_connect.py` |
 | `CLIO_ENV_FILE` | bootstrap | `src/clio_agent/env_file.py` |
 | `CLIO_FENCE_HOME_EXCLUDED` | unmigrated | `src/clio_agent/runtime/_fence_site/sitecustomize.py` |

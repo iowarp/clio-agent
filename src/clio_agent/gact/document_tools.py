@@ -12,7 +12,7 @@ from clio_agent.runtime.document_runtime import (
     inspect_execution_runtime,
     inspect_python_imports,
     prepare_document_runtime,
-    run_document_helper,
+    run_document_action,
 )
 from clio_agent.tools.execution import get_active_tool_workspace_root
 from clio_agent.tools.file_policy import FileAccessPolicy
@@ -124,7 +124,7 @@ def build_prepare_document_runtime_tool(*, execution: bool = False) -> Any:
             }
         if execution:
             # Execution discovery probes live packages and tools without
-            # launching Office/converters or opening fonts. Document preparation
+            # launching converters or opening fonts. Document preparation
             # owns that separate, explicitly requested inventory.
             # Keep document-specific fields out of the execution response.
             runtime = {
@@ -196,7 +196,7 @@ def build_prepare_document_tool() -> Any:
         cell_range: str = "",
         dpi: int = 120,
     ) -> dict[str, Any]:
-        """Inspect or render a workspace document, or recalculate an XLSX copy.
+        """Inspect or render a workspace document, or recalculate a copy of a workbook.
 
         Source files remain unchanged. Read the returned manifest and bounded content
         derivative. Rendering produces full PNG pages and labelled six-page contact
@@ -221,10 +221,7 @@ def build_prepare_document_tool() -> Any:
         if (busy := _packages_not_ready()) is not None:
             return busy  # typed: the turn was stopped, or their installation failed
         runtime = prepare_document_runtime(root, progress=_show_progress)
-        args = [
-            action,
-            str(source),
-            runtime["output_directory"],
+        options = [
             "--pages",
             pages,
             "--sheet",
@@ -234,7 +231,7 @@ def build_prepare_document_tool() -> Any:
             "--dpi",
             str(dpi),
         ]
-        return run_document_helper(runtime, args, cwd=root)
+        return run_document_action(runtime, action, source, options, cwd=root)
 
     return native_tool(
         prepare_document,

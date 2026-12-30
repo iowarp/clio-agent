@@ -7,7 +7,6 @@ import os
 import shlex
 import shutil
 import sys
-import tempfile
 from collections.abc import Mapping
 from pathlib import Path
 from threading import RLock
@@ -93,14 +92,6 @@ def publish_environment(workspace: Path, runtime: dict[str, Any], cache: Path) -
         "CLIO_EXECUTION_PATH": os.pathsep.join(directories),
         "CLIO_EXECUTION_PYTHON": runtime["python"],
         "NODE_PATH": os.pathsep.join(node_path_parts),
-        "CLIO_DOCUMENT_OFFICE_ROOT": runtime["office_root"],
-        **(
-            {"CLIO_DOCUMENT_OFFICE_PROFILES": runtime["office_profiles"]}
-            if runtime.get("office_profiles")
-            else {}
-        ),
-        "CLIO_DOCUMENT_SCRATCH": scratch,
-        "CLIO_DOCUMENT_SHORT_TEMP": tempfile.gettempdir(),
         # uv otherwise chooses an AppContainer-profile cache that the write
         # fence does not grant. Task dependencies belong to this workspace.
         "UV_CACHE_DIR": str(Path(scratch) / "uv-cache"),
@@ -121,8 +112,8 @@ def shell_environment(
 
     ``TMPDIR``/``TEMP``/``TMP`` point at the session's own scratch folder (TD56) when a
     session owns the call (``session_id``, else the active one), through a short link when
-    that folder is too deep for a unix socket; ``UV_CACHE_DIR`` and
-    ``CLIO_DOCUMENT_SCRATCH`` stay on the workspace scratch. A uv cache too deep for its
+    that folder is too deep for a unix socket; ``UV_CACHE_DIR``
+    stays on the workspace scratch. A uv cache too deep for its
     packages' native libraries or entry-point ``#!`` lines moves to a short stand-in
     (``short_uv_cache``). Both go through ``session_scratch.short_root``, with each OS's
     own limits.

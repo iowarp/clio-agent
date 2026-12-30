@@ -822,11 +822,13 @@ clio_agent/gact/document_fields.py
 clio_agent/gact/documents/__init__.py
 clio_agent/gact/documents/anchors.py
 clio_agent/gact/documents/artifact_bytes.py
+clio_agent/gact/documents/browser_pdf.py
 clio_agent/gact/documents/comment_sessions.py
 clio_agent/gact/documents/comment_settings.py
 clio_agent/gact/documents/comment_targets.py
 clio_agent/gact/documents/comment_threads.py
 clio_agent/gact/documents/confined_tools.py
+clio_agent/gact/documents/html_render.py
 clio_agent/gact/documents/latex/__init__.py
 clio_agent/gact/documents/latex/build.py
 clio_agent/gact/documents/latex/diagnostics.py
@@ -1628,7 +1630,10 @@ clio_agent/runtime/console_encoding.py
 clio_agent/runtime/cte_cold_tier.py
 clio_agent/runtime/cte_store_location.py
 clio_agent/runtime/doctor_rows.py
-clio_agent/runtime/document_office.py
+clio_agent/runtime/document_fonts.py
+clio_agent/runtime/document_helper.py
+clio_agent/runtime/document_helper_contract.py
+clio_agent/runtime/document_helper_install.py
 clio_agent/runtime/document_runtime.py
 clio_agent/runtime/document_stack/node_paths.py
 clio_agent/runtime/document_stack/npm_package.py

@@ -257,11 +257,11 @@ def uninstall_python_package(name: str, *, emit: LogSink) -> None:
 def _ensure_node_and_npm(emit: LogSink) -> tuple[Path, Path]:
     env_dir = document_python_env()
     from clio_agent.runtime.document_runtime import (  # noqa: PLC0415
-        _managed_node,
+        managed_node,
         prepare_document_runtime,
     )
 
-    node = _managed_node(env_dir) if env_dir.is_dir() else None
+    node = managed_node(env_dir) if env_dir.is_dir() else None
     if node is None:
         from clio_agent.tools.execution import tool_workspace_context  # noqa: PLC0415
 
@@ -270,7 +270,7 @@ def _ensure_node_and_npm(emit: LogSink) -> tuple[Path, Path]:
         ws.mkdir(parents=True, exist_ok=True)
         with tool_workspace_context(ws):
             prepare_document_runtime(ws, discovery_only=True, progress=lambda m: emit(m, "stdout"))
-        node = _managed_node(env_dir)
+        node = managed_node(env_dir)
     if node is None:
         raise PackageOperationError("CLIO's managed Node.js executable is not available")
     node_root = node.parent.parent if node.parent.name == "bin" else node.parent
@@ -479,11 +479,11 @@ def repair_python_ecosystem(
 
 def npm_needs_python_repair() -> bool:
     """Return True when managed Python or its bundled Node.js executable is missing."""
-    from clio_agent.runtime.document_runtime import _managed_node  # noqa: PLC0415
+    from clio_agent.runtime.document_runtime import managed_node  # noqa: PLC0415
 
     env_dir = document_python_env()
     python = document_python_executable(env_dir)
-    return not python.is_file() or _managed_node(env_dir) is None
+    return not python.is_file() or managed_node(env_dir) is None
 
 
 def repair_npm_ecosystem(
@@ -498,7 +498,7 @@ def repair_npm_ecosystem(
     was also rebuilt.
     """
     from clio_agent.runtime.document_runtime import (  # noqa: PLC0415
-        _managed_node,
+        managed_node,
         prepare_document_runtime,
     )
     from clio_agent.tools.execution import tool_workspace_context  # noqa: PLC0415
@@ -533,7 +533,7 @@ def repair_npm_ecosystem(
             )
 
     env_dir = document_python_env()
-    if not env_dir.is_dir() or _managed_node(env_dir) is None:
+    if not env_dir.is_dir() or managed_node(env_dir) is None:
         raise PackageOperationError("CLIO's managed Node.js executable is not available")
     js_info = inventory.get("javascript")
     if isinstance(js_info, dict) and js_info.get("status") != "ready":

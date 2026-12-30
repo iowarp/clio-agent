@@ -61,7 +61,9 @@ def register_file_preview_routes(app: FastAPI, deps: "GactDeps") -> None:
         except RenditionUnavailableError as exc:
             raise unavailable_error(exc) from exc
         except RenditionError as exc:
-            raise _error(422, "rendition_failed", str(exc), path=request.path) from exc
+            raise _error(
+                422, "rendition_failed", str(exc), path=request.path, reason=exc.reason
+            ) from exc
         except OSError as exc:
             raise _error(422, "rendition_failed", str(exc), path=request.path) from exc
         return preview.to_json()
