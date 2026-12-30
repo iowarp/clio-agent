@@ -95,6 +95,35 @@ _HOOK_REASON_DEFINITIONS: dict[str, dict[str, Any]] = {
         "severity": "warning",
         "detail": "hook exited with a non-blocking (neither 0 nor 2) status",
     },
+    "hook_unfenced": {
+        "severity": "warning",
+        "detail": (
+            "this server has no working sandbox, or it is turned off (sandbox_reason), so the "
+            "hook's command runs with the server's own access to files"
+        ),
+    },
+    "hook_fence_failed": {
+        "severity": "error",
+        "detail": "the hook's sandbox could not be set up, so its command did not run",
+    },
+    "hook_sandbox_denied": {
+        "severity": "warning",
+        "detail": "the hook tried to write, or read, what its conversation may not",
+    },
+    "hook_own_refusal_skipped": {
+        "severity": "info",
+        "detail": (
+            "a SemanticEvent hook was not started for a network refusal while its own command "
+            "was running: the refusal may be that command's, and starting it again would loop"
+        ),
+    },
+    "hook_env_withheld": {
+        "severity": "warning",
+        "detail": (
+            "the hook failed and names a variable of the server that hooks are not given; an "
+            "entry of hooks.json passes one by naming it in 'env'"
+        ),
+    },
     "hook_unparseable_stdout": {
         "severity": "warning",
         "detail": "hook exited 0 but stdout was not parseable as the tagged-union output",

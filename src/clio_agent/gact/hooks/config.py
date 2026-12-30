@@ -125,6 +125,9 @@ class HookEntry:
     #: per-hook limit beyond the global cap" (the global ceiling still binds). Only
     #: consulted for ``Stop`` hooks; inert for every other event.
     loop_limit: int = 0
+    #: The server's variables its command is given besides what any program needs to start:
+    #: names only, never values (:mod:`clio_agent.gact.hooks.fence`).
+    env: tuple[str, ...] = ()
 
     @property
     def timeout_s(self) -> float:
@@ -163,6 +166,37 @@ def _compile_anchored(pattern: str, *, hook_id: str) -> re.Pattern[str]:
         raise HookConfigError(
             f"hook {hook_id!r}: invalid tool regex {pattern!r}: {exc}", hook_id=hook_id
         ) from exc
+
+
+def _parse_env(raw: Any, *, hook_id: str, run_type: str) -> tuple[str, ...]:
+    """The names an entry declares in ``env``, checked.
+
+    Raises:
+        HookConfigError: It is no list of names, or names a credential of CLIO's own.
+    """
+
+    from clio_agent.runtime.command_environment import check_name  # noqa: PLC0415
+
+    if raw is None:
+        return ()
+    if run_type != "command":
+        raise HookConfigError(f"hook {hook_id!r}: only a command takes 'env'", hook_id=hook_id)
+    if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes)):
+        raise HookConfigError(
+            f"hook {hook_id!r}: 'env' is a list of variable names; the values come from the "
+            "server's environment",
+            hook_id=hook_id,
+        )
+    try:
+        names = [check_name(name) for name in raw]
+    except ValueError as exc:
+        raise HookConfigError(f"hook {hook_id!r}: 'env': {exc}", hook_id=hook_id) from exc
+    if patterns := [name for name in names if "*" in name]:
+        raise HookConfigError(
+            f"hook {hook_id!r}: 'env' takes whole names, not {', '.join(patterns)}",
+            hook_id=hook_id,
+        )
+    return tuple(dict.fromkeys(names))
 
 
 def _parse_entry(raw: Mapping[str, Any], *, source: str, scope: str = "") -> HookEntry:
@@ -226,6 +260,7 @@ def _parse_entry(raw: Mapping[str, Any], *, source: str, scope: str = "") -> Hoo
         prompt=str(run_raw.get("prompt") or ""),
     )
 
+    env = _parse_env(raw.get("env"), hook_id=hook_id, run_type=run_type)
     return HookEntry(
         id=hook_id,
         on=frozenset(events),
@@ -237,6 +272,7 @@ def _parse_entry(raw: Mapping[str, Any], *, source: str, scope: str = "") -> Hoo
         source=source,
         scope=scope,
         loop_limit=int(raw.get("loopLimit") or 0),
+        env=env,
     )
 
 

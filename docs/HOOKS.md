@@ -74,6 +74,7 @@ and its reason reaches the agent.
         "command": "/usr/bin/python3",
         "args": ["/opt/hooks/scan.py"]
       },
+      "env": ["LAB_TOKEN"],              // server variables it is given: names, never values
       "timeoutMs": 30000,               // per-hook timeout (subprocess-enforced)
       "failClosed": false,              // deny-capable event ⇒ infra failure denies
       "enabled": true,
@@ -82,6 +83,11 @@ and its reason reaches the agent.
   ]
 }
 ```
+
+`env` holds whole variable names. The value comes from the server's environment when the
+hook runs, and CLIO never writes it to a record or a log. An entry that names one of CLIO's
+own credentials (`CLIO_AUTH_TOKEN`, `CLIO_SECRET_*`, `CLIO_CRED_*`), or uses `*`, is dropped
+with a diagnostic, like any malformed entry. Changing `env` changes the entry's fingerprint.
 
 The `tool` match is **anchored** (`^…$`) so `Edit` does not match `NotebookEdit`.
 `annotations` matches the wire `tool_annotations` block (`readOnly`/`destructive`/
@@ -125,7 +131,36 @@ stdin, stdout/stderr are captured.
   (`HookInfraError`), which is deliberately DISTINCT from a `deny`. For a deny-capable
   event a `failClosed` hook denies with a message that says it is a hook failure (not
   a user rejection); otherwise it is non-blocking. Every such path records a typed
-  reason (`hook_timeout` / `hook_crashed` / `hook_missing_binary`).
+  reason (`hook_timeout` / `hook_crashed` / `hook_missing_binary`, and the ones below).
+
+### Where a command runs
+
+A command of `hooks.json`, or of an imported Claude Code plugin, runs in the same sandbox as
+a shell command of its conversation: it writes the conversation's folders and temporary
+space, reads what the read rules allow, and reaches the network under the conversation's
+rules. A hook outside a conversation is held to its workspace. A `hooks.json` command starts
+in the server's folder, where its relative paths are read; an imported plugin's starts in
+the workspace.
+
+It does not see the server's environment. It gets what any program needs to start (`PATH`,
+`HOME`, the locale, the temporary folder, the proxy and certificate settings), what its
+protocol defines (`CLAUDE_PROJECT_DIR` and `CLAUDE_PLUGIN_ROOT` for a Claude Code plugin)
+and the variables its entry names in `env`. An imported plugin cannot name any.
+
+A hook that fails because of this says so in its record:
+
+| reason | the record says | what to do |
+| --- | --- | --- |
+| `hook_sandbox_denied` | it could not write outside the workspace, with the path | write inside the workspace, or permit the folder |
+| `hook_env_withheld` | the variable is not passed to hooks | name it in the entry's `env` |
+| `hook_fence_failed` | its sandbox could not be set up, so it did not run | see the `sandbox` row of `clio doctor` |
+| `hook_unfenced` | this server has no working sandbox, or `sandbox.enabled` is off | the hook runs with the server's own access to files, as a shell command does there |
+
+A command that exits 0 after a write the sandbox stopped keeps its decision, and
+`hook_sandbox_denied` is recorded. Starting a command in the sandbox takes longer than
+starting it alone, which counts most for a `SemanticEvent` hook: it runs for every event.
+A `SemanticEvent` hook is not started for a network refusal while its own command is
+running (`hook_own_refusal_skipped`), because the refusal may be its own.
 
 ### Envelope (stdin)
 
@@ -202,7 +237,8 @@ The read-only inspection surface (the `/hooks`-command analog; it replaced the C
 deleted in P2.1). It lists **every loaded hook** — including disabled and
 content-untrusted ones — with its `id`, the events it runs `on`, its `match`
 predicate, its source scope label (`user`/`project`/`managed`), its content `trust`
-state, and whether it is `enabled` (and a `runs` flag = enabled ∧ trusted), plus the
+state, whether it is `enabled` (and a `runs` flag = enabled ∧ trusted), the names in its
+`env`, and `sandbox` (whether its command runs in one, with the typed reason), plus the
 bounded recent `hook.invoked` audit records.
 
 ---

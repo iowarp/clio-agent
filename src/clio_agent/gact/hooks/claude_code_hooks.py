@@ -10,8 +10,8 @@ sees what it expects and its answer reaches the turn.
 
 from __future__ import annotations
 
-import os
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 
 from clio_agent.gact.hooks.adapters import SubprocessAdapter
@@ -115,13 +115,18 @@ class ClaudeCodeHookAdapter(SubprocessAdapter):
         del entry
         return claude_envelope(envelope)
 
-    def environment(self, entry: HookEntry, envelope: HookEnvelope) -> dict[str, str] | None:
-        env = dict(os.environ)
+    def protocol_environment(self, entry: HookEntry, envelope: HookEnvelope) -> dict[str, str]:
+        env: dict[str, str] = {}
         if entry.source:
             env["CLAUDE_PLUGIN_ROOT"] = entry.source
         if envelope.cwd:
             env["CLAUDE_PROJECT_DIR"] = envelope.cwd
         return env
+
+    def working_folder(self, envelope: HookEnvelope) -> Path:
+        """The project's folder, where Claude Code starts a hook."""
+        project = Path(envelope.cwd) if envelope.cwd else None
+        return project if project is not None and project.is_dir() else Path.cwd()
 
     def decision(
         self, obj: dict[str, Any] | None, entry: HookEntry, envelope: HookEnvelope

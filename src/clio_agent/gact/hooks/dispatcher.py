@@ -272,11 +272,15 @@ class HookDispatcher:
         whole point of the debugging surface is to SEE the hook a changed fingerprint
         just stopped running), each with its stable ``id``, the events it runs ``on``,
         its ``match`` predicate, its source ``scope`` label (user/project/managed), its
-        content ``trust`` state, and whether it is ``enabled``.
+        content ``trust`` state, whether it is ``enabled``, the names of the variables it is
+        given (``env``), and whether its command runs in the sandbox, with the reason.
         """
+
+        from clio_agent.gact.hooks.fence import sandbox_row  # noqa: PLC0415
 
         with self._lock:
             entries = list(self._entries)
+        sandbox = sandbox_row()
         rows: list[dict[str, Any]] = []
         for entry in entries:
             match = entry.match
@@ -298,6 +302,8 @@ class HookDispatcher:
                     "fingerprint": entry.fingerprint,
                     "enabled": entry.enabled,
                     "runs": entry.enabled and entry.is_trusted,
+                    "env": list(entry.env),
+                    "sandbox": sandbox if entry.run.type == "command" else None,
                 }
             )
         return rows

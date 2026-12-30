@@ -12,11 +12,14 @@ same interface (implemented in P2.2's follow-ons, not over-built now).
 from __future__ import annotations
 
 import logging
+import shutil
 import subprocess
 import sys
 import threading
 import time
 from abc import ABC, abstractmethod
+from dataclasses import replace
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from clio_agent.gact.hooks.config import HookEntry
@@ -33,6 +36,7 @@ from clio_agent.gact.hooks.wire import (
 logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
+    from clio_agent.gact.hooks.fence import HookSpawn
     from clio_agent.runtime.task_process_tree import TaskProcessTree
 
 
@@ -61,8 +65,9 @@ class HookAdapter(ABC):
 class SubprocessAdapter(HookAdapter):
     """The industry exit-0/exit-2 wire (hooks-research §5.3).
 
-    Spawn the hook process with NO controlling terminal, write the JSON envelope
-    to its stdin, read stdout/stderr. Exit 0 => parse stdout (empty => allow).
+    Spawn the hook process in the conversation's sandbox (:mod:`clio_agent.gact.hooks.fence`),
+    without the server's environment and with NO controlling terminal, write the JSON
+    envelope to its stdin, read stdout/stderr. Exit 0 => parse stdout (empty => allow).
     Exit 2 => deny, stderr becomes the model-facing reason. Any other exit => a
     non-blocking :class:`HookInfraError` the dispatcher resolves via ``failClosed``.
     """
@@ -74,36 +79,33 @@ class SubprocessAdapter(HookAdapter):
         *,
         cancel_event: "threading.Event | None" = None,
     ) -> HookDecision:
+        from clio_agent.gact.hooks import fence  # noqa: PLC0415 - avoid import cycle
+
+        with fence.observing(entry, envelope) as runs:
+            if not runs:
+                return HookDecision(decision="allow", hook_id=entry.id)
+            return self._invoke(entry, envelope, cancel_event)
+
+    def _invoke(
+        self,
+        entry: HookEntry,
+        envelope: HookEnvelope,
+        cancel_event: "threading.Event | None",
+    ) -> HookDecision:
+        """Confine the entry's command to its conversation and run it."""
         import json  # noqa: PLC0415 - local; keeps module import graph lean
 
-        from clio_agent.runtime.task_process_tree import (  # noqa: PLC0415
-            TaskProcessTree,
-            task_spawn_options,
-        )
+        from clio_agent.gact.hooks import fence  # noqa: PLC0415 - avoid import cycle
 
-        argv = [entry.run.command, *entry.run.args]
+        if workspace := fence.conversation_workspace(envelope):
+            envelope = replace(envelope, cwd=workspace)
         # ``default=str`` keeps a non-JSON value in an observation payload from
         # exploding the envelope (a SemanticEvent payload can carry arbitrary objects).
         stdin_blob = json.dumps(self.stdin_body(entry, envelope), default=str)
-        env = self.environment(entry, envelope)
-        # A manual Popen (rather than subprocess.run) so the timeout path below can
-        # kill the whole process GROUP, not just the direct child PID — start_new_session
-        # (POSIX) makes the child a group leader, so a hook that forks would otherwise
-        # leave orphans running past the timeout kill (a resource leak, worst on CI).
-        spawn_options: dict[str, Any] = {
-            **task_spawn_options(_no_tty_kwargs()),
-            **({"env": env} if env is not None else {}),
-        }
-        try:
-            proc = subprocess.Popen(  # noqa: S603 - argv is exec-form (never shell); command is operator-declared
-                argv,
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                **spawn_options,
-            )
-        except FileNotFoundError as exc:
+        env = fence.visible_environment(entry, self.protocol_environment(entry, envelope))
+        # Looked up here: behind the sandbox's launcher a missing program is only an exit code.
+        program = shutil.which(entry.run.command, path=env.get("PATH"))
+        if program is None:
             record_hook_reason(
                 "hook_missing_binary",
                 hook_id=entry.id,
@@ -114,7 +116,51 @@ class SubprocessAdapter(HookAdapter):
                 "hook_missing_binary",
                 f"hook {entry.id!r} binary not found: {entry.run.command!r}",
                 hook_id=entry.id,
-            ) from exc
+            )
+        spawn = fence.confine(
+            entry,
+            envelope,
+            [program, *entry.run.args],
+            env=env,
+            cwd=self.working_folder(envelope),
+        )
+        try:
+            return self._run(entry, envelope, spawn, stdin_blob, cancel_event)
+        finally:
+            spawn.confined.release()
+
+    def _run(
+        self,
+        entry: HookEntry,
+        envelope: HookEnvelope,
+        spawn: "HookSpawn",
+        stdin_blob: str,
+        cancel_event: "threading.Event | None",
+    ) -> HookDecision:
+        """Start the confined command, feed it the envelope and read its decision."""
+        from clio_agent.gact.hooks import fence  # noqa: PLC0415 - avoid import cycle
+        from clio_agent.runtime.task_process_tree import (  # noqa: PLC0415
+            TaskProcessTree,
+            task_spawn_options,
+        )
+
+        argv = spawn.argv
+        # A manual Popen (rather than subprocess.run) so the timeout path below can
+        # kill the whole process GROUP, not just the direct child PID — start_new_session
+        # (POSIX) makes the child a group leader, so a hook that forks would otherwise
+        # leave orphans running past the timeout kill (a resource leak, worst on CI).
+        spawn_options = task_spawn_options({**spawn.confined.popen_kwargs, **_no_tty_kwargs()})
+        try:
+            proc = subprocess.Popen(  # noqa: S603 - argv is exec-form (never shell); command is operator-declared
+                argv,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                cwd=str(spawn.cwd),
+                env=spawn.env,
+                **spawn_options,
+            )
         except OSError as exc:
             # Any other refusal to start the process (a transient Windows ERROR_NOT_ENOUGH_
             # MEMORY / paging-file / handle exhaustion under load): typed and recorded, so
@@ -182,7 +228,17 @@ class SubprocessAdapter(HookAdapter):
             tree.close()
 
         returncode = proc.returncode
+        stderr = fence.hidden_values(entry, stderr or "")
         if returncode == 0:
+            if blocked := fence.boundary(spawn, entry, stderr):
+                # It went on after a write the sandbox stopped: its answer stands, but what
+                # it meant to write is not there.
+                record_hook_reason(
+                    fence.HOOK_SANDBOX_DENIED,
+                    hook_id=entry.id,
+                    event=envelope.hook_event_name,
+                    error=blocked,
+                )
             obj = extract_json_object(
                 stdout or "", hook_id=entry.id, event=envelope.hook_event_name
             )
@@ -197,18 +253,22 @@ class SubprocessAdapter(HookAdapter):
                 return HookDecision(decision="allow", hook_id=entry.id)
             return self.decision(obj, entry, envelope)
         if returncode == 2:
-            reason = (stderr or "").strip() or f"hook {entry.id!r} denied the call"
+            reason = stderr.strip() or f"hook {entry.id!r} denied the call"
             return HookDecision(decision="deny", reason=reason, hook_id=entry.id)
+        cause, why = fence.explain_failure(spawn, entry, stderr)
         record_hook_reason(
-            "hook_crashed",
+            cause or "hook_crashed",
             hook_id=entry.id,
             event=envelope.hook_event_name,
             exit_code=returncode,
-            stderr=(stderr or "").strip()[:500],
+            stderr=stderr.strip()[:500],
+            **({"error": why} if why else {}),
         )
         raise HookInfraError(
-            "hook_crashed",
-            f"hook {entry.id!r} exited {returncode}: {(stderr or '').strip()[:200]}",
+            cause or "hook_crashed",
+            f"hook {entry.id!r} exited {returncode}: "
+            + (f"{why}. It said: " if why else "")
+            + stderr.strip()[-200:],
             hook_id=entry.id,
         )
 
@@ -216,10 +276,16 @@ class SubprocessAdapter(HookAdapter):
         """The JSON the hook reads on stdin."""
         return envelope.to_json(hook_id=entry.id)
 
-    def environment(self, entry: HookEntry, envelope: HookEnvelope) -> dict[str, str] | None:
-        """The hook process environment (``None`` inherits the server's)."""
+    def protocol_environment(self, entry: HookEntry, envelope: HookEnvelope) -> dict[str, str]:
+        """The variables this wire defines; an entry's own are :attr:`HookEntry.env`."""
         del entry, envelope
-        return None
+        return {}
+
+    def working_folder(self, envelope: HookEnvelope) -> Path:
+        """Where the command starts: the server's folder, which its relative paths (and the
+        trusted fingerprint of what they name) are read against."""
+        del envelope
+        return Path.cwd()
 
     def decision(
         self, obj: dict[str, Any] | None, entry: HookEntry, envelope: HookEnvelope
