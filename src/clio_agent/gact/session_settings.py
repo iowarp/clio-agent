@@ -29,6 +29,7 @@ from typing import Any
 
 from clio_agent import conf
 from clio_agent.gact import run_network, run_sandbox
+from clio_agent.hooks import _mode as hook_mode
 from clio_agent.tools.tool_settings import (
     CALLERS,
     CALLERS_CODE,
@@ -290,6 +291,12 @@ ELIGIBLE: dict[str, Setting] = {
         Setting(run_sandbox.ENV_KEY, run_sandbox.check_env, lambda _app, _account: None),
         # ``None``: the workspace's own network rules.
         Setting(run_network.NETWORK_KEY, run_network.check_network, lambda _app, _account: None),
+        Setting(
+            hook_mode.MODE_KEY,
+            hook_mode.check_setting,
+            lambda _app, _account: hook_mode.server_modes().to_json(),
+            hook_mode.combined,
+        ),
     )
 }
 

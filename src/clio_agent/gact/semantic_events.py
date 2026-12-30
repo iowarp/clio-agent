@@ -673,12 +673,12 @@ class SemanticEventSink:
                     )
                 )
             try:
-                from clio_agent.gact.hooks import dispatch_semantic_event  # noqa: PLC0415
+                from clio_agent.hooks import engine as hook_engine  # noqa: PLC0415
 
-                dispatch_semantic_event(
-                    project_hook(event, full=self.hooks_full),
-                    session_id=event.session_id,
-                )
+                if (hooks := hook_engine.installed()) is not None:
+                    hooks.observe(
+                        event.session_id, lambda: project_hook(event, full=self.hooks_full)
+                    )
             except Exception as exc:  # noqa: BLE001 - hooks never crash the observed turn, never silent
                 # SemanticEvent hooks are observability side-effects: they must never
                 # mutate or crash the turn being observed -- but a dispatch that failed

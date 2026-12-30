@@ -1,0 +1,277 @@
+"""The views the installed plugins bring: a conversation's tabs, the left bar, the viewers.
+
+A page of a plugin has no MCP server, so its rows come from what the plugin's manifest
+declares (:func:`~clio_agent.plugins.view_pages.declared_views`). Tabs come from the plugins
+the conversation's agent carries. Viewers come from every installed and trusted plugin, so a
+file opens the same way with or without a conversation.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections.abc import Collection
+from pathlib import Path
+from typing import TYPE_CHECKING, Annotated, Any
+
+from pydantic import Field
+
+from clio_agent.gact.views.contract import (
+    FileSource,
+    PageTabRow,
+    TabPlacement,
+    ViewerList,
+    ViewerOrigin,
+    ViewerRow,
+    ViewOpeningRefusal,
+    WorkspaceFileSource,
+)
+from clio_agent.gact.views.selection import SelectionReason, file_type_key, select_viewer
+from clio_agent.gact.views.viewer_choices import viewer_choices
+from clio_agent.plugins.declaration import TabPart, ViewerPart
+from clio_agent.plugins.findings import ManifestError
+from clio_agent.plugins.manifest_parts import ManifestParts
+from clio_agent.plugins.view_pages import declared_views, page_file
+from clio_agent.tools.request_locale import localized
+
+if TYPE_CHECKING:
+    from clio_agent.plugins.records import PluginRecord
+
+__all__ = [
+    "PLUGIN_NOT_TRUSTED",
+    "FileViewers",
+    "carried_plugins",
+    "navigation_row",
+    "page_tabs",
+    "plugin_title",
+    "viewer_list",
+    "viewer_plugins",
+    "viewers_for",
+]
+
+logger = logging.getLogger(__name__)
+
+PLUGIN_NOT_TRUSTED = "plugin_not_trusted"
+
+
+class FileViewers(ViewerList):
+    """The viewers of one file: those **Open with** lists, in its order."""
+
+    #: What "this file type" is when the person picks a viewer.
+    file_type: Annotated[str, Field(min_length=1)]
+    #: The one that opens it: a viewer id, ``clio`` or ``text``.
+    viewer: str
+    why: SelectionReason
+    #: Everything **Open with** lists, ``clio`` and ``text`` included.
+    open_with: list[str]
+
+
+def _store(app: Any) -> Any:
+    from clio_agent.gact.agents.resolution import plugin_service  # noqa: PLC0415
+
+    return plugin_service(app).store
+
+
+def plugin_title(record: PluginRecord) -> str:
+    """What the frame around a page calls the plugin: its title, or its id without one."""
+
+    return str((record.host or {}).get("title") or record.id)
+
+
+def _views(record: PluginRecord) -> ManifestParts:
+    try:
+        return declared_views(record)
+    except ManifestError as exc:
+        logger.warning(
+            "plugin views left out plugin=%s marketplace=%s reason=manifest_unreadable %s",
+            record.id,
+            record.marketplace,
+            exc,
+        )
+        return ManifestParts()
+
+
+# -- where a plugin comes from --------------------------------------------------------------
+
+
+def _origin(app: Any, record: PluginRecord) -> ViewerOrigin:
+    from clio_agent.plugins.builtin_records import BUILTIN_MARKETPLACE  # noqa: PLC0415
+    from clio_agent.plugins.store import PRIVATE_LOCAL_MARKETPLACE  # noqa: PLC0415
+
+    if record.marketplace == BUILTIN_MARKETPLACE:
+        return ViewerOrigin.builtin
+    if record.marketplace == PRIVATE_LOCAL_MARKETPLACE:
+        return ViewerOrigin.personal
+    held = _store(app)._view().state["marketplaces"].get(record.marketplace) or {}
+    return ViewerOrigin.default_marketplace if held.get("default") else ViewerOrigin.marketplace
+
+
+def viewer_plugins(app: Any) -> dict[str, PluginRecord]:
+    """The plugins whose viewers may open a file, by id: installed, valid and trusted.
+
+    A view is named by its plugin's id alone, so one plugin has each id. CLIO's own comes
+    first: another marketplace cannot take the place of a viewer CLIO ships.
+    """
+
+    store = _store(app)
+    rank = {ViewerOrigin.builtin: 0, ViewerOrigin.default_marketplace: 1}
+    usable = [row for row in store.records() if row.valid and store.trusted(row)]
+    out: dict[str, PluginRecord] = {}
+    for record in sorted(usable, key=lambda row: rank.get(_origin(app, row), 2)):
+        out.setdefault(record.id, record)
+    return out
+
+
+def carried_plugins(app: Any, session_id: str, *, pinned: bool = False) -> list[PluginRecord]:
+    """The installed and trusted plugins the conversation's agent carries, in its order.
+
+    Args:
+        app: The app.
+        session_id: The conversation, or the context of a left-bar page.
+        pinned: Read what the conversation has now, without following a plugin's update.
+    """
+
+    from clio_agent.gact.agents.resolution import (  # noqa: PLC0415
+        AGENT_RESOLUTION_KEY,
+        SessionAgentUnavailable,
+        pinned_resolution,
+        session_resolution,
+    )
+
+    try:
+        if pinned:
+            session = app.state.sessions.get(session_id)
+            digest = (session.metadata or {}).get(AGENT_RESOLUTION_KEY) if session else None
+            if not digest:
+                return []
+            resolution = pinned_resolution(app, digest)
+        else:
+            resolution = session_resolution(app, session_id)
+    except SessionAgentUnavailable:
+        return []
+    store = _store(app)
+    installed = {(row.marketplace, row.id): row for row in store.records()}
+    held = (installed.get((row.get("marketplace"), row["id"])) for row in resolution.plugins)
+    return [row for row in held if row is not None and row.valid and store.trusted(row)]
+
+
+# -- rows -----------------------------------------------------------------------------------
+
+
+def _row(app: Any, record: PluginRecord, part: TabPart | ViewerPart) -> dict[str, Any]:
+    """What the rows of a tab and a viewer share."""
+
+    own = _origin(app, record) is ViewerOrigin.personal
+    there = page_file(Path(record.root), part.page) is not None
+    return {
+        "id": f"{record.id}/{part.name}",
+        "plugin": record.id,
+        "marketplace": "" if own else record.marketplace,
+        "plugin_title": plugin_title(record),
+        "view": part.name,
+        "title": localized(part.titles, part.title),
+        "titles": dict(part.titles),
+        "icon": part.icon,
+        "available": there,
+        "reason": "" if there else ViewOpeningRefusal.view_page_missing.value,
+        "detail": "" if there else f"{part.page} is not in the installed version.",
+    }
+
+
+def page_tabs(app: Any, session_id: str) -> list[PageTabRow]:
+    """The tabs with a page of their own that the conversation's agent carries."""
+
+    return [
+        PageTabRow(**_row(app, record, part), placement=TabPlacement.tab)
+        for record in carried_plugins(app, session_id)
+        for part in _views(record).tabs
+        if part.page and not part.navigation
+    ]
+
+
+def navigation_row(app: Any, record: PluginRecord) -> PageTabRow | None:
+    """A plugin's left-bar page with a page of its own, or ``None`` when it has none."""
+
+    part = next((row for row in _views(record).tabs if row.page and row.navigation), None)
+    if part is None:
+        return None
+    row = _row(app, record, part)
+    if not _store(app).trusted(record):
+        row |= {
+            "available": False,
+            "reason": PLUGIN_NOT_TRUSTED,
+            "detail": f"You have not trusted the {record.id} plugin.",
+        }
+    return PageTabRow(**row, placement=TabPlacement.primary)
+
+
+def _viewer_rows(app: Any) -> list[ViewerRow]:
+    return [
+        ViewerRow(
+            **_row(app, record, part),
+            files=list(part.files),
+            companions=list(part.companions),
+            edits=part.edits,
+            origin=_origin(app, record),
+            default=part.default,
+        )
+        for record in viewer_plugins(app).values()
+        for part in _views(record).viewers
+    ]
+
+
+def viewer_list(app: Any) -> ViewerList:
+    """Every viewer, and what the person picked for each type of file."""
+
+    return ViewerList(viewers=_viewer_rows(app), choices=viewer_choices())
+
+
+async def _file_name(app: Any, workspace_id: str, file: FileSource) -> str:
+    from clio_agent.gact.views.openings import opened_name  # noqa: PLC0415 - openings needs this
+
+    if isinstance(file, WorkspaceFileSource):
+        return file.path.rpartition("/")[2]
+    return await opened_name(app, workspace_id, file)
+
+
+async def viewers_for(
+    app: Any,
+    workspace_id: str,
+    file: FileSource,
+    *,
+    clio_viewer: bool = False,
+    declined: Collection[str] = (),
+) -> FileViewers:
+    """The viewers of ``file``, in the order the selection rule gives them.
+
+    Args:
+        app: The app.
+        workspace_id: The workspace the file is opened in.
+        file: A file of the workspace, a version of an artifact, or an attached file.
+        clio_viewer: Whether the app itself has a viewer for the file.
+        declined: Viewers that answered ``clio/unsupported`` for it.
+
+    Raises:
+        PageSourceError: There is no such artifact or attached file.
+    """
+
+    name = await _file_name(app, workspace_id, file)
+    listed = await asyncio.to_thread(viewer_list, app)
+    file_type = file_type_key(name)
+    selection = select_viewer(
+        name,
+        listed.viewers,
+        workspace_id=workspace_id,
+        clio_viewer=clio_viewer,
+        choice=listed.choices.get(file_type),
+        declined=declined,
+    )
+    rows = {row.id: row for row in listed.viewers}
+    return FileViewers(
+        viewers=[rows[viewer] for viewer in selection.open_with if viewer in rows],
+        choices=listed.choices,
+        file_type=file_type,
+        viewer=selection.viewer,
+        why=selection.why,
+        open_with=list(selection.open_with),
+    )

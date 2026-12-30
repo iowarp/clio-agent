@@ -83,7 +83,9 @@ def read_workflows(folder: Path, plugin: str) -> tuple[list[WorkflowRecord], lis
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
-            diagnostics.append(_diag(plugin, "workflow_unreadable", str(exc), path, getattr(exc, "lineno", 0)))
+            diagnostics.append(
+                _diag(plugin, "workflow_unreadable", str(exc), path, getattr(exc, "lineno", 0))
+            )
             continue
         if not isinstance(data, dict):
             diagnostics.append(_diag(plugin, "workflow_invalid", "not a JSON object", path))

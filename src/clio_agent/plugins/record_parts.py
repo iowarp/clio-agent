@@ -118,6 +118,7 @@ class _Rows:
             "reminders": tuple(
                 ReminderRecord(part.name, part.event, part.text, part.title, part.description)
                 for part in said.of(ReminderPart)
+                if "/injections/" not in part.file  # the injections read their own folder
             ),
             "roles": tuple(
                 RoleRecord(
@@ -394,7 +395,7 @@ def peer_record(facts: ClassFacts, peer_id: str) -> dict[str, Any]:
     """
 
     base: type[ExternalAgent] = getattr(clio, facts.base)
-    values = {name: _value(entry.value) for name, entry in facts.fields.items()}
+    values = {name: clio_value(entry.value) for name, entry in facts.fields.items()}
     made = type(
         facts.definition.name,
         (base,),
@@ -406,7 +407,7 @@ def peer_record(facts: ClassFacts, peer_id: str) -> dict[str, Any]:
     return made.declaration()
 
 
-def _value(value: Any) -> Any:
+def clio_value(value: Any) -> Any:
     """A value a file states, as the object of ``clio``'s it stands for."""
 
     if isinstance(value, Name):
@@ -415,7 +416,7 @@ def _value(value: Any) -> Any:
         make: Any = clio
         for name in value.path.split("."):
             make = getattr(make, name)
-        return make(**{key: _value(inner) for key, inner in value.arguments.items()})
+        return make(**{key: clio_value(inner) for key, inner in value.arguments.items()})
     return value
 
 
@@ -435,4 +436,4 @@ def _prompt(path: Path) -> str | None:
     return text.strip() if meta and "section" in meta else body.strip()
 
 
-__all__ = ["RecordParts", "peer_record", "record_parts"]
+__all__ = ["RecordParts", "clio_value", "peer_record", "record_parts"]

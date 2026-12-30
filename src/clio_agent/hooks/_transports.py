@@ -1,0 +1,80 @@
+"""What runs a hook: one interface, and a transport for each :class:`HookKind`.
+
+A transport gives back what the hook returned, or raises: ``PermissionError`` for a refusal,
+:class:`~clio_agent.hooks._chain.HookFailed` when it did not work, and
+:class:`~clio_agent.hooks._chain.HookStopped` when ``cancel`` was set first. It keeps the hook's
+own time limit.
+"""
+
+from __future__ import annotations
+
+import threading
+from collections.abc import Mapping
+from typing import Any, Protocol
+
+from clio.hooks import HookSpec
+from clio.hooks.events import HookEvent
+from clio_agent.hooks._call import call_function
+from clio_agent.hooks._chain import HookFailed
+from clio_agent.hooks._hook import Hook, HookKind
+from clio_agent.hooks._outcome import HookFailure
+
+
+class HookTransport(Protocol):
+    """Runs hooks of one kind."""
+
+    def run(self, hook: Hook, event: HookEvent, cancel: threading.Event | None) -> Any:
+        """Run ``hook`` on ``event`` and give what it returned."""
+
+
+class PythonTransport:
+    """A plugin's function, in the server's process."""
+
+    def run(self, hook: Hook, event: HookEvent, cancel: threading.Event | None) -> Any:
+        return call_function(self._function(hook), event, timeout=hook.timeout, cancel=cancel)
+
+    @staticmethod
+    def _function(hook: Hook) -> Any:
+        if hook.run.function is not None:
+            return hook.run.function
+        from clio_agent.plugins.code import load_attribute  # noqa: PLC0415 - app layer
+
+        try:
+            found = load_attribute(hook.run.root, hook.run.module, hook.run.attr)
+        except Exception as exc:  # noqa: BLE001 - a plugin's module may raise anything
+            raise HookFailed(HookFailure.hook_raised, f"it could not be loaded: {exc}") from exc
+        return found.function if isinstance(found, HookSpec) else found
+
+
+class WorkerTransport:
+    """A plugin's function, in the plugin's own process.
+
+    The process is the plugin worker's. Until there is one, a hook of this kind says so
+    instead of running somewhere it should not.
+    """
+
+    def run(self, hook: Hook, event: HookEvent, cancel: threading.Event | None) -> Any:
+        del event, cancel
+        raise HookFailed(
+            HookFailure.hook_worker_unavailable,
+            f"{hook.id} runs in a process of its plugin's own, and this server has none",
+        )
+
+
+def transports() -> Mapping[HookKind, HookTransport]:
+    """The server's transport for every kind of hook."""
+
+    from clio_agent.hooks._claude_code import ClaudeCodeTransport  # noqa: PLC0415 - app layer
+    from clio_agent.hooks._command import CommandTransport  # noqa: PLC0415
+    from clio_agent.hooks._script import ScriptTransport  # noqa: PLC0415
+
+    return {
+        HookKind.python: PythonTransport(),
+        HookKind.worker: WorkerTransport(),
+        HookKind.script: ScriptTransport(),
+        HookKind.command: CommandTransport(),
+        HookKind.claude_code: ClaudeCodeTransport(),
+    }
+
+
+__all__ = ["HookTransport", "PythonTransport", "WorkerTransport", "transports"]

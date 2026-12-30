@@ -40,6 +40,8 @@ from clio_agent.plugins.declaration import (
     ReminderPart,
     SkillPart,
     SubagentPart,
+    TabPart,
+    ViewerPart,
 )
 from clio_agent.plugins.findings import MANIFEST_FILE, Finding, FindingCode, ManifestError
 from clio_agent.plugins.library import is_library_manifest, library_skills
@@ -66,6 +68,7 @@ from clio_agent.plugins.source_values import (
     Unreadable,
     near,
 )
+from clio_agent.plugins.view_pages import view_file
 
 #: The attributes of a ``Plugin`` class that are one text.
 FACTS = ("title", "version", "author", "license", "homepage", "category")
@@ -229,7 +232,8 @@ class Reader:
         yield from self._commands(clio_dir / "commands", plugin)
         yield from self._injections(clio_dir / "injections", plugin)
         declared = manifest_parts(ext, plugin)
-        for view in (*declared.tabs, *declared.viewers):
+        views: tuple[TabPart | ViewerPart, ...] = (*declared.tabs, *declared.viewers)
+        for view in views:
             self._page_exists(view)
             yield view
         yield from (*declared.data, *declared.roles, *declared.settings)
@@ -247,17 +251,24 @@ class Reader:
         folder = self.source.root / NAMESPACE / "a2ui"
         return tuple(sorted(path.parent.name for path in folder.glob("*/catalog.json")))
 
-    def _page_exists(self, view: Any) -> None:
+    def _page_exists(self, view: TabPart | ViewerPart) -> None:
         page = view.page
-        if page and not (self.source.base / page).is_file():
-            self.findings.append(
-                Finding(
-                    code=FindingCode.manifest_invalid,
-                    message=f"`{view.name}` shows `{page}`, and there is no such file.",
-                    file=MANIFEST_FILE,
-                    fix="Correct the path, or put the page there.",
-                )
+        if not page or view_file(self.source.base, page) is not None:
+            return
+        outside = (self.source.base / page).is_file()
+        code = FindingCode.plugin_path_outside if outside else FindingCode.manifest_invalid
+        why = "a link to a file outside the plugin's folder" if outside else ""
+        self.findings.append(
+            Finding(
+                code=code,
+                message=f"`{view.name}` shows `{page}`, "
+                + (f"which is {why}." if why else "and there is no such file."),
+                file=MANIFEST_FILE,
+                fix="Put a copy there in place of the link."
+                if outside
+                else "Correct the path, or put the page there.",
             )
+        )
 
     def _skills(self, folder: Path) -> Iterator[SkillPart]:
         for file in sorted(folder.glob(f"*/{SKILL_FILE}")):
@@ -455,10 +466,10 @@ class FolderReader(Reader):
                         FindingCode.plugin_attribute_unknown,
                     )
                 )
-        facts = _identity_facts(self.maker, module, values, nodes)
+        identity = _identity_facts(self.maker, module, values, nodes)
         name = found[0][0]
         made = isinstance(module.bindings[name].node, ast.ClassDef)
-        return {"id": str(values.get("id") or (id_from(name) if made else "")), **facts}
+        return {"id": str(values.get("id") or (id_from(name) if made else "")), **identity}
 
     # ------------------------------------------------------------------- one module
 

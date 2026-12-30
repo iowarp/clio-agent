@@ -33,7 +33,7 @@ from clio.hooks.actions import (
 )
 from clio.hooks.events import AfterModelEvent, BeforeModelEvent, HookEvent
 from clio.hooks.view import ModelView, ToolCallPart, ViewError
-from clio.hooks.words import ChangeField, Power
+from clio.hooks.words import ChangeField, Power, Unattended
 from clio_agent.hooks._events import WireError, adapter
 from clio_agent.hooks._points import ReleasedForm, point_of
 from clio_agent.hooks._view import changes_from_json, changes_to_json, with_messages
@@ -122,12 +122,35 @@ def read_returned(event: HookEvent, returned: Any) -> tuple[Action, ...]:
     if returned is None:
         return ()
     if isinstance(returned, Action):
-        return (returned,)
+        return (_at_point(event, returned),)
     if isinstance(returned, Mapping):
         return _read_released(event, returned)
     if isinstance(returned, list | tuple):
         return tuple(action for item in returned for action in read_returned(event, item))
     raise NotAnAction(f"a hook returned {type(returned).__name__}, which is not an action")
+
+
+def _at_point(event: HookEvent, action: Action) -> Action:
+    """``action``, or what ``hook.deny`` and ``hook.replace`` always meant at this point.
+
+    A refusal of a result that already stands is an objection to it, and a replacement for the
+    final answer is a revision of it.
+    """
+
+    released = point_of(event.event).released
+    if isinstance(action, Deny) and released.get(ReleasedForm.deny) is Add:
+        return Add(action.reason, objection=True)
+    if (
+        isinstance(action, Change)
+        and set(action.fields) == {ChangeField.result}
+        and released.get(ReleasedForm.output) is Revise
+    ):
+        return Revise(_as_text(action.fields[ChangeField.result]), action.reason)
+    return action
+
+
+def _as_text(output: Any) -> str:
+    return output if isinstance(output, str) else json.dumps(output, default=str)
 
 
 #: The keys a released mapping may have, with the names ``hooks.json`` commands use.
@@ -170,7 +193,11 @@ def _read_released(event: HookEvent, raw: Mapping[str, Any]) -> tuple[Action, ..
                 reason, context = "\n\n".join(filter(None, (reason, context))), ""
             found.append(Deny(reason or "denied by hook"))
     elif decision == "ask":
-        found.append(Ask(reason or "A hook asks whether this may go on. Continue?"))
+        question = reason or "A hook asks whether this may go on. Continue?"
+        always = bool(raw.get("always"))
+        # A question that must be asked is a refusal where nobody can answer it.
+        nobody = Unattended.deny if always else Unattended.allow
+        found.append(Ask(question, always=always, unattended=nobody))
     elif decision == "defer":
         found.append(Defer(reason))
     elif decision == "modify":
@@ -181,10 +208,9 @@ def _read_released(event: HookEvent, raw: Mapping[str, Any]) -> tuple[Action, ..
         found.append(Change({ChangeField.text: _reply_text(raw["llm_response"])}))
     if output := next((raw[key] for key in _OUTPUT if raw.get(key)), None):
         if row.released.get(ReleasedForm.output) is Revise:
-            text = output if isinstance(output, str) else json.dumps(output, default=str)
-            found.append(Revise(text, reason))
+            found.append(Revise(_as_text(output), reason))
         else:
-            found.append(Change({ChangeField.result: output}))
+            found.append(Change({ChangeField.result: output}, reason=reason))
     if context:
         found.append(Add(context))
     if raw.get("note"):
@@ -325,7 +351,8 @@ def _action_to_json(event: HookEvent, action: Action) -> dict[str, Any]:
             if not isinstance(view, ModelView) or not isinstance(event, BeforeModelEvent):
                 raise ViewError("view must be made from ev.view of a before_model hook")
             data["view"] = changes_to_json(view.changes_since(event.view))
-        return {"action": _WORDS[Change], "fields": data}
+        why = {"reason": action.reason} if action.reason else {}
+        return {"action": _WORDS[Change], "fields": data, **why}
     data = adapter(type(action)).dump_python(action, mode="json", fallback=str)
     return {"action": _WORDS[type(action)], **data}
 
@@ -364,7 +391,7 @@ def _action_from_json(event: HookEvent, row: Any) -> Action:
         if not isinstance(event, BeforeModelEvent):
             raise WireError("a view belongs to a request to a model")
         given[ChangeField.view] = event.view.apply(changes_from_json(given[ChangeField.view]))
-    return Change(given)
+    return Change(given, reason=str(values.get("reason") or ""))
 
 
 __all__ = [

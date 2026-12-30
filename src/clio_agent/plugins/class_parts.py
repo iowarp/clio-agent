@@ -702,7 +702,7 @@ class PartMaker:
             )
         name, about, problem = read_skill(file)
         if problem:
-            given.refuse(key, f"The skill in `{written}` cannot be used: {problem}.", _SKILL_FIX)
+            given.refuse(key, f"The skill in `{written}` cannot be used: {problem}.", SKILL_FIX)
         return SkillPart(
             name=name, description=about, path=self.modules.source.relative(folder), **where
         )
@@ -1145,7 +1145,7 @@ def _reads_for_a_page(module: SourceModule, node: ast.AST) -> bool:
     return count == 2 and len(host_parameters(module, node)) == 1
 
 
-_SKILL_FIX = (
+SKILL_FIX = (
     f"Start {SKILL_FILE} with a block between two --- lines that gives its name and description."
 )
 
@@ -1186,6 +1186,7 @@ def variables_of(entry: Mapping[str, Any]) -> tuple[str, ...]:
 
 __all__ = [
     "PEER_BASES",
+    "SKILL_FIX",
     "ClassFacts",
     "Field",
     "PartMaker",

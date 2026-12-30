@@ -28,10 +28,8 @@ from typing import Any
 
 from clio._rules import skill_identity, skill_problem
 from clio_agent.platform_paths import win_extended_path
+from clio_agent.plugins.class_parts import SKILL_FIX
 from clio_agent.plugins.class_reader import PluginClassReader
-
-# Also imported from here by what runs hooks: it goes when they name ``plugins.code``.
-from clio_agent.plugins.code import load_attribute
 from clio_agent.plugins.commands import read_commands
 from clio_agent.plugins.declaration import PluginDeclaration, PluginKind
 from clio_agent.plugins.findings import FindingCode, ManifestError
@@ -54,10 +52,17 @@ from clio_agent.plugins.records import (
     Diagnostic,
     FragmentRecord,
     PluginRecord,
+    Severity,
     SkillRecord,
 )
 from clio_agent.plugins.script_declarations import read_script_declarations
-from clio_agent.plugins.source import CLASS_FILE, PYTHON_FOLDERS, PluginSource, SourceForm, SourceProblem
+from clio_agent.plugins.source import (
+    CLASS_FILE,
+    PYTHON_FOLDERS,
+    PluginSource,
+    SourceForm,
+    SourceProblem,
+)
 from clio_agent.plugins.subagent_files import read_subagents
 from clio_agent.plugins.workflows import read_workflows
 
@@ -266,6 +271,11 @@ def read_skills(
 
     out: list[SkillRecord] = []
     diagnostics: list[Diagnostic] = []
+
+    def wrong(code: str, message: str, file: str, line: int, fix: str) -> None:
+        severity: Severity = "error" if code == "skills_invalid" else "warning"
+        diagnostics.append(Diagnostic(severity, code, message, plugin, file, line, fix))
+
     if only is not None:
         children = []
         for relative in only:
@@ -273,14 +283,9 @@ def read_skills(
             if not within(root, child) or not os.path.isfile(
                 win_extended_path((child / "SKILL.md").absolute())
             ):
-                diagnostics.append(
-                    Diagnostic(
-                        "warning",
-                        "skill_missing",
-                        f"listed skill {relative!r} is not a skill folder",
-                        plugin,
-                    )
-                )
+                message = f"listed skill {relative!r} is not a skill folder"
+                fix = "Put a SKILL.md there, or correct the path."
+                wrong("skill_missing", message, relative, 0, fix)
                 continue
             children.append(child)
     else:
@@ -289,7 +294,9 @@ def read_skills(
         if not os.path.exists(ext_skills):
             return [], []
         if not os.path.isdir(ext_skills) or not within(root, skills_dir):
-            return [], [Diagnostic("error", "skills_invalid", "skills is not a directory", plugin)]
+            fix = "Make it a folder that holds one folder for each skill."
+            wrong("skills_invalid", "skills is not a directory", "skills", 0, fix)
+            return [], diagnostics
         children = sorted(skills_dir / name for name in os.listdir(ext_skills))
     for child in children:
         skill_file = child / "SKILL.md"
@@ -297,19 +304,17 @@ def read_skills(
         ext_skill = win_extended_path(skill_file.absolute())
         if not os.path.isdir(ext_child) or not os.path.isfile(ext_skill):
             continue
+        file = os.path.relpath(skill_file, root).replace(os.sep, "/")
         if not within(root, skill_file):
-            diagnostics.append(
-                Diagnostic("warning", "skill_outside_root", f"skill {child.name} escapes", plugin)
-            )
+            fix = "Put a copy there in place of the link."
+            wrong("skill_outside_root", f"skill {child.name} escapes", file, 0, fix)
             continue
         try:
             with open(ext_skill, encoding="utf-8") as fh:
                 raw_skill = fh.read()
             meta, _ = split_frontmatter(raw_skill)
         except (OSError, UnicodeDecodeError, FrontmatterError) as exc:
-            diagnostics.append(
-                Diagnostic("warning", "skill_invalid", f"skill {child.name}: {exc}", plugin)
-            )
+            wrong("skill_invalid", f"skill {child.name}: {exc}", file, 1, SKILL_FIX)
             continue
         name, description = skill_identity(meta)
         # A skill installed on its own is the plugin's root, held in a folder
@@ -317,21 +322,15 @@ def read_skills(
         own_root = child.resolve() == root.resolve()
         problem = skill_problem(name, description, folder=None if own_root else child.name)
         if problem:
-            diagnostics.append(
-                Diagnostic("warning", "skill_invalid", f"skill {child.name}: {problem}", plugin)
-            )
+            wrong("skill_invalid", f"skill {child.name}: {problem}", file, 1, SKILL_FIX)
             continue
         if len(description) > 1024:
             # Over the Agent Skills limit, but the skill itself is fine: keep it, say so.
-            diagnostics.append(
-                Diagnostic(
-                    "warning",
-                    "skill_description_long",
-                    f"skill {child.name}: description is {len(description)} characters, "
-                    "over the 1024 the Agent Skills format allows",
-                    plugin,
-                )
+            message = (
+                f"skill {child.name}: description is {len(description)} characters, "
+                "over the 1024 the Agent Skills format allows"
             )
+            wrong("skill_description_long", message, file, 1, "Shorten its description.")
         out.append(SkillRecord(id=name, description=description, path=str(skill_file)))
     return out, diagnostics
 
@@ -456,7 +455,11 @@ def _manifest(source: PluginSource) -> tuple[dict[str, Any], dict[str, Any], lis
         manifest, diagnostics = read_manifest(source.root)
         stated = dict((manifest.get("extensions") or {}).get(NAMESPACE) or {})
         library = is_library_manifest(stated)
-        return manifest, stated if library else clio_extension(manifest, manifest["name"]), diagnostics
+        return (
+            manifest,
+            stated if library else clio_extension(manifest, manifest["name"]),
+            diagnostics,
+        )
     except ManifestError as exc:
         raise PluginLoadError(str(exc)) from exc
 
@@ -536,10 +539,13 @@ def _read(source: PluginSource) -> _Reading:
         "category": declaration.category,
         "follows": str(ext.get("follows") or ""),
         "platforms": declaration.platforms,
+        "pages": tuple(row.page for row in (*fields["tabs"], *fields["viewers"])),
     }
     clio_dir = source.root / NAMESPACE
     has_python = not released or any(
-        path.name != "__init__.py" for folder in PYTHON_FOLDERS for path in (clio_dir / folder).glob("*.py")
+        path.name != "__init__.py"
+        for folder in PYTHON_FOLDERS
+        for path in (clio_dir / folder).glob("*.py")
     )
     return _Reading(
         declaration,
@@ -653,7 +659,6 @@ __all__ = [
     "file_digest",
     "hashing_once",
     "is_text_file",
-    "load_attribute",
     "load_plugin",
     "loading_once",
     "read_skills",

@@ -35,7 +35,14 @@ from clio_agent.gact.views.contract import (
 from clio_agent.gact.views.page_source import PageSource, PageSourceError, is_on, page_source
 from clio_agent.gact.views.selection import matches_file_pattern
 
-__all__ = ["LEASE_SECONDS", "OpenView", "ViewOpenings", "open_view", "view_openings"]
+__all__ = [
+    "LEASE_SECONDS",
+    "OpenView",
+    "ViewOpenings",
+    "open_view",
+    "opened_name",
+    "view_openings",
+]
 
 #: The app renews at a third of this; a browser slows a hidden page's timers to one a minute.
 LEASE_SECONDS = 90
@@ -209,6 +216,17 @@ def _resource(app: Any, workspace_id: str, file: ResourceSource) -> OpenedFile:
     )
 
 
+async def opened_name(app: Any, workspace_id: str, file: ArtifactSource | ResourceSource) -> str:
+    """The name of an artifact's version or of an attached file.
+
+    Raises:
+        PageSourceError: There is no such file in the workspace.
+    """
+    if isinstance(file, ArtifactSource):
+        return (await _artifact(app, workspace_id, file)).name
+    return _resource(app, workspace_id, file).name
+
+
 async def _open_file(
     app: Any, workspace_id: str, file: FileSource, source: PageSource
 ) -> tuple[OpenedFile, list[OpenedFile], bool]:
@@ -239,7 +257,9 @@ async def open_view(app: Any, workspace_id: str, request: ViewOpeningRequest) ->
         HTTPException: CLIO does not show this file at all.
     """
     scope = _scope(app, workspace_id, request.session_id)
-    source = await asyncio.to_thread(page_source, app, request.view, request.placement)
+    source = await asyncio.to_thread(
+        page_source, app, request.view, request.placement, request.session_id
+    )
     file = request.file
     opened, companions, writable = (
         (None, [], False) if file is None else await _open_file(app, workspace_id, file, source)

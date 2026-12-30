@@ -42,6 +42,7 @@ from clio_agent.plugins.records import (
     SkillRecord,
     SubagentRecord,
 )
+from clio_agent.runtime.command_environment import check_name
 
 #: Claude Code tool name -> (CLIO tool names, the plugin that provides them).
 TOOL_MAP: dict[str, tuple[tuple[str, ...], str]] = {
@@ -230,7 +231,9 @@ def _hooks(root: Path, plugin: str) -> tuple[list[HookRecord], list[Diagnostic],
                 matcher = str(group.get("matcher") or "")
                 pattern, unmapped = map_matcher(matcher)
                 tokens = [token.strip() for token in matcher.split("|")]
-                diagnostics.extend(lossy_diagnostic(tokens, f"{event} matcher", plugin, _HOOKS_FILE, line))
+                diagnostics.extend(
+                    lossy_diagnostic(tokens, f"{event} matcher", plugin, _HOOKS_FILE, line)
+                )
             if unmapped:
                 found(
                     "warning",
@@ -266,8 +269,16 @@ def _hooks(root: Path, plugin: str) -> tuple[list[HookRecord], list[Diagnostic],
                     candidate = Path(token)
                     if candidate.is_absolute() and within(root, candidate) and candidate.is_file():
                         scripts.append(candidate)
+                try:
+                    declared = tuple(check_name(name) for name in entry.get("env") or ())
+                except ValueError as exc:
+                    message = f"{event} env: {exc}"
+                    fix = "List the names of variables, without their values."
+                    found("error", "hooks_invalid", message, line, fix)
+                    continue
                 hooks.append(
                     HookRecord(
+                        env=declared,
                         id=f"{plugin}.{event.lower()}-{group_index}-{hook_index}",
                         event=clio_event,
                         kind="command",

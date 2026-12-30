@@ -188,7 +188,10 @@ class CommandRecord:
 
 @dataclass(frozen=True)
 class ReminderRecord:
-    """Text the agent is given when ``event`` happens (``Reminder``, an injection file)."""
+    """Text the agent is given when ``event`` happens: a ``Reminder`` of the class.
+
+    A package's own ``injections/`` folder is read by :mod:`clio_agent.injections`.
+    """
 
     id: str
     event: str
@@ -352,6 +355,8 @@ class PluginRecord:
     #: Host semantics from the ``ai.iowarp.clio`` extension, normalized: ``tabs``
     #: (each naming its server), ``accounts`` and ``elicitation``. Empty when none.
     host: dict[str, Any] = field(default_factory=dict)
+    #: The HTML files its tabs, left-bar page and viewers show. A page is code.
+    pages: tuple[str, ...] = ()
     #: Host OS platforms this plugin supports (empty = all platforms).
     platforms: tuple[str, ...] = ()
     #: Optional external agent declaration (``protocol``: ``acp`` | ``a2a``).
@@ -394,7 +399,7 @@ class PluginRecord:
             or self.python_pending
         )
         peers = self.external_agent or self.peers
-        return bool(self.mcp_servers or hooks or self.flows or python or peers)
+        return bool(self.mcp_servers or hooks or self.flows or python or peers or self.pages)
 
     def tool_names(self) -> list[str]:
         return [tool.name for tool in self.tools]
@@ -477,6 +482,7 @@ class PluginRecord:
             disclosure=dict(data.get("disclosure") or {}),
             follows=str(data.get("follows") or ""),
             host=dict(data.get("host") or {}),
+            pages=tuple(data.get("pages") or ()),
             platforms=tuple(data.get("platforms") or ()),
             external_agent=dict(data.get("external_agent") or {}),
             peers=tuple(dict(row) for row in data.get("peers") or ()),

@@ -45,6 +45,7 @@ from clio_agent.gact.runtime.globals import (
 from clio_agent.gact.turn_reasoning import apply_turn_reasoning, record_turn_reasoning
 from clio_agent.gact.turn_sampling import apply_turn_sampling
 from clio_agent.gact.turn_watchdog import await_turn_work, cancel_requested
+from clio_agent.hooks.lifecycle import waiting_context
 
 if TYPE_CHECKING:
     from clio_agent.gact.turn_state import TurnState
@@ -130,6 +131,7 @@ async def _run_module(state: "TurnState", module: Any, cancel: Callable[[], bool
             # Hooks run on this session's existing worker. They never hold the
             # shared task writer, and Stop waits for their physical retirement.
             state.app.state.sessions.initialize(state.sid, cancel_event=state.turn_cancel_event)
+            state.injections += waiting_context(state.app, state.sid)
             state.app.state.conversations.note_startup_interruption(state.sid)
             if cancel():
                 raise CancellationError("Session stopped during startup")

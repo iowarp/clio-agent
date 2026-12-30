@@ -41,7 +41,22 @@ class _Views:
                     "name": "crystals",
                     "version": "1.0.0",
                     "description": "Crystals",
-                    "extensions": {"ai.iowarp.clio": {"title": "Crystals"}},
+                    "extensions": {
+                        "ai.iowarp.clio": {
+                            "title": "Crystals",
+                            "tabs": [{"id": "gone", "title": "Gone", "page": "views/gone.html"}],
+                            "viewers": [
+                                {
+                                    "id": "crystal",
+                                    "title": "Crystal",
+                                    "page": "views/crystal.html",
+                                    "files": ["*.cif"],
+                                    "companions": ["*.bin"],
+                                }
+                            ],
+                            "network": ["api.example.org"],
+                        }
+                    },
                 }
             )
         )
@@ -49,18 +64,9 @@ class _Views:
         views = {
             "crystal.html": "<!doctype html><script type=module src=crystal.js></script>",
             "crystal.js": "export {}",
-            "crystal.json": {
-                "title": "Crystal",
-                "placement": "viewer",
-                "page": "views/crystal.html",
-                "files": ["*.cif"],
-                "companions": ["*.bin"],
-                "network": ["api.example.org"],
-            },
-            "gone.json": {"title": "Gone", "placement": "tab", "page": "views/gone.html"},
+            "gone.html": "<!doctype html>",
         }
-        for name, content in views.items():
-            text = content if isinstance(content, str) else json.dumps(content)
+        for name, text in views.items():
             (plugin / "views" / name).write_text(text)
         self.plugin = plugin
         self.app = build_app(sessions_path=tmp_path / "sessions.json")
@@ -228,6 +234,9 @@ def test_what_cannot_be_opened_says_why(views: _Views) -> None:
 
     session = views.client.post("/v1/sessions", json={"workspace_id": views.workspace}).json()
     tab = {"placement": "tab", "file": None, "session_id": session["id"]}
+    assert refused(view="crystals/gone", **tab) == (409, "view_plugin_off")
+    views.client.patch(f"/v1/sessions/{session['id']}/agent", json={"add": ["crystals"]})
+    (Path(views.store.installed_records()[-1].root) / "views" / "gone.html").unlink()
     assert refused(view="nobody/crystal") == (409, "view_plugin_off")
     assert refused(view="crystals/other") == (404, "view_not_found")
     assert refused(view="crystals/crystal", **tab) == (404, "view_not_found")

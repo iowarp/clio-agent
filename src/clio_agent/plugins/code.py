@@ -149,7 +149,9 @@ def import_file(source: PluginSource, path: Path) -> types.ModuleType:
 
     file = source.relative(path)
     # A package with a class may keep Python its manifest names beside ``source/``.
-    folder = next((f for f in (source.python_root, source.root / NAMESPACE) if within(f, path)), None)
+    folder = next(
+        (f for f in (source.python_root, source.root / NAMESPACE) if within(f, path)), None
+    )
     parts = path.relative_to(folder).with_suffix("").parts if folder else ()
     if folder is None or path.suffix != ".py" or any("." in part for part in parts):
         raise PluginCodeError(
@@ -182,7 +184,9 @@ def _import_problem(source: PluginSource, file: str, exc: Exception) -> Finding:
     if isinstance(exc, SyntaxError) and exc.filename:
         frames = [(exc.filename, exc.lineno or 0)]
     else:
-        frames = [(row.filename, row.lineno or 0) for row in traceback.extract_tb(exc.__traceback__)]
+        frames = [
+            (row.filename, row.lineno or 0) for row in traceback.extract_tb(exc.__traceback__)
+        ]
     for name, at in frames:
         if Path(name).is_relative_to(source.root):
             file, line = source.relative(Path(name)), at

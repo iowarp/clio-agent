@@ -402,6 +402,13 @@ def _order_hooks(entries: list[Entry], builder: _Builder) -> list[dict[str, Any]
 
 
 def _hook_dict(hook: Any) -> dict[str, Any]:
+    # What an author may say besides. It is there only when said, so that a resolution pinned
+    # before a hook could say it keeps its digest.
+    said = {
+        name: list(value) if isinstance(value, tuple) else value
+        for name in ("title", "may", "timeout", "purposes", "shows", "env")
+        if (value := getattr(hook, name)) or (name == "may" and value is not None)
+    }
     return {
         "id": hook.id,
         "event": hook.event,
@@ -415,6 +422,7 @@ def _hook_dict(hook: Any) -> dict[str, Any]:
         "before": list(hook.before),
         "after": list(hook.after),
         "fail_closed": hook.fail_closed,
+        **said,
         **({"offline": hook.offline} if hook.kind == "script" else {}),
     }
 
@@ -580,6 +588,7 @@ def _collect(builder: _Builder, entries: list[Entry]) -> dict[str, Any]:
                     else record.disclosure.get("defer"),
                     "callers": tool.callers,
                     "permission": tool.permission,
+                    **({"replaces": tool.replaces} if tool.replaces else {}),
                     **(
                         {"input_schema": tool.input_schema, "timeout_s": tool.timeout_s}
                         if tool.kind == "script"
@@ -665,7 +674,12 @@ def _collect(builder: _Builder, entries: list[Entry]) -> dict[str, Any]:
             catalogs.append({"id": catalog.id, "plugin": record.id, "path": catalog.path})
         for command in record.commands:
             # ``root``: the plugin folder ``${CLAUDE_PLUGIN_ROOT}`` and ``@`` lines resolve in.
+            # What only a command with a function says is there when one says it, so that a
+            # resolution pinned before there were any keeps its digest.
             row = {**asdict(command), "aliases": list(command.aliases), "root": record.root}
+            for key in ("module", "attr", "title", "arguments"):
+                if not row[key]:
+                    del row[key]
             commands.append({**row, "plugin": record.id, "format": record.format})
         if record.workflow_state is not None:
             if workflow_state is not None:

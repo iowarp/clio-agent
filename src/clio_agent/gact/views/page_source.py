@@ -1,30 +1,27 @@
 """Where a plugin's page and its declaration come from.
 
-:func:`page_source` is the one place that knows. The plugin manifest does not take page tabs
-and viewers yet, so a view is declared by ``views/<view>.json`` in the plugin's folder, with
-the manifest's own keys::
-
-    {"title": "3D", "placement": "viewer", "page": "views/3d.html", "files": ["*.step"],
-     "companions": [], "edits": false, "network": ["api.example.org"]}
-
-The package that reads views from the manifest replaces the body of :func:`page_source`.
+:func:`page_source` is the one place that knows: the ``tabs``, ``navigation`` and
+``viewers`` of the installed plugin's manifest, and the page in the copy that was trusted.
 """
 
 from __future__ import annotations
 
-import json
+from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
-
-from clio_agent.gact.views.contract import FilePattern, NetworkHost, ViewOpeningRefusal
+from clio_agent.gact.views.catalog import carried_plugins, plugin_title, viewer_plugins
+from clio_agent.gact.views.contract import ViewOpeningRefusal
 from clio_agent.gact.views.protocol import ViewPlacement
+from clio_agent.plugins.declaration import TabPart, ViewerPart
+from clio_agent.plugins.findings import ManifestError
+from clio_agent.plugins.view_pages import declared_views, page_file, plugin_folder
+from clio_agent.tools.request_locale import localized
 
-__all__ = ["VIEWS_FOLDER", "PageSource", "PageSourceError", "is_on", "page_source", "view_file"]
+if TYPE_CHECKING:
+    from clio_agent.plugins.records import PluginRecord
 
-#: The folder of a plugin its pages live in; nothing outside it is served.
-VIEWS_FOLDER = "views"
+__all__ = ["PageSource", "PageSourceError", "is_on", "page_source"]
 
 
 class PageSourceError(Exception):
@@ -35,116 +32,124 @@ class PageSourceError(Exception):
         self.reason = reason
 
 
-class _Declaration(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    title: str = Field(min_length=1, max_length=40)
-    placement: ViewPlacement
-    page: str
-    files: tuple[FilePattern, ...] = ()
-    companions: tuple[FilePattern, ...] = ()
-    edits: bool = False
-    network: tuple[NetworkHost, ...] = ()
-
-
-class PageSource(_Declaration):
+@dataclass(frozen=True)
+class PageSource:
     """A view of an installed plugin and the folder its files are read from."""
 
+    #: In the language of the request.
+    title: str
+    #: A viewer's patterns; empty for a tab or page.
+    files: tuple[str, ...]
+    companions: tuple[str, ...]
+    edits: bool
+    network: tuple[str, ...]
     plugin_title: str
     plugin_version: str
-    #: Identifies the installed plugin and the content that was trusted.
+    #: Identifies the installed plugin: its marketplace and id.
     plugin: tuple[str, str]
-    #: The plugin's ``views`` folder, resolved.
+    #: The conversation whose agent carries the plugin; ``None`` for a viewer, which any
+    #: installed and trusted plugin brings.
+    session_id: str | None
+    #: The top folder of the page, resolved: ``views`` for ``views/3d.html``, and the plugin's
+    #: folder for a page that lies directly in it. Nothing outside it is served.
     folder: Path
     #: The page, relative to :attr:`folder`.
     entry: str
 
 
-def _record(app: Any, plugin: str) -> Any | None:
-    """The installed and trusted plugin of that name, or ``None``."""
-    from clio_agent.gact.agents.resolution import plugin_service  # noqa: PLC0415
-
-    store = plugin_service(app).store
-    return next(
-        (row for row in store.records() if row.id == plugin and row.valid and store.trusted(row)),
-        None,
-    )
+def _held(app: Any, session_id: str | None, *, pinned: bool = False) -> dict[str, PluginRecord]:
+    """The plugins a view may come from, by id."""
+    if session_id is None:
+        return viewer_plugins(app)
+    return {row.id: row for row in carried_plugins(app, session_id, pinned=pinned)}
 
 
 def is_on(app: Any, source: PageSource) -> bool:
-    """Whether the plugin a view was opened from is still installed and trusted.
+    """Whether the plugin a view was opened from is still installed, trusted and carried.
 
     A newer version does not end a view: it shows after Reload.
     """
     marketplace, plugin = source.plugin
-    record = _record(app, plugin)
+    record = _held(app, source.session_id, pinned=True).get(plugin)
     return record is not None and record.marketplace == marketplace and source.folder.is_dir()
 
 
-def page_source(app: Any, view: str, placement: ViewPlacement) -> PageSource:
+def _find(record: PluginRecord, name: str, placement: ViewPlacement) -> TabPart | ViewerPart | None:
+    parts = declared_views(record)
+    if placement is ViewPlacement.viewer:
+        return next((row for row in parts.viewers if row.name == name), None)
+    navigation = placement is ViewPlacement.page
+    return next(
+        (r for r in parts.tabs if r.page and r.name == name and r.navigation is navigation), None
+    )
+
+
+def page_source(
+    app: Any, view: str, placement: ViewPlacement, session_id: str | None = None
+) -> PageSource:
     """The page of ``view`` (``<plugin>/<view>``) in the installed version of its plugin.
+
+    Args:
+        app: The app.
+        view: The view's id.
+        placement: Where it is to show.
+        session_id: The conversation it is opened in, or a left-bar page's own context. A
+            viewer needs none.
 
     Raises:
         PageSourceError: The plugin is off, has no such view, or its page is missing.
     """
+    from clio_agent.gact.plugin_pages import page_context  # noqa: PLC0415 - it needs this
+
     plugin, _, name = view.partition("/")
-    record = _record(app, plugin)
+    missing = PageSourceError(
+        ViewOpeningRefusal.view_not_found, f"The {plugin} plugin has no {placement} named {name}."
+    )
+    if placement is ViewPlacement.page and page_context(app, session_id or "") != (plugin, name):
+        raise PageSourceError(
+            ViewOpeningRefusal.view_not_found,
+            f"The page {view} opens in the context session CLIO keeps for it. "
+            f"Open it with POST /v1/plugin-pages/{view}/open first.",
+        )
+    carrier = None if placement is ViewPlacement.viewer else session_id
+    record = _held(app, carrier).get(plugin)
     if record is None:
         raise PageSourceError(
             ViewOpeningRefusal.view_plugin_off,
             f"The {plugin} plugin is not installed, or you have not trusted it. "
-            "Turn it on under Plugins, then open the view again.",
+            "Turn it on under Plugins, then open the view again."
+            if carrier is None
+            else f"This conversation does not have the {plugin} plugin, or you have not trusted "
+            "it. Add it to the conversation's agent, then open the view again.",
         )
-    folder = (Path(record.root) / VIEWS_FOLDER).resolve()
-    declared = folder / f"{name}.json"
     try:
-        declaration = _Declaration.model_validate(json.loads(declared.read_text(encoding="utf-8")))
-    except FileNotFoundError:
-        declaration = None
-    except (OSError, ValueError, ValidationError) as exc:
+        part = _find(record, name, placement)
+        network = declared_views(record).network
+    except ManifestError as exc:
         raise PageSourceError(
-            ViewOpeningRefusal.view_not_found,
-            f"The {plugin} plugin declares its {name} view incorrectly: {exc}",
+            ViewOpeningRefusal.view_not_found, f"The {plugin} plugin cannot be read: {exc}"
         ) from exc
-    if declaration is None or declaration.placement is not placement:
-        raise PageSourceError(
-            ViewOpeningRefusal.view_not_found,
-            f"The {plugin} plugin has no {placement} named {name}.",
-        )
-    page = PurePosixPath(declaration.page)
-    entry = page.relative_to(VIEWS_FOLDER).as_posix() if page.parts[:1] == (VIEWS_FOLDER,) else ""
-    if not entry or view_file(folder, entry) is None:
+    if part is None:
+        raise missing
+    root = Path(record.root)
+    if page_file(root, part.page) is None:
         raise PageSourceError(
             ViewOpeningRefusal.view_page_missing,
-            f"The {plugin} plugin has no page {declaration.page}. "
-            "Update the plugin, or install it again.",
+            f"The {plugin} plugin has no page {part.page}. Update the plugin, or install it again.",
         )
-    title = getattr(record, "host", {}).get("title")
+    page = PurePosixPath(part.page)
+    top = page.parts[0] if len(page.parts) > 1 else "."
+    viewer = part if isinstance(part, ViewerPart) else None
     return PageSource(
-        **declaration.model_dump(),
-        plugin_title=title if isinstance(title, str) and title else plugin,
+        title=localized(part.titles, part.title),
+        files=viewer.files if viewer else (),
+        companions=viewer.companions if viewer else (),
+        edits=viewer.edits if viewer else False,
+        network=network,
+        plugin_title=plugin_title(record),
         plugin_version=record.version or record.executable_digest,
         plugin=(record.marketplace, record.id),
-        folder=folder,
-        entry=entry,
+        session_id=carrier,
+        folder=(plugin_folder(root) / top).resolve(),
+        entry=page.relative_to(top).as_posix(),
     )
-
-
-def view_file(folder: Path, path: str) -> Path | None:
-    """The file ``path`` names in a plugin's ``views`` folder, or ``None``.
-
-    A path that climbs, an absolute one, and a link that leads outside the folder name
-    nothing.
-    """
-    relative = PurePosixPath(path)
-    if (
-        not relative.parts
-        or relative.is_absolute()
-        or ".." in relative.parts
-        or "\\" in path
-        or ":" in path
-        or "\0" in path
-    ):
-        return None
-    target = (folder / relative).resolve()
-    return target if target.is_relative_to(folder) and target.is_file() else None

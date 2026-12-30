@@ -6,7 +6,9 @@ global. Its host-owned context is a hidden session of kind ``page`` (one per pag
 of no conversation) whose agent mounts the plugin, and the page is that context's tab.
 So the resource watch, revisions, actions, the first-click assignment anchor, permission
 prompts and the plugin update remount are the tab machinery's
-(:mod:`~clio_agent.gact.plugin_tabs`). A page's events are ``plugin_page.*``, keyed by
+(:mod:`~clio_agent.gact.plugin_tabs`). A page that is an HTML file of the plugin has no server
+(``content`` is ``page``): opening it here gives its context, in which the app then opens the
+view (:mod:`~clio_agent.gact.views.openings`). A page's events are ``plugin_page.*``, keyed by
 ``page_id``, on its context's event stream. Nothing here names a particular plugin.
 """
 
@@ -18,6 +20,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from clio_agent.gact.plugin_tabs import PluginTabCancelled, PluginTabError, plugin_tabs
+from clio_agent.gact.views.catalog import PLUGIN_NOT_TRUSTED, navigation_row
 from clio_agent.tools.request_locale import localized
 
 logger = logging.getLogger(__name__)
@@ -26,7 +29,6 @@ logger = logging.getLogger(__name__)
 PAGE_METADATA_KEY = "plugin_page"
 #: The workspace a page's context lives in: pages are global, not a workspace's.
 PAGE_WORKSPACE = "ws_default"
-PLUGIN_NOT_TRUSTED = "plugin_not_trusted"
 _TAB_EVENTS = "plugin_tab."
 _PAGE_EVENTS = "plugin_page."
 
@@ -49,8 +51,12 @@ def page_context(app: Any, session_id: str) -> tuple[str, str] | None:
     return page_of(session) if session is not None else None
 
 
-def page_server(app: Any, session_id: str) -> str | None:
-    """The declared MCP server namespace of the page whose context ``session_id`` is."""
+def page_servers(app: Any, session_id: str) -> frozenset[str] | None:
+    """The MCP servers of the page whose context ``session_id`` is; ``None`` for no page.
+
+    That is the server whose resource the page shows, or, for a page that is a file of the
+    plugin, the plugin's own servers, whose tools it may call.
+    """
 
     page = page_context(app, session_id)
     if page is None:
@@ -63,9 +69,9 @@ def page_server(app: Any, session_id: str) -> str | None:
             continue
         navigation = (record.host or {}).get("navigation") or {}
         if str(navigation.get("id") or "") == page_id:
-            server = str(navigation.get("server") or "").strip()
-            return server or None
-    return None
+            return frozenset({str(navigation["server"])})
+        return frozenset(record.mcp_servers)
+    return frozenset()
 
 
 def page_event(
@@ -100,9 +106,17 @@ def declared_pages(app: Any) -> list[dict[str, Any]]:
     store = service.store
     pages: dict[str, dict[str, Any]] = {}
     for record in store.records():
+        if record.id in pages:
+            continue
         host = record.host or {}
         navigation = host.get("navigation")
-        if not navigation or record.id in pages:
+        if not navigation:
+            if (view := navigation_row(app, record)) is not None:
+                pages[record.id] = {
+                    **view.encode(),
+                    "page": view.view,
+                    "plugin_ref": f"{record.marketplace}/{record.id}",
+                }
             continue
         trusted = store.trusted(record)
         row: dict[str, Any] = {
@@ -272,7 +286,8 @@ class PluginPages:
         for row in await run_off_loop(declared_pages, self._app):
             if row["plugin"] == plugin and row["page"] == page:
                 if not row["available"]:
-                    raise PluginTabError(409, row["reason"], f"plugin {plugin} is not trusted")
+                    detail = row.get("detail") or f"plugin {plugin} is not trusted"
+                    raise PluginTabError(409, row["reason"], detail)
                 return row
         raise PluginTabError(404, "plugin_page_not_found", f"no page {plugin}/{page}")
 
@@ -338,10 +353,18 @@ class PluginPages:
         startup = startups.begin(plugin, page)
         try:
             declared = await self._row(plugin, page)
-            startups.attach(startup, str(declared["server"]))
+            startups.attach(startup, str(declared.get("server") or ""))
             context = await self.context(
                 plugin, page, create=True, row=declared, warmup_trigger=None
             )
+            if declared.get("content") == "page":
+                startups.ready(startup)
+                return {
+                    "page": {**declared, "context_session_id": context},
+                    "context_session_id": context,
+                    "surfaces": [],
+                    "revision": 0,
+                }
             tabs = plugin_tabs(self._app)
             opened = await tabs.open(
                 context, plugin, page, on_server_ready=lambda: startups.server_ready(startup)

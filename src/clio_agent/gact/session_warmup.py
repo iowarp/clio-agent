@@ -137,8 +137,7 @@ def _warm(app: Any, sid: str, trigger: str) -> None:
         _tool_session_context,
     )
 
-    page_ns = plugin_pages.page_server(app, sid)
-    only_namespaces = frozenset({page_ns}) if page_ns else None
+    only_namespaces = plugin_pages.page_servers(app, sid)
     started = time.monotonic()
     try:
         with _gact_app_context(app), _tool_session_context(sid, residency=True):

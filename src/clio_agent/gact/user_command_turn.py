@@ -15,13 +15,16 @@ import asyncio
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
+from clio.hooks import On
+from clio.hooks.events import PromptExpansionEvent
+from clio.hooks.words import Power
 from clio_agent.gact import context as gact_context
-from clio_agent.gact.hooks.dispatcher import dispatch_user_prompt_expansion
 from clio_agent.gact.message_submission import accept_message_async
 from clio_agent.gact.messaging import raise_on_reserved_metadata
 from clio_agent.gact.parts import Part
 from clio_agent.gact.runtime.command_table import command_cwd_for_request
 from clio_agent.gact.types import PostMessageRequest
+from clio_agent.hooks import HookOutcome, engine
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -29,12 +32,16 @@ if TYPE_CHECKING:
     from clio_agent.gact.routes.deps import GactDeps
 
 
-def _dispatch_expansion(app: "FastAPI", *args: Any, **kwargs: Any) -> Any:
+#: The command is answered over HTTP, with no turn that could wait for the person.
+_LACKS = frozenset({Power.ask})
+
+
+def _expanded(app: "FastAPI", event: PromptExpansionEvent) -> HookOutcome:
     """Fire the expansion hooks with ``app`` active: a session's plugin hooks are its own."""
 
     token = gact_context.set_app(app)
     try:
-        return dispatch_user_prompt_expansion(*args, **kwargs)
+        return engine.fire(On.prompt_expansion, event, lacks=_LACKS)
     finally:
         gact_context.reset(token)
 
@@ -54,9 +61,10 @@ async def submit_user_command(
 ) -> dict[str, Any]:
     """Admit ``cmd_id`` as the person's message whose model text is ``rendered``.
 
-    ``UserPromptExpansion`` hooks see the expansion first, under Claude Code's
-    command name (``plugin:command``): a deny stops the command with the hook's
-    reason, and context a hook adds reaches the model with the command.
+    ``prompt_expansion`` hooks see the expansion first, under Claude Code's
+    command name (``plugin:command``): a refusal stops the command with the hook's
+    reason, a change is the prompt the model gets, and context a hook adds reaches
+    the model with the command.
     ``client_metadata`` carries optional caller transport metadata (such as
     ``a2uiClientCapabilities``) through the same validation and normalization
     path as ``POST /v1/sessions/{sid}/messages``; ``metadata`` remains strictly
@@ -68,26 +76,30 @@ async def submit_user_command(
     plugin = str(command_meta.get("plugin") or "")
     bare = cmd_id.lstrip("/")
     expansion = await asyncio.to_thread(
-        _dispatch_expansion,
+        _expanded,
         app,
-        f"{plugin}:{bare}" if plugin else bare,
-        user_input,
-        rendered,
-        session_id=sid,
-        cwd=str(command_cwd_for_request(app, sid) or ""),
+        PromptExpansionEvent(
+            session_id=sid,
+            cwd=str(command_cwd_for_request(app, sid) or ""),
+            prompt=rendered,
+            command_name=f"{plugin}:{bare}" if plugin else bare,
+            command_args=user_input,
+        ),
     )
-    if expansion.denied:
+    if expansion.denied is not None:
         return {
             "command": cmd_id,
             "session_id": sid,
             "result": {
                 "type": "refused",
                 "reason": "hook_denied",
-                "message": expansion.reason or "a UserPromptExpansion hook stopped this command",
+                "message": expansion.denied.reason
+                or "a UserPromptExpansion hook stopped this command",
             },
         }
-    if expansion.additional_context:
-        rendered = f"{rendered}\n\n{expansion.additional_context}"
+    rendered = expansion.event.prompt or rendered
+    if added := expansion.added():
+        rendered = f"{rendered}\n\n{added}"
     typed = f"{cmd_id} {user_input}".strip()
     parts = [Part(type="text", text=typed), *(parts or [])]
     # ``agent:`` and ``workflow:`` summon their target as ``@<name>`` does: the agent
