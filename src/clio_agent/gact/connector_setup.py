@@ -91,12 +91,9 @@ def _publish(app: Any, event_type: str, row: Mapping[str, Any]) -> None:
 
 
 def _denial(message: str, outcome: str = "") -> Any:
-    from clio_agent.gact.permission_gate import DenyDecision  # noqa: PLC0415
+    from clio_agent.gact.gate_decision import GateDecision  # noqa: PLC0415
 
-    decision = DenyDecision(message)
-    if outcome:
-        decision.outcome = outcome  # type: ignore[attr-defined]
-    return decision
+    return GateDecision.deny(message, outcome=outcome)
 
 
 def wait_for_card(app: Any, row: dict[str, Any]) -> bool:
@@ -218,7 +215,7 @@ async def retry_after_setup(
     trace.event("TOOLS", "connector_sign_in_refused connector=%s tool=%s", connector, tool_name)
     refusal = await asyncio.to_thread(context.run, wait)
     if refusal is not None:
-        raise PermissionError(getattr(refusal, "deny_message", "") or str(refusal)) from error
+        raise PermissionError(getattr(refusal, "message", "") or str(refusal)) from error
     return True
 
 
@@ -233,9 +230,12 @@ def with_connector_setup(app: Any, gate: Callable[..., Any] | None) -> Callable[
         return None
 
     def gated(name: str, args: Mapping[str, Any], context: Mapping[str, Any] | None = None) -> Any:
+        from clio_agent.gact.gate_decision import GateDecision  # noqa: PLC0415
         from clio_agent.tools.execution import _invoke_permission_gate  # noqa: PLC0415
 
-        decision = _invoke_permission_gate(gate, name, args, context)
+        decision = GateDecision.of(_invoke_permission_gate(gate, name, args, context))
+        if decision.answered:
+            return decision  # answered in the tool's place: its connector is not used
         if decision != "allow" or not context or context.get("kind") != "external_mcp":
             return decision
         from clio_agent.gact.runtime.globals import _resolve_tool_session  # noqa: PLC0415
@@ -247,9 +247,7 @@ def with_connector_setup(app: Any, gate: Callable[..., Any] | None) -> Callable[
         from clio_agent.gact.connector_outside import fenced_notice  # noqa: PLC0415
 
         if notice := fenced_notice(app, name):  # unattended and fenced: said, not silent
-            from clio_agent.gact.permission_comment import AllowDecision  # noqa: PLC0415
-
-            return AllowDecision("\n\n".join(filter(None, (getattr(decision, "note", ""), notice))))
+            return decision.replaced(note="\n\n".join(filter(None, (decision.note, notice))))
         return decision
 
     return gated

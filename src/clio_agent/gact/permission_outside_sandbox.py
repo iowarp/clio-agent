@@ -16,6 +16,7 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from clio_agent.gact.code_mode import grants as script_grants
+from clio_agent.gact.gate_decision import GateDecision
 from clio_agent.gact.runtime import tool_permission_layers as layers
 from clio_agent.gact.runtime.permission_actions import STANDARD_ANSWERS
 from clio_agent.runtime import sandbox_outside
@@ -39,13 +40,24 @@ def answer_fields(context: Mapping[str, Any] | None) -> dict[str, Any]:
         fields["actions"] = answers
     if isinstance(consent := (context or {}).get("consent"), Mapping):
         fields["consent"] = dict(consent)
+    if isinstance(hook := (context or {}).get("hook"), Mapping):
+        fields["hook"] = dict(hook)  # the hooks that asked, and whether one changed the call
     fields.update(script_grants.row_fields(answers))
     return fields
 
 
+def approved_already(name: str, context: Mapping[str, Any] | None) -> bool:
+    """Whether a person approved this very call (``native_gate``), and that is enough.
+
+    A decision only a person makes (trusting code) is asked for itself: a yes to the tool
+    that needs it is no yes to it.
+    """
+    return layers.answered(name) and not (context or {}).get("always_ask")
+
+
 def answered_or_outside(
     app: "FastAPI", name: str, args: Mapping[str, Any], context: Mapping[str, Any] | None
-) -> str | None:
+) -> GateDecision | None:
     """The gate's first decision; ``None`` passes the call on to its other layers.
 
     A call a person already approved (``native_gate``) is allowed, and one that asks to
@@ -53,10 +65,10 @@ def answered_or_outside(
     run outside the sandbox is put to the person (:func:`ask_outside_sandbox`).
     """
     outside = sandbox_outside.requested(name, args)
-    if layers.answered(name):  # a person approved this very call (``native_gate``)
+    if approved_already(name, context):
         if outside:
             sandbox_outside.approve(str(args.get("command") or ""))
-        return "allow"
+        return GateDecision.allow()
     if outside:
         return ask_outside_sandbox(app, name, args, context)
     return None
@@ -64,7 +76,7 @@ def answered_or_outside(
 
 def ask_outside_sandbox(
     app: "FastAPI", name: str, args: Mapping[str, Any], context: Mapping[str, Any] | None
-) -> str:
+) -> GateDecision:
     """A command to run outside the sandbox: only a person allows it, for that command.
 
     A deny from a rule or the mode (plan, read-only) still wins. Otherwise the person is

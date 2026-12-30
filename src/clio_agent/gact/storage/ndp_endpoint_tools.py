@@ -53,11 +53,11 @@ def _approve(app: Any, session: Any, tool: str, args: dict[str, Any]) -> None:
         summary += " via SSH " + " → ".join(
             [*route.get("jump_hosts", []), route.get("profile") or route.get("host", "")]
         )
-    if (
-        _invoke_permission_gate(gate, tool, args, {"kind": "native", "summary": summary[:500]})
-        != "allow"
-    ):
-        raise PermissionError("NDP Endpoint operation was not approved")
+    decision = _invoke_permission_gate(
+        gate, tool, args, {"kind": "native", "summary": summary[:500]}, changeable=False
+    )
+    if decision != "allow":
+        raise PermissionError(decision.message or "NDP Endpoint operation was not approved")
     with history.serialized():
         app.state.conversations.require_admission(assignment)
 

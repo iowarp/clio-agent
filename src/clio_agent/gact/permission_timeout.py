@@ -20,15 +20,14 @@ import logging
 import threading
 import time
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
+from clio_agent.gact.gate_decision import GateDecision
 from clio_agent.gact.permission_delivery import publish_permission_event
 from clio_agent.gact.permission_evidence import emit_permission_resolution
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
-
-    from clio_agent.gact.permission_gate import DenyDecision
 
 logger = logging.getLogger(__name__)
 
@@ -46,7 +45,7 @@ def wait_for_permission(
     tool_name: str,
     cancelled: threading.Event | None,
     timeout_s: float | None = None,
-) -> DenyDecision | None:
+) -> GateDecision | None:
     """Await the person's answer, retaining the original turn's cancellation token.
 
     No deadline unless ``timeout_s`` is given (module doc). Stop ends this invocation's
@@ -71,9 +70,9 @@ def _wait(
     tool_name: str,
     cancelled: threading.Event | None,
     timeout_s: float | None,
-) -> DenyDecision | None:
+) -> GateDecision | None:
     from clio_agent.gact.folder_access import FOLDER_RESOLUTION_LOCK
-    from clio_agent.gact.permission_gate import DenyDecision, resolve_permission
+    from clio_agent.gact.permission_gate import resolve_permission
 
     deadline = None if timeout_s is None else time.monotonic() + timeout_s
     while True:
@@ -82,13 +81,12 @@ def _wait(
                 if row.get("status") == "pending":
                     row["reason"] = REASON_PERMISSION_CANCELLED
                     resolve_permission(app, pid, "deny", grantor="system")
-            decision = DenyDecision(
-                f"The invocation of {tool_name!r} was cancelled before approval."
-            )
             # Nobody refused it: the turn stopped (or the server shut down) while it
             # waited. The tool layer records the call as cancelled, not denied.
-            cast(Any, decision).outcome = "cancelled"  # read by tool_observation
-            return decision
+            return GateDecision.deny(
+                f"The invocation of {tool_name!r} was cancelled before approval.",
+                outcome="cancelled",
+            )
         if event.is_set():
             return None
         if deadline is None:
@@ -103,14 +101,12 @@ def _wait(
 
 def expire_permission(
     app: "FastAPI", pid: str, row: dict[str, Any], *, tool_name: str, waited_s: float | None = None
-) -> "DenyDecision | None":
+) -> GateDecision | None:
     """Resolve an unanswered request as a typed timeout deny; ``None`` if it was answered.
 
     An answer that landed between the wait expiring and this call wins: the row is no
     longer pending, nothing is rewritten, and the caller reads the user's action.
     """
-    from clio_agent.gact.permission_gate import DenyDecision  # noqa: PLC0415 - import cycle
-
     if row.get("status") != "pending":
         return None
     row["status"] = "timeout"
@@ -142,7 +138,7 @@ def expire_permission(
         },
     )
     after = "" if waited_s is None else f" after {waited_s:.0f}s"
-    return DenyDecision(
+    return GateDecision.deny(
         f"The permission request for {tool_name!r} timed out{after} with no "
         "answer from the user, so the call was not run. This is not a refusal: ask the "
         "user before trying it again."

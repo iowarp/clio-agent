@@ -15,7 +15,9 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
 from clio_agent.gact.code_task_context import question_cancel_token
+from clio_agent.gact.gate_decision import GateDecision
 from clio_agent.gact.hooks.wire import record_hook_reason
+from clio_agent.gact.permission_comment import person_comment
 from clio_agent.gact.permission_delivery import publish_permission_event
 from clio_agent.gact.runtime.permission_actions import allows
 from clio_agent.gact.runtime.retention import enforce_dict_bound
@@ -171,36 +173,34 @@ def park_pretool_defer(
     name: str,
     args: Mapping[str, Any],
     subject: str,
-    outcome: Any,
-) -> str:
+    reason: str,
+) -> GateDecision:
     """Park a PreToolUse call a hook DEFERRED until it is resolved out-of-band (P2.6).
 
     Generalizes the interactive gate's parked-``threading.Event`` primitive: persist a
     pending-approval row (kind :data:`PRETOOL_DEFER_KIND`), block the executor thread
     on the row's event with the interactive timeout LIFTED to :func:`defer_timeout_s`,
-    and return the resolved decision. Returns ``"allow"`` (the tool runs — the
-    interceptor consumes any modify/synthesize the approval carries), a
-    ``DenyDecision`` (a typed deny reaches the model), or a fail-safe ``"deny"`` on
-    timeout / no-session (never a silent auto-approve).
+    and return the resolved decision: an allow, carrying the arguments or the result the
+    approver gave, a refusal the model reads, or a fail-safe refusal on timeout or with no
+    session (never a silent auto-approve).
 
-    Caller contract: the gate has already cleared the per-call intercept stash and
-    established (deny beats defer) that no policy denies this call; this function owns
-    stashing the final intercept for the SAME-thread interceptor that runs next.
+    Caller contract: no rule denies this call (deny beats defer), and an allow is not the
+    gate's last word: the call the approver left goes through every other check
+    (:func:`clio_agent.gact.call_hooks.hook_call`).
     """
-
-    from clio_agent.gact.hooks.intercept import stash_pre_tool_intercept  # noqa: PLC0415
 
     if not sid:
         # Fail-safe: a defer with nowhere to persist the approval is a DENY, never a
         # silent auto-approve (mirrors the interactive gate's no-session→deny).
         record_hook_reason("hook_defer_no_session", event="PreToolUse", tool_name=name)
-        stash_pre_tool_intercept(None)
-        return "deny"
+        return GateDecision.deny(
+            f"A hook held {name} for approval, and there is no conversation to ask in."
+        )
 
     from clio_agent.gact.permission_timeout import wait_for_permission
 
     cancelled = question_cancel_token(app, sid)
-    defer_reason = str(getattr(outcome, "reason", "") or "") or (
+    defer_reason = reason or (
         f"tool call {name!r} was deferred by a PreToolUse hook for out-of-band approval"
     )
     pid = f"perm_{uuid.uuid4().hex[:12]}"
@@ -246,48 +246,35 @@ def park_pretool_defer(
             tool_name=name,
             permission_id=pid,
         )
-        stash_pre_tool_intercept(None)
         return decision
 
     action = str(row.get("action", "deny") or "deny")
     if allows(action):
-        _stash_resolution_intercept(row)
-        return "allow"
+        return _approved(row)
 
     # deny (or anything non-allow): a typed deny to the model — never a silent drop.
     record_hook_reason("hook_defer_denied", event="PreToolUse", tool_name=name, permission_id=pid)
-    stash_pre_tool_intercept(None)
-    from clio_agent.gact.permission_gate import DenyDecision  # noqa: PLC0415
-
-    return DenyDecision(
-        str(row.get("defer_deny_message") or "")
-        or f"tool call {name!r} was DENIED out-of-band after a PreToolUse defer"
+    said = f" They said: {comment}" if (comment := person_comment(row.get("comment"))) else ""
+    return GateDecision.deny(
+        f"tool call {name!r} was DENIED out-of-band after a PreToolUse defer.{said}"
     )
 
 
-def _stash_resolution_intercept(row: Mapping[str, Any]) -> None:
-    """Apply the modify/synthesize an APPROVED defer may carry to the interceptor stash.
+def _approved(row: Mapping[str, Any]) -> GateDecision:
+    """The allow of an approved defer, with the change or the result the approver gave.
 
-    The approver may resolve a deferred tool call with ``allow`` alone (run the tool
-    with its original args) OR carry a ``modify`` (``resolution_input``) / ``synthesize``
-    (``resolution_result``) the same way a PreToolUse hook's tagged-union does. This
-    runs on the parked executor thread right before it returns ``"allow"``, so the
-    context-local stash the interceptor reads next belongs to THIS call.
+    The approver may allow the call as it is, or with other arguments
+    (``resolution_input``), or give the result themselves (``resolution_result``).
     """
 
-    from clio_agent.gact.hooks.intercept import set_pre_tool_intercept  # noqa: PLC0415
-    from clio_agent.tools.tool_hooks import InterceptDecision  # noqa: PLC0415
-
+    comment = person_comment(row.get("comment"))
+    note = f"The person allowed this call and commented: {comment}" if comment else ""
     if "resolution_result" in row:
-        set_pre_tool_intercept(
-            InterceptDecision(kind="synthesize", result=row.get("resolution_result"))
-        )
-        return
+        return GateDecision.allow(answered=True, result=row["resolution_result"], note=note)
     modified = row.get("resolution_input")
     if isinstance(modified, Mapping):
-        set_pre_tool_intercept(InterceptDecision(kind="modify", modified_args=dict(modified)))
-        return
-    set_pre_tool_intercept(None)
+        return GateDecision.allow(arguments=modified, note=note)
+    return GateDecision.allow(note=note)
 
 
 # --------------------------------------------------------------------------- #

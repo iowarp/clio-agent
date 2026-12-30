@@ -6,6 +6,7 @@ import inspect
 from collections.abc import Mapping
 from typing import Any
 
+from clio_agent.gact.gate_decision import GateDecision
 from clio_agent.gact.runtime.grant_resolver import EXTERNAL_MCP_CONTEXT_KIND
 
 _EXTERNAL_MCP_PERMISSION_CONTEXT_KIND = EXTERNAL_MCP_CONTEXT_KIND
@@ -53,22 +54,42 @@ def _invoke_permission_gate(
     name: str,
     args: Mapping[str, Any],
     context: Mapping[str, Any],
-) -> str:
+    *,
+    changeable: bool = True,
+) -> GateDecision:
     """Invoke a gate with context while retaining legacy two-argument hooks.
 
     Signature binding preserves the documented two-argument custom-hook seam
     without catch-and-retry accidentally invoking a failing gate twice.
+
+    Args:
+        gate: The gate.
+        name: The tool.
+        args: The call's arguments.
+        context: What the gate is told about the call.
+        changeable: The caller runs the arguments the decision returns, or takes the answer
+            it carries. ``False`` for a caller that only wants a verdict: the gate then
+            refuses a call a hook changed or answered (``hook_change_unsupported``).
     """
 
+    keywords = {} if changeable else {"changeable": False}
+    offered: list[tuple[tuple[Any, ...], dict[str, Any]]] = [
+        ((name, args, context), keywords),
+        ((name, args, context), {}),
+        ((name, args), {}),
+    ]
     try:
         gate_signature = inspect.signature(gate)
     except (TypeError, ValueError):
-        return gate(name, args, context)
-    try:
-        gate_signature.bind(name, args, context)
-    except TypeError:
-        return gate(name, args)
-    return gate(name, args, context)
+        return GateDecision.of(gate(name, args, context, **keywords))
+    for positional, named in offered[:-1]:
+        try:
+            gate_signature.bind(*positional, **named)
+        except TypeError:
+            continue
+        return GateDecision.of(gate(*positional, **named))
+    positional, named = offered[-1]
+    return GateDecision.of(gate(*positional, **named))
 
 
 def _is_external_mcp_permission_context(context: Mapping[str, Any] | None) -> bool:

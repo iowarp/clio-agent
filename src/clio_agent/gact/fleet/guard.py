@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 from clio_agent import conf
 from clio_agent.gact.fleet.entries import account_provider
+from clio_agent.gact.gate_decision import GateDecision
 from clio_agent.providers.catalog import get_provider
 from clio_agent.user_config_document import (
     USER_CONFIG_LOCK,
@@ -86,7 +87,7 @@ def _root(app: "FastAPI", sid: str) -> Any:
     return current
 
 
-def _ask(app: "FastAPI", sid: str, account: str, model: str) -> str:
+def _ask(app: "FastAPI", sid: str, account: str, model: str) -> GateDecision:
     gate = app.state.make_permission_gate()
     preset = get_provider(account)
     label = preset.label if preset is not None else account
@@ -101,6 +102,7 @@ def _ask(app: "FastAPI", sid: str, account: str, model: str) -> str:
             ),
             "always_ask": True,
         },
+        changeable=False,  # the answer is about this account, whatever a hook would make of it
     )
 
 
@@ -149,13 +151,13 @@ async def guard_spending(
     if account in consented:
         return None
     decision = await asyncio.to_thread(_ask, app, caller_sid, account, f"{account}/{model_id}")
-    if str(decision) != "allow":
+    if decision != "allow":
         return {
             "accepted": False,
             "reason": "model_spending_not_allowed",
             "error": (
-                f"the person did not allow delegated work on the {account} account "
-                f"({decision}); choose a model on an account Clio may use (list_models)"
+                f"delegated work on the {account} account was not allowed "
+                f"({decision.message or decision}); choose a model on an account Clio may use (list_models)"
             ),
         }
     if root is not None:

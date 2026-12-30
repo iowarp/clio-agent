@@ -453,13 +453,18 @@ class BuiltinBoundary:
             )
             decision = await run_owned_callable(
                 functools.partial(
-                    _invoke_permission_gate, gate, name, permission_arguments, metadata
+                    _invoke_permission_gate,
+                    gate,
+                    name,
+                    permission_arguments,
+                    metadata,
+                    changeable=False,
                 ),
                 captured=captured.copy(),
                 name="clio-permission-" + name,
             )
             if decision != "allow":
-                raise PermissionError("Task submission was not approved")
+                raise PermissionError(decision.message or "Task submission was not approved")
         marks.append(("gate", time.perf_counter()))
         attribution: dict[str, Any] = {"agent": captured.run(context.active_react_scope)}
         if selection_digest is not None:

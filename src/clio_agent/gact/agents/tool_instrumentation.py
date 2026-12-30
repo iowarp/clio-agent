@@ -751,6 +751,12 @@ def acts_outside(tool: Any) -> bool:
     )
 
 
+def declared_read_only(tool: Any) -> bool:
+    """Whether a built tool declared that it only reads (``native_tool``, ``clio.tool``)."""
+
+    return bool(getattr(getattr(tool, "func", tool), READ_ONLY_ATTR, False))
+
+
 def callable_title(tool: Any) -> str:
     """The title a built tool's construction declared (empty when none)."""
 

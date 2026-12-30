@@ -37,8 +37,8 @@ logger = logging.getLogger(__name__)
 SCHEMA_VERSION = 1
 
 #: The tagged-union decisions this build understands. P2.3 promotes ``modify`` and
-#: ``synthesize`` to first-class: they drive the already-wired ``tool_interceptor``
-#: slot (``modify`` mutates the tool input; ``synthesize`` skips the real call and
+#: ``synthesize`` to first-class: they travel on the permission gate's decision
+#: (``modify`` mutates the tool input; ``synthesize`` skips the real call and
 #: fabricates the result). P2.6 promotes ``defer`` to first-class: the governance
 #: outcome "suspend this yield point, accept the decision from an OUT-OF-BAND channel
 #: (an API resolve / loop-inbox), resume when approved" (see
@@ -158,6 +158,13 @@ _HOOK_REASON_DEFINITIONS: dict[str, dict[str, Any]] = {
             "a loaded hook's content fingerprint changed since it was last trusted "
             "(e.g. a repo hook edited by a git pull); it is marked UNTRUSTED and will "
             "NOT run until re-approved — never a silent run of changed content"
+        ),
+    },
+    "hook_change_unsupported": {
+        "severity": "warning",
+        "detail": (
+            "a hook, or the person who approved its deferred call, changed or answered a "
+            "call whose caller can only be allowed or refused; the call did not run"
         ),
     },
     "hook_modify_missing_input": {
@@ -430,6 +437,8 @@ class HookDecision:
     modify_input: Mapping[str, Any] | None = None
     synthesize_result: Any = None
     synthesize_present: bool = False
+    # An ``ask`` that is put to the person on every approval mode, ``bypass`` included.
+    always: bool = False
     updated_output: str = ""
     # P2.4 model-hook payloads (BeforeModel/AfterModel). ``llm_response`` is the
     # canned/rewritten completion (a list[dict|str] like ``dspy.BaseLM`` returns, or
@@ -458,7 +467,7 @@ def parse_hook_output(
     (``defer``) or unknown decision is recorded as a typed reason and treated as
     ``allow`` (non-blocking) — it never silently denies, and the reason is
     queryable. ``modify``/``synthesize`` are first-class (P2.3): their
-    ``input``/``result`` payloads ride the decision to the ``tool_interceptor``.
+    ``input``/``result`` payloads ride the decision to the permission gate.
     """
 
     if not raw:
@@ -495,6 +504,7 @@ def parse_hook_output(
         modify_input=modify_input,
         synthesize_result=synthesize_result,
         synthesize_present=synthesize_present,
+        always=bool(raw.get("always")),
         updated_output=str(raw.get("updatedToolOutput") or raw.get("updatedAnswer") or ""),
         llm_response=llm_response,
         llm_response_present=llm_response_present,
@@ -517,6 +527,10 @@ class HookOutcome:
     modify_input: Mapping[str, Any] | None = None
     synthesize_result: Any = None
     synthesize_present: bool = False
+    # A hook answered in the tool's place, whatever decision won.
+    answers: bool = False
+    # A hook that asked wants the person asked on every approval mode.
+    always: bool = False
     updated_output: str = ""
     # P2.4 model-hook merged payloads.
     llm_response: Any = None
@@ -587,8 +601,16 @@ class HookOutcome:
             d.additional_context for d in decisions if d.additional_context
         )
         outcome.system_message = "\n".join(d.system_message for d in decisions if d.system_message)
-        if outcome.decision == "modify":
-            movers = [d for d in winning if d.modify_input is not None]
+        outcome.always = any(d.always for d in decisions if d.decision == "ask")
+        # A hook that asks (or defers) holds the call; another hook's answer or change to
+        # that same call still stands behind the question.
+        shaping = winning
+        if outcome.decision in ("ask", "defer"):
+            answers = [d for d in decisions if d.decision == "synthesize"]
+            shaping = answers or [d for d in decisions if d.modify_input is not None]
+        shape = shaping[0].decision if shaping else ""
+        if shape == "modify":
+            movers = [d for d in shaping if d.modify_input is not None]
             if len(movers) > 1:
                 # D5 / invariant 3: two hooks both returning a tool-input ``modify``
                 # is an ERROR, not first/last-writer-wins — applying an arbitrary one
@@ -609,7 +631,7 @@ class HookOutcome:
                 outcome.modify_input = None
             elif len(movers) == 1:
                 outcome.modify_input = movers[0].modify_input
-            elif not any(d.request_patch is not None or d.model_override for d in winning):
+            elif not any(d.request_patch is not None or d.model_override for d in shaping):
                 # A ``modify`` carrying NO usable payload at all (no ``input`` Mapping,
                 # and — for a model modify — no request_patch/model_override): the
                 # intercept intent would otherwise vanish silently (the boundary falls
@@ -617,16 +639,17 @@ class HookOutcome:
                 # typed, queryable degradation (no-silent-fallback).
                 record_hook_reason(
                     "hook_modify_missing_input",
-                    hook_id=winning[0].hook_id,
+                    hook_id=shaping[0].hook_id,
                     decision="modify",
                 )
-        elif outcome.decision == "synthesize":
-            outcome.synthesize_result = winning[0].synthesize_result
-            outcome.synthesize_present = winning[0].synthesize_present
-            if len(winning) > 1:
+        elif shape == "synthesize":
+            outcome.answers = True
+            outcome.synthesize_result = shaping[0].synthesize_result
+            outcome.synthesize_present = shaping[0].synthesize_present
+            if len(shaping) > 1:
                 record_hook_reason(
                     "hook_conflicting_intercept",
-                    hook_id=winning[0].hook_id,
+                    hook_id=shaping[0].hook_id,
                     decision="synthesize",
                 )
         outcome.notes = [{"hook_id": d.hook_id, "text": d.note} for d in decisions if d.note]

@@ -28,7 +28,7 @@ from clio_agent.gact import context as _ctx
 from clio_agent.gact import permission_gate
 from clio_agent.gact.external_agents.tool_presentation import ACP_KIND_VERBS
 from clio_agent.gact.external_agents.types import as_mapping
-from clio_agent.gact.hooks.intercept import take_pre_tool_intercept
+from clio_agent.gact.gate_decision import HOOK_CHANGE_UNSUPPORTED, GateDecision
 from clio_agent.gact.permission_context import EXTERNAL_AGENT_PERMISSION_CONTEXT_KIND
 from clio_agent.gact.runtime.globals import _semantic_trace_id
 from clio_agent.tools import tool_path_contract
@@ -248,7 +248,7 @@ async def relay_permission(
 
     effective_turn_id = str(turn_id or segment.turn_id)
 
-    def _evaluate() -> tuple[Any, Any]:
+    def _evaluate() -> GateDecision:
         # The long-lived ACP reader may have been started before this assignment.
         _ctx.set_turn_identity(
             app=app,
@@ -269,25 +269,30 @@ async def relay_permission(
                 tool_workspace_context(effective_cwd),
                 tool_write_root_context(effective_cwd),
             ):
-                decision = gate(tool_name, args, context)
-            intercept = take_pre_tool_intercept()
-            return decision, intercept
+                # The peer runs its own call: it can be allowed or refused, not changed.
+                return gate(tool_name, args, context, changeable=False)
         finally:
             tool_path_contract._CALL.set(prev_call)
             _ctx.reset(tool_tok)
 
     try:
-        decision, intercept = await asyncio.to_thread(_evaluate)
+        decision = await asyncio.to_thread(_evaluate)
     except asyncio.CancelledError:
         return dict(_CANCELLED)
     except Exception as exc:  # noqa: BLE001
         logger.warning("external_agent_permission_failed session=%s error=%s", session_id, exc)
         return dict(_CANCELLED)
 
-    if getattr(decision, "outcome", None) == "cancelled":
+    if decision.outcome == "cancelled":
         return dict(_CANCELLED)
     if decision != "allow":
-        decline_msg = f"Permission declined for {title!r} ({tool_name})."
+        unsupported = decision.reason == HOOK_CHANGE_UNSUPPORTED
+        reason = HOOK_CHANGE_UNSUPPORTED if unsupported else "permission_denied"
+        decline_msg = (
+            f"Declined external tool call {title!r}: {decision.message}"
+            if unsupported
+            else f"Permission declined for {title!r} ({tool_name})."
+        )
         bus = getattr(getattr(app, "state", None), "bus", None)
         if bus is not None:
             from clio_agent.gact.events import Event  # noqa: PLC0415
@@ -300,57 +305,13 @@ async def relay_permission(
                         "tool_call_id": str(tc.get("toolCallId") or ""),
                         "tool_name": tool_name,
                         "title": title,
-                        "reason": "permission_denied",
+                        "reason": reason,
                         "message": decline_msg,
                     },
                 )
             )
         out = select_permission_outcome(params, action="deny")
-        out["_clio_declined"] = {"reason": "permission_denied", "message": decline_msg}
-        return out
-
-    # An external ACP peer cannot apply hook-modified arguments or substitute a
-    # host-synthesized tool result; decline the unmodified call and surface the reason in-session.
-    if intercept is not None and getattr(intercept, "kind", "") in ("modify", "synthesize"):
-        hook_kind = str(getattr(intercept, "kind", ""))
-        hook_reason = str(getattr(intercept, "reason", "") or "").strip()
-        notice = (
-            f"Declined external tool call {title!r} ({tool_name}): a CLIO PreToolUse hook "
-            f"returned {hook_kind!r}"
-            + (f" ({hook_reason})" if hook_reason else "")
-            + ", which an external ACP peer cannot apply safely without running the unmodified call."
-        )
-        logger.warning(
-            "external_agent_permission_hook_intercept_declined session=%s tool=%s kind=%s reason=%s",
-            session_id,
-            tool_name,
-            hook_kind,
-            hook_reason,
-        )
-        bus = getattr(getattr(app, "state", None), "bus", None)
-        if bus is not None:
-            from clio_agent.gact.events import Event  # noqa: PLC0415
-
-            bus.publish(
-                Event(
-                    type="external_agent.permission_declined",
-                    session_id=session_id,
-                    payload={
-                        "tool_call_id": str(tc.get("toolCallId") or ""),
-                        "tool_name": tool_name,
-                        "title": title,
-                        "reason": "hook_intercept_unsupported_for_peer",
-                        "hook_kind": hook_kind,
-                        "hook_reason": hook_reason,
-                        "message": notice,
-                    },
-                )
-            )
-        out = select_permission_outcome(params, action="deny")
-        out["_clio_declined"] = {
-            "reason": "hook_intercept_unsupported_for_peer",
-            "message": notice,
-        }
+        out["_clio_declined"] = {"reason": reason, "message": decline_msg}
         return out
 
     return select_permission_outcome(params, action="allow")

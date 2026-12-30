@@ -104,10 +104,14 @@ def _approve(app: Any, code: str) -> str:
     count = len(code.splitlines())
     summary = f"Run a Python script ({count} line{'' if count == 1 else 's'}): {first}"[:500]
     context = {"kind": "native", "summary": summary}
-    decision = _invoke_permission_gate(gate, "run_python", {"code": code}, context)
+    # A hook on ``run_python`` changed the script before this call began, if it does: the
+    # question here is about exactly this one.
+    decision = _invoke_permission_gate(
+        gate, "run_python", {"code": code}, context, changeable=False
+    )
     if decision == "allow":
-        return str(getattr(decision, "note", "") or "")
-    if getattr(decision, "outcome", "") == "cancelled":
+        return decision.note
+    if decision.outcome == "cancelled":
         # Stopped while the approval waited: nobody refused the script.
         from clio_agent.tools.foreground_cancellation import (  # noqa: PLC0415
             _tool_cancellation_error,
@@ -120,7 +124,7 @@ def _approve(app: Any, code: str) -> str:
         )
     # The gate's own reason when it gave one (a deny policy, the plan ACL, a read-only
     # session's ACL), as the execution boundary gives it for any other tool.
-    deny_message = str(getattr(decision, "deny_message", "") or "")
+    deny_message = decision.message
     reason = CODE_SCRIPT_DENIED if deny_message else CODE_SCRIPT_NOT_ALLOWED
     trace.event("CODE", "run_python refused reason=%s", reason)
     # Refused, not failed: recorded as denied like any tool the gate refuses.

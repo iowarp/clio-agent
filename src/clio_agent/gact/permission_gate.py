@@ -8,6 +8,8 @@ and building the closures the tool-execution boundary calls
 
 Whether a call needs approval is decided structurally, not by tool-name substrings, and
 the layers' order lives in :mod:`clio_agent.gact.runtime.tool_permission_layers` (TD53).
+A call's ``PreToolUse`` hooks run before all of it (:mod:`clio_agent.gact.call_hooks`), and
+every check then judges the arguments they left.
 A provably read-only call (:func:`is_read_only`) runs unless a rule or its default denies
 or asks; every other call proceeds to the policy match and interactive prompt. There is no separate plan/architect lock step: plan/architect
 enforcement is a set of built-in ``plan_acl`` policy rows (P1.1 #1063) that
@@ -56,17 +58,19 @@ from __future__ import annotations
 import logging
 import threading
 import uuid
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
-from clio_agent.gact import mcp_app_view_grants, permission_timeout, unattended
+from clio_agent.gact import call_hooks, mcp_app_view_grants, permission_timeout, unattended
 from clio_agent.gact.cancellation_check import (
     make_cancellation_checker as _make_cancellation_checker,  # noqa: F401 - compatibility export
 )
 from clio_agent.gact.code_mode import grants as script_grants
 from clio_agent.gact.code_task_context import question_cancel_token
 from clio_agent.gact.folder_access import bind_folder_gate
+from clio_agent.gact.gate_decision import GateDecision
 from clio_agent.gact.permission_comment import person_decision
 from clio_agent.gact.permission_context import (
     _external_mcp_permission_context as _external_mcp_permission_context,
@@ -95,7 +99,11 @@ from clio_agent.gact.permission_delivery import (
     record_resolved_permission as _record_resolved_permission,
 )
 from clio_agent.gact.permission_evidence import emit_permission_resolution, permission_identity
-from clio_agent.gact.permission_outside_sandbox import answer_fields, answered_or_outside
+from clio_agent.gact.permission_outside_sandbox import (
+    answer_fields,
+    answered_or_outside,
+    approved_already,
+)
 from clio_agent.gact.planning import active_playbook_allowed_tools
 from clio_agent.gact.runtime import tool_permission_layers as layers
 from clio_agent.gact.runtime.globals import _resolve_tool_session
@@ -137,27 +145,8 @@ REASON_SPOTTER_WATCHER_CONTAINMENT = "approval_profile_spotter_watcher_containme
 #: ai-review still PROMPTS today (the reviewer agent is the split follow-up slice); the pending
 #: row carries this typed reason so the ask is attributable to the reviewer-pending state.
 REASON_AI_REVIEW_REVIEWER_PENDING = "ai_review_reviewer_pending"
-
-
-class DenyDecision(str):
-    """A gate ``"deny"`` decision carrying a model-facing deny message (P1.2 #1064).
-
-    A ``str`` subclass that IS ``"deny"``, so every existing ``decision == "deny"``
-    comparison and the tool executor's ``decision != "allow"`` branch keep working
-    unchanged. The extra :attr:`deny_message` is the mode-aware text the tool executor
-    raises to the model in place of the generic ``"denied by permission gate"`` string
-    (read via ``getattr`` at the execution boundary, so the low ``tools`` layer never
-    imports gact). The typed audit reason (``policy_deny``) is decided separately and is
-    NOT affected; :attr:`decided_by` names, for the person, what blocked it when no person did.
-    """
-
-    deny_message: str
-    decided_by: str
-
-    def __new__(cls, deny_message: str = "", decided_by: str = "") -> "DenyDecision":
-        obj = super().__new__(cls, "deny")
-        obj.deny_message, obj.decided_by = deny_message, decided_by
-        return obj
+#: The tools whose approval is a script's, which then covers the calls the script names.
+_SCRIPT_TOOLS = frozenset({"run_python", "run_code"})
 
 
 def default_decision(
@@ -350,8 +339,8 @@ def _resolve_permission(
     row["grantor"] = grantor
     row.update({"comment": comment.strip()} if comment.strip() else {})  # the person's words
     # P2.6: an APPROVED PreToolUse defer may carry the modify/synthesize the approval
-    # decides — stashed on the row BEFORE the event wake below so the parked call reads
-    # it and drives the ``tool_interceptor`` (run-with-modified-args / synthesize).
+    # decides — kept on the row BEFORE the event wake below so the parked call reads
+    # it and the gate judges the call as the approver left it (gact/call_hooks.py).
     if intercept is not None and allows(action):
         if "result" in intercept:
             row["resolution_result"] = intercept.get("result")
@@ -421,7 +410,7 @@ def _ask_person(
     approval_mode: str,
     policy_action: str,
     cancelled: Any,
-) -> str:
+) -> GateDecision:
     """Publish a pending permission and wait for the answer (or the AI reviewer's)."""
     if (refused := unattended.refuse_ask(app, sid, name, args, approval_mode)) is not None:
         return refused  # nobody to ask in an unattended run: denied, typed
@@ -450,9 +439,9 @@ def _ask_and_wait(
     policy_action: str,
     cancelled: Any,
     holder: dict[str, Any],
-) -> str:
+) -> GateDecision:
     if not sid:
-        return "deny"
+        return GateDecision.deny(f"{name} needs an answer and no conversation can show it.")
     pid = f"perm_{uuid.uuid4().hex[:12]}"
     evt = threading.Event()
     # A peer already projects its own tool. Link the approval without publishing
@@ -523,7 +512,7 @@ def _ask_and_wait(
             row["risk_level"] = reason.removeprefix("ai_review_risk_")
         if verdict in {"allow", "deny"}:
             resolve_permission(app, pid, verdict, grantor=GRANTOR_REVIEWER)
-            return verdict
+            return GateDecision(verdict)
         # escalate/no-LM/error/timeout: the row stays pending with its typed escalation
         # reason and the call falls through to the human wait below (fail-safe).
     # Block the bridge thread until POST /v1/permissions/{pid}
@@ -548,7 +537,7 @@ def _layered_deny(
     layered: layers.Layered,
     mode: str,
     plan_deny_message: str = "",
-) -> str:
+) -> GateDecision:
     """Record and return a deny from a person's rule or the tool's default permission."""
     by_rule = layered.source == "rule"
     _record_resolved_permission(
@@ -563,17 +552,20 @@ def _layered_deny(
         reason=policy_deny_reason(mode) if by_rule else layers.REASON_DEFAULT_DENY,
     )
     # P1.2 #1064: a plan_acl deny's message is mode-aware; ``decided_by`` is for the person.
-    return DenyDecision(plan_deny_message, policy_deny_source(mode, plan_deny_message, by_rule))
+    return GateDecision.deny(
+        plan_deny_message, policy_deny_source(mode, plan_deny_message, by_rule)
+    )
 
 
-def _network_refusal(app: "FastAPI", name: str, args: Mapping[str, Any]) -> str:
+def _network_refusal(
+    app: "FastAPI", sid: str, name: str, args: Mapping[str, Any]
+) -> GateDecision | None:
     """The denial of a tool whose server is on a host this session may not reach."""
     from clio_agent.gact import run_network  # noqa: PLC0415
 
-    sid, _session = _resolve_tool_session(app)
     message = run_network.refused_tool(app, sid, name, args) if sid else ""
     if not message:
-        return ""
+        return None
     _record_resolved_permission(
         app,
         session_id=sid,
@@ -584,14 +576,61 @@ def _network_refusal(app: "FastAPI", name: str, args: Mapping[str, Any]) -> str:
         summary=f"{name!r} would reach a host this run may not",
         reason=run_network.EGRESS_NOT_ALLOWED,
     )
-    return DenyDecision(message, "the network rules blocked it")
+    return GateDecision.deny(message, "the network rules blocked it")
 
 
-def _make_permission_gate(app: "FastAPI"):
+def _subject(name: str, args: Mapping[str, Any], context: Mapping[str, Any] | None) -> str:
+    """The noun an audit row and a card use for this call."""
+    if _is_external_mcp_permission_context(context):
+        return "external MCP tool"
+    if is_external_agent_permission_context(context):
+        return external_agent_action_subject(context)
+    return action_subject(name, args)
+
+
+@dataclass(frozen=True)
+class _Judged:
+    """What the rules, the mode and the tool's default say about a call."""
+
+    reads: bool
+    layered: layers.Layered
+    #: The session's mode, whose lock a rule's deny may be; reads are under no lock.
+    mode: str = ""
+    plan_deny_message: str = ""
+
+
+def _judged(
+    app: "FastAPI",
+    sid: str,
+    current: Any | None,
+    name: str,
+    args: Mapping[str, Any],
+    context: Mapping[str, Any] | None,
+) -> _Judged:
+    """Read the layers for a call with exactly ``args`` (TD53: deny from any layer, then
+    the person's rules, then the tool's default permission, then the approval mode)."""
+    approval_mode = script_grants.approval_mode(current)
+    default = layers.tool_default(app, sid, name)
+    if is_read_only("tool", name, args, context):
+        path = _permission_path_from_args(args)
+        rule = layers.person_rule(app, current, sid, name, path)
+        return _Judged(True, layers.decide(rule, default, approval_mode=approval_mode))
+    # P1.1 #1063: the plan/architect/read-only-side lock is built-in plan_acl rows the ONE
+    # resolver evaluates; ``mode`` makes ``resolve`` deny every non-read tool there.
+    mode = policy_mode(current)
+    rule, message = _policy_detail_for_tool(
+        app, session_id=sid, session=current, tool_name=name, args=args, mode=mode
+    )
+    return _Judged(False, layers.decide(rule, default, approval_mode=approval_mode), mode, message)
+
+
+def _make_permission_gate(app: "FastAPI") -> Callable[..., GateDecision]:
     """Build a callable suitable for MCPToolBridge.permission_gate.
 
+    The gate runs the call's hooks, then judges the call they left: every check below reads
+    those final arguments, and the :class:`GateDecision` carries them to the caller.
     Bind the session's workspace before resolving paths. Reads inside permitted
-    folders fast-allow before mode or action hooks (#1032). External folder access
+    folders are allowed without a question (#1032). External folder access
     requires a separate human grant. Other calls consult modes and policies, then
     publish a pending permission and await resolution. Missing sessions and expired
     requests fail closed.
@@ -601,211 +640,189 @@ def _make_permission_gate(app: "FastAPI"):
         name: str,
         args: Mapping[str, Any],
         context: Mapping[str, Any] | None = None,
-    ) -> str:
-        # P2.3 single-fire hygiene: clear any per-call intercept stash first, so no call can
-        # let the NEXT tool's interceptor consume a stale synthesize/modify decision.
-        from clio_agent.gact.hooks import stash_pre_tool_intercept  # noqa: PLC0415
-
-        stash_pre_tool_intercept(None)
+        *,
+        changeable: bool = True,
+    ) -> GateDecision:
         mcp_app_view_grants.clear()
-        from clio_agent.gact.connector_outside import ask_if_needed  # noqa: PLC0415
-
-        ask_if_needed(app, name, args, context)  # where the server runs, asked once
-        if refused := _network_refusal(app, name, args):
-            return refused  # a host this run may not reach, whatever else would allow the call
-        if (answered := answered_or_outside(app, name, args, context)) is not None:
-            return answered  # a person approved this very call, or must for outside_sandbox
-        # #1032: reads inside permitted territory need no action approval. A provably read-only call (MCP
-        # readOnlyHint annotation OR a static catalog ``read`` tag) fast-allows
-        # here as the FIRST branch — before any hook or the plan/architect lock —
-        # no mode or action hook can gate that read. New folder access still
-        # requires a human boundary decision, independently of action approval.
-        # (P2.2 #1070 fixes the old ordering bug where the pre_tool hook fired
-        # BEFORE this branch and could gate a read-only call.)
-        from clio_agent.gact.folder_access import request_folder_access, requested_folders
-
-        folders = requested_folders(name, args)
-        if _is_external_mcp_permission_context(context):
-            subject = "external MCP tool"
-        elif is_external_agent_permission_context(context):
-            subject = external_agent_action_subject(context)
-        else:
-            subject = action_subject(name, args)
         # Prefer the session currently driving the turn. Recency is
         # only a fallback for truly out-of-band tool calls.
         sid, current = _resolve_tool_session(app)
         cancelled = question_cancel_token(app, sid)
-        approval_mode = script_grants.approval_mode(current)  # a script keeps its accepted mode
-        default = layers.tool_default(app, sid, name)
-        if is_read_only("tool", name, args, context):
-            # TD53: a deny from any layer, or an ask rule or default, holds for reads too.
-            path = _permission_path_from_args(args)
-            rule = layers.person_rule(app, current, sid, name, path)
-            read = layers.decide(rule, default, approval_mode=approval_mode)
-            if read.action == "deny":
-                return _layered_deny(app, sid, name, args, subject, read, "")
-            if read.action == "ask":
-                return _ask_person(
-                    app, sid, name, args, context, subject, approval_mode, "ask", cancelled
-                )
-            if folders and sid:
-                return request_folder_access(app, sid, current, name, args, folders)
-            return "allow"
-        if denial := _spotter_clearance(
-            app, sid, current, name, args, subject, _record_resolved_permission
-        ):
-            return DenyDecision(denial)
-        # P2.2 #1070: PreToolUse hooks (the ported ``pre_tool`` consumer, deny-capable
-        # and TIGHTEN-ONLY). A hook deny blocks the call and its reason reaches the
-        # model via ``DenyDecision``; a hook allow proceeds to the policy match below
-        # (a hook allow can NEVER lift a downstream policy deny). A hook infrastructure
-        # failure is fail-closed per-hook inside the dispatcher and surfaces as a deny
-        # whose message says it is a hook failure, NOT a user rejection.
-        from clio_agent.gact.hooks import dispatch_pre_tool  # noqa: PLC0415
 
-        hook_outcome = dispatch_pre_tool(
-            name,
-            dict(args),
-            session_id=sid,
-            turn_id=str(getattr(current, "current_turn_id", "") or ""),
-            cwd=str(getattr(current, "workspace_root", "") or ""),
-            context=context,
-        )
-        if hook_outcome.denied:
-            # Clear any stale intercept so the (skipped) interceptor never fires on
-            # this denied call, then block with the hook's reason.
-            stash_pre_tool_intercept(None)
-            _record_resolved_permission(
-                app,
-                session_id=sid,
-                tool_name=name,
-                args=args,
-                status="auto_denied",
-                action="deny",
-                summary=f"{subject} {name!r} blocked by a PreToolUse hook",
-                reason="hook_deny",
+        def standing_refusal(final: Mapping[str, Any]) -> GateDecision | None:
+            found = _judged(app, sid, current, name, final, context)
+            if found.layered.action != "deny":
+                return None
+            subject = _subject(name, final, context)
+            return _layered_deny(
+                app, sid, name, final, subject, found.layered, found.mode, found.plan_deny_message
             )
-            hook_reason = hook_outcome.reason or f"tool call {name!r} denied by a PreToolUse hook"
-            return DenyDecision(hook_reason, "a hook blocked it")
-        # P2.6: a PreToolUse ``defer`` PARKS this call for out-of-band approval (the
-        # headline durable-defer path). deny beats defer (tighten-only): a policy deny
-        # is evaluated FIRST so a matching deny-rule still blocks rather than parks;
-        # otherwise the call parks on the existing gate primitive with the timeout
-        # lifted and resolves from any out-of-band channel (see gact/hooks/defer.py).
-        if hook_outcome.is_defer:
-            mode = policy_mode(current)
-            defer_policy_action, defer_plan_msg = _policy_detail_for_tool(
-                app, session_id=sid, session=current, tool_name=name, args=args, mode=mode
-            )
-            if defer_policy_action == "deny":
-                stash_pre_tool_intercept(None)
-                _record_resolved_permission(
-                    app,
-                    session_id=sid,
-                    tool_name=name,
-                    args=args,
-                    status="auto_denied",
-                    action="deny",
-                    summary=f"{subject} {name!r} blocked by permission policy",
-                    reason=policy_deny_reason(mode),
-                )
-                return DenyDecision(defer_plan_msg, policy_deny_source(mode, defer_plan_msg, True))
-            from clio_agent.gact.hooks.defer import park_pretool_defer  # noqa: PLC0415
 
-            return park_pretool_defer(
-                app, sid=sid, name=name, args=args, subject=subject, outcome=hook_outcome
-            )
-        # P2.3: a non-denied PreToolUse ``modify``/``synthesize`` rides forward to the
-        # already-wired ``tool_interceptor`` slot. Stash it on the per-call context
-        # var (single-fire: PreToolUse dispatched exactly once, here) — the interceptor
-        # is a pure consumer that reads it after this gate returns "allow".
-        stash_pre_tool_intercept(hook_outcome)
-        if hook_outcome.is_modify:
-            args = dict(hook_outcome.modify_input or {})
-            folders = requested_folders(name, args)
-        elif hook_outcome.is_synthesize:
-            folders = []  # no file operation will run
-        # P1.1 #1063: the plan/architect/read-only-side lock is built-in plan_acl rows the ONE
-        # resolver evaluates; ``mode`` makes ``resolve`` deny every non-read tool there.
-        mode = policy_mode(current)
-        policy_action, plan_deny_message = _policy_detail_for_tool(
-            app, session_id=sid, session=current, tool_name=name, args=args, mode=mode
-        )
-        # TD53: deny from any layer, then the person's rules, then the tool's default
-        # permission, then the approval mode (:mod:`.runtime.tool_permission_layers`).
-        layered = layers.decide(policy_action, default, approval_mode=approval_mode)
-        # A decision only a person makes (trusting code before it runs): it asks even under
-        # bypass or ai-review, and an allow does not stand in for it. A deny still wins.
-        if context and context.get("always_ask") and layered.action != "deny":
-            layered = layers.Layered("ask", layered.source, layered.rule)
-        if layered.action == "deny":
-            return _layered_deny(app, sid, name, args, subject, layered, mode, plan_deny_message)
-        if folders:
-            return request_folder_access(app, sid, current, name, args, folders)
-        if layered.action == "allow":
-            by_rule = layered.source == "rule"
-            if by_rule and name in {"run_python", "run_code"}:
-                script_grants.answered({"action": "allow", "grantor": GRANTOR_USER}, name, args)
-            _record_resolved_permission(
-                app,
+        hooked = call_hooks.hook_call(
+            call_hooks.GatedCall(
+                app=app,
                 session_id=sid,
-                tool_name=name,
-                args=args,
-                status="auto_approved",
-                action="allow",
-                summary=f"{subject} {name!r} allowed by "
-                + ("permission policy" if by_rule else "its default permission"),
-                reason=f"policy_{layered.rule}" if by_rule else layers.REASON_DEFAULT_ALLOW,
-            )
-            return "allow"
-        # The approval mode decides only when no layer did; an ``ask`` from a rule or the
-        # tool's default survives auto-approving modes, the reviewer and script grants.
-        policy_action = "ask" if layered.action == "ask" else ""
-        approval_profile = (
-            str(getattr(current, "approval_profile", "") or "") if current is not None else ""
+                session=current,
+                name=name,
+                context=context,
+                approval_mode=script_grants.approval_mode(current),
+                cancelled=cancelled,
+                changeable=changeable,
+                read_only=lambda final: is_read_only("tool", name, final, context),
+                standing_refusal=standing_refusal,
+                subject=lambda final: _subject(name, final, context),
+            ),
+            args,
         )
-        decision_posture = approval_profile or approval_mode
-        if (
-            policy_action != "ask"
-            and default_decision(decision_posture, "tool", name, args, context) == "allow"
-        ):
-            # bypass or auto-edits: auto-approve, still on the record (the OS fence is untouched).
-            _record_resolved_permission(
-                app,
-                session_id=sid,
-                tool_name=name,
-                args=args,
-                status="auto_approved",
-                action="allow",
-                summary=f"{subject} {name!r} allowed by approval posture={decision_posture!r}",
-                reason=(
-                    REASON_APPROVAL_BYPASS
-                    if approval_mode == "bypass"
-                    else (
-                        REASON_SPOTTER_WATCHER_CONTAINMENT
-                        if approval_profile == "spotter-watcher"
-                        else REASON_APPROVAL_AUTO_EDITS
-                    )
-                ),
-            )
-            return "allow"
-        with script_grants.question():
-            if policy_action != "ask" and implicit_tool_allow(app, sid, name, args, subject):
-                return "allow"
-            if policy_action != "ask" and script_grants.covers(decision_posture, name, args):
-                _record_resolved_permission(
-                    app,
-                    session_id=sid,
-                    tool_name=name,
-                    args=args,
-                    status="auto_approved",
-                    action="allow",
-                    summary=f"{subject} {name!r} covered by its script's approval",
-                    reason=script_grants.REASON_SCRIPT_GRANT,
-                )
-                return "allow"
-            return _ask_person(
-                app, sid, name, args, context, subject, approval_mode, policy_action, cancelled
-            )
+        if isinstance(hooked, GateDecision):
+            return hooked
+        return hooked.settle(_judge(app, sid, current, name, context, hooked, cancelled))
 
     return bind_folder_gate(app, gate)
+
+
+def _where_it_runs(
+    app: "FastAPI",
+    sid: str,
+    name: str,
+    args: Mapping[str, Any],
+    context: Mapping[str, Any] | None,
+) -> GateDecision | None:
+    """The checks on where a call would run and what host it would reach."""
+    from clio_agent.gact.connector_outside import ask_if_needed  # noqa: PLC0415
+
+    ask_if_needed(app, name, args, context)  # where the server runs, asked once
+    if refused := _network_refusal(app, sid, name, args):
+        return refused  # a host this run may not reach, whatever else would allow the call
+    # A person approved this very call, or must for outside_sandbox.
+    return answered_or_outside(app, name, args, context)
+
+
+def _judge(
+    app: "FastAPI",
+    sid: str,
+    current: Any | None,
+    name: str,
+    context: Mapping[str, Any] | None,
+    hooked: call_hooks.HookedCall,
+    cancelled: Any,
+) -> GateDecision:
+    """CLIO's own checks on the call its hooks left."""
+    from clio_agent.gact.folder_access import request_folder_access, requested_folders
+
+    args = hooked.arguments
+    subject = _subject(name, args, context)
+    by_person = {"action": "allow", "grantor": GRANTOR_USER}
+    # A call a hook answered runs nothing: it reaches no host, folder or command. Whether
+    # it is allowed at all is still judged below.
+    if hooked.answered:
+        if approved_already(name, context):
+            return GateDecision.allow()
+    elif decided := _where_it_runs(app, sid, name, args, context):
+        if decided == "allow" and name in _SCRIPT_TOOLS:
+            script_grants.answered(by_person, name, args)
+        return decided
+    folders = [] if hooked.answered else requested_folders(name, args)
+    approval_mode = script_grants.approval_mode(current)  # a script keeps its accepted mode
+    judged = _judged(app, sid, current, name, args, context)
+    layered = judged.layered
+
+    def ask(policy_action: str) -> GateDecision:
+        return _ask_person(
+            app, sid, name, args, context, subject, approval_mode, policy_action, cancelled
+        )
+
+    if judged.reads:
+        # #1032: reads inside permitted territory need no action approval (MCP readOnlyHint
+        # annotation OR a static catalog ``read`` tag), whatever the plan/architect lock.
+        # TD53: a deny from any layer, or an ask rule or default, holds for reads too.
+        if layered.action == "deny":
+            return _layered_deny(app, sid, name, args, subject, layered, "")
+        if layered.action == "ask" and not hooked.approved:
+            return ask("ask")
+        if folders and sid:
+            return request_folder_access(app, sid, current, name, args, folders)
+        return GateDecision.allow()
+    if denial := _spotter_clearance(
+        app, sid, current, name, args, subject, _record_resolved_permission
+    ):
+        return GateDecision.deny(denial)
+    # A decision only a person makes (trusting code before it runs): it asks even under
+    # bypass or ai-review, and an allow does not stand in for it. A deny still wins.
+    always_ask = bool(context and context.get("always_ask"))
+    if always_ask and layered.action != "deny":
+        layered = layers.Layered("ask", layered.source, layered.rule)
+    if layered.action == "deny":
+        return _layered_deny(
+            app, sid, name, args, subject, layered, judged.mode, judged.plan_deny_message
+        )
+    if folders:
+        return request_folder_access(app, sid, current, name, args, folders)
+    if layered.action == "allow":
+        by_rule = layered.source == "rule"
+        if by_rule and name in _SCRIPT_TOOLS:
+            script_grants.answered(by_person, name, args)
+        _record_resolved_permission(
+            app,
+            session_id=sid,
+            tool_name=name,
+            args=args,
+            status="auto_approved",
+            action="allow",
+            summary=f"{subject} {name!r} allowed by "
+            + ("permission policy" if by_rule else "its default permission"),
+            reason=f"policy_{layered.rule}" if by_rule else layers.REASON_DEFAULT_ALLOW,
+        )
+        return GateDecision.allow()
+    if hooked.approved and not always_ask:
+        # The person said yes to a hook's question about this exact call.
+        if name in _SCRIPT_TOOLS:
+            script_grants.answered(by_person, name, args)
+        return GateDecision.allow()
+    # The approval mode decides only when no layer did; an ``ask`` from a rule or the
+    # tool's default survives auto-approving modes, the reviewer and script grants.
+    policy_action = "ask" if layered.action == "ask" else ""
+    approval_profile = (
+        str(getattr(current, "approval_profile", "") or "") if current is not None else ""
+    )
+    decision_posture = approval_profile or approval_mode
+    if (
+        policy_action != "ask"
+        and default_decision(decision_posture, "tool", name, args, context) == "allow"
+    ):
+        # bypass or auto-edits: auto-approve, still on the record (the OS fence is untouched).
+        _record_resolved_permission(
+            app,
+            session_id=sid,
+            tool_name=name,
+            args=args,
+            status="auto_approved",
+            action="allow",
+            summary=f"{subject} {name!r} allowed by approval posture={decision_posture!r}",
+            reason=(
+                REASON_APPROVAL_BYPASS
+                if approval_mode == "bypass"
+                else (
+                    REASON_SPOTTER_WATCHER_CONTAINMENT
+                    if approval_profile == "spotter-watcher"
+                    else REASON_APPROVAL_AUTO_EDITS
+                )
+            ),
+        )
+        return GateDecision.allow()
+    with script_grants.question():
+        if policy_action != "ask" and implicit_tool_allow(app, sid, name, args, subject):
+            return GateDecision.allow()
+        if policy_action != "ask" and script_grants.covers(decision_posture, name, args):
+            _record_resolved_permission(
+                app,
+                session_id=sid,
+                tool_name=name,
+                args=args,
+                status="auto_approved",
+                action="allow",
+                summary=f"{subject} {name!r} covered by its script's approval",
+                reason=script_grants.REASON_SCRIPT_GRANT,
+            )
+            return GateDecision.allow()
+        return ask(policy_action)

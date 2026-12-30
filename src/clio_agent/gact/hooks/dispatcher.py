@@ -20,15 +20,15 @@ Invariants enforced here (hooks-research §5.5):
 * a hook FAILURE is distinct from a user rejection — an infra failure raises a
   typed error and, for a deny-capable hook, denies fail-closed with a message that
   says so;
-* reads are never gated — this dispatcher fires PreToolUse only AFTER the gate's
-  ``is_read_only`` fast-allow (enforced at the call site in ``permission_gate``).
+* a read-only call reaches only the PreToolUse hooks whose ``tool`` pattern names its
+  tool (:meth:`~clio_agent.gact.hooks.config.HookMatch.names`).
 """
 
 from __future__ import annotations
 
 import logging
 import threading
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -132,8 +132,11 @@ class HookDispatcher:
         envelope: HookEnvelope,
         *,
         cancel_event: "threading.Event | None" = None,
+        admit: Callable[[HookEntry], bool] | None = None,
     ) -> HookOutcome:
         """Run every matching hook for ``event`` and merge to one outcome.
+
+        ``admit``, when given, leaves out the matching hooks it refuses.
 
         A hook infra failure is resolved by the per-hook fail-closed posture: for a
         deny-capable event a ``failClosed`` hook denies (with a typed, non-"user
@@ -152,6 +155,8 @@ class HookDispatcher:
         records: list[dict[str, Any]] = []
         invoked = False
         for entry in self.matching(event, envelope):
+            if admit is not None and not admit(entry):
+                continue
             if cancel_event is not None and cancel_event.is_set():
                 raise HookCancelled(entry.id, invocation_started=invoked, cleanup_confirmed=True)
             adapter = self._adapters.get(entry.run.type)
@@ -407,8 +412,22 @@ def dispatch_pre_tool(
     turn_id: str = "",
     cwd: str = "",
     context: Mapping[str, Any] | None = None,
+    read_only: bool = False,
+    ran: frozenset[str] = frozenset(),
 ) -> HookOutcome:
-    """Fire ``PreToolUse`` hooks. Deny-capable — the caller enforces the deny."""
+    """Fire ``PreToolUse`` hooks. Deny-capable — the caller enforces the deny.
+
+    Args:
+        name: The tool.
+        args: Its arguments.
+        session_id: The conversation the call is made in.
+        turn_id: Its turn.
+        cwd: Its working folder.
+        context: What the gate was told about the call.
+        read_only: The call only reads: it reaches the hooks whose ``tool`` pattern
+            names this tool, not those that match every tool or none in particular.
+        ran: The ids of the hooks that already saw this very call.
+    """
 
     dispatcher = _GLOBAL
     if dispatcher is None:
@@ -422,7 +441,11 @@ def dispatch_pre_tool(
         tool_input=dict(args),
         tool_annotations=_envelope_tool_annotations(name, context),
     )
-    return dispatcher.dispatch(PRE_TOOL_USE, envelope)
+    return dispatcher.dispatch(
+        PRE_TOOL_USE,
+        envelope,
+        admit=lambda entry: entry.id not in ran and (not read_only or entry.match.names(name)),
+    )
 
 
 def dispatch_user_prompt_submit(

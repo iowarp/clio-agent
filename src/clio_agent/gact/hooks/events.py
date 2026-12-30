@@ -25,7 +25,7 @@ from __future__ import annotations
 
 #: The tool gate. Deny-capable — the workhorse. A ``modify`` mutates the tool
 #: input; a ``synthesize`` skips the real call and fabricates the result (both
-#: drive the already-wired ``tool_interceptor`` slot, P2.3).
+#: travel on the permission gate's decision).
 PRE_TOOL_USE = "PreToolUse"
 
 #: After one tool result. NOT a blocking gate — the effect already ran. A hook may

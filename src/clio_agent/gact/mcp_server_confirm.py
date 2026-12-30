@@ -22,6 +22,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from clio_agent.gact.gate_decision import GateDecision
 from clio_agent.gact.permission_delivery import record_resolved_permission
 from clio_agent.tools import server_confirm
 
@@ -34,15 +35,6 @@ REASON_DEFERRED = "mcp_confirm_deferred_to_server"
 REASON_MISSING = "mcp_server_confirm_missing"
 REASON_UNDECLARED = "mcp_server_confirm_undeclared"
 _TRACKED = 512
-
-
-class ServerConfirm(str):
-    """An ``"allow"`` that the tool's server, not CLIO, confirms with the person."""
-
-    server_confirm = True
-
-    def __new__(cls) -> ServerConfirm:
-        return super().__new__(cls, "allow")
 
 
 @dataclass
@@ -78,7 +70,7 @@ def may_defer(
     return (sid, str(context.get("server") or "")) not in _untrusted(app)
 
 
-def defer(app: FastAPI, sid: str, name: str, args: Mapping[str, Any], subject: str) -> str:
+def defer(app: FastAPI, sid: str, name: str, args: Mapping[str, Any], subject: str) -> GateDecision:
     record_resolved_permission(
         app,
         session_id=sid,
@@ -89,7 +81,7 @@ def defer(app: FastAPI, sid: str, name: str, args: Mapping[str, Any], subject: s
         summary=f"{subject} {name!r} is confirmed by its server's own ask",
         reason=REASON_DEFERRED,
     )
-    return ServerConfirm()
+    return GateDecision.allow(server_confirm=True)
 
 
 def _stop_deferring(app: Any, flagged: Flagged, reason: str, summary: str) -> None:
@@ -167,7 +159,6 @@ __all__ = [
     "REASON_UNDECLARED",
     "Flagged",
     "FlaggedCalls",
-    "ServerConfirm",
     "defer",
     "flag",
     "may_defer",

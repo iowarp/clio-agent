@@ -11,22 +11,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from clio_agent.gact.gate_decision import GateDecision
 from clio_agent.gact.runtime.permission_actions import allows
-
-
-class AllowDecision(str):
-    """A gate ``"allow"`` that carries the person's comment as :attr:`note` for the agent.
-
-    It IS ``"allow"``, so every ``decision == "allow"`` check holds; the execution
-    boundary reads :attr:`note` (via ``getattr``) and puts it before the tool's result.
-    """
-
-    note: str
-
-    def __new__(cls, note: str = "") -> "AllowDecision":
-        obj = super().__new__(cls, "allow")
-        obj.note = note
-        return obj
 
 
 def person_comment(text: Any) -> str:
@@ -34,22 +20,19 @@ def person_comment(text: Any) -> str:
     return str(text or "").strip()
 
 
-def person_decision(row: Mapping[str, Any]) -> str:
+def person_decision(row: Mapping[str, Any]) -> GateDecision:
     """The gate decision for a person's answer, carrying their comment when they wrote one.
 
     The agent reads the action as the person's card named it ("Run command"), the same
     title the card showed, so a refusal is never phrased with a tool id.
     """
     from clio_agent.gact.permission_delivery import permission_title  # noqa: PLC0415
-    from clio_agent.gact.permission_gate import DenyDecision  # noqa: PLC0415
 
     action, comment = str(row.get("action") or "deny"), person_comment(row.get("comment"))
     title = permission_title(row) or "this action"
     if allows(action):
-        return (
-            AllowDecision(f'The person allowed "{title}" and commented: {comment}')
-            if comment
-            else "allow"
+        return GateDecision.allow(
+            note=f'The person allowed "{title}" and commented: {comment}' if comment else ""
         )
     said = f" and said: {comment}" if comment else ""
-    return DenyDecision(f'The person declined "{title}"{said}')
+    return GateDecision.deny(f'The person declined "{title}"{said}')

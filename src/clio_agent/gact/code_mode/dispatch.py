@@ -236,10 +236,15 @@ class Dispatcher:
 
     def _run(self, tool: str, args: dict[str, Any]) -> tuple[bool, Any, str]:
         from clio_agent.gact.artifacts.observer_bridge import MODEL_CALL_SLOT  # noqa: PLC0415
-        from clio_agent.gact.runtime.tool_permission_layers import native_gate  # noqa: PLC0415
+        from clio_agent.gact.runtime.tool_permission_layers import (  # noqa: PLC0415
+            hooked_here,
+            native_gate,
+        )
         from clio_agent.gact.tool_observation import INLINE_COLLECTION  # noqa: PLC0415
         from clio_agent.runtime.cancellation import bind_scope_stop  # noqa: PLC0415
         from clio_agent.runtime.fresh_loop import run_in_new_loop  # noqa: PLC0415
+        from clio_agent.tools import tool_hooks  # noqa: PLC0415
+        from clio_agent.tools.execution import current_tool_runtime  # noqa: PLC0415
         from clio_agent.tools.tool_observation import (  # noqa: PLC0415
             RESULT_SINK,
             call_identity_scope,
@@ -254,22 +259,42 @@ class Dispatcher:
         MODEL_CALL_SLOT.set({"model_call_id": model_call} if model_call else {})
         INLINE_COLLECTION.set(None)  # the script reads the reply, not the model
         RESULT_SINK.set(sink)
+        # What the PostToolUse hooks put in the result's place: the call path of an MCP
+        # tool says it here; a built-in's hooks run below.
+        rewritten: list[Any] = []
+        own_hooks = hooked_here(target, tool)
+        tool_hooks.HOOKED_RESULTS.set(None if own_hooks else rewritten)
         started = time.monotonic()
         with (
             call_identity_scope(),
-            native_gate(target, tool, args) as refused,
+            native_gate(target, tool, args) as decision,
         ):
             try:
-                if refused:  # a rule or the tool's default (the gate's layers)
-                    raise PermissionError(refused)
-                if inspect.iscoroutinefunction(getattr(target, "func", None)):
+                if decision != "allow":  # a hook, a rule or the tool's default
+                    raise PermissionError(decision.message)
+                args = dict(decision.arguments if decision.arguments is not None else args)
+                if decision.answered:
+                    observer = current_tool_runtime().tool_observer
+                    tool_hooks.hook_answer(observer, tool, args, decision.result)
+                    value = decision.result
+                elif inspect.iscoroutinefunction(getattr(target, "func", None)):
                     value = run_in_new_loop(target.acall(**args))
                 else:
                     value = target(**args)
                 ok, error = True, ""
             except Exception as exc:  # noqa: BLE001 - forwards: to the script as ToolError
                 value, ok, error = None, False, f"{type(exc).__name__}: {exc}"
-        if ok and sink:
+            if own_hooks and decision == "allow" and not self.stopped.is_set():
+                came = value if ok else error
+                made = tool_hooks.native_observation(
+                    tool, args, came, is_error=not ok, synthetic=decision.answered
+                )
+                if made is not came:
+                    rewritten.append(made)
+        if rewritten:  # the hooks' text, never the value they replaced
+            ok = ok and not (sink and sink[-1][0])
+            value, error = (rewritten[-1], "") if ok else (None, str(rewritten[-1]))
+        elif ok and sink:
             sink_error, observed = sink[-1]
             found, structured = _mcp_value(observed)
             if sink_error:
@@ -292,7 +317,7 @@ class Dispatcher:
                 value = raw if isinstance(raw, Mapping | list) else None
             elif found:
                 value = structured
-        if ok and not sink:
+        if ok and not sink and not rewritten:
             value = _native_value(value)
         duration = int((time.monotonic() - started) * 1000)
         with self.lock:
