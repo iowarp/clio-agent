@@ -1,0 +1,42 @@
+{
+  "name": "reader",
+  "versions": [
+    {
+      "session_id": "sess_maker",
+      "digest": "1ab722ec936563203925dcd0c3325336bcabe2edf9e1654510dacb1858ebc4e9",
+      "files": {
+        "ai.iowarp.clio/tools/parts.py": "7035caab69807acc477dfbca42d16794039ed9498955e8fe4fe6b62bd6ae47a0",
+        "plugin.json": "5b84b7e4d01d4c8270728fb7d3729c04ba8af8966a1b3f639aaf9bf795d6bb8f"
+      },
+      "written_at": "2026-12-30T09:05:11.532413+00:00",
+      "variation_of": "",
+      "diff": null,
+      "version": 1,
+      "executable_digest": "1f78a87d28e2e5b5b6004e863c6a22f96f0af8e6cf2af82bd27cde2802de35f0"
+    },
+    {
+      "session_id": "sess_maker",
+      "digest": "30d9cbd22c645f18dbeca83c116cdaf61aca85769e377577d81a464e9b8346cd",
+      "files": {
+        "ai.iowarp.clio/tools/parts.py": "78a17cdceef97a686ba74d6c66a28c473850eb0b4c59c2e3648d7fd7ce6d44a0",
+        "plugin.json": "5b84b7e4d01d4c8270728fb7d3729c04ba8af8966a1b3f639aaf9bf795d6bb8f"
+      },
+      "written_at": "2026-12-30T09:05:11.635347+00:00",
+      "variation_of": "",
+      "diff": {
+        "added": [],
+        "removed": [],
+        "changed": [
+          "ai.iowarp.clio/tools/parts.py"
+        ],
+        "executable_changed": [
+          "ai.iowarp.clio/tools/parts.py"
+        ],
+        "unified": "--- a/ai.iowarp.clio/tools/parts.py\n+++ b/ai.iowarp.clio/tools/parts.py\n@@ -3,5 +3,5 @@\n \n @tool(read_only=True)\n def read_notes(text: str) -> str:\n-    \"Reads notes.\"\n+    \"Reads notes twice.\"\n     return text\n",
+        "unified_truncated": 0
+      },
+      "version": 2,
+      "executable_digest": "4c690f5250f76c8c970baa960527f076ea431f74353a09e5f7017c4edaab9ad4"
+    }
+  ]
+}

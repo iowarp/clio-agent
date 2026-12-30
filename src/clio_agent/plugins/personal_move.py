@@ -19,6 +19,7 @@ from __future__ import annotations
 import json
 import logging
 import shutil
+from contextlib import suppress
 from dataclasses import dataclass, field
 from itertools import count
 from pathlib import Path
@@ -81,8 +82,10 @@ def move(store: PluginStore) -> list[str]:
                 "plugin files moved reason=files_left_behind folder=%s files=%s",
                 *(local, ",".join(left)),
             )
-        elif local.is_dir():
-            local.rmdir()
+        else:
+            remove_tree(local)
+            with suppress(OSError):  # another folder is beside it
+                local.parent.rmdir()
     names = [plugin.new.name for plugin in found]
     logger.info(
         "plugin files moved reason=my_plugins_folder to=%s files=%s",
