@@ -28,7 +28,17 @@ import clio.agent
 import clio_agent.client as client
 import clio_agent.sdk as old_sdk
 
-SUBMODULES = ["agent", "hooks", "model", "plugin", "subagent", "tools", "versions", "workflow"]
+SUBMODULES = [
+    "agent",
+    "flow",
+    "hooks",
+    "model",
+    "plugin",
+    "subagent",
+    "tools",
+    "versions",
+    "workflow",
+]
 
 
 def test_clio_exports_the_sdk_and_the_client() -> None:
@@ -67,7 +77,7 @@ def test_agent_is_the_sdk_class_and_the_listing_row_is_agent_info() -> None:
     assert "Agent" not in client.__all__
 
 
-@pytest.mark.parametrize("name", sorted(set(old_sdk.__all__) - {"Flow"}))
+@pytest.mark.parametrize("name", sorted(old_sdk.__all__))
 def test_the_earlier_name_gives_the_same_objects(name: str) -> None:
     assert getattr(old_sdk, name) is getattr(clio, name)
 
@@ -94,18 +104,7 @@ def _loaded_after(statement: str) -> list[str]:
 def test_importing_clio_loads_no_server_or_engine() -> None:
     assert _loaded_after("import clio") == []
     assert _loaded_after("import clio_agent.sdk") == []
-    assert _loaded_after("import clio.marketplace.default, clio.settings, clio.running") == []
-
-
-def test_flow_is_one_class_under_both_names() -> None:
-    probe = (
-        "import clio, clio_agent.sdk, clio_agent.sdk.flow as old, clio.flow as new; "
-        "print(old is new and clio.Flow is clio_agent.sdk.Flow is new.Flow)"
-    )
-    result = subprocess.run(
-        [sys.executable, "-c", probe], capture_output=True, text=True, check=True, timeout=300
-    )
-    assert result.stdout.strip().splitlines()[-1] == "True"
+    assert _loaded_after("import clio.marketplace.default, clio.flow, clio.running") == []
 
 
 # --------------------------------------------------------------------------- #
@@ -119,7 +118,6 @@ PLUGIN_FILES = Path(__file__).resolve().parents[1] / "fixtures" / "plugin_files"
 RUN_LAYER = {
     "data",
     "deploy",
-    "flow",
     "marketplace.sources",
     "policy",
     "presentation",

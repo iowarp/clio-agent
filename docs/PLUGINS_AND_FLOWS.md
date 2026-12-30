@@ -573,7 +573,7 @@ failures use `agent_resolution_failed` with every diagnostic in `details.errors`
 
 ## Flows
 
-A flow is an agent's orchestration program: a `dspy.Module` whose
+A flow is an agent's orchestration program: a subclass of `clio.Flow` whose
 `forward(task, ctx)` calls subagents, agents, flows and tools through the
 runtime context. A plugin ships flows in `ai.iowarp.clio/flows/`; an agent
 selects one by id, and the runtime's own `react` is the default. `react` runs the

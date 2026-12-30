@@ -31,7 +31,6 @@ import hashlib
 import importlib
 import json
 import re
-import sys
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
@@ -39,6 +38,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Self, cast
 
 from clio import definition
 from clio.errors import AgentDefinitionError
+from clio.flow import Flow
 from clio.model import Prefers, Requires
 from clio.settings import check_settings
 from clio.versions import PluginRef, VersionRangeError, parse_version, valid_plugin_id
@@ -170,14 +170,10 @@ def from_bare(spec: AgentSpec) -> AgentSpec:
 
 
 def _flow_selection(value: Any) -> dict[str, Any]:
-    # A Flow is a dspy.Module. A Flow value exists only once its module is loaded,
-    # so a flow named by id is read without ever loading the engine.
-    flow_class = getattr(sys.modules.get("clio.flow"), "Flow", None)
-    if flow_class is not None:
-        if isinstance(value, flow_class):
-            return value.reference()
-        if isinstance(value, type) and issubclass(value, flow_class):
-            return {"id": cast(Any, value).id, "options": {}}
+    if isinstance(value, Flow):
+        return value.reference()
+    if isinstance(value, type) and issubclass(value, Flow):
+        return {"id": value.id, "options": {}}
     text = str(value or "").strip()
     if not text:
         raise AgentDefinitionError("agent flow must name a flow id")
