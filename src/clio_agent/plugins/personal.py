@@ -33,7 +33,7 @@ from __future__ import annotations
 import logging
 from collections import Counter
 from collections.abc import Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
@@ -238,7 +238,15 @@ class PersonalPlugins:
         return tuple(changes)
 
     def _refresh(self, folder: _Folder, outside_fence: bool) -> list[PluginChange]:
-        files = plugin_files(folder.path)
+        try:
+            files = plugin_files(folder.path)
+        except OSError as exc:
+            # What was read before goes on: nobody took the plugins out.
+            logger.warning(
+                "plugin files not read reason=plugin_folder_unreadable folder=%s: %s",
+                *(folder.path, exc),
+            )
+            return []
         entry = self.store.view()["marketplaces"].get(folder.market) or {}
         if entry and not entry.get("place"):
             return []  # could not be moved here yet, which the start logged (personal_move)
@@ -260,11 +268,12 @@ class PersonalPlugins:
     def _read(self, folder: _Folder, path: Path, known: Mapping[str, Any]) -> FileReading:
         """Read a changed file; one that was only touched is known already."""
 
-        if known.get("source") and not known.get("others") and path.exists():
+        if known.get("source") and not known.get("others") and not path.is_symlink():
             stamp = stamp_of(path)
             same_reader = stamp.split(":")[0] == known["stamp"].split(":")[0]
-            if same_reader and not path.is_symlink() and source_digest(path) == known["source"]:
-                return FileReading(path.name, stamp, known["source"], known["plugin"])
+            with suppress(OSError):  # it is read below, which says what is wrong
+                if same_reader and source_digest(path) == known["source"]:
+                    return FileReading(path.name, stamp, known["source"], known["plugin"])
         return read_file(self.store.root, folder.market, path)
 
     def _settle(
@@ -276,36 +285,8 @@ class PersonalPlugins:
             state, folder.market, folder.path, folder.place, folder.project
         )
         files: dict[str, dict[str, Any]] = entry["files"]
-        before = {name: dict(row) for name, row in files.items()}
-        for name in set(files) - set(look.stamps):
-            if not (folder.path / name).exists():  # else it was being replaced as we looked
-                del files[name]
-        news: dict[str, FileReading] = {}
-        for name, reading in look.readings.items():
-            row = before.get(name) or {}
-            if row.get("source") == reading.source and row.get("stamp") == reading.stamp:
-                continue  # another process took it in meanwhile
-            if reading.record is None and not reading.diagnostics and row:
-                files[name] = {**row, "stamp": reading.stamp}  # only touched
-                continue
-            news[name] = reading
-            files[name] = {
-                "stamp": reading.stamp,
-                "source": reading.source,
-                # A file with a mistake is still the plugin it was.
-                "plugin": reading.plugin or row.get("plugin", ""),
-                "root": reading.record.root if reading.record else "",
-                "diagnostics": [diagnostic.to_dict() for diagnostic in reading.diagnostics],
-                "left_out": left_out_rows(reading.left_out),
-            }
+        news = _note(files, folder, look)
         shared = Counter(row["plugin"] for row in files.values() if row["plugin"])
-        for name, row in files.items():
-            others = [
-                other
-                for other, its in files.items()
-                if other != name and row["plugin"] and its["plugin"] == row["plugin"]
-            ]
-            row["others"] = sorted(others)
         changes: list[PluginChange] = []
         for name, reading in news.items():
             plugin = files[name]["plugin"]
@@ -691,6 +672,44 @@ class PersonalPlugins:
         fence = sandbox.current_state()
         landlock = fence is not None and fence.mechanism == sandbox.MECHANISM_LANDLOCK
         return not (folder.place is Place.project and landlock)
+
+
+def _note(files: dict[str, dict[str, Any]], folder: _Folder, look: _Look) -> dict[str, FileReading]:
+    """Write what a look found into the rows of a place's files.
+
+    Returns:
+        The readings of the files that say something else than before.
+    """
+
+    for name in set(files) - set(look.stamps):
+        if not (folder.path / name).exists():  # else it was being replaced as we looked
+            del files[name]
+    news: dict[str, FileReading] = {}
+    for name, reading in look.readings.items():
+        row = files.get(name) or {}
+        same = row.get("source") == reading.source and row.get("stamp") == reading.stamp
+        if same and not row["others"]:
+            continue  # another process took it in meanwhile
+        if reading.record is None and not reading.diagnostics and row:
+            row["stamp"] = reading.stamp  # only touched
+            continue
+        news[name] = reading
+        files[name] = {
+            "stamp": reading.stamp,
+            "source": reading.source,
+            # A file with a mistake is still the plugin it was.
+            "plugin": reading.plugin or row.get("plugin", ""),
+            "root": reading.record.root if reading.record else "",
+            "diagnostics": [diagnostic.to_dict() for diagnostic in reading.diagnostics],
+            "left_out": left_out_rows(reading.left_out),
+        }
+    for name, row in files.items():
+        row["others"] = sorted(
+            other
+            for other, its in files.items()
+            if other != name and row["plugin"] and its["plugin"] == row["plugin"]
+        )
+    return news
 
 
 def _setting(folder: _Folder) -> CardSetting:

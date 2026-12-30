@@ -293,7 +293,13 @@ def test_two_plugins_with_one_id_say_so(store: PluginStore, tmp_path: Path) -> N
     files = PersonalPlugins(store, project)
     file = notes(store.my_plugins)
     files.refresh()
-    files.accept(OWN, only(files).version)
+    first = only(files).version
+    copy = write(store.my_plugins / "copy" / "plugin.py", file.read_text(encoding="utf-8"))
+    files.refresh()
+    assert files.waiting() == []
+    shutil.rmtree(copy.parent)
+    assert kinds(files) == [("waiting", OWN)] and only(files).version == first
+    files.accept(OWN, first)
     twin = write(store.my_plugins / "old_notes.py", file.read_text(encoding="utf-8"))
     twin.write_text(twin.read_text().replace('"Counts notes."', 'id = "notes"'), encoding="utf-8")
     assert kinds(files) == [("mistake", OWN)] and files.applied() == ()

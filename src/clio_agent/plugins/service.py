@@ -665,7 +665,11 @@ class PluginService:
         own: tuple[str, ...] = ()
         if mine and not scripted and not alone:
             files = PersonalPlugins(self.store, project)
-            files.refresh()
+            try:
+                files.refresh()
+            except (StoreError, OSError) as exc:
+                # What was accepted goes on; the next look tries again.
+                logger.error("plugin files not read reason=plugin_files_unreadable: %r", exc)
             own = files.applied()
 
         def resolved(own: tuple[str, ...]) -> Resolution:
