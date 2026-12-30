@@ -785,6 +785,7 @@ def _judge(
         judged_call = _judge(app, sid, current, name, context, hooked, cancelled)
         if answer.note and not judged_call.note:
             judged_call.note = answer.note
+        judged_call.answers = (*answer.answers, *judged_call.answers)
         return judged_call
     if layered.action == "allow":
         by_rule = layered.source == "rule"

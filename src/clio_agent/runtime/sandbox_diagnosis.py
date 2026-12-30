@@ -541,7 +541,7 @@ def _kept_reads(
     """
     if not flavor.native:
         return None
-    from clio_agent.runtime.command_paths import named_paths, words_of  # noqa: PLC0415
+    from clio_agent.runtime.command_paths import named_paths, unplaced_names  # noqa: PLC0415
 
     named: list[str] = []
     for line in text.splitlines():
@@ -559,9 +559,15 @@ def _kept_reads(
     kept = [p for p in paths if os.path.exists(p) and rd.unreadable([p], write_roots)]
     if not kept:
         return None
-    words = words_of(command)
+    unplaced = unplaced_names(command, cwd or "/")
+    asked_for = {str(_resolved(path)) for path in mentioned}
     answered = any(rd.opened_by_answer(path) for path in mentioned)
-    wanted = [p for p in kept if Path(p).name in words and not (answered and _is_dir(Path(p)))]
+    wanted = [
+        p
+        for p in kept
+        if (str(_resolved(Path(p))) in asked_for or Path(p).name in unplaced)
+        and not (answered and _is_dir(Path(p)))
+    ]
     roots = _dedupe(_ask_for(path, sys.platform) for path in wanted)
     return BoundaryDiagnosis(
         kind=rd.KIND_READ_DENIED,
