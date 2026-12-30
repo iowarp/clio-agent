@@ -27,3 +27,5 @@ A prompt that names the tool, its arguments or the steps (for example "Start a w
 ## Current campaign
 
 The plugins, agent SDK and flows change follows `docs/design/sdk/megachange-plan.md`. Read it before changing anything under `gact/` that touches blueprints, agents, prompts or workflows.
+
+The plugin platform (plugins as classes, behaviors, views, the documents helper) is built on the `plugin-platform` branch and follows `docs/design/sdk/plugin-platform/work-plan.md`, with the four plans and the studies of the code beside it. Read the work plan before changing plugins, hooks, the permission gate, file viewers or document conversion on that branch.
