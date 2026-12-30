@@ -40,12 +40,8 @@ CLIO works the lines out from the plugin's code. The author cannot write them. T
 
 ```text title="The card of notes-tab"
 Notes
-  Can see the tool calls it makes
-  Can see the results of its tools
-  Can see the background tasks
-  Can see the files the conversation made
   Runs without asking Take a note (take_note)
-  Uses records of CLIO
+  Keeps records of its own
   Adds a tab: Notes (notes)
   Adds a tool: Take a note (take_note)
   Adds a function its pages read: notes

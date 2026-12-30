@@ -130,7 +130,7 @@ the tool. Nothing kept in a module's variables lasts: state goes in `host.record
 
 ```text
 await host.records.append("note", {"text": text})        # this conversation's; never edited
-page = await host.records.query("note")                  # for record in page: record.body
+page = await host.records.query("note")                  # in the order written: record.body
 await host.records.query("note", scope=RecordScope.workspace)      # from clio.host
 await host.calls.query(tool="shell_bash")                # .arguments, .result of each call
 await host.artifacts.query(kind="figure"); await host.artifacts.read(row.ref)
@@ -141,8 +141,10 @@ await host.web.request(url, sign_in="tracker")           # .status, .json(), .te
 host.session.workspace; await host.paths.data()          # a folder of its own that stays
 ```
 
-`capabilities` lists each one used (`[Capability.records]`); a missing one is a finding. Data
-functions read records, calls, tasks, artifacts and the open file without listing them.
+`capabilities` lists each one used (`[Capability.records]`); a missing one is a finding. A data
+function reads its plugin's own records and the open file without listing them. List `records`
+and nothing wider for a plugin that keeps things of its own: `calls`, `context`, `tasks`,
+`artifacts` and `session` let it read the conversation, and the card says so.
 
 ## Tool
 
@@ -239,11 +241,17 @@ First choose where it shows:
 | The same drawing each time from a file of theirs | A skill that says how ([the example `training-curves`](https://github.com/iowarp/clio-agent/blob/develop/src/clio_agent/plugins/builtin/builder/skills/capture/examples/training-curves)) |
 | Something that stays beside a conversation and fills as it goes, or has controls | **A tab** |
 | Something of its own, whatever the conversation | **A page in the left bar**: a `Tab` with `navigation=True`, one per plugin |
-| To look at a kind of file | **A viewer** |
+| To look at a kind of file ("when I open a .scan file I only get text") | **A viewer** |
 | Another system's own screen, served by that system | An MCP App, which its MCP server shows |
 
 A viewer opens files with or without a conversation. A tab belongs to a conversation. When the
 thing to see is a file, make a viewer, not a tab with a file picker.
+
+A viewer you made opens its files once the person accepted the card, in the place of plain text, and
+the card says so: "Opens your .scan files, in place of plain text." Name the types themselves in
+`files` (`*.scan`): a narrower pattern, such as `run_*.txt`, is only under **Open with…**. For a type
+that has a viewer already (a table, a picture, a PDF, a mesh, a web page, a document, a plugin's) the
+card asks, and leaves it as it is unless they tick it. So list only the types they asked about.
 
 ### In the class
 
@@ -327,7 +335,7 @@ something on it. State what the plugin uses and nothing more: each addition is a
 
 | In the class | What it gives | On the card |
 | --- | --- | --- |
-| `capabilities = [Capability.records]` | `host.records` in its code ([The plugin file](#the-plugin-file)) | Uses records of CLIO |
+| `capabilities = [Capability.records]` | `host.records` in its code ([The plugin file](#the-plugin-file)) | Keeps records of its own. They are the plugin's and no other's: nothing of the conversation is read. `calls`, `context`, `tasks`, `artifacts` and `session` read the conversation, which the card lists under "Can see" |
 | `network = ["api.example.org"]` | Its pages and code may reach that host: `fetch`, a library, a map. Exact names, no `https://` or `*`; `localhost:8888` for this computer | Goes online |
 | `sign_ins = [SignIn(...)]` | `host.web.request(url, sign_in="name")`, for its hosts only | Uses your key, and where |
 | `roles = {"summary": Role("Writes the summary")}` | `host.models.complete("summary", text)`, on the model the person picks | Adds a role |
