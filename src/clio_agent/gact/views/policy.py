@@ -5,8 +5,10 @@ A page is untrusted code. It runs in a frame inside a frame:
 * The **outer document** (:mod:`clio_agent.gact.views.frame_document`) is CLIO's. Its
   ``frame-src`` names the page's address and nothing else, so the page cannot carry data out
   by navigating itself, which no policy of the page's own can stop.
-* The **page** gets :func:`page_headers`. Everything it loads comes from its own address;
-  it connects to that address and to the hosts its plugin declared.
+* The **page** gets :func:`page_headers`. Beyond what it makes itself,
+  it loads from and connects to that address, the hosts its plugin declared and those the
+  person approved for it, over TLS. A host is never a frame: that would show another site
+  under the plugin's name.
 
 Two headers carry that. The content policy decides every request. It says nothing of a peer
 connection, or of a connection a browser opens ahead of a request it then blocks, and either
@@ -30,26 +32,26 @@ import re
 from collections.abc import Sequence
 from urllib.parse import quote
 
-from clio_agent.gact.views.contract import NetworkHost
-
 __all__ = [
     "VIEW_ROUTE",
     "frame_headers",
     "is_view_route",
     "page_address",
     "page_headers",
+    "report_address",
     "service_address",
 ]
 
-#: The two routes a frame loads. A frame cannot send a bearer token, so the opening in the
-#: path is what admits a request (:mod:`clio_agent.gact.auth`,
+#: What a frame uses without a bearer token, which it cannot send: the two routes it loads,
+#: and where the engine reports what it blocked. The opening in the path admits a request (:mod:`clio_agent.gact.auth`,
 #: :mod:`clio_agent.gact.origin_guard`).
-VIEW_ROUTE = re.compile(r"^/v1/views/[A-Za-z0-9_-]{22,128}/(?:frame|page/.+)$", re.DOTALL)
+VIEW_ROUTE = re.compile(
+    r"^(?:GET /v1/views/[A-Za-z0-9_-]{22,128}/(?:frame|page/.+)"
+    r"|POST /v1/views/[A-Za-z0-9_-]{22,128}/report)$",
+    re.DOTALL,
+)
 
 _HOST = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?$")
-
-#: A declared host is reached over TLS only, by request or by WebSocket.
-_SCHEMES = ("https", "wss")
 
 _COMMON = {
     # The address holds the opening: it is never told to anyone.
@@ -63,8 +65,8 @@ _COMMON = {
 
 
 def is_view_route(method: str, path: str) -> bool:
-    """Whether a request is for a view's outer document or its files."""
-    return method == "GET" and VIEW_ROUTE.match(path) is not None
+    """Whether a request is for a view's outer document or its files, or a report of it."""
+    return VIEW_ROUTE.match(f"{method} {path}") is not None
 
 
 def service_address(scheme: str, host: str) -> str | None:
@@ -87,16 +89,26 @@ def page_address(service: str, opening: str) -> str:
     return f"{service}/v1/views/{quote(opening, safe='')}/page/"
 
 
+def report_address(service: str, opening: str) -> str:
+    """Where the engine reports what it blocked in a view.
+
+    Named with ``report-uri``, which every engine sends at once: a report by the newer
+    ``report-to`` waits up to a minute, and Chromium drops the first when both are there.
+    """
+    return f"{service}/v1/views/{quote(opening, safe='')}/report"
+
+
 def _allowlist(*patterns: str) -> str:
     """The ``Connection-Allowlist`` of URL patterns a document may connect to at all."""
     return f"({' '.join(json.dumps(pattern) for pattern in patterns)})"
 
 
-def frame_headers(address: str, *, script: str, style: str) -> dict[str, str]:
+def frame_headers(address: str, *, report: str, script: str, style: str) -> dict[str, str]:
     """The headers of the outer document.
 
     Args:
         address: The page's address, from :func:`page_address`.
+        report: Where to report, from :func:`report_address`.
         script: The ``sha256-`` source of its one script.
         style: The ``sha256-`` source of its one style sheet.
     """
@@ -109,6 +121,7 @@ def frame_headers(address: str, *, script: str, style: str) -> dict[str, str]:
         "form-action 'none'",
         "webrtc 'block'",
         "sandbox allow-scripts",
+        f"report-uri {report}",
     ]
     return {
         **_COMMON,
@@ -117,7 +130,7 @@ def frame_headers(address: str, *, script: str, style: str) -> dict[str, str]:
     }
 
 
-def page_headers(address: str, network: Sequence[NetworkHost]) -> dict[str, str]:
+def page_headers(address: str, network: Sequence[str], *, report: str) -> dict[str, str]:
     """The headers of every file of a page.
 
     Code built from strings is allowed: it adds no reach to a document without an origin,
@@ -126,17 +139,21 @@ def page_headers(address: str, network: Sequence[NetworkHost]) -> dict[str, str]
 
     Args:
         address: The page's address, from :func:`page_address`.
-        network: The hosts the plugin declared.
+        network: The hosts the plugin declared, and those the person approved for it, each
+            with a port when it is not 443.
+        report: Where to report, from :func:`report_address`.
     """
-    hosts = [f"{scheme}://{host}" for host in network if not _is_here(host) for scheme in _SCHEMES]
+    hosts = [host for host in network if not _is_here(host.partition(":")[0])]
+    secure = [f"https://{host}" for host in hosts]
+    sockets = [f"wss://{host}" for host in hosts]
     policy = [
         "default-src 'none'",
-        f"script-src {address} blob: 'unsafe-eval' 'wasm-unsafe-eval'",
-        f"style-src {address} blob: 'unsafe-inline'",
-        f"img-src {address} blob: data:",
-        f"font-src {address} blob: data:",
-        f"media-src {address} blob: data:",
-        " ".join(["connect-src", address, "blob:", "data:", *hosts]),
+        " ".join(["script-src", address, "blob: 'unsafe-eval' 'wasm-unsafe-eval'", *secure]),
+        " ".join(["style-src", address, "blob: 'unsafe-inline'", *secure]),
+        " ".join(["img-src", address, "blob: data:", *secure]),
+        " ".join(["font-src", address, "blob: data:", *secure]),
+        " ".join(["media-src", address, "blob: data:", *secure]),
+        " ".join(["connect-src", address, "blob: data:", *secure, *sockets]),
         "worker-src blob:",
         "frame-src 'none'",
         "object-src 'none'",
@@ -144,11 +161,14 @@ def page_headers(address: str, network: Sequence[NetworkHost]) -> dict[str, str]
         "form-action 'none'",
         "webrtc 'block'",
         "sandbox allow-scripts",
+        f"report-uri {report}",
     ]
     return {
         **_COMMON,
         "Content-Security-Policy": "; ".join(policy),
-        "Connection-Allowlist": _allowlist(f"{address}*", *(f"{host}/*" for host in hosts)),
+        "Connection-Allowlist": _allowlist(
+            f"{address}*", *(f"{host}/*" for host in [*secure, *sockets])
+        ),
         # A document without an origin loads its modules and WebAssembly across origins.
         "Access-Control-Allow-Origin": "*",
     }

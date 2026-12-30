@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -58,6 +59,7 @@ class _Views:
         for name, content in views.items():
             text = content if isinstance(content, str) else json.dumps(content)
             (plugin / "views" / name).write_text(text)
+        self.plugin = plugin
         self.app = build_app(sessions_path=tmp_path / "sessions.json")
         self.app.state.peer_address_getter = lambda _scope: "127.0.0.1"
         self.app.state.peer_user_check = lambda _scope: True
@@ -243,3 +245,124 @@ def test_the_opening_says_how_well_the_engine_holds_the_page(
     views: _Views, engine: dict[str, str], level: str
 ) -> None:
     assert views.ask(engine=engine).json()["containment"] == level
+
+
+# -- a host the plugin did not declare --------------------------------------------------
+
+
+def _blocked(address: str, directive: str = "connect-src") -> dict[str, Any]:
+    """A report as WebKit, Chromium and Firefox send it."""
+    return {
+        "csp-report": {
+            "document-uri": "http://127.0.0.1:17800/",
+            "blocked-uri": address,
+            "effective-directive": directive,
+            "violated-directive": directive,
+        }
+    }
+
+
+def _report(views: _Views, opening: dict[str, Any], address: str, **kind: str) -> int:
+    reply = views.client.post(
+        f"/v1/views/{opening['id']}/report",
+        content=json.dumps(_blocked(address, **kind)),
+        headers={"Content-Type": "application/csp-report", "Origin": "null"},
+    )
+    return reply.status_code
+
+
+def _events(views: _Views) -> list[tuple[str, dict[str, Any]]]:
+    rows = views.client.get("/v1/events", params={"limit": 500}).json()["events"]
+    return [(row["type"], row["payload"]) for row in rows if row["type"].startswith("view.")]
+
+
+def test_a_blocked_host_is_asked_about_and_added(views: _Views) -> None:
+    opening = views.open()
+    answers = f"{views.openings}/{opening['id']}/hosts"
+    assert _report(views, opening, "https://data.example.net/secret?q=1") == 204
+    assert _report(views, opening, "wss://data.example.net/again") == 204
+    asked = {
+        "opening": opening["id"],
+        "plugin": "crystals",
+        "plugin_title": "Crystals",
+        "title": "Crystal",
+        "host": "data.example.net",
+    }
+    assert _events(views) == [("view.host.requested", asked)]
+
+    # What the person could not add, or need not, is no question.
+    for address in (
+        *("https://api.example.org/declared", "https://localhost:9/", "https://127.0.0.1/"),
+        *("http://plain.example.net/", "inline", "data", "https://*.example.net/"),
+    ):
+        assert _report(views, opening, address) == 204, address
+    assert _report(views, opening, "https://elsewhere.example/", directive="frame-src") == 204
+    assert len(_events(views)) == 1
+
+    reply = views.client.post(answers, json={"host": "other.example.net", "allow": True})
+    assert reply.status_code == 404
+    reply = views.client.post(answers, json={"host": "data.example.net", "allow": True})
+    assert reply.status_code == 204
+    assert _events(views)[1:] == [
+        ("view.host.settled", {"opening": opening["id"], "host": "data.example.net"}),
+        ("view.reload", {"opening": opening["id"], "approved": ["data.example.net"]}),
+    ]
+    script = views.client.get(f"/v1/views/{opening['id']}/page/crystal.js")
+    assert "https://data.example.net" in _policy(script)["connect-src"]
+    again = views.open()
+    assert (again["network"], again["approved"]) == (["api.example.org"], ["data.example.net"])
+
+    # The approval is the plugin's: it goes with it.
+    views.store.uninstall(views.market)
+    views.store.install(str(views.plugin))
+    views.store.trust(views.market)
+    assert views.open()["approved"] == []
+
+
+def test_a_page_cannot_flood_the_person_with_questions(views: _Views) -> None:
+    opening = views.open()
+    for number in range(10):
+        assert _report(views, opening, f"https://h{number}.example.net:8443/") == 204
+    asked = [payload["host"] for _kind, payload in _events(views)]
+    assert asked == [f"h{number}.example.net:8443" for number in range(3)]
+
+    answer = {"host": asked[0], "allow": False}
+    assert (
+        views.client.post(f"{views.openings}/{opening['id']}/hosts", json=answer).status_code == 204
+    )
+    before = len(_events(views))
+    assert _report(views, views.open(), f"https://{asked[0]}/") == 204
+    assert len(_events(views)) == before, "a refused host was asked about again"
+
+    path = f"/v1/views/{opening['id']}/report"
+    report = {"Content-Type": "application/csp-report"}
+    assert views.client.post(path, content=b"{}").status_code == 415
+    assert views.client.post(path, content=b"{}", headers=report).status_code == 422
+    assert views.client.post(path, content=b" " * 70_000, headers=report).status_code == 413
+    assert views.client.delete(f"{views.openings}/{opening['id']}").status_code == 204
+    assert [kind for kind, _ in _events(views)[before:]] == ["view.host.settled"] * 2
+    assert _report(views, opening, "https://late.example.net/") == 404
+
+
+def test_in_a_conversation_the_question_is_a_permission(views: _Views) -> None:
+    session = views.client.post("/v1/sessions", json={"workspace_id": views.workspace}).json()
+    opening = views.ask(session_id=session["id"]).json()
+    assert _report(views, opening, "https://data.example.net/") == 204
+
+    def pending() -> list[dict[str, Any]]:
+        rows = views.client.get("/v1/permissions", params={"session_id": session["id"]}).json()
+        return [row for row in rows["permissions"] if row["status"] == "pending"]
+
+    deadline = time.monotonic() + 10
+    while not pending() and time.monotonic() < deadline:
+        time.sleep(0.05)
+    (question,) = pending()
+    assert question["title"] == "Let Crystals connect to data.example.net"
+    assert question["actions"] == ["allow", "deny"]
+    reply = views.client.post(f"/v1/permissions/{question['id']}", json={"action": "allow"})
+    assert reply.status_code == 204, reply.text
+    while not _events(views) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert _events(views) == [
+        ("view.reload", {"opening": opening["id"], "approved": ["data.example.net"]})
+    ]

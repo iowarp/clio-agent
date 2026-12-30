@@ -1,9 +1,10 @@
 """The routes of plugin pages.
 
-The app makes, renews and closes an opening on the workspace's authenticated routes. The
-frame loads the outer document and the plugin's files from the two routes of
-:data:`~clio_agent.gact.views.policy.VIEW_ROUTE`, which take no token, only read, and never
-redirect.
+The app makes, renews and closes an opening on the workspace's authenticated routes, and
+answers there whether a host may be added. The routes of
+:data:`~clio_agent.gact.views.policy.VIEW_ROUTE` take no token: the frame loads the outer
+document and the plugin's files from two that only read and never redirect, and the engine
+reports to the third what it blocked.
 """
 
 from __future__ import annotations
@@ -18,14 +19,20 @@ from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse
 
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
-from clio_agent.gact.views.contract import ViewOpeningRefusal, ViewOpeningRequest
+from clio_agent.gact.views.contract import (
+    ViewHostAnswer,
+    ViewOpeningRefusal,
+    ViewOpeningRequest,
+)
 from clio_agent.gact.views.frame_document import SCRIPT_SOURCE, STYLE_SOURCE, frame_document
+from clio_agent.gact.views.hosts import blocked_hosts, host_questions, reachable_hosts
 from clio_agent.gact.views.openings import OpenView, open_view, view_openings
 from clio_agent.gact.views.page_source import PageSourceError, view_file
 from clio_agent.gact.views.policy import (
     frame_headers,
     page_address,
     page_headers,
+    report_address,
     service_address,
 )
 from clio_agent.gact.views.protocol import ViewErrorReason, ViewProtocolError
@@ -45,6 +52,10 @@ _MEDIA_TYPES = {
     ".webp": "image/webp",
     ".woff2": "font/woff2",
 }
+
+#: What an engine sends a report as; nothing else is read.
+_REPORT_TYPES = frozenset({"application/csp-report", "application/reports+json"})
+MAX_REPORT_BYTES = 64 * 1024
 
 _STATUS = {
     ViewOpeningRefusal.view_plugin_off: 409,
@@ -89,6 +100,17 @@ def _service(request: Request) -> str:
     return address
 
 
+async def _decoded[Body: (ViewOpeningRequest, ViewHostAnswer)](
+    model: type[Body], request: Request
+) -> Body:
+    try:
+        return model.decode(await request.json())
+    except ViewProtocolError as exc:
+        raise _error(422, exc.reason.value, str(exc)) from exc
+    except ValueError as exc:
+        raise _error(422, "invalid_request", "The body is not JSON.") from exc
+
+
 def _media_type(path: Path) -> str:
     return _MEDIA_TYPES.get(path.suffix.lower()) or (
         mimetypes.guess_type(path.name)[0] or "application/octet-stream"
@@ -109,12 +131,7 @@ def register_view_routes(app: FastAPI) -> None:
         _service(request)
         if app.state.workspaces.get(workspace) is None:
             raise _error(404, "not_found", f"workspace not found: {workspace}")
-        try:
-            body = ViewOpeningRequest.decode(await request.json())
-        except ViewProtocolError as exc:
-            raise _error(422, exc.reason.value, str(exc)) from exc
-        except ValueError as exc:
-            raise _error(422, "invalid_request", "The body is not JSON.") from exc
+        body = await _decoded(ViewOpeningRequest, request)
         try:
             view = await open_view(app, workspace, body)
         except PageSourceError as exc:
@@ -138,26 +155,72 @@ def register_view_routes(app: FastAPI) -> None:
         if view is not None and view.opening.workspace_id != workspace:
             raise _closed()
         view_openings(app).close(opening)
+        host_questions(app).close(app, opening)
+        return Response(status_code=204)
+
+    @app.post("/v1/workspaces/{workspace}/views/openings/{opening}/hosts", status_code=204)
+    async def answer_view_host(workspace: str, opening: str, request: Request) -> Response:
+        if (await current(opening)).opening.workspace_id != workspace:
+            raise _closed()
+        body = await _decoded(ViewHostAnswer, request)
+        known = await asyncio.to_thread(
+            host_questions(app).answer, app, opening, body.host, allow=body.allow
+        )
+        if not known:
+            raise _error(404, "not_found", f"Nobody is asking about {body.host}.")
+        return Response(status_code=204)
+
+    @app.post("/v1/views/{opening}/report", status_code=204)
+    async def view_report(opening: str, request: Request) -> Response:
+        view = await current(opening)
+        kind = request.headers.get("content-type", "").partition(";")[0].strip().lower()
+        if kind not in _REPORT_TYPES:
+            raise _error(415, "invalid_request", "This takes a content policy report only.")
+        body = b""
+        async for chunk in request.stream():
+            body += chunk
+            if len(body) > MAX_REPORT_BYTES:
+                raise _error(413, "too_large", "The report is too large.")
+        try:
+            hosts = blocked_hosts(body)
+        except ValueError as exc:
+            raise _error(422, "invalid_request", str(exc)) from exc
+        if hosts:
+            await asyncio.to_thread(host_questions(app).report, app, view, hosts)
         return Response(status_code=204)
 
     @app.get("/v1/views/{opening}/frame")
     async def view_frame(opening: str, request: Request) -> Response:
         view = await current(opening)
-        address = page_address(_service(request), opening)
+        service = _service(request)
+        address = page_address(service, opening)
         return HTMLResponse(
             frame_document(
                 opening=opening,
                 page=address + quote(view.source.entry),
                 title=view.opening.title,
             ),
-            headers=frame_headers(address, script=SCRIPT_SOURCE, style=STYLE_SOURCE),
+            headers=frame_headers(
+                address,
+                report=report_address(service, opening),
+                script=SCRIPT_SOURCE,
+                style=STYLE_SOURCE,
+            ),
         )
 
     @app.get("/v1/views/{opening}/page/{path:path}")
     async def view_page(opening: str, path: str, request: Request) -> Response:
         view = await current(opening)
-        headers = page_headers(page_address(_service(request), opening), view.opening.network)
-        target = await asyncio.to_thread(view_file, view.source.folder, path)
+        service = _service(request)
+
+        def read() -> tuple[Path | None, tuple[str, ...]]:
+            hosts = reachable_hosts(app, *view.source.plugin, view.source.network)
+            return view_file(view.source.folder, path), hosts
+
+        target, hosts = await asyncio.to_thread(read)
+        headers = page_headers(
+            page_address(service, opening), hosts, report=report_address(service, opening)
+        )
         if target is None:
             return Response("Not found", status_code=404, headers=headers)
         return FileResponse(target, media_type=_media_type(target), headers=headers)

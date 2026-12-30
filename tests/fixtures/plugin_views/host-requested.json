@@ -1,0 +1,69 @@
+{
+  "rows": [
+    {
+      "opening": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
+      "plugin": "crystals",
+      "plugin_title": "Crystals",
+      "title": "Structures",
+      "host": "api.example.org"
+    },
+    {
+      "opening": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
+      "plugin": "crystals",
+      "plugin_title": "Crystals",
+      "title": "Structures",
+      "host": "beamline-7:8443"
+    }
+  ],
+  "refused": [
+    {
+      "why": "an address instead of a host",
+      "row": {
+        "opening": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
+        "plugin": "crystals",
+        "plugin_title": "Crystals",
+        "title": "Structures",
+        "host": "https://api.example.org"
+      }
+    },
+    {
+      "why": "this computer",
+      "row": {
+        "opening": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
+        "plugin": "crystals",
+        "plugin_title": "Crystals",
+        "title": "Structures",
+        "host": "localhost:17800"
+      }
+    },
+    {
+      "why": "the usual port written out",
+      "row": {
+        "opening": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
+        "plugin": "crystals",
+        "plugin_title": "Crystals",
+        "title": "Structures",
+        "host": "api.example.org:443"
+      }
+    },
+    {
+      "why": "a port that is none",
+      "row": {
+        "opening": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
+        "plugin": "crystals",
+        "plugin_title": "Crystals",
+        "title": "Structures",
+        "host": "api.example.org:0"
+      }
+    },
+    {
+      "why": "no view named",
+      "row": {
+        "opening": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
+        "plugin": "crystals",
+        "plugin_title": "Crystals",
+        "host": "api.example.org"
+      }
+    }
+  ]
+}

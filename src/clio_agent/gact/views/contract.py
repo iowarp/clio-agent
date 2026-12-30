@@ -11,7 +11,14 @@ import ipaddress
 from enum import StrEnum
 from typing import Annotated, Any, Literal, Self
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    TypeAdapter,
+    model_validator,
+)
 from pydantic_core import PydanticCustomError
 
 from clio_agent.gact.views.protocol import (
@@ -24,15 +31,23 @@ from clio_agent.gact.views.protocol import (
 )
 
 __all__ = [
+    "VIEW_HOST_REQUESTED",
+    "VIEW_HOST_SETTLED",
+    "VIEW_RELOAD",
+    "ApprovedHost",
     "Containment",
     "EngineName",
     "OpenedFile",
     "PageTabRow",
     "TabPlacement",
     "ViewEngine",
+    "ViewHostAnswer",
+    "ViewHostRequested",
+    "ViewHostSettled",
     "ViewOpening",
     "ViewOpeningRefusal",
     "ViewOpeningRequest",
+    "ViewReload",
     "ViewScope",
     "ViewerList",
     "ViewerOrigin",
@@ -95,6 +110,21 @@ type NetworkHost = Annotated[
     ),
     AfterValidator(_elsewhere),
 ]
+
+
+def _with_port(value: str) -> str:
+    host, colon, port = value.partition(":")
+    if colon and not (port.isdigit() and 0 < int(port) < 65536 and port != "443"):
+        raise PydanticCustomError("port_invalid", "must be a port that is not 443")
+    _HOST.validate_python(host)
+    return value
+
+
+_HOST: TypeAdapter[str] = TypeAdapter(NetworkHost)
+
+#: A host the person approved for a plugin: as :data:`NetworkHost`, with ``:port`` when the
+#: page asked for one that is not 443.
+type ApprovedHost = Annotated[str, Field(max_length=259), AfterValidator(_with_port)]
 
 
 class _ViewRow(_Row):
@@ -313,6 +343,8 @@ class ViewOpening(_Row):
     companions: list[OpenedFile] = []
     #: The plugin's one list of hosts, for its pages and its worker alike.
     network: list[NetworkHost] = []
+    #: The hosts the person approved for this plugin, apart from what it declares.
+    approved: list[ApprovedHost] = []
     #: Requests answered with ``off``, for the page's ``ui/initialize``.
     off: list[OffRequest] = []
 
@@ -324,6 +356,50 @@ class ViewOpening(_Row):
             raise PydanticCustomError("scope_mismatch", "session_id does not fit the scope")
         _check_file(self.placement, self.file)
         return self
+
+
+#: The type of the server events below, on ``GET /v1/events``.
+VIEW_HOST_REQUESTED = "view.host.requested"
+VIEW_HOST_SETTLED = "view.host.settled"
+VIEW_RELOAD = "view.reload"
+
+
+class ViewHostRequested(_Row):
+    """A page tried to reach a host its plugin may not, and the app is to ask the person.
+
+    Sent for a view with no conversation; in one, the question is a permission request like
+    any other. The answer goes to ``POST .../views/openings/{opening}/hosts``.
+    """
+
+    opening: Text
+    plugin: Text
+    plugin_title: str
+    #: The view's title.
+    title: Text
+    host: ApprovedHost
+
+
+class ViewHostSettled(_Row):
+    """The question about ``host`` is over: answered here or by another app, or withdrawn."""
+
+    opening: Text
+    host: ApprovedHost
+
+
+class ViewHostAnswer(_Strict):
+    """What the person answered."""
+
+    host: ApprovedHost
+    #: Kept for the plugin, not for this view alone.
+    allow: bool
+
+
+class ViewReload(_Row):
+    """The app is to load the frame of this opening again: its policy has changed."""
+
+    opening: Text
+    #: As :attr:`ViewOpening.approved`, now.
+    approved: list[ApprovedHost]
 
 
 class ViewOpeningRefusal(StrEnum):
