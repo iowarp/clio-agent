@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import inspect
 import re
+import tempfile
 from collections.abc import Callable, Iterator, Mapping
 from enum import StrEnum
 from pathlib import Path
@@ -561,6 +562,17 @@ def _card_of(path: Path) -> tuple[list[str], list[str]]:
     return card_text(shown), wrong
 
 
+def _fragment_findings(body: str) -> str:
+    """What CLIO finds wrong with a fragment that is a whole plugin."""
+
+    if "(Plugin):" not in body or "# refused" in body:  # that one shows a mistake
+        return ""
+    with tempfile.TemporaryDirectory() as folder:
+        file = Path(folder) / "fragment.py"
+        file.write_text(body, encoding="utf-8")
+        return "; ".join(_card_of(file)[1])
+
+
 def stale_blocks(fragment_problem: Callable[[str], str]) -> list[str]:
     """What the pages show that is in no example, or is not so any more."""
 
@@ -581,7 +593,9 @@ def stale_blocks(fragment_problem: Callable[[str], str]) -> list[str]:
             if language in ("python", "html", "js", "css"):
                 if not any(body.strip() in text for text in texts):
                     problems.append(f"{page.name}: in no example plugin:\n{body}")
-            elif language == "py" and (problem := fragment_problem(body)):
+            elif language == "py" and (
+                problem := fragment_problem(body) or _fragment_findings(body)
+            ):
                 problems.append(f"{page.name}: {problem}:\n{body}")
             elif named := re.search(r'title="The card of ([^"]+)"', rest):
                 now = "\n".join(cards[named[1]][0]) if named[1] in cards else "no such example"
