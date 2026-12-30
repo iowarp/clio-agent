@@ -166,7 +166,8 @@
       "line": 55,
       "attr": "weights",
       "kind": "command",
-      "aliases": []
+      "aliases": [],
+      "arguments": ""
     },
     {
       "name": "units",
@@ -223,7 +224,8 @@
       "settings": {},
       "secrets": [
         "SCALE_TOKEN"
-      ]
+      ],
+      "files": []
     },
     {
       "name": "checker",
