@@ -5,7 +5,7 @@ bundled archives, plugin MCP ``uv sync`` prebuilds (``relay``), launch warmups, 
 cold doctor pass. Running them eagerly at launch starves the first conversation
 for CPU, disk, and network.
 
-What the default agent's plugins need (Chromium, Office, Tectonic) is not behind it, nor is
+What the default agent's plugins need (Chromium, the document tools, Tectonic) is not behind it, nor is
 the marketplace that names those plugins: they start with the server, at low priority
 (:mod:`clio_agent.gact.agent_runtimes`).
 

@@ -263,7 +263,7 @@ ROWS: Mapping[str, RowWording] = MappingProxyType(
             skipped="Document tools are installed the first time you open a document.",
             reasons={
                 "managed_packages_preparing": (
-                    "Office and document tools are getting ready in the background."
+                    "Document tools are getting ready in the background."
                 ),
                 "managed_packages_not_prepared": (
                     "Document tools aren't set up yet; they are installed the first time you use them."

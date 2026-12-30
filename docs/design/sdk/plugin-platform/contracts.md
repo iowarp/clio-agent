@@ -1070,3 +1070,66 @@ has the same rows. Beside the reader's codes there are `plugin_name_differs`, an
 
 The app answers no `tools/call`, `clio/file/propose` or `clio/a2ui/action` of a page yet, so
 `references/view.md` teaches `view.draft` for a button that does something, and no editing.
+
+## Documents: the helper's state, and what a PDF lacks
+
+| Module (`src/clio_agent/`) | Holds |
+| --- | --- |
+| `runtime/document_helper_install.py` | `VERSION`, `ASSET`, `SHA256`, `BYTES`, `URL`: the pinned release; `installed_program()`, `installed_node()`, `ensure_program()` |
+| `runtime/document_helper.py` | `convert(source, output_dir)`, `recalculate(source, output_dir)`: a `HelperRun` with the `result` and the `sandbox` it ran in |
+| `runtime/document_helper_contract.py` | The helper's own wire: request, answer, `DocumentHelperReason`, `Omission` |
+| `gact/documents/browser_pdf.py` | `print_pdf`: Markdown and HTML, by the managed Chromium |
+
+**Where the installers put it.** An installer that downloads for the first start saves the archive
+as `ASSET` in the folder of `CLIO_INSTALL_DOWNLOADS`; a desktop runtime holds the unpacked folder
+as `documents/document-helper/` (or in its `documents` bundle, as `document-helper/`). The archive
+has the one folder `document-helper/`.
+
+### State, on the routes the app reads today
+
+`GET /v1/health` keeps the `managed_packages` row and `GET /v1/runtime/packages` its document
+state: same states, reasons, `endpoint` and Retry route. `Runtime.documents` is the document
+packages and the helper together. What changed in the row:
+
+- `progress.components` has `helper` (label "Document previews") and no `office`. A row while it
+  prepares, as `components` has it:
+
+  ```json
+  {"packages": {"status": "preparing", "label": "Document tools", "detail": "Setting up document tools..."},
+   "helper": {"status": "preparing", "label": "Document previews", "detail": "Downloading the document converter..."},
+   "gh": {"status": "ready", "label": "GitHub CLI", "detail": "Ready"}}
+  ```
+
+- Its sentences no longer name Office: "Document tools are getting ready in the background.",
+  "Document tools are installed.". The message keys are the same.
+
+`prepare_document_runtime`'s answer has `native_tools.document_helper` (`status`, `path`,
+`version`) in the place of `native_tools.soffice`, and no `office_root` or `office_profiles`. The
+installer's last line has `document_helper` in the place of `office`, and its timings `helper`.
+
+### A preview's answers
+
+| Answer | When | `details` |
+| --- | --- | --- |
+| 503 `managed_packages_preparing` | The converter is being prepared; ask again (`Retry-After`) | `reason`: `managed_packages_preparing` for the helper, `browser_runtime_preparing` for the browser that prints Markdown and HTML; `phase`: how far it is, for both |
+| 501 `rendition_unavailable` | It could not be prepared | `reason`, `next_action`, `next_action_key`, `technical` |
+| 422 `rendition_failed` | The document could not be converted | `reason`: a `DocumentHelperReason`, or the browser's. The message is a sentence for a person |
+
+The reasons a person can do something about: `password_protected`, `damaged_file`, `too_large`,
+`empty`, `unsupported_format`, `timed_out`.
+
+### What the pages lack
+
+Beside `missing_characters`, the answer of `POST .../file-previews` and the PDF's own document
+manifest (`GET /v1/artifacts/{id}/document` of the PDF, as for `missing_characters`) have
+`omitted`:
+
+```json
+{"converter": "document-helper 1.0.0", "missing_characters": ["\u1200"],
+ "omitted": [{"kind": "chart", "reason": "...", "unit": "sheet", "places": ["Summary"]}]}
+```
+
+`unit` is `page`, `sheet` or `slide`; `places` is empty when it is not known where, as for a
+picture a Markdown file has on a web server. `converter` is `document-helper <version>`,
+`chromium`, `tectonic...` or, for a PDF made before, the name it had then. The text to show is the
+app's: `reason` is English.

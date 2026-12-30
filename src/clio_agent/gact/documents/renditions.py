@@ -238,6 +238,7 @@ def _require(runtime: Runtime, ready: Callable[[], bool]) -> None:
     raise RenditionPreparingError(
         busy["message"],
         progress={
+            "phase": busy["progress_text"],
             **busy,
             "next_action": PREPARING_ACTION,
             "next_action_key": PREPARING_ACTION_KEY,
