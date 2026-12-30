@@ -697,6 +697,18 @@ Every plugin has one; without requirements it names no package and is made witho
 `site-packages`, because an update of CLIO changes it and not the packages. The process
 needs to read `root`, `authoring` and the Python installation, and to write none of them.
 
+**The version digest** given to `start` and `prepare` is how an environment is kept. It stays
+while the plugin store's state, a script's content or a pinned resolution names that digest,
+as a value or as a folder of a path (`plugins/environment_gc.py`).
+
 **Failures** are one `PluginPackagesError` with a `PackageProblem` as `reason`, a `detail`, a
 `fix` and the `finding` (`requirements_failed`). The background worker keeps it in its record,
 so `prepare` raises the same one in every server that waits.
+
+## Runtimes
+
+`runtimes` names programs of `clio.Runtime`. `managed_runtimes.RUNTIMES` is keyed by the same
+names, and no list says which plugin needs which: `Resolution.runtimes` is what the plugins
+of a conversation state, and `gact/agent_runtimes.py` prepares it.
+`managed_runtimes.download_bytes()` gives the sizes for `CardSetting.download_bytes`. The
+documents have none, so their line has a null size.

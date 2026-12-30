@@ -12,10 +12,8 @@ from __future__ import annotations
 import hashlib
 import io
 import os
-import platform
 import shutil
 import sys
-import sysconfig
 import tarfile
 import tempfile
 import threading
@@ -26,6 +24,7 @@ from typing import Any
 import httpx
 
 from clio_agent import conf, paths
+from clio_agent.runtime.release_assets import Assets, ReleaseAsset, host
 
 __all__ = [
     "RIPGREP_MISSING",
@@ -39,27 +38,32 @@ __all__ = [
 ]
 
 VERSION = "14.1.1"
-# Official BurntSushi/ripgrep release asset digests, pinned with the version.
-ASSETS = {
-    ("win32", "amd64"): (
+# Official BurntSushi/ripgrep release asset digests and sizes, pinned with the version.
+ASSETS: Assets = {
+    ("win32", "amd64"): ReleaseAsset(
         "x86_64-pc-windows-msvc.zip",
         "d0f534024c42afd6cb4d38907c25cd2b249b79bbe6cc1dbee8e3e37c2b6e25a1",
+        2_058_893,
     ),
-    ("linux", "amd64"): (
+    ("linux", "amd64"): ReleaseAsset(
         "x86_64-unknown-linux-musl.tar.gz",
         "4cf9f2741e6c465ffdb7c26f38056a59e2a2544b51f7cc128ef28337eeae4d8e",
+        2_566_310,
     ),
-    ("linux", "arm64"): (
+    ("linux", "arm64"): ReleaseAsset(
         "aarch64-unknown-linux-gnu.tar.gz",
         "c827481c4ff4ea10c9dc7a4022c8de5db34a5737cb74484d62eb94a95841ab2f",
+        2_047_405,
     ),
-    ("darwin", "amd64"): (
+    ("darwin", "amd64"): ReleaseAsset(
         "x86_64-apple-darwin.tar.gz",
         "fc87e78f7cb3fea12d69072e7ef3b21509754717b746368fd40d88963630e2b3",
+        2_082_672,
     ),
-    ("darwin", "arm64"): (
+    ("darwin", "arm64"): ReleaseAsset(
         "aarch64-apple-darwin.tar.gz",
         "24ad76777745fbff131c8fbc466742b011f925bfa4fffa2ded6def23b5b937be",
+        1_787_248,
     ),
 }
 #: Typed reason when no ripgrep can be found or installed.
@@ -111,18 +115,10 @@ def _binary(archive: bytes, name: str) -> bytes:
 
 
 def _installation(cache_root: Path | None) -> tuple[str, str, Path]:
-    machine = (platform.machine() or sysconfig.get_platform().rsplit("-", 1)[-1]).lower()
-    architecture = (
-        "arm64"
-        if machine in {"aarch64", "arm64"}
-        else "amd64"
-        if machine in {"x86_64", "amd64"}
-        else machine
-    )
     try:
-        suffix, digest = ASSETS[(sys.platform, architecture)]
+        suffix, digest, _ = ASSETS[host()]
     except KeyError as exc:
-        raise RuntimeError(f"Managed ripgrep is unavailable on {sys.platform}/{machine}") from exc
+        raise RuntimeError(f"Managed ripgrep is unavailable on {'/'.join(host())}") from exc
     root = (cache_root or paths.user_cache_dir() / "ripgrep") / VERSION / suffix.split(".")[0]
     executable = root / ("rg.exe" if sys.platform == "win32" else "rg")
     return suffix, digest, executable

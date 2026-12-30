@@ -54,12 +54,12 @@ from clio_agent.runtime.package_preparation import (
 from clio_agent.runtime.runtime_packages.layout import ensure_python_additions_pth
 from clio_agent.runtime.uv_environments import (
     built_for_this_interpreter,
+    clio_uv,
     environment_python,
     no_window,
     pinned_install_command,
     venv_command,
 )
-from clio_agent.runtime.uv_environments import clio_uv as _document_uv
 
 STACK_ROOT = Path(__file__).resolve().parent / "document_stack"
 PNPM_VERSION = "12.9.1"
@@ -226,7 +226,7 @@ def inspect_execution_runtime(workspace: Path) -> dict[str, Any]:
     )
     if not isinstance(inventory, dict) or inventory.get("inventory_scope") != "execution_host":
         raise DocumentRuntimeError("Execution inventory did not describe the current host")
-    uv = _document_uv()
+    uv = clio_uv()
     inventory.update(
         {
             "status": "ready",
@@ -672,7 +672,7 @@ def prepare_document_runtime(
     scratch = scratch_root(workspace, create=False)
     for name in ("output", "javascript"):
         policy.validate_write(str(scratch / name / "manifest.json"), create_parent=True)
-    uv = _document_uv()
+    uv = clio_uv()
     if not uv:
         raise DocumentRuntimeError(
             "uv is unavailable on the execution host; install uv or use a Clio runtime bundle that includes it"

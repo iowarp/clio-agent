@@ -100,12 +100,10 @@ def _stream_command(
 
 
 def _ensure_python_venv(emit: LogSink) -> tuple[str, Path, Path]:
-    from clio_agent.runtime.document_runtime import (  # noqa: PLC0415
-        _document_uv,
-        prepare_document_runtime,
-    )
+    from clio_agent.runtime.document_runtime import prepare_document_runtime  # noqa: PLC0415
+    from clio_agent.runtime.uv_environments import clio_uv  # noqa: PLC0415
 
-    uv = _document_uv()
+    uv = clio_uv()
     if not uv:
         raise PackageOperationError("uv is not available in this CLIO installation")
     env_dir = document_python_env()
@@ -442,13 +440,11 @@ def repair_python_ecosystem(
     emit: LogSink,
 ) -> str | None:
     """Rebuild CLIO's managed Python environment with all defaults plus active additions."""
-    from clio_agent.runtime.document_runtime import (  # noqa: PLC0415
-        _document_uv,
-        prepare_document_runtime,
-    )
+    from clio_agent.runtime.document_runtime import prepare_document_runtime  # noqa: PLC0415
+    from clio_agent.runtime.uv_environments import clio_uv  # noqa: PLC0415
     from clio_agent.tools.execution import tool_workspace_context  # noqa: PLC0415
 
-    uv = _document_uv()
+    uv = clio_uv()
     if not uv:
         raise PackageOperationError("uv is not available in this CLIO installation")
 

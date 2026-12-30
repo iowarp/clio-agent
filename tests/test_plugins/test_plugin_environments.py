@@ -29,6 +29,7 @@ from packaging.tags import sys_tags
 
 from clio_agent.plugins.environment_authoring import pydantic_versions
 from clio_agent.plugins.environment_errors import PackageProblem, PluginPackagesError
+from clio_agent.plugins.environment_gc import collect_unused_environments
 from clio_agent.plugins.environment_lock import Lock, LockPlatform, this_platform
 from clio_agent.plugins.environments import Environment, PluginEnvironments
 
@@ -428,13 +429,11 @@ def test_what_no_accepted_version_uses_is_removed(
     with_a, with_b = environments.lock(["tiny-a"]), environments.lock(["tiny-b"])
     old = environments.install(PLUGIN, "v1", with_a)
     new = environments.install(PLUGIN, "v2", with_b)
-    assert environments.collect({PLUGIN: ["v2"]}) == []  # just made: its version may follow
+    assert environments.collect({"v2"}) == []  # just made: its version may follow
     monkeypatch.setattr("clio_agent.plugins.environments._GRACE_S", 0.0)
-    assert [row["path"] for row in environments.collect({PLUGIN: ["v2"]}, dry_run=True)] == [
-        str(old.root)
-    ]
+    assert [row["path"] for row in environments.collect({"v2"}, dry_run=True)] == [str(old.root)]
     assert old.root.is_dir()
-    environments.collect({PLUGIN: ["v2"]})
+    environments.collect({"v2"})
     assert _left(environments) == [new.root.name]
     environments.remove(PLUGIN)
     assert environments.find(PLUGIN, with_b) is None and _left(environments) == []
@@ -453,3 +452,28 @@ def test_removing_a_plugin_ends_the_installation_that_runs_for_it(
     assert _left(environments) == []
     index.open.set()
     assert environments.prepare(PLUGIN, "v1", lock).python.exists()
+
+
+def test_an_environment_stays_while_the_plugin_store_names_its_version(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("clio_agent.plugins.environments._GRACE_S", 0.0)
+    monkeypatch.setattr("clio_agent.plugins.environments.paths.user_data_dir", lambda: tmp_path)
+    environments = PluginEnvironments()
+    lock = environments.lock([])
+    by = {
+        version: environments.install(f"{version}@lab", version, lock).root
+        for version in ("trusted", "pinned", "folder", "forgotten")
+    }
+    store = tmp_path / "plugins"
+    (store / "resolved").mkdir(parents=True)
+    root = str(store / "snapshots" / "lab" / "folder" / "package")
+    state = {"plugins": [{"executable_digest": "trusted"}, {"root": root}]}
+    (store / "state.json").write_text(json.dumps(state), encoding="utf-8")
+    pinned = store / "resolved" / "one.json"
+    pinned.write_text("{", encoding="utf-8")
+    with pytest.raises(ValueError):  # it may name any of them
+        collect_unused_environments(store)
+    assert all(home.is_dir() for home in by.values())
+    pinned.write_text('{"plugins": [{"executable_digest": "pinned"}]}', encoding="utf-8")
+    assert [row["path"] for row in collect_unused_environments(store)] == [str(by["forgotten"])]

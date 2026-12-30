@@ -10,7 +10,7 @@ new CLIO home, an updated runtime, a failed install-time fetch) starts the same 
 when it loads an agent that has the browser plugin, in a process of its own
 (:func:`install`, through :mod:`clio_agent.runtime.managed_runtimes`). A browser use that comes before the download
 finishes waits for it. The installer's temporary files stay in CLIO's cache and go when it ends
-(:mod:`clio_agent.gact.browser.staging`). When the
+(:mod:`clio_agent.runtime.install_staging`). When the
 runtime pins the Chromium archive (``clio-node.json``, written at build time), CLIO
 downloads it itself, keeps only bytes matching its SHA-256 and unpacks it on several
 threads while Playwright fetches its small helpers; Playwright's install then finds it in
@@ -47,10 +47,11 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from clio_agent import paths
-from clio_agent.gact.browser import driver, staging
+from clio_agent.gact.browser import driver, leftovers
 from clio_agent.gact.browser.settings import BrowserError
-from clio_agent.runtime import package_preparation, trace
+from clio_agent.runtime import package_preparation, release_assets, trace
 from clio_agent.runtime.install_lock import tool_install_lock
+from clio_agent.runtime.install_staging import installer_staging, remove_unfinished
 
 __all__ = [
     "REASON_INSTALL_FAILED",
@@ -59,6 +60,7 @@ __all__ = [
     "browsers_root",
     "chromium_executable",
     "chromium_for_action",
+    "download_bytes",
     "ensure_chromium",
     "install_failure",
     "missing_libraries",
@@ -80,6 +82,16 @@ _INSTALL_TIMEOUT_S = 1800
 _READ_TIMEOUT_S = 60
 #: The download's size, said until the installer reports it.
 EXPECTED_SIZE = "about 200 MB"
+#: The Chromium revision these sizes are of, and the bytes of its archive with the helpers
+#: Playwright installs beside it, by ``release_assets.host()``.
+_SIZED_REVISION = "1255"
+_SIZES = {
+    ("linux", "amd64"): 208_987_836 + 2_302_701,
+    ("linux", "arm64"): 207_644_679 + 2_037_513,
+    ("darwin", "arm64"): 201_252_789 + 1_430_308,
+    ("darwin", "amd64"): 212_536_310 + 1_549_708,
+    ("win32", "amd64"): 217_364_368 + 1_663_577 + 128_684,
+}
 PREPARING_MESSAGE = (
     "The browser is being downloaded for this computer (first use only). Try again when it is "
     "finished, or continue with work that does not need it."
@@ -168,6 +180,16 @@ def _chromium_pin() -> dict[str, Any] | None:
         return pin
     except (BrowserError, OSError, ValueError):
         return None
+
+
+def download_bytes() -> int | None:
+    """Bytes the browser is to download here; ``None`` for a Playwright not measured yet."""
+    try:
+        if chromium_revision() != _SIZED_REVISION:
+            return None
+    except (BrowserError, OSError, ValueError):
+        return None
+    return _SIZES.get(release_assets.host())
 
 
 def _abort_if_stopping() -> None:
@@ -330,7 +352,7 @@ def _run_install(
     from clio_agent.runtime import own_downloads  # noqa: PLC0415
     from clio_agent.runtime.document_stack.process import kill_tree  # noqa: PLC0415
 
-    with staging.installer_staging(root) as temporary:
+    with installer_staging(root) as temporary:
         process = own_downloads.start(  # Playwright's own pinned installer; ends with the server
             [node, cli, "install", "--no-shell", *names],
             env={**env, **temporary.env()},
@@ -449,16 +471,16 @@ def ensure_chromium() -> Path:
         BrowserError: ``browser_runtime_install_failed`` when the download fails.
     """
     root = browsers_root()
-    with tool_install_lock(root, thread_lock=_LOCK, name=staging.LOCK_NAME):
+    with tool_install_lock(root, thread_lock=_LOCK, name=leftovers.LOCK_NAME):
         found = chromium_executable(root)
         if found is not None:
             return found
-        staging.remove_unfinished(root)
+        remove_unfinished(root, leftovers.half_made)
         _abort_if_stopping()
         try:
             return _install_chromium(root)
         finally:
-            staging.remove_unfinished(root)  # nothing, unless it failed or was stopped
+            remove_unfinished(root, leftovers.half_made)  # nothing, unless it failed or was stopped
 
 
 _TLS_CODES = frozenset(
