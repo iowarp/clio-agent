@@ -4,6 +4,7 @@
       "id": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
       "frame": "/v1/views/q3X0f2m7Lk9_ZpR-1vBcD4eH/frame",
       "lease_seconds": 90,
+      "containment": "contained",
       "view": "cad/model",
       "placement": "viewer",
       "title": "3D",
@@ -54,6 +55,7 @@
       "id": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
       "frame": "/v1/views/q3X0f2m7Lk9_ZpR-1vBcD4eH/frame",
       "lease_seconds": 90,
+      "containment": "requests_only",
       "view": "science-log/log",
       "placement": "tab",
       "title": "Science log",
@@ -84,6 +86,7 @@
         "id": "1",
         "frame": "/v1/views/1/frame",
         "lease_seconds": 90,
+        "containment": "contained",
         "view": "cad/model",
         "placement": "viewer",
         "title": "3D",
@@ -137,6 +140,7 @@
         "id": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
         "frame": "/v1/views/another-opening-entirely-000/frame",
         "lease_seconds": 90,
+        "containment": "contained",
         "view": "cad/model",
         "placement": "viewer",
         "title": "3D",
@@ -190,6 +194,7 @@
         "id": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
         "frame": "https://evil.example/v1/views/q3X0f2m7Lk9_ZpR-1vBcD4eH/frame",
         "lease_seconds": 90,
+        "containment": "contained",
         "view": "cad/model",
         "placement": "viewer",
         "title": "3D",
@@ -243,6 +248,7 @@
         "id": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
         "frame": "/v1/views/q3X0f2m7Lk9_ZpR-1vBcD4eH/frame",
         "lease_seconds": 90,
+        "containment": "contained",
         "view": "cad/model",
         "placement": "viewer",
         "title": "3D",
@@ -296,6 +302,7 @@
         "id": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
         "frame": "/v1/views/q3X0f2m7Lk9_ZpR-1vBcD4eH/frame",
         "lease_seconds": 90,
+        "containment": "contained",
         "view": "cad/model",
         "placement": "viewer",
         "title": "3D",
@@ -349,6 +356,7 @@
         "id": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
         "frame": "/v1/views/q3X0f2m7Lk9_ZpR-1vBcD4eH/frame",
         "lease_seconds": 90,
+        "containment": "contained",
         "view": "cad/model",
         "placement": "viewer",
         "title": "3D",
@@ -402,6 +410,7 @@
         "id": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
         "frame": "/v1/views/q3X0f2m7Lk9_ZpR-1vBcD4eH/frame",
         "lease_seconds": 90,
+        "containment": "contained",
         "view": "cad/model",
         "placement": "viewer",
         "title": "3D",
@@ -455,6 +464,7 @@
         "id": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
         "frame": "/v1/views/q3X0f2m7Lk9_ZpR-1vBcD4eH/frame",
         "lease_seconds": 90,
+        "containment": "contained",
         "view": "cad/model",
         "placement": "viewer",
         "title": "3D",
@@ -508,6 +518,7 @@
         "id": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
         "frame": "/v1/views/q3X0f2m7Lk9_ZpR-1vBcD4eH/frame",
         "lease_seconds": 90,
+        "containment": "contained",
         "view": "cad/model",
         "placement": "viewer",
         "title": "3D",
@@ -561,6 +572,7 @@
         "id": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
         "frame": "/v1/views/q3X0f2m7Lk9_ZpR-1vBcD4eH/frame",
         "lease_seconds": 90,
+        "containment": "contained",
         "view": "cad/model",
         "placement": "viewer",
         "title": "3D",
@@ -614,6 +626,7 @@
         "id": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
         "frame": "/v1/views/q3X0f2m7Lk9_ZpR-1vBcD4eH/frame",
         "lease_seconds": 90,
+        "containment": "contained",
         "view": "cad/model",
         "placement": "viewer",
         "title": "3D",
@@ -652,6 +665,36 @@
           {
             "request": "clio/a2ui/action",
             "reason": "no_conversation"
+          }
+        ]
+      }
+    },
+    {
+      "why": "a level nobody knows",
+      "row": {
+        "id": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
+        "frame": "/v1/views/q3X0f2m7Lk9_ZpR-1vBcD4eH/frame",
+        "lease_seconds": 90,
+        "containment": "mostly",
+        "view": "science-log/log",
+        "placement": "tab",
+        "title": "Science log",
+        "plugin_title": "Science log",
+        "plugin_version": "0.2.0",
+        "scope": "conversation",
+        "workspace_id": "ws_1",
+        "session_id": "sess_1",
+        "file": null,
+        "companions": [],
+        "network": [],
+        "off": [
+          {
+            "request": "clio/file/propose",
+            "reason": "no_file"
+          },
+          {
+            "request": "clio/unsupported",
+            "reason": "no_file"
           }
         ]
       }

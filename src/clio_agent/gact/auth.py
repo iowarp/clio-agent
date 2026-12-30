@@ -18,6 +18,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from clio_agent import conf
 from clio_agent.gact.peer_user import loopback_peer_is_server_user
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
+from clio_agent.gact.views.policy import is_view_route
 from clio_agent.vault import SecretStoreBlockedError, SecretVaultLockedError, get_vault
 
 PeerAddressGetter = Callable[[Scope], str | None]
@@ -265,6 +266,12 @@ class BearerAuthMiddleware:
         if _sandbox_document_or_service(scope):
             # An MCP App's sandbox and service routes are bound by the app's
             # capability in the URL; a frame cannot carry the bearer header.
+            await self._app(scope, receive, send)
+            return
+
+        if is_view_route(str(scope.get("method") or ""), str(scope.get("path") or "")):
+            # A plugin page's two routes are bound by the opening in their path; a frame
+            # cannot carry the bearer header.
             await self._app(scope, receive, send)
             return
 

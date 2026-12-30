@@ -24,9 +24,12 @@ from clio_agent.gact.views.protocol import (
 )
 
 __all__ = [
+    "Containment",
+    "EngineName",
     "OpenedFile",
     "PageTabRow",
     "TabPlacement",
+    "ViewEngine",
     "ViewOpening",
     "ViewOpeningRefusal",
     "ViewOpeningRequest",
@@ -204,9 +207,47 @@ type FileSource = Annotated[
 ]
 
 
+class EngineName(StrEnum):
+    """The browser engine a view is shown in, as the app knows it."""
+
+    #: Chrome, Edge and any other browser built on Chromium.
+    chromium = "chromium"
+    #: The desktop app on Windows.
+    webview2 = "webview2"
+    #: The desktop app on Linux, with the WebKit features that open connections on a page's
+    #: behalf turned off. The app does not name it when it could not turn them off.
+    webkitgtk = "webkitgtk"
+    #: The desktop app on macOS.
+    wkwebview = "wkwebview"
+    firefox = "firefox"
+    #: Safari, and every browser on an iPhone or iPad.
+    safari = "safari"
+    other = "other"
+
+
+class ViewEngine(_Strict):
+    """The engine an opening is for, which decides how well it is contained."""
+
+    name: EngineName
+    #: The engine's own version, empty when the app cannot tell.
+    version: Annotated[str, Field(max_length=40, pattern=r"^([0-9]+(\.[0-9]+)*)?$")] = ""
+
+
+class Containment(StrEnum):
+    """What the engine keeps a page from doing (:mod:`clio_agent.gact.views.containment`)."""
+
+    #: Requests, navigation, and connections by other means are closed, and this was proven.
+    contained = "contained"
+    #: Requests and navigation are closed. A page could still open a connection to a host
+    #: its plugin did not declare, by a peer connection or a connection made ahead of time,
+    #: and what it names or sends there leaves the computer.
+    requests_only = "requests_only"
+
+
 class ViewOpeningRequest(_Strict):
     """The body of ``POST /v1/workspaces/{workspace}/views/openings``."""
 
+    engine: ViewEngine
     view: ViewId
     placement: ViewPlacement
     #: The conversation it is opened in; a left-bar page's own context session.
@@ -257,6 +298,8 @@ class ViewOpening(_Row):
     frame: str
     #: The app renews the opening within this time while the view is mounted.
     lease_seconds: Annotated[int, Field(gt=0)]
+    #: How well the engine that asked keeps the page in.
+    containment: Containment
     view: ViewId
     placement: ViewPlacement
     title: Text
@@ -295,6 +338,8 @@ class ViewOpeningRefusal(StrEnum):
     view_file_not_matched = "view_file_not_matched"
     #: The page file is missing from the installed version.
     view_page_missing = "view_page_missing"
+    #: CLIO is open at an address no content policy can name, such as ``[::1]``.
+    view_address_unsupported = "view_address_unsupported"
 
 
 def requests_off(
