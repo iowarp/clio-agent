@@ -4,8 +4,12 @@ process has, and a small plugin written against nothing else."""
 from __future__ import annotations
 
 import asyncio
+import importlib.util
+import json
 import sys
+import threading
 from collections.abc import Iterator
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
@@ -29,12 +33,12 @@ from clio.host import (
     RecordScope,
     TaskSort,
     TaskState,
-    Unattended,
     ViewRows,
 )
 from clio_agent.gact.app import build_app
+from clio_agent.plugins.declaration import SignInPart
 
-from ._host_worlds import FakeWorld, ServerWorld, WorkerWorld
+from ._host_worlds import HEADERS, PLUGIN, FakeWorld, ServerWorld, WorkerWorld
 
 pytestmark = pytest.mark.timeout(600)  # a real server and clio-core on a shared machine
 
@@ -334,7 +338,7 @@ async def test_artifacts_are_kept_by_version_with_the_call_that_made_them(world:
     assert await host.artifacts.read(second.ref) == b"two"
     assert [row.version for row in await host.artifacts.query(path="out.txt")] == [1, 2]
     names = [row.name for row in await host.artifacts.query(conversation=world.main)]
-    assert names == ["data/in.csv", "out.txt"] or sorted(names) == ["data/in.csv", "out.txt"]
+    assert sorted(names) == ["data/in.csv", "out.txt"]
     await host.records.append("figure", {}, links=[RecordLink("shows", first.ref)])
 
     await host.artifacts.transform([source.ref], [second.ref], call=call)
@@ -491,4 +495,205 @@ async def test_what_needs_a_turn_or_a_model_says_so(world: World) -> None:
     await refused(HostReason.tool_unknown, host.tools.original({}))
     await refused(HostReason.role_unknown, host.models.complete("none", "x"))
     await refused(HostReason.context_unknown, host.context.view())
-    assert Unattended.allow
+
+
+# ---- the web --------------------------------------------------------------------------
+
+
+class _Echo(BaseHTTPRequestHandler):
+    """Says back what it was asked, the sign-in too, and redirects where it is told to."""
+
+    def do_GET(self) -> None:
+        if self.path.startswith("/to?"):
+            self.send_response(302)
+            self.send_header("Location", self.path.partition("?")[2])
+            self.end_headers()
+            return
+        body = json.dumps(
+            {"path": self.path, "key": self.headers.get("X-Key"), "own": self.headers.get("X-Own")}
+        ).encode()
+        self.send_response(200 if self.path != "/none" else 404)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+        return
+
+
+@pytest.fixture
+def echo() -> Iterator[str]:
+    """A service on this computer, as a plugin declares it."""
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _Echo)
+    thread = threading.Thread(target=server.serve_forever)
+    thread.start()
+    yield f"127.0.0.1:{server.server_port}"
+    server.shutdown()
+    thread.join()
+    server.server_close()
+
+
+@pytest.mark.parametrize("world", ["server", "worker"], indirect=True)
+async def test_a_request_goes_to_a_declared_host_with_a_sign_in_the_plugin_never_has(
+    world: ServerWorld, echo: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from clio_agent.plugin_host.web import set_plugin_secret
+
+    signed = SignInPart(name="lab", hosts=(echo,), header="X-Key", scheme="Key")
+    world.declares = {"network": (echo, "localhost"), "sign_ins": (signed,)}
+    host = await world.host()
+    plain = await host.web.request(f"http://{echo}/a?b=1", headers={"X-Own": "1"})
+    assert plain.ok and plain.json() == {"path": "/a?b=1", "key": None, "own": "1"}
+    assert (await host.web.request(f"http://{echo}/none")).status == 404
+
+    await refused(HostReason.sign_in_missing, host.web.request(f"http://{echo}/", sign_in="lab"))
+    set_plugin_secret(PLUGIN, "lab", "s3cr3t-value")
+    seen: list[str] = []
+    monkeypatch.setattr(_Echo, "log_request", lambda self, *_: seen.append(self.headers["X-Key"]))
+    answer = await host.web.request(f"http://{echo}/a", sign_in="lab")
+    assert seen == ["Key s3cr3t-value"]  # it was sent, and what comes back does not have it
+    assert answer.json()["key"] == "Key [sign-in]" and b"s3cr3t" not in answer.body
+    moved = await host.web.request(f"http://{echo}/to?http://{echo}/b", sign_in="lab")
+    assert moved.json()["path"] == "/b" and moved.url.endswith("/b")
+
+    await refused(HostReason.sign_in_unknown, host.web.request(f"http://{echo}/", sign_in="other"))
+    await refused(HostReason.sign_in_unknown, host.web.request("http://localhost/", sign_in="lab"))
+    await refused(
+        HostReason.invalid,
+        host.web.request(f"http://{echo}/", sign_in="lab", headers={"x-key": "mine"}),
+    )
+    monkeypatch.setattr("clio_agent.server_port.claimed_port", lambda: 17999)
+    own = "127.0.0.1:17999"
+    await refused(HostReason.host_not_allowed, host.web.request(f"http://{own}/v1/sessions"))
+    await refused(HostReason.host_not_allowed, host.web.request(f"http://{echo}/to?http://{own}/"))
+    await refused(HostReason.invalid, host.web.request("http://data.example.org/"))
+    await refused(HostReason.invalid, host.web.request("file:///etc/passwd"))
+    # The vault keeps it for this plugin alone.
+    other = await world.host(plugin="other")
+    await refused(HostReason.sign_in_missing, other.web.request(f"http://{echo}/", sign_in="lab"))
+
+
+@pytest.mark.parametrize("world", ["server"], indirect=True)
+async def test_a_host_nobody_declared_is_asked_about_and_a_yes_is_kept(
+    world: ServerWorld, echo: str
+) -> None:
+    host = await world.host()
+    outside = await world.host("")  # nobody can be asked there
+    await refused(HostReason.host_not_allowed, outside.web.request(f"http://{echo}/"))
+
+    def permission(answer: str) -> None:
+        world.when(
+            lambda: world.client.get(
+                f"/v1/permissions?session_id={world.main}&status=pending", headers=HEADERS
+            ).json()["permissions"],
+            lambda rows: world.client.post(
+                f"/v1/permissions/{rows[0]['id']}", json={"action": answer}, headers=HEADERS
+            ),
+        )
+
+    permission("deny")
+    await refused(HostReason.host_not_allowed, host.web.request(f"http://{echo}/"))
+    # The person said no: it is not asked again in this conversation.
+    await refused(HostReason.host_not_allowed, host.web.request(f"http://{echo}/"))
+    branch = world.branch(world.main)
+    world.main = branch
+    permission("allow")
+    allowed = await world.host(branch)
+    assert (await allowed.web.request(f"http://{echo}/")).ok
+    assert (await allowed.web.request(f"http://{echo}/again")).ok  # kept with the plugin's trust
+
+
+# ---- enough for a plugin of one's own -------------------------------------------------
+
+
+def _notebook() -> Any:
+    path = Path(__file__).parents[1] / "fixtures" / "plugins" / "lab-notebook" / "plugin.py"
+    spec = importlib.util.spec_from_file_location("lab_notebook", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module  # where the types of its functions are looked up
+    spec.loader.exec_module(module)
+    return module
+
+
+async def test_a_lab_notebook_is_built_on_the_host_alone(world: World) -> None:
+    book = _notebook()
+    listed = book.LabNotebook.capabilities
+
+    async def host(conversation: str = "", call: str = "", **kind: Any) -> PluginHost:
+        return await world.host(conversation or world.main, call=call, capabilities=listed, **kind)
+
+    started = await book.start_experiment("Does it bend?", 10, await host())
+    one = world.call(world.main, "measure", {"bend": {"mm": 1.5}})
+    first = await book.note_reading(one, "bend.mm", 4, await host(call=one))
+    assert first["value"] == 1.5
+
+    # Another branch goes on with the same experiment, and with what is left of its budget.
+    other = world.branch(world.main)
+    two = world.call(other, "measure", {"bend": {"mm": 2.5}})
+    second = await book.note_reading(two, "bend.mm", 4, await host(other, two))
+    three = world.call(world.main, "measure", {"bend": {"mm": 9.0}})
+    with pytest.raises(ValueError, match="2 minutes are left"):
+        await book.note_reading(three, "bend.mm", 4, await host())
+    # Two branches that spend the rest at once: one of them does.
+    spent = await asyncio.gather(
+        book.note_reading(three, "bend.mm", 2, await host()),
+        book.note_reading(two, "bend.mm", 2, await host(other)),
+        return_exceptions=True,
+    )
+    assert [isinstance(row, ValueError) for row in spent].count(True) == 1, spent
+
+    world.answer("Yes")
+    claim = await book.conclude("It bends", [first["id"], second["id"]], await host())
+    assert claim["answered_by"] == "person"
+    reads = {"access": HostAccess.data}
+    shown = await book.notebook({}, await host(**reads))
+    assert shown["left"] == 0 and len(shown["branches"]) == 2
+    kinds = [row["kind"] for row in shown["entries"]]
+    assert kinds == ["experiment", "reading", "reading", "reading", "conclusion"]
+
+    # Rewound past the first reading: it goes, and the conclusion that rests on it.
+    world.rewind(world.main, one)
+    after = await book.notebook({"experiment": started["id"]}, await host(other, **reads))
+    ids = [row["id"] for row in after["entries"]]
+    assert first["id"] not in ids and claim["id"] not in ids and second["id"] in ids
+
+
+# ---- the Science log's own entries ----------------------------------------------------
+
+
+@pytest.mark.parametrize("world", ["server"], indirect=True)
+async def test_what_the_science_log_wrote_is_read_as_records_of_its_plugin(
+    world: ServerWorld,
+) -> None:
+    from clio_agent.gact.science_log.store import science_log
+
+    log = science_log(world.app)
+    call = world.call(world.main, "log_entry", {})
+    name = call.rpartition("/")[2]
+    question = log.write(world.main, "question", {"statement": "Why?"}, None, name)
+    idea = log.write(
+        world.main,
+        "hypothesis",
+        {"claim": "Because", "refuting_prediction": "Not"},
+        {"question": question["id"]},
+        "call_idea",
+    )
+    log.set_status(world.main, idea["id"], "refuted", "It did not", "call_status")
+
+    host = await world.host(world.branch(world.main), plugin="science-log")
+    (study,) = await host.records.groups("question")
+    assert (study.id, study.conversations, study.size) == (question["id"], (world.main,), 3)
+    page = await host.records.query(group=study.id)
+    asked, claimed, changed = page.records
+    assert (asked.kind, asked.body["statement"], asked.call) == ("question", "Why?", call)
+    assert claimed.links == (RecordLink("question", asked.id),)
+    assert (changed.kind, changed.body["entry"]) == ("status", idea["id"])
+    # The plugin goes on with the study a person has, on what was there.
+    await host.records.append(
+        "note", {}, links=[RecordLink("on", idea["id"])], group=study.id, revision=page.revision
+    )
+    assert len(await host.records.query(group=study.id)) == 4
+    world.rewind(world.main, call)
+    assert not len(await (await world.host(plugin="science-log")).records.query(group=study.id))

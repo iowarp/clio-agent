@@ -6,7 +6,7 @@ from __future__ import annotations
 import json
 import threading
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -20,11 +20,13 @@ from clio.testing import FakeHost
 from clio_agent.gact.types import Message, Part
 from clio_agent.hooks._worker_messages import HostCall, decode, encode
 from clio_agent.plugin_host import OpenedFile, RemoteHost, host_for, serve_host_call
+from clio_agent.plugins.builtin_records import BUILTIN_MARKETPLACE
 from clio_agent.plugins.declaration import (
     PluginDeclaration,
     RoleKind,
     RolePart,
     SettingPart,
+    SignInPart,
     SubagentPart,
 )
 
@@ -34,14 +36,22 @@ SETTINGS = {"limit": 20, "unit": "mm"}
 FILE = {"map.txt": b"0123456789", "map.idx": b"index"}
 
 
-def declaration(plugin: str, capabilities: Any = None) -> PluginDeclaration:
+def declaration(
+    plugin: str,
+    capabilities: Any = None,
+    *,
+    network: tuple[str, ...] = (),
+    sign_ins: tuple[SignInPart, ...] = (),
+) -> PluginDeclaration:
     """The plugin of the suite, with one of each part a host reads of it."""
 
     listed = tuple(Capability) if capabilities is None else capabilities
     return PluginDeclaration(
         id=plugin,
         capabilities=tuple(str(name) for name in listed),  # type: ignore[arg-type]
+        network=network,
         parts=(
+            *sign_ins,
             *(SettingPart(name=name, default=value) for name, value in SETTINGS.items()),
             RolePart(name="summary"),
             RolePart(name="kind", role=RoleKind.classifier),
@@ -127,6 +137,8 @@ class ServerWorld:
         assert made.status_code in (200, 201), made.text
         self.workspace = made.json()["id"]
         self._calls = 0
+        #: What the plugin declares besides, for :func:`declaration`.
+        self.declares: dict[str, Any] = {}
         self.main = self._session("Bench")
 
     def _session(self, title: str, **fields: Any) -> str:
@@ -263,25 +275,35 @@ class ServerWorld:
     def answer(self, choice: str) -> None:
         """Answer the next question of the workspace as the app does, once it is there."""
 
-        def wait_and_answer() -> None:
-            deadline = time.monotonic() + 60
+        def questions() -> list[Any]:
+            history = self.app.state.task_history
+            handles = history.task_handles(kind="Question", active_only=True)
+            tasks = [history.task_snapshot(handle) for handle in handles]
+            return [task for task in tasks if task is not None and task.raw_status == "pending"]
+
+        self.when(
+            questions,
+            lambda tasks: self.client.post(
+                f"/v1/sessions/{tasks[0].owner.session_id}/questions/{tasks[0].handle}/answer",
+                json={"selected_options": [choice]},
+                headers=HEADERS,
+            ),
+        )
+
+    @staticmethod
+    def when(ready: Callable[[], list[Any]], act: Callable[[list[Any]], Any]) -> None:
+        """Do ``act`` with what ``ready`` finds, as soon as it finds something."""
+
+        def wait() -> None:
+            deadline = time.monotonic() + 90
             while time.monotonic() < deadline:
-                for handle in self.app.state.task_history.task_handles(
-                    kind="Question", active_only=True
-                ):
-                    task = self.app.state.task_history.task_snapshot(handle)
-                    if task is None or task.raw_status != "pending":
-                        continue
-                    done = self.client.post(
-                        f"/v1/sessions/{task.owner.session_id}/questions/{handle}/answer",
-                        json={"selected_options": [choice]},
-                        headers=HEADERS,
-                    )
-                    assert done.status_code == 200, done.text
+                if rows := ready():
+                    done = act(rows)
+                    assert done.is_success, done.text
                     return
                 time.sleep(0.05)
 
-        threading.Thread(target=wait_and_answer, daemon=True).start()
+        threading.Thread(target=wait, daemon=True).start()
 
     def files(self) -> OpenedFile:
         inside = self.folder / ".open"
@@ -308,7 +330,8 @@ class ServerWorld:
             call=call,
             turn="",
             access=access,
-            declaration=declaration(plugin, capabilities),
+            declaration=declaration(plugin, capabilities, **self.declares),
+            marketplace=BUILTIN_MARKETPLACE,  # where the hosts the person adds are kept
             file=self.files(),
         )
 
