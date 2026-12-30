@@ -138,7 +138,14 @@ def forget_settings(entry: dict[str, Any], plugin: str) -> None:
     """A plugin left: what the person set for it goes. That they accepted its versions stays,
     so the same files are not asked about again when they come back."""
 
-    for name in ("approved_hosts", "only_when_picked", "keep_applying", "own_access", "set_aside"):
+    for name in (
+        "approved_hosts",
+        "only_when_picked",
+        "keep_applying",
+        "own_access",
+        "packages",
+        "set_aside",
+    ):
         (entry.get(name) or {}).pop(plugin, None)
 
 

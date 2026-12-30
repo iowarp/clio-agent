@@ -20,6 +20,7 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
 from clio_agent import conf
+from clio_agent.plugins.records import PRODUCT_MARKETPLACES
 from clio_agent.runtime import sandbox, trace
 
 if TYPE_CHECKING:
@@ -116,10 +117,9 @@ def forbidden() -> bool:
 
 def cover(entry: dict[str, Any], plugins: Iterable[str]) -> None:
     """Note in a marketplace's stored ``entry`` that the person trusted ``plugins`` on a card
-    that said they run with their own access. For the trust step, under the store's lock."""
+    that said they run with their own access. For the trust step, under the store's lock, where
+    :func:`can_confine` said no."""
 
-    if can_confine():
-        return
     entry.setdefault(_KEY, {}).update(dict.fromkeys(plugins, True))
 
 
@@ -139,7 +139,6 @@ def allow_start(scope: HostScope) -> None:
 
     from clio_agent.gact.agents.resolution import plugin_service  # noqa: PLC0415
     from clio_agent.gact.unattended import is_unattended, record_approved  # noqa: PLC0415
-    from clio_agent.plugins.compose import PRODUCT_MARKETPLACES  # noqa: PLC0415
 
     if can_confine():
         return

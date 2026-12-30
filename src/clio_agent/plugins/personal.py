@@ -175,9 +175,9 @@ class _Look:
 def can_confine(market: str) -> bool:
     """Whether the code of a plugin file runs in a process this computer confines."""
 
-    from clio_agent.runtime.sandbox import fence_enforced  # noqa: PLC0415 - heavy
+    from clio_agent.plugins import own_access  # noqa: PLC0415 - heavy
 
-    return home_of(market) is not CodeHome.server and fence_enforced()
+    return home_of(market) is not CodeHome.server and own_access.can_confine()
 
 
 class PersonalPlugins:
@@ -571,6 +571,8 @@ class PersonalPlugins:
                 ``requirements_failed``: the packages it needs cannot be had.
         """
 
+        from clio_agent.plugins import own_access  # noqa: PLC0415 - heavy
+
         folder, plugin = self._folder(ref)
         taken = _elsewhere(self._ids(), folder, plugin)
         for other, _entry, name, row in self._files():
@@ -582,6 +584,7 @@ class PersonalPlugins:
         if keep_applying and not self._can_keep(folder, seen):
             raise _no_keeping(ref)
         self._find_packages(folder, plugin)
+        confined = can_confine(folder.market)  # it may start a process: not under the lock
         with self._changing() as state:
             entry, record = self._candidate(state, folder, plugin)
             if _files(record) != _files(seen):  # its packages may be there now, and no more
@@ -596,6 +599,8 @@ class PersonalPlugins:
                 (entry.get("only_when_picked") or {}).pop(plugin, None)
             if keep_applying:
                 entry.setdefault("keep_applying", {})[plugin] = True
+            if not confined:  # the card said so
+                own_access.cover(entry, [plugin])
             self._keep(folder, accepted)
             personal_state.close(state, self.store.root, folder.market)
         personal_packages.install(accepted)

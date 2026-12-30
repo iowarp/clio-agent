@@ -43,10 +43,14 @@ class NotFencedError(Exception):
 class FencedProcess:
     """A process of a plugin, and what it holds of the server until it ends."""
 
-    def __init__(self, process: subprocess.Popen[bytes], confined: Any) -> None:
+    def __init__(
+        self, process: subprocess.Popen[bytes], confined: Any, ended: threading.Event
+    ) -> None:
         from clio_agent.runtime.task_process_tree import TaskProcessTree  # noqa: PLC0415
 
         self.process, self._confined = process, confined
+        #: Set once it ends: what the person is asked about its connections is taken away.
+        self._ended = ended
         self._lock = threading.Lock()
         self._tree: Any = TaskProcessTree(process.pid)
 
@@ -57,6 +61,7 @@ class FencedProcess:
             tree, self._tree = self._tree, None
         if tree is None:
             return
+        self._ended.set()
         try:
             tree.terminate()
         finally:
@@ -202,7 +207,7 @@ class PluginFence:
         from clio_agent.runtime.net_child_hosts import restrict_child_hosts  # noqa: PLC0415
         from clio_agent.runtime.task_process_tree import task_spawn_options  # noqa: PLC0415
 
-        root = self._scope.workspace
+        root, ended = self._scope.workspace, threading.Event()
         try:
             with self._conversation():
                 confined = sandbox.wrap_confined(
@@ -216,13 +221,14 @@ class PluginFence:
                     egress_root=root,
                     read_profile=self._reads(environment, reads),
                     forward=self.near(),
+                    asks=True,
                 )
                 identity = shell_identity(root)
         except (sandbox.SandboxCompositionError, OSError) as exc:
             raise NotFencedError(f"its sandbox could not be set up: {exc}") from exc
         if channel := _channel(confined):
             egress_origin.serves(channel, identity)
-            restrict_child_hosts(channel, (), otherwise=self._reaches())
+            restrict_child_hosts(channel, (), otherwise=self._reaches(ended))
         try:
             process = _spawn(
                 [confined.command, *confined.args],
@@ -236,13 +242,13 @@ class PluginFence:
         except OSError:
             _release(confined)
             raise
-        owned = FencedProcess(process, confined)
+        owned = FencedProcess(process, confined, ended)
         with _RUNNING_LOCK:
             name = self._scope.session_id or f"workspace:{self._scope.workspace_id}"
             _RUNNING.setdefault(name, weakref.WeakSet()).add(owned)
         return owned, confined
 
-    def _reaches(self) -> Callable[[str, int, bool], bool]:
+    def _reaches(self, ended: threading.Event) -> Callable[[str, int, bool], bool]:
         """Whether the plugin may reach a host, asking the person about one nobody declared.
 
         The rules are those of ``host.web``: a host on the internet over TLS only, never
@@ -259,7 +265,7 @@ class PluginFence:
             url = f"{'http' if plain else 'https'}://{shown}:{port}"
             try:
                 # The connection waits on a thread of the network proxy's.
-                context.copy().run(run_in_new_loop, web._check(url))
+                context.copy().run(run_in_new_loop, web.check(url, ended))
             except HostError as exc:
                 logger.info(
                     "plugin host refused reason=%s plugin=%s host=%s:%s: %s",

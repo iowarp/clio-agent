@@ -808,6 +808,13 @@ the first time it also sets "Only when I pick it". `accept` is what has it apply
 `only_when_picked`, `set_only_when_picked`. They last through updates and go with the plugin.
 `store.changing()` is the one way to change the state; `store.view()` reads it.
 
+## Whose a plugin is
+
+The marketplace names `clio-builtin` and `clio` (`records.PRODUCT_MARKETPLACES`) mean CLIO's own, so
+the store gives them to nobody else: `install` refuses the name unless CLIO installs its default
+marketplace, from the address the server is configured with, and a look-alike an earlier CLIO let in
+is taken out when the store opens. What decides on "CLIO's own" may therefore read the name.
+
 ## A plugin's own process
 
 | Module (`src/clio_agent/`) | Holds |
@@ -838,11 +845,16 @@ data = await run_part(data_host, PartKind.data, "study", {"request": {...}})  # 
 - **Imports.** The code has the standard library, its packages, the part of `clio` a plugin is
   written with, and its own files. Anything of the server is an `ImportError`: "... is not
   available to a plugin's code; use PluginHost."
-- **Hosts.** One nobody declared is asked about when it is tried, as for a page. In the Linux
-  fence only `host.web` asks about a host on this computer or its network; once the plugin may
-  reach it, the process has it at its own address.
+- **Hosts.** One nobody declared is asked about when it is tried, as for a page: `HostWeb.check` is
+  the one question. A host on this computer or its network is asked about too, and CLIO's own
+  service never is. In the Linux fence the process gets a proxy of its own for that
+  (`net_connect.py forward --proxy`), because Codex's refuses such hosts unseen; a client that
+  reads no proxy variable reaches a nearby host at its own address once the plugin may.
+- **Packages.** What `requirements` stand for is looked up at trust and kept with it
+  (`plugins/trusted_packages.py`; a plugin file's with its version, a package may bring its own).
 - **Where nothing can confine it** (`can_confine()` is `CardSetting.can_confine`) the card says so
-  and the person's trust covers it. A plugin trusted before the fence was lost is asked about
+  and the person's trust covers it. Its tools then ask at each call, `read_only` ones too, with the
+  reason `plugin_unconfined`, unless the person's own settings allow them. A plugin trusted before the fence was lost is asked about
   once more. `sandbox.unconfined_plugins` turned off forbids it.
 
 ## The plugin class

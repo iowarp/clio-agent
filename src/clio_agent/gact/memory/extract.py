@@ -194,7 +194,11 @@ def extract_candidates(
         open_ledger,
     )
 
+    from clio_agent.gact import context  # noqa: PLC0415
+
     ledger = open_ledger()
+    # The conversation's hooks see what of it goes to a model, here as in a turn.
+    here = context.set_session_id(session_id)
     try:
         with outside_stateful_scope(), dspy.context(lm=lm, adapter=adapter):
             prediction = dspy.Predict(ExtractMemoryCandidates)(
@@ -215,6 +219,7 @@ def extract_candidates(
         )
     finally:
         close_ledger(ledger)
+        context.reset(here)
     raw: list[CandidateFact] = list(getattr(prediction, "candidates", []) or [])
     out: list[Candidate] = []
     dropped = {"sensitive": 0, "uncited": 0}
