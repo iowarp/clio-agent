@@ -86,26 +86,28 @@ def _views(record: PluginRecord) -> ManifestParts:
 
 def _origin(app: Any, record: PluginRecord) -> ViewerOrigin:
     from clio_agent.plugins.builtin_records import BUILTIN_MARKETPLACE  # noqa: PLC0415
-    from clio_agent.plugins.store import PRIVATE_LOCAL_MARKETPLACE  # noqa: PLC0415
 
     if record.marketplace == BUILTIN_MARKETPLACE:
         return ViewerOrigin.builtin
-    if record.marketplace == PRIVATE_LOCAL_MARKETPLACE:
-        return ViewerOrigin.personal
-    held = _store(app)._view().state["marketplaces"].get(record.marketplace) or {}
+    held = _store(app).view()["marketplaces"].get(record.marketplace) or {}
+    if place := held.get("place"):
+        return ViewerOrigin(place)
     return ViewerOrigin.default_marketplace if held.get("default") else ViewerOrigin.marketplace
 
 
-def viewer_plugins(app: Any) -> dict[str, PluginRecord]:
-    """The plugins whose viewers may open a file, by id: installed, valid and trusted.
+def viewer_plugins(app: Any, workspace_id: str) -> dict[str, PluginRecord]:
+    """The plugins whose viewers may open a file of a workspace, by id: installed, valid and
+    trusted, with those of its project.
 
     A view is named by its plugin's id alone, so one plugin has each id. CLIO's own comes
     first: another marketplace cannot take the place of a viewer CLIO ships.
     """
 
-    store = _store(app)
+    from clio_agent.gact.project_plugins import workspace_project  # noqa: PLC0415
+
+    store, project = _store(app), workspace_project(app, workspace_id)
     rank = {ViewerOrigin.builtin: 0, ViewerOrigin.default_marketplace: 1}
-    usable = [row for row in store.records() if row.valid and store.trusted(row)]
+    usable = [row for row in store.records(project) if row.valid and store.trusted(row)]
     out: dict[str, PluginRecord] = {}
     for record in sorted(usable, key=lambda row: rank.get(_origin(app, row), 2)):
         out.setdefault(record.id, record)
@@ -140,7 +142,9 @@ def carried_plugins(app: Any, session_id: str, *, pinned: bool = False) -> list[
     except SessionAgentUnavailable:
         return []
     store = _store(app)
-    installed = {(row.marketplace, row.id): row for row in store.records()}
+    # By marketplace and id, so a project's plugin is found as well as any other.
+    everything = [*store.records(), *store.every_installed_record()]
+    installed = {(row.marketplace, row.id): row for row in everything}
     held = (installed.get((row.get("marketplace"), row["id"])) for row in resolution.plugins)
     return [row for row in held if row is not None and row.valid and store.trusted(row)]
 
@@ -151,7 +155,7 @@ def carried_plugins(app: Any, session_id: str, *, pinned: bool = False) -> list[
 def _row(app: Any, record: PluginRecord, part: TabPart | ViewerPart) -> dict[str, Any]:
     """What the rows of a tab and a viewer share."""
 
-    own = _origin(app, record) is ViewerOrigin.personal
+    own = _origin(app, record) in (ViewerOrigin.personal, ViewerOrigin.project)
     there = page_file(Path(record.root), part.page) is not None
     return {
         "id": f"{record.id}/{part.name}",
@@ -195,7 +199,8 @@ def navigation_row(app: Any, record: PluginRecord) -> PageTabRow | None:
     return PageTabRow(**row, placement=TabPlacement.primary)
 
 
-def _viewer_rows(app: Any) -> list[ViewerRow]:
+def _viewer_rows(app: Any, workspace_id: str) -> list[ViewerRow]:
+    store = _store(app)
     return [
         ViewerRow(
             **_row(app, record, part),
@@ -204,16 +209,22 @@ def _viewer_rows(app: Any) -> list[ViewerRow]:
             edits=part.edits,
             origin=_origin(app, record),
             default=part.default,
+            only_when_picked=store.only_when_picked(record.marketplace, record.id),
+            workspace_id=workspace_id if store.project_of(record.marketplace) else None,
         )
-        for record in viewer_plugins(app).values()
+        for record in viewer_plugins(app, workspace_id).values()
         for part in _views(record).viewers
     ]
 
 
-def viewer_list(app: Any) -> ViewerList:
-    """Every viewer, and what the person picked for each type of file."""
+def viewer_list(app: Any, workspace_id: str) -> ViewerList:
+    """Every viewer a workspace has, and what the person picked for each type of file."""
 
-    return ViewerList(viewers=_viewer_rows(app), choices=viewer_choices())
+    from clio_agent.gact.project_plugins import workspace_project  # noqa: PLC0415
+    from clio_agent.plugins.personal import PersonalPlugins  # noqa: PLC0415
+
+    PersonalPlugins(_store(app), workspace_project(app, workspace_id)).refresh()
+    return ViewerList(viewers=_viewer_rows(app, workspace_id), choices=viewer_choices())
 
 
 async def _file_name(app: Any, workspace_id: str, file: FileSource) -> str:
@@ -246,7 +257,7 @@ async def viewers_for(
     """
 
     name = await _file_name(app, workspace_id, file)
-    listed = await asyncio.to_thread(viewer_list, app)
+    listed = await asyncio.to_thread(viewer_list, app, workspace_id)
     file_type = file_type_key(name)
     selection = select_viewer(
         name,

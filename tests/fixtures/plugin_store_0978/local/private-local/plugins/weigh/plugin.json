@@ -1,0 +1,12 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "weigh",
+  "version": "1.0.0",
+  "description": "",
+  "extensions": {
+    "ai.iowarp.clio": {
+      "requires": [],
+      "connections": {}
+    }
+  }
+}

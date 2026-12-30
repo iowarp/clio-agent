@@ -376,7 +376,7 @@ def run_background_worker(
         providers_result = providers.result()
     maintenance: dict[str, Any] = {
         "mcp_cache": di.prune_after_install(),
-        "marketplace_snapshots": di.collect_snapshots_after_install(),
+        **di.collect_plugins_after_install(),
     }
     summary = {
         "status": result["status"],

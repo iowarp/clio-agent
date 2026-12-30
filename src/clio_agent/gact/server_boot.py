@@ -252,25 +252,29 @@ def start_default_agent_runtimes(app: FastAPI) -> asyncio.Task | None:
     return task
 
 
-def start_browser_staging_cleanup(app: FastAPI) -> asyncio.Task:
-    """Remove the unfinished browser downloads that killed servers left in this home.
+def start_leftovers_cleanup(app: FastAPI) -> asyncio.Task:
+    """Remove the unfinished downloads that killed servers left in this home: the browser's,
+    and those of plugins' Python packages.
 
     Every server does it, one a script started too, and does not wait for the first chat:
     a script's server may be gone before that.
     """
     from clio_agent.gact import boot_timing  # noqa: PLC0415
-    from clio_agent.gact.browser import staging  # noqa: PLC0415
+    from clio_agent.gact.browser import leftovers  # noqa: PLC0415
+    from clio_agent.plugins.environments import PluginEnvironments  # noqa: PLC0415
+
+    def remove() -> None:
+        leftovers.remove_abandoned()
+        PluginEnvironments().remove_abandoned()
 
     async def _run() -> None:
         try:
-            await boot_timing.timed(
-                app, "browser_staging_cleanup", asyncio.to_thread(staging.remove_abandoned)
-            )
+            await boot_timing.timed(app, "unfinished_downloads_cleanup", asyncio.to_thread(remove))
         except OSError:
-            logger.exception("browser_staging_cleanup_failed; the next start tries again")
+            logger.exception("unfinished_downloads_cleanup_failed; the next start tries again")
 
-    task = asyncio.create_task(_run(), name="clio-browser-staging-cleanup")
-    app.state.browser_staging_task = task
+    task = asyncio.create_task(_run(), name="clio-unfinished-downloads")
+    app.state.leftovers_task = task
     return task
 
 
@@ -676,7 +680,7 @@ def start_after_ready(app: FastAPI, readiness: asyncio.Future[None]) -> asyncio.
             raise
         except Exception:  # noqa: BLE001
             return
-        start_browser_staging_cleanup(app)
+        start_leftovers_cleanup(app)
         from clio_agent.gact import first_chat_gate, provider_support_boot  # noqa: PLC0415
 
         # Restoring the support a recorded provider lost (an update replaced the

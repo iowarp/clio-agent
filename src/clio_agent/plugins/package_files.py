@@ -83,7 +83,8 @@ def outside_link(root: Path) -> Path | None:
 
 
 def source_stamp(root: Path) -> str:
-    """The version of a local source as its file metadata: names, sizes and mtimes.
+    """The version of a local source (a folder or one file) as its file metadata: names,
+    sizes and mtimes.
 
     Recorded at install and compared at start, so an unchanged source is recognised
     from one directory walk without reading or hashing any file (B4). A differing
@@ -92,7 +93,9 @@ def source_stamp(root: Path) -> str:
     import hashlib  # noqa: PLC0415 - only the stamp needs it
 
     digest = hashlib.sha256()
-    for path in package_files(root):
+    for path in (
+        [root] if os.path.isfile(win_extended_path(root.absolute())) else package_files(root)
+    ):
         info = os.stat(win_extended_path(path.absolute()))
         digest.update(
             f"{path.relative_to(root).as_posix()}\0{info.st_size}\0{info.st_mtime_ns}\n".encode()

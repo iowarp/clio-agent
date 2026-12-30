@@ -19,7 +19,7 @@ import tarfile
 import threading
 import time
 import zipfile
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +29,7 @@ from packaging.tags import sys_tags
 
 from clio_agent.plugins.environment_authoring import pydantic_versions
 from clio_agent.plugins.environment_errors import PackageProblem, PluginPackagesError
+from clio_agent.plugins.environment_gc import collect_unused_environments
 from clio_agent.plugins.environment_lock import Lock, LockPlatform, this_platform
 from clio_agent.plugins.environments import Environment, PluginEnvironments
 
@@ -72,18 +73,20 @@ def _archive(files: dict[str, bytes]) -> bytes:
     return out.getvalue()
 
 
-def _wheel(name: str, needs: tuple[str, ...] = (), tag: str = "py3-none-any") -> dict[str, bytes]:
-    info = f"{name}-1.0.dist-info"
+def _wheel(
+    name: str, needs: tuple[str, ...] = (), tag: str = "py3-none-any", version: str = "1.0"
+) -> dict[str, bytes]:
+    info = f"{name}-{version}.dist-info"
     requires = "".join(f"Requires-Dist: {need}\n" for need in needs)
     files = {
         f"{name}.py": b"VALUE = 21\n",
         f"{info}/METADATA": (
-            f"Metadata-Version: 2.1\nName: {name}\nVersion: 1.0\n{requires}".encode()
+            f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n{requires}".encode()
         ),
         f"{info}/WHEEL": f"Wheel-Version: 1.0\nRoot-Is-Purelib: true\nTag: {tag}\n".encode(),
     }
     files[f"{info}/RECORD"] = "".join(f"{f},,\n" for f in [*files, f"{info}/RECORD"]).encode()
-    return {f"{name}-1.0-{tag}.whl": _archive(files)}
+    return {f"{name}-{version}-{tag}.whl": _archive(files)}
 
 
 def _source(name: str) -> dict[str, bytes]:
@@ -157,6 +160,11 @@ class Index:
         self.url = f"http://reader:sekret@127.0.0.1:{self.server.server_port}/simple"
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
+    def release(self, name: str, version: str) -> None:
+        """Publish a newer version of one of the tiny packages."""
+
+        self.files[name] |= _wheel(name.replace("-", "_"), version=version)
+
     def answer(self, request: http.server.BaseHTTPRequestHandler) -> None:
         kind, name, *file = request.path.strip("/").split("/")
         if name not in self.files:
@@ -190,22 +198,7 @@ class Index:
             }
             for file, data in self.files[name].items()
         ]
-        return json.dumps(
-            {"meta": {"api-version": "1.1"}, "name": name, "versions": ["1.0"], "files": rows}
-        ).encode()
-
-
-@pytest.fixture
-def index(monkeypatch: pytest.MonkeyPatch) -> Iterator[Index]:
-    served = Index()
-    monkeypatch.setenv("UV_DEFAULT_INDEX", served.url)
-    monkeypatch.setenv("UV_HTTP_RETRIES", "0")
-    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
-    monkeypatch.setenv("no_proxy", "127.0.0.1")
-    yield served
-    served.open.set()
-    served.server.shutdown()
-    served.server.server_close()
+        return json.dumps({"meta": {"api-version": "1.1"}, "name": name, "files": rows}).encode()
 
 
 @pytest.fixture
@@ -428,13 +421,11 @@ def test_what_no_accepted_version_uses_is_removed(
     with_a, with_b = environments.lock(["tiny-a"]), environments.lock(["tiny-b"])
     old = environments.install(PLUGIN, "v1", with_a)
     new = environments.install(PLUGIN, "v2", with_b)
-    assert environments.collect({PLUGIN: ["v2"]}) == []  # just made: its version may follow
+    assert environments.collect({"v2"}) == []  # just made: its version may follow
     monkeypatch.setattr("clio_agent.plugins.environments._GRACE_S", 0.0)
-    assert [row["path"] for row in environments.collect({PLUGIN: ["v2"]}, dry_run=True)] == [
-        str(old.root)
-    ]
+    assert [row["path"] for row in environments.collect({"v2"}, dry_run=True)] == [str(old.root)]
     assert old.root.is_dir()
-    environments.collect({PLUGIN: ["v2"]})
+    environments.collect({"v2"})
     assert _left(environments) == [new.root.name]
     environments.remove(PLUGIN)
     assert environments.find(PLUGIN, with_b) is None and _left(environments) == []
@@ -453,3 +444,28 @@ def test_removing_a_plugin_ends_the_installation_that_runs_for_it(
     assert _left(environments) == []
     index.open.set()
     assert environments.prepare(PLUGIN, "v1", lock).python.exists()
+
+
+def test_an_environment_stays_while_the_plugin_store_names_its_version(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("clio_agent.plugins.environments._GRACE_S", 0.0)
+    monkeypatch.setattr("clio_agent.plugins.environments.paths.user_data_dir", lambda: tmp_path)
+    environments = PluginEnvironments()
+    lock = environments.lock([])
+    by = {
+        version: environments.install(f"{version}@lab", version, lock).root
+        for version in ("trusted", "pinned", "folder", "forgotten")
+    }
+    store = tmp_path / "plugins"
+    (store / "resolved").mkdir(parents=True)
+    root = str(store / "snapshots" / "lab" / "folder" / "package")
+    state = {"plugins": [{"executable_digest": "trusted"}, {"root": root}]}
+    (store / "state.json").write_text(json.dumps(state), encoding="utf-8")
+    pinned = store / "resolved" / "one.json"
+    pinned.write_text("{", encoding="utf-8")
+    with pytest.raises(ValueError):  # it may name any of them
+        collect_unused_environments(store)
+    assert all(home.is_dir() for home in by.values())
+    pinned.write_text('{"plugins": [{"executable_digest": "pinned"}]}', encoding="utf-8")
+    assert [row["path"] for row in collect_unused_environments(store)] == [str(by["forgotten"])]

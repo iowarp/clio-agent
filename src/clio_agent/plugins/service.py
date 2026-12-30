@@ -24,6 +24,7 @@ from clio.agent import (
 )
 from clio.versions import PluginRef
 from clio_agent.plugins import named_gone, person_peers, run_holds, script_content
+from clio_agent.plugins.personal import PersonalPlugins
 from clio_agent.plugins.prebuilt import adopt_prebuilt
 from clio_agent.plugins.records import SCRIPT_MARKETPLACE, Diagnostic, PluginRecord
 from clio_agent.plugins.resolution_digest import resolution_digest
@@ -52,6 +53,8 @@ from clio_agent.plugins.store import (
 logger = logging.getLogger(__name__)
 
 DEFAULT_MARKETPLACE = "clio"
+#: Typed ``removed`` reason of a plugin file that an agent does not resolve with.
+DOES_NOT_FIT = "plugin_does_not_fit"
 DEFAULT_AGENT = "clio/standard"
 
 
@@ -289,7 +292,6 @@ class PluginService:
                         )
                 if back := run_holds.release_dead(self.store):
                     logger.info("run trust ended reason=server_gone plugins=%s", ",".join(back))
-                self._migrate_authored()
                 if not self._install_default:
                     self._ready = True
                     return
@@ -324,26 +326,14 @@ class PluginService:
                 self._ready = False
         self.ready()
 
-    def _migrate_authored(self) -> None:
-        """Move plugins an older CLIO wrote (``<store>/authored``) into ``private-local``."""
-
-        from clio_agent.plugins import authored  # noqa: PLC0415
-
-        try:
-            moved = authored.migrate(self.store)
-        except (OSError, StoreError, ValueError) as exc:
-            # Typed and logged; the plugins stay where they were and the next start retries.
-            logger.error(
-                "authored plugin migration failed reason=authored_migration_failed: %r", exc
-            )
-            return
-        if moved:
-            logger.info("authored plugins moved to private-local: %s", moved)
-
     # ---------------------------------------------------------------- catalog
-    def catalog(self, extra: list[PluginRecord] | None = None) -> Catalog:
+    def catalog(
+        self, extra: list[PluginRecord] | None = None, *, project: str | Path | None = None
+    ) -> Catalog:
+        """What an agent resolves from, with the plugins of ``project`` (a workspace's folder)."""
+
         self._ensure_ready_for_read()
-        records = self.store.records()
+        records = self.store.records(project)
         # Every enabled connector's carrier is a plugin the person can add (CN9 *Amended*).
         from clio_agent.connectors.follow import carriers  # noqa: PLC0415
 
@@ -619,14 +609,23 @@ class PluginService:
         extra: list[PluginRecord] | None = None,
         pin: bool = True,
         new: Iterable[str] | None = None,
+        mine: bool = True,
+        project: str | Path | None = None,
     ) -> Resolution:
         """Resolve an agent (with optional conversation mode and session delta) and pin it.
 
-        ``new`` is as for :meth:`resolve_entry`.
+        ``new``, ``mine`` and ``project`` are as for :meth:`resolve_entry`.
         """
 
         return self.resolve_entry(
-            self.lookup(ref), delta=delta, mode=mode, extra=extra, pin=pin, new=new
+            self.lookup(ref),
+            delta=delta,
+            mode=mode,
+            extra=extra,
+            pin=pin,
+            new=new,
+            mine=mine,
+            project=project,
         )
 
     def resolve_entry(
@@ -639,6 +638,8 @@ class PluginService:
         pin: bool = True,
         untrusted: list[PluginRecord] | None = None,
         new: Iterable[str] | None = None,
+        mine: bool = True,
+        project: str | Path | None = None,
     ) -> Resolution:
         """:meth:`resolve` for an entry in hand, such as one that is not stored yet.
 
@@ -649,9 +650,77 @@ class PluginService:
 
         With ``untrusted``, a plugin that needs trust does not fail the resolution: it is
         added to that list. Its Python parts are still not loaded.
+
+        The person's plugin files that apply to every conversation are in it unless ``mine``
+        is off, and so are those of ``project``, the folder of the conversation's workspace
+        (:mod:`clio_agent.plugins.personal`). A script runs what its class names, so its agent
+        has none of them, and neither has an agent defined with no plugins. One that does not
+        fit the agent, such as one with a tool of the same name, is left out with a ``removed``
+        row and a warning: a file must not keep a person from their conversations.
         """
 
         user_delta, root = self._user_delta(entry)
+        scripted = SCRIPT_MARKETPLACE in (root.marketplace, entry.ref.split("/", 1)[0])
+        alone = not entry.spec.plugins and not user_delta.add
+        own: tuple[str, ...] = ()
+        if mine and not scripted and not alone:
+            files = PersonalPlugins(self.store, project)
+            try:
+                files.refresh()
+            except (StoreError, OSError) as exc:
+                # What was accepted goes on; the next look tries again.
+                logger.error("plugin files not read reason=plugin_files_unreadable: %r", exc)
+            own = files.applied()
+
+        def resolved(own: tuple[str, ...]) -> Resolution:
+            return self._resolve_entry(
+                entry,
+                user_delta,
+                root,
+                delta=delta,
+                mode=mode,
+                extra=extra,
+                untrusted=untrusted,
+                new=new,
+                own=own,
+                project=project,
+                alone=alone,
+            )
+
+        try:
+            resolution = resolved(own)
+        except ResolutionError:
+            if not own:
+                raise
+            resolution = _with_those_that_fit(resolved, own)
+        if entry.variation is not None:
+            resolution.agent = {
+                **resolution.agent,
+                "ref": entry.ref,
+                "kind": "user" if entry.user_agent is not None else "script",
+                "extends": entry.variation.extends,
+            }
+        if pin:
+            self.store.save_resolution(resolution.digest, resolution.to_dict())
+        return resolution
+
+    def _resolve_entry(
+        self,
+        entry: AgentEntry,
+        user_delta: Delta,
+        root: AgentEntry,
+        *,
+        delta: Delta,
+        mode: str | None,
+        extra: list[PluginRecord] | None,
+        untrusted: list[PluginRecord] | None,
+        new: Iterable[str] | None,
+        own: tuple[str, ...],
+        project: str | Path | None,
+        alone: bool,
+    ) -> Resolution:
+        """:meth:`resolve_entry` with the plugin files ``own``, and nothing pinned."""
+
         identity: dict[str, str] = {}
         if entry.user_agent is not None:
             identity = {
@@ -667,9 +736,9 @@ class PluginService:
         from clio_agent.connectors.follow import drop_off  # noqa: PLC0415
 
         syncing = self._use_bootstrap_standard()
-        installed = self.store.records()
-        applied, dropped = drop_off(user_delta.then(delta), installed)
-        catalog = self.catalog(extra)
+        installed = self.store.records(project)
+        applied, dropped = drop_off(Delta(own).then(user_delta).then(delta), installed)
+        catalog = self.catalog(extra, project=project)
         named = [*applied.add]
         if root.marketplace == SCRIPT_MARKETPLACE:  # a script's own agent, saved as it resolved
             named += [str(row.ref) for row in root.spec.plugins]
@@ -689,7 +758,7 @@ class PluginService:
             mode,
             root=root,
             catalog=catalog,
-            alone=not entry.spec.plugins and not user_delta.add,
+            alone=alone,
         )
         resolution = resolve_agent(
             catalog,
@@ -707,22 +776,14 @@ class PluginService:
 
         if gate(resolution) or dropped:
             resolution.digest = resolution_digest(resolution.body())
-        if entry.variation is not None:
-            resolution.agent = {
-                **resolution.agent,
-                "ref": entry.ref,
-                "kind": "user" if entry.user_agent is not None else "script",
-                "extends": entry.variation.extends,
-            }
-        if pin:
-            self.store.save_resolution(resolution.digest, resolution.to_dict())
         return resolution
 
     def with_untrusted(
         self, ref: str, *, delta: Delta = NO_DELTA, mode: str | None = None
     ) -> tuple[Resolution, list[PluginRecord]]:
         """An agent as it would resolve, and its plugins that need the trust step before a
-        session can run it (their Python parts are not loaded). Nothing is pinned.
+        session can run it (their Python parts are not loaded). Nothing is pinned. The
+        person's plugin files are not in it: what one of them needs is no reason to trust it.
 
         Raises:
             AgentNotFound: No installed agent answers to ``ref``.
@@ -731,14 +792,16 @@ class PluginService:
 
         found: list[PluginRecord] = []
         resolution = self.resolve_entry(
-            self.lookup(ref), delta=delta, mode=mode, pin=False, untrusted=found
+            self.lookup(ref), delta=delta, mode=mode, pin=False, untrusted=found, mine=False
         )
         return resolution, found
 
     def resolve_subagent(
         self, parent: Resolution, subagent_id: str, *, pin: bool = True
     ) -> Resolution:
-        catalog = self.catalog()
+        # A plugin of the parent's project is one its subagents may name too.
+        projects = [self.store.project_of(str(row["marketplace"])) for row in parent.plugins]
+        catalog = self.catalog(project=next(filter(None, projects), None))
         stored = catalog.trusted
         running = {str(row.get("root") or "") for row in parent.plugins}
         # The parent already runs its script's plugin, trusted, in the copy it was pinned to.
@@ -816,6 +879,7 @@ class PluginService:
                 extends,
                 delta=Delta(tuple(add), tuple(remove)),
                 pin=False,
+                mine=False,
                 new=[ref for ref in add if ref not in earlier],
             )
             full = named_gone.peers_in_full(add, resolution)
@@ -830,6 +894,38 @@ class PluginService:
             )
             self.store.save_user_agent(user_agent, create_only=create_only)
             return self.lookup(f"{USER_MARKETPLACE}/{agent_id}")
+
+
+def _with_those_that_fit(
+    resolved: Callable[[tuple[str, ...]], Resolution], own: tuple[str, ...]
+) -> Resolution:
+    """The agent with those of the plugin files ``own`` it resolves with, one after another.
+
+    Raises:
+        ResolutionError: It does not resolve without any of them either.
+    """
+
+    resolution = resolved(())
+    fit: list[str] = []
+    left: list[tuple[str, str]] = []
+    for ref in own:
+        try:
+            resolution = resolved((*fit, ref))
+        except ResolutionError as exc:
+            left.append((ref, str(exc)))
+            logger.warning("plugin file left out reason=%s ref=%s: %s", DOES_NOT_FIT, ref, exc)
+        else:
+            fit.append(ref)
+    for ref, why in left:
+        plugin = PluginRef.parse(ref).id
+        resolution.removed = [
+            *resolution.removed,
+            {"id": plugin, "reason": DOES_NOT_FIT, "because": "", "ref": ref},
+        ]
+        problem = Diagnostic("warning", DOES_NOT_FIT, f"{ref} is left out: {why}", plugin)
+        resolution.diagnostics = [*resolution.diagnostics, problem.to_dict()]
+    resolution.digest = resolution_digest(resolution.body())
+    return resolution
 
 
 def _collecting(

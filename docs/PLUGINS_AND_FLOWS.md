@@ -447,6 +447,20 @@ agent specs, trust), `snapshots/` (immutable copies records point into),
 `sources/` (git fetch cache keyed by URL and commit), `data/<plugin>/`
 (`PLUGIN_DATA`), `user-agents/` and `resolved/`.
 
+A person's own plugins are files they edit, in `<config>/my-plugins/`: one `.py` file, or a
+folder. A project's are in `.clio-agent/shared/plugins/` of its folder, and exist only in its
+workspace. CLIO looks at both before a turn and when it lists plugins; it installs nothing from
+them. What runs is the version the person accepted, kept under `snapshots/`. Until they
+accept a plugin, no line of it runs. A later change to its code, or to what its card shows,
+waits for them while the accepted version goes on; the text of a plugin of their own applies
+by itself, and that of a project's waits too. An accepted plugin is in every conversation here,
+unless the person sets it to "Only when I pick it", removes it from a conversation, or it does
+not fit the agent (`plugin_does_not_fit`: two tools of one name, for example). A script's agent
+has none of them. `GET /v1/plugins/mine` lists them, and `/v1/plugins/mine/accept`, `/decline`
+and `/undo` decide. The keys `plugins.my_plugins`, `plugins.project_plugins` and
+`plugins.allowed_files` let a managed policy turn a place off or list what it allows. The first
+start of this version moves the plugins older versions kept in the store.
+
 `core`, `memory`, `fleet` and `orchestration` ship inside clio-agent
 (`src/clio_agent/plugins/builtin/`, marketplace `clio-builtin`). The default
 marketplace `clio` is installed or refreshed on first use from

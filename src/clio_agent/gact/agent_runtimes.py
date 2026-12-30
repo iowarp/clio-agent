@@ -1,7 +1,7 @@
 """Prepare what an agent's plugins need as soon as the agent is loaded.
 
 One rule for every server, whoever started it: the plugins of a loaded agent decide what is
-prepared (:data:`clio_agent.runtime.managed_runtimes.PLUGIN_RUNTIMES`). The preparation runs
+prepared, by the ``runtimes`` each of them states. The preparation runs
 in the background, so an agent that uses such a tool later finds it ready, and one that uses
 it at once waits for it. An agent without those plugins starts nothing.
 
@@ -46,15 +46,16 @@ def _state(app: Any) -> tuple[set[str], set[tuple[str, str]]]:
     return found
 
 
-def load(app: Any, plugins: Iterable[str], *, why: str) -> None:
-    """Start preparing what the plugins of a loaded agent need; returns at once.
+def load(app: Any, runtimes: Iterable[str], *, why: str) -> None:
+    """Start preparing what the plugins of a loaded agent need (its resolution's
+    ``runtimes``); returns at once.
 
     Only a served CLIO does (``app.state.server_boot``), never an in-process test app.
     """
 
     if not getattr(app.state, "server_boot", False):
         return
-    for runtime in managed_runtimes.needed_by(plugins):
+    for runtime in managed_runtimes.named(runtimes):
         with _LOCK:
             started, _ = _state(app)
             if runtime.id in started:
@@ -66,7 +67,7 @@ def load(app: Any, plugins: Iterable[str], *, why: str) -> None:
         ).start()
 
 
-def _run(app: Any, runtime: managed_runtimes.Runtime) -> None:
+def _run(app: Any, runtime: managed_runtimes.ManagedRuntime) -> None:
     from clio_agent.gact import boot_timing  # noqa: PLC0415
 
     def work() -> dict[str, Any]:
@@ -102,7 +103,7 @@ def load_session_agent(app: Any, session_id: str, *, why: str) -> None:
         )
 
         try:
-            load(app, session_resolution(app, session_id).plugin_ids, why=why)
+            load(app, session_resolution(app, session_id).runtimes, why=why)
         except SessionAgentUnavailable as exc:  # the conversation says so; its turn retries
             trace.event("BOOT", "agent not loaded session=%s reason=%s", session_id, exc.reason)
         except Exception:  # noqa: BLE001 - never fails a session; its next turn loads it
@@ -128,4 +129,4 @@ def load_default_agent(app: Any) -> None:
     except SessionAgentUnavailable as exc:  # its first conversation is refused with this
         logger.warning("default agent %s not loaded reason=%s", ref, exc.reason)
         return
-    load(app, resolution.plugin_ids, why="server_start")
+    load(app, resolution.runtimes, why="server_start")
