@@ -19,7 +19,14 @@ from clio_agent.plugins.manifest_parts import ManifestParts
 if TYPE_CHECKING:
     from clio_agent.plugins.records import Diagnostic, PluginRecord
 
-__all__ = ["declared_views", "page_diagnostics", "page_file", "plugin_folder", "view_file"]
+__all__ = [
+    "declared_pages",
+    "declared_views",
+    "page_diagnostics",
+    "page_file",
+    "plugin_folder",
+    "view_file",
+]
 
 
 def plugin_folder(root: Path) -> Path:
@@ -83,17 +90,25 @@ def _parts(root: str, _executable_digest: str, _text_digest: str) -> ManifestPar
     return manifest_parts(clio_extension(manifest, plugin), plugin)
 
 
+def declared_pages(parts: ManifestParts) -> list[tuple[str, str]]:
+    """The id and the page of each view that shows an HTML file of the plugin."""
+
+    rows = [(tab.name, tab.page) for tab in parts.tabs]
+    rows += [(viewer.name, viewer.page) for viewer in parts.viewers]
+    return [row for row in rows if row[1]]
+
+
 def page_diagnostics(root: Path, parts: ManifestParts, plugin: str) -> list[Diagnostic]:
     """An error for each view whose page is not in the plugin at ``root``."""
 
     found = []
-    for view in (*parts.tabs, *parts.viewers):
-        if not view.page or page_file(root, view.page) is not None:
+    for name, page in declared_pages(parts):
+        if page_file(root, page) is not None:
             continue
-        outside = (plugin_folder(root) / view.page).is_file()
+        outside = (plugin_folder(root) / page).is_file()
         finding = Finding(
             code=FindingCode.plugin_path_outside if outside else FindingCode.manifest_invalid,
-            message=f"`{view.name}` shows `{view.page}`, "
+            message=f"`{name}` shows `{page}`, "
             + (
                 "which is a link to a file outside the plugin's folder"
                 if outside
