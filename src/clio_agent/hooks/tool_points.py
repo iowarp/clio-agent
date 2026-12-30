@@ -15,8 +15,10 @@ from clio.hooks import On
 from clio.hooks.events import HookEvent, ToolCallEvent, ToolResultEvent
 from clio.hooks.words import ChangeField, Power
 from clio_agent.hooks import engine
+from clio_agent.hooks._actions import Pass
 from clio_agent.hooks._hook import Hook
 from clio_agent.hooks._outcome import HookOutcome, HookRecord
+from clio_agent.hooks._points import point_of
 from clio_agent.tools.tool_hooks import HookedResult, PostToolHook
 
 if TYPE_CHECKING:
@@ -51,6 +53,7 @@ def fire_tool_call(
     *,
     reads: bool,
     ran: frozenset[str],
+    judges: bool = False,
     cancel: threading.Event | None,
     check: Callable[[HookEvent], None],
 ) -> HookOutcome:
@@ -61,12 +64,16 @@ def fire_tool_call(
         reads: With these arguments the call only reads. It then reaches the hooks that say
             what they ``may`` do, and of the others those whose pattern names this very tool.
         ran: The ids of the hooks that saw this call already.
+        judges: Only the hooks that judge a call, and programs, which say what they do when
+            they run.
         cancel: Set when the turn is stopped.
         check: Raises ``ValueError`` for a call whose arguments the tool cannot take.
     """
 
     def admit(hook: Hook) -> bool:
         if hook.id in ran:
+            return False
+        if judges and not hook.configured and hook.pass_at(point_of(event.event)) is Pass.shape:
             return False
         return not reads or hook.may is not None or hook.match.names(event.tool)
 

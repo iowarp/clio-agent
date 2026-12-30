@@ -2532,6 +2532,23 @@
   },
   {
    "active": true,
+   "description": "Tells the agent that a PreToolUse hook's change of its call was not made.",
+   "event": "hook_change_refused",
+   "name": "hook_change_refused",
+   "params": {},
+   "plugin": "core",
+   "required": "the operator configured this hook; the agent must know that a hook tried to change its call",
+   "text": "The hook {{name}} tried to change this call's arguments, and the change was not made ({{reason}}).",
+   "title": "Hook changed a tool call to something the tool cannot take",
+   "tool": "",
+   "trigger": "source hook: a PreToolUse hook gave arguments the tool's schema refuses; added to the call's result",
+   "variables": [
+    "name",
+    "reason"
+   ]
+  },
+  {
+   "active": true,
    "description": "What the agent is told when a Stop hook asked the person whether the turn may end, the person chose to continue, and the hook gave no reason.",
    "event": "hook_defer",
    "name": "hook_defer",
@@ -2618,6 +2635,20 @@
    "title": "Hook replaced a model reply",
    "tool": "",
    "trigger": "source hook: an AfterModel hook replaced the model's reply",
+   "variables": []
+  },
+  {
+   "active": true,
+   "description": "Tells the agent that a PostToolUse hook counts its call as failed.",
+   "event": "hook_result_failed",
+   "name": "hook_result_failed",
+   "params": {},
+   "plugin": "core",
+   "required": "the operator configured this hook; the agent must know that a hook, not the tool, shaped what it sees",
+   "text": "A PostToolUse hook marked this call as failed.",
+   "title": "Hook marked a tool call as failed",
+   "tool": "",
+   "trigger": "source hook: a PostToolUse hook marked a call that had worked as failed; added before the result",
    "variables": []
   },
   {

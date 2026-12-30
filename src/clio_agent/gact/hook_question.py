@@ -21,7 +21,7 @@ __all__ = [
     "InvalidChoice",
     "choices_of",
     "one_yes",
-    "question_row",
+    "question_rows",
     "settled",
 ]
 
@@ -33,9 +33,20 @@ class InvalidChoice(ValueError):
     """An answer the card does not offer, or one that contradicts the action beside it."""
 
 
-def question_row(taken: Taken) -> dict[str, Any]:
-    """The question of one hook, as the card carries it."""
+def question_rows(asked: Iterable[Taken]) -> list[dict[str, Any]]:
+    """The questions of hooks, as the card carries them.
 
+    ``hook`` names the question too. A second one of the same hook has ``#2`` after its id.
+    """
+
+    rows: list[dict[str, Any]] = []
+    for taken in asked:
+        row, earlier = _row(taken), sum(1 for r in rows if r["hook"].split("#")[0] == taken.hook)
+        rows.append({**row, "hook": f"{taken.hook}#{earlier + 1}"} if earlier else row)
+    return rows
+
+
+def _row(taken: Taken) -> dict[str, Any]:
     action = taken.action
     assert isinstance(action, (Ask, Defer))
     options = action.options if isinstance(action, Ask) else ()

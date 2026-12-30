@@ -174,8 +174,13 @@ def hook_call(call: GatedCall, arguments: Mapping[str, Any]) -> HookedCall | Gat
     reads = call.read_only(hooked.arguments)
     outcomes = [_dispatch(call, hooked, reads, seen)]
     if reads and hooked.changed and not call.read_only(hooked.arguments):
-        # The hook made a read something else: the hooks that see no reads see it now.
-        outcomes.append(_dispatch(call, hooked, False, seen | hooked.ran))
+        # The hook made a read something else: the hooks that see no reads see it now, and
+        # when one of them changes the call, those that judged it judge what it became.
+        first, before = hooked.ran, hooked.arguments
+        outcomes.append(_dispatch(call, hooked, False, seen | first))
+        if hooked.arguments != before or outcomes[-1].answered is not None:
+            late = hooked.ran - first
+            outcomes.append(_dispatch(call, hooked, False, seen | late, judges=True))
     for outcome in outcomes:
         if outcome.stopped:
             return hooked.settle(
@@ -196,10 +201,13 @@ def hook_call(call: GatedCall, arguments: Mapping[str, Any]) -> HookedCall | Gat
             )
     if refusal := _unsupported(call, hooked):
         return refusal
-    asked = [item for outcome in outcomes for item in outcome.taken if isinstance(item.action, Ask)]
-    held = [
-        item for outcome in outcomes for item in outcome.taken if isinstance(item.action, Defer)
-    ]
+    said: list[Taken] = []
+    for outcome in outcomes:
+        # What a hook said before it was asked again no longer stands.
+        again = {record.hook for record in outcome.records}
+        said = [*(item for item in said if item.hook not in again), *outcome.taken]
+    asked = [item for item in said if isinstance(item.action, Ask)]
+    held = [item for item in said if isinstance(item.action, Defer)]
     hooked.note = _told_of_invalid_changes(hooked)
     if not asked and not held:
         return hooked
@@ -262,9 +270,9 @@ def _nobody_means_no(asked: Taken) -> bool:
 
 def _refused_unattended(call: GatedCall, hooked: HookedCall, asked: list[Taken]) -> GateDecision:
     """The refusal of a call whose hook wants a person's word where nobody is there."""
-    from clio_agent.gact.hook_question import question_row  # noqa: PLC0415 - import cycle
+    from clio_agent.gact.hook_question import question_rows  # noqa: PLC0415 - import cycle
 
-    rows = [question_row(item) for item in asked]
+    rows = question_rows(asked)
     question = "\n".join(row["question"] for row in rows)
     refusal = _refuse(
         call,
@@ -285,12 +293,12 @@ def _still_asked(
     Nobody is there, or the approval mode is ``bypass``, which answers every question that does
     not say it must be asked there too.
     """
-    from clio_agent.gact.hook_question import question_row  # noqa: PLC0415 - import cycle
+    from clio_agent.gact.hook_question import question_rows  # noqa: PLC0415 - import cycle
 
     if not nobody and call.approval_mode != "bypass":
         return asked
     left = [] if nobody else [i for i in asked if isinstance(i.action, Ask) and i.action.always]
-    if yes := [question_row(item) for item in asked if item not in left]:
+    if yes := question_rows([item for item in asked if item not in left]):
         reason = REASON_HOOK_ASK_UNATTENDED if nobody else REASON_HOOK_ASK_BYPASS
         why = "Nobody was there, and it" if nobody else "The bypass approval mode"
         texts = "; ".join(row["question"] for row in yes)
@@ -330,7 +338,7 @@ def _told_of_invalid_changes(hooked: HookedCall) -> str:
 
 
 def _dispatch(
-    call: GatedCall, hooked: HookedCall, reads: bool, seen: frozenset[str]
+    call: GatedCall, hooked: HookedCall, reads: bool, seen: frozenset[str], *, judges: bool = False
 ) -> HookOutcome:
     """Fire the hooks once on the call as it stands and take their change or answer."""
     from clio_agent.hooks.tool_points import fire_tool_call, says_of_itself  # noqa: PLC0415
@@ -351,6 +359,7 @@ def _dispatch(
         ),
         reads=reads,
         ran=seen,
+        judges=judges,
         check=check,
         # The mark of a turn that was stopped before this call was made stops nothing here.
         cancel=None if call.cancelled is None or call.cancelled.is_set() else call.cancelled,
@@ -386,11 +395,11 @@ def _kept(record: HookRecord) -> dict[str, Any]:
 def _ask(call: GatedCall, hooked: HookedCall, asked: list[Taken], *, held: bool) -> GateDecision:
     """Put the hooks' questions to the person on one card, about the call as it would run."""
     from clio_agent.gact import permission_gate as gate  # noqa: PLC0415 - import cycle
-    from clio_agent.gact.hook_question import question_row  # noqa: PLC0415
+    from clio_agent.gact.hook_question import question_rows  # noqa: PLC0415
     from clio_agent.hooks.defer import park_pretool_defer  # noqa: PLC0415
 
     subject = call.subject(hooked.arguments)
-    questions = [question_row(item) for item in asked]
+    questions = question_rows(asked)
     text = "\n".join(filter(None, (row["question"] for row in questions)))
     shown = _card(hooked, questions)
     if held:

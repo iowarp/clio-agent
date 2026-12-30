@@ -514,7 +514,7 @@ A call has one card, whatever the number of hooks that ask. It is a permission r
 | `summary` | The questions as text, for a client that knows nothing below |
 | `tool_call.input` | The arguments the call would run with |
 | `actions` | `allow`, `deny` |
-| `hook.questions[]` | One for each hook that asks: `hook` (its id), `plugin`, `title`, `question`, `options`, and `approves`, the options that mean yes. A question without options of its own has `Yes` and `No`. |
+| `hook.questions[]` | One for each hook that asks: `hook` (its id; `<id>#2` for a second question of the same hook), `plugin`, `title`, `question`, `options`, and `approves`, the options that mean yes. A question without options of its own has `Yes` and `No`. |
 | `hook.changed`, `hook.original_input` | Hooks changed the call: the arguments before |
 | `hook.answered`, `hook.result` | A hook answered in the tool's place: what the agent would read |
 | `hook.changed_by[]` | Who did: `hook`, `plugin`, `title`, `did` (`change` or `answer`) |

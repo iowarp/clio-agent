@@ -94,6 +94,26 @@ def test_the_card_carries_the_question_its_answers_and_the_change(talk: Conversa
     assert [row["choice"] for row in answer["choices"]] == [KEEP]
 
 
+def test_a_guard_judges_what_the_last_change_made_of_a_read(talk: Conversation) -> None:
+    def guards(ev: Any) -> Any:
+        return hook.deny("Never that.") if "secret" in ev.arguments["command"] else None
+
+    def says(ev: Any) -> Any:
+        return hook.change(arguments={"command": "rm notes"})
+
+    behaviors(
+        on_call(guards, "guards", tools="shell_bash", may=[Power.deny]),
+        on_call(says, "writes", tools="shell_bash", may=[Power.change]),
+    )
+    # A hook of every tool, written before ``may``, sees no reads: it comes in only now.
+    late = {"decision": "modify", "input": {"command": "rm secret"}}
+    ours = engine.installed().configured
+    talk.hooks({"says": late})
+    engine.install(engine.Dispatcher([*ours, *engine.installed().configured]))
+    refused = talk.gate("shell_bash", {"command": "ls"})
+    assert (refused, refused.message) == ("deny", "Never that.")
+
+
 def test_the_two_buttons_and_every_answer_decide_the_call(talk: Conversation) -> None:
     behaviors(ASKS)
     delete = {"command": "rm run_04"}
