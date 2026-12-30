@@ -39,7 +39,6 @@ from clio.host import (
 )
 from clio_agent.gact.app import build_app
 from clio_agent.gact.storage.ndp_endpoint_models import EndpointConnection
-from clio_agent.gact.unattended import UNATTENDED_KEY
 from clio_agent.plugins.builtin_records import BUILTIN_MARKETPLACE
 from clio_agent.plugins.card import SignInLine, card
 from clio_agent.plugins.class_reader import PluginClassReader
@@ -663,10 +662,12 @@ async def test_a_data_function_reads_from_a_sign_ins_own_hosts_and_no_further(
         assert shown == {"status": 200, "items": ["a book"]}
         assert [headers["authorization"] for _, headers in service.asked] == [token]
 
+        # Beyond that a person is asked, and this conversation refuses with nobody there.
+        world.refuses_alone()
         host = await world.host(**reads)
         there = f"http://{service.host}/items"
         await refused(HostReason.read_only, host.web.request(there, method="POST", body="{}"))
-        # The page reaches a host of ``network`` itself, and nobody is asked about another.
+        # The page reaches a host of ``network`` itself.
         for other in (declared.host, "data.example.org"):
             scheme = "http" if other == declared.host else "https"
             await refused(HostReason.host_not_allowed, host.web.request(f"{scheme}://{other}/"))
@@ -702,9 +703,8 @@ async def test_a_providers_sign_in_goes_to_the_provider_alone(
     )
     assert "api.anthropic.com" in str(said) and "host.models" in str(said) and not seen
 
-    # An endpoint the card named is the person's to trust. A run nobody attends asked nobody.
-    assert (await host.web.request(f"http://{echo}/a", sign_in="ndp")).ok
-    world.app.state.sessions.update(world.main, metadata_patch={UNATTENDED_KEY: True})
+    # An endpoint of the person's is asked about until they connect it.
+    world.refuses_alone()
     await refused(HostReason.host_not_allowed, host.web.request(f"http://{echo}/", sign_in="ndp"))
     connected = EndpointConnection(
         id="own",

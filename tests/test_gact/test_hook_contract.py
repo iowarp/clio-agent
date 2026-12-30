@@ -32,7 +32,6 @@ from clio.hooks.words import (
     Power,
     PromptSource,
     TurnStatus,
-    Unattended,
 )
 from clio.host import CAPABILITIES, READ_ONLY, Capability, PluginHost
 from clio_agent.hooks import POINTS, accepts, point_of
@@ -191,8 +190,6 @@ ACTIONS: dict[Power, act.Action] = {
         "Which?",
         ["Copy", "Move", "Neither"],
         approves=["Copy", "Move"],
-        always=True,
-        unattended=Unattended.deny,
     ),
     Power.answer: hook.answer({"rows": [1, 2]}),
     Power.add: hook.add("Mind the gap", section="Safety"),
