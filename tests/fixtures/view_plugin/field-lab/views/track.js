@@ -10,6 +10,8 @@ const view = await connect({
   control: async ({ id }) => {
     if (id === 'guide') await view.link('https://example.org/reading-a-track');
     if (id === 'reference') await compare();
+    if (id === 'marks') await view.open({ kind: 'file', path: view.companions[0].name });
+    if (id === 'ask') await view.draft(`What stands out in ${view.file.name}?`);
     if (id !== 'turn') return;
     backwards = !backwards;
     await load();
@@ -50,6 +52,8 @@ async function load() {
     buttons: [{ id: 'turn', label: 'Turn around', icon: 'arrow-right', pressed: backwards }],
     menu: [
       { id: 'reference', label: 'Compare with the reference', icon: 'link' },
+      { id: 'marks', label: 'Open the marks', disabled: !view.companions.length },
+      { id: 'ask', label: 'Ask about this track', icon: 'text' },
       { id: 'guide', label: 'How to read a track', icon: 'info' },
     ],
     facts: [{ text: `${heights.length} points` }],
@@ -78,6 +82,16 @@ function draw() {
   paint.stroke();
 }
 
+// A click picks the nearest point, which the person can then add to a message.
+canvas.addEventListener('click', ({ offsetX }) => {
+  const step = (canvas.clientWidth - 32) / Math.max(1, heights.length - 1);
+  const index = Math.max(0, Math.min(heights.length - 1, Math.round((offsetX - 16) / step)));
+  view.selection({
+    label: `Point ${index + 1}`,
+    locator: `point:${index + 1}`,
+    text: `Point ${index + 1} of the track is ${heights[index]} m high.`,
+  });
+});
 new ResizeObserver(draw).observe(canvas);
 try {
   await load();
