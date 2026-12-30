@@ -1,0 +1,35 @@
+{
+  "rows": [
+    {
+      "opening": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
+      "file": null,
+      "companions": []
+    },
+    {
+      "opening": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
+      "file": {
+        "name": "scene.gltf",
+        "media_type": "model/gltf+json",
+        "size": 5120,
+        "version": "18f3a-1400"
+      },
+      "companions": [
+        {
+          "name": "scene.bin",
+          "media_type": "application/octet-stream",
+          "size": 4096,
+          "version": "18f3a-1000"
+        }
+      ]
+    }
+  ],
+  "refused": [
+    {
+      "why": "a file without a version",
+      "row": {
+        "opening": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
+        "file": { "name": "scene.gltf", "media_type": "model/gltf+json", "size": 5120 }
+      }
+    }
+  ]
+}

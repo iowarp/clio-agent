@@ -19,13 +19,17 @@ from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse
 
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
+from clio_agent.gact.views.changes import watch_views
 from clio_agent.gact.views.contract import (
     ViewHostAnswer,
     ViewOpeningRefusal,
     ViewOpeningRequest,
 )
+from clio_agent.gact.views.data import read_data
+from clio_agent.gact.views.file_reads import read_file
 from clio_agent.gact.views.frame_document import SCRIPT_SOURCE, STYLE_SOURCE, frame_document
 from clio_agent.gact.views.hosts import blocked_hosts, host_questions, reachable_hosts
+from clio_agent.gact.views.kit_files import KIT_FOLDER, kit_file
 from clio_agent.gact.views.openings import OpenView, open_view, view_openings
 from clio_agent.gact.views.page_source import PageSourceError
 from clio_agent.gact.views.policy import (
@@ -69,6 +73,18 @@ _STATUS = {
 }
 
 
+#: What a file or a data function answers with when it cannot give what the page asked for.
+_READ_STATUS = {
+    ViewErrorReason.invalid_request: 422,
+    ViewErrorReason.too_large: 413,
+    ViewErrorReason.not_declared: 404,
+    ViewErrorReason.not_found: 404,
+    ViewErrorReason.file_changed: 412,
+    ViewErrorReason.timed_out: 504,
+    ViewErrorReason.plugin_failed: 502,
+}
+
+
 def _error(status: int, code: str, message: str) -> HTTPException:
     return HTTPException(
         status_code=status,
@@ -76,6 +92,10 @@ def _error(status: int, code: str, message: str) -> HTTPException:
             error=ErrorInfo(error=code, message=message, recoverable=False)
         ).model_dump(exclude_none=True),
     )
+
+
+def _unread(exc: ViewProtocolError) -> HTTPException:
+    return _error(_READ_STATUS.get(exc.reason, 500), exc.reason.value, str(exc))
 
 
 def _refusal(reason: ViewOpeningRefusal, message: str) -> HTTPException:
@@ -142,12 +162,47 @@ def register_view_routes(app: FastAPI) -> None:
             raise _refusal(exc.reason, str(exc)) from exc
         except LookupError as exc:
             raise _error(404, "not_found", str(exc)) from exc
+        watch_views(app)
         return view.opening.encode()
+
+    async def of_workspace(workspace: str, opening: str) -> OpenView:
+        view = await current(opening)
+        if view.opening.workspace_id != workspace:
+            raise _closed()
+        return view
+
+    @app.get("/v1/workspaces/{workspace}/views/openings/{opening}/file")
+    async def read_view_file(workspace: str, opening: str, request: Request) -> Response:
+        view = await of_workspace(workspace, opening)
+        headers = request.headers
+        try:
+            return await read_file(
+                app,
+                view,
+                request.query_params,
+                span=headers.get("range", ""),
+                version=headers.get("if-match", "").strip('"'),
+            )
+        except ViewProtocolError as exc:
+            raise _unread(exc) from exc
+
+    @app.post("/v1/workspaces/{workspace}/views/openings/{opening}/data/{name}")
+    async def read_view_data(workspace: str, opening: str, name: str, request: Request) -> Response:
+        view = await of_workspace(workspace, opening)
+        try:
+            body = await request.json()
+        except ValueError as exc:
+            raise _error(422, "invalid_request", "The body is not JSON.") from exc
+        try:
+            return await read_data(
+                app, view, name, body, known=request.headers.get("if-none-match", "")
+            )
+        except ViewProtocolError as exc:
+            raise _unread(exc) from exc
 
     @app.post("/v1/workspaces/{workspace}/views/openings/{opening}/renew")
     async def renew_view_opening(workspace: str, opening: str) -> dict[str, Any]:
-        if (await current(opening)).opening.workspace_id != workspace:
-            raise _closed()
+        await of_workspace(workspace, opening)
         view = await asyncio.to_thread(view_openings(app).renew, app, opening)
         if view is None:
             raise _closed()
@@ -164,8 +219,7 @@ def register_view_routes(app: FastAPI) -> None:
 
     @app.post("/v1/workspaces/{workspace}/views/openings/{opening}/hosts", status_code=204)
     async def answer_view_host(workspace: str, opening: str, request: Request) -> Response:
-        if (await current(opening)).opening.workspace_id != workspace:
-            raise _closed()
+        await of_workspace(workspace, opening)
         body = await _decoded(ViewHostAnswer, request)
         known = await asyncio.to_thread(
             host_questions(app).answer, app, opening, body.host, allow=body.allow
@@ -220,6 +274,8 @@ def register_view_routes(app: FastAPI) -> None:
 
         def read() -> tuple[Path | None, tuple[str, ...]]:
             hosts = reachable_hosts(app, *view.source.plugin, view.source.network, service=service)
+            if path.startswith(KIT_FOLDER):
+                return kit_file(path), hosts
             return view_file(view.source.folder, path), hosts
 
         target, hosts = await asyncio.to_thread(read)

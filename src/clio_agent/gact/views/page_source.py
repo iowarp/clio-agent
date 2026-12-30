@@ -49,6 +49,8 @@ class PageSource:
     #: The conversation whose agent carries the plugin; ``None`` for a viewer, which any
     #: installed and trusted plugin brings.
     session_id: str | None
+    #: The installed plugin, whose files its data functions are read from.
+    root: Path
     #: The workspace it is opened in, whose project may be the one that brings it.
     workspace_id: str
     #: The top folder of the page, resolved: ``views`` for ``views/3d.html``, and the plugin's
@@ -153,6 +155,7 @@ def page_source(
         plugin_version=record.version or record.executable_digest,
         plugin=(record.marketplace, record.id),
         session_id=carrier,
+        root=root,
         workspace_id=workspace_id,
         folder=(plugin_folder(root) / top).resolve(),
         entry=page.relative_to(top).as_posix(),

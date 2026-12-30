@@ -1,0 +1,15 @@
+main {
+  padding: var(--space-4);
+}
+
+.fill {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  height: 100%;
+  gap: var(--space-3);
+}
+
+.fill canvas {
+  width: 100%;
+  height: 100%;
+}

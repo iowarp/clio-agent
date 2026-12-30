@@ -1,0 +1,17 @@
+{
+  "method": "clio/leave",
+  "from": "page",
+  "messages": [{ "jsonrpc": "2.0", "method": "clio/leave", "params": {} }],
+  "refused": [
+    {
+      "why": "it says nothing more",
+      "message": { "jsonrpc": "2.0", "method": "clio/leave", "params": { "to": "composer" } },
+      "reason": "invalid_request"
+    },
+    {
+      "why": "a notification takes no id",
+      "message": { "jsonrpc": "2.0", "id": 4, "method": "clio/leave", "params": {} },
+      "reason": "invalid_request"
+    }
+  ]
+}

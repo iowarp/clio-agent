@@ -799,6 +799,8 @@ VIEW_METHODS: Mapping[str, ViewMethod] = {
     "clio/link": ViewMethod(_PAGE, LinkParams, LinkResult),
     "clio/a2ui/action": ViewMethod(_PAGE, A2UIActionParams, A2UIActionResult),
     "clio/unsupported": ViewMethod(_PAGE, UnsupportedParams, Nothing),
+    # The person pressed Escape in the page: the keyboard goes back to CLIO.
+    "clio/leave": ViewMethod(_PAGE, Nothing),
     "ui/notifications/host-context-changed": ViewMethod(_CLIO, HostContextChangedParams),
     "notifications/progress": ViewMethod(_CLIO, ProgressParams),
     "clio/data/changed": ViewMethod(_CLIO, DataChangedParams),

@@ -332,6 +332,7 @@ class ViewOpening(_Row):
 VIEW_HOST_REQUESTED = "view.host.requested"
 VIEW_HOST_SETTLED = "view.host.settled"
 VIEW_RELOAD = "view.reload"
+VIEW_CHANGED = "view.changed"
 
 
 class ViewHostRequested(_Row):
@@ -375,6 +376,19 @@ class ViewReload(_Row):
     opening: Text
     #: As :attr:`ViewOpening.approved`, now.
     approved: list[NetworkHost]
+
+
+class ViewChanged(_Row):
+    """What the view shows may be another now.
+
+    The app reads the data functions the page follows again. A hint, sent to the apps that are
+    there and not kept: one that was away reads again when it is back.
+    """
+
+    opening: Text
+    #: The open file, when it or a companion changed; ``null`` when neither did.
+    file: OpenedFile | None = None
+    companions: list[OpenedFile] = []
 
 
 class ViewOpeningRefusal(StrEnum):
