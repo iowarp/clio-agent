@@ -424,7 +424,8 @@ class CatalogRegistry:
             if self._pack_cache is not None and self._pack_revision == revision:
                 return self._pack_cache
         try:
-            records = store.records()
+            # A project's catalogs are read too: which conversation has one is its agent's to say.
+            records = [*store.records(), *store.every_installed_record()]
         except Exception as exc:  # noqa: BLE001 - typed, recorded, never silent
             record_a2ui_catalog_reason("a2ui_plugin_discovery_failed", detail=str(exc))
             records = []

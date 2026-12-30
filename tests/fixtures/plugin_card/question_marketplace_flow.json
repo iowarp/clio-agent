@@ -1,0 +1,91 @@
+{
+  "trust_kind": "run_flow",
+  "question_id": "plugq_0123456789ab",
+  "plugin": "debate",
+  "marketplace": "market",
+  "ref": "market/debate",
+  "version": "2.0.0",
+  "version_id": "5d41402abc4b2a76",
+  "content": "9f2c61:77ab10",
+  "place": null,
+  "path": "",
+  "workspace_id": "",
+  "applies_to": "here",
+  "where": "this conversation",
+  "author": "market",
+  "authored_by_clio": false,
+  "card": {
+    "id": "debate",
+    "version": "2.0.0",
+    "kind": "plugin",
+    "title": "",
+    "author": "",
+    "description": "Two models argue.",
+    "confined": false,
+    "lines": [
+      {
+        "kind": "adds",
+        "part": "flow",
+        "name": "debate",
+        "title": ""
+      },
+      {
+        "kind": "own_access",
+        "part": null,
+        "name": ""
+      },
+      {
+        "kind": "own_access",
+        "part": "flow",
+        "name": "debate"
+      }
+    ],
+    "findings": []
+  },
+  "difference": null,
+  "code_changed": true,
+  "files": {
+    "added": [
+      "ai.iowarp.clio/flows/debate.py",
+      "plugin.json"
+    ],
+    "removed": [],
+    "changed": []
+  },
+  "changed_since_trusted": null,
+  "packages": [],
+  "packages_bytes": null,
+  "approved_hosts": [],
+  "sign_ins": [],
+  "sign_in_states": [],
+  "can_confine": false,
+  "has_page": false,
+  "containment": null,
+  "answers": [
+    {
+      "id": "accept",
+      "action": "allow",
+      "input": null
+    },
+    {
+      "id": "decline",
+      "action": "deny",
+      "input": null
+    }
+  ],
+  "review_url": "/v1/plugins/market/review",
+  "changes_url": "",
+  "review_action": "/v1/plugins/questions/plugq_0123456789ab/review",
+  "review": null,
+  "problem": null,
+  "flow": "debate",
+  "file": "flows/debate.py",
+  "text": [
+    "debate",
+    "  Adds a flow: debate",
+    "  Runs with your own access to this computer",
+    "  One part runs with your own access to this computer: debate, a flow",
+    "  What the author says it does:",
+    "    Two models argue."
+  ]
+}
