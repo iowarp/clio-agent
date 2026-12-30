@@ -12,23 +12,23 @@
    "floor_commit": "",
    "format": "agent-plugins",
    "id": "private-local",
-   "installed_at": "2026-12-30T09:05:10+00:00",
+   "installed_at": "2026-12-30T09:20:31+00:00",
    "min_clio_version": "",
    "parent": "",
    "pinned": false,
    "reader": 3,
    "ref": "",
    "seen_commits": [],
-   "snapshot": "/home/person/.config/clio-agent/plugins/snapshots/private-local/37514dae3e776007",
+   "snapshot": "/home/person/.config/clio-agent/plugins/snapshots/private-local/8af100ffa80a3773",
    "source": "/home/person/.config/clio-agent/plugins/local/private-local",
-   "source_stamp": "d9bee572c0b8d2d77dede7d4e1ea18fa3f62178123e37c46c1c9530e0be6c9fe",
+   "source_stamp": "0d608f2e28445f051ad2d422e482b2310832c6d2d457676f68a515a9fd7143d7",
    "trust_reason": "allowed_to_use",
    "trusted": true,
    "trusted_digests": {
-    "counter": "8303a73545fefdae53c3c703094d22bb25cb43e0b8e6977d7eeb7ff8b748f7d1",
-    "reader": "1f78a87d28e2e5b5b6004e863c6a22f96f0af8e6cf2af82bd27cde2802de35f0"
+    "counter": "9f6fc1ebfc4b053e1037f34d6c9330fae8f23c2d637173ed10851ba93b2c1fe9",
+    "reader": "fe6f06183635f21585e022f7502ea864df0f536b24aa2ea3f44ae380e437b995"
    },
-   "updated_at": "2026-12-30T09:05:11+00:00",
+   "updated_at": "2026-12-30T09:20:31+00:00",
    "url": "/home/person/.config/clio-agent/plugins/local/private-local"
   }
  },
@@ -47,7 +47,7 @@
     }
    ],
    "disclosure": {},
-   "executable_digest": "4c690f5250f76c8c970baa960527f076ea431f74353a09e5f7017c4edaab9ad4",
+   "executable_digest": "51033a99e6fcb028d9eaf5ab7c7f98617a33ba37134586dd1da08072a1e6bdbe",
    "flows": [],
    "follows": "",
    "format": "agent-plugins",
@@ -65,7 +65,7 @@
    "prefers": {},
    "python_pending": true,
    "requires": [],
-   "root": "/home/person/.config/clio-agent/plugins/snapshots/private-local/37514dae3e776007/plugins/reader",
+   "root": "/home/person/.config/clio-agent/plugins/snapshots/private-local/8af100ffa80a3773/plugins/reader",
    "skills": [],
    "subagents": [],
    "text_digest": "e892350f407cea7001da9cd46c2d8d086c1cce1e8ce424754e77bfe7006318b1",
@@ -81,16 +81,9 @@
    "category": "",
    "commands": [],
    "description": "counter.",
-   "diagnostics": [
-    {
-     "code": "plugin_import_failed",
-     "message": "tools/parts.py: ImportError: cannot import name 'tool' from 'clio' (/tmp/claude-0/s/916673350983/scratchpad/wt/F11/.cloud-run/old/src/clio/__init__.py). Did you mean: 'Tool'?",
-     "plugin": "counter",
-     "severity": "error"
-    }
-   ],
+   "diagnostics": [],
    "disclosure": {},
-   "executable_digest": "8303a73545fefdae53c3c703094d22bb25cb43e0b8e6977d7eeb7ff8b748f7d1",
+   "executable_digest": "9f6fc1ebfc4b053e1037f34d6c9330fae8f23c2d637173ed10851ba93b2c1fe9",
    "flows": [],
    "follows": "",
    "format": "agent-plugins",
@@ -108,11 +101,24 @@
    "prefers": {},
    "python_pending": false,
    "requires": [],
-   "root": "/home/person/.config/clio-agent/plugins/snapshots/private-local/37514dae3e776007/plugins/counter",
+   "root": "/home/person/.config/clio-agent/plugins/snapshots/private-local/8af100ffa80a3773/plugins/counter",
    "skills": [],
    "subagents": [],
    "text_digest": "d8cf9048b3b97bfe3a521f9cb7faa8974d8ffc1a08d0fee5e328c909bf51ac9e",
-   "tools": [],
+   "tools": [
+    {
+     "attr": "count_words",
+     "callers": null,
+     "defer": null,
+     "description": "Counts.",
+     "kind": "python",
+     "module": "tools/parts.py",
+     "name": "count_words",
+     "permission": null,
+     "read_only": true,
+     "title": ""
+    }
+   ],
    "version": "1.0.0",
    "workflow_state": null,
    "workflows": []
@@ -122,16 +128,9 @@
    "category": "",
    "commands": [],
    "description": "reader.",
-   "diagnostics": [
-    {
-     "code": "plugin_import_failed",
-     "message": "tools/parts.py: ImportError: cannot import name 'tool' from 'clio' (/tmp/claude-0/s/916673350983/scratchpad/wt/F11/.cloud-run/old/src/clio/__init__.py). Did you mean: 'Tool'?",
-     "plugin": "reader",
-     "severity": "error"
-    }
-   ],
+   "diagnostics": [],
    "disclosure": {},
-   "executable_digest": "1f78a87d28e2e5b5b6004e863c6a22f96f0af8e6cf2af82bd27cde2802de35f0",
+   "executable_digest": "fe6f06183635f21585e022f7502ea864df0f536b24aa2ea3f44ae380e437b995",
    "flows": [],
    "follows": "",
    "format": "agent-plugins",
@@ -149,11 +148,24 @@
    "prefers": {},
    "python_pending": false,
    "requires": [],
-   "root": "/home/person/.config/clio-agent/plugins/snapshots/private-local/688d9c5c20b48cce/plugins/reader",
+   "root": "/home/person/.config/clio-agent/plugins/snapshots/private-local/173508335294060d/plugins/reader",
    "skills": [],
    "subagents": [],
    "text_digest": "e892350f407cea7001da9cd46c2d8d086c1cce1e8ce424754e77bfe7006318b1",
-   "tools": [],
+   "tools": [
+    {
+     "attr": "read_notes",
+     "callers": null,
+     "defer": null,
+     "description": "Reads notes.",
+     "kind": "python",
+     "module": "tools/parts.py",
+     "name": "read_notes",
+     "permission": null,
+     "read_only": true,
+     "title": ""
+    }
+   ],
    "version": "1.0.0",
    "workflow_state": null,
    "workflows": []
@@ -172,7 +184,7 @@
     }
    ],
    "disclosure": {},
-   "executable_digest": "5539062da0ca60718be10fdd8bc9c4d3125d5b3efa921d9f37e1e68d2f2fe125",
+   "executable_digest": "2fda8e233f23c71ab1cafb4d935dd6bb14a23a122b7949f33dd22241797a5ca1",
    "flows": [],
    "follows": "",
    "format": "agent-plugins",
@@ -190,7 +202,7 @@
    "prefers": {},
    "python_pending": true,
    "requires": [],
-   "root": "/home/person/.config/clio-agent/plugins/snapshots/private-local/37514dae3e776007/plugins/unread",
+   "root": "/home/person/.config/clio-agent/plugins/snapshots/private-local/8af100ffa80a3773/plugins/unread",
    "skills": [],
    "subagents": [],
    "text_digest": "a1bd3e86a40e07707fe8658ceafa5dc9ce09b9b240a78398766df07858dffe42",
@@ -224,12 +236,12 @@
    "prefers": {},
    "python_pending": false,
    "requires": [],
-   "root": "/home/person/.config/clio-agent/plugins/snapshots/private-local/37514dae3e776007/plugins/weigh",
+   "root": "/home/person/.config/clio-agent/plugins/snapshots/private-local/8af100ffa80a3773/plugins/weigh",
    "skills": [
     {
      "description": "How to weigh.",
      "id": "weigh",
-     "path": "/home/person/.config/clio-agent/plugins/snapshots/private-local/37514dae3e776007/plugins/weigh/skills/weigh/SKILL.md"
+     "path": "/home/person/.config/clio-agent/plugins/snapshots/private-local/8af100ffa80a3773/plugins/weigh/skills/weigh/SKILL.md"
     }
    ],
    "subagents": [],

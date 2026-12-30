@@ -182,8 +182,14 @@ def test_a_mistake_leaves_the_version_from_before(
     file = notes(store.my_plugins)
     mine.refresh()
     version = only(mine).version
+    wrong = file.read_text().replace("tools = ", "tolls = ")
+    file.write_text(wrong, encoding="utf-8")
+    # Nobody can accept what is not in the file any more.
+    assert kinds(mine) == [("mistake", OWN)] and mine.waiting() == []
+    notes(store.my_plugins)
+    mine.refresh()
     mine.accept(OWN, version)
-    file.write_text(file.read_text().replace("tools = ", "tolls = "), encoding="utf-8")
+    file.write_text(wrong, encoding="utf-8")
     assert kinds(mine) == [("mistake", OWN)]
     assert (running(store), mine.applied()) == ({OWN: version}, (OWN,))
     (row,) = mine.listed()

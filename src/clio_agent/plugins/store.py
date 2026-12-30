@@ -303,9 +303,10 @@ class PluginStore:
         market = state["marketplaces"].get(record.marketplace) or {}
         if not market.get("trusted"):
             return False
-        waiting = state["pending"].get(f"{record.marketplace}/{record.id}")
-        if waiting is not None and waiting["root"] == record.root:
-            return False  # its code is the trusted one, and its card is not
+        if market.get("place"):
+            waiting = state["pending"].get(f"{record.marketplace}/{record.id}")
+            if waiting is not None and waiting["root"] == record.root:
+                return False  # its code is the trusted one, and its card is not
         return (market.get("trusted_digests") or {}).get(record.id) == record.executable_digest
 
     # ----------------------------------------------------- what the person set

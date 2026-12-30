@@ -1,4 +1,4 @@
-from clio import tool
+from clio_agent.sdk import tool
 
 
 @tool(read_only=True)

@@ -249,7 +249,8 @@ class PersonalPlugins:
         changed = [
             name for name in files if _known_stamp(known, name) != _with_others(look, known, name)
         ]
-        if not changed and set(known) <= set(files):
+        in_place = entry.get("source") == str(folder.path)  # else the home was moved
+        if not changed and set(known) <= set(files) and in_place:
             return []
         for name in changed:
             look.readings[name] = self._read(folder, files[name], known.get(name) or {})
@@ -312,6 +313,8 @@ class PersonalPlugins:
             if reading.record is None or shared[plugin] > 1:
                 rows = reading.diagnostics or (_taken(name, plugin, files[name]["others"]),)
                 state["pending"].pop(ref, None)
+                if personal_state.running(state, entry, plugin) is None:
+                    state["plugins"].pop(ref, None)  # a first version that is not in the file now
                 changes.append(PluginChange(ChangeKind.mistake, ref, name, rows))
                 continue
             kind = self._take(state, entry, folder, reading.record, outside_fence)
