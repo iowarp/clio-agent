@@ -1,0 +1,26 @@
+{
+  "id": "run-lister",
+  "version": "",
+  "kind": "plugin",
+  "title": "Run Lister",
+  "author": "",
+  "description": "Lists instrument runs.",
+  "confined": true,
+  "lines": [
+    {
+      "kind": "runs",
+      "part": "tool",
+      "name": "list_runs",
+      "title": "",
+      "server": "",
+      "can_change": false
+    },
+    {
+      "kind": "adds",
+      "part": "tool",
+      "name": "list_runs",
+      "title": ""
+    }
+  ],
+  "findings": []
+}
