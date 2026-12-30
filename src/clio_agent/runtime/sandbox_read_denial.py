@@ -4,7 +4,8 @@ With the rule "read anywhere" turned off, a fenced command reads only its permit
 folders and what it needs to run (:func:`clio_agent.runtime.read_rules.fence_read_spec`).
 A denial on a path outside those is a folder the person can allow, so it gets the same
 folder card as a blocked write, with a reason that says reading was refused. A path a
-Block rule names (stored sign-in tokens and API keys) is never a folder to allow.
+Block rule names (stored sign-in tokens and API keys) is never a folder to allow. A path an
+Ask rule names (CLIO's own folders) is asked for by itself, to read only.
 """
 
 from __future__ import annotations
@@ -24,11 +25,16 @@ def unreadable(
     paths: Sequence[str], write_roots: Sequence[Path | str], profile: str = "shell"
 ) -> list[str]:
     """The ``paths`` a fenced child of ``profile`` may not read without a folder grant."""
-    if not paths or read_rules.reads_anywhere():
+    if not paths:
         return []
     permitted = (*write_roots, *read_rules.caller_permitted(profile))
     ask = read_rules.ACTION_ASK
     return [p for p in paths if read_rules.read_decision(p, permitted).action == ask]
+
+
+def asked_for(path: Path | str) -> bool:
+    """Whether an Ask read rule names ``path``: the person is asked for that path itself."""
+    return read_rules.read_decision(path).asked_for
 
 
 def blocked(path: Path | str) -> bool:
@@ -49,6 +55,11 @@ def read_denied_message(
             f"Scripts cannot ask for folders: do this read with a shell_bash call that "
             f"declares {access} and an access_reason"
         )
+    if any(asked_for(root) for root in roots):
+        return (
+            f"CLIO's sandbox blocked this read: {named} is CLIO's own, and the person is asked "
+            f"before it is read. {retry}."
+        )
     return (
         "CLIO's sandbox blocked this read: reading outside the permitted folders is turned "
         f"off, and {named} is not permitted. {retry}; CLIO will ask the person to approve "
@@ -56,4 +67,4 @@ def read_denied_message(
     )
 
 
-__all__ = ["KIND_READ_DENIED", "blocked", "read_denied_message", "unreadable"]
+__all__ = ["KIND_READ_DENIED", "asked_for", "blocked", "read_denied_message", "unreadable"]

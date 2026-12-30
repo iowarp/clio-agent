@@ -1,0 +1,10 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "lab-safety",
+  "description": "Hides patient ids, and asks before deleting files.",
+  "extensions": {
+    "ai.iowarp.clio": {
+      "title": "Lab Safety"
+    }
+  }
+}

@@ -1,0 +1,102 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "crystals",
+  "version": "0.2.0",
+  "description": "Shows crystal structures and their bond lengths.",
+  "author": {
+    "name": "A. Person"
+  },
+  "keywords": [
+    "crystal"
+  ],
+  "extensions": {
+    "ai.iowarp.clio": {
+      "title": "Crystals",
+      "platforms": [
+        "linux",
+        "darwin"
+      ],
+      "requires": [
+        "shell@>=1",
+        "pdf@^1",
+        "web",
+        "coding"
+      ],
+      "model": {
+        "context_tokens": 32000
+      },
+      "prefers": {
+        "role": "small"
+      },
+      "servers": {
+        "docs": {
+          "required": true
+        }
+      },
+      "tabs": [
+        {
+          "id": "structures",
+          "title": "Structures",
+          "icon": "gem",
+          "page": "views/structures.html"
+        }
+      ],
+      "navigation": {
+        "id": "library",
+        "title": "Library",
+        "page": "views/library.html"
+      },
+      "viewers": [
+        {
+          "id": "crystal",
+          "title": "Crystal",
+          "titles": {
+            "es": "Cristal"
+          },
+          "files": [
+            "*.cif"
+          ],
+          "companions": [
+            "*.cube"
+          ],
+          "page": "views/crystal.html",
+          "edits": true
+        }
+      ],
+      "data": [
+        "structures"
+      ],
+      "roles": {
+        "summary": {
+          "description": "Writes the summary",
+          "prefers": {
+            "role": "small"
+          }
+        },
+        "sorter": {
+          "description": "Sorts structures",
+          "kind": "classifier"
+        }
+      },
+      "settings": [
+        {
+          "name": "limit",
+          "title": "Most rows",
+          "default": 20
+        }
+      ],
+      "network": [
+        "api.materialsproject.org"
+      ],
+      "capabilities": [
+        "calls"
+      ],
+      "requirements": [
+        "pymatgen>=2026.1"
+      ],
+      "runtimes": [
+        "tectonic"
+      ]
+    }
+  }
+}

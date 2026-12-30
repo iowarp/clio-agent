@@ -1,0 +1,2033 @@
+{
+ "archive": {
+  "url": "https://github.com/iowarp/clio-agent/releases/download/documents-corpus-1/documents-corpus.tar.gz",
+  "sha256": "eb176439b2a4429242c7988c63338a598bb929c0bc2501ac12911bade0f9e91f",
+  "bytes": 35936619
+ },
+ "entries": [
+  {
+   "id": "carbon-adsorber",
+   "kind": "workbook",
+   "store": "repository",
+   "title": "Carbon adsorber cost calculation spreadsheet",
+   "page": "https://www.epa.gov/economic-and-cost-analysis-air-pollution-regulations/cost-reports-and-guidance-air-pollution",
+   "fetched": "2026-12-30",
+   "licence": "Public domain (work of the United States federal government)",
+   "licence_url": "https://www.usa.gov/government-copyright",
+   "attribution": "Environmental Protection Agency",
+   "aims": [
+    "cross-sheet references",
+    "rounding"
+   ],
+   "office": {
+    "application": "Microsoft Excel",
+    "version": "16.0300",
+    "exporter": "",
+    "producer": "",
+    "exported": "",
+    "saved": "2020-11-04"
+   },
+   "source": {
+    "name": "carbon-adsorber.xlsm",
+    "url": "https://www.epa.gov/sites/default/files/2020-11/epa_carbon_adsorber_calc_sheet_7thedition_nov2020.xlsm",
+    "sha256": "ca983db99d6c11abd3a8aad1faacc0ca18e2871ee93d6602409b70cdc9fbfad4",
+    "bytes": 84280
+   }
+  },
+  {
+   "id": "catalytic-reduction",
+   "kind": "workbook",
+   "store": "repository",
+   "title": "Selective catalytic reduction cost calculation spreadsheet",
+   "page": "https://www.epa.gov/economic-and-cost-analysis-air-pollution-regulations/cost-reports-and-guidance-air-pollution",
+   "fetched": "2026-12-30",
+   "licence": "Public domain (work of the United States federal government)",
+   "licence_url": "https://www.usa.gov/government-copyright",
+   "attribution": "Environmental Protection Agency",
+   "aims": [
+    "defined names",
+    "conditions"
+   ],
+   "office": {
+    "application": "Microsoft Excel",
+    "version": "16.0300",
+    "exporter": "",
+    "producer": "",
+    "exported": "",
+    "saved": "2019-06-04"
+   },
+   "source": {
+    "name": "catalytic-reduction.xlsm",
+    "url": "https://www.epa.gov/sites/default/files/2019-06/scrcostmanualspreadsheet_june-2019vf.xlsm",
+    "sha256": "75e168e8178ae5ee866cb9f072223a87c247cb57bfe2b1f3937e77594e282e6c",
+    "bytes": 101115
+   }
+  },
+  {
+   "id": "citations-maritime",
+   "kind": "pair",
+   "store": "archive",
+   "title": "Most frequently cited standards, maritime",
+   "page": "https://www.osha.gov/training/library/materials",
+   "fetched": "2026-12-30",
+   "licence": "Public domain (work of the United States federal government)",
+   "licence_url": "https://www.usa.gov/government-copyright",
+   "attribution": "Occupational Safety and Health Administration",
+   "aims": [
+    "masters and layouts",
+    "enhanced metafiles"
+   ],
+   "office": {
+    "application": "PowerPoint",
+    "version": "16.0000",
+    "exporter": "Acrobat PDFMaker 26",
+    "producer": "Adobe PDF Library 26.2.141",
+    "exported": "2026-10-19",
+    "saved": "2026-10-19"
+   },
+   "source": {
+    "name": "citations-maritime.pptx",
+    "url": "https://www.osha.gov/sites/default/files/MFC_Maritime_FY26.pptx",
+    "sha256": "32ea5481746d6e0816f569ccafc6f1306d5c9a40953f9243c20f614c1f3fd9ab",
+    "bytes": 306719
+   },
+   "pdf": {
+    "name": "citations-maritime.pdf",
+    "url": "https://www.osha.gov/sites/default/files/MFC_Maritime_FY26.pdf",
+    "sha256": "658c081a58d31e41ce96f298754e13bccbf478d1778a94f1df3128ef2c7637f3",
+    "bytes": 211008
+   },
+   "pages": 4,
+   "fonts": [
+    "Arial-BoldMT",
+    "Calibri-Bold"
+   ]
+  },
+  {
+   "id": "condenser",
+   "kind": "workbook",
+   "store": "repository",
+   "title": "Refrigerated condenser cost calculation spreadsheet",
+   "page": "https://www.epa.gov/economic-and-cost-analysis-air-pollution-regulations/cost-reports-and-guidance-air-pollution",
+   "fetched": "2026-12-30",
+   "licence": "Public domain (work of the United States federal government)",
+   "licence_url": "https://www.usa.gov/government-copyright",
+   "attribution": "Environmental Protection Agency",
+   "aims": [
+    "logarithms and exponentials",
+    "cross-sheet references"
+   ],
+   "office": {
+    "application": "Microsoft Excel",
+    "version": "16.0300",
+    "exporter": "",
+    "producer": "",
+    "exported": "",
+    "saved": "2017-12-05"
+   },
+   "source": {
+    "name": "condenser.xlsm",
+    "url": "https://www.epa.gov/sites/default/files/2017-12/refrigerated_condenser_calc_sheet_2017.xlsm",
+    "sha256": "15814b7e4a3d45113c08b00eb4b99a0d226ea1a937955eda8c397c0c6f736c38",
+    "bytes": 66599
+   }
+  },
+  {
+   "id": "cost-estimate-hindi",
+   "kind": "pair",
+   "store": "archive",
+   "title": "Estimated medical expenses, Hindi and Japanese",
+   "page": "https://www.mhlw.go.jp/stf/seisakunitsuite/bunya/kenkou_iryou/iryou/kokusai/setsumei-ml.html",
+   "fetched": "2026-12-30",
+   "licence": "Public Data License 1.0, usable under CC BY 4.0",
+   "licence_url": "https://www.digital.go.jp/en/resources/open_data/public_data_license_v1.0",
+   "attribution": "Ministry of Health, Labour and Welfare, Japan",
+   "aims": [
+    "legacy .doc",
+    "Devanagari",
+    "form",
+    "tables"
+   ],
+   "office": {
+    "application": "Word",
+    "version": "16",
+    "exporter": "Acrobat PDFMaker 24",
+    "producer": "Adobe PDF Library 24.1.149",
+    "exported": "2024-04-03",
+    "saved": "2024-04-03"
+   },
+   "source": {
+    "name": "cost-estimate-hindi.doc",
+    "url": "https://www.mhlw.go.jp/content/10800000/11_000950103_Hindi.doc",
+    "sha256": "cb7bcae7b4464abe8c32448107ccce70b8809cf89dd68953d29dc6d90b89a7d9",
+    "bytes": 70144
+   },
+   "pdf": {
+    "name": "cost-estimate-hindi.pdf",
+    "url": "https://www.mhlw.go.jp/content/10800000/11_000950103_Hindi.pdf",
+    "sha256": "25b63e1f7120278574456decb34267ef637b4f5de7113d5b094a71f87093cb68",
+    "bytes": 554676
+   },
+   "pages": 2,
+   "fonts": [
+    "Batang",
+    "Calibri-Bold",
+    "HGMaruGothicMPRO",
+    "HGPGothicM",
+    "MS-Mincho",
+    "Mangal",
+    "NirmalaUI",
+    "NirmalaUI-Bold",
+    "SimSun",
+    "Tahoma",
+    "Tahoma-Bold",
+    "TimesNewRomanPS-BoldMT",
+    "TimesNewRomanPSMT"
+   ]
+  },
+  {
+   "id": "data-plan-template",
+   "kind": "pair",
+   "store": "repository",
+   "title": "URochester NIH Data Management and Sharing Plan Template",
+   "page": "https://rochester.figshare.com/articles/data_management_plan/URochester_NIH_Data_Management_and_Sharing_Plan_Template/32163024",
+   "fetched": "2026-12-30",
+   "licence": "CC BY 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+   "attribution": "Heather Owen, Matthew Mariner",
+   "aims": [
+    "content controls",
+    "form"
+   ],
+   "office": {
+    "application": "Word",
+    "version": "for Microsoft 365",
+    "exporter": "Office",
+    "producer": "Microsoft® Word for Microsoft 365",
+    "exported": "2026-10-13",
+    "saved": "2026-10-13"
+   },
+   "source": {
+    "name": "data-plan-template.docx",
+    "url": "https://ndownloader.figshare.com/files/70045908",
+    "sha256": "c536ee0141b012f8f554c2308c827a0283cd7050bee339a09b53a4d021f00d35",
+    "bytes": 67676
+   },
+   "pdf": {
+    "name": "data-plan-template.pdf",
+    "url": "https://ndownloader.figshare.com/files/70045923",
+    "sha256": "af1f33adc5b32c1af573b1ca868007fa07ff02be449e18340bd59d478f7fe53f",
+    "bytes": 197438
+   },
+   "pages": 10,
+   "fonts": [
+    "Arial-BoldMT",
+    "Arial-ItalicMT",
+    "ArialMT",
+    "SegoeUISymbol",
+    "SymbolMT"
+   ]
+  },
+  {
+   "id": "drivers-by-age",
+   "kind": "pair",
+   "store": "repository",
+   "title": "Highway Statistics 2022: Distribution of licensed drivers (DL-20)",
+   "page": "https://www.fhwa.dot.gov/policyinformation/statistics/2022/",
+   "fetched": "2026-12-30",
+   "licence": "Public domain (work of the United States federal government)",
+   "licence_url": "https://www.usa.gov/government-copyright",
+   "attribution": "Federal Highway Administration",
+   "aims": [
+    "merged cells",
+    "wide table"
+   ],
+   "office": {
+    "application": "Excel",
+    "version": "16.0300",
+    "exporter": "Acrobat PDFMaker 25",
+    "producer": "Adobe PDF Library 25.1.208",
+    "exported": "2025-04-25",
+    "saved": "2025-03-24"
+   },
+   "source": {
+    "name": "drivers-by-age.xlsx",
+    "url": "https://www.fhwa.dot.gov/policyinformation/statistics/2022/xls/dl20.xlsx",
+    "sha256": "b844bffd01de1333c3541e118a792a9070b26fb5af19dd860c1469343796ba93",
+    "bytes": 23780
+   },
+   "pdf": {
+    "name": "drivers-by-age.pdf",
+    "url": "https://www.fhwa.dot.gov/policyinformation/statistics/2022/pdf/dl20.pdf",
+    "sha256": "ddf9df6fc9c42cfece5fb85201ca006eb6bcf4962c6053fafdf0f63063d092fb",
+    "bytes": 80988
+   },
+   "pages": 1,
+   "fonts": [
+    "Arial-BoldMT",
+    "ArialMT"
+   ]
+  },
+  {
+   "id": "drying-model-figure",
+   "kind": "pair",
+   "store": "repository",
+   "title": "Primary drying model",
+   "page": "https://figshare.dmu.ac.uk/articles/figure/Primary_drying_model/22134437",
+   "fetched": "2026-12-30",
+   "licence": "CC BY 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+   "attribution": "Geoff Smith",
+   "aims": [
+    "enhanced metafiles",
+    "many small pictures"
+   ],
+   "office": {
+    "application": "PowerPoint",
+    "version": "LTSC",
+    "exporter": "Office",
+    "producer": "Microsoft® PowerPoint® LTSC",
+    "exported": "2023-02-21",
+    "saved": "2023-02-21"
+   },
+   "source": {
+    "name": "drying-model-figure.pptx",
+    "url": "https://ndownloader.figshare.com/files/39352562",
+    "sha256": "c94976dea9090a89de456db49338e6631fd5e0b314bb226259ba9d8835a73bb1",
+    "bytes": 227033
+   },
+   "pdf": {
+    "name": "drying-model-figure.pdf",
+    "url": "https://ndownloader.figshare.com/files/39352559",
+    "sha256": "81145e208fa8169aa49bc861709da18f72b9b0189f6a28b2c770c2901a6e10a1",
+    "bytes": 191740
+   },
+   "pages": 1,
+   "fonts": [
+    "Calibri",
+    "Calibri-Bold",
+    "CambriaMath"
+   ]
+  },
+  {
+   "id": "emissions-calculator",
+   "kind": "workbook",
+   "store": "archive",
+   "title": "Simplified GHG Emissions Calculator",
+   "page": "https://www.epa.gov/climateleadership/simplified-ghg-emissions-calculator",
+   "fetched": "2026-12-30",
+   "licence": "Public domain (work of the United States federal government)",
+   "licence_url": "https://www.usa.gov/government-copyright",
+   "attribution": "Environmental Protection Agency",
+   "aims": [
+    "lookups",
+    "array formulas",
+    "defined names",
+    "SUMPRODUCT"
+   ],
+   "office": {
+    "application": "Microsoft Excel",
+    "version": "16.0300",
+    "exporter": "",
+    "producer": "",
+    "exported": "",
+    "saved": "2024-09-11"
+   },
+   "source": {
+    "name": "emissions-calculator.xlsm",
+    "url": "https://www.epa.gov/system/files/other-files/2022-09/calculator_tool.xlsm",
+    "sha256": "47bd1b100597d0972049425c3686a6edf50f6b7518de2551749363fef34fe8f9",
+    "bytes": 1554413
+   }
+  },
+  {
+   "id": "endoscopy-form-tagalog",
+   "kind": "pair",
+   "store": "archive",
+   "title": "Explanation of endoscopy, Tagalog and Japanese",
+   "page": "https://www.mhlw.go.jp/stf/seisakunitsuite/bunya/kenkou_iryou/iryou/kokusai/setsumei-ml.html",
+   "fetched": "2026-12-30",
+   "licence": "Public Data License 1.0, usable under CC BY 4.0",
+   "licence_url": "https://www.digital.go.jp/en/resources/open_data/public_data_license_v1.0",
+   "attribution": "Ministry of Health, Labour and Welfare, Japan",
+   "aims": [
+    "form",
+    "two scripts in one line",
+    "check boxes"
+   ],
+   "office": {
+    "application": "Word",
+    "version": "16.0000",
+    "exporter": "Acrobat PDFMaker 24",
+    "producer": "Adobe PDF Library 24.1.163",
+    "exported": "2024-04-09",
+    "saved": "2024-04-07"
+   },
+   "source": {
+    "name": "endoscopy-form-tagalog.docx",
+    "url": "https://www.mhlw.go.jp/content/10800000/46_000958645.docx",
+    "sha256": "f0e2c567b8ba08620ea0e7deb44648e62e379bfeb579179e8f35a970df645710",
+    "bytes": 61460
+   },
+   "pdf": {
+    "name": "endoscopy-form-tagalog.pdf",
+    "url": "https://www.mhlw.go.jp/content/10800000/46_000958645.pdf",
+    "sha256": "018da033aa8fa0806b9a74b2ff1ee8a8a1fe2ea15af3bcded40d8ad4c7950c5c",
+    "bytes": 769995
+   },
+   "pages": 11,
+   "fonts": [
+    "Arial-BoldMT",
+    "ArialMT",
+    "Batang",
+    "Century",
+    "MS-Gothic",
+    "MS-Mincho",
+    "SimSun",
+    "TimesNewRomanPS-BoldItalicMT",
+    "TimesNewRomanPS-BoldMT",
+    "TimesNewRomanPS-ItalicMT",
+    "TimesNewRomanPSMT",
+    "YuMincho-Regular"
+   ]
+  },
+  {
+   "id": "families-guide-hindi",
+   "kind": "pair",
+   "store": "archive",
+   "title": "Guidelines to help families complete the Transition Learning and Development Statement (Hindi)",
+   "page": "https://www.vic.gov.au/transition-learning-and-development-statement",
+   "fetched": "2026-12-30",
+   "licence": "CC BY 4.0",
+   "licence_url": "https://www.vic.gov.au/copyright",
+   "attribution": "Copyright State Government of Victoria",
+   "aims": [
+    "Devanagari"
+   ],
+   "office": {
+    "application": "Word",
+    "version": "for Microsoft 365",
+    "exporter": "Office",
+    "producer": "Microsoft® Word for Microsoft 365",
+    "exported": "2023-09-19",
+    "saved": "2023-09-19"
+   },
+   "source": {
+    "name": "families-guide-hindi.docx",
+    "url": "https://www.vic.gov.au/sites/default/files/2023-10/Hindi-guidelines-to-help-families-complete-TLD-Statement.docx",
+    "sha256": "f0d12cf1dcd0a3a09739adafa6a4a0e4339eff1075ad53a401addf3108ca6139",
+    "bytes": 75577
+   },
+   "pdf": {
+    "name": "families-guide-hindi.pdf",
+    "url": "https://www.vic.gov.au/sites/default/files/2023-10/Hindi-guidelines-to-help-families-complete-TLD-Statement.pdf",
+    "sha256": "701d8e2b84e3d338e5cbc2322b3ab99781550e03512618ab8aec4d06b6529f1f",
+    "bytes": 213560
+   },
+   "pages": 3,
+   "fonts": [
+    "ArialMT",
+    "Nirmala Text",
+    "Nirmala Text,Bold"
+   ]
+  },
+  {
+   "id": "families-guide-persian",
+   "kind": "pair",
+   "store": "archive",
+   "title": "Guidelines to help families complete the Transition Learning and Development Statement (Persian)",
+   "page": "https://www.vic.gov.au/transition-learning-and-development-statement",
+   "fetched": "2026-12-30",
+   "licence": "CC BY 4.0",
+   "licence_url": "https://www.vic.gov.au/copyright",
+   "attribution": "Copyright State Government of Victoria",
+   "aims": [
+    "right to left",
+    "Arabic script"
+   ],
+   "office": {
+    "application": "Word",
+    "version": "for Microsoft 365",
+    "exporter": "Office",
+    "producer": "Microsoft® Word for Microsoft 365",
+    "exported": "2023-09-15",
+    "saved": "2023-09-04"
+   },
+   "source": {
+    "name": "families-guide-persian.docx",
+    "url": "https://www.vic.gov.au/sites/default/files/2023-10/Persian-guidelines-to-help-families-complete-TLD-Statement.docx",
+    "sha256": "35d99460ad982857142f85bfc9cb9dd168bda9a1e4d15d5fd77c01cf27587a0d",
+    "bytes": 51458
+   },
+   "pdf": {
+    "name": "families-guide-persian.pdf",
+    "url": "https://www.vic.gov.au/sites/default/files/2023-10/Persian-guidelines-to-help-families-complete-TLD-Statement.pdf",
+    "sha256": "2bf1d390a9a8c100cc21929eca525efe4c0d7176d9e5886f4cc2c3656dabfb4a",
+    "bytes": 130371
+   },
+   "pages": 2,
+   "fonts": [
+    "Arial-BoldMT",
+    "ArialMT",
+    "TimesNewRomanPSMT"
+   ]
+  },
+  {
+   "id": "families-guide-punjabi",
+   "kind": "pair",
+   "store": "archive",
+   "title": "Guidelines to help families complete the Transition Learning and Development Statement (Punjabi)",
+   "page": "https://www.vic.gov.au/transition-learning-and-development-statement",
+   "fetched": "2026-12-30",
+   "licence": "CC BY 4.0",
+   "licence_url": "https://www.vic.gov.au/copyright",
+   "attribution": "Copyright State Government of Victoria",
+   "aims": [
+    "Gurmukhi"
+   ],
+   "office": {
+    "application": "Word",
+    "version": "for Microsoft 365",
+    "exporter": "Office",
+    "producer": "Microsoft® Word for Microsoft 365",
+    "exported": "2023-09-15",
+    "saved": "2023-09-15"
+   },
+   "source": {
+    "name": "families-guide-punjabi.docx",
+    "url": "https://www.vic.gov.au/sites/default/files/2023-10/Punjabi-guidelines-to-help-families-complete-TLD-Statement.docx",
+    "sha256": "d1447c94e31ab2a0ebad1436a565667cd09f314e9bdebd8f90adac0393310e3f",
+    "bytes": 78011
+   },
+   "pdf": {
+    "name": "families-guide-punjabi.pdf",
+    "url": "https://www.vic.gov.au/sites/default/files/2023-10/Punjabi-guidelines-to-help-families-complete-TLD-Statement.pdf",
+    "sha256": "a778b0f8b79023508498353b310b32090b4861c04e3e0f4e7b370924e8499a35",
+    "bytes": 178180
+   },
+   "pages": 3,
+   "fonts": [
+    "ArialMT",
+    "NirmalaUI",
+    "NirmalaUI-Bold",
+    "Raavi",
+    "Raavi,Bold"
+   ]
+  },
+  {
+   "id": "families-guide-russian",
+   "kind": "pair",
+   "store": "archive",
+   "title": "Guidelines to help families complete the Transition Learning and Development Statement (Russian)",
+   "page": "https://www.vic.gov.au/transition-learning-and-development-statement",
+   "fetched": "2026-12-30",
+   "licence": "CC BY 4.0",
+   "licence_url": "https://www.vic.gov.au/copyright",
+   "attribution": "Copyright State Government of Victoria",
+   "aims": [
+    "Cyrillic"
+   ],
+   "office": {
+    "application": "Word",
+    "version": "for Microsoft 365",
+    "exporter": "Office",
+    "producer": "Microsoft® Word for Microsoft 365",
+    "exported": "2023-09-15",
+    "saved": "2023-09-15"
+   },
+   "source": {
+    "name": "families-guide-russian.docx",
+    "url": "https://www.vic.gov.au/sites/default/files/2023-10/Russian-guidelines-to-help-families-complete-TLD-Statement.docx",
+    "sha256": "30843408b5e5be520a47273839f69dd9965bd268b500754b90b478ef53d95618",
+    "bytes": 75054
+   },
+   "pdf": {
+    "name": "families-guide-russian.pdf",
+    "url": "https://www.vic.gov.au/sites/default/files/2023-10/Russian-guidelines-to-help-families-complete-TLD-Statement.pdf",
+    "sha256": "20a6bec31a76c0470b78827b53710f0e9d064b76e4e0d19f8d239ddb7ef32873",
+    "bytes": 173576
+   },
+   "pages": 3,
+   "fonts": [
+    "Arial-BoldMT",
+    "Arial-ItalicMT",
+    "ArialMT"
+   ]
+  },
+  {
+   "id": "flares",
+   "kind": "workbook",
+   "store": "repository",
+   "title": "Flares cost calculation spreadsheet",
+   "page": "https://www.epa.gov/economic-and-cost-analysis-air-pollution-regulations/cost-reports-and-guidance-air-pollution",
+   "fetched": "2026-12-30",
+   "licence": "Public domain (work of the United States federal government)",
+   "licence_url": "https://www.usa.gov/government-copyright",
+   "attribution": "Environmental Protection Agency",
+   "aims": [
+    "CEILING.MATH",
+    "text joined with numbers"
+   ],
+   "office": {
+    "application": "Microsoft Excel",
+    "version": "16.0300",
+    "exporter": "",
+    "producer": "",
+    "exported": "",
+    "saved": "2022-09-01"
+   },
+   "source": {
+    "name": "flares.xlsm",
+    "url": "https://www.epa.gov/system/files/other-files/2022-09/EPA_Flares_CostCalc_Sheet_September%202022.xlsm",
+    "sha256": "07076944f0cb76ee29af62ec217be362154846beeed9c1b7165a09d5620e80a9",
+    "bytes": 73499
+   }
+  },
+  {
+   "id": "fragment-sheet",
+   "kind": "pair",
+   "store": "repository",
+   "title": "A multi-disciplinary team-based classroom exercise for small molecule drug discovery",
+   "page": "https://figshare.edgehill.ac.uk/articles/educational_resource/A_multi-disciplinary_team-based_classroom_exercise_for_small_molecule_drug_discovery/21908502",
+   "fetched": "2026-12-30",
+   "licence": "CC BY-SA 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+   "attribution": "Charlotte Dodson, Steve Flower, Mark Thomas",
+   "aims": [
+    "embedded objects",
+    "enhanced metafiles",
+    "tables"
+   ],
+   "office": {
+    "application": "Word",
+    "version": "for Microsoft 365",
+    "exporter": "Office",
+    "producer": "Microsoft® Word for Microsoft 365",
+    "exported": "2023-06-23",
+    "saved": "2023-06-23"
+   },
+   "source": {
+    "name": "fragment-sheet.docx",
+    "url": "https://ndownloader.figshare.com/files/41811105",
+    "sha256": "57ddf7138da44a619346377de886905652f4c79b60b68266ea7482cfc0da7b73",
+    "bytes": 214718
+   },
+   "pdf": {
+    "name": "fragment-sheet.pdf",
+    "url": "https://ndownloader.figshare.com/files/41811108",
+    "sha256": "fde0d96c3238d1835c2b8c30269de5594df8f5be1cbe0a0a1deff54b0036bd25",
+    "bytes": 266729
+   },
+   "pages": 4,
+   "fonts": [
+    "ArialMT",
+    "Calibri",
+    "Calibri-Bold",
+    "Calibri-Italic",
+    "Calibri-Light",
+    "SymbolMT"
+   ]
+  },
+  {
+   "id": "freeze-drying-talk",
+   "kind": "pair",
+   "store": "archive",
+   "title": "Recent Advances in Through Vial Impedance Spectroscopy (TVIS) for Process Parameter Determination. 9th International ISL-FD Conference April 26-28 Havana, Cuba",
+   "page": "https://figshare.dmu.ac.uk/articles/presentation/Recent_Advances_in_Through_Vial_Impedance_Spectroscopy_TVIS_for_Process_Parameter_Determination_9th_International_ISL-FD_Conference_April_26-28_Havana_Cuba/11988498",
+   "fetched": "2026-12-30",
+   "licence": "CC BY 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+   "attribution": "Geoff Smith",
+   "aims": [
+    "charts",
+    "grouped shapes",
+    "embedded objects",
+    "enhanced metafiles",
+    "pictures with crops",
+    "shadows and reflections"
+   ],
+   "office": {
+    "application": "PowerPoint",
+    "version": "2019",
+    "exporter": "Office",
+    "producer": "Microsoft® PowerPoint® 2019",
+    "exported": "2020-03-16",
+    "saved": "2020-03-16"
+   },
+   "source": {
+    "name": "freeze-drying-talk.pptx",
+    "url": "https://ndownloader.figshare.com/files/22018509",
+    "sha256": "d2d674d05d9c88c777450de21f253fd960fae61a4eae18763d8cb17cf566176c",
+    "bytes": 4508693
+   },
+   "pdf": {
+    "name": "freeze-drying-talk.pdf",
+    "url": "https://ndownloader.figshare.com/files/22018506",
+    "sha256": "13889d310887c487aa98af97bcdf3bf758a7b40261a8932b3d4dbdf6ae0d1c2b",
+    "bytes": 2073723
+   },
+   "pages": 43,
+   "fonts": [
+    "Arial-BoldMT",
+    "ArialMT",
+    "Calibri",
+    "Calibri-Bold",
+    "Calibri-BoldItalic",
+    "Calibri-Italic",
+    "Calibri-Light",
+    "CambriaMath",
+    "CourierNewPSMT",
+    "TimesNewRomanPS-ItalicMT",
+    "TimesNewRomanPSMT"
+   ]
+  },
+  {
+   "id": "fuel-gallons-chart",
+   "kind": "pair",
+   "store": "repository",
+   "title": "Highway Statistics 2022: Net gallons of fuel taxed (MF-202C)",
+   "page": "https://www.fhwa.dot.gov/policyinformation/statistics/2022/",
+   "fetched": "2026-12-30",
+   "licence": "Public domain (work of the United States federal government)",
+   "licence_url": "https://www.usa.gov/government-copyright",
+   "attribution": "Federal Highway Administration",
+   "aims": [
+    "chart without text cells"
+   ],
+   "office": {
+    "application": "Excel",
+    "version": "16.0300",
+    "exporter": "Acrobat PDFMaker 23",
+    "producer": "Adobe PDF Library 23.6.156",
+    "exported": "2024-01-08",
+    "saved": "2024-01-08"
+   },
+   "source": {
+    "name": "fuel-gallons-chart.xlsx",
+    "url": "https://www.fhwa.dot.gov/policyinformation/statistics/2022/xls/mf202c.xlsx",
+    "sha256": "0b975ae9816784c7a78bc9acb2bdcb0db8af7a167c512ef8c159423bdc8bc800",
+    "bytes": 18013
+   },
+   "pdf": {
+    "name": "fuel-gallons-chart.pdf",
+    "url": "https://www.fhwa.dot.gov/policyinformation/statistics/2022/pdf/mf202c.pdf",
+    "sha256": "b904c8d4144bbb4adfd15dfb6e39af142a1678f026368477c2ddf9c4325ddfb7",
+    "bytes": 74787
+   },
+   "pages": 1,
+   "fonts": [
+    "Calibri",
+    "Calibri-Bold"
+   ]
+  },
+  {
+   "id": "fuel-tax-history",
+   "kind": "pair",
+   "store": "repository",
+   "title": "Highway Statistics 2022: Federal tax rates on motor fuels and lubricating oil (FE-101A)",
+   "page": "https://www.fhwa.dot.gov/policyinformation/statistics/2022/",
+   "fetched": "2026-12-30",
+   "licence": "Public domain (work of the United States federal government)",
+   "licence_url": "https://www.usa.gov/government-copyright",
+   "attribution": "Federal Highway Administration",
+   "aims": [
+    "table over several pages"
+   ],
+   "office": {
+    "application": "Excel",
+    "version": "16.0300",
+    "exporter": "Acrobat PDFMaker 23",
+    "producer": "Adobe PDF Library 23.6.96",
+    "exported": "2023-12-05",
+    "saved": "2023-12-05"
+   },
+   "source": {
+    "name": "fuel-tax-history.xlsx",
+    "url": "https://www.fhwa.dot.gov/policyinformation/statistics/2022/xls/fe101a.xlsx",
+    "sha256": "7ba85576296b6a519c5ed5ea4b7adff4a1abf52ed66f36bbb0f4b727c72e4ce9",
+    "bytes": 17268
+   },
+   "pdf": {
+    "name": "fuel-tax-history.pdf",
+    "url": "https://www.fhwa.dot.gov/policyinformation/statistics/2022/pdf/fe101a.pdf",
+    "sha256": "0f67320a58a61666045686e8ef32443bdabb8230b449f78857b294f5ce443a4a",
+    "bytes": 121381
+   },
+   "pages": 2,
+   "fonts": [
+    "Arial-BoldMT",
+    "Arial-ItalicMT",
+    "ArialMT",
+    "SymbolMT"
+   ]
+  },
+  {
+   "id": "fuel-tax-rates",
+   "kind": "pair",
+   "store": "repository",
+   "title": "Highway Statistics 2022: State motor-fuel tax rates (MF-205)",
+   "page": "https://www.fhwa.dot.gov/policyinformation/statistics/2022/",
+   "fetched": "2026-12-30",
+   "licence": "Public domain (work of the United States federal government)",
+   "licence_url": "https://www.usa.gov/government-copyright",
+   "attribution": "Federal Highway Administration",
+   "aims": [
+    "table over several pages"
+   ],
+   "office": {
+    "application": "Excel",
+    "version": "16.0300",
+    "exporter": "Acrobat PDFMaker 23",
+    "producer": "Adobe PDF Library 23.6.96",
+    "exported": "2023-12-05",
+    "saved": "2023-12-05"
+   },
+   "source": {
+    "name": "fuel-tax-rates.xlsx",
+    "url": "https://www.fhwa.dot.gov/policyinformation/statistics/2022/xls/mf205.xlsx",
+    "sha256": "3ba6f96e8614c64cf7cde33a01d75b3b94d08b00606952492f003864a9d20d17",
+    "bytes": 36526
+   },
+   "pdf": {
+    "name": "fuel-tax-rates.pdf",
+    "url": "https://www.fhwa.dot.gov/policyinformation/statistics/2022/pdf/mf205.pdf",
+    "sha256": "6e5aa0713e3eb74b2f18a50d3bebcb7ab1297cfa97588adda74fa07040c30512",
+    "bytes": 150273
+   },
+   "pages": 2,
+   "fonts": [
+    "Arial-BoldMT",
+    "ArialMT"
+   ]
+  },
+  {
+   "id": "identifiers-talk",
+   "kind": "pair",
+   "store": "archive",
+   "title": "ORCID: Connecting research and researchers (ANDS Roundtable on Data and Publishing in the Social Sciences, 5 May 2017)",
+   "page": "https://orcid.figshare.com/articles/presentation/ORCID_Connecting_research_and_researchers_ANDS_Roundtable_on_Data_and_Publishing_in_the_Social_Sciences_5_May_2017_/5067187",
+   "fetched": "2026-12-30",
+   "licence": "CC0",
+   "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+   "attribution": "ORCID, Alainna Therese Wrigley",
+   "aims": [
+    "glow around text and pictures",
+    "shadows",
+    "SmartArt",
+    "notes"
+   ],
+   "office": {
+    "application": "PowerPoint",
+    "version": "2016",
+    "exporter": "Office",
+    "producer": "Microsoft® PowerPoint® 2016",
+    "exported": "2017-06-02",
+    "saved": "2017-05-05"
+   },
+   "source": {
+    "name": "identifiers-talk.pptx",
+    "url": "https://ndownloader.figshare.com/files/8573476",
+    "sha256": "40e771ae1d1f8dc9f5337b2eb0475596c4af3f8c5b39778cd21d845b6b6e8323",
+    "bytes": 3512915
+   },
+   "pdf": {
+    "name": "identifiers-talk.pdf",
+    "url": "https://ndownloader.figshare.com/files/8573524",
+    "sha256": "71fd7637539e39c8f828aef33e09e4d076d2bd9cd647756a7b65c2acf8a8d352",
+    "bytes": 814919
+   },
+   "pages": 12,
+   "fonts": [
+    "Arial-BoldMT",
+    "ArialMT",
+    "Calibri",
+    "NotoSans",
+    "NotoSans-Bold",
+    "NotoSans-Italic",
+    "SegoeUISymbol"
+   ]
+  },
+  {
+   "id": "incinerators",
+   "kind": "workbook",
+   "store": "repository",
+   "title": "Incinerators and oxidizers cost calculation spreadsheet",
+   "page": "https://www.epa.gov/economic-and-cost-analysis-air-pollution-regulations/cost-reports-and-guidance-air-pollution",
+   "fetched": "2026-12-30",
+   "licence": "Public domain (work of the United States federal government)",
+   "licence_url": "https://www.usa.gov/government-copyright",
+   "attribution": "Environmental Protection Agency",
+   "aims": [
+    "conditions",
+    "cross-sheet references"
+   ],
+   "office": {
+    "application": "Microsoft Excel",
+    "version": "16.0300",
+    "exporter": "",
+    "producer": "",
+    "exported": "",
+    "saved": "2024-12-12"
+   },
+   "source": {
+    "name": "incinerators.xlsm",
+    "url": "https://www.epa.gov/system/files/other-files/2024-12/us-epa_oaqps_incineratorsoxidizers_calc_sheet_december_2024v.xlsm",
+    "sha256": "dd3f46251179c9af21cb01452d863da82b5b38221fa2cc439ae3c47cc15173e8",
+    "bytes": 71065
+   }
+  },
+  {
+   "id": "intake-form-chinese",
+   "kind": "pair",
+   "store": "repository",
+   "title": "Application for medical care, Chinese and Japanese",
+   "page": "https://www.mhlw.go.jp/stf/seisakunitsuite/bunya/kenkou_iryou/iryou/kokusai/setsumei-ml.html",
+   "fetched": "2026-12-30",
+   "licence": "Public Data License 1.0, usable under CC BY 4.0",
+   "licence_url": "https://www.digital.go.jp/en/resources/open_data/public_data_license_v1.0",
+   "attribution": "Ministry of Health, Labour and Welfare, Japan",
+   "aims": [
+    "legacy .doc",
+    "Chinese",
+    "form"
+   ],
+   "office": {
+    "application": "Word",
+    "version": "14",
+    "exporter": "Acrobat PDFMaker 11",
+    "producer": "Adobe PDF Library 11.0",
+    "exported": "2018-04-10",
+    "saved": "2018-04-06"
+   },
+   "source": {
+    "name": "intake-form-chinese.doc",
+    "url": "https://www.mhlw.go.jp/seisakunitsuite/bunya/kenkou_iryou/iryou/kokusai/setsumeisiryo/dl/cn01.doc",
+    "sha256": "bca1cf72d2f7308e3cea058e5164a52059ded6d4a4c868ca8bc33f5ee65b92ad",
+    "bytes": 65024
+   },
+   "pdf": {
+    "name": "intake-form-chinese.pdf",
+    "url": "https://www.mhlw.go.jp/seisakunitsuite/bunya/kenkou_iryou/iryou/kokusai/setsumeisiryo/dl/cn01.pdf",
+    "sha256": "0a5388c1e5cba4c9bef2eb05a1f14436c24c0c73c6f3455fe262d3e0eb954e2a",
+    "bytes": 219530
+   },
+   "pages": 2,
+   "fonts": [
+    "MS-Mincho",
+    "SimSun",
+    "TimesNewRomanPS-BoldMT",
+    "TimesNewRomanPSMT"
+   ]
+  },
+  {
+   "id": "intergenerational-factsheet",
+   "kind": "pair",
+   "store": "archive",
+   "title": "2023 Intergenerational Report fact sheet",
+   "page": "https://treasury.gov.au/publication/2023-intergenerational-report",
+   "fetched": "2026-12-30",
+   "licence": "CC BY 4.0",
+   "licence_url": "https://treasury.gov.au/copyright",
+   "attribution": "Commonwealth of Australia, the Treasury",
+   "aims": [
+    "multi-column text",
+    "pictures",
+    "headers with a picture"
+   ],
+   "office": {
+    "application": "Word",
+    "version": "for Microsoft 365",
+    "exporter": "Office",
+    "producer": "Microsoft® Word for Microsoft 365",
+    "exported": "2023-08-24",
+    "saved": "2023-08-24"
+   },
+   "source": {
+    "name": "intergenerational-factsheet.docx",
+    "url": "https://treasury.gov.au/sites/default/files/2023-08/p2023-435150-fs.docx",
+    "sha256": "be0e5a438213124da5114b488d3cab41323456a7c58b709039dd39ac989da155",
+    "bytes": 284785
+   },
+   "pdf": {
+    "name": "intergenerational-factsheet.pdf",
+    "url": "https://treasury.gov.au/sites/default/files/2023-08/p2023-435150-fs.pdf",
+    "sha256": "e4b0dbb08cdfa6a6b44c6474ff0e1691b0db9295a086b5930e5433c9e38f8882",
+    "bytes": 319680
+   },
+   "pages": 2,
+   "fonts": [
+    "Calibri",
+    "Calibri-Bold",
+    "Calibri-Light",
+    "SymbolMT"
+   ]
+  },
+  {
+   "id": "lean-sectors-pt",
+   "kind": "pair",
+   "store": "repository",
+   "title": "Aplicações do Lean em Diferentes Setores",
+   "page": "https://zenodo.org/records/10050438",
+   "fetched": "2026-12-30",
+   "licence": "CC BY 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+   "attribution": "Edenilson Brandl",
+   "aims": [
+    "shrink-to-fit text"
+   ],
+   "office": {
+    "application": "PowerPoint",
+    "version": "2010",
+    "exporter": "Office",
+    "producer": "Microsoft® PowerPoint® 2010",
+    "exported": "2023-10-28",
+    "saved": "2023-10-28"
+   },
+   "source": {
+    "name": "lean-sectors-pt.pptx",
+    "url": "https://zenodo.org/records/10050438/files/Aplica%C3%A7%C3%B5es%20do%20Lean%20em%20Diferentes%20Setores.pptx",
+    "sha256": "837a5e81258ef85a9ff3057ab7dd07e00f6f57d556f0ddd9fff4d40a82235101",
+    "bytes": 111067
+   },
+   "pdf": {
+    "name": "lean-sectors-pt.pdf",
+    "url": "https://zenodo.org/records/10050438/files/Aplica%C3%A7%C3%B5es%20do%20Lean%20em%20Diferentes%20Setores.pdf",
+    "sha256": "5aa8298419f5a952ec373901217d1417c17b9dca582e5285c133c09548b972e2",
+    "bytes": 235588
+   },
+   "pages": 19,
+   "fonts": [
+    "Georgia",
+    "Georgia,Bold",
+    "Wingdings 2"
+   ]
+  },
+  {
+   "id": "licensed-drivers-chart",
+   "kind": "pair",
+   "store": "archive",
+   "title": "Highway Statistics 2022: Licensed drivers, vehicles and population (DV-1C)",
+   "page": "https://www.fhwa.dot.gov/policyinformation/statistics/2022/",
+   "fetched": "2026-12-30",
+   "licence": "Public domain (work of the United States federal government)",
+   "licence_url": "https://www.usa.gov/government-copyright",
+   "attribution": "Federal Highway Administration",
+   "aims": [
+    "charts on sheets of their own",
+    "Windows metafile"
+   ],
+   "office": {
+    "application": "Excel",
+    "version": "16.0300",
+    "exporter": "Acrobat PDFMaker 22",
+    "producer": "Adobe Acrobat Pro (32-bit) 22.3.20314",
+    "exported": "2024-01-29",
+    "saved": "2024-01-29"
+   },
+   "source": {
+    "name": "licensed-drivers-chart.xlsx",
+    "url": "https://www.fhwa.dot.gov/policyinformation/statistics/2022/xls/dv1c.xlsx",
+    "sha256": "f85c92d6d7121c3646f2f8382e6406b0668f14e0102ecbf7358b0af7c2cc4179",
+    "bytes": 45801
+   },
+   "pdf": {
+    "name": "licensed-drivers-chart.pdf",
+    "url": "https://www.fhwa.dot.gov/policyinformation/statistics/2022/pdf/dv1c.pdf",
+    "sha256": "b84fd3ca27d3d30b94098107ad9265e4d978568888d49c47113b53fd923a5fff",
+    "bytes": 551838
+   },
+   "pages": 2,
+   "fonts": [
+    "CIDFont+F1",
+    "CIDFont+F2",
+    "Calibri",
+    "Calibri-Bold"
+   ]
+  },
+  {
+   "id": "mark-scheme",
+   "kind": "pair",
+   "store": "repository",
+   "title": "A multi-disciplinary team-based classroom exercise for small molecule drug discovery",
+   "page": "https://figshare.edgehill.ac.uk/articles/educational_resource/A_multi-disciplinary_team-based_classroom_exercise_for_small_molecule_drug_discovery/21908502",
+   "fetched": "2026-12-30",
+   "licence": "CC BY-SA 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+   "attribution": "Charlotte Dodson, Steve Flower, Mark Thomas",
+   "aims": [
+    "tables",
+    "merged cells"
+   ],
+   "office": {
+    "application": "Word",
+    "version": "for Microsoft 365",
+    "exporter": "Office",
+    "producer": "Microsoft® Word for Microsoft 365",
+    "exported": "2023-06-23",
+    "saved": "2023-06-23"
+   },
+   "source": {
+    "name": "mark-scheme.docx",
+    "url": "https://ndownloader.figshare.com/files/41811162",
+    "sha256": "a575279852875638806dd511a5a804dc1afad90665de61b27e0785a96ae3742d",
+    "bytes": 31783
+   },
+   "pdf": {
+    "name": "mark-scheme.pdf",
+    "url": "https://ndownloader.figshare.com/files/41811165",
+    "sha256": "0e13ff9c1e6756a5c41f7ddc0a414e633fdad4d9fdc05e8297bbc7aa15fbd55d",
+    "bytes": 283818
+   },
+   "pages": 3,
+   "fonts": [
+    "Arial-BoldItalicMT",
+    "ArialMT",
+    "Calibri",
+    "Calibri-Bold",
+    "Calibri-BoldItalic",
+    "Calibri-Italic",
+    "SymbolMT"
+   ]
+  },
+  {
+   "id": "metered-data",
+   "kind": "workbook",
+   "store": "archive",
+   "title": "Metered Data Analysis Tutorial Workbook",
+   "page": "https://www.energy.gov/node/4278213",
+   "fetched": "2026-12-30",
+   "licence": "Public domain (work of the United States federal government)",
+   "licence_url": "https://www.usa.gov/government-copyright",
+   "attribution": "Department of Energy",
+   "aims": [
+    "dates",
+    "INDIRECT and ADDRESS",
+    "pivot tables",
+    "percentiles"
+   ],
+   "office": {
+    "application": "Microsoft Excel",
+    "version": "15.0300",
+    "exporter": "",
+    "producer": "",
+    "exported": "",
+    "saved": "2019-04-01"
+   },
+   "source": {
+    "name": "metered-data.xlsx",
+    "url": "https://www.energy.gov/sites/default/files/2019/07/f64/metered-data-analysis-tutorial-workbook-v1.xlsx",
+    "sha256": "30998d228b45f957f8112a9cc86051f9d6f2e70611253bcc573da84774dab2b3",
+    "bytes": 3751957
+   }
+  },
+  {
+   "id": "national-highway-length",
+   "kind": "pair",
+   "store": "repository",
+   "title": "Highway Statistics 2022: Public road length by functional system (HM-20)",
+   "page": "https://www.fhwa.dot.gov/policyinformation/statistics/2022/",
+   "fetched": "2026-12-30",
+   "licence": "Public domain (work of the United States federal government)",
+   "licence_url": "https://www.usa.gov/government-copyright",
+   "attribution": "Federal Highway Administration",
+   "aims": [
+    "legacy .xls",
+    "rotated headings"
+   ],
+   "office": {
+    "application": "Excel",
+    "version": "16",
+    "exporter": "Acrobat PDFMaker 23",
+    "producer": "Adobe PDF Library 23.8.234",
+    "exported": "2024-01-19",
+    "saved": "2024-01-19"
+   },
+   "source": {
+    "name": "national-highway-length.xls",
+    "url": "https://www.fhwa.dot.gov/policyinformation/statistics/2022/xls/hm20.xls",
+    "sha256": "e0da6ac8b5e3e8409271fb7a9b707dad9749cc6403a78f62d8f51cb140956036",
+    "bytes": 58880
+   },
+   "pdf": {
+    "name": "national-highway-length.pdf",
+    "url": "https://www.fhwa.dot.gov/policyinformation/statistics/2022/pdf/hm20.pdf",
+    "sha256": "ba16190e00a2bccc2cb26f350b336b0a359e820729d39814939b98f36a364082",
+    "bytes": 115018
+   },
+   "pages": 1,
+   "fonts": [
+    "Arial-BoldMT",
+    "ArialMT"
+   ]
+  },
+  {
+   "id": "open-data-leaflet-ja",
+   "kind": "pair",
+   "store": "archive",
+   "title": "Leaflet on an open data trial (Japanese)",
+   "page": "https://data.e-gov.go.jp/",
+   "fetched": "2026-12-30",
+   "licence": "Public Data License 1.0, usable under CC BY 4.0",
+   "licence_url": "https://www.digital.go.jp/en/resources/open_data/public_data_license_v1.0",
+   "attribution": "Ministry of Internal Affairs and Communications, Japan",
+   "aims": [
+    "Japanese",
+    "Windows metafiles",
+    "dense drawing"
+   ],
+   "office": {
+    "application": "PowerPoint",
+    "version": "14.0000",
+    "exporter": "Acrobat PDFMaker 11",
+    "producer": "Adobe PDF Library 11.0",
+    "exported": "2014-10-09",
+    "saved": "2014-10-07"
+   },
+   "source": {
+    "name": "open-data-leaflet-ja.pptx",
+    "url": "https://www.soumu.go.jp/main_content/000317906.pptx",
+    "sha256": "00d404644a55f464fdca0614eb0e313cccbed3b12a9c14db3e175b75305ce729",
+    "bytes": 736780
+   },
+   "pdf": {
+    "name": "open-data-leaflet-ja.pdf",
+    "url": "https://www.soumu.go.jp/main_content/000317905.pdf",
+    "sha256": "5e75fa0268e41fe02eb446ec39af9120c213acf6ecf707e62173b389edb23d29",
+    "bytes": 763700
+   },
+   "pages": 2,
+   "fonts": [
+    "ArialMT",
+    "Calibri",
+    "Calibri-Bold",
+    "HGPSoeiKakugothicUB",
+    "MS-PGothic",
+    "Wingdings-Regular"
+   ]
+  },
+  {
+   "id": "open-data-overview-ja",
+   "kind": "pair",
+   "store": "archive",
+   "title": "Overview of the basic policy on open data (Japanese)",
+   "page": "https://www.digital.go.jp/resources/open_data",
+   "fetched": "2026-12-30",
+   "licence": "Public Data License 1.0, usable under CC BY 4.0",
+   "licence_url": "https://www.digital.go.jp/en/resources/open_data/public_data_license_v1.0",
+   "attribution": "Digital Agency, Japan",
+   "aims": [
+    "Japanese",
+    "dense drawing"
+   ],
+   "office": {
+    "application": "PowerPoint",
+    "version": "for Microsoft 365",
+    "exporter": "Office",
+    "producer": "Microsoft® PowerPoint® for Microsoft 365",
+    "exported": "2024-07-11",
+    "saved": "2024-07-11"
+   },
+   "source": {
+    "name": "open-data-overview-ja.pptx",
+    "url": "https://www.digital.go.jp/assets/contents/node/basic_page/field_ref_resources/f7fde41d-ffca-4b2a-9b25-94b8a701a037/373b2eb7/20240705_resources_data_guideline_04.pptx",
+    "sha256": "dd32229b30386fe0d92986342e9cec5ece2f00b005960059d6a6c15c18135598",
+    "bytes": 642229
+   },
+   "pdf": {
+    "name": "open-data-overview-ja.pdf",
+    "url": "https://www.digital.go.jp/assets/contents/node/basic_page/field_ref_resources/f7fde41d-ffca-4b2a-9b25-94b8a701a037/65849570/20240705_resources_data_guideline_03.pdf",
+    "sha256": "bd5d24dfbda5201b10e9f93ce52d2d653d82e9c6496d84cb3e9facf6177bda65",
+    "bytes": 260895
+   },
+   "pages": 2,
+   "fonts": [
+    "ArialMT",
+    "Calibri",
+    "Calibri-Bold",
+    "MS-Gothic",
+    "MeiryoUI",
+    "Wingdings-Regular"
+   ]
+  },
+  {
+   "id": "open-data-policy-ja",
+   "kind": "pair",
+   "store": "archive",
+   "title": "Basic policy on open data (Japanese)",
+   "page": "https://www.digital.go.jp/resources/open_data",
+   "fetched": "2026-12-30",
+   "licence": "Public Data License 1.0, usable under CC BY 4.0",
+   "licence_url": "https://www.digital.go.jp/en/resources/open_data/public_data_license_v1.0",
+   "attribution": "Digital Agency, Japan",
+   "aims": [
+    "Japanese",
+    "drawing shapes in text"
+   ],
+   "office": {
+    "application": "Word",
+    "version": "for Microsoft 365",
+    "exporter": "Office",
+    "producer": "Microsoft® Word for Microsoft 365",
+    "exported": "2024-08-14",
+    "saved": "2024-08-14"
+   },
+   "source": {
+    "name": "open-data-policy-ja.docx",
+    "url": "https://www.digital.go.jp/assets/contents/node/basic_page/field_ref_resources/f7fde41d-ffca-4b2a-9b25-94b8a701a037/d60bffd4/20240705_resources_data_guideline_02.docx",
+    "sha256": "f669a53ee822c2c182b9c9f2a95fa5ff726c541a2b8914c5c80cb6d812c5bae3",
+    "bytes": 72654
+   },
+   "pdf": {
+    "name": "open-data-policy-ja.pdf",
+    "url": "https://www.digital.go.jp/assets/contents/node/basic_page/field_ref_resources/f7fde41d-ffca-4b2a-9b25-94b8a701a037/f1e42cee/20240705_resources_data_guideline_01.pdf",
+    "sha256": "8392cb4103f5ef43e8cc74bc352a5d5d35a0186814ba30cbd3d031b11f52e1a0",
+    "bytes": 356371
+   },
+   "pages": 7,
+   "fonts": [
+    "ArialMT",
+    "Century",
+    "MS-Gothic",
+    "MS-Mincho"
+   ]
+  },
+  {
+   "id": "open-data-trial-ja",
+   "kind": "pair",
+   "store": "archive",
+   "title": "Overview of an open data trial (Japanese)",
+   "page": "https://data.e-gov.go.jp/",
+   "fetched": "2026-12-30",
+   "licence": "Public Data License 1.0, usable under CC BY 4.0",
+   "licence_url": "https://www.digital.go.jp/en/resources/open_data/public_data_license_v1.0",
+   "attribution": "Ministry of Internal Affairs and Communications, Japan",
+   "aims": [
+    "Japanese",
+    "tables",
+    "dense drawing"
+   ],
+   "office": {
+    "application": "PowerPoint",
+    "version": "14.0000",
+    "exporter": "Acrobat PDFMaker 11",
+    "producer": "Adobe PDF Library 11.0",
+    "exported": "2014-10-09",
+    "saved": "2014-10-07"
+   },
+   "source": {
+    "name": "open-data-trial-ja.pptx",
+    "url": "https://www.soumu.go.jp/main_content/000317908.pptx",
+    "sha256": "fdb2fdf08670c4749102ef46f609b6c4777bc20dc5bd6e75c094087348141a70",
+    "bytes": 326088
+   },
+   "pdf": {
+    "name": "open-data-trial-ja.pdf",
+    "url": "https://www.soumu.go.jp/main_content/000317907.pdf",
+    "sha256": "6f6036f009cfcdcab7666e0b0dd71afeffb811fe740c01e2603db468f530c734",
+    "bytes": 489615
+   },
+   "pages": 2,
+   "fonts": [
+    "ArialMT",
+    "Calibri",
+    "HGPSoeiKakugothicUB",
+    "MS-PGothic",
+    "Meiryo",
+    "Wingdings-Regular"
+   ]
+  },
+  {
+   "id": "poverty-paper",
+   "kind": "pair",
+   "store": "archive",
+   "title": "Relative poverty, British social policy writing, and public experience",
+   "page": "https://repository.lincoln.ac.uk/articles/journal_contribution/Relative_poverty_British_social_policy_writing_and_public_experience/24346180",
+   "fetched": "2026-12-30",
+   "licence": "CC BY 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+   "attribution": "Andrew Dunn",
+   "aims": [
+    "footnotes",
+    "long running text"
+   ],
+   "office": {
+    "application": "Word",
+    "version": "2013",
+    "exporter": "Office",
+    "producer": "Microsoft® Word 2013",
+    "exported": "2016-03-04",
+    "saved": "2016-03-02"
+   },
+   "source": {
+    "name": "poverty-paper.docx",
+    "url": "https://ndownloader.figshare.com/files/42942934",
+    "sha256": "94f8cbffb410c5a2445b977c8aebf0e87e67be57b2a6c40d3433073bb2ce2b50",
+    "bytes": 73065
+   },
+   "pdf": {
+    "name": "poverty-paper.pdf",
+    "url": "https://ndownloader.figshare.com/files/42942937",
+    "sha256": "06d78be11df6a1b65e7fdf67e805cac13115ebecace96a80a6f28c5d0ced191d",
+    "bytes": 500458
+   },
+   "pages": 26,
+   "fonts": [
+    "Calibri",
+    "Calibri,Bold",
+    "Calibri,BoldItalic",
+    "Calibri,Italic"
+   ]
+  },
+  {
+   "id": "public-data-license",
+   "kind": "pair",
+   "store": "repository",
+   "title": "Public Data License, version 1.0, in English",
+   "page": "https://www.digital.go.jp/resources/open_data",
+   "fetched": "2026-12-30",
+   "licence": "Public Data License 1.0, usable under CC BY 4.0",
+   "licence_url": "https://www.digital.go.jp/en/resources/open_data/public_data_license_v1.0",
+   "attribution": "Digital Agency, Japan",
+   "aims": [
+    "numbered paragraphs in three levels",
+    "East Asian line grid"
+   ],
+   "office": {
+    "application": "Word",
+    "version": "for Microsoft 365",
+    "exporter": "Office",
+    "producer": "Microsoft® Word for Microsoft 365",
+    "exported": "2024-11-21",
+    "saved": "2024-11-21"
+   },
+   "source": {
+    "name": "public-data-license.docx",
+    "url": "https://www.digital.go.jp/assets/contents/node/basic_page/field_ref_resources/f7fde41d-ffca-4b2a-9b25-94b8a701a037/2b1943f2/20241122_resource_open_data_01.docx",
+    "sha256": "9c4b43d5bb3d4c1387011d056711d42b09f61c1bb9e8b84946f57971bec4566c",
+    "bytes": 44432
+   },
+   "pdf": {
+    "name": "public-data-license.pdf",
+    "url": "https://www.digital.go.jp/assets/contents/node/basic_page/field_ref_resources/f7fde41d-ffca-4b2a-9b25-94b8a701a037/3d15f10d/20241122_resource_open_data_01.pdf",
+    "sha256": "f4eb93b8d33eb93a0225cd287bb3906a6606fd728cd7db288b07b74f326afebb",
+    "bytes": 196912
+   },
+   "pages": 3,
+   "fonts": [
+    "Century",
+    "MS-PGothic",
+    "TimesNewRomanPS-BoldMT",
+    "TimesNewRomanPSMT"
+   ]
+  },
+  {
+   "id": "public-roads",
+   "kind": "pair",
+   "store": "repository",
+   "title": "Highway Statistics 2022: Selected measures for identifying peer states (PS-1)",
+   "page": "https://www.fhwa.dot.gov/policyinformation/statistics/2022/",
+   "fetched": "2026-12-30",
+   "licence": "Public domain (work of the United States federal government)",
+   "licence_url": "https://www.usa.gov/government-copyright",
+   "attribution": "Federal Highway Administration",
+   "aims": [
+    "legacy .xls",
+    "merged cells",
+    "table over several pages"
+   ],
+   "office": {
+    "application": "Excel",
+    "version": "16",
+    "exporter": "Acrobat PDFMaker 23",
+    "producer": "Adobe PDF Library 23.8.246",
+    "exported": "2024-02-28",
+    "saved": "2024-02-28"
+   },
+   "source": {
+    "name": "public-roads.xls",
+    "url": "https://www.fhwa.dot.gov/policyinformation/statistics/2022/xls/ps1.xls",
+    "sha256": "dd885c1e1a3049c9063159fe6b9a5474ebd9f5dcf8c3bf0be9470d3039b11a2f",
+    "bytes": 81920
+   },
+   "pdf": {
+    "name": "public-roads.pdf",
+    "url": "https://www.fhwa.dot.gov/policyinformation/statistics/2022/pdf/ps1.pdf",
+    "sha256": "5277970b3633b3cdf3b6e710bd8d5836cf06f53a39bc80bcb0b8cb43dc4b68c1",
+    "bytes": 176005
+   },
+   "pages": 2,
+   "fonts": [
+    "Arial-BoldMT",
+    "ArialMT"
+   ]
+  },
+  {
+   "id": "questionnaire-hindi",
+   "kind": "pair",
+   "store": "archive",
+   "title": "Medical questionnaire, Hindi and Japanese",
+   "page": "https://www.mhlw.go.jp/stf/seisakunitsuite/bunya/kenkou_iryou/iryou/kokusai/setsumei-ml.html",
+   "fetched": "2026-12-30",
+   "licence": "Public Data License 1.0, usable under CC BY 4.0",
+   "licence_url": "https://www.digital.go.jp/en/resources/open_data/public_data_license_v1.0",
+   "attribution": "Ministry of Health, Labour and Welfare, Japan",
+   "aims": [
+    "Devanagari",
+    "form",
+    "pictures in a sheet"
+   ],
+   "office": {
+    "application": "Excel",
+    "version": "16.0300",
+    "exporter": "Acrobat PDFMaker 24",
+    "producer": "Adobe PDF Library 24.1.149",
+    "exported": "2024-04-03",
+    "saved": "2024-04-03"
+   },
+   "source": {
+    "name": "questionnaire-hindi.xlsx",
+    "url": "https://www.mhlw.go.jp/content/10800000/14_000948754_Hindi_revised.xlsx",
+    "sha256": "c81ca0a973c7ab1cc0af6025883440f147b08313d5a8408c6b32953aaf851455",
+    "bytes": 306208
+   },
+   "pdf": {
+    "name": "questionnaire-hindi.pdf",
+    "url": "https://www.mhlw.go.jp/content/10800000/14_000948754_Hindi_revised.pdf",
+    "sha256": "7a6bc247933980eb6485a1adb483bdb7e7efc3b7a91e1a8c3f1d7f57ba6d95ec",
+    "bytes": 858043
+   },
+   "pages": 3,
+   "fonts": [
+    "MS-Gothic",
+    "MS-Mincho",
+    "MS-PGothic",
+    "MS-PMincho",
+    "NirmalaUI",
+    "NirmalaUI-Bold",
+    "SegoeUISymbol",
+    "SimSun",
+    "TimesNewRomanPS-BoldMT",
+    "TimesNewRomanPSMT",
+    "YuGothic-Bold",
+    "YuGothic-Regular"
+   ]
+  },
+  {
+   "id": "research-data-training",
+   "kind": "pair",
+   "store": "archive",
+   "title": "RECR Session: Data Acquisition, Management, Sharing, and AI Integrity",
+   "page": "https://rochester.figshare.com/articles/presentation/RECR_Session_Data_Acquisition_Management_Sharing_and_AI_Integrity/35277004",
+   "fetched": "2026-12-30",
+   "licence": "CC BY 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+   "attribution": "Heather Owen, Sarah Siddiqui",
+   "aims": [
+    "SmartArt",
+    "shrink-to-fit titles",
+    "notes",
+    "pictures with crops"
+   ],
+   "office": {
+    "application": "PowerPoint",
+    "version": "for Microsoft 365",
+    "exporter": "Office",
+    "producer": "Microsoft® PowerPoint® for Microsoft 365",
+    "exported": "2026-12-10",
+    "saved": "2026-12-10"
+   },
+   "source": {
+    "name": "research-data-training.pptx",
+    "url": "https://ndownloader.figshare.com/files/72449302",
+    "sha256": "07bf7e72645be0dd8fa3a781c41f995da4f321de0bfde5e6cb2b6ed40599d016",
+    "bytes": 1915414
+   },
+   "pdf": {
+    "name": "research-data-training.pdf",
+    "url": "https://ndownloader.figshare.com/files/72449290",
+    "sha256": "ad8bcc13f95365ebba0a46fcf61e28a3cb8ca6b7f68d7112a252ec00878a929a",
+    "bytes": 1190867
+   },
+   "pages": 37,
+   "fonts": [
+    "Aptos",
+    "Aptos Display",
+    "Aptos,Bold",
+    "Aptos,Italic",
+    "ArialMT",
+    "Calibri"
+   ]
+  },
+  {
+   "id": "road-finance",
+   "kind": "workbook",
+   "store": "repository",
+   "title": "Highway Statistics 2022: Federal Highway Trust Fund status (FE-9)",
+   "page": "https://www.fhwa.dot.gov/policyinformation/statistics/2022/",
+   "fetched": "2026-12-30",
+   "licence": "Public domain (work of the United States federal government)",
+   "licence_url": "https://www.usa.gov/government-copyright",
+   "attribution": "Federal Highway Administration",
+   "aims": [
+    "cross-sheet references"
+   ],
+   "office": {
+    "application": "Microsoft Excel",
+    "version": "16.0300",
+    "exporter": "",
+    "producer": "",
+    "exported": "",
+    "saved": "2023-06-23"
+   },
+   "source": {
+    "name": "road-finance.xlsx",
+    "url": "https://www.fhwa.dot.gov/policyinformation/statistics/2022/xls/fe9.xlsx",
+    "sha256": "51bec52ba186cda1b7c3051d40138e25a64e7ff8a6849edddd8cd91a740c563c",
+    "bytes": 35883
+   }
+  },
+  {
+   "id": "road-mileage-chart",
+   "kind": "pair",
+   "store": "repository",
+   "title": "Highway Statistics 2022: Public road mileage, lane miles and vehicle miles (VMT-421C)",
+   "page": "https://www.fhwa.dot.gov/policyinformation/statistics/2022/",
+   "fetched": "2026-12-30",
+   "licence": "Public domain (work of the United States federal government)",
+   "licence_url": "https://www.usa.gov/government-copyright",
+   "attribution": "Federal Highway Administration",
+   "aims": [
+    "legacy .xls",
+    "charts"
+   ],
+   "office": {
+    "application": "Excel",
+    "version": "16",
+    "exporter": "Acrobat PDFMaker 23",
+    "producer": "Adobe PDF Library 23.8.246",
+    "exported": "2024-02-01",
+    "saved": "2024-02-01"
+   },
+   "source": {
+    "name": "road-mileage-chart.xls",
+    "url": "https://www.fhwa.dot.gov/policyinformation/statistics/2022/xls/vmt421c.xls",
+    "sha256": "d0093b73622478042d13cd5e5b379d8015c7b8b124106f43c1858697dbc76223",
+    "bytes": 73728
+   },
+   "pdf": {
+    "name": "road-mileage-chart.pdf",
+    "url": "https://www.fhwa.dot.gov/policyinformation/statistics/2022/pdf/vmt421c.pdf",
+    "sha256": "6100d38194724e9248e9ee07e710e3b32d5c59311c1a30dc353b6858bfe99242",
+    "bytes": 80842
+   },
+   "pages": 1,
+   "fonts": [
+    "Arial-BoldMT",
+    "ArialMT"
+   ]
+  },
+  {
+   "id": "root-growth-figures",
+   "kind": "pair",
+   "store": "archive",
+   "title": "Functional redundancy of OsPIN1 paralogous genes in regulating plant growth and development in rice",
+   "page": "https://tandf.figshare.com/articles/dataset/Functional_redundancy_of_i_OsPIN1_i_paralogous_genes_in_regulating_plant_growth_and_development_in_rice/19623720",
+   "fetched": "2026-12-30",
+   "licence": "CC BY 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+   "attribution": "Yong Li, Lingling Wu, Meiyan Ren, Jianshu Zhu, Jiming Xu, Han Hu, Xiaokang Quan, Chongping Huang, Chuanzao Mao",
+   "aims": [
+    "legacy .ppt",
+    "pictures"
+   ],
+   "office": {
+    "application": "PowerPoint",
+    "version": "2019",
+    "exporter": "Office",
+    "producer": "Microsoft® PowerPoint® 2019",
+    "exported": "2022-04-05",
+    "saved": "2022-04-08"
+   },
+   "source": {
+    "name": "root-growth-figures.ppt",
+    "url": "https://ndownloader.figshare.com/files/34856127",
+    "sha256": "b4090656a31f11d52f2bf09148375f3c7524d3bb34bd95e1fb3602ec33842338",
+    "bytes": 1656320
+   },
+   "pdf": {
+    "name": "root-growth-figures.pdf",
+    "url": "https://ndownloader.figshare.com/files/34856121",
+    "sha256": "b4d002ff51da3ccad1b877155de66123b74bbed7c21bb245eeabe05e48895998",
+    "bytes": 405819
+   },
+   "pages": 4,
+   "fonts": [
+    "Arial",
+    "Arial,Italic",
+    "DengXian",
+    "TimesNewRomanPS-BoldMT",
+    "TimesNewRomanPS-ItalicMT",
+    "TimesNewRomanPSMT"
+   ]
+  },
+  {
+   "id": "scan-explanation-nepali",
+   "kind": "pair",
+   "store": "repository",
+   "title": "Explanation of CT scans, Nepali and Japanese",
+   "page": "https://www.mhlw.go.jp/stf/seisakunitsuite/bunya/kenkou_iryou/iryou/kokusai/setsumei-ml.html",
+   "fetched": "2026-12-30",
+   "licence": "Public Data License 1.0, usable under CC BY 4.0",
+   "licence_url": "https://www.digital.go.jp/en/resources/open_data/public_data_license_v1.0",
+   "attribution": "Ministry of Health, Labour and Welfare, Japan",
+   "aims": [
+    "legacy .doc",
+    "Devanagari"
+   ],
+   "office": {
+    "application": "Word",
+    "version": "16",
+    "exporter": "Acrobat PDFMaker 24",
+    "producer": "Adobe PDF Library 24.1.163",
+    "exported": "2024-04-13",
+    "saved": "2024-03-25"
+   },
+   "source": {
+    "name": "scan-explanation-nepali.doc",
+    "url": "https://www.mhlw.go.jp/content/10800000/37_Nepali000958628.doc",
+    "sha256": "d7e903ad8c373a877908c12508e8cd9c4dd56fd0641aa94ece811b1af0d0dacf",
+    "bytes": 48640
+   },
+   "pdf": {
+    "name": "scan-explanation-nepali.pdf",
+    "url": "https://www.mhlw.go.jp/content/10800000/37_Nepali000958628.pdf",
+    "sha256": "40e119da8199dcc3807056b20fcea853731a6de5016f4c0a7e5439b2597554fb",
+    "bytes": 247269
+   },
+   "pages": 2,
+   "fonts": [
+    "MS-Mincho",
+    "Mangal",
+    "Mangal-Bold",
+    "TimesNewRomanPS-BoldMT",
+    "TimesNewRomanPSMT"
+   ]
+  },
+  {
+   "id": "scrubbers",
+   "kind": "workbook",
+   "store": "repository",
+   "title": "Wet and dry scrubbers cost calculation spreadsheet",
+   "page": "https://www.epa.gov/economic-and-cost-analysis-air-pollution-regulations/cost-reports-and-guidance-air-pollution",
+   "fetched": "2026-12-30",
+   "licence": "Public domain (work of the United States federal government)",
+   "licence_url": "https://www.usa.gov/government-copyright",
+   "attribution": "Environmental Protection Agency",
+   "aims": [
+    "array formula",
+    "lookups"
+   ],
+   "office": {
+    "application": "Microsoft Excel",
+    "version": "16.0300",
+    "exporter": "",
+    "producer": "",
+    "exported": "",
+    "saved": "2023-01-23"
+   },
+   "source": {
+    "name": "scrubbers.xlsm",
+    "url": "https://www.epa.gov/system/files/other-files/2023-01/wetanddryscrubbers_controlcostmanualspreadsheet_January%202023.xlsm",
+    "sha256": "feb77160da9e0d2591123632621ae61f6f47d64055c7f2c1eec449ac5aa0a1fa",
+    "bytes": 149805
+   }
+  },
+  {
+   "id": "survey-testing-tool",
+   "kind": "workbook",
+   "store": "archive",
+   "title": "American Community Survey Statistical Testing Tool",
+   "page": "https://www.census.gov/programs-surveys/acs/guidance/statistical-testing-tool.html",
+   "fetched": "2026-12-30",
+   "licence": "Public domain (work of the United States federal government)",
+   "licence_url": "https://www.usa.gov/government-copyright",
+   "attribution": "Census Bureau",
+   "aims": [
+    "text functions",
+    "OFFSET",
+    "defined names"
+   ],
+   "office": {
+    "application": "Microsoft Excel",
+    "version": "16.0300",
+    "exporter": "",
+    "producer": "",
+    "exported": "",
+    "saved": "2022-03-14"
+   },
+   "source": {
+    "name": "survey-testing-tool.xlsx",
+    "url": "https://www2.census.gov/programs-surveys/acs/guidance/statistical_testing_tool/Statistical_Testing_Tool.xlsx",
+    "sha256": "1ae9448b92a29cdebdc4683b0716f409ca1aea02dfc68823fdcfbf2487ed14a6",
+    "bytes": 2648120
+   }
+  },
+  {
+   "id": "template-directions",
+   "kind": "pair",
+   "store": "archive",
+   "title": "URochester-Specific Directions on Using the NIH Template in the DMPTool",
+   "page": "https://rochester.figshare.com/articles/educational_resource/URochester-Specific_Directions_on_Using_the_NIH_Template_in_the_DMPTool/30085648",
+   "fetched": "2026-12-30",
+   "licence": "CC BY 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+   "attribution": "Heather Owen",
+   "aims": [
+    "pictures with crops",
+    "numbered steps"
+   ],
+   "office": {
+    "application": "Word",
+    "version": "for Microsoft 365",
+    "exporter": "Office",
+    "producer": "Microsoft® Word for Microsoft 365",
+    "exported": "2026-05-08",
+    "saved": "2026-05-08"
+   },
+   "source": {
+    "name": "template-directions.docx",
+    "url": "https://ndownloader.figshare.com/files/64386819",
+    "sha256": "4f5cdc9f42c7506a99f80e82f35862462971909218b3ef90f4a756b210376e24",
+    "bytes": 254524
+   },
+   "pdf": {
+    "name": "template-directions.pdf",
+    "url": "https://ndownloader.figshare.com/files/64386846",
+    "sha256": "160baf7b5233b6fce257051caafcd1437a6c3b001d133fc684e3d3be0eaedd49",
+    "bytes": 323653
+   },
+   "pages": 4,
+   "fonts": [
+    "ArialMT",
+    "Calibri",
+    "Calibri-Light"
+   ]
+  },
+  {
+   "id": "travel-density-chart",
+   "kind": "pair",
+   "store": "repository",
+   "title": "Highway Statistics 2022: System travel density trends (TC-201C)",
+   "page": "https://www.fhwa.dot.gov/policyinformation/statistics/2022/",
+   "fetched": "2026-12-30",
+   "licence": "Public domain (work of the United States federal government)",
+   "licence_url": "https://www.usa.gov/government-copyright",
+   "attribution": "Federal Highway Administration",
+   "aims": [
+    "legacy .xls",
+    "charts"
+   ],
+   "office": {
+    "application": "Excel",
+    "version": "16",
+    "exporter": "Acrobat PDFMaker 23",
+    "producer": "Adobe PDF Library 23.8.246",
+    "exported": "2024-01-30",
+    "saved": "2024-01-30"
+   },
+   "source": {
+    "name": "travel-density-chart.xls",
+    "url": "https://www.fhwa.dot.gov/policyinformation/statistics/2022/xls/tc201c.xls",
+    "sha256": "4043577319549516938e1e282349aa15c3d6cd0b09fb52999e3096f03ae2c930",
+    "bytes": 108032
+   },
+   "pdf": {
+    "name": "travel-density-chart.pdf",
+    "url": "https://www.fhwa.dot.gov/policyinformation/statistics/2022/pdf/tc201c.pdf",
+    "sha256": "3823f104c5e1678c2dd34f2c91d5bc90ae8f46259ba01e7bb90de2272409b3d8",
+    "bytes": 89653
+   },
+   "pages": 1,
+   "fonts": [
+    "Arial-BoldMT",
+    "ArialMT",
+    "TimesNewRomanPS-BoldMT"
+   ]
+  },
+  {
+   "id": "trust-fund-chart",
+   "kind": "pair",
+   "store": "repository",
+   "title": "Highway Statistics 2022: Status of the Highway Trust Fund (FE-210C)",
+   "page": "https://www.fhwa.dot.gov/policyinformation/statistics/2022/",
+   "fetched": "2026-12-30",
+   "licence": "Public domain (work of the United States federal government)",
+   "licence_url": "https://www.usa.gov/government-copyright",
+   "attribution": "Federal Highway Administration",
+   "aims": [
+    "charts",
+    "several sheets"
+   ],
+   "office": {
+    "application": "Excel",
+    "version": "16.0300",
+    "exporter": "Acrobat PDFMaker 23",
+    "producer": "Adobe PDF Library 23.8.246",
+    "exported": "2024-02-08",
+    "saved": "2024-02-08"
+   },
+   "source": {
+    "name": "trust-fund-chart.xlsx",
+    "url": "https://www.fhwa.dot.gov/policyinformation/statistics/2022/xls/fe210c.xlsx",
+    "sha256": "0429913475d9f1574c4bdd504d5477a4cbae9de4c04f81f866f5c1087f7c45b7",
+    "bytes": 42901
+   },
+   "pdf": {
+    "name": "trust-fund-chart.pdf",
+    "url": "https://www.fhwa.dot.gov/policyinformation/statistics/2022/pdf/fe210c.pdf",
+    "sha256": "4ea772184926be15f3890bb734cd7fd9ce9a45d2a83dde6da1d8175d29ca7b15",
+    "bytes": 188031
+   },
+   "pages": 2,
+   "fonts": [
+    "Arial-BoldMT",
+    "ArialMT",
+    "Calibri",
+    "Calibri-Bold",
+    "Calibri-BoldItalic"
+   ]
+  },
+  {
+   "id": "vehicle-miles",
+   "kind": "pair",
+   "store": "repository",
+   "title": "Highway Statistics 2022: Annual vehicle distance travelled (VM-1)",
+   "page": "https://www.fhwa.dot.gov/policyinformation/statistics/2022/",
+   "fetched": "2026-12-30",
+   "licence": "Public domain (work of the United States federal government)",
+   "licence_url": "https://www.usa.gov/government-copyright",
+   "attribution": "Federal Highway Administration",
+   "aims": [
+    "wide table",
+    "footnotes in cells"
+   ],
+   "office": {
+    "application": "Excel",
+    "version": "16.0300",
+    "exporter": "Acrobat PDFMaker 24",
+    "producer": "Adobe PDF Library 24.5.175",
+    "exported": "2025-03-12",
+    "saved": "2025-03-12"
+   },
+   "source": {
+    "name": "vehicle-miles.xlsx",
+    "url": "https://www.fhwa.dot.gov/policyinformation/statistics/2022/xls/vm1.xlsx",
+    "sha256": "64a49e0229d3cc1639531197724e662352ce775f712512a962350d33ea7d40cc",
+    "bytes": 35960
+   },
+   "pdf": {
+    "name": "vehicle-miles.pdf",
+    "url": "https://www.fhwa.dot.gov/policyinformation/statistics/2022/pdf/vm1.pdf",
+    "sha256": "f8d34917687ac488bca9213a2786e71716195af4631e1f2902adc9463bc34f8e",
+    "bytes": 94226
+   },
+   "pages": 1,
+   "fonts": [
+    "Arial-BoldMT",
+    "ArialMT"
+   ]
+  },
+  {
+   "id": "vehicle-registrations",
+   "kind": "pair",
+   "store": "repository",
+   "title": "Highway Statistics 2022: State motor-vehicle registrations (MV-1)",
+   "page": "https://www.fhwa.dot.gov/policyinformation/statistics/2022/",
+   "fetched": "2026-12-30",
+   "licence": "Public domain (work of the United States federal government)",
+   "licence_url": "https://www.usa.gov/government-copyright",
+   "attribution": "Federal Highway Administration",
+   "aims": [
+    "conditional formats",
+    "wide table"
+   ],
+   "office": {
+    "application": "Excel",
+    "version": "16.0300",
+    "exporter": "Acrobat PDFMaker 24",
+    "producer": "Adobe PDF Library 24.5.175",
+    "exported": "2025-03-03",
+    "saved": "2025-02-07"
+   },
+   "source": {
+    "name": "vehicle-registrations.xlsx",
+    "url": "https://www.fhwa.dot.gov/policyinformation/statistics/2022/xls/mv1.xlsx",
+    "sha256": "0ec04f904a0affd882905de5cf06af2ef942a92288c5e411fbecf48d57721d2e",
+    "bytes": 31021
+   },
+   "pdf": {
+    "name": "vehicle-registrations.pdf",
+    "url": "https://www.fhwa.dot.gov/policyinformation/statistics/2022/pdf/mv1.pdf",
+    "sha256": "34bc5d35d559fee7a105ecb05fcc672148e83e422d307aa67421ff89571c619c",
+    "bytes": 107262
+   },
+   "pages": 1,
+   "fonts": [
+    "Arial-BoldMT",
+    "ArialMT"
+   ]
+  },
+  {
+   "id": "wealth-transfers",
+   "kind": "pair",
+   "store": "archive",
+   "title": "Wealth transfers and their economic effects",
+   "page": "https://www.pc.gov.au/research/completed/wealth-transfers",
+   "fetched": "2026-12-30",
+   "licence": "CC BY 4.0",
+   "licence_url": "https://www.pc.gov.au/copyright",
+   "attribution": "Productivity Commission, Commonwealth of Australia",
+   "aims": [
+    "long report",
+    "table of contents",
+    "footnotes",
+    "equations",
+    "enhanced metafiles",
+    "multi-column text",
+    "landscape section",
+    "tables over several pages"
+   ],
+   "office": {
+    "application": "Word",
+    "version": "for Microsoft 365",
+    "exporter": "Office",
+    "producer": "Microsoft® Word for Microsoft 365",
+    "exported": "2021-12-01",
+    "saved": "2021-12-02"
+   },
+   "source": {
+    "name": "wealth-transfers.docx",
+    "url": "https://assets.pc.gov.au/research/completed/wealth-transfers/wealth-transfers.docx",
+    "sha256": "edec0d7acc2eb7cc296b8fca37d4c35fe62f9a773500d80a6c16af0c049298cf",
+    "bytes": 3920544
+   },
+   "pdf": {
+    "name": "wealth-transfers.pdf",
+    "url": "https://assets.pc.gov.au/research/completed/wealth-transfers/wealth-transfers.pdf",
+    "sha256": "66e7d1bd9e012ee3711cf7bdf11c5b69481cdf91716435d2dc9ba36cb8429903",
+    "bytes": 2100130
+   },
+   "pages": 182,
+   "fonts": [
+    "Arial-Black",
+    "Arial-BoldItalicMT",
+    "Arial-BoldMT",
+    "Arial-ItalicMT",
+    "ArialMT",
+    "CambriaMath",
+    "MS-PGothic",
+    "TimesNewRomanPSMT"
+   ]
+  }
+ ]
+}

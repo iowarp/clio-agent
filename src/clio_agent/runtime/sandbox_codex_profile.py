@@ -81,7 +81,7 @@ def synthesize_codex_profile(
     (:func:`clio_agent.runtime.read_rules.fence_read_spec`), as the file tools apply them:
     reading anywhere reads the root minus the blocked paths; with it off the child reads
     Codex's ``:minimal`` platform set plus its permitted roots, minus the blocked paths.
-    A root the spec reopens under a blocked folder is kept (:func:`_reopen`).
+    A root the spec reopens under a blocked folder is kept (:func:`_with_reads`).
     """
     writes = [str(Path(r)) for r in write_roots]
     if read_roots is not None:
@@ -114,18 +114,9 @@ def synthesize_codex_profile(
     for protected_root in denied:
         filesystem[str(protected_root)] = "deny"
     if read_spec is not None:
-        kept = {root: _reopened_mode(root, read_spec, writes) for root in read_spec.reopened}
-        for blocked in read_spec.denied:
-            filesystem = {
-                path: access
-                for path, access in filesystem.items()
-                if path in kept
-                or path.startswith(":")
-                or not Path(path).resolve().is_relative_to(blocked)
-            }
-            filesystem[str(blocked)] = "deny"
-        if kept:
-            _reopen(filesystem, kept, writes, linux=platform.startswith("linux") and not mxc)
+        filesystem = _with_reads(
+            filesystem, read_spec, writes, linux=platform.startswith("linux") and not mxc
+        )
     if platform.startswith("linux") and not mxc:
         for socket_root in linux_control_socket_masks(writes):
             filesystem.setdefault(socket_root, "deny")
@@ -149,34 +140,45 @@ def synthesize_codex_profile(
     return profile
 
 
-def _reopened_mode(root: str, spec: "FenceReadSpec", writes: Sequence[str]) -> str:
-    """``write`` for a reopened root that is writable territory itself, else ``read``."""
-    path = Path(root)
-    hidden = max((len(str(d)) for d in spec.denied if path.is_relative_to(d)), default=0)
-    granted = (str(Path(write).resolve()) for write in writes)
-    shown = max((len(g) for g in granted if path.is_relative_to(g)), default=0)
-    return "write" if shown >= hidden else "read"
-
-
-def _reopen(
-    filesystem: dict[str, str], kept: dict[str, str], writes: Sequence[str], *, linux: bool
-) -> None:
-    """Grant ``kept`` again under the denied folders that hold them, in place.
+def _with_reads(
+    filesystem: dict[str, str], spec: "FenceReadSpec", writes: Sequence[str], *, linux: bool
+) -> dict[str, str]:
+    """``filesystem`` with the spec's denied folders, and what it reopens inside them.
 
     On Linux bubblewrap mounts an empty folder over a denied one, and Codex reopens only a
-    writable folder inside it. A denied folder with a readable root inside is therefore not
-    denied there: Landlock, applied inside this fence, withholds its contents
-    (:func:`clio_agent.runtime.sandbox.wrap_confined`). Codex only keeps it unwritable.
+    writable folder inside it. What is reopened for reading is therefore bound writable
+    there, and Landlock, applied inside this fence, withholds the writes
+    (:func:`clio_agent.runtime.sandbox._linux_reads`).
     """
-    filesystem.update(kept)
-    if not linux:
-        return
-    readable = [Path(root) for root, mode in kept.items() if mode == "read"]
-    for path in [path for path, mode in filesystem.items() if mode == "deny"]:
-        if any(root.is_relative_to(path) for root in readable):
-            del filesystem[path]
-            if any(Path(path).is_relative_to(root) for root in writes):
-                filesystem[path] = "read"
+
+    def longest(path: str, covers: Sequence[str]) -> int:
+        real = Path(path).resolve()
+        return max((len(cover) for cover in covers if real.is_relative_to(cover)), default=-1)
+
+    denied = [str(path) for path in spec.denied]
+    territory = [str(Path(write).resolve()) for write in writes]
+
+    def closed(path: str) -> bool:
+        return longest(path, denied) > longest(path, spec.reopened)
+
+    result = {
+        path: access
+        for path, access in filesystem.items()
+        if path.startswith(":") or not closed(path)
+    }
+    for path in denied:
+        # Inside a folder that is already denied there is nothing left to mask.
+        around = [other for other in denied if other != path]
+        if not linux or longest(path, around) <= longest(path, spec.reopened):
+            result[path] = "deny"
+    for path in spec.reopened:
+        if longest(path, denied) < 0:
+            continue
+        if linux or longest(path, territory) >= longest(path, denied):
+            result[path] = "write"
+        else:
+            result.setdefault(path, "read")
+    return result
 
 
 #: Non-public IPv4 ranges a child may name as an address (loopback stays direct under MXC).

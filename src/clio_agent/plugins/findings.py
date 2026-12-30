@@ -38,6 +38,8 @@ class FindingCode(StrEnum):
     plugin_import_failed = "plugin_import_failed"
     #: A listed function was not there after the import, or is another kind of part.
     plugin_part_missing = "plugin_part_missing"
+    #: The plugin uses a file that looks like a credential, which no package holds.
+    plugin_names_credential = "plugin_names_credential"
     #: A path or link leaves the plugin's folder.
     plugin_path_outside = "plugin_path_outside"
     #: A package the plugin needs could not be installed.

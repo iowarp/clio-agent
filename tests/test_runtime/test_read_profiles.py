@@ -167,12 +167,14 @@ def test_a_worker_reads_data_and_its_own_files_but_nothing_protected(
 
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="/proc is Linux only")
-def test_a_worker_cannot_read_the_environment_clio_runs_with(
-    fence: sandbox.SandboxResult, home: Home
+@pytest.mark.parametrize("child", ["worker", "command"])
+def test_no_child_reads_the_environment_clio_runs_with(
+    fence: sandbox.SandboxResult, home: Home, child: str
 ) -> None:
     environment = Path(f"/proc/{os.getpid()}/environ")
     tried = [environment, Path("/proc/self/environ"), Path("/proc/meminfo")]
-    assert _readable(fence, tried, _writes(home), _worker(home)) == set(tried[1:])
+    profile = _worker(home) if child == "worker" else None
+    assert _readable(fence, tried, _writes(home), profile) == set(tried[1:])
 
 
 def test_under_the_strict_policy_a_worker_reads_only_what_is_listed(
@@ -199,6 +201,12 @@ def test_the_documents_helper_reads_one_document(fence: sandbox.SandboxResult, h
     profile = documents_helper_profile([home.plugin.parent], [], home.science, output)
     tried = [*home.protected, home.science, second, home.workspace, home.plugin]
     assert _readable(fence, tried, [output], profile) == {home.science, home.plugin}
+    # A document the person attached lies in CLIO's own folder, and is still the one read.
+    attached = paths.workspace_state_dir(home.workspace.parent) / "attached.docx"
+    attached.parent.mkdir(parents=True)
+    attached.write_text("attached")
+    profile = documents_helper_profile([home.plugin.parent], [], attached, output)
+    assert _readable(fence, [*tried, attached], [output], profile) == {attached, home.plugin}
 
 
 def test_an_ordinary_command_reads_anything_but_sign_ins_and_clio_records(
@@ -208,6 +216,39 @@ def test_an_ordinary_command_reads_anything_but_sign_ins_and_clio_records(
     closed = {home.vault, home.settings, home.conversation}
     tried = [*home.protected, *home.own, home.science]
     assert _readable(fence, tried, _writes(home), None) == set(tried) - closed
+
+
+def test_a_yes_to_one_clio_file_opens_that_file_only(
+    fence: sandbox.SandboxResult, home: Home, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The rule the person's answer leaves, read from the store a server keeps it in."""
+    beside = home.settings.with_name("mcp.yaml")
+    beside.write_text("servers")
+    saved = home.root / "policies.json"
+    allow = {"kind": "fs_read", "action": "allow", "path_pattern": str(home.settings)}
+    saved.write_text(json.dumps({"policies": [allow], "seeded_default_rules": {}}))
+    monkeypatch.setenv(read_rules.POLICIES_ENV, str(saved))
+    tried = [home.vault, home.settings, beside, home.conversation, home.plugin]
+    opened = _readable(fence, tried, _writes(home), None)
+    assert opened == {home.settings, home.plugin}
+
+
+def test_what_a_command_reads_in_clio_folders_it_cannot_change(
+    fence: sandbox.SandboxResult, home: Home
+) -> None:
+    code = textwrap.dedent(f"""
+        import pathlib
+        for target in {[str(home.plugin), str(home.plugin.parent / "new"), str(home.settings)]!r}:
+            try:
+                pathlib.Path(target).write_text("changed")
+            except OSError:
+                pass
+    """)
+    spawn = _confine(fence, [sys.executable, "-I", "-S", "-c", code], _writes(home), None)
+    _run(spawn, home.workspace.parent)
+    assert home.plugin.read_text() == home.plugin.name
+    assert home.settings.read_text() == home.settings.name
+    assert not (home.plugin.parent / "new").exists()
 
 
 def test_a_worker_whose_folder_is_the_home_folder_still_reads_no_key(
@@ -223,10 +264,14 @@ def test_a_worker_whose_folder_is_the_home_folder_still_reads_no_key(
     assert _readable(fence, tried, [home.root], _worker(home)) == set(home.own)
 
 
-def test_a_file_clio_replaces_while_the_worker_runs_stays_closed(
-    fence: sandbox.SandboxResult, home: Home
+@pytest.mark.parametrize("child", ["worker", "command"])
+def test_a_file_clio_replaces_while_a_child_runs_stays_closed(
+    fence: sandbox.SandboxResult, home: Home, child: str
 ) -> None:
-    """CLIO saves by writing a new file over the old one, which removes a mask on the file."""
+    """CLIO saves by writing a new file over the old one, which removes a mask on the file.
+
+    A ``run_code`` kernel is an ordinary child that outlives many saves.
+    """
     started = home.data.parent / "started"
     go = home.data.parent / "go"
     code = textwrap.dedent(f"""
@@ -239,7 +284,8 @@ def test_a_file_clio_replaces_while_the_worker_runs_stays_closed(
         except OSError:
             print("closed")
     """)
-    spawn = _confine(fence, [sys.executable, "-I", "-S", "-c", code], _writes(home), _worker(home))
+    profile = _worker(home) if child == "worker" else None
+    spawn = _confine(fence, [sys.executable, "-I", "-S", "-c", code], _writes(home), profile)
     process = subprocess.Popen(
         [spawn.command, *spawn.args],
         cwd=home.workspace.parent,
@@ -287,9 +333,15 @@ def test_codex_on_a_kernel_without_landlock_tells_the_caller(
 
 
 def test_the_sweep_proves_the_profile_on_every_fence_of_this_host(home: Home) -> None:
-    proofs = [sandbox_conformance.prove_reads(state) for state in _fences().values()]
+    children = (sandbox_conformance.CHILD_WORKER, sandbox_conformance.CHILD_COMMAND)
+    proofs = [
+        sandbox_conformance.prove_reads(state, child)
+        for state in _fences().values()
+        for child in children
+    ]
     if not proofs:
         pytest.skip("this host has no fence")
     assert [proof.to_dict() for proof in proofs if not proof.ok] == []
-    assert all("ssh_keys" in proof.outcomes for proof in proofs)
+    workers = [p for p in proofs if p.child == sandbox_conformance.CHILD_WORKER]
+    assert all("ssh_keys" in proof.outcomes for proof in workers)
     assert not list(home.root.rglob(".read-proof-*")), "the sweep left its files behind"

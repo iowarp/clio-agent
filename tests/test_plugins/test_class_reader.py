@@ -29,7 +29,7 @@ from clio_agent.plugins.declaration import (
 )
 from clio_agent.plugins.findings import FindingCode
 from clio_agent.plugins.loader import load_plugin
-from clio_agent.plugins.manifest import NAMESPACE
+from clio_agent.plugins.manifest import MCP_SCHEMA, NAMESPACE
 from clio_agent.plugins.marketplace import probe_marketplace
 from clio_agent.plugins.source import PluginSource, SourceForm, SourceProblem
 from tests.test_plugins.helpers import plugin, write
@@ -376,10 +376,75 @@ def test_a_manifest_beside_a_class_adds_and_never_repeats(tmp_path: Path) -> Non
     declaration = _read(root)
     assert [part.name for part in declaration.of(KernelBindingPart)] == ["lab"]
     assert declaration.version == "2.0.0"
+    assert [part.name for part in declaration.of(SkillPart)] == ["report"]
     assert [(f.code, f.file) for f in declaration.findings] == [
         (FindingCode.manifest_invalid, "plugin.json"),
-        (FindingCode.plugin_part_not_listed, "skills/report/SKILL.md"),
     ]
+
+
+BESIDE = {
+    "mcp.json": json.dumps(
+        {
+            "$schema": MCP_SCHEMA,
+            "mcpServers": {"docs": {"type": "streamable-http", "url": "https://a.example/mcp"}},
+        }
+    ),
+    "hooks/hooks.json": json.dumps(
+        {"hooks": {"PreToolUse": [{"hooks": [{"type": "command", "command": "log it"}]}]}}
+    ),
+    "commands/weigh.md": "---\ndescription: Weighs.\n---\nWeigh $ARGUMENTS.\n",
+    "skills/report/SKILL.md": SKILL,
+}
+
+
+def _beside(root: Path, lists: str = "", files: dict[str, str] = BESIDE) -> PluginDeclaration:
+    write(
+        root / "plugin.py",
+        f"from clio import McpServer, Plugin, Skill\nclass Lab(Plugin):\n    'Lab.'\n    {lists}\n",
+    )
+    for name, text in files.items():
+        write(root / name, text)
+    return _read(root)
+
+
+def test_the_files_beside_a_class_count_without_a_manifest(tmp_path: Path) -> None:
+    declaration = _beside(tmp_path / "lab")
+    assert declaration.findings == ()
+    assert [(str(part.kind), part.file) for part in declaration.parts] == [
+        ("skill", "skills/report/SKILL.md"),
+        ("mcp_server", "mcp.json"),
+        ("hook", "hooks/hooks.json"),
+        ("command", "commands/weigh.md"),
+    ]
+    # A single file is alone: what lies in its folder is no part of it.
+    (tmp_path / "lab" / "plugin.py").rename(tmp_path / "lab" / "lab.py")
+    assert _read(tmp_path / "lab" / "lab.py").parts == ()
+
+
+def test_what_the_class_and_a_file_both_say_is_a_finding(tmp_path: Path) -> None:
+    both = _beside(tmp_path / "a", "mcp = [McpServer.http('docs', 'https://b.example/mcp')]")
+    assert [(f.code, f.file) for f in both.findings] == [(FindingCode.manifest_invalid, "mcp.json")]
+    listed = _beside(tmp_path / "b", "skills = [Skill.text('other', 'Another', 'Text.')]")
+    assert [(f.code, f.file) for f in listed.findings] == [
+        (FindingCode.plugin_part_not_listed, "skills/report/SKILL.md")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("file", "text"),
+    [
+        ("mcp.json", '{"mcpServers": {}}'),
+        ("mcp.json", BESIDE["mcp.json"].replace("docs", "my_docs")),
+        ("hooks/hooks.json", "{"),
+        ("commands/weigh.md", "---\n- x\n---\nWeigh.\n"),
+    ],
+)
+def test_a_file_beside_the_class_that_cannot_be_used_is_a_finding(
+    tmp_path: Path, file: str, text: str
+) -> None:
+    (finding,) = _beside(tmp_path / "lab", files={file: text}).findings
+    assert finding.code is FindingCode.manifest_invalid
+    assert file.startswith(finding.file) and finding.fix
 
 
 def test_a_released_package_is_read_from_its_folders(tmp_path: Path) -> None:

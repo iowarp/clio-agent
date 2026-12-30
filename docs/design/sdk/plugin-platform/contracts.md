@@ -544,8 +544,11 @@ wrong is in `declaration.findings`, and what it is about is left out.
 - `line` is the line of the `def`, of the `class`, or of the call that makes the part.
 - `attr` is empty for what is written in a list and for text files.
 - A package with a class takes from its manifest and text files what the class does not say:
-  a version, the skills, `servers`, `connections`, `kernel_bindings`. In a folder with a
-  `plugin.json` beside `plugin.py`, a thing said in both is `manifest_invalid`.
+  a version, the skills, `servers`, `connections`, `kernel_bindings`. A folder
+  may hold the same files beside `plugin.py`, with or without a `plugin.json`: `mcp.json`,
+  `hooks/hooks.json`, `commands/*.md` and `skills/`. There a thing said in both is
+  `manifest_invalid`, as is a file of these that cannot be used, and a class that lists
+  skills lists all of them.
 - A peer of a marketplace in `peers` adds the plugin that brings it to `requires`.
 - A value of the wrong kind in a class, text in place of a name included, is
   `plugin_not_readable`; a file the class names that is not there is `plugin_part_missing`.
@@ -574,3 +577,38 @@ Python files beside it, and what those import of the plugin.
 - A mistake in a value is a `PluginDefinitionError` at the `class` statement. Its `problem` is the
   finding code, where the mistake has one. What a class cannot know while it is defined (a
   skill's folder that is missing, a decorated function in no list) is in `findings`.
+
+## The package of a plugin
+
+| Module (`src/clio_agent/plugins/`) | Holds |
+| --- | --- |
+| `packager.py` | `package(declaration, source) -> dict[path, PackageFile]`: the Agent Plugins package; `pack` also says what it left out |
+| `package_contents.py` | What of the author's folder ships |
+| `package_check.py` | `standard_findings`, `validate` (with the marketplace's checks), `manifest_out_of_date` |
+| `export.py` | `export(source, out, sharing=, store=) -> ExportReport` |
+| `schemas/` | Copies of the marketplace's `schemas/`; `scripts/check_agent_plugins_schemas.py` holds them equal |
+
+- **What ships.** A package has `plugin.py` and each file or folder beside it that the class, or a
+  file that ships, names; a folder ships whole, and what looks like a credential never does. A
+  `README`, a license, `plugin.json`, `mcp.json`, `hooks/`, `commands/` and `ai.iowarp.clio/` need no naming.
+  Version control, caches, environments and editor files are left out of every folder. A file
+  whose name is made while the code runs is brought by naming its folder in the code.
+  `pack(declaration, source)` gives `files`, `left_out` (path and reason: `not_named`,
+  `credential`, `tooling`) and `findings`; `report.left_out` says the same. A credential that a
+  part names is `plugin_names_credential`, and nothing is exported. The rule is
+  `package_contents.py`; the backup of the local marketplace uses it too.
+- `package` works without a version, so the store can use it for a snapshot. Only `export`
+  asks for a version, an author and a license (`report.missing`, given as `Sharing`).
+- `${PLUGIN_ROOT}` is the package's root. A path in the class starts in the author's folder, so
+  `mcp.json` and `hooks.json` name it as `${PLUGIN_ROOT}/ai.iowarp.clio/source/...`. The entry in
+  a declaration is as the author wrote it: whoever starts a server from the declaration of a
+  package takes the entry of `mcp.json`, or applies `packager.from_source`.
+- The declaration of a package equals that of its folder. For a single file only `file` differs:
+  it is `plugin.py` in the package. An entry of an `mcp.json` or `hooks.json` written by hand
+  has its paths as above.
+- `.claude-plugin/plugin.json` is made when there are MCP servers: Claude Code reads the skills,
+  commands and hooks of a package by itself, and neither `plugin.json` nor `mcp.json`.
+- Keys no attribute has stay as the person wrote them, in `plugin.json` beside `plugin.py` or in
+  the package's own. The keys in `packager.CLASS_KEYS` come from the class alone.
+- `report.parts` says for each part whether `any_host` or `clio` runs it. `report.marketplace` is
+  what the public marketplace would refuse; it does not stop an export.
