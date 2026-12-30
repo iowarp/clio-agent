@@ -29,9 +29,12 @@ GhRunner = Callable[[list[str]], tuple[int, str]]
 
 
 def _default_gh_runner(args: list[str]) -> tuple[int, str]:
+    from clio_agent.runtime.github_cli import without_bus_launch  # noqa: PLC0415
+
     try:
         proc = subprocess.run(
             args,
+            env=without_bus_launch(os.environ),
             capture_output=True,
             text=True,
             timeout=5.0,

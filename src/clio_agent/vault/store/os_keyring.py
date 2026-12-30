@@ -148,15 +148,16 @@ def _unwrap_allowlisted_backend(
     return None
 
 
+def _has_session_bus(env: Mapping[str, str]) -> bool:
+    if env.get("DBUS_SESSION_BUS_ADDRESS", "").strip():
+        return True
+    uid = getattr(os, "getuid", lambda: -1)()
+    return uid >= 0 and Path(f"/run/user/{uid}/bus").exists()
+
+
 def _check_linux_os_keyring_ready(backend: Any, env: Mapping[str, str]) -> str | None:
     module, name = _backend_class_id(backend)
     has_gui = bool(env.get("DISPLAY", "").strip() or env.get("WAYLAND_DISPLAY", "").strip())
-    has_dbus_env = bool(env.get("DBUS_SESSION_BUS_ADDRESS", "").strip())
-    uid = getattr(os, "getuid", lambda: -1)()
-    has_user_bus = uid >= 0 and Path(f"/run/user/{uid}/bus").exists()
-
-    if not has_dbus_env and not has_user_bus:
-        return "linux_dbus_unavailable"
 
     if (module, name) == ("keyring.backends.SecretService", "Keyring"):
         try:
@@ -201,6 +202,9 @@ def probe_os_keyring(
 
     candidate = keyring_override
     if candidate is None:
+        # Before ``get_keyring``: its KDE and libsecret backends start a bus where none runs.
+        if plat_key == "linux" and not _has_session_bus(source_env):
+            return BackendProbeResult(available=False, reason="linux_dbus_unavailable")
         try:
             import keyring  # noqa: PLC0415
 

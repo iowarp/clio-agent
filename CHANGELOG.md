@@ -31,6 +31,12 @@ TUI/HTTP surface aren't tracked here.
 
 ### Changed
 
+- The command of a `hooks.json` entry, and of an imported Claude Code plugin's hook, runs in
+  the conversation's sandbox and no longer sees the server's environment. A hook that wrote
+  outside the workspace, or used a token from the server's environment, now fails, and its
+  record says which: permit the folder, or name the variable in the entry's new `env` list.
+  `GET /v1/hooks` rows gain `env` and `sandbox`. `SessionStart` and the other events now
+  give a hook the workspace's path in `cwd`, which was empty.
 - Naming a subagent, workflow, flow or plugin with `@` where the conversation's agent has no
   tool that starts it is refused with `422 summon_unavailable`; before, the agent was told to
   call a tool it did not have. Such names are no longer among the summon targets.
@@ -76,6 +82,8 @@ TUI/HTTP surface aren't tracked here.
 - The first line of a message removed by a rewind, undo or delete could still be read in
   task reads and exports as an assignment's wake reason.
 - Reading the settings no longer empties a vault kept in memory or locks an unlocked one.
+- On Linux without a session bus, looking for a GitHub sign-in no longer starts one: each
+  server left several `dbus-daemon` processes behind.
 
 ## [0.9.7.8] - 2026-12-14
 

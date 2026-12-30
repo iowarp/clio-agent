@@ -72,6 +72,8 @@ def _config_material(entry: HookEntry) -> dict[str, object]:
         "timeout_ms": entry.timeout_ms,
         "fail_closed": entry.fail_closed,
         "loop_limit": entry.loop_limit,
+        # Only when declared, so an entry trusted before the field existed stays trusted.
+        **({"env": sorted(entry.env)} if entry.env else {}),
     }
 
 
