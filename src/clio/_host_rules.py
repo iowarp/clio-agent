@@ -99,9 +99,19 @@ class _Guarded:
         self._part, self._access, self._capability = part, access, capability
 
     def __getattr__(self, name: str) -> Any:
-        if not name.startswith("_"):
+        found = getattr(self._part, name)
+        try:
             allowed(self._access, self._capability, name)
-        return getattr(self._part, name)
+        except HostError as refusal:
+            if not callable(found):
+                raise
+            why = refusal
+
+            async def refuse(*_args: Any, **_kwargs: Any) -> Any:
+                raise why
+
+            return refuse
+        return found
 
 
 class GuardedHost:

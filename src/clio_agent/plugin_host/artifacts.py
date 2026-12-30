@@ -141,7 +141,9 @@ class HostArtifacts:
             rows = []
             for record in records:
                 versions = sorted(record.versions, key=lambda row: row.version)
-                rows += [_made(record, version) for version in (versions if path else versions[-1:])]
+                rows += [
+                    _made(record, version) for version in (versions if path else versions[-1:])
+                ]
             return tuple(
                 row
                 for row in sorted(rows, key=lambda row: row.created_at)

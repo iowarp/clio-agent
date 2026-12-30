@@ -18,13 +18,12 @@ if TYPE_CHECKING:
     from clio._host_rules import HostAccess
     from clio_agent.plugin_host._host import ServerHost, host_for
     from clio_agent.plugin_host._scope import OpenedFile
-    from clio_agent.plugin_host._serve import HostCalls, serve_host_call
+    from clio_agent.plugin_host._serve import serve_host_call
     from clio_agent.plugin_host.remote import RemoteHost
 
 #: Loaded on first use: a plugin's process takes ``RemoteHost`` and nothing of the server.
 _FROM = {
     "HostAccess": "clio._host_rules",
-    "HostCalls": "clio_agent.plugin_host._serve",
     "OpenedFile": "clio_agent.plugin_host._scope",
     "RemoteHost": "clio_agent.plugin_host.remote",
     "ServerHost": "clio_agent.plugin_host._host",
@@ -43,7 +42,6 @@ def __getattr__(name: str) -> Any:
 
 __all__ = [
     "HostAccess",
-    "HostCalls",
     "OpenedFile",
     "RemoteHost",
     "ServerHost",

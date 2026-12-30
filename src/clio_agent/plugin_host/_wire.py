@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import inspect
 from collections.abc import Mapping
+from dataclasses import fields, is_dataclass
 from functools import cache
 from pathlib import Path
 from typing import Any, get_type_hints
@@ -17,7 +18,6 @@ from pydantic import TypeAdapter, ValidationError
 from pydantic_core import to_jsonable_python
 
 import clio.host
-from clio.hooks.view import ModelView
 from clio.host import CAPABILITIES, Capability, HostError, HostReason
 
 #: The values of ``session`` that are attributes: they are asked for together, once.
@@ -85,11 +85,15 @@ def arguments_of(function: Any, given: Mapping[str, Any]) -> dict[str, Any]:
 def to_data(value: Any) -> Any:
     """A value as JSON data. Bytes stay bytes: the messages carry them."""
 
-    return to_jsonable_python(value, bytes_mode="base64") if not _has_bytes(value) else value
-
-
-def _has_bytes(value: Any) -> bool:
-    return isinstance(value, bytes)
+    if is_dataclass(value) and not isinstance(value, type):
+        return {field.name: to_data(getattr(value, field.name)) for field in fields(value)}
+    if isinstance(value, Mapping):
+        return {str(name): to_data(item) for name, item in value.items()}
+    if isinstance(value, list | tuple | set | frozenset):
+        return [to_data(item) for item in value]
+    if value is None or isinstance(value, str | int | float | bool | bytes):
+        return value
+    return str(value) if isinstance(value, Path) else to_jsonable_python(value)
 
 
 def returned(function: Any, value: Any) -> Any:
@@ -113,7 +117,6 @@ __all__ = [
     "SETTLE",
     "STOPPED",
     "VALUES",
-    "ModelView",
     "arguments_of",
     "method",
     "read",

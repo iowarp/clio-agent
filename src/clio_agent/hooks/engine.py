@@ -26,6 +26,7 @@ from clio_agent.hooks._outcome import HookOutcome
 from clio_agent.hooks._points import SEMANTIC_EVENT
 from clio_agent.hooks._records import keep
 from clio_agent.hooks._transports import HookTransport, transports
+from clio_agent.plugin_host._caller import CALLING_PLUGIN
 from clio_agent.plugins.records import Diagnostic
 
 #: What ``GET /v1/capabilities`` calls this engine.
@@ -90,7 +91,10 @@ class Dispatcher:
         due = [
             hook
             for hook in self.hooks_of(sid)
-            if hook.runs_for(payload) and (admit is None or admit(hook))
+            if hook.runs_for(payload)
+            and (admit is None or admit(hook))
+            # A call a plugin's code makes does not fire the plugin's own hooks.
+            and not (hook.plugin and hook.plugin == CALLING_PLUGIN.get())
         ]
         if not due:
             return HookOutcome(payload)

@@ -13,9 +13,9 @@ from typing import Any
 from clio.host import Completed, CompletionRequest, HostError, HostReason, ModelUsage
 from clio.model import Requires
 from clio_agent.gact.off_loop import run_off_loop
+from clio_agent.plugin_host._caller import called_by
 from clio_agent.plugin_host._scope import HostScope
 from clio_agent.plugin_host.settings import role_model
-from clio_agent.plugin_host.tools import called_by
 from clio_agent.plugins.declaration import RoleKind, RolePart
 
 #: The semantic event of a request a plugin made.

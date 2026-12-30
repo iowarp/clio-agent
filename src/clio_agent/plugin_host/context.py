@@ -147,7 +147,11 @@ class HostContext:
             raise HostError(HostReason.context_unknown, "this conversation has no context yet")
         # Several agents may have answered here: the one that was measured last.
         usage = (self._scope.session(sid).metadata or {}).get("context_usage_by_scope") or {}
-        return arc, sid, max(found, key=lambda name: str((usage.get(name) or {}).get("recorded_at")))
+        return (
+            arc,
+            sid,
+            max(found, key=lambda name: str((usage.get(name) or {}).get("recorded_at"))),
+        )
 
     def _readable(self, segments: Sequence[Any], sid: str, where: str) -> list[Any]:
         from clio_agent.gact.agents.context_errors import ContextReadError  # noqa: PLC0415

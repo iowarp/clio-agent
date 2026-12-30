@@ -106,9 +106,7 @@ class HostRecords:
     ) -> tuple[RecordGroup, ...]:
         """:meth:`clio.host.Records.groups`."""
 
-        return await run_off_loop(
-            self._book().groups, kind, scope=scope, conversation=conversation
-        )
+        return await run_off_loop(self._book().groups, kind, scope=scope, conversation=conversation)
 
 
 __all__ = ["HostRecords"]

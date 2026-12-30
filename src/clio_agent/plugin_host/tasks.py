@@ -186,7 +186,7 @@ class HostTasks:
         asked = None
         if sort is TaskSort.question and task.details is not None:
             asked = QuestionDefinition.model_validate(history.read_content(task.details))
-        about = asked.metadata if asked is not None else {}
+        about: Mapping[str, Any] = asked.metadata if asked is not None else {}
         # A child's own conversation runs it; the call that started it is the parent's.
         starter = self._parent(task) if task.kind == "Subagent" else ""
         call = str(about.get("call_id") or "") or task.invocation_id.split(MODEL_CALL_SEPARATOR)[0]

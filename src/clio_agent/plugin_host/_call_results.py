@@ -18,6 +18,7 @@ from typing import Any
 
 from clio._host_records import CALL_PREFIX, at_path
 from clio._host_rules import path_names, step_into
+from clio.hooks.words import CallOrigin
 from clio.host import (
     ArtifactEdge,
     ArtifactUse,
@@ -27,7 +28,6 @@ from clio.host import (
     HostReason,
     ViewRows,
 )
-from clio.hooks.words import CallOrigin
 from clio_agent.plugin_host._scope import HostScope
 
 #: Tools whose own calls are a script's, not a plugin's.

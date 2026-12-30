@@ -690,9 +690,7 @@ class _Processes:
             await running.write(stdin)
         return running
 
-    def _started(
-        self, argv: Sequence[str], cwd: str, env: Mapping[str, str] | None
-    ) -> ProgramRun:
+    def _started(self, argv: Sequence[str], cwd: str, env: Mapping[str, str] | None) -> ProgramRun:
         command = check_argv(argv)
         folder = self._host.world.folder / cwd
         clean = {name: os.environ[name] for name in ("PATH", "SYSTEMROOT") if name in os.environ}

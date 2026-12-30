@@ -93,7 +93,12 @@ class HostQuestions:
         return await history.io.run(self._read, sid, handle, yes)
 
     def _post(
-        self, caller: Any, question: str, offered: tuple[str, ...], about: tuple[str, ...], handle: str
+        self,
+        caller: Any,
+        question: str,
+        offered: tuple[str, ...],
+        about: tuple[str, ...],
+        handle: str,
     ) -> None:
         from clio_agent.arc.task_types import QuestionDefinition, TaskOwner  # noqa: PLC0415
         from clio_agent.gact.assignment_anchor import anchor_assignment  # noqa: PLC0415

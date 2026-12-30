@@ -10,32 +10,15 @@ from __future__ import annotations
 import asyncio
 import contextvars
 import inspect
-from collections.abc import Callable, Iterator, Mapping
-from contextlib import contextmanager
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from clio.hooks.words import CallOrigin
 from clio.host import CallRecord, CallStatus, HostError, HostReason, ToolInfo
 from clio_agent.gact.off_loop import run_off_loop
 from clio_agent.plugin_host._call_results import RecordedCalls, read_only_calls
+from clio_agent.plugin_host._caller import CALLING_PLUGIN, called_by
 from clio_agent.plugin_host._scope import HostScope
-
-#: The plugin whose code makes the call that runs in this context: its own behaviors do not
-#: see it.
-CALLING_PLUGIN: contextvars.ContextVar[str] = contextvars.ContextVar(
-    "clio_calling_plugin", default=""
-)
-
-
-@contextmanager
-def called_by(plugin: str) -> Iterator[None]:
-    """Make the calls inside this block those of ``plugin``."""
-
-    token = CALLING_PLUGIN.set(plugin)
-    try:
-        yield
-    finally:
-        CALLING_PLUGIN.reset(token)
 
 
 class HostTools:
@@ -178,4 +161,4 @@ async def _joined[T](work: Callable[[], T], stop: Callable[[], None]) -> T:
         raise
 
 
-__all__ = ["CALLING_PLUGIN", "HostTools", "called_by"]
+__all__ = ["HostTools"]

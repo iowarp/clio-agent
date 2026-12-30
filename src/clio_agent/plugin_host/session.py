@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any
 
+from clio.hooks.words import PromptSource
 from clio.host import (
     ConversationInfo,
     ConversationOrigin,
@@ -14,7 +15,6 @@ from clio.host import (
     PluginSource,
     TurnState,
 )
-from clio.hooks.words import PromptSource
 from clio_agent.gact.off_loop import run_off_loop
 from clio_agent.plugin_host._scope import HostScope, first
 

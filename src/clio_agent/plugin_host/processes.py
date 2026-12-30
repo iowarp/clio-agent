@@ -250,9 +250,7 @@ class HostProcesses:
             bound.enter_context(tool_workspace_context(str(self._scope.workspace)))
             bound.enter_context(tool_caller_context(sid, str(getattr(top, "id", "") or sid)))
             bound.enter_context(tool_write_root_context(session_node_folder(app, sid)))
-            bound.enter_context(
-                tool_read_only_context(self._scope.access is not HostAccess.full)
-            )
+            bound.enter_context(tool_read_only_context(self._scope.access is not HostAccess.full))
             yield
 
 
