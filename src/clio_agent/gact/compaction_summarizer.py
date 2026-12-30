@@ -136,6 +136,7 @@ def loop_summarizer(lm: Callable[[], Any], next_request: Callable[[], Request]) 
 
         from clio_agent.gact.compaction_effort import summary_model  # noqa: PLC0415
         from clio_agent.gact.compaction_stages import fold_to_fit  # noqa: PLC0415
+        from clio_agent.lm.append_only_wire import head_of, with_head  # noqa: PLC0415
         from clio_agent.lm.provider_measure import request_chars  # noqa: PLC0415
 
         base = next_request()
@@ -148,7 +149,9 @@ def loop_summarizer(lm: Callable[[], Any], next_request: Callable[[], Request]) 
                 system=base.system,
                 messages=_with_prompt(base.messages, prompt),
                 tools=base.tools,
-                config=_generation(model) if switched else base.config,
+                config=with_head(_generation(model), head_of(base.config))
+                if switched
+                else base.config,
             )
             window, rate = _sizing(model)
             return fold_to_fit(
@@ -211,12 +214,21 @@ def _sizing(lm: Any) -> tuple[int, float]:
 
 def _one_shot(lm: Any) -> Callable[[tuple[Message, ...]], str]:
     """Sends plain messages on ``lm`` at its own settings, outside any provider
-    conversation."""
+    conversation. What the model thought in the conversation stays there: its thoughts are
+    valid only in the conversation that produced them."""
 
     def send(messages: tuple[Message, ...]) -> str:
         from dspy.lm15 import Request  # noqa: PLC0415
 
-        request = Request(model=lm.model, messages=messages, config=_generation(lm))
+        from clio_agent.lm.append_only_wire import without_changes  # noqa: PLC0415
+        from clio_agent.lm.model_routes import without_thoughts  # noqa: PLC0415
+
+        spoken = tuple(
+            without_thoughts(message)
+            for message in without_changes(messages)
+            if any(part.type != "thinking" for part in message.parts)
+        )
+        request = Request(model=lm.model, messages=spoken, config=_generation(lm))
         return _ask_outside(lm, request)
 
     return send

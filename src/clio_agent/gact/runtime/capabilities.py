@@ -70,6 +70,39 @@ _STREAM_FALLBACK_REASON_DEFINITIONS: dict[str, dict[str, Any]] = {
             "tool calls across steps (the calls the stream assembled are kept)."
         ),
     },
+    "thinking_dropped_history_changed": {
+        "category": "model_input_degraded",
+        # The turn streamed live; what degraded is what the model could read of its own past.
+        "synthetic_posthoc": False,
+        "live_streaming": True,
+        "recovery_actions": ["continue_without_the_earlier_thoughts", "start_a_new_conversation"],
+        "description": (
+            "Something this conversation had already sent to the model changed, so the "
+            "provider left out the thoughts that followed it, and the model answered without "
+            "them. The messages and results themselves were all sent."
+        ),
+    },
+    "thinking_dropped_other_model": {
+        "category": "model_input_degraded",
+        "synthetic_posthoc": False,
+        "live_streaming": True,
+        "recovery_actions": ["continue_without_the_earlier_thoughts", "switch_back_the_model"],
+        "description": (
+            "This model cannot read the thoughts of the model that answered before it, so the "
+            "provider left them out of the request. The first model reads them again when it "
+            "is chosen again."
+        ),
+    },
+    "thinking_dropped_other_account": {
+        "category": "model_input_degraded",
+        "synthetic_posthoc": False,
+        "live_streaming": True,
+        "recovery_actions": ["continue_without_the_earlier_thoughts", "switch_back_the_account"],
+        "description": (
+            "The earlier thoughts were made with another account of the provider, which "
+            "alone can send them back, so the provider left them out of the request."
+        ),
+    },
     "sync_execution_path": {
         "category": "non_streamed_execution",
         "synthetic_posthoc": True,

@@ -241,6 +241,7 @@ def for_target(request: Any, source: Any, target: Any) -> Any:
     from clio_agent.gact.agents.clio_react import _with_cache_key  # noqa: PLC0415
     from clio_agent.gact.agents.clio_react_media import request_messages  # noqa: PLC0415
     from clio_agent.gact.fleet.fast_model import caller_account  # noqa: PLC0415
+    from clio_agent.lm.append_only_wire import head_of, with_head  # noqa: PLC0415
     from clio_agent.lm.request_builder import sendable_lm_kwargs  # noqa: PLC0415
     from clio_agent.lm.request_config import config_from_lm_kwargs  # noqa: PLC0415
 
@@ -249,21 +250,25 @@ def for_target(request: Any, source: Any, target: Any) -> Any:
     stated = {
         item.name: getattr(request.config, item.name)
         for item in dataclasses.fields(request.config)
-        if item.name != "cache" and getattr(request.config, item.name) != getattr(own, item.name)
+        if item.name not in ("cache", "extensions")
+        and getattr(request.config, item.name) != getattr(own, item.name)
     }
+    head = head_of(request.config) if getattr(target, "_clio_append_only", False) else None
     messages = list(request.messages)
     if caller_account(source) != caller_account(target):
-        messages = [_without_thoughts(message) for message in messages]
+        messages = [without_thoughts(message) for message in messages]
     placement = str(getattr(target, "_clio_tool_result_media", "native"))
     return dataclasses.replace(
         request,
         model=target.model,
         messages=tuple(request_messages(messages, target, placement)),
-        config=_with_cache_key(dataclasses.replace(config, **stated), target),
+        config=with_head(_with_cache_key(dataclasses.replace(config, **stated), target), head),
     )
 
 
-def _without_thoughts(message: Any) -> Any:
+def without_thoughts(message: Any) -> Any:
+    """``message`` without what the model thought, when it says or does anything besides."""
+
     kept = tuple(part for part in message.parts if part.type != "thinking")
     if not kept or len(kept) == len(message.parts):
         return message
@@ -279,4 +284,5 @@ __all__ = [
     "note_answered",
     "previous_model",
     "route_of",
+    "without_thoughts",
 ]

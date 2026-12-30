@@ -100,7 +100,11 @@ def request_messages(context: list[Message], lm: object, placement: str) -> list
 
     The cap is the LM's ``_clio_max_request_images`` (set by the LM factory; ``None`` = no cap).
     """
+    from clio_agent.lm.append_only_wire import without_changes  # noqa: PLC0415
+
     max_images = getattr(lm, "_clio_max_request_images", None)
+    if not getattr(lm, "_clio_append_only", False):
+        context = without_changes(context)
     return _place_tool_media(
         _within_image_budget(without_wire_tags(context), max_images), placement
     )

@@ -81,6 +81,9 @@ from clio_agent.gact.injection_parts import emit_injection
 
 logger = logging.getLogger(__name__)
 
+#: What an append-only conversation is told of a state that no longer holds.
+RETIRED = "What CLIO told you here before no longer applies."
+
 
 def arc_scope() -> tuple[Any, str, str]:
     """Resolve ``(ARCMemory, session_id, scope)`` for the live plane, or ``(None, '', '')``.
@@ -308,6 +311,30 @@ class StepRecorder:
                     value = rendered[notification]
                     emit_injection(source, str(value.get("text", "")), agent_id=self.expert_id)
 
+    @property
+    def append_only(self) -> bool:
+        """Whether what was sent stays as it was sent, and what changes is appended."""
+        return self._reader.append_only
+
+    @append_only.setter
+    def append_only(self, value: bool) -> None:
+        self._reader.append_only = value
+
+    def note(self, content: Mapping[str, Any], step: int) -> None:
+        """Append something the harness tells the model. It is no message of the person."""
+        self._write("user", {**content, "actor": "algorithm"}, step, "")
+
+    def write_head(self, kind: str, content: dict[str, Any]) -> None:
+        """Record what every request of the scope begins with. It is no part of the context."""
+        try:
+            self.arc.append_segment(self.session, self.scope, kind, content, step=-1, token_count=0)
+        except Exception as exc:  # noqa: BLE001 - re-raised typed, never swallowed
+            raise ContextWriteError(self.scope, kind, exc) from exc
+
+    def current_skill(self, skill_id: str) -> str:
+        """What a whole read of ``skill_id`` returns now (``""``: unknown)."""
+        return self._reader.current_skill(skill_id)
+
     def _delete_segments(self, ids: Sequence[str]) -> None:
         """Tombstone replaced or retired state segments and note the prefix reset."""
         if self.arc is None or not ids:
@@ -340,6 +367,10 @@ class StepRecorder:
         is recorded once per firing and never retired as state; state the agent wrote itself
         (:func:`~clio_agent.injections.marks.held_by`) is skipped while the call that wrote
         it is in context, while any older stale copy of that source is still tombstoned.
+
+        In an append-only conversation nothing is tombstoned: a changed state says in its
+        header that it takes the place of the copy before it, and one that leaves is told as
+        :data:`RETIRED`.
         """
         from clio_agent.injections import active  # noqa: PLC0415
 
@@ -370,10 +401,14 @@ class StepRecorder:
                 firing_id = str(content.get("firing_id") or "")
                 if firing_id:
                     firings.add(firing_id)
+                elif content.get("text") == RETIRED:
+                    latest.pop(src, None)
+                    live_state_ids.pop(src, None)
                 elif not content.get("notification_ids"):
                     latest[src] = str(content.get("text") or "")
                     live_state_ids.setdefault(src, []).append(str(seg.id))
 
+        source_of = {identity: src for src, ids in live_state_ids.items() for identity in ids}
         to_tombstone: list[str] = []
         seen_active_state: set[str] = set()
         pending_writes: list[tuple[str, str, dict[str, Any], tuple[Any, ...]]] = []
@@ -457,7 +492,16 @@ class StepRecorder:
             if live_state_ids.get(src):
                 to_tombstone.extend(live_state_ids.pop(src))
 
-        if to_tombstone:
+        if to_tombstone and self.append_only:
+            told_again = {
+                row["source"]: row for _source, _text, row, ids in pending_writes if not ids
+            }
+            for source in dict.fromkeys(source_of[identity] for identity in to_tombstone):
+                if source in told_again:
+                    told_again[source]["newer_copy"] = True
+                elif not live_state_ids.get(source):
+                    self.note({"text": RETIRED, "source": source}, 0)
+        elif to_tombstone:
             self._delete_segments(to_tombstone)
 
         for source, rendered_text, record, _identities in pending_writes:
@@ -498,7 +542,9 @@ class StepRecorder:
                     and segment.content.get("actor") == "algorithm"
                     and segment.content.get("source") == "task_change"
                 ]
-                if stale_ids:
+                if stale_ids and self.append_only:
+                    record["newer_copy"] = True
+                elif stale_ids:
                     self._delete_segments(stale_ids)
             self._write("user", record, step, "")
             if actor == "algorithm":

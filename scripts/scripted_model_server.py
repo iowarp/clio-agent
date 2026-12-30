@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A scripted OpenAI-compatible model server for end-to-end journeys.
+"""A scripted model server (OpenAI-compatible and Anthropic Messages) for journeys.
 
 CLIO runs for real against it: the agent loop, tool routing, MCP servers, permission gate,
 sandbox, persistence and the event stream. Only the model's replies are scripted. Point
@@ -53,6 +53,11 @@ inside each call's ``arguments``:
   regex match (group 1 if present, else group 0) from an earlier tool result.
 
 ``delay_s`` holds the reply, which keeps a turn in flight for interrupt and restart journeys.
+
+``POST /v1/messages`` answers the Anthropic Messages API by the same rules: each reply opens
+with a signed ``thinking`` block, and a call may name only a tool the request offers, in
+``tools`` without ``defer_loading`` or by a ``tool_addition`` block. A reply's
+``input_transformations`` is sent back as the API reports dropped thinking blocks.
 
 Control routes: ``GET /__scripted/journal`` lists every request (path, matched rule, the
 model asked for, messages and the offered tool names); ``POST /__scripted/script``
@@ -135,8 +140,51 @@ def resolve_tool(name: str, offered: list[str]) -> str | None:
     return hits[0] if len(hits) == 1 else None
 
 
+def _as_chat(body: dict[str, Any]) -> dict[str, Any]:
+    """An Anthropic Messages request as the chat-completions body a rule is matched on."""
+    system = _text_of(body.get("system"))
+    rows: list[dict[str, Any]] = [{"role": "system", "content": system}] if system else []
+    offered = {
+        str(tool.get("name")): True
+        for tool in body.get("tools") or []
+        if not tool.get("defer_loading")
+    }
+    for message in body.get("messages") or []:
+        role, content = message.get("role"), message.get("content")
+        blocks = [{"type": "text", "text": content}] if isinstance(content, str) else content or []
+        text = _text_of([b for b in blocks if b.get("type") == "text"])
+        for block in blocks:
+            tool = block.get("tool") or {}
+            name = str((tool.get("definition") or tool).get("name") or "")
+            if block.get("type") == "tool_addition":
+                offered[name] = True
+            elif block.get("type") == "tool_removal":
+                offered.pop(name, None)
+            elif block.get("type") == "tool_result":
+                result = _text_of(block.get("content"))
+                rows.append(
+                    {"role": "tool", "tool_call_id": block.get("tool_use_id"), "content": result}
+                )
+        calls = [
+            {"id": b["id"], "function": {"name": b["name"], "arguments": json.dumps(b["input"])}}
+            for b in blocks
+            if b.get("type") == "tool_use"
+        ]
+        if role == "assistant":
+            rows.append({"role": "assistant", "content": text, "tool_calls": calls})
+        elif text:
+            harness = role == "system" or text.startswith("[developer]")
+            rows.append({"role": "developer" if harness else "user", "content": text})
+    # A harness note after a tool result does not hide the result a rule is matched on.
+    if rows and rows[-1]["role"] == "developer":
+        last = next((i for i in range(len(rows) - 1, -1, -1) if rows[i]["role"] != "developer"), 0)
+        rows.append(rows.pop(last))
+    tools = [{"type": "function", "function": {"name": name}} for name in offered]
+    return {**body, "messages": rows, "tools": tools}
+
+
 class Conversation:
-    """What a rule can match on in one chat-completions request."""
+    """What a rule can match on in one request."""
 
     def __init__(self, body: dict[str, Any]) -> None:
         messages = [m for m in body.get("messages") or [] if isinstance(m, dict)]
@@ -460,6 +508,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path in {"/v1/chat/completions", "/chat/completions"}:
             self._complete(body)
+        elif path == "/v1/messages":
+            self._messages(body)
         elif path == "/__scripted/script":
             with self.srv.script.lock:
                 self.srv.script.data = body
@@ -473,7 +523,8 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self._json(404, {"error": {"message": f"not scripted: POST {path}"}})
 
-    def _complete(self, body: dict[str, Any]) -> None:
+    def _answer(self, body: dict[str, Any]) -> tuple[dict[str, Any], str, list[dict[str, Any]]]:
+        """The rule's reply to a chat-completions ``body``, its text and its calls; journaled."""
         convo = Conversation(body)
         label, reply, calls = self.srv.script.choose(convo)
         text = _expand(str(reply.get("text") or ""), convo)
@@ -507,6 +558,10 @@ class Handler(BaseHTTPRequestHandler):
         delay = float(reply.get("delay_s") or self.srv.delay_s or 0)
         if delay:
             time.sleep(delay)
+        return reply, text, calls
+
+    def _complete(self, body: dict[str, Any]) -> None:
+        _reply, text, calls = self._answer(body)
         tool_calls = [
             {
                 "id": f"call_{uuid.uuid4().hex[:12]}",
@@ -578,6 +633,66 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(f"data: {json.dumps(tail)}\n\n".encode())
         self.wfile.write(b"data: [DONE]\n\n")
         self.wfile.flush()
+
+    def _messages(self, body: dict[str, Any]) -> None:
+        """One reply of the Anthropic Messages API, whole or as its event stream."""
+        reply, text, calls = self._answer(_as_chat(body))
+        content: list[dict[str, Any]] = [
+            {"type": "thinking", "thinking": "", "signature": f"sig-{uuid.uuid4().hex}"}
+        ]
+        if text:
+            content.append({"type": "text", "text": text})
+        content += [
+            {
+                "type": "tool_use",
+                "id": f"toolu_{uuid.uuid4().hex[:12]}",
+                "name": call["name"],
+                "input": call["arguments"],
+            }
+            for call in calls
+        ]
+        usage = {"input_tokens": _tokens(body), "output_tokens": _tokens(content)}
+        message = {
+            "id": f"msg_{uuid.uuid4().hex[:16]}",
+            "type": "message",
+            "role": "assistant",
+            "model": str(body.get("model") or ""),
+            "content": content,
+            "stop_reason": "tool_use" if calls else "end_turn",
+            "usage": usage,
+            "input_transformations": list(reply.get("input_transformations") or []),
+        }
+        if not body.get("stream"):
+            self._json(200, message)
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.close_connection = True
+
+        def event(kind: str, **fields: Any) -> None:
+            payload = json.dumps({"type": kind, **fields})
+            self.wfile.write(f"event: {kind}\ndata: {payload}\n\n".encode())
+            self.wfile.flush()
+
+        event("message_start", message={**message, "content": [], "stop_reason": None})
+        for index, block in enumerate(content):
+            if block["type"] == "thinking":
+                start = {**block, "signature": ""}
+                delta = {"type": "signature_delta", "signature": block["signature"]}
+            elif block["type"] == "text":
+                start = {"type": "text", "text": ""}
+                delta = {"type": "text_delta", "text": text}
+            else:
+                start = {**block, "input": {}}
+                partial = json.dumps(block["input"])
+                delta = {"type": "input_json_delta", "partial_json": partial}
+            event("content_block_start", index=index, content_block=start)
+            event("content_block_delta", index=index, delta=delta)
+            event("content_block_stop", index=index)
+        event("message_delta", delta={"stop_reason": message["stop_reason"]}, usage=usage)
+        event("message_stop")
 
 
 class Server(ThreadingHTTPServer):
