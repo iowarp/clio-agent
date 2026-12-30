@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -20,6 +20,9 @@ from clio_agent.user_config_document import (
     user_config_path,
     write_document,
 )
+
+if TYPE_CHECKING:
+    from clio_agent.config import LMProviderConfig
 
 JudgeRole = Literal[
     "goals",
@@ -218,13 +221,16 @@ def judge_route(
 ) -> tuple[Any, Any]:
     """Resolve a judge using its own provider credentials; an unset role runs on the fast
     model (:mod:`clio_agent.gact.fleet.fast_model`) of ``session_id``, else the exact caller."""
+    from clio_agent.lm.model_points import with_points  # noqa: PLC0415
+
     raw = role_choice(role, session_id)
     if raw is None:
         from clio_agent.gact.fleet.fast_model import fast_route  # noqa: PLC0415
 
-        return fast_route(caller, adapter, session_id)
+        lm, adapter = fast_route(caller, adapter, session_id)
+        return (lm if lm is None else with_points(lm, role)), adapter
     choice = JudgeModel.model_validate(raw)
-    return model_route(choice.provider_id, choice.model_id)
+    return model_route(choice.provider_id, choice.model_id, role)
 
 
 class ModelRouteUnavailable(ValueError):
@@ -251,8 +257,8 @@ def _running_address(provider_id: str) -> str:
     return str(running.api_base or "") if same else ""
 
 
-def model_route(provider_id: str, model_id: str) -> tuple[Any, Any]:
-    """Construct one explicit identity through the canonical endpoint resolver.
+def route_config(provider_id: str, model_id: str) -> LMProviderConfig:
+    """The configuration of one explicit identity, by the canonical endpoint resolver.
 
     A model on the provider the server's own model runs on uses the same address.
 
@@ -263,8 +269,7 @@ def model_route(provider_id: str, model_id: str) -> tuple[Any, Any]:
         ModelRouteUnavailable: ``provider_id`` is empty, or names no catalog
             provider and no saved model server.
     """
-    from clio_agent.config import LMProviderConfig, UnknownLMProviderError, create_chat_adapter
-    from clio_agent.lm.hooked_lm import create_hooked_lm
+    from clio_agent.config import LMProviderConfig, UnknownLMProviderError  # noqa: PLC0415
 
     if not provider_id.strip():
         raise ModelRouteUnavailable(f"model route names no provider (model {model_id!r})")
@@ -280,5 +285,17 @@ def model_route(provider_id: str, model_id: str) -> tuple[Any, Any]:
     resolved = resolve_endpoint_and_handshake(
         spec_from_config(config), default_credential=config.api_key
     )
-    config = resolved.materialize()
-    return create_hooked_lm(config), create_chat_adapter(config)
+    return resolved.materialize()
+
+
+def model_route(provider_id: str, model_id: str, purpose: str = "") -> tuple[Any, Any]:
+    """The model and adapter of one explicit identity (:func:`route_config`).
+
+    ``purpose`` is what its requests are for, for the hooks that look at them: a
+    :class:`~clio.hooks.words.Purpose`, or the name of a role.
+    """
+    from clio_agent.config import create_chat_adapter
+    from clio_agent.lm.model_points import create_model
+
+    config = route_config(provider_id, model_id)
+    return create_model(config, purpose), create_chat_adapter(config)

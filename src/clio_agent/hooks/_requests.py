@@ -4,8 +4,9 @@ A request comes in two forms: the agent loop's typed one, whose messages hold pa
 list of ``{"role", "content"}`` a module of the engine sends. Both become the
 :class:`~clio.hooks.view.ModelView` hooks get. What hooks changed is then made on the request
 itself, part by part, so a picture's bytes and everything a hook left alone stay as they were.
-What a provider added to a part it wrote (its proof of a thought, for one) goes when the part
-was changed: a changed thought is left out, since a provider takes none without it.
+What a provider added to a part it wrote goes when the part was changed. A thought that came
+with its provider's proof is left out when its text was changed, since the proof no longer fits
+and that provider takes none without it; one that never had a proof is sent with its new text.
 """
 
 from __future__ import annotations
@@ -158,6 +159,9 @@ def _merged(
             made.append(original)
         elif isinstance(part, TextPart):
             made.append(_with(original, text=part.text))
+        elif isinstance(part, ThinkingPart):
+            if part.text and isinstance(was, ThinkingPart) and not was.signed:
+                made.append(_with(original, text=part.text))
         elif isinstance(part, ToolCallPart):
             made.append(_with(original, input=dict(part.arguments)))
         elif isinstance(part, ToolResultPart) and isinstance(was, ToolResultPart):
