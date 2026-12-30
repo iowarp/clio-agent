@@ -44,11 +44,12 @@ import asyncio
 import logging
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, cast
 
 from clio_agent.gact.runtime.app_state import per_app_dict
 from clio_agent.gact.tool_host import fleet_host
-from clio_agent.plugins import named_gone, person_peers
+from clio_agent.plugins import authored, named_gone, person_peers
 from clio_agent.runtime import trace
 
 logger = logging.getLogger(__name__)
@@ -118,6 +119,9 @@ class _Moved:
     joined: list[str] = field(default_factory=list)
     changed: list[str] = field(default_factory=list)
     left: list[str] = field(default_factory=list)
+    #: The plugins of either pin, by reference.
+    before: Mapping[str, Any] = field(default_factory=dict)
+    after: Mapping[str, Any] = field(default_factory=dict)
 
     @property
     def refs(self) -> list[str]:
@@ -127,24 +131,65 @@ class _Moved:
     def ids(self) -> list[str]:
         return [ref.partition("/")[2] for ref in self.refs]
 
-    def rows(self, app: Any, session_id: str) -> list[dict[str, Any]]:
-        """The plugin files among them, as ``session.updated`` tells the app: what became of
-        each, and whether the version before can be gone back to."""
+    def rows(self, app: Any, session_id: str, accepted: Iterable[str] = ()) -> list[dict[str, Any]]:
+        """The plugin files among them, and the marketplace plugins of ``accepted``, as
+        ``session.updated`` tells the app: what became of each, whether the version before can
+        be gone back to, the views it has and had not, and whether CLIO wrote it here."""
 
         from clio_agent.gact.project_plugins import session_plugins  # noqa: PLC0415
 
         kinds = {ref: kind for kind in ("joined", "changed", "left") for ref in getattr(self, kind)}
-        there = {row.ref: row for row in session_plugins(app, session_id).listed()}
-        return [
-            {
-                "ref": ref,
-                "kind": kind,
-                "title": (row.running_card.title or row.plugin) if row.running_card else row.plugin,
-                "can_undo": row.can_undo,
-            }
-            for ref, kind in kinds.items()
-            if (row := there.get(ref)) is not None
-        ]
+        files = session_plugins(app, session_id)
+        there = {row.ref: row for row in files.listed()}
+        accepted = set(accepted)
+        found = []
+        for ref, kind in kinds.items():
+            row = there.get(ref)
+            if row is None and ref not in accepted:
+                continue
+            card = row.running_card if row is not None else None
+            views, title = self._views(ref)
+            found.append(
+                {
+                    "ref": ref,
+                    "kind": kind,
+                    "title": (card.title if card else "") or title or ref.partition("/")[2],
+                    "can_undo": row is not None and row.can_undo,
+                    "views": views,
+                    "made_here": self._written_in(files.store, ref) == session_id,
+                }
+            )
+        return found
+
+    def _views(self, ref: str) -> tuple[list[dict[str, Any]], str]:
+        """The views ``ref`` has now and had not before, as its card's lines, and its title."""
+
+        from clio_agent.plugin_host._declared import declared_by  # noqa: PLC0415
+        from clio_agent.plugins.card import ViewLine, card  # noqa: PLC0415
+        from clio_agent.plugins.findings import ManifestError  # noqa: PLC0415
+
+        new, old = self.after.get(ref), self.before.get(ref)
+        if new is None or not new.get("root"):
+            return [], ""
+        try:
+            now = declared_by(new)
+            had = card(declared_by(old)).lines if old and old.get("root") else ()
+        except (ManifestError, OSError) as exc:  # another host's, or its copy is gone by now
+            logger.warning("plugin views not told reason=declaration_unread ref=%s: %r", ref, exc)
+            return [], ""
+        known = {line.key() for line in had if isinstance(line, ViewLine)}
+        lines = [line for line in card(now).lines if isinstance(line, ViewLine)]
+        return [it.model_dump(mode="json") for it in lines if it.key() not in known], now.title
+
+    def _written_in(self, store: Any, ref: str) -> str:
+        """The conversation in which CLIO wrote the copy ``ref`` has now, or empty."""
+
+        market, _, plugin = ref.partition("/")
+        row = self.after.get(ref)
+        if row is None or market != authored.PRIVATE_MARKETPLACE:
+            return ""
+        found = authored.authorship(store.root, plugin, Path(str(row.get("root") or "")))
+        return str((found or {}).get("session_id") or "")
 
 
 def _moved(before: Any, after: Any) -> _Moved:
@@ -153,6 +198,8 @@ def _moved(before: Any, after: Any) -> _Moved:
         joined=[ref for ref in new if ref not in old],
         changed=[ref for ref in new if ref in old and _copy(new[ref]) != _copy(old[ref])],
         left=[ref for ref in old if ref not in new],
+        before=old,
+        after=new,
     )
 
 
@@ -243,7 +290,9 @@ def _publish_session(
     )
 
 
-def announce(app: Any, session_id: str, previous: str, resolution: Any) -> None:
+def announce(
+    app: Any, session_id: str, previous: str, resolution: Any, *, accepted: Iterable[str] = ()
+) -> None:
     """Tell the app when a new pin changed which plugins a conversation has, or their versions.
 
     Args:
@@ -252,6 +301,7 @@ def announce(app: Any, session_id: str, previous: str, resolution: Any) -> None:
         previous: The digest it was pinned to before; empty for its first pin, which is no
             change.
         resolution: What it is pinned to now.
+        accepted: The marketplace plugins the person said yes to here, by reference.
     """
 
     from clio_agent.gact.agents.resolution import (  # noqa: PLC0415
@@ -268,7 +318,7 @@ def announce(app: Any, session_id: str, previous: str, resolution: Any) -> None:
         _publish_session(app, session_id, [], moved.rows(app, session_id))
         return
     if moved.refs:
-        _publish_session(app, session_id, moved.ids, moved.rows(app, session_id))
+        _publish_session(app, session_id, moved.ids, moved.rows(app, session_id, accepted))
 
 
 def follow_session(

@@ -78,7 +78,7 @@ The agent sees a tool's name, its docstring and its arguments. The arguments com
 | `name` | The tool's name, when it is not the function's |
 | `title` | What the app shows for a call, such as "Find customer" |
 | `description` | What the agent reads, when it is not the docstring |
-| `read_only=True` | The tool changes nothing. It then also works in plan mode and for a subagent that may only read |
+| `read_only=True` | The tool changes nothing. It then also works in plan mode and for a subagent that may only read. `read_only=False` says that it changes files, and a plugin's card then says so |
 | `timeout` | The most seconds one call may take |
 | `permission` | `Action.allow`, `Action.ask` or `Action.deny`: the default for this tool |
 | `callers` | `Callers.direct`, `Callers.code` or `Callers.both`: whether the agent calls it itself, from code it writes, or both |

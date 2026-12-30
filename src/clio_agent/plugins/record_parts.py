@@ -199,7 +199,7 @@ class _Rows:
             module=self._module(part),
             attr=part.attr,
             description=part.description,
-            read_only=part.read_only,
+            read_only=bool(part.read_only),
             timeout_s=part.timeout_s,
             replaces=part.replaces,
             **settings,

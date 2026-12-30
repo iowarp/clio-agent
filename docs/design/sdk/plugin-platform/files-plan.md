@@ -150,16 +150,16 @@ Until the person accepts, no line of it runs.
 
 Every later change asks, and shows the difference, with two exceptions:
 
-- **Keep applying my changes**, a choice on that question. From then on, on that computer, a saved change to that file applies at the next message. It covers the code inside functions and the text of instructions and skills. A change to anything the card shows still asks: a part added or removed, a power, a point, a `tools` or `purposes` filter, `fail_closed`, `read_only`, `permission`, `replaces`, a capability, a host, a package, a runtime, a peer's address or program, a secret, a program or a required plugin.
+- **Accept future edits too**, a choice on that question. From then on, on that computer, a saved change to that file applies at the next message. It covers the code inside functions and the text of instructions and skills. A change to anything the card shows still asks: a part added or removed, a power, a point, a `tools` or `purposes` filter, `fail_closed`, `read_only`, `permission`, `replaces`, a capability, a host, a package, a runtime, a peer's address or program, a secret, a program or a required plugin.
 - In My plugins, a changed `.md` or image file applies without asking, as it does for an installed plugin today.
 
-A plugin with a flow, a peer's launcher or an `@host_call` function asks for every change to code, because those run in the server and are not confined. So does every plugin on a machine where the worker cannot be confined. **Keep applying my changes** is not offered for them.
+A plugin with a flow, a peer's launcher or an `@host_call` function asks for every change to code, because those run in the server and are not confined. So does every plugin on a machine where the worker cannot be confined. **Accept future edits too** is not offered for them.
 
 - When a change applies, the turn says so: "Lab Safety changed", with **See what changed** and **Undo**.
 - While a change waits for an answer, the version accepted before keeps running.
 - The agent changes a plugin through `make_plugin`, which always asks and shows the difference, for plugins the person wrote too. On the `bypass` approval mode, a plugin it created in that conversation, and that nobody else has changed, runs there without a question, as today, and the person is asked before it applies to any other conversation. A change to any other plugin asks on every mode.
 - Every fence denies writes to `my-plugins/`, `.clio-agent/shared/plugins/` and the trust records where it can, and the permission gate refuses a file tool that targets them. MCP servers are granted the subfolders of the configuration folder they need, where today they are granted all of it.
-- Landlock cannot deny a folder inside a writable one, so there a project plugin is protected by the question alone, and **Keep applying my changes** is not offered for it. On every system the choice is suspended for a change saved while a command or server of a conversation was running outside the fence: that change asks.
+- Landlock cannot deny a folder inside a writable one, so there a project plugin is protected by the question alone, and **Accept future edits too** is not offered for it. On every system the choice is suspended for a change saved while a command or server of a conversation was running outside the fence: that change asks.
 - Managed policy can turn off either place, or limit both to listed plugins.
 
 ### Changing it
@@ -311,7 +311,7 @@ These also use the old folder and follow it: `plugins/local_export.py`, `store.p
 Each runs live on a desktop build with a real model unless it says otherwise.
 
 1. **Next message.** With a conversation open, the example above is saved in My plugins. The card appears, the person accepts, and the next message uses `list_runs` and hides an id. Nothing was restarted and no command was typed.
-2. **Change.** An edit to the pattern asks and shows the difference. With **Keep applying my changes**, the next edit applies at the next message and the turn shows it. **Undo** brings the version before it back.
+2. **Change.** An edit to the pattern asks and shows the difference. With **Accept future edits too**, the next edit applies at the next message and the turn shows it. **Undo** brings the version before it back.
 3. **What the card shows.** With that choice on, each of these still asks, and the version before keeps working until the answer: adding `"deny"` to a hook's `may`, removing `fail_closed`, removing the hook from the list, adding a tool, marking a tool `read_only`, adding a host.
 4. **Mistakes.** A misspelled attribute, an unlisted function, a hook in `tools`, a list built in a loop, a syntax error and an exception on import each show their finding with the right line, in the app and in `plugin check`, and leave the conversation working.
 5. **Read, never run.** A file that writes to disk and opens a connection when imported does neither before it is accepted, in the app, in `plugin check` and in export.

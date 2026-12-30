@@ -525,7 +525,7 @@ def register_plugin_routes(app: FastAPI, deps: "GactDeps") -> None:
         """Have CLIO read the plugin's code and say what it does; the question stays open."""
 
         try:
-            review = await plugin_review.start_review(app, deps, question_id)
+            review = await plugin_review.start_review(app, question_id)
         except plugin_review.ReviewUnavailable as exc:
             status = 404 if exc.code == "question_closed" else 409
             raise _error(status, exc.code, str(exc)) from exc

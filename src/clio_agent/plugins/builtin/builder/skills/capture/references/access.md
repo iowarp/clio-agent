@@ -11,7 +11,7 @@ something on it. State what the plugin uses and nothing more: each addition is a
 | `roles = {"summary": Role("Writes the summary")}` | `host.models.complete("summary", text)`, on the model the person picks | Adds a role |
 | `requirements = ["pymatgen>=2026.1"]` | Python packages, as wheels, in an environment of its own | Installs |
 | `runtimes = [Runtime.tectonic]` | A program CLIO installs: `chromium`, `tectonic`, `documents`, `ripgrep`, `github_cli` | Downloads |
-| `@tool(read_only=True)` or `permission=Action.allow` | The tool runs without asking | Runs without asking |
+| `@tool(read_only=True)` or `permission=Action.allow` | The tool runs without asking | Runs without asking. It says "can only read" with `read_only=True`, "can change files" with `read_only=False`, and neither when you leave it out |
 | `@hook(..., may=[...])` | What the behavior may do | Can see, change, stop or ask |
 | `mcp = [McpServer...]` | A server and its tools | Starts a program, or goes online |
 
@@ -40,7 +40,7 @@ Without a key, the page can `fetch` a host of `network` itself.
 
 - A changed version is asked about with what it changes, and the version from before goes on
   until the answer. **Undo** brings it back.
-- The person can choose **Keep applying my changes** for a plugin whose files they edit
+- The person can choose **Accept future edits too** for a plugin whose files they edit
   themselves. What you change with `make_plugin` is always asked about.
 - Where this computer cannot confine a plugin's code, the card says that it runs with the
   person's own access, and its tools ask each time.

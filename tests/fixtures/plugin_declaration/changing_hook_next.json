@@ -93,7 +93,7 @@
       "attr": "submit_run",
       "kind": "tool",
       "native": false,
-      "read_only": false,
+      "read_only": null,
       "permission": "allow",
       "callers": null,
       "defer": null,

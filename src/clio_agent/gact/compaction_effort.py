@@ -31,6 +31,7 @@ __all__ = [
     "INHERIT",
     "SUMMARY_EFFORT",
     "SUMMARY_SCOPE",
+    "kept_effort",
     "summary_level",
     "summary_model",
 ]
@@ -70,8 +71,9 @@ def _record(lm: Any, *, applied: bool, level: str, replaced: str, reason: str = 
     progress(SUMMARY_EFFORT, **fields)
 
 
-def _decline(config: Any, wanted: str) -> str:
-    """Why the summary keeps the loop's effort, or ``""`` to switch to ``wanted``."""
+def kept_effort(config: Any, wanted: str) -> str:
+    """Why a request of its own keeps the effort of ``config``, or ``""`` to run at the lower
+    ``wanted``."""
     from clio_agent.gact.plan_reasoning import offered_levels  # noqa: PLC0415
     from clio_agent.providers.thinking_levels import LEVEL_ORDER  # noqa: PLC0415
 
@@ -111,7 +113,7 @@ def summary_model(lm: Any, sid: str = "") -> Iterator[tuple[Any, bool]]:
     elif not isinstance(config, LMProviderConfig):
         reason = "model_not_clio_configured"
     else:
-        reason = _decline(config, wanted)
+        reason = kept_effort(config, wanted)
     if reason or not isinstance(config, LMProviderConfig):
         _record(lm, applied=False, level=current or "default", replaced=current, reason=reason)
         yield lm, False
