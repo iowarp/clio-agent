@@ -1,0 +1,339 @@
+{
+ "id": "lean",
+ "version": "0.1.0",
+ "marketplace": "clio",
+ "kind": "plugin",
+ "format": "agent-plugins",
+ "description": "State and prove mathematical claims in Lean 4 with Mathlib through the Lean connector, checked on this computer by the Lean kernel: connect to an existing Lean project or install the toolchain with the person's consent, formalize statements with explicit hypotheses, prove them using the Lean server's diagnostics, goals, and library searches, and record independent kernel verdicts and statement fidelity in the science log. It belongs to the Lean connector: add it to a conversation while that connector is enabled.",
+ "keywords": [
+  "lean",
+  "lean4",
+  "mathlib",
+  "proof",
+  "formal-verification"
+ ],
+ "category": "",
+ "platforms": [],
+ "requires": [
+  "shell"
+ ],
+ "members": [],
+ "follows": "lean",
+ "model": {},
+ "prefers": {},
+ "disclosure": {},
+ "host": {
+  "title": "Lean"
+ },
+ "external_agent": {},
+ "peers": [],
+ "workflow_state": null,
+ "python_pending": false,
+ "tools": [],
+ "hooks": [],
+ "fragments": [
+  {
+   "id": "lean.capabilities",
+   "section": "capabilities",
+   "when_tools": [],
+   "when_plugins": [],
+   "when_session": "",
+   "when_providers": [],
+   "when_models": [],
+   "generate": "",
+   "body": "With Lean active, state and prove mathematical claims, derivations, bounds, and theorems in Lean 4 with Mathlib (`prove-in-lean`, `install-lean`) and verify them through the kernel (`lean-verdict`), checking even short proofs in Lean because prose algebra leaves nothing machine-checked. A kernel-checked proof shows the formal statement follows from its hypotheses and definitions without skipped steps, without deciding whether those hypotheses hold in nature, what simulation code computes, or whether the formal type matches plain words."
+  }
+ ],
+ "subagents": [],
+ "flows": [],
+ "skills": [
+  {
+   "id": "install-lean",
+   "description": "Use before Lean work when no Lean 4 toolchain or workspace project is ready yet, or when connecting to an existing Lean project, to find lean/lake/elan, ask consent before installing elan or downloading the Mathlib cache, and set up the project.",
+   "content": "0feba3874eacb842"
+  },
+  {
+   "id": "lean-verdict",
+   "description": "Use to run lean_verdict.py for an independent Lean kernel verdict on a theorem, log study checks and exit-code outcomes, record statement fidelity separately, and supersede checks cleanly if a statement changes.",
+   "content": "7b4748ef74f27740"
+  },
+  {
+   "id": "prove-in-lean",
+   "description": "Use whenever asked to prove, derive, show, or check a mathematical claim, identity, inequality, or theorem in a conversation with Lean (even when Lean is not named), formalizing it in Lean 4 with Mathlib from live goals and verifying it with lean-verdict rather than leaving prose algebra alone.",
+   "content": "39f8622b2fc3d29a"
+  }
+ ],
+ "commands": [],
+ "workflows": [],
+ "catalogs": [],
+ "kernel_bindings": [],
+ "diagnostics": [],
+ "injections": [],
+ "mcp_servers": [
+  {
+   "name": "lean",
+   "spec": {
+    "connection": "lean",
+    "type": "clio-connection"
+   }
+  }
+ ],
+ "beside_core": {
+  "plugins": [
+   "clio-builtin/core",
+   "clio/lean",
+   "clio-builtin/fleet",
+   "clio-builtin/streaming",
+   "clio/shell"
+  ],
+  "tools": [
+   "query_tasks",
+   "observe_tasks",
+   "wait_tasks",
+   "cancel_tasks",
+   "get_task_result",
+   "send_agent_message",
+   "pause_agent",
+   "resume_agent",
+   "restart_agent",
+   "ask_user",
+   "plan_enter",
+   "plan_update",
+   "plan_exit",
+   "write_todos",
+   "create_artifact",
+   "raise_alert_card",
+   "recall_context",
+   "load_skill",
+   "search_tools",
+   "set_connector_value",
+   "offer_plugin",
+   "look_at_view",
+   "show_in_workbench",
+   "run_python",
+   "manage_runtime_package",
+   "set_goal",
+   "wait_for",
+   "goal_status",
+   "set_loop",
+   "loop_wakeup",
+   "cron_create",
+   "cron_list",
+   "cron_delete",
+   "workspace_resource_list",
+   "workspace_resource_inspect",
+   "workspace_resource_wait",
+   "workspace_resource_read",
+   "workspace_resource_search",
+   "workspace_resource_structure",
+   "deploy_remote_clio",
+   "run_remote_clio_turn",
+   "stop_remote_clio",
+   "list_models",
+   "usage",
+   "refresh_provider_models",
+   "open_stream",
+   "read_stream",
+   "stop_stream",
+   "shell_bash",
+   "prepare_execution_runtime"
+  ],
+  "mcp_servers": [
+   "lean"
+  ],
+  "skills": [
+   "planning",
+   "task-protocol",
+   "install-lean",
+   "lean-verdict",
+   "prove-in-lean",
+   "update-models",
+   "live-status",
+   "github-releases"
+  ],
+  "hooks": [],
+  "subagents": [],
+  "flows": [
+   "react",
+   "workflow"
+  ],
+  "catalogs": [
+   "clio-workspace"
+  ],
+  "commands": [
+   "cache-stats",
+   "clear",
+   "cron",
+   "dump-trace",
+   "goal",
+   "loop"
+  ],
+  "kernel_bindings": [
+   "stream"
+  ],
+  "prompt": [
+   {
+    "id": "baseline.identity",
+    "section": "identity",
+    "reaches": {},
+    "text": "ebdc9991bba5ecf9"
+   },
+   {
+    "id": "core.finish_opus",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-opus-*"
+     ]
+    },
+    "text": "902fee7291c62974"
+   },
+   {
+    "id": "core.finish_sonnet",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-sonnet-*"
+     ]
+    },
+    "text": "ff81faeb93bd7ca4"
+   },
+   {
+    "id": "core.finish",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "providers": [
+      "claude_code",
+      "anthropic"
+     ]
+    },
+    "text": "ab583251ec52bbcc"
+   },
+   {
+    "id": "core.guidelines",
+    "section": "guidelines",
+    "reaches": {},
+    "text": "bf6bca8c3b128648"
+   },
+   {
+    "id": "core.rendering",
+    "section": "rendering",
+    "reaches": {
+     "session": "root"
+    },
+    "text": "a8a8886c60072990"
+   },
+   {
+    "id": "core.code",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "run_python"
+     ]
+    },
+    "text": "ef1662eb0c6c96f2"
+   },
+   {
+    "id": "core.deliverables",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "create_artifact"
+     ],
+     "session": "root"
+    },
+    "text": "a64c491eb5078960"
+   },
+   {
+    "id": "core.packages",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "shell"
+     ]
+    },
+    "text": "4484c40df054b245"
+   },
+   {
+    "id": "core.plan",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "plan_update"
+     ]
+    },
+    "text": "22d1cdd9990dab74"
+   },
+   {
+    "id": "core.tasks",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "query_tasks",
+      "wait_tasks"
+     ]
+    },
+    "text": "5102b383496d8108"
+   },
+   {
+    "id": "lean.capabilities",
+    "section": "capabilities",
+    "reaches": {},
+    "text": "a925e6d807fbfac8"
+   },
+   {
+    "id": "fleet.models",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "list_models"
+     ]
+    },
+    "text": "9b34d612ddc74034"
+   },
+   {
+    "id": "streaming.streams",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "open_stream"
+     ]
+    },
+    "text": "17c38eb72c45a271"
+   },
+   {
+    "id": "shell.prefer-gh",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "shell_bash"
+     ]
+    },
+    "text": "f917259afeb76bd3"
+   },
+   {
+    "id": "shell.runtime",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "prepare_execution_runtime"
+     ]
+    },
+    "text": "3ad34d909a7ab303"
+   }
+  ],
+  "diagnostics": []
+ }
+}

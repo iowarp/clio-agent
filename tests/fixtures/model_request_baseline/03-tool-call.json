@@ -1,0 +1,34 @@
+{
+ "model": "clio-scripted",
+ "messages": [
+  "as in 01-plain-answer messages[0]",
+  "as in 01-plain-answer messages[1]",
+  "as in 01-plain-answer messages[2]",
+  "as in 02-tool-call messages[3]",
+  "as in 02-tool-call messages[4]",
+  {
+   "role": "assistant",
+   "content": "Reading your notes.",
+   "tool_calls": [
+    {
+     "id": "<call-1>",
+     "type": "function",
+     "function": {
+      "name": "fs_read_file",
+      "arguments": "{\"path\":\"notes.txt\"}"
+     }
+    }
+   ]
+  },
+  {
+   "role": "tool",
+   "tool_call_id": "<call-1>",
+   "content": "<run>/clio/workspace/notes.txt  lines 1-1 of 1  (30 bytes)\n     1\tThe meeting code is heron-41.\n[call:<sess-1>/<call-2>]"
+  }
+ ],
+ "stream": true,
+ "stream_options": {
+  "include_usage": true
+ },
+ "tools": "as in 01-plain-answer tools"
+}

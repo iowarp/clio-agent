@@ -1,0 +1,380 @@
+{
+ "id": "weather",
+ "version": "2.1.2",
+ "marketplace": "clio",
+ "kind": "plugin",
+ "format": "agent-plugins",
+ "description": "Weather and climate science: forecasts for a place, ensemble probabilities, reanalysis thresholds and extremes, atmospheric rivers and cyclone tracks, cross-sections and soundings with a skew-T chart, forecast scores, AI forecasts with their checkpoint licences, and climate-model evaluation, through clio-kit's weather server and ECMWF's own weather skills (Apache-2.0, vendored unchanged).",
+ "keywords": [
+  "weather",
+  "climate",
+  "forecast",
+  "ensemble",
+  "era5",
+  "ecmwf"
+ ],
+ "category": "",
+ "platforms": [],
+ "requires": [],
+ "members": [],
+ "follows": "weather",
+ "model": {},
+ "prefers": {},
+ "disclosure": {},
+ "host": {
+  "title": "Weather and Climate"
+ },
+ "external_agent": {},
+ "peers": [],
+ "workflow_state": null,
+ "python_pending": false,
+ "tools": [
+  {
+   "name": "get_weather_forecast",
+   "kind": "native",
+   "title": "Get Weather Forecast",
+   "description": "Get live current, hourly, and daily weather for a named location. Returns a validated clio.weather.v1 data object with local times and explicit UTC offsets; present it with create_a2ui_surface when a forecast view helps. The tool returns seven calendar dates beginning today at the location; show the hours and days relevant to the user's question.",
+   "read_only": false,
+   "defer": null,
+   "callers": null,
+   "permission": null,
+   "timeout_s": null,
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "location": {
+      "type": "string",
+      "description": "City or site, with region if ambiguous."
+     },
+     "temperature_unit": {
+      "type": "string",
+      "description": "C or F; default F."
+     }
+    },
+    "required": [
+     "location"
+    ]
+   }
+  }
+ ],
+ "hooks": [],
+ "fragments": [
+  {
+   "id": "weather.views",
+   "section": "domain",
+   "when_tools": [
+    "create_a2ui_surface"
+   ],
+   "when_plugins": [],
+   "when_session": "root",
+   "when_providers": [],
+   "when_models": [],
+   "generate": "",
+   "body": "Forecasters and climate scientists judge results by looking at them. Each tool\noutput that has a view declares it, and CLIO shows it as the result arrives:\nevents, tracks and gridded fields on `clio.layered-map.v1` with its time axis; a\nvertical structure in `clio.section.v1`; soundings in `clio.profile-stack.v1` and\nas skew-Ts (`skew-t-chart`). Series against climatology and threshold, ensemble\nplumes, scores by lead time and per-model changes fit `clio.chart.v1`. Views no\ntool declared can be built; linked views show what belongs together (a track on\nthe map and its errors by lead time, a bias map and its zonal mean); and a\nrendered view can be looked at and corrected before the answer. A view holds only\ntool-returned data and does not replace the numbers and caveats in the answer."
+  },
+  {
+   "id": "weather.science",
+   "section": "domain",
+   "when_tools": [],
+   "when_plugins": [],
+   "when_session": "",
+   "when_providers": [],
+   "when_models": [],
+   "generate": "",
+   "body": "In weather and climate questions the products, thresholds, baselines, regions and methods are choices, and their reasons are part of the answer. The skills: `forecast-probabilities` (forecasts, ensembles, AI forecasts, scores), `weather-extremes` (thresholds, heat waves, atmospheric rivers, cyclones), `atmospheric-profiles` (sections, soundings, `skew-t-chart`), `climate-evaluation` (model runs, indices, CMIP6). ECMWF's own skills cover Open Data, Polytope and the CDS. Every weather server result has a provenance sidecar with its product, version and licence, which is its citation."
+  }
+ ],
+ "subagents": [],
+ "flows": [],
+ "skills": [
+  {
+   "id": "atmospheric-profiles",
+   "description": "Show the vertical structure of the atmosphere - a cross-section along a path the person draws, soundings at points with CAPE, CIN and lifted index, and each sounding as a skew-T.",
+   "content": "e1ea678305c7c707"
+  },
+  {
+   "id": "climate-evaluation",
+   "description": "Evaluate a climate or regional model run against reanalysis, compute climate indices and composites by phase, and summarise CMIP6 projections per model with their spread.",
+   "content": "8f1fdf924e09eae6"
+  },
+  {
+   "id": "ecmwf-cds-ads",
+   "description": "Answers questions about past weather at a place — how hot, cold, wet or windy it was on a day, month or year since 1940 — from ERA5 in seconds; load it before answering from memory or searching the web (the bundled ECMWF MCP server has no ERA5). Finds, validates and downloads data from the Copernicus Climate Data Store (CDS) and Atmosphere Data Store (ADS), operated by ECMWF — ERA5 and ERA5-Land reanalysis (hourly point series, climate normals), the CARRA (Arctic, 2.5 km) and CERRA / CERRA-Land (Europe, 5.5 km) regional reanalyses, seasonal forecasts, and CAMS air-quality and atmospheric-composition forecasts and reanalyses. Use when a task mentions ERA5, CARRA, CERRA, regional or Arctic reanalysis, reanalysis, past weather, climate normals or trends, Copernicus, C3S, CAMS, CDS or ADS dataset ids or requests, cdsapi, ~/.cdsapirc, request size or queue limits, licence acceptance errors, or citing Copernicus data. Validates and costs requests without an account and explains how to get a key.",
+   "content": "d3aea35d312fc215"
+  },
+  {
+   "id": "ecmwf-open-data",
+   "description": "Answers any weather question about a place — today, tomorrow, rain, temperature, wind — with ECMWF forecasts; load it first, before any web search or weather website, also when ECMWF MCP tools are listed (they give charts, not forecast values; an ordinary forecast question is not a request for an official warning). Finds, downloads and decodes free ECMWF real-time forecasts — IFS HRES, IFS ENS, AIFS single and AIFS ENS — from ECMWF Open Data (data.ecmwf.int and mirrors). Use for a current or recent ECMWF forecast, a forecast for a place or coordinates, a meteogram or time series at a point, how hot or cold it will feel (heat index, wind chill, feels-like), which run is latest or when the next arrives, which parameters, steps, levels or streams are open, download sizes, Open Data URLs or .index files, or the CC-BY-4.0 attribution. For web maps use ecmwf-opencharts-wms; with an ECMWF account use ecmwf-polytope for point forecasts. Default route when no CDS, MARS or Polytope credentials are available.",
+   "content": "61954e68cc691e70"
+  },
+  {
+   "id": "ecmwf-polytope",
+   "description": "Extracts just the data needed from ECMWF's operational forecasts with Polytope feature extraction — hourly point time series (meteograms), 50-member ensemble percentiles at a point, vertical profiles, polygons, bounding boxes, circles and trajectories — in kilobytes instead of downloading global fields. Use when the user has ECMWF credentials (POLYTOPE_USER_KEY, ~/.polytopeapirc or ~/.ecmwfapirc) and asks for a forecast, feels-like temperature or meteogram at a place, forecast uncertainty, ensemble spread, percentiles or likely ranges at a location (preferred over open-data for any ensemble question at a point), weather along a route or inside a region, Polytope requests or errors, the earthkit polytope source, or whether they have Polytope access. Falls back to the ecmwf-open-data skill when there are no credentials.",
+   "content": "90c2835db79b20f0"
+  },
+  {
+   "id": "forecast-probabilities",
+   "description": "Answer forecast questions with uncertainty - ensemble exceedance probabilities at a place, AI forecasts with their checkpoint and licence, cyclone tracks scored against best tracks, and forecast scores by lead time.",
+   "content": "01a3a9171a1c96c4"
+  },
+  {
+   "id": "skew-t-chart",
+   "description": "Draw atmospheric soundings as a skew-T log-p chart (temperature, dewpoint and the surface parcel against pressure) from the soundings profile table, with clio.chart.v1 and the spec template shipped with this skill.",
+   "content": "776cef5e50c58eee"
+  },
+  {
+   "id": "weather-extremes",
+   "description": "Define and find weather extremes in reanalysis and model output - percentile thresholds and heat waves against a stated climatology, atmospheric rivers and other features detected and tracked as blobs, and their statistics.",
+   "content": "b7a473c56300f99c"
+  }
+ ],
+ "commands": [],
+ "workflows": [],
+ "catalogs": [],
+ "kernel_bindings": [],
+ "diagnostics": [],
+ "injections": [],
+ "mcp_servers": [
+  {
+   "name": "weather",
+   "spec": {
+    "args": [
+     "mcp-server",
+     "weather"
+    ],
+    "command": "clio-kit",
+    "type": "stdio"
+   }
+  }
+ ],
+ "beside_core": {
+  "plugins": [
+   "clio-builtin/core",
+   "clio/weather",
+   "clio-builtin/fleet",
+   "clio-builtin/streaming"
+  ],
+  "tools": [
+   "query_tasks",
+   "observe_tasks",
+   "wait_tasks",
+   "cancel_tasks",
+   "get_task_result",
+   "send_agent_message",
+   "pause_agent",
+   "resume_agent",
+   "restart_agent",
+   "ask_user",
+   "plan_enter",
+   "plan_update",
+   "plan_exit",
+   "write_todos",
+   "create_artifact",
+   "raise_alert_card",
+   "recall_context",
+   "load_skill",
+   "search_tools",
+   "set_connector_value",
+   "offer_plugin",
+   "look_at_view",
+   "show_in_workbench",
+   "run_python",
+   "manage_runtime_package",
+   "set_goal",
+   "wait_for",
+   "goal_status",
+   "set_loop",
+   "loop_wakeup",
+   "cron_create",
+   "cron_list",
+   "cron_delete",
+   "workspace_resource_list",
+   "workspace_resource_inspect",
+   "workspace_resource_wait",
+   "workspace_resource_read",
+   "workspace_resource_search",
+   "workspace_resource_structure",
+   "deploy_remote_clio",
+   "run_remote_clio_turn",
+   "stop_remote_clio",
+   "get_weather_forecast",
+   "list_models",
+   "usage",
+   "refresh_provider_models",
+   "open_stream",
+   "read_stream",
+   "stop_stream"
+  ],
+  "mcp_servers": [
+   "weather"
+  ],
+  "skills": [
+   "planning",
+   "task-protocol",
+   "atmospheric-profiles",
+   "climate-evaluation",
+   "ecmwf-cds-ads",
+   "ecmwf-open-data",
+   "ecmwf-polytope",
+   "forecast-probabilities",
+   "skew-t-chart",
+   "weather-extremes",
+   "update-models",
+   "live-status"
+  ],
+  "hooks": [],
+  "subagents": [],
+  "flows": [
+   "react",
+   "workflow"
+  ],
+  "catalogs": [
+   "clio-workspace"
+  ],
+  "commands": [
+   "cache-stats",
+   "clear",
+   "cron",
+   "dump-trace",
+   "goal",
+   "loop"
+  ],
+  "kernel_bindings": [
+   "stream"
+  ],
+  "prompt": [
+   {
+    "id": "baseline.identity",
+    "section": "identity",
+    "reaches": {},
+    "text": "ebdc9991bba5ecf9"
+   },
+   {
+    "id": "core.finish_opus",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-opus-*"
+     ]
+    },
+    "text": "902fee7291c62974"
+   },
+   {
+    "id": "core.finish_sonnet",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-sonnet-*"
+     ]
+    },
+    "text": "ff81faeb93bd7ca4"
+   },
+   {
+    "id": "core.finish",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "providers": [
+      "claude_code",
+      "anthropic"
+     ]
+    },
+    "text": "ab583251ec52bbcc"
+   },
+   {
+    "id": "core.guidelines",
+    "section": "guidelines",
+    "reaches": {},
+    "text": "bf6bca8c3b128648"
+   },
+   {
+    "id": "core.rendering",
+    "section": "rendering",
+    "reaches": {
+     "session": "root"
+    },
+    "text": "a8a8886c60072990"
+   },
+   {
+    "id": "core.code",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "run_python"
+     ]
+    },
+    "text": "ef1662eb0c6c96f2"
+   },
+   {
+    "id": "core.deliverables",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "create_artifact"
+     ],
+     "session": "root"
+    },
+    "text": "a64c491eb5078960"
+   },
+   {
+    "id": "core.plan",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "plan_update"
+     ]
+    },
+    "text": "22d1cdd9990dab74"
+   },
+   {
+    "id": "core.tasks",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "query_tasks",
+      "wait_tasks"
+     ]
+    },
+    "text": "5102b383496d8108"
+   },
+   {
+    "id": "fleet.models",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "list_models"
+     ]
+    },
+    "text": "9b34d612ddc74034"
+   },
+   {
+    "id": "streaming.streams",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "open_stream"
+     ]
+    },
+    "text": "17c38eb72c45a271"
+   },
+   {
+    "id": "weather.science",
+    "section": "domain",
+    "reaches": {},
+    "text": "ff882e6d8c2082ca"
+   }
+  ],
+  "diagnostics": []
+ }
+}

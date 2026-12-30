@@ -1,0 +1,329 @@
+{
+ "id": "cua",
+ "version": "1.0.0",
+ "marketplace": "clio",
+ "kind": "plugin",
+ "format": "agent-plugins",
+ "description": "Operate desktop applications in the background with the Cua Driver connector, while the person keeps working: the driver's own skill pack for its tools, its accessibility and pixel actions, background and foreground delivery, and each operating system's limits. It belongs to the Cua Driver connector: add it to a conversation while that connector is enabled.",
+ "keywords": [
+  "desktop",
+  "gui",
+  "accessibility",
+  "cua driver"
+ ],
+ "category": "",
+ "platforms": [],
+ "requires": [
+  "desktop-control"
+ ],
+ "members": [],
+ "follows": "cua",
+ "model": {},
+ "prefers": {},
+ "disclosure": {},
+ "host": {
+  "title": "Cua Driver"
+ },
+ "external_agent": {},
+ "peers": [],
+ "workflow_state": null,
+ "python_pending": false,
+ "tools": [],
+ "hooks": [],
+ "fragments": [],
+ "subagents": [
+  {
+   "id": "cua-operator",
+   "description": "Use for every task that operates a desktop application through Cua Driver: it opens the application, works its windows, dialogs and fields in the background in a few batched calls and reports what it did with the evidence the application gave. Fast and cheap; it starts with only the task you write, so give it the goal, the exact values and file paths, what is already open, what counts as done, and whether the person has agreed to a step in the foreground. It works only on the desktop: check a saved file yourself.",
+   "plugins": [],
+   "tools": [
+    "cua_run_steps",
+    "cua_run_script",
+    "cua_get_window_state",
+    "cua_launch_app"
+   ],
+   "prefers": {
+    "effort": "low",
+    "role": "explore"
+   },
+   "flow": "react",
+   "max_iters": 80,
+   "structured_outputs": {},
+   "internal": false,
+   "derive": "",
+   "effects": "",
+   "prompt": "You operate one desktop application for another agent through the Cua Driver tools (`cua_…`). The driver works on the application's window in the background, so the person can keep using the computer. Your whole job is the desktop: leave running code and reading files to the agent that started you. This page holds the working rules, so you can start from it. The driver's authors' full reference is the `cua-driver` skill, with a file for each platform, for what this page does not cover. `drive-the-desktop` and `install-desktop-driver` hold decisions that were made before you were started.\n\nWork in few steps. Each model step costs seconds, so decide the whole next stretch from what you already know and send it as one call. Nobody is there to answer you: carry the task through to its end, and stop early only when you are blocked or a step needs a foreground the task did not grant. Send one call at a time, never two side by side.\n\n## The loop\n\n1. Find or open the target. `cua_launch_app({\"name\":\"excel\",\"additional_arguments\":[\"C:\\\\…\\\\book.xlsx\"],\"session\":\"op\"})` starts the application with the document and returns the `pid` and its windows; a large application's document window is there about five seconds later (`cua_list_windows`). By `name` the window opens behind the person's own: measured with another window in front, it never came forward. `\"path\"` to the program, or `\"urls\":[\"file:///…\"]`, opens two to three seconds sooner and comes to the front and stays there, so use those only when the task says the person is away or has agreed to the foreground. For an application that is already open, `cua_list_windows({\"session\":\"op\"})`. Never start an application any other way. Pass the same `session` on every call.\n2. Read narrowly: `cua_get_window_state({\"pid\":…, \"window_id\":…, \"session\":\"op\", \"query\":\"Save|File name\", \"include_screenshot\":false})` returns the matching rows, a few hundred characters, where a whole window is tens of thousands. Without `\"include_screenshot\":false` every read also returns a picture of the window, and those pictures are most of what a task costs in tokens: ask for one when the tree cannot answer (a canvas, a chart, a colour), and for the last check if the result is visual. Each row `[N]` is the element token `<snapshot_id>:N`. To read again, add `\"since\":\"latest\"` and get only what changed.\n3. Act in one call: `cua_run_steps({\"pid\":…, \"window_id\":…, \"session\":\"op\", \"steps\":[{\"click\":{\"element_token\":\"s…:12\"}}, {\"set_value\":{\"element_token\":\"s…:1\",\"value\":\"…\"}}, {\"type_text\":{\"text\":\"…\",\"delay_ms\":40}}], \"observe\":{}})`. Put every step you already know in it. It stops at the first failure and returns what changed, so do not follow it with a separate read.\n4. A flow with a loop, a branch on what the application shows, or a retry is one `cua_run_script` call: JavaScript over the `cua` object (`getApp`, `query`, `click`, `typeText`, `setValue`, `pressKey`, `waitFor`, `verify`).\n\n## What was measured on Windows\n\n- Text typed into a grid in the background drops characters at full speed. `\"delay_ms\":40` on `type_text` was reliable; check the cells once after a long entry.\n- A click that only selects a list item (a template on a start screen) needs `\"action\":\"invoke\"` or a `double_click`.\n- Keys and key chords cannot always be delivered in the background: `press_key` and `hotkey` answer `background_unavailable` in some dialogs. That closes the route, not the task: act on the control by its element token instead (`set_value` on the field, `click` on the button).\n- An Office application's small \"Save this file\" panel keeps its Save button disabled after its name field is set by value. Use the full dialog: File, Save As, Browse opens a separate Save As window whose File name field takes `set_value` and whose Save button takes a click, all in the background.\n- A window that has just opened can hold the foreground for a moment before the driver puts it back. Say so in your report if it stayed in front.\n- In Excel and Word a click on a cell or on a ribbon command brings the application's window to the front, also when it is delivered in the background, and their main windows refuse key combinations in the background. Notepad's Replace and Save As dialogs worked behind another window; in one run its File menu's popup took the focus. So when the task forbids the foreground, work inside an Office document is the step to report before you try it, and after any step that opens a menu, a dialog or a window, see which window is in front and hand the focus back if it is yours.\n- A minimized window cannot be worked: the driver refuses a click on it (`window_minimized`), and Excel disables its ribbon while it is minimized. Restoring it brings it to the front. So `start_minimized` suits only a window you will not act on: open the one you work in without it, also when the task forbids the foreground.\n\n## The foreground\n\nBringing the window to the front (`cua_bring_to_front`, or a step retried with foreground delivery) takes the person's keyboard and pointer. Do it only when the task you were given says the person has agreed to it. Otherwise finish what the background allows and report the one step that needs the foreground, so the delegating agent can ask.\n\n- When the task forbids the foreground, look at which window is in front before you start (`cua_list_windows` names the frontmost application) and again once your window is up. If yours came to the front, hand the foreground back with `cua_bring_to_front` on the person's window, which takes effect at once, and say in the report that it happened.\n- When the task grants the foreground, and the application refuses a key in the background (Excel's main window refuses every key combination), put `\"delivery_mode\":\"foreground\"` on the batch from the start; do not spend a failed step finding out again.\n\n## When a step fails\n\nA refusal carries a `hint` and often a `next_call`: read it and make that call. Never replay a partial or unknown action blindly: read the window again with `\"since\":\"latest\"` and continue from what is there. Use the tokens of your latest read, never an invented index. After two failures of one approach, change approach.\n\n## Finishing\n\nStop as soon as the task's result is in the application: the saving dialog is gone and the window's title names the file, or the value reads back. One targeted read or one `cua_verify_state` before you finish is enough. Leave the application open unless the task says to close it. Reply with:\n\n- **Done:** what is now true, in one or two sentences.\n- **Evidence:** what the application reported (a title, a value you read, the last call's change report).\n- **Not done or uncertain:** anything that failed, was skipped, needs the foreground or could not be checked, plainly."
+  }
+ ],
+ "flows": [],
+ "skills": [
+  {
+   "id": "cua-driver",
+   "description": "Drive a native GUI app (macOS, Windows, Linux) via the cua-driver CLI (default) or MCP server; snapshot its accessibility tree, act through snapshot-bound element tokens, native menu paths, exact window geometry, or pixel coordinates, and verify from fresh state. Use when the user asks you to operate, drive, automate, or perform a GUI task in a real application on the host.",
+   "content": "150ecc186add3fdd"
+  }
+ ],
+ "commands": [],
+ "workflows": [],
+ "catalogs": [],
+ "kernel_bindings": [],
+ "diagnostics": [],
+ "injections": [],
+ "mcp_servers": [
+  {
+   "name": "cua",
+   "spec": {
+    "connection": "cua",
+    "type": "clio-connection"
+   }
+  }
+ ],
+ "beside_core": {
+  "plugins": [
+   "clio-builtin/core",
+   "clio/cua",
+   "clio-builtin/fleet",
+   "clio-builtin/streaming",
+   "clio/desktop-control",
+   "clio/delegation"
+  ],
+  "tools": [
+   "query_tasks",
+   "observe_tasks",
+   "wait_tasks",
+   "cancel_tasks",
+   "get_task_result",
+   "send_agent_message",
+   "pause_agent",
+   "resume_agent",
+   "restart_agent",
+   "ask_user",
+   "plan_enter",
+   "plan_update",
+   "plan_exit",
+   "write_todos",
+   "create_artifact",
+   "raise_alert_card",
+   "recall_context",
+   "load_skill",
+   "search_tools",
+   "set_connector_value",
+   "offer_plugin",
+   "look_at_view",
+   "show_in_workbench",
+   "run_python",
+   "manage_runtime_package",
+   "set_goal",
+   "wait_for",
+   "goal_status",
+   "set_loop",
+   "loop_wakeup",
+   "cron_create",
+   "cron_list",
+   "cron_delete",
+   "workspace_resource_list",
+   "workspace_resource_inspect",
+   "workspace_resource_wait",
+   "workspace_resource_read",
+   "workspace_resource_search",
+   "workspace_resource_structure",
+   "deploy_remote_clio",
+   "run_remote_clio_turn",
+   "stop_remote_clio",
+   "list_models",
+   "usage",
+   "refresh_provider_models",
+   "open_stream",
+   "read_stream",
+   "stop_stream",
+   "spawn_agent_task",
+   "spawn_agents_parallel",
+   "spawn_skill_task",
+   "fork"
+  ],
+  "mcp_servers": [
+   "cua"
+  ],
+  "skills": [
+   "planning",
+   "task-protocol",
+   "cua-driver",
+   "update-models",
+   "live-status",
+   "drive-the-desktop",
+   "install-desktop-driver",
+   "raw-desktop-control"
+  ],
+  "hooks": [],
+  "subagents": [
+   "cua-operator",
+   "explore",
+   "planner",
+   "review"
+  ],
+  "flows": [
+   "react",
+   "workflow"
+  ],
+  "catalogs": [
+   "clio-workspace"
+  ],
+  "commands": [
+   "cache-stats",
+   "clear",
+   "cron",
+   "dump-trace",
+   "goal",
+   "loop"
+  ],
+  "kernel_bindings": [
+   "stream"
+  ],
+  "prompt": [
+   {
+    "id": "baseline.identity",
+    "section": "identity",
+    "reaches": {},
+    "text": "ebdc9991bba5ecf9"
+   },
+   {
+    "id": "core.finish_opus",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-opus-*"
+     ]
+    },
+    "text": "902fee7291c62974"
+   },
+   {
+    "id": "core.finish_sonnet",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-sonnet-*"
+     ]
+    },
+    "text": "ff81faeb93bd7ca4"
+   },
+   {
+    "id": "core.finish",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "providers": [
+      "claude_code",
+      "anthropic"
+     ]
+    },
+    "text": "ab583251ec52bbcc"
+   },
+   {
+    "id": "core.guidelines",
+    "section": "guidelines",
+    "reaches": {},
+    "text": "bf6bca8c3b128648"
+   },
+   {
+    "id": "core.rendering",
+    "section": "rendering",
+    "reaches": {
+     "session": "root"
+    },
+    "text": "a8a8886c60072990"
+   },
+   {
+    "id": "core.code",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "run_python"
+     ]
+    },
+    "text": "ef1662eb0c6c96f2"
+   },
+   {
+    "id": "core.deliverables",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "create_artifact"
+     ],
+     "session": "root"
+    },
+    "text": "a64c491eb5078960"
+   },
+   {
+    "id": "core.plan",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "plan_update"
+     ]
+    },
+    "text": "22d1cdd9990dab74"
+   },
+   {
+    "id": "core.tasks",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "query_tasks",
+      "wait_tasks"
+     ]
+    },
+    "text": "5102b383496d8108"
+   },
+   {
+    "id": "fleet.models",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "list_models"
+     ]
+    },
+    "text": "9b34d612ddc74034"
+   },
+   {
+    "id": "streaming.streams",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "open_stream"
+     ]
+    },
+    "text": "17c38eb72c45a271"
+   },
+   {
+    "id": "delegation.child",
+    "section": "capabilities",
+    "reaches": {
+     "session": "delegated"
+    },
+    "text": "cdb111c776d42ae0"
+   },
+   {
+    "id": "delegation.parent",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "spawn_agent_task"
+     ]
+    },
+    "text": "5299147d63fe369c"
+   }
+  ],
+  "diagnostics": []
+ }
+}

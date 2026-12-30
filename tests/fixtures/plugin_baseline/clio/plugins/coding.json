@@ -1,0 +1,299 @@
+{
+ "id": "coding",
+ "version": "0.1.0",
+ "marketplace": "clio",
+ "kind": "plugin",
+ "format": "agent-plugins",
+ "description": "Work in an isolated Git checkout with the installed clio-coder from the Code view or delegate to coder using CLIO's sign-in and model catalog.",
+ "keywords": [
+  "coding",
+  "acp",
+  "clio-coder",
+  "fx",
+  "git"
+ ],
+ "category": "",
+ "platforms": [
+  "linux",
+  "darwin",
+  "windows"
+ ],
+ "requires": [],
+ "members": [],
+ "follows": "",
+ "model": {},
+ "prefers": {},
+ "disclosure": {},
+ "host": {
+  "title": "Coding Agent (clio-coder)"
+ },
+ "external_agent": {
+  "args": [
+   "acp"
+  ],
+  "client_capabilities": {},
+  "command": "clio-coder",
+  "description": "Implement repository changes in an isolated Git worktree and report the changed files and verification commands.",
+  "id": "clio-coder",
+  "launcher": {
+   "attr": "CoderLauncher",
+   "module": "clio_coder.launcher"
+  },
+  "mcp_bridge": true,
+  "model_proxy": false,
+  "profile": "clio-coder",
+  "protocol": "acp",
+  "subagent": {
+   "description": "Implement repository changes in an isolated Git worktree and report the changed files and verification commands.",
+   "id": "coder"
+  },
+  "surfaces": [
+   "code"
+  ],
+  "title": "CLIO Coder",
+  "workspace_mode": "worktree"
+ },
+ "peers": [],
+ "workflow_state": null,
+ "python_pending": false,
+ "tools": [],
+ "hooks": [],
+ "fragments": [
+  {
+   "id": "coding.delegation",
+   "section": "capabilities",
+   "when_tools": [
+    "spawn_agent_task"
+   ],
+   "when_plugins": [],
+   "when_session": "root",
+   "when_providers": [],
+   "when_models": [],
+   "generate": "",
+   "body": "If `coder` is listed, you can delegate a focused repository change to `clio-coder`\nin an isolated Git worktree. Handle small edits directly when faster. Give the child\nthe task, relevant files, constraints and acceptance commands. Uncommitted changes\nin the original checkout are not copied. Cite the child session, changed files and\nobserved command results. Distinguish requested checks from checks that actually ran,\nand report an unavailable, failed or cancelled child truthfully."
+  }
+ ],
+ "subagents": [],
+ "flows": [],
+ "skills": [],
+ "commands": [],
+ "workflows": [],
+ "catalogs": [],
+ "kernel_bindings": [],
+ "diagnostics": [],
+ "injections": [],
+ "mcp_servers": [],
+ "beside_core": {
+  "plugins": [
+   "clio-builtin/core",
+   "clio/coding",
+   "clio-builtin/fleet",
+   "clio-builtin/streaming"
+  ],
+  "tools": [
+   "query_tasks",
+   "observe_tasks",
+   "wait_tasks",
+   "cancel_tasks",
+   "get_task_result",
+   "send_agent_message",
+   "pause_agent",
+   "resume_agent",
+   "restart_agent",
+   "ask_user",
+   "plan_enter",
+   "plan_update",
+   "plan_exit",
+   "write_todos",
+   "create_artifact",
+   "raise_alert_card",
+   "recall_context",
+   "load_skill",
+   "search_tools",
+   "set_connector_value",
+   "offer_plugin",
+   "look_at_view",
+   "show_in_workbench",
+   "run_python",
+   "manage_runtime_package",
+   "set_goal",
+   "wait_for",
+   "goal_status",
+   "set_loop",
+   "loop_wakeup",
+   "cron_create",
+   "cron_list",
+   "cron_delete",
+   "workspace_resource_list",
+   "workspace_resource_inspect",
+   "workspace_resource_wait",
+   "workspace_resource_read",
+   "workspace_resource_search",
+   "workspace_resource_structure",
+   "deploy_remote_clio",
+   "run_remote_clio_turn",
+   "stop_remote_clio",
+   "list_models",
+   "usage",
+   "refresh_provider_models",
+   "open_stream",
+   "read_stream",
+   "stop_stream"
+  ],
+  "mcp_servers": [],
+  "skills": [
+   "planning",
+   "task-protocol",
+   "update-models",
+   "live-status"
+  ],
+  "hooks": [],
+  "subagents": [],
+  "flows": [
+   "react",
+   "workflow"
+  ],
+  "catalogs": [
+   "clio-workspace"
+  ],
+  "commands": [
+   "cache-stats",
+   "clear",
+   "cron",
+   "dump-trace",
+   "goal",
+   "loop"
+  ],
+  "kernel_bindings": [
+   "stream"
+  ],
+  "prompt": [
+   {
+    "id": "baseline.identity",
+    "section": "identity",
+    "reaches": {},
+    "text": "ebdc9991bba5ecf9"
+   },
+   {
+    "id": "core.finish_opus",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-opus-*"
+     ]
+    },
+    "text": "902fee7291c62974"
+   },
+   {
+    "id": "core.finish_sonnet",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-sonnet-*"
+     ]
+    },
+    "text": "ff81faeb93bd7ca4"
+   },
+   {
+    "id": "core.finish",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "providers": [
+      "claude_code",
+      "anthropic"
+     ]
+    },
+    "text": "ab583251ec52bbcc"
+   },
+   {
+    "id": "core.guidelines",
+    "section": "guidelines",
+    "reaches": {},
+    "text": "bf6bca8c3b128648"
+   },
+   {
+    "id": "core.rendering",
+    "section": "rendering",
+    "reaches": {
+     "session": "root"
+    },
+    "text": "a8a8886c60072990"
+   },
+   {
+    "id": "core.code",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "run_python"
+     ]
+    },
+    "text": "ef1662eb0c6c96f2"
+   },
+   {
+    "id": "core.deliverables",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "create_artifact"
+     ],
+     "session": "root"
+    },
+    "text": "a64c491eb5078960"
+   },
+   {
+    "id": "core.plan",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "plan_update"
+     ]
+    },
+    "text": "22d1cdd9990dab74"
+   },
+   {
+    "id": "core.tasks",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "query_tasks",
+      "wait_tasks"
+     ]
+    },
+    "text": "5102b383496d8108"
+   },
+   {
+    "id": "fleet.models",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "list_models"
+     ]
+    },
+    "text": "9b34d612ddc74034"
+   },
+   {
+    "id": "streaming.streams",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "open_stream"
+     ]
+    },
+    "text": "17c38eb72c45a271"
+   }
+  ],
+  "diagnostics": []
+ }
+}

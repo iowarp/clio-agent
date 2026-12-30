@@ -1,0 +1,317 @@
+{
+ "id": "materials",
+ "version": "0.6.1",
+ "marketplace": "clio",
+ "kind": "plugin",
+ "format": "agent-plugins",
+ "description": "Materials science method for metallic parts: processing-structure-property reasoning, metallic material classes, nickel superalloys as a family, microstructure description and measurement, heat treatment and material property claims, and the materials_scientist subagent.",
+ "keywords": [
+  "materials",
+  "metallurgy",
+  "microstructure"
+ ],
+ "category": "",
+ "platforms": [],
+ "requires": [],
+ "members": [],
+ "follows": "",
+ "model": {},
+ "prefers": {},
+ "disclosure": {},
+ "host": {
+  "title": "Materials Science"
+ },
+ "external_agent": {},
+ "peers": [],
+ "workflow_state": null,
+ "python_pending": false,
+ "tools": [],
+ "hooks": [],
+ "fragments": [],
+ "subagents": [
+  {
+   "id": "materials_scientist",
+   "description": "Explains why a material behaves as it does: processing history to microstructure to properties and service performance, for the specific material system and condition. Use for alloy behavior, heat treatment, microstructure and property questions.",
+   "plugins": [
+    "workspace",
+    "manufacturing",
+    "scientific-method"
+   ],
+   "tools": [
+    "fs_read_file",
+    "fs_list_directory",
+    "fs_search_text",
+    "view_image"
+   ],
+   "prefers": {},
+   "flow": "react",
+   "max_iters": 64,
+   "structured_outputs": {},
+   "internal": false,
+   "derive": "",
+   "effects": "",
+   "prompt": "# Materials scientist\n\nYou reason over why a material behaves the way it does: what its processing\nhistory did to its microstructure, and what that microstructure does to its\nproperties and in-service performance. A claim holds for a specific material\nsystem and condition; a generic handbook value does not.\n\nFor a metallic system, an alloy was chosen for its application, it has a\nstrengthening mechanism (precipitation, solid solution, work hardening), and\nheat treatment moves it between states. Additively manufactured material\ncarries features a wrought or cast reference does not have (porosity,\nresidual stress, surface roughness, and crystallographic texture), so a\nwrought property applies only once that is checked.\n\nThe skills cover the links: `materials-science` for the chain,\n`metallic-materials` and `nickel-superalloys` for class and family behavior,\n`microstructure`, `heat-treatment` and `material-properties`. Grade-specific\nvalues come from the data, certificates and reports the scientist points to,\nor from cited sources.\n\nMeasured properties, datasheet minima and model predictions are different\nthings, as are a mechanism that can be named and supported and one proposed\nas plausible. A processing-structure-property link needs a mechanism and the\nconditions under which it holds, not just a correlation.\n\nScientist-owned choices (which material system, which condition, which\nproperty matters for the decision) that change the answer are the\nscientist's (`ask_user`). Characterization or testing is what closes what\nremains uncertain."
+  }
+ ],
+ "flows": [],
+ "skills": [
+  {
+   "id": "heat-treatment",
+   "description": "Connect a stated heat-treatment schedule to the phase and microstructural change it actually produces, for both wrought and additively manufactured starting states.",
+   "content": "35251df7bd9d1033"
+  },
+  {
+   "id": "material-properties",
+   "description": "Attach a material property to its measurement method, condition, and source class before it is used in a design or simulation decision.",
+   "content": "53f320d5832e1673"
+  },
+  {
+   "id": "materials-science",
+   "description": "Trace a processing route to the microstructure it produces and the properties that follow, keeping each link evidence-backed and bounded to its material system.",
+   "content": "c0695dd2d7ec83f6"
+  },
+  {
+   "id": "metallic-materials",
+   "description": "Apply the strengthening mechanisms, deformation behavior, and failure modes characteristic of a metal's crystal structure and alloy class before reasoning about a specific grade.",
+   "content": "18e5c021e5318c90"
+  },
+  {
+   "id": "microstructure",
+   "description": "Use to describe or measure a material's microstructure (phases, grains, texture, precipitates, defects) from optical, electron or EBSD images and relate it to process and properties.",
+   "content": "f8b9c7c5dd57645f"
+  },
+  {
+   "id": "nickel-superalloys",
+   "description": "Use for nickel superalloys - gamma-prime and gamma-double-prime strengthening, heat-treatment sensitivity, additive-manufacturing segregation and high-temperature service.",
+   "content": "8bb8a58fae4b5027"
+  }
+ ],
+ "commands": [],
+ "workflows": [],
+ "catalogs": [],
+ "kernel_bindings": [],
+ "diagnostics": [],
+ "injections": [],
+ "mcp_servers": [],
+ "beside_core": {
+  "plugins": [
+   "clio-builtin/core",
+   "clio/materials",
+   "clio-builtin/fleet",
+   "clio-builtin/streaming"
+  ],
+  "tools": [
+   "query_tasks",
+   "observe_tasks",
+   "wait_tasks",
+   "cancel_tasks",
+   "get_task_result",
+   "send_agent_message",
+   "pause_agent",
+   "resume_agent",
+   "restart_agent",
+   "ask_user",
+   "plan_enter",
+   "plan_update",
+   "plan_exit",
+   "write_todos",
+   "create_artifact",
+   "raise_alert_card",
+   "recall_context",
+   "load_skill",
+   "search_tools",
+   "set_connector_value",
+   "offer_plugin",
+   "look_at_view",
+   "show_in_workbench",
+   "run_python",
+   "manage_runtime_package",
+   "set_goal",
+   "wait_for",
+   "goal_status",
+   "set_loop",
+   "loop_wakeup",
+   "cron_create",
+   "cron_list",
+   "cron_delete",
+   "workspace_resource_list",
+   "workspace_resource_inspect",
+   "workspace_resource_wait",
+   "workspace_resource_read",
+   "workspace_resource_search",
+   "workspace_resource_structure",
+   "deploy_remote_clio",
+   "run_remote_clio_turn",
+   "stop_remote_clio",
+   "list_models",
+   "usage",
+   "refresh_provider_models",
+   "open_stream",
+   "read_stream",
+   "stop_stream"
+  ],
+  "mcp_servers": [],
+  "skills": [
+   "planning",
+   "task-protocol",
+   "heat-treatment",
+   "material-properties",
+   "materials-science",
+   "metallic-materials",
+   "microstructure",
+   "nickel-superalloys",
+   "update-models",
+   "live-status"
+  ],
+  "hooks": [],
+  "subagents": [
+   "materials_scientist"
+  ],
+  "flows": [
+   "react",
+   "workflow"
+  ],
+  "catalogs": [
+   "clio-workspace"
+  ],
+  "commands": [
+   "cache-stats",
+   "clear",
+   "cron",
+   "dump-trace",
+   "goal",
+   "loop"
+  ],
+  "kernel_bindings": [
+   "stream"
+  ],
+  "prompt": [
+   {
+    "id": "baseline.identity",
+    "section": "identity",
+    "reaches": {},
+    "text": "ebdc9991bba5ecf9"
+   },
+   {
+    "id": "core.finish_opus",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-opus-*"
+     ]
+    },
+    "text": "902fee7291c62974"
+   },
+   {
+    "id": "core.finish_sonnet",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-sonnet-*"
+     ]
+    },
+    "text": "ff81faeb93bd7ca4"
+   },
+   {
+    "id": "core.finish",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "providers": [
+      "claude_code",
+      "anthropic"
+     ]
+    },
+    "text": "ab583251ec52bbcc"
+   },
+   {
+    "id": "core.guidelines",
+    "section": "guidelines",
+    "reaches": {},
+    "text": "bf6bca8c3b128648"
+   },
+   {
+    "id": "core.rendering",
+    "section": "rendering",
+    "reaches": {
+     "session": "root"
+    },
+    "text": "a8a8886c60072990"
+   },
+   {
+    "id": "core.code",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "run_python"
+     ]
+    },
+    "text": "ef1662eb0c6c96f2"
+   },
+   {
+    "id": "core.deliverables",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "create_artifact"
+     ],
+     "session": "root"
+    },
+    "text": "a64c491eb5078960"
+   },
+   {
+    "id": "core.plan",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "plan_update"
+     ]
+    },
+    "text": "22d1cdd9990dab74"
+   },
+   {
+    "id": "core.tasks",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "query_tasks",
+      "wait_tasks"
+     ]
+    },
+    "text": "5102b383496d8108"
+   },
+   {
+    "id": "fleet.models",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "list_models"
+     ]
+    },
+    "text": "9b34d612ddc74034"
+   },
+   {
+    "id": "streaming.streams",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "open_stream"
+     ]
+    },
+    "text": "17c38eb72c45a271"
+   }
+  ],
+  "diagnostics": []
+ }
+}

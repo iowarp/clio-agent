@@ -1,0 +1,45 @@
+{
+ "model": "clio-scripted",
+ "messages": [
+  "as in 01-plain-answer messages[0]",
+  "as in 01-plain-answer messages[1]",
+  "as in 01-plain-answer messages[2]",
+  "as in 02-tool-call messages[3]",
+  "as in 02-tool-call messages[4]",
+  "as in 03-tool-call messages[5]",
+  "as in 03-tool-call messages[6]",
+  "as in 04-parallel-calls messages[7]",
+  "as in 04-parallel-calls messages[8]",
+  "as in 05-parallel-calls messages[9]",
+  "as in 05-parallel-calls messages[10]",
+  "as in 05-parallel-calls messages[11]",
+  "as in 06-picture messages[12]",
+  "as in 06-picture messages[13]",
+  "as in 07-subagent messages[14]",
+  "as in 07-subagent messages[15]",
+  {
+   "role": "assistant",
+   "content": "Delegating.",
+   "tool_calls": [
+    {
+     "id": "<call-9>",
+     "type": "function",
+     "function": {
+      "name": "spawn_agents_parallel",
+      "arguments": "{\"spawns\":[{\"task\":\"Report what a.txt holds.\"}],\"wait\":true}"
+     }
+    }
+   ]
+  },
+  {
+   "role": "tool",
+   "tool_call_id": "<call-9>",
+   "content": "{\"outcomes\": [{\"handle\": \"<task-1>\", \"status\": \"completed\", \"pending\": false, \"settlement\": \"confirmed\", \"result_reference\": {\"schema_version\": 1, \"session_id\": \"<sess-2>\", \"scope\": \"_events/t/content/<digest-1>\", \"content_id\": \"<digest-1>\", \"sha256\": \"<digest-1>\"}, \"result_keys\": [\"selected_expert\", \"route_source\", \"route_reason\", \"answer\", \"expert_handoffs\", \"tools_called\", \"error_info\", \"response_parts\"], \"result_keys_truncated\": false, \"result\": {\"selected_expert\": \"standard\", \"route_source\": \"flow:react\", \"route_reason\": \"Session runs agent 'clio/standard'.\", \"answer\": \"It holds the word alpha.\", \"error_info\": null, \"response_parts\": [{\"id\": \"<part-1>\", \"type\": \"text\", \"agent_id\": \"standard\", \"text\": \"Reading it.\", \"metadata\": {\"signature_field_name\": \"next_thought\"}}, {\"id\": \"<part-2>\", \"type\": \"text\", \"agent_id\": \"standard\", \"text\": \"It holds the word alpha.\", \"metadata\": {\"signature_field_name\": \"answer\"}}], \"work_record\": \"[This report leaves out the run's work record (tools_called); it is kept in full for search and exploration when you need specific details. get_task_result(handle='<task-1>', select=['/tools_called']) returns it; one too big to return whole is saved to a file: explore it with code rather than reading it whole (run_python), or search it with fs_search_text and read a part with fs_read_file. observe_tasks(tasks='<task-1>', view='transcript') reads the run step by step (search_tools loads these tools).]\"}, \"next_cursor\": null}], \"unfinished\": [], \"timed_out\": false}\n[call:<sess-1>/<call-10>]"
+  }
+ ],
+ "stream": true,
+ "stream_options": {
+  "include_usage": true
+ },
+ "tools": "as in 01-plain-answer tools"
+}

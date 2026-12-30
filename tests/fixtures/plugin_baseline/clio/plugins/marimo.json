@@ -1,0 +1,335 @@
+{
+ "id": "marimo",
+ "version": "1.1.0",
+ "marketplace": "clio",
+ "kind": "plugin",
+ "format": "agent-plugins",
+ "description": "Work on a live marimo notebook with the person: pair on its cells and code through marimo's own agent interface (marimo-pair), open the same notebook as an app with the code hidden, lay such an app out, and export it as a standalone page.",
+ "keywords": [
+  "marimo",
+  "notebook",
+  "python",
+  "reactive",
+  "app"
+ ],
+ "category": "",
+ "platforms": [],
+ "requires": [
+  "shell"
+ ],
+ "members": [],
+ "follows": "",
+ "model": {},
+ "prefers": {},
+ "disclosure": {},
+ "host": {
+  "title": "marimo Notebooks"
+ },
+ "external_agent": {},
+ "peers": [],
+ "workflow_state": null,
+ "python_pending": false,
+ "tools": [],
+ "hooks": [],
+ "fragments": [
+  {
+   "id": "marimo.use",
+   "section": "capabilities",
+   "when_tools": [
+    "shell_bash"
+   ],
+   "when_plugins": [],
+   "when_session": "",
+   "when_providers": [],
+   "when_models": [],
+   "generate": "",
+   "body": "You can pair with the person on a marimo notebook: start its server in the background,\nopen it in the shared browser so you both see the same running notebook, and read and\nchange it through marimo's own agent interface. The same notebook can also be opened as\nan app, with the code hidden and its controls and results laid out for the person to\nread and operate. `use-marimo` covers how. An app can also become a web page that runs\nin any reader's browser without CLIO, to put on a site or send to someone;\n`build-marimo-app` covers laying an app out and exporting it that way."
+  }
+ ],
+ "subagents": [],
+ "flows": [],
+ "skills": [
+  {
+   "id": "build-marimo-app",
+   "description": "Use to lay a marimo notebook out as an app the person reads and operates - controls with what they drive, views in tabs, results that say where they came from - to show work that takes minutes or hours as a stored result the app follows live, and to turn the app into a web page the person can put on a site or send, which runs in the reader's browser without CLIO.",
+   "content": "4eede83f4db52319"
+  },
+  {
+   "id": "marimo-pair",
+   "description": "Drive a live marimo notebook as a workspace: run Python in the same kernel the user does, inspect live notebook state, and commit durable notebook changes. Use when the user wants to start a marimo notebook or pair on an active marimo session.",
+   "content": "c542549abd276504"
+  },
+  {
+   "id": "use-marimo",
+   "description": "Use to open a marimo notebook with the person, either for pairing (cells and code, edited together in its live kernel through marimo-pair) or as an app (code hidden, controls and results to read and operate) - start its server, show it in the shared browser, and read what it shows.",
+   "content": "db8c359ca15ebdb0"
+  }
+ ],
+ "commands": [],
+ "workflows": [],
+ "catalogs": [],
+ "kernel_bindings": [],
+ "diagnostics": [],
+ "injections": [],
+ "mcp_servers": [],
+ "beside_core": {
+  "plugins": [
+   "clio-builtin/core",
+   "clio/marimo",
+   "clio-builtin/fleet",
+   "clio-builtin/streaming",
+   "clio/shell"
+  ],
+  "tools": [
+   "query_tasks",
+   "observe_tasks",
+   "wait_tasks",
+   "cancel_tasks",
+   "get_task_result",
+   "send_agent_message",
+   "pause_agent",
+   "resume_agent",
+   "restart_agent",
+   "ask_user",
+   "plan_enter",
+   "plan_update",
+   "plan_exit",
+   "write_todos",
+   "create_artifact",
+   "raise_alert_card",
+   "recall_context",
+   "load_skill",
+   "search_tools",
+   "set_connector_value",
+   "offer_plugin",
+   "look_at_view",
+   "show_in_workbench",
+   "run_python",
+   "manage_runtime_package",
+   "set_goal",
+   "wait_for",
+   "goal_status",
+   "set_loop",
+   "loop_wakeup",
+   "cron_create",
+   "cron_list",
+   "cron_delete",
+   "workspace_resource_list",
+   "workspace_resource_inspect",
+   "workspace_resource_wait",
+   "workspace_resource_read",
+   "workspace_resource_search",
+   "workspace_resource_structure",
+   "deploy_remote_clio",
+   "run_remote_clio_turn",
+   "stop_remote_clio",
+   "list_models",
+   "usage",
+   "refresh_provider_models",
+   "open_stream",
+   "read_stream",
+   "stop_stream",
+   "shell_bash",
+   "prepare_execution_runtime"
+  ],
+  "mcp_servers": [],
+  "skills": [
+   "planning",
+   "task-protocol",
+   "build-marimo-app",
+   "marimo-pair",
+   "use-marimo",
+   "update-models",
+   "live-status",
+   "github-releases"
+  ],
+  "hooks": [],
+  "subagents": [],
+  "flows": [
+   "react",
+   "workflow"
+  ],
+  "catalogs": [
+   "clio-workspace"
+  ],
+  "commands": [
+   "cache-stats",
+   "clear",
+   "cron",
+   "dump-trace",
+   "goal",
+   "loop"
+  ],
+  "kernel_bindings": [
+   "stream"
+  ],
+  "prompt": [
+   {
+    "id": "baseline.identity",
+    "section": "identity",
+    "reaches": {},
+    "text": "ebdc9991bba5ecf9"
+   },
+   {
+    "id": "core.finish_opus",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-opus-*"
+     ]
+    },
+    "text": "902fee7291c62974"
+   },
+   {
+    "id": "core.finish_sonnet",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-sonnet-*"
+     ]
+    },
+    "text": "ff81faeb93bd7ca4"
+   },
+   {
+    "id": "core.finish",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "providers": [
+      "claude_code",
+      "anthropic"
+     ]
+    },
+    "text": "ab583251ec52bbcc"
+   },
+   {
+    "id": "core.guidelines",
+    "section": "guidelines",
+    "reaches": {},
+    "text": "bf6bca8c3b128648"
+   },
+   {
+    "id": "core.rendering",
+    "section": "rendering",
+    "reaches": {
+     "session": "root"
+    },
+    "text": "a8a8886c60072990"
+   },
+   {
+    "id": "core.code",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "run_python"
+     ]
+    },
+    "text": "ef1662eb0c6c96f2"
+   },
+   {
+    "id": "core.deliverables",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "create_artifact"
+     ],
+     "session": "root"
+    },
+    "text": "a64c491eb5078960"
+   },
+   {
+    "id": "core.packages",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "shell"
+     ]
+    },
+    "text": "4484c40df054b245"
+   },
+   {
+    "id": "core.plan",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "plan_update"
+     ]
+    },
+    "text": "22d1cdd9990dab74"
+   },
+   {
+    "id": "core.tasks",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "query_tasks",
+      "wait_tasks"
+     ]
+    },
+    "text": "5102b383496d8108"
+   },
+   {
+    "id": "marimo.use",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "shell_bash"
+     ]
+    },
+    "text": "ff01550f0c33e1d3"
+   },
+   {
+    "id": "fleet.models",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "list_models"
+     ]
+    },
+    "text": "9b34d612ddc74034"
+   },
+   {
+    "id": "streaming.streams",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "open_stream"
+     ]
+    },
+    "text": "17c38eb72c45a271"
+   },
+   {
+    "id": "shell.prefer-gh",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "shell_bash"
+     ]
+    },
+    "text": "f917259afeb76bd3"
+   },
+   {
+    "id": "shell.runtime",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "prepare_execution_runtime"
+     ]
+    },
+    "text": "3ad34d909a7ab303"
+   }
+  ],
+  "diagnostics": []
+ }
+}

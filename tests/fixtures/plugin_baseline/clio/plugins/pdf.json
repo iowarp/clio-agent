@@ -1,0 +1,371 @@
+{
+ "id": "pdf",
+ "version": "1.0.1",
+ "marketplace": "clio",
+ "kind": "plugin",
+ "format": "agent-plugins",
+ "description": "Read, review and produce PDF documents.",
+ "keywords": [
+  "pdf",
+  "documents"
+ ],
+ "category": "",
+ "platforms": [],
+ "requires": [
+  "document-runtime"
+ ],
+ "members": [],
+ "follows": "",
+ "model": {},
+ "prefers": {},
+ "disclosure": {},
+ "host": {
+  "title": "PDF"
+ },
+ "external_agent": {},
+ "peers": [],
+ "workflow_state": null,
+ "python_pending": false,
+ "tools": [
+  {
+   "name": "view_pdf",
+   "kind": "native",
+   "title": "View Pdf",
+   "description": "Attach a workspace PDF or this session's web_fetch PDF to the next model step.\n\nUse this to read or verify a PDF natively — for a long document, read it\na page range at a time (``pages=\"1-100\"``) rather than the whole file in\none call; both the text and page images reach the model. ``pages`` accepts\n1-based page numbers/ranges (e.g. ``\"3\"``, ``\"1-5\"``, ``\"1-3,7,10-12\"``);\nempty means the whole document, bounded by the configured page ceiling.\nThe file is size-bounded, media-sniffed, hashed, and revalidated before\nits pages reach the model. Called from a run_code script, the PDF is attached\nto the script's result and you see it on your next step.\n",
+   "read_only": false,
+   "defer": null,
+   "callers": null,
+   "permission": null,
+   "timeout_s": null,
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "path": {
+      "type": "string",
+      "description": "Workspace-relative or absolute path to a PDF file."
+     },
+     "pages": {
+      "type": "string",
+      "default": "",
+      "description": "1-based page numbers/ranges to attach (e.g. '3', '1-5', '1-3,7,10-12'); empty attaches the whole document, bounded by the page ceiling."
+     }
+    },
+    "required": [
+     "path"
+    ]
+   }
+  }
+ ],
+ "hooks": [],
+ "fragments": [
+  {
+   "id": "pdf.usage",
+   "section": "capabilities",
+   "when_tools": [
+    "load_skill"
+   ],
+   "when_plugins": [],
+   "when_session": "",
+   "when_providers": [],
+   "when_models": [],
+   "generate": "",
+   "body": "PDFs: `work-with-pdfs` covers reading and checking an existing PDF;\n`create-pdf-report` covers making a PDF deliverable. CLIO's ordinary reports\nare Markdown; a PDF is the format when the person asks for one."
+  }
+ ],
+ "subagents": [],
+ "flows": [],
+ "skills": [
+  {
+   "id": "create-pdf-report",
+   "description": "Create a polished PDF report as a PDF deliverable, built with ReportLab and checked page by page. CLIO's ordinary reports are Markdown.",
+   "content": "b87062110ae64927"
+  },
+  {
+   "id": "work-with-pdfs",
+   "description": "Read, create, edit and verify PDFs through bounded text extraction, structured conversion and rendered-page evidence.",
+   "content": "7ecab364ed459a63"
+  }
+ ],
+ "commands": [],
+ "workflows": [],
+ "catalogs": [],
+ "kernel_bindings": [],
+ "diagnostics": [],
+ "injections": [],
+ "mcp_servers": [],
+ "beside_core": {
+  "plugins": [
+   "clio-builtin/core",
+   "clio/pdf",
+   "clio-builtin/fleet",
+   "clio-builtin/streaming",
+   "clio/document-runtime",
+   "clio/shell"
+  ],
+  "tools": [
+   "query_tasks",
+   "observe_tasks",
+   "wait_tasks",
+   "cancel_tasks",
+   "get_task_result",
+   "send_agent_message",
+   "pause_agent",
+   "resume_agent",
+   "restart_agent",
+   "ask_user",
+   "plan_enter",
+   "plan_update",
+   "plan_exit",
+   "write_todos",
+   "create_artifact",
+   "raise_alert_card",
+   "recall_context",
+   "load_skill",
+   "search_tools",
+   "set_connector_value",
+   "offer_plugin",
+   "look_at_view",
+   "show_in_workbench",
+   "run_python",
+   "manage_runtime_package",
+   "set_goal",
+   "wait_for",
+   "goal_status",
+   "set_loop",
+   "loop_wakeup",
+   "cron_create",
+   "cron_list",
+   "cron_delete",
+   "workspace_resource_list",
+   "workspace_resource_inspect",
+   "workspace_resource_wait",
+   "workspace_resource_read",
+   "workspace_resource_search",
+   "workspace_resource_structure",
+   "deploy_remote_clio",
+   "run_remote_clio_turn",
+   "stop_remote_clio",
+   "view_pdf",
+   "list_models",
+   "usage",
+   "refresh_provider_models",
+   "open_stream",
+   "read_stream",
+   "stop_stream",
+   "prepare_document_runtime",
+   "prepare_document",
+   "shell_bash",
+   "prepare_execution_runtime"
+  ],
+  "mcp_servers": [],
+  "skills": [
+   "planning",
+   "task-protocol",
+   "create-pdf-report",
+   "work-with-pdfs",
+   "update-models",
+   "live-status",
+   "edit-markdown-html",
+   "inspect-office-package",
+   "github-releases"
+  ],
+  "hooks": [],
+  "subagents": [],
+  "flows": [
+   "react",
+   "workflow"
+  ],
+  "catalogs": [
+   "clio-workspace"
+  ],
+  "commands": [
+   "cache-stats",
+   "clear",
+   "cron",
+   "dump-trace",
+   "goal",
+   "loop"
+  ],
+  "kernel_bindings": [
+   "stream"
+  ],
+  "prompt": [
+   {
+    "id": "baseline.identity",
+    "section": "identity",
+    "reaches": {},
+    "text": "ebdc9991bba5ecf9"
+   },
+   {
+    "id": "core.finish_opus",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-opus-*"
+     ]
+    },
+    "text": "902fee7291c62974"
+   },
+   {
+    "id": "core.finish_sonnet",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-sonnet-*"
+     ]
+    },
+    "text": "ff81faeb93bd7ca4"
+   },
+   {
+    "id": "core.finish",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "providers": [
+      "claude_code",
+      "anthropic"
+     ]
+    },
+    "text": "ab583251ec52bbcc"
+   },
+   {
+    "id": "core.guidelines",
+    "section": "guidelines",
+    "reaches": {},
+    "text": "bf6bca8c3b128648"
+   },
+   {
+    "id": "core.rendering",
+    "section": "rendering",
+    "reaches": {
+     "session": "root"
+    },
+    "text": "a8a8886c60072990"
+   },
+   {
+    "id": "core.code",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "run_python"
+     ]
+    },
+    "text": "ef1662eb0c6c96f2"
+   },
+   {
+    "id": "core.deliverables",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "create_artifact"
+     ],
+     "session": "root"
+    },
+    "text": "a64c491eb5078960"
+   },
+   {
+    "id": "core.packages",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "shell"
+     ]
+    },
+    "text": "4484c40df054b245"
+   },
+   {
+    "id": "core.plan",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "plan_update"
+     ]
+    },
+    "text": "22d1cdd9990dab74"
+   },
+   {
+    "id": "core.tasks",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "query_tasks",
+      "wait_tasks"
+     ]
+    },
+    "text": "5102b383496d8108"
+   },
+   {
+    "id": "pdf.usage",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "load_skill"
+     ]
+    },
+    "text": "6e6f57f94e3f55d2"
+   },
+   {
+    "id": "fleet.models",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "list_models"
+     ]
+    },
+    "text": "9b34d612ddc74034"
+   },
+   {
+    "id": "streaming.streams",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "open_stream"
+     ]
+    },
+    "text": "17c38eb72c45a271"
+   },
+   {
+    "id": "document-runtime.runtime",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "prepare_document_runtime"
+     ]
+    },
+    "text": "a78bcc10df6b44e6"
+   },
+   {
+    "id": "shell.prefer-gh",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "shell_bash"
+     ]
+    },
+    "text": "f917259afeb76bd3"
+   },
+   {
+    "id": "shell.runtime",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "prepare_execution_runtime"
+     ]
+    },
+    "text": "3ad34d909a7ab303"
+   }
+  ],
+  "diagnostics": []
+ }
+}

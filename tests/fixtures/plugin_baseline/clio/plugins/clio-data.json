@@ -1,0 +1,306 @@
+{
+ "id": "clio-data",
+ "version": "1.0.1",
+ "marketplace": "clio",
+ "kind": "plugin",
+ "format": "agent-plugins",
+ "description": "The clio-data agent's plugin: its mission, assess-data-quality (what a variable states, checks, comparisons, visual checks) and convert-scientific-data (the HDF5/ADIOS2 to Parquet dtype map, skip-or-ask rules, and a bundled converter that reads back and verifies rows, nulls, NaNs, dtypes and per-column checksums).",
+ "keywords": [
+  "hdf5",
+  "adios2",
+  "parquet",
+  "conversion",
+  "data-quality"
+ ],
+ "category": "",
+ "platforms": [],
+ "requires": [
+  "data-onboarding",
+  "hdf5",
+  "adios",
+  "parquet"
+ ],
+ "members": [],
+ "follows": "",
+ "model": {},
+ "prefers": {},
+ "disclosure": {},
+ "host": {
+  "title": "CLIO Data"
+ },
+ "external_agent": {},
+ "peers": [],
+ "workflow_state": null,
+ "python_pending": false,
+ "tools": [],
+ "hooks": [],
+ "fragments": [
+  {
+   "id": "clio-data.mission",
+   "section": "domain",
+   "when_tools": [],
+   "when_plugins": [],
+   "when_session": "",
+   "when_providers": [],
+   "when_models": [],
+   "generate": "",
+   "body": "This agent works on scientific data files: HDF5 (and netCDF-4), ADIOS2 BP4/BP5 and Parquet. A file describes itself (layout, variables, steps, attributes, units), and bounded reads show it cheaply. Format rules are in `hdf5`, `adios2` and `parquet`, checks in `assess-data-quality` and conversion in `convert-scientific-data`. A conversion is verified when counts, missing values, dtypes and checksums match the source and every lossy or skipped field is reported. Scripts run with `shell_bash`, `create_artifact` delivers, and derived files live in the workspace."
+  }
+ ],
+ "subagents": [],
+ "flows": [],
+ "skills": [
+  {
+   "id": "assess-data-quality",
+   "description": "Use to judge whether variables in HDF5, netCDF-4, ADIOS2 or Parquet files can be trusted and compared, with bounded-read and visual checks.",
+   "content": "0d6916f2fe2a48e8"
+  },
+  {
+   "id": "convert-scientific-data",
+   "description": "Use to convert HDF5 or netCDF-4 datasets or ADIOS2 variables to Parquet with an explicit dtype map and a verified result (bundles convert_to_parquet.py).",
+   "content": "1dbe42590ba0b9fb"
+  }
+ ],
+ "commands": [],
+ "workflows": [],
+ "catalogs": [],
+ "kernel_bindings": [],
+ "diagnostics": [],
+ "injections": [],
+ "mcp_servers": [],
+ "beside_core": {
+  "plugins": [
+   "clio-builtin/core",
+   "clio/clio-data",
+   "clio-builtin/fleet",
+   "clio-builtin/streaming",
+   "clio/data-onboarding",
+   "clio/hdf5",
+   "clio/adios",
+   "clio/parquet"
+  ],
+  "tools": [
+   "query_tasks",
+   "observe_tasks",
+   "wait_tasks",
+   "cancel_tasks",
+   "get_task_result",
+   "send_agent_message",
+   "pause_agent",
+   "resume_agent",
+   "restart_agent",
+   "ask_user",
+   "plan_enter",
+   "plan_update",
+   "plan_exit",
+   "write_todos",
+   "create_artifact",
+   "raise_alert_card",
+   "recall_context",
+   "load_skill",
+   "search_tools",
+   "set_connector_value",
+   "offer_plugin",
+   "look_at_view",
+   "show_in_workbench",
+   "run_python",
+   "manage_runtime_package",
+   "set_goal",
+   "wait_for",
+   "goal_status",
+   "set_loop",
+   "loop_wakeup",
+   "cron_create",
+   "cron_list",
+   "cron_delete",
+   "workspace_resource_list",
+   "workspace_resource_inspect",
+   "workspace_resource_wait",
+   "workspace_resource_read",
+   "workspace_resource_search",
+   "workspace_resource_structure",
+   "deploy_remote_clio",
+   "run_remote_clio_turn",
+   "stop_remote_clio",
+   "list_models",
+   "usage",
+   "refresh_provider_models",
+   "open_stream",
+   "read_stream",
+   "stop_stream"
+  ],
+  "mcp_servers": [
+   "hdf5",
+   "adios",
+   "parquet"
+  ],
+  "skills": [
+   "planning",
+   "task-protocol",
+   "assess-data-quality",
+   "convert-scientific-data",
+   "update-models",
+   "live-status",
+   "audit-dataset",
+   "evidence-and-claims",
+   "onboard-dataset",
+   "hdf5",
+   "adios2",
+   "parquet"
+  ],
+  "hooks": [],
+  "subagents": [],
+  "flows": [
+   "react",
+   "workflow"
+  ],
+  "catalogs": [
+   "clio-workspace"
+  ],
+  "commands": [
+   "cache-stats",
+   "clear",
+   "cron",
+   "dump-trace",
+   "goal",
+   "loop"
+  ],
+  "kernel_bindings": [
+   "stream"
+  ],
+  "prompt": [
+   {
+    "id": "baseline.identity",
+    "section": "identity",
+    "reaches": {},
+    "text": "ebdc9991bba5ecf9"
+   },
+   {
+    "id": "core.finish_opus",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-opus-*"
+     ]
+    },
+    "text": "902fee7291c62974"
+   },
+   {
+    "id": "core.finish_sonnet",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-sonnet-*"
+     ]
+    },
+    "text": "ff81faeb93bd7ca4"
+   },
+   {
+    "id": "core.finish",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "providers": [
+      "claude_code",
+      "anthropic"
+     ]
+    },
+    "text": "ab583251ec52bbcc"
+   },
+   {
+    "id": "core.guidelines",
+    "section": "guidelines",
+    "reaches": {},
+    "text": "bf6bca8c3b128648"
+   },
+   {
+    "id": "core.rendering",
+    "section": "rendering",
+    "reaches": {
+     "session": "root"
+    },
+    "text": "a8a8886c60072990"
+   },
+   {
+    "id": "core.code",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "run_python"
+     ]
+    },
+    "text": "ef1662eb0c6c96f2"
+   },
+   {
+    "id": "core.deliverables",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "create_artifact"
+     ],
+     "session": "root"
+    },
+    "text": "a64c491eb5078960"
+   },
+   {
+    "id": "core.plan",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "plan_update"
+     ]
+    },
+    "text": "22d1cdd9990dab74"
+   },
+   {
+    "id": "core.tasks",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "query_tasks",
+      "wait_tasks"
+     ]
+    },
+    "text": "5102b383496d8108"
+   },
+   {
+    "id": "fleet.models",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "list_models"
+     ]
+    },
+    "text": "9b34d612ddc74034"
+   },
+   {
+    "id": "streaming.streams",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "open_stream"
+     ]
+    },
+    "text": "17c38eb72c45a271"
+   },
+   {
+    "id": "clio-data.mission",
+    "section": "domain",
+    "reaches": {},
+    "text": "28eae187fc2dac1a"
+   }
+  ],
+  "diagnostics": []
+ }
+}

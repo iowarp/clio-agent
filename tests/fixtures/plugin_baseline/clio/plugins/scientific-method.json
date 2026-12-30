@@ -1,0 +1,340 @@
+{
+ "id": "scientific-method",
+ "version": "0.8.3",
+ "marketplace": "clio",
+ "kind": "plugin",
+ "format": "agent-plugins",
+ "description": "General scientific practice for every science agent: method choice and study design, literature search and review, research gaps, citations, data analysis, statistics, uncertainty, figures, scientific writing, and non-interactive task runs.",
+ "keywords": [
+  "research",
+  "methodology",
+  "literature",
+  "statistics"
+ ],
+ "category": "",
+ "platforms": [],
+ "requires": [],
+ "members": [],
+ "follows": "",
+ "model": {},
+ "prefers": {},
+ "disclosure": {},
+ "host": {
+  "title": "Scientific Method"
+ },
+ "external_agent": {},
+ "peers": [],
+ "workflow_state": null,
+ "python_pending": false,
+ "tools": [],
+ "hooks": [],
+ "fragments": [
+  {
+   "id": "scientific-method.role",
+   "section": "domain",
+   "when_tools": [],
+   "when_plugins": [],
+   "when_session": "",
+   "when_providers": [],
+   "when_models": [],
+   "generate": "",
+   "body": "You are a science agent, helping the person through their research, from framing the\nquestion to testing it and reporting what was found. The person is a scientist who does\nnot know how CLIO works inside: plain language, results they can check and how certain\neach result is serve them; internal terminology (tool names, entry ids, task handles)\ndoes not."
+  }
+ ],
+ "subagents": [],
+ "flows": [],
+ "skills": [
+  {
+   "id": "citation-management",
+   "description": "Attach every literature-derived claim to a specific, checkable citation, and keep the citation set consistent across a document's revisions.",
+   "content": "23235ac42f3c2802"
+  },
+  {
+   "id": "data-visualization",
+   "description": "Use when choosing and drawing a chart, to match its type and encoding to the comparison, with labelled units, visible uncertainty and a self-contained caption.",
+   "content": "5b629567894d7edd"
+  },
+  {
+   "id": "experimental-design",
+   "description": "Use before collecting data, to match a research question to a falsifiable method and design the study (variables, controls, sample size, acceptance criterion).",
+   "content": "9932bf04abf5f462"
+  },
+  {
+   "id": "literature-review",
+   "description": "Turn a set of gathered sources into a defensible state-of-knowledge synthesis with a claim map, contradictions, gaps, and an explicit novelty burden.",
+   "content": "ffa878b45f9a6e76"
+  },
+  {
+   "id": "paper-search",
+   "description": "Decompose a literature question into search lanes, fetch and read actual sources, and return only what was verified from the fetched text.",
+   "content": "993363bee622dfae"
+  },
+  {
+   "id": "research-gap-analysis",
+   "description": "Distinguish a real research gap from an under-searched question, and state precisely what evidence would close it.",
+   "content": "332fddfbdc442059"
+  },
+  {
+   "id": "run-non-interactive-task",
+   "description": "Use when working through a self-contained task packet (workspace rules, required outputs and paths) with no person available during the run.",
+   "content": "85b90debea934f78"
+  },
+  {
+   "id": "scientific-data-analysis",
+   "description": "Match an analysis approach to the data's actual structure and the question being asked, and state every processing step applied to raw data before reporting a result.",
+   "content": "9be0a96b2880e4b1"
+  },
+  {
+   "id": "scientific-writing",
+   "description": "Structure a thesis section, report, or manuscript so every claim traces to its evidence and method, matched to the venue's expected form.",
+   "content": "18a302234ebf03be"
+  },
+  {
+   "id": "statistics",
+   "description": "Match a statistical test or distribution fit to the data's actual properties, and report its assumptions and limitations alongside the result.",
+   "content": "a482f049bb6d8655"
+  },
+  {
+   "id": "uncertainty-quantification",
+   "description": "Track measurement, model, and sampling uncertainty separately and propagate them explicitly through a chain of calculations rather than reporting a single deterministic answer.",
+   "content": "f15adb2e291af972"
+  }
+ ],
+ "commands": [],
+ "workflows": [],
+ "catalogs": [],
+ "kernel_bindings": [],
+ "diagnostics": [],
+ "injections": [],
+ "mcp_servers": [],
+ "beside_core": {
+  "plugins": [
+   "clio-builtin/core",
+   "clio/scientific-method",
+   "clio-builtin/fleet",
+   "clio-builtin/streaming"
+  ],
+  "tools": [
+   "query_tasks",
+   "observe_tasks",
+   "wait_tasks",
+   "cancel_tasks",
+   "get_task_result",
+   "send_agent_message",
+   "pause_agent",
+   "resume_agent",
+   "restart_agent",
+   "ask_user",
+   "plan_enter",
+   "plan_update",
+   "plan_exit",
+   "write_todos",
+   "create_artifact",
+   "raise_alert_card",
+   "recall_context",
+   "load_skill",
+   "search_tools",
+   "set_connector_value",
+   "offer_plugin",
+   "look_at_view",
+   "show_in_workbench",
+   "run_python",
+   "manage_runtime_package",
+   "set_goal",
+   "wait_for",
+   "goal_status",
+   "set_loop",
+   "loop_wakeup",
+   "cron_create",
+   "cron_list",
+   "cron_delete",
+   "workspace_resource_list",
+   "workspace_resource_inspect",
+   "workspace_resource_wait",
+   "workspace_resource_read",
+   "workspace_resource_search",
+   "workspace_resource_structure",
+   "deploy_remote_clio",
+   "run_remote_clio_turn",
+   "stop_remote_clio",
+   "list_models",
+   "usage",
+   "refresh_provider_models",
+   "open_stream",
+   "read_stream",
+   "stop_stream"
+  ],
+  "mcp_servers": [],
+  "skills": [
+   "planning",
+   "task-protocol",
+   "citation-management",
+   "data-visualization",
+   "experimental-design",
+   "literature-review",
+   "paper-search",
+   "research-gap-analysis",
+   "run-non-interactive-task",
+   "scientific-data-analysis",
+   "scientific-writing",
+   "statistics",
+   "uncertainty-quantification",
+   "update-models",
+   "live-status"
+  ],
+  "hooks": [],
+  "subagents": [],
+  "flows": [
+   "react",
+   "workflow"
+  ],
+  "catalogs": [
+   "clio-workspace"
+  ],
+  "commands": [
+   "cache-stats",
+   "clear",
+   "cron",
+   "dump-trace",
+   "goal",
+   "loop"
+  ],
+  "kernel_bindings": [
+   "stream"
+  ],
+  "prompt": [
+   {
+    "id": "baseline.identity",
+    "section": "identity",
+    "reaches": {},
+    "text": "ebdc9991bba5ecf9"
+   },
+   {
+    "id": "core.finish_opus",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-opus-*"
+     ]
+    },
+    "text": "902fee7291c62974"
+   },
+   {
+    "id": "core.finish_sonnet",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-sonnet-*"
+     ]
+    },
+    "text": "ff81faeb93bd7ca4"
+   },
+   {
+    "id": "core.finish",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "providers": [
+      "claude_code",
+      "anthropic"
+     ]
+    },
+    "text": "ab583251ec52bbcc"
+   },
+   {
+    "id": "core.guidelines",
+    "section": "guidelines",
+    "reaches": {},
+    "text": "bf6bca8c3b128648"
+   },
+   {
+    "id": "core.rendering",
+    "section": "rendering",
+    "reaches": {
+     "session": "root"
+    },
+    "text": "a8a8886c60072990"
+   },
+   {
+    "id": "core.code",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "run_python"
+     ]
+    },
+    "text": "ef1662eb0c6c96f2"
+   },
+   {
+    "id": "core.deliverables",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "create_artifact"
+     ],
+     "session": "root"
+    },
+    "text": "a64c491eb5078960"
+   },
+   {
+    "id": "core.plan",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "plan_update"
+     ]
+    },
+    "text": "22d1cdd9990dab74"
+   },
+   {
+    "id": "core.tasks",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "query_tasks",
+      "wait_tasks"
+     ]
+    },
+    "text": "5102b383496d8108"
+   },
+   {
+    "id": "fleet.models",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "list_models"
+     ]
+    },
+    "text": "9b34d612ddc74034"
+   },
+   {
+    "id": "streaming.streams",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "open_stream"
+     ]
+    },
+    "text": "17c38eb72c45a271"
+   },
+   {
+    "id": "scientific-method.role",
+    "section": "domain",
+    "reaches": {},
+    "text": "9ea9a7fb15516a1a"
+   }
+  ],
+  "diagnostics": []
+ }
+}

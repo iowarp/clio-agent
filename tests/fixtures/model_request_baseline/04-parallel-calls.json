@@ -1,0 +1,25 @@
+{
+ "model": "clio-scripted",
+ "messages": [
+  "as in 01-plain-answer messages[0]",
+  "as in 01-plain-answer messages[1]",
+  "as in 01-plain-answer messages[2]",
+  "as in 02-tool-call messages[3]",
+  "as in 02-tool-call messages[4]",
+  "as in 03-tool-call messages[5]",
+  "as in 03-tool-call messages[6]",
+  {
+   "role": "assistant",
+   "content": "The code is heron-41."
+  },
+  {
+   "role": "user",
+   "content": "Read both files."
+  }
+ ],
+ "stream": true,
+ "stream_options": {
+  "include_usage": true
+ },
+ "tools": "as in 01-plain-answer tools"
+}

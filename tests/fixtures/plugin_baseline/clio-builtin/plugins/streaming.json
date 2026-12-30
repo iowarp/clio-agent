@@ -1,0 +1,370 @@
+{
+ "id": "streaming",
+ "version": "1.0.0",
+ "marketplace": "clio-builtin",
+ "kind": "plugin",
+ "format": "agent-plugins",
+ "description": "Streams: named artifacts whose entries live in clio-core, written many times a second by a script, shown live in the side panel and by the dashboards bound to them (open_stream, read_stream, stop_stream and the stream binding in run_python).",
+ "keywords": [
+  "streams",
+  "live",
+  "monitoring",
+  "dashboards"
+ ],
+ "category": "",
+ "platforms": [],
+ "requires": [],
+ "members": [],
+ "follows": "",
+ "model": {},
+ "prefers": {},
+ "disclosure": {},
+ "host": {
+  "title": "Streams"
+ },
+ "external_agent": {},
+ "peers": [],
+ "workflow_state": null,
+ "python_pending": false,
+ "tools": [
+  {
+   "name": "open_stream",
+   "kind": "native",
+   "title": "Open Stream",
+   "description": "Open a stream: a named artifact whose entries live in clio-core, written many times\na second by a script (``s = await stream.open(name)`` then ``await s.write(...)`` in\nrun_code) with no tool call per write. An entry is a JSON record or row (a dict), a\nline of text (a str), or bytes with a media_type. window keeps the newest N entries\n(1: the latest only). The stream shows in the side panel with its latest entries,\nlive while open and closed after; a dashboard chart or table bound to the returned\nview_uri updates by itself while someone looks. A background script's streams close\nwhen it ends; their entries stay readable.",
+   "read_only": false,
+   "defer": null,
+   "callers": null,
+   "permission": null,
+   "timeout_s": null,
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "name": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The stream's name (its artifact's name), up to 80 characters. A human name such as 'Pressure probe 2' is kept as the stream's title and keyed by its slug (letters, digits, '-', '_', '.': 'Pressure-probe-2'); either finds the stream."
+     },
+     "window": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000,
+      "default": 1
+     },
+     "media_type": {
+      "type": "string",
+      "default": "",
+      "description": "The entries' type when they are bytes (e.g. image/png)."
+     }
+    },
+    "required": [
+     "name"
+    ]
+   }
+  },
+  {
+   "name": "read_stream",
+   "kind": "native",
+   "title": "Read Stream",
+   "description": "Read a stream: its state (open, or closed and when), how many writes it had and\nhow many entries it holds (``held``), and its newest ``limit`` entries (``entries``,\noldest first; a record as ``value``, text as ``text``, other types by size;\n``latest`` is the newest). With no name, list the workspace's streams and their\nstates.",
+   "read_only": false,
+   "defer": null,
+   "callers": null,
+   "permission": null,
+   "timeout_s": null,
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "name": {
+      "type": "string",
+      "minLength": 0,
+      "description": "The stream; none lists them.",
+      "default": ""
+     },
+     "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 50
+     }
+    },
+    "required": []
+   }
+  },
+  {
+   "name": "stop_stream",
+   "kind": "native",
+   "title": "Stop Stream",
+   "description": "Stop a stream this conversation writes: writes end; its entries stay, shown as\nclosed.",
+   "read_only": false,
+   "defer": null,
+   "callers": null,
+   "permission": null,
+   "timeout_s": null,
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "name": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The stream's name (its artifact's name), up to 80 characters. A human name such as 'Pressure probe 2' is kept as the stream's title and keyed by its slug (letters, digits, '-', '_', '.': 'Pressure-probe-2'); either finds the stream."
+     }
+    },
+    "required": [
+     "name"
+    ]
+   }
+  }
+ ],
+ "hooks": [],
+ "fragments": [
+  {
+   "id": "streaming.streams",
+   "section": "capabilities",
+   "when_tools": [
+    "open_stream"
+   ],
+   "when_plugins": [],
+   "when_session": "",
+   "when_providers": [],
+   "when_models": [],
+   "generate": "",
+   "body": "A stream is a named artifact whose newest entries (records, text lines or\nbytes) live in clio-core. A script that watches something writes its state\nthere as often as it changes (`s = await stream.open(name)`, then\n`await s.write(...)` in `run_python`, usually with `background=True`), with no\ntool call per write. The stream shows in the side panel, live while open and\nclosed after; a dashboard chart or table whose `dataUri` is its `view_uri`\nupdates by itself while someone has it open. `read_stream` gives you its\nstate and newest entries when asked how things are going. A file that a script rewrites now and then is different:\nregister it with `create_artifact`, and a view bound to it at `@latest`\nfollows its versions."
+  }
+ ],
+ "subagents": [],
+ "flows": [],
+ "skills": [
+  {
+   "id": "live-status",
+   "description": "Watch something that keeps changing (a job, an instrument, a device, a service) and show its status live. Use when the person asks to keep an eye on something, to monitor it, or to show how it is doing over time.",
+   "content": "4e5a4173c271ea26"
+  }
+ ],
+ "commands": [],
+ "workflows": [],
+ "catalogs": [],
+ "kernel_bindings": [
+  {
+   "name": "stream",
+   "requires": [
+    "open_stream"
+   ],
+   "text": "# ruff: noqa: F821  (the kernel binds ``tools`` and ``ToolError`` into this module)\n\"\"\"``stream``: write and read a stream from a script.\n\n    s = await stream.open(\"sensor\", window=60)\n    while True:\n        await s.write(t=time.time(), temperature_c=21.4)   # a JSON record\n        await s.write(\"door opened\")                      # a line of text\n        await asyncio.sleep(1)\n\n    latest = await stream.read(\"sensor\", limit=10)        # state and newest entries\n\n``open`` is one ``open_stream`` call (asked about like any call); each ``write`` then goes\nstraight to the stream in clio-core, with no tool call of its own. An entry is a dict (or\nkeyword fields), a str, or bytes with ``media_type`` (``s.write(png, media_type=\n\"image/png\")``). The stream shows in the side panel and in any view bound to\n``s.view_uri``. A write is sent when made; awaiting it waits for it, and a forgotten\n``await`` still sends (the script ends after it is done).\n\"\"\"\n\n\ndef _wire(value):\n    \"\"\"Bytes cross to the server as base64 (the call channel is JSON).\"\"\"\n    if isinstance(value, (bytes, bytearray, memoryview)):\n        import base64\n\n        return {\"$bytes\": base64.b64encode(bytes(value)).decode(\"ascii\")}\n    return value\n\n\nclass Stream:\n    \"\"\"One open stream: ``write`` entries to it, ``read`` it, ``stop`` it.\"\"\"\n\n    def __init__(self, opened):\n        self.name = opened[\"name\"]\n        self.view_uri = opened[\"view_uri\"]\n        self.window = opened[\"window\"]\n        self._id = opened[\"stream_id\"]\n        self._key = opened[\"write_key\"]\n\n    def __repr__(self):\n        return f\"<stream {self.name} -> {self.view_uri}>\"\n\n    def write(self, value=None, media_type=\"\", **fields):\n        \"\"\"Add one entry: a dict (or keyword fields), a str, or bytes with ``media_type``;\n        the oldest leaves past the window.\"\"\"\n        if value is None:\n            value = dict(fields)\n        elif fields and isinstance(value, dict):\n            value = {**value, **fields}\n        return self.write_many([value], media_type=media_type)\n\n    def write_many(self, values, media_type=\"\"):\n        \"\"\"Add several entries at once, the newest last.\"\"\"\n        return tools.call(\n            \"__stream_write__\",\n            stream_id=self._id,\n            key=self._key,\n            values=[_wire(value) for value in values],\n            media_type=media_type,\n        )\n\n    def read(self, limit=50):\n        \"\"\"This stream's state and newest entries (one ``read_stream`` call).\"\"\"\n        return tools.call(\"read_stream\", name=self.name, limit=limit)\n\n    def stop(self):\n        \"\"\"Stop writing: the entries stay, shown as closed.\"\"\"\n        return tools.call(\"__stream_stop__\", stream_id=self._id, key=self._key)\n\n    async def fail(self, error, **fields):\n        \"\"\"End the stream on an error: write ``{\"state\": \"failed\", \"error\": ...}`` as its\n        last entry, then close it as ``failed``. ``error`` is a message or a ``ToolError``\n        (its ``structured`` content, when the tool gave one, is kept as ``detail``).\"\"\"\n        entry = {\"state\": \"failed\", \"error\": str(error), **fields}\n        structured = getattr(error, \"structured\", None)\n        if structured is not None:\n            entry[\"detail\"] = structured\n        await self.write(entry)\n        return await tools.call(\n            \"__stream_stop__\", stream_id=self._id, key=self._key, reason=\"failed\"\n        )\n\n\nclass _Streams:\n    \"\"\"``await stream.open(name, window=1, media_type=\"\")``; ``await stream.read(name)``.\"\"\"\n\n    async def open(self, name, window=1, media_type=\"\"):\n        opened = await tools.call(\"open_stream\", name=name, window=window, media_type=media_type)\n        if not isinstance(opened, dict) or not opened.get(\"ok\"):\n            detail = opened.get(\"detail\") if isinstance(opened, dict) else opened\n            raise ToolError(f\"open_stream: {detail}\")\n        return Stream(opened)\n\n    def read(self, name=\"\", limit=50):\n        \"\"\"A stream's state and newest entries; with no name, the workspace's streams.\"\"\"\n        return tools.call(\"read_stream\", name=name, limit=limit)\n\n\nexport = _Streams()\n"
+  }
+ ],
+ "diagnostics": [],
+ "injections": [],
+ "mcp_servers": [],
+ "beside_core": {
+  "plugins": [
+   "clio-builtin/core",
+   "clio-builtin/streaming",
+   "clio-builtin/fleet"
+  ],
+  "tools": [
+   "query_tasks",
+   "observe_tasks",
+   "wait_tasks",
+   "cancel_tasks",
+   "get_task_result",
+   "send_agent_message",
+   "pause_agent",
+   "resume_agent",
+   "restart_agent",
+   "ask_user",
+   "plan_enter",
+   "plan_update",
+   "plan_exit",
+   "write_todos",
+   "create_artifact",
+   "raise_alert_card",
+   "recall_context",
+   "load_skill",
+   "search_tools",
+   "set_connector_value",
+   "offer_plugin",
+   "look_at_view",
+   "show_in_workbench",
+   "run_python",
+   "manage_runtime_package",
+   "set_goal",
+   "wait_for",
+   "goal_status",
+   "set_loop",
+   "loop_wakeup",
+   "cron_create",
+   "cron_list",
+   "cron_delete",
+   "workspace_resource_list",
+   "workspace_resource_inspect",
+   "workspace_resource_wait",
+   "workspace_resource_read",
+   "workspace_resource_search",
+   "workspace_resource_structure",
+   "deploy_remote_clio",
+   "run_remote_clio_turn",
+   "stop_remote_clio",
+   "open_stream",
+   "read_stream",
+   "stop_stream",
+   "list_models",
+   "usage",
+   "refresh_provider_models"
+  ],
+  "mcp_servers": [],
+  "skills": [
+   "planning",
+   "task-protocol",
+   "live-status",
+   "update-models"
+  ],
+  "hooks": [],
+  "subagents": [],
+  "flows": [
+   "react",
+   "workflow"
+  ],
+  "catalogs": [
+   "clio-workspace"
+  ],
+  "commands": [
+   "cache-stats",
+   "clear",
+   "cron",
+   "dump-trace",
+   "goal",
+   "loop"
+  ],
+  "kernel_bindings": [
+   "stream"
+  ],
+  "prompt": [
+   {
+    "id": "baseline.identity",
+    "section": "identity",
+    "reaches": {},
+    "text": "ebdc9991bba5ecf9"
+   },
+   {
+    "id": "core.finish_opus",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-opus-*"
+     ]
+    },
+    "text": "902fee7291c62974"
+   },
+   {
+    "id": "core.finish_sonnet",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-sonnet-*"
+     ]
+    },
+    "text": "ff81faeb93bd7ca4"
+   },
+   {
+    "id": "core.finish",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "providers": [
+      "claude_code",
+      "anthropic"
+     ]
+    },
+    "text": "ab583251ec52bbcc"
+   },
+   {
+    "id": "core.guidelines",
+    "section": "guidelines",
+    "reaches": {},
+    "text": "bf6bca8c3b128648"
+   },
+   {
+    "id": "core.rendering",
+    "section": "rendering",
+    "reaches": {
+     "session": "root"
+    },
+    "text": "a8a8886c60072990"
+   },
+   {
+    "id": "core.code",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "run_python"
+     ]
+    },
+    "text": "ef1662eb0c6c96f2"
+   },
+   {
+    "id": "core.deliverables",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "create_artifact"
+     ],
+     "session": "root"
+    },
+    "text": "a64c491eb5078960"
+   },
+   {
+    "id": "core.plan",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "plan_update"
+     ]
+    },
+    "text": "22d1cdd9990dab74"
+   },
+   {
+    "id": "core.tasks",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "query_tasks",
+      "wait_tasks"
+     ]
+    },
+    "text": "5102b383496d8108"
+   },
+   {
+    "id": "streaming.streams",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "open_stream"
+     ]
+    },
+    "text": "17c38eb72c45a271"
+   },
+   {
+    "id": "fleet.models",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "list_models"
+     ]
+    },
+    "text": "9b34d612ddc74034"
+   }
+  ],
+  "diagnostics": []
+ }
+}

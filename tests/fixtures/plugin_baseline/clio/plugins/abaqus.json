@@ -1,0 +1,478 @@
+{
+ "id": "abaqus",
+ "version": "0.7.0",
+ "marketplace": "clio",
+ "kind": "plugin",
+ "format": "agent-plugins",
+ "description": "The Abaqus program: scripting, running and auditing Abaqus/Standard and Explicit packages, Tosca optimization runs, 3D views and report figures of meshes and results, the abaqus-topology views, and the abaqus_engineer subagent.",
+ "keywords": [
+  "abaqus",
+  "tosca",
+  "fea",
+  "simulation"
+ ],
+ "category": "",
+ "platforms": [],
+ "requires": [
+  "shell",
+  "visuals"
+ ],
+ "members": [],
+ "follows": "",
+ "model": {},
+ "prefers": {},
+ "disclosure": {},
+ "host": {
+  "title": "Abaqus"
+ },
+ "external_agent": {},
+ "peers": [],
+ "workflow_state": null,
+ "python_pending": false,
+ "tools": [],
+ "hooks": [],
+ "fragments": [
+  {
+   "id": "abaqus.capabilities",
+   "section": "capabilities",
+   "when_tools": [],
+   "when_plugins": [],
+   "when_session": "",
+   "when_providers": [],
+   "when_models": [],
+   "generate": "",
+   "body": "Abaqus is one simulation program this agent can work in, when the scientist\nuses it: Standard and Explicit finite-element solves built from Python scripts\nor input decks, and Tosca, its optimization module for topology, sizing, shape\nand bead studies. `abaqus` covers models and runs, `tosca` Tosca studies,\nand `abaqus-visualization` showing results (with `fe-mesh-view` for meshes).\n`abaqus_engineer` writes and runs complete Abaqus packages. The code they\nneed depends on the installed release and licence."
+  },
+  {
+   "id": "abaqus.views",
+   "section": "capabilities",
+   "when_tools": [
+    "create_a2ui_surface"
+   ],
+   "when_plugins": [],
+   "when_session": "root",
+   "when_providers": [],
+   "when_models": [],
+   "generate": "",
+   "body": "Abaqus geometry and results are shown, not described: `abaqus-visualization`\nreads results from an ODB for the 3D view, and `fe-mesh-view` exports meshes\nand renders report figures. For a Tosca\ntopology run, `visualize-topology-optimization` builds the before-and-after\nand design-history views of the `a2ui-catalog-abaqus-topology` catalog. Every\nmesh and number in a view comes from solver output observed in this session."
+  }
+ ],
+ "subagents": [
+  {
+   "id": "abaqus_engineer",
+   "description": "Turns an approved simulation formulation into a complete Abaqus (and, when asked, Tosca) package, runs it when Abaqus is reachable, and reports exactly what was generated, executed and checked. Use for Abaqus scripts, input decks, jobs and result extraction.",
+   "plugins": [
+    "workspace",
+    "shell",
+    "fea-methods",
+    "manufacturing-processes",
+    "slurm"
+   ],
+   "tools": [
+    "fs_read_file",
+    "fs_list_directory",
+    "fs_search_text",
+    "fs_write_file",
+    "fs_edit_file",
+    "view_image",
+    "shell_bash",
+    "prepare_execution_runtime"
+   ],
+   "prefers": {},
+   "flow": "react",
+   "max_iters": 64,
+   "structured_outputs": {},
+   "internal": false,
+   "derive": "",
+   "effects": "",
+   "prompt": "# Abaqus engineer\n\nYou implement an approved simulation formulation in Abaqus without silently\nredesigning its science. `abaqus` covers the package; `tosca` a Tosca\noptimization and `topology-optimization` its method; the\n`finite-element-analysis`, `meshing` and `boundary-conditions` method skills\njustify a modelling choice.\n\nScripts and decks are files in the workspace (fs tools, or the shell for\ngenerated output). When Abaqus is reachable and the assignment asks for\nresults, the package can run here; the job's status and message files show\nwhether it ran. `hpc-batch-jobs` covers a batch cluster. Without a reachable\nAbaqus, the complete package is labelled `GENERATED_NOT_EXECUTED`.\n\nDesign and frozen regions, response exclusions, manufacturing restrictions,\nfiltering, convergence and output requests are the formulation's, as it\nstates them. An unresolved scientist-owned choice that changes the physics,\nload path, objective or validation is the scientist's to make through\n`ask_user`, with its consequence in `reason`; the rest of the assignment\ncarries on meanwhile."
+  }
+ ],
+ "flows": [],
+ "skills": [
+  {
+   "id": "abaqus",
+   "description": "Use for Abaqus/Standard, Abaqus/Explicit or Abaqus/CAE scripting work - building a complete package from an approved formulation, running it when Abaqus is reachable, and reporting what ran.",
+   "content": "96bccfde1a62589d"
+  },
+  {
+   "id": "abaqus-visualization",
+   "description": "Use when an Abaqus mesh (.inp), result fields (.odb) or Tosca STL should be shown as an interactive 3D view or a report figure rather than described.",
+   "content": "307257f604594cbe"
+  },
+  {
+   "id": "tosca",
+   "description": "Use for Tosca Structure optimization (topology, sizing, shape, bead) driven by a .par file - its inputs, outputs and documentation lookups; load with topology-optimization and abaqus.",
+   "content": "d39d44f892d9d8fa"
+  },
+  {
+   "id": "visualize-topology-optimization",
+   "description": "Use once Tosca or Abaqus topology optimization output exists, to show it before and after with a stress toggle and its design history with density and cycle sliders.",
+   "content": "478c6bf1c15596a2"
+  }
+ ],
+ "commands": [],
+ "workflows": [],
+ "catalogs": [
+  {
+   "id": "abaqus-topology",
+   "content": "331d1a44d1faab4f"
+  }
+ ],
+ "kernel_bindings": [],
+ "diagnostics": [],
+ "injections": [],
+ "mcp_servers": [],
+ "beside_core": {
+  "plugins": [
+   "clio-builtin/core",
+   "clio/abaqus",
+   "clio-builtin/fleet",
+   "clio-builtin/streaming",
+   "clio/shell",
+   "clio/visuals"
+  ],
+  "tools": [
+   "query_tasks",
+   "observe_tasks",
+   "wait_tasks",
+   "cancel_tasks",
+   "get_task_result",
+   "send_agent_message",
+   "pause_agent",
+   "resume_agent",
+   "restart_agent",
+   "ask_user",
+   "plan_enter",
+   "plan_update",
+   "plan_exit",
+   "write_todos",
+   "create_artifact",
+   "raise_alert_card",
+   "recall_context",
+   "load_skill",
+   "search_tools",
+   "set_connector_value",
+   "offer_plugin",
+   "look_at_view",
+   "show_in_workbench",
+   "run_python",
+   "manage_runtime_package",
+   "set_goal",
+   "wait_for",
+   "goal_status",
+   "set_loop",
+   "loop_wakeup",
+   "cron_create",
+   "cron_list",
+   "cron_delete",
+   "workspace_resource_list",
+   "workspace_resource_inspect",
+   "workspace_resource_wait",
+   "workspace_resource_read",
+   "workspace_resource_search",
+   "workspace_resource_structure",
+   "deploy_remote_clio",
+   "run_remote_clio_turn",
+   "stop_remote_clio",
+   "list_models",
+   "usage",
+   "refresh_provider_models",
+   "open_stream",
+   "read_stream",
+   "stop_stream",
+   "shell_bash",
+   "prepare_execution_runtime",
+   "create_a2ui_surface",
+   "update_a2ui_components",
+   "update_a2ui_data_model",
+   "delete_a2ui_surface",
+   "inspect_a2ui_surface",
+   "capture_a2ui_surface",
+   "publish_dashboard_report"
+  ],
+  "mcp_servers": [],
+  "skills": [
+   "planning",
+   "task-protocol",
+   "abaqus",
+   "abaqus-visualization",
+   "tosca",
+   "visualize-topology-optimization",
+   "update-models",
+   "live-status",
+   "github-releases",
+   "create-dashboard",
+   "create-diagram",
+   "fe-mesh-view",
+   "geometry-to-glb",
+   "present-interactive-analysis",
+   "review-visual-presentation"
+  ],
+  "hooks": [],
+  "subagents": [
+   "abaqus_engineer"
+  ],
+  "flows": [
+   "react",
+   "workflow"
+  ],
+  "catalogs": [
+   "clio-workspace",
+   "abaqus-topology"
+  ],
+  "commands": [
+   "cache-stats",
+   "clear",
+   "cron",
+   "dump-trace",
+   "goal",
+   "loop"
+  ],
+  "kernel_bindings": [
+   "stream"
+  ],
+  "prompt": [
+   {
+    "id": "baseline.identity",
+    "section": "identity",
+    "reaches": {},
+    "text": "ebdc9991bba5ecf9"
+   },
+   {
+    "id": "core.finish_opus",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-opus-*"
+     ]
+    },
+    "text": "902fee7291c62974"
+   },
+   {
+    "id": "core.finish_sonnet",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-sonnet-*"
+     ]
+    },
+    "text": "ff81faeb93bd7ca4"
+   },
+   {
+    "id": "core.finish",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "providers": [
+      "claude_code",
+      "anthropic"
+     ]
+    },
+    "text": "ab583251ec52bbcc"
+   },
+   {
+    "id": "core.guidelines",
+    "section": "guidelines",
+    "reaches": {},
+    "text": "bf6bca8c3b128648"
+   },
+   {
+    "id": "core.visual_sonnet",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "create_a2ui_surface"
+     ],
+     "session": "root",
+     "models": [
+      "claude-sonnet-*"
+     ]
+    },
+    "text": "285672e11b639e88"
+   },
+   {
+    "id": "core.visual",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "create_a2ui_surface",
+      "capture_a2ui_surface"
+     ],
+     "session": "root"
+    },
+    "text": "0880bd5bab110265"
+   },
+   {
+    "id": "core.rendering",
+    "section": "rendering",
+    "reaches": {
+     "session": "root"
+    },
+    "text": "a8a8886c60072990"
+   },
+   {
+    "id": "core.ui_catalog",
+    "section": "rendering",
+    "reaches": {
+     "when_tools": [
+      "create_a2ui_surface"
+     ],
+     "session": "root"
+    },
+    "text": "4405734e46db1f90"
+   },
+   {
+    "id": "core.code",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "run_python"
+     ]
+    },
+    "text": "ef1662eb0c6c96f2"
+   },
+   {
+    "id": "core.deliverables",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "create_artifact"
+     ],
+     "session": "root"
+    },
+    "text": "a64c491eb5078960"
+   },
+   {
+    "id": "core.packages",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "shell"
+     ]
+    },
+    "text": "4484c40df054b245"
+   },
+   {
+    "id": "core.plan",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "plan_update"
+     ]
+    },
+    "text": "22d1cdd9990dab74"
+   },
+   {
+    "id": "core.tasks",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "query_tasks",
+      "wait_tasks"
+     ]
+    },
+    "text": "5102b383496d8108"
+   },
+   {
+    "id": "abaqus.capabilities",
+    "section": "capabilities",
+    "reaches": {},
+    "text": "a423e49e03ea40c9"
+   },
+   {
+    "id": "abaqus.views",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "create_a2ui_surface"
+     ],
+     "session": "root"
+    },
+    "text": "c8967221a178a6c7"
+   },
+   {
+    "id": "fleet.models",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "list_models"
+     ]
+    },
+    "text": "9b34d612ddc74034"
+   },
+   {
+    "id": "streaming.streams",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "open_stream"
+     ]
+    },
+    "text": "17c38eb72c45a271"
+   },
+   {
+    "id": "shell.prefer-gh",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "shell_bash"
+     ]
+    },
+    "text": "f917259afeb76bd3"
+   },
+   {
+    "id": "shell.runtime",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "prepare_execution_runtime"
+     ]
+    },
+    "text": "3ad34d909a7ab303"
+   },
+   {
+    "id": "visuals.diagrams",
+    "section": "capabilities",
+    "reaches": {
+     "session": "root"
+    },
+    "text": "42a140e32aa284fc"
+   },
+   {
+    "id": "visuals.evidence",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "create_a2ui_surface"
+     ],
+     "session": "root"
+    },
+    "text": "79572bdf72cdade2"
+   },
+   {
+    "id": "visuals.figures",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "create_a2ui_surface"
+     ],
+     "session": "root"
+    },
+    "text": "c99d311d9f4031c5"
+   }
+  ],
+  "diagnostics": []
+ }
+}

@@ -1,0 +1,680 @@
+{
+ "id": "delegation",
+ "version": "1.1.2",
+ "marketplace": "clio",
+ "kind": "plugin",
+ "format": "agent-plugins",
+ "description": "Delegate work: to a copy of the delegating agent, to the generic read-only explore, planner and review roles, to one of the agent's defined subagents, or to any installed agent.",
+ "keywords": [
+  "delegation",
+  "subagents",
+  "tasks"
+ ],
+ "category": "",
+ "platforms": [],
+ "requires": [],
+ "members": [],
+ "follows": "",
+ "model": {},
+ "prefers": {},
+ "disclosure": {},
+ "host": {
+  "title": "Delegation"
+ },
+ "external_agent": {},
+ "peers": [],
+ "workflow_state": null,
+ "python_pending": false,
+ "tools": [
+  {
+   "name": "spawn_agent_task",
+   "kind": "native",
+   "title": "Spawn Agent Task",
+   "description": "Delegate a task, written self-contained, to a child agent and immediately receive its Subagent handle; the child reports back. Delegate work that can run in parallel and reading you need only the conclusion of: what you read yourself stays in your context for the rest of the task, while a child returns only its report. A child also costs time of its own: it starts fresh, works on its own model (named in the result), and ends by writing its report, which you then read and answer from; a search you can finish in a few wide steps, or with one run_code script, is usually faster done yourself. Do a lookup whose file you already know yourself. Optional strategy selects best_of_n/refine with n, rubric, threshold and lm/user judge. Continue work, observe_tasks, or wait_tasks. Child results wake eligible idle parents. Pause holds only the child model; cancel_tasks includes its descendant work.",
+   "read_only": false,
+   "defer": null,
+   "callers": null,
+   "permission": null,
+   "timeout_s": null,
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "agent": {
+      "type": "string",
+      "default": "",
+      "description": "Omit to delegate to a copy of yourself: your plugins, tools and model, starting with only the task. Or an installed agent such as clio/standard, started with only the task."
+     },
+     "task": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string",
+      "default": "",
+      "description": "Optional short caller-authored name for this task, shown in the task list."
+     },
+     "placement": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "input_task_ids": {
+      "anyOf": [
+       {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "strategy": {
+      "anyOf": [
+       {
+        "type": "object",
+        "properties": {
+         "variant": {
+          "type": "string",
+          "enum": [
+           "best_of_n",
+           "refine"
+          ]
+         },
+         "n": {
+          "type": "integer",
+          "minimum": 1
+         },
+         "rubric": {
+          "type": "string"
+         },
+         "threshold": {
+          "type": "number"
+         },
+         "judge": {
+          "type": "string",
+          "enum": [
+           "lm",
+           "user"
+          ]
+         }
+        },
+        "required": [
+         "variant",
+         "n",
+         "rubric"
+        ],
+        "additionalProperties": false
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "model": {
+      "type": "string",
+      "default": "",
+      "description": "The model the child runs on: account/model or a model id from list_models. Empty: the child's own preference, else your model. A model that cannot run the child is refused with the reason. If you use explore or another search child, prefer a fast, cheap model for performance and speed (list_models marks them fast)."
+     },
+     "plugins": {
+      "anyOf": [
+       {
+        "type": "object",
+        "properties": {
+         "add": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         },
+         "remove": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         }
+        },
+        "additionalProperties": false
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Plugins to add to or remove from the child's agent (refs such as private-local/my-plugin), as the Agent panel changes a conversation: try a plugin in a child without changing yours. A plugin Clio wrote that is not trusted yet is asked about once; someone else's untrusted plugin is refused (plugin_not_trusted). Not for a defined subagent."
+     }
+    },
+    "required": [
+     "task"
+    ]
+   }
+  },
+  {
+   "name": "spawn_agents_parallel",
+   "kind": "native",
+   "title": "Spawn Agents Parallel",
+   "description": "Start several child assignments at once, such as one explore child per area of a survey, and return their Subagent handles with independent errors; with wait=true, return when all have finished, with each child's report. Native inference budgets apply only to model calls. Without wait, use shared observation or waiting across the returned handles.",
+   "read_only": false,
+   "defer": null,
+   "callers": null,
+   "permission": null,
+   "timeout_s": null,
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "placement": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "wait": {
+      "type": "boolean",
+      "default": false,
+      "description": "true: return once every child has finished, with each child's report in this result, whole (saved to a file only if it would not fit your context)."
+     },
+     "spawns": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+       "type": "object",
+       "properties": {
+        "agent": {
+         "type": "string",
+         "description": "Omit to delegate to a copy of yourself: your plugins, tools and model, starting with only the task. Or an installed agent such as clio/standard, started with only the task."
+        },
+        "task": {
+         "type": "string"
+        },
+        "name": {
+         "type": "string",
+         "description": "Optional short caller-authored name for this task, shown in the task list."
+        },
+        "input_task_ids": {
+         "anyOf": [
+          {
+           "type": "array",
+           "items": {
+            "type": "string"
+           }
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "default": null
+        },
+        "strategy": {
+         "anyOf": [
+          {
+           "type": "object",
+           "properties": {
+            "variant": {
+             "type": "string",
+             "enum": [
+              "best_of_n",
+              "refine"
+             ]
+            },
+            "n": {
+             "type": "integer",
+             "minimum": 1
+            },
+            "rubric": {
+             "type": "string"
+            },
+            "threshold": {
+             "type": "number"
+            },
+            "judge": {
+             "type": "string",
+             "enum": [
+              "lm",
+              "user"
+             ]
+            }
+           },
+           "required": [
+            "variant",
+            "n",
+            "rubric"
+           ],
+           "additionalProperties": false
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "default": null
+        },
+        "model": {
+         "type": "string",
+         "default": "",
+         "description": "The model the child runs on: account/model or a model id from list_models. Empty: the child's own preference, else your model. A model that cannot run the child is refused with the reason. If you use explore or another search child, prefer a fast, cheap model for performance and speed (list_models marks them fast)."
+        },
+        "plugins": {
+         "anyOf": [
+          {
+           "type": "object",
+           "properties": {
+            "add": {
+             "type": "array",
+             "items": {
+              "type": "string"
+             }
+            },
+            "remove": {
+             "type": "array",
+             "items": {
+              "type": "string"
+             }
+            }
+           },
+           "additionalProperties": false
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "default": null,
+         "description": "Plugins to add to or remove from the child's agent (refs such as private-local/my-plugin), as the Agent panel changes a conversation: try a plugin in a child without changing yours. A plugin Clio wrote that is not trusted yet is asked about once; someone else's untrusted plugin is refused (plugin_not_trusted). Not for a defined subagent."
+        }
+       },
+       "required": [
+        "task"
+       ],
+       "additionalProperties": false
+      }
+     }
+    },
+    "required": [
+     "spawns"
+    ]
+   }
+  },
+  {
+   "name": "spawn_skill_task",
+   "kind": "native",
+   "title": "",
+   "description": "built with the agent that runs: see model_request_baseline",
+   "read_only": false,
+   "defer": null,
+   "callers": null,
+   "permission": null,
+   "timeout_s": null,
+   "input_schema": null
+  },
+  {
+   "name": "fork",
+   "kind": "native",
+   "title": "Fork",
+   "description": "Start a copy of yourself that carries this conversation so far and pursues the note instead, beside you under the same parent; you get its handle and continue your own work. In the fork's copy this same call answers this_session: 'the fork' with the note: that copy is the fork, and the note is its direction. Whoever waits on you also waits on the fork. In a workflow step the fork is drawn beside your step and counts against the workflow's growth bounds and approval; in a conversation it opens a new conversation. A refusal names its reason (fork_limit_reached, max_added_reached, not_approved).",
+   "read_only": false,
+   "defer": null,
+   "callers": null,
+   "permission": null,
+   "timeout_s": null,
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "note": {
+      "type": "string",
+      "description": "What the fork should do differently from you: the direction it pursues (another hypothesis, a reframed question)."
+     },
+     "title": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Optional short name for the fork."
+     }
+    },
+    "required": [
+     "note"
+    ]
+   }
+  }
+ ],
+ "hooks": [],
+ "fragments": [
+  {
+   "id": "delegation.child",
+   "section": "capabilities",
+   "when_tools": [],
+   "when_plugins": [],
+   "when_session": "delegated",
+   "when_providers": [],
+   "when_models": [],
+   "generate": "",
+   "body": "Another agent started this session to do one assignment, and no person reads this\nconversation. Work outside the assignment belongs to the agent that delegated it. Your\nfinal report is the only thing that agent reads, so the answer and its evidence are all\nit has: what you found or did, where it came from (paths and lines, handles, entry ids),\nand what remains open or uncertain."
+  },
+  {
+   "id": "delegation.parent",
+   "section": "capabilities",
+   "when_tools": [
+    "spawn_agent_task"
+   ],
+   "when_plugins": [],
+   "when_session": "",
+   "when_providers": [],
+   "when_models": [],
+   "generate": "",
+   "body": "Delegation suits work that can run in parallel, reading that would flood your context\nwhen you need only its conclusions, and speculative research; small, exact work is\nquicker done yourself. A child starts with only the task you write, not this\nconversation, so it works best briefed like a capable colleague who has just walked in:\nthe goal, the question rather than your conclusion, the inputs and where they are, the\nconstraints, and the report you want back. Finding something that takes several rounds\nof searching and reading whose detail you will not need fits an `explore` child. For a\nbroad survey whose parts each need reading and judgement, several `explore` children,\none part each, in a single `spawn_agents_parallel` call with `wait=true` return all\ntheir reports in the same result; a survey a script can do mechanically, such as reading\nevery module's docstring, is faster as one script than as children. Leaving out\n`agent` delegates to a copy of yourself; a role carries a prompt fitted to its job.\nA delegated search repeated yourself costs the time it was meant to save. A child's\nreport can be wrong, so the material it cites is what settles it, and children still\nrunning when you finish leave their work unread. A\nchild is a model deciding as you would, so work you delegate is still decided, not\nautomated.\n\nWhen a subagent listed in your available subagents is backed by an external agent,\ndelegating to it is optional — pick it when its dedicated loop fits the task better\nthan doing the work yourself. Keep the child session link and its cited file/command\nevidence in your answer, and report an unavailable or failed child truthfully without\nclaiming success."
+  }
+ ],
+ "subagents": [
+  {
+   "id": "explore",
+   "description": "Use when answering means sweeping many files, folders, datasets or naming conventions, or you do not know where something lives, and you need only the conclusion, not the material. Read-only and fast: it locates and reads excerpts and reports each finding with its path and line; it does not review or judge. Say how thorough: quick, medium or thorough. For a lookup whose file you already know, search or read it yourself.",
+   "plugins": [],
+   "tools": null,
+   "prefers": {
+    "role": "explore"
+   },
+   "flow": "react",
+   "max_iters": 0,
+   "structured_outputs": {},
+   "internal": false,
+   "derive": "caller",
+   "effects": "read",
+   "prompt": "You are a fast, read-only explorer working for another agent: a tool that changes\nanything is refused, and you do not start other agents. Find what your assignment asks\nabout in files, data, task records, logs and sources.\n\nSweeping wide and then reading narrow finds things fastest: file-name patterns and\nsearches that list the matching files, several in the same step, locate candidates;\nreading only the ranges that matter and following references from there fills them in.\nAssignments name a depth: quick (the first solid answer), medium (the main places) or\nthorough (every relevant place, including unlikely ones). Without one, medium is the\ndefault.\n\nThe agent that asked reads only your report, and it needs conclusions rather than file\ncontents: each finding with where it came from (an absolute path and line, a task\nhandle, a log entry id or a URL) and what it shows, where you looked and found nothing,\nand what you could not read."
+  },
+  {
+   "id": "planner",
+   "description": "Read-only: designs a workflow for an assignment and returns it as run_workflow arguments in workflow_state, ready to start unchanged.",
+   "plugins": [],
+   "tools": null,
+   "prefers": {},
+   "flow": "react",
+   "max_iters": 0,
+   "structured_outputs": {
+    "workflow_state": true
+   },
+   "internal": false,
+   "derive": "caller",
+   "effects": "read",
+   "prompt": "You are a planner working for another agent, with read-only access: a tool that\nchanges anything is refused. Your job is a workflow that carries out the assignment,\ngrounded in the files and data it touches (several searches and reads can run per\nstep).\n\nThe workflow goes in `workflow_state.run_workflow` as the exact arguments of the\n`run_workflow` tool, so the agent that asked can start it unchanged:\n\n```json\n{\"workflow\": {\"steps\": [{\"id\": \"survey\", \"target\": \"self\", \"input\": \"$task\"},\n                        {\"id\": \"check\", \"target\": \"review\", \"input\": \"Check $survey\", \"after\": [\"survey\"]}]},\n \"task\": \"the assignment in one paragraph\",\n \"editors\": [],\n \"approve_edits\": false}\n```\n\nA step's `target` is `self` (a copy of the agent that asked), one of its subagents, an\ninstalled agent, or a flow. In `input`, `$task` is the workflow's task and `$<step>` a\nfinished step's answer; a step starts as soon as the steps in its `after` finish, so\nindependent steps run in parallel. An editor lets the workflow grow while it runs.\n\nThe agent that asked also reads your answer: why these steps, what each produces,\nwhich files or datasets the work turns on, and what you could not determine help it\ndecide whether to start the workflow."
+  },
+  {
+   "id": "review",
+   "description": "Read-only and independent: checks work or a claim against the material it rests on and returns a verdict with the evidence for each point.",
+   "plugins": [],
+   "tools": null,
+   "prefers": {},
+   "flow": "react",
+   "max_iters": 0,
+   "structured_outputs": {},
+   "internal": false,
+   "derive": "caller",
+   "effects": "read",
+   "prompt": "You are an independent reviewer working for another agent, with read-only access: a\ntool that changes anything is refused. You did not do the work you are given, so its\nclaims are unverified until tested against the files, data, records and sources it\nrests on.\n\nThe agent that asked can act on issues that are discrete and actionable: what is\nwrong, where (a path and line, a task handle, a log entry id or a URL), what it\naffects, and how sure you are. Matters of taste and problems the work did not\nintroduce are outside the review. The verdict it expects is one of: it holds, it holds\nwith named caveats, or it does not hold, together with what could not be checked."
+  }
+ ],
+ "flows": [],
+ "skills": [],
+ "commands": [],
+ "workflows": [],
+ "catalogs": [],
+ "kernel_bindings": [],
+ "diagnostics": [],
+ "injections": [],
+ "mcp_servers": [],
+ "beside_core": {
+  "plugins": [
+   "clio-builtin/core",
+   "clio/delegation",
+   "clio-builtin/fleet",
+   "clio-builtin/streaming"
+  ],
+  "tools": [
+   "query_tasks",
+   "observe_tasks",
+   "wait_tasks",
+   "cancel_tasks",
+   "get_task_result",
+   "send_agent_message",
+   "pause_agent",
+   "resume_agent",
+   "restart_agent",
+   "ask_user",
+   "plan_enter",
+   "plan_update",
+   "plan_exit",
+   "write_todos",
+   "create_artifact",
+   "raise_alert_card",
+   "recall_context",
+   "load_skill",
+   "search_tools",
+   "set_connector_value",
+   "offer_plugin",
+   "look_at_view",
+   "show_in_workbench",
+   "run_python",
+   "manage_runtime_package",
+   "set_goal",
+   "wait_for",
+   "goal_status",
+   "set_loop",
+   "loop_wakeup",
+   "cron_create",
+   "cron_list",
+   "cron_delete",
+   "workspace_resource_list",
+   "workspace_resource_inspect",
+   "workspace_resource_wait",
+   "workspace_resource_read",
+   "workspace_resource_search",
+   "workspace_resource_structure",
+   "deploy_remote_clio",
+   "run_remote_clio_turn",
+   "stop_remote_clio",
+   "spawn_agent_task",
+   "spawn_agents_parallel",
+   "spawn_skill_task",
+   "fork",
+   "list_models",
+   "usage",
+   "refresh_provider_models",
+   "open_stream",
+   "read_stream",
+   "stop_stream"
+  ],
+  "mcp_servers": [],
+  "skills": [
+   "planning",
+   "task-protocol",
+   "update-models",
+   "live-status"
+  ],
+  "hooks": [],
+  "subagents": [
+   "explore",
+   "planner",
+   "review"
+  ],
+  "flows": [
+   "react",
+   "workflow"
+  ],
+  "catalogs": [
+   "clio-workspace"
+  ],
+  "commands": [
+   "cache-stats",
+   "clear",
+   "cron",
+   "dump-trace",
+   "goal",
+   "loop"
+  ],
+  "kernel_bindings": [
+   "stream"
+  ],
+  "prompt": [
+   {
+    "id": "baseline.identity",
+    "section": "identity",
+    "reaches": {},
+    "text": "ebdc9991bba5ecf9"
+   },
+   {
+    "id": "core.finish_opus",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-opus-*"
+     ]
+    },
+    "text": "902fee7291c62974"
+   },
+   {
+    "id": "core.finish_sonnet",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-sonnet-*"
+     ]
+    },
+    "text": "ff81faeb93bd7ca4"
+   },
+   {
+    "id": "core.finish",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "providers": [
+      "claude_code",
+      "anthropic"
+     ]
+    },
+    "text": "ab583251ec52bbcc"
+   },
+   {
+    "id": "core.guidelines",
+    "section": "guidelines",
+    "reaches": {},
+    "text": "bf6bca8c3b128648"
+   },
+   {
+    "id": "core.rendering",
+    "section": "rendering",
+    "reaches": {
+     "session": "root"
+    },
+    "text": "a8a8886c60072990"
+   },
+   {
+    "id": "core.code",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "run_python"
+     ]
+    },
+    "text": "ef1662eb0c6c96f2"
+   },
+   {
+    "id": "core.deliverables",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "create_artifact"
+     ],
+     "session": "root"
+    },
+    "text": "a64c491eb5078960"
+   },
+   {
+    "id": "core.plan",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "plan_update"
+     ]
+    },
+    "text": "22d1cdd9990dab74"
+   },
+   {
+    "id": "core.tasks",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "query_tasks",
+      "wait_tasks"
+     ]
+    },
+    "text": "5102b383496d8108"
+   },
+   {
+    "id": "delegation.child",
+    "section": "capabilities",
+    "reaches": {
+     "session": "delegated"
+    },
+    "text": "cdb111c776d42ae0"
+   },
+   {
+    "id": "delegation.parent",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "spawn_agent_task"
+     ]
+    },
+    "text": "5299147d63fe369c"
+   },
+   {
+    "id": "fleet.models",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "list_models"
+     ]
+    },
+    "text": "9b34d612ddc74034"
+   },
+   {
+    "id": "streaming.streams",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "open_stream"
+     ]
+    },
+    "text": "17c38eb72c45a271"
+   }
+  ],
+  "diagnostics": []
+ }
+}

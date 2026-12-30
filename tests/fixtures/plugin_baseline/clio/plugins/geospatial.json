@@ -1,0 +1,306 @@
+{
+ "id": "geospatial",
+ "version": "1.0.2",
+ "marketplace": "clio",
+ "kind": "plugin",
+ "format": "agent-plugins",
+ "description": "Geospatial methods for any source: resolve a place into one analysis region, get data from where it is served (ArcGIS REST, OGC WFS/WCS, STAC, remote rasters and lidar point clouds) bounded by that region with coverage checked against the data, and harmonize layers from different sources (CRS, units, time base, co-registration) into a recorded merge. Carries clio-kit's geoservices and geoprocess servers.",
+ "keywords": [
+  "geospatial",
+  "gis",
+  "arcgis",
+  "ogc",
+  "lidar",
+  "region"
+ ],
+ "category": "",
+ "platforms": [],
+ "requires": [
+  "geo"
+ ],
+ "members": [],
+ "follows": "",
+ "model": {},
+ "prefers": {},
+ "disclosure": {},
+ "host": {
+  "title": "Geospatial Methods"
+ },
+ "external_agent": {},
+ "peers": [],
+ "workflow_state": null,
+ "python_pending": false,
+ "tools": [],
+ "hooks": [],
+ "fragments": [],
+ "subagents": [],
+ "flows": [],
+ "skills": [
+  {
+   "id": "get-geospatial-data",
+   "description": "Use when a dataset is served rather than downloadable as one file - an ArcGIS REST layer, OGC WFS or WCS, STAC, a folder of raster tiles with a VRT, a remote GeoTIFF/COG, or a lidar point cloud (Entwine/EPT, COPC) - or when a file link fails. Covers checking from the data itself that the source covers the region, fetching only the region, and how complete the result is.",
+   "content": "139a528c02e63337"
+  },
+  {
+   "id": "harmonize-layers",
+   "description": "Use when layers from different sources or organizations must be compared or joined - stations against rasters, polygons against rasters, rasters against rasters, layers with different CRSs, units or time bases. Covers putting them on one footing with stated methods, what overlaps, and recording the merge with each layer's provenance.",
+   "content": "0b1cd1ce0b742bea"
+  },
+  {
+   "id": "resolve-region",
+   "description": "Grounds a place name or explicit coordinates into one fixed analysis region (bounding box, or center and radius) plus the names a catalog might file it under, ahead of any station, dataset or coverage claim, with provenance and stated assumptions.",
+   "content": "39b013b412022851"
+  }
+ ],
+ "commands": [],
+ "workflows": [],
+ "catalogs": [],
+ "kernel_bindings": [],
+ "diagnostics": [],
+ "injections": [],
+ "mcp_servers": [
+  {
+   "name": "geoservices",
+   "spec": {
+    "args": [
+     "mcp-server",
+     "geoservices"
+    ],
+    "command": "clio-kit",
+    "type": "stdio"
+   }
+  },
+  {
+   "name": "geoprocess",
+   "spec": {
+    "args": [
+     "mcp-server",
+     "geoprocess"
+    ],
+    "command": "clio-kit",
+    "type": "stdio"
+   }
+  }
+ ],
+ "beside_core": {
+  "plugins": [
+   "clio-builtin/core",
+   "clio/geospatial",
+   "clio-builtin/fleet",
+   "clio-builtin/streaming",
+   "clio/geo"
+  ],
+  "tools": [
+   "query_tasks",
+   "observe_tasks",
+   "wait_tasks",
+   "cancel_tasks",
+   "get_task_result",
+   "send_agent_message",
+   "pause_agent",
+   "resume_agent",
+   "restart_agent",
+   "ask_user",
+   "plan_enter",
+   "plan_update",
+   "plan_exit",
+   "write_todos",
+   "create_artifact",
+   "raise_alert_card",
+   "recall_context",
+   "load_skill",
+   "search_tools",
+   "set_connector_value",
+   "offer_plugin",
+   "look_at_view",
+   "show_in_workbench",
+   "run_python",
+   "manage_runtime_package",
+   "set_goal",
+   "wait_for",
+   "goal_status",
+   "set_loop",
+   "loop_wakeup",
+   "cron_create",
+   "cron_list",
+   "cron_delete",
+   "workspace_resource_list",
+   "workspace_resource_inspect",
+   "workspace_resource_wait",
+   "workspace_resource_read",
+   "workspace_resource_search",
+   "workspace_resource_structure",
+   "deploy_remote_clio",
+   "run_remote_clio_turn",
+   "stop_remote_clio",
+   "list_models",
+   "usage",
+   "refresh_provider_models",
+   "open_stream",
+   "read_stream",
+   "stop_stream"
+  ],
+  "mcp_servers": [
+   "geoservices",
+   "geoprocess",
+   "geo"
+  ],
+  "skills": [
+   "planning",
+   "task-protocol",
+   "get-geospatial-data",
+   "harmonize-layers",
+   "resolve-region",
+   "update-models",
+   "live-status"
+  ],
+  "hooks": [],
+  "subagents": [],
+  "flows": [
+   "react",
+   "workflow"
+  ],
+  "catalogs": [
+   "clio-workspace"
+  ],
+  "commands": [
+   "cache-stats",
+   "clear",
+   "cron",
+   "dump-trace",
+   "goal",
+   "loop"
+  ],
+  "kernel_bindings": [
+   "stream"
+  ],
+  "prompt": [
+   {
+    "id": "baseline.identity",
+    "section": "identity",
+    "reaches": {},
+    "text": "ebdc9991bba5ecf9"
+   },
+   {
+    "id": "core.finish_opus",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-opus-*"
+     ]
+    },
+    "text": "902fee7291c62974"
+   },
+   {
+    "id": "core.finish_sonnet",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-sonnet-*"
+     ]
+    },
+    "text": "ff81faeb93bd7ca4"
+   },
+   {
+    "id": "core.finish",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "providers": [
+      "claude_code",
+      "anthropic"
+     ]
+    },
+    "text": "ab583251ec52bbcc"
+   },
+   {
+    "id": "core.guidelines",
+    "section": "guidelines",
+    "reaches": {},
+    "text": "bf6bca8c3b128648"
+   },
+   {
+    "id": "core.rendering",
+    "section": "rendering",
+    "reaches": {
+     "session": "root"
+    },
+    "text": "a8a8886c60072990"
+   },
+   {
+    "id": "core.code",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "run_python"
+     ]
+    },
+    "text": "ef1662eb0c6c96f2"
+   },
+   {
+    "id": "core.deliverables",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "create_artifact"
+     ],
+     "session": "root"
+    },
+    "text": "a64c491eb5078960"
+   },
+   {
+    "id": "core.plan",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "plan_update"
+     ]
+    },
+    "text": "22d1cdd9990dab74"
+   },
+   {
+    "id": "core.tasks",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "query_tasks",
+      "wait_tasks"
+     ]
+    },
+    "text": "5102b383496d8108"
+   },
+   {
+    "id": "fleet.models",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "list_models"
+     ]
+    },
+    "text": "9b34d612ddc74034"
+   },
+   {
+    "id": "streaming.streams",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "open_stream"
+     ]
+    },
+    "text": "17c38eb72c45a271"
+   }
+  ],
+  "diagnostics": []
+ }
+}

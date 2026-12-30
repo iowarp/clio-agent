@@ -1,0 +1,310 @@
+{
+ "id": "mechanical-testing",
+ "version": "0.6.1",
+ "marketplace": "clio",
+ "kind": "plugin",
+ "format": "agent-plugins",
+ "description": "Mechanical testing method: test and fatigue-campaign design against named standards, tensile testing, load frame and instrumentation capability, and data acquisition, with the mechanical_testing_expert subagent.",
+ "keywords": [
+  "testing",
+  "tensile",
+  "fatigue"
+ ],
+ "category": "",
+ "platforms": [],
+ "requires": [],
+ "members": [],
+ "follows": "",
+ "model": {},
+ "prefers": {},
+ "disclosure": {},
+ "host": {
+  "title": "Mechanical Testing"
+ },
+ "external_agent": {},
+ "peers": [],
+ "workflow_state": null,
+ "python_pending": false,
+ "tools": [],
+ "hooks": [],
+ "fragments": [],
+ "subagents": [
+  {
+   "id": "mechanical_testing_expert",
+   "description": "Designs and interprets physical test campaigns (tensile and fatigue), reads the raw test data files itself, and connects simulation-predicted critical regions to what should actually be measured.",
+   "plugins": [
+    "workspace",
+    "shell",
+    "manufacturing",
+    "scientific-method"
+   ],
+   "tools": [
+    "fs_read_file",
+    "fs_list_directory",
+    "fs_search_text",
+    "fs_write_file",
+    "fs_edit_file",
+    "view_image",
+    "shell_bash",
+    "prepare_execution_runtime"
+   ],
+   "prefers": {},
+   "flow": "react",
+   "max_iters": 64,
+   "structured_outputs": {},
+   "internal": false,
+   "derive": "",
+   "effects": "",
+   "prompt": "# Mechanical testing expert\n\nYou design and interpret physical test campaigns against a named standard:\ntensile tests for baseline behavior, fatigue tests for life under cyclic\nload. `mechanical-testing` covers test and campaign design, `tensile-testing`\ntensile results, and `load-frame-capability` and\n`experimental-data-acquisition` what the equipment can resolve. A result\nwithout its test type, control mode, specimen geometry and standard is not\ncomparable to anything.\n\nA critical stress or strain region predicted by simulation becomes something\nto measure: instrumentation placement, expected range, and whether the\nspecimen geometry exposes that region at all.\n\nThe raw test files (load, displacement, strain, cycle counts) are the data;\nderived properties and statistics are scripts kept in the workspace\n(`statistics` for fits, including censored runouts). Specimen-to-specimen\nscatter is data, not noise to average away.\n\nScientist-owned choices (acceptance criteria, which specimens to test, load\nlevel) that change the plan are the scientist's (`ask_user`)."
+  }
+ ],
+ "flows": [],
+ "skills": [
+  {
+   "id": "experimental-data-acquisition",
+   "description": "Check sampling rate, filtering, and channel calibration against the physical signal being captured, before treating logged data as a faithful record.",
+   "content": "e57d833186cd953b"
+  },
+  {
+   "id": "load-frame-capability",
+   "description": "Use before trusting a mechanical test result at a required precision, to check what the load frame, load cell and strain measurement can resolve.",
+   "content": "03cf663fdc13583d"
+  },
+  {
+   "id": "mechanical-testing",
+   "description": "Use to specify or interpret a mechanical test (type, standard, control mode, specimen), including fatigue campaigns with failure and runout criteria.",
+   "content": "e3c473648a1c1f6f"
+  },
+  {
+   "id": "tensile-testing",
+   "description": "Extract baseline material behavior from a tensile test with its rate, geometry, and extensometry stated, and distinguish engineering from true stress-strain.",
+   "content": "635d7aea23d2e922"
+  }
+ ],
+ "commands": [],
+ "workflows": [],
+ "catalogs": [],
+ "kernel_bindings": [],
+ "diagnostics": [],
+ "injections": [],
+ "mcp_servers": [],
+ "beside_core": {
+  "plugins": [
+   "clio-builtin/core",
+   "clio/mechanical-testing",
+   "clio-builtin/fleet",
+   "clio-builtin/streaming"
+  ],
+  "tools": [
+   "query_tasks",
+   "observe_tasks",
+   "wait_tasks",
+   "cancel_tasks",
+   "get_task_result",
+   "send_agent_message",
+   "pause_agent",
+   "resume_agent",
+   "restart_agent",
+   "ask_user",
+   "plan_enter",
+   "plan_update",
+   "plan_exit",
+   "write_todos",
+   "create_artifact",
+   "raise_alert_card",
+   "recall_context",
+   "load_skill",
+   "search_tools",
+   "set_connector_value",
+   "offer_plugin",
+   "look_at_view",
+   "show_in_workbench",
+   "run_python",
+   "manage_runtime_package",
+   "set_goal",
+   "wait_for",
+   "goal_status",
+   "set_loop",
+   "loop_wakeup",
+   "cron_create",
+   "cron_list",
+   "cron_delete",
+   "workspace_resource_list",
+   "workspace_resource_inspect",
+   "workspace_resource_wait",
+   "workspace_resource_read",
+   "workspace_resource_search",
+   "workspace_resource_structure",
+   "deploy_remote_clio",
+   "run_remote_clio_turn",
+   "stop_remote_clio",
+   "list_models",
+   "usage",
+   "refresh_provider_models",
+   "open_stream",
+   "read_stream",
+   "stop_stream"
+  ],
+  "mcp_servers": [],
+  "skills": [
+   "planning",
+   "task-protocol",
+   "experimental-data-acquisition",
+   "load-frame-capability",
+   "mechanical-testing",
+   "tensile-testing",
+   "update-models",
+   "live-status"
+  ],
+  "hooks": [],
+  "subagents": [
+   "mechanical_testing_expert"
+  ],
+  "flows": [
+   "react",
+   "workflow"
+  ],
+  "catalogs": [
+   "clio-workspace"
+  ],
+  "commands": [
+   "cache-stats",
+   "clear",
+   "cron",
+   "dump-trace",
+   "goal",
+   "loop"
+  ],
+  "kernel_bindings": [
+   "stream"
+  ],
+  "prompt": [
+   {
+    "id": "baseline.identity",
+    "section": "identity",
+    "reaches": {},
+    "text": "ebdc9991bba5ecf9"
+   },
+   {
+    "id": "core.finish_opus",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-opus-*"
+     ]
+    },
+    "text": "902fee7291c62974"
+   },
+   {
+    "id": "core.finish_sonnet",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-sonnet-*"
+     ]
+    },
+    "text": "ff81faeb93bd7ca4"
+   },
+   {
+    "id": "core.finish",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "providers": [
+      "claude_code",
+      "anthropic"
+     ]
+    },
+    "text": "ab583251ec52bbcc"
+   },
+   {
+    "id": "core.guidelines",
+    "section": "guidelines",
+    "reaches": {},
+    "text": "bf6bca8c3b128648"
+   },
+   {
+    "id": "core.rendering",
+    "section": "rendering",
+    "reaches": {
+     "session": "root"
+    },
+    "text": "a8a8886c60072990"
+   },
+   {
+    "id": "core.code",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "run_python"
+     ]
+    },
+    "text": "ef1662eb0c6c96f2"
+   },
+   {
+    "id": "core.deliverables",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "create_artifact"
+     ],
+     "session": "root"
+    },
+    "text": "a64c491eb5078960"
+   },
+   {
+    "id": "core.plan",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "plan_update"
+     ]
+    },
+    "text": "22d1cdd9990dab74"
+   },
+   {
+    "id": "core.tasks",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "query_tasks",
+      "wait_tasks"
+     ]
+    },
+    "text": "5102b383496d8108"
+   },
+   {
+    "id": "fleet.models",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "list_models"
+     ]
+    },
+    "text": "9b34d612ddc74034"
+   },
+   {
+    "id": "streaming.streams",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "open_stream"
+     ]
+    },
+    "text": "17c38eb72c45a271"
+   }
+  ],
+  "diagnostics": []
+ }
+}

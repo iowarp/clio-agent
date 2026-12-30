@@ -1,0 +1,448 @@
+{
+ "id": "latex",
+ "version": "1.2.4",
+ "marketplace": "clio",
+ "kind": "plugin",
+ "format": "agent-plugins",
+ "description": "Author LaTeX papers from venue templates, and build them to PDF with diagnostics and venue checks.",
+ "keywords": [
+  "acm",
+  "documents",
+  "ieee",
+  "latex",
+  "pdf",
+  "templates"
+ ],
+ "category": "",
+ "platforms": [],
+ "requires": [
+  "document-runtime"
+ ],
+ "members": [],
+ "follows": "",
+ "model": {},
+ "prefers": {},
+ "disclosure": {},
+ "host": {
+  "title": "LaTeX"
+ },
+ "external_agent": {},
+ "peers": [],
+ "workflow_state": null,
+ "python_pending": false,
+ "tools": [
+  {
+   "name": "latex_build",
+   "kind": "native",
+   "title": "Latex Build",
+   "description": "Build a LaTeX paper to PDF and report its problems.\n\nentry is the paper's main .tex file (the one with \\documentclass), as a workspace path;\nits folder is the project, so \\input files, the .bib and figures are found beside it.\nA build that makes a PDF makes the paper: one artifact the person sees by its title, built\nfrom the exact versions of the source files it read, and the reply shows it. The result\nnames the paper (artifact, title, type, version, source files), the page count and every\nproblem by kind, file and line:\nerror, undefined_reference, undefined_citation, missing_file, missing_package,\noverfull_box, font_warning, shell_escape_unsupported, unsupported_bibliography_backend.\nstatus is failed when the paper has build errors, missing files/packages, or failed venue\nchecks; undefined references and citations are reported as warnings when a PDF was made.\nvenue (a template name such as ieee-conference or acm-sigconf) adds that venue's checks:\npage limit, double-blind and required packages. Report missing_package and shell escape\nmessages to the person as written; do not retry them.\n",
+   "read_only": false,
+   "defer": null,
+   "callers": null,
+   "permission": null,
+   "timeout_s": null,
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "entry": {
+      "type": "string",
+      "description": "Workspace path of the paper's main .tex file."
+     },
+     "venue": {
+      "type": "string",
+      "default": "",
+      "description": "Optional template name whose venue rules to check."
+     }
+    },
+    "required": [
+     "entry"
+    ]
+   }
+  },
+  {
+   "name": "latex_outline",
+   "kind": "native",
+   "title": "Latex Outline",
+   "description": "The structure of a LaTeX paper, each part tied to its source lines and PDF pages.\n\nReturns typed nodes in reading order: section (with level), figure, table, equation,\nalgorithm, listing, abstract and bibliography, each with its file, start_line and\nend_line, title or caption, labels, and the pages and rectangles it occupies in the PDF.\nCitations carry their key and whether the .bib defines it. Use it to name \"Figure 3\" or\n\"Section 4.2\" and find both its source and its place on the page. It builds the paper\nfirst when needed.\n",
+   "read_only": false,
+   "defer": null,
+   "callers": null,
+   "permission": null,
+   "timeout_s": null,
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "entry": {
+      "type": "string",
+      "description": "Workspace path of the main .tex file."
+     }
+    },
+    "required": [
+     "entry"
+    ]
+   }
+  },
+  {
+   "name": "latex_locate",
+   "kind": "native",
+   "title": "Latex Locate",
+   "description": "Map between a LaTeX paper's PDF and its source.\n\nGive page (1-based) with x and y (points from the page's top-left corner, as a PDF viewer\nreports them) to get the source file, line and the outline node there. Or give file\n(relative to the entry's folder) and line to get the pages and rectangles that line\nproduces in the PDF. It builds the paper first when needed.\n",
+   "read_only": false,
+   "defer": null,
+   "callers": null,
+   "permission": null,
+   "timeout_s": null,
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "entry": {
+      "type": "string",
+      "description": "Workspace path of the main .tex file."
+     },
+     "page": {
+      "type": "integer",
+      "default": 0,
+      "description": "PDF page, from 1."
+     },
+     "x": {
+      "type": "number",
+      "default": -1,
+      "description": "Points from the left."
+     },
+     "y": {
+      "type": "number",
+      "default": -1,
+      "description": "Points from the top."
+     },
+     "file": {
+      "type": "string",
+      "default": "",
+      "description": "Source file."
+     },
+     "line": {
+      "type": "integer",
+      "default": 0,
+      "description": "Source line."
+     }
+    },
+    "required": [
+     "entry"
+    ]
+   }
+  }
+ ],
+ "hooks": [],
+ "fragments": [
+  {
+   "id": "latex.build",
+   "section": "capabilities",
+   "when_tools": [
+    "latex_build"
+   ],
+   "when_plugins": [],
+   "when_session": "",
+   "when_providers": [],
+   "when_models": [],
+   "generate": "",
+   "body": "`latex_build` builds a LaTeX paper to PDF and reports every problem by file and line.\nThe build makes the paper: one artifact shown by its title, built from the source files.\nThe latex plugin ships paper templates (IEEE conference and journal, ACM sigconf and\njournal, Springer LNCS, Elsevier); `latex_build` with `venue` set to a template's name\nchecks the paper against that venue's rules. A paper's page count and its venue checks are\nmeasured on the built PDF; the source alone cannot tell them. The `start-a-paper` skill says how to begin\nfrom one. `latex_outline` names the paper's sections, figures, tables and equations with\ntheir source lines and PDF pages; `latex_locate` maps a PDF point to its source line and\nback. A comment on a figure names the script that drew it when the figure was registered\nwith `create_artifact` and the script in `used`."
+  }
+ ],
+ "subagents": [],
+ "flows": [],
+ "skills": [
+  {
+   "id": "author-latex-pdf",
+   "description": "Use for .tex sources and LaTeX-backed PDFs - creating or revising, building with latex_build, checking whether a paper is ready for a venue (its page limit, double-blind review, required packages, paper size), verifying, and mapping PDF review comments back to the source.",
+   "content": "42deead52ad84bc0"
+  },
+  {
+   "id": "start-a-paper",
+   "description": "Use when starting a new LaTeX paper for a venue (IEEE, ACM, Springer LNCS, Elsevier) or turning a draft into one - the shipped templates, their venue rules and how they build.",
+   "content": "6ba10f834059a6d2"
+  }
+ ],
+ "commands": [],
+ "workflows": [],
+ "catalogs": [],
+ "kernel_bindings": [],
+ "diagnostics": [],
+ "injections": [],
+ "mcp_servers": [],
+ "beside_core": {
+  "plugins": [
+   "clio-builtin/core",
+   "clio/latex",
+   "clio-builtin/fleet",
+   "clio-builtin/streaming",
+   "clio/document-runtime",
+   "clio/shell"
+  ],
+  "tools": [
+   "query_tasks",
+   "observe_tasks",
+   "wait_tasks",
+   "cancel_tasks",
+   "get_task_result",
+   "send_agent_message",
+   "pause_agent",
+   "resume_agent",
+   "restart_agent",
+   "ask_user",
+   "plan_enter",
+   "plan_update",
+   "plan_exit",
+   "write_todos",
+   "create_artifact",
+   "raise_alert_card",
+   "recall_context",
+   "load_skill",
+   "search_tools",
+   "set_connector_value",
+   "offer_plugin",
+   "look_at_view",
+   "show_in_workbench",
+   "run_python",
+   "manage_runtime_package",
+   "set_goal",
+   "wait_for",
+   "goal_status",
+   "set_loop",
+   "loop_wakeup",
+   "cron_create",
+   "cron_list",
+   "cron_delete",
+   "workspace_resource_list",
+   "workspace_resource_inspect",
+   "workspace_resource_wait",
+   "workspace_resource_read",
+   "workspace_resource_search",
+   "workspace_resource_structure",
+   "deploy_remote_clio",
+   "run_remote_clio_turn",
+   "stop_remote_clio",
+   "latex_build",
+   "latex_outline",
+   "latex_locate",
+   "list_models",
+   "usage",
+   "refresh_provider_models",
+   "open_stream",
+   "read_stream",
+   "stop_stream",
+   "prepare_document_runtime",
+   "prepare_document",
+   "shell_bash",
+   "prepare_execution_runtime"
+  ],
+  "mcp_servers": [],
+  "skills": [
+   "planning",
+   "task-protocol",
+   "author-latex-pdf",
+   "start-a-paper",
+   "update-models",
+   "live-status",
+   "edit-markdown-html",
+   "inspect-office-package",
+   "github-releases"
+  ],
+  "hooks": [],
+  "subagents": [],
+  "flows": [
+   "react",
+   "workflow"
+  ],
+  "catalogs": [
+   "clio-workspace"
+  ],
+  "commands": [
+   "cache-stats",
+   "clear",
+   "cron",
+   "dump-trace",
+   "goal",
+   "loop"
+  ],
+  "kernel_bindings": [
+   "stream"
+  ],
+  "prompt": [
+   {
+    "id": "baseline.identity",
+    "section": "identity",
+    "reaches": {},
+    "text": "ebdc9991bba5ecf9"
+   },
+   {
+    "id": "core.finish_opus",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-opus-*"
+     ]
+    },
+    "text": "902fee7291c62974"
+   },
+   {
+    "id": "core.finish_sonnet",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-sonnet-*"
+     ]
+    },
+    "text": "ff81faeb93bd7ca4"
+   },
+   {
+    "id": "core.finish",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "providers": [
+      "claude_code",
+      "anthropic"
+     ]
+    },
+    "text": "ab583251ec52bbcc"
+   },
+   {
+    "id": "core.guidelines",
+    "section": "guidelines",
+    "reaches": {},
+    "text": "bf6bca8c3b128648"
+   },
+   {
+    "id": "core.rendering",
+    "section": "rendering",
+    "reaches": {
+     "session": "root"
+    },
+    "text": "a8a8886c60072990"
+   },
+   {
+    "id": "core.code",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "run_python"
+     ]
+    },
+    "text": "ef1662eb0c6c96f2"
+   },
+   {
+    "id": "core.deliverables",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "create_artifact"
+     ],
+     "session": "root"
+    },
+    "text": "a64c491eb5078960"
+   },
+   {
+    "id": "core.packages",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "shell"
+     ]
+    },
+    "text": "4484c40df054b245"
+   },
+   {
+    "id": "core.plan",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "plan_update"
+     ]
+    },
+    "text": "22d1cdd9990dab74"
+   },
+   {
+    "id": "core.tasks",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "query_tasks",
+      "wait_tasks"
+     ]
+    },
+    "text": "5102b383496d8108"
+   },
+   {
+    "id": "latex.build",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "latex_build"
+     ]
+    },
+    "text": "c987a67035d8121a"
+   },
+   {
+    "id": "fleet.models",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "list_models"
+     ]
+    },
+    "text": "9b34d612ddc74034"
+   },
+   {
+    "id": "streaming.streams",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "open_stream"
+     ]
+    },
+    "text": "17c38eb72c45a271"
+   },
+   {
+    "id": "document-runtime.runtime",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "prepare_document_runtime"
+     ]
+    },
+    "text": "a78bcc10df6b44e6"
+   },
+   {
+    "id": "shell.prefer-gh",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "shell_bash"
+     ]
+    },
+    "text": "f917259afeb76bd3"
+   },
+   {
+    "id": "shell.runtime",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "prepare_execution_runtime"
+     ]
+    },
+    "text": "3ad34d909a7ab303"
+   }
+  ],
+  "diagnostics": []
+ }
+}

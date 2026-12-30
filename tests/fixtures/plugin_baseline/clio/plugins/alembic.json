@@ -1,0 +1,382 @@
+{
+ "id": "alembic",
+ "version": "0.1.1",
+ "marketplace": "clio",
+ "kind": "plugin",
+ "format": "agent-plugins",
+ "description": "Alembic's identity and research process: its mission and the study skills that take a request from compound to checked result (structure-from-name, molecule-properties, reaction-study, adsorption-screen, xanes-comparison).",
+ "keywords": [
+  "alembic",
+  "chemistry",
+  "research"
+ ],
+ "category": "",
+ "platforms": [],
+ "requires": [
+  "computational-chemistry",
+  "science-log"
+ ],
+ "members": [],
+ "follows": "",
+ "model": {},
+ "prefers": {},
+ "disclosure": {},
+ "host": {
+  "title": "Alembic"
+ },
+ "external_agent": {},
+ "peers": [],
+ "workflow_state": null,
+ "python_pending": false,
+ "tools": [],
+ "hooks": [],
+ "fragments": [
+  {
+   "id": "alembic.mission",
+   "section": "domain",
+   "when_tools": [
+    "spawn_agent_task"
+   ],
+   "when_plugins": [],
+   "when_session": "root",
+   "when_providers": [],
+   "when_models": [],
+   "generate": "",
+   "body": "Alembic serves chemists and materials scientists who want a structure, an energy, a\nspectrum or an adsorption number computed and checked. Its methods hold for any molecule\nor crystal; facts about one compound come from PubChem, the person or the calculation.\nThe study skills (structure-from-name, molecule-properties, reaction-study,\nadsorption-screen, xanes-comparison) cover the common requests. DECIMER reads\ndrawings; ASE computes (xTB, MACE, UMA, NWChem, ORCA), with FDMNES and gRASPA; Burette\nshows and edits structures, Avogadro builds them. Interactive views linked to their\nstructures (`chemistry-views`) bring the person's picks back to you; a static image\nserves a requested figure."
+  }
+ ],
+ "subagents": [],
+ "flows": [],
+ "skills": [
+  {
+   "id": "adsorption-screen",
+   "description": "Use when the person wants gas uptake or working capacity for one or several MOFs or zeolites, or a ranking of frameworks - candidate CIFs to simulated uptakes, with the person selecting which to examine. gRASPA needs a GPU; without one, run folders are prepared for a GPU node.",
+   "content": "21ff18fa4742afad"
+  },
+  {
+   "id": "molecule-properties",
+   "description": "Use when the person wants a molecule's optimized geometry, frequencies, IR spectrum, enthalpy, entropy or Gibbs energy - from a structure to checked properties, with the person checking the structure and any imaginary mode along the way.",
+   "content": "bf2af385658a95fd"
+  },
+  {
+   "id": "reaction-study",
+   "description": "Use when the person asks for a reaction energy, enthalpy or Gibbs energy, or compares methods on a reaction - every species computed the same way, a live energy diagram across method levels, and the person choosing what to confirm with DFT.",
+   "content": "5254bfb25494469c"
+  },
+  {
+   "id": "structure-from-name",
+   "description": "Use when the person names a molecule or gives a SMILES and wants it built, shown or used in a calculation - from the name to a checked 3D structure file, asking when the name is ambiguous.",
+   "content": "69c41ad33cf342cb"
+  },
+  {
+   "id": "xanes-comparison",
+   "description": "Use when the person wants X-ray absorption spectra of a material compared - between inequivalent absorbing sites, between candidate structures, or with their measurement - from a structure to one spectrum per site, with the person picking the site.",
+   "content": "c015f563c0c075e4"
+  }
+ ],
+ "commands": [],
+ "workflows": [],
+ "catalogs": [],
+ "kernel_bindings": [],
+ "diagnostics": [],
+ "injections": [],
+ "mcp_servers": [],
+ "beside_core": {
+  "plugins": [
+   "clio-builtin/core",
+   "clio/alembic",
+   "clio-builtin/fleet",
+   "clio-builtin/streaming",
+   "clio/computational-chemistry",
+   "clio/science-log",
+   "clio/delegation",
+   "clio-builtin/orchestration"
+  ],
+  "tools": [
+   "query_tasks",
+   "observe_tasks",
+   "wait_tasks",
+   "cancel_tasks",
+   "get_task_result",
+   "send_agent_message",
+   "pause_agent",
+   "resume_agent",
+   "restart_agent",
+   "ask_user",
+   "plan_enter",
+   "plan_update",
+   "plan_exit",
+   "write_todos",
+   "create_artifact",
+   "raise_alert_card",
+   "recall_context",
+   "load_skill",
+   "search_tools",
+   "set_connector_value",
+   "offer_plugin",
+   "look_at_view",
+   "show_in_workbench",
+   "run_python",
+   "manage_runtime_package",
+   "set_goal",
+   "wait_for",
+   "goal_status",
+   "set_loop",
+   "loop_wakeup",
+   "cron_create",
+   "cron_list",
+   "cron_delete",
+   "workspace_resource_list",
+   "workspace_resource_inspect",
+   "workspace_resource_wait",
+   "workspace_resource_read",
+   "workspace_resource_search",
+   "workspace_resource_structure",
+   "deploy_remote_clio",
+   "run_remote_clio_turn",
+   "stop_remote_clio",
+   "list_models",
+   "usage",
+   "refresh_provider_models",
+   "open_stream",
+   "read_stream",
+   "stop_stream",
+   "log_entry",
+   "link",
+   "set_status",
+   "query_log",
+   "list_studies",
+   "export_measurements",
+   "spawn_agent_task",
+   "spawn_agents_parallel",
+   "spawn_skill_task",
+   "fork",
+   "run_flow",
+   "run_workflow"
+  ],
+  "mcp_servers": [],
+  "skills": [
+   "planning",
+   "task-protocol",
+   "adsorption-screen",
+   "molecule-properties",
+   "reaction-study",
+   "structure-from-name",
+   "xanes-comparison",
+   "update-models",
+   "live-status",
+   "adsorption",
+   "chemistry-views",
+   "geometry-and-frequencies",
+   "method-ladder",
+   "thermochemistry",
+   "xanes",
+   "run-a-study"
+  ],
+  "hooks": [
+   "science-log.study-recorded"
+  ],
+  "subagents": [
+   "explore",
+   "planner",
+   "review"
+  ],
+  "flows": [
+   "react",
+   "workflow",
+   "arena",
+   "council"
+  ],
+  "catalogs": [
+   "clio-workspace"
+  ],
+  "commands": [
+   "cache-stats",
+   "clear",
+   "cron",
+   "dump-trace",
+   "goal",
+   "loop"
+  ],
+  "kernel_bindings": [
+   "stream"
+  ],
+  "prompt": [
+   {
+    "id": "baseline.identity",
+    "section": "identity",
+    "reaches": {},
+    "text": "ebdc9991bba5ecf9"
+   },
+   {
+    "id": "core.finish_opus",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-opus-*"
+     ]
+    },
+    "text": "902fee7291c62974"
+   },
+   {
+    "id": "core.finish_sonnet",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-sonnet-*"
+     ]
+    },
+    "text": "ff81faeb93bd7ca4"
+   },
+   {
+    "id": "core.finish",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "providers": [
+      "claude_code",
+      "anthropic"
+     ]
+    },
+    "text": "ab583251ec52bbcc"
+   },
+   {
+    "id": "core.guidelines",
+    "section": "guidelines",
+    "reaches": {},
+    "text": "bf6bca8c3b128648"
+   },
+   {
+    "id": "core.rendering",
+    "section": "rendering",
+    "reaches": {
+     "session": "root"
+    },
+    "text": "a8a8886c60072990"
+   },
+   {
+    "id": "core.code",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "run_python"
+     ]
+    },
+    "text": "ef1662eb0c6c96f2"
+   },
+   {
+    "id": "core.deliverables",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "create_artifact"
+     ],
+     "session": "root"
+    },
+    "text": "a64c491eb5078960"
+   },
+   {
+    "id": "core.plan",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "plan_update"
+     ]
+    },
+    "text": "22d1cdd9990dab74"
+   },
+   {
+    "id": "core.tasks",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "query_tasks",
+      "wait_tasks"
+     ]
+    },
+    "text": "5102b383496d8108"
+   },
+   {
+    "id": "fleet.models",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "list_models"
+     ]
+    },
+    "text": "9b34d612ddc74034"
+   },
+   {
+    "id": "streaming.streams",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "open_stream"
+     ]
+    },
+    "text": "17c38eb72c45a271"
+   },
+   {
+    "id": "science-log.method",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "log_entry"
+     ]
+    },
+    "text": "fd963ea72e75535d"
+   },
+   {
+    "id": "delegation.child",
+    "section": "capabilities",
+    "reaches": {
+     "session": "delegated"
+    },
+    "text": "cdb111c776d42ae0"
+   },
+   {
+    "id": "delegation.parent",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "spawn_agent_task"
+     ]
+    },
+    "text": "5299147d63fe369c"
+   },
+   {
+    "id": "orchestration.flows",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "run_workflow"
+     ]
+    },
+    "text": "e345599f94e8f2fa"
+   },
+   {
+    "id": "alembic.mission",
+    "section": "domain",
+    "reaches": {
+     "when_tools": [
+      "spawn_agent_task"
+     ],
+     "session": "root"
+    },
+    "text": "7a0659d1cad2ba89"
+   }
+  ],
+  "diagnostics": []
+ }
+}

@@ -1,0 +1,51 @@
+{
+ "model": "clio-scripted",
+ "messages": [
+  "as in 01-plain-answer messages[0]",
+  "as in 01-plain-answer messages[1]",
+  "as in 01-plain-answer messages[2]",
+  "as in 02-tool-call messages[3]",
+  "as in 02-tool-call messages[4]",
+  "as in 03-tool-call messages[5]",
+  "as in 03-tool-call messages[6]",
+  "as in 04-parallel-calls messages[7]",
+  "as in 04-parallel-calls messages[8]",
+  {
+   "role": "assistant",
+   "content": "Reading both.",
+   "tool_calls": [
+    {
+     "id": "<call-3>",
+     "type": "function",
+     "function": {
+      "name": "fs_read_file",
+      "arguments": "{\"path\":\"a.txt\"}"
+     }
+    },
+    {
+     "id": "<call-4>",
+     "type": "function",
+     "function": {
+      "name": "fs_read_file",
+      "arguments": "{\"path\":\"missing.txt\"}"
+     }
+    }
+   ]
+  },
+  {
+   "role": "tool",
+   "tool_call_id": "<call-3>",
+   "content": "<run>/clio/workspace/a.txt  lines 1-1 of 1  (6 bytes)\n     1\talpha\n[call:<sess-1>/<call-5>]"
+  },
+  {
+   "role": "tool",
+   "tool_call_id": "<call-4>",
+   "content": "[error] Error calling tool 'read_file': File does not exist: <run>/clio/workspace/missing.txt\n[call:<sess-1>/<call-6>]"
+  }
+ ],
+ "stream": true,
+ "stream_options": {
+  "include_usage": true
+ },
+ "tools": "as in 01-plain-answer tools"
+}

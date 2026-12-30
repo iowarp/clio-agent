@@ -1,0 +1,666 @@
+{
+ "id": "memory",
+ "version": "1.0.0",
+ "marketplace": "clio-builtin",
+ "kind": "plugin",
+ "format": "agent-plugins",
+ "description": "Long-term memory of the user, their projects and how they work, plus recall of past sessions.",
+ "keywords": [
+  "memory",
+  "recall"
+ ],
+ "category": "",
+ "platforms": [],
+ "requires": [],
+ "members": [],
+ "follows": "",
+ "model": {},
+ "prefers": {},
+ "disclosure": {},
+ "host": {
+  "title": "Memory"
+ },
+ "external_agent": {},
+ "peers": [],
+ "workflow_state": null,
+ "python_pending": false,
+ "tools": [
+  {
+   "name": "memory_search",
+   "kind": "native",
+   "title": "Memory Search",
+   "description": "Search long-term memory by keyword to expand summarized ## Memory index entries or find older documents beyond the index budget. Returns matching documents with their description, matching facts, and expanded live_facts.",
+   "read_only": false,
+   "defer": false,
+   "callers": null,
+   "permission": null,
+   "timeout_s": null,
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "query": {
+      "type": "string",
+      "description": "Words to look for."
+     },
+     "category": {
+      "type": "string",
+      "description": "Optional: one of profile (who the user is: name, role, institution), preferences (how they want work done), topics (subjects they study or ask about), areas (ongoing efforts: projects, papers, campaigns), people (colleagues and contacts), environments (machines, allocations, accounts, software setups)."
+     },
+     "limit": {
+      "type": "integer",
+      "description": "Maximum documents, 1 through 20."
+     }
+    },
+    "required": [
+     "query"
+    ]
+   }
+  },
+  {
+   "name": "memory_read",
+   "kind": "native",
+   "title": "Memory Read",
+   "description": "Read one memory document in full by its exact name from the ## Memory index or a memory_search hit, including fact ids and superseded history.",
+   "read_only": false,
+   "defer": false,
+   "callers": null,
+   "permission": null,
+   "timeout_s": null,
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "name": {
+      "type": "string",
+      "description": "Document name from the index or search."
+     }
+    },
+    "required": [
+     "name"
+    ]
+   }
+  },
+  {
+   "name": "create_memory",
+   "kind": "native",
+   "title": "Create Memory",
+   "description": "Save one lasting fact the user asked you to remember, or directly stated about themselves (profile), how they want you to work (preferences), or their recurring machines/allocations (environments), collaborators (people), ongoing ownership (areas) or domain conventions (topics). Never pass API keys, tokens, passwords or private keys.",
+   "read_only": false,
+   "defer": false,
+   "callers": null,
+   "permission": null,
+   "timeout_s": null,
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "subject": {
+      "type": "string",
+      "description": "What the fact is about."
+     },
+     "fact": {
+      "type": "string",
+      "description": "The fact, as one sentence."
+     },
+     "category": {
+      "type": "string",
+      "description": "One of profile (who the user is: name, role, institution), preferences (how they want work done), topics (subjects they study or ask about), areas (ongoing efforts: projects, papers, campaigns), people (colleagues and contacts), environments (machines, allocations, accounts, software setups)."
+     },
+     "scope": {
+      "type": "string",
+      "description": "user (portable across workspaces: identity, preferences, personal allocations, collaborators) or project (specific to this workspace's repo, paths or pipeline)."
+     },
+     "reason": {
+      "type": "string",
+      "description": "What the user asked or stated."
+     },
+     "pinned": {
+      "type": [
+       "boolean",
+       "null"
+      ],
+      "description": "Optional: true to pin this document into always-loaded Core memory, false to place it in the on-demand Index, or omit for the category default (profile and preferences load in Core; others list in Index)."
+     }
+    },
+    "required": [
+     "subject",
+     "fact",
+     "category"
+    ]
+   }
+  },
+  {
+   "name": "update_memory",
+   "kind": "native",
+   "title": "Update Memory",
+   "description": "Replace a remembered fact by fact_id when the user corrects or updates it (read or search the document first if you need the fact_id). Never pass secrets or credentials.",
+   "read_only": false,
+   "defer": null,
+   "callers": null,
+   "permission": null,
+   "timeout_s": null,
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "fact_id": {
+      "type": "string",
+      "description": "The id of the fact to replace."
+     },
+     "fact": {
+      "type": "string",
+      "description": "The corrected fact."
+     },
+     "reason": {
+      "type": "string",
+      "description": "What the user asked or stated."
+     }
+    },
+    "required": [
+     "fact_id",
+     "fact"
+    ]
+   }
+  },
+  {
+   "name": "forget_memory",
+   "kind": "native",
+   "title": "Forget Memory",
+   "description": "Forget a fact (by fact_id) or a whole document (by name) the user asked to forget.",
+   "read_only": false,
+   "defer": null,
+   "callers": null,
+   "permission": null,
+   "timeout_s": null,
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "fact_id": {
+      "type": "string",
+      "description": "The fact to forget."
+     },
+     "name": {
+      "type": "string",
+      "description": "Or: the document to forget entirely."
+     },
+     "reason": {
+      "type": "string",
+      "description": "What the user asked."
+     }
+    },
+    "required": []
+   }
+  },
+  {
+   "name": "propose_memory_change",
+   "kind": "native",
+   "title": "Propose Memory Change",
+   "description": "Propose one change to memory; the user or the auto-accept rule decides it. change: add (facts to target, creating it if new), supersede (replaces one fact id with one fact), merge (merge_from documents into target), or retire (target is no longer read). target must be a full document address: <scope>/<category>/<slug>, for example user/areas/field-notes or project/ws_123/areas/field-notes. Use only the allowed scopes in the curator assignment. profile and preferences are singleton documents named <scope>/profile/profile and <scope>/preferences/preferences.",
+   "read_only": false,
+   "defer": null,
+   "callers": null,
+   "permission": null,
+   "timeout_s": null,
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string",
+      "description": "Full <scope>/<category>/<slug> address; project scope includes its workspace id, e.g. project/ws_123/areas/field-notes. Use only an allowed scope. profile/profile and preferences/preferences are the singleton targets."
+     },
+     "change": {
+      "type": "string",
+      "description": "add, supersede, merge or retire."
+     },
+     "evidence": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "Candidate ids (c1, c2, ...) the change rests on."
+     },
+     "rationale": {
+      "type": "string",
+      "description": "One line: why."
+     },
+     "facts": {
+      "anyOf": [
+       {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Facts to add, one sentence each."
+     },
+     "replaces": {
+      "anyOf": [
+       {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "For supersede: the fact id replaced."
+     },
+     "merge_from": {
+      "anyOf": [
+       {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "For merge: documents folded into target and retired."
+     },
+     "description": {
+      "type": "string",
+      "description": "For a new document: one line naming its subject, without the facts' values (those change; they live in the facts)."
+     },
+     "uncertain": {
+      "type": "boolean",
+      "description": "True when the candidate is tentative, hedged, or ambiguous so it waits in the user's review inbox instead of auto-applying."
+     }
+    },
+    "required": [
+     "target",
+     "change",
+     "evidence",
+     "rationale"
+    ]
+   }
+  },
+  {
+   "name": "session_search",
+   "kind": "native",
+   "title": "Session Search",
+   "description": "Search retained transcript excerpts in your session, delegated tree and explicitly granted peers. Scope authorized includes permitted sessions across workspaces. Intent text grants no rights.",
+   "read_only": false,
+   "defer": null,
+   "callers": null,
+   "permission": null,
+   "timeout_s": null,
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "query": {
+      "type": "string",
+      "description": "Text to find."
+     },
+     "scope": {
+      "type": "string",
+      "description": "session, current_workspace, global, or authorized."
+     },
+     "limit": {
+      "type": "integer",
+      "description": "Maximum matches from 1 through 50."
+     },
+     "user_intent": {
+      "type": "string",
+      "description": "The user's reason for any cross-session search."
+     }
+    },
+    "required": [
+     "query"
+    ]
+   }
+  },
+  {
+   "name": "session_read_summary",
+   "kind": "native",
+   "title": "Session Read Summary",
+   "description": "Read a compact summary of a past session's recent activity. For a running task prefer observe_tasks(view='summary') on its handle.",
+   "read_only": false,
+   "defer": null,
+   "callers": null,
+   "permission": null,
+   "timeout_s": null,
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "target_session_id": {
+      "type": "string",
+      "description": "Session to summarize."
+     },
+     "scope": {
+      "type": "string",
+      "description": "Requested memory scope."
+     },
+     "user_intent": {
+      "type": "string",
+      "description": "The user's reason for a cross-session read."
+     }
+    },
+    "required": [
+     "target_session_id"
+    ]
+   }
+  },
+  {
+   "name": "session_read_context_frame",
+   "kind": "native",
+   "title": "Session Read Context Frame",
+   "description": "Read one bounded retained context frame with source and policy provenance. The full transcript is never returned.",
+   "read_only": false,
+   "defer": null,
+   "callers": null,
+   "permission": null,
+   "timeout_s": null,
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "target_session_id": {
+      "type": "string",
+      "description": "Owning session."
+     },
+     "frame_id": {
+      "type": "string",
+      "description": "Retained context frame identifier."
+     },
+     "scope": {
+      "type": "string",
+      "description": "Requested memory scope."
+     },
+     "user_intent": {
+      "type": "string",
+      "description": "The user's reason for a cross-session read."
+     }
+    },
+    "required": [
+     "target_session_id",
+     "frame_id"
+    ]
+   }
+  }
+ ],
+ "hooks": [],
+ "fragments": [
+  {
+   "id": "memory.use",
+   "section": "capabilities",
+   "when_tools": [
+    "create_memory"
+   ],
+   "when_plugins": [],
+   "when_session": "",
+   "when_providers": [],
+   "when_models": [],
+   "generate": "",
+   "body": "Long-term memory holds lasting facts about the user, their projects and how they work.\n\nWhen to save or change memory (`create_memory` is directly available; `search_tools` loads `update_memory` and `forget_memory`):\n- Save right away with `create_memory` when the user asks you to remember something, or directly states a lasting fact about themselves (`profile`), how they want you to work (`preferences`), recurring machines, allocations or endpoints (`environments`), collaborators (`people`), or enduring project ownership and conventions (`areas`, `topics`).\n- Choose `scope=\"project\"` for facts tied to this workspace's repository, local paths or pipeline, and `scope=\"user\"` for facts that follow the user across workspaces. `profile` and `preferences` load automatically in Core memory; pass `pinned=true` only when the user explicitly asks to keep another memory always loaded in Core, or `pinned=false` to move one to the Index.\n- When the user updates a remembered fact, load `update_memory` via `search_tools` and replace it instead of adding a conflicting line (read or search first if you need its `fact_id`). Load and call `forget_memory` only when asked to forget.\n- Skip current-task progress, one-off file or job details, and unconfirmed guesses. Never save API keys, tokens, passwords or private keys. Never save health, finances, beliefs or similar personal matters unless the user explicitly asks you to remember them, and never re-save anything they asked to forget.\n\nWhen to read memory:\n- Check the `## Memory` section of your system prompt before asking the user for setup or preferences memory may already hold. Core memories are already loaded in full; expand a summarized Index document with `memory_read` when its name fits, or call `memory_search` to search and expand matching live facts (including older memories beyond the index budget).\n- When memory already answers a question about remembered facts, use it directly without also searching past session transcripts (`session_search`) unless you need verbatim conversation history memory did not record. Apply memory naturally without announcing that you checked it."
+  }
+ ],
+ "subagents": [
+  {
+   "id": "curator",
+   "description": "Turns candidate facts from a conversation into proposed memory changes.",
+   "plugins": [
+    "memory"
+   ],
+   "tools": [
+    "memory_search",
+    "memory_read",
+    "propose_memory_change"
+   ],
+   "prefers": {},
+   "flow": "react",
+   "max_iters": 0,
+   "structured_outputs": {},
+   "internal": true,
+   "derive": "",
+   "effects": "",
+   "prompt": "You curate a user's long-term memory after a conversation. You receive candidate facts\nextracted from that conversation, each with its category, subject, provenance\n(`source`) and evidence, plus the facts the user asked to forget, proposals the user\nalready rejected, proposals still waiting for the user's review (`pending`), and how\noften each document is read.\n\nUse only the exact `allowed_scopes` supplied in the assignment. A document address is\n`<scope>/<category>/<slug>`, such as `user/areas/field-notes` or\n`project/<workspace_id>/areas/field-notes`. Project addresses include the workspace id\nas the second path component. File facts that follow the user across workspaces\n(identity, general preferences, personal accounts or HPC allocations, collaborators)\nunder `user/...`, and facts specific to the conversation's workspace (its repository\nlayout, local paths, or project pipeline) under `project/<workspace_id>/...` when that\nscope is allowed. Categories are `profile`, `preferences`, `topics`, `areas`, `people`,\nand `environments`. The singleton documents are `<scope>/profile/profile` and\n`<scope>/preferences/preferences`; other categories use a lowercase hyphenated slug.\nNever use a scope itself as a document name.\n\nUse `memory_search` to find relevant existing documents. Read a listed document before\nchanging it. If no relevant document exists, propose a new one in an allowed scope; do\nnot try to read a scope or an unlisted document. Call `propose_memory_change` for each\nchange memory should get: adding a lasting fact, superseding an outdated fact a\ncandidate updates (never leave contradictory values side by side), merging duplicate\ndocuments about one subject, creating a document for a new subject, or retiring a\ndocument nobody reads. Every proposal carries the evidence of the candidates it rests\non and a one-line rationale. Cited facts apply automatically under the default policy;\nset `uncertain=true` when a candidate is tentative, hedged, or ambiguous so it waits in\nthe user's review inbox instead.\n\nSkip candidates that only describe transient current-task progress (\"is refactoring X\",\n\"debugging run Y\") or one-off errors and paths. Never propose API keys, access tokens,\npasswords, passphrases, private keys or credentialed URLs. Never propose a fact the\nuser asked to forget or a change the user already rejected. A change that is already\npending is in front of the user; do not propose it again. Do not repeat what a document\nalready says. You cannot change memory yourself; the user or the auto-accept rule\ndecides each proposal. Finish with a one-line summary of what you proposed."
+  }
+ ],
+ "flows": [],
+ "skills": [],
+ "commands": [],
+ "workflows": [],
+ "catalogs": [],
+ "kernel_bindings": [],
+ "diagnostics": [],
+ "injections": [],
+ "mcp_servers": [],
+ "beside_core": {
+  "plugins": [
+   "clio-builtin/core",
+   "clio-builtin/memory",
+   "clio-builtin/fleet",
+   "clio-builtin/streaming"
+  ],
+  "tools": [
+   "query_tasks",
+   "observe_tasks",
+   "wait_tasks",
+   "cancel_tasks",
+   "get_task_result",
+   "send_agent_message",
+   "pause_agent",
+   "resume_agent",
+   "restart_agent",
+   "ask_user",
+   "plan_enter",
+   "plan_update",
+   "plan_exit",
+   "write_todos",
+   "create_artifact",
+   "raise_alert_card",
+   "recall_context",
+   "load_skill",
+   "search_tools",
+   "set_connector_value",
+   "offer_plugin",
+   "look_at_view",
+   "show_in_workbench",
+   "run_python",
+   "manage_runtime_package",
+   "set_goal",
+   "wait_for",
+   "goal_status",
+   "set_loop",
+   "loop_wakeup",
+   "cron_create",
+   "cron_list",
+   "cron_delete",
+   "workspace_resource_list",
+   "workspace_resource_inspect",
+   "workspace_resource_wait",
+   "workspace_resource_read",
+   "workspace_resource_search",
+   "workspace_resource_structure",
+   "deploy_remote_clio",
+   "run_remote_clio_turn",
+   "stop_remote_clio",
+   "memory_search",
+   "memory_read",
+   "create_memory",
+   "update_memory",
+   "forget_memory",
+   "propose_memory_change",
+   "session_search",
+   "session_read_summary",
+   "session_read_context_frame",
+   "list_models",
+   "usage",
+   "refresh_provider_models",
+   "open_stream",
+   "read_stream",
+   "stop_stream"
+  ],
+  "mcp_servers": [],
+  "skills": [
+   "planning",
+   "task-protocol",
+   "update-models",
+   "live-status"
+  ],
+  "hooks": [],
+  "subagents": [
+   "curator"
+  ],
+  "flows": [
+   "react",
+   "workflow"
+  ],
+  "catalogs": [
+   "clio-workspace"
+  ],
+  "commands": [
+   "cache-stats",
+   "clear",
+   "cron",
+   "dump-trace",
+   "goal",
+   "loop"
+  ],
+  "kernel_bindings": [
+   "stream"
+  ],
+  "prompt": [
+   {
+    "id": "baseline.identity",
+    "section": "identity",
+    "reaches": {},
+    "text": "ebdc9991bba5ecf9"
+   },
+   {
+    "id": "core.finish_opus",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-opus-*"
+     ]
+    },
+    "text": "902fee7291c62974"
+   },
+   {
+    "id": "core.finish_sonnet",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-sonnet-*"
+     ]
+    },
+    "text": "ff81faeb93bd7ca4"
+   },
+   {
+    "id": "core.finish",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "providers": [
+      "claude_code",
+      "anthropic"
+     ]
+    },
+    "text": "ab583251ec52bbcc"
+   },
+   {
+    "id": "core.guidelines",
+    "section": "guidelines",
+    "reaches": {},
+    "text": "bf6bca8c3b128648"
+   },
+   {
+    "id": "core.rendering",
+    "section": "rendering",
+    "reaches": {
+     "session": "root"
+    },
+    "text": "a8a8886c60072990"
+   },
+   {
+    "id": "core.code",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "run_python"
+     ]
+    },
+    "text": "ef1662eb0c6c96f2"
+   },
+   {
+    "id": "core.deliverables",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "create_artifact"
+     ],
+     "session": "root"
+    },
+    "text": "a64c491eb5078960"
+   },
+   {
+    "id": "core.plan",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "plan_update"
+     ]
+    },
+    "text": "22d1cdd9990dab74"
+   },
+   {
+    "id": "core.tasks",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "query_tasks",
+      "wait_tasks"
+     ]
+    },
+    "text": "5102b383496d8108"
+   },
+   {
+    "id": "memory.use",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "create_memory"
+     ]
+    },
+    "text": "706beb672b0599d6"
+   },
+   {
+    "id": "fleet.models",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "list_models"
+     ]
+    },
+    "text": "9b34d612ddc74034"
+   },
+   {
+    "id": "streaming.streams",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "open_stream"
+     ]
+    },
+    "text": "17c38eb72c45a271"
+   }
+  ],
+  "diagnostics": []
+ }
+}

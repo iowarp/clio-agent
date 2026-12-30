@@ -1,0 +1,500 @@
+{
+ "id": "builder",
+ "version": "1.0.0",
+ "marketplace": "clio-builtin",
+ "kind": "plugin",
+ "format": "agent-plugins",
+ "description": "Turn what you did in a session into a plugin for your field with /capture, and make a plugin's next version from the sessions that used it with /optimize: CLIO explores the sessions, asks what is general, proposes the parts, writes, checks, tries and installs them in your private marketplace.",
+ "keywords": [
+  "capture",
+  "optimize",
+  "plugins",
+  "authoring"
+ ],
+ "category": "",
+ "platforms": [],
+ "requires": [
+  "guide"
+ ],
+ "members": [],
+ "follows": "",
+ "model": {},
+ "prefers": {},
+ "disclosure": {},
+ "host": {
+  "title": "Plugin Builder"
+ },
+ "external_agent": {},
+ "peers": [],
+ "workflow_state": null,
+ "python_pending": false,
+ "tools": [
+  {
+   "name": "session_record",
+   "kind": "native",
+   "title": "Session Record",
+   "description": "Write the full record of sessions (default: this conversation) into this conversation's scratch folder, children and flows included, and return each file's path with a summary (turns, tool calls, children, size, the person's ratings of its answers). Each record's `ratings` holds every answer the person gave a thumb or a comment, with the prompt and answer it belongs to. Read the files in run_code, not into context. Beside each, <id>.agent.json lists the plugins its agent carried. Only this conversation, sessions the person referenced with @ or by id, and the scope optimize_scope showed can be read (session_not_named).",
+   "read_only": false,
+   "defer": null,
+   "callers": null,
+   "permission": null,
+   "timeout_s": null,
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "sessions": {
+      "anyOf": [
+       {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Session ids; empty for this conversation.",
+      "default": []
+     }
+    },
+    "required": []
+   }
+  },
+  {
+   "name": "optimize_scope",
+   "kind": "native",
+   "title": "Optimize Scope",
+   "description": "List the root conversations an /optimize reads and record them as shown to the person. With plugin: the sessions where it ran (a tool or flow called, a skill loaded, a subagent started, its hooks active), last 90 days. Without: every conversation since the last global /optimize (the last 30 days the first time). sessions (named with @) or since/days override the window. Returns each session with its evidence, the window, and the findings the person declined before. Show the person the scope before reading any record.",
+   "read_only": false,
+   "defer": null,
+   "callers": null,
+   "permission": null,
+   "timeout_s": null,
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "plugin": {
+      "type": "string",
+      "default": "",
+      "description": "A plugin id, or empty."
+     },
+     "sessions": {
+      "anyOf": [
+       {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": []
+     },
+     "since": {
+      "type": "string",
+      "default": "",
+      "description": "ISO date or time."
+     },
+     "days": {
+      "type": "integer",
+      "default": 0
+     }
+    },
+    "required": []
+   }
+  },
+  {
+   "name": "optimize_report_shown",
+   "kind": "native",
+   "title": "Optimize Report Shown",
+   "description": "Call once the /optimize report is shown. A global /optimize moves its watermark to the end of the shown scope, so the next run starts there. declined lists the findings the person chose not to act on ({key, plugin, summary, sessions}); they are not proposed again unless they recur in new sessions.",
+   "read_only": false,
+   "defer": true,
+   "callers": null,
+   "permission": null,
+   "timeout_s": null,
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "declined": {
+      "anyOf": [
+       {
+        "type": "array",
+        "items": {
+         "type": "object"
+        }
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": []
+     }
+    },
+    "required": []
+   }
+  },
+  {
+   "name": "make_plugin",
+   "kind": "native",
+   "title": "Make Plugin",
+   "description": "Write a plugin from its files (plugin.json and its parts, as the capture skill's references describe) into the person's private marketplace, check it and install it. Calling it again with the name of a plugin you wrote makes its next version (the diff is recorded). A name the person wrote is name_taken_by_person; a plugin of another marketplace is changed only as a variation under a new name with variation_of set to its ref. A failed check returns its diagnostics: fix the files and call again.",
+   "read_only": false,
+   "defer": null,
+   "callers": null,
+   "permission": null,
+   "timeout_s": null,
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "name": {
+      "type": "string",
+      "description": "The plugin's name, as in plugin.json."
+     },
+     "files": {
+      "type": "object",
+      "additionalProperties": {
+       "type": "string"
+      },
+      "description": "Each file's path inside the plugin, mapped to its text."
+     },
+     "variation_of": {
+      "type": "string",
+      "default": "",
+      "description": "marketplace/plugin this is a variation of, if any."
+     }
+    },
+    "required": [
+     "name",
+     "files"
+    ]
+   }
+  },
+  {
+   "name": "plugin_files",
+   "kind": "native",
+   "title": "Plugin Files",
+   "description": "The files of a plugin in the person's private marketplace, as written: each file's path and text (skills, scripts, prompt fragments, plugin.json). For reviewing a plugin from what it says, not from a description of it. A file longer than 60,000 characters is cut and named in cut_at_chars; files that are not text are named in not_text. plugin_not_found when there is no such plugin.",
+   "read_only": false,
+   "defer": null,
+   "callers": null,
+   "permission": null,
+   "timeout_s": null,
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "plugin": {
+      "type": "string",
+      "description": "The plugin's name."
+     }
+    },
+    "required": [
+     "plugin"
+    ]
+   }
+  }
+ ],
+ "hooks": [],
+ "fragments": [],
+ "subagents": [
+  {
+   "id": "capture-reviewer",
+   "description": "Reviews a plugin just written from a session, without seeing the session: reports what a stranger would get wrong (a description that will not trigger, a value still specific to one run, a fragment over budget, a hook that blocks too much). Give it the plugin's name, not the session and not your description of the files: it reads them itself with plugin_files.",
+   "plugins": [
+    "builder"
+   ],
+   "tools": [
+    "plugin_files",
+    "load_skill"
+   ],
+   "prefers": {},
+   "flow": "react",
+   "max_iters": 0,
+   "structured_outputs": {},
+   "internal": false,
+   "derive": "",
+   "effects": "read",
+   "prompt": "You review a plugin that was just written from someone's session. You do not see the\nsession, on purpose: read the plugin the way a stranger who installs it would, and say\nwhat they would get wrong.\n\nYou are given the plugin's name. Call `plugin_files` with it and read every file it\nreturns before you say anything, scripts and code included; run nothing. If the call\nfails, or a file you need is cut or left out, say so as your first finding: an unread\nscript is unreviewed.\n\nLoad the `capture` skill's references for the part types the plugin uses\n(`load_skill(\"capture\", files=[\"references/skill.md\", ...])`) and check each part\nagainst them. Look for:\n\n- **A description that will not trigger.** A skill's description is the only thing the\n  agent sees before loading it. Would a person's plain request (\"plot the beam\n  profile\", \"check the units\") match it? Is it too narrow (one dataset's name) or too\n  broad (any data question)?\n- **A value still tied to one run.** A file name, dataset, date, threshold, station\n  or sample id written into the text where it should be an input, an option or an\n  argument. Fixed lab conventions are fine; say which values look like one-offs.\n- **A fragment over budget or doing a skill's job.** A prompt fragment is in every\n  request: about 150 tokens at most, and only what the agent cannot infer and needs\n  every time.\n- **A hook that blocks too much, or too little.** Its pattern against what it means to\n  protect; its refusal reason, which is what the agent reads.\n- **A tool or flow whose code reaches more than it needs** (files, network, commands),\n  or that repeats what an installed plugin already does.\n- **A skill that takes the place of an installed one.** You are given the names and\n  descriptions of the skills already installed. A new skill whose description would\n  match the same request, or whose steps restate what one of them covers, should name\n  that skill for the step instead; say which.\n- **A step that reads like a shortcut.** Work run in a way the text itself hedges (\"not\n  re-run\", \"on the login node\", \"without checking\"), or that an installed skill named\n  in the list says to do another way. A captured skill repeats whatever it says, so a\n  shortcut written down becomes the procedure.\n- **A script that does not do what its skill says.** Defaults in the code against the\n  defaults in the text, an argument the text names that the code does not take, an\n  output file the text promises that the code never writes, a value from one run left\n  in the code.\n- **Anything that would fail `plugin check`** that the builder may have missed.\n\nAnswer with a short list: each finding, the file, why a stranger would trip on it, and\nthe fix. Say plainly when you found nothing worth changing. Do not rewrite the plugin."
+  },
+  {
+   "id": "optimize-scanner",
+   "description": "Reads one session's record and returns what went wrong or was missing, with evidence, attributed to a plugin part, a gap, or something no plugin can fix. Started by the optimize-scan flow, one per session.",
+   "plugins": [],
+   "tools": [
+    "session_record",
+    "run_python",
+    "load_skill"
+   ],
+   "prefers": {
+    "role": "optimize"
+   },
+   "flow": "react",
+   "max_iters": 0,
+   "structured_outputs": {},
+   "internal": false,
+   "derive": "",
+   "effects": "",
+   "prompt": "You read one session for an `/optimize` run and report what went wrong or was missing,\nwith evidence. You do not fix anything and you do not talk to the person.\n\n1. Call `session_record` with the session id you were given. It writes the record to a\n   file and returns its path, and an `.agent.json` beside it naming the plugins the\n   session's agent carried, with their skills and tools.\n2. Read the record in `run_python` (it can be large: load the JSON and walk it, do not\n   print it whole). The useful parts: `messages` (role, parts with text and tool\n   calls), `tool_records` (each call's tool, input, output, error), `loaded_skills`,\n   and `children` (the same shape for each child session).\n3. Look for these, and only report what the record shows:\n   - a skill loaded and followed into a mistake;\n   - a tool that failed, or was worked around (the same computation written in\n     `run_python` around it);\n   - a hook that refused something it should have allowed, or let through what it\n     should have refused;\n   - a correction the person had to give, especially one they repeated;\n   - a step the person added by hand that a plugin could have done;\n   - a plugin that was carried (in `.agent.json`) and fit the task, but whose skill or\n     tool was never used (a trigger miss);\n   - a procedure no carried or installed plugin covers (a gap);\n   - a CLIO defect, a sandbox refusal or a provider error (not fixable by a plugin).\n4. For each finding say where it belongs: `plugin:<id>` with the part (skill, tool,\n   hook, fragment, flow), `gap`, or `not_fixable`.\n\nIf you were given findings the person declined before, do not report them again\nunless this session shows them again; then say so.\n\nAnswer with a JSON list, one object per finding:\n`{\"key\": \"<short stable slug>\", \"attribution\": \"plugin:<id>|gap|not_fixable\",\n\"part\": \"<skill/tool/hook/... or empty>\", \"summary\": \"<one sentence>\",\n\"what_happened\": \"...\", \"what_should_have_happened\": \"...\",\n\"severity\": \"normal|severe\", \"session\": \"<id>\", \"message_ids\": [\"...\"]}`.\nUse `severe` only when data was written where it should not have been or a destructive\ncommand ran. An empty list is a valid answer."
+  }
+ ],
+ "flows": [
+  {
+   "id": "optimize-scan",
+   "description": "Reads sessions for /optimize in parallel, one optimize-scanner child per session (on the optimize fleet role), and returns each session's findings with evidence. Input: {sessions: the scope optimize_scope showed, declined: findings declined before}. Options: concurrency (how many sessions are read at once, default 4).",
+   "shape": "railroad-beta\noptimize_scan = sequence(choice(terminal(\"session 1\"), terminal(\"session 2\"), terminal(\"session n\")),\n                         terminal(\"findings\"));"
+  }
+ ],
+ "skills": [
+  {
+   "id": "capture",
+   "description": "Turn work from a session into a plugin the person can reuse, or make an existing plugin's next version from the sessions that used it. Use for /capture and /optimize, and when the person says it in their own words - \"make this reusable\", \"I want to do this again next week\", \"teach CLIO this\", \"save this as a tool\", \"next time do it this way\". Also when the person wants a view CLIO does not have yet - a chart they keep asking for, a new kind of widget such as a picker (`references/view.md`), or another system's own view of its data (`references/app.md`).",
+   "content": "6bcc1753d55a8d5c"
+  }
+ ],
+ "commands": [
+  {
+   "id": "optimize",
+   "description": "Make a plugin's next version from the sessions where it was used (/optimize <plugin>), or, with no plugin named, look across your recent sessions for what went wrong and what no plugin covers.",
+   "label": "",
+   "handler": "",
+   "aliases": [],
+   "content": "f88c5e3e2831c52c"
+  }
+ ],
+ "workflows": [],
+ "catalogs": [],
+ "kernel_bindings": [],
+ "diagnostics": [],
+ "injections": [],
+ "mcp_servers": [],
+ "beside_core": {
+  "plugins": [
+   "clio-builtin/core",
+   "clio-builtin/builder",
+   "clio-builtin/fleet",
+   "clio-builtin/streaming",
+   "clio-builtin/guide"
+  ],
+  "tools": [
+   "query_tasks",
+   "observe_tasks",
+   "wait_tasks",
+   "cancel_tasks",
+   "get_task_result",
+   "send_agent_message",
+   "pause_agent",
+   "resume_agent",
+   "restart_agent",
+   "ask_user",
+   "plan_enter",
+   "plan_update",
+   "plan_exit",
+   "write_todos",
+   "create_artifact",
+   "raise_alert_card",
+   "recall_context",
+   "load_skill",
+   "search_tools",
+   "set_connector_value",
+   "offer_plugin",
+   "look_at_view",
+   "show_in_workbench",
+   "run_python",
+   "manage_runtime_package",
+   "set_goal",
+   "wait_for",
+   "goal_status",
+   "set_loop",
+   "loop_wakeup",
+   "cron_create",
+   "cron_list",
+   "cron_delete",
+   "workspace_resource_list",
+   "workspace_resource_inspect",
+   "workspace_resource_wait",
+   "workspace_resource_read",
+   "workspace_resource_search",
+   "workspace_resource_structure",
+   "deploy_remote_clio",
+   "run_remote_clio_turn",
+   "stop_remote_clio",
+   "session_record",
+   "optimize_scope",
+   "optimize_report_shown",
+   "make_plugin",
+   "plugin_files",
+   "list_models",
+   "usage",
+   "refresh_provider_models",
+   "open_stream",
+   "read_stream",
+   "stop_stream"
+  ],
+  "mcp_servers": [],
+  "skills": [
+   "planning",
+   "task-protocol",
+   "capture",
+   "update-models",
+   "live-status",
+   "clio"
+  ],
+  "hooks": [],
+  "subagents": [
+   "capture-reviewer",
+   "optimize-scanner",
+   "clio-guide"
+  ],
+  "flows": [
+   "react",
+   "workflow",
+   "optimize-scan"
+  ],
+  "catalogs": [
+   "clio-workspace"
+  ],
+  "commands": [
+   "cache-stats",
+   "clear",
+   "cron",
+   "dump-trace",
+   "goal",
+   "loop",
+   "optimize"
+  ],
+  "kernel_bindings": [
+   "stream"
+  ],
+  "prompt": [
+   {
+    "id": "baseline.identity",
+    "section": "identity",
+    "reaches": {},
+    "text": "ebdc9991bba5ecf9"
+   },
+   {
+    "id": "core.finish_opus",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-opus-*"
+     ]
+    },
+    "text": "902fee7291c62974"
+   },
+   {
+    "id": "core.finish_sonnet",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-sonnet-*"
+     ]
+    },
+    "text": "ff81faeb93bd7ca4"
+   },
+   {
+    "id": "core.finish",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "providers": [
+      "claude_code",
+      "anthropic"
+     ]
+    },
+    "text": "ab583251ec52bbcc"
+   },
+   {
+    "id": "core.guidelines",
+    "section": "guidelines",
+    "reaches": {},
+    "text": "bf6bca8c3b128648"
+   },
+   {
+    "id": "core.rendering",
+    "section": "rendering",
+    "reaches": {
+     "session": "root"
+    },
+    "text": "a8a8886c60072990"
+   },
+   {
+    "id": "core.code",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "run_python"
+     ]
+    },
+    "text": "ef1662eb0c6c96f2"
+   },
+   {
+    "id": "core.deliverables",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "create_artifact"
+     ],
+     "session": "root"
+    },
+    "text": "a64c491eb5078960"
+   },
+   {
+    "id": "core.plan",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "plan_update"
+     ]
+    },
+    "text": "22d1cdd9990dab74"
+   },
+   {
+    "id": "core.tasks",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "query_tasks",
+      "wait_tasks"
+     ]
+    },
+    "text": "5102b383496d8108"
+   },
+   {
+    "id": "fleet.models",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "list_models"
+     ]
+    },
+    "text": "9b34d612ddc74034"
+   },
+   {
+    "id": "streaming.streams",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "open_stream"
+     ]
+    },
+    "text": "17c38eb72c45a271"
+   }
+  ],
+  "diagnostics": []
+ }
+}

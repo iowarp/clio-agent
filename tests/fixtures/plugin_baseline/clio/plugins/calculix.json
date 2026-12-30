@@ -1,0 +1,399 @@
+{
+ "id": "calculix",
+ "version": "0.1.1",
+ "marketplace": "clio",
+ "kind": "plugin",
+ "format": "agent-plugins",
+ "description": "CalculiX for small local checks only: a license-free solve of a small finite-element model on one machine. Not for production analyses. Real parts and real material behaviour go to Abaqus on a cluster.",
+ "keywords": [
+  "calculix",
+  "small-scale",
+  "local-check",
+  "fea",
+  "solver"
+ ],
+ "category": "",
+ "platforms": [],
+ "requires": [
+  "shell",
+  "visuals"
+ ],
+ "members": [],
+ "follows": "",
+ "model": {},
+ "prefers": {},
+ "disclosure": {},
+ "host": {
+  "title": "CalculiX (small local checks)"
+ },
+ "external_agent": {},
+ "peers": [],
+ "workflow_state": null,
+ "python_pending": false,
+ "tools": [],
+ "hooks": [],
+ "fragments": [
+  {
+   "id": "calculix.capabilities",
+   "section": "capabilities",
+   "when_tools": [],
+   "when_plugins": [],
+   "when_session": "",
+   "when_providers": [],
+   "when_models": [],
+   "generate": "",
+   "body": "CalculiX is a small-scale solver this agent can run locally, on one machine only. Larger studies go to `abaqus` through `slurm`."
+  }
+ ],
+ "subagents": [],
+ "flows": [],
+ "skills": [
+  {
+   "id": "calculix-small-check",
+   "description": "Use when a small finite-element model needs a quick solve on this machine and no licensed solver is reachable. Not for full-part or nonlinear production studies.",
+   "content": "de55d279b8188efa"
+  }
+ ],
+ "commands": [],
+ "workflows": [],
+ "catalogs": [],
+ "kernel_bindings": [],
+ "diagnostics": [],
+ "injections": [],
+ "mcp_servers": [],
+ "beside_core": {
+  "plugins": [
+   "clio-builtin/core",
+   "clio/calculix",
+   "clio-builtin/fleet",
+   "clio-builtin/streaming",
+   "clio/shell",
+   "clio/visuals"
+  ],
+  "tools": [
+   "query_tasks",
+   "observe_tasks",
+   "wait_tasks",
+   "cancel_tasks",
+   "get_task_result",
+   "send_agent_message",
+   "pause_agent",
+   "resume_agent",
+   "restart_agent",
+   "ask_user",
+   "plan_enter",
+   "plan_update",
+   "plan_exit",
+   "write_todos",
+   "create_artifact",
+   "raise_alert_card",
+   "recall_context",
+   "load_skill",
+   "search_tools",
+   "set_connector_value",
+   "offer_plugin",
+   "look_at_view",
+   "show_in_workbench",
+   "run_python",
+   "manage_runtime_package",
+   "set_goal",
+   "wait_for",
+   "goal_status",
+   "set_loop",
+   "loop_wakeup",
+   "cron_create",
+   "cron_list",
+   "cron_delete",
+   "workspace_resource_list",
+   "workspace_resource_inspect",
+   "workspace_resource_wait",
+   "workspace_resource_read",
+   "workspace_resource_search",
+   "workspace_resource_structure",
+   "deploy_remote_clio",
+   "run_remote_clio_turn",
+   "stop_remote_clio",
+   "list_models",
+   "usage",
+   "refresh_provider_models",
+   "open_stream",
+   "read_stream",
+   "stop_stream",
+   "shell_bash",
+   "prepare_execution_runtime",
+   "create_a2ui_surface",
+   "update_a2ui_components",
+   "update_a2ui_data_model",
+   "delete_a2ui_surface",
+   "inspect_a2ui_surface",
+   "capture_a2ui_surface",
+   "publish_dashboard_report"
+  ],
+  "mcp_servers": [],
+  "skills": [
+   "planning",
+   "task-protocol",
+   "calculix-small-check",
+   "update-models",
+   "live-status",
+   "github-releases",
+   "create-dashboard",
+   "create-diagram",
+   "fe-mesh-view",
+   "geometry-to-glb",
+   "present-interactive-analysis",
+   "review-visual-presentation"
+  ],
+  "hooks": [],
+  "subagents": [],
+  "flows": [
+   "react",
+   "workflow"
+  ],
+  "catalogs": [
+   "clio-workspace"
+  ],
+  "commands": [
+   "cache-stats",
+   "clear",
+   "cron",
+   "dump-trace",
+   "goal",
+   "loop"
+  ],
+  "kernel_bindings": [
+   "stream"
+  ],
+  "prompt": [
+   {
+    "id": "baseline.identity",
+    "section": "identity",
+    "reaches": {},
+    "text": "ebdc9991bba5ecf9"
+   },
+   {
+    "id": "core.finish_opus",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-opus-*"
+     ]
+    },
+    "text": "902fee7291c62974"
+   },
+   {
+    "id": "core.finish_sonnet",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-sonnet-*"
+     ]
+    },
+    "text": "ff81faeb93bd7ca4"
+   },
+   {
+    "id": "core.finish",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "providers": [
+      "claude_code",
+      "anthropic"
+     ]
+    },
+    "text": "ab583251ec52bbcc"
+   },
+   {
+    "id": "core.guidelines",
+    "section": "guidelines",
+    "reaches": {},
+    "text": "bf6bca8c3b128648"
+   },
+   {
+    "id": "core.visual_sonnet",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "create_a2ui_surface"
+     ],
+     "session": "root",
+     "models": [
+      "claude-sonnet-*"
+     ]
+    },
+    "text": "285672e11b639e88"
+   },
+   {
+    "id": "core.visual",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "create_a2ui_surface",
+      "capture_a2ui_surface"
+     ],
+     "session": "root"
+    },
+    "text": "0880bd5bab110265"
+   },
+   {
+    "id": "core.rendering",
+    "section": "rendering",
+    "reaches": {
+     "session": "root"
+    },
+    "text": "a8a8886c60072990"
+   },
+   {
+    "id": "core.ui_catalog",
+    "section": "rendering",
+    "reaches": {
+     "when_tools": [
+      "create_a2ui_surface"
+     ],
+     "session": "root"
+    },
+    "text": "8a40f63eeece5008"
+   },
+   {
+    "id": "core.code",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "run_python"
+     ]
+    },
+    "text": "ef1662eb0c6c96f2"
+   },
+   {
+    "id": "core.deliverables",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "create_artifact"
+     ],
+     "session": "root"
+    },
+    "text": "a64c491eb5078960"
+   },
+   {
+    "id": "core.packages",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "shell"
+     ]
+    },
+    "text": "4484c40df054b245"
+   },
+   {
+    "id": "core.plan",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "plan_update"
+     ]
+    },
+    "text": "22d1cdd9990dab74"
+   },
+   {
+    "id": "core.tasks",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "query_tasks",
+      "wait_tasks"
+     ]
+    },
+    "text": "5102b383496d8108"
+   },
+   {
+    "id": "calculix.capabilities",
+    "section": "capabilities",
+    "reaches": {},
+    "text": "8ad03b00928df1d4"
+   },
+   {
+    "id": "fleet.models",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "list_models"
+     ]
+    },
+    "text": "9b34d612ddc74034"
+   },
+   {
+    "id": "streaming.streams",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "open_stream"
+     ]
+    },
+    "text": "17c38eb72c45a271"
+   },
+   {
+    "id": "shell.prefer-gh",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "shell_bash"
+     ]
+    },
+    "text": "f917259afeb76bd3"
+   },
+   {
+    "id": "shell.runtime",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "prepare_execution_runtime"
+     ]
+    },
+    "text": "3ad34d909a7ab303"
+   },
+   {
+    "id": "visuals.diagrams",
+    "section": "capabilities",
+    "reaches": {
+     "session": "root"
+    },
+    "text": "42a140e32aa284fc"
+   },
+   {
+    "id": "visuals.evidence",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "create_a2ui_surface"
+     ],
+     "session": "root"
+    },
+    "text": "79572bdf72cdade2"
+   },
+   {
+    "id": "visuals.figures",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "create_a2ui_surface"
+     ],
+     "session": "root"
+    },
+    "text": "c99d311d9f4031c5"
+   }
+  ],
+  "diagnostics": []
+ }
+}

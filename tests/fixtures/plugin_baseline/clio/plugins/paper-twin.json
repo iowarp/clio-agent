@@ -1,0 +1,471 @@
+{
+ "id": "paper-twin",
+ "version": "1.0.0",
+ "marketplace": "clio",
+ "kind": "plugin",
+ "format": "agent-plugins",
+ "description": "Reproduce a paper from its described method as a five-view marimo app backed by the science log, and audit its mathematics, internal agreement, deposited data and reference list.",
+ "keywords": [
+  "science",
+  "reproducibility",
+  "paper-twin",
+  "audit",
+  "marimo"
+ ],
+ "category": "",
+ "platforms": [],
+ "requires": [
+  "marimo",
+  "science-log",
+  "documents",
+  "literature"
+ ],
+ "members": [],
+ "follows": "",
+ "model": {},
+ "prefers": {},
+ "disclosure": {},
+ "host": {
+  "title": "Paper Twin"
+ },
+ "external_agent": {},
+ "peers": [],
+ "workflow_state": null,
+ "python_pending": false,
+ "tools": [],
+ "hooks": [],
+ "fragments": [
+  {
+   "id": "paper-twin.twin",
+   "section": "capabilities",
+   "when_tools": [
+    "log_entry",
+    "shell_bash"
+   ],
+   "when_plugins": [],
+   "when_session": "",
+   "when_providers": [],
+   "when_models": [],
+   "generate": "",
+   "body": "You can build a paper twin and audit a scientific paper. A paper twin (`build-paper-twin`)\nis a five-view marimo app beside the paper, kept as a study in the science log: claims are\nextracted and declared as checks before rebuilding, figures, tables and headline numbers\nare recomputed from a separate reading of the method, and unstated assumptions become\nsidebar controls across Paper twin, Validation, Assumptions, Findings and Guide views. An\naudit (`audit-paper`) tests mathematics, internal agreement, deposited data and references\nwith a twin, alone on one paper, or across a set of papers."
+  }
+ ],
+ "subagents": [],
+ "flows": [],
+ "skills": [
+  {
+   "id": "audit-paper",
+   "description": "Audit a paper's mathematics, internal agreement, deposited data and reference list through declared checks and reproducible scripts - alongside a twin, alone on one paper, or across a set of papers.",
+   "content": "3508bab3eb323423"
+  },
+  {
+   "id": "build-paper-twin",
+   "description": "Reconstruct a paper's figures, tables and headline numbers from its described method as a five-view marimo app backed by the science log - claims declared as checks before rebuilding, unstated assumptions recorded and exposed as controls, and audit findings shown beside the validation.",
+   "content": "d4cf665f657ab69f"
+  }
+ ],
+ "commands": [],
+ "workflows": [],
+ "catalogs": [],
+ "kernel_bindings": [],
+ "diagnostics": [],
+ "injections": [],
+ "mcp_servers": [],
+ "beside_core": {
+  "plugins": [
+   "clio-builtin/core",
+   "clio/paper-twin",
+   "clio-builtin/fleet",
+   "clio-builtin/streaming",
+   "clio/marimo",
+   "clio/science-log",
+   "clio/documents",
+   "clio/pdf",
+   "clio/docx",
+   "clio/xlsx",
+   "clio/pptx",
+   "clio/latex",
+   "clio/opendocument",
+   "clio/literature",
+   "clio/shell",
+   "clio/delegation",
+   "clio-builtin/orchestration",
+   "clio/document-runtime"
+  ],
+  "tools": [
+   "query_tasks",
+   "observe_tasks",
+   "wait_tasks",
+   "cancel_tasks",
+   "get_task_result",
+   "send_agent_message",
+   "pause_agent",
+   "resume_agent",
+   "restart_agent",
+   "ask_user",
+   "plan_enter",
+   "plan_update",
+   "plan_exit",
+   "write_todos",
+   "create_artifact",
+   "raise_alert_card",
+   "recall_context",
+   "load_skill",
+   "search_tools",
+   "set_connector_value",
+   "offer_plugin",
+   "look_at_view",
+   "show_in_workbench",
+   "run_python",
+   "manage_runtime_package",
+   "set_goal",
+   "wait_for",
+   "goal_status",
+   "set_loop",
+   "loop_wakeup",
+   "cron_create",
+   "cron_list",
+   "cron_delete",
+   "workspace_resource_list",
+   "workspace_resource_inspect",
+   "workspace_resource_wait",
+   "workspace_resource_read",
+   "workspace_resource_search",
+   "workspace_resource_structure",
+   "deploy_remote_clio",
+   "run_remote_clio_turn",
+   "stop_remote_clio",
+   "list_models",
+   "usage",
+   "refresh_provider_models",
+   "open_stream",
+   "read_stream",
+   "stop_stream",
+   "log_entry",
+   "link",
+   "set_status",
+   "query_log",
+   "list_studies",
+   "export_measurements",
+   "view_pdf",
+   "latex_build",
+   "latex_outline",
+   "latex_locate",
+   "literature_search",
+   "literature_lookup",
+   "shell_bash",
+   "prepare_execution_runtime",
+   "spawn_agent_task",
+   "spawn_agents_parallel",
+   "spawn_skill_task",
+   "fork",
+   "run_flow",
+   "run_workflow",
+   "prepare_document_runtime",
+   "prepare_document"
+  ],
+  "mcp_servers": [],
+  "skills": [
+   "planning",
+   "task-protocol",
+   "audit-paper",
+   "build-paper-twin",
+   "update-models",
+   "live-status",
+   "build-marimo-app",
+   "marimo-pair",
+   "use-marimo",
+   "run-a-study",
+   "create-pdf-report",
+   "work-with-pdfs",
+   "edit-ooxml-word",
+   "work-with-word",
+   "edit-ooxml-spreadsheet",
+   "work-with-spreadsheets",
+   "edit-ooxml-presentation",
+   "work-with-presentations",
+   "author-latex-pdf",
+   "start-a-paper",
+   "edit-opendocument",
+   "literature-search",
+   "github-releases",
+   "edit-markdown-html",
+   "inspect-office-package"
+  ],
+  "hooks": [
+   "science-log.study-recorded"
+  ],
+  "subagents": [
+   "explore",
+   "planner",
+   "review"
+  ],
+  "flows": [
+   "react",
+   "workflow",
+   "arena",
+   "council"
+  ],
+  "catalogs": [
+   "clio-workspace"
+  ],
+  "commands": [
+   "cache-stats",
+   "clear",
+   "cron",
+   "dump-trace",
+   "goal",
+   "loop"
+  ],
+  "kernel_bindings": [
+   "stream"
+  ],
+  "prompt": [
+   {
+    "id": "baseline.identity",
+    "section": "identity",
+    "reaches": {},
+    "text": "ebdc9991bba5ecf9"
+   },
+   {
+    "id": "core.finish_opus",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-opus-*"
+     ]
+    },
+    "text": "902fee7291c62974"
+   },
+   {
+    "id": "core.finish_sonnet",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-sonnet-*"
+     ]
+    },
+    "text": "ff81faeb93bd7ca4"
+   },
+   {
+    "id": "core.finish",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "providers": [
+      "claude_code",
+      "anthropic"
+     ]
+    },
+    "text": "ab583251ec52bbcc"
+   },
+   {
+    "id": "core.guidelines",
+    "section": "guidelines",
+    "reaches": {},
+    "text": "bf6bca8c3b128648"
+   },
+   {
+    "id": "core.rendering",
+    "section": "rendering",
+    "reaches": {
+     "session": "root"
+    },
+    "text": "a8a8886c60072990"
+   },
+   {
+    "id": "core.code",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "run_python"
+     ]
+    },
+    "text": "ef1662eb0c6c96f2"
+   },
+   {
+    "id": "core.deliverables",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "create_artifact"
+     ],
+     "session": "root"
+    },
+    "text": "a64c491eb5078960"
+   },
+   {
+    "id": "core.packages",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "shell"
+     ]
+    },
+    "text": "4484c40df054b245"
+   },
+   {
+    "id": "core.plan",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "plan_update"
+     ]
+    },
+    "text": "22d1cdd9990dab74"
+   },
+   {
+    "id": "core.tasks",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "query_tasks",
+      "wait_tasks"
+     ]
+    },
+    "text": "5102b383496d8108"
+   },
+   {
+    "id": "paper-twin.twin",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "log_entry",
+      "shell_bash"
+     ]
+    },
+    "text": "aa6be125e363a2aa"
+   },
+   {
+    "id": "fleet.models",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "list_models"
+     ]
+    },
+    "text": "9b34d612ddc74034"
+   },
+   {
+    "id": "streaming.streams",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "open_stream"
+     ]
+    },
+    "text": "17c38eb72c45a271"
+   },
+   {
+    "id": "marimo.use",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "shell_bash"
+     ]
+    },
+    "text": "ff01550f0c33e1d3"
+   },
+   {
+    "id": "science-log.method",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "log_entry"
+     ]
+    },
+    "text": "fd963ea72e75535d"
+   },
+   {
+    "id": "pdf.usage",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "load_skill"
+     ]
+    },
+    "text": "6e6f57f94e3f55d2"
+   },
+   {
+    "id": "latex.build",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "latex_build"
+     ]
+    },
+    "text": "c987a67035d8121a"
+   },
+   {
+    "id": "shell.prefer-gh",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "shell_bash"
+     ]
+    },
+    "text": "f917259afeb76bd3"
+   },
+   {
+    "id": "shell.runtime",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "prepare_execution_runtime"
+     ]
+    },
+    "text": "3ad34d909a7ab303"
+   },
+   {
+    "id": "delegation.child",
+    "section": "capabilities",
+    "reaches": {
+     "session": "delegated"
+    },
+    "text": "cdb111c776d42ae0"
+   },
+   {
+    "id": "delegation.parent",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "spawn_agent_task"
+     ]
+    },
+    "text": "5299147d63fe369c"
+   },
+   {
+    "id": "orchestration.flows",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "run_workflow"
+     ]
+    },
+    "text": "e345599f94e8f2fa"
+   },
+   {
+    "id": "document-runtime.runtime",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "prepare_document_runtime"
+     ]
+    },
+    "text": "a78bcc10df6b44e6"
+   }
+  ],
+  "diagnostics": []
+ }
+}
