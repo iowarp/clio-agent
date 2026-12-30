@@ -240,9 +240,9 @@ def test_a_program_calls_a_served_agent(desk: Desk) -> None:
             {"when": {"user": "ticket is 4711"}, "reply": {"text": "Noted."}},
             {"when": {"user": "which ticket", "history": "4711"}, "reply": {"text": "4711."}},
             {"when": {"user": "which ticket"}, "reply": {"text": "You named none."}},
+            {"when": {"system": "staging"}, "reply": {"text": "It fails on staging."}},
             *tool_turn("reproduce", "ask_user", QUESTION, say="First a question.", then="Asked."),
             {"when": {"user": "take long"}, "reply": {"text": "Done.", "delay_s": 60}},
-            {"when": {"system": "staging"}, "reply": {"text": "It fails on staging."}},
         ],
         default={"text": "It fails on staging."},
     )
@@ -349,6 +349,7 @@ def test_an_agent_of_another_clio_calls_a_served_agent(desk: Desk, tmp_path: Pat
     clio.model.play(
         [
             {"when": {"user": "parser returns 0"}, "reply": {"text": "It drops the unit."}},
+            {"when": {"system": "staging"}, "reply": {"text": "It fails on staging."}},
             *tool_turn("reproduce", "ask_user", QUESTION, say="First a question.", then="Asked."),
         ],
         default={"text": "It fails on staging."},
