@@ -29,7 +29,7 @@ A person may write a comment with either answer: `answer` on
 It is kept on the row as `comment` and reaches the agent with the decision. With Deny the
 agent reads "The person denied <tool> and said: …" in place of the generic refusal; with
 Allow it reads "The person allowed <tool> and commented: …" before the tool's result (a
-`run_code` script's result too). A hook deferral's approval does not carry a comment.
+`run_code` script's and a built-in tool's result too, and a call a hook held).
 An MCP elicitation answer's comment (any `answer` that is not a form field's own value)
 reaches the server in the `ElicitResult` as `_meta["io.iowarp/approval"].comment`.
 
