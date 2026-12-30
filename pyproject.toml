@@ -94,7 +94,7 @@ dependencies = [
     # (docs/design/a2ui-compat-campaign-2026-09.md, S8): PEP 440 specifier
     # parsing. Already present transitively (pip/fastapi's own tree); declared
     # explicitly now that first-party code imports it directly.
-    "packaging>=24.0",
+    "packaging>=26.1",
     "requests>=2.31.0",
     "h5py>=3.10.0",
     # The workspace file viewer's HDF5 data route (gact/hdf5_view.py): metadata and
