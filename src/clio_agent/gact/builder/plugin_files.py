@@ -1,8 +1,8 @@
-"""``plugin_files``: the text of a plugin the person's builder wrote, for a reviewer.
+"""``plugin_files``: the text of one of the person's plugins, to change or to review it.
 
 The capture reviewer reads a plugin cold. It was once handed the builder's retelling of
-each file, and then a folder it had no tool to open; this returns the files themselves,
-from the person's private marketplace, to an agent with no file tools at all.
+each file, and then a folder it had no tool to open; this returns the files themselves, as
+``make_plugin`` takes them, to an agent with no file tools at all.
 """
 
 from __future__ import annotations
@@ -17,7 +17,8 @@ SKIPPED = (".pyc", ".png", ".jpg", ".jpeg", ".gif", ".whl", ".zip", ".nrrd")
 
 
 def read_plugin(folder: Path) -> dict[str, Any]:
-    """Every text file under ``folder``, or the one file it is: ``files`` by relative path, and what was left out."""
+    """Every text file under ``folder``, or the one file it is: ``files`` by relative path, and
+    what was left out."""
     files: dict[str, str] = {}
     cut: list[str] = []
     left_out: list[str] = []
@@ -54,7 +55,7 @@ def plugin_files_of(app: Any, name: str) -> dict[str, Any]:
         return {
             "read": False,
             "reason": "plugin_not_found",
-            "error": f"the person's private marketplace has no plugin named {name!r}",
+            "error": f"the person has no plugin of their own named {name!r}",
         }
     return {"read": True, "plugin": name, **read_plugin(folder)}
 

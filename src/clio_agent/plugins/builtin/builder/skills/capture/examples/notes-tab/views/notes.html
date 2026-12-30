@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>Notes</title>
+    <link rel="stylesheet" href="@clio/view-kit.css" />
+    <script type="module" src="notes.js"></script>
+    <style>
+      main { padding: var(--space-4); }
+      .new { display: flex; gap: var(--space-2); }
+      .new input { flex: 1; min-width: 0; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="new">
+        <input id="text" placeholder="Write a note" aria-label="New note" />
+        <button id="keep">Keep</button>
+      </div>
+      <p id="status" role="status"></p>
+      <ul id="notes"></ul>
+    </main>
+  </body>
+</html>

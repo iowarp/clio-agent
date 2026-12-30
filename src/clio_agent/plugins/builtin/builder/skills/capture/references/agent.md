@@ -24,28 +24,3 @@ and fixes to the parent keep reaching it.
 A marketplace of their own with Python agent classes (`agents/*.py`, `class Lab(Agent)`
 with `plugins = Agent.plugins + [...]`) is for someone publishing agents to others, not
 for one person's setup. The builder does not write one.
-
-## What `plugin check` enforces
-
-`plugin check` resolves every agent of a marketplace: `plugin_not_installed`,
-`plugin_version_mismatch` and `plugin_ambiguous` when a plugin reference does not
-resolve to exactly one installed version, and `plugin_untrusted` when the agent would
-carry an untrusted plugin with executable parts.
-
-## Worked example
-
-A plugin that brings nothing but the requirement on the person's plugins is a **pack**
-when it only groups members; saving an agent is usually simpler. This pack groups the
-lab's two plugins so a saved agent adds one name:
-
-```json plugin.json
-{
-  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
-  "name": "beamline-lab",
-  "version": "0.1.0",
-  "description": "The beamline lab's plugins, added together.",
-  "author": {"name": "Clio"},
-  "license": "BSD-3-Clause",
-  "extensions": {"ai.iowarp.clio": {"kind": "pack", "members": ["guide", "builder"]}}
-}
-```

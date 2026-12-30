@@ -29,7 +29,7 @@ import difflib
 import hashlib
 import json
 import shutil
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -235,6 +235,7 @@ def write(
     variation_of: str = "",
     taken_elsewhere: str = "",
     where: Path | None = None,
+    checked: Callable[[Path], None] | None = None,
 ) -> tuple[Path, dict[str, Any]]:
     """Write ``name`` among the person's plugins.
 
@@ -251,6 +252,8 @@ def write(
         taken_elsewhere: The marketplace that already provides a plugin ``name`` (the caller
             reads the installed records); such a name is refused.
         where: The file or folder the plugin is in now, when it is there under another name.
+        checked: Given the folder of the new version before anything of the person's is touched;
+            what it raises leaves everything as it was.
 
     Returns:
         Where it is, and the new version. ``rewrote_person`` says that what was there was the
@@ -262,10 +265,11 @@ def write(
 
     if not valid_plugin_id(name):
         raise AuthoredError("invalid_plugin_name", f"{name!r} is not a valid plugin name")
-    if not {CLASS_FILE, "plugin.json"} & files.keys():
+    if CLASS_FILE not in files:
         raise AuthoredError(
-            "manifest_missing",
-            f"a plugin needs a {CLASS_FILE} with a Plugin class, or a plugin.json",
+            "plugin_class_missing",
+            f"a plugin is a file named {CLASS_FILE} with one Plugin class, and beside it the "
+            f"files the class names. There is no {CLASS_FILE} in files",
         )
     if taken_elsewhere:
         raise AuthoredError(
@@ -300,6 +304,12 @@ def write(
         target = staging / Path(*relative.parts)
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(text, encoding="utf-8")
+    if checked is not None:
+        try:
+            checked(staging)
+        except BaseException:
+            remove_tree(staging)
+            raise
     versions = list(record["versions"]) if record else []
     version = {
         "session_id": session_id,

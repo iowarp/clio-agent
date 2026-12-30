@@ -32,6 +32,7 @@ from clio_agent.plugins.kernel_bindings import diagnostics as kernel_binding_dia
 from clio_agent.plugins.loader import PluginLoadError
 from clio_agent.plugins.marketplace import read_marketplace
 from clio_agent.plugins.package_files import package_files
+from clio_agent.plugins.page_check import page_diagnostics
 from clio_agent.plugins.records import Diagnostic, PluginRecord
 from clio_agent.plugins.resolve import ResolutionError, resolve_agent
 from clio_agent.plugins.service import PluginService
@@ -284,6 +285,7 @@ def check(
         target.diagnostics.extend(record.diagnostics)
         target.diagnostics.extend(_syntax(record))
         target.diagnostics.extend(_out_of_date(record))
+        target.diagnostics.extend(page_diagnostics(record))
         target.diagnostics.extend(_undescribed_servers(record))
         target.diagnostics.extend(injection_diagnostics(record))
         target.diagnostics.extend(kernel_binding_diagnostics(record))

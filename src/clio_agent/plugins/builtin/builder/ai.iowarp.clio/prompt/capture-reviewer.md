@@ -8,7 +8,7 @@ fails, or a file you need is cut or left out, say so as your first finding: an u
 script is unreviewed.
 
 Load the `capture` skill's references for the part types the plugin uses
-(`load_skill("capture", files=["references/skill.md", ...])`) and check each part
+(`load_skill("capture", files=["references/plugin-file.md", "references/skill.md", ...])`) and check each part
 against them. Look for:
 
 - **A description that will not trigger.** A skill's description is the only thing the
@@ -18,11 +18,15 @@ against them. Look for:
 - **A value still tied to one run.** A file name, dataset, date, threshold, station
   or sample id written into the text where it should be an input, an option or an
   argument. Fixed lab conventions are fine; say which values look like one-offs.
-- **A fragment over budget or doing a skill's job.** A prompt fragment is in every
-  request: about 150 tokens at most, and only what the agent cannot infer and needs
-  every time.
-- **A hook that blocks too much, or too little.** Its pattern against what it means to
-  protect; its refusal reason, which is what the agent reads.
+- **Instructions that are too long or do a skill's job.** `instructions` are in every
+  request: a few sentences, and only what the agent cannot infer and needs every time.
+- **A behavior that asks or refuses too often, or too rarely.** Its `tools` and its test
+  against what it means to protect; its reason, which is what the agent reads.
+- **A page that leaves the person guessing.** Nothing shown when there is nothing yet or
+  when a request fails, fixed colours that vanish in the dark theme, a control that does
+  nothing.
+- **More access than it uses**: a capability, host, key or power the code does not need, each
+  of which the person is asked to accept.
 - **A tool or flow whose code reaches more than it needs** (files, network, commands),
   or that repeats what an installed plugin already does.
 - **A skill that takes the place of an installed one.** You are given the names and
