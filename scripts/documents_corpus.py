@@ -3,14 +3,15 @@
 ``tests/fixtures/documents/corpus.json`` is the manifest. Each entry has where its files came
 from, their SHA-256, their licence and what Office wrote into the PDF. ``SOURCES.md`` beside it is
 the same as a table for a person. Small files are in ``corpus/`` beside it; the others are in one
-archive that ``corpus.json`` pins by URL and SHA-256.
+archive that ``corpus.json`` pins by SHA-256. The archive is published nowhere: ``fetch`` and
+``pack`` make it again from the addresses in the manifest.
 
     uv run --no-project --python 3.14 --with pymupdf --with olefile \
         python scripts/documents_corpus.py COMMAND
 
     add      fetch one new pair or workbook, check it, and write its manifest entry
     fetch    fetch the files of the manifest again from where they came from
-    unpack   lay out the archive, from its URL or from a file
+    unpack   lay out the archive that CLIO_DOCUMENTS_CORPUS names
     verify   check every file's SHA-256 and every pair's rules
     pack     build the archive from the files fetched
     sources  write SOURCES.md again
@@ -51,7 +52,7 @@ SOURCES = FIXTURES / "SOURCES.md"
 SMALL = FIXTURES / "corpus"
 #: Where ``fetch`` and ``unpack`` put the files that are not committed. Git ignores it.
 LARGE = ROOT / ".cloud-run" / "documents-corpus"
-#: The archive or the folder it was unpacked to, until its URL answers.
+#: The archive, or a folder with its files.
 ARCHIVE_VARIABLE = "CLIO_DOCUMENTS_CORPUS"
 ARCHIVE_NAME = "documents-corpus.tar.gz"
 
@@ -157,6 +158,8 @@ class CorpusEntry:
         pdf: Office's PDF of it.
         pages: The pages of that PDF.
         fonts: The fonts in that PDF.
+        sheets: The sheets of the workbook that PDF holds, when its publisher exported one and not
+            the workbook; empty for all that are shown. The README says what has to show it.
     """
 
     id: str
@@ -174,6 +177,7 @@ class CorpusEntry:
     pdf: CorpusFile | None = None
     pages: int | None = None
     fonts: tuple[str, ...] = field(default=())
+    sheets: tuple[str, ...] = field(default=())
 
     @property
     def files(self) -> tuple[CorpusFile, ...]:
@@ -185,7 +189,6 @@ class CorpusEntry:
 class CorpusArchive:
     """The one archive with the files that are not committed."""
 
-    url: str
     sha256: str
     bytes: int
 
@@ -214,6 +217,7 @@ def _entry(raw: dict[str, Any]) -> CorpusEntry:
             "store": CorpusStore(raw["store"]),
             "aims": tuple(raw["aims"]),
             "fonts": tuple(raw.get("fonts", ())),
+            "sheets": tuple(raw.get("sheets", ())),
             "office": OfficeExport(**raw["office"]),
             "source": CorpusFile(**raw["source"]),
             "pdf": CorpusFile(**raw["pdf"]) if raw.get("pdf") else None,
@@ -284,37 +288,27 @@ def location(entry: CorpusEntry, file: CorpusFile, large: Path) -> Path:
     return (SMALL if entry.store is CorpusStore.REPOSITORY else large) / file.name
 
 
-def ready_archive(corpus: Corpus, *, download: bool = True) -> Path:
+def ready_archive(corpus: Corpus) -> Path:
     """The folder with the archive's files, laid out when it is not there yet.
 
-    ``CLIO_DOCUMENTS_CORPUS`` names the archive or a folder with its files. Without it the
-    archive is downloaded from the address in the manifest.
+    ``CLIO_DOCUMENTS_CORPUS`` names the archive or a folder with its files. Nothing is downloaded.
 
     Raises:
         CorpusError: It is not to be had, with the reason.
     """
     given = os.environ.get(ARCHIVE_VARIABLE)
-    if given and Path(given).is_dir():
+    if not given:
+        raise CorpusError(f"{ARCHIVE_VARIABLE} does not name {ARCHIVE_NAME}, the larger files.")
+    if Path(given).is_dir():
         return Path(given)
     if corpus.archive is None:
         raise CorpusError("corpus.json names no archive.")
     marker = LARGE / ".sha256"
     if marker.is_file() and marker.read_text() == corpus.archive.sha256:
         return LARGE
-    if given:
-        if not Path(given).is_file():
-            raise CorpusError(f"{ARCHIVE_VARIABLE} names {given}, which is not there.")
-        data = Path(given).read_bytes()
-    elif download:
-        try:
-            data = _request(corpus.archive.url)
-        except OSError as error:
-            raise CorpusError(
-                f"The archive {corpus.archive.url} did not answer ({error}). "
-                f"Set {ARCHIVE_VARIABLE} to a copy of it."
-            ) from error
-    else:
-        raise CorpusError(f"Set {ARCHIVE_VARIABLE} to {ARCHIVE_NAME}.")
+    if not Path(given).is_file():
+        raise CorpusError(f"{ARCHIVE_VARIABLE} names {given}, which is not there.")
+    data = Path(given).read_bytes()
     if hashlib.sha256(data).hexdigest() != corpus.archive.sha256:
         raise CorpusError("The archive is not the one corpus.json names: its SHA-256 differs.")
     expected = {
@@ -628,7 +622,7 @@ def verify(corpus: Corpus, large: Path) -> list[str]:
     return wrong
 
 
-def pack(corpus: Corpus, target: Path, url: str) -> Corpus:
+def pack(corpus: Corpus, target: Path) -> Corpus:
     """Build the archive, the same bytes for the same files, and pin it in the manifest."""
     target.parent.mkdir(parents=True, exist_ok=True)
     names = sorted(
@@ -648,7 +642,7 @@ def pack(corpus: Corpus, target: Path, url: str) -> Corpus:
             member.size = len(data)
             member.mode = 0o644
             archive.addfile(member, io.BytesIO(data))
-    pinned = CorpusArchive(url, sha256_of(target), target.stat().st_size)
+    pinned = CorpusArchive(sha256_of(target), target.stat().st_size)
     (target.parent / "documents-corpus.json").write_text(
         json.dumps({"asset": target.name, **asdict(pinned), "files": names}, indent=1) + "\n",
         encoding="utf-8",
@@ -679,7 +673,6 @@ def main(argv: list[str] | None = None) -> int:
     commands.add_parser("sources", help="write SOURCES.md")
     build = commands.add_parser("pack", help="build the archive")
     build.add_argument("--output", type=Path, required=True)
-    build.add_argument("--url", required=True, help="where the archive will be published")
     args = parser.parse_args(argv)
     try:
         if args.command == "add":
@@ -691,7 +684,7 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "sources":
             save(load())
         elif args.command == "pack":
-            save(pack(load(), args.output / ARCHIVE_NAME, args.url))
+            save(pack(load(), args.output / ARCHIVE_NAME))
         else:
             corpus = load()
             fetched = all(

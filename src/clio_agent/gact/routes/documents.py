@@ -35,6 +35,7 @@ from clio_agent.gact.documents.renditions import (
     RenditionResult,
     RenditionUnavailableError,
     find_pdf_rendition,
+    missing_characters,
     render_pdf,
 )
 from clio_agent.gact.documents.store import (
@@ -182,6 +183,7 @@ def _manifest(
         native_open=format_row.native_open,
         rendition_formats=list(format_row.rendition_formats),
         pdf_rendition_artifact_id=rendition.version.artifact_id if rendition else "",
+        missing_characters=list(missing_characters(version.producer)),
         provenance={
             "custody": version.custody.value,
             "mechanism": version.mechanism.value,

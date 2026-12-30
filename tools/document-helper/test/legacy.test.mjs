@@ -1,7 +1,7 @@
 /** Fault 8: older and OpenDocument files. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { convert, helperWithout, near, pages } from './support.mjs';
+import { convert, helperWithout, near, office, pages } from './support.mjs';
 
 test('an .odt and an .rtf whose section ends in a table open, with its shading', async () => {
 	for (const name of ['report.odt', 'report.rtf']) {
@@ -59,4 +59,15 @@ test('an .xls prints its print area alone, with the text box on it', async () =>
 	const without = await pages('area.xls', { helper: await helperWithout('14') });
 	assert.match(without.map(({ text }) => text).join(' '), /Outside/u);
 	assert.doesNotMatch(without[0].text, /Text in a box/u);
+});
+
+test('an .xls of a newer Excel has the text boxes and the display units of its chart', async () => {
+	const at = ([{ items }], text) => items.find(({ str }) => str.trim() === text).transform;
+	const chart = office('road-mileage-chart.xls');
+	const drawn = await pages(chart);
+	// Places of Excel's own PDF of the workbook.
+	assert.ok(Math.abs(at(drawn, 'Lane Miles')[4] - 507) < 5);
+	assert.ok(Math.abs(at(drawn, 'Trillions')[4] - 688) < 5);
+	const without = await pages(chart, { helper: await helperWithout('25') });
+	assert.ok(Math.abs(at(without, 'Lane Miles')[4] - 507) > 50);
 });

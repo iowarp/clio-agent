@@ -405,6 +405,7 @@ class DocumentManifest(_WireModel):
     anchors: list[str] = Field(default_factory=list)
     native_open: bool = False
     rendition_formats: list[str] = Field(default_factory=list)
+    missing_characters: list[str] = Field(default_factory=list)
     provenance: dict[str, Any] = Field(default_factory=dict)
 
 

@@ -1,0 +1,276 @@
+{
+	"version": "2",
+	"fonts": [
+		{
+			"name": "Carlito",
+			"source": "https://github.com/google/fonts/tree/main/ofl/carlito",
+			"licence": "OFL-1.1",
+			"licence_file": {
+				"file": "Carlito-OFL.txt",
+				"url": "https://raw.githubusercontent.com/google/fonts/d50d12f162efc7bde4ce60f64b03949c56c9f317/ofl/carlito/OFL.txt",
+				"sha256": "58402f82a7c332a700294988fe7554fbb0a63a8d27ccc1ee3bbc640311990a00"
+			},
+			"files": [
+				{
+					"file": "Carlito-Regular.ttf",
+					"url": "https://raw.githubusercontent.com/google/fonts/d50d12f162efc7bde4ce60f64b03949c56c9f317/ofl/carlito/Carlito-Regular.ttf",
+					"sha256": "f6418f708baede9789daef5d458c0f53d2a888af9820e8062934e504fedc6595",
+					"bytes": 628032,
+					"family": "Carlito",
+					"bold": false,
+					"italic": false
+				},
+				{
+					"file": "Carlito-Bold.ttf",
+					"url": "https://raw.githubusercontent.com/google/fonts/d50d12f162efc7bde4ce60f64b03949c56c9f317/ofl/carlito/Carlito-Bold.ttf",
+					"sha256": "bb5d20f79b82599ec72983597437373a80f2d2085fa91fc144fd74e876a594db",
+					"bytes": 682468,
+					"family": "Carlito",
+					"bold": true,
+					"italic": false
+				},
+				{
+					"file": "Carlito-Italic.ttf",
+					"url": "https://raw.githubusercontent.com/google/fonts/d50d12f162efc7bde4ce60f64b03949c56c9f317/ofl/carlito/Carlito-Italic.ttf",
+					"sha256": "0b019225e58d702bfedcbd35c21696769f8ee115cb6343f84c2f240312450d1c",
+					"bytes": 615236,
+					"family": "Carlito",
+					"bold": false,
+					"italic": true
+				},
+				{
+					"file": "Carlito-BoldItalic.ttf",
+					"url": "https://raw.githubusercontent.com/google/fonts/d50d12f162efc7bde4ce60f64b03949c56c9f317/ofl/carlito/Carlito-BoldItalic.ttf",
+					"sha256": "b32928186c119599e03ca6a1ffc680fdcb7fac95772f4b95d989cf6cd3861517",
+					"bytes": 808508,
+					"family": "Carlito",
+					"bold": true,
+					"italic": true
+				}
+			]
+		},
+		{
+			"name": "Caladea",
+			"source": "https://github.com/google/fonts/tree/main/ofl/caladea",
+			"licence": "OFL-1.1",
+			"licence_file": {
+				"file": "Caladea-OFL.txt",
+				"url": "https://raw.githubusercontent.com/google/fonts/d50d12f162efc7bde4ce60f64b03949c56c9f317/ofl/caladea/OFL.txt",
+				"sha256": "ccdab61d371d8c8683a128a92cd7d498dbdb1d37689f7cb21f1bf6b16658d213"
+			},
+			"files": [
+				{
+					"file": "Caladea-Regular.ttf",
+					"url": "https://raw.githubusercontent.com/google/fonts/d50d12f162efc7bde4ce60f64b03949c56c9f317/ofl/caladea/Caladea-Regular.ttf",
+					"sha256": "f1e899278b7b4491aba5b6a8253c4b04c050cc59b21865be5c37559a775153cd",
+					"bytes": 81600,
+					"family": "Caladea",
+					"bold": false,
+					"italic": false
+				},
+				{
+					"file": "Caladea-Bold.ttf",
+					"url": "https://raw.githubusercontent.com/google/fonts/d50d12f162efc7bde4ce60f64b03949c56c9f317/ofl/caladea/Caladea-Bold.ttf",
+					"sha256": "ae3cb2dcbc925809dd29d2a44e9802211cab66be541bacbfc9c08c74b27c3742",
+					"bytes": 84492,
+					"family": "Caladea",
+					"bold": true,
+					"italic": false
+				},
+				{
+					"file": "Caladea-Italic.ttf",
+					"url": "https://raw.githubusercontent.com/google/fonts/d50d12f162efc7bde4ce60f64b03949c56c9f317/ofl/caladea/Caladea-Italic.ttf",
+					"sha256": "4359a8e24f748b6447b1ff6d7a174febe70961d29f8bb8634b56dacd740a3deb",
+					"bytes": 83780,
+					"family": "Caladea",
+					"bold": false,
+					"italic": true
+				},
+				{
+					"file": "Caladea-BoldItalic.ttf",
+					"url": "https://raw.githubusercontent.com/google/fonts/d50d12f162efc7bde4ce60f64b03949c56c9f317/ofl/caladea/Caladea-BoldItalic.ttf",
+					"sha256": "ccabaa7b7e2fdf253d2b1a5fa699dd8a3df8d835a9eb285ad82631a677eb76c0",
+					"bytes": 83356,
+					"family": "Caladea",
+					"bold": true,
+					"italic": true
+				}
+			]
+		},
+		{
+			"name": "Gelasio",
+			"source": "https://github.com/SorkinType/Gelasio",
+			"licence": "OFL-1.1",
+			"licence_file": {
+				"file": "Gelasio-OFL.txt",
+				"url": "https://raw.githubusercontent.com/SorkinType/Gelasio/9228e69b160d79f33950e026293f6e13ba9780d0/OFL.txt",
+				"sha256": "b393cb01867c919b44381512120dc3e4c954c7b47e2035c405f3a324799a4d29"
+			},
+			"files": [
+				{
+					"file": "Gelasio-Regular.ttf",
+					"url": "https://raw.githubusercontent.com/SorkinType/Gelasio/9228e69b160d79f33950e026293f6e13ba9780d0/fonts/ttf/Gelasio-Regular.ttf",
+					"sha256": "48c797fbe0e07c48a18cb962e7bdfa23f19618327dddf54093265328dc9eb39d",
+					"bytes": 147572,
+					"family": "Gelasio",
+					"bold": false,
+					"italic": false
+				},
+				{
+					"file": "Gelasio-Bold.ttf",
+					"url": "https://raw.githubusercontent.com/SorkinType/Gelasio/9228e69b160d79f33950e026293f6e13ba9780d0/fonts/ttf/Gelasio-Bold.ttf",
+					"sha256": "e0ef3addf1acf35f5c6aef2be00d0a2c01363bf70a5950e16650976051a0c462",
+					"bytes": 148380,
+					"family": "Gelasio",
+					"bold": true,
+					"italic": false
+				},
+				{
+					"file": "Gelasio-Italic.ttf",
+					"url": "https://raw.githubusercontent.com/SorkinType/Gelasio/9228e69b160d79f33950e026293f6e13ba9780d0/fonts/ttf/Gelasio-Italic.ttf",
+					"sha256": "1d8bda4ff258bb8251eae4f7d7500c8d97d084136192bb264bc2305168765d1b",
+					"bytes": 160268,
+					"family": "Gelasio",
+					"bold": false,
+					"italic": true
+				},
+				{
+					"file": "Gelasio-BoldItalic.ttf",
+					"url": "https://raw.githubusercontent.com/SorkinType/Gelasio/9228e69b160d79f33950e026293f6e13ba9780d0/fonts/ttf/Gelasio-BoldItalic.ttf",
+					"sha256": "aa87e21b46aef3dcb50a68dc6e1946f0c0a9819d067e4be6a98a6daa8f5b3c16",
+					"bytes": 160812,
+					"family": "Gelasio",
+					"bold": true,
+					"italic": true
+				}
+			]
+		},
+		{
+			"name": "Liberation",
+			"source": "https://github.com/liberationfonts/liberation-fonts",
+			"licence": "OFL-1.1",
+			"archive": {
+				"urls": [
+					"https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz",
+					"https://dev-www.libreoffice.org/src/liberation-fonts-ttf-2.1.5.tar.gz"
+				],
+				"sha256": "7191c669bf38899f73a2094ed00f7b800553364f90e2637010a69c0e268f25d0"
+			},
+			"licence_file": {
+				"file": "Liberation-OFL.txt",
+				"member": "liberation-fonts-ttf-2.1.5/LICENSE",
+				"sha256": "93fed46019c38bbe566b479d22148e2e8a1e85ada614accb0211c37b2c61c19b"
+			},
+			"files": [
+				{
+					"file": "LiberationSans-Regular.ttf",
+					"member": "liberation-fonts-ttf-2.1.5/LiberationSans-Regular.ttf",
+					"sha256": "76d04c18ea243f426b7de1f3ad208e927008f961dc5945e5aad352d0dfde8ee8",
+					"bytes": 410712,
+					"family": "Liberation Sans",
+					"bold": false,
+					"italic": false
+				},
+				{
+					"file": "LiberationSans-Bold.ttf",
+					"member": "liberation-fonts-ttf-2.1.5/LiberationSans-Bold.ttf",
+					"sha256": "788abee4c806d660e8aee46689dd8540cd4bb98da03dcc9d171ce3efd99a9173",
+					"bytes": 414456,
+					"family": "Liberation Sans",
+					"bold": true,
+					"italic": false
+				},
+				{
+					"file": "LiberationSans-Italic.ttf",
+					"member": "liberation-fonts-ttf-2.1.5/LiberationSans-Italic.ttf",
+					"sha256": "e5bae5c4cde31f22142753855f4f8fb86da6ff39955ed3c0a11248b0d16948b0",
+					"bytes": 415816,
+					"family": "Liberation Sans",
+					"bold": false,
+					"italic": true
+				},
+				{
+					"file": "LiberationSans-BoldItalic.ttf",
+					"member": "liberation-fonts-ttf-2.1.5/LiberationSans-BoldItalic.ttf",
+					"sha256": "698da70fc191cc5f33ad4d6d3fe830fe4624b898ea2e3169955928b7c491f1ee",
+					"bytes": 408996,
+					"family": "Liberation Sans",
+					"bold": true,
+					"italic": true
+				},
+				{
+					"file": "LiberationSerif-Regular.ttf",
+					"member": "liberation-fonts-ttf-2.1.5/LiberationSerif-Regular.ttf",
+					"sha256": "058ea80864aef09a23f45cbec2bb5400bc3dfbdea01c3f10538a21fcb497fb74",
+					"bytes": 393576,
+					"family": "Liberation Serif",
+					"bold": false,
+					"italic": false
+				},
+				{
+					"file": "LiberationSerif-Bold.ttf",
+					"member": "liberation-fonts-ttf-2.1.5/LiberationSerif-Bold.ttf",
+					"sha256": "d754ba427cfe0bca54ae052384baa8f842da5bd6550ad4da024ac441e7a7d5ce",
+					"bytes": 370096,
+					"family": "Liberation Serif",
+					"bold": true,
+					"italic": false
+				},
+				{
+					"file": "LiberationSerif-Italic.ttf",
+					"member": "liberation-fonts-ttf-2.1.5/LiberationSerif-Italic.ttf",
+					"sha256": "0e3dea9f8d613e006ccfa62201f33e265d19167bd0907725c3e145368b04fc2e",
+					"bytes": 375632,
+					"family": "Liberation Serif",
+					"bold": false,
+					"italic": true
+				},
+				{
+					"file": "LiberationSerif-BoldItalic.ttf",
+					"member": "liberation-fonts-ttf-2.1.5/LiberationSerif-BoldItalic.ttf",
+					"sha256": "f17db8af71e24d2066b587546021d4f0b296be389512b658dec3c09affeb11a7",
+					"bytes": 376772,
+					"family": "Liberation Serif",
+					"bold": true,
+					"italic": true
+				},
+				{
+					"file": "LiberationMono-Regular.ttf",
+					"member": "liberation-fonts-ttf-2.1.5/LiberationMono-Regular.ttf",
+					"sha256": "f2b83c763e8afd21709333370bed4774337fae82267937e2b5aea7e2fbd922c1",
+					"bytes": 319508,
+					"family": "Liberation Mono",
+					"bold": false,
+					"italic": false
+				},
+				{
+					"file": "LiberationMono-Bold.ttf",
+					"member": "liberation-fonts-ttf-2.1.5/LiberationMono-Bold.ttf",
+					"sha256": "bd62a0672d0b9b6710b01df434c80ad54fa5f0835207eb7b17b7a761463067bb",
+					"bytes": 307996,
+					"family": "Liberation Mono",
+					"bold": true,
+					"italic": false
+				},
+				{
+					"file": "LiberationMono-Italic.ttf",
+					"member": "liberation-fonts-ttf-2.1.5/LiberationMono-Italic.ttf",
+					"sha256": "605c01c711b44480a7508d349dfbf3264e81fa43d69e61cfa7d10b86e764c4d1",
+					"bytes": 281536,
+					"family": "Liberation Mono",
+					"bold": false,
+					"italic": true
+				},
+				{
+					"file": "LiberationMono-BoldItalic.ttf",
+					"member": "liberation-fonts-ttf-2.1.5/LiberationMono-BoldItalic.ttf",
+					"sha256": "79451f3c09fe25116098853b7a2ca6e2436220ccc11af022979adbcf195be130",
+					"bytes": 284068,
+					"family": "Liberation Mono",
+					"bold": true,
+					"italic": true
+				}
+			]
+		}
+	]
+}

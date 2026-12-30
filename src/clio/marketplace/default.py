@@ -136,10 +136,10 @@ builder = MarketplacePlugin(
     marketplace="clio-builtin",
     title="Plugin Builder",
     description=(
-        "Turn what you did in a session into a plugin for your field with /capture, and "
-        "make a plugin's next version from the sessions that used it with /optimize: CLIO "
-        "explores the sessions, asks what is general, proposes the parts, writes, checks, "
-        "tries and installs them in your private marketplace."
+        "Ask CLIO for a tab, a viewer for a file type, a rule, a command or a tool, and "
+        "it makes the plugin and asks you on a card. /capture turns what you did in a "
+        "session into a plugin for your field, and /optimize makes a plugin's next "
+        "version from the sessions that used it."
     ),
     tool_names=(
         "make_plugin",

@@ -214,6 +214,14 @@ class Omission:
 
 
 @dataclass(frozen=True, slots=True)
+class SheetPages:
+    """A sheet of a workbook and how many pages of the PDF it takes; the sheets are in order."""
+
+    name: str
+    pages: int
+
+
+@dataclass(frozen=True, slots=True)
 class DocumentHelperResult:
     """The output of one run.
 
@@ -222,6 +230,7 @@ class DocumentHelperResult:
         helper_version: The version of the helper.
         library_version: The version of ``ooxml-core`` in it.
         pages: The pages of the PDF; nothing for a recalculated workbook.
+        sheets: The printed sheets of a workbook, for a PDF of one.
         replaced_fonts: The fonts that are not on this computer.
         omitted: What is missing from the output.
         missing_characters: Characters none of the fonts has, drawn as a question mark.
@@ -232,6 +241,7 @@ class DocumentHelperResult:
     helper_version: str
     library_version: str
     pages: int | None = None
+    sheets: tuple[SheetPages, ...] = ()
     replaced_fonts: tuple[ReplacedFont, ...] = ()
     omitted: tuple[Omission, ...] = ()
     missing_characters: tuple[str, ...] = ()
@@ -287,6 +297,7 @@ def read_answer(stdout: str, returncode: int) -> DocumentHelperResult:
         helper_version=answer["helper_version"],
         library_version=answer["library_version"],
         pages=answer["pages"],
+        sheets=tuple(SheetPages(**sheet) for sheet in answer["sheets"]),
         replaced_fonts=tuple(ReplacedFont(**font) for font in answer["replaced_fonts"]),
         omitted=tuple(
             Omission(

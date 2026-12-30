@@ -1,0 +1,368 @@
+Subject: fix(chart): lay data labels out as boxes
+Upstream: open as a pull request with this title at https://github.com/ChristopherVR/ooxml
+Test: test/charts.test.mjs
+Needs: 22
+
+A data label is a text box with Office's insets. Its lines are centred, its own typed text keeps its runs,
+and its place is that of the box and not of the first letter, so a label moved by hand is where Office
+has it.
+---
+diff --git a/src/core/chart/render/chart-svg-labels.ts b/src/core/chart/render/chart-svg-labels.ts
+index a877b2f..f43677b 100644
+--- a/src/core/chart/render/chart-svg-labels.ts
++++ b/src/core/chart/render/chart-svg-labels.ts
+@@ -5,6 +5,8 @@ import { wrapStyledRuns } from '../../text/wrap-styled-runs';
+ // records here, so the labels land on top of every series and follow the placement Office uses for
+ // `c:dLblPos`.
+ import { chartTextStyleAttributes } from './chart-svg-appearance';
++import { EMU_PER_PIXEL } from '../../units/constants';
++import { chartPointsToPixels } from './chart-appearance';
+ import { text, textWidth } from './chart-svg-util';
+ import {
+ 	chartFontMetrics,
+@@ -31,15 +33,80 @@ export interface Measured {
+ 	h: number;
+ 	attrs: ReturnType<typeof chartTextStyleAttributes>;
+ 	baseline: number;
++	/** The runs of each line, where the text has fonts of its own. */
++	rich?: RichLine[];
++	/** Where the lines stand in the box; a mark's side decides when it is absent. */
++	centred?: true;
++}
++
++interface RichLine {
++	runs: { text: string; w: number; attrs: Measured['attrs'] }[];
++	w: number;
++	h: number;
++	ascent: number;
++}
++
++/** A label's box around its text: the room Office leaves inside it, and from it to the mark. */
++const BOX_INSET_EMU = { left: 91_440, right: 91_440, top: 45_720, bottom: 45_720 };
++const BOX_DISTANCE = { x: chartPointsToPixels(1), y: chartPointsToPixels(3) };
++
++/** How far a label's text stays from its mark on each side. */
++function gaps(model: ChartViewModel, label: ChartLabelView) {
++	if (!model.excelLabels) return { l: GAP, r: GAP, t: GAP, b: GAP };
++	const inset = { ...BOX_INSET_EMU, ...label.textBox?.insetsEmu };
++	const { x, y } = BOX_DISTANCE;
++	return {
++		l: inset.right / EMU_PER_PIXEL + x,
++		r: inset.left / EMU_PER_PIXEL + x,
++		t: inset.bottom / EMU_PER_PIXEL + y,
++		b: inset.top / EMU_PER_PIXEL + y,
++	};
++}
++
++function richLines(
++	model: ChartViewModel,
++	label: ChartLabelView,
++	options: ChartSvgOptions,
++): RichLine[] | undefined {
++	return label.lines?.map((line) => {
++		const runs = line.map((run) => {
++			const attrs = chartTextStyleAttributes({ ...model.appearance?.dataLabel, ...run.textStyle });
++			return { text: run.text, w: chartTextWidth(run.text, attrs, options), attrs };
++		});
++		const fonts = (
++			runs.length
++				? runs.map(({ attrs }) => attrs)
++				: [chartTextStyleAttributes({ ...model.appearance?.dataLabel, ...label.textStyle })]
++		).map((attrs) => {
++			const size = attrs.size ?? 10;
++			return chartFontMetrics(attrs, options) ?? { ascent: size * 0.95, descent: size * 0.25 };
++		});
++		const ascent = Math.max(...fonts.map((font) => font.ascent));
++		// A blank at the end of a centred line takes no room.
++		const last = runs.at(-1);
++		const trailing = last
++			? last.w - chartTextWidth(last.text.trimEnd(), last.attrs, options)
++			: 0;
++		return {
++			runs,
++			w: runs.reduce((sum, run) => sum + run.w, 0) - trailing,
++			h: ascent + Math.max(...fonts.map((font) => font.descent)),
++			ascent,
++		};
++	});
+ }
+ 
+ export function measure(
+ 	model: ChartViewModel,
+ 	label: ChartLabelView,
+ 	maxWidth?: number,
+-	options?: ChartSvgOptions,
++	options: ChartSvgOptions | undefined = model.excelLabels,
+ 	maxHeight?: number,
+ ): Measured {
++	const rich =
++		model.excelLabels && options && maxWidth === undefined
++			? richLines(model, label, options)
++			: undefined;
+ 	const attrs = chartTextStyleAttributes({ ...model.appearance?.dataLabel, ...label.textStyle });
+ 	const size = attrs.size ?? 10;
+ 	const width = (line: string) =>
+@@ -70,8 +137,10 @@ export function measure(
+ 		...(model.frameSize ? { frame: model.frameSize } : {}),
+ 		lines,
+ 		size,
+-		w: Math.max(...lines.map(width)),
+-		h: lines.length * lineAdvance,
++		w: Math.max(0, ...(rich?.map((line) => line.w) ?? lines.map(width))),
++		h: rich?.reduce((sum, line) => sum + line.h, 0) ?? lines.length * lineAdvance,
++		...(rich && { rich }),
++		...(model.excelLabels && { centred: true as const }),
+ 		baseline: metrics?.ascent ?? size * (LINE / 2 + 0.35),
+ 		attrs,
+ 	};
+@@ -87,6 +156,22 @@ export function draw(
+ 	out: string[],
+ ): void {
+ 	if (m.frame) ({ x, y } = applyLabelManualLayout(label.layout, m.frame, { x, y }));
++	if (m.centred && anchor !== 'middle') {
++		x += (anchor === 'start' ? m.w : -m.w) / 2;
++		anchor = 'middle';
++	}
++	if (m.rich) {
++		let top = y - m.h / 2;
++		for (const line of m.rich) {
++			let at = x - line.w / 2;
++			for (const run of line.runs) {
++				out.push(text(at, top + line.ascent, run.text, run.attrs));
++				at += run.w;
++			}
++			top += line.h;
++		}
++		return;
++	}
+ 	const fill =
+ 		label.color && NAMED_COLORS.test(label.color) ? label.color.toLowerCase() : undefined;
+ 	m.lines.forEach((line, k) => {
+@@ -115,6 +200,7 @@ export function barLabels(model: ChartViewModel, marks: readonly BarMark[], out:
+ 		const m = measure(model, label);
+ 		let position = label.position ?? (stacked ? 'ctr' : 'outEnd');
+ 		if (stacked && position === 'outEnd') position = 'ctr';
++		const gap = gaps(model, label);
+ 		const cx = mark.x + mark.w / 2;
+ 		const cy = mark.y + mark.h / 2;
+ 		if (model.horizontal) {
+@@ -122,10 +208,10 @@ export function barLabels(model: ChartViewModel, marks: readonly BarMark[], out:
+ 			const end = mark.negative ? mark.x : mark.x + mark.w;
+ 			const base = mark.negative ? mark.x + mark.w : mark.x;
+ 			const dir = mark.negative ? -1 : 1;
+-			const side = (at: number, outward: boolean): [number, Anchor] => [
+-				at + (outward ? dir : -dir) * GAP,
+-				(outward ? dir : -dir) > 0 ? 'start' : 'end',
+-			];
++			const side = (at: number, outward: boolean): [number, Anchor] => {
++				const right = (outward ? dir : -dir) > 0;
++				return [right ? at + gap.r : at - gap.l, right ? 'start' : 'end'];
++			};
+ 			const [x, anchor]: [number, Anchor] =
+ 				position === 'ctr'
+ 					? [cx, 'middle']
+@@ -144,10 +230,10 @@ export function barLabels(model: ChartViewModel, marks: readonly BarMark[], out:
+ 			position === 'ctr'
+ 				? cy
+ 				: position === 'inEnd'
+-					? top - dir * (GAP + m.h / 2)
++					? top - dir * (gap.t + m.h / 2)
+ 					: position === 'inBase'
+-						? bottom + dir * (GAP + m.h / 2)
+-						: top + dir * (GAP + m.h / 2);
++						? bottom + dir * (gap.t + m.h / 2)
++						: top + dir * (gap.t + m.h / 2);
+ 		draw(m, label, cx, y, 'middle', out);
+ 	}
+ }
+@@ -171,22 +257,23 @@ export function pointLabels(
+ 		const label = mark.series.labels?.[mark.index];
+ 		if (!label) continue;
+ 		const m = measure(model, label);
+-		const reach = mark.radius + GAP;
++		const gap = gaps(model, label);
++		const { radius } = mark;
+ 		switch (model.type === 'area' ? 'ctr' : (label.position ?? 'r')) {
+ 			case 'ctr':
+ 				draw(m, label, mark.x, mark.y, 'middle', out);
+ 				break;
+ 			case 't':
+-				draw(m, label, mark.x, mark.y - reach - m.h / 2, 'middle', out);
++				draw(m, label, mark.x, mark.y - radius - gap.t - m.h / 2, 'middle', out);
+ 				break;
+ 			case 'b':
+-				draw(m, label, mark.x, mark.y + reach + m.h / 2, 'middle', out);
++				draw(m, label, mark.x, mark.y + radius + gap.b + m.h / 2, 'middle', out);
+ 				break;
+ 			case 'l':
+-				draw(m, label, mark.x - reach, mark.y, 'end', out);
++				draw(m, label, mark.x - radius - gap.l, mark.y, 'end', out);
+ 				break;
+ 			default:
+-				draw(m, label, mark.x + reach, mark.y, 'start', out);
++				draw(m, label, mark.x + radius + gap.r, mark.y, 'start', out);
+ 		}
+ 	}
+ }
+diff --git a/src/core/chart/render/chart-svg.ts b/src/core/chart/render/chart-svg.ts
+index 64a7e95..23f2424 100644
+--- a/src/core/chart/render/chart-svg.ts
++++ b/src/core/chart/render/chart-svg.ts
+@@ -72,7 +72,11 @@ export function renderChartSvg(
+ 	options: ChartSvgOptions = {},
+ ): string {
+ 	const paint = chartGradientPaint(model, Math.max(1, width), Math.max(1, height));
+-	model = { ...paint.model, frameSize: { width: Math.max(1, width), height: Math.max(1, height) } };
++	model = {
++		...paint.model,
++		frameSize: { width: Math.max(1, width), height: Math.max(1, height) },
++		...(options.excelPrint && { excelLabels: options }),
++	};
+ 	const w = Math.max(1, width);
+ 	const h = Math.max(1, height);
+ 	const calcPlaceholder = options.calcPrint && calcChartPlaceholder(model.type);
+diff --git a/src/core/chart/render/chart-view-labels.ts b/src/core/chart/render/chart-view-labels.ts
+index 4e754a8..69d2a36 100644
+--- a/src/core/chart/render/chart-view-labels.ts
++++ b/src/core/chart/render/chart-view-labels.ts
+@@ -5,7 +5,9 @@ import { strokeOf, type ChartStrokeView } from './chart-view-analysis';
+ // Resolves the data labels of a series into the text and placement the painters draw: the
+ // point > series > group cascade of `c:dLbls` over the series' categories and values.
+ import { composeDataLabelText, resolveDataLabelFlags } from '../data-label-text';
++import type { ChartTextProperties } from '../style-definition';
+ import { formatAxisValue } from './chart-scale';
++import { chartRunStyle } from './chart-title-text';
+ import type { ChartSeriesView, ChartViewModel } from './chart-view';
+ import type {
+ 	ChartSummaryDataLabels,
+@@ -25,6 +27,31 @@ export interface ChartLabelView {
+ 	position?: string;
+ 	color?: string;
+ 	textStyle?: ChartAppearanceEntry;
++	/** The lines of a text with fonts and colours of its own. */
++	lines?: { text: string; textStyle: ChartAppearanceEntry }[][];
++}
++
++/** The lines of a typed label, each run over what its paragraph and the label say of the text. */
++function labelLines(
++	paragraphs: NonNullable<ChartSummaryLabelLevel['paragraphs']>,
++	base: ChartTextProperties,
++	resolve: (properties: ChartTextProperties) => ChartAppearanceEntry,
++): NonNullable<ChartLabelView['lines']> {
++	return paragraphs.flatMap((paragraph) => {
++		const lines: NonNullable<ChartLabelView['lines']> = [[]];
++		for (const run of paragraph.runs) {
++			const textStyle = resolve({
++				...base,
++				...chartRunStyle(paragraph.defaultProperties ?? {}),
++				...chartRunStyle(run),
++			});
++			for (const [at, text] of run.text.split('\n').entries()) {
++				if (at) lines.push([]);
++				if (text) lines.at(-1)!.push({ text, textStyle });
++			}
++		}
++		return lines;
++	});
+ }
+ 
+ /** The labels of a series by point index; a hole means the point shows none. */
+@@ -43,6 +70,16 @@ function labelsOf(
+ 	leaderFallback: ChartStrokeView,
+ ): SeriesLabelViews | undefined {
+ 	const { chart, series, points } = source;
++	const resolve = (properties: ChartTextProperties): ChartAppearanceEntry => {
++		const { textColor, fontRef, textEffectsXml: _effects, typeface: _typeface, ...rest } = properties;
++		const color = resolveColor(textColor ?? fontRef?.color);
++		const typeface = chartTypeface(properties, theme);
++		return {
++			...rest,
++			...(color === undefined ? {} : { color }),
++			...(typeface === undefined ? {} : { typeface }),
++		};
++	};
+ 	if ((series?.deleted ?? chart?.deleted) === true) return undefined;
+ 	// A percentage is a share of the series' total, which only a pie or doughnut offers.
+ 	const percentBase = view.values.reduce<number>(
+@@ -56,15 +93,6 @@ function labelsOf(
+ 		if (value === null || point?.deleted === true) return;
+ 		const position = point?.position ?? series?.position ?? chart?.position;
+ 		const textProperties = { ...chart?.textStyle, ...series?.textStyle, ...point?.textStyle };
+-		const {
+-			textColor,
+-			fontRef,
+-			textEffectsXml: _effects,
+-			typeface: _typeface,
+-			...textStyle
+-		} = textProperties;
+-		const color = resolveColor(textColor ?? fontRef?.color);
+-		const typeface = chartTypeface(textProperties, theme);
+ 		const format = [point, series, chart].find((entry) => entry?.numberFormat !== undefined);
+ 		const labelFormat = format?.numberFormatSourceLinked
+ 			? (numberFormat ?? format.numberFormat)
+@@ -105,13 +133,10 @@ function labelsOf(
+ 			text: built.text,
+ 			...(Object.keys(textProperties).length === 0
+ 				? {}
+-				: {
+-						textStyle: {
+-							...textStyle,
+-							...(color === undefined ? {} : { color }),
+-							...(typeface === undefined ? {} : { typeface }),
+-						},
+-					}),
++				: { textStyle: resolve(textProperties) }),
++			...(point?.text !== undefined && point.paragraphs
++				? { lines: labelLines(point.paragraphs, textProperties, resolve) }
++				: {}),
+ 			...(Object.keys(textBox).length ? { textBox } : {}),
+ 			...(layout ? { layout } : {}),
+ 			...(showLeaderLines !== undefined ? { showLeaderLines } : {}),
+diff --git a/src/core/chart/render/chart-view.ts b/src/core/chart/render/chart-view.ts
+index 1fa86fe..43f31a7 100644
+--- a/src/core/chart/render/chart-view.ts
++++ b/src/core/chart/render/chart-view.ts
+@@ -118,6 +118,8 @@ export interface ChartViewModel {
+ 	dateCategories?: (number | null)[];
+ 	date1904?: boolean;
+ 	frameSize?: import('../manual-layout').ChartFrameSize;
++	/** What labels are measured with, where they are boxes placed as Excel prints them. */
++	excelLabels?: import('./chart-svg-text-metrics').ChartSvgOptions;
+ 	axes?: ChartAxesView;
+ 	plotLayout?: ChartManualLayout;
+ 	legendLayout?: ChartManualLayout;
+diff --git a/src/core/chart/render/summary-labels.ts b/src/core/chart/render/summary-labels.ts
+index ba8022f..33c1a0f 100644
+--- a/src/core/chart/render/summary-labels.ts
++++ b/src/core/chart/render/summary-labels.ts
+@@ -18,7 +18,7 @@ function level(
+ 		Partial<
+ 			Pick<ChartDataLabel, 'layout'> & Pick<ChartDataLabels, 'showLeaderLines' | 'leaderLines'>
+ 		>,
+-	custom?: { text?: string | undefined },
++	custom?: ChartDataLabel['tx'],
+ ): ChartSummaryLabelLevel {
+ 	const out: ChartSummaryLabelLevel = {};
+ 	if (options.layout) out.layout = options.layout;
+@@ -49,6 +49,8 @@ function level(
+ 	const defaults = options.txPr?.paragraphs[0]?.defaultProperties;
+ 	if (defaults) out.textStyle = chartRunStyle(defaults);
+ 	if (custom?.text !== undefined) out.text = custom.text;
++	if (custom?.text !== undefined && custom.rich?.paragraphs.length)
++		out.paragraphs = custom.rich.paragraphs;
+ 	return out;
+ }
+ 
+diff --git a/src/core/chart/render/summary.ts b/src/core/chart/render/summary.ts
+index ae1fbcd..52956f4 100644
+--- a/src/core/chart/render/summary.ts
++++ b/src/core/chart/render/summary.ts
+@@ -60,6 +60,8 @@ export interface ChartSummaryLabelLevel extends DataLabelFlagLevel {
+ 	textStyle?: import('../style-definition').ChartTextProperties;
+ 	/** Custom label text (`c:dLbl/c:tx/c:rich`), which replaces the built label. */
+ 	text?: string;
++	/** Its paragraphs, where the text has fonts and colours of its own. */
++	paragraphs?: import('../../drawingml/types').DrawingTextParagraph[];
+ }
+ 
+ /** The data labels of a series by cascade level; absent when the series shows none. */
