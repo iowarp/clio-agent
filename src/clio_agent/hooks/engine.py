@@ -300,12 +300,22 @@ def build_dispatcher(*, cwd: Path | None = None) -> Dispatcher:
     from clio_agent import conf, paths  # noqa: PLC0415 - app layer
     from clio_agent.hooks._trust import evaluate_trust  # noqa: PLC0415
 
-    def path_of(key: str, env: str) -> Path | None:
-        text = conf.resolve(key, env=env, default="", cast=conf.as_str).strip()
-        return Path(text).expanduser() if text else None
+    def path(text: str) -> Path | None:
+        return Path(text.strip()).expanduser() if text.strip() else None
 
-    only = path_of("hooks.config", "CLIO_HOOKS_CONFIG")
-    store = path_of("hooks.trust_store", "CLIO_HOOKS_TRUST_STORE")
+    only = path(
+        conf.resolve("hooks.config", env="CLIO_HOOKS_CONFIG", default="", cast=conf.as_str)
+    )
+    store = path(
+        conf.resolve(
+            "hooks.trust_store", env="CLIO_HOOKS_TRUST_STORE", default="", cast=conf.as_str
+        )
+    )
+    managed = path(
+        conf.resolve(
+            "hooks.managed_config", env="CLIO_HOOKS_MANAGED_CONFIG", default="", cast=conf.as_str
+        )
+    )
     user: Path | None
     if only is not None:  # one file in place of the person's and the project's
         user, project = None, only
@@ -317,7 +327,7 @@ def build_dispatcher(*, cwd: Path | None = None) -> Dispatcher:
     found = _config.discover(
         user=user,
         project=project,
-        managed=path_of("hooks.managed_config", "CLIO_HOOKS_MANAGED_CONFIG"),
+        managed=managed,
         managed_only=conf.resolve(
             "hooks.allow_managed_only",
             env="CLIO_HOOKS_ALLOW_MANAGED_ONLY",

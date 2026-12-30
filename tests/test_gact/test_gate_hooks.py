@@ -44,7 +44,8 @@ class Conversation:
         self.root.mkdir()
         workspace = app.state.workspaces.create(name="gate", root_path=str(self.root))
         self.sid = app.state.sessions.create(workspace_id=workspace.id).id
-        self.seen = tmp_path / "seen.jsonl"
+        # In the workspace: where another test left a working sandbox, a hook writes only there.
+        self.seen = self.root / "seen.jsonl"
         self.asked: list[dict[str, Any]] = []
 
     def set(self, **fields: Any) -> None:

@@ -478,7 +478,7 @@ def test_every_capability_has_a_protocol_and_reads_what_it_says() -> None:
 
 
 _PROCESS = """
-import json, sys, types
+import asyncio, json, sys, types
 src = sys.argv[1]
 for name in ("clio", "clio_agent"):  # the packages, without what their __init__ loads
     package = types.ModuleType(name)
@@ -488,7 +488,7 @@ before = set(sys.modules)
 import clio.commands, clio.testing
 from clio.hooks import On, Power, hook
 from clio.host import PluginHost, host_parameter
-from clio_agent.hooks._actions import actions_to_json, read_returned
+from clio_agent.hooks._actions import actions_to_json
 from clio_agent.hooks._events import event_from_json
 from clio_agent.hooks._worker_messages import Result, decode, encode
 
@@ -499,7 +499,8 @@ def hide(ev):
 assert hide.may == (Power.change,)
 call = decode(sys.stdin.readline())
 event = event_from_json(call.arguments["event"])
-actions = actions_to_json(event, read_returned(event, hide(event)))
+_after, returned = asyncio.run(clio.testing.run_hook(hide, event))
+actions = actions_to_json(event, returned)
 print(encode(Result(call.id, actions)))
 print(json.dumps(sorted({name.split(".")[0] for name in set(sys.modules) - before})))
 print(json.dumps(sorted(m for m in sys.modules if m.startswith("clio"))))

@@ -133,9 +133,8 @@ def server_modes() -> HookModes:
 
     from clio_agent import conf  # noqa: PLC0415 - app layer
 
-    return conf.resolve(
-        MODE_KEY, env=MODE_ENV, default=HookModes(), cast=read_modes, user_only=True
-    )
+    given: Any = conf.resolve("hooks.mode", env="CLIO_HOOKS", default="on", user_only=True)
+    return read_modes(given)
 
 
 def modes_of(session_id: str) -> HookModes:
