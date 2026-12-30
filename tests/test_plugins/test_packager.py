@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from clio._rules import MCP_SCHEMA, NAMESPACE, PLUGIN_SCHEMA
+from clio._rules import MCP_SCHEMA, NAMESPACE
 from clio_agent.plugins.class_reader import PluginClassReader
 from clio_agent.plugins.declaration import CommandPart, HookPart, PluginDeclaration
 from clio_agent.plugins.export import (
@@ -33,7 +33,7 @@ from clio_agent.plugins.packager import PackageFile, PackageFiles, pack, package
 from clio_agent.plugins.service import PluginService
 from clio_agent.plugins.source import SOURCE_FOLDER, PluginSource, SourceForm, SourceProblem
 from clio_agent.plugins.store import PluginStore
-from tests.test_plugins.helpers import write
+from tests.test_plugins.helpers import plugin, write
 
 FIXTURES = Path(__file__).parents[1] / "fixtures"
 PLUGINS = {
@@ -193,6 +193,21 @@ def test_what_only_the_files_say_is_in_the_package(by_hand: Path, tmp_path: Path
     portable = {row.name for row in report.parts if row.runs_on is RunsOn.any_host}
     (hook,), (typed,) = after.of(HookPart), after.of(CommandPart)
     assert portable == {"report", "bench", hook.name, typed.name}
+
+
+def test_a_folder_with_no_manifest_brings_its_files_too(by_hand: Path, tmp_path: Path) -> None:
+    (by_hand / "plugin.json").unlink()
+    (by_hand / NAMESPACE / "commands").rename(by_hand / "commands")
+    root = _written(_package(by_hand), tmp_path / "lab")
+    before, after = _read(by_hand), _read(root)
+    assert before.findings == after.findings == ()
+    assert [(part.kind, part.name, part.file) for part in after.parts] == [
+        (part.kind, part.name, part.file) for part in before.parts
+    ]
+    # Another host and CLIO each find the command where they look.
+    texts = [root / "commands/weigh.md", root / NAMESPACE / "commands/weigh.md"]
+    assert texts[0].read_bytes() == texts[1].read_bytes()
+    assert manifest_out_of_date(PluginSource.at(root)) == ()
 
 
 def test_a_report_says_who_runs_each_part(tmp_path: Path) -> None:
@@ -462,15 +477,26 @@ def test_a_credential_a_part_names_is_a_finding(
     (messy / file).write_text(before + text, encoding="utf-8")
     report = _export(tmp_path, messy, tmp_path / "out")
     (finding,) = report.findings
+    assert finding.code is FindingCode.plugin_names_credential
     assert finding.file == file and "`.env`" in finding.message and "Secret.env" in finding.fix
     assert not any(path.endswith(".env") for path in report.files)
     assert not (tmp_path / "out").exists()
 
 
+def test_a_released_package_that_uses_a_credential_is_not_exported(tmp_path: Path) -> None:
+    server = {"type": "stdio", "command": "cat", "args": ["${PLUGIN_ROOT}/.env"]}
+    files = {
+        ".env": "x",
+        "mcp.json": json.dumps({"$schema": MCP_SCHEMA, "mcpServers": {"k": server}}),
+    }
+    root = plugin(tmp_path / "work", "keys", files=files)
+    report = _export(tmp_path, root, tmp_path / "out", SHARING)
+    assert [finding.code for finding in report.findings] == [FindingCode.plugin_names_credential]
+
+
 def test_a_server_that_works_in_the_folder_itself_gets_all_of_it(messy: Path) -> None:
     server = {"type": "stdio", "command": "uv", "args": ["run", "--project", "${PLUGIN_ROOT}", "x"]}
     write(messy / "mcp.json", json.dumps({"$schema": MCP_SCHEMA, "mcpServers": {"x": server}}))
-    write(messy / "plugin.json", json.dumps({"$schema": PLUGIN_SCHEMA, "name": "lab"}))
     packed = pack(_read(messy), PluginSource.at(messy))
     assert f"{SOURCE_FOLDER}/drafts/old.py" in packed.files
     assert LeftOutReason.not_named not in {row.reason for row in packed.left_out}

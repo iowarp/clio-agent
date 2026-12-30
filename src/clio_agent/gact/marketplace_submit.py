@@ -14,9 +14,10 @@ import json
 import os
 import re
 import secrets
+import tempfile
 import time
 from collections.abc import Iterable, Iterator, Mapping, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -33,12 +34,16 @@ from clio_agent.gact.local_publish_routes import publish_error
 from clio_agent.gact.storage.github_oauth import account_url
 from clio_agent.plugins.builtin_records import BUILTIN_MARKETPLACE
 from clio_agent.plugins.check import check as check_plugin_tree
+from clio_agent.plugins.class_reader import PluginClassReader
+from clio_agent.plugins.findings import Finding, ManifestError
 from clio_agent.plugins.loader import PluginLoadError, load_plugin
 from clio_agent.plugins.local import PRIVATE_MARKETPLACE
-from clio_agent.plugins.manifest import _EXTENSION_FIELDS, NAMESPACE, within
+from clio_agent.plugins.manifest import _EXTENSION_FIELDS, NAMESPACE
 from clio_agent.plugins.marketplace import detect_format
 from clio_agent.plugins.package_files import outside_link
+from clio_agent.plugins.packager import PackageFiles, Packed, pack, write_file
 from clio_agent.plugins.service import PluginService
+from clio_agent.plugins.source import PluginSource, SourceForm, SourceProblem
 from clio_agent.plugins.store import PluginStore
 
 PUBLIC_MARKETPLACE_REPO = "iowarp/clio-agent-marketplace"
@@ -53,7 +58,6 @@ _FORK_READY_TIMEOUT_S = 25.0
 _MAX_PLUGIN_BYTES = 10 * 1024 * 1024
 _MAX_PLUGIN_FILES = 500
 _SKIPPED_DIR_NAMES = frozenset({"__pycache__", ".git", ".pytest_cache", ".mypy_cache"})
-_SKIPPED_SUFFIXES = (".pyc", ".pyo")
 
 _SEMVER = re.compile(r"^\d+\.\d+\.\d+$")
 _SKILL_NAME = re.compile(r"^[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9]))*$")
@@ -1006,48 +1010,83 @@ def validate_plugin_for_marketplace(
     )
 
 
-def _collect_plugin_files(plugin_dir: Path) -> dict[str, bytes]:
-    """Read every shippable file in ``plugin_dir`` as ``plugins/<name>/<rel>`` bytes."""
-    root = plugin_dir.resolve()
-    prefix = f"plugins/{plugin_dir.name}"
-    files: dict[str, bytes] = {}
-    total_bytes = 0
-    for path in sorted(root.rglob("*")):
-        rel = path.relative_to(root)
-        if any(part in _SKIPPED_DIR_NAMES for part in rel.parts):
-            continue
-        if path.is_symlink():
-            if not within(root, path):
-                raise PublishError(
-                    422,
-                    "unsafe_symlink",
-                    f"{rel.as_posix()} links outside the plugin folder and cannot be submitted.",
+@dataclass(frozen=True)
+class _Submission:
+    """What a submission of one plugin sends, and what is said of it before it is approved."""
+
+    packed: Packed
+    validation: ValidationResult
+    draft: dict[str, str]
+    manifest: dict[str, Any]
+
+
+def _submission(plugin_dir: Path, store: PluginStore, service: PluginService) -> _Submission:
+    """Make the package of a private plugin and check it, without changing the plugin.
+
+    What it sends is what ``clio-agent plugin export`` writes
+    (:func:`clio_agent.plugins.packager.pack`). What is wrong with the plugin, a credential it
+    names included, is among the errors of the validation.
+    """
+    found: tuple[Finding, ...] = ()
+    released = True
+    try:
+        source = PluginSource.at(plugin_dir)
+        released = source.form is SourceForm.released
+        declaration = PluginClassReader().read(source)
+        packed = pack(declaration, source)
+        found = packed.findings if released else (*declaration.findings, *packed.findings)
+    except (SourceProblem, ManifestError) as problem:
+        packed = Packed({}, findings=(problem.finding,))
+        found = packed.findings
+    with tempfile.TemporaryDirectory(prefix="clio-submission-") as folder:
+        package_dir = plugin_dir
+        if packed.files and not released:
+            package_dir = Path(folder).resolve() / plugin_dir.name
+            for path, file in packed.files.items():
+                write_file(package_dir / path, file)
+        validation = validate_plugin_for_marketplace(package_dir, store=store, service=service)
+        if found:
+            issues = [
+                ValidationIssue(
+                    code=finding.code.value,
+                    severity="error",
+                    path=finding.file or "plugin.json",
+                    message=f"{finding.message} {finding.fix}".strip(),
                 )
-            continue
-        if not path.is_file() or path.suffix.lower() in _SKIPPED_SUFFIXES:
-            continue
-        data = path.read_bytes()
-        total_bytes += len(data)
-        if len(files) >= _MAX_PLUGIN_FILES:
-            raise PublishError(
-                422,
-                "plugin_too_many_files",
-                f"Plugin exceeds the {_MAX_PLUGIN_FILES}-file submission limit.",
-            )
-        if total_bytes > _MAX_PLUGIN_BYTES:
-            raise PublishError(
-                422,
-                "plugin_too_large",
-                "Plugin exceeds the 10 MiB submission size limit.",
-            )
-        files[f"{prefix}/{rel.as_posix()}"] = data
-    if f"{prefix}/plugin.json" not in files:
-        raise PublishError(422, "manifest_missing", "plugin.json is required.")
-    return files
+                for finding in dict.fromkeys(found)
+            ]
+            validation = replace(validation, ok=False, errors=(*issues, *validation.errors))
+        draft = draft_pull_request(package_dir, validation, packed.files)
+    manifest = packed.files.get("plugin.json")
+    return _Submission(
+        packed, validation, draft, dict(json.loads(manifest.data)) if manifest else {}
+    )
 
 
-def draft_pull_request(plugin_dir: Path, validation: ValidationResult) -> dict[str, str]:
-    """Draft a clear PR title and Markdown description that the person can edit."""
+def _files_to_send(plugin: str, files: PackageFiles) -> PackageFiles:
+    """The files of the package by their path in the marketplace, within its limits."""
+    if len(files) > _MAX_PLUGIN_FILES:
+        raise PublishError(
+            422,
+            "plugin_too_many_files",
+            f"Plugin exceeds the {_MAX_PLUGIN_FILES}-file submission limit.",
+        )
+    if sum(len(file.data) for file in files.values()) > _MAX_PLUGIN_BYTES:
+        raise PublishError(
+            422,
+            "plugin_too_large",
+            "Plugin exceeds the 10 MiB submission size limit.",
+        )
+    return {f"plugins/{plugin}/{path}": file for path, file in files.items()}
+
+
+def draft_pull_request(
+    plugin_dir: Path, validation: ValidationResult, files: Iterable[str]
+) -> dict[str, str]:
+    """Draft a clear PR title and Markdown description that the person can edit.
+
+    ``files`` are the ones the submission sends.
+    """
     manifest_path = plugin_dir / "plugin.json"
     manifest: dict[str, Any] = {}
     if manifest_path.is_file():
@@ -1062,13 +1101,7 @@ def draft_pull_request(plugin_dir: Path, validation: ValidationResult) -> dict[s
     version = str(manifest.get("version") or "0.1.0")
     description = str(manifest.get("description") or "").strip()
 
-    files = sorted(
-        p.relative_to(plugin_dir).as_posix()
-        for p in plugin_dir.rglob("*")
-        if p.is_file()
-        and not any(part in _SKIPPED_DIR_NAMES for part in p.relative_to(plugin_dir).parts)
-        and p.suffix.lower() not in _SKIPPED_SUFFIXES
-    )
+    files = sorted(files)
 
     lines = [
         "## Summary",
@@ -1338,18 +1371,18 @@ def _commit_plugin_to_fork_branch(
     base_sha: str,
     base_tree_sha: str,
     branch_prefix: str,
-    files: Mapping[str, bytes],
+    files: PackageFiles,
     commit_message: str,
 ) -> tuple[str, str]:
     """Create blobs, an additive tree over ``base_tree_sha``, a commit, and a new branch ref."""
     headers = _headers(token)
     tree_entries: list[dict[str, str]] = []
-    for rel_path, content in sorted(files.items()):
+    for rel_path, file in sorted(files.items()):
         blob_resp = client.post(
             f"{_API}/repos/{fork_full_name}/git/blobs",
             headers=headers,
             json={
-                "content": base64.b64encode(content).decode("ascii"),
+                "content": base64.b64encode(file.data).decode("ascii"),
                 "encoding": "base64",
             },
         )
@@ -1363,7 +1396,7 @@ def _commit_plugin_to_fork_branch(
         tree_entries.append(
             {
                 "path": rel_path,
-                "mode": "100644",
+                "mode": "100755" if file.executable else "100644",
                 "type": "blob",
                 "sha": blob_sha,
             }
@@ -1421,6 +1454,11 @@ def _commit_plugin_to_fork_branch(
     raise PublishError(409, "github_branch_failed", f"Could not create branch {branch!r} on fork.")
 
 
+def _left_out(packed: Packed) -> list[dict[str, str]]:
+    """What of the plugin's folder is not sent, and why, for the person who approves."""
+    return [{"path": row.path, "reason": row.reason.value} for row in packed.left_out]
+
+
 def submission_status(app: FastAPI, plugin_name: str, *, refresh: bool = True) -> dict[str, Any]:
     """Return validation, name availability, CLIO's PR draft, and any recorded PR state."""
     service = plugin_service(app)
@@ -1431,21 +1469,11 @@ def submission_status(app: FastAPI, plugin_name: str, *, refresh: bool = True) -
     except PublishError as exc:
         raise publish_error(exc) from exc
 
-    validation = validate_plugin_for_marketplace(plugin_dir, store=store, service=service)
-    draft = draft_pull_request(plugin_dir, validation)
+    prepared = _submission(plugin_dir, store, service)
+    manifest = prepared.manifest
     signed_in, account_name = github_vault_account(app)
     target_repo = _target_repo()
     target_branch = _target_branch()
-
-    manifest: dict[str, Any] = {}
-    manifest_path = plugin_dir / "plugin.json"
-    if manifest_path.is_file():
-        try:
-            loaded = json.loads(manifest_path.read_text(encoding="utf-8"))
-            if isinstance(loaded, dict):
-                manifest = loaded
-        except (OSError, ValueError):
-            manifest = {}
 
     name_available: bool | None = None
     name_check_error = ""
@@ -1489,10 +1517,12 @@ def submission_status(app: FastAPI, plugin_name: str, *, refresh: bool = True) -
             "account_name": account_name,
             "account_url": account_url(),
         },
-        "validation": validation.to_dict(),
+        "validation": prepared.validation.to_dict(),
+        "files": list(prepared.packed.files),
+        "left_out": _left_out(prepared.packed),
         "name_available": name_available,
         "name_check_error": name_check_error,
-        "draft": draft,
+        "draft": prepared.draft,
         "submission": submission,
     }
 
@@ -1535,7 +1565,8 @@ def submit_to_marketplace(
     except PublishError as exc:
         raise publish_error(exc) from exc
 
-    validation = validate_plugin_for_marketplace(plugin_dir, store=store, service=service)
+    prepared = _submission(plugin_dir, store, service)
+    validation = prepared.validation
     if not validation.ok:
         summary = "; ".join(err.message for err in validation.errors[:3])
         if len(validation.errors) > 3:
@@ -1567,9 +1598,8 @@ def submit_to_marketplace(
     target_branch = _target_branch()
 
     try:
-        files = _collect_plugin_files(plugin_dir)
-        manifest = json.loads((plugin_dir / "plugin.json").read_text(encoding="utf-8"))
-        version = str(manifest.get("version") or "0.1.0")
+        files = _files_to_send(plugin_dir.name, prepared.packed.files)
+        version = str(prepared.manifest.get("version") or "0.1.0")
 
         with httpx.Client(timeout=_TIMEOUT_S) as client:
             headers = _headers(token)
@@ -1685,4 +1715,5 @@ def submit_to_marketplace(
     return {
         "submission": record,
         "validation": validation.to_dict(),
+        "left_out": _left_out(prepared.packed),
     }

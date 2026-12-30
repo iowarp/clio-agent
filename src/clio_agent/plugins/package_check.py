@@ -165,7 +165,7 @@ def manifest_out_of_date(source: PluginSource) -> tuple[Finding, ...]:
         found += [
             Finding(
                 code=FindingCode.manifest_out_of_date,
-                message=f"The class lists skills, and not `{part.name}`, which is in skills/.",
+                message=f"`{part.name}` is in skills/, and not among the skills the class was given.",
                 file=f"{part.path}/SKILL.md",
                 fix="Remove its folder, or add the skill to the class.",
             )

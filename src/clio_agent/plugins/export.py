@@ -30,7 +30,6 @@ from clio_agent.plugins.declaration import (
     SkillPart,
 )
 from clio_agent.plugins.findings import MANIFEST_FILE, Finding, FindingCode, ManifestError
-from clio_agent.plugins.manifest import read_mcp_config
 from clio_agent.plugins.package_check import standard_findings, validate
 from clio_agent.plugins.package_contents import LeftOut
 from clio_agent.plugins.package_files import outside_link
@@ -166,7 +165,7 @@ def export(
     """
 
     declaration, findings = _shared(PluginClassReader().read(source), sharing or Sharing())
-    findings += [*declaration.findings, *_unusable_servers(source)]
+    findings += declaration.findings
     files: PackageFiles = {}
     left_out: tuple[LeftOut, ...] = ()
     if not findings:
@@ -232,23 +231,6 @@ def _shared(
                 )
             )
     return declaration.model_copy(update=added), found
-
-
-def _unusable_servers(source: PluginSource) -> list[Finding]:
-    """The servers of a hand-written ``mcp.json`` that no host could start."""
-
-    folder = source.base if (source.base / MCP_FILE).is_file() else source.root
-    if source.form is SourceForm.file:
-        return []
-    return [
-        Finding(
-            code=FindingCode.manifest_invalid,
-            message=f"{row.message}.",
-            file=MCP_FILE,
-            fix="Correct it.",
-        )
-        for row in read_mcp_config(folder, "")[1]
-    ]
 
 
 # -------------------------------------------------------------------- who runs what

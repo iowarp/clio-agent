@@ -262,6 +262,7 @@ A single file can also be shared as it is. The person who receives it drops it i
 | `plugin_id_taken` | Another plugin has this id |
 | `plugin_import_failed` | The accepted file raised while it was imported, with the line |
 | `plugin_part_missing` | A listed function was not there after the import, or is another kind of part |
+| `plugin_names_credential` | The plugin uses a file that looks like a credential, which no package holds |
 | `plugin_path_outside` | A path or link leaves the plugin's folder |
 | `requirements_failed` | A package could not be installed |
 | `manifest_out_of_date` | A package's manifest differs from its class |
