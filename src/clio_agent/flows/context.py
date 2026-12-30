@@ -34,6 +34,7 @@ from typing import Any
 
 from clio.external import ExternalAgent
 from clio.flow import Flow
+from clio.hooks.words import CallOrigin
 from clio_agent.flows.budget import FlowBudget
 from clio_agent.flows.call_metadata import FlowCall, child_model
 from clio_agent.flows.call_wait import CallWaiter, join_retirement
@@ -924,26 +925,27 @@ class FlowContext:
         arguments = call.input if isinstance(call.input, Mapping) else {}
         if call.input is not None and not isinstance(call.input, Mapping):
             raise CallRefused(f"tool {call.name!r} takes a mapping of arguments", target=call.name)
+        from clio_agent.gact.runtime.gated_tool import call_gated  # noqa: PLC0415
         from clio_agent.gact.tool_observer import _OBSERVER_CALL_IDS  # noqa: PLC0415
         from clio_agent.tools.result_errors import (  # noqa: PLC0415
             declared_failure,
             observed_value,
         )
+        from clio_agent.tools.tool_hooks import CALL_ORIGIN  # noqa: PLC0415
 
-        token = _OBSERVER_CALL_IDS.set(call.invocation)
+        context = contextvars.copy_context()
+        context.run(_OBSERVER_CALL_IDS.set, call.invocation)
+        context.run(CALL_ORIGIN.set, CallOrigin.flow)
         try:
-            func = getattr(tool, "func", None)
-            if inspect.iscoroutinefunction(func):
-                result = await tool.acall(**dict(arguments))
-            else:
-                context = contextvars.copy_context()
-                result = await asyncio.to_thread(context.run, lambda: tool(**dict(arguments)))
+            # On a thread: a hook or a permission may ask the person.
+            result = await asyncio.to_thread(
+                context.run,
+                lambda: call_gated(tool, call.name, arguments, passes=(FlowOutcome,)),
+            )
         except FlowOutcome:
             raise
         except Exception as exc:  # noqa: BLE001 - a tool error is the flow's typed outcome
             raise CallFailed(f"tool {call.name!r} failed: {exc}", error=type(exc).__name__) from exc
-        finally:
-            _OBSERVER_CALL_IDS.reset(token)
         # The call's own verdict, as the react loop reads it: a native ToolFailure or an
         # MCP isError fails the call, and the flow sees the tool's own text.
         failure = type(result).__name__ if declared_failure(result) else ""

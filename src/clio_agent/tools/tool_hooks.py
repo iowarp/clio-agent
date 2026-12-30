@@ -18,16 +18,22 @@ verbatim result):
 3. the ``PostToolUse`` hook rewrite / deny feedback (:func:`apply_post_tool_hook`).
 
 No step can un-run the effect; each only changes what enters model context.
+
+A result that is not text for the model (a page's call, an agent outside CLIO) keeps its form:
+:func:`raw_result` puts what the hooks made of it back into the server's result. A call that
+raised meets its hooks in :func:`raised_result`.
 """
 
 from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Iterable, Mapping
 from contextvars import ContextVar
-from typing import Any, Optional
+from dataclasses import dataclass
+from typing import Any, Optional, Protocol
 
+from clio.hooks.words import CallOrigin, Power
 from clio_agent.tools.tool_observation import (
     LegacyToolObserver,
     ToolObserver,
@@ -37,17 +43,73 @@ from clio_agent.tools.tool_observation import (
 logger = logging.getLogger(__name__)
 
 
+@dataclass(frozen=True)
+class HookedResult:
+    """What the hooks on a call's result made of it.
+
+    Attributes:
+        value: The result, or what a hook put in its place.
+        failed: Whether the call counts as failed: its own outcome, or a hook's word for it.
+        altered: A hook replaced the result, marked it or added to it.
+        replaced: ``value`` is a hook's.
+        before: Notes for the agent about what a hook did to the result.
+        after: What hooks objected to it or added.
+    """
+
+    value: Any
+    failed: bool
+    altered: bool = False
+    replaced: bool = False
+    before: tuple[str, ...] = ()
+    after: tuple[str, ...] = ()
+
+    def read(self) -> Any:
+        """The result as the agent reads it; its own type is kept when there are no notes."""
+
+        if not self.before and not self.after:
+            return self.value
+        shown = as_text(self.value)
+        return "\n\n".join([*self.before, *([shown] if shown else []), *self.after])
+
+
 #: What the ``PostToolUse`` hooks of a call made of its result, when they changed it. A
 #: script's dispatcher sets a list for each call it makes: the script reads a tool's own
 #: value, so it has to be told that a hook put another in its place.
-HOOKED_RESULTS: ContextVar[list[Any] | None] = ContextVar("clio_hooked_results", default=None)
+HOOKED_RESULTS: ContextVar[list[HookedResult] | None] = ContextVar(
+    "clio_hooked_results", default=None
+)
+#: Where the calls of this context come from, when it is not the agent's own (``ev.origin``).
+CALL_ORIGIN: ContextVar[CallOrigin] = ContextVar("clio_call_origin", default=CallOrigin.agent)
+#: The call runs as a part of another call, whose result the hooks see: the original of a tool
+#: that a plugin's replaces.
+PART_OF_A_CALL: ContextVar[bool] = ContextVar("clio_part_of_a_call", default=False)
 
 
-#: A ``PostToolUse`` hook applied at the tool boundary: given
-#: ``(name, args, observation, is_error, synthetic)`` it returns the (possibly
-#: rewritten / feedback-appended) observation the MODEL sees. It can never un-run
-#: the completed effect — only what enters the model's context.
-PostToolHook = Callable[[str, Mapping[str, Any], Any, bool, bool], Any]
+class PostToolHook(Protocol):
+    """Runs the ``PostToolUse`` hooks at the tool boundary.
+
+    It can never un-run the completed effect: it says what the reader of the result gets.
+    ``lacks`` names what this reader cannot take, so that a hook is told so.
+    """
+
+    def __call__(
+        self,
+        name: str,
+        args: Mapping[str, Any],
+        observation: Any,
+        is_error: bool,
+        synthetic: bool,
+        *,
+        lacks: frozenset[Power] = frozenset(),
+    ) -> HookedResult: ...
+
+
+def as_text(observation: Any) -> str:
+    """``observation`` as the text a note is added to: a tool of CLIO's own may return data."""
+
+    if isinstance(observation, str):
+        return str(observation)
+    return json.dumps(observation, ensure_ascii=False, default=str)
 
 
 def apply_post_tool_hook(
@@ -58,20 +120,21 @@ def apply_post_tool_hook(
     *,
     is_error: bool,
     synthetic: bool,
-) -> Any:
+    lacks: frozenset[Power] = frozenset(),
+) -> HookedResult:
     """Apply the ``PostToolUse`` hook to the model-visible observation.
 
-    Returns the (possibly rewritten / feedback-appended) observation. Runs AFTER the
+    Returns the (possibly rewritten / feedback-appended) result. Runs AFTER the
     real effect completed and can only change what the model sees — never re-invokes
     the tool. A hook failure never breaks the boundary: the ORIGINAL observation
     stands and a structured reason is logged (no silent fallback).
     """
 
-    if post_tool is None:
-        return observation
+    if post_tool is None or PART_OF_A_CALL.get():
+        return HookedResult(observation, is_error)
     try:
-        made = post_tool(name, dict(args), observation, is_error, synthetic)
-        if made is not observation and (told := HOOKED_RESULTS.get()) is not None:
+        made = post_tool(name, dict(args), observation, is_error, synthetic, lacks=lacks)
+        if made.altered and (told := HOOKED_RESULTS.get()) is not None:
             told.append(made)
         return made
     except Exception as exc:  # noqa: BLE001 - a PostToolUse hook must never break the tool boundary
@@ -81,7 +144,72 @@ def apply_post_tool_hook(
             name,
             exc,
         )
-        return observation
+        return HookedResult(observation, is_error)
+
+
+def raised_result(
+    post_tool: Optional[PostToolHook],
+    name: str,
+    args: Mapping[str, Any],
+    error: Exception,
+    *,
+    lacks: frozenset[Power] = frozenset(),
+) -> HookedResult | None:
+    """The hooks' word on a call that raised ``error``; ``None``: the error goes on as it is.
+
+    They get what the agent would read of it: its message and its notes. A stopped call is no
+    result. An error of the protocol itself ends the turn, so a hook can look at it only.
+    """
+
+    from clio_agent.errors import CancellationError  # noqa: PLC0415
+    from clio_agent.tools.mcp_errors import (  # noqa: PLC0415
+        MCPProtocolError,
+        typed_mcp_protocol_error,
+    )
+
+    if isinstance(error, CancellationError):
+        return None
+    ends = isinstance(error, MCPProtocolError) or typed_mcp_protocol_error(error) is not None
+    text = "\n".join([str(error) or type(error).__name__, *getattr(error, "__notes__", ())])
+    made = apply_post_tool_hook(
+        post_tool,
+        name,
+        args,
+        text,
+        is_error=True,
+        synthetic=False,
+        lacks=frozenset({Power.change, Power.add}) if ends else lacks,
+    )
+    return made if made.altered and not ends else None
+
+
+def raw_result(raw: Any, made: HookedResult) -> Any:
+    """``raw``, a server's own result, with what the hooks ``made`` of it.
+
+    A replaced result keeps nothing of the first one. Without a ``raw`` one (a hook answered, or
+    the call raised) the hooks' value is the result.
+    """
+
+    if raw is not None and not made.altered:
+        return raw
+    import mcp_types  # noqa: PLC0415 - the MCP SDK loads on first use (#702)
+
+    if raw is None and isinstance(made.value, mcp_types.CallToolResult):
+        return made.value
+    whole = raw is None or made.replaced
+    content = (
+        [mcp_types.TextContent(type="text", text=as_text(made.value))]
+        if whole
+        else list(getattr(raw, "content", None) or [])
+    )
+    content += [mcp_types.TextContent(type="text", text=text) for text in made.after]
+    data = made.value if whole else getattr(raw, "structured_content", None)
+    return mcp_types.CallToolResult(
+        content=content,
+        structured_content=dict(data) if isinstance(data, Mapping) else None,
+        is_error=made.failed,
+        _meta=None if whole else getattr(raw, "meta", None),
+    )
 
 
 def merge_artifact_identity(name: str, observation: Any) -> Any:
@@ -193,7 +321,7 @@ def assemble_model_observation(
     *,
     is_error: bool,
     synthetic: bool,
-) -> Any:
+) -> HookedResult:
     """Build the model-visible observation for one completed call (the ONE seam).
 
     Artifact identity first (registry truth about what this call produced), then the
@@ -221,7 +349,7 @@ def native_observation(
     *,
     is_error: bool,
     synthetic: bool = False,
-) -> Any:
+) -> HookedResult:
     """A built-in's or plugin Python tool's result after the ``PostToolUse`` hooks.
 
     Unchanged, its own type kept, when no hook alters it.
@@ -265,14 +393,7 @@ def with_notes(notes: Iterable[str], observation: Any) -> Any:
     """``observation`` after ``notes``; unchanged, its type kept, when there are none."""
 
     said = [note for note in notes if note]
-    if not said:
-        return observation
-    shown = (
-        observation
-        if isinstance(observation, str)
-        else json.dumps(observation, ensure_ascii=False, default=str)
-    )
-    return "\n\n".join([*said, shown])
+    return "\n\n".join([*said, as_text(observation)]) if said else observation
 
 
 def hook_answer(

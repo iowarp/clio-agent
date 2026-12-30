@@ -21,6 +21,8 @@ if TYPE_CHECKING:
 # (stamped by _make_dspy_tool below and by gact.agents.tool_instrumentation), so
 # the default-on instrumentation seam never double-notifies a call.
 TOOL_OBSERVED_ATTR = "_clio_tool_observed"
+#: The executor that a bridged tool's callable calls.
+EXECUTOR_ATTR = "_clio_executor"
 
 
 def _make_dspy_tools(
@@ -52,6 +54,8 @@ def _make_dspy_tool(
     tool_fn.__doc__ = description
     # Bridged calls notify here; prevent instrumentation from adding a duplicate.
     setattr(tool_fn, TOOL_OBSERVED_ATTR, True)
+    # A plugin's tool in the place of this one is judged by what its server says of it.
+    setattr(tool_fn, EXECUTOR_ATTR, getattr(call_tool, "__self__", None))
     from clio_agent.gact.agents.tool_instrumentation import stamp_mcp_tool_title  # noqa: PLC0415
 
     stamp_mcp_tool_title(tool_fn, mcp_tool)

@@ -63,7 +63,14 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
-from clio_agent.gact import call_hooks, mcp_app_view_grants, permission_timeout, unattended
+from clio_agent.gact import (
+    call_hooks,
+    hook_question,
+    mcp_app_view_grants,
+    permission_timeout,
+    unattended,
+)
+from clio_agent.gact.call_ledger import answer_of
 from clio_agent.gact.cancellation_check import (
     make_cancellation_checker as _make_cancellation_checker,  # noqa: F401 - compatibility export
 )
@@ -126,6 +133,7 @@ from clio_agent.gact.runtime.permission_policies import (
 from clio_agent.gact.runtime.retention import enforce_dict_bound
 from clio_agent.gact.side_sessions import policy_deny_reason, policy_deny_source, policy_mode
 from clio_agent.gact.spotter_permission import enforce_spotter_clearance as _spotter_clearance
+from clio_agent.tools.argument_check import problem_with
 from clio_agent.tools.catalog import action_subject
 from clio_agent.tools.tool_observation import call_identity_claimed, peek_call_identity
 
@@ -281,12 +289,14 @@ def resolve_permission(
     grantor: str = GRANTOR_USER,
     intercept: Mapping[str, Any] | None = None,
     comment: str = "",
+    choices: Mapping[str, Any] | None = None,
 ) -> dict[str, Any] | None:
-    """Resolve a request (with the person's ``comment``), serializing folder grants."""
+    """Resolve a request (with the person's ``comment`` and, for hooks' questions, what they
+    chose: :func:`clio_agent.gact.hook_question.settled`), serializing folder grants."""
     from clio_agent.gact.folder_access import FOLDER_RESOLUTION_LOCK
 
     with FOLDER_RESOLUTION_LOCK:
-        return _resolve_permission(app, pid, action, grantor, intercept, comment)
+        return _resolve_permission(app, pid, action, grantor, intercept, comment, choices)
 
 
 def _resolve_permission(
@@ -296,6 +306,7 @@ def _resolve_permission(
     grantor: str = GRANTOR_USER,
     intercept: Mapping[str, Any] | None = None,
     comment: str = "",
+    choices: Mapping[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """Resolve one pending permission row and wake any blocked bridge thread.
 
@@ -331,6 +342,8 @@ def _resolve_permission(
         return None
     from clio_agent.gact.folder_access import FOLDER_ACCESS_KIND, apply_folder_permission
 
+    action, chosen = hook_question.settled(row, action, choices)
+    row.update({"choices": chosen} if chosen else {})
     if row.get("kind") == FOLDER_ACCESS_KIND:
         apply_folder_permission(app, row, action, grantor)
     row["status"] = "resolved"
@@ -512,7 +525,7 @@ def _ask_and_wait(
             row["risk_level"] = reason.removeprefix("ai_review_risk_")
         if verdict in {"allow", "deny"}:
             resolve_permission(app, pid, verdict, grantor=GRANTOR_REVIEWER)
-            return GateDecision(verdict)
+            return GateDecision(verdict, answers=(answer_of(row),))
         # escalate/no-LM/error/timeout: the row stays pending with its typed escalation
         # reason and the call falls through to the human wait below (fail-safe).
     # Block the bridge thread until POST /v1/permissions/{pid}
@@ -671,6 +684,9 @@ def _make_permission_gate(app: "FastAPI") -> Callable[..., GateDecision]:
                 read_only=lambda final: is_read_only("tool", name, final, context),
                 standing_refusal=standing_refusal,
                 subject=lambda final: _subject(name, final, context),
+                problem=lambda final: problem_with(
+                    name, (context or {}).get("input_schema"), final
+                ),
             ),
             args,
         )

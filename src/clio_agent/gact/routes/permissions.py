@@ -43,6 +43,7 @@ from typing import TYPE_CHECKING, Any
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import Response
 
+from clio_agent.gact.hook_question import InvalidChoice, settled
 from clio_agent.gact.off_loop import run_off_loop
 from clio_agent.gact.permission_gate import resolve_permission
 from clio_agent.gact.routes._body import json_body
@@ -120,6 +121,8 @@ def register_permissions_routes(app: FastAPI, deps: "GactDeps") -> None:
     async def respond_permission(pid: str, request: Request) -> Response:
         """Resolve a pending permission. Body: ``{action}`` where
         action is ``allow | deny | allow_session | allow_workspace``.
+        A card with hooks' questions (``hook.questions``) also takes ``choices``, the
+        answer to each question by its hook's id; the action may then be left out.
         Idempotent when the row is already resolved (returns the
         existing resolution rather than erroring).
         """
@@ -155,7 +158,15 @@ def register_permissions_routes(app: FastAPI, deps: "GactDeps") -> None:
                 ).model_dump(exclude_none=True),
             )
         body = await json_body(request, route="POST /v1/permissions/{pid}")
-        action = body.get("action") or ""
+        try:  # a card with hooks' questions may be answered by its choices alone
+            action, choices = settled(row, body.get("action") or "", body.get("choices"))
+        except InvalidChoice as wrong:
+            raise HTTPException(
+                status_code=422,
+                detail=ErrorEnvelope(
+                    error=ErrorInfo(error="invalid_choice", message=str(wrong), recoverable=True)
+                ).model_dump(exclude_none=True),
+            ) from wrong
         if row.get("kind") == "folder_access" and action not in row.get("actions", []):
             raise HTTPException(
                 status_code=422, detail=f"Choose one of: {', '.join(row['actions'])}"
@@ -196,6 +207,7 @@ def register_permissions_routes(app: FastAPI, deps: "GactDeps") -> None:
                     grantor=GRANTOR_USER,
                     intercept=intercept,
                     comment=str(body.get("answer") or ""),  # the person's comment, as above
+                    choices=choices,
                 )
             )
         except (ValueError, PermissionError) as error:

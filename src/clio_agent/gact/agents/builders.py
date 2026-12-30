@@ -17,8 +17,8 @@ from typing import TYPE_CHECKING, Any, Literal, Optional, cast
 
 from clio_agent.flows.call_metadata import active_workflow_step, maybe_append_outcome_field
 from clio_agent.gact import context as _ctx
+from clio_agent.gact.agents import replaced_tools, toolset_inventory, typed_output
 from clio_agent.gact.agents import skill_runtime as _skill_runtime
-from clio_agent.gact.agents import toolset_inventory, typed_output
 from clio_agent.gact.agents.agent_prompt import final_agent_prompt
 from clio_agent.gact.agents.live_tool_refresh import (
     LiveToolScope,
@@ -35,6 +35,7 @@ from clio_agent.gact.agents.native_tool_registry import (
     declared_native_capabilities,
 )
 from clio_agent.gact.agents.person_servers import attach_person_servers, executor_person_servers
+from clio_agent.gact.agents.plugin_tools import python_tools
 from clio_agent.gact.agents.prompt_basis import build_basis, unlisted_tool_names
 from clio_agent.gact.agents.resolution import session_workflow_state_schema
 from clio_agent.gact.agents.tool_executor_resolution import (
@@ -163,46 +164,6 @@ def _gateway_and_namespace_tools(
     return picked, failures
 
 
-def _python_tools(resolution: "Resolution", sources: dict[str, str]) -> list[Any]:
-    """The plugins' own Python tools as DSPy tools."""
-
-    from clio_agent.gact.agents.script_tools import script_tool  # noqa: PLC0415
-    from clio_agent.gact.agents.tool_instrumentation import plugin_tool  # noqa: PLC0415
-    from clio_agent.plugin_host._tool import with_tool_host  # noqa: PLC0415
-    from clio_agent.plugins.code import load_attribute  # noqa: PLC0415
-    from clio_agent.tools.declared_timeouts import limited  # noqa: PLC0415
-
-    tools = []
-    for row in resolution.tools:
-        if row["kind"] == "script":  # its function is in the script that runs the agent
-            tools.append(script_tool(row))
-            toolset_inventory.register_tool_source(sources, row["name"], f"plugin:{row['plugin']}")
-        if row["kind"] != "python":
-            continue
-        spec = load_attribute(row["root"], row["module"], row["attr"])
-        tools.append(
-            plugin_tool(
-                limited(
-                    with_tool_host(
-                        spec.function,
-                        row["plugin"],
-                        row["name"],
-                        read_only=bool(row.get("read_only")),
-                    ),
-                    row["name"],
-                    getattr(spec, "timeout", None),
-                    read_only=bool(row.get("read_only")),
-                ),
-                name=row["name"],
-                desc=row["description"] or None,
-                read_only=bool(row.get("read_only")),
-                title=str(row.get("title") or getattr(spec, "title", "") or ""),
-            )
-        )
-        toolset_inventory.register_tool_source(sources, row["name"], f"plugin:{row['plugin']}")
-    return tools
-
-
 def _agent_tools(
     base_agent: Any,
     agent_def: "AgentDef",
@@ -219,7 +180,9 @@ def _agent_tools(
     mid-turn tool refresh (:mod:`clio_agent.gact.agents.live_tool_refresh`).
     """
 
-    claimed = [row["name"] for row in resolution.tools if row["kind"] == "native"]
+    # Of a replaced tool the original is built: the plugin's tool may call it.
+    rows = [row.get("original") or row for row in resolution.tools]
+    claimed = [row["name"] for row in rows if row["kind"] == "native"]
     allowed = set(agent_def.tools)
     claimed = [name for name in claimed if name in allowed and name not in AGENT_RUNTIME_TOOLS]
     a2ui_withhold_reason: str | None = None
@@ -281,6 +244,7 @@ def _agent_tools(
                 whole |= attach_person_servers(tool_executor, picked, mount_failures, list(picked))
         if live is not None:
             live.executor, live.namespaces = tool_executor, whole
+            live.replaced = replaced_tools.refreshed(resolution)
             live.person_servers = executor_person_servers(tool_executor) if root else {}
         mounted = toolset_inventory.mounted_namespace_set(tool_executor)
         for name in picked:
@@ -296,9 +260,9 @@ def _agent_tools(
             _ctx.active_app(), agent_def.id, sorted(unavailable), mount_failures=unavailable
         )
     with _build_phase("tools.wrap"):
-        tools = [_recording_tool(tool) for tool in available.values()]
-        tools.extend(_recording_tool(tool) for tool in _python_tools(resolution, sources))
-    return tools
+        tools = [*available.values(), *python_tools(resolution, sources)]
+        tools = replaced_tools.with_replacements(tools, resolution, sources, agent_def.id)
+        return [_recording_tool(tool) for tool in tools]
 
 
 def _tool_user_agent_max_iters(agent_def: "AgentDef", *, declared_children: int = 0) -> int:

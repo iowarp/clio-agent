@@ -14,6 +14,7 @@ from collections.abc import Mapping
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
+from clio_agent.gact.call_ledger import answer_of
 from clio_agent.gact.code_task_context import question_cancel_token
 from clio_agent.gact.gate_decision import GateDecision
 from clio_agent.gact.permission_comment import person_comment
@@ -174,6 +175,7 @@ def park_pretool_defer(
     args: Mapping[str, Any],
     subject: str,
     reason: str,
+    hook: Mapping[str, Any],
 ) -> GateDecision:
     """Park a PreToolUse call a hook DEFERRED until it is resolved out-of-band (P2.6).
 
@@ -183,6 +185,8 @@ def park_pretool_defer(
     and return the resolved decision: an allow, carrying the arguments or the result the
     approver gave, a refusal the model reads, or a fail-safe refusal on timeout or with no
     session (never a silent auto-approve).
+
+    ``hook`` is the card's ``hook`` object, as for a question of a hook that asks.
 
     Caller contract: no rule denies this call (deny beats defer), and an allow is not the
     gate's last word: the call the approver left goes through every other check
@@ -213,6 +217,7 @@ def park_pretool_defer(
         "tool_call": {"tool_name": name, "input": dict(args)},
         "summary": f"{subject} {name!r} deferred by a PreToolUse hook (awaiting out-of-band approval)",
         "defer_reason": defer_reason,
+        "hook": dict(hook),
         "created_at": _now_iso(),
         "status": "pending",
         "reason": REASON_HOOK_DEFER,
@@ -256,7 +261,8 @@ def park_pretool_defer(
     record_hook_reason("hook_defer_denied", event="PreToolUse", tool_name=name, permission_id=pid)
     said = f" They said: {comment}" if (comment := person_comment(row.get("comment"))) else ""
     return GateDecision.deny(
-        f"tool call {name!r} was DENIED out-of-band after a PreToolUse defer.{said}"
+        f"tool call {name!r} was DENIED out-of-band after a PreToolUse defer.{said}",
+        answers=(answer_of(row),),
     )
 
 
@@ -267,14 +273,17 @@ def _approved(row: Mapping[str, Any]) -> GateDecision:
     (``resolution_input``), or give the result themselves (``resolution_result``).
     """
 
+    answers = (answer_of(row),)
     comment = person_comment(row.get("comment"))
     note = f"The person allowed this call and commented: {comment}" if comment else ""
     if "resolution_result" in row:
-        return GateDecision.allow(answered=True, result=row["resolution_result"], note=note)
+        return GateDecision.allow(
+            answered=True, result=row["resolution_result"], note=note, answers=answers
+        )
     modified = row.get("resolution_input")
     if isinstance(modified, Mapping):
-        return GateDecision.allow(arguments=modified, note=note)
-    return GateDecision.allow(note=note)
+        return GateDecision.allow(arguments=modified, note=note, answers=answers)
+    return GateDecision.allow(note=note, answers=answers)
 
 
 # --------------------------------------------------------------------------- #

@@ -273,6 +273,9 @@ def is_read_only(
     """
 
     _ = kind
+    if isinstance(context, Mapping) and (by := context.get("replacement")):
+        # A plugin's tool runs under this name: what the catalog says is of the original.
+        return bool(by.get("read_only"))
     if isinstance(context, Mapping) and context.get("kind") == EXTERNAL_MCP_CONTEXT_KIND:
         if annotations_are_read_only(context.get("annotations")):
             return True

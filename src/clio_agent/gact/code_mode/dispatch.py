@@ -30,6 +30,7 @@ from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from typing import Any
 
+from clio.hooks.words import CallOrigin
 from clio_agent.gact.agents.tool_concurrency import call_workers
 from clio_agent.runtime import trace
 
@@ -262,9 +263,10 @@ class Dispatcher:
         MODEL_CALL_SLOT.set({"model_call_id": model_call} if model_call else {})
         INLINE_COLLECTION.set(self.collected)  # the script reads the reply, not the model
         RESULT_SINK.set(sink)
+        tool_hooks.CALL_ORIGIN.set(CallOrigin.code)
         # What the PostToolUse hooks put in the result's place: the call path of an MCP
         # tool says it here; a built-in's hooks run below.
-        rewritten: list[Any] = []
+        rewritten: list[tool_hooks.HookedResult] = []
         own_hooks = hooked_here(target, tool)
         tool_hooks.HOOKED_RESULTS.set(None if own_hooks else rewritten)
         started = time.monotonic()
@@ -292,11 +294,11 @@ class Dispatcher:
                 made = tool_hooks.native_observation(
                     tool, args, came, is_error=not ok, synthetic=decision.answered
                 )
-                if made is not came:
+                if made.altered:
                     rewritten.append(made)
         if rewritten:  # the hooks' text, never the value they replaced
-            ok = ok and not (sink and sink[-1][0])
-            value, error = (rewritten[-1], "") if ok else (None, str(rewritten[-1]))
+            ok, read = not rewritten[-1].failed, rewritten[-1].read()
+            value, error = (read, "") if ok else (None, str(read))
         elif ok and sink:
             sink_error, observed = sink[-1]
             found, structured = _mcp_value(observed)

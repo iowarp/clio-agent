@@ -114,6 +114,16 @@ def peek_call_identity() -> str:
     return str(holder["id"])
 
 
+def call_facts() -> dict[str, Any] | None:
+    """What is kept of this scope's call for its record (``None`` outside a scope).
+
+    :mod:`clio_agent.gact.call_ledger` writes and reads it; the threads a call runs on share it.
+    """
+
+    holder = _CALL_IDENTITY.get()
+    return None if holder is None else holder.setdefault("facts", {})
+
+
 def call_identity_claimed() -> bool:
     """Whether this scope's call has already started (its row exists)."""
 
@@ -265,6 +275,7 @@ __all__ = [
     "HARNESS_QUIET_CALL",
     "LegacyToolObserver",
     "ToolObserver",
+    "call_facts",
     "call_identity_scope",
     "call_identity_claimed",
     "claim_call_identity",

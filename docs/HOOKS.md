@@ -52,8 +52,8 @@ that `may` does not list, or that the point does not take, is refused with a rea
 | `BeforeModel` | `before_model` | refuse, route, change the view or the parameters, answer | |
 | `AfterModel` | `after_model` | change the text | dropping calls, trying again |
 | `PreToolUse` | `tool_call` | refuse, ask, change the arguments, answer | |
-| `PostToolUse` | `tool_result` | change the result, add context | marking it failed |
-| `PostToolBatch` | `tool_batch` | look | context, compacting, ending the turn |
+| `PostToolUse` | `tool_result` | change the result, mark it failed, add context | |
+| `PostToolBatch` | `tool_batch` | look at the turn's calls: what was asked, what ran, the result | context, compacting, ending the turn |
 | `PreCompact` | `pre_compact` | add context, read with the summary | refusing, focus, keep, summary |
 | `SubagentStart` | `subagent_start` | add context | refusing, asking, changing the task |
 | `SubagentStop` | `subagent_stop` | look | sending it back, changing the answer, context |
@@ -70,11 +70,19 @@ engine reads.
   and an approval binds to them. A call that only reads reaches a hook that says what it `may`
   do, and of the others those whose `match.tool` names its tool: `fs_read_file` and `fs_.*` see
   reads of files; `.*`, or no `match.tool`, see none.
-* **A question** goes to the person once, on a card with the call as it would run. A yes is also
+* **Changed arguments** are checked against the tool's schema. One the tool cannot take is not
+  made (`hook_change_invalid`): the call goes on as it was and the agent is told, or it is refused
+  when the hook fails closed.
+* **`PostToolUse`** runs once for every call that ran or was answered: with the text of the error
+  for one that failed or raised, and for a call a page makes too, where there is no agent to add
+  context for.
+* **A question** goes to the person once, on a card with the call as it would run. When several
+  hooks ask, the card has each question with its own answers, and the call runs when every one
+  got a yes. The agent reads the answer that was chosen and the person's comment. A yes is also
   the ordinary approval of that exact call; a folder, leaving the sandbox and trusting code are
   still asked. In the `bypass` approval mode the answer is yes, recorded with the reason
   `hook_ask_approval_mode_bypass`, unless the question must always be asked. Where nobody is
-  there, as in a script, `unattended` decides.
+  there, as in a script, `unattended` decides, recorded with `hook_ask_unattended`.
 * **Some calls cannot be changed**: one an outside agent makes, and CLIO's own questions about
   one exact action. A change or an answer there refuses the call with `hook_change_unsupported`.
 * **`Stop`** does not run when the person stopped the turn. `submit`, with which an agent ends

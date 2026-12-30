@@ -627,6 +627,7 @@ class _Loop:
                 f"{call.input.get('error')}. Send the calls again as one valid block.",
                 True,
             )
+        from clio.hooks.words import CallOrigin  # noqa: PLC0415
         from clio_agent.gact.agents.tool_settings import call_refusal  # noqa: PLC0415
         from clio_agent.gact.runtime.tool_permission_layers import native_gate  # noqa: PLC0415
 
@@ -644,6 +645,7 @@ class _Loop:
         )
         from clio_agent.injections.tool_guidance import after_tool_result  # noqa: PLC0415
         from clio_agent.tools import tool_observation as calls  # noqa: PLC0415
+        from clio_agent.tools.tool_hooks import CALL_ORIGIN  # noqa: PLC0415
 
         slot: dict[str, str] = {"model_call_id": str(call.id or "")}  # links started work
         carried: list[Any] = []
@@ -652,6 +654,7 @@ class _Loop:
         carried_token = INLINE_COLLECTION.set(carried)  # task outcomes the reply carries
         media_token = CALL_MEDIA.set(media)  # what this call's script viewed
         script_token = SCRIPT_MEDIA.set(None)  # this call is direct, whatever ran it
+        origin_token = CALL_ORIGIN.set(CallOrigin.agent)  # also in a subagent a flow started
         try:
             with (
                 calls.call_identity_scope(),
@@ -660,6 +663,7 @@ class _Loop:
             ):
                 outcome = self._decided_call(call.name, call.input, tool, decision)
         finally:
+            CALL_ORIGIN.reset(origin_token)
             SCRIPT_MEDIA.reset(script_token)
             CALL_MEDIA.reset(media_token)
             INLINE_COLLECTION.reset(carried_token)
@@ -704,13 +708,14 @@ class _Loop:
             if decision.changed:
                 said.append(tool_hooks.arguments_note(args))
         if hooked_here(tool, name) and outcome.escalate is None:
-            outcome.value = tool_hooks.native_observation(
+            made = tool_hooks.native_observation(
                 name,
                 args,
                 outcome.value,
                 is_error=outcome.is_error,
                 synthetic=decision.answered,
             )
+            outcome.value, outcome.is_error = made.read(), made.failed
         outcome.value = tool_hooks.with_notes(said, outcome.value)
         return outcome
 

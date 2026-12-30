@@ -1,0 +1,23 @@
+{
+  "ids": ["lab-safety.ask_before_deleting"],
+  "questions": [
+    {
+      "hook": "lab-safety.ask_before_deleting",
+      "plugin": "lab-safety",
+      "title": "Ask before deleting files",
+      "question": "This deletes files. Run it?",
+      "options": ["Yes", "Yes, keep a copy", "No"],
+      "approves": ["Yes", "Yes, keep a copy"]
+    }
+  ],
+  "changed": true,
+  "original_input": {"command": "rm run_04"},
+  "changed_by": [
+    {
+      "hook": "lab-safety.careful",
+      "plugin": "lab-safety",
+      "title": "Delete one at a time",
+      "did": "change"
+    }
+  ]
+}
