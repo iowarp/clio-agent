@@ -9,11 +9,13 @@ import json
 import sys
 import threading
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
 import pytest
+from clio_schemas.vault import ApiKey, Credential, SignedInOrigin, Upkeep
 from fastapi.testclient import TestClient
 
 from clio._host_rules import HostAccess
@@ -36,9 +38,11 @@ from clio.host import (
     ViewRows,
 )
 from clio_agent.gact.app import build_app
+from clio_agent.plugins.card import SignInLine, card
 from clio_agent.plugins.declaration import SignInPart
+from clio_agent.vault import get_vault
 
-from ._host_worlds import HEADERS, PLUGIN, FakeWorld, ServerWorld, WorkerWorld
+from ._host_worlds import HEADERS, PLUGIN, FakeWorld, ServerWorld, WorkerWorld, declaration
 
 pytestmark = pytest.mark.timeout(600)  # a real server and clio-core on a shared machine
 
@@ -534,6 +538,19 @@ def echo() -> Iterator[str]:
     server.server_close()
 
 
+def _saved(provider: str, key: str) -> Credential:
+    return Credential(
+        id=f"{provider}/default",
+        provider=provider,
+        kind="api_key",
+        account="default",
+        secret=ApiKey(key=key),
+        upkeep=Upkeep.NOTHING,
+        origin=SignedInOrigin(),
+        updated_at=datetime.now(UTC),
+    )
+
+
 @pytest.mark.parametrize("world", ["server", "worker"], indirect=True)
 async def test_a_request_goes_to_a_declared_host_with_a_sign_in_the_plugin_never_has(
     world: ServerWorld, echo: str, monkeypatch: pytest.MonkeyPatch
@@ -541,7 +558,8 @@ async def test_a_request_goes_to_a_declared_host_with_a_sign_in_the_plugin_never
     from clio_agent.plugin_host.web import set_plugin_secret
 
     signed = SignInPart(name="lab", hosts=(echo,), header="X-Key", scheme="Key")
-    world.declares = {"network": (echo, "localhost"), "sign_ins": (signed,)}
+    person = SignInPart(name="ndp", connection="ndp", hosts=(echo,), header="X-Key", scheme="")
+    world.declares = {"network": (echo, "localhost"), "sign_ins": (signed, person)}
     host = await world.host()
     plain = await host.web.request(f"http://{echo}/a?b=1", headers={"X-Own": "1"})
     assert plain.ok and plain.json() == {"path": "/a?b=1", "key": None, "own": "1"}
@@ -556,6 +574,15 @@ async def test_a_request_goes_to_a_declared_host_with_a_sign_in_the_plugin_never
     assert answer.json()["key"] == "Key [sign-in]" and b"s3cr3t" not in answer.body
     moved = await host.web.request(f"http://{echo}/to?http://{echo}/b", sign_in="lab")
     assert moved.json()["path"] == "/b" and moved.url.endswith("/b")
+
+    # A connection the person saved goes out the same way, and the card says so.
+    get_vault().put(_saved("ndp", "ndp-t0ken-value"))
+    saved = await host.web.request(f"http://{echo}/a", sign_in="ndp")
+    assert seen[-1] == "ndp-t0ken-value" and saved.json()["key"] == "[sign-in]"
+    lines = card(declaration(PLUGIN, **world.declares)).lines
+    shown = {line.name: line for line in lines if isinstance(line, SignInLine)}
+    assert (shown["ndp"].connection, shown["ndp"].hosts) == ("ndp", (echo,))
+    assert "t0ken" not in str(lines) and "s3cr3t" not in str(lines)
 
     await refused(HostReason.sign_in_unknown, host.web.request(f"http://{echo}/", sign_in="other"))
     await refused(HostReason.sign_in_unknown, host.web.request("http://localhost/", sign_in="lab"))

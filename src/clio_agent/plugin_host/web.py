@@ -319,11 +319,13 @@ async def _addresses(url: str, port: int) -> list[str]:
 
     try:
         found = await asyncio.get_running_loop().getaddrinfo(
-            urlsplit(url).hostname, port, family=socket.AF_INET, type=socket.SOCK_STREAM
+            urlsplit(url).hostname, port, type=socket.SOCK_STREAM
         )
     except OSError:
         return []  # a proxy may know it; otherwise the request says that nobody does
-    return [f"{row[4][0]}:{port}" for row in found]
+    # This computer has one name here: no entry is an IPv6 address.
+    hosts = {"127.0.0.1" if str(row[4][0]) == "::1" else str(row[4][0]) for row in found}
+    return [f"{host}:{port}" for host in hosts if ":" not in host]
 
 
 async def _read(answer: Any) -> bytes:
@@ -343,6 +345,12 @@ def _answer(
 ) -> WebResponse:
     """The answer as the plugin gets it: a sign-in a host says back is taken out."""
 
+    # The body is decoded already, so what said how to is no longer true of it.
+    headers = {
+        name: value
+        for name, value in headers.items()
+        if name.lower() not in ("content-encoding", "content-length", "transfer-encoding")
+    }
     if secret:
         body = body.replace(secret.encode(), b"[sign-in]")
         headers = {name: value.replace(secret, "[sign-in]") for name, value in headers.items()}
