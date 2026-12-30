@@ -62,7 +62,9 @@ def test_a_plugin_file_is_accepted_changed_and_undone(own_clio: Callable[..., Cl
             "count them", "count_notes", {"text": "note, note"}, say="Counting.", then="Done."
         )
     )
-    sid = clio.post("/v1/sessions", {"workspace_id": "ws_default", "approval_mode": "bypass"})["id"]
+    waits = {"trust.unattended": "ask"}  # tools run unasked; a new plugin waits for the person
+    created = {"workspace_id": "ws_default", "approval_mode": "bypass", "settings": waits}
+    sid = clio.post("/v1/sessions", created)["id"]
     ran = clio.root / "ran.txt"
 
     def mine() -> dict[str, Any]:
