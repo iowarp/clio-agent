@@ -5,10 +5,11 @@ A page is untrusted code. It runs in a frame inside a frame:
 * The **outer document** (:mod:`clio_agent.gact.views.frame_document`) is CLIO's. Its
   ``frame-src`` names the page's address and nothing else, so the page cannot carry data out
   by navigating itself, which no policy of the page's own can stop.
-* The **page** gets :func:`page_headers`. Beyond what it makes itself,
-  it loads from and connects to that address, the hosts its plugin declared and those the
-  person approved for it, over TLS. A host is never a frame: that would show another site
-  under the plugin's name.
+* The **page** gets :func:`page_headers`. Beyond what it makes itself, it loads from and
+  connects to that address, the hosts its plugin declared and those the person approved for
+  it: over TLS, or without it for this computer and the person's own network. CLIO's own
+  service is never one of them (:func:`clio_agent.gact.views.hosts.is_clio`). A host is never
+  a frame: that would show another site under the plugin's name.
 
 Two headers carry that. The content policy decides every request. It says nothing of a peer
 connection, or of a connection a browser opens ahead of a request it then blocks, and either
@@ -21,16 +22,19 @@ so an address opened in a browser tab has no authority over CLIO's origin either
 
 A policy names the page's full address and never ``'self'``: in these documents ``'self'``
 is the whole service, ``/v1`` included. The address has a path, and a browser ignores the
-path of a source after a redirect, so the routes never redirect.
+path of a source after a redirect, so the routes never redirect. A host the page may reach can
+redirect to CLIO, though; that request arrives without an origin, and the origin guard refuses
+it.
 """
 
 from __future__ import annotations
 
-import ipaddress
 import json
 import re
 from collections.abc import Sequence
 from urllib.parse import quote
+
+from clio_agent.plugins.network_hosts import HostPlace, place_of
 
 __all__ = [
     "VIEW_ROUTE",
@@ -43,8 +47,8 @@ __all__ = [
 ]
 
 #: What a frame uses without a bearer token, which it cannot send: the two routes it loads,
-#: and where the engine reports what it blocked. The opening in the path admits a request (:mod:`clio_agent.gact.auth`,
-#: :mod:`clio_agent.gact.origin_guard`).
+#: and where the engine reports what it blocked. The opening in the path admits a request
+#: (:mod:`clio_agent.gact.auth`, :mod:`clio_agent.gact.origin_guard`).
 VIEW_ROUTE = re.compile(
     r"^(?:GET /v1/views/[A-Za-z0-9_-]{22,128}/(?:frame|page/.+)"
     r"|POST /v1/views/[A-Za-z0-9_-]{22,128}/report)$",
@@ -130,6 +134,12 @@ def frame_headers(address: str, *, report: str, script: str, style: str) -> dict
     }
 
 
+def _schemes(host: str, plain: str) -> list[str]:
+    """How a host is reached: over TLS, and near the person without it too."""
+    secure = f"{plain}s"
+    return [secure] if place_of(host) is HostPlace.internet else [plain, secure]
+
+
 def page_headers(address: str, network: Sequence[str], *, report: str) -> dict[str, str]:
     """The headers of every file of a page.
 
@@ -139,21 +149,20 @@ def page_headers(address: str, network: Sequence[str], *, report: str) -> dict[s
 
     Args:
         address: The page's address, from :func:`page_address`.
-        network: The hosts the plugin declared, and those the person approved for it, each
-            with a port when it is not 443.
+        network: The hosts the plugin may reach
+            (:func:`clio_agent.gact.views.hosts.reachable_hosts`).
         report: Where to report, from :func:`report_address`.
     """
-    hosts = [host for host in network if not _is_here(host.partition(":")[0])]
-    secure = [f"https://{host}" for host in hosts]
-    sockets = [f"wss://{host}" for host in hosts]
+    hosts = [f"{scheme}://{host}" for host in network for scheme in _schemes(host, "http")]
+    sockets = [f"{scheme}://{host}" for host in network for scheme in _schemes(host, "ws")]
     policy = [
         "default-src 'none'",
-        " ".join(["script-src", address, "blob: 'unsafe-eval' 'wasm-unsafe-eval'", *secure]),
-        " ".join(["style-src", address, "blob: 'unsafe-inline'", *secure]),
-        " ".join(["img-src", address, "blob: data:", *secure]),
-        " ".join(["font-src", address, "blob: data:", *secure]),
-        " ".join(["media-src", address, "blob: data:", *secure]),
-        " ".join(["connect-src", address, "blob: data:", *secure, *sockets]),
+        " ".join(["script-src", address, "blob: 'unsafe-eval' 'wasm-unsafe-eval'", *hosts]),
+        " ".join(["style-src", address, "blob: 'unsafe-inline'", *hosts]),
+        " ".join(["img-src", address, "blob: data:", *hosts]),
+        " ".join(["font-src", address, "blob: data:", *hosts]),
+        " ".join(["media-src", address, "blob: data:", *hosts]),
+        " ".join(["connect-src", address, "blob: data:", *hosts, *sockets]),
         "worker-src blob:",
         "frame-src 'none'",
         "object-src 'none'",
@@ -167,23 +176,8 @@ def page_headers(address: str, network: Sequence[str], *, report: str) -> dict[s
         **_COMMON,
         "Content-Security-Policy": "; ".join(policy),
         "Connection-Allowlist": _allowlist(
-            f"{address}*", report, *(f"{host}/*" for host in [*secure, *sockets])
+            f"{address}*", report, *(f"{host}/*" for host in [*hosts, *sockets])
         ),
         # A document without an origin loads its modules and WebAssembly across origins.
         "Access-Control-Allow-Origin": "*",
     }
-
-
-def _is_here(host: str) -> bool:
-    """Whether a declared host is this computer or a network address on its own link.
-
-    The manifest and :data:`~clio_agent.gact.views.contract.NetworkHost` refuse these
-    already; the policy is the last place that could let one through.
-    """
-    if host == "localhost" or host.endswith(".localhost"):
-        return True
-    try:
-        address = ipaddress.ip_address(host)
-    except ValueError:
-        return False
-    return address.is_loopback or address.is_unspecified or address.is_link_local

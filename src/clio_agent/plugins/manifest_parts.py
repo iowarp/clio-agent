@@ -11,7 +11,6 @@ reader of its files.
 
 from __future__ import annotations
 
-import ipaddress
 import math
 import re
 from collections.abc import Mapping
@@ -34,12 +33,10 @@ from clio_agent.plugins.declaration import (
     ViewerPart,
 )
 from clio_agent.plugins.findings import MANIFEST_FILE, FindingCode, ManifestError
+from clio_agent.plugins.network_hosts import check_host
 
 _VIEW_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
 _NAME = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,63}")
-_HOST = re.compile(
-    r"(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*"
-)
 _VIEWER_FIELDS = (
     "id",
     "title",
@@ -304,29 +301,17 @@ def _settings(rows: list[Any], where: str) -> tuple[SettingPart, ...]:
 
 
 def _host(value: str, where: str) -> str:
-    """One exact host name, or an address on the network that is not this computer."""
+    """One exact host, on the internet, the person's network or this computer."""
 
     host = value.lower()
-    problem = ""
-    if not _HOST.fullmatch(host):
-        problem = "is not a host name"
-    elif host.rsplit(".", 1)[-1].isdigit():  # an address, in the one spelling allowed
-        try:
-            address = ipaddress.IPv4Address(host)
-        except ValueError:
-            problem = "is not a host name"
-        else:
-            if address.is_loopback or address.is_unspecified or address.is_link_local:
-                problem = "is this computer"
-    elif host == "localhost" or host.endswith(".localhost"):
-        problem = "is this computer"
-    if problem:
+    try:
+        return check_host(host)
+    except ValueError as exc:
         raise ManifestError(
-            f"{where} {value!r} {problem}",
-            fix="Write the exact name of another computer, such as api.example.org, with no "
-            "https://, port, path or *",
-        )
-    return host
+            f"{where} {value!r} {exc}",
+            fix="Write one exact host, such as api.example.org, or localhost:8888 for a "
+            "service on this computer, with no https://, path or *",
+        ) from exc
 
 
 def _requirement(value: str, where: str) -> str:

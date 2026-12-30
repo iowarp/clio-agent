@@ -48,11 +48,29 @@
     {
       "kind": "online",
       "host": "api.materialsproject.org",
+      "port": null,
+      "place": "internet",
+      "server": ""
+    },
+    {
+      "kind": "online",
+      "host": "localhost",
+      "port": 8888,
+      "place": "this_computer",
+      "server": ""
+    },
+    {
+      "kind": "online",
+      "host": "10.0.0.5",
+      "port": null,
+      "place": "local_network",
       "server": ""
     },
     {
       "kind": "online",
       "host": "docs.example.org",
+      "port": null,
+      "place": "internet",
       "server": "docs"
     },
     {

@@ -10,33 +10,36 @@ from __future__ import annotations
 
 import json
 import logging
+import socket
 import threading
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+from enum import StrEnum
 from typing import Any
 from urllib.parse import urlsplit
-
-from pydantic import TypeAdapter, ValidationError
 
 from clio_agent.gact.events import GLOBAL_EVENT_STREAM, Event
 from clio_agent.gact.views.contract import (
     VIEW_HOST_REQUESTED,
     VIEW_HOST_SETTLED,
     VIEW_RELOAD,
-    ApprovedHost,
     ViewHostRequested,
     ViewHostSettled,
     ViewReload,
 )
 from clio_agent.gact.views.openings import OpenView, view_openings
+from clio_agent.plugins.network_hosts import HostPlace, check_host, place_of, split_host
 
 __all__ = [
     "MAX_WAITING",
+    "BlockedHost",
+    "HostOutcome",
     "HostQuestions",
     "approve_host",
     "approved_hosts",
     "blocked_hosts",
     "host_questions",
+    "is_clio",
     "reachable_hosts",
 ]
 
@@ -47,10 +50,10 @@ logger = logging.getLogger(__name__)
 MAX_WAITING = 3
 #: Where an approval is kept in the plugin store's record of a marketplace, by plugin.
 _KEY = "approved_hosts"
+_USUAL_PORTS = {"http": 80, "https": 443, "ws": 80, "wss": 443}
 #: What a navigation is reported under. A host is never a frame, so there is nothing to add:
 #: a page opens an address with ``clio/link``.
 _NAVIGATION = frozenset({"frame-src", "child-src", "form-action", "navigate-to"})
-_APPROVED: TypeAdapter[str] = TypeAdapter(ApprovedHost)
 
 
 # -- what a plugin may reach ------------------------------------------------------------
@@ -91,21 +94,75 @@ def approve_host(app: Any, marketplace: str, plugin: str, host: str) -> None:
 
 
 def reachable_hosts(
-    app: Any, marketplace: str, plugin: str, declared: Iterable[str]
+    app: Any, marketplace: str, plugin: str, declared: Iterable[str], *, service: str = ""
 ) -> tuple[str, ...]:
-    """Every host a plugin may reach: what it declared, and what the person approved."""
-    return tuple(dict.fromkeys([*declared, *approved_hosts(app, marketplace, plugin)]))
+    """Every host a plugin may reach: what it declared, and what the person approved.
+
+    This computer and the person's own network are among them like any other host. CLIO's own
+    service never is, whoever declared or approved it (:func:`is_clio`).
+
+    Args:
+        app: The app.
+        marketplace: Where the plugin is from.
+        plugin: Its id.
+        declared: The ``network`` of the installed and trusted plugin.
+        service: For a page, CLIO's address as the app reached it.
+    """
+    hosts = dict.fromkeys([*declared, *approved_hosts(app, marketplace, plugin)])
+    return tuple(host for host in hosts if not is_clio(host, service))
+
+
+def is_clio(entry: str, service: str = "") -> bool:
+    """Whether an entry is CLIO's own service, by any name it answers to.
+
+    A page that reached it would step around the bridge, so it is closed whatever anyone
+    approved. It is told by its port, the one the server listens on and the one the app
+    reached it by (they differ behind a forward), together with this computer, the names in
+    ``gact.allowed_hosts`` and the machine's own addresses. A name this misses finds the
+    server's ``Host`` and ``Origin`` checks (:mod:`clio_agent.gact.origin_guard`).
+    """
+    from clio_agent.server_port import claimed_port  # noqa: PLC0415
+
+    host, port = split_host(entry)
+    address = urlsplit(service)
+    own = {claimed_port()}
+    if service:
+        own.add(address.port or _USUAL_PORTS[address.scheme])
+    if own.isdisjoint({port} if port else _USUAL_PORTS.values()):
+        return False
+    if place_of(host) is HostPlace.this_computer or host == address.hostname:
+        return True
+    from clio_agent.gact.cors import gact_allowed_hosts  # noqa: PLC0415
+
+    return host in gact_allowed_hosts() or host in _own_names()
+
+
+def _own_names() -> set[str]:
+    """This machine's name and addresses."""
+    import psutil  # noqa: PLC0415
+
+    addresses = {row.address for rows in psutil.net_if_addrs().values() for row in rows}
+    return {socket.gethostname().lower(), *addresses}
 
 
 # -- what the engine reported -------------------------------------------------------------
 
 
-def blocked_hosts(body: bytes) -> list[str]:
-    """The hosts a report says a page was kept from, as the person could approve them.
+@dataclass(frozen=True)
+class BlockedHost:
+    """A host a page was kept from, as the person could approve it."""
+
+    host: str
+    #: The page asked for it without TLS.
+    plain: bool
+
+
+def blocked_hosts(body: bytes) -> list[BlockedHost]:
+    """The hosts a report says a page was kept from.
 
     A report is the engine's, but a page decides what it is about, so only the host is read.
-    This computer, an address without TLS, and what is no host are left out, as the manifest
-    refuses them.
+    What no approval could open is left out: an address on the internet without TLS, IPv6,
+    which a content policy cannot name, and what is no host.
 
     Raises:
         ValueError: It is no report.
@@ -116,7 +173,7 @@ def blocked_hosts(body: bytes) -> list[str]:
         raise ValueError("not JSON") from exc
     # ``application/csp-report`` is one object, ``application/reports+json`` a list.
     rows = value if isinstance(value, list) else [value]
-    found: list[str] = []
+    found: dict[str, BlockedHost] = {}
     for row in rows[:MAX_WAITING]:
         inner = row.get("csp-report") or row.get("body") if isinstance(row, dict) else None
         if not isinstance(inner, dict):
@@ -126,28 +183,61 @@ def blocked_hosts(body: bytes) -> list[str]:
         address = inner.get("blocked-uri") or inner.get("blockedURL")
         if directive in _NAVIGATION or not isinstance(address, str):
             continue
-        try:
-            parts = urlsplit(address)
-            port = parts.port
-        except ValueError:
-            continue
-        if parts.scheme not in {"https", "wss"}:
-            continue
-        host = (parts.hostname or "") + (f":{port}" if port not in (None, 443) else "")
-        try:
-            found.append(_APPROVED.validate_python(host))
-        except ValidationError:
-            continue
-    return list(dict.fromkeys(found))
+        if blocked := _blocked(address):
+            found.setdefault(blocked.host, blocked)
+    return list(found.values())
+
+
+def _blocked(address: str) -> BlockedHost | None:
+    try:
+        parts = urlsplit(address)
+        host, port = parts.hostname or "", parts.port
+        if parts.scheme not in _USUAL_PORTS or ":" in host:
+            return None
+        plain = parts.scheme in {"http", "ws"}
+        near = place_of(host) is not HostPlace.internet
+        if plain and not near:
+            return None
+        usual = {80, 443} if near else {443}
+        return BlockedHost(check_host(host if port in {None, *usual} else f"{host}:{port}"), plain)
+    except ValueError:
+        return None
 
 
 # -- the question -------------------------------------------------------------------------
+
+
+#: What the question adds about where a host is.
+_WHERE = {
+    HostPlace.internet: "",
+    HostPlace.local_network: " on your network",
+    HostPlace.this_computer: " on the computer you are using",
+}
+_NEEDS_HTTPS = (
+    " CLIO is open over HTTPS here, so your browser will still block this address until the "
+    "service has HTTPS too."
+)
+
+
+class HostOutcome(StrEnum):
+    """What became of a host a page was kept from."""
+
+    asked = "asked"
+    #: The page was served before the host was added; it needs a reload.
+    allowed_already = "allowed_already"
+    #: It is CLIO's own service, which stays closed and is not asked about.
+    clio_itself = "clio_itself"
+    denied_by_rule = "denied_by_rule"
+    refused_before = "refused_before"
+    asked_already = "asked_already"
+    too_many_questions = "too_many_questions"
 
 
 @dataclass
 class _Question:
     view: OpenView
     host: str
+    needs_https: bool = False
     withdrawn: threading.Event = field(default_factory=threading.Event)
 
 
@@ -163,11 +253,16 @@ class HostQuestions:
         self._waiting: dict[tuple[str, str, str], _Question] = {}
         self._refused: set[tuple[str, str, str, str]] = set()
 
-    def report(self, app: Any, view: OpenView, hosts: Iterable[str]) -> None:
+    def report(
+        self, app: Any, view: OpenView, hosts: Iterable[BlockedHost], *, service: str
+    ) -> None:
         """Ask about each host a page was kept from, unless that was asked or answered."""
-        for host in hosts:
-            why = self._ask(app, view, host)
-            logger.info("view host blocked view=%s host=%s %s", view.opening.view, host, why)
+        for blocked in hosts:
+            outcome = self._ask(app, view, blocked, service)
+            logger.info(
+                "view host blocked view=%s host=%s outcome=%s",
+                *(view.opening.view, blocked.host, outcome),
+            )
 
     def answer(self, app: Any, opening: str, host: str, *, allow: bool) -> bool:
         """The person's answer to a question the app put. ``False``: nothing was asked."""
@@ -204,28 +299,39 @@ class HostQuestions:
                 None,
             )
 
-    def _ask(self, app: Any, view: OpenView, host: str) -> str:
+    def _ask(self, app: Any, view: OpenView, blocked: BlockedHost, service: str) -> HostOutcome:
         from clio_agent.gact.runtime.grants import _host_action_for  # noqa: PLC0415
 
-        opening = view.opening
-        name, _, port = host.partition(":")
+        opening, host = view.opening, blocked.host
+        name, port = split_host(host)
         plugin = view.source.plugin
+        if is_clio(host, service):
+            return HostOutcome.clio_itself
         if host in reachable_hosts(app, *plugin, view.source.network):
-            return "outcome=allowed_already"
+            return HostOutcome.allowed_already
         rule = _host_action_for(
-            app, workspace_id=opening.workspace_id, host=name, port=int(port or 443)
+            app,
+            workspace_id=opening.workspace_id,
+            host=name,
+            port=port or (80 if blocked.plain else 443),
         )
         if rule == "deny":
-            return "outcome=denied_by_rule"
+            return HostOutcome.denied_by_rule
         self._close_ended(app)
-        question = _Question(view, host)
+        # A browser allows this computer from a page served over HTTPS, and nothing else.
+        needs_https = (
+            blocked.plain
+            and service.startswith("https:")
+            and place_of(host) is HostPlace.local_network
+        )
+        question = _Question(view, host, needs_https)
         with self._lock:
             if self._refusal(question) in self._refused:
-                return "outcome=refused_before"
+                return HostOutcome.refused_before
             if (*plugin, host) in self._waiting:
-                return "outcome=asked_already"
+                return HostOutcome.asked_already
             if sum(key[:2] == plugin for key in self._waiting) >= MAX_WAITING:
-                return "outcome=too_many_questions"
+                return HostOutcome.too_many_questions
             self._waiting[*plugin, host] = question
         if opening.session_id is None:
             row = ViewHostRequested(
@@ -234,6 +340,8 @@ class HostQuestions:
                 plugin_title=opening.plugin_title,
                 title=opening.title,
                 host=host,
+                place=place_of(host),
+                needs_https=needs_https,
             )
             _publish(app, VIEW_HOST_REQUESTED, row.encode())
         else:
@@ -241,7 +349,7 @@ class HostQuestions:
             threading.Thread(
                 target=self._ask_in_conversation, args=(app, question), daemon=True
             ).start()
-        return "outcome=asked"
+        return HostOutcome.asked
 
     def _ask_in_conversation(self, app: Any, question: _Question) -> None:
         """Ask as CLIO asks for any permission. Only a person answers it, never the reviewer."""
@@ -250,13 +358,20 @@ class HostQuestions:
         opening, host = question.view.opening, question.host
         session_id = str(opening.session_id)
         title = opening.plugin_title
-        args = {"host": host, "plugin": question.view.source.plugin[1], "view": opening.title}
+        place = place_of(host)
+        args = {
+            "host": host,
+            "place": place.value,
+            "plugin": question.view.source.plugin[1],
+            "view": opening.title,
+        }
         card = {
             "kind": "native",
             "permission_title": f"Let {title} connect to {host}",
             "summary": (
-                f"The {opening.title} view of {title} wants to connect to {host}, which the "
-                f"plugin does not list. Allowing adds it to the sites {title} may reach."
+                f"The {opening.title} view of {title} wants to connect to {host}"
+                f"{_WHERE[place]}, which the plugin does not list. Allowing adds it to what "
+                f"{title} may reach.{_NEEDS_HTTPS if question.needs_https else ''}"
             ),
             "answers": ["allow", "deny"],
             # Kept for the plugin, not used once: the card words it so.

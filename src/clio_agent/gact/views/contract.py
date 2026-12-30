@@ -7,7 +7,6 @@ with ``encode``; every field is on the wire, so a missing one is a fault and not
 
 from __future__ import annotations
 
-import ipaddress
 from enum import StrEnum
 from typing import Annotated, Any, Literal, Self
 
@@ -16,7 +15,6 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
-    TypeAdapter,
     model_validator,
 )
 from pydantic_core import PydanticCustomError
@@ -29,14 +27,15 @@ from clio_agent.gact.views.protocol import (
     WorkspacePath,
     read_model,
 )
+from clio_agent.plugins.network_hosts import HostPlace, check_host
 
 __all__ = [
     "VIEW_HOST_REQUESTED",
     "VIEW_HOST_SETTLED",
     "VIEW_RELOAD",
-    "ApprovedHost",
     "Containment",
     "EngineName",
+    "NetworkHost",
     "OpenedFile",
     "PageTabRow",
     "TabPlacement",
@@ -86,45 +85,16 @@ type FilePattern = Annotated[
 type Text = Annotated[str, Field(min_length=1)]
 
 
-def _elsewhere(host: str) -> str:
-    if host.rsplit(".", 1)[-1].isdigit():
-        try:
-            address = ipaddress.IPv4Address(host)
-        except ValueError as exc:
-            raise PydanticCustomError("host_invalid", "must be a host name") from exc
-        here = address.is_loopback or address.is_unspecified or address.is_link_local
-    else:
-        here = host == "localhost" or host.endswith(".localhost")
-    if here:
-        raise PydanticCustomError("host_here", "must not be this computer")
-    return host
+def _checked_host(entry: str) -> str:
+    try:
+        return check_host(entry)
+    except ValueError as exc:
+        raise PydanticCustomError("host_invalid", "{problem}", {"problem": str(exc)}) from exc
 
 
-#: An exact host, as the manifest allows it: no scheme, port, path or wildcard, and not this
-#: computer.
-type NetworkHost = Annotated[
-    str,
-    Field(
-        max_length=253,
-        pattern=r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$",
-    ),
-    AfterValidator(_elsewhere),
-]
-
-
-def _with_port(value: str) -> str:
-    host, colon, port = value.partition(":")
-    if colon and not (port.isdigit() and 0 < int(port) < 65536 and port != "443"):
-        raise PydanticCustomError("port_invalid", "must be a port that is not 443")
-    _HOST.validate_python(host)
-    return value
-
-
-_HOST: TypeAdapter[str] = TypeAdapter(NetworkHost)
-
-#: A host the person approved for a plugin: as :data:`NetworkHost`, with ``:port`` when the
-#: page asked for one that is not 443.
-type ApprovedHost = Annotated[str, Field(max_length=259), AfterValidator(_with_port)]
+#: An exact host of the internet, the person's network or this computer, with ``:port`` when
+#: the port is not a usual one (:mod:`clio_agent.plugins.network_hosts`).
+type NetworkHost = Annotated[str, AfterValidator(_checked_host)]
 
 
 class _ViewRow(_Row):
@@ -344,7 +314,7 @@ class ViewOpening(_Row):
     #: The plugin's one list of hosts, for its pages and its worker alike.
     network: list[NetworkHost] = []
     #: The hosts the person approved for this plugin, apart from what it declares.
-    approved: list[ApprovedHost] = []
+    approved: list[NetworkHost] = []
     #: Requests answered with ``off``, for the page's ``ui/initialize``.
     off: list[OffRequest] = []
 
@@ -376,20 +346,25 @@ class ViewHostRequested(_Row):
     plugin_title: str
     #: The view's title.
     title: Text
-    host: ApprovedHost
+    host: NetworkHost
+    #: Seen from the computer CLIO is shown on, which is where the page runs.
+    place: HostPlace
+    #: A yes does not help yet: CLIO is open over HTTPS, and a browser keeps such a page from
+    #: a service on the network that has none. The question says so.
+    needs_https: bool = False
 
 
 class ViewHostSettled(_Row):
     """The question about ``host`` is over: answered here or by another app, or withdrawn."""
 
     opening: Text
-    host: ApprovedHost
+    host: NetworkHost
 
 
 class ViewHostAnswer(_Strict):
     """What the person answered."""
 
-    host: ApprovedHost
+    host: NetworkHost
     #: Kept for the plugin, not for this view alone.
     allow: bool
 
@@ -399,7 +374,7 @@ class ViewReload(_Row):
 
     opening: Text
     #: As :attr:`ViewOpening.approved`, now.
-    approved: list[ApprovedHost]
+    approved: list[NetworkHost]
 
 
 class ViewOpeningRefusal(StrEnum):

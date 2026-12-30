@@ -27,7 +27,7 @@ packager, the card, the trust question and the worker use it.
 | `model`, `prefers` | As `clio.model` writes them |
 | `instructions`, `catalogs` | The prompt text, and A2UI catalogs |
 | `parts` | Every part, in the author's order |
-| `network` | Host names its code and pages may reach; empty is none |
+| `network` | Hosts its code and pages may reach, this computer and the local network included; empty is none |
 | `capabilities`, `runtimes`, `requirements` | `Capability`, `RuntimeId`, PEP 508 text |
 | `findings` | What the read found wrong |
 
@@ -121,8 +121,12 @@ Under `extensions."ai.iowarp.clio"` of `plugin.json`:
   at most 100 characters.
 - `default` asks that the viewer opens its files before the person picks one. Any plugin may
   state it; the selection rule under "Views" heeds it only from CLIO's own.
-- `network` holds exact host names, with no scheme, port, path or `*`. This computer is
-  refused. A page and the plugin's worker share the one list.
+- `network` holds exact hosts, with no scheme, path or `*`: a name or an IPv4 address, with
+  `:port` when it is not a usual one (443; near the person also 80). This computer
+  (`localhost:8888`) and the person's network (`10.0.0.5`) may be declared, and the card's
+  `online` line says which with `place` (`internet`, `local_network`, `this_computer`) and
+  `port`. An IPv6 address is refused, because a page's policy cannot name one. A page and the
+  plugin's worker share the one list. The rule is `plugins/network_hosts.py`.
 - `requirements` refuses a URL or a path.
 - `roles` needs `description`. `kind` is `text` when it is left out.
 
@@ -296,7 +300,7 @@ card and the view's header say what the level means.
 
 | Level | A page can | A page cannot |
 | --- | --- | --- |
-| `contained` | Load its plugin's files; reach the plugin's hosts and those the person approved; ask CLIO through the bridge | Reach any other host in any way tried; call CLIO's service; read CLIO's window or storage; leave its frame |
+| `contained` | Load its plugin's files; reach the hosts its plugin declared and those the person approved, on the internet, their network or this computer; ask CLIO through the bridge | Reach any other host in any way tried; read or change anything through CLIO's service; read CLIO's window or storage; leave its frame |
 | `requests_only` | The same, and open a connection to any host, by a peer connection or one made ahead of time | The same requests, calls, reads and navigation as above |
 
 A bare connection is not only a sign of contact. The name it looks up, and a peer connection's
@@ -312,17 +316,39 @@ one, it is an event on `GET /v1/events`:
 
 | Event | Payload | The app |
 | --- | --- | --- |
-| `view.host.requested` | `{opening, plugin, plugin_title, title, host}` | Asks, and posts `{host, allow}` to `/v1/workspaces/{workspace}/views/openings/{opening}/hosts` |
+| `view.host.requested` | `{opening, plugin, plugin_title, title, host, place, needs_https}` | Asks, and posts `{host, allow}` to `/v1/workspaces/{workspace}/views/openings/{opening}/hosts` |
 | `view.host.settled` | `{opening, host}` | Takes the question away |
 | `view.reload` | `{opening, approved}` | Loads the opening's frame again. Sent in every case after a yes |
 
 A yes is kept with the plugin's trust and goes when the plugin is removed. A no holds for that
 plugin in that conversation, or workspace, while the server runs. One question per host and
 plugin, three open at once. `reachable_hosts` (`gact/views/hosts.py`) is declared plus
-approved, for the page and the worker alike. An approved host has `:port` when it is not 443.
-No question is asked for this computer, for an address without TLS, for a host one of the
-person's network rules denies, or for a navigation: a host is never a frame, and a page opens
-an address with `clio/link`.
+approved, for the page and the worker alike, and leaves CLIO's own service out.
+
+This computer and the person's network are asked about like any other host; `place` says which
+it is. They are reached with or without TLS, a host on the internet over TLS only. No question
+is asked for an address on the internet without TLS, for IPv6, for a host one of the person's
+network rules denies, or for a navigation: a host is never a frame, and a page opens an address
+with `clio/link`.
+
+*Whose computer.* A page runs where CLIO is shown, so its `localhost` is the person's computer.
+The plugin's worker runs where the agent runs, so its `localhost` is that machine. With a
+remote agent these differ, and one approval covers both.
+
+*CLIO itself stays closed.* No declaration or approval lets a page reach CLIO's own service:
+the port the server listens on and the one the app reached it by, on this computer, on the
+machine's own addresses and on the names in `gact.allowed_hosts` (`is_clio`). It is not asked
+about; the log says `outcome=clio_itself`. Should a request still arrive, by a redirect from a
+host the page may reach or by a name CLIO does not know as its own, the origin guard refuses it
+or the page cannot read the answer.
+
+*CLIO open over HTTPS* (a remote agent's web app). A browser keeps an HTTPS page from plain
+HTTP. It makes an exception for this computer (Safari has not always), and none for the
+network, so there a yes to `http://10.0.0.5` does not help until that service has HTTPS. The
+question says so: `needs_https` in the event, a sentence in the permission. The desktop app is
+not affected: it reaches a remote agent through a forward on this computer. Chromium may also
+ask, or refuse, before a page from another computer reaches this one (local network access);
+that is not proven here.
 
 **Lease.** `POST .../openings/{opening}/renew` gives another `lease_seconds`; `DELETE
 .../openings/{opening}` closes, and closing twice is no fault. Every other route of an opening
