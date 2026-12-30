@@ -510,16 +510,13 @@ These deliberately bypass the config store (a shared file must not be able to re
 | `CLIO_INSTALL_DEFER_OPTIONAL` | unmigrated | `src/clio_agent/runtime/managed_packages_bg.py` |
 | `CLIO_INSTALL_DOWNLOADS` | unmigrated | `src/clio_agent/runtime/installer_downloads.py` |
 | `CLIO_INSTALL_KIT_READY` | unmigrated | `src/clio_agent/runtime/install_tool_servers.py` |
-| `CLIO_KIT_CACHE_DIR` | unmigrated | `src/clio_agent/connectors/kit_readiness.py`, `src/clio_agent/runtime/disk_gc.py`, `src/clio_agent/runtime/fleet_runtime_paths.py`, `src/clio_agent/runtime/sandbox_roots.py`, `src/clio_agent/tools/desktop_mcp_runtime.py`, `src/clio_agent/tools/mcp_environment.py`, `src/clio_agent/tools/mcp_environment_relocation.py` |
-| `CLIO_KIT_DATA_DIR` | unmigrated | `src/clio_agent/tools/mcp_environment.py` |
-| `CLIO_KIT_LEGACY_DATA_FALLBACK` | unmigrated | `src/clio_agent/tools/mcp_environment.py` |
+| `CLIO_KIT_CACHE_DIR` | unmigrated | `src/clio_agent/connectors/kit_readiness.py`, `src/clio_agent/runtime/disk_gc.py`, `src/clio_agent/runtime/fleet_runtime_paths.py`, `src/clio_agent/runtime/sandbox_roots.py`, `src/clio_agent/tools/desktop_mcp_runtime.py`, `src/clio_agent/tools/mcp_environment_relocation.py` |
 | `CLIO_LAUNCH_SETTINGS` | unmigrated | `src/clio_agent/launch_settings.py` |
 | `CLIO_LINGER_S` | unmigrated | `src/clio_agent/gact/attached_clients.py` |
 | `CLIO_LM_API_KEY` | secret | `src/clio_agent/config.py`, `src/clio_agent/gact/routes/providers.py`, `src/clio_agent/providers/model_discovery/overlay.py`, `src/clio_agent/runtime/status.py` |
 | `CLIO_LOG` | unmigrated | `src/clio_agent/client/server_log.py`, `src/clio_agent/runtime/log_sources.py` |
 | `CLIO_MANAGED_POLICY_PATH` | unmigrated | `src/clio_agent/policy/loader.py` |
 | `CLIO_MCP_APP_MAX_KEPT_FRAMES` | unmigrated | `src/clio_agent/gact/mcp_app_closed_views.py` |
-| `CLIO_MODEL_PROXY_URL` | unmigrated | `src/clio_agent/gact/external_agents/acp_launch.py` |
 | `CLIO_PERMISSION_POLICIES` | unmigrated | `src/clio_agent/runtime/read_rules.py` |
 | `CLIO_PERSON_GIT_SSH` | unmigrated | `src/clio_agent/runtime/net_git_ssh.py` |
 | `CLIO_PERSON_GIT_SSH_COMMAND` | unmigrated | `src/clio_agent/runtime/net_git_ssh.py` |

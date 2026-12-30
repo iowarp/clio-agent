@@ -44,6 +44,8 @@ from clio_agent.plugins.declaration import (
 )
 from clio_agent.plugins.findings import Finding
 from clio_agent.plugins.network_hosts import HostPlace, place_of, split_host
+from clio_agent.plugins.server_variables import identities_of
+from clio_agent.plugins.servers import Identity
 
 
 class LineKind(StrEnum):
@@ -67,6 +69,8 @@ class LineKind(StrEnum):
     hands_work = "hands_work"
     #: Uses a secret of the person's.
     secret = "secret"
+    #: Signs in to other machines as the person.
+    identity = "identity"
     #: Uses a connection the person has saved.
     connection = "connection"
     #: Sends one of the two along with requests of its code, which never has it.
@@ -275,6 +279,19 @@ class SecretLine(_Line):
         return (self.kind, self.name, self.part, self.holder)
 
 
+class IdentityLine(_Line):
+    """**Signs in to other machines as you** with your SSH agent or Kerberos ticket: the
+    server ``holder`` can use it for any machine that knows the person."""
+
+    kind: Literal[LineKind.identity] = LineKind.identity
+    identity: Identity
+    #: The MCP server that has it.
+    holder: str
+
+    def key(self) -> tuple[Any, ...]:
+        return (self.kind, self.identity, self.holder)
+
+
 class SignInLine(_Line):
     """**Uses your saved connection** ``connection`` with ``hosts``, or a secret the person
     gives this plugin for them. CLIO sends it; the plugin's code never has it."""
@@ -433,6 +450,7 @@ CardLine = Annotated[
     | StartsLine
     | HandsWorkLine
     | SecretLine
+    | IdentityLine
     | ConnectionLine
     | SignInLine
     | InstallsLine
@@ -744,6 +762,8 @@ def _parts(declaration: PluginDeclaration) -> Iterable[CardLine]:
                     yield StartsLine(part=part.kind, name=part.name, command=part.command)
                 for name in part.secrets:
                     yield SecretLine(name=name, part=part.kind, holder=part.name, host=part.host)
+                for identity in identities_of(part.entry):
+                    yield IdentityLine(identity=identity, holder=part.name)
             case PeerPart():
                 address, host = _address(part.address)
                 yield HandsWorkLine(

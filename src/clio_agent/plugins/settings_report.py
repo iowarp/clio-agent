@@ -1,66 +1,61 @@
 """A plugin's settings as a script run reports them: each value its servers read.
 
-A plugin's MCP servers (``mcp.json``) read their configuration from variables:
-``${NAME}`` (a key, a token) or ``${NAME:-default}`` (a URL with a default). When a
-script run trusts a plugin it cannot ask for any of them, so it says what each one
-is: set, empty, or falling back to the plugin's default, and the variable that sets
-it. A value from the environment is never reported, only whether it is set; the
-default is the plugin's own text from its manifest.
+A plugin's MCP servers (``mcp.json``) read secrets and settings by name
+(:mod:`clio_agent.plugins.server_variables`). When a script run trusts a plugin it cannot
+ask for any of them, so it says what each one is: set, empty, or falling back to the plugin's
+default, and how to give it. A value is never reported, only whether there is one; the
+default is the plugin's own text from its files.
 """
 
 from __future__ import annotations
 
-import os
-import re
 from collections.abc import Mapping
 from typing import Any
 
-#: ``${NAME}`` or ``${NAME:-default}``.
-_VARIABLE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}")
-#: Values CLIO itself supplies to a plugin's servers, never the person's to set.
-_SUPPLIED_PREFIXES = ("PLUGIN_", "CLIO_")
+from clio_agent.plugins.records import PluginRecord
+from clio_agent.plugins.server_variables import owner_row, server_variables, values
+from clio_agent.plugins.servers import OWNER_KEY
 
 
-def _references(value: Any) -> list[tuple[str, str | None]]:
-    if isinstance(value, str):
-        return [(match.group(1), match.group(2)) for match in _VARIABLE.finditer(value)]
-    if isinstance(value, Mapping):
-        return [ref for item in value.values() for ref in _references(item)]
-    if isinstance(value, (list, tuple)):
-        return [ref for item in value for ref in _references(item)]
-    return []
+def plugin_settings(record: PluginRecord, run: str = "") -> list[dict[str, Any]]:
+    """Each name the servers of ``record`` read: ``{name, server, state, default, secret}``.
 
+    ``state`` is ``set`` (the person or the script gave it), ``default`` (nobody did, and the
+    plugin has one) or ``empty`` (neither: the server does not start).
 
-def plugin_settings(
-    mcp_servers: Mapping[str, Any], environ: Mapping[str, str] | None = None
-) -> list[dict[str, Any]]:
-    """Each variable ``mcp_servers`` reads: ``{name, server, state, default}``.
-
-    ``state`` is ``set`` (the environment has a value), ``default`` (it does not, and
-    the plugin declares a default) or ``empty`` (neither: the server gets nothing).
+    Args:
+        record: The plugin.
+        run: The :mod:`~clio_agent.run_secrets` token of the conversation it is for.
     """
 
-    env = os.environ if environ is None else environ
-    rows: dict[str, dict[str, Any]] = {}
-    for server, declaration in sorted(mcp_servers.items()):
-        spec = declaration.get("spec", declaration) if isinstance(declaration, Mapping) else {}
-        for name, default in _references(spec):
-            if name.startswith(_SUPPLIED_PREFIXES) or name in rows:
-                continue
-            state = "set" if env.get(name) else "default" if default else "empty"
-            rows[name] = {"name": name, "server": server, "state": state, "default": default}
-    return list(rows.values())
+    rows = server_variables(record)
+    defaults = {row.name: row.default for row in rows if not row.secret}
+    given: set[str] = set()
+    for entry in record.mcp_servers.values():
+        if owner := owner_row(record, entry).get(OWNER_KEY):
+            found = values({"plugin": record.id, **owner}, run=run).given
+            given |= {name for name, value in found.items() if value != defaults.get(name)}
+    return [
+        {
+            "name": row.name,
+            "server": row.servers[0],
+            "state": "set" if row.name in given else "empty" if row.required else "default",
+            "default": row.default,
+            "secret": row.secret,
+        }
+        for row in rows
+    ]
 
 
 def describe(setting: Mapping[str, Any]) -> str:
-    """One line: ``EXA_API_KEY empty (set EXA_API_KEY)``."""
+    """One line: ``EXA_API_KEY empty (give it as an input of the plugin)``."""
 
     name = setting["name"]
     if setting["state"] == "set":
         return f"{name} set"
     if setting["state"] == "default":
-        return f"{name} default {setting['default']} (set {name} to change it)"
-    return f"{name} empty (set {name})"
+        return f"{name} default {setting['default']} (an input of the plugin changes it)"
+    return f"{name} empty (give it as an input of the plugin)"
 
 
 __all__ = ["describe", "plugin_settings"]

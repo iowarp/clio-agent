@@ -10,11 +10,12 @@ Readers:
 
 * a server's declaration carries the tree's :attr:`Held.token` under :data:`RUN_KEY`, a
   random name that says nothing about the values. :mod:`clio_agent.tools.mcp_config` looks
-  the values up when it builds the server's launch (:func:`environment`, :func:`connector`);
+  the values up when it builds the server's launch (:func:`plugin_value`,
+  :func:`script_value`, :func:`connector`);
 * :mod:`clio_agent.providers.credentials` asks for the model key of the conversation in
   context, which comes before any saved one.
 
-This module imports nothing from the rest of the server, so any layer may read it.
+This module imports only :mod:`clio_agent.launch_settings`, so any layer may read it.
 """
 
 from __future__ import annotations
@@ -37,8 +38,10 @@ class Held:
     token: str
     #: Connector id -> need key -> secret.
     connectors: Mapping[str, Mapping[str, str]] = field(default_factory=dict, repr=False)
-    #: Variable -> value, for ``${VAR}`` in a plugin server's configuration.
+    #: Variable -> value, for ``${NAME}`` in the servers and peers the script itself brings.
     environment: Mapping[str, str] = field(default_factory=dict, repr=False)
+    #: Plugin id -> name -> value, for ``${NAME}`` in that plugin's servers.
+    plugins: Mapping[str, Mapping[str, str]] = field(default_factory=dict, repr=False)
     #: Provider id -> key.
     model_keys: Mapping[str, str] = field(default_factory=dict, repr=False)
 
@@ -46,7 +49,7 @@ class Held:
     def for_servers(self) -> bool:
         """Whether a server of the conversation may start with one of them."""
 
-        return bool(self.connectors or self.environment)
+        return bool(self.connectors or self.environment or self.plugins)
 
 
 _LOCK = threading.Lock()
@@ -58,6 +61,7 @@ def hold(
     *,
     connectors: Mapping[str, Mapping[str, str]] | None = None,
     environment: Mapping[str, str] | None = None,
+    plugins: Mapping[str, Mapping[str, str]] | None = None,
     model_keys: Mapping[str, str] | None = None,
 ) -> None:
     """Keep these for the tree of session ``root``, over what it already has.
@@ -68,20 +72,29 @@ def hold(
 
     with _LOCK:
         now = _HELD.get(root) or Held(secrets.token_hex(8))
-        merged = {key: dict(value) for key, value in now.connectors.items()}
-        for connector_id, values in (connectors or {}).items():
-            merged[connector_id] = {**merged.get(connector_id, {}), **values}
+        merged = _over(now.connectors, connectors)
+        owned = _over(now.plugins, plugins)
         variables = {**now.environment, **(environment or {})}
-        changed = merged != now.connectors or variables != now.environment
+        changed = (merged, owned, variables) != (now.connectors, now.plugins, now.environment)
         held = replace(
             now,
             token=secrets.token_hex(8) if changed else now.token,
             connectors={key: value for key, value in merged.items() if value},
             environment=variables,
+            plugins={key: value for key, value in owned.items() if value},
             model_keys={**now.model_keys, **(model_keys or {})},
         )
         if held.for_servers or held.model_keys:
             _HELD[root] = held
+
+
+def _over(
+    now: Mapping[str, Mapping[str, str]], given: Mapping[str, Mapping[str, str]] | None
+) -> dict[str, dict[str, str]]:
+    merged = {key: dict(value) for key, value in now.items()}
+    for owner, values in (given or {}).items():
+        merged[owner] = {**merged.get(owner, {}), **values}
+    return merged
 
 
 def held(root: str) -> Held | None:
@@ -105,14 +118,22 @@ def _named(token: str) -> Held | None:
         return next((row for row in _HELD.values() if row.token == token), None)
 
 
-def environment(token: str) -> dict[str, str] | None:
-    """The process environment with the variables of ``token``'s set over it.
+def script_value(token: str, name: str) -> str:
+    """The value of ``name`` for what the script itself brings: from ``token``'s set, else
+    from the script's own environment, which a server the script started has; else ``""``."""
 
-    ``None`` when it has none: the plain environment applies.
-    """
+    from clio_agent.launch_settings import started_by_script  # noqa: PLC0415
 
     row = _named(token)
-    return {**os.environ, **row.environment} if row is not None and row.environment else None
+    given = row.environment.get(name, "") if row is not None else ""
+    return given or (os.environ.get(name, "") if started_by_script() else "")
+
+
+def plugin_value(token: str, plugin: str, name: str) -> str:
+    """What the script gave the plugin ``plugin`` for ``name`` in ``token``'s set, else ``""``."""
+
+    row = _named(token)
+    return row.plugins.get(plugin, {}).get(name, "") if row is not None else ""
 
 
 def connector(token: str, connector_id: str) -> dict[str, str]:
@@ -122,4 +143,4 @@ def connector(token: str, connector_id: str) -> dict[str, str]:
     return dict(row.connectors.get(connector_id, {})) if row is not None else {}
 
 
-__all__ = ["RUN_KEY", "Held", "connector", "environment", "forget", "held", "hold"]
+__all__ = ["RUN_KEY", "Held", "connector", "forget", "held", "hold", "plugin_value", "script_value"]

@@ -131,6 +131,8 @@
       "hosts": [
         "runs.example.org"
       ],
+      "servers": [],
+      "optional": false,
       "views": false,
       "state": "needs_secret"
     }

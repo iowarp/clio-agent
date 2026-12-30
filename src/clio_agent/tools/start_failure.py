@@ -18,7 +18,17 @@ from dataclasses import dataclass
 #: The code the connector row carries for a command that names no program (what the
 #: Tools settings page special-cases).
 LAUNCHER_MISSING_CODE = "launcher_missing"
-CODES = frozenset({LAUNCHER_MISSING_CODE})
+#: The code of a plugin's server that waits for a secret of the person's.
+NEEDS_SECRET_CODE = "needs_secret"
+CODES = frozenset({LAUNCHER_MISSING_CODE, NEEDS_SECRET_CODE})
+
+
+class SecretMissing(RuntimeError):
+    """A plugin's server lacks a secret its plugin declares; ``names`` says which."""
+
+    def __init__(self, message: str, *, names: tuple[str, ...]) -> None:
+        super().__init__(message)
+        self.names = names
 
 
 @dataclass(frozen=True)
@@ -76,6 +86,9 @@ def describe(exc: BaseException) -> StartFailure | None:
     from clio_agent.tools.mcp_prepare import LAUNCHER_MISSING, PrepareError  # noqa: PLC0415
 
     for leaf in _chain(exc):
+        if isinstance(leaf, SecretMissing):
+            said = f"{str(leaf)[:1].upper()}{str(leaf)[1:]}."
+            return StartFailure(NEEDS_SECRET_CODE, said, ", ".join(leaf.names))
         if isinstance(leaf, LauncherNotFound):
             return launcher_missing(leaf.command)
         if isinstance(leaf, PrepareError) and leaf.reason == LAUNCHER_MISSING and leaf.command:
@@ -86,6 +99,8 @@ def describe(exc: BaseException) -> StartFailure | None:
 __all__ = [
     "CODES",
     "LAUNCHER_MISSING_CODE",
+    "NEEDS_SECRET_CODE",
+    "SecretMissing",
     "StartFailure",
     "describe",
     "launcher_missing",

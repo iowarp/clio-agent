@@ -193,7 +193,7 @@ def _session_mcp_server_row(
 ) -> dict[str, Any]:
     """Shape one declared namespace without exposing credentials."""
 
-    from clio_agent.tools import mcp_prepare  # noqa: PLC0415
+    from clio_agent.tools import mcp_prepare, start_failure  # noqa: PLC0415
 
     tools = [str(name) for name in runtime.get("tools", [])]
     plugin_owned = spec.source.startswith("plugin:")
@@ -228,6 +228,9 @@ def _session_mcp_server_row(
         row["runtime_unavailable"] = runtime_unavailable
     if spec.validation_errors:
         row["error"] = "; ".join(spec.validation_errors)
+    if spec.needs_secret:
+        row["reason"] = start_failure.NEEDS_SECRET_CODE
+        row["needs_secret"] = list(spec.needs_secret)
     if plugin_owned:
         row["plugin"] = spec.source.removeprefix("plugin:")
         row["agent_ref"] = agent_ref

@@ -268,7 +268,12 @@ def build_gateway(
     else:
         make_proxy = _proxy_for_spec
     accepts_cwd = _proxy_factory_accepts_cwd(make_proxy)
-    from clio_agent.tools import hidden_tools, mcp_task_routing, mount_failures  # noqa: PLC0415
+    from clio_agent.tools import (  # noqa: PLC0415
+        hidden_tools,
+        mcp_task_routing,
+        mount_failures,
+        start_failure,
+    )
 
     mount_failures.ensure_root(cwd, declared_specs)
 
@@ -295,6 +300,11 @@ def build_gateway(
                 spec.source or "unknown source",
                 "; ".join(spec.validation_errors),
             )
+            if spec.needs_secret:  # the agent and the person are told, by name
+                missing = start_failure.SecretMissing(
+                    spec.validation_errors[0], names=spec.needs_secret
+                )
+                mount_failures.record(cwd, name, missing)
             continue
         if name in existing:
             logger.warning("skipping declared MCP %r: namespace already provided", name)

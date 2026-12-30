@@ -4,7 +4,8 @@
 server: its owning plugin, spec, disclosure (defer, description, callers,
 permission, time limit, per-tool settings), its limits (:mod:`.server_limits`) and, when the
 plugin declares any, the host
-semantics slice that server gets (``host``, see :mod:`.host_semantics`).
+semantics slice that server gets (``host``, see :mod:`.host_semantics`) and whose secrets and
+settings its configuration names (:mod:`.server_variables`).
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ from typing import Any
 from clio_agent.plugins.host_semantics import server_host
 from clio_agent.plugins.records import SCRIPT_MARKETPLACE, PluginRecord
 from clio_agent.plugins.server_limits import declared_limits
+from clio_agent.plugins.server_variables import owner_row
 
 
 def server_row(record: PluginRecord, name: str, spec: Any) -> dict[str, Any]:
@@ -31,6 +33,7 @@ def server_row(record: PluginRecord, name: str, spec: Any) -> dict[str, Any]:
         "tools": dict(disclosed.get("tools") or {}),
         **declared_limits(disclosed),
     }
+    row |= owner_row(record, spec)
     if disclosed.get("timeout_s") is not None:
         row["timeout_s"] = disclosed["timeout_s"]
     if record.marketplace == SCRIPT_MARKETPLACE:

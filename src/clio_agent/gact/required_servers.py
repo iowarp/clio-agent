@@ -68,7 +68,7 @@ def start_required_servers(tool_executor: Any, rows: Mapping[str, Mapping[str, A
     waiting: dict[str, concurrent.futures.Future[Mapping[str, Any]]] = {}
     for name in sorted(required):
         if name not in declared:
-            failures[name] = (NOT_DECLARED, _why_not_declared(name))
+            failures[name] = _why_not_declared(name)
         elif name not in connected or not preparing.has_definitions(tool_executor, name):
             waiting[name] = preparing.prepare_in_background(
                 tool_executor, name, declared[name], background=False
@@ -112,26 +112,30 @@ def _missing_tools(tool_executor: Any, name: str, row: Mapping[str, Any]) -> lis
     return [tool for tool in offered if f"{name}_{tool}" not in listed]
 
 
-def _why_not_declared(name: str) -> str:
-    """Why the workspace's gateway left ``name`` out: its refusal, or what its declaration
-    lacks (an unset ``${VAR}``)."""
+def _why_not_declared(name: str) -> tuple[str, str]:
+    """Why the workspace's gateway left ``name`` out, as a reason and a sentence: a secret
+    nobody gave its plugin, its refusal, or what its declaration lacks (an unset ``${VAR}``)."""
 
     from clio_agent.plugins.servers import server_set_declarations  # noqa: PLC0415
-    from clio_agent.tools import mount_failures  # noqa: PLC0415
+    from clio_agent.tools import mount_failures, start_failure  # noqa: PLC0415
     from clio_agent.tools.execution import (  # noqa: PLC0415
         get_active_tool_server_set,
         get_active_tool_workspace_root,
     )
     from clio_agent.tools.mcp_config import spec_from_declaration  # noqa: PLC0415
 
-    if refusal := mount_failures.failures(get_active_tool_workspace_root()).get(name):
-        return _sentence(refusal)
+    problems: tuple[str, ...] = ()
     for servers in server_set_declarations(get_active_tool_server_set()).values():
         if name in servers:
-            problems = spec_from_declaration(name, servers[name]).validation_errors
-            if problems:
-                return _sentence("; ".join(problems))
-    return "Another server of that name is in its place."
+            spec = spec_from_declaration(name, servers[name])
+            if spec.needs_secret:
+                return start_failure.NEEDS_SECRET_CODE, _sentence(spec.validation_errors[0])
+            problems = problems or spec.validation_errors
+    if refusal := mount_failures.failures(get_active_tool_workspace_root()).get(name):
+        return NOT_DECLARED, _sentence(refusal)
+    if problems:
+        return NOT_DECLARED, _sentence("; ".join(problems))
+    return NOT_DECLARED, "Another server of that name is in its place."
 
 
 def _sentence(text: str) -> str:

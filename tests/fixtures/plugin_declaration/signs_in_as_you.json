@@ -1,0 +1,50 @@
+{
+  "id": "cluster-runner",
+  "version": "1.0.0",
+  "kind": "plugin",
+  "title": "Cluster Runner",
+  "description": "Runs jobs on your clusters.",
+  "author": "",
+  "license": "",
+  "homepage": "",
+  "keywords": [],
+  "category": "",
+  "platforms": [],
+  "requires": [],
+  "members": [],
+  "model": {},
+  "prefers": {},
+  "instructions": "",
+  "catalogs": [],
+  "parts": [
+    {
+      "name": "runner",
+      "title": "",
+      "description": "",
+      "powers": [],
+      "file": "mcp.json",
+      "line": 0,
+      "attr": "",
+      "kind": "mcp_server",
+      "entry": {
+        "type": "stdio",
+        "command": "runner-mcp",
+        "env": {
+          "SSH_AUTH_SOCK": "${CLIO_SSH_AGENT:-}",
+          "KRB5CCNAME": "${CLIO_KERBEROS_TICKET:-}",
+          "RUNNER_KEY": "${RUNNER_KEY}"
+        }
+      },
+      "settings": {},
+      "secrets": [
+        "RUNNER_KEY"
+      ],
+      "files": []
+    }
+  ],
+  "network": [],
+  "capabilities": [],
+  "requirements": [],
+  "runtimes": [],
+  "findings": []
+}

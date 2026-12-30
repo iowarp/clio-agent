@@ -19,6 +19,8 @@ from typing import Any
 
 from clio_agent.plugins.records import PluginRecord
 from clio_agent.plugins.server_rows import server_row
+from clio_agent.plugins.server_variables import owner_row
+from clio_agent.plugins.servers import OWNER_KEY
 
 
 def follow_installed(
@@ -47,10 +49,10 @@ def follow_installed(
         if len(copies) != 1 or any(copy.root == str(row.get("root") or "") for copy in copies):
             continue
         moved[plugin] = copies[0]
-    if not moved:
-        return dict(mcp_servers)
     out = {
-        name: row for name, row in mcp_servers.items() if str(row.get("plugin") or "") not in moved
+        name: _with_owner(name, row, installed)
+        for name, row in mcp_servers.items()
+        if str(row.get("plugin") or "") not in moved
     }
     for _plugin, record in sorted(moved.items()):
         if not trusted(record):
@@ -58,6 +60,19 @@ def follow_installed(
         for name, spec in record.mcp_servers.items():
             out.setdefault(name, server_row(record, name, spec))
     return out
+
+
+def _with_owner(
+    name: str, row: Mapping[str, Any], installed: Mapping[str, list[PluginRecord]]
+) -> Mapping[str, Any]:
+    """``row``, which says whose secrets its server takes: one an earlier CLIO pinned does not."""
+
+    if OWNER_KEY in row or row.get("from_script"):
+        return row
+    for record in installed.get(str(row.get("plugin") or "")) or []:
+        if record.root == str(row.get("root") or "") and name in record.mcp_servers:
+            return {**row, **owner_row(record, record.mcp_servers[name])}
+    return row
 
 
 __all__ = ["follow_installed"]

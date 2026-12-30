@@ -53,11 +53,25 @@ def _choose(what: str, plugin: str, name: str, value: Any) -> None:
 def fits(part: SettingPart, value: Any) -> bool:
     """Whether a value is of the kind the setting's default is."""
 
-    if isinstance(part.default, bool) or isinstance(value, bool):
-        return isinstance(part.default, bool) and isinstance(value, bool)
-    if isinstance(part.default, int | float):
+    return _alike(part.default, value)
+
+
+def _alike(default: bool | int | float | str, value: Any) -> bool:
+    if isinstance(default, bool) or isinstance(value, bool):
+        return isinstance(default, bool) and isinstance(value, bool)
+    if isinstance(default, int | float):
         return isinstance(value, int | float)
     return isinstance(value, str)
+
+
+def setting_value(
+    plugin: str, name: str, default: bool | int | float | str
+) -> bool | int | float | str:
+    """What the person set for ``name`` of ``plugin``, else ``default``."""
+
+    chosen = _chosen(_SETTINGS, plugin).get(name)
+    # One written for an earlier version of the plugin may be of another kind.
+    return chosen if chosen is not None and _alike(default, chosen) else default
 
 
 def set_setting(part: SettingPart, plugin: str, value: bool | int | float | str | None) -> None:
@@ -101,9 +115,7 @@ class HostSettings:
         part = next((part for part in parts if part.name == key), None)
         if part is None:
             raise HostError(HostReason.setting_unknown, f"the plugin's class lists no {key!r}")
-        chosen = (await run_off_loop(_chosen, _SETTINGS, self._scope.plugin)).get(key)
-        # One written for an earlier version of the plugin may be of another kind.
-        return chosen if chosen is not None and fits(part, chosen) else part.default
+        return await run_off_loop(setting_value, self._scope.plugin, key, part.default)
 
 
-__all__ = ["HostSettings", "fits", "role_model", "set_role_model", "set_setting"]
+__all__ = ["HostSettings", "fits", "role_model", "set_role_model", "set_setting", "setting_value"]

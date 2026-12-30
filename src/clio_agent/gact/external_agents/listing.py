@@ -65,7 +65,8 @@ def _card_fields(
 def _how(decl: ExternalAgentDeclaration, *, card: str, command: bool) -> dict[str, Any]:
     if decl.protocol == PeerProtocol.a2a:
         return {"card": card or None, "required_skills": list(decl.skills)}
-    return {"command": decl.command, "args": list(decl.args)} if command else {}
+    program = {"command": decl.command, "args": list(decl.args), "env": list(decl.env)}
+    return program if command else {}
 
 
 def script_defined(app: Any) -> list[tuple[str, dict[str, Any]]]:

@@ -590,8 +590,12 @@ class _Unconfined:
 
     command: str
     args: list[str]
-    env_overlay: dict[str, str] = field(default_factory=dict)
     popen_kwargs: dict[str, Any] = field(default_factory=dict)
+
+    def launch_env(self, env: Mapping[str, str]) -> dict[str, str]:
+        """``env``: there is no fence whose needs it lacks."""
+
+        return dict(env)
 
     def release(self) -> None:
         """Nothing to release: no egress channel was opened."""
@@ -650,7 +654,7 @@ def _run_provision_process(
     try:
         process = subprocess.Popen(  # noqa: S603 - declared launcher, composed argv
             [confined.command, *confined.args],
-            env={**env, **confined.env_overlay},
+            env=confined.launch_env(env),
             cwd=cwd,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,

@@ -23,6 +23,7 @@ from clio_agent import paths
 from clio_agent.gact.external_agents.lifetime import split_cleanup_exceptions
 from clio_agent.gact.external_agents.types import ExternalAgentError
 from clio_agent.runtime import sandbox, trace
+from clio_agent.runtime.command_environment import command_environ
 
 logger = logging.getLogger(__name__)
 
@@ -153,9 +154,16 @@ class PeerProcess:
         confinement_mechanism: str = "",
         label: str = "external-agent",
     ) -> PeerProcess:
+        """Start a peer's program.
+
+        ``env`` is laid over the variables any program needs to start
+        (:data:`~clio_agent.runtime.command_environment.BASELINE`). Nothing else of CLIO's
+        environment reaches it. With ``inherit_env`` false, ``env`` is all it gets.
+        """
+
         if not argv:
             raise ExternalAgentError(f"Empty argv for {label}", reason="spawn_failed")
-        merged_env = dict(os.environ) if inherit_env else {}
+        merged_env = command_environ(()) if inherit_env else {}
         if env:
             merged_env.update(env)
         spawn_cmd = str(argv[0])

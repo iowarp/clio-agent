@@ -13,7 +13,13 @@ from typing import TYPE_CHECKING, Any, TypeGuard, cast
 
 from clio.agent import CORE_PLUGIN, Agent
 from clio.definition import declared
-from clio.external import A2aExternalAgent, ExternalAgent, defined_by_script, token_variable
+from clio.external import (
+    A2aExternalAgent,
+    AcpExternalAgent,
+    ExternalAgent,
+    defined_by_script,
+    token_variable,
+)
 from clio.versions import PluginRef
 
 if TYPE_CHECKING:
@@ -73,10 +79,18 @@ def tokens(cls: type[Agent]) -> Iterator[tuple[type[ExternalAgent], str, Secret]
             yield peer, token_variable(str(cls.id), str(peer.id)), peer.auth
 
 
+def variables(cls: type[Agent]) -> Iterator[tuple[type[ExternalAgent], str]]:
+    """Each variable of the script's environment that an own peer of ``cls`` is given."""
+
+    for peer in own_peers(cls):
+        if issubclass(peer, AcpExternalAgent):
+            yield from ((peer, name) for name in peer.env)
+
+
 def plugin_id(entry: Any) -> str:
     """The id of an entry of ``plugins`` or ``without``."""
 
     return PluginRef.parse(entry if isinstance(entry, str) else entry.ref).id
 
 
-__all__ = ["is_peer", "own_peers", "peers_of", "plugin_id", "plugins_of", "tokens"]
+__all__ = ["is_peer", "own_peers", "peers_of", "plugin_id", "plugins_of", "tokens", "variables"]

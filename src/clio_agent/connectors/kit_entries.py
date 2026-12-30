@@ -150,6 +150,13 @@ def _description(packages: Mapping[str, Any], server: str) -> str:
     return f"The {server} tools from clio-kit"
 
 
+def _env(data: Mapping[str, Any], server: str) -> dict[str, dict[str, str]]:
+    """The variables of this machine ``derive.yaml`` names for a server, which inherits none."""
+
+    names = dict(data.get("environment") or {}).get(server) or ()
+    return {"env": {str(name): f"${{{name}:-}}" for name in names}} if names else {}
+
+
 def _logo_fields(value: Any) -> dict[str, str]:
     """``logo`` (and ``logo_dark``) from one ``logos`` value of ``derive.yaml``."""
 
@@ -187,7 +194,7 @@ def derived_raw(folder: Path) -> list[dict[str, Any]]:
             "id": server,
             "name": str(names.get(server) or _words(server)),
             "description": _description(packages, server),
-            "server": {"command": LAUNCHER, "args": ["mcp-server", server]},
+            "server": {"command": LAUNCHER, "args": ["mcp-server", server], **_env(data, server)},
             "group": groups.get(server, OTHER_GROUP),
             **_logo_fields(logos.get(server)),
         }

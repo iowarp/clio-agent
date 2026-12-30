@@ -37,6 +37,13 @@ withheld:
     CLIO's own NDP source (the ndp and connected-data plugins) searches, filters and
     attaches NDP data as workspace sources with the person's sign-in; the MCP server read
     the catalog anonymously into the agent's context and attached nothing.
+# The variables of the machine a server is given, by name. A server does not inherit CLIO's
+# environment, and these describe a site's module system, Spack or scheduler, not a secret.
+environment:
+  jarvis: [JARVIS_ROOT, SPACK_ROOT, SPACK_USER_CONFIG_PATH, MODULEPATH, MODULESHOME, LMOD_CMD, LD_LIBRARY_PATH]
+  lmod: [LMOD_CMD, LMOD_DIR, LMOD_PKG, LMOD_ROOT, MODULEPATH, MODULEPATH_ROOT, MODULESHOME, LOADEDMODULES, _LMFILES_, _ModuleTable_Sz_, _ModuleTable001_, _ModuleTable002_, _ModuleTable003_, LD_LIBRARY_PATH]
+  slurm: [SLURM_CONF, LD_LIBRARY_PATH]
+  spack: [SPACK_ROOT, SPACK_USER_CONFIG_PATH, SPACK_USER_CACHE_PATH, SPACK_DISABLE_LOCAL_CONFIG, MODULEPATH, MODULESHOME, LMOD_CMD]
 # In this order: a server in two workflows takes the first group listed.
 groups:
   clio-scientific-io: Data formats

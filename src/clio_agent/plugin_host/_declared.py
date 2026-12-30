@@ -38,6 +38,10 @@ def installed(app: Any, session_id: str, plugin: str) -> Installed | None:
 def declaration_of(record: Any) -> PluginDeclaration:
     """What the installed plugin of ``record`` declares."""
 
+    if record.format == "claude-code":
+        from clio_agent.plugins.claude_declaration import claude_declaration  # noqa: PLC0415
+
+        return claude_declaration(record)
     return _read(str(record.root), f"{record.executable_digest}{record.text_digest}")
 
 

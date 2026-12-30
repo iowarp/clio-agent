@@ -30,7 +30,7 @@ from typing import Any
 from clio.versions import PluginRef, VersionRangeError, valid_plugin_id
 from clio_agent.plugins.command_text import expand_plugin_text
 from clio_agent.plugins.commands import read_commands
-from clio_agent.plugins.findings import line_of
+from clio_agent.plugins.findings import FindingCode, line_of
 from clio_agent.plugins.frontmatter import FrontmatterError, split_frontmatter
 from clio_agent.plugins.loader import read_skills, referenced_files, tree_digests
 from clio_agent.plugins.manifest import validate_server, within
@@ -42,6 +42,7 @@ from clio_agent.plugins.records import (
     SkillRecord,
     SubagentRecord,
 )
+from clio_agent.plugins.server_variables import secrets_of, undeclared, undeclared_message
 from clio_agent.runtime.command_environment import check_name
 
 #: Claude Code tool name -> (CLIO tool names, the plugin that provides them).
@@ -126,9 +127,13 @@ def _servers(root: Path, plugin: str) -> tuple[dict[str, dict[str, Any]], list[D
             continue
         converted = _server(entry)
         error = validate_server(root, str(name), converted)
+        code = "mcp_server_invalid"
+        if not error and (unfilled := undeclared(converted, secrets_of(converted))):
+            code = FindingCode.plugin_variable_undeclared.value
+            error = undeclared_message(str(name), unfilled)[0]
         if error:
             line = line_of(text, str(name))
-            diagnostics.append(_mcp_problem("mcp_server_invalid", error, plugin, line))
+            diagnostics.append(_mcp_problem(code, error, plugin, line))
             continue
         servers[str(name)] = converted
     return servers, diagnostics
