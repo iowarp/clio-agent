@@ -1,0 +1,32 @@
+{
+ "model": "clio-scripted",
+ "messages": [
+  "as in 01-plain-answer messages[0]",
+  "as in 01-plain-answer messages[1]",
+  "as in 01-plain-answer messages[2]",
+  "as in 02-tool-call messages[3]",
+  "as in 02-tool-call messages[4]",
+  "as in 03-tool-call messages[5]",
+  "as in 03-tool-call messages[6]",
+  "as in 04-parallel-calls messages[7]",
+  "as in 04-parallel-calls messages[8]",
+  "as in 05-parallel-calls messages[9]",
+  "as in 05-parallel-calls messages[10]",
+  "as in 05-parallel-calls messages[11]",
+  "as in 06-picture messages[12]",
+  "as in 06-picture messages[13]",
+  {
+   "role": "assistant",
+   "content": "A red square."
+  },
+  {
+   "role": "user",
+   "content": "Please delegate the check."
+  }
+ ],
+ "stream": true,
+ "stream_options": {
+  "include_usage": true
+ },
+ "tools": "as in 01-plain-answer tools"
+}

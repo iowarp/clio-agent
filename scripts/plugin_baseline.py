@@ -52,7 +52,7 @@ BASELINE = REPO / "tests" / "fixtures" / "plugin_baseline"
 #: Set in the child process: its environment is already the scrubbed one.
 _CHILD = "CLIO_BASELINE_CHILD"
 #: What the child keeps of the caller's environment.
-_KEPT = ("PATH", "PYTHONPATH", "LANG", "LC_ALL", "TMPDIR", "SYSTEMROOT")
+_KEPT = ("PATH", "PYTHONPATH", "LANG", "LC_ALL")
 
 #: The fields of each row that are compared, per table of ``PluginRecord.to_dict()``.
 ROWS: dict[str, tuple[str, ...]] = {
@@ -159,16 +159,17 @@ NOTED = ("version",)
 # -- shared with model_request_baseline.py -------------------------------- #
 
 
-def run_scrubbed(script: str, argv: Sequence[str], extra: Mapping[str, str]) -> int | None:
+def run_scrubbed(script: str, argv: Sequence[str]) -> int | None:
     """Run ``script`` again with none of the person's settings; ``None`` in that child.
 
     The child gets an empty home, no keys and a random hash seed, so an order that
-    depends on hashing shows up as a difference instead of hiding.
+    depends on hashing shows up as a difference instead of hiding. Its folder has a path
+    of the same length every time: some text sent to a model is cut at a length.
     """
 
     if os.environ.get(_CHILD):
         return None
-    scratch = Path(tempfile.mkdtemp(prefix="clio-baseline-"))
+    scratch = Path(tempfile.mkdtemp(prefix="clio-baseline-", dir="/tmp"))
     try:
         env = {name: os.environ[name] for name in _KEPT if name in os.environ}
         env["PYTHONPATH"] = os.pathsep.join(
@@ -184,7 +185,6 @@ def run_scrubbed(script: str, argv: Sequence[str], extra: Mapping[str, str]) -> 
                 "CLIO_SKIP_BACKGROUND_PACKAGE_PREP": "1",
                 "CLIO_BROWSER_PREPARE_AT_START": "0",
                 "PYTHONDONTWRITEBYTECODE": "1",
-                **extra,
             }
         )
         (scratch / "person").mkdir()
@@ -250,7 +250,9 @@ def _list_differences(old: list[Any], new: list[Any], where: str) -> Iterator[st
     kept_old = [name for name in names_old if name in names_new]
     kept_new = [name for name in names_new if name in names_old]
     if kept_old != kept_new:
-        yield f"{where}: order {kept_old} -> {kept_new}"
+        moved = [index for index, name in enumerate(kept_old) if name != kept_new[index]]
+        span = slice(moved[0], moved[-1] + 1)
+        yield f"{where}: order {kept_old[span]} -> {kept_new[span]}"
     after = dict(zip(names_new, new, strict=True))
     for name, row in zip(names_old, old, strict=True):
         if name in after and isinstance(row, dict):
@@ -293,7 +295,8 @@ def write_or_check(
         print(f"nothing is recorded in {folder}; run --write on the code to compare with")
         return 2
     changed = 0
-    for name in sorted({*recorded, *files}):
+    # Plugins first: what changed in one changes the agents that have it.
+    for name in sorted({*recorded, *files}, key=lambda name: ("/agents/" in name, name)):
         if name not in files or name not in recorded:
             changed += 1
             print(f"{name}: {'gone' if name not in files else 'new'}")
@@ -582,7 +585,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     mode.add_argument("--check", action="store_true", help="compare with the baseline")
     arguments = list(sys.argv[1:] if argv is None else argv)
     args = parser.parse_args(arguments)
-    code = run_scrubbed(__file__, arguments, {})
+    code = run_scrubbed(__file__, arguments)
     if code is not None:
         return code
     files, unknown = collect()

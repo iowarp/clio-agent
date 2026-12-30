@@ -1,0 +1,41 @@
+{
+ "model": "clio-scripted",
+ "messages": [
+  "as in 01-plain-answer messages[0]",
+  "as in 01-plain-answer messages[1]",
+  "as in 01-plain-answer messages[2]",
+  "as in 02-tool-call messages[3]",
+  "as in 02-tool-call messages[4]",
+  "as in 03-tool-call messages[5]",
+  "as in 03-tool-call messages[6]",
+  "as in 04-parallel-calls messages[7]",
+  "as in 04-parallel-calls messages[8]",
+  "as in 05-parallel-calls messages[9]",
+  "as in 05-parallel-calls messages[10]",
+  "as in 05-parallel-calls messages[11]",
+  {
+   "role": "assistant",
+   "content": "One of them is missing."
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "What is in this picture?"
+    },
+    {
+     "type": "image_url",
+     "image_url": {
+      "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEklEQVR4nGM4wcCAFWEXHbQSALvlMgGxhdU2AAAAAElFTkSuQmCC"
+     }
+    }
+   ]
+  }
+ ],
+ "stream": true,
+ "stream_options": {
+  "include_usage": true
+ },
+ "tools": "as in 01-plain-answer tools"
+}

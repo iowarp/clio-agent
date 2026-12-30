@@ -1,0 +1,31 @@
+{
+ "model": "clio-scripted",
+ "messages": [
+  "as in 08-subagent messages[0]",
+  "as in 08-subagent messages[1]",
+  {
+   "role": "assistant",
+   "content": "Reading it.",
+   "tool_calls": [
+    {
+     "id": "<call-7>",
+     "type": "function",
+     "function": {
+      "name": "fs_read_file",
+      "arguments": "{\"path\":\"a.txt\"}"
+     }
+    }
+   ]
+  },
+  {
+   "role": "tool",
+   "tool_call_id": "<call-7>",
+   "content": "<run>/clio/workspace/a.txt  lines 1-1 of 1  (6 bytes)\n     1\talpha\n[call:<sess-2>/<call-8>]"
+  }
+ ],
+ "stream": true,
+ "stream_options": {
+  "include_usage": true
+ },
+ "tools": "as in 08-subagent tools"
+}

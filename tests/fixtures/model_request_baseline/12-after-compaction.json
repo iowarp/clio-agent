@@ -1,0 +1,37 @@
+{
+ "model": "clio-scripted",
+ "messages": [
+  "as in 01-plain-answer messages[0]",
+  {
+   "role": "system",
+   "content": [
+    {
+     "type": "text",
+     "text": "[earlier context]\nThe work so far, in short.\n\n[exact retained evidence index]\nIdentifiers:\n- fs_read_file\n- notes.txt\n- <run>/clio/workspace/notes.txt\n- heron-41\n- <sess-1>/<call-2>\n- a.txt\n- missing.txt\n- <run>/clio/workspace/a.txt\n- <sess-1>/<call-5>\n- read_file\n- <run>/clio/workspace/missing.txt\n- <sess-1>/<call-6>\n- spawn_agents_parallel\n- <task-1>\n- result_reference\n- schema_version\n- session_id\n- <sess-2>\n- events/t/content/<digest-1>\n- content_id\n- result_keys\n- selected_expert\n- route_source\n- route_reason\n- expert_handoffs\n- tools_called\n- error_info\n- response_parts\n- result_keys_truncated\n- clio/standard\n- <part-1>\n- agent_id\n- signature_field_name\n- next_thought\n- <part-2>\n- work_record\n- get_task_result\n- /tools_called\n- run_python\n- fs_search_text\n- observe_tasks\n- search_tools\n- next_cursor\n- timed_out\n- <sess-1>/<call-10>\n\nCaveats/errors:\n- ASSISTANT: tool call: fs_read_file({'path': 'missing.txt\n- TOOL: tool result: fs_read_file error: Error calling tool 'read_file': File does not exist: <run>/clio/workspace/missing.txt[call:<sess-1>/<call-cut>...\n- ASSISTANT: One of them is missing\n- TOOL: tool result: spawn_agents_parallel ok: {\"outcomes\": [{\"handle\": \"<task-1>\", \"status\": \"completed\", \"pending\": ...\n\n[The steps this summary replaced are kept in full: recall_context(ids=[\"<cmp-1>\"]) returns the text they recorded; recall_context(query=\"...\") searches them.]"
+    },
+    {
+     "type": "text",
+     "text": "[clio: session_facts]\nActive workspace root: <run>/clio/workspace\nWrite generated artifacts (files, charts, exports) inside the active workspace root using absolute paths so they stay with the session. Read inputs from wherever the user points you.\nWrites are only permitted under: <run>/clio/workspace, <run>/clio/home/state/scratch/<machine>/<sess-1>, /tmp.\nPlugins and connectors available to add to this conversation (88, 20 shown). Each brings specialized domain tools, skills, service access, or interactive views. Installed plugins and enabled connectors appear first; entries marked `(connector, off)` are built-in connectors not currently enabled. When a request matches a domain or needs tools you lack, check this list or call `offer_plugin(search=...)` to find and offer the matching plugin or connector — on Add, it becomes available on your next step in this turn:\n- abaqus [clio]: The Abaqus program: scripting, running and auditing Abaqus/Standard and Explicit packages, Tosca…\n- alembic [clio]: Alembic's identity and research process: its mission and the study skills that take a request from…\n- appl-core [clio]: OPAL's APPL-CORE source plugin: the mission of the appl-core agent and the APPL-CORE export…\n- cad [clio]: Parametric CAD with CadQuery: model a part (a wing section, a duct, a body, a bracket) as a…\n- calculix [clio]: CalculiX for small local checks only: a license-free solve of a small finite-element model on one…\n- characterization [clio]: Materials characterization method: X-ray CT and porosity, surface roughness and optical…\n- clio-data [clio]: The clio-data agent's plugin: its mission, assess-data-quality (what a variable states, checks…\n- clio-relay [clio]: Relay: run jobs, commands, file transfers and services on your compute sites (clusters and…\n- clio-search [clio]: Search and read the connected CLIO service's conversations, message passages and workspace files…\n- coding [clio]: Work in an isolated Git checkout with the installed clio-coder from the Code view or delegate to…\n- coding-claude [clio]: Use Claude Code as an optional ACP peer with your installed Claude CLI, native sign-in and…\n- computational-chemistry [clio]: Computational chemistry method for any molecule or crystal, independent of program: the method…\n- ct-prepass [clio]: A quick first look at a CT volume in Python, for small volumes or a rough answer. Work a person…\n- ct-volumes [clio]: Reconstructed CT volumes as files: image stacks, NRRD and HDF5, for grey-value scans and label…\n- data-onboarding [clio]: General habits for unfamiliar datasets: read the self-description, inventory and audit tables with…\n- deep-research [clio]: Deep web research as a flow: a planner chooses research directions, repeatable web researcher…\n- desktop-control [clio]: Start here to operate a desktop application, or to install or remove the desktop driver, Cua…\n- document-production [clio]: Document production practice: edit the canonical source, preserve Office and OpenDocument…\n- earthscope [clio]: The earthscope agent's L2 source plugin: EarthScope's conventions on top of the ndp package -…\n- factorio [clio]: Factorio's identity and research process: its mission, specialist roster and working practice; the…\n68 more not listed here, counted by category, naming only the connectors turned on and the plugins installed (Earth science 10; Chemistry 7; HPC 5; Data formats 4; Research 4; Analysis and plots 3; Performance 3; Electronics 2; Desktop control 1; Fabrication 1; Home and devices 1; Quantum computing 1; uncategorized 26: fatigue, fea-methods, ftetwild, geodesy, geospatial, hdf5-ptc, hidden-law-bench, manufacturing-processes, marimo, materials, mechanical-testing, morphorm, ndp, nwchem, orca, paper-twin, phenotyping, slurm, spack, spotter, teardown, wildfire, wordle-demo, wtfp); offer_plugin with search or category finds every one of them.\nMachine: <machine>\nScratch folder for this session: <run>/clio/home/state/scratch/<machine>/<sess-1>. It is yours alone and private — the person never sees it and files there are never exported to views. Use it for temporary files and intermediates; it is removed after the session. When the workspace is not writable (such as Plan mode) and you generate files to show in a view (`create_a2ui_surface`), write those publishable outputs into `<run>/clio/home/state/scratch/<machine>/<sess-1>/publish` (also in `CLIO_PUBLISH_DIR`)."
+    }
+   ]
+  },
+  "as in 01-plain-answer messages[2]",
+  "as in 02-tool-call messages[4]",
+  "as in 04-parallel-calls messages[8]",
+  "as in 06-picture messages[13]",
+  "as in 07-subagent messages[15]",
+  {
+   "role": "assistant",
+   "content": "The child has answered."
+  },
+  {
+   "role": "user",
+   "content": "Are you still there?"
+  }
+ ],
+ "stream": true,
+ "stream_options": {
+  "include_usage": true
+ },
+ "tools": "as in 01-plain-answer tools"
+}

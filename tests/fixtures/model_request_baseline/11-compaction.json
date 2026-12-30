@@ -1,0 +1,24 @@
+{
+ "model": "clio-scripted",
+ "messages": [
+  "as in 02-tool-call messages[3]",
+  "as in 03-tool-call messages[5]",
+  "as in 03-tool-call messages[6]",
+  "as in 04-parallel-calls messages[7]",
+  "as in 05-parallel-calls messages[9]",
+  "as in 05-parallel-calls messages[10]",
+  "as in 05-parallel-calls messages[11]",
+  "as in 06-picture messages[12]",
+  "as in 07-subagent messages[14]",
+  "as in 10-subagent messages[16]",
+  "as in 10-subagent messages[17]",
+  {
+   "role": "user",
+   "content": "The context window is nearly full, so the work so far is being compacted. Write the checkpoint that replaces the history above: the work continues from it with no other memory of that history. Reply with the checkpoint as text; no tool runs in this reply.\n\nWhat comes back verbatim after your checkpoint, so you need not restate it: the system instructions, the messages the person typed (the newest ones, as many as fit), the newest step of work and the session plan, todo checklist, session facts and any loaded skills when they exist. Record what happened against them instead. If the history starts with an earlier checkpoint, update it with what happened since rather than summarizing it again.\n\nUse these sections, in this order, each a short list of bullets (write \"none\" when a section has nothing):\n\n## Objective\nConcise summary of the goal and latest request (do not re-quote messages that come back verbatim).\n\n## Requirements and constraints\nActive limits, preferences, units, exclusions or answer shape, noting any later changes (concise; do not re-quote verbatim user messages).\n\n## Progress and state\nWhat has been done, what is in progress, and the state of data, files and running work.\n\n## Findings and evidence\n- Keep exact file paths, dataset names, column names, variable names, units, dimensions, counts, statistics, artifact paths and error messages when they appear in the history.\n- Say which source each finding came from, grouped by file, provider or workflow stage.\n- If evidence is missing or a source was not inspected, say so. Do not fill gaps with plausible details or invent names, columns, statistics or conclusions the history does not support.\n\n## Decisions and ruled out\nChoices made and why; approaches tried that failed or were rejected, and why.\n\n## Files and artifacts\nFiles read, written or created, and artifacts produced, with paths.\n\n## Open threads\nUnresolved questions, failed inspections, missing dependencies and checks not yet made.\n\n## Next step\nThe next action toward the latest request, with a short quote of that request."
+  }
+ ],
+ "stream": true,
+ "stream_options": {
+  "include_usage": true
+ }
+}
