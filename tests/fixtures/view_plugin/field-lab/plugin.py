@@ -1,19 +1,25 @@
 """A plugin of a tab, a page in the left bar and a viewer that use the kit. A test fixture.
 
-``views/notes.html`` follows a data function over the calls of the plugin's tool, and
-``views/track.html`` draws a file it reads by range. gact-tui's ``journey-plugin-view.spec.ts``
+``views/notes.html`` follows a data function over the calls of the plugin's tool, and calls the
+plugin's tools itself; ``views/track.html`` draws a file it reads by range. gact-tui's ``journey-plugin-view.spec.ts``
 drives both.
 """
 
 import struct
 
-from clio import Plugin, PluginHost, Tab, Viewer, tool, view_data
+from clio import Action, Plugin, PluginHost, Tab, Viewer, tool, view_data
 
 
 @tool(title="Note down", defer=False)
 def note_down(text: str) -> str:
     """Keeps a field note of this conversation."""
     return "Kept."
+
+
+@tool(title="Sign the notes off", permission=Action.ask)
+def sign_off(by: str) -> dict:
+    """Closes the field notes of this conversation, in somebody's name."""
+    return {"signed": by}
 
 
 @view_data("notes")
@@ -57,4 +63,4 @@ class FieldLab(Plugin):
         )
     ]
     data = [notes, reversed_track, broken]
-    tools = [note_down]
+    tools = [note_down, sign_off]

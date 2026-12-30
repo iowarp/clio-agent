@@ -22,7 +22,7 @@ from __future__ import annotations
 import logging
 import time
 import uuid
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -57,6 +57,14 @@ class _ViewCall:
 
 
 _CALL: ContextVar[_ViewCall | None] = ContextVar("clio_view_call_rows", default=None)
+
+
+def of_a_view(row: Any) -> bool:
+    """Whether a message holds the calls of a view or a page, which the agent did not make: its
+    context is not rebuilt with them."""
+    metadata = row.get("metadata") if isinstance(row, Mapping) else getattr(row, "metadata", None)
+    origin = metadata.get("origin") if isinstance(metadata, Mapping) else None
+    return origin in (VIEW_CALL_ORIGIN, PAGE_CALL_ORIGIN, HARNESS_VIEW_CALL_ORIGIN)
 
 
 def is_harness_call() -> bool:
@@ -143,4 +151,5 @@ __all__ = [
     "collecting",
     "hold",
     "is_harness_call",
+    "of_a_view",
 ]
