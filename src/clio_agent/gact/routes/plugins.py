@@ -458,13 +458,33 @@ def register_plugin_routes(app: FastAPI, deps: "GactDeps") -> None:
         await installed_changed()
         return summary
 
-    @app.get("/v1/plugins/{name}/review")
-    async def review_plugin(name: str) -> dict[str, Any]:
-        """What a person reads before trusting ``name`` (a marketplace, or a plugin of the
-        private marketplace): read from its installed files."""
+    def named_engine(engine: str, version: str) -> Any:
+        """The app's engine as it names it; ``None`` when it does not."""
 
+        from pydantic import ValidationError  # noqa: PLC0415
+
+        from clio_agent.gact.views.contract import ViewEngine  # noqa: PLC0415
+
+        if not engine:
+            return None
         try:
-            return await _call(plugin_authoring.installed_review, app, name)
+            return ViewEngine.model_validate_strings({"name": engine, "version": version})
+        except ValidationError as exc:
+            raise _error(422, "invalid_request", f"engine: {exc.errors()[0]['msg']}") from exc
+
+    @app.get("/v1/plugins/{name}/review")
+    async def review_plugin(
+        name: str, plugin: str = "", engine: str = "", engine_version: str = ""
+    ) -> dict[str, Any]:
+        """What a person reads before trusting ``name`` (a marketplace, or a plugin of the
+        private marketplace): read from its installed files. ``plugin`` leaves the other cards
+        of a marketplace out; ``engine`` has each card say how well it keeps a page in."""
+
+        named = named_engine(engine, engine_version)
+        try:
+            return await _call(
+                plugin_authoring.installed_review, app, name, plugin=plugin, engine=named
+            )
         except LookupError as exc:
             raise _error(404, "plugin_not_installed", f"{name!r} is not installed") from exc
 
@@ -476,20 +496,10 @@ def register_plugin_routes(app: FastAPI, deps: "GactDeps") -> None:
         name the app's own, and ``containment`` then says how well it keeps the plugin's
         page in."""
 
-        from pydantic import ValidationError  # noqa: PLC0415
-
         from clio_agent.gact.authored_trust import find_record  # noqa: PLC0415
         from clio_agent.gact.trust_question import content_of, seen_now  # noqa: PLC0415
-        from clio_agent.gact.views.contract import ViewEngine  # noqa: PLC0415
 
-        try:
-            named = (
-                ViewEngine.model_validate_strings({"name": engine, "version": engine_version})
-                if engine
-                else None
-            )
-        except ValidationError as exc:
-            raise _error(422, "invalid_request", f"engine: {exc.errors()[0]['msg']}") from exc
+        named = named_engine(engine, engine_version)
 
         def read() -> dict[str, Any] | None:
             row = plugin_questions.answered_row(app, question_id)
@@ -502,7 +512,7 @@ def register_plugin_routes(app: FastAPI, deps: "GactDeps") -> None:
             return {
                 "permission_id": row["id"],
                 "session_id": row["session_id"],
-                "question": seen_now(question, record, named),
+                "question": seen_now(question, record, named, plugin_service(app).store),
             }
 
         found = await _call(read)
@@ -796,8 +806,10 @@ def register_plugin_routes(app: FastAPI, deps: "GactDeps") -> None:
         # An open plugin tab watches its server as mounted now (a re-add is a new process).
         from clio_agent.gact import offer_detached  # noqa: PLC0415
         from clio_agent.gact.plugin_tabs import session_agent_changed  # noqa: PLC0415
+        from clio_agent.gact.plugin_update_follow import announce  # noqa: PLC0415
 
         session_agent_changed(app, sid)
+        await _call(announce, app, sid, previous, resolution)
         await _call(offer_detached.restore_pending_safely, app, sid, publish_pruned=True)
         sess = app.state.sessions.get(sid)
         current_mode = session_conversation_mode(app, sid)

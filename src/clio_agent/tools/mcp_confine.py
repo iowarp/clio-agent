@@ -49,17 +49,9 @@ def confine_stdio_server(
                 name,
                 connector,
             )
-            unconfined = sandbox.ConfinedSpawn(
-                command=command,
-                args=list(args),
-                env_overlay={},
-                popen_kwargs={},
-                result=sandbox.SandboxResult(
-                    mechanism=sandbox.MECHANISM_NONE,
-                    active=False,
-                    reason=outside_sandbox.REASON_ALLOWED,
-                ),
-            )
+            from clio_agent.runtime import sandbox_outside  # noqa: PLC0415
+
+            unconfined = sandbox_outside.spawn(command, args, outside_sandbox.REASON_ALLOWED)
             return unconfined, dict(env)
     from clio_agent.runtime.fence_ssh import fence_ssh_environment  # noqa: PLC0415
     from clio_agent.runtime.session_scratch import socket_safe_temp  # noqa: PLC0415

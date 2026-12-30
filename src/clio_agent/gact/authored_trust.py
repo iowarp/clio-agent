@@ -166,7 +166,7 @@ def trust_plugin(store: Any, row: dict[str, Any], *, reason: str, run: str = "")
 
 def _unasked(app: Any, session_id: str, store: Any, record: Any) -> bool:
     """Whether the approval mode of this conversation answers for the plugin: it is on bypass,
-    CLIO wrote every version here, and no other conversation has it by itself."""
+    CLIO wrote it, in this conversation alone, and no other conversation has it by itself."""
 
     session = app.state.sessions.get(session_id)
     if getattr(session, "approval_mode", "") != "bypass":
@@ -174,7 +174,10 @@ def _unasked(app: Any, session_id: str, store: Any, record: Any) -> bool:
     if clio_session(store, record) != session_id:
         return False
     written = (authored.history(store.root, record.id) or {}).get("versions") or []
-    if any(version.get("session_id") != session_id for version in written):
+    if any(
+        version.get("session_id") != session_id or version.get("rewrote_person")
+        for version in written
+    ):
         return False
     state = store.view()
     entry = state["marketplaces"][record.marketplace]

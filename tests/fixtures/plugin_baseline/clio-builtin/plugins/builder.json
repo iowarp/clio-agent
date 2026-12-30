@@ -141,7 +141,7 @@
    "name": "make_plugin",
    "kind": "native",
    "title": "Make Plugin",
-   "description": "Write a plugin from its files (plugin.json and its parts, as the capture skill's references describe) into the person's private marketplace, check it and install it. Calling it again with the name of a plugin you wrote makes its next version (the diff is recorded). A name the person wrote is name_taken_by_person; a plugin of another marketplace is changed only as a variation under a new name with variation_of set to its ref. A failed check returns its diagnostics: fix the files and call again.",
+   "description": "Write a plugin from its files (plugin.json and its parts, as the capture skill's references describe) into the person's private marketplace, check it and install it. Calling it again with the name of a plugin you wrote makes its next version (the diff is recorded), and so does the name of a plugin the person wrote: give every text file it is to have. The person is asked about each version, and the result's state says what they answered. A plugin of another marketplace is changed only as a variation under a new name with variation_of set to its ref. A failed check returns its diagnostics: fix the files and call again.",
    "read_only": false,
    "defer": null,
    "callers": null,
@@ -251,7 +251,7 @@
   {
    "id": "capture",
    "description": "Turn work from a session into a plugin the person can reuse, or make an existing plugin's next version from the sessions that used it. Use for /capture and /optimize, and when the person says it in their own words - \"make this reusable\", \"I want to do this again next week\", \"teach CLIO this\", \"save this as a tool\", \"next time do it this way\". Also when the person wants a view CLIO does not have yet - a chart they keep asking for, a new kind of widget such as a picker (`references/view.md`), or another system's own view of its data (`references/app.md`).",
-   "content": "6bcc1753d55a8d5c"
+   "content": "e4c0b0297e1a8913"
   }
  ],
  "commands": [

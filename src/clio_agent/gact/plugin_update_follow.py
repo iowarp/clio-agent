@@ -17,7 +17,8 @@ conversation: it is not an update, and is not reported as one.
 
 A copy that does not resolve yet (an update not yet trusted) leaves the session on
 the copy it has; the next store change tries again. A conversation that is not open
-is brought up to date when it is next opened or sent a message. Nothing here names a
+is brought up to date when it is next opened or sent a message. Whoever changes the plugins of a
+conversation, here or at the person's word, tells the app with :func:`announce`. Nothing here names a
 plugin.
 
 A peer the person added (:mod:`clio_agent.plugins.person_peers`) is a plugin too, built
@@ -117,6 +118,14 @@ class _Moved:
     joined: list[str] = field(default_factory=list)
     changed: list[str] = field(default_factory=list)
     left: list[str] = field(default_factory=list)
+
+    @property
+    def refs(self) -> list[str]:
+        return [*self.joined, *self.changed, *self.left]
+
+    @property
+    def ids(self) -> list[str]:
+        return [ref.partition("/")[2] for ref in self.refs]
 
     def rows(self, app: Any, session_id: str) -> list[dict[str, Any]]:
         """The plugin files among them, as ``session.updated`` tells the app: what became of
@@ -234,6 +243,34 @@ def _publish_session(
     )
 
 
+def announce(app: Any, session_id: str, previous: str, resolution: Any) -> None:
+    """Tell the app when a new pin changed which plugins a conversation has, or their versions.
+
+    Args:
+        app: The app.
+        session_id: The conversation.
+        previous: The digest it was pinned to before; empty for its first pin, which is no
+            change.
+        resolution: What it is pinned to now.
+    """
+
+    from clio_agent.gact.agents.resolution import (  # noqa: PLC0415
+        SessionAgentUnavailable,
+        pinned_resolution,
+    )
+
+    if not previous or previous == resolution.digest:
+        return
+    try:
+        moved = _moved(pinned_resolution(app, previous), resolution)
+    except SessionAgentUnavailable:  # what it had is not kept: the app reads everything again
+        moved = _moved(resolution, resolution)
+        _publish_session(app, session_id, [], moved.rows(app, session_id))
+        return
+    if moved.refs:
+        _publish_session(app, session_id, moved.ids, moved.rows(app, session_id))
+
+
 def follow_session(
     app: Any,
     session_id: str,
@@ -306,8 +343,7 @@ def follow_session(
         return []
     moved = _moved(pinned, resolution)
     # Named by id, once: what an update brought in or took out too.
-    ids = [ref.partition("/")[2] for ref in (*moved.joined, *moved.changed, *moved.left)]
-    updated = list(dict.fromkeys((*updated, *ids)))
+    updated = list(dict.fromkeys((*updated, *moved.ids)))
     restarted_now = "unchanged"
     if any(executable for _plugin, executable in changes):
         restarted_now = _restart_fleet(app, session_id, store.every_installed_record(), restarted)

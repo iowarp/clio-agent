@@ -5,9 +5,9 @@ plugin files (:mod:`clio_agent.plugins.authored`), checks it as ``clio-agent plu
 does, running none of it, and asks the person on its card whether to use it
 (:mod:`clio_agent.gact.authored_trust`). Its result says what the store has then: accepted and
 in effect from the next message, declined with the person's words, or waiting. Writing the name of a
-plugin Clio wrote makes its next version, with the diff recorded; a name the person
-wrote is ``name_taken_by_person``, and a plugin of another marketplace is changed only
-as the person's variation under a new name (``variation_of``).
+plugin Clio wrote makes its next version, with the diff recorded, and so does that of
+one the person wrote, whose files are put back when they say no. A plugin of another marketplace
+is changed only as the person's variation under a new name (``variation_of``).
 
 ``run_flow`` on a flow no trusted plugin of the conversation provides looks for an
 installed, untrusted plugin that declares it, read from its files without importing
@@ -20,12 +20,13 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from clio_agent.flows.outcomes import FlowNotTrusted
 from clio_agent.gact import authored_trust, session_warmup
 from clio_agent.gact.agents import prompt_basis
 from clio_agent.gact.agents.resolution import (
+    AGENT_RESOLUTION_KEY,
     SessionAgentUnavailable,
     pin_session_agent,
     plugin_service,
@@ -36,11 +37,14 @@ from clio_agent.gact.authored_trust import PluginState
 from clio_agent.gact.off_loop import schedule_off_loop
 from clio_agent.plugins import authored
 from clio_agent.plugins.check import check
-from clio_agent.plugins.personal import PluginFileRow
+from clio_agent.plugins.personal import PersonalPlugins, PluginFileRow
 from clio_agent.plugins.personal_state import Place
 from clio_agent.plugins.resolve import Delta
 from clio_agent.plugins.store import BUILTIN_MARKETPLACE, StoreError
 from clio_agent.tools.tool_settings import self_gated
+
+if TYPE_CHECKING:
+    from clio_agent.gact.views.contract import ViewEngine
 
 
 def _untrusted_records(store: Any, project: str | None) -> list[Any]:
@@ -133,18 +137,36 @@ def installed_changed(app: Any) -> None:
         )
 
 
-def installed_review(app: Any, name: str) -> dict[str, Any]:
+def installed_review(
+    app: Any, name: str, *, plugin: str = "", engine: ViewEngine | None = None
+) -> dict[str, Any]:
     """The review of ``name`` (a marketplace, or a plugin of the private marketplace) as
-    installed, whether it is exactly what Clio wrote, and what changed since trusted."""
+    installed, whether it is exactly what Clio wrote, and what changed since trusted.
+
+    Args:
+        app: The app.
+        name: The marketplace, or the plugin.
+        plugin: Of a marketplace, the one plugin whose card is wanted.
+        engine: The app's engine, which decides how well a plugin's page is kept in.
+    """
 
     store = plugin_service(app).store
     entry = store.marketplaces().get(name)
     if entry is not None:
-        snapshot = Path(entry["snapshot"])
+        folder = Path(entry["snapshot"])
+        if plugin:  # its own files alone: reading a large marketplace takes seconds
+            one = authored_trust.find_record(app, f"{name}/{plugin}")
+            if one is None:
+                raise LookupError(f"{name}/{plugin} is not installed")
+            folder = Path(one.root)
         return {
-            **authored.review(snapshot),
+            **authored.review(folder),
             "authored_by_clio": False,
-            "cards": _cards(store, lambda row: row.marketplace == name),
+            "cards": _cards(
+                store,
+                lambda row: row.marketplace == name and plugin in ("", row.id),
+                engine,
+            ),
         }
     record = authored_trust.find_record(app, f"{authored.PRIVATE_MARKETPLACE}/{name}")
     if record is None:
@@ -155,21 +177,32 @@ def installed_review(app: Any, name: str) -> dict[str, Any]:
         "authored_by_clio": row["authored_by_clio"],
         "changed_since_trusted": row["changed_since_trusted"],
         "cards": _cards(
-            store, lambda row: (row.marketplace, row.id) == (record.marketplace, record.id)
+            store,
+            lambda row: (row.marketplace, row.id) == (record.marketplace, record.id),
+            engine,
         ),
     }
 
 
-def _cards(store: Any, wanted: Callable[[Any], bool]) -> list[dict[str, Any]]:
-    """The card of each plugin that would run after the person's yes, and what its sign-ins
-    lack. A version that waits for trust comes before the one that runs."""
+def _cards(
+    store: Any, wanted: Callable[[Any], bool], engine: ViewEngine | None
+) -> list[dict[str, Any]]:
+    """The card of each plugin that would run after the person's yes, what it changes of the
+    version in use, what its sign-ins lack, the hosts the person approved for it, and how well
+    ``engine`` keeps its page in. A version that waits comes before the one that runs."""
 
+    from clio_agent.gact.views.containment import containment_of  # noqa: PLC0415
     from clio_agent.plugin_host._declared import declaration_of  # noqa: PLC0415
-    from clio_agent.plugins.card import CardSetting, card  # noqa: PLC0415
+    from clio_agent.plugins.card import CardSetting, card, difference  # noqa: PLC0415
+    from clio_agent.plugins.code import CodeHome, home_of  # noqa: PLC0415
+    from clio_agent.plugins.declaration import RuntimeId, TabPart, ViewerPart  # noqa: PLC0415
     from clio_agent.plugins.own_access import can_confine  # noqa: PLC0415
     from clio_agent.plugins.sign_ins import sign_in_rows  # noqa: PLC0415
+    from clio_agent.runtime.managed_runtimes import download_bytes  # noqa: PLC0415
 
-    setting = CardSetting(can_confine=can_confine())
+    sizes = {RuntimeId(name.value): size for name, size in download_bytes().items()}
+    confines = can_confine()
+    running = {(row.marketplace, row.id): row for row in store.records() if store.trusted(row)}
     records = {
         (row.marketplace, row.id): row
         for row in (*store.records(), *store.pending())
@@ -178,12 +211,27 @@ def _cards(store: Any, wanted: Callable[[Any], bool]) -> list[dict[str, Any]]:
     cards = []
     for record in records.values():
         declared = declaration_of(record)
+        setting = CardSetting(
+            pinned=home_of(record.marketplace, declared.requirements) is CodeHome.server,
+            can_confine=confines,
+            download_bytes=sizes,
+        )
+        before = running.get((record.marketplace, record.id))
+        changed = (
+            difference(declaration_of(before), declared, setting)
+            if before is not None and before.root != record.root
+            else None
+        )
+        pages = any(part.page for part in declared.parts if isinstance(part, TabPart | ViewerPart))
         rows = sign_in_rows(record.marketplace, declared)
         cards.append(
             {
                 "marketplace": record.marketplace,
                 "card": card(declared, setting).model_dump(mode="json"),
+                "difference": changed and changed.model_dump(mode="json"),
                 "sign_ins": [row.model_dump(mode="json") for row in rows],
+                "approved_hosts": list(store.approved_hosts(record.marketplace, record.id)),
+                "containment": containment_of(engine).value if pages and engine else None,
             }
         )
     return cards
@@ -192,15 +240,20 @@ def _cards(store: Any, wanted: Callable[[Any], bool]) -> list[dict[str, Any]]:
 def add_to_conversation(app: Any, session_id: str, refs: list[str]) -> list[str]:
     """Add the plugins ``refs`` to ``session_id``'s agent; returns the refs it added."""
 
+    from clio_agent.gact.plugin_update_follow import announce  # noqa: PLC0415
+
+    session = app.state.sessions.get(session_id)
+    previous = str((getattr(session, "metadata", None) or {}).get(AGENT_RESOLUTION_KEY) or "")
     delta = session_delta(app, session_id)
     added = [ref for ref in refs if ref not in delta.add]
-    pin_session_agent(
+    resolution = pin_session_agent(
         app,
         session_id,
         delta=Delta((*delta.add, *added), tuple(r for r in delta.remove if r not in refs)),
     )
     prompt_basis.settle_basis(app, session_id)
     session_warmup.start_session_warmup(app, session_id, trigger="agent_changed")
+    announce(app, session_id, previous, resolution)
     return added
 
 
@@ -312,18 +365,44 @@ def _taken_elsewhere(store: Any, name: str) -> str:
 
 
 def _write(
-    store: Any, name: str, files: dict[str, str], session_id: str, variation_of: str
+    files: PersonalPlugins, name: str, texts: dict[str, str], session_id: str, variation_of: str
 ) -> tuple[Path, dict[str, Any]]:
+    store = files.store
+    files.refresh()  # what the person has there now
     with store.lock:
+        where = _where(files, name)
         folder, version = authored.write(
             store.root,
             name,
-            files,
+            texts,
             session_id,
             variation_of=variation_of,
             taken_elsewhere=_taken_elsewhere(store, name),
+            where=where,
         )
     return folder, version
+
+
+def _where(files: PersonalPlugins, name: str) -> Path | None:
+    """The person's file or folder that holds the plugin ``name`` now.
+
+    Raises:
+        authored.AuthoredError: ``name_taken_by_file``: a file of that name holds another one.
+    """
+
+    rows = [row for row in files.listed() if row.place is Place.personal]
+    if (row := next((row for row in rows if row.plugin == name), None)) is not None:
+        return row.path
+    row = next((row for row in rows if name in (row.path.name, row.path.stem)), None)
+    if row is None:
+        return None
+    if row.plugin != row.path.name:  # its id could be read
+        raise authored.AuthoredError(
+            "name_taken_by_file",
+            f"{row.path.name} in My plugins holds the plugin {row.plugin!r}. Pick another name, "
+            f"or write {row.plugin!r} to change that one",
+        )
+    return row.path  # a mistake keeps its id from being read: this is what is to be corrected
 
 
 def _version_view(version: dict[str, Any]) -> dict[str, Any]:
@@ -349,15 +428,20 @@ async def make_plugin(name: str, files: dict[str, str], variation_of: str = "") 
     refusal = await asyncio.to_thread(authored_trust.policy_refusal, Place.personal, name)
     if refusal is not None:
         return {"installed": False, **refusal}
+    there = await asyncio.to_thread(session_plugins, app, caller.session_id)
     try:
         folder, version = await asyncio.to_thread(
-            _write, store, name, files, caller.session_id, variation_of.strip()
+            _write, there, name, files, caller.session_id, variation_of.strip()
         )
     except authored.AuthoredError as exc:
         return {"installed": False, "reason": exc.reason, "error": str(exc), **exc.details}
+    except (StoreError, OSError) as exc:
+        reason = exc.code if isinstance(exc, StoreError) else "plugin_files_unreadable"
+        return {"installed": False, "reason": reason, "error": str(exc)}
     # Nobody has accepted it yet, and checking it runs none of the Python Clio just wrote.
     report = await asyncio.to_thread(check, folder, service=service)
     if not report.ok:
+        await asyncio.to_thread(authored.put_back, store.root, name)
         return {
             "installed": False,
             "reason": "check_failed",
@@ -365,11 +449,10 @@ async def make_plugin(name: str, files: dict[str, str], variation_of: str = "") 
             "message": "Fix the files and call make_plugin again with the same name.",
             **_version_view(version),
         }
-    files_there = await asyncio.to_thread(session_plugins, app, caller.session_id)
 
     def noticed() -> PluginFileRow | None:
-        files_there.refresh(outside_fence=True)  # an agent wrote it, whatever runs outside
-        return next((row for row in files_there.listed() if row.path == folder), None)
+        there.refresh()
+        return next((row for row in there.listed() if row.path == folder), None)
 
     try:
         row = await asyncio.to_thread(noticed)
@@ -382,6 +465,7 @@ async def make_plugin(name: str, files: dict[str, str], variation_of: str = "") 
     if row is not None:
         record = await asyncio.to_thread(authored_trust.find_record, app, row.ref)
     if row is None or record is None:
+        await asyncio.to_thread(authored.put_back, store.root, name)
         problems = [problem.to_dict() for problem in row.diagnostics] if row else []
         return {
             "installed": False,
@@ -520,8 +604,10 @@ def build_make_plugin_tool() -> Any:
                 "Write a plugin from its files (plugin.json and its parts, as the capture "
                 "skill's references describe) into the person's private marketplace, check "
                 "it and install it. Calling it again with the name of a plugin you wrote "
-                "makes its next version (the diff is recorded). A name the person wrote is "
-                "name_taken_by_person; a plugin of another marketplace is changed only as a "
+                "makes its next version (the diff is recorded), and so does the name of a plugin "
+                "the person wrote: give every text file it is to have. The person is asked "
+                "about each version, and the result's state says what they answered. "
+                "A plugin of another marketplace is changed only as a "
                 "variation under a new name with variation_of set to its ref. A failed check "
                 "returns its diagnostics: fix the files and call again."
             ),

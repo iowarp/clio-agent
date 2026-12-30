@@ -3,7 +3,8 @@
 ==============================================  ====================================================
 ``GET /v1/plugins/mine``                        Every plugin file, with its card, what waits and what
                                                 is wrong with it. ``workspace_id`` adds its project's.
-``GET /v1/plugins/mine/changes``                What the waiting version of ``ref`` changes, as text
+``GET /v1/plugins/mine/changes``                What the waiting version of ``ref`` changes, as text;
+                                                ``applied``: what the running one changed
 ``POST /v1/plugins/mine/accept``                ``{ref, version, workspace_id?, keep_applying?}``
 ``POST /v1/plugins/mine/decline``               ``{ref, version, workspace_id?}``
 ``POST /v1/plugins/mine/undo``                  ``{ref, workspace_id?}``
@@ -155,8 +156,8 @@ def register_my_plugin_routes(app: FastAPI) -> None:
         return await _call(rows)
 
     @app.get("/v1/plugins/mine/changes")
-    async def changes(ref: str, workspace_id: str = "") -> dict[str, Any]:
-        return await _call(lambda: mine(workspace_id).changes(ref))
+    async def changes(ref: str, workspace_id: str = "", applied: bool = False) -> dict[str, Any]:
+        return await _call(lambda: mine(workspace_id).changes(ref, applied=applied))
 
     @app.post("/v1/plugins/mine/accept")
     async def accept(request: Request) -> dict[str, Any]:
