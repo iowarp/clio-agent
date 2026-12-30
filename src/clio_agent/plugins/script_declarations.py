@@ -7,7 +7,8 @@ The functions stay in the script, which answers the server's calls to them
         {"name", "title", "description", "input_schema", "read_only", "timeout_s",
          "defer", "callers", "permission"}
     ai.iowarp.clio/hooks/<position>-<id>.json
-        {"id", "event", "tools", "before", "after", "fail_closed", "offline"}
+        {"id", "event", "tools", "before", "after", "fail_closed", "offline",
+         "title", "may", "timeout", "purposes", "shows"}
     ai.iowarp.clio/peers/<id>.json
         {"id", "protocol", "title", "description", "subagent", "profile", "workspace_mode",
          "surfaces", "model_proxy", "mcp_bridge", "client_capabilities"}
@@ -38,7 +39,8 @@ from clio._rules import (
     check_timeout,
 )
 from clio.external import PeerWorkspace, card_problem
-from clio.hooks import HOOK_EVENTS
+from clio.hooks import HOOK_EVENTS, Power, Shows
+from clio.hooks.words import name_of
 from clio.versions import valid_plugin_id
 from clio_agent.plugins.records import Diagnostic, HookRecord, ToolRecord
 
@@ -57,7 +59,22 @@ _TOOL_KEYS = frozenset(
         "permission",
     }
 )
-_HOOK_KEYS = frozenset({"id", "event", "tools", "before", "after", "fail_closed", "offline"})
+_HOOK_KEYS = frozenset(
+    {
+        "id",
+        "event",
+        "tools",
+        "before",
+        "after",
+        "fail_closed",
+        "offline",
+        "title",
+        "may",
+        "timeout",
+        "purposes",
+        "shows",
+    }
+)
 #: What a peer says whichever way CLIO talks to it. A launcher is Python the server would
 #: import, so a script sends none.
 _PEER_KEYS = frozenset(
@@ -159,7 +176,20 @@ def hook_record(data: Any, plugin: str) -> HookRecord:
         after=_qualified(row, "after", plugin),
         fail_closed=_flag(row, "fail_closed"),
         offline=str(row["offline"]),
+        title=str(row.get("title") or ""),
+        may=_may(row),
+        timeout=check_timeout(row.get("timeout"), f"hook {own!r}: timeout"),
+        purposes=tuple(_words(row, "purposes")),
+        shows=str(name_of(row["shows"], Shows, "shows")) if row.get("shows") else "",
     )
+
+
+def _may(row: Mapping[str, Any]) -> tuple[str, ...] | None:
+    """What the hook may do; ``None`` when its author did not say."""
+
+    if row.get("may") is None:
+        return None
+    return tuple(str(name_of(word, Power, "may")) for word in _words(row, "may"))
 
 
 def _qualified(row: Mapping[str, Any], key: str, plugin: str) -> tuple[str, ...]:

@@ -1,165 +1,181 @@
-# CLIO Hooks
+# CLIO hooks
 
-The hook system lets an operator run their own code at governance boundaries of a
-CLIO turn — before a tool runs, before a model request leaves, at the prompt/stop
-boundaries, and on every observed event. It is **one** declarative dispatcher over a
-small set of transport adapters. Hooks may only **tighten** (a hook's `allow` never
-lifts a caller's `deny`), a hook infrastructure failure is distinct from a user/hook
-rejection, and a hook changes a call before any of CLIO's own checks, which then judge
-the call it left.
+A hook is code CLIO calls as an agent works: before a tool runs, before a request goes to a
+model, when a turn wants to end. It can look, refuse, ask the person, change what passes, or
+answer in its place. It cannot grant anything: CLIO's own checks come after it and judge what it
+left.
 
-This document is the wire contract, the config schema, the trust model, the event
-set, and the audit surface.
+There is one engine (`src/clio_agent/hooks/`) for every hook, whoever wrote it:
 
----
+| A hook from | is | and runs |
+| --- | --- | --- |
+| a plugin | a `@hook` function in `ai.iowarp.clio/hooks/*.py` | in the server's process |
+| an imported Claude Code plugin | a command of its `hooks/hooks.json` | in the conversation's sandbox, on Claude Code's wire |
+| a script | a `@hook` function in `hooks = [...]` of its agent | in the script |
+| `hooks.json` | an entry of the person, the project or the administrator | in the conversation's sandbox, on the wire below |
 
-## Configuration
+Plugins and scripts are described in [PLUGINS_AND_FLOWS.md](PLUGINS_AND_FLOWS.md#hooks) and in
+the Python documentation. This page is about how hooks come together, `hooks.json` and what is
+recorded.
 
-Hooks are a **flat JSON array**, each entry keyed by a **required stable `id`**
-(never positional — the identity is the id). The config is discovered, in ascending
-precedence, from three scopes:
+## Several hooks on one point
 
-| scope     | location                              | wins on id-collision |
-| --------- | ------------------------------------- | -------------------- |
-| `user`    | `<user_config_dir>/hooks.json`        | lowest               |
-| `project` | `<cwd>/.clio/hooks.json`              | middle               |
-| `managed` | `hooks.managed_config` (admin, opt-in)| highest              |
+The hooks of the conversation's plugins come first, child to parent and as `before` and `after`
+say; then the entries of `hooks.json` by `id`; then the administrator's. A point runs in two
+passes over that order.
 
-`CLIO_HOOKS_CONFIG` (or `hooks.config`) points at a single explicit file instead of
-user+project discovery. A malformed entry is dropped with a diagnostic naming its
-`id`; the rest of the file still loads.
+1. **Shape.** Hooks that may change what passes, answer in its place, or route or repeat a
+   request. Each one gets what the one before it left. An answer ends the pass. The last route
+   counts.
+2. **Judge.** Every other hook, on the final form. A refusal ends the pass. Every question is
+   collected, and the person is asked once.
 
-### Plugin hooks
+An administrator's hooks run last and always, also after a refusal or an answer. A refusal goes
+before an answer.
 
-A session's resolved plugins contribute hooks too: SDK `@hook` functions in a
-plugin's `ai.iowarp.clio/hooks/*.py`, which run in process, and the commands of
-an imported Claude Code plugin's `hooks/hooks.json`, which use the subprocess
-contract below. They come from the session's pinned resolution, ordered child to
-parent and by `before`/`after`, and the dispatcher runs them ahead of the
-`hooks.json` entries above. Their scope label is `plugin:<plugin id>` and their
-trust comes from the plugin's marketplace trust step rather than a content
-fingerprint. See [PLUGINS_AND_FLOWS.md](PLUGINS_AND_FLOWS.md#hooks).
+A program of `hooks.json` says what it does only when it runs, so it runs in the first pass. When
+a later hook then changes or answers the event, the program runs once more, on the final form.
 
-The agent writes files itself with `fs_write_file` and `fs_edit_file`, so a
-`PreToolUse` hook sees every write before it happens. A Claude Code plugin's
-matcher `Write|Edit` maps to those two tools, and its script reads the input it
-was written for: `tool_name` `Write` or `Edit` and `tool_input` with `file_path`,
-`content`, `old_string`, `new_string` and `replace_all`. A deny blocks the write
-and its reason reaches the agent.
+A Python hook lists what it does in `may=`. One without it may do what hooks could before `may`
+existed: refuse, add text, change a tool's result, and note, check or revise an answer. An action
+that `may` does not list, or that the point does not take, is refused with a reason
+([below](#what-is-recorded)); nothing is dropped silently.
 
-### Config knobs (file → env → default)
+## Points
 
-| config key                 | env                             | meaning                                                        |
-| -------------------------- | ------------------------------- | -------------------------------------------------------------- |
-| `hooks.config`             | `CLIO_HOOKS_CONFIG`             | single explicit config file (overrides user+project discovery) |
-| `hooks.managed_config`     | `CLIO_HOOKS_MANAGED_CONFIG`     | the admin/managed hook file (highest precedence)               |
-| `hooks.allow_managed_only` | `CLIO_HOOKS_ALLOW_MANAGED_ONLY` | `allowManagedHooksOnly` lockdown — drop every non-managed source |
-| `hooks.trust_store`        | `CLIO_HOOKS_TRUST_STORE`        | override the trusted-fingerprint store path                    |
-| `hooks.defer_timeout`      | `CLIO_HOOKS_DEFER_TIMEOUT`      | bounded park for a PreToolUse `defer` (default 24h)            |
+| event in `hooks.json` | `On.` | what a hook may do | what the call site cannot apply yet |
+| --- | --- | --- | --- |
+| `SessionStart` | `session_start` | add context, for the first turn | |
+| `SessionEnd` | `session_end` | look | |
+| `UserPromptSubmit` | `prompt_submit` | refuse, ask, change the text, add context | an answer for the turn |
+| `UserPromptExpansion` | `prompt_expansion` | refuse, change the text, add context | a question |
+| `BeforeModel` | `before_model` | refuse, route, change the view or the parameters, answer | |
+| `AfterModel` | `after_model` | change the text | dropping calls, trying again |
+| `PreToolUse` | `tool_call` | refuse, ask, change the arguments, answer | |
+| `PostToolUse` | `tool_result` | change the result, add context | marking it failed |
+| `PostToolBatch` | `tool_batch` | look | context, compacting, ending the turn |
+| `PreCompact` | `pre_compact` | add context, read with the summary | refusing, focus, keep, summary |
+| `SubagentStart` | `subagent_start` | add context | refusing, asking, changing the task |
+| `SubagentStop` | `subagent_stop` | look | sending it back, changing the answer, context |
+| `Stop` | `stop` | refuse: one more turn with the reason | |
+| `Answer` | `answer` | note, check, revise | |
+| `SemanticEvent` | none | look at every semantic event | |
 
-### Entry schema
+`SessionFork`, `TurnStart`, `ModelFailed`, `StepEnd`, `PostCompact` and `TurnSettled` are known
+names whose events are not fired yet. The table in `src/clio_agent/hooks/_points.py` is what the
+engine reads.
+
+* **`PreToolUse`** runs before every check on a call, for MCP tools, CLIO's own and plugins'
+  alike. The network, sandbox, folder, rule and approval checks then judge the final arguments,
+  and an approval binds to them. A call that only reads reaches a hook that says what it `may`
+  do, and of the others those whose `match.tool` names its tool: `fs_read_file` and `fs_.*` see
+  reads of files; `.*`, or no `match.tool`, see none.
+* **A question** goes to the person once, on a card with the call as it would run. A yes is also
+  the ordinary approval of that exact call; a folder, leaving the sandbox and trusting code are
+  still asked. In the `bypass` approval mode the answer is yes, recorded with the reason
+  `hook_ask_approval_mode_bypass`, unless the question must always be asked. Where nobody is
+  there, as in a script, `unattended` decides.
+* **Some calls cannot be changed**: one an outside agent makes, and CLIO's own questions about
+  one exact action. A change or an answer there refuses the call with `hook_change_unsupported`.
+* **`Stop`** does not run when the person stopped the turn. `submit`, with which an agent ends
+  its turn, is no tool call: `Stop` and `Answer` hear it.
+* **`SemanticEvent`** hooks run beside the turn, one after the other, and no turn waits for them.
+  When they are slower than the events come, the oldest waiting runs are left out and
+  `hook_events_dropped` is recorded.
+
+Stop ends a hook that is running: a program with every process it started, an `async` function by
+cancelling it, and a plain function by no longer waiting for it.
+
+## On, Watch and Off
+
+| mode | effect |
+| --- | --- |
+| `on` | the hook acts |
+| `watch` | it runs, nothing it returns is applied, and its record has what it would have done |
+| `off` | it does not run |
+
+The person sets this for a conversation, and it holds for its subagents. It is the setting
+`hooks.mode` of the conversation, and it can change while a turn runs:
+
+```http
+PATCH /v1/sessions/{id}/settings
+{"hooks.mode": {"conversation": "on", "plugins": {"lab-safety": "watch"}, "behaviors": {"secret-scanner": "off"}}}
+```
+
+`{"hooks.mode": "off"}` is short for the whole conversation, and `null` clears it. The quietest
+mode that covers a hook is its mode, the server's own (`hooks.mode`, `CLIO_HOOKS`) included, so
+`CLIO_HOOKS=off` starts a server that a hook keeps from working. A project's configuration file
+cannot set it. A managed policy that locks `hooks.mode` decides alone. An administrator's hooks
+ignore all of this.
+
+## `hooks.json`
+
+A flat list of entries, each with an `id` that stays the same. Three files are read, and an entry
+takes the place of one with its `id` in an earlier file:
+
+| scope     | file                                |
+| --------- | ----------------------------------- |
+| `user`    | `<user_config_dir>/hooks.json`      |
+| `project` | `<cwd>/.clio/hooks.json`            |
+| `managed` | what `hooks.managed_config` names   |
 
 ```jsonc
 {
   "hooks": [
     {
-      "id": "secret-scanner",           // REQUIRED stable id
-      "on": ["PreToolUse"],             // one or more event names (below)
-      "match": {                         // optional; absent ⇒ matches everything
-        "tool": "hdf5_write",           // ANCHORED regex on tool name (^…$)
-        "annotations": {"destructive": true},  // capability match on wire annotations
-        "argsPattern": "secret|token"   // (unanchored) regex on JSON tool_input
+      "id": "secret-scanner",
+      "on": ["PreToolUse"],
+      "match": {                            // optional; without it, every event
+        "tool": "hdf5_write",               // a whole tool name, as a regular expression
+        "annotations": {"destructive": true},
+        "argsPattern": "secret|token"       // searched in the JSON of the arguments
       },
-      "run": {                           // the transport adapter + params
-        "type": "command",              // "command" | "http" | "prompt"
-        "command": "/usr/bin/python3",
-        "args": ["/opt/hooks/scan.py"]
-      },
-      "env": ["LAB_TOKEN"],              // server variables it is given: names, never values
-      "timeoutMs": 30000,               // per-hook timeout (subprocess-enforced)
-      "failClosed": false,              // deny-capable event ⇒ infra failure denies
+      "run": {"type": "command", "command": "/usr/bin/python3", "args": ["/opt/hooks/scan.py"]},
+      "env": ["LAB_TOKEN"],                 // variables of the server it is given: names only
+      "timeoutMs": 30000,
+      "failClosed": false,                  // true: a failure stops what it was asked about
       "enabled": true,
-      "loopLimit": 0                     // Stop hooks only: per-hook re-drive cap
+      "loopLimit": 0                        // Stop only: how often it may send a turn back
     }
   ]
 }
 ```
 
-`env` holds whole variable names. The value comes from the server's environment when the
-hook runs, and CLIO never writes it to a record or a log. An entry that names one of CLIO's
-own credentials (`CLIO_AUTH_TOKEN`, `CLIO_SECRET_*`, `CLIO_CRED_*`), or uses `*`, is dropped
-with a diagnostic, like any malformed entry. Changing `env` changes the entry's fingerprint.
+`tool` names whole tools: `Edit` does not match `NotebookEdit`. For `UserPromptExpansion` it names
+the command (`plugin:command`). `annotations` reads what a tool says of itself (`readOnly`,
+`destructive`, `openWorld`); one that says nothing counts as the riskier of the two.
 
-The `tool` match is **anchored** (`^…$`) so `Edit` does not match `NotebookEdit`.
-`annotations` matches the wire `tool_annotations` block (`readOnly`/`destructive`/
-`openWorld`), which is fail-safe for MCP tools nobody enumerated (an absent/malformed
-annotation reads as the most-restrictive shape).
+`env` holds whole variable names. The value comes from the server's environment when the hook
+runs, and CLIO never writes it to a record or a log. One of CLIO's own credentials
+(`CLIO_AUTH_TOKEN`, `CLIO_SECRET_*`, `CLIO_CRED_*`) cannot be named.
 
----
+An entry CLIO cannot use is left out and the rest of the file loads. `GET /v1/hooks` lists it
+under `findings`, with what to do. `run.type` takes `command` only.
 
-## Events
+### Configuration
 
-| event              | deny-capable | notes                                                                 |
-| ------------------ | ------------ | --------------------------------------------------------------------- |
-| `PreToolUse`       | ✔            | before every tool call and every check on it, see below               |
-| `PostToolUse`      | —            | after a result (`payload.result`), CLIO's built-ins included; `deny` is feedback, `updatedToolOutput` rewrites view |
-| `PostToolBatch`    | —            | after a turn's tool round resolves (observation)                      |
-| `UserPromptSubmit` | ✔            | prompt boundary; `deny` vetoes the turn, `defer` suspends it          |
-| `UserPromptExpansion` | ✔         | a typed slash command expanded, before its turn; the matcher runs against `payload.command_name` (`plugin:command`); `deny` stops the command, added context reaches the model with it |
-| `Stop`             | — (bounded)  | completion gate; `deny` re-drives one more turn, bounded by `loopLimit` + a global cap |
-| `Answer`           | —            | the settled answer, before persist (`payload.answer`); `note`, `check` `{passed,text}` and `updatedAnswer` + `reason` land as `answer_hook` notices / a visible revision (`gact/hooks/answer.py`) |
-| `SessionStart` / `SessionEnd`         | — | session lifecycle observation                          |
-| `SubagentStart` / `SubagentStop`      | — | child-turn lifecycle observation                       |
-| `PreCompact`       | —            | before a transcript is compacted (observation)                        |
-| `SemanticEvent`    | —            | fires on every emitted semantic event (observability)                 |
-| `BeforeModel`      | ✔            | per LM request; `synthesize`/`model_override`/`request_patch`/`deny`  |
-| `AfterModel`       | —            | per LM response; may rewrite `llm_response` before it enters context  |
+| config key                 | env                             | meaning                                                        |
+| -------------------------- | ------------------------------- | -------------------------------------------------------------- |
+| `hooks.mode`               | `CLIO_HOOKS`                    | `on`, `watch` or `off` for this server ([below](#on-watch-and-off)) |
+| `hooks.config`             | `CLIO_HOOKS_CONFIG`             | one file in place of the user's and the project's              |
+| `hooks.managed_config`     | `CLIO_HOOKS_MANAGED_CONFIG`     | the administrator's file                                       |
+| `hooks.allow_managed_only` | `CLIO_HOOKS_ALLOW_MANAGED_ONLY` | only the administrator's entries run                           |
+| `hooks.trust_store`        | `CLIO_HOOKS_TRUST_STORE`        | where the trusted fingerprints are kept                        |
+| `hooks.defer_timeout`      | `CLIO_HOOKS_DEFER_TIMEOUT`      | how long a held tool call waits for an answer (24 hours)       |
+| `hooks.stop_loop_cap`      | `CLIO_HOOKS_STOP_LOOP_CAP`      | how often `Stop` hooks may send one turn back (8)              |
 
-### `PreToolUse`: which calls, and what happens to them
+## The wire of a command
 
-The hooks of a call run first, before any check, for MCP tools, CLIO's built-in tools and
-plugins' Python tools alike.
+The event is written to the program's stdin as JSON. It has no terminal.
 
-* **Read-only calls** reach only the hooks whose `match.tool` names the tool: a pattern
-  that matches it and does not match every name. `fs_read_file` and `fs_.*` see reads of
-  files; `.*`, or an entry with no `match.tool`, see none. When a hook turns a read into
-  something else, the other hooks then see that call.
-* **`modify`**: the network, sandbox, read-only, Spotter, folder, rule and approval checks
-  all judge the changed arguments, an approval binds to them, and the agent is told.
-* **`synthesize`**: the tool does not run. The call must still be allowed.
-* **`ask`**: the person gets the question (`reason`) once, on a card that shows the call as
-  it would run, with Allow and Deny. A yes is also the ordinary approval of that exact
-  call; access to a folder, leaving the sandbox and trusting code are still asked. In the
-  `bypass` approval mode the answer is yes, recorded with the reason
-  `hook_ask_approval_mode_bypass`; `"always": true` asks even there. Where nobody can
-  answer, a question that must be asked refuses the call.
-* **`defer`**: the call waits for an approval from any client, in every mode. The approver
-  may give other `input` or a `result`; the call they leave is then judged like any other.
-* Some callers can only run a call as it is or not at all: a call an outside agent makes,
-  and CLIO's own questions about one exact action (connect this source, trust this plugin,
-  run this script). A `modify` or `synthesize` there refuses the call with
-  `hook_change_unsupported`.
-
-`submit`, with which an agent ends its turn, is not a tool call: `Stop` and `Answer` hear it.
-
----
-
-## The wire contract (exit-0 / exit-2 subprocess adapter)
-
-The `command` adapter is the industry **exit-0/exit-2** wire, run with **no
-controlling terminal** (no TTY): the JSON **envelope** is written to the hook's
-stdin, stdout/stderr are captured.
-
-* **exit 0** → parse stdout as the tagged-union decision object (empty stdout ⇒
-  `allow`). A shell-profile banner before the JSON is tolerated (the first decodable
-  `{…}` object is used). Exit 0 with non-JSON stdout ⇒ `allow`, recorded with the
-  typed reason `hook_unparseable_stdout` (never a silent fail-open).
-* **exit 2** → `deny`; stderr becomes the model-facing reason.
-* **any other exit / timeout / missing binary** → a **hook infrastructure failure**
-  (`HookInfraError`), which is deliberately DISTINCT from a `deny`. For a deny-capable
-  event a `failClosed` hook denies with a message that says it is a hook failure (not
-  a user rejection); otherwise it is non-blocking. Every such path records a typed
-  reason (`hook_timeout` / `hook_crashed` / `hook_missing_binary`, and the ones below).
+* **Exit 0**: go on, with the answer in stdout, if there is one. A banner before the JSON is
+  ignored. Of several answers the strictest counts. Output that is no JSON means go on, and
+  `hook_unparseable_stdout` is recorded.
+* **Exit 2**: refuse. What the program wrote to stderr is the reason the agent reads.
+* **Any other exit, a time limit, a missing program**: the hook failed. That is no refusal. With
+  `failClosed` it stops what the hook was asked about, and the message says that a check failed
+  and nobody refused. On `PostToolUse` and `AfterModel`, where it already happened, the agent
+  reads that the content was withheld.
 
 ### Where a command runs
 
@@ -173,7 +189,7 @@ the workspace.
 It does not see the server's environment. It gets what any program needs to start (`PATH`,
 `HOME`, the locale, the temporary folder, the proxy and certificate settings), what its
 protocol defines (`CLAUDE_PROJECT_DIR` and `CLAUDE_PLUGIN_ROOT` for a Claude Code plugin)
-and the variables its entry names in `env`. An imported plugin cannot name any.
+and the variables its entry names in `env`.
 
 A hook that fails because of this says so in its record:
 
@@ -190,7 +206,7 @@ starting it alone, which counts most for a `SemanticEvent` hook: it runs for eve
 A `SemanticEvent` hook is not started for a network refusal while its own command is
 running (`hook_own_refusal_skipped`), because the refusal may be its own.
 
-### Envelope (stdin)
+### Event (stdin)
 
 ```jsonc
 {
@@ -201,29 +217,37 @@ running (`hook_own_refusal_skipped`), because the refusal may be its own.
   "tool_name": "hdf5_write",
   "tool_input": { … },
   "tool_annotations": {"readOnly": false, "destructive": true, "openWorld": false}
-  // model_request:{model,messages,params,tools} for BeforeModel/AfterModel
+  // prompt for a message or an expansion, payload for the rest,
+  // model_request: {model, messages, params, tools} for BeforeModel and AfterModel
 }
 ```
 
-### Decision (stdout)
+### Answer (stdout)
 
 ```jsonc
 {
-  "decision": "allow",   // allow | deny | ask | modify | synthesize | defer
+  "decision": "allow",       // allow | deny | ask | modify | synthesize | defer
   "reason": "…",
-  "always": false,                   // ask: also in the bypass approval mode
-  "additionalContext": "…",         // concatenated across hooks
-  "input": { … },                    // modify: mutated tool input
-  "result": { … },                   // synthesize: fabricated tool result
-  "updatedToolOutput": "…",          // PostToolUse: rewrite the observed output
-  "llm_response": …, "model_override": "…", "request_patch": { … }  // model events
+  "always": false,           // ask: also in the bypass approval mode
+  "additionalContext": "…",
+  "input": { … },            // modify: the tool's new arguments
+  "result": { … },           // synthesize: the result in the tool's place
+  "updatedToolOutput": "…",  // PostToolUse
+  "updatedAnswer": "…",      // Answer, with reason; also note, and check {passed, text}
+  "llm_response": "…",       // synthesize on BeforeModel; the new text on AfterModel
+  "model_override": "…",     // modify on BeforeModel
+  "request_patch": {"messages": [ … ], "params": { … }}
 }
 ```
 
-Merge is **most-restrictive-wins**: `deny > defer > ask > synthesize > modify >
-allow`. Two `modify` decisions on one event is an **error** (the call is blocked,
-never an arbitrary writer-wins). When one hook asks or defers and another changes or
-answers the call, the person is asked about the call as changed.
+`defer` holds a tool call, a message or the end of a turn until somebody answers, from any client
+and in every approval mode. The approver of a call may give other `input` or a `result`.
+
+`request_patch.messages` with the messages of the request in their order sets their texts;
+everything that is not text stays. Any other list takes the place of the conversation.
+
+An unknown decision, or `modify` and `synthesize` without what they need, is a failure of the hook
+(`hook_result_invalid`).
 
 ---
 
@@ -250,32 +274,41 @@ every non-managed (`user`/`project`) source, so only managed/admin hooks run.
 
 ---
 
-## Audit (on the semantic highway)
+## What is recorded
 
-**Every** hook invocation — the decision (`allow`/`deny`/`ask`/`modify`/`synthesize`/
-`defer`), a denial reason, a hook error/timeout, and a pre-execution rejection —
-emits **exactly one** `hook.invoked` semantic event. It rides the semantic-event
-highway (captured FULL on the durable trace + ARC, queryable after the fact) — **not**
-a new JSONL store (RULE 4 / #737). `hook.invoked` is trace-only substrate: it never
-appears on the live UI wire. `SemanticEvent`-event invocations are the one exception
-(auditing them would recurse on the highway) — they are still captured in the bounded
-recent-invocation ring surfaced by `GET /v1/hooks`.
+Every run of a hook is one `hook.invoked` event in the conversation's trace, which the live
+stream does not carry: the hook, its plugin and title, the mode, what it returned, what was
+applied, the values before and after a change (of a request, the operations on its view), the hook
+whose route or revision took the place of its own, how long it took, and `failure` with a
+`message`. Runs on `SemanticEvent` are not recorded there, since the record is such an event.
 
-## Introspection — `GET /v1/hooks`
+| `failure` | meaning |
+| --- | --- |
+| `hook_raised` | its code raised something other than `PermissionError` |
+| `hook_result_invalid` | what it returned is not an action |
+| `hook_action_unsupported` | the point, or its call site, does not take the action |
+| `hook_power_not_declared` | its `may` does not list the action |
+| `hook_change_invalid` | the changed value is not valid there |
+| `hook_timed_out` | it passed its time limit |
+| `hook_cancelled` | the turn was stopped while it ran |
+| `hook_crashed` | its program exited with something other than 0 and 2 |
+| `hook_missing_binary`, `hook_spawn_failed` | its program is not there, or could not be started |
+| `hook_fence_failed`, `hook_sandbox_denied`, `hook_env_withheld` | [above](#where-a-command-runs) |
+| `script_hooks_offline` | its script is not running |
 
-The read-only inspection surface (the `/hooks`-command analog; it replaced the CRUD
-deleted in P2.1). It lists **every loaded hook** — including disabled and
-content-untrusted ones — with its `id`, the events it runs `on`, its `match`
-predicate, its source scope label (`user`/`project`/`managed`), its content `trust`
-state, whether it is `enabled` (and a `runs` flag = enabled ∧ trusted), the names in its
-`env`, and `sandbox` (whether its command runs in one, with the typed reason), plus the
-bounded recent `hook.invoked` audit records.
+`GET /v1/hooks` lists every hook in the order they run, also those that do not, with their mode,
+`match`, trust, whether they run in the sandbox, and `runs`; the entries that were left out
+(`findings`); and the last records (`recent_invocations`). With `?session_id=` the hooks of that
+conversation's plugins and script are among them, and the records are its own.
 
----
+## Trying a hook
 
-## Cross-repo contract note
+`clio.testing.run_hook` runs a `@hook` function through the same chain, with no server:
 
-The gact-tui `contract/SPEC.md` `x_clio_hook_backend` enum does **not** yet include
-`declarative` (the backend name this build reports on `GET /v1/capabilities`). Adding
-`declarative` to that enum is a tracked cross-repo contract-sweep item; it is **not**
-papered over on the CLIO side (the backend name is reported honestly).
+```python
+from clio.hooks.events import ToolCallEvent
+from clio.testing import run_hook
+
+event = ToolCallEvent(tool_name="shell_bash", tool_input={"command": "rm -r run_04"})
+after, actions = await run_hook(confirm_delete, event)
+```

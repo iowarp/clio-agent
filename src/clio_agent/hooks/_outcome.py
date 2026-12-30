@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, Protocol
 
-from clio.hooks.actions import Action, Ask, Deny, StandIn
+from clio.hooks.actions import Action, Add, Ask, Deny, StandIn
 from clio.hooks.events import HookEvent
 from clio.hooks.points import On
 from clio.hooks.words import HookMode, Power
@@ -37,6 +37,24 @@ class HookFailure(StrEnum):
     hook_timed_out = "hook_timed_out"
     #: Its script is not running.
     script_hooks_offline = "script_hooks_offline"
+    #: The turn was stopped while it ran.
+    hook_cancelled = "hook_cancelled"
+    #: It runs in a process of its plugin's own, and there is none.
+    hook_worker_unavailable = "hook_worker_unavailable"
+    #: It asks for a ``PluginHost`` where hooks do not get one.
+    hook_host_unavailable = "hook_host_unavailable"
+    #: Its program ended with an exit code other than 0 and 2.
+    hook_crashed = "hook_crashed"
+    #: Its program is not on this computer, or is not one.
+    hook_missing_binary = "hook_missing_binary"
+    #: The computer refused to start its program, for example with no memory left.
+    hook_spawn_failed = "hook_spawn_failed"
+    #: Its program was not started because its sandbox could not be set up.
+    hook_fence_failed = "hook_fence_failed"
+    #: The sandbox kept its program from writing or reading something.
+    hook_sandbox_denied = "hook_sandbox_denied"
+    #: Its program needs a variable of the server's that hooks are not given.
+    hook_env_withheld = "hook_env_withheld"
 
 
 @dataclass(frozen=True)
@@ -98,6 +116,8 @@ class HookOutcome:
             ``event`` already.
         records: One record per hook that ran, or would have.
         stopped: The turn was stopped while a hook ran: nothing here is to be applied.
+        still_running: With ``stopped``: the hook that ran could not be ended, so what it does
+            may go on for a while.
     """
 
     event: HookEvent
@@ -105,6 +125,7 @@ class HookOutcome:
     taken: tuple[Taken, ...] = ()
     records: tuple[HookRecord, ...] = ()
     stopped: bool = False
+    still_running: bool = False
 
     @property
     def denied(self) -> Deny | None:
@@ -125,6 +146,12 @@ class HookOutcome:
         """The questions for the person, who is asked once with all of them."""
 
         return tuple(item for item in self.taken if isinstance(item.action, Ask))
+
+    def added(self, *, objections: bool = False) -> str:
+        """The texts hooks added for the agent, one after the other."""
+
+        texts = [item.action for item in self.taken if isinstance(item.action, Add)]
+        return "\n".join(item.text for item in texts if item.objection is objections)
 
     def of(self, power: Power) -> tuple[Taken, ...]:
         """The actions of one power among :attr:`taken`."""

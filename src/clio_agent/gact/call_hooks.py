@@ -20,12 +20,16 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from clio.hooks.actions import Ask, Defer
+from clio.hooks.events import ToolCallEvent
+from clio.hooks.words import Unattended
+from clio_agent.gact import unattended
 from clio_agent.gact.gate_decision import HOOK_CHANGE_UNSUPPORTED, GateDecision
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
 
-    from clio_agent.gact.hooks.wire import HookOutcome
+    from clio_agent.hooks import HookOutcome
 
 __all__ = [
     "REASON_HOOK_ASK_BYPASS",
@@ -134,27 +138,38 @@ def hook_call(call: GatedCall, arguments: Mapping[str, Any]) -> HookedCall | Gat
         # The hook made a read something else: the hooks that see no reads see it now.
         outcomes.append(_dispatch(call, hooked, False, seen | hooked.ran))
     for outcome in outcomes:
-        if outcome.denied:
+        if outcome.stopped:
+            return hooked.settle(
+                GateDecision.deny(
+                    f"The invocation of {call.name!r} was cancelled while a hook looked at it.",
+                    outcome="cancelled",
+                )
+            )
+        if outcome.denied is not None:
             return hooked.settle(
                 _refuse(
                     call,
                     hooked,
-                    outcome.reason or f"tool call {call.name!r} denied by a PreToolUse hook",
+                    outcome.denied.reason or f"tool call {call.name!r} denied by a hook",
                     REASON_HOOK_DENY,
-                    "blocked by a PreToolUse hook",
+                    "blocked by a hook",
                 )
             )
     if refusal := _unsupported(call, hooked):
         return refusal
-    asking = [outcome for outcome in outcomes if outcome.decision in ("ask", "defer")]
-    if not asking:
+    taken = [item.action for outcome in outcomes for item in outcome.taken]
+    asks = [action for action in taken if isinstance(action, Ask)]
+    held = [action for action in taken if isinstance(action, Defer)]
+    if not asks and not held:
         return hooked
     # A call a rule already refuses is refused; no person is asked about it.
     if refusal := call.standing_refusal(hooked.arguments):
         return hooked.settle(refusal)
-    question = "\n".join(filter(None, (outcome.reason for outcome in asking)))
-    if any(outcome.is_defer for outcome in asking):
-        from clio_agent.gact.hooks.defer import park_pretool_defer  # noqa: PLC0415
+    texts = [ask.question for ask in asks] + [defer.reason for defer in held]
+    question = "\n".join(filter(None, texts))
+    nobody = unattended.is_unattended(call.app, call.session_id)
+    if held:
+        from clio_agent.hooks.defer import park_pretool_defer  # noqa: PLC0415
 
         answer = park_pretool_defer(
             call.app,
@@ -172,7 +187,17 @@ def hook_call(call: GatedCall, arguments: Mapping[str, Any]) -> HookedCall | Gat
                 hooked.answer(answer.result)
             if refusal := _unsupported(call, hooked):
                 return refusal
-    elif call.approval_mode == "bypass" and not any(outcome.always for outcome in asking):
+    elif nobody and any(ask.unattended is Unattended.deny for ask in asks):
+        return hooked.settle(
+            _refuse(
+                call,
+                hooked,
+                f"A hook asks a person before {call.name} runs, and nobody is there: {question}",
+                REASON_HOOK_DENY,
+                "needs an answer to a hook's question and nobody is there",
+            )
+        )
+    elif nobody or (call.approval_mode == "bypass" and not any(ask.always for ask in asks)):
         _record(
             call,
             hooked,
@@ -193,23 +218,36 @@ def _dispatch(
     call: GatedCall, hooked: HookedCall, reads: bool, seen: frozenset[str]
 ) -> HookOutcome:
     """Fire the hooks once on the call as it stands and take their change or answer."""
-    from clio_agent.gact.hooks import dispatch_pre_tool  # noqa: PLC0415
+    from clio_agent.hooks.tool_points import fire_tool_call, says_of_itself  # noqa: PLC0415
 
-    outcome = dispatch_pre_tool(
-        call.name,
-        dict(hooked.arguments),
-        session_id=call.session_id,
-        turn_id=str(getattr(call.session, "current_turn_id", "") or ""),
-        cwd=str(getattr(call.session, "workspace_root", "") or ""),
-        context=call.context,
-        read_only=reads,
+    outcome = fire_tool_call(
+        ToolCallEvent(
+            session_id=call.session_id,
+            turn_id=str(getattr(call.session, "current_turn_id", "") or ""),
+            cwd=str(getattr(call.session, "workspace_root", "") or ""),
+            tool_name=call.name,
+            tool_input=dict(hooked.arguments),
+            changeable=call.changeable,
+            **says_of_itself(call.name, call.context),
+        ),
+        reads=reads,
         ran=seen,
+        # The mark of a turn that was stopped before this call was made stops nothing here.
+        cancel=None if call.cancelled is None or call.cancelled.is_set() else call.cancelled,
     )
-    hooked.records.extend(outcome.records)
-    if outcome.modify_input is not None:
-        hooked.change(outcome.modify_input)
-    if outcome.answers:
-        hooked.answer(outcome.synthesize_result)
+    hooked.records.extend(
+        {
+            "hook_id": record.hook,
+            "plugin": record.plugin,
+            "title": record.title,
+            "returned": list(record.returned),
+            "applied": list(record.applied),
+        }
+        for record in outcome.records
+    )
+    hooked.change(outcome.event.arguments)
+    if outcome.answered is not None:
+        hooked.answer(outcome.answered.value)
     return outcome
 
 
@@ -233,7 +271,7 @@ def _ask(call: GatedCall, hooked: HookedCall, question: str) -> GateDecision:
         # The hook asks at every call, so an answer never outlasts this one.
         "answers": ["allow", "deny"],
         "hook": {
-            "ids": [r["hook_id"] for r in hooked.records if r.get("decision") == "ask"],
+            "ids": [r["hook_id"] for r in hooked.records if "ask" in r["applied"]],
             **({"changed": True} if hooked.changed else {}),
             **({"answered": True} if hooked.answered else {}),
         },
@@ -257,7 +295,7 @@ def _unsupported(call: GatedCall, hooked: HookedCall) -> GateDecision | None:
     """The refusal of a change or an answer this call's caller cannot follow."""
     if call.changeable or not (hooked.changed or hooked.answered):
         return None
-    from clio_agent.gact.hooks.wire import record_hook_reason  # noqa: PLC0415
+    from clio_agent.hooks._reasons import record_hook_reason  # noqa: PLC0415
 
     did = "answered in its place" if hooked.answered else "changed its arguments"
     record_hook_reason(

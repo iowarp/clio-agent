@@ -5,8 +5,9 @@ from __future__ import annotations
 import json
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, Literal
 
@@ -14,14 +15,15 @@ import pytest
 from pydantic import BaseModel
 
 from clio import AgentDefinitionError, HookEvent, hook, native_tool, tool
+from clio.hooks.actions import Deny
+from clio.hooks.events import StopEvent, ToolCallEvent
 from clio.marketplace.default import StandardAgent
 from clio.script_functions import host
 from clio_agent.client import ClioClient
 from clio_agent.gact import context
 from clio_agent.gact.app import build_app
-from clio_agent.gact.hooks.dispatcher import dispatch_pre_tool, dispatch_stop
-from clio_agent.gact.hooks.wire import HookOutcome
 from clio_agent.gact.script_calls import ScriptCallStopped, ScriptOffline
+from clio_agent.hooks import HookFailure, HookOutcome, engine
 from tests._plugin_fixtures import custom_marketplace
 from tests.test_client.conftest import StubAgent, _fresh_arc
 
@@ -39,7 +41,7 @@ def tickets(filter: Filter, limit: int = 50) -> list[dict[str, Any]]:
 
 
 @hook("tool_call", tools="shell_.*", fail_closed=True)
-def no_force_push(call: HookEvent) -> dict[str, Any] | None:
+def no_force_push(call: HookEvent) -> Deny | None:
     refused = "--force" in call.arguments["command"]
     return hook.deny("Force pushes are not allowed.") if refused else None
 
@@ -214,34 +216,38 @@ def test_the_client_answers_with_what_the_function_did(
 def test_a_hook_decides_in_the_script_and_refuses_or_is_skipped_without_it(
     app: Any, client: ClioClient, session_id: str
 ) -> None:
-    def fire(dispatch: Callable[..., HookOutcome], *args: Any) -> HookOutcome:
+    def fire(event: HookEvent) -> HookOutcome:
         token = context.set_app(app)
         try:
-            return dispatch(*args, session_id=session_id)
+            return engine.fire(event.point, replace(event, session_id=session_id))
         finally:
             context.reset(token)
 
-    def statuses(outcome: HookOutcome) -> dict[str, tuple[Any, Any]]:
-        return {row["hook_id"]: (row["status"], row.get("reason")) for row in outcome.records}
+    def call(tool: str, **arguments: Any) -> HookOutcome:
+        return fire(ToolCallEvent(tool_name=tool, tool_input=arguments))
+
+    def refusal(outcome: HookOutcome) -> str | None:
+        return outcome.denied.reason if outcome.denied is not None else None
+
+    def failures(outcome: HookOutcome) -> dict[str, Any]:
+        return {record.hook: record.failure for record in outcome.records}
 
     answering = host(client, session_id, Triage)
     assert answering is not None
     try:
-        push = fire(dispatch_pre_tool, "shell_bash", {"command": "git push --force"})
-        assert (push.decision, push.reason) == ("deny", "Force pushes are not allowed.")
-        assert fire(dispatch_pre_tool, "shell_bash", {"command": "ls"}).decision == "allow"
-        assert fire(dispatch_pre_tool, "fs_write_file", {"path": "a"}).records == []
-        done = fire(dispatch_stop, {})
-        assert (done.decision, done.reason) == ("deny", "Run the tests first.")
+        pushed = call("shell_bash", command="git push --force")
+        assert refusal(pushed) == "Force pushes are not allowed."
+        assert refusal(call("shell_bash", command="ls")) is None
+        assert call("fs_write_file", path="a").records == ()
+        assert refusal(fire(StopEvent())) == "Run the tests first."
     finally:
         answering.close()
 
-    push = fire(dispatch_pre_tool, "shell_bash", {"command": "ls"})
-    assert push.decision == "deny" and push.reason.startswith("script_hooks_offline: ")
-    assert statuses(push)["triage.watches_only"] == ("error", "script_hooks_offline")
-    done = fire(dispatch_stop, {})
-    assert done.decision == "allow"
-    assert statuses(done) == {"triage.not_yet": ("error", "script_hooks_offline")}
+    pushed = call("shell_bash", command="ls")
+    assert (refusal(pushed) or "").startswith("script_hooks_offline: ")
+    done = fire(StopEvent())
+    assert refusal(done) is None
+    assert failures(done) == {"triage.not_yet": HookFailure.script_hooks_offline}
 
 
 def test_a_declaration_the_server_cannot_use_is_refused_with_its_reason(

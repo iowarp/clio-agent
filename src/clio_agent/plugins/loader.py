@@ -622,6 +622,11 @@ def _python_parts(root: Path, plugin: str, texts: dict[str, str]) -> _PythonPart
                             before=_qualify(plugin, value.before),
                             after=_qualify(plugin, value.after),
                             fail_closed=bool(value.fail_closed),
+                            title=value.title,
+                            may=None if value.may is None else tuple(map(str, value.may)),
+                            timeout=value.timeout,
+                            purposes=value.purposes,
+                            shows=str(value.shows or ""),
                         )
                     )
                 elif folder == "subagents" and isinstance(value, Subagent):

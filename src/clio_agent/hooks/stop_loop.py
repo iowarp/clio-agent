@@ -33,13 +33,16 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
-from clio_agent.gact.hooks.dispatcher import dispatch_stop, get_global_dispatcher
-from clio_agent.gact.hooks.events import STOP
-from clio_agent.gact.hooks.wire import HookOutcome, record_hook_reason
+from clio.hooks import HOOK_EVENTS, On
+from clio.hooks.actions import Defer
+from clio.hooks.events import StopEvent
 from clio_agent.gact.session_input import accept_session_input
+from clio_agent.hooks import engine
+from clio_agent.hooks._outcome import HookOutcome, HookRecord, Taken
+from clio_agent.hooks._reasons import record_hook_reason
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -48,6 +51,8 @@ if TYPE_CHECKING:
     from clio_agent.gact.types import Session
 
 logger = logging.getLogger(__name__)
+
+STOP = HOOK_EVENTS[On.stop]
 
 #: The hard global ceiling on Stop-driven re-drives within one stop-sequence — the
 #: ``CLAUDE_CODE_STOP_HOOK_BLOCK_CAP`` analog. A stop-sequence is the run of
@@ -100,7 +105,7 @@ class StopLoopResult:
     """The bounded-self-loop decision for one Stop dispatch.
 
     ``redrive`` is the only action-bearing field: when true the finalize orchestrator
-    enqueues ONE re-drive turn carrying ``reason``/``additional_context`` as the
+    enqueues ONE re-drive turn carrying ``reason`` as the
     "why you are not done yet" feedback. ``capped`` marks a bounded TERMINATION (the
     global ceiling or every blocker's per-hook ``loopLimit`` was reached), which the
     orchestrator records as a typed ``stop_loop_cap`` reason. ``new_state`` is the
@@ -109,7 +114,6 @@ class StopLoopResult:
 
     redrive: bool = False
     reason: str = ""
-    additional_context: str = ""
     capped: bool = False
     cap_scope: str = ""  # "" | "global" | "per_hook"
     blocking_hook_ids: tuple[str, ...] = ()
@@ -125,11 +129,7 @@ class StopLoopResult:
 def _blocking_hook_ids(outcome: HookOutcome) -> tuple[str, ...]:
     """Return the ids of the hooks that returned a ``deny`` (block) this dispatch."""
 
-    return tuple(
-        str(record.get("hook_id") or "")
-        for record in outcome.records
-        if record.get("decision") == "deny" and record.get("hook_id")
-    )
+    return tuple(record.hook for record in outcome.records if "deny" in record.applied)
 
 
 def evaluate_stop_loop(
@@ -160,9 +160,10 @@ def evaluate_stop_loop(
     per_hook: dict[str, int] = {str(k): int(v or 0) for k, v in (per_hook_raw or {}).items()}
     blocking = _blocking_hook_ids(outcome)
 
-    if not outcome.denied or not blocking:
+    if outcome.denied is None or not blocking:
         # The agent settled without a Stop block: the stop-sequence is complete.
         return StopLoopResult(new_state={"count": 0, "per_hook": {}})
+    reason = outcome.denied.reason
 
     def _limit_for(hook_id: str) -> int:
         limit = int(loop_limits.get(hook_id, 0) or 0)
@@ -173,8 +174,7 @@ def evaluate_stop_loop(
 
     if count >= cap:
         return StopLoopResult(
-            reason=outcome.reason,
-            additional_context=outcome.additional_context,
+            reason=reason,
             capped=True,
             cap_scope="global",
             blocking_hook_ids=blocking,
@@ -184,8 +184,7 @@ def evaluate_stop_loop(
         # Every hook that wants to block has exhausted its own loopLimit — a bounded
         # per-hook stop (distinct from the global ceiling; both settle done).
         return StopLoopResult(
-            reason=outcome.reason,
-            additional_context=outcome.additional_context,
+            reason=reason,
             capped=True,
             cap_scope="per_hook",
             blocking_hook_ids=blocking,
@@ -197,8 +196,7 @@ def evaluate_stop_loop(
         new_per_hook[hook_id] = new_per_hook.get(hook_id, 0) + 1
     return StopLoopResult(
         redrive=True,
-        reason=outcome.reason,
-        additional_context=outcome.additional_context,
+        reason=reason,
         blocking_hook_ids=blocking,
         new_state={"count": count + 1, "per_hook": new_per_hook},
     )
@@ -207,22 +205,41 @@ def evaluate_stop_loop(
 def _loop_limits() -> dict[str, int]:
     """Build the ``{hook_id: loopLimit}`` map from the installed dispatcher."""
 
-    dispatcher = get_global_dispatcher()
+    dispatcher = engine.installed()
     if dispatcher is None:
         return {}
-    return {entry.id: entry.loop_limit for entry in dispatcher.entries}
+    return {hook.id: hook.loop_limit for hook in dispatcher.configured}
 
 
-def _enqueue_redrive(app: "FastAPI", session_id: str, result: StopLoopResult) -> None:
+def _fire(event: StopEvent, spent: Mapping[str, int], limits: Mapping[str, int]) -> HookOutcome:
+    """Fire ``stop``, past a hook that sent this turn back as often as it may.
+
+    The first refusal ends a firing. When it is one that no longer counts, the hooks after it
+    are asked too: one of them may still send the turn back.
+    """
+
+    asked: set[str] = set()
+    records: list[HookRecord] = []
+    taken: list[Taken] = []
+    first: Taken | None = None
+    while True:
+        outcome = engine.fire(On.stop, event, admit=lambda hook: hook.id not in asked)
+        records += outcome.records
+        taken += outcome.taken
+        ended = outcome.ended
+        used_up = ended is not None and 0 < limits.get(ended.hook, 0) <= spent.get(ended.hook, 0)
+        if outcome.stopped or not used_up:
+            return replace(
+                outcome, ended=ended or first, records=tuple(records), taken=tuple(taken)
+            )
+        first = first or ended
+        asked.update(record.hook for record in outcome.records)
+
+
+def _enqueue_redrive(app: FastAPI, session_id: str, result: StopLoopResult) -> None:
     """Confirm an attributed hook continuation before hinting shared admission."""
 
-    text = (result.reason or "").strip()
-    if result.additional_context.strip():
-        text = (
-            f"{text}\n\n{result.additional_context.strip()}"
-            if text
-            else result.additional_context.strip()
-        )
+    text = result.reason.strip()
     if not text:
         text = "A Stop hook reported the task is not complete; continue working."
     accept_session_input(
@@ -238,79 +255,52 @@ def _enqueue_redrive(app: "FastAPI", session_id: str, result: StopLoopResult) ->
 
 
 def run_stop_hooks(
-    app: "FastAPI",
+    app: FastAPI,
+    event: StopEvent,
     *,
-    session_id: str,
-    turn_id: str,
-    cwd: str,
-    payload: Mapping[str, Any],
     completion: ConversationOutcome | None = None,
 ) -> StopLoopResult:
-    """Fire ``Stop`` hooks at the finalize boundary and apply the bounded self-loop.
+    """Fire ``stop`` for a turn that is about to end and apply the bounded self-loop.
 
-    Reads the per-session counters, stamps ``stop_hook_active`` into the envelope
-    payload from the 2nd firing on, dispatches the Stop hooks ONCE, evaluates the
-    bounded decision, persists the updated counters back to ``session.metadata``, and
-    — when the decision is to re-drive — enqueues one re-drive turn on the #1031
-    idle-hook seam. A cap-trip records the typed ``stop_loop_cap`` reason. Returns the
-    :class:`StopLoopResult` (the caller may emit observability from it).
+    ``event`` says how often the turn was sent back already (``stop_hook_active`` in the
+    payload of released hooks). The counters are kept on the conversation, a refusal queues one
+    more turn, and a bound that is reached is recorded as ``stop_loop_cap``.
     """
 
+    session_id, turn_id = event.session_id, event.turn_id
     session = app.state.sessions.get(session_id) if session_id else None
     prior = read_stop_loop_state(session)
     prior_count = int(prior.get("count", 0) or 0)
-
-    envelope_payload: dict[str, Any] = dict(payload)
-    if prior_count > 0:
-        # Present ONLY from the 2nd firing onward (Claude Code's contract) so a hook
-        # can tell it is re-entering and self-limit.
-        envelope_payload["stop_hook_active"] = True
-
-    outcome = dispatch_stop(
-        envelope_payload,
-        session_id=session_id,
-        turn_id=turn_id,
-        cwd=cwd,
-    )
-    # P2.6: a Stop hook ``defer`` SUSPENDS the turn for out-of-band approval (a
-    # turn-ending yield) rather than re-driving or settling. deny beats defer in the
-    # merge, so a defer here means no hook denied. Ride the #1031 deferred-resume: park
-    # a pending approval + flip the session to waiting_user; on approve the session
-    # releases, on deny it re-drives one more turn (see gact/hooks/defer.py).
-    if outcome.is_defer:
+    limits = _loop_limits()
+    outcome = _fire(replace(event, sent_back=prior_count), prior["per_hook"], limits)
+    if outcome.stopped:
+        return StopLoopResult(new_state=prior)
+    # A hold (``defer``) has the turn wait for the person instead of ending or going on. A
+    # refusal goes before it. On a yes the conversation is released; on a no one more turn runs.
+    held = [item.action for item in outcome.taken if isinstance(item.action, Defer)]
+    if held and outcome.denied is None:
         from clio_agent import injections  # noqa: PLC0415
-        from clio_agent.gact.hooks.defer import suspend_turn_defer  # noqa: PLC0415
+        from clio_agent.hooks.defer import suspend_turn_defer  # noqa: PLC0415
 
-        feedback = (outcome.reason or "").strip()
-        if outcome.additional_context.strip():
-            feedback = (
-                f"{feedback}\n\n{outcome.additional_context.strip()}"
-                if feedback
-                else outcome.additional_context.strip()
-            )
+        reason = "\n".join(filter(None, (action.reason for action in held)))
         pid = suspend_turn_defer(
             app,
             sid=session_id,
             hook_event=STOP,
-            reason=outcome.reason or "A Stop hook deferred completion for approval.",
+            reason=reason or "A Stop hook deferred completion for approval.",
             # The hook's own words, else the reminder ``hook_defer`` (required).
-            resume_text=feedback or injections.render("hook_defer", {}) or "",
+            resume_text=reason.strip() or injections.render("hook_defer", {}) or "",
             prev_status="running",
             completion=completion,
         )
-        # A defer leaves the stop-sequence counters untouched (it neither redrove nor
-        # settled); persist the prior state so a post-approval re-drive still counts.
+        # It neither went on nor ended, so the counters stay for a turn after a no.
         return StopLoopResult(
-            deferred=True,
-            deferred_permission_id=pid or "",
-            reason=outcome.reason,
-            additional_context=outcome.additional_context,
-            new_state=prior,
+            deferred=True, deferred_permission_id=pid or "", reason=reason, new_state=prior
         )
     result = evaluate_stop_loop(
         outcome,
         prior,
-        loop_limits=_loop_limits(),
+        loop_limits=limits,
         cap=global_cap(),
     )
 
@@ -327,7 +317,6 @@ def run_stop_hooks(
         )
         return StopLoopResult(
             reason=result.reason,
-            additional_context=result.additional_context,
             new_state=prior,
             blocking_hook_ids=result.blocking_hook_ids,
         )
@@ -367,18 +356,21 @@ def dispatch_stop_for_turn(state: Any, assistant_msg: Any, outputs: Any) -> Stop
 
     if (sent_back := typed_output.send_back(state)) is not None:
         return sent_back
+    if state.cancelled_turn:  # the person ended it: no hook sends it back to work
+        return None
     error = state.error_info
+    agent = state.dynamic_agent_used
     return dispatch_stop_at_finalize(
         state.app,
-        session_id=state.sid,
-        turn_id=state.turn_id,
+        StopEvent(
+            session_id=state.sid,
+            turn_id=state.turn_id,
+            cwd=str(getattr(state.sess, "workspace_root", "") or ""),
+            answer=state.answer_text,
+            agent_ref=str(agent.metadata.get("agent_ref") or "") if agent is not None else "",
+            message=assistant_msg.model_dump(exclude_none=True),
+        ),
         trace_id=state.trace_id,
-        cwd=str(getattr(state.sess, "workspace_root", "") or ""),
-        assistant_msg_id=assistant_msg.id,
-        assistant_payload=assistant_msg.model_dump(exclude_none=True),
-        agent_ref=str(state.dynamic_agent_used.metadata.get("agent_ref") or "")
-        if state.dynamic_agent_used is not None
-        else "",
         completion=ConversationOutcome(
             outputs=outputs,
             context=getattr(state.pred, "clio_context_boundary", None),
@@ -388,17 +380,12 @@ def dispatch_stop_for_turn(state: Any, assistant_msg: Any, outputs: Any) -> Stop
 
 
 def dispatch_stop_at_finalize(
-    app: "FastAPI",
+    app: FastAPI,
+    event: StopEvent,
     *,
-    session_id: str,
-    turn_id: str,
     trace_id: str,
-    cwd: str,
-    assistant_msg_id: str,
-    assistant_payload: Mapping[str, Any],
-    agent_ref: str,
     completion: ConversationOutcome | None = None,
-) -> "StopLoopResult | None":
+) -> StopLoopResult | None:
     """Fire the bounded Stop gate at the turn-finalize boundary + emit observability.
 
     The whole Stop-hook finalize protocol lives HERE (the hooks owner module), not
@@ -412,6 +399,8 @@ def dispatch_stop_at_finalize(
 
     from clio_agent.gact.runtime.globals import _emit_semantic_event  # noqa: PLC0415
 
+    session_id, turn_id = event.session_id, event.turn_id
+    assistant_msg_id = str(event.message.get("id") or "")
     try:
         _emit_semantic_event(
             app,
@@ -425,16 +414,9 @@ def dispatch_stop_at_finalize(
             subject={"message_id": assistant_msg_id},
             # The message is recorded in the transcript; the span names it. Embedding it
             # copied a whole turn into the event (13.2 MB in one P7 journal, 2026-11-03).
-            payload={"assistant_parts": len(assistant_payload.get("parts") or [])},
+            payload={"assistant_parts": len(event.message.get("parts") or [])},
         )
-        result = run_stop_hooks(
-            app,
-            session_id=session_id,
-            turn_id=turn_id,
-            cwd=cwd,
-            payload={"assistant": dict(assistant_payload), "agent_ref": agent_ref},
-            completion=completion,
-        )
+        result = run_stop_hooks(app, event, completion=completion)
         if result.redrive:
             _emit_semantic_event(
                 app,

@@ -95,6 +95,18 @@ class HookRecord:
     dialect: str = ""
     #: A script's hook only: ``refuse`` or ``skip`` when the script is not running.
     offline: str = ""
+    #: Its name in the interface.
+    title: str = ""
+    #: The words of what it may do; ``None``: its author did not say.
+    may: tuple[str, ...] | None = None
+    #: The most seconds one run of a function may take. A command has ``timeout_ms``.
+    timeout: float | None = None
+    #: The purposes of a model request it runs for.
+    purposes: tuple[str, ...] = ()
+    #: How a reply is shown until it has run (``after``, ``live``); empty: not said.
+    shows: str = ""
+    #: The server's variables a command is given: names, never values.
+    env: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -306,6 +318,9 @@ class PluginRecord:
                     "aliases",
                     "inputs",
                     "steps",
+                    "may",
+                    "purposes",
+                    "env",
                 ):
                     if name in values and isinstance(values[name], list):
                         values[name] = tuple(values[name])

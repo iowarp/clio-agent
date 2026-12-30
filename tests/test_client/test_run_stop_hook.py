@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from clio_agent.client import ClioClient
-from clio_agent.gact.hooks import install_global_dispatcher
+from clio_agent.hooks import engine
 from tests.test_client.conftest import StubAgent
 from tests.test_gact._hook_fixtures import make_command_dispatcher
 
@@ -32,9 +32,9 @@ def block_stop_once(tmp_path: Path):
         "    sys.exit(2)\n"
         "sys.exit(0)\n"
     )
-    install_global_dispatcher(make_command_dispatcher(tmp_path, event="Stop", body=body))
+    engine.install(make_command_dispatcher(tmp_path, event="Stop", body=body))
     yield
-    install_global_dispatcher(None)
+    engine.install(None)
 
 
 def test_run_follows_the_turn_a_stop_hook_queued(

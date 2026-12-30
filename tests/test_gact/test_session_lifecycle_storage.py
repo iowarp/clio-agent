@@ -13,12 +13,12 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from clio_agent.arc.batch_put import PutRecord
-from clio_agent.gact import hooks
 from clio_agent.gact.routes.sessions import register_sessions_routes
 from clio_agent.gact.routes.workspaces import register_workspaces_routes
 from clio_agent.gact.sessions import SessionStore
 from clio_agent.gact.transcript_file import TranscriptEraseError, install_transcript_error_handler
 from clio_agent.gact.turn_runner import install_turn_runner
+from clio_agent.hooks import lifecycle
 from clio_agent.tools.servers.shell_spill_store import spill_directory
 
 
@@ -64,9 +64,11 @@ def test_session_lifecycle_orders_effects_without_holding_other_rows(
     )
     target = f"row/{child.id}"
     sessions.set_lifecycle_observer(lambda event, row: effects.append(event))
-    monkeypatch.setattr(hooks, "session_start_may_run_hooks", lambda sid: True)
-    monkeypatch.setattr(hooks, "dispatch_session_start", lambda **kw: effects.append("start"))
-    monkeypatch.setattr(hooks, "dispatch_session_end", lambda **kw: effects.append("end"))
+    monkeypatch.setattr(lifecycle, "may_run_at_start", lambda sid: True)
+    monkeypatch.setattr(
+        lifecycle, "session_started", lambda session, cancel: effects.append("start") or ""
+    )
+    monkeypatch.setattr(lifecycle, "session_ended", lambda session: effects.append("end"))
     with ThreadPoolExecutor(max_workers=2) as pool:
         pending = pool.submit(
             sessions.delete if stage == "delete" else sessions.initialize, child.id

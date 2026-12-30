@@ -431,7 +431,7 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     ``app.state.agent`` is stamped.
     """
 
-    from clio_agent.gact.hooks import fence as hook_fence  # noqa: PLC0415
+    from clio_agent.hooks import _command_fence as hook_fence  # noqa: PLC0415
 
     desktop_lifecycle.reset_for_boot()
     own_downloads.allow()
@@ -664,6 +664,9 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
                 pass
 
         async def _close_traces_telemetry_and_provenance() -> None:
+            from clio_agent.hooks import engine as hook_engine  # noqa: PLC0415
+
+            await asyncio.to_thread(hook_engine.close)  # bounded; hooks that only look at events
             # Drain + stop the off-loop semantic-trace writer so no events are lost on shutdown.
             _trace_backend = getattr(app.state, "semantic_trace_backend", None)
             _trace_close = getattr(_trace_backend, "close", None)
@@ -1167,7 +1170,7 @@ def build_app(
         app.state.pending_tool_observer = None
         # The PostToolUse producer, so a turn driven before _construct_agent_async runs
         # still has it wired.
-        from clio_agent.gact.hooks import make_post_tool_hook  # noqa: PLC0415
+        from clio_agent.hooks.tool_points import make_post_tool_hook  # noqa: PLC0415
 
         app.state.pending_post_tool = make_post_tool_hook(app)
 
@@ -1178,19 +1181,13 @@ def build_app(
     # test-side dispatcher stays. Metadata lands on app.state for /v1/capabilities
     # (the same wiring shape the deleted runtime registry used — no new store).
     try:
-        from clio_agent.gact.hooks import (
-            build_hook_dispatcher,
-            get_global_dispatcher,
-            install_global_dispatcher,
-        )
+        from clio_agent.hooks import engine as hook_engine  # noqa: PLC0415
 
-        dispatcher = get_global_dispatcher()
+        dispatcher = hook_engine.installed()
         if dispatcher is None:
-            dispatcher = build_hook_dispatcher()
-            install_global_dispatcher(dispatcher)
-        app.state.runtime_hook_registry_metadata = (
-            dispatcher.metadata() if hasattr(dispatcher, "metadata") else {}
-        )
+            dispatcher = hook_engine.build_dispatcher()
+            hook_engine.install(dispatcher)
+        app.state.runtime_hook_registry_metadata = dispatcher.metadata()
     except Exception:  # pragma: no cover - defensive  # noqa: BLE001 - dispatcher-metadata unavailability recorded in app.state
         app.state.runtime_hook_registry_metadata = {
             "backend": "unavailable",

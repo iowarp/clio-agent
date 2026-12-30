@@ -9,26 +9,20 @@ gives the correct **per-request** granularity — the whole point of P2.4.
 On each model request (``__call__`` / ``acall`` — the entry the DSPy adapter
 invokes per LM call) the wrapper:
 
-* fires ``BeforeModel`` with the public :class:`~clio_agent.gact.hooks.wire.ModelRequest`
-  (model id, messages, sampling params, tools). The hook may:
-  - **synthesize** — return a canned ``llm_response`` so the REAL LM is NEVER called
-    (offline replay + caching);
-  - **route** — carry a ``model_override`` naming a different LM for this one call
-    (the model-agnostic-marketplace payoff: cheap-vs-strong, local-vs-cloud);
-  - **modify** — carry a ``request_patch`` that rewrites the outgoing
-    messages/params (redact) before the LM sees them;
-  - **deny** — block the request with a typed reason;
-* calls the real (or routed) LM unless synthesized;
-* fires ``AfterModel`` with the response — a hook may observe or REWRITE what enters
+* fires ``before_model`` with the request as a view (:mod:`clio_agent.hooks._requests`).
+  The hooks may answer in the model's place, route the request to another model, change
+  the view or the parameters, or refuse it;
+* calls the real (or routed) LM unless a hook answered;
+* fires ``after_model`` with the reply — a hook may look at it or rewrite what enters
   context (never the fact the call ran).
 
 When no ``BeforeModel``/``AfterModel`` hook is configured the wrapper is never
 installed (:func:`wrap_lm_with_hooks` returns the inner LM unchanged): pure
 pass-through, zero overhead, byte-identical output to today.
 
-Statelessness (RULE 4 — no fifth store): the wrapper rides the existing global
-:class:`~clio_agent.gact.hooks.dispatcher.HookDispatcher` and the module-level route
-resolver. It holds no per-session state of its own.
+Statelessness (RULE 4 — no fifth store): the wrapper rides the server's dispatcher
+(:mod:`clio_agent.hooks.engine`) and the module-level route resolver. It holds no
+per-session state of its own.
 
 The concrete ``HookedLM`` class is built lazily (:func:`hooked_lm_cls`) so it can
 subclass ``dspy.BaseLM`` — which ``dspy.Predict`` requires via
@@ -41,21 +35,22 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
-from clio_agent.gact.hooks.dispatcher import (
-    dispatch_after_model,
-    dispatch_before_model,
-    model_hooks_active,
-)
-from clio_agent.gact.hooks.wire import (
-    HookOutcome,
-    ModelRequest,
-    record_hook_reason,
-)
+from clio.hooks import On
+from clio.hooks.actions import Route
+from clio.hooks.events import AfterModelEvent, BeforeModelEvent
+from clio.hooks.view import ToolCallPart
+from clio.hooks.words import ChangeField, Power
+from clio_agent.hooks import HookFailure, HookOutcome, engine
+from clio_agent.hooks._reasons import record_hook_reason
+from clio_agent.hooks._requests import rebuilt, view_of
 
 if TYPE_CHECKING:  # pragma: no cover
     import dspy
 
 _dspy_cache: Any = None
+
+#: What this wrapper cannot do with a reply: repeat the request, or take calls out of it.
+_AFTER_LACKS = frozenset({Power.again, ChangeField.calls})
 
 
 def _dspy() -> Any:
@@ -137,51 +132,45 @@ def _show_hook(piece: str, **variables: Any) -> None:
     emit_injection("hook", hook_note(piece, **variables))
 
 
-def _typed_model_request(inner: Any, request: Any) -> ModelRequest:
-    """The public :class:`ModelRequest` for a typed call: JSON messages, params, tools."""
+def _where() -> dict[str, Any]:
+    """The conversation and the turn a request belongs to."""
+    sid, turn_id, cwd = _resolve_call_context()
+    return {"session_id": sid, "turn_id": turn_id, "cwd": cwd}
+
+
+def _typed_event(inner: Any, request: Any) -> BeforeModelEvent:
+    """The event of the agent loop's typed request."""
     import dataclasses  # noqa: PLC0415
 
-    from clio_agent.lm.call_trace import _request_messages  # noqa: PLC0415
+    from clio_agent.lm.call_trace import _system_text  # noqa: PLC0415
 
     params = {
         f.name: getattr(request.config, f.name)
         for f in dataclasses.fields(request.config)
         if f.name != "extensions" and getattr(request.config, f.name) not in (None, (), {})
     }
-    tools = [
-        {
-            "name": getattr(t, "name", ""),
-            "description": getattr(t, "description", None),
-            "parameters": getattr(t, "parameters", None),
-        }
-        for t in request.tools
-    ]
-    return ModelRequest(
+    return BeforeModelEvent(
+        **_where(),
+        view=view_of(
+            request.messages,
+            system=_system_text(request.system) if request.system else "",
+            tools=request.tools,
+        ),
         model=str(getattr(inner, "model", "") or request.model),
-        messages=_request_messages(request),
         params={
             k: v if isinstance(v, (str, int, float, bool)) else str(v) for k, v in params.items()
         },
-        tools=tools,
     )
 
 
-def _text_of(value: Any) -> str:
-    """The text of a hook ``llm_response`` in any of its accepted shapes."""
-    first = value[0] if isinstance(value, (list, tuple)) and value else value
-    if isinstance(first, dict):
-        return str(first.get("text") or first.get("content") or "")
-    return "" if first is None else str(first)
-
-
-def _typed_response(request: Any, llm_response: Any) -> Any:
+def _typed_response(request: Any, text: str) -> Any:
     """A synthesized assistant reply (text only) as a typed ``Response``."""
     from dspy.lm15 import Message, Response, TextPart, Usage  # noqa: PLC0415
 
     return Response(
         id=None,
         model=request.model,
-        message=Message.assistant([TextPart(text=_text_of(llm_response))]),
+        message=Message.assistant([TextPart(text=text)]),
         finish_reason="stop",
         usage=Usage(),
     )
@@ -191,14 +180,14 @@ def _response_text(response: Any) -> str:
     return "".join(p.text for p in response.message.parts if getattr(p, "type", "") == "text")
 
 
-def _rewritten(response: Any, llm_response: Any) -> Any:
+def _rewritten(response: Any, rewritten: str) -> Any:
     """An AfterModel rewrite: the visible text replaced; thinking and tool calls kept."""
     import dataclasses  # noqa: PLC0415
 
     from dspy.lm15 import Message, TextPart  # noqa: PLC0415
 
     kept = [p for p in response.message.parts if getattr(p, "type", "") != "text"]
-    text = TextPart(text=_text_of(llm_response))
+    text = TextPart(text=rewritten)
     thinking = [p for p in kept if getattr(p, "type", "") == "thinking"]
     rest = [p for p in kept if getattr(p, "type", "") != "thinking"]
     return dataclasses.replace(
@@ -206,35 +195,34 @@ def _rewritten(response: Any, llm_response: Any) -> Any:
     )
 
 
-def _patched_request(request: Any, patch: Mapping[str, Any]) -> Any:
-    """Apply a BeforeModel ``request_patch`` (text messages / config params) to a Request."""
+def _patched_request(request: Any, before: BeforeModelEvent, after: BeforeModelEvent) -> Any:
+    """``request`` with what hooks changed between the two events."""
     import dataclasses  # noqa: PLC0415
 
     from dspy.lm15 import Message, TextPart  # noqa: PLC0415
 
-    if "messages" in patch:
-        messages = []
-        for item in patch["messages"]:
-            role = str(item.get("role") or "user")
-            if role == "system":
-                continue  # the system prompt is not a message on the typed request
-            messages.append(
-                Message(role=role, parts=(TextPart(text=str(item.get("content") or "")),))
-            )
-        request = dataclasses.replace(request, messages=tuple(messages))
-    params = patch.get("params")
-    if isinstance(params, Mapping):
-        known = {f.name for f in dataclasses.fields(request.config)}
-        unknown = sorted(k for k in params if k not in known)
-        if unknown:
-            record_hook_reason("hook_patch_params_unmapped", params=unknown)
-        request = dataclasses.replace(
-            request,
-            config=dataclasses.replace(
-                request.config, **{k: v for k, v in params.items() if k in known}
-            ),
+    if after.view != before.view:
+        messages = rebuilt(
+            request.messages,
+            before.view,
+            after.view,
+            lambda role, text: Message(role=role, parts=(TextPart(text=text),)),  # type: ignore[arg-type]
         )
+        request = dataclasses.replace(request, messages=tuple(messages))
+    if params := _changed_params(before, after):
+        known = {f.name for f in dataclasses.fields(request.config)}
+        if unknown := sorted(set(params) - known):
+            record_hook_reason("hook_patch_params_unmapped", params=unknown)
+        config = dataclasses.replace(
+            request.config, **{k: v for k, v in params.items() if k in known}
+        )
+        request = dataclasses.replace(request, config=config)
     return request
+
+
+def _changed_params(before: BeforeModelEvent, after: BeforeModelEvent) -> dict[str, Any]:
+    old = before.params
+    return {k: v for k, v in after.params.items() if k not in old or old[k] != v}
 
 
 def _with_model(request: Any, model: str) -> Any:
@@ -325,222 +313,205 @@ class _HookedLMBehaviour:
     # The per-request hook dance.                                        #
     # ----------------------------------------------------------------- #
     def __call__(self, prompt: Any = None, messages: Any = None, **kwargs: Any) -> Any:
-        if _is_typed(prompt):
-            return self._typed_call(prompt, kwargs, sync=True)
         # Per-wrapper invocation state. Each agent forward builds its own
         # wrapper, so concurrent sessions cannot overwrite one another. Clear it
-        # before hooks: synthetic, denied, or failed routing must never reuse a
-        # prior real target.
+        # before hooks: a request that was answered, refused or not routed must
+        # never reuse a prior real target.
         self._last_effective_lm = None
-        request = self._build_request(prompt, messages, kwargs)
-        sid, turn_id, cwd = _resolve_call_context()
-        before = dispatch_before_model(request, session_id=sid, turn_id=turn_id, cwd=cwd)
-        self._enforce_deny(before)
-        if self._should_synthesize(before):
-            _show_hook("model_answered")
-            outputs = _coerce_outputs(before.llm_response)
-            synthetic = True
-        else:
-            target, call_messages, call_kwargs = self._resolve_call(before, messages, kwargs)
+        call = _Call(self._inner, prompt, messages, kwargs)
+        target = self._before(call)
+        if target is not None:
             self._last_effective_lm = target
-            outputs = target(prompt=prompt, messages=call_messages, **call_kwargs)
-            synthetic = False
-        return self._apply_after(request, outputs, synthetic, sid, turn_id, cwd)
+            call.reply = target(**call.arguments(target))
+        return call.finish()
 
     async def acall(self, prompt: Any = None, messages: Any = None, **kwargs: Any) -> Any:
-        if _is_typed(prompt):
-            return await self._typed_acall(prompt, kwargs)
         self._last_effective_lm = None
-        request = self._build_request(prompt, messages, kwargs)
-        sid, turn_id, cwd = _resolve_call_context()
-        before = dispatch_before_model(request, session_id=sid, turn_id=turn_id, cwd=cwd)
-        self._enforce_deny(before)
-        if self._should_synthesize(before):
-            _show_hook("model_answered")
-            outputs = _coerce_outputs(before.llm_response)
-            synthetic = True
-        else:
-            target, call_messages, call_kwargs = self._resolve_call(before, messages, kwargs)
+        call = _Call(self._inner, prompt, messages, kwargs)
+        target = self._before(call)
+        if target is not None:
             self._last_effective_lm = target
-            outputs = await target.acall(prompt=prompt, messages=call_messages, **call_kwargs)
-            synthetic = False
-        return self._apply_after(request, outputs, synthetic, sid, turn_id, cwd)
+            call.reply = await target.acall(**call.arguments(target))
+        return call.finish()
 
-    # ----------------------------------------------------------------- #
-    # The same dance for the agent loop's typed ``lm(Request)`` call.    #
-    # ----------------------------------------------------------------- #
-    def _typed_call(self, request: Any, kwargs: Mapping[str, Any], *, sync: bool) -> Any:
-        self._last_effective_lm = None
-        public = _typed_model_request(self._inner, request)
-        sid, turn_id, cwd = _resolve_call_context()
-        before = dispatch_before_model(public, session_id=sid, turn_id=turn_id, cwd=cwd)
-        self._enforce_deny(before)
-        if self._should_synthesize(before):
+    def _before(self, call: _Call) -> Any:
+        """Fire ``before_model``: the model to ask, or ``None`` when a hook answered."""
+
+        outcome = engine.fire(On.before_model, call.event)
+        if outcome.stopped:
+            from clio_agent.errors import CancellationError  # noqa: PLC0415
+
+            raise CancellationError("the turn was stopped while a hook looked at its request")
+        if outcome.denied is not None:
+            record_hook_reason("hook_model_denied", deny_reason=outcome.denied.reason)
+            raise HookDeniedModelCall(outcome.denied.reason)
+        call.take(outcome)
+        if outcome.answered is not None:
             _show_hook("model_answered")
-            response, synthetic = _typed_response(request, before.llm_response), True
-        else:
-            target, call_request = self._typed_target(before, request)
-            self._last_effective_lm = target
-            response, synthetic = target(call_request, **kwargs), False
-        return self._typed_after(public, response, synthetic, sid, turn_id, cwd)
-
-    async def _typed_acall(self, request: Any, kwargs: Mapping[str, Any]) -> Any:
-        self._last_effective_lm = None
-        public = _typed_model_request(self._inner, request)
-        sid, turn_id, cwd = _resolve_call_context()
-        before = dispatch_before_model(public, session_id=sid, turn_id=turn_id, cwd=cwd)
-        self._enforce_deny(before)
-        if self._should_synthesize(before):
-            _show_hook("model_answered")
-            response, synthetic = _typed_response(request, before.llm_response), True
-        else:
-            target, call_request = self._typed_target(before, request)
-            self._last_effective_lm = target
-            response, synthetic = await target.acall(call_request, **kwargs), False
-        return self._typed_after(public, response, synthetic, sid, turn_id, cwd)
-
-    def _typed_target(self, before: HookOutcome, request: Any) -> tuple[Any, Any]:
-        target = self._inner
-        if before.model_override:
-            routed = self._resolve_route(before.model_override)
-            if routed is not None:
-                target = routed
-                _show_hook("model_routed", model=before.model_override)
-            else:
-                record_hook_reason("hook_route_unresolved", model_override=before.model_override)
-        if before.has_request_patch and before.request_patch is not None:
-            request = _patched_request(request, before.request_patch)
-            _show_hook("model_changed", change=before.request_patch)
-        # A routed LM is called with its own model string (lm15 requires it).
-        return target, _with_model(request, str(getattr(target, "model", "") or request.model))
-
-    def _typed_after(
-        self,
-        public: ModelRequest,
-        response: Any,
-        synthetic: bool,
-        sid: str,
-        turn_id: str,
-        cwd: str,
-    ) -> Any:
-        after = dispatch_after_model(
-            public,
-            response=[_response_text(response)],
-            synthetic=synthetic,
-            session_id=sid,
-            turn_id=turn_id,
-            cwd=cwd,
-        )
-        if after.llm_response_present:
-            _show_hook("reply_replaced")
-            return _rewritten(response, after.llm_response)
-        return response
-
-    # ----------------------------------------------------------------- #
-    # Helpers (kept tiny so __call__/acall read as the contract).       #
-    # ----------------------------------------------------------------- #
-    def _build_request(self, prompt: Any, messages: Any, kwargs: Mapping[str, Any]) -> ModelRequest:
-        """Assemble the public :class:`ModelRequest` a hook inspects (creds stripped)."""
-
-        if messages is not None:
-            msgs = list(messages)
-        elif prompt is not None:
-            msgs = [{"role": "user", "content": prompt}]
-        else:
-            msgs = []
-        tools = list(kwargs.get("tools") or [])
-        params = {
-            key: value
-            for key, value in kwargs.items()
-            if key != "tools" and not key.startswith("api_")
-        }
-        return ModelRequest(
-            model=str(getattr(self._inner, "model", "") or ""),
-            messages=msgs,
-            params=params,
-            tools=tools,
-        )
-
-    @staticmethod
-    def _enforce_deny(before: HookOutcome) -> None:
-        if before.denied:
-            record_hook_reason("hook_model_denied", deny_reason=before.reason)
-            raise HookDeniedModelCall(before.reason)
-
-    @staticmethod
-    def _should_synthesize(before: HookOutcome) -> bool:
-        """Whether a BeforeModel hook truly skips the real LM (synthesize + response)."""
-
-        if before.decision != "synthesize":
-            return False
-        if before.llm_response_present:
-            return True
-        # A synthesize with no ``llm_response`` cannot skip the call — record the
-        # typed degradation and let the real LM run (no silent fail-open).
-        record_hook_reason("hook_synthesize_missing_llm_response")
-        return False
-
-    def _resolve_call(
-        self, before: HookOutcome, messages: Any, kwargs: Mapping[str, Any]
-    ) -> tuple[Any, Any, dict[str, Any]]:
-        """Resolve the (target LM, messages, kwargs) for a real call after BeforeModel.
-
-        Applies routing (``model_override`` → an alternate LM, or a typed
-        ``hook_route_unresolved`` degradation falling back to the default) and a
-        ``request_patch`` redact (rewrites messages/params) before the call.
-        """
-
-        target = self._inner
-        if before.model_override:
-            routed = self._resolve_route(before.model_override)
-            if routed is not None:
-                target = routed
-                _show_hook("model_routed", model=before.model_override)
-            else:
-                record_hook_reason("hook_route_unresolved", model_override=before.model_override)
-        call_messages = messages
-        call_kwargs = dict(kwargs)
-        if before.has_request_patch and before.request_patch is not None:
-            patch = before.request_patch
-            _show_hook("model_changed", change=patch)
-            if "messages" in patch:
-                call_messages = list(patch["messages"])
-            patch_params = patch.get("params")
-            if isinstance(patch_params, Mapping):
-                call_kwargs.update(patch_params)
-        return target, call_messages, call_kwargs
+            return None
+        routes = [t.action.model for t in outcome.taken if isinstance(t.action, Route)]
+        if not routes:
+            return self._inner
+        routed = self._resolve_route(routes[-1])
+        if routed is None:
+            record_hook_reason(HookFailure.hook_route_unavailable, model=routes[-1])
+            return self._inner
+        _show_hook("model_routed", model=routes[-1])
+        return routed
 
     def _resolve_route(self, name: str) -> Any:
-        """Resolve a ``model_override`` name via the per-instance/global resolver."""
+        """The model a hook named, by the per-instance or the global resolver."""
 
         resolver = self._route_resolver or _ROUTE_RESOLVER
-        if resolver is None:
-            return None
-        return resolver(name)
+        return None if resolver is None else resolver(name)
 
-    def _apply_after(
-        self,
-        request: ModelRequest,
-        outputs: list[Any],
-        synthetic: bool,
-        sid: str,
-        turn_id: str,
-        cwd: str,
-    ) -> list[Any]:
-        """Fire ``AfterModel`` and apply a response rewrite (what enters context only)."""
 
-        after = dispatch_after_model(
-            request,
-            response=outputs,
-            synthetic=synthetic,
-            session_id=sid,
-            turn_id=turn_id,
-            cwd=cwd,
+class _Call:
+    """One request in either form, from the hooks before it to those after its reply."""
+
+    def __init__(self, inner: Any, prompt: Any, messages: Any, kwargs: Mapping[str, Any]) -> None:
+        self.typed = _is_typed(prompt)
+        self.prompt, self.kwargs = prompt, dict(kwargs)
+        self.messages = messages
+        self.reply: Any = None
+        self.synthetic = False
+        self.event = _typed_event(inner, prompt) if self.typed else self._plain_event(inner)
+        #: The event as the hooks left it.
+        self.after = self.event
+
+    def _plain_event(self, inner: Any) -> BeforeModelEvent:
+        """The event of an adapter's request, without its credentials."""
+
+        given = self.messages if self.messages is not None else self._prompt_messages()
+        params = {
+            key: value
+            for key, value in self.kwargs.items()
+            if key != "tools" and not key.startswith("api_")
+        }
+        return BeforeModelEvent(
+            **_where(),
+            view=view_of(given, tools=self.kwargs.get("tools") or ()),
+            model=str(getattr(inner, "model", "") or ""),
+            params=params,
         )
-        if after.llm_response_present:
-            _show_hook("reply_replaced")
-            return _coerce_outputs(after.llm_response)
-        return outputs
+
+    def _prompt_messages(self) -> list[dict[str, Any]]:
+        return [{"role": "user", "content": self.prompt or ""}]
+
+    def take(self, outcome: HookOutcome) -> None:
+        """Take what the hooks before the request made of it."""
+
+        assert isinstance(outcome.event, BeforeModelEvent)
+        self.after = outcome.event
+        if outcome.answered is not None:
+            answer = outcome.answered.value
+            self.synthetic = True
+            if self.typed:
+                text = answer if isinstance(answer, str) else str(answer)
+                self.reply = _typed_response(self.prompt, text)
+            else:
+                self.reply = _coerce_outputs(answer)
+        elif self.after != self.event:
+            _show_hook("model_changed", change=self._told())
+
+    def _told(self) -> dict[str, Any]:
+        """The change, for the note the person and the agent read."""
+
+        told: dict[str, Any] = {}
+        if self.after.view != self.event.view:
+            # The messages that are not as they were; one that was left out is not among them.
+            old = self.event.view.messages
+            told["messages"] = [
+                {"role": str(m.role), "content": m.text}
+                for m in self.after.view.messages
+                if m not in old
+            ]
+        if params := _changed_params(self.event, self.after):
+            told["params"] = params
+        return told
+
+    def arguments(self, target: Any) -> dict[str, Any]:
+        """What ``target`` is called with."""
+
+        if self.typed:
+            request = _patched_request(self.prompt, self.event, self.after)
+            # A routed LM is called with its own model string (lm15 requires it).
+            request = _with_model(request, str(getattr(target, "model", "") or request.model))
+            return {"prompt": request, **self.kwargs}
+        kwargs = {**self.kwargs, **_changed_params(self.event, self.after)}
+        prompt, messages = self.prompt, self.messages
+        if self.after.view != self.event.view:
+            given = messages if messages is not None else self._prompt_messages()
+            prompt, messages = (
+                None,
+                rebuilt(
+                    given,
+                    self.event.view,
+                    self.after.view,
+                    lambda role, text: {"role": role, "content": text},
+                ),
+            )
+        return {"prompt": prompt, "messages": messages, **kwargs}
+
+    def finish(self) -> Any:
+        """Fire ``after_model`` on the reply; the reply as the hooks left it."""
+
+        before = _response_text(self.reply) if self.typed else _outputs_text(self.reply)
+        outcome = engine.fire(
+            On.after_model,
+            AfterModelEvent(
+                session_id=self.event.session_id,
+                turn_id=self.event.turn_id,
+                cwd=self.event.cwd,
+                text=before,
+                calls=_reply_calls(self.reply) if self.typed else (),
+                model=self.event.model,
+                synthetic=self.synthetic,
+                view=self.after.view,
+                params=self.after.params,
+            ),
+            lacks=_AFTER_LACKS,
+        )
+        if outcome.stopped:
+            return self.reply
+        assert isinstance(outcome.event, AfterModelEvent)
+        after = outcome.event
+        if after.text == before:
+            return self.reply
+        _show_hook("reply_replaced")
+        if not self.typed:
+            return _coerce_outputs(after.text)
+        reply = _rewritten(self.reply, after.text)
+        # A check that failed closed withholds the reply's calls with its text.
+        return reply if after.calls or not self._had_calls() else _without_calls(reply)
+
+    def _had_calls(self) -> bool:
+        return bool(_reply_calls(self.reply))
+
+
+def _outputs_text(outputs: Any) -> str:
+    """The text of an adapter's reply."""
+
+    first = outputs[0] if isinstance(outputs, (list, tuple)) and outputs else outputs
+    if isinstance(first, Mapping):
+        return str(first.get("text") or first.get("content") or "")
+    return "" if first is None else str(first)
+
+
+def _reply_calls(response: Any) -> tuple[ToolCallPart, ...]:
+    return tuple(
+        ToolCallPart(part.id, part.id, part.name, dict(part.input))
+        for part in response.message.parts
+        if getattr(part, "type", "") == "tool_call"
+    )
+
+
+def _without_calls(response: Any) -> Any:
+    import dataclasses  # noqa: PLC0415
+
+    kept = tuple(p for p in response.message.parts if getattr(p, "type", "") != "tool_call")
+    message = dataclasses.replace(response.message, parts=kept)
+    return dataclasses.replace(response, message=message, finish_reason="stop")
 
 
 def _hooked_lm_mixin() -> type:
@@ -600,7 +571,11 @@ def wrap_lm_with_hooks(lm: Any, *, route_resolver: RouteResolver | None = None) 
     ``dspy.context(lm=...)`` site around the forward path.
     """
 
-    if not model_hooks_active():
+    dispatcher = engine.installed()
+    sid = _resolve_call_context()[0]
+    if dispatcher is None or not any(
+        dispatcher.runs_on(point, sid) for point in (On.before_model, On.after_model)
+    ):
         return lm
     return build_hooked_lm(lm, route_resolver=route_resolver)
 

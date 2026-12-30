@@ -12,7 +12,7 @@ __all__ = [
 # PEP 562 lazy attribute access. ``from clio_agent.runtime import X``
 # still works without triggering status's heavy imports — clio_agent.tools.gateway
 # alone is ~1 s. (The old ``runtime.hooks`` registry was deleted in P2.2 #1070; the
-# hook system now lives in ``clio_agent.gact.hooks``.)
+# hook system now lives in ``clio_agent.hooks``.)
 def __getattr__(name: str):
     if name in {
         "IntegrationState",

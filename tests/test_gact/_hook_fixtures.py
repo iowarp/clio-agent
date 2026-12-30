@@ -12,7 +12,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from clio_agent.gact.hooks import HookDispatcher, parse_hook_entries
+from clio_agent.hooks._config import read_entries
+from clio_agent.hooks.engine import Dispatcher
 
 
 def write_hook_script(tmp_path: Path, name: str, body: str) -> Path:
@@ -30,10 +31,10 @@ def command_run(script: Path, *extra_args: str) -> dict[str, Any]:
     return {"type": "command", "command": sys.executable, "args": [str(script), *extra_args]}
 
 
-def dispatcher_from_rows(rows: list[dict[str, Any]]) -> HookDispatcher:
+def dispatcher_from_rows(rows: list[dict[str, Any]]) -> Dispatcher:
     """Build a dispatcher from raw config rows (exercises config parsing)."""
 
-    return HookDispatcher(parse_hook_entries(rows, source="test"))
+    return Dispatcher(read_entries(rows, source="test").hooks)
 
 
 def make_command_dispatcher(
@@ -46,7 +47,7 @@ def make_command_dispatcher(
     fail_closed: bool = False,
     timeout_ms: int = 30000,
     script_name: str = "hook.py",
-) -> HookDispatcher:
+) -> Dispatcher:
     """Build a dispatcher with one subprocess hook for ``event`` running ``body``."""
 
     script = write_hook_script(tmp_path, script_name, body)

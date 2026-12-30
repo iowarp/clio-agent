@@ -16,11 +16,11 @@ from typing import TYPE_CHECKING, Any
 
 from clio_agent.gact.code_task_context import question_cancel_token
 from clio_agent.gact.gate_decision import GateDecision
-from clio_agent.gact.hooks.wire import record_hook_reason
 from clio_agent.gact.permission_comment import person_comment
 from clio_agent.gact.permission_delivery import publish_permission_event
 from clio_agent.gact.runtime.permission_actions import allows
 from clio_agent.gact.runtime.retention import enforce_dict_bound
+from clio_agent.hooks._reasons import record_hook_reason
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -70,7 +70,7 @@ def defer_timeout_s() -> float:
     defer parks the tool-executor thread on a ``threading.Event`` for up to this bound,
     while the interactive gate parks it until the person answers. The bound is LONG (so a human
     can take their time) but never infinite — an unresolved defer is released and DENIED
-    fail-safe (:data:`hook_defer_timeout`), never silently auto-approved and never a
+    fail-safe (``hook_defer_timeout``), never silently auto-approved and never a
     thread pinned forever. The cross-restart path (which releases the thread entirely
     and resumes by replay) is the substrate answer to a defer that outlives the process.
     """
@@ -294,7 +294,7 @@ def suspend_turn_defer(
     completion: ConversationOutcome | None = None,
 ) -> str | None:
     """Delegate turn-ending approval to the existing Core Question owner."""
-    from clio_agent.gact.hooks.turn_approval import suspend
+    from clio_agent.hooks.turn_approval import suspend
 
     if not sid:
         return None
