@@ -1177,7 +1177,9 @@ def build_app(
             get_global_dispatcher,
             install_global_dispatcher,
         )
+        from clio_agent.gact.hooks.fence import serve as serve_hooks  # noqa: PLC0415
 
+        serve_hooks(app)  # a hook fired outside a turn (SessionStart) finds its workspace
         dispatcher = get_global_dispatcher()
         if dispatcher is None:
             dispatcher = build_hook_dispatcher()

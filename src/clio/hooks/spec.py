@@ -10,7 +10,8 @@ from typing import Any
 from clio.hooks import actions
 from clio.hooks.events import HookEvent
 from clio.hooks.points import HOOK_EVENTS, On
-from clio.hooks.words import Power, Shows, Unattended, name_of
+from clio.hooks.words import Power, Shows, Unattended
+from clio.names import named
 
 
 @dataclass(frozen=True)
@@ -65,6 +66,12 @@ def _tool_pattern(tools: Any) -> str:
     return "(?:" + "|".join(re.escape(name) for name in names) + ")"
 
 
+def _powers(value: Power | Iterable[Power]) -> tuple[Power, ...]:
+    """One power or several, as a tuple."""
+
+    return (value,) if isinstance(value, str) else tuple(value)
+
+
 def _names(value: str | Iterable[str] | None) -> tuple[str, ...]:
     if value is None:
         return ()
@@ -98,7 +105,7 @@ class _HookDecorator:
         tools: Any = "",
         fail_closed: bool | None = None,
         title: str = "",
-        may: str | Iterable[str] | None = None,
+        may: Power | Iterable[Power] | None = None,
         timeout: float | None = None,
         purposes: str | Iterable[str] | None = None,
         shows: Shows | None = None,
@@ -106,7 +113,7 @@ class _HookDecorator:
         """Declare a hook on ``event``, a name of :class:`On`: ``@hook(On.tool_call)``.
 
         ``title`` names the behavior where a person sees it. ``may`` lists what the hook may
-        do (:class:`~clio.hooks.words.Power`); anything else it returns is refused. A hook
+        do, as names (``may=[Power.ask]``); anything else it returns is refused. A hook
         that says nothing may do what hooks could before ``may`` existed: refuse, add text,
         and change a tool's result or the final answer.
 
@@ -130,11 +137,9 @@ class _HookDecorator:
         event = On(event)
         tools = _tool_pattern(tools)
         powers = (
-            None
-            if may is None
-            else tuple(name_of(word, Power, "hook: may") for word in _names(may))
+            None if may is None else tuple(named("hook: may", word, Power) for word in _powers(may))
         )
-        shown = None if shows is None else name_of(shows, Shows, "hook: shows")
+        shown = None if shows is None else named("hook: shows", shows, Shows)
         if shown is Shows.live and fail_closed:
             raise ValueError(
                 "hook: a hook with fail_closed=True holds the reply back, so shows must be "
@@ -198,7 +203,7 @@ class _HookDecorator:
             options=_names(options),
             approves=_names(approves),
             always=always,
-            unattended=name_of(unattended, Unattended, "hook.ask: unattended"),
+            unattended=named("hook.ask: unattended", unattended, Unattended),
         )
 
     @staticmethod

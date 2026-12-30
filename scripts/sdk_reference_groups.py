@@ -65,7 +65,8 @@ SECTIONS: tuple[Section, ...] = (
         tuple(
             (
                 "Skill McpServer Transport PluginRoot PluginData Subagent Effects Derive "
-                "tool Callers hook On HookEvent HOOK_EVENTS"
+                "tool Callers hook On HookEvent HOOK_EVENTS Power Shows Purpose Unattended ModelView "
+                "command PluginHost Capability"
             ).split()
         ),
     ),
@@ -232,6 +233,17 @@ SAYS: dict[str, str] = {
     "hook": "Makes a function a hook on an event, one of `HOOK_EVENTS`. The function returns "
     "nothing, or one of `hook.allow(context)`, `hook.deny(reason)` and `hook.replace(output)`.",
     "HookEvent": "What a hook is given.",
+    "Power": "What a hook may do, for `may`: `@hook(On.tool_call, may=[Power.ask])`. A hook that "
+    "returns something `may` does not list is refused.",
+    "Shows": "How a reply is shown while a hook that may change it has not run yet: held back "
+    "(`Shows.after`), or shown as it comes and then replaced (`Shows.live`).",
+    "Purpose": "What a request to the model is for, to narrow a model hook with `purposes`.",
+    "Unattended": "What a hook's question does when nobody is there to answer it.",
+    "ModelView": "What the model is about to read, which a `before_model` hook may change.",
+    "command": "Makes a function a command of a plugin, which a person runs by its name.",
+    "PluginHost": "What a plugin's code can use of CLIO: one attribute per capability its class "
+    "lists.",
+    "Capability": "A part of CLIO a plugin's code may use, for `capabilities` on its class.",
     "HOOK_EVENTS": "The events a hook can be on. A script's hooks take all but `session_start` "
     "and `session_end`.",
     "Provider": "The base of every provider class. Use the class of your provider, or "

@@ -492,7 +492,7 @@ from clio_agent.hooks._actions import actions_to_json, read_returned
 from clio_agent.hooks._events import event_from_json
 from clio_agent.hooks._worker_messages import Result, decode, encode
 
-@hook(On.before_model, title="Hide patient ids", may=["change"], fail_closed=True)
+@hook(On.before_model, title="Hide patient ids", may=[Power.change], fail_closed=True)
 def hide(ev):
     return hook.change(view=ev.view.map_text(lambda text: text.replace("P123456", "[id]")))
 
@@ -543,6 +543,7 @@ def test_a_plugins_own_process_needs_pydantic_and_nothing_of_the_server() -> Non
     }
     assert all(
         name.startswith(("clio.hooks", "clio_agent.hooks"))
-        or name in {"clio", "clio_agent", "clio.commands", "clio.host", "clio.testing"}
+        or name
+        in {"clio", "clio_agent", "clio.commands", "clio.host", "clio.names", "clio.testing"}
         for name in json.loads(ours)
     )

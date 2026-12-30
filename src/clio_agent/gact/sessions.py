@@ -938,7 +938,7 @@ class SessionStore:
             # when a session actually existed and was removed.
             from clio_agent.gact.hooks import dispatch_session_end  # noqa: PLC0415
 
-            dispatch_session_end(session_id=sid)
+            dispatch_session_end(session_id=sid, payload={"workspace_id": existing.workspace_id})
             self._observe_lifecycle("session.deleted", existing)
         return existing is not None
 

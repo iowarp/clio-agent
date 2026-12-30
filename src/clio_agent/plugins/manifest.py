@@ -21,8 +21,8 @@ import re
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
 
+from clio._rules import MCP_SCHEMA, NAMESPACE, PLUGIN_SCHEMA, validate_server, within
 from clio.versions import PluginRef, VersionRangeError, valid_plugin_id
 from clio_agent.plugins.findings import FindingCode, ManifestError
 from clio_agent.plugins.manifest_parts import (
@@ -38,9 +38,6 @@ from clio_agent.plugins.manifest_parts import (
 from clio_agent.plugins.records import Diagnostic
 from clio_agent.plugins.server_limits import SERVER_LIMIT_FIELDS, limits_problem
 
-PLUGIN_SCHEMA = "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"
-MCP_SCHEMA = "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json"
-NAMESPACE = "ai.iowarp.clio"
 MANIFEST_FIELDS = (
     "$schema",
     "name",
@@ -106,19 +103,6 @@ _SERVER_FIELDS = (
 )
 #: What one ``servers.<name>.tools.<tool>`` entry may set.
 _SERVER_TOOL_FIELDS = ("callers", "permission", "timeout_s")
-_STDIO_FIELDS = {"type", "command", "args", "env", "cwd"}
-_REMOTE_FIELDS = {"type", "url", "headers"}
-_RESERVED_ENV = {"PLUGIN_ROOT", "PLUGIN_DATA"}
-
-
-def within(root: Path, candidate: Path) -> bool:
-    """Whether ``candidate`` resolves inside ``root`` (spec section 4.1)."""
-
-    try:
-        candidate.resolve().relative_to(root.resolve())
-    except ValueError:
-        return False
-    return True
 
 
 def read_manifest(root: Path, plugin: str = "") -> tuple[dict[str, Any], list[Diagnostic]]:
@@ -555,70 +539,3 @@ def read_mcp_config(root: Path, plugin: str) -> tuple[dict[str, dict[str, Any]],
             continue
         servers[str(name)] = dict(entry)
     return servers, diagnostics
-
-
-def validate_server(root: Path, name: str, entry: Any) -> str:
-    """Return why one ``mcpServers`` entry is invalid, or an empty string."""
-
-    # The gateway's rule (``tools.mcp_config``): a name prefixes its tools, and ``_``
-    # separates that prefix, so a name with ``_`` or capitals never mounts.
-    if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", name):
-        return f"server {name!r}: names use lowercase letters, digits and '-' (no '_')"
-    if not isinstance(entry, dict):
-        return f"server {name!r}: must be an object"
-    kind = entry.get("type")
-    if kind == "stdio":
-        extra = set(entry) - _STDIO_FIELDS
-        if extra:
-            return f"server {name!r}: unknown stdio field(s) {sorted(extra)}"
-        command = entry.get("command")
-        if not isinstance(command, str) or not command or " " in command.strip():
-            return f"server {name!r}: command must be one executable token"
-        if "/" in command and not command.startswith("./"):
-            return f"server {name!r}: command must be a bare name or a ./ plugin path"
-        if command.startswith("./") and not within(root, root / command):
-            return f"server {name!r}: command escapes the plugin root"
-        args = entry.get("args", [])
-        if not isinstance(args, list) or not all(isinstance(a, str) for a in args):
-            return f"server {name!r}: args must be a list of strings"
-        env = entry.get("env", {})
-        if not isinstance(env, dict) or not all(isinstance(v, str) for v in env.values()):
-            return f"server {name!r}: env must map names to strings"
-        if _RESERVED_ENV & set(env):
-            return f"server {name!r}: env may not set PLUGIN_ROOT or PLUGIN_DATA"
-        cwd = entry.get("cwd")
-        if cwd is not None:
-            if not isinstance(cwd, str):
-                return f"server {name!r}: cwd must be a string"
-            if not (
-                cwd.startswith("./")
-                or cwd in ("${PLUGIN_ROOT}", "${PLUGIN_DATA}")
-                or cwd.startswith(("${PLUGIN_ROOT}/", "${PLUGIN_DATA}/"))
-            ):
-                return f"server {name!r}: cwd must be ./..., ${{PLUGIN_ROOT}} or ${{PLUGIN_DATA}}"
-            if cwd.startswith("./") and not within(root, root / cwd):
-                return f"server {name!r}: cwd escapes the plugin root"
-        return ""
-    if kind in ("streamable-http", "sse"):
-        extra = set(entry) - _REMOTE_FIELDS
-        if extra:
-            return f"server {name!r}: unknown {kind} field(s) {sorted(extra)}"
-        url = entry.get("url")
-        parsed = urlparse(url) if isinstance(url, str) else None
-        if parsed is None or parsed.scheme not in ("http", "https") or not parsed.hostname:
-            return f"server {name!r}: url must be an absolute http(s) URL"
-        if parsed.username or parsed.password or parsed.fragment:
-            return f"server {name!r}: url may not carry user information or a fragment"
-        loopback = parsed.hostname in ("localhost", "127.0.0.1", "::1") or (
-            parsed.hostname.startswith("127.")
-        )
-        if parsed.scheme == "http" and not loopback:
-            return f"server {name!r}: non-loopback endpoints must use https"
-        headers = entry.get("headers", {})
-        if not isinstance(headers, dict) or not all(isinstance(v, str) for v in headers.values()):
-            return f"server {name!r}: headers must map names to strings"
-        lowered = [key.lower() for key in headers]
-        if len(lowered) != len(set(lowered)):
-            return f"server {name!r}: a header name repeats with different casing"
-        return ""
-    return f"server {name!r}: unknown type {kind!r}"

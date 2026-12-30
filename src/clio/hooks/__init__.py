@@ -4,7 +4,7 @@ A plugin lists them on its class, and a released plugin has them in
 ``ai.iowarp.clio/hooks/*.py``::
 
     @hook(On.tool_call, title="Ask before deleting files", tools=[shell.tools.shell_bash],
-          may=["ask"])
+          may=[Power.ask])
     def confirm_delete(ev):
         "Asks before a command that deletes files."
         if DANGEROUS.search(ev.arguments["command"]):

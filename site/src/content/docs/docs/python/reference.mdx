@@ -490,7 +490,7 @@ hook(
     tools = "",
     fail_closed: bool | None = None,
     title: str = "",
-    may: str | Iterable[str] | None = None,
+    may: Power | Iterable[Power] | None = None,
     timeout: float | None = None,
     purposes: str | Iterable[str] | None = None,
     shows: Shows | None = None,
@@ -529,6 +529,68 @@ Attributes: `event`, `session_id`, `turn_id`, `cwd`, `tool_name`, `tool_input`, 
 The events a hook can be on. A script's hooks take all but `session_start` and `session_end`.
 
 `tool_call`, `tool_result`, `tool_batch`, `prompt_submit`, `prompt_expansion`, `stop`, `answer`, `session_start`, `session_end`, `subagent_start`, `subagent_stop`, `pre_compact`, `before_model`, `after_model`, `session_fork`, `turn_start`, `model_failed`, `step_end`, `post_compact`, `turn_settled`.
+
+### `Power`
+
+What a hook may do, for `may=`: `@hook(On.tool_call, may=[Power.ask])`.
+
+One of `Power.deny`, `Power.ask`, `Power.change`, `Power.answer`, `Power.add`, `Power.route`, `Power.again`, `Power.compact`, `Power.finish`, `Power.follow_up`, `Power.note`, `Power.check`, `Power.revise`.
+
+### `Shows`
+
+How a reply is shown while a hook that may change it has not run yet.
+
+One of `Shows.after`, `Shows.live`.
+
+### `Purpose`
+
+What a request to a model is for. A plugin's own role is named by its text.
+
+One of `Purpose.agent`, `Purpose.compaction`, `Purpose.answer`, `Purpose.memory`, `Purpose.title`.
+
+### `Unattended`
+
+What a question becomes when nobody is there to answer, as in a script.
+
+One of `Unattended.allow`, `Unattended.deny`.
+
+### `ModelView`
+
+```py
+ModelView(
+    messages: tuple[ViewMessage, ...],
+    system: str = "",
+    tools: tuple[ViewTool, ...] = (),
+    changes: tuple[ViewChange, ...] = (),
+)
+```
+
+What the model is about to read, which a `before_model` hook may change.
+
+| Argument | Meaning |
+|---|---|
+| `messages` | The messages, the oldest first. |
+| `system` | The system prompt. |
+| `tools` | The tools the model is offered. |
+| `changes` | The operations that made this view from the one CLIO built, in order. |
+
+### `command`
+
+Makes a function a command of a plugin, which a person runs by its name.
+
+### `PluginHost`
+
+```py
+PluginHost(*args, **kwargs)
+```
+
+What a plugin's code can use of CLIO: one attribute per capability its class lists.
+
+### `Capability`
+
+What a plugin's code can use of CLIO, for `capabilities` on its class.
+
+One of `Capability.session`, `Capability.context`, `Capability.records`, `Capability.calls`, `Capability.tools`, `Capability.processes`, `Capability.questions`, `Capability.models`, `Capability.artifacts`, `Capability.tasks`, `Capability.settings`, `Capability.paths`, `Capability.file`.
 
 ## Models
 

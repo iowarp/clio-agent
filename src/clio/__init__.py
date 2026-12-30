@@ -44,6 +44,7 @@ if TYPE_CHECKING:
     # What an editor and a type checker see: the names of ``_HOMES``.
     from clio import data as data
     from clio.agent import Agent, AgentSpec
+    from clio.commands import command
     from clio.data import DataSource, DataSourceUnavailable
     from clio.errors import AgentDefinitionError, ClioSDKError, PluginDefinitionError
     from clio.external import (
@@ -60,7 +61,18 @@ if TYPE_CHECKING:
         PeerWorkspace,
     )
     from clio.flow import Flow
-    from clio.hooks import HOOK_EVENTS, HookEvent, On, hook
+    from clio.hooks import (
+        HOOK_EVENTS,
+        HookEvent,
+        ModelView,
+        On,
+        Power,
+        Purpose,
+        Shows,
+        Unattended,
+        hook,
+    )
+    from clio.host import Capability, PluginHost
     from clio.marketplace.sources import Marketplace, MarketplaceNotInstalled
     from clio.mcp_server import McpServer, PluginData, PluginRoot, Transport
     from clio.model import Prefers, Requires
@@ -103,6 +115,7 @@ if TYPE_CHECKING:
 #: more, add it here and to the imports above.
 _HOMES: dict[str, str] = {
     "clio.agent": "Agent AgentSpec",
+    "clio.commands": "command",
     "clio.data": "DataSource DataSourceUnavailable",
     "clio.errors": "AgentDefinitionError ClioSDKError PluginDefinitionError",
     "clio.external": (
@@ -110,7 +123,8 @@ _HOMES: dict[str, str] = {
         "CommandStatus ExternalAgent PeerProtocol PeerWorkspace"
     ),
     "clio.flow": "Flow",
-    "clio.hooks": "HOOK_EVENTS HookEvent On hook",
+    "clio.hooks": "HOOK_EVENTS HookEvent ModelView On Power Purpose Shows Unattended hook",
+    "clio.host": "Capability PluginHost",
     "clio.marketplace.sources": "Marketplace MarketplaceNotInstalled",
     "clio.mcp_server": "McpServer PluginData PluginRoot Transport",
     "clio.model": "Prefers Requires",

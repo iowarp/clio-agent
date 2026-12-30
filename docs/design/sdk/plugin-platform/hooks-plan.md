@@ -71,7 +71,7 @@ Where each fires, and what its payload carries beyond the obvious:
 - **`prompt_submit`** fires when the message is admitted, on the text the person typed, and also for a message sent while a turn runs. `ev.source` is `person`, `script`, `schedule`, `parent` or `plugin`.
 - **`turn_start`** fires before `_Loop` is built in `clio_react.py`, which is where the system prompt, tool list and cache settings are fixed. What a hook adds or narrows there is delivered the way a plugin change is delivered today (`gact/agents/prompt_basis.py`, `docs/design/sdk/plugin-change-delivery.md`): changed in place, which breaks the provider's prompt cache from there; changed at the next compaction; or stated in a note while the cached prompt and tools stay as they are. The note is the default when nobody is there, as in a script, and a script can choose another with a run setting. A hook whose output is the same as last turn changes nothing, so it costs nothing. A narrowed tool list also filters `_listed_tools` and `call_refusal`, so a tool loaded during the turn does not come back. It carries the id of the message that began the turn.
 - **`before_model`** carries `purpose` (`agent`, `compaction`, `answer`, `memory`, `title` or a role's name), the current and previous model, and the thinking level. A route is settled first and the view is built for that model, because media, cache keys and tool format depend on it. A hook that declares `change` runs for every purpose unless it narrows with `purposes=`, so a redaction covers compaction too. Other hooks run on `agent` unless they name more.
-- **`after_model`**: a hook that may change a reply says how the reply is shown while it runs, with `shows=`. `shows="after"`, the default and the only choice with `fail_closed=True`, holds the reply until the hook has run; the turn says "Checking the reply with `<plugin>`". `shows="live"` streams the reply as it comes and replaces it with the changed one; the turn then says what was replaced. The first protects what the person sees. The second protects only what is recorded and sent on, and the card says which: "**Can change** the agent's replies before you see them" or "**Can change** the agent's replies after you have seen them".
+- **`after_model`**: a hook that may change a reply says how the reply is shown while it runs, with `shows=`. `shows=Shows.after`, the default and the only choice with `fail_closed=True`, holds the reply until the hook has run; the turn says "Checking the reply with `<plugin>`". `shows=Shows.live` streams the reply as it comes and replaces it with the changed one; the turn then says what was replaced. The first protects what the person sees. The second protects only what is recorded and sent on, and the card says which: "**Can change** the agent's replies before you see them" or "**Can change** the agent's replies after you have seen them".
 - **`tool_call`** and **`tool_result`** fire once per call in one place that the loop, `run_code` scripts, flows, views and MCP tools all go through.
 - **`step_end`** carries the reply's text and thinking, each call with its arguments, result, status and call reference, and the context's size and limit in tokens.
 - **`pre_compact`** carries the messages to be summarized, the previous summary, the token count and the reason (`asked`, `threshold` or `overflow`). A compaction for `overflow` can be shaped but not refused.
@@ -82,16 +82,16 @@ Where each fires, and what its payload carries beyond the obvious:
 A hook returns `None`, one action or a list of them, and may be `async`.
 
 ```python
-from clio import On, hook
+from clio import On, Power, hook
 from clio.marketplace.default import shell
 
-@hook(On.tool_call, title="Ask before deleting files", tools=[shell.tools.shell_bash], may=["ask"])
+@hook(On.tool_call, title="Ask before deleting files", tools=[shell.tools.shell_bash], may=[Power.ask])
 def confirm_delete(ev):
     """Asks before a command that deletes files or runs as administrator."""
     if DANGEROUS.search(ev.arguments["command"]):
         return hook.ask("This command deletes files or runs as administrator. Run it?")
 
-@hook(On.before_model, title="Hide patient ids", may=["change"], fail_closed=True)
+@hook(On.before_model, title="Hide patient ids", may=[Power.change], fail_closed=True)
 def hide_patient_ids(ev):
     """Replaces patient ids before a message is sent to a model."""
     return hook.change(view=ev.view.map_text(lambda text: PATIENT.sub("[id]", text)))
@@ -100,7 +100,7 @@ def hide_patient_ids(ev):
 | Function | Meaning |
 | --- | --- |
 | `hook.deny(reason)` | Refuse. The agent reads the reason. On `stop` and `subagent_stop` it goes back to work on it. |
-| `hook.ask(question, options=, always=False, unattended="allow")` | Put it to the person |
+| `hook.ask(question, options=, always=False, unattended=Unattended.allow)` | Put it to the person |
 | `hook.change(**fields)` | Replace named fields: `arguments`, `text`, `result`, `view`, `params`, `task`, `tools`, `focus`, `keep`, `summary` |
 | `hook.answer(value)` | Stand in for the tool, the model or the whole turn |
 | `hook.add(text)` | Context the agent reads, attributed to the plugin |
@@ -270,7 +270,7 @@ The words hook, payload, event, matcher, manifest, MCP, A2UI, fail closed and ca
 - A person's Yes on a tool call also answers the ordinary approval question for that exact call, so they are not asked twice. Folder access, running outside the sandbox and trusting code are still asked.
 - A question from a subagent reaches the person through its parent.
 - On the `bypass` approval mode the answer is Yes, recorded as automatic. `always=True` asks even there.
-- In a script nobody is there: `unattended="allow"` continues and records it, `unattended="deny"` refuses.
+- In a script nobody is there: `unattended=Unattended.allow` continues and records it, `unattended=Unattended.deny` refuses.
 - A `defer` from `hooks.json` keeps its meaning: it asks on every mode, waits on a durable Question, and is refused if nobody answers within `hooks.defer_timeout`.
 
 ### What happened
@@ -371,7 +371,7 @@ Each lives in `examples/pi-ports/` as one file, in the form of the files plan, w
 
 | pi extension | Exercises | It passes when |
 | --- | --- | --- |
-| `permission-gate` | `ask` on `tool_call` | `rm -rf` brings the card, No reaches the agent as a refusal, and a script run is refused (`unattended="deny"`) |
+| `permission-gate` | `ask` on `tool_call` | `rm -rf` brings the card, No reaches the agent as a refusal, and a script run is refused (`unattended=Unattended.deny`) |
 | `protected-paths` | `deny` on `tool_call` | A write to `.env` is refused with the author's reason |
 | `tool-override` | `replaces`, `tools.original`, a command | A read of `.env` is refused, every other read returns what the original does, and `/read-log` lists them |
 | `input-transform` | `change` and `answer` on `prompt_submit`, `ev.source` | `?quick` changes the prompt, and `ping` is answered with no model request |

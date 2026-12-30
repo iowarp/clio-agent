@@ -35,7 +35,7 @@ File names are those of clio-agent `develop` at `b967f953e` (Dec 29, 2026). Wher
 """lab_safety.py"""
 import re
 
-from clio import On, Plugin, PluginHost, command, hook, tool
+from clio import On, Plugin, Power, hook, tool
 from clio.marketplace.default import shell
 
 PATIENT = re.compile(r"\bP\d{6}\b")
@@ -46,12 +46,12 @@ def list_runs(folder: str) -> list[str]:
     """Lists the instrument runs in a folder."""
     ...
 
-@hook(On.before_model, title="Hide patient ids", may=["change"], fail_closed=True)
+@hook(On.before_model, title="Hide patient ids", may=[Power.change], fail_closed=True)
 def hide_patient_ids(ev):
     """Replaces patient ids before a message is sent to a model."""
     return hook.change(view=ev.view.map_text(lambda text: PATIENT.sub("[id]", text)))
 
-@hook(On.tool_call, title="Ask before deleting files", tools=[shell.tools.shell_bash], may=["ask"])
+@hook(On.tool_call, title="Ask before deleting files", tools=[shell.tools.shell_bash], may=[Power.ask])
 def confirm_delete(ev):
     """Asks before a command that deletes files or runs as administrator."""
     if DANGEROUS.search(ev.arguments["command"]):
@@ -80,7 +80,7 @@ That is a whole plugin. Its id comes from the class name (`lab-safety`), as an a
 | `tabs`, `viewers` | `Tab` and `Viewer`, as the views plan defines them |
 | `catalogs` | Folders with A2UI catalogs |
 | `requires`, `model`, `prefers` | As today |
-| `roles` | The models its code calls: `{"summary": Role("Writes the summary", prefers=...)}`, or `Role(..., kind="classifier")` |
+| `roles` | The models its code calls: `{"summary": Role("Writes the summary", prefers=...)}`, or `Role(..., kind=RoleKind.classifier)` |
 | `settings` | `Setting(name, title, default)`, shown on the plugin's page in Settings and read with `host.settings.get(name)` |
 | `capabilities` | What the code uses of `PluginHost`, as the hooks plan lists them. A data function has its read-only ones without listing them. |
 | `network` | The hosts it reaches |

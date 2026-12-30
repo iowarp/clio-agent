@@ -4,7 +4,7 @@ A :class:`ModelView` is the request as typed messages. Each message holds parts 
 their kind, and each part carries the id of its record in the conversation's context.
 A view is never changed in place: every operation gives a new one::
 
-    @hook(On.before_model, title="Hide patient ids", may=["change"], fail_closed=True)
+    @hook(On.before_model, title="Hide patient ids", may=[Power.change], fail_closed=True)
     def hide_patient_ids(ev):
         return hook.change(view=ev.view.map_text(lambda text: PATIENT.sub("[id]", text)))
 
