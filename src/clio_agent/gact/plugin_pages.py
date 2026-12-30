@@ -188,10 +188,9 @@ def _follow_updates(app: Any, sid: str) -> None:
     its watcher connects, so the open itself brings it up to date.
     """
 
-    from clio_agent.gact.agents.resolution import plugin_service  # noqa: PLC0415
     from clio_agent.gact.plugin_update_follow import follow_session  # noqa: PLC0415
 
-    follow_session(app, sid, plugin_service(app).store.records())
+    follow_session(app, sid)
 
 
 def _create_context(app: Any, row: Mapping[str, Any]) -> str:

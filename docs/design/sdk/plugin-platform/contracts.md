@@ -857,6 +857,74 @@ data = await run_part(data_host, PartKind.data, "study", {"request": {...}})  # 
   reason `plugin_unconfined`, unless the person's own settings allow them. A plugin trusted before the fence was lost is asked about
   once more. `sandbox.unconfined_plugins` turned off forbids it.
 
+## The question about a plugin
+
+| Module (`src/clio_agent/gact/`) | Holds |
+| --- | --- |
+| `trust_question.py` | `PluginQuestion`, the payload; `placed_question` and `market_question` make it |
+| `authored_trust.py` | `permit_plugin`: a tool needs the plugin and waits for the answer; `PluginState` |
+| `plugin_questions.py` | The plugin files that wait and that no tool asked about; what an answer does |
+| `plugin_review.py` | "Have CLIO review it" |
+
+It is an ordinary permission request. `tool_call.input` is the `PluginQuestion`, with a few
+fields of the call beside it (`plugins`, `reason`, `name`, `input`, `options`), so an app knows
+it by `tool_call.input.trust_kind` (`add_plugin`, or `run_flow` with `flow` and `file`), whatever
+`tool_name` says. `tests/fixtures/plugin_card/question_*.json` holds golden payloads.
+
+| Field | Is |
+| --- | --- |
+| `question_id` | Names the question for its own routes. The answer goes to the permission's id |
+| `ref`, `version_id` | Exactly what is asked about. Undo and the other routes of My plugins take `ref` |
+| `place`, `path`, `workspace_id` | `personal`, `project` or null (a marketplace's); its file; for a project's, the workspace those routes need |
+| `applies_to` | `every_conversation`, `workspace`, or `here` (where it is added, and nowhere else) |
+| `card`, `difference` | The typed lines. With a `difference` the app shows that alone, and when it is empty says that only code (`code_changed`) or text changed |
+| `files`, `changes_url`, `review_url` | The files changed, by path; the text of the change; what each part does, read from the files |
+| `packages`, `packages_bytes` | What it installs, once looked up; accepting looks it up |
+| `approved_hosts` | Hosts the person let it reach before, apart from the card's |
+| `sign_ins`, `sign_in_states` | The card's lines of its sign-ins, and what each lacks |
+| `can_confine` | This computer can confine its code |
+| `has_page`, `containment` | It has a page; how well the app's engine keeps it in (below) |
+| `answers` | The buttons in order: `accept`, `keep_applying` where it can be offered, `decline`, each with the body to post |
+| `review_action`, `review` | Where "Have CLIO review it" posts; what the model said |
+| `problem` | Why the last yes could not be carried out: the question is asked again with it |
+| `text` | The card or the difference in English, for a client that draws neither |
+
+| Route | Does |
+| --- | --- |
+| `POST /v1/permissions/{permission_id}` | Takes `{action, input?, answer?}`: the button's `action` and `input`, and a comment the model reads |
+| `GET /v1/plugins/questions/{question_id}?engine=&engine_version=` | The open question as it is now: `{permission_id, session_id, question}`. `sign_in_states` are read again, and with the app's engine (names of `EngineName`) `containment` is filled. 404 `question_closed` |
+| `POST /v1/plugins/questions/{question_id}/review` | 202 with `{question_id, review}`. Pressed again it answers the same review; a failed one starts over |
+| `POST /v1/plugins/mine/undo` | `{ref, workspace_id?}`, afterwards |
+
+**The review** is a read-only side conversation of the one that was asked, on its model:
+`{state: running | done | failed, session_id, model, text, error}`. `text` is the model's words,
+in Markdown, and the app says so. Every change is the conversation's event
+`plugin.review.updated` with `{permission_id, question_id, session_id, review}`. The question
+stays open throughout, and nothing is decided from the review.
+
+**When it is asked.** `make_plugin` asks as soon as it wrote a version that waits; `offer_plugin`,
+`spawn_agent_task`'s `plugins` and `run_flow` ask about any plugin that is not trusted, whoever
+wrote it. Those calls wait for the answer. A file the person saved, or that came with the
+project, is asked about in the conversation they are in, within two seconds while one is open and
+otherwise with their next message; that question holds nothing up. It is open in one conversation
+at a time, three at most in each, and never in a script's run or a subagent's session. A version
+the person declined is not asked about again. An answer given in My plugins closes the question
+(`reason: plugin_settled_elsewhere`). On bypass, a plugin CLIO wrote in that conversation, and that
+no other has by itself, runs there with no question.
+
+**What a tool's result says.** `state` is `accepted` (from the next message), `accepted_here`,
+`declined` (with the person's `comment`), `waiting` or `refused`, from the store and the answer.
+A policy refuses with `plugin_place_off` or `plugin_not_allowed`, and nobody is asked.
+
+**The next message.** `follow_session` pins a conversation again when `files.applied()` and the
+plugin files of its pin differ, or when one of them changed. One that only joins comes as a note
+(`prompt_basis.hold_basis`); a changed or removed one rebuilds the prompt. `session.updated` with
+`reason: plugin_updated` has `files: [{ref, kind, title, can_undo}]`, `kind` being `joined`, `changed`
+or `left`: what "Lab Safety changed", **See what changed** and **Undo** are shown from.
+`resolve_for_session` names the project of the session; for one not created yet pass
+`workspace_id` (`prepare_session_agent` takes it too). A session whose metadata has `from_script`,
+or that is unattended, has no plugin files.
+
 ## The plugin class
 
 | Contract | Where |

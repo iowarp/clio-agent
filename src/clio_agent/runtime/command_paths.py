@@ -11,7 +11,6 @@ from __future__ import annotations
 import os
 import re
 import shlex
-import sys
 from pathlib import Path
 
 #: More words than this are data (a heredoc), not a command's arguments.
@@ -52,25 +51,40 @@ def _placed(word: str, base: Path) -> Path | None:
     return Path(os.path.normpath(base / word))
 
 
-def named_paths(command: str, cwd: Path | str) -> tuple[Path, ...]:
-    """Every existing path ``command`` names, resolved from ``cwd`` and each ``cd`` in it."""
+def _candidates(command: str, cwd: Path | str) -> list[tuple[str, Path]]:
+    """``(text, path)`` of every part of ``command`` that could be a path."""
     base = Path(cwd)
-    found: list[Path] = []
+    found: list[tuple[str, Path]] = []
     previous = ""
     for word in _words(command):
         placed = _placed(word, base)
         if previous in ("cd", "pushd", "Set-Location", "sl") and placed is not None:
             base = placed
         previous = word
-        inside = [_placed(match.group(), base) for match in _INSIDE.finditer(word)]
-        found += [path for path in (placed, *inside) if path is not None]
-    return tuple(path for path in dict.fromkeys(found) if os.path.lexists(path))
+        for text in dict.fromkeys((word, *(match.group() for match in _INSIDE.finditer(word)))):
+            if (path := _placed(text, base)) is not None:
+                found.append((text, path))
+    return found
 
 
-def words_of(command: str) -> frozenset[str]:
-    """The last part of each word of ``command`` that could be a path."""
-    split = re.split(r"[\\/]" if sys.platform == "win32" else "/", command)
-    return frozenset(re.findall(r"[\w.@+-]+", " ".join(split)))
+def named_paths(command: str, cwd: Path | str) -> tuple[Path, ...]:
+    """Every existing path ``command`` names, resolved from ``cwd`` and each ``cd`` in it."""
+    paths = dict.fromkeys(path for _, path in _candidates(command, cwd))
+    return tuple(path for path in paths if os.path.lexists(path))
 
 
-__all__ = ["named_paths", "words_of"]
+def unplaced_names(command: str, cwd: Path | str) -> frozenset[str]:
+    """The file names ``command`` writes in a path that is not there as written.
+
+    ``"$folder/config.yaml"`` gives ``config.yaml``: the only trace of a path the command puts
+    together while it runs. A path that exists as written says what it is itself, so the
+    folders on its way never count as names.
+    """
+    return frozenset(
+        re.split(r"[\\/]", text)[-1]
+        for text, path in _candidates(command, cwd)
+        if _GLOB.search(text) or not os.path.lexists(path)
+    )
+
+
+__all__ = ["named_paths", "unplaced_names"]

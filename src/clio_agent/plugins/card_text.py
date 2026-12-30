@@ -1,4 +1,5 @@
-"""The plugin card in English, for ``clio-agent plugin check``.
+"""The plugin card in English, for ``clio-agent plugin check`` and for a question about trust
+shown where the card itself cannot be drawn.
 
 :mod:`.card` works out what a plugin can do as lines of data, and the app writes them in the
 person's language. This writes the same lines for a terminal, one sentence each. What the
@@ -13,6 +14,7 @@ from clio_agent.plugins.card import (
     AddsLine,
     BehaviorLine,
     Card,
+    CardDifference,
     CardLine,
     ChangesLine,
     ConnectionLine,
@@ -95,6 +97,33 @@ def card_text(card: Card) -> list[str]:
         rows.append("  What the author says it does:")
         rows += [f"    {text}" for text in filter(None, (card.description, *said))]
     return rows
+
+
+def difference_text(difference: CardDifference) -> list[str]:
+    """What changed on the card, one line of text for each line; empty when nothing did."""
+
+    return [
+        *(f"New: {_said(line)}" for line in difference.added),
+        *(f"No longer: {_said(line)}" for line in difference.removed),
+        *(
+            f"Changed: {_said(line.before)}. Now: {_said(line.after)}"
+            for line in difference.changed
+        ),
+    ]
+
+
+def _said(line: CardLine) -> str:
+    if not isinstance(line, BehaviorLine):
+        return _line(line)
+    facts = [
+        f"at {line.point.value}",
+        *(["may " + ", ".join(power.value for power in line.powers)] if line.powers else []),
+        *([f"for {', '.join(line.tools)}"] if line.tools else []),
+        *([f"for {line.tool_pattern}"] if line.tool_pattern else []),
+        *([f"in {', '.join(line.purposes)}"] if line.purposes else []),
+        *(["stops the work when it fails"] if line.fail_closed else []),
+    ]
+    return f"The behavior {_named(line.name, line.title)}, {'; '.join(facts)}"
 
 
 def _of(tools: Iterable[str], patterns: Iterable[str]) -> str:
@@ -192,4 +221,4 @@ def _line(line: CardLine) -> str:
     raise TypeError(f"a line of the card has no sentence: {line!r}")
 
 
-__all__ = ["card_text"]
+__all__ = ["card_text", "difference_text"]
