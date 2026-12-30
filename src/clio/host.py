@@ -24,6 +24,7 @@ own process, in a process of its own, and from ``clio.testing.FakeHost``.
 from __future__ import annotations
 
 import inspect
+import json
 from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -60,6 +61,8 @@ class Capability(StrEnum):
     settings = "settings"
     #: The plugin's own folders.
     paths = "paths"
+    #: Requests to the hosts the plugin declares, with the person's sign-in when it needs one.
+    web = "web"
     #: The file a viewer has open.
     file = "file"
 
@@ -78,12 +81,16 @@ READ_ONLY: Mapping[Capability, frozenset[str]] = {
             "is_unattended",
             "agent",
             "plugin_source",
+            "mode",
+            "folder",
             "plan",
             "turn",
+            "rewound_at",
+            "about",
         }
     ),
     Capability.records: frozenset({"query", "tail", "get", "groups"}),
-    Capability.calls: frozenset({"resolve", "field", "turn_calls", "query"}),
+    Capability.calls: frozenset({"resolve", "field", "turn_calls", "query", "view_rows"}),
     Capability.tasks: frozenset({"query", "observe"}),
     Capability.artifacts: frozenset({"get", "query", "read"}),
     Capability.file: frozenset({"info", "companions", "read", "path"}),
@@ -131,6 +138,13 @@ class HostReason(StrEnum):
     context_unknown = "context_unknown"
     compaction_failed = "compaction_failed"
     file_unavailable = "file_unavailable"
+    #: The plugin does not declare the host and the person did not add it, or it is CLIO itself.
+    host_not_allowed = "host_not_allowed"
+    #: The plugin's class lists no sign-in with this name, or not for this host.
+    sign_in_unknown = "sign_in_unknown"
+    #: The person has no such connection saved, or did not give the plugin's secret.
+    sign_in_missing = "sign_in_missing"
+    request_failed = "request_failed"
 
 
 class HostError(Exception):
@@ -204,6 +218,52 @@ class TurnState:
     waiting: bool = False
 
 
+class ConversationOrigin(StrEnum):
+    """How a conversation came to be."""
+
+    #: The person, or a script, started it.
+    started = "started"
+    #: The person went on from an earlier message of another one.
+    branch = "branch"
+    #: An agent went on beside itself.
+    fork = "fork"
+    #: An agent gave it a task.
+    subagent = "subagent"
+    #: It is a step of a workflow.
+    step = "step"
+
+
+@dataclass(frozen=True)
+class ConversationInfo:
+    """What another conversation is, for a list of branches or subagents.
+
+    Attributes:
+        id: The conversation.
+        title: Its title, or the name its subagent was given.
+        agent: Its agent, as ``plugin/agent``.
+        origin: How it came to be.
+        parent: The conversation it came from; empty for one that was started.
+        note: What it was made for, in the words of whoever made it.
+        step: The step of the workflow it is.
+        folder: The folder of its own it works in, when it has one.
+        task: The task that runs it (``host.tasks.observe``).
+        state: How far that task is.
+        created_at: When it was made.
+    """
+
+    id: str
+    title: str = ""
+    agent: str = ""
+    origin: ConversationOrigin = ConversationOrigin.started
+    parent: str = ""
+    note: str = ""
+    step: str = ""
+    folder: str = ""
+    task: str = ""
+    state: TaskState | None = None
+    created_at: str = ""
+
+
 class PluginSource(StrEnum):
     """How this plugin came to a conversation."""
 
@@ -262,6 +322,14 @@ class Session(Protocol):
     def plugin_source(self) -> PluginSource:
         """How this plugin came to the conversation."""
 
+    @property
+    def mode(self) -> str:
+        """The mode of the conversation, such as ``science`` or ``coding``."""
+
+    @property
+    def folder(self) -> str:
+        """The folder the conversation works in: its own, or the workspace's."""
+
     async def status(self, text: str) -> None:
         """Show one line beside the message box, with the plugin's name; empty clears it."""
 
@@ -270,6 +338,19 @@ class Session(Protocol):
 
     async def turn(self) -> TurnState | None:
         """The turn that runs, or the last one; ``None`` before the first."""
+
+    async def rewound_at(self) -> str:
+        """When the person last rewound or cleared this conversation; empty when never.
+
+        Work that takes a while reads it before and after: what it was made from may be gone.
+        """
+
+    async def about(self, conversation: str) -> ConversationInfo:
+        """What a conversation is: one of this tree, or one that holds records of the plugin.
+
+        Raises:
+            HostError: ``scope_unavailable`` for any other.
+        """
 
 
 # --------------------------------------------------------------------------- #
@@ -333,9 +414,9 @@ class NewRecord:
         body: What it says, as data.
         links: What it belongs to. Every record a link names must exist where the plugin can
             read it.
-        group: The set it is part of, across conversations, such as one study or one board.
-            Empty: it is in none. ``self`` (:data:`OWN_GROUP`): it starts a group that has its
-            id.
+        group: The set it is part of, across conversations, such as one study or one board: the
+            id of the record that started it. Empty: it is in none. ``self``
+            (:data:`OWN_GROUP`): it starts one.
         key: What makes it one record: the same key in the same conversation gives back the
             first one and writes nothing. Empty: the key of the tool call that writes it with
             its place in that call, so a call that is run again writes nothing twice.
@@ -370,6 +451,9 @@ class Record:
     call: str = ""
     #: When it was written, as ISO 8601 text.
     created_at: str = ""
+    #: It was written in a part that was rewound or cleared, or needs a record that was. Only
+    #: a query with ``undone=True`` returns one.
+    undone: bool = False
 
 
 @dataclass(frozen=True)
@@ -439,7 +523,7 @@ class Records(Protocol):
     async def append_all(
         self, records: Sequence[NewRecord], *, revision: str = ""
     ) -> tuple[Record, ...]:
-        """Write all of them or none. A link may name one before it by its ``key``."""
+        """Write all of them or none. A link and a ``group`` may name one before it by its ``key``."""
 
     async def query(
         self,
@@ -494,11 +578,30 @@ class Records(Protocol):
 # --------------------------------------------------------------------------- #
 
 
+@dataclass(frozen=True)
+class ViewRows:
+    """Rows a tool result gave for a view by name, in its ``_meta``.
+
+    A later result with the same ``group`` and ``key`` takes the place of an earlier one.
+    """
+
+    view: str
+    rows: tuple[Mapping[str, Any], ...]
+    group: str = ""
+    key: str = ""
+    #: The call that gave them.
+    call: str = ""
+    at: str = ""
+
+
 @runtime_checkable
 class Calls(Protocol):
     """The tool calls of this conversation and of the subagents under it. Read-only.
 
     A fork has the calls it copied. A call the person rewound past is unknown.
+
+    ``query`` and ``view_rows`` also read another conversation of the workspace that holds
+    records of the plugin: it was there when they were written, and could read them then.
     """
 
     async def resolve(self, ref: str) -> CallRecord:
@@ -521,8 +624,13 @@ class Calls(Protocol):
     async def turn_calls(self) -> tuple[CallRecord, ...]:
         """The calls of this turn, in order."""
 
-    async def query(self, *, since: str = "", tool: str = "") -> tuple[CallRecord, ...]:
+    async def query(
+        self, *, since: str = "", tool: str = "", conversation: str = ""
+    ) -> tuple[CallRecord, ...]:
         """This conversation's calls in order, from ``since`` (ISO 8601 text) on."""
+
+    async def view_rows(self, view: str, *, conversation: str = "") -> tuple[ViewRows, ...]:
+        """What the calls gave for ``view``, the newest of each ``group`` and ``key``."""
 
 
 # --------------------------------------------------------------------------- #
@@ -545,7 +653,11 @@ class ToolInfo:
 
 @runtime_checkable
 class Tools(Protocol):
-    """The tools of the conversation, called as the agent calls them."""
+    """The tools of the conversation, called as the agent calls them.
+
+    They are there while the agent works. At the ``stop`` point the turn is over and they are
+    not: call a tool from a ``tool_result`` hook, a tool or a command.
+    """
 
     async def call(self, name: str, arguments: Mapping[str, Any] | None = None) -> CallRecord:
         """Call a tool. The same behaviors and permissions apply as to the agent's calls.
@@ -865,6 +977,10 @@ class TaskHandle:
     about: tuple[str, ...] = ()
     #: What a question asks.
     question: str = ""
+    #: The answers a question offers.
+    options: tuple[str, ...] = ()
+    #: What it is doing, in its own words.
+    progress: str = ""
     started_at: str = ""
     ended_at: str = ""
 
@@ -877,7 +993,11 @@ class Tasks(Protocol):
         """Run ``work`` beside the turn. It goes on when the call that started it returns.
 
         One task with a name runs at a time: while it runs, the same name gives that one back.
+        When CLIO stops, it ends as failed: what it has done belongs in ``host.records``.
         """
+
+    async def progress(self, text: str) -> None:
+        """In the work of ``background``: say what it is doing. Views that follow see it."""
 
     async def start_subagent(
         self, subagent: str, task: str, *, with_messages: bool = False
@@ -888,9 +1008,13 @@ class Tasks(Protocol):
         """
 
     async def query(
-        self, *, sort: TaskSort | None = None, running: bool = False
+        self, *, sort: TaskSort | None = None, running: bool = False, conversation: str = ""
     ) -> tuple[TaskHandle, ...]:
-        """The tasks, the oldest first; with ``running`` only those that have not ended."""
+        """The tasks, the oldest first; with ``running`` only those that have not ended.
+
+        ``conversation`` gives those of another conversation of the workspace that holds records
+        of the plugin.
+        """
 
     async def observe(self, task: str | TaskHandle) -> TaskHandle:
         """How a task is now."""
@@ -900,6 +1024,72 @@ class Tasks(Protocol):
 
     async def cancel(self, task: str | TaskHandle) -> TaskHandle:
         """Stop it."""
+
+
+# --------------------------------------------------------------------------- #
+# web
+# --------------------------------------------------------------------------- #
+
+
+@dataclass(frozen=True)
+class WebResponse:
+    """What a host answered. A failure of the request itself is a :class:`HostError`; a status
+    such as 404 is an answer."""
+
+    status: int
+    #: The names in lowercase.
+    headers: Mapping[str, str] = field(default_factory=dict)
+    body: bytes = b""
+    #: Where the answer came from, after redirects.
+    url: str = ""
+
+    @property
+    def ok(self) -> bool:
+        """The status is one of success."""
+
+        return 200 <= self.status < 300
+
+    @property
+    def text(self) -> str:
+        """The body as text."""
+
+        return self.body.decode("utf-8", "replace")
+
+    def json(self) -> Any:
+        """The body as JSON data."""
+
+        return json.loads(self.body)
+
+
+@runtime_checkable
+class Web(Protocol):
+    """Requests to the hosts of ``network``, and to those the person added.
+
+    ``sign_in`` names a sign-in the plugin's class lists: a connection the person saved in
+    CLIO, or a secret they gave this plugin. CLIO adds it to the request on its way out, only
+    for the hosts the sign-in is listed for. The plugin's code never has it.
+    """
+
+    async def request(
+        self,
+        url: str,
+        *,
+        method: str = "GET",
+        headers: Mapping[str, str] | None = None,
+        body: str | bytes = b"",
+        sign_in: str = "",
+        timeout: float | None = None,
+    ) -> WebResponse:
+        """Send a request and give the whole answer.
+
+        A host the plugin did not declare is not reached before the person was asked and added
+        it. CLIO's own service is never reached. A redirect is followed to an allowed host only,
+        and takes the sign-in along only to a host it is for.
+
+        Raises:
+            HostError: ``host_not_allowed``, ``sign_in_unknown``, ``sign_in_missing`` or
+                ``request_failed``.
+        """
 
 
 # --------------------------------------------------------------------------- #
@@ -998,6 +1188,9 @@ class PluginHost(Protocol):
     def paths(self) -> Paths: ...
 
     @property
+    def web(self) -> Web: ...
+
+    @property
     def file(self) -> OpenFile: ...
 
 
@@ -1015,6 +1208,7 @@ CAPABILITIES: Mapping[Capability, type[Any]] = {
     Capability.tasks: Tasks,
     Capability.settings: Settings,
     Capability.paths: Paths,
+    Capability.web: Web,
     Capability.file: OpenFile,
 }
 
@@ -1063,6 +1257,8 @@ __all__ = [
     "CompletionRequest",
     "Context",
     "ContextSize",
+    "ConversationInfo",
+    "ConversationOrigin",
     "FileInfo",
     "HostError",
     "HostReason",
@@ -1095,5 +1291,8 @@ __all__ = [
     "ToolInfo",
     "Tools",
     "TurnState",
+    "ViewRows",
+    "Web",
+    "WebResponse",
     "host_parameter",
 ]

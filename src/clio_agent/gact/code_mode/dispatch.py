@@ -110,12 +110,15 @@ class Dispatcher:
         *,
         direct_only: frozenset[str] = frozenset(),
         refuse: Callable[[str], str] | None = None,
+        collected: list[Any] | None = None,
     ) -> None:
         self.tools = tools
         #: Tools the agent calls directly, never from a script (``callers="direct"``).
         self.direct_only = direct_only
         #: Why the agent may not call a tool at all (a blocked tool's typed refusal).
         self.refuse = refuse
+        #: Gets the task outcomes the replies carried; ``None``: nobody asks for them.
+        self.collected = collected
         #: Host calls a binding makes by a reserved name (a background task's ``task``).
         self.reserved = dict(reserved or {})
         self.context = context
@@ -257,7 +260,7 @@ class Dispatcher:
         # script still owns what it starts (``gact/spawn_invocation.py``).
         model_call = (MODEL_CALL_SLOT.get() or {}).get("model_call_id")
         MODEL_CALL_SLOT.set({"model_call_id": model_call} if model_call else {})
-        INLINE_COLLECTION.set(None)  # the script reads the reply, not the model
+        INLINE_COLLECTION.set(self.collected)  # the script reads the reply, not the model
         RESULT_SINK.set(sink)
         # What the PostToolUse hooks put in the result's place: the call path of an MCP
         # tool says it here; a built-in's hooks run below.

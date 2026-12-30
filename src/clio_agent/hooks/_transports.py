@@ -14,6 +14,7 @@ from typing import Any, Protocol
 
 from clio.hooks import HookSpec
 from clio.hooks.events import HookEvent
+from clio.host import PluginHost, host_parameter
 from clio_agent.hooks._call import call_function
 from clio_agent.hooks._chain import HookFailed
 from clio_agent.hooks._hook import Hook, HookKind
@@ -31,7 +32,9 @@ class PythonTransport:
     """A plugin's function, in the server's process."""
 
     def run(self, hook: Hook, event: HookEvent, cancel: threading.Event | None) -> Any:
-        return call_function(self._function(hook), event, timeout=hook.timeout, cancel=cancel)
+        function = self._function(hook)
+        host = _host_of(hook, event) if host_parameter(function) else None
+        return call_function(function, event, timeout=hook.timeout, cancel=cancel, host=host)
 
     @staticmethod
     def _function(hook: Hook) -> Any:
@@ -59,6 +62,20 @@ class WorkerTransport:
             HookFailure.hook_worker_unavailable,
             f"{hook.id} runs in a process of its plugin's own, and this server has none",
         )
+
+
+def _host_of(hook: Hook, event: HookEvent) -> PluginHost | None:
+    """What the hook's plugin may use of CLIO; ``None`` with no server or no conversation."""
+
+    from clio_agent.gact.context import active_app  # noqa: PLC0415 - app layer
+    from clio_agent.plugin_host import host_for  # noqa: PLC0415
+
+    if active_app() is None or not event.session_id:
+        return None
+    call = str(getattr(event, "call", ""))
+    return host_for(
+        hook.plugin, None, event.session_id, call=call, turn=event.turn_id or None, part=hook.id
+    )
 
 
 def transports() -> Mapping[HookKind, HookTransport]:

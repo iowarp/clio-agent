@@ -1,0 +1,74 @@
+"""``host.file``: the file a viewer has open and its companions, for a data function."""
+
+from __future__ import annotations
+
+import mimetypes
+from pathlib import Path
+
+from clio.host import FileInfo, HostError, HostReason
+from clio_agent.gact.off_loop import run_off_loop
+from clio_agent.plugin_host._scope import HostScope
+
+
+class HostFile:
+    """:class:`clio.host.OpenFile` over :class:`~clio_agent.plugin_host.OpenedFile`."""
+
+    def __init__(self, scope: HostScope) -> None:
+        self._opened = scope.file
+
+    def _named(self, name: str = "") -> tuple[str, Path]:
+        if self._opened is None or not self._opened.files:
+            raise HostError(HostReason.file_unavailable, "no file is open")
+        files = self._opened.files
+        wanted = name or next(iter(files))
+        if wanted not in files:
+            raise HostError(HostReason.file_unavailable, f"{name!r} is no companion of the file")
+        return wanted, files[wanted]
+
+    def _info(self, name: str) -> FileInfo:
+        wanted, path = self._named(name)
+        opened = self._opened.media_type if self._opened is not None and not name else ""
+        try:
+            size = path.stat().st_size
+        except OSError as exc:
+            raise HostError(HostReason.file_unavailable, f"{wanted} cannot be read: {exc}") from exc
+        return FileInfo(wanted, size, opened or mimetypes.guess_type(wanted)[0] or "")
+
+    async def info(self) -> FileInfo:
+        """:meth:`clio.host.OpenFile.info`."""
+
+        return await run_off_loop(self._info, "")
+
+    async def companions(self) -> tuple[FileInfo, ...]:
+        """:meth:`clio.host.OpenFile.companions`."""
+
+        opened, _ = self._named()
+        names = [name for name in (self._opened.files if self._opened else ()) if name != opened]
+        return await run_off_loop(lambda: tuple(self._info(name) for name in names))
+
+    async def read(self, start: int = 0, length: int | None = None, *, name: str = "") -> bytes:
+        """:meth:`clio.host.OpenFile.read`."""
+
+        if start < 0 or (length is not None and length < 0):
+            raise HostError(HostReason.invalid, "start and length are 0 or more")
+        wanted, path = self._named(name)
+
+        def read() -> bytes:
+            try:
+                with path.open("rb") as stream:
+                    stream.seek(start)
+                    return stream.read(-1 if length is None else length)
+            except OSError as exc:
+                raise HostError(
+                    HostReason.file_unavailable, f"{wanted} cannot be read: {exc}"
+                ) from exc
+
+        return await run_off_loop(read)
+
+    async def path(self, name: str = "") -> Path:
+        """:meth:`clio.host.OpenFile.path`."""
+
+        return self._named(name)[1]
+
+
+__all__ = ["HostFile"]

@@ -4,11 +4,10 @@ from __future__ import annotations
 
 from typing import Any
 
+from clio._fake_host import FakeHost
 from clio.hooks import HookEvent, HookSpec
 from clio.hooks.actions import Action
 from clio.host import PluginHost
-
-_WAITS = "clio.testing is not built yet"
 
 
 class HookDidNotCount(Exception):
@@ -89,15 +88,6 @@ async def run_hook(
     if record.failure is None and returned:
         return outcome.event, returned[0]
     return outcome.event, (outcome.ended.action,) if outcome.ended is not None else ()
-
-
-class FakeHost:
-    """A ``PluginHost`` in memory that behaves as the real one does."""
-
-    def __init__(self, *, plugin: str = "test", **given: Any) -> None:
-        """Start with ``given`` as what the conversation holds, by capability."""
-
-        raise NotImplementedError(_WAITS)
 
 
 __all__ = ["FakeHost", "HookDidNotCount", "run_hook"]

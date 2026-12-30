@@ -491,6 +491,7 @@ from clio.host import PluginHost, host_parameter
 from clio_agent.hooks._actions import actions_to_json
 from clio_agent.hooks._events import event_from_json
 from clio_agent.hooks._worker_messages import Result, decode, encode
+from clio_agent.plugin_host.remote import RemoteHost
 
 @hook(On.before_model, title="Hide patient ids", may=[Power.change], fail_closed=True)
 def hide(ev):
@@ -544,7 +545,8 @@ def test_a_plugins_own_process_needs_pydantic_and_nothing_of_the_server() -> Non
     }
     assert all(
         name.startswith(("clio.hooks", "clio_agent.hooks"))
-        or name
-        in {"clio", "clio_agent", "clio.commands", "clio.host", "clio.names", "clio.testing"}
+        or name in {"clio", "clio_agent", "clio.commands", "clio.host", "clio.names"}
+        or name in {"clio.testing", "clio._fake_host", "clio._host_records", "clio._host_rules"}
+        or name in {f"clio_agent.plugin_host{part}" for part in ("", ".remote", "._wire")}
         for name in json.loads(ours)
     )

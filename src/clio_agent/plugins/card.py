@@ -36,6 +36,7 @@ from clio_agent.plugins.declaration import (
     Power,
     RuntimeId,
     Shows,
+    SignInPart,
     TabPart,
     ToolPart,
     ViewerPart,
@@ -67,6 +68,8 @@ class LineKind(StrEnum):
     secret = "secret"
     #: Uses a connection the person has saved.
     connection = "connection"
+    #: Sends one of the two along with requests of its code, which never has it.
+    sign_in = "sign_in"
     #: Installs a Python package.
     installs = "installs"
     #: Downloads a program.
@@ -271,6 +274,21 @@ class SecretLine(_Line):
         return (self.kind, self.name, self.part, self.holder)
 
 
+class SignInLine(_Line):
+    """**Uses your saved connection** ``connection`` with ``hosts``, or a secret the person
+    gives this plugin for them. CLIO sends it; the plugin's code never has it."""
+
+    kind: Literal[LineKind.sign_in] = LineKind.sign_in
+    name: str
+    title: str = ""
+    #: The person's saved connection; empty: a secret of the plugin's own.
+    connection: str = ""
+    hosts: tuple[str, ...]
+
+    def key(self) -> tuple[Any, ...]:
+        return (self.kind, self.name)
+
+
 class ConnectionLine(_Line):
     """**Uses** the connection ``connection`` the person has saved, as the server ``name``."""
 
@@ -411,6 +429,7 @@ CardLine = Annotated[
     | HandsWorkLine
     | SecretLine
     | ConnectionLine
+    | SignInLine
     | InstallsLine
     | DownloadsLine
     | RequiresLine
@@ -712,6 +731,13 @@ def _parts(declaration: PluginDeclaration) -> Iterable[CardLine]:
                 )
                 for name in part.secrets:
                     yield SecretLine(name=name, part=part.kind, holder=part.name, host=host)
+            case SignInPart():
+                yield SignInLine(
+                    name=part.name,
+                    title=part.title,
+                    connection=part.connection,
+                    hosts=part.hosts,
+                )
             case TabPart():
                 view = ViewKind.page if part.navigation else ViewKind.tab
                 yield ViewLine(view=view, name=part.name, title=part.title, titles=part.titles)

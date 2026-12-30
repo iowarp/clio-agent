@@ -30,6 +30,7 @@ from clio.tools import Callers
 from clio.versions import PluginRef
 from clio_agent.client.names import Action
 from clio_agent.plugins.findings import Finding
+from clio_agent.plugins.network_hosts import check_host
 
 
 class PluginKind(StrEnum):
@@ -50,6 +51,7 @@ class PartKind(StrEnum):
     reminder = "reminder"
     role = "role"
     setting = "setting"
+    sign_in = "sign_in"
     subagent = "subagent"
     flow = "flow"
     peer = "peer"
@@ -128,6 +130,7 @@ class Capability(StrEnum):
     tasks = "tasks"
     settings = "settings"
     paths = "paths"
+    web = "web"
     #: In a viewer's data function only: the open file and its companions.
     file = "file"
 
@@ -273,6 +276,25 @@ class SettingPart(Part):
 
     kind: Literal[PartKind.setting] = PartKind.setting
     default: bool | int | float | str
+
+
+class SignInPart(Part):
+    """A sign-in CLIO adds to requests of ``host.web``, which the plugin's code never sees."""
+
+    kind: Literal[PartKind.sign_in] = PartKind.sign_in
+    #: The connection of the person's it uses, by its id in the vault's catalog: ``ndp``.
+    #: Empty: a secret of the plugin's own, which the person gives it.
+    connection: str = ""
+    #: The only hosts it is sent to, written as in ``network``.
+    hosts: tuple[str, ...] = Field(min_length=1)
+    #: The header that carries it, and the word before it there; empty for none.
+    header: str = "Authorization"
+    scheme: str = "Bearer"
+
+    @field_validator("hosts")
+    @classmethod
+    def _hosts(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        return tuple(map(check_host, value))
 
 
 class SubagentPart(Part):
@@ -432,6 +454,7 @@ AnyPart = Annotated[
     | ReminderPart
     | RolePart
     | SettingPart
+    | SignInPart
     | SubagentPart
     | FlowPart
     | PeerPart
