@@ -43,11 +43,15 @@ TUI/HTTP surface aren't tracked here.
   installed is not touched and not used. `CLIO_DOCUMENT_SOFFICE`, `CLIO_DOCUMENT_OFFICE_ROOT`,
   `CLIO_DOCUMENT_OFFICE_PROFILES`, `CLIO_DOCUMENT_SCRATCH`, `CLIO_DOCUMENT_SHORT_TEMP` and
   `CLIO_DOCUMENT_TYPST_FONT` do nothing any more, and Markdown is no longer converted with Pandoc
-  where that is installed. In `GET /v1/health` the `managed_packages` progress has a `helper`
-  component in the place of `office`.
+  where that is installed. The documents helper in its place is part of the `clio-agent` package
+  (9 MB more to download), and a release no longer publishes `office-*` files or
+  `office-plan.*`. In `GET /v1/health` the `managed_packages` progress has no `office` component
+  any more, and none in its place.
 
 ### Changed
 
+- A Linux install without Desktop uses the release's runtime archive again, as macOS does. It
+  downloaded the archive, found two folders of it missing and then installed from PyPI.
 - Word, Excel, PowerPoint, OpenDocument, RTF and CSV files are converted to PDF, and workbooks
   recalculated, by CLIO's own documents helper: one process per file, without a network and with
   only its document and fonts to read. Markdown and HTML files are printed by the browser CLIO

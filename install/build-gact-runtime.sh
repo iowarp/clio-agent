@@ -29,6 +29,9 @@
 #   CLIO_BUNDLED_GIT     a git tree already built by build-bundled-git.sh to ship
 #                        instead of building one (default: build it)
 #
+# The checkout must have built tools/document-helper, which the wheel carries; the install
+# below fails, and says what to run, when it has not.
+#
 # Usage:
 #   ./build-gact-runtime.sh <output-dir>
 #   (the caller decides where; clio-bundles.yml passes the gact-tui

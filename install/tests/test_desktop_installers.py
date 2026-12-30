@@ -698,14 +698,16 @@ def _release_fixture(
         lines.append(f"{digest}  {name}")
         if tamper:
             _app_archive(fixtures / name, marker="changed")
-    office = fixtures / "LibreOffice.dmg"
-    office.write_bytes(b"office image")
+    pnpm = fixtures / "pnpm.tgz"
+    pnpm.write_bytes(b"pnpm package")
     plan = fixtures / "install-plan.aarch64-apple-darwin.bundled.txt"
     plan.write_text(
         (f"capability {capability}\n" if capability else "")
-        + f"office {hashlib.sha256(b'office image').hexdigest()} 12 LibreOffice.dmg "
-        "https://example.invalid/LibreOffice.dmg\n"
-        "office 0000 1 ../escape https://example.invalid/escape\n"
+        + f"npm {hashlib.sha256(b'pnpm package').hexdigest()} 12 pnpm.tgz "
+        "https://example.invalid/pnpm.tgz\n"
+        "npm 0000 1 ../escape https://example.invalid/escape\n"
+        # A kind this installer does not know, as an older release's plan can have.
+        f"other {'0' * 64} 1 unknown.tar.gz https://example.invalid/unknown.tar.gz\n"
     )
     lines.append(f"{hashlib.sha256(plan.read_bytes()).hexdigest()}  {plan.name}")
     (fixtures / "SHA256SUMS.aarch64-apple-darwin.bundled.txt").write_text("\n".join(lines) + "\n")
@@ -779,8 +781,8 @@ def test_mac_release_streams_the_app_archive_and_hands_over_prefetched_files(
     assert ("aa extract -d " in log) == (chosen == "aar")
     assert "hdiutil" not in log and "ditto" not in log
     assert log.count("codesign --verify --deep --strict") == 1
-    assert "curl https://example.invalid/LibreOffice.dmg" in log
-    assert "escape" not in log
+    assert "curl https://example.invalid/pnpm.tgz" in log
+    assert "escape" not in log and "unknown" not in log
     prepared = next(line for line in log.splitlines() if line.startswith("app --prepare-runtime"))
     assert "downloads=" in prepared and prepared.endswith("/downloads")
     assert "nobytecode=1 " in prepared
@@ -816,14 +818,14 @@ def test_mac_release_prepares_while_a_capable_apps_files_still_download(tmp_path
         ["CLIO.Desktop-aarch64-apple-darwin-bundled.app.aar"],
         capability="waits-for-partial-downloads",
     )
-    env["TEST_SLOW_URL"] = "/LibreOffice.dmg"
+    env["TEST_SLOW_URL"] = "/pnpm.tgz"
 
     result = _run_installer(["--desktop", "--progress", "json"], env)
 
     assert result.returncode == 0, result.stdout + result.stderr
     log = (tmp_path / "calls.txt").read_text().splitlines()
     prepared = next(i for i, line in enumerate(log) if line.startswith("app --prepare-runtime"))
-    landed = log.index("curl-done https://example.invalid/LibreOffice.dmg")
+    landed = log.index("curl-done https://example.invalid/pnpm.tgz")
     assert prepared < landed
     assert result.stderr.index("Signature valid.") < result.stderr.index("Preparing the desktop")
     summary = _events(result.stdout)[-1]
@@ -883,7 +885,7 @@ def test_mac_release_human_output_names_each_step_and_its_time(tmp_path: Path) -
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert "unpacking it into" in result.stdout
-    assert "Fetching at the same time: LibreOffice.dmg" in result.stdout
+    assert "Fetching at the same time: pnpm.tgz" in result.stdout
     done = result.stdout.splitlines()[-1]
     for step in ("resolve", "download", "verify", "install", "prepare"):
         assert f"{step} " in done

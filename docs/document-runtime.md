@@ -33,8 +33,7 @@ upgrades create a compatible environment instead of reusing an older virtualenv.
 The private pnpm command is checked against its pinned metadata and executed
 version; damaged or mismatched commands receive one bounded repair attempt.
 
-`clio_agent.runtime.document_install` installs the locked packages and the documents
-helper. The installers run it, or leave it to the app: the first agent that has a document
+`clio_agent.runtime.document_install` installs the locked packages. The installers run it, or leave it to the app: the first agent that has a document
 plugin, or the first document opened, prepares them in the background, and a tool that needs
 them waits. New workspaces reuse the package cache. Later preparation repairs missing or
 damaged packages.
@@ -154,11 +153,13 @@ suite on the computer is not used.
 
 **Where it is** (`clio_agent.runtime.document_helper_install`), the first that is there:
 
-1. the file `CLIO_DOCUMENT_HELPER` names;
-2. `documents/document-helper/` in a desktop runtime, or in its packed `documents` bundle;
-3. `tools/document-helper/dist/` in a source checkout that built it;
-4. `document-helper/<version>-<checksum>/` in CLIO's cache, where the pinned release archive is
-   unpacked after its SHA-256 matched.
+1. the file `CLIO_DOCUMENT_HELPER` names, for work on it;
+2. `_document_helper/` in the installed `clio_agent` package: the wheel carries the build, and is
+   not made without one (`hatch_build.py`), so Desktop, `pip` and `uv` installs have it;
+3. `tools/document-helper/dist/` in a source checkout that built it. A checkout that did not
+   answers a preview with `helper_missing` and what to run.
+
+Nothing downloads it.
 
 It runs with the Node.js of the document environment (`nodejs-wheel-binaries`), or the one
 `CLIO_DOCUMENT_HELPER_NODE` names.
@@ -201,7 +202,7 @@ proxy, so a script reaches nothing. Scripts run in HTML files and not in Markdow
 | `damaged_file`, `password_protected`, `too_large`, `empty`, `unsupported_format` | The file; its message says what is wrong |
 | `external_links` | A workbook that takes values from other workbooks is not calculated again |
 | `timed_out` | It took longer than its limit |
-| `helper_missing` | The helper or its Node.js is not on this computer |
+| `helper_missing` | This source checkout has not built the helper (the message says what to run), or its Node.js is not on this computer |
 | `helper_not_started` | Its sandbox could not be set up, or the system did not start it |
 | `helper_stopped`, `helper_failed` | The helper ended without an answer, or failed on the file |
 | `browser_runtime_*`, `browser_sandbox_unavailable`, `html_render_launch_failed`, `print_failed` | The browser, for Markdown and HTML |
@@ -210,10 +211,8 @@ proxy, so a script reaches nothing. Scripts run in HTML files and not in Markdow
 
 `node build.mjs` in `tools/document-helper` builds the program; `tools/document-helper/ci.md`
 has the whole job. `python -m clio_agent.runtime.document_helper FILE FOLDER` converts one file
-as the server does. `python scripts/document_helper_pack.py --output DIR` packs a build as the
-release archive and prints the constants that pin it in `document_helper_install.py`: a new
-version of the helper changes `version` in its `package.json`, is published once as the release
-`document-helper-<version>`, and is pinned.
+as the server does. A change to the program changes `version` in its `package.json`, which PDFs
+record.
 
 `tests/test_gact/test_document_conversion.py` drives the routes with the built helper,
 `tests/test_runtime/test_document_fidelity.py` compares its PDFs with those Microsoft Office made

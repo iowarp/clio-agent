@@ -46,21 +46,6 @@ def _uv_cache_dir(uv: str) -> Path | None:
     return path if path is not None and path.is_absolute() else None
 
 
-def _installer_wheel_root() -> Path | None:
-    """The installer's downloads folder when it holds a runtime archive's document wheels.
-
-    ``install.sh`` installs a Linux release from its prebuilt runtime archive and hands the
-    archive's ``document-wheels`` over here, so this environment is laid out from the same
-    locked wheels the desktop uses instead of downloading them again.
-    ``bundled_wheel_requirements`` checks every wheel against this stack's lock.
-    """
-    from clio_agent.runtime.installer_downloads import INSTALLER_DOWNLOADS
-
-    folder = os.environ.get(INSTALLER_DOWNLOADS, "")
-    root = Path(folder) if folder else None
-    return root if root and (root / "document-wheels" / "manifest.json").is_file() else None
-
-
 def _filesystem(path: Path) -> int | None:
     """The device holding ``path``'s nearest existing ancestor, if it is writable."""
     for candidate in (path, *path.parents):

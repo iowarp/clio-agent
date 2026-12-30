@@ -12,6 +12,7 @@ on:
       - 'branding/**'
       - 'uv.lock'
       - 'external/gact-tui'
+      - 'tools/document-helper/**'
       - 'scripts/smoke_desktop_package.py'
       - 'scripts/smoke_first_chat.py'
       - 'scripts/scripted_model_server.py'
@@ -27,7 +28,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  document-helper:
+    uses: ./.github/workflows/document-helper.yml
   installed-startup:
+    needs: document-helper
     strategy:
       fail-fast: false
       matrix:
@@ -82,6 +86,11 @@ jobs:
           apt_opts=(-o Acquire::Retries=3 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20)
           sudo apt-get "${apt_opts[@]}" update
           sudo apt-get "${apt_opts[@]}" install -y libwebkit2gtk-4.1-dev libasound2-dev libayatana-appindicator3-dev librsvg2-dev patchelf xvfb zlib1g-dev
+      - name: Get the documents helper the wheel carries
+        uses: actions/download-artifact@v4
+        with:
+          name: document-helper
+          path: tools/document-helper/dist
       - name: Build the real portable runtime (Linux)
         if: runner.os == 'Linux'
         run: |
@@ -165,12 +174,11 @@ jobs:
           echo "CLIO_INSTALLED_RUNTIME=$(dirname "$manifest")" >> "$GITHUB_ENV"
           uv run --no-project --python 3.14 scripts/ci/runtime_bytecode_audit.py snapshot \
             --runtime "$(dirname "$manifest")" --out "$RUNNER_TEMP/runtime-audit/before.json"
-          # DEB has no managed-package post-install hook. Its first launch also
-          # owns Office download (600s) and extraction (300s), unlike a warm
-          # startup or the Windows launch after NSIS has prepared those files.
+          # DEB has no managed-package post-install hook, so its first launch also prepares
+          # what the Windows setup has prepared by then.
           xvfb-run -a uv run --no-project --python 3.14 --with psutil \
             scripts/smoke_desktop_package.py /usr/bin/clio-desktop --evidence-dir "$RUNNER_TEMP/startup-evidence" \
-            --boot-log "$HOME/.local/share/ai.iowarp.clio.desktop/logs/backend-boot.log" --timeout 1200
+            --boot-log "$HOME/.local/share/ai.iowarp.clio.desktop/logs/backend-boot.log" --timeout 600
       - name: Measure subsequent Linux startup with the same managed packages
         if: runner.os == 'Linux'
         shell: bash
@@ -198,9 +206,9 @@ jobs:
             install_directory = $installDir
             started_at = [DateTime]::UtcNow.ToString('o')
           } | ConvertTo-Json | Set-Content -LiteralPath "$env:RUNNER_TEMP/installer-start.json" -Encoding utf8
-          # Office download and private MSI extraction have separate 600s and
-          # 300s limits; the outer bound must let their errors reach diagnostics.
-          if (-not $installer.WaitForExit(1200000)) {
+          # Each download has its own limit; the outer bound must let their errors reach
+          # diagnostics.
+          if (-not $installer.WaitForExit(600000)) {
             try {
               Get-CimInstance Win32_Process |
                 Select-Object Name, ProcessId, ParentProcessId, ExecutablePath |
@@ -215,7 +223,7 @@ jobs:
               $installer.Kill($true)
               if (-not $installer.WaitForExit(10000)) { Write-Warning 'Installer cleanup did not finish within 10 seconds' }
             }
-            throw 'NSIS installer did not exit within 20 minutes; see the retained timing and process diagnostics'
+            throw 'NSIS installer did not exit within 10 minutes; see the retained timing and process diagnostics'
           }
           $timer.Stop()
           @{
@@ -226,7 +234,7 @@ jobs:
           if ($installer.ExitCode -ne 0) { throw "Installer failed: $($installer.ExitCode)" }
           # The setup lays down the shell only; the first launch unpacks the runtime and
           # runs the one-time setup step behind the window, so it owns the cold deadline.
-          uv run --no-project --python 3.14 --with psutil scripts/smoke_desktop_package.py "$installDir/clio-desktop.exe" --evidence-dir "$env:RUNNER_TEMP/startup-evidence" --boot-log "$env:LOCALAPPDATA/ai.iowarp.clio.desktop/logs/backend-boot.log" --agent-home "$installDir/data/clio-agent" --timeout 1200
+          uv run --no-project --python 3.14 --with psutil scripts/smoke_desktop_package.py "$installDir/clio-desktop.exe" --evidence-dir "$env:RUNNER_TEMP/startup-evidence" --boot-log "$env:LOCALAPPDATA/ai.iowarp.clio.desktop/logs/backend-boot.log" --agent-home "$installDir/data/clio-agent" --timeout 600
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $runtimeDir = Join-Path $installDir 'data/bundled-runtime/gact-runtime'
           if (-not (Test-Path -LiteralPath (Join-Path $runtimeDir 'runtime.json'))) { throw "First launch prepared no runtime at $runtimeDir" }

@@ -153,16 +153,14 @@ The gate decides in this order:
 
    The same rules feed every reader: the file tools (`file_policy`,
    `storage_access`), the Codex fence on every OS and backend (Windows MXC and
-   elevated, Linux bwrap, macOS Seatbelt), the macOS Office Seatbelt and
-   boundary diagnosis. With reading anywhere on, a fenced child reads the whole
+   elevated, Linux bwrap, macOS Seatbelt) and boundary diagnosis. With reading anywhere on, a fenced child reads the whole
    computer minus the blocked paths and those it must ask for, carried as
    `deny` entries. With it off, its
    read roots are its permitted folders plus what its command needs to run (its
    program's folder and a venv's base interpreter, each folder on `PATH`, and
    the OS's own `:minimal` set), not a fixed list. The spawn record names the
    outcome (`read_anywhere`, `read_rule: enforced`); a fence that does not
-   enforce it records `read_rule: read_rule_unenforced` (the floor; the Office
-   Seatbelt when reading anywhere is off; Landlock when the writable territory
+   enforce it records `read_rule: read_rule_unenforced` (the floor; Landlock when the writable territory
    contains a blocked folder), and a Block pattern no fence
    folder expresses (a wildcard mid-path) is listed under `read_rule_unfenced`
    while the file tools still apply it. Deny entries cover what exists at

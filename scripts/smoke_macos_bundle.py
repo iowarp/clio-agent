@@ -13,7 +13,7 @@ notary service also inspects. The signing step must sign each listed file
 inside-out with the hardened runtime; see ``install/macos-signing.md``.
 
 ``--exercise`` runs the installer's ``--prepare-runtime`` step first, then has the
-live backend report its web search sources and run an Office render. After each stage the
+live backend report its web search sources and convert a document. After each stage the
 seal must verify, nothing in the bundle may change, and no ``__pycache__/*.pyc``
 may be newer than ``Info.plist`` (#1979).
 
@@ -138,7 +138,7 @@ def require_sealed(app: Path, before: dict[str, tuple[int, int]], stage: str) ->
 
 
 def prepare_runtime(app: Path, env: dict[str, str]) -> None:
-    """Run the installer's ``--prepare-runtime`` step: the document stack and Office."""
+    """Run the installer's ``--prepare-runtime`` step: the document tools."""
     result = subprocess.run(
         [str(app / "Contents/MacOS/clio-desktop"), "--prepare-runtime"],
         env=env,
@@ -182,15 +182,15 @@ def use_web_search(port: int, token: str) -> None:
 
 
 # Runs as an agent document tool would: the server's protection first, then the
-# confined helper renders through Office and recalculates a formula.
-_OFFICE_USE = """
+# documents helper converts a file and calculates a workbook.
+_DOCUMENT_USE = """
 import sys
 from pathlib import Path
 from clio_agent.runtime.execution_environment import protect_bundled_runtime
 protect_bundled_runtime()
 from docx import Document
 from openpyxl import Workbook
-from clio_agent.runtime.document_runtime import prepare_document_runtime, run_document_helper
+from clio_agent.runtime.document_runtime import prepare_document_runtime, run_document_action
 workspace = Path(sys.argv[1])
 document = Document()
 document.add_paragraph("Rendering must not write bytecode into the app bundle.")
@@ -200,20 +200,18 @@ book.active.append([2, 3, "=SUM(A1:B1)"])
 book.save(workspace / "seal.xlsx")
 runtime = prepare_document_runtime(workspace)
 for action, name in (("render", "seal.docx"), ("recalculate", "seal.xlsx")):
-    result = run_document_helper(
-        runtime, [action, str(workspace / name), str(workspace / "out")], cwd=workspace
-    )
+    result = run_document_action(runtime, action, workspace / name, [], cwd=workspace)
     if result.get("status") != "complete":
         raise SystemExit(f"{action} failed: {result}")
-    print(f"Office {action} complete")
+    print(f"Document {action} complete")
 """
 
 
-def use_office(runtime: Path, root: Path, env: dict[str, str]) -> None:
+def use_documents(runtime: Path, root: Path, env: dict[str, str]) -> None:
     workspace = root / "documents"
     workspace.mkdir()
     subprocess.run(
-        [str(runtime / "python/bin/python3.14"), "-I", "-B", "-X", "utf8", "-c", _OFFICE_USE]
+        [str(runtime / "python/bin/python3.14"), "-I", "-B", "-X", "utf8", "-c", _DOCUMENT_USE]
         + [str(workspace)],
         env=env,
         check=True,
@@ -384,7 +382,7 @@ def smoke(app: Path, *, bundled: bool, exercise: bool = False) -> None:
     """Launch the native app and require readiness from the real bundled backend.
 
     ``exercise`` first runs ``--prepare-runtime``, then has the live backend serve web
-    search and Office rendering, checking the seal after each stage.
+    search and document conversion, checking the seal after each stage.
     """
     verify(app)
     before = snapshot(app)
@@ -459,9 +457,9 @@ def smoke(app: Path, *, bundled: bool, exercise: bool = False) -> None:
                         flush=True,
                     )
                     if exercise:
-                        office_env = {**env, "GACT_BUNDLED_RUNTIME_DIR": str(runtime)}
+                        document_env = {**env, "GACT_BUNDLED_RUNTIME_DIR": str(runtime)}
                         use_web_search(port, token)
-                        use_office(runtime, root, office_env)
+                        use_documents(runtime, root, document_env)
                     # Attach to the live, real packaged backend. Launching Desktop
                     # first would start its own independently grouped backend and
                     # race this smoke's second server over the same configuration.
@@ -498,7 +496,7 @@ def main() -> None:
     parser.add_argument(
         "--exercise",
         action="store_true",
-        help="with --bundled: run --prepare-runtime, then use web search and Office",
+        help="with --bundled: run --prepare-runtime, then use web search and documents",
     )
     args = parser.parse_args()
     app = args.app.resolve(strict=True)

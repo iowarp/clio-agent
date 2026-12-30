@@ -9,9 +9,9 @@
 #   Flags:
 #     -Yes          skip the confirmation prompt (non-interactive)
 #     -Purge        also remove Agent configuration (including stored credentials)
-#     -PurgeCaches  also remove the Agent cache root (document runtime, LibreOffice,
-#                   tool caches; default %LOCALAPPDATA%\clio-agent\cache). It is
-#                   rebuilt on the next launch.
+#     -PurgeCaches  also remove the Agent cache root (document runtime, tool
+#                   caches; default %LOCALAPPDATA%\clio-agent\cache). It is rebuilt
+#                   on the next launch.
 #     -PurgeData    also remove the Agent data and state roots: conversations,
 #                   workspaces, memory, the clio-core store, service environments
 #                   and a source install's clone. This cannot be undone. Kept while
@@ -488,6 +488,15 @@ if ($PurgeData) {
                 if ((Split-Path -Leaf $parent) -eq 'clio-agent' -and -not (Get-ChildItem -LiteralPath $parent -Force -ErrorAction SilentlyContinue)) { Remove-Item -LiteralPath $parent -Force -ErrorAction SilentlyContinue }
             }
         }
+    }
+}
+# Folders older versions kept a document converter in. Nothing reads them any more, so they
+# go with the application, whether or not the caches do.
+foreach ($name in 'document-office', 'document-office-profiles', 'lo', 'office-fontconfig') {
+    $old = Join-Path $ClioCache $name
+    if (Test-Path -LiteralPath $old) {
+        Say "Removing $old"
+        Remove-ClioTree $old
     }
 }
 if ($PurgeCaches -and (Test-Path -LiteralPath $ClioCache)) {

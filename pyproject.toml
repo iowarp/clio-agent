@@ -335,6 +335,9 @@ exclude = [
 # Connector entries and their logos ship with the release (connectors.entries.shipped_dir).
 "catalogs/connectors" = "clio_agent/_catalogs/connectors"
 
+# Adds the built documents helper; the build fails without it.
+[tool.hatch.build.hooks.custom]
+
 [tool.hatch.build.targets.sdist]
 # Keep the source tarball small + PyPI-uploadable (project limit is 100 MB): ship
 # only the package source + build metadata, NOT the repo's vendored/large dirs

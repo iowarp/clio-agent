@@ -20,16 +20,11 @@ on:
     branches: [develop]
     paths:
       - 'install/**'
-      - 'src/clio_agent/runtime/document_office.py'
+      - 'src/clio_agent/runtime/document_install.py'
       - 'src/clio_agent/runtime/installer_downloads.py'
       - 'src/clio_agent/runtime/document_runtime.py'
       - 'src/clio_agent/runtime/document_venv.py'
       - 'src/clio_agent/runtime/uv_environments.py'
-      - 'src/clio_agent/runtime/document_stack/office.py'
-      - 'src/clio_agent/runtime/document_stack/office_deb.py'
-      - 'src/clio_agent/runtime/document_stack/office_fetch.py'
-      - 'src/clio_agent/runtime/document_stack/office_prune.py'
-      - 'src/clio_agent/runtime/document_stack/office_tree.py'
       - 'src/clio_agent/runtime/document_stack/npm_package.py'
       - 'src/clio_agent/gact/app.py'
       - 'src/clio_agent/gact/server_boot.py'
@@ -211,7 +206,11 @@ jobs:
             ${{ runner.temp }}/crash/server-*.log
           if-no-files-found: ignore
 
+  document-helper:
+    uses: ./.github/workflows/document-helper.yml
+
   script:
+    needs: document-helper
     name: Install script (${{ matrix.os }})
     env:
       # The existing helper verifier uses this only for public release metadata.
@@ -267,6 +266,12 @@ jobs:
       # The steps record and continue so one failure still reports the rest; the
       # "Enforce budgets" step then fails the job on any required step that failed,
       # including "source: start" (macOS never started while the launcher needed setsid(1)).
+      # The source installs below clone this ref, which has no build of the helper in it.
+      - name: Get the documents helper of this checkout
+        uses: actions/download-artifact@v4
+        with:
+          name: document-helper
+          path: ${{ runner.temp }}/document-helper
       - name: From source (POSIX)
         if: runner.os != 'Windows'
         continue-on-error: true
@@ -275,6 +280,7 @@ jobs:
           CLIO_PREFIX: ${{ runner.temp }}/clio-src/app
           CLIO_BIN_DIR: ${{ runner.temp }}/clio-src/bin
           CLIO_AGENT_HOME: ${{ runner.temp }}/clio-src/home
+          CLIO_DOCUMENT_HELPER: ${{ runner.temp }}/document-helper/document-helper.mjs
           CLIO_REF: ${{ github.head_ref || github.ref_name }}
         run: |
           rec() { python scripts/ci/record_step.py --file "$TIMINGS" "$@"; }
@@ -314,6 +320,7 @@ jobs:
           CLIO_BIN_DIR: ${{ runner.temp }}\clio-src\bin
           # Named clio-agent so the scoped purges below accept it as a native root.
           CLIO_AGENT_HOME: ${{ runner.temp }}\clio-src\clio-agent
+          CLIO_DOCUMENT_HELPER: ${{ runner.temp }}\document-helper\document-helper.mjs
           CLIO_REF: ${{ github.head_ref || github.ref_name }}
         run: |
           function Rec { python scripts/ci/record_step.py --file $env:TIMINGS @args }
@@ -424,7 +431,7 @@ jobs:
             exit 0
           fi
           files="$(gh api --paginate 'repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files' -q '.[].filename')"
-          pattern='^(install/|src/clio_agent/runtime/document_runtime\.py$|src/clio_agent/runtime/document_stack/(office(_fetch|_tree)?|npm_package)\.py$|scripts/ci/(check_budgets\.py|install_budgets\.json)$|scripts/smoke_desktop_package\.py$|\.github/workflows/install-matrix\.yml$)'
+          pattern='^(install/|src/clio_agent/runtime/document_(runtime|install)\.py$|src/clio_agent/runtime/document_stack/npm_package\.py$|scripts/ci/(check_budgets\.py|install_budgets\.json)$|scripts/smoke_desktop_package\.py$|\.github/workflows/install-matrix\.yml$)'
           if grep -Eq "$pattern" <<<"$files"; then echo "run=true"; else echo "run=false"; fi >> "$GITHUB_OUTPUT"
       - uses: astral-sh/setup-uv@v5
         if: steps.scope.outputs.run == 'true'

@@ -1,3 +1,10 @@
+# The documents helper: the Node.js version is the one of
+# src/clio_agent/runtime/document_stack/pyproject.toml.
+FROM node:24.19.0-bookworm AS document-helper
+WORKDIR /helper
+COPY tools/document-helper ./
+RUN npm ci --ignore-scripts && node build.mjs
+
 FROM python:3.14-slim AS agent-builder
 
 WORKDIR /app
@@ -32,6 +39,7 @@ RUN apt-get update \
 COPY --from=agent-builder /app/.venv /app/.venv
 COPY src ./src
 COPY catalogs/connectors ./catalogs/connectors
+COPY --from=document-helper /helper/dist ./tools/document-helper/dist
 ENV PATH="/app/.venv/bin:$PATH"
 
 RUN useradd --create-home --uid 10001 clio

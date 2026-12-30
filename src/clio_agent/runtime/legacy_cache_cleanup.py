@@ -55,6 +55,8 @@ def _candidate_targets(
         if candidate not in seen:
             seen.add(candidate)
             targets.append(candidate)
+    # The font cache of the oldest private copies was a folder beside the cache.
+    targets.append(user_cache.parent / "clio-office-fontconfig")
     if mcp_cache != user_cache:
         for name in LEGACY_MCP_CACHE_DIRS:
             candidate = mcp_cache / name

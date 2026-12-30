@@ -51,8 +51,8 @@ curl -fsSL https://clio.iowarp.ai/desktop.sh | bash
 - Linux installs the `.deb` or `.rpm` with the system package manager and asks for the
   person's `sudo` password. Tell them before it does.
 - macOS installs `CLIO Desktop.app` into `~/Applications`.
-- After installing, the script prepares the app's tools (it downloads the document
-  tools and the Office renderer), so the first launch is quick.
+- After installing, the script prepares the app's tools (it sets up the document
+  tools and what previews need), so the first launch is quick.
 
 Windows (PowerShell):
 

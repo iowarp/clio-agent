@@ -22,6 +22,7 @@ from filelock import FileLock
 from clio_agent.platform_paths import win_extended_path
 from clio_agent.runtime.document_runtime import (
     STACK_ROOT,
+    _converter,
     _fingerprint,
     document_runtime_cache_root,
 )
@@ -80,7 +81,6 @@ def _roots(result: dict[str, Any], *, interpreter: bool = True) -> list[Path]:
             if result["javascript"].get("pnpm_argv")
             else []
         ),
-        Path(result["native_tools"]["document_helper"]["path"]).parent,
         Path(result["native_tools"]["gh"]["path"]),
     ]
     if result.get("helper"):
@@ -150,6 +150,7 @@ def _identity(workspace: Path, result: dict[str, Any], *, interpreter: bool = Tr
             if name == "GACT_BUNDLED_RUNTIME_DIR" or name.startswith("CLIO_DOCUMENT_")
         },
         "path_tools": _resolved_tools(),
+        "document_helper": _converter(),
         "inventory": result,
         "files": [
             (str(root), _tree_metadata(root)) for root in _roots(result, interpreter=interpreter)

@@ -1,37 +1,24 @@
 # The documents helper in CI and in a release
 
-This is a job description. No workflow file runs it yet.
+`.github/workflows/document-helper.yml` builds the program, and everything in CI that needs it
+takes the build from there.
 
-## Job `document-helper`
+## The build
 
-Runs on a pull request that changes the helper or its Python side, and on nothing else:
-
-- `tools/document-helper/**`
-- `src/clio_agent/runtime/document_helper_contract.py`, `src/clio_agent/runtime/document_fonts.py`
-- `tests/test_runtime/test_document_{helper,fonts,fidelity,recalculation}.py`,
-  `scripts/documents_corpus.py` and `tests/fixtures/documents/**`
-
-A release does not compare documents with Office again. It takes the program this job built for the
-same sources, and runs steps 1 to 3 when there is none. Everywhere else the Python tests of step 4
-are skipped, and say that the helper was not built. One Linux runner
-(`ubuntu-24.04`) is enough for the build: the program is the same file on every system. The tests of
-step 4 also run on `windows-latest` and `macos-latest`, with the file of step 2.
-
-It needs `github.com` (Git, for the pinned commit of `ooxml-core`), `registry.npmjs.org`, and for
-the fonts `raw.githubusercontent.com` and one of the addresses of the Liberation archive in
-`fonts.json`. Behind a proxy set `NODE_USE_ENV_PROXY=1`. It needs no LibreOffice and no Microsoft
-Office.
+One Linux runner is enough: the program is the same file on every system. It needs `github.com`
+(Git, for the pinned commit of `ooxml-core`), `registry.npmjs.org`, and for the fonts
+`raw.githubusercontent.com` and one of the addresses of the Liberation archive in `fonts.json`.
+Behind a proxy set `NODE_USE_ENV_PROXY=1`. It needs no Office suite.
 
 1. **Node.js and the packages.** The version is the one CLIO installs with
-   `nodejs-wheel-binaries`; change both together.
+   `nodejs-wheel-binaries`; the workflow reads it from `document_stack/pyproject.toml`.
 
    ```sh
-   # actions/setup-node with node-version: 24.19.0
    cd tools/document-helper
    npm ci --ignore-scripts
    ```
 
-2. **The build.** It fetches the commit in `upstream.json`, compares the source with the SHA-256
+2. **The program.** It fetches the commit in `upstream.json`, compares the source with the SHA-256
    there, runs `git apply --check` for every patch before it applies it, checks the edits of
    `patches/dependencies.json`, and bundles. It then downloads the font pack of `fonts.json` (once:
    `.fonts/` keeps it) and compares every file with its SHA-256. Any of these that does not hold
@@ -43,65 +30,47 @@ Office.
 
 3. **The checksum.** A second build has to give the same file as `document-helper.json` names.
 
-   ```sh
-   node build.mjs --output "$RUNNER_TEMP/again"
-   test "$(jq -r .sha256 dist/document-helper.json)" = "$(sha256sum dist/document-helper.mjs | cut -d' ' -f1)"
-   cmp dist/document-helper.json "$RUNNER_TEMP/again/document-helper.json"
-   ```
+4. **The artifact** `document-helper`: `dist/` as it is.
 
-4. **The tests**, for the built file. Those of a patch also build the helper without it and expect
-   the fault. Allow twenty minutes.
+## The tests
 
-   ```sh
-   npm test
-   cd ../..
-   uv run --frozen --no-sync python -B scripts/run_tests.py \
-     tests/test_runtime/test_document_helper.py tests/test_runtime/test_document_fonts.py \
-     tests/test_runtime/test_document_fidelity.py \
-     tests/test_runtime/test_document_recalculation.py -q -rs
-   ```
+They run on a pull request that changes the helper or its Python side (the workflow has the
+list), and on nothing else.
 
-   The Python tests are skipped where the program was not built, as in the ordinary contract job.
-   Here the only skips allowed are those that name `CLIO_DOCUMENTS_CORPUS`: this job has the files
-   in the repository and no archive. The larger files are for work on the library.
+- `npm test`, for the built file. Those of a patch also build the helper without it and expect the
+  fault. Allow twenty minutes.
+- On Linux, Windows and macOS, the PDFs against those Microsoft Office made of the same files, and
+  the values against those Excel stored, with the files in the repository:
 
-5. **What the job keeps:** `dist/` as an artifact, for the release job and for the comparison with
-   Microsoft Office's PDFs.
+  ```sh
+  uv run --frozen --no-sync python -B scripts/run_tests.py \
+    tests/test_runtime/test_document_helper.py tests/test_runtime/test_document_fonts.py \
+    tests/test_runtime/test_document_fidelity.py \
+    tests/test_runtime/test_document_recalculation.py -q -rs
+  ```
+
+  Everywhere else these are skipped, as the program is not built there. Here the only skips
+  allowed are those that name `CLIO_DOCUMENTS_CORPUS`: the larger files are for work on the
+  library.
+
+## Who takes the build
+
+The helper is part of CLIO: its wheel carries `dist/` as `clio_agent/_document_helper/`, and its
+source archive as `tools/document-helper/dist/`. `hatch_build.py` puts it there and fails when it
+was not built. Nothing is published or downloaded apart from CLIO. It adds 8.8 MB to the wheel
+(21.5 MB installed), 4.0 MB of them (8.1 MB) the fonts.
+
+- `release.yml` (the wheel on PyPI), `clio-bundles.yml`, `desktop-bundle-smoke.yml`,
+  `macos-bundle-smoke.yml` (the runtimes, which install that wheel) and `ci.yml` (the packaged
+  coding agent) put the artifact in `tools/document-helper/dist/` before they build.
+- `document-runtime.yml` puts it in the same folder of its checkout. `install-matrix.yml` names it
+  in `CLIO_DOCUMENT_HELPER` for the source installs.
+- `docker/Dockerfile.clio-api` builds it in a stage of its own, with the same Node.js version.
+
+A source install has no build of it: the installer and the first preview say what to run.
 
 ## A newer `ooxml-core`
 
-A weekly job changes `version`, `tag` and `commit` in a copy of `upstream.json` to the newest
-release, builds once for each patch left out, and runs that patch's test file. A patch whose test
-passes without it is one to delete. It opens no pull request itself.
-
-## Proposal: where the program is published
-
-The same way as the prepared Office tree today (`scripts/build_office_tree.py`): one asset of
-CLIO's own GitHub release, named by a small manifest that `scripts/release_install_plan.py` turns
-into a line of the install plan. It differs in two ways: there is one asset for all systems, and a
-release without it fails, because nothing takes its place.
-
-```sh
-version="$(jq -r .version dist/document-helper.json)"
-name="document-helper-$version.tar.gz"
-mkdir -p "$RUNNER_TEMP/pack" && cp -r dist "$RUNNER_TEMP/pack/document-helper"
-tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
-  -C "$RUNNER_TEMP/pack" -cf - document-helper | gzip -9n > "$RUNNER_TEMP/$name"
-jq -n --arg asset "$name" \
-  --arg sha256 "$(sha256sum "$RUNNER_TEMP/$name" | cut -d' ' -f1)" \
-  --argjson archive_bytes "$(stat -c %s "$RUNNER_TEMP/$name")" \
-  --arg url "$RELEASE_URL/$name" \
-  '{asset: $asset, sha256: $sha256, archive_bytes: $archive_bytes, url: $url}' \
-  > "$RUNNER_TEMP/document-helper.pack.json"
-```
-
-- The archive has one folder, `document-helper/`, with `document-helper.mjs`,
-  `document-helper.json`, `licenses/` and `fonts/` (24 fonts, 8.1 MB, under the SIL Open Font License
-  1.1). The licences have to stay beside the program and the fonts.
-- `release_install_plan.py` gets `--helper-pack` and writes a `helper` line in place of the `office`
-  line, for every target.
-- The desktop bundles hold the folder unpacked: it is 21.5 MB, and 8.8 MB in the download, 8.1 MB and
-  4.0 MB of them the fonts.
-- The server finds the program in its document tools' folder and compares it with the SHA-256 in
-  `document-helper.json` after unpacking. `helper_version` in every answer tells the PDFs of two
-  versions apart.
+Change `version`, `tag` and `commit` in a copy of `upstream.json` to the newest release, build once
+for each patch left out, and run that patch's test file. A patch whose test passes without it is
+one to delete.

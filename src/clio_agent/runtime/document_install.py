@@ -1,4 +1,4 @@
-"""Install the locked document packages and the documents helper after app installation."""
+"""Install the locked document packages after app installation."""
 
 from __future__ import annotations
 
@@ -19,9 +19,6 @@ from clio_agent import paths
 from clio_agent.runtime import own_downloads, package_preparation
 from clio_agent.runtime.codex_desktop_setup import prepare_existing_windows_fence
 from clio_agent.runtime.codex_windows_helpers import ensure_bundled_codex_windows_helpers
-from clio_agent.runtime.document_helper_contract import DocumentHelperError
-from clio_agent.runtime.document_helper_install import VERSION as HELPER_VERSION
-from clio_agent.runtime.document_helper_install import ensure_program
 from clio_agent.runtime.document_install_receipt import (
     reuse_install_receipt,
     save_install_receipt,
@@ -115,7 +112,6 @@ def prepare_managed_packages(
                 progress(message)
 
     components = {
-        "helper": "Document previews",
         "packages": "Document tools",
         "gh": "GitHub CLI",
         "rg": "File search",
@@ -135,24 +131,11 @@ def prepare_managed_packages(
             report(done_msg)
             return path
 
-        def prepare_helper() -> Path:
-            tracker.update("helper", "preparing", detail="Setting up...")
-            try:
-                program = ensure_program(
-                    lambda message: tracker.update("helper", "preparing", detail=message)
-                )
-            except DocumentHelperError as exc:
-                raise DocumentRuntimeError(str(exc)) from exc
-            tracker.update("helper", "ready")
-            report("Document previews are ready.")
-            return program
-
         def report_packages(message: str) -> None:
             report(message)
             tracker.update("packages", "preparing", detail="Setting up document tools...")
 
-        with cancellable_pool(max_workers=4, thread_name_prefix="clio-install") as workers:
-            helper_job = workers.submit(_timed, timings, "helper", prepare_helper)
+        with cancellable_pool(max_workers=3, thread_name_prefix="clio-install") as workers:
             tool_specs = (
                 ("gh", "GitHub command-line tool", ensure_github_cli),
                 ("rg", "ripgrep for file search", ensure_ripgrep),
@@ -186,14 +169,7 @@ def prepare_managed_packages(
                     f"Node/pnpm package installation failed: {result['javascript']}"
                 )
             tracker.update("packages", "ready")
-            helper = helper_job.result()
             programs = {key: job.result() for key, job in tool_jobs.items()}
-        result["native_tools"]["document_helper"] = {
-            "status": "available",
-            "path": str(helper),
-            "version": HELPER_VERSION,
-        }
-        result["capabilities"]["office_render_recalculate"] = "available"
         for key, path in programs.items():
             result["native_tools"][key] = {"status": "available", "path": str(path)}
         if "gh" in programs:
@@ -296,7 +272,7 @@ def _take_prepared(
 ) -> dict[str, Any] | None:
     """The packages the source installer's side worker prepared, if they are unchanged.
 
-    That worker (:mod:`clio_agent.runtime.office_bootstrap`) ran the same
+    That worker (:mod:`clio_agent.runtime.tools_bootstrap`) ran the same
     :func:`prepare_managed_packages` moments ago; preparing them again here only repeated
     its import probe. Any changed file, or a different uv, prepares them in full.
     """
