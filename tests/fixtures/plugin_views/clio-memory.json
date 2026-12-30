@@ -1,0 +1,44 @@
+{
+  "method": "clio/memory",
+  "from": "page",
+  "messages": [
+    {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "clio/memory",
+      "params": {
+        "value": {
+          "locator": "/entry/data",
+          "mapping": [0, "y", "x", null]
+        }
+      }
+    }
+  ],
+  "results": [{}],
+  "refused": [
+    {
+      "why": "no value",
+      "reason": "invalid_request",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "clio/memory",
+        "params": {}
+      }
+    },
+    {
+      "why": "over the limit",
+      "reason": "too_large",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "clio/memory",
+        "params": {
+          "value": {
+            "$repeat": ["x", 131072]
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,119 @@
+{
+  "method": "ui/initialize",
+  "from": "page",
+  "messages": [
+    {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "ui/initialize",
+      "params": {
+        "protocolVersion": "1"
+      }
+    }
+  ],
+  "results": [
+    {
+      "protocolVersion": "1",
+      "hostInfo": {
+        "name": "CLIO",
+        "version": "0.9.6"
+      },
+      "hostContext": {
+        "theme": {
+          "mode": "dark",
+          "variables": {
+            "--color-background-primary": "#1b1a18",
+            "--color-text-primary": "#f4f1ea"
+          }
+        },
+        "locale": "es",
+        "timeZone": "Europe/Madrid",
+        "view": {
+          "plugin": "cad",
+          "id": "model",
+          "title": "3D",
+          "placement": "viewer"
+        },
+        "file": {
+          "name": "bracket.step",
+          "mimeType": "model/step",
+          "size": 48211,
+          "version": "sha256:9f2c"
+        },
+        "companions": [
+          {
+            "name": "scan.bin",
+            "mimeType": "application/octet-stream",
+            "size": 1024,
+            "version": "sha256:77aa"
+          }
+        ],
+        "locator": "part/bolt",
+        "memory": {
+          "section": 0.4
+        }
+      },
+      "off": [
+        {
+          "request": "clio/state",
+          "reason": "no_conversation"
+        }
+      ]
+    },
+    {
+      "protocolVersion": "1",
+      "hostInfo": {
+        "name": "CLIO",
+        "version": "0.9.6"
+      },
+      "hostContext": {
+        "theme": {
+          "mode": "dark",
+          "variables": {
+            "--color-background-primary": "#1b1a18",
+            "--color-text-primary": "#f4f1ea"
+          }
+        },
+        "locale": "en",
+        "timeZone": "UTC",
+        "view": {
+          "plugin": "science-log",
+          "id": "log",
+          "title": "Science log",
+          "placement": "tab"
+        },
+        "companions": []
+      },
+      "off": [
+        {
+          "request": "clio/file/propose",
+          "reason": "no_file"
+        }
+      ]
+    }
+  ],
+  "refused": [
+    {
+      "why": "no version",
+      "reason": "invalid_request",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "ui/initialize",
+        "params": {}
+      }
+    },
+    {
+      "why": "no context",
+      "reason": "invalid_request",
+      "result": {
+        "protocolVersion": "1",
+        "hostInfo": {
+          "name": "CLIO",
+          "version": "1"
+        },
+        "off": []
+      }
+    }
+  ]
+}

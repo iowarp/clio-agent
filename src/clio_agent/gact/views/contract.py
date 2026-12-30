@@ -1,0 +1,329 @@
+"""What the server lists about plugin pages, and what it answers when the app opens one.
+
+The app's twin is gact-tui ``packages/core/src/v3/plugin-view-contract.ts``; both decode the
+golden files in ``tests/fixtures/plugin_views/``. A row is read with ``decode`` and written
+with ``encode``; every field is on the wire, so a missing one is a fault and not a default.
+"""
+
+from __future__ import annotations
+
+import ipaddress
+from enum import StrEnum
+from typing import Annotated, Any, Literal, Self
+
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
+from pydantic_core import PydanticCustomError
+
+from clio_agent.gact.views.protocol import (
+    FileName,
+    OffRequest,
+    ViewOffReason,
+    ViewPlacement,
+    WorkspacePath,
+    read_model,
+)
+
+__all__ = [
+    "OpenedFile",
+    "PageTabRow",
+    "TabPlacement",
+    "ViewOpening",
+    "ViewOpeningRefusal",
+    "ViewOpeningRequest",
+    "ViewScope",
+    "ViewerList",
+    "ViewerOrigin",
+    "ViewerRow",
+    "requests_off",
+]
+
+#: Requests that act on a conversation or speak to its agent.
+_AGENT_REQUESTS = ("clio/state", "clio/selection", "clio/draft")
+#: Requests about the file a viewer was opened on.
+_FILE_REQUESTS = ("clio/file/propose", "clio/unsupported")
+
+
+class _Row(BaseModel):
+    model_config = ConfigDict(extra="ignore", frozen=True, strict=True)
+
+    @classmethod
+    def decode(cls, value: Any) -> Self:
+        """Read a row from parsed JSON.
+
+        Raises:
+            ViewProtocolError: ``invalid_request`` or ``too_large``, naming the field.
+        """
+        return read_model(cls, cls.__name__, value)
+
+    def encode(self) -> dict[str, Any]:
+        """The row as the app reads it."""
+        return self.model_dump(mode="json")
+
+
+type ViewId = Annotated[str, Field(pattern=r"^[^/\s]+/[a-z0-9][a-z0-9-]{0,31}$")]
+#: A file name with ``*`` and ``?``, matched against the name alone, ignoring case.
+type FilePattern = Annotated[
+    str, Field(min_length=1, max_length=100, pattern=r"^[^/\\\x00-\x1f]+$")
+]
+type Text = Annotated[str, Field(min_length=1)]
+
+
+def _elsewhere(host: str) -> str:
+    if host.rsplit(".", 1)[-1].isdigit():
+        try:
+            address = ipaddress.IPv4Address(host)
+        except ValueError as exc:
+            raise PydanticCustomError("host_invalid", "must be a host name") from exc
+        here = address.is_loopback or address.is_unspecified or address.is_link_local
+    else:
+        here = host == "localhost" or host.endswith(".localhost")
+    if here:
+        raise PydanticCustomError("host_here", "must not be this computer")
+    return host
+
+
+#: An exact host, as the manifest allows it: no scheme, port, path or wildcard, and not this
+#: computer.
+type NetworkHost = Annotated[
+    str,
+    Field(
+        max_length=253,
+        pattern=r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$",
+    ),
+    AfterValidator(_elsewhere),
+]
+
+
+class _ViewRow(_Row):
+    """What a tab and a viewer share."""
+
+    #: ``<plugin>/<view>``.
+    id: ViewId
+    plugin: Text
+    #: The plugin's source; empty for one of the person's or the project's own.
+    marketplace: str = ""
+    #: The plugin's display name, shown on the frame around the page.
+    plugin_title: str = ""
+    view: Text
+    #: In the language of the request.
+    title: Annotated[str, Field(min_length=1, max_length=40)]
+    #: The other languages the plugin declares, by BCP 47 tag.
+    titles: dict[str, str] = {}
+    icon: str = ""
+    available: bool = True
+    #: Why it cannot be opened now, with a sentence in ``detail``.
+    reason: str = ""
+    detail: str = ""
+
+
+class TabPlacement(StrEnum):
+    """Where a page that is no viewer shows: a conversation's tab, or the left bar."""
+
+    tab = "tab"
+    primary = "primary"
+
+
+class PageTabRow(_ViewRow):
+    """A plugin's tab or left-bar page that is a page of its own, not an A2UI resource."""
+
+    #: Tells it from a row of :mod:`clio_agent.gact.plugin_tabs`, which names a server.
+    content: Literal["page"] = "page"
+    placement: TabPlacement
+
+
+class ViewerOrigin(StrEnum):
+    """Where the plugin of a viewer comes from."""
+
+    #: Ships with CLIO.
+    builtin = "builtin"
+    #: CLIO's pinned default marketplace.
+    default_marketplace = "default_marketplace"
+    #: Any other marketplace the person added.
+    marketplace = "marketplace"
+    #: My plugins.
+    personal = "personal"
+    #: This project's folder.
+    project = "project"
+
+
+class ViewerRow(_ViewRow):
+    """One viewer of an installed and trusted plugin."""
+
+    files: Annotated[list[FilePattern], Field(min_length=1)]
+    companions: list[FilePattern] = []
+    edits: bool = False
+    origin: ViewerOrigin
+    #: The viewer asks to be the default for its files; heeded only from CLIO's own origins.
+    default: bool = False
+    #: The person set the plugin to "Only when I pick it".
+    only_when_picked: bool = False
+    #: A project plugin's workspace; no other workspace offers it.
+    workspace_id: str | None = None
+
+
+class ViewerList(_Row):
+    """The viewers of a workspace, with what the person picked for each file type."""
+
+    viewers: list[ViewerRow]
+    #: :func:`~clio_agent.gact.views.selection.file_type_key` to a viewer id, ``clio`` or
+    #: ``text``.
+    choices: dict[str, str] = {}
+
+
+# -- the opening ---------------------------------------------------------------------------
+
+
+class _Strict(_Row):
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+
+
+class WorkspaceFileSource(_Strict):
+    """A file of the workspace, as it is now."""
+
+    kind: Literal["workspace_file"]
+    path: WorkspacePath
+
+
+class ArtifactSource(_Strict):
+    """One version of an artifact."""
+
+    kind: Literal["artifact"]
+    id: Text
+    version: Annotated[int, Field(gt=0)]
+
+
+class ResourceSource(_Strict):
+    """A file the person attached."""
+
+    kind: Literal["resource"]
+    id: Text
+
+
+type FileSource = Annotated[
+    WorkspaceFileSource | ArtifactSource | ResourceSource, Field(discriminator="kind")
+]
+
+
+class ViewOpeningRequest(_Strict):
+    """The body of ``POST /v1/workspaces/{workspace}/views/openings``."""
+
+    view: ViewId
+    placement: ViewPlacement
+    #: The conversation it is opened in; a left-bar page's own context session.
+    session_id: Text | None = None
+    #: Exactly for a viewer.
+    file: FileSource | None = None
+
+    @model_validator(mode="after")
+    def _fits(self) -> ViewOpeningRequest:
+        _check_file(self.placement, self.file)
+        if self.placement is not ViewPlacement.viewer and self.session_id is None:
+            raise PydanticCustomError("session_missing", "a tab or page needs a session_id")
+        return self
+
+
+def _check_file(placement: ViewPlacement, file: object | None) -> None:
+    if (placement is ViewPlacement.viewer) != (file is not None):
+        raise PydanticCustomError("file_mismatch", "a viewer, and only one, has a file")
+
+
+class OpenedFile(_Row):
+    """A file of an opening. ``version`` changes when its content does."""
+
+    name: FileName
+    media_type: str
+    size: Annotated[int, Field(ge=0)]
+    version: Text
+
+
+class ViewScope(StrEnum):
+    """Whose records and permissions an opening acts under."""
+
+    #: In a conversation.
+    conversation = "conversation"
+    #: A left-bar page, in the context session CLIO keeps for it. No agent reads it.
+    page = "page"
+    #: No conversation: the plugin's records and data are the workspace's.
+    workspace = "workspace"
+
+
+class ViewOpening(_Row):
+    """What the app gets back when it opens a view. It ends on close, when the plugin is
+    turned off, or when the lease runs out."""
+
+    #: Unguessable: who holds it can load the page and its assets, and nothing else.
+    id: Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{22,128}$")]
+    #: The outer document's address on this service.
+    frame: str
+    #: The app renews the opening within this time while the view is mounted.
+    lease_seconds: Annotated[int, Field(gt=0)]
+    view: ViewId
+    placement: ViewPlacement
+    title: Text
+    plugin_title: str
+    #: The plugin version the page comes from; a newer one shows after Reload.
+    plugin_version: Text
+    scope: ViewScope
+    workspace_id: Text
+    session_id: str | None
+    file: OpenedFile | None
+    companions: list[OpenedFile] = []
+    #: The plugin's one list of hosts, for its pages and its worker alike.
+    network: list[NetworkHost] = []
+    #: Requests answered with ``off``, for the page's ``ui/initialize``.
+    off: list[OffRequest] = []
+
+    @model_validator(mode="after")
+    def _fits(self) -> ViewOpening:
+        if self.frame != f"/v1/views/{self.id}/frame":
+            raise PydanticCustomError("frame_mismatch", "frame is not this opening")
+        if (self.scope is ViewScope.workspace) != (self.session_id is None):
+            raise PydanticCustomError("scope_mismatch", "session_id does not fit the scope")
+        _check_file(self.placement, self.file)
+        return self
+
+
+class ViewOpeningRefusal(StrEnum):
+    """The error codes of the opening route."""
+
+    #: The plugin is off, removed or not trusted.
+    view_plugin_off = "view_plugin_off"
+    #: The plugin has no such view for this placement.
+    view_not_found = "view_not_found"
+    view_file_not_found = "view_file_not_found"
+    #: The viewer's patterns do not match the file's name.
+    view_file_not_matched = "view_file_not_matched"
+    #: The page file is missing from the installed version.
+    view_page_missing = "view_page_missing"
+
+
+def requests_off(
+    scope: ViewScope, placement: ViewPlacement, *, edits: bool, file_writable: bool
+) -> list[OffRequest]:
+    """The requests an opening does not offer, for :attr:`ViewOpening.off`.
+
+    Without a conversation there is nobody to tell and no permissions to act under, so what
+    speaks to the agent is off, and so are the plugin's tools and A2UI actions unless the
+    page has a context session of its own. Reading data and files, controls, memory, links
+    and opening things in CLIO stay, and so does Save: the person presses it.
+
+    Args:
+        scope: Whose records and permissions the opening acts under.
+        placement: Where the view shows.
+        edits: Whether the viewer declares ``edits``.
+        file_writable: Whether the open file is the current version of a file CLIO may write.
+    """
+    off: list[tuple[str, ViewOffReason]] = []
+    if scope is ViewScope.workspace:
+        off.append(("tools/call", ViewOffReason.no_conversation))
+    if scope is not ViewScope.conversation:
+        off += [(request, ViewOffReason.no_conversation) for request in _AGENT_REQUESTS]
+    if scope is ViewScope.workspace:
+        off.append(("clio/a2ui/action", ViewOffReason.no_conversation))
+    if placement is not ViewPlacement.viewer:
+        off += [(request, ViewOffReason.no_file) for request in _FILE_REQUESTS]
+    elif not edits:
+        off.append(("clio/file/propose", ViewOffReason.edits_not_declared))
+    elif not file_writable:
+        off.append(("clio/file/propose", ViewOffReason.file_read_only))
+    return [OffRequest(request=request, reason=reason) for request, reason in off]

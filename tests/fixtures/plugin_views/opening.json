@@ -1,0 +1,660 @@
+{
+  "rows": [
+    {
+      "id": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
+      "frame": "/v1/views/q3X0f2m7Lk9_ZpR-1vBcD4eH/frame",
+      "lease_seconds": 90,
+      "view": "cad/model",
+      "placement": "viewer",
+      "title": "3D",
+      "plugin_title": "CAD",
+      "plugin_version": "0.2.0",
+      "scope": "workspace",
+      "workspace_id": "ws_1",
+      "session_id": null,
+      "file": {
+        "name": "bracket.step",
+        "media_type": "model/step",
+        "size": 48211,
+        "version": "sha256:9f2c"
+      },
+      "companions": [
+        {
+          "name": "bracket.bin",
+          "media_type": "application/octet-stream",
+          "size": 1024,
+          "version": "sha256:77aa"
+        }
+      ],
+      "network": ["api.materialsproject.org", "beamline-7", "192.168.1.20"],
+      "off": [
+        {
+          "request": "tools/call",
+          "reason": "no_conversation"
+        },
+        {
+          "request": "clio/state",
+          "reason": "no_conversation"
+        },
+        {
+          "request": "clio/selection",
+          "reason": "no_conversation"
+        },
+        {
+          "request": "clio/draft",
+          "reason": "no_conversation"
+        },
+        {
+          "request": "clio/a2ui/action",
+          "reason": "no_conversation"
+        }
+      ]
+    },
+    {
+      "id": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
+      "frame": "/v1/views/q3X0f2m7Lk9_ZpR-1vBcD4eH/frame",
+      "lease_seconds": 90,
+      "view": "science-log/log",
+      "placement": "tab",
+      "title": "Science log",
+      "plugin_title": "Science log",
+      "plugin_version": "0.2.0",
+      "scope": "conversation",
+      "workspace_id": "ws_1",
+      "session_id": "sess_1",
+      "file": null,
+      "companions": [],
+      "network": [],
+      "off": [
+        {
+          "request": "clio/file/propose",
+          "reason": "no_file"
+        },
+        {
+          "request": "clio/unsupported",
+          "reason": "no_file"
+        }
+      ]
+    }
+  ],
+  "refused": [
+    {
+      "why": "an id that can be guessed",
+      "row": {
+        "id": "1",
+        "frame": "/v1/views/1/frame",
+        "lease_seconds": 90,
+        "view": "cad/model",
+        "placement": "viewer",
+        "title": "3D",
+        "plugin_title": "CAD",
+        "plugin_version": "0.2.0",
+        "scope": "workspace",
+        "workspace_id": "ws_1",
+        "session_id": null,
+        "file": {
+          "name": "bracket.step",
+          "media_type": "model/step",
+          "size": 48211,
+          "version": "sha256:9f2c"
+        },
+        "companions": [
+          {
+            "name": "bracket.bin",
+            "media_type": "application/octet-stream",
+            "size": 1024,
+            "version": "sha256:77aa"
+          }
+        ],
+        "network": ["api.materialsproject.org", "beamline-7", "192.168.1.20"],
+        "off": [
+          {
+            "request": "tools/call",
+            "reason": "no_conversation"
+          },
+          {
+            "request": "clio/state",
+            "reason": "no_conversation"
+          },
+          {
+            "request": "clio/selection",
+            "reason": "no_conversation"
+          },
+          {
+            "request": "clio/draft",
+            "reason": "no_conversation"
+          },
+          {
+            "request": "clio/a2ui/action",
+            "reason": "no_conversation"
+          }
+        ]
+      }
+    },
+    {
+      "why": "another opening's address",
+      "row": {
+        "id": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
+        "frame": "/v1/views/another-opening-entirely-000/frame",
+        "lease_seconds": 90,
+        "view": "cad/model",
+        "placement": "viewer",
+        "title": "3D",
+        "plugin_title": "CAD",
+        "plugin_version": "0.2.0",
+        "scope": "workspace",
+        "workspace_id": "ws_1",
+        "session_id": null,
+        "file": {
+          "name": "bracket.step",
+          "media_type": "model/step",
+          "size": 48211,
+          "version": "sha256:9f2c"
+        },
+        "companions": [
+          {
+            "name": "bracket.bin",
+            "media_type": "application/octet-stream",
+            "size": 1024,
+            "version": "sha256:77aa"
+          }
+        ],
+        "network": ["api.materialsproject.org", "beamline-7", "192.168.1.20"],
+        "off": [
+          {
+            "request": "tools/call",
+            "reason": "no_conversation"
+          },
+          {
+            "request": "clio/state",
+            "reason": "no_conversation"
+          },
+          {
+            "request": "clio/selection",
+            "reason": "no_conversation"
+          },
+          {
+            "request": "clio/draft",
+            "reason": "no_conversation"
+          },
+          {
+            "request": "clio/a2ui/action",
+            "reason": "no_conversation"
+          }
+        ]
+      }
+    },
+    {
+      "why": "an address elsewhere",
+      "row": {
+        "id": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
+        "frame": "https://evil.example/v1/views/q3X0f2m7Lk9_ZpR-1vBcD4eH/frame",
+        "lease_seconds": 90,
+        "view": "cad/model",
+        "placement": "viewer",
+        "title": "3D",
+        "plugin_title": "CAD",
+        "plugin_version": "0.2.0",
+        "scope": "workspace",
+        "workspace_id": "ws_1",
+        "session_id": null,
+        "file": {
+          "name": "bracket.step",
+          "media_type": "model/step",
+          "size": 48211,
+          "version": "sha256:9f2c"
+        },
+        "companions": [
+          {
+            "name": "bracket.bin",
+            "media_type": "application/octet-stream",
+            "size": 1024,
+            "version": "sha256:77aa"
+          }
+        ],
+        "network": ["api.materialsproject.org", "beamline-7", "192.168.1.20"],
+        "off": [
+          {
+            "request": "tools/call",
+            "reason": "no_conversation"
+          },
+          {
+            "request": "clio/state",
+            "reason": "no_conversation"
+          },
+          {
+            "request": "clio/selection",
+            "reason": "no_conversation"
+          },
+          {
+            "request": "clio/draft",
+            "reason": "no_conversation"
+          },
+          {
+            "request": "clio/a2ui/action",
+            "reason": "no_conversation"
+          }
+        ]
+      }
+    },
+    {
+      "why": "this computer as a host",
+      "row": {
+        "id": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
+        "frame": "/v1/views/q3X0f2m7Lk9_ZpR-1vBcD4eH/frame",
+        "lease_seconds": 90,
+        "view": "cad/model",
+        "placement": "viewer",
+        "title": "3D",
+        "plugin_title": "CAD",
+        "plugin_version": "0.2.0",
+        "scope": "workspace",
+        "workspace_id": "ws_1",
+        "session_id": null,
+        "file": {
+          "name": "bracket.step",
+          "media_type": "model/step",
+          "size": 48211,
+          "version": "sha256:9f2c"
+        },
+        "companions": [
+          {
+            "name": "bracket.bin",
+            "media_type": "application/octet-stream",
+            "size": 1024,
+            "version": "sha256:77aa"
+          }
+        ],
+        "network": ["localhost"],
+        "off": [
+          {
+            "request": "tools/call",
+            "reason": "no_conversation"
+          },
+          {
+            "request": "clio/state",
+            "reason": "no_conversation"
+          },
+          {
+            "request": "clio/selection",
+            "reason": "no_conversation"
+          },
+          {
+            "request": "clio/draft",
+            "reason": "no_conversation"
+          },
+          {
+            "request": "clio/a2ui/action",
+            "reason": "no_conversation"
+          }
+        ]
+      }
+    },
+    {
+      "why": "a name of this computer",
+      "row": {
+        "id": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
+        "frame": "/v1/views/q3X0f2m7Lk9_ZpR-1vBcD4eH/frame",
+        "lease_seconds": 90,
+        "view": "cad/model",
+        "placement": "viewer",
+        "title": "3D",
+        "plugin_title": "CAD",
+        "plugin_version": "0.2.0",
+        "scope": "workspace",
+        "workspace_id": "ws_1",
+        "session_id": null,
+        "file": {
+          "name": "bracket.step",
+          "media_type": "model/step",
+          "size": 48211,
+          "version": "sha256:9f2c"
+        },
+        "companions": [
+          {
+            "name": "bracket.bin",
+            "media_type": "application/octet-stream",
+            "size": 1024,
+            "version": "sha256:77aa"
+          }
+        ],
+        "network": ["app.localhost"],
+        "off": [
+          {
+            "request": "tools/call",
+            "reason": "no_conversation"
+          },
+          {
+            "request": "clio/state",
+            "reason": "no_conversation"
+          },
+          {
+            "request": "clio/selection",
+            "reason": "no_conversation"
+          },
+          {
+            "request": "clio/draft",
+            "reason": "no_conversation"
+          },
+          {
+            "request": "clio/a2ui/action",
+            "reason": "no_conversation"
+          }
+        ]
+      }
+    },
+    {
+      "why": "a numeric address",
+      "row": {
+        "id": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
+        "frame": "/v1/views/q3X0f2m7Lk9_ZpR-1vBcD4eH/frame",
+        "lease_seconds": 90,
+        "view": "cad/model",
+        "placement": "viewer",
+        "title": "3D",
+        "plugin_title": "CAD",
+        "plugin_version": "0.2.0",
+        "scope": "workspace",
+        "workspace_id": "ws_1",
+        "session_id": null,
+        "file": {
+          "name": "bracket.step",
+          "media_type": "model/step",
+          "size": 48211,
+          "version": "sha256:9f2c"
+        },
+        "companions": [
+          {
+            "name": "bracket.bin",
+            "media_type": "application/octet-stream",
+            "size": 1024,
+            "version": "sha256:77aa"
+          }
+        ],
+        "network": ["127.0.0.1"],
+        "off": [
+          {
+            "request": "tools/call",
+            "reason": "no_conversation"
+          },
+          {
+            "request": "clio/state",
+            "reason": "no_conversation"
+          },
+          {
+            "request": "clio/selection",
+            "reason": "no_conversation"
+          },
+          {
+            "request": "clio/draft",
+            "reason": "no_conversation"
+          },
+          {
+            "request": "clio/a2ui/action",
+            "reason": "no_conversation"
+          }
+        ]
+      }
+    },
+    {
+      "why": "digits that are no address",
+      "row": {
+        "id": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
+        "frame": "/v1/views/q3X0f2m7Lk9_ZpR-1vBcD4eH/frame",
+        "lease_seconds": 90,
+        "view": "cad/model",
+        "placement": "viewer",
+        "title": "3D",
+        "plugin_title": "CAD",
+        "plugin_version": "0.2.0",
+        "scope": "workspace",
+        "workspace_id": "ws_1",
+        "session_id": null,
+        "file": {
+          "name": "bracket.step",
+          "media_type": "model/step",
+          "size": 48211,
+          "version": "sha256:9f2c"
+        },
+        "companions": [
+          {
+            "name": "bracket.bin",
+            "media_type": "application/octet-stream",
+            "size": 1024,
+            "version": "sha256:77aa"
+          }
+        ],
+        "network": ["1.2.3"],
+        "off": [
+          {
+            "request": "tools/call",
+            "reason": "no_conversation"
+          },
+          {
+            "request": "clio/state",
+            "reason": "no_conversation"
+          },
+          {
+            "request": "clio/selection",
+            "reason": "no_conversation"
+          },
+          {
+            "request": "clio/draft",
+            "reason": "no_conversation"
+          },
+          {
+            "request": "clio/a2ui/action",
+            "reason": "no_conversation"
+          }
+        ]
+      }
+    },
+    {
+      "why": "a wildcard host",
+      "row": {
+        "id": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
+        "frame": "/v1/views/q3X0f2m7Lk9_ZpR-1vBcD4eH/frame",
+        "lease_seconds": 90,
+        "view": "cad/model",
+        "placement": "viewer",
+        "title": "3D",
+        "plugin_title": "CAD",
+        "plugin_version": "0.2.0",
+        "scope": "workspace",
+        "workspace_id": "ws_1",
+        "session_id": null,
+        "file": {
+          "name": "bracket.step",
+          "media_type": "model/step",
+          "size": 48211,
+          "version": "sha256:9f2c"
+        },
+        "companions": [
+          {
+            "name": "bracket.bin",
+            "media_type": "application/octet-stream",
+            "size": 1024,
+            "version": "sha256:77aa"
+          }
+        ],
+        "network": ["*.example.org"],
+        "off": [
+          {
+            "request": "tools/call",
+            "reason": "no_conversation"
+          },
+          {
+            "request": "clio/state",
+            "reason": "no_conversation"
+          },
+          {
+            "request": "clio/selection",
+            "reason": "no_conversation"
+          },
+          {
+            "request": "clio/draft",
+            "reason": "no_conversation"
+          },
+          {
+            "request": "clio/a2ui/action",
+            "reason": "no_conversation"
+          }
+        ]
+      }
+    },
+    {
+      "why": "a file told by its path",
+      "row": {
+        "id": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
+        "frame": "/v1/views/q3X0f2m7Lk9_ZpR-1vBcD4eH/frame",
+        "lease_seconds": 90,
+        "view": "cad/model",
+        "placement": "viewer",
+        "title": "3D",
+        "plugin_title": "CAD",
+        "plugin_version": "0.2.0",
+        "scope": "workspace",
+        "workspace_id": "ws_1",
+        "session_id": null,
+        "file": {
+          "name": "models/bracket.step",
+          "media_type": "model/step",
+          "size": 48211,
+          "version": "sha256:9f2c"
+        },
+        "companions": [
+          {
+            "name": "bracket.bin",
+            "media_type": "application/octet-stream",
+            "size": 1024,
+            "version": "sha256:77aa"
+          }
+        ],
+        "network": ["api.materialsproject.org", "beamline-7", "192.168.1.20"],
+        "off": [
+          {
+            "request": "tools/call",
+            "reason": "no_conversation"
+          },
+          {
+            "request": "clio/state",
+            "reason": "no_conversation"
+          },
+          {
+            "request": "clio/selection",
+            "reason": "no_conversation"
+          },
+          {
+            "request": "clio/draft",
+            "reason": "no_conversation"
+          },
+          {
+            "request": "clio/a2ui/action",
+            "reason": "no_conversation"
+          }
+        ]
+      }
+    },
+    {
+      "why": "a conversation outside one",
+      "row": {
+        "id": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
+        "frame": "/v1/views/q3X0f2m7Lk9_ZpR-1vBcD4eH/frame",
+        "lease_seconds": 90,
+        "view": "cad/model",
+        "placement": "viewer",
+        "title": "3D",
+        "plugin_title": "CAD",
+        "plugin_version": "0.2.0",
+        "scope": "workspace",
+        "workspace_id": "ws_1",
+        "session_id": "sess_1",
+        "file": {
+          "name": "bracket.step",
+          "media_type": "model/step",
+          "size": 48211,
+          "version": "sha256:9f2c"
+        },
+        "companions": [
+          {
+            "name": "bracket.bin",
+            "media_type": "application/octet-stream",
+            "size": 1024,
+            "version": "sha256:77aa"
+          }
+        ],
+        "network": ["api.materialsproject.org", "beamline-7", "192.168.1.20"],
+        "off": [
+          {
+            "request": "tools/call",
+            "reason": "no_conversation"
+          },
+          {
+            "request": "clio/state",
+            "reason": "no_conversation"
+          },
+          {
+            "request": "clio/selection",
+            "reason": "no_conversation"
+          },
+          {
+            "request": "clio/draft",
+            "reason": "no_conversation"
+          },
+          {
+            "request": "clio/a2ui/action",
+            "reason": "no_conversation"
+          }
+        ]
+      }
+    },
+    {
+      "why": "a viewer with no file",
+      "row": {
+        "id": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
+        "frame": "/v1/views/q3X0f2m7Lk9_ZpR-1vBcD4eH/frame",
+        "lease_seconds": 90,
+        "view": "cad/model",
+        "placement": "viewer",
+        "title": "3D",
+        "plugin_title": "CAD",
+        "plugin_version": "0.2.0",
+        "scope": "workspace",
+        "workspace_id": "ws_1",
+        "session_id": null,
+        "file": null,
+        "companions": [
+          {
+            "name": "bracket.bin",
+            "media_type": "application/octet-stream",
+            "size": 1024,
+            "version": "sha256:77aa"
+          }
+        ],
+        "network": ["api.materialsproject.org", "beamline-7", "192.168.1.20"],
+        "off": [
+          {
+            "request": "tools/call",
+            "reason": "no_conversation"
+          },
+          {
+            "request": "clio/state",
+            "reason": "no_conversation"
+          },
+          {
+            "request": "clio/selection",
+            "reason": "no_conversation"
+          },
+          {
+            "request": "clio/draft",
+            "reason": "no_conversation"
+          },
+          {
+            "request": "clio/a2ui/action",
+            "reason": "no_conversation"
+          }
+        ]
+      }
+    }
+  ]
+}

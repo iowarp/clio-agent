@@ -1,0 +1,34 @@
+{
+  "method": "clio/control",
+  "from": "clio",
+  "messages": [
+    {
+      "jsonrpc": "2.0",
+      "method": "clio/control",
+      "params": {
+        "id": "tree"
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "method": "clio/control",
+      "params": {
+        "id": "show",
+        "value": "table"
+      }
+    }
+  ],
+  "refused": [
+    {
+      "why": "no control",
+      "reason": "invalid_request",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "clio/control",
+        "params": {
+          "value": "table"
+        }
+      }
+    }
+  ]
+}

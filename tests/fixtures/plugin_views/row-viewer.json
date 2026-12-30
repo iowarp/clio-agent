@@ -1,0 +1,138 @@
+{
+  "rows": [
+    {
+      "id": "cad/model",
+      "plugin": "cad",
+      "marketplace": "clio",
+      "plugin_title": "CAD",
+      "view": "model",
+      "title": "3D",
+      "titles": {},
+      "icon": "box",
+      "available": true,
+      "reason": "",
+      "detail": "",
+      "files": ["*.step", "*.stp", "*.gltf"],
+      "companions": ["*.bin"],
+      "edits": true,
+      "origin": "default_marketplace",
+      "default": true,
+      "only_when_picked": false,
+      "workspace_id": null
+    },
+    {
+      "id": "crystals/crystal",
+      "plugin": "crystals",
+      "marketplace": "",
+      "plugin_title": "CAD",
+      "view": "crystal",
+      "title": "Crystal",
+      "titles": {},
+      "icon": "box",
+      "available": true,
+      "reason": "",
+      "detail": "",
+      "files": ["*.cif"],
+      "companions": [],
+      "edits": true,
+      "origin": "project",
+      "default": false,
+      "only_when_picked": false,
+      "workspace_id": "ws_1"
+    }
+  ],
+  "refused": [
+    {
+      "why": "a pattern that is a path",
+      "row": {
+        "id": "cad/model",
+        "plugin": "cad",
+        "marketplace": "clio",
+        "plugin_title": "CAD",
+        "view": "model",
+        "title": "3D",
+        "titles": {},
+        "icon": "box",
+        "available": true,
+        "reason": "",
+        "detail": "",
+        "files": ["models/*.step"],
+        "companions": ["*.bin"],
+        "edits": true,
+        "origin": "default_marketplace",
+        "default": true,
+        "only_when_picked": false,
+        "workspace_id": null
+      }
+    },
+    {
+      "why": "a companion that is a path",
+      "row": {
+        "id": "cad/model",
+        "plugin": "cad",
+        "marketplace": "clio",
+        "plugin_title": "CAD",
+        "view": "model",
+        "title": "3D",
+        "titles": {},
+        "icon": "box",
+        "available": true,
+        "reason": "",
+        "detail": "",
+        "files": ["*.step", "*.stp", "*.gltf"],
+        "companions": ["../*"],
+        "edits": true,
+        "origin": "default_marketplace",
+        "default": true,
+        "only_when_picked": false,
+        "workspace_id": null
+      }
+    },
+    {
+      "why": "no pattern",
+      "row": {
+        "id": "cad/model",
+        "plugin": "cad",
+        "marketplace": "clio",
+        "plugin_title": "CAD",
+        "view": "model",
+        "title": "3D",
+        "titles": {},
+        "icon": "box",
+        "available": true,
+        "reason": "",
+        "detail": "",
+        "files": [],
+        "companions": ["*.bin"],
+        "edits": true,
+        "origin": "default_marketplace",
+        "default": true,
+        "only_when_picked": false,
+        "workspace_id": null
+      }
+    },
+    {
+      "why": "an unknown origin",
+      "row": {
+        "id": "cad/model",
+        "plugin": "cad",
+        "marketplace": "clio",
+        "plugin_title": "CAD",
+        "view": "model",
+        "title": "3D",
+        "titles": {},
+        "icon": "box",
+        "available": true,
+        "reason": "",
+        "detail": "",
+        "files": ["*.step", "*.stp", "*.gltf"],
+        "companions": ["*.bin"],
+        "edits": true,
+        "origin": "internet",
+        "default": true,
+        "only_when_picked": false,
+        "workspace_id": null
+      }
+    }
+  ]
+}

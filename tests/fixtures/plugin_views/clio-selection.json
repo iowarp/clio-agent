@@ -1,0 +1,60 @@
+{
+  "method": "clio/selection",
+  "from": "page",
+  "messages": [
+    {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "clio/selection",
+      "params": {
+        "selection": {
+          "label": "/entry/data",
+          "locator": "/entry/data",
+          "text": "float32, 365×720×1440"
+        }
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 2,
+      "method": "clio/selection",
+      "params": {
+        "selection": null
+      }
+    }
+  ],
+  "results": [{}],
+  "refused": [
+    {
+      "why": "a selection with no text",
+      "reason": "invalid_request",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "clio/selection",
+        "params": {
+          "selection": {
+            "label": "x"
+          }
+        }
+      }
+    },
+    {
+      "why": "text over the limit",
+      "reason": "too_large",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "clio/selection",
+        "params": {
+          "selection": {
+            "label": "x",
+            "text": {
+              "$repeat": ["x", 38401]
+            }
+          }
+        }
+      }
+    }
+  ]
+}

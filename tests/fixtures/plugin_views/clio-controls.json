@@ -1,0 +1,167 @@
+{
+  "method": "clio/controls",
+  "from": "page",
+  "messages": [
+    {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "clio/controls",
+      "params": {
+        "buttons": [
+          {
+            "id": "tree",
+            "label": "Objects",
+            "icon": "list-tree",
+            "pressed": true
+          },
+          {
+            "id": "fit",
+            "label": "Fit",
+            "icon": "maximize",
+            "disabled": true
+          }
+        ],
+        "modes": [
+          {
+            "id": "show",
+            "label": "Show as",
+            "value": "image",
+            "options": [
+              {
+                "id": "table",
+                "label": "Table",
+                "icon": "table"
+              },
+              {
+                "id": "image",
+                "label": "Image",
+                "icon": "image"
+              }
+            ]
+          }
+        ],
+        "menu": [
+          {
+            "id": "grid",
+            "label": "Grid",
+            "icon": "grid-3x3",
+            "checked": true
+          },
+          {
+            "id": "reset",
+            "label": "Reset view"
+          }
+        ],
+        "facts": [
+          {
+            "text": "365×720×1440 float32"
+          },
+          {
+            "text": "2 parts missing",
+            "error": true
+          }
+        ],
+        "exports": [
+          {
+            "id": "stl",
+            "label": "STL",
+            "description": "Every triangle, for slicers"
+          }
+        ],
+        "contents": false,
+        "title": "Opal sites"
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 2,
+      "method": "clio/controls",
+      "params": {
+        "buttons": [],
+        "modes": [],
+        "menu": [],
+        "facts": [],
+        "exports": [],
+        "contents": true
+      }
+    }
+  ],
+  "results": [{}],
+  "refused": [
+    {
+      "why": "one id twice",
+      "reason": "invalid_request",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "clio/controls",
+        "params": {
+          "buttons": [
+            {
+              "id": "a",
+              "label": "A",
+              "icon": "x"
+            }
+          ],
+          "menu": [
+            {
+              "id": "a",
+              "label": "B"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "why": "an icon that is markup",
+      "reason": "invalid_request",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "clio/controls",
+        "params": {
+          "buttons": [
+            {
+              "id": "a",
+              "label": "A",
+              "icon": "<svg/>"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "why": "a mode group with no option",
+      "reason": "invalid_request",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "clio/controls",
+        "params": {
+          "modes": [
+            {
+              "id": "m",
+              "label": "M",
+              "value": "a",
+              "options": []
+            }
+          ]
+        }
+      }
+    },
+    {
+      "why": "a label over the limit",
+      "reason": "too_large",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "clio/controls",
+        "params": {
+          "title": {
+            "$repeat": ["x", 81]
+          }
+        }
+      }
+    }
+  ]
+}

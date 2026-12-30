@@ -1,0 +1,330 @@
+{
+  "errors": [
+    {
+      "reason": "invalid_request",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 3,
+        "error": {
+          "code": -32602,
+          "message": "invalid request",
+          "data": {
+            "reason": "invalid_request"
+          }
+        }
+      }
+    },
+    {
+      "reason": "unknown_method",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 3,
+        "error": {
+          "code": -32601,
+          "message": "unknown method",
+          "data": {
+            "reason": "unknown_method"
+          }
+        }
+      }
+    },
+    {
+      "reason": "too_large",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 3,
+        "error": {
+          "code": -32602,
+          "message": "too large",
+          "data": {
+            "reason": "too_large"
+          }
+        }
+      }
+    },
+    {
+      "reason": "not_initialized",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 3,
+        "error": {
+          "code": -32000,
+          "message": "not initialized",
+          "data": {
+            "reason": "not_initialized"
+          }
+        }
+      }
+    },
+    {
+      "reason": "protocol_version_unsupported",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 3,
+        "error": {
+          "code": -32000,
+          "message": "protocol version unsupported",
+          "data": {
+            "reason": "protocol_version_unsupported"
+          }
+        }
+      }
+    },
+    {
+      "reason": "off",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 3,
+        "error": {
+          "code": -32000,
+          "message": "off",
+          "data": {
+            "reason": "off"
+          }
+        }
+      }
+    },
+    {
+      "reason": "not_declared",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 3,
+        "error": {
+          "code": -32000,
+          "message": "not declared",
+          "data": {
+            "reason": "not_declared"
+          }
+        }
+      }
+    },
+    {
+      "reason": "not_found",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 3,
+        "error": {
+          "code": -32000,
+          "message": "not found",
+          "data": {
+            "reason": "not_found"
+          }
+        }
+      }
+    },
+    {
+      "reason": "file_changed",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 3,
+        "error": {
+          "code": -32000,
+          "message": "file changed",
+          "data": {
+            "reason": "file_changed"
+          }
+        }
+      }
+    },
+    {
+      "reason": "refused",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 3,
+        "error": {
+          "code": -32000,
+          "message": "refused",
+          "data": {
+            "reason": "refused"
+          }
+        }
+      }
+    },
+    {
+      "reason": "cancelled",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 3,
+        "error": {
+          "code": -32000,
+          "message": "cancelled",
+          "data": {
+            "reason": "cancelled"
+          }
+        }
+      }
+    },
+    {
+      "reason": "timed_out",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 3,
+        "error": {
+          "code": -32000,
+          "message": "timed out",
+          "data": {
+            "reason": "timed_out"
+          }
+        }
+      }
+    },
+    {
+      "reason": "plugin_failed",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 3,
+        "error": {
+          "code": -32000,
+          "message": "plugin failed",
+          "data": {
+            "reason": "plugin_failed"
+          }
+        }
+      }
+    },
+    {
+      "reason": "unavailable",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 3,
+        "error": {
+          "code": -32000,
+          "message": "unavailable",
+          "data": {
+            "reason": "unavailable"
+          }
+        }
+      }
+    },
+    {
+      "reason": "view_closed",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 3,
+        "error": {
+          "code": -32000,
+          "message": "view closed",
+          "data": {
+            "reason": "view_closed"
+          }
+        }
+      }
+    }
+  ],
+  "refused": [
+    {
+      "from": "page",
+      "why": "an unknown method",
+      "reason": "unknown_method",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "clio/send",
+        "params": {
+          "text": "Yes"
+        }
+      }
+    },
+    {
+      "from": "page",
+      "why": "a method only CLIO sends",
+      "reason": "unknown_method",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "clio/look",
+        "params": {
+          "maxSide": 10,
+          "scale": 1
+        }
+      }
+    },
+    {
+      "from": "clio",
+      "why": "a method only the page sends",
+      "reason": "unknown_method",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "clio/draft",
+        "params": {
+          "text": "x"
+        }
+      }
+    },
+    {
+      "from": "page",
+      "why": "a name every object has",
+      "reason": "unknown_method",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "toString",
+        "params": {}
+      }
+    },
+    {
+      "from": "page",
+      "why": "not JSON-RPC",
+      "reason": "invalid_request",
+      "message": {
+        "id": 1,
+        "method": "clio/state",
+        "params": {
+          "lines": []
+        }
+      }
+    },
+    {
+      "from": "page",
+      "why": "a request and an answer",
+      "reason": "invalid_request",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "clio/state",
+        "params": {
+          "lines": []
+        },
+        "result": {}
+      }
+    },
+    {
+      "from": "page",
+      "why": "an answer to nothing",
+      "reason": "invalid_request",
+      "message": {
+        "jsonrpc": "2.0",
+        "result": {}
+      }
+    },
+    {
+      "from": "page",
+      "why": "a message that names an opening",
+      "reason": "invalid_request",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "clio/state",
+        "params": {
+          "lines": []
+        },
+        "opening": "someone-elses-opening-id"
+      }
+    },
+    {
+      "from": "clio",
+      "why": "an error without a reason",
+      "reason": "invalid_request",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "error": {
+          "code": -32000,
+          "message": "no",
+          "data": {}
+        }
+      }
+    }
+  ]
+}

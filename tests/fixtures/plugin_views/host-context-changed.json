@@ -1,0 +1,43 @@
+{
+  "method": "ui/notifications/host-context-changed",
+  "from": "clio",
+  "messages": [
+    {
+      "jsonrpc": "2.0",
+      "method": "ui/notifications/host-context-changed",
+      "params": {
+        "theme": {
+          "mode": "light",
+          "variables": {
+            "--color-background-primary": "#1b1a18",
+            "--color-text-primary": "#f4f1ea"
+          }
+        }
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "method": "ui/notifications/host-context-changed",
+      "params": {
+        "locale": "el",
+        "timeZone": "Europe/Athens"
+      }
+    }
+  ],
+  "refused": [
+    {
+      "why": "an unknown theme",
+      "reason": "invalid_request",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "ui/notifications/host-context-changed",
+        "params": {
+          "theme": {
+            "mode": "blue",
+            "variables": {}
+          }
+        }
+      }
+    }
+  ]
+}

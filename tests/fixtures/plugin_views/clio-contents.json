@@ -1,0 +1,24 @@
+{
+  "method": "clio/contents",
+  "from": "clio",
+  "messages": [
+    {
+      "jsonrpc": "2.0",
+      "id": "c-1",
+      "method": "clio/contents",
+      "params": {}
+    }
+  ],
+  "results": [
+    {
+      "text": "a,b\n1,2\n"
+    }
+  ],
+  "refused": [
+    {
+      "why": "no text",
+      "reason": "invalid_request",
+      "result": {}
+    }
+  ]
+}

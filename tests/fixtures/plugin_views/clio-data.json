@@ -1,0 +1,136 @@
+{
+  "method": "clio/data",
+  "from": "page",
+  "messages": [
+    {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "clio/data",
+      "params": {
+        "name": "study",
+        "args": {
+          "study_id": "st_1",
+          "section": null
+        },
+        "follow": true
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": "d-2",
+      "method": "clio/data",
+      "params": {
+        "name": "slice",
+        "args": {
+          "path": "/entry/data",
+          "index": [0, null, null]
+        },
+        "follow": false
+      }
+    }
+  ],
+  "results": [
+    {
+      "revision": 3,
+      "value": {
+        "entries": []
+      }
+    },
+    {
+      "revision": 0,
+      "value": null
+    },
+    {
+      "revision": 1,
+      "bytes": {
+        "$bytes": "AAH+/w=="
+      },
+      "mimeType": "application/octet-stream"
+    }
+  ],
+  "refused": [
+    {
+      "why": "a function name that is a path",
+      "reason": "invalid_request",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "clio/data",
+        "params": {
+          "name": "../study"
+        }
+      }
+    },
+    {
+      "why": "arguments that are a list",
+      "reason": "invalid_request",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "clio/data",
+        "params": {
+          "name": "study",
+          "args": [1]
+        }
+      }
+    },
+    {
+      "why": "a field CLIO does not know",
+      "reason": "invalid_request",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "clio/data",
+        "params": {
+          "name": "study",
+          "session_id": "sess_other"
+        }
+      }
+    },
+    {
+      "why": "arguments over the limit",
+      "reason": "too_large",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "clio/data",
+        "params": {
+          "name": "study",
+          "args": {
+            "text": {
+              "$repeat": ["x", 131072]
+            }
+          }
+        }
+      }
+    },
+    {
+      "why": "a request without an id",
+      "reason": "invalid_request",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "clio/data",
+        "params": {
+          "name": "study"
+        }
+      }
+    },
+    {
+      "why": "neither a value nor bytes",
+      "reason": "invalid_request",
+      "result": {
+        "revision": 3
+      }
+    },
+    {
+      "why": "bytes with no type",
+      "reason": "invalid_request",
+      "result": {
+        "revision": 3,
+        "bytes": {
+          "$bytes": "YQ=="
+        }
+      }
+    }
+  ]
+}

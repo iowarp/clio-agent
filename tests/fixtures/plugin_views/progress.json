@@ -1,0 +1,37 @@
+{
+  "method": "notifications/progress",
+  "from": "clio",
+  "messages": [
+    {
+      "jsonrpc": "2.0",
+      "method": "notifications/progress",
+      "params": {
+        "progressToken": "build-1",
+        "progress": 2,
+        "total": 5,
+        "message": "Meshing"
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "method": "notifications/progress",
+      "params": {
+        "progressToken": 4,
+        "progress": 0.5
+      }
+    }
+  ],
+  "refused": [
+    {
+      "why": "no token",
+      "reason": "invalid_request",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "notifications/progress",
+        "params": {
+          "progress": 1
+        }
+      }
+    }
+  ]
+}

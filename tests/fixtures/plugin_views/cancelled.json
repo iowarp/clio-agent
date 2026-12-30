@@ -1,0 +1,31 @@
+{
+  "method": "notifications/cancelled",
+  "from": "page",
+  "messages": [
+    {
+      "jsonrpc": "2.0",
+      "method": "notifications/cancelled",
+      "params": {
+        "requestId": 7
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "method": "notifications/cancelled",
+      "params": {
+        "requestId": "follow-study"
+      }
+    }
+  ],
+  "refused": [
+    {
+      "why": "names no request",
+      "reason": "invalid_request",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "notifications/cancelled",
+        "params": {}
+      }
+    }
+  ]
+}

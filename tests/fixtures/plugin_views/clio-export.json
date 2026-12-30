@@ -1,0 +1,46 @@
+{
+  "method": "clio/export",
+  "from": "clio",
+  "messages": [
+    {
+      "jsonrpc": "2.0",
+      "id": "e-1",
+      "method": "clio/export",
+      "params": {
+        "id": "stl"
+      }
+    }
+  ],
+  "results": [
+    {
+      "name": "bracket.stl",
+      "mimeType": "model/stl",
+      "bytes": {
+        "$bytes": "YmluYXJ5IFNUTA=="
+      }
+    }
+  ],
+  "refused": [
+    {
+      "why": "no format",
+      "reason": "invalid_request",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "clio/export",
+        "params": {}
+      }
+    },
+    {
+      "why": "a path where a file name is required",
+      "reason": "invalid_request",
+      "result": {
+        "name": "../bracket.stl",
+        "mimeType": "model/stl",
+        "bytes": {
+          "$bytes": "YQ=="
+        }
+      }
+    }
+  ]
+}

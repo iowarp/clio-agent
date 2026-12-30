@@ -1,0 +1,392 @@
+{
+  "viewers": [
+    {
+      "id": "mesh/solid",
+      "plugin": "mesh",
+      "marketplace": "lab",
+      "plugin_title": "",
+      "view": "solid",
+      "title": "solid",
+      "titles": {},
+      "icon": "",
+      "available": true,
+      "reason": "",
+      "detail": "",
+      "files": ["*.step", "*.stl"],
+      "companions": [],
+      "edits": false,
+      "origin": "marketplace",
+      "default": true,
+      "only_when_picked": false,
+      "workspace_id": null
+    },
+    {
+      "id": "cad/model",
+      "plugin": "cad",
+      "marketplace": "clio",
+      "plugin_title": "",
+      "view": "model",
+      "title": "model",
+      "titles": {},
+      "icon": "",
+      "available": true,
+      "reason": "",
+      "detail": "",
+      "files": ["*.step", "*.stl"],
+      "companions": [],
+      "edits": false,
+      "origin": "default_marketplace",
+      "default": true,
+      "only_when_picked": false,
+      "workspace_id": null
+    },
+    {
+      "id": "survey/points",
+      "plugin": "survey",
+      "marketplace": "clio",
+      "plugin_title": "",
+      "view": "points",
+      "title": "points",
+      "titles": {},
+      "icon": "",
+      "available": true,
+      "reason": "",
+      "detail": "",
+      "files": ["*.stl", "*.ply"],
+      "companions": [],
+      "edits": false,
+      "origin": "default_marketplace",
+      "default": false,
+      "only_when_picked": false,
+      "workspace_id": null
+    },
+    {
+      "id": "archive/list",
+      "plugin": "archive",
+      "marketplace": "clio",
+      "plugin_title": "",
+      "view": "list",
+      "title": "list",
+      "titles": {},
+      "icon": "",
+      "available": true,
+      "reason": "",
+      "detail": "",
+      "files": ["*.tar.gz", "*.gz"],
+      "companions": [],
+      "edits": false,
+      "origin": "default_marketplace",
+      "default": false,
+      "only_when_picked": false,
+      "workspace_id": null
+    },
+    {
+      "id": "crystals/crystal",
+      "plugin": "crystals",
+      "marketplace": "",
+      "plugin_title": "",
+      "view": "crystal",
+      "title": "crystal",
+      "titles": {},
+      "icon": "",
+      "available": true,
+      "reason": "",
+      "detail": "",
+      "files": ["*.cif"],
+      "companions": [],
+      "edits": false,
+      "origin": "personal",
+      "default": false,
+      "only_when_picked": false,
+      "workspace_id": null
+    },
+    {
+      "id": "rocks/thin-section",
+      "plugin": "rocks",
+      "marketplace": "",
+      "plugin_title": "",
+      "view": "thin-section",
+      "title": "thin-section",
+      "titles": {},
+      "icon": "",
+      "available": true,
+      "reason": "",
+      "detail": "",
+      "files": ["*.cif", "scan_??.tif"],
+      "companions": [],
+      "edits": false,
+      "origin": "project",
+      "default": false,
+      "only_when_picked": false,
+      "workspace_id": "ws_rocks"
+    },
+    {
+      "id": "pages/fast-pdf",
+      "plugin": "pages",
+      "marketplace": "clio",
+      "plugin_title": "",
+      "view": "fast-pdf",
+      "title": "fast-pdf",
+      "titles": {},
+      "icon": "",
+      "available": true,
+      "reason": "",
+      "detail": "",
+      "files": ["*.pdf"],
+      "companions": [],
+      "edits": false,
+      "origin": "default_marketplace",
+      "default": false,
+      "only_when_picked": false,
+      "workspace_id": null
+    },
+    {
+      "id": "quiet/ply",
+      "plugin": "quiet",
+      "marketplace": "clio",
+      "plugin_title": "",
+      "view": "ply",
+      "title": "ply",
+      "titles": {},
+      "icon": "",
+      "available": true,
+      "reason": "",
+      "detail": "",
+      "files": ["*.ply"],
+      "companions": [],
+      "edits": false,
+      "origin": "default_marketplace",
+      "default": true,
+      "only_when_picked": true,
+      "workspace_id": null
+    },
+    {
+      "id": "broken/ply",
+      "plugin": "broken",
+      "marketplace": "clio",
+      "plugin_title": "",
+      "view": "ply",
+      "title": "ply",
+      "titles": {},
+      "icon": "",
+      "available": false,
+      "reason": "view_page_missing",
+      "detail": "",
+      "files": ["*.ply"],
+      "companions": [],
+      "edits": false,
+      "origin": "default_marketplace",
+      "default": false,
+      "only_when_picked": false,
+      "workspace_id": null
+    }
+  ],
+  "types": {
+    "Bracket.STEP": ".step",
+    "runs.tar.gz": ".tar.gz",
+    "brain.nii.gz": ".nii.gz",
+    "log.gz": ".gz",
+    "Makefile": "makefile",
+    ".bashrc": ".bashrc",
+    "notes.": "notes.",
+    "a.b.csv": ".csv"
+  },
+  "patterns": [
+    ["*.step", "Bracket.STEP", true],
+    ["*.step", "bracket.step.bak", false],
+    ["scan_??.tif", "scan_07.tif", true],
+    ["scan_??.tif", "scan_7.tif", false],
+    ["*", "Makefile", true],
+    ["*.tar.*", "runs.tar.gz", true],
+    ["a*b*c", "aXbYbZc", true],
+    ["[ab].csv", "a.csv", false],
+    ["*a*a*a*a*a*b", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", false]
+  ],
+  "cases": [
+    {
+      "why": "CLIO's default, not the other plugin that calls itself one",
+      "file": "bracket.step",
+      "workspace_id": "ws_1",
+      "clio_viewer": false,
+      "expect": {
+        "viewer": "cad/model",
+        "why": "default",
+        "open_with": ["cad/model", "mesh/solid", "text"]
+      }
+    },
+    {
+      "why": "the person picked the other plugin",
+      "file": "bracket.step",
+      "workspace_id": "ws_1",
+      "clio_viewer": false,
+      "choice": "mesh/solid",
+      "expect": {
+        "viewer": "mesh/solid",
+        "why": "chosen",
+        "open_with": ["cad/model", "mesh/solid", "text"]
+      }
+    },
+    {
+      "why": "the picked plugin is gone",
+      "file": "bracket.step",
+      "workspace_id": "ws_1",
+      "clio_viewer": false,
+      "choice": "removed/viewer",
+      "expect": {
+        "viewer": "cad/model",
+        "why": "default",
+        "open_with": ["cad/model", "mesh/solid", "text"]
+      }
+    },
+    {
+      "why": "the default could not show this file",
+      "file": "bracket.step",
+      "workspace_id": "ws_1",
+      "clio_viewer": false,
+      "declined": ["cad/model"],
+      "expect": {
+        "viewer": "text",
+        "why": "text",
+        "open_with": ["mesh/solid", "text"]
+      }
+    },
+    {
+      "why": "the default first, then the rest of CLIO's",
+      "file": "part.stl",
+      "workspace_id": "ws_1",
+      "clio_viewer": false,
+      "expect": {
+        "viewer": "cad/model",
+        "why": "default",
+        "open_with": ["cad/model", "survey/points", "mesh/solid", "text"]
+      }
+    },
+    {
+      "why": "one of CLIO's viewers with no default",
+      "file": "scan.ply",
+      "workspace_id": "ws_1",
+      "clio_viewer": false,
+      "expect": {
+        "viewer": "survey/points",
+        "why": "installed",
+        "open_with": ["survey/points", "quiet/ply", "text"]
+      }
+    },
+    {
+      "why": "only when I pick it, picked",
+      "file": "scan.ply",
+      "workspace_id": "ws_1",
+      "clio_viewer": false,
+      "choice": "quiet/ply",
+      "expect": {
+        "viewer": "quiet/ply",
+        "why": "chosen",
+        "open_with": ["survey/points", "quiet/ply", "text"]
+      }
+    },
+    {
+      "why": "a personal plugin waits to be picked",
+      "file": "nacl.cif",
+      "workspace_id": "ws_1",
+      "clio_viewer": false,
+      "expect": {
+        "viewer": "text",
+        "why": "text",
+        "open_with": ["crystals/crystal", "text"]
+      }
+    },
+    {
+      "why": "a personal plugin, picked",
+      "file": "nacl.cif",
+      "workspace_id": "ws_1",
+      "clio_viewer": false,
+      "choice": "crystals/crystal",
+      "expect": {
+        "viewer": "crystals/crystal",
+        "why": "chosen",
+        "open_with": ["crystals/crystal", "text"]
+      }
+    },
+    {
+      "why": "a project's plugin in its workspace",
+      "file": "nacl.cif",
+      "workspace_id": "ws_rocks",
+      "clio_viewer": false,
+      "expect": {
+        "viewer": "text",
+        "why": "text",
+        "open_with": ["crystals/crystal", "rocks/thin-section", "text"]
+      }
+    },
+    {
+      "why": "a project's plugin, picked, elsewhere",
+      "file": "nacl.cif",
+      "workspace_id": "ws_1",
+      "clio_viewer": false,
+      "choice": "rocks/thin-section",
+      "expect": {
+        "viewer": "text",
+        "why": "text",
+        "open_with": ["crystals/crystal", "text"]
+      }
+    },
+    {
+      "why": "the app's own viewer before another plugin",
+      "file": "paper.pdf",
+      "workspace_id": "ws_1",
+      "clio_viewer": true,
+      "expect": {
+        "viewer": "clio",
+        "why": "default",
+        "open_with": ["clio", "pages/fast-pdf", "text"]
+      }
+    },
+    {
+      "why": "a plugin picked over the app's own viewer",
+      "file": "paper.pdf",
+      "workspace_id": "ws_1",
+      "clio_viewer": true,
+      "choice": "pages/fast-pdf",
+      "expect": {
+        "viewer": "pages/fast-pdf",
+        "why": "chosen",
+        "open_with": ["clio", "pages/fast-pdf", "text"]
+      }
+    },
+    {
+      "why": "the app's own viewer, picked over the default",
+      "file": "part.stl",
+      "workspace_id": "ws_1",
+      "clio_viewer": true,
+      "choice": "clio",
+      "expect": {
+        "viewer": "clio",
+        "why": "chosen",
+        "open_with": ["cad/model", "clio", "survey/points", "mesh/solid", "text"]
+      }
+    },
+    {
+      "why": "text, picked",
+      "file": "bracket.step",
+      "workspace_id": "ws_1",
+      "clio_viewer": false,
+      "choice": "text",
+      "expect": {
+        "viewer": "text",
+        "why": "chosen",
+        "open_with": ["cad/model", "mesh/solid", "text"]
+      }
+    },
+    {
+      "why": "nothing fits",
+      "file": "notes.xyz",
+      "workspace_id": "ws_1",
+      "clio_viewer": false,
+      "expect": {
+        "viewer": "text",
+        "why": "text",
+        "open_with": ["text"]
+      }
+    }
+  ]
+}

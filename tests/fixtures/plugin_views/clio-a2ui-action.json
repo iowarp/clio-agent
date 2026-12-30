@@ -1,0 +1,65 @@
+{
+  "method": "clio/a2ui/action",
+  "from": "page",
+  "messages": [
+    {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "clio/a2ui/action",
+      "params": {
+        "catalogId": "https://iowarp.ai/catalogs/science",
+        "message": {
+          "version": "v0.9.1",
+          "action": {
+            "name": "refit",
+            "surfaceId": "study_1",
+            "sourceComponentId": "refit_button",
+            "timestamp": "2026-12-30T10:00:00Z",
+            "context": {
+              "entry": "e1"
+            }
+          }
+        }
+      }
+    }
+  ],
+  "results": [
+    {
+      "status": "accepted",
+      "destination": "agent",
+      "state": "drafted"
+    }
+  ],
+  "refused": [
+    {
+      "why": "no catalog",
+      "reason": "invalid_request",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "clio/a2ui/action",
+        "params": {
+          "message": {
+            "version": "v0.9.1",
+            "action": {
+              "name": "refit",
+              "surfaceId": "study_1",
+              "sourceComponentId": "refit_button",
+              "timestamp": "2026-12-30T10:00:00Z",
+              "context": {
+                "entry": "e1"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "why": "a reply with no status",
+      "reason": "invalid_request",
+      "result": {
+        "state": "drafted"
+      }
+    }
+  ]
+}
