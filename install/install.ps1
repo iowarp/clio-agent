@@ -1041,8 +1041,7 @@ function Install-ClioDesktopRelease([string]$repo) {
                 $planWaits = Test-ClioPlanCapability $planFile 'waits-for-partial-downloads'
                 $planDefers = Test-ClioPlanCapability $planFile 'defers-optional-packages'
                 # Heavy optional parts (browser, npm) prepare in the background after the
-                # install so fresh setup finishes under 60 s. The setup's runtime holds the
-                # documents helper.
+                # install so fresh setup finishes under 60 s.
                 $kinds = if ($planDefers -and -not $OptPrepareToolServers) { @('runtime') } else { @('runtime', 'browser', 'npm') }
                 $plan = @($plan | Where-Object { $_.Kind -in $kinds })
                 foreach ($entry in $plan) {
@@ -1351,10 +1350,10 @@ function Update-SourceClone([string]$Path, [string]$Ref) {
 }
 
 # The clone holds what the agent runs: the root files (pyproject, uv.lock), src,
-# install, the shipped catalogs (the wheel force-includes catalogs/connectors) and the
+# install, the documents helper, the shipped catalogs and the
 # submodule mount points, sparse and blobless. The site, docs and tests were 11,600
 # files and ~400 MB of the clone; 'git sparse-checkout disable' brings them.
-$SourceSparseDirs = @('src', 'install', 'catalogs', 'external')
+$SourceSparseDirs = @('src', 'install', 'catalogs', 'external', 'tools/document-helper')
 # Of the submodules, the agent reads only the marketplace (plugins/service.py); gact-tui
 # is the desktop's source, used by bundle builds.
 $SourceSubmodules = @('external/clio-agent-marketplace')
@@ -1448,7 +1447,7 @@ function Complete-BytecodePrepare {
 # A release that publishes the desktop's runtime archive (gact-runtime-*.tar.zst, named
 # with its SHA-256 by the bundled install plan) installs from it instead of PyPI: one
 # download, unpacked while it arrives, holding the agent, its Python and every locked
-# dependency laid out and compiled, with the document environment and helper the managed
+# dependency laid out and compiled, with the document environment the managed
 # packages adopt. The runtime is unpacked into the environment directory and the
 # environment is a virtualenv over it, so the launchers, upgrades, data check and
 # uninstall are the PyPI install's. A release without the archive installs from PyPI;
@@ -2283,6 +2282,10 @@ if ($OptSource) {
     Pop-Location
     if ($syncStatus -ne 0) {
         DieWith $syncStatus "uv could not install clio-agent's dependencies (exit $syncStatus; uv's message above names the cause). Fix it and run this installer again."
+    }
+    $helper = Join-Path $Src 'tools\document-helper'
+    if (-not $env:CLIO_DOCUMENT_HELPER -and (Test-Path -LiteralPath $helper) -and -not (Test-Path -LiteralPath (Join-Path $helper 'dist\document-helper.mjs'))) {
+        Warn "document previews need one more step in a source install, with Node.js: run 'npm ci --ignore-scripts' and 'node build.mjs' in $helper"
     }
 } else {
     if ($OptVersion) {

@@ -551,7 +551,7 @@ def test_release_is_a_draft_until_release_check_publishes_it() -> None:
     publishers = [
         (job_name, step.get("name"))
         for job_name, job in jobs.items()
-        for step in job["steps"]
+        for step in job.get("steps", [])
         if "github_release.py publish" in str(step.get("run", ""))
         or "--draft=false" in str(step.get("run", ""))
     ]

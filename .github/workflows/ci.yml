@@ -15,8 +15,13 @@ on:
   workflow_dispatch: {}
 
 jobs:
+  document-helper:
+    if: github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/document-helper.yml
+
   coder-package:
     if: github.event_name == 'workflow_dispatch'
+    needs: document-helper
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -28,6 +33,11 @@ jobs:
         with:
           submodules: recursive
       - uses: astral-sh/setup-uv@v5
+      - name: Get the documents helper the wheel carries
+        uses: actions/download-artifact@v4
+        with:
+          name: document-helper
+          path: tools/document-helper/dist
       - name: Install each wheel rebuilt from its sdist and exercise the installed ACP peer
         env:
           CLIO_CODER_CACHE_DIR: ${{ runner.temp }}/coder-cache

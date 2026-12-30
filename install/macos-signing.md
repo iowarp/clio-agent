@@ -38,7 +38,7 @@ notarization rejects them, sign the members before the wheels are packed in
 The document environment's Node.js is signed with
 [`node.entitlements`](macos/node.entitlements), which has `allow-jit`; nothing else needs
 it, as CPython's JIT is off by default. The documents helper that Node.js runs
-(`document-helper/` in the `documents` tree) is JavaScript and fonts, so nothing in it is
+(`_document_helper/` in `clio_agent`) is JavaScript and fonts, so nothing in it is
 signed on its own. Verify `clio_run`'s need for `allow-dyld-environment-variables` on the
 first signed build by starting a session that uses ARC memory.
 

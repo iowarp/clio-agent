@@ -43,10 +43,10 @@ TUI/HTTP surface aren't tracked here.
   installed is not touched and not used. `CLIO_DOCUMENT_SOFFICE`, `CLIO_DOCUMENT_OFFICE_ROOT`,
   `CLIO_DOCUMENT_OFFICE_PROFILES`, `CLIO_DOCUMENT_SCRATCH`, `CLIO_DOCUMENT_SHORT_TEMP` and
   `CLIO_DOCUMENT_TYPST_FONT` do nothing any more, and Markdown is no longer converted with Pandoc
-  where that is installed. Desktop carries the documents helper in its place, other installs
-  download it once (9 MB), and a release no longer publishes `office-*` files or
-  `office-plan.*`: an install plan names the `helper` for installs that get no runtime. In `GET /v1/health` the `managed_packages` progress has a `helper`
-  component in the place of `office`.
+  where that is installed. The documents helper in its place is part of the `clio-agent` package
+  (9 MB more to download), and a release no longer publishes `office-*` files or
+  `office-plan.*`. In `GET /v1/health` the `managed_packages` progress has no `office` component
+  any more, and none in its place.
 
 ### Changed
 

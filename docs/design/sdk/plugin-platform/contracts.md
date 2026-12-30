@@ -1075,28 +1075,25 @@ The app answers no `tools/call`, `clio/file/propose` or `clio/a2ui/action` of a 
 
 | Module (`src/clio_agent/`) | Holds |
 | --- | --- |
-| `runtime/document_helper_install.py` | `VERSION`, `ASSET`, `SHA256`, `BYTES`, `URL`: the pinned release; `installed_program()`, `installed_node()`, `ensure_program()` |
+| `runtime/document_helper_install.py` | `installed_program()`, which raises `helper_missing` with what to run; `program_version(program)`, `installed_node()` |
 | `runtime/document_helper.py` | `convert(source, output_dir)`, `recalculate(source, output_dir)`: a `HelperRun` with the `result` and the `sandbox` it ran in |
 | `runtime/document_helper_contract.py` | The helper's own wire: request, answer, `DocumentHelperReason`, `Omission` |
 | `gact/documents/browser_pdf.py` | `print_pdf`: Markdown and HTML, by the managed Chromium |
 
-**Where the installers put it.** An installer that downloads for the first start saves the archive
-as `ASSET` in the folder of `CLIO_INSTALL_DOWNLOADS`; a desktop runtime holds the unpacked folder
-as `documents/document-helper/` (or in its `documents` bundle, as `document-helper/`). The archive
-has the one folder `document-helper/`.
+**The helper is part of CLIO.** The wheel carries it as `clio_agent/_document_helper/`, so every
+install but an unbuilt source checkout has it, and nothing publishes, downloads or prepares it.
 
 ### State, on the routes the app reads today
 
 `GET /v1/health` keeps the `managed_packages` row and `GET /v1/runtime/packages` its document
 state: same states, reasons, `endpoint` and Retry route. `Runtime.documents` is the document
-packages and the helper together. What changed in the row:
+packages, which bring the helper's Node.js. What changed in the row:
 
-- `progress.components` has `helper` (label "Document previews") and no `office`. A row while it
-  prepares, as `components` has it:
+- `progress.components` has no `office`, and nothing in its place: no `helper` either. A row
+  while it prepares, as `components` has it:
 
   ```json
   {"packages": {"status": "preparing", "label": "Document tools", "detail": "Setting up document tools..."},
-   "helper": {"status": "preparing", "label": "Document previews", "detail": "Downloading the document converter..."},
    "gh": {"status": "ready", "label": "GitHub CLI", "detail": "Ready"}}
   ```
 
@@ -1104,15 +1101,16 @@ packages and the helper together. What changed in the row:
   "Document tools are installed.". The message keys are the same.
 
 `prepare_document_runtime`'s answer has `native_tools.document_helper` (`status`, `path`,
-`version`) in the place of `native_tools.soffice`, and no `office_root` or `office_profiles`. The
-installer's last line has `document_helper` in the place of `office`, and its timings `helper`.
+`version`) in the place of `native_tools.soffice`, and no `office_root` or `office_profiles`. In a
+source checkout that did not build it, `status` is `missing` and `error` says what to run. The
+installer's last line has `document_helper` in the place of `office`.
 
 ### A preview's answers
 
 | Answer | When | `details` |
 | --- | --- | --- |
-| 503 `managed_packages_preparing` | The converter is being prepared; ask again (`Retry-After`) | `reason`: `managed_packages_preparing` for the helper, `browser_runtime_preparing` for the browser that prints Markdown and HTML; `phase`: how far it is, for both |
-| 501 `rendition_unavailable` | It could not be prepared | `reason`, `next_action`, `next_action_key`, `technical` |
+| 503 `managed_packages_preparing` | The converter's Node.js, or the browser, is being prepared; ask again (`Retry-After`) | `reason`: `managed_packages_preparing` for the document packages, `browser_runtime_preparing` for the browser that prints Markdown and HTML; `phase`: how far it is, for both |
+| 501 `rendition_unavailable` | It could not be prepared, or this source checkout has not built the helper | `reason`; for a failed preparation also `next_action`, `next_action_key`, `technical`. With `helper_missing` there is nothing to retry: the message says what to run |
 | 422 `rendition_failed` | The document could not be converted | `reason`: a `DocumentHelperReason`, or the browser's. The message is a sentence for a person |
 
 The reasons a person can do something about: `password_protected`, `damaged_file`, `too_large`,

@@ -33,22 +33,18 @@
 .PARAMETER Source
   Local clio-agent checkout to install from instead of the git ref (CI
   passes its own workspace so the runtime is built from EXACTLY the
-  released tree). Defaults to $env:CLIO_AGENT_SOURCE.
+  released tree). Defaults to $env:CLIO_AGENT_SOURCE. It must have built
+  tools\document-helper, which the wheel carries.
 
 .PARAMETER PythonVersion
   Python minor version. Defaults to $env:CLIO_RUNTIME_PYTHON or "3.14" (standard GIL build).
-
-.PARAMETER DocumentHelper
-  The build of the documents helper to ship. Defaults to
-  $env:CLIO_BUNDLED_DOCUMENT_HELPER or the checkout's tools\document-helper\dist.
 #>
 [CmdletBinding()]
 param(
   [Parameter(Mandatory)][string] $Out,
   [string] $Ref = $(if ($env:CLIO_REF) { $env:CLIO_REF } else { 'develop' }),
   [string] $Source = $env:CLIO_AGENT_SOURCE,
-  [string] $PythonVersion = $(if ($env:CLIO_RUNTIME_PYTHON) { $env:CLIO_RUNTIME_PYTHON } else { '3.14' }),
-  [string] $DocumentHelper = $env:CLIO_BUNDLED_DOCUMENT_HELPER
+  [string] $PythonVersion = $(if ($env:CLIO_RUNTIME_PYTHON) { $env:CLIO_RUNTIME_PYTHON } else { '3.14' })
 )
 
 $ErrorActionPreference = 'Stop'
@@ -410,8 +406,6 @@ Invoke-Native -Exe $pyBin -Args @('-I', '-B', $wheelBuilder, '--stack', $documen
 Write-Host "[build-gact-runtime] laying out the document environment and Node packages"
 Invoke-Native -Exe $pyBin -Args @('-I', '-B', (Join-Path $PSScriptRoot 'build_document_env.py'), '--runtime', $Out, '--uv', $uv.Source, '--drop-wheels')
 Invoke-Native -Exe $pyBin -Args @('-I', '-B', (Join-Path $PSScriptRoot 'prune_documents.py'), '--runtime', $Out)
-if (-not $DocumentHelper) { $DocumentHelper = Join-Path $checkout 'tools/document-helper/dist' }
-Invoke-Native -Exe $pyBin -Args @('-I', '-B', (Join-Path $PSScriptRoot 'lay_document_helper.py'), '--runtime', $Out, '--helper', $DocumentHelper)
 
 # The Python Codex wheel contains only codex.exe. Ship the matching, verified
 # protected-execution helpers too; installation must not depend on an anonymous

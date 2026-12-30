@@ -28,14 +28,7 @@ Behind a proxy set `NODE_USE_ENV_PROXY=1`. It needs no Office suite.
    node build.mjs
    ```
 
-3. **The checksum and the pin.** A second build has to give the same file as
-   `document-helper.json` names, and the packed build has to be the archive that
-   `document_helper_install.py` pins. A change to the program therefore changes `version` in
-   `package.json` and the pin with it.
-
-   ```sh
-   python scripts/document_helper_pack.py --output DIR --check
-   ```
+3. **The checksum.** A second build has to give the same file as `document-helper.json` names.
 
 4. **The artifact** `document-helper`: `dist/` as it is.
 
@@ -62,17 +55,19 @@ list), and on nothing else.
 
 ## Who takes the build
 
-- `clio-bundles.yml`, `desktop-bundle-smoke.yml` and `macos-bundle-smoke.yml` put it in
-  `tools/document-helper/dist/`, from where `install/build-gact-runtime.*` lays it into the
-  runtime (`install/lay_document_helper.py`), as `documents/document-helper/`: 21.5 MB, and 8.8 MB
-  in the download, 8.1 MB and 4.0 MB of them the fonts.
+The helper is part of CLIO: its wheel carries `dist/` as `clio_agent/_document_helper/`, and its
+source archive as `tools/document-helper/dist/`. `hatch_build.py` puts it there and fails when it
+was not built. Nothing is published or downloaded apart from CLIO. It adds 8.8 MB to the wheel
+(21.5 MB installed), 4.0 MB of them (8.1 MB) the fonts.
+
+- `release.yml` (the wheel on PyPI), `clio-bundles.yml`, `desktop-bundle-smoke.yml`,
+  `macos-bundle-smoke.yml` (the runtimes, which install that wheel) and `ci.yml` (the packaged
+  coding agent) put the artifact in `tools/document-helper/dist/` before they build.
 - `document-runtime.yml` puts it in the same folder of its checkout. `install-matrix.yml` names it
   in `CLIO_DOCUMENT_HELPER` for the source installs.
+- `docker/Dockerfile.clio-api` builds it in a stage of its own, with the same Node.js version.
 
-A `pip`, `uv` or source install downloads the pinned archive the first time it needs it. It is
-published by hand, once for each version, as the only file of the release
-`document-helper-<version>`, before the first CLIO that pins it is released:
-`scripts/document_helper_pack.py` makes it. The licences and fonts are in it, beside the program.
+A source install has no build of it: the installer and the first preview say what to run.
 
 ## A newer `ooxml-core`
 

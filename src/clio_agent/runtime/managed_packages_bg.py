@@ -126,21 +126,14 @@ def _present() -> bool:
     receipt reads thousands of them, which held a restart back by one to two seconds; a tool
     that finds a damaged package repairs it.
     """
-    from clio_agent.runtime.document_helper_contract import DocumentHelperError  # noqa: PLC0415
-    from clio_agent.runtime.document_helper_install import installed_program  # noqa: PLC0415
     from clio_agent.runtime.document_install_receipt import _receipt_path  # noqa: PLC0415
 
-    if package_preparation.document_runtime_state().state != "ready":
-        return False
-    try:
-        helper = installed_program() is not None
-    except DocumentHelperError:  # CLIO_DOCUMENT_HELPER names no file: the conversion says so
-        helper = True
-    return helper and _receipt_path(None).is_file()
+    ready = package_preparation.document_runtime_state().state == "ready"
+    return ready and _receipt_path(None).is_file()
 
 
 def prepare() -> concurrent.futures.Future[dict[str, Any]]:
-    """Make the document packages and the documents helper ready, or join the preparation that runs.
+    """Make the document packages ready, or join the preparation that runs.
 
     A detached worker does the work; the future ends when it has, also when another CLIO of
     this home started it.

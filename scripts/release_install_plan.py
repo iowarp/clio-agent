@@ -10,12 +10,10 @@ A first ``capability WORD`` line says the app waits for a download still in prog
 (``installer_downloads.INSTALLER_PLAN_CAPABILITY``), so the installer may prepare before its downloads
 finish; readers that predate it skip lines without five fields.
 
-``helper`` is the documents helper, ``npm`` pnpm's packages, ``browser`` the archives of
-the browser and ``runtime`` the agent's own runtime, which holds the helper and the Node packages: a plan
-that names it names neither, and an installer that puts a runtime in place fetches neither.
+``npm`` lines are pnpm's packages, ``browser`` lines the archives of the browser, and
+``runtime`` the agent's own runtime, which holds the Node packages.
 
-The pins are read from the source (``document_helper_install.py``, ``document_runtime.py``)
-without importing it, so this runs on any CI Python. With ``--browser-manifest``, ``browser``
+The pins are read from the source (``document_runtime.py``) without importing it, so this runs on any CI Python. With ``--browser-manifest``, ``browser``
 lines name the archives the built runtime pins (``clio-node.json``). Sizes come from the pins
 or the servers and only feed the installer's progress; 0 means unknown. The release lists the
 plan in its SHA256SUMS, which is what authenticates it to the installer.
@@ -38,12 +36,9 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-DOCUMENT_HELPER = ROOT / "src/clio_agent/runtime/document_helper_install.py"
 INSTALLER_DOWNLOADS = ROOT / "src/clio_agent/runtime/installer_downloads.py"
 DOCUMENT_RUNTIME = ROOT / "src/clio_agent/runtime/document_runtime.py"
 MANAGED_PACKAGES_BG = ROOT / "src/clio_agent/runtime/managed_packages_bg.py"
-#: The releases that hold the helper, one per version (``document_helper_install.URL``).
-HELPER_RELEASES = "https://github.com/iowarp/clio-agent/releases/download/document-helper"
 #: Each target and the name of its pnpm package.
 TARGETS = {
     "aarch64-apple-darwin": "darwin-arm64",
@@ -55,7 +50,7 @@ TARGETS = {
 }
 
 
-def constants(path: Path, *names: str) -> dict[str, object]:
+def _constants(path: Path, *names: str) -> dict[str, object]:
     """The literal values ``path`` assigns to ``names`` at its top level."""
     found: dict[str, object] = {}
     for node in ast.parse(path.read_text(encoding="utf-8")).body:
@@ -71,14 +66,14 @@ def constants(path: Path, *names: str) -> dict[str, object]:
 
 def capability() -> str:
     """What this release's app does with the installer's downloads (one word)."""
-    plan = constants(INSTALLER_DOWNLOADS, "INSTALLER_PLAN_CAPABILITY")
+    plan = _constants(INSTALLER_DOWNLOADS, "INSTALLER_PLAN_CAPABILITY")
     return str(plan["INSTALLER_PLAN_CAPABILITY"])
 
 
 def capabilities() -> list[str]:
     """Plan capability words declared by this release."""
     defer = str(
-        constants(MANAGED_PACKAGES_BG, "INSTALLER_PLAN_CAPABILITY")["INSTALLER_PLAN_CAPABILITY"]
+        _constants(MANAGED_PACKAGES_BG, "INSTALLER_PLAN_CAPABILITY")["INSTALLER_PLAN_CAPABILITY"]
     )
     return [capability(), defer]
 
@@ -103,10 +98,8 @@ def entries(
         raise SystemExit(f"no install plan for {target}")
     if pack is not None:
         return [("runtime", *_named_asset(pack, "runtime pack"), int(str(pack["archive_bytes"])))]
-    helper = constants(DOCUMENT_HELPER, "VERSION", "ASSET", "SHA256", "BYTES")
-    url = f"{HELPER_RELEASES}-{helper['VERSION']}/{helper['ASSET']}"
-    plan = [("helper", str(helper["SHA256"]), str(helper["ASSET"]), url, int(str(helper["BYTES"])))]
-    pnpm = constants(DOCUMENT_RUNTIME, "PNPM_VERSION", "PNPM_PACKAGES")
+    plan = []
+    pnpm = _constants(DOCUMENT_RUNTIME, "PNPM_VERSION", "PNPM_PACKAGES")
     packages: dict[str, str] = pnpm["PNPM_PACKAGES"]  # type: ignore[assignment]
     for package in ("pnpm", f"@pnpm/exe.{TARGETS[target]}"):
         if package in packages:

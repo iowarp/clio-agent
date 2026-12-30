@@ -795,10 +795,12 @@ def _converter() -> dict[str, Any]:
     try:
         program = helper.installed_program()
     except DocumentHelperError as exc:
-        return {"status": "failed", "error": str(exc)}
-    if program is None:
-        return {"status": "missing", "path": None}
-    return {"status": "available", "path": str(program), "version": helper.VERSION}
+        return {"status": "missing", "path": None, "error": str(exc)}
+    return {
+        "status": "available",
+        "path": str(program),
+        "version": helper.program_version(program),
+    }
 
 
 def run_document_action(

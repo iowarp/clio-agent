@@ -1,10 +1,10 @@
 name: Documents helper
 
 # Builds the program that converts documents (tools/document-helper) on one Linux runner: it
-# is the same file on every system. Workflows that build or install a CLIO call this one and
-# take its `document-helper` artifact, so none of them depends on the published archive. A
-# pull request that changes the helper, or its Python side, also runs its tests. See
-# tools/document-helper/ci.md.
+# is the same file on every system. CLIO's wheel carries it, so every workflow that builds a
+# wheel, a runtime or a source install calls this one and takes its `document-helper`
+# artifact. A pull request that changes the helper, or its Python side, also runs its tests.
+# See tools/document-helper/ci.md.
 
 on:
   workflow_call:
@@ -23,7 +23,7 @@ on:
       - 'src/clio_agent/runtime/document_helper*.py'
       - 'src/clio_agent/runtime/document_fonts.py'
       - 'src/clio_agent/runtime/document_stack/pyproject.toml'
-      - 'scripts/document_helper_pack.py'
+      - 'hatch_build.py'
       - 'scripts/documents_corpus.py'
       - 'tests/test_runtime/test_document_*.py'
       - 'tests/fixtures/documents/**'
@@ -53,7 +53,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ steps.node.outputs.version }}
-      - uses: astral-sh/setup-uv@v5
       - name: Install the locked packages
         working-directory: tools/document-helper
         run: npm ci --ignore-scripts
@@ -68,8 +67,6 @@ jobs:
           node build.mjs --output "$RUNNER_TEMP/again"
           test "$(jq -r .sha256 dist/document-helper.json)" = "$(sha256sum dist/document-helper.mjs | cut -d' ' -f1)"
           cmp dist/document-helper.json "$RUNNER_TEMP/again/document-helper.json"
-      - name: It is the release CLIO pins
-        run: uv run --no-project --python 3.14 python scripts/document_helper_pack.py --output "$RUNNER_TEMP/pack" --check
       - uses: actions/upload-artifact@v4
         with:
           name: document-helper

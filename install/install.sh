@@ -334,7 +334,7 @@ download_monitor() {
 start_job() { "$@" & DESKTOP_JOBS="$DESKTOP_JOBS $!"; }
 start_monitor() { download_monitor & DESKTOP_MONITOR=$!; }
 
-# The release's install plan lists what the first launch would fetch (the documents helper, pnpm)
+# The release's install plan lists what the first launch would fetch (pnpm, Chromium)
 # as "kind sha256 bytes name url"; only well-formed lines count. A "capability WORD" line
 # says what the plan's app can do with them. plan_entries PLAN: "sha256 bytes name url".
 plan_entries() {
@@ -514,7 +514,7 @@ install_desktop() {
     ! plan_usable || plan="$(fetch_plan "$tag" "$DESKTOP_SCRATCH/checksums" "$triple")"
     ! plan_capable "$plan" waits-for-partial-downloads || DESKTOP_PLAN_WAITS=1
     ! plan_capable "$plan" defers-optional-packages || DESKTOP_PLAN_DEFERS_OPTIONAL=1
-    # The app carries its runtime, and the documents helper in it.
+    # The app carries its runtime.
     if [ -n "$plan" ]; then
       awk '$1 == "capability" || $1 == "npm" || $1 == "browser"' "$plan" > "$DESKTOP_SCRATCH/plan.desktop"
       plan="$DESKTOP_SCRATCH/plan.desktop"
@@ -1266,8 +1266,8 @@ on_exit() {
 trap on_exit EXIT
 
 # ---------- work that overlaps the Python install ----------------------
-# The managed runtime step (document_install, below) downloads the documents helper and
-# pnpm itself unless they are handed to it, which used to start only after the Python
+# The managed runtime step (document_install, below) downloads pnpm itself unless
+# it is handed over, which used to start only after the Python
 # install. The install plan of the CLIO being installed names those files with
 # their pinned SHA-256 (scripts/release_install_plan.py, the plan --desktop uses); they
 # are fetched while uv installs, into a folder named in CLIO_INSTALL_DOWNLOADS. The
@@ -1316,11 +1316,11 @@ release_install_plan() {
   [ -n "$triple" ] || return 0
   if ! curl --proto '=https' --tlsv1.2 -fsSL --retry 3 \
       "$REPO_URL/releases/download/$1/SHA256SUMS.$triple.bundled.txt" -o "$DESKTOP_SCRATCH/checksums" 2>/dev/null; then
-    warn "release $1 publishes no checksums for $triple: the documents helper and pnpm download after the Python install"
+    warn "release $1 publishes no checksums for $triple: pnpm downloads after the Python install"
     return 0
   fi
   if ! is_sha "$(manifest_sha "$DESKTOP_SCRATCH/checksums" "install-plan.$triple.bundled.txt")"; then
-    warn "release $1 publishes no install plan for $triple: the documents helper and pnpm download after the Python install"
+    warn "release $1 publishes no install plan for $triple: pnpm downloads after the Python install"
     return 0
   fi
   fetch_plan "$1" "$DESKTOP_SCRATCH/checksums" "$triple"
@@ -1336,12 +1336,12 @@ source_install_plan() {
       --target "$triple" --no-sizes --output "$DESKTOP_SCRATCH/plan" >/dev/null 2>&1; then
     printf '%s' "$DESKTOP_SCRATCH/plan"
   else
-    warn "could not read the install plan of '$1': the documents helper and pnpm download after the Python install"
+    warn "could not read the install plan of '$1': pnpm downloads after the Python install"
   fi
 }
 
-# start_install_downloads PLAN [KINDS]: fetch the plan's files of KINDS (default: helper
-# and npm, the documents helper and pnpm) in the background. A runtime holds the helper.
+# start_install_downloads PLAN [KINDS]: fetch the plan's files of KINDS (default: npm,
+# pnpm's packages) in the background.
 # The "browser" archives only a runtime install uses, as PyPI's Playwright brings its own
 # Node.js. The "runtime" archive is install_runtime_archive's.
 start_install_downloads() {
@@ -1351,7 +1351,7 @@ start_install_downloads() {
     DESKTOP_PLAN_DEFERS_OPTIONAL=1
     return 0
   fi
-  local kinds="${2:-helper npm}" part
+  local kinds="${2:-npm}" part
   part="$DESKTOP_SCRATCH/plan.install.${kinds// /-}"
   awk -v kinds=" $kinds " '$1 == "capability" || index(kinds, " " $1 " ")' "$1" > "$part"
   start_prefetch "$part"
@@ -1642,8 +1642,8 @@ finish_submodules() {
 # ---------- a release's prebuilt runtime (Linux) ----------------------
 # A Linux release publishes the desktop's runtime archive (gact-runtime-<version>-linux-
 # <arch>.tar.zst, named with its SHA-256 by the bundled install plan): the same Python,
-# packages and compiled bytecode as the deb and rpm, with uv, git, the document
-# environment and the documents helper. A release install unpacks it while it downloads
+# packages and compiled bytecode as the deb and rpm, with uv, git and the document
+# environment. A release install unpacks it while it downloads
 # and makes it the environment, as macOS does with the app's runtime (place_runtime),
 # instead of resolving and downloading everything from PyPI. A release without the
 # archive, or a failure, installs from PyPI; CLIO_INSTALL_FROM=pypi chooses PyPI.
@@ -1812,6 +1812,9 @@ if [ "$OPT_SOURCE" = 1 ]; then
   finish_submodules "$submodule_failure"
   [ "$sync_status" = 0 ] \
     || die_with "$sync_status" "uv could not install clio-agent's dependencies (exit $sync_status; uv's message above names the cause). Fix it and run this installer again."
+  helper="$SRC/tools/document-helper"
+  [ -n "${CLIO_DOCUMENT_HELPER:-}" ] || [ ! -d "$helper" ] || [ -f "$helper/dist/document-helper.mjs" ] \
+    || warn "document previews need one more step in a source install, with Node.js: cd '$helper' && npm ci --ignore-scripts && node build.mjs"
 else
   if [ -n "$OPT_VERSION" ]; then
     package_version="$OPT_VERSION"

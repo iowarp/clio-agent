@@ -19,7 +19,11 @@ on:
       - "v*"
 
 jobs:
+  document-helper:
+    uses: ./.github/workflows/document-helper.yml
+
   pypi:
+    needs: document-helper
     runs-on: ubuntu-latest
     environment: pypi
     outputs:
@@ -60,6 +64,11 @@ jobs:
         # The wheel ships the guide plugin's Markdown export of site/; fail when it is stale.
         run: node site/scripts/export-docs-markdown.mjs --check
 
+      - name: Get the documents helper the wheel carries
+        uses: actions/download-artifact@v4
+        with:
+          name: document-helper
+          path: tools/document-helper/dist
       - name: Build sdist + wheel
         run: uv build
 

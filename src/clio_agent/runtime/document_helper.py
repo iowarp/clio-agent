@@ -79,8 +79,14 @@ class HelperRun:
 
 
 def ready() -> bool:
-    """Whether the helper and its Node.js are on this computer."""
-    return installed_program() is not None and installed_node() is not None
+    """Whether the helper has its Node.js, which comes with the document packages.
+
+    Raises:
+        DocumentHelperError: This CLIO has no helper, which preparing the packages does not
+            bring.
+    """
+    installed_program()
+    return installed_node() is not None
 
 
 def convert(source: Path, output_dir: Path) -> HelperRun:
@@ -97,7 +103,7 @@ def convert(source: Path, output_dir: Path) -> HelperRun:
         DocumentHelperError: There is no PDF, with the reason.
         DocumentCancelled: It was stopped.
     """
-    program = _program()
+    program = installed_program()
     source = source.resolve()
     fonts = fonts_for(source, installed_fonts(), read_pack(pack_folder(program)))
     changed = datetime.fromtimestamp(source.stat().st_mtime, tz=UTC)
@@ -122,15 +128,7 @@ def recalculate(source: Path, output_dir: Path) -> HelperRun:
     request = RecalculationRequest(
         source=source.resolve(), output_dir=output_dir.resolve(), now=datetime.now(tz=UTC)
     )
-    return _run(_program(), request, ())
-
-
-def _program() -> Path:
-    if (program := installed_program()) is None:
-        raise DocumentHelperError(
-            DocumentHelperReason.HELPER_MISSING, "The document converter is not installed yet."
-        )
-    return program
+    return _run(installed_program(), request, ())
 
 
 def _run(
@@ -228,15 +226,13 @@ def _font_folders(fonts: tuple[HelperFont, ...]) -> tuple[Path, ...]:
 
 
 def main() -> None:
-    """Convert one file, installing the helper first when this computer has none."""
+    """Convert one file as the server does."""
     from clio_agent.runtime import sandbox  # noqa: PLC0415
-    from clio_agent.runtime.document_helper_install import ensure_program  # noqa: PLC0415
 
     parser = argparse.ArgumentParser(description="Convert one document to PDF.")
     parser.add_argument("source", type=Path)
     parser.add_argument("output_dir", type=Path)
     args = parser.parse_args()
-    ensure_program()
     sandbox.install_sandbox()
     try:
         print(convert(args.source, args.output_dir).result.output)

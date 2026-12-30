@@ -185,8 +185,8 @@ jobs:
           bash "$GITHUB_WORKSPACE/scripts/upload_release_assets.sh" "$GITHUB_REF_NAME" \
             clio-web-*.zip SHA256SUMS.web.txt
 
-  # The documents helper every bundle carries, built once for all of them (it is the same
-  # file on every system) from the released tree and compared with the pinned release.
+  # The documents helper that CLIO's wheel, and so every bundle, carries: built once for all
+  # of them (it is the same file on every system) from the released tree.
   document-helper:
     if: >-
       github.event_name == 'push' || inputs.rebuild_bundled || inputs.signed_macos_artifact
@@ -291,7 +291,7 @@ jobs:
       - name: Build sidecar launcher
         shell: bash
         run: bash external/gact-tui/desktop/scripts/fetch-sidecar.sh ${{ matrix.target }}
-      - name: Get the documents helper this runtime carries
+      - name: Get the documents helper the wheel carries
         uses: actions/download-artifact@v4
         with:
           name: document-helper

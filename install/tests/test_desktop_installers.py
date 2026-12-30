@@ -706,8 +706,8 @@ def _release_fixture(
         + f"npm {hashlib.sha256(b'pnpm package').hexdigest()} 12 pnpm.tgz "
         "https://example.invalid/pnpm.tgz\n"
         "npm 0000 1 ../escape https://example.invalid/escape\n"
-        # The app carries it, so --desktop leaves it to the installs that do not.
-        f"helper {'0' * 64} 1 carried.tar.gz https://example.invalid/carried.tar.gz\n"
+        # A kind this installer does not know, as an older release's plan can have.
+        f"other {'0' * 64} 1 unknown.tar.gz https://example.invalid/unknown.tar.gz\n"
     )
     lines.append(f"{hashlib.sha256(plan.read_bytes()).hexdigest()}  {plan.name}")
     (fixtures / "SHA256SUMS.aarch64-apple-darwin.bundled.txt").write_text("\n".join(lines) + "\n")
@@ -782,7 +782,7 @@ def test_mac_release_streams_the_app_archive_and_hands_over_prefetched_files(
     assert "hdiutil" not in log and "ditto" not in log
     assert log.count("codesign --verify --deep --strict") == 1
     assert "curl https://example.invalid/pnpm.tgz" in log
-    assert "escape" not in log and "carried" not in log
+    assert "escape" not in log and "unknown" not in log
     prepared = next(line for line in log.splitlines() if line.startswith("app --prepare-runtime"))
     assert "downloads=" in prepared and prepared.endswith("/downloads")
     assert "nobytecode=1 " in prepared
