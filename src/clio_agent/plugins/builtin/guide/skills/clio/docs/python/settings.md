@@ -64,10 +64,27 @@ Give it on the class, on an instance (`Reviewer(effort=Effort.low)`), or for one
 | `configure` | Inputs of its plugins | [Plugins and marketplaces](docs/python/plugins-and-marketplaces.md#give-a-plugin-its-inputs) |
 | `data` | Data it must have | [Data and compute](docs/python/data-and-compute.md) |
 | `attended`, `approval` | Who answers it, and what it asks | [Answer the agent yourself](docs/python/answer-the-agent.md) |
+| `unattended_trust` | What may be trusted with nobody there | [below](#what-may-be-trusted-with-nobody-there) |
 | `on` | Where CLIO runs | [Where CLIO runs](docs/python/where-clio-runs.md) |
 | `title`, `metadata` | The conversation's name in CLIO, and keys of your own kept with it | |
 | `banner` | `False`: print nothing at the start | [Start here](docs/python/index.md#what-the-banner-means) |
 | `traceparent` | The trace of the program that runs the agent | [Where CLIO runs](docs/python/where-clio-runs.md#launch-settings) |
+
+## What may be trusted with nobody there
+
+In the app CLIO asks before it trusts something new: a plugin, a host a plugin did not name, a folder outside the workspace, a command outside the sandbox. Nobody is there during a script's run, so `unattended_trust` answers.
+
+| Value | A question of trust |
+|---|---|
+| `UnattendedTrust.accept` | is accepted, and `result.unattended_answers` lists it. This holds when you say nothing |
+| `UnattendedTrust.refuse` | is refused. The agent reads why and goes on without it |
+| `UnattendedTrust.ask` | waits until a person answers it in CLIO |
+
+Give it as any setting: `Triage.run("...", unattended_trust=UnattendedTrust.refuse)`. Each entry of `result.unattended_answers` has `answer`, `about` (such as `folder` or `host`), `subject` and `question`.
+
+- **Your deny rules hold on every value.** So do two limits nothing lifts: your saved sign-ins are never readable, and no plugin reaches CLIO's own server.
+- **What your class names is trusted on every value** when it is the script's own: its tools, hooks and plugins. A plugin of a marketplace that nobody trusted yet needs `accept`, or trust it once beforehand.
+- **Your own plugin files do not join a script's agent.** It has what its class names.
 
 ## Which tools the agent may call
 
@@ -154,7 +171,7 @@ class Batch(StandardAgent):
 
 Settings belong to one conversation and its subagents. They never change your settings in the app.
 
-`tool_policy`, `fast_model`, `subagent_models`, `sampling` and `turn_timeout` can change during a conversation: `chat.change(tool_policy=ToolPolicy(deny=["web_search"]))`. The new value replaces the old one whole, and `None` leaves the setting to CLIO again. The model and the effort need no `change`: give them with a message, as in `chat.run("...", effort=Effort.max)`. `session(id=...)`, which continues an earlier conversation, applies those your agent gives and leaves the others as the conversation has them.
+`tool_policy`, `unattended_trust`, `fast_model`, `subagent_models`, `sampling` and `turn_timeout` can change during a conversation: `chat.change(tool_policy=ToolPolicy(deny=["web_search"]))`. The new value replaces the old one whole, and `None` leaves the setting to CLIO again. The model and the effort need no `change`: give them with a message, as in `chat.run("...", effort=Effort.max)`. `session(id=...)`, which continues an earlier conversation, applies those your agent gives and leaves the others as the conversation has them.
 
 While a run is going, the models and the denied tools can change, and the agent's next step has them. The others are read when a turn starts, so they wait for the run to end. `sandbox`, `max_turns`, `max_budget_usd` and `memory` stay as they were when the conversation was made; giving `sandbox` to `session(id=...)` is an error.
 

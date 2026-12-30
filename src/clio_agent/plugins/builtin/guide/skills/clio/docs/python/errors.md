@@ -156,4 +156,5 @@ Some refusals do not stop a run. The agent reads them in place of a tool's resul
 | `script_tools_offline` | A tool of your script was called after the script ended | Continue the conversation from the script |
 | `script_hooks_offline` | The same for a hook that has to answer | Continue it from the script, or make the hook `fail_closed=False` |
 | `egress_not_allowed` | The host is not one the run may reach | Add it to [the sandbox's `network`](docs/python/sandbox-and-network.md#hosts-to-reach) |
+| `unattended_trust_refused` | A person would have had to trust something, and the run refuses that with nobody there. It is in `result.unattended_answers` | Run with `unattended_trust=UnattendedTrust.accept`, or allow it in CLIO beforehand |
 | `unattended_no_person` | Something needed a person, and nobody is there. It is in `result.refused` too | Set it up beforehand, or [answer the agent yourself](docs/python/answer-the-agent.md) |

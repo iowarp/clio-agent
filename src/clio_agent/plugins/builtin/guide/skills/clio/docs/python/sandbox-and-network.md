@@ -52,7 +52,7 @@ The sandbox belongs to one conversation and its subagents. It is fixed when the 
 - **Name a folder of its own.** One that holds CLIO's settings, such as your whole home, or stored credentials is refused, and so is one that a rule of yours keeps from agents.
 - **MCP servers keep the workspace's folders.** Every conversation of a workspace shares them.
 
-An agent that needs another folder asks for it while it works. Nobody watches a script's run, so the folder is granted, unless a rule of yours denies it, and the grant ends with the run. `result.approved` lists every one.
+An agent that needs another folder asks for it while it works. Nobody watches a script's run, so the folder is granted, unless a rule of yours denies it, and the grant ends with the run. `result.unattended_answers` lists every one, and [`unattended_trust`](docs/python/settings.md#what-may-be-trusted-with-nobody-there) can refuse them.
 
 ## Variables commands see
 
