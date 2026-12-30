@@ -135,7 +135,8 @@ def prepare(
     conversion: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Write a unique run manifest, recording failures and immutable source identity."""
-    source = validate_source(source)
+    # A converted document was read by the helper already, which says more of what is wrong.
+    source = validate_source(source) if conversion is None else source.resolve(strict=True)
     if action not in {"inspect", "render", "recalculate"}:
         raise DocumentError(f"Unknown document action: {action}")
     output_dir = output_dir.expanduser().resolve()
