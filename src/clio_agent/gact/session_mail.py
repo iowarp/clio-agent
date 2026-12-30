@@ -59,7 +59,11 @@ def _format_mail_body(kind: str, value: Any) -> str:
         return value
     if not isinstance(value, dict):
         return json.dumps(value, ensure_ascii=False)
-    if kind == "approval" and isinstance(value.get("text"), str) and value["text"].strip():
+    if (
+        kind in {"approval", "hook"}
+        and isinstance(value.get("text"), str)
+        and value["text"].strip()
+    ):
         return value["text"]
     if kind == "task_change" and isinstance(value.get("message"), str):
         return value["message"]
