@@ -1,0 +1,134 @@
+name: Documents helper
+
+# Builds the program that converts documents (tools/document-helper) on one Linux runner: it
+# is the same file on every system. Workflows that build or install a CLIO call this one and
+# take its `document-helper` artifact, so none of them depends on the published archive. A
+# pull request that changes the helper, or its Python side, also runs its tests. See
+# tools/document-helper/ci.md.
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: What to build; the ref of the calling run by default
+        type: string
+        default: ''
+      build_only:
+        description: Leave the tests out, which a called build does not repeat
+        type: boolean
+        default: true
+  pull_request:
+    paths:
+      - 'tools/document-helper/**'
+      - 'src/clio_agent/runtime/document_helper*.py'
+      - 'src/clio_agent/runtime/document_fonts.py'
+      - 'src/clio_agent/runtime/document_stack/pyproject.toml'
+      - 'scripts/document_helper_pack.py'
+      - 'scripts/documents_corpus.py'
+      - 'tests/test_runtime/test_document_*.py'
+      - 'tests/fixtures/documents/**'
+      - '.github/workflows/document-helper.yml'
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build the documents helper
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      node: ${{ steps.node.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - name: Read the Node.js version CLIO installs
+        id: node
+        run: |
+          version="$(sed -n 's/.*"nodejs-wheel-binaries==\([0-9.]*\)".*/\1/p' src/clio_agent/runtime/document_stack/pyproject.toml)"
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+      - uses: astral-sh/setup-uv@v5
+      - name: Install the locked packages
+        working-directory: tools/document-helper
+        run: npm ci --ignore-scripts
+      # It checks the library's source and every font against their SHA-256, and that every
+      # patch applies.
+      - name: Build
+        working-directory: tools/document-helper
+        run: node build.mjs
+      - name: A second build gives the same program
+        working-directory: tools/document-helper
+        run: |
+          node build.mjs --output "$RUNNER_TEMP/again"
+          test "$(jq -r .sha256 dist/document-helper.json)" = "$(sha256sum dist/document-helper.mjs | cut -d' ' -f1)"
+          cmp dist/document-helper.json "$RUNNER_TEMP/again/document-helper.json"
+      - name: It is the release CLIO pins
+        run: uv run --no-project --python 3.14 python scripts/document_helper_pack.py --output "$RUNNER_TEMP/pack" --check
+      - uses: actions/upload-artifact@v4
+        with:
+          name: document-helper
+          path: tools/document-helper/dist
+          if-no-files-found: error
+          retention-days: 7
+
+  test-build:
+    name: Test the program and each patch
+    if: ${{ !inputs.build_only }}
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ needs.build.outputs.node }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: document-helper
+          path: tools/document-helper/dist
+      - working-directory: tools/document-helper
+        run: |
+          npm ci --ignore-scripts
+          npm test
+
+  test-server:
+    # The PDFs against those Microsoft Office made of the same files, and the values against
+    # those Excel stored, with the files in the repository. Only the files of the larger
+    # archive (CLIO_DOCUMENTS_CORPUS) may be skipped here.
+    name: Fidelity and recalculation (${{ matrix.os }})
+    if: ${{ !inputs.build_only }}
+    needs: build
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ needs.build.outputs.node }}
+      - uses: astral-sh/setup-uv@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: document-helper
+          path: tools/document-helper/dist
+      - run: uv sync --frozen --python 3.14 --extra dev
+      - name: Convert and calculate the documents in the repository
+        shell: bash
+        run: |
+          uv run --frozen --no-sync python -B scripts/run_tests.py \
+            tests/test_runtime/test_document_helper.py tests/test_runtime/test_document_fonts.py \
+            tests/test_runtime/test_document_fidelity.py \
+            tests/test_runtime/test_document_recalculation.py -q -rs | tee "$RUNNER_TEMP/tests.log"
+          if grep -E '^SKIPPED' "$RUNNER_TEMP/tests.log" | grep -v CLIO_DOCUMENTS_CORPUS; then
+            echo "::error::these tests may not be skipped here"
+            exit 1
+          fi

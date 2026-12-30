@@ -37,6 +37,10 @@
 
 .PARAMETER PythonVersion
   Python minor version. Defaults to $env:CLIO_RUNTIME_PYTHON or "3.14" (standard GIL build).
+
+.PARAMETER DocumentHelper
+  The build of the documents helper to ship. Defaults to
+  $env:CLIO_BUNDLED_DOCUMENT_HELPER or the checkout's tools\document-helper\dist.
 #>
 [CmdletBinding()]
 param(
@@ -44,7 +48,7 @@ param(
   [string] $Ref = $(if ($env:CLIO_REF) { $env:CLIO_REF } else { 'develop' }),
   [string] $Source = $env:CLIO_AGENT_SOURCE,
   [string] $PythonVersion = $(if ($env:CLIO_RUNTIME_PYTHON) { $env:CLIO_RUNTIME_PYTHON } else { '3.14' }),
-  [switch] $IncludeDocuments
+  [string] $DocumentHelper = $env:CLIO_BUNDLED_DOCUMENT_HELPER
 )
 
 $ErrorActionPreference = 'Stop'
@@ -397,8 +401,7 @@ Invoke-Native -Exe $pyBin -Args @('-I', '-B', '-c', 'from clio_agent.providers.c
 
 # Always pre-lay the locked Python document environment and hoisted Node packages inside
 # the runtime archive so fresh installs adopt them in <0.1 s instead of running uv+pnpm
-# (~80 s) during install or first use. -IncludeDocuments additionally embeds LibreOffice
-# for offline bundles; normal releases fetch the pre-pruned Office tree in parallel.
+# (~80 s) during install or first use.
 Write-Host "[build-gact-runtime] preparing locked document wheels"
 $wheelBuilder = Join-Path $checkout 'install/build_document_wheels.py'
 $documentStack = Join-Path $pyRoot 'Lib/site-packages/clio_agent/runtime/document_stack'
@@ -406,11 +409,9 @@ Invoke-Native -Exe $pyBin -Args @('-I', '-B', $wheelBuilder, '--stack', $documen
 
 Write-Host "[build-gact-runtime] laying out the document environment and Node packages"
 Invoke-Native -Exe $pyBin -Args @('-I', '-B', (Join-Path $PSScriptRoot 'build_document_env.py'), '--runtime', $Out, '--uv', $uv.Source, '--drop-wheels')
-if ($IncludeDocuments) {
-  Write-Host "[build-gact-runtime] laying out LibreOffice (offline bundle mode)"
-  Invoke-Native -Exe $pyBin -Args @('-I', '-B', (Join-Path $PSScriptRoot 'lay_office.py'), '--runtime', $Out)
-}
 Invoke-Native -Exe $pyBin -Args @('-I', '-B', (Join-Path $PSScriptRoot 'prune_documents.py'), '--runtime', $Out)
+if (-not $DocumentHelper) { $DocumentHelper = Join-Path $checkout 'tools/document-helper/dist' }
+Invoke-Native -Exe $pyBin -Args @('-I', '-B', (Join-Path $PSScriptRoot 'lay_document_helper.py'), '--runtime', $Out, '--helper', $DocumentHelper)
 
 # The Python Codex wheel contains only codex.exe. Ship the matching, verified
 # protected-execution helpers too; installation must not depend on an anonymous

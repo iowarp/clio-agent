@@ -10,9 +10,9 @@
 #     --yes           skip the confirmation prompt (non-interactive)
 #     --purge         also remove Agent configuration (including stored credentials)
 #                     and clio-core's unedited ~/.clio seed and CLIO perf stats
-#     --purge-caches  also remove the Agent cache root (document runtime, LibreOffice,
-#                     tool caches; macOS: ~/Library/Caches/clio-agent). It is rebuilt
-#                     on the next launch.
+#     --purge-caches  also remove the Agent cache root (document runtime, tool
+#                     caches; macOS: ~/Library/Caches/clio-agent). It is rebuilt on
+#                     the next launch.
 #     --purge-data    also remove the Agent data and state roots: conversations,
 #                     workspaces, memory, the clio-core store, service environments
 #                     and a source install's clone. This cannot be undone.
@@ -597,18 +597,16 @@ if [[ "$PURGE" -eq 1 ]]; then
   purge_host_state
 fi
 if [[ "$PURGE_DATA" -eq 1 ]]; then purge_data; fi
-# LibreOffice's fontconfig cache from before it moved inside CLIO's cache folder.
-purge_cache_extras() {
-  local legacy
-  legacy="$(dirname "$CLIO_CACHE")/clio-office-fontconfig"
-  if [[ -d "$legacy" ]]; then say "Removing $legacy"; rm -rf -- "$legacy"; fi
-}
+# Folders older versions kept a document converter in. Nothing reads them any more, so they
+# go with the application, whether or not the caches do.
+for name in document-office document-office-profiles lo office-fontconfig ../clio-office-fontconfig; do
+  if [[ -d "$CLIO_CACHE/$name" ]]; then say "Removing $CLIO_CACHE/$name"; rm -rf -- "${CLIO_CACHE:?}/$name"; fi
+done
 if [[ "$PURGE_CACHES" -eq 1 ]]; then
   if [[ -d "$CLIO_CACHE" ]]; then
     say "Removing $CLIO_CACHE"
     rm -rf -- "$CLIO_CACHE"
   fi
-  purge_cache_extras
 fi
 for app in ${DESKTOP_APPS[@]+"${DESKTOP_APPS[@]}"}; do
   if [[ -d "$app" ]]; then

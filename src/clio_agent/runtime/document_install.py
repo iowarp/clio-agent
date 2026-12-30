@@ -296,7 +296,7 @@ def _take_prepared(
 ) -> dict[str, Any] | None:
     """The packages the source installer's side worker prepared, if they are unchanged.
 
-    That worker (:mod:`clio_agent.runtime.office_bootstrap`) ran the same
+    That worker (:mod:`clio_agent.runtime.tools_bootstrap`) ran the same
     :func:`prepare_managed_packages` moments ago; preparing them again here only repeated
     its import probe. Any changed file, or a different uv, prepares them in full.
     """

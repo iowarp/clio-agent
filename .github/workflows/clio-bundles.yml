@@ -185,12 +185,24 @@ jobs:
           bash "$GITHUB_WORKSPACE/scripts/upload_release_assets.sh" "$GITHUB_REF_NAME" \
             clio-web-*.zip SHA256SUMS.web.txt
 
+  # The documents helper every bundle carries, built once for all of them (it is the same
+  # file on every system) from the released tree and compared with the pinned release.
+  document-helper:
+    if: >-
+      github.event_name == 'push' || inputs.rebuild_bundled || inputs.signed_macos_artifact
+    needs: release
+    permissions:
+      contents: read
+    uses: ./.github/workflows/document-helper.yml
+    with:
+      ref: ${{ inputs.signed_macos_artifact && github.sha || inputs.tag || github.ref_name }}
+
   desktop:
     name: desktop · ${{ matrix.variant }} · ${{ matrix.os }} / ${{ matrix.target }}
     if: >-
       !cancelled() && (github.event_name == 'push' || inputs.rebuild_bundled || inputs.signed_macos_artifact) &&
-      needs.release.result == 'success'
-    needs: release
+      needs.release.result == 'success' && needs.document-helper.result == 'success'
+    needs: [release, document-helper]
     runs-on: ${{ matrix.os }}
     # Apple credentials exist only in this environment and only macOS legs enter it.
     environment: ${{ startsWith(matrix.os, 'macos') && 'release-mac-signing' || '' }}
@@ -279,6 +291,11 @@ jobs:
       - name: Build sidecar launcher
         shell: bash
         run: bash external/gact-tui/desktop/scripts/fetch-sidecar.sh ${{ matrix.target }}
+      - name: Get the documents helper this runtime carries
+        uses: actions/download-artifact@v4
+        with:
+          name: document-helper
+          path: tools/document-helper/dist
       # Portable embedded runtime (#909): built by OUR scripts (the brand
       # owns its runtime; gact-tui is generic infrastructure) from THIS
       # checkout, so the bundle ships exactly the released tree. The script
@@ -312,39 +329,6 @@ jobs:
           external/gact-tui/desktop/src-tauri/gact-runtime/python/bin/python3.14 \
             "$BUNDLE_CHECKER" --project "$GITHUB_WORKSPACE" --release-tag "$RELEASE_TAG" \
             --python external/gact-tui/desktop/src-tauri/gact-runtime/python/bin/python3.14
-      # Office laid and pruned once here, where TDF's and Ubuntu's hosts answer, and
-      # published as one asset in the install plan: install.sh then needs only GitHub
-      # for Office, and the app unpacks it rather than laying ~190 packages itself.
-      - name: Build prepared Office tree (Linux)
-        if: matrix.variant == 'bundled' && runner.os == 'Linux'
-        shell: bash
-        # Not fatal: without the tree this target's plan keeps TDF's Office, which installs
-        # lay as before, and check_release_completeness reports the missing asset.
-        run: |
-          if ! uv run --no-project --python 3.14 --with zstandard==0.25.0 --with 'filelock>=3.19,<4' \
-              --with truststore==0.10.5 python scripts/build_office_tree.py \
-              --output "$RUNNER_TEMP/office-tree" \
-              --release-url "https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG"; then
-            echo "::warning::could not build the prepared Office tree; the install plan keeps TDF's Office"
-            rm -rf "$RUNNER_TEMP/office-tree"
-          fi
-      # The same tree laid from TDF's MSI and pruned, published with its own plan
-      # (office-plan.TRIPLE.txt): install.ps1's source install unpacks it while it
-      # downloads instead of expanding the 373 MB MSI's CAB one file at a time. The
-      # bundled plan and the runtime archive (which already holds Office) are unchanged.
-      - name: Build prepared Office tree (Windows)
-        if: matrix.variant == 'bundled' && runner.os == 'Windows' && matrix.target == 'x86_64-pc-windows-msvc'
-        shell: bash
-        # Not fatal: without it the source install lays Office from TDF's MSI as before,
-        # and check_release_completeness reports the missing asset.
-        run: |
-          if ! uv run --no-project --python 3.14 --with zstandard==0.25.0 --with 'filelock>=3.19,<4' \
-              --with truststore==0.10.5 python scripts/build_office_tree.py \
-              --output "$RUNNER_TEMP/office-tree" \
-              --release-url "https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG"; then
-            echo "::warning::could not build the prepared Office tree; the source install keeps TDF's MSI"
-            rm -rf "$RUNNER_TEMP/office-tree"
-          fi
       # A source install's locked dependencies as one archive of their virtualenv, with
       # bytecode, published with its own plan (deps-plan.TRIPLE.txt): install.ps1's source
       # install unpacks it while it downloads when its name carries the clone's uv.lock
@@ -823,8 +807,6 @@ jobs:
               asset="$(jq -r .asset "$pack")"
               cp external/gact-tui/desktop/src-tauri/gact-runtime.tar.zst "$stage/$asset"
               pattern="$asset"
-              office_pack="$RUNNER_TEMP/office-tree/office-tree.pack.json"
-              [ ! -f "$office_pack" ] || cp "$RUNNER_TEMP/office-tree/$(jq -r .asset "$office_pack")" "$stage/"
               deps_pack="$RUNNER_TEMP/source-deps/source-deps.pack.json"
               [ ! -f "$deps_pack" ] || cp "$RUNNER_TEMP/source-deps/$(jq -r .asset "$deps_pack")" "$stage/"
             elif [ "${{ runner.os }}" = "Linux" ]; then
@@ -848,8 +830,6 @@ jobs:
                 --arg url "https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG/$asset" \
                 '. + {asset: $asset, url: $url}' external/gact-tui/desktop/src-tauri/gact-runtime.pack.json \
                 > "$RUNNER_TEMP/gact-runtime.asset.pack.json"
-              office_pack="$RUNNER_TEMP/office-tree/office-tree.pack.json"
-              [ ! -f "$office_pack" ] || cp "$RUNNER_TEMP/office-tree/$(jq -r .asset "$office_pack")" "$stage/"
             fi
             staged=0
             while IFS= read -r -d '' f; do
@@ -865,8 +845,8 @@ jobs:
               exit 1
             fi
           fi
-          # install.sh and install.ps1 fetch the first launch's downloads (LibreOffice,
-          # pnpm) alongside the app; SHA256SUMS below authenticates the plan. Windows
+          # install.sh and install.ps1 fetch the first launch's downloads (pnpm,
+          # Chromium) alongside the app; SHA256SUMS below authenticates the plan. Windows
           # runners name the interpreter python. A rebuild of a tag older than the plan
           # script has none to publish.
           if [ "${{ matrix.variant }}" = "bundled" ] && [ -f scripts/release_install_plan.py ]; then
@@ -874,21 +854,12 @@ jobs:
             pack_args=()
             if [ "${{ runner.os }}" = "Windows" ]; then
               pack_args=(--runtime-pack external/gact-tui/desktop/src-tauri/gact-runtime.pack.json)
-              # The prepared Office tree (139 MB pre-pruned, pre-seeded): fetched in parallel
-              # with the runtime archive during bundled installs, and also published as
-              # office-plan.<triple>.txt for source installs.
-              office_pack="$RUNNER_TEMP/office-tree/office-tree.pack.json"
-              [ ! -f "$office_pack" ] || pack_args+=(--office-pack "$office_pack")
-              [ ! -f "$office_pack" ] || "$py" scripts/release_install_plan.py --target "${{ matrix.target }}" \
-                --office-pack "$office_pack" --only office --output "$stage/office-plan.${{ matrix.target }}.txt"
-              # The source install's prebuilt dependencies, likewise in a plan of their own.
+              # The source install's prebuilt dependencies, in a plan of their own.
               deps_pack="$RUNNER_TEMP/source-deps/source-deps.pack.json"
               [ ! -f "$deps_pack" ] || "$py" scripts/release_install_plan.py --target "${{ matrix.target }}" \
-                --deps-pack "$deps_pack" --only deps --output "$stage/deps-plan.${{ matrix.target }}.txt"
+                --deps-pack "$deps_pack" --output "$stage/deps-plan.${{ matrix.target }}.txt"
             elif [ "${{ runner.os }}" = "Linux" ]; then
               pack_args=(--runtime-pack "$RUNNER_TEMP/gact-runtime.asset.pack.json")
-              office_pack="$RUNNER_TEMP/office-tree/office-tree.pack.json"
-              [ ! -f "$office_pack" ] || pack_args+=(--office-pack "$office_pack")
             fi
             # The browser archives the built runtime pins (Node.js, and Chromium where it
             # is pinned): the installers fetch them while the runtime archive downloads.
@@ -989,7 +960,7 @@ jobs:
 
   release-check:
     name: release completeness
-    needs: [release, desktop, web, installers, macos-startup]
+    needs: [release, document-helper, desktop, web, installers, macos-startup]
     # Run even when a matrix leg failed: a silently-dropped bundle (the v0.5.17
     # aarch64 bundled .dmg, #841 F-15) is exactly the case this must catch. Also
     # runs standalone on workflow_dispatch (needs: jobs above are then skipped,

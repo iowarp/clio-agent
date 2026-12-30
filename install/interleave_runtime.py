@@ -3,8 +3,7 @@
 ``install.ps1`` unpacks the archive while it downloads, with several ``tar.exe`` processes
 that each write one part of the tree (``Start-ClioUnpackers``). Defender scans each new
 file as it is closed, so writing the files, not downloading them, sets the pace. In path
-order the documents tree (LibreOffice, Node packages and the document Python: about
-12,700 files) is the second half of the archive: its unpackers wait out the download and
+order the documents tree (Node packages and the document Python) is the second half of the archive: its unpackers wait out the download and
 then write all of it after the last byte arrives.
 
 This lists the directories first, then the files in runs of neighbours (one directory,

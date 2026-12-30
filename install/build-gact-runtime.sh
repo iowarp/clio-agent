@@ -28,6 +28,8 @@
 #   CLIO_RUNTIME_PYTHON  python minor version (default: 3.14, standard GIL build)
 #   CLIO_BUNDLED_GIT     a git tree already built by build-bundled-git.sh to ship
 #                        instead of building one (default: build it)
+#   CLIO_BUNDLED_DOCUMENT_HELPER  the build of the documents helper to ship
+#                        (default: the checkout's tools/document-helper/dist)
 #
 # Usage:
 #   ./build-gact-runtime.sh <output-dir>
@@ -265,6 +267,8 @@ echo "[build-gact-runtime] laying out the document environment and Node packages
 "$OUT/$PYBIN_REL" -I -B "$SCRIPT_DIR/build_document_env.py" \
   --runtime "$OUT" --uv "$(command -v uv)" --drop-wheels
 "$OUT/$PYBIN_REL" -I -B "$SCRIPT_DIR/prune_documents.py" --runtime "$OUT"
+"$OUT/$PYBIN_REL" -I -B "$SCRIPT_DIR/lay_document_helper.py" --runtime "$OUT" \
+  --helper "${CLIO_BUNDLED_DOCUMENT_HELPER:-$CHECKOUT/tools/document-helper/dist}"
 
 # The pinned default marketplace, installed here once: an install adopts this store
 # instead of fetching, reading and importing ~3,500 files on the person's machine

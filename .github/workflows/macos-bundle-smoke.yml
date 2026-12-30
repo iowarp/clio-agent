@@ -11,6 +11,7 @@ on:
       - 'install/**'
       - 'branding/clio/tauri.clio.conf.json'
       - 'uv.lock'
+      - 'tools/document-helper/**'
       - 'scripts/smoke_macos_bundle.py'
       - 'scripts/smoke_first_chat.py'
       - 'scripts/scripted_model_server.py'
@@ -29,7 +30,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
       - run: uv run --no-project --python 3.14 --with pytest pytest -q -c install/tests/pytest.ini install/tests
+  document-helper:
+    uses: ./.github/workflows/document-helper.yml
   build:
+    needs: document-helper
     runs-on: macos-15
     timeout-minutes: 40
     steps:
@@ -47,6 +51,11 @@ jobs:
         with:
           go-version: '1.26.x'
       - uses: astral-sh/setup-uv@v5
+      - name: Get the documents helper this runtime carries
+        uses: actions/download-artifact@v4
+        with:
+          name: document-helper
+          path: tools/document-helper/dist
       - name: Build the portable backend from source
         run: bash install/build-gact-runtime.sh external/gact-tui/desktop/src-tauri/gact-runtime
         env:

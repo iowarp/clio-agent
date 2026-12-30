@@ -22,6 +22,8 @@ import sys
 import tarfile
 from pathlib import Path
 
+from release_install_plan import DOCUMENT_HELPER, constants
+
 ROOT = Path(__file__).resolve().parents[1]
 FOLDER = "document-helper"
 
@@ -57,10 +59,8 @@ def main() -> int:
     version = name.removeprefix(f"{FOLDER}-").removesuffix(".tar.gz")
     print(f'VERSION = "{version}"\nASSET = "{name}"\nSHA256 = "{digest}"\nBYTES = {len(archive):_}')
     if args.check:
-        sys.path.insert(0, str(ROOT / "src"))
-        from clio_agent.runtime import document_helper_install as pinned  # noqa: PLC0415
-
-        if (name, digest, len(archive)) != (pinned.ASSET, pinned.SHA256, pinned.BYTES):
+        pin = constants(DOCUMENT_HELPER, "ASSET", "SHA256", "BYTES")
+        if (name, digest, len(archive)) != (pin["ASSET"], pin["SHA256"], pin["BYTES"]):
             print("this build is not the pinned one", file=sys.stderr)
             return 1
     return 0

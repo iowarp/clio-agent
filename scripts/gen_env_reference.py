@@ -908,8 +908,8 @@ def render_markdown(resolved: list[ResolvedVar], env_only: list[EnvOnlyVar]) -> 
         "## What CLIO downloads for an agent's plugins",
         "",
         "Some plugins' tools run on programs CLIO downloads once: a Chromium (`browser`), "
-        "Office and the document packages (`document-runtime`, which every document plugin "
-        "requires), Tectonic (`latex`), ripgrep (`workspace`) and the GitHub CLI (`shell`). "
+        "the documents helper and the document packages (`document-runtime`, which every "
+        "document plugin requires), Tectonic (`latex`), ripgrep (`workspace`) and the GitHub CLI (`shell`). "
         "They are downloaded in the background as soon as an agent with such a plugin is "
         "loaded, on every kind of server: the default agent when CLIO starts, a "
         "conversation's agent when it is created or opened. A script's server has no default "

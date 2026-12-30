@@ -72,9 +72,9 @@ function Write-ClioLine([string]$text, [string]$color) {
 function Say  ($m) { Write-ClioLine "==> $m" Green }
 function Warn ($m) { Write-ClioLine "!! $m" Yellow }
 # The legacy TUI is frozen and unsupported; no TUI payload is installed.
-$OfficeProc = $null
-$OfficeLog = $null
-$OfficeErr = $null
+$ToolsProc = $null
+$ToolsLog = $null
+$ToolsErr = $null
 $BytecodeProc = $null
 $BytecodeLog = $null
 $BytecodeErr = $null
@@ -95,36 +95,21 @@ function Stop-BytecodePrepare {
     }
     $script:BytecodeProc = $null
 }
-function Stop-OfficePrepare {
-    if ($script:OfficeProc -and -not $script:OfficeProc.HasExited) {
-        $current = Get-Process -Id $script:OfficeProc.Id -ErrorAction SilentlyContinue
-        if ($current -and $current.StartTime -eq $script:OfficeProc.StartTime) {
-            Stop-ClioProcessTree $script:OfficeProc.Id
-            $script:OfficeProc.WaitForExit()
+function Stop-ToolsPrepare {
+    if ($script:ToolsProc -and -not $script:ToolsProc.HasExited) {
+        $current = Get-Process -Id $script:ToolsProc.Id -ErrorAction SilentlyContinue
+        if ($current -and $current.StartTime -eq $script:ToolsProc.StartTime) {
+            Stop-ClioProcessTree $script:ToolsProc.Id
+            $script:ToolsProc.WaitForExit()
         }
     }
-    $script:OfficeProc = $null
-    Remove-ClioOfficeTreeFetch
+    $script:ToolsProc = $null
     $fetch = if ($script:PrefetchJob) { $script:PrefetchJob.Process }
     if ($fetch -and -not $fetch.HasExited) {
         Stop-ClioProcessTree $fetch.Id
         $fetch.WaitForExit()
     }
     $script:PrefetchJob = $null
-}
-# The source install's LibreOffice download (Start-ClioOfficeTreeFetch), once the Office
-# worker no longer reads it.
-function Remove-ClioOfficeTreeFetch {
-    if (-not $script:OfficeTreeScratch) { return }
-    $fetch = $script:OfficeTreeFetch
-    if ($fetch -and -not $fetch.HasExited) { Stop-ClioProcessTree $fetch.Id }
-    $script:ClioSideFetches = @($script:ClioSideFetches | Where-Object { $_ -ne $fetch })
-    $script:OfficeTreeFetch = $null
-    if ($env:CLIO_INSTALL_DOWNLOADS -and $env:CLIO_INSTALL_DOWNLOADS.StartsWith($script:OfficeTreeScratch)) {
-        Remove-Item Env:CLIO_INSTALL_DOWNLOADS -ErrorAction SilentlyContinue
-    }
-    Remove-ClioStaging $script:OfficeTreeScratch
-    $script:OfficeTreeScratch = $null
 }
 # Run as a file (-File, CI) or a one-shot `-Command` child process (e.g. CLIO Desktop),
 # the installer exits cleanly with its status. Pasted interactively (`irm ... | iex` at
@@ -147,9 +132,9 @@ function Exit-Installer ([int]$code) {
     $script:ClioExitCode = $code
     throw '__CLIO_INSTALLER_STOP__'
 }
-function Die  ($m) { Stop-BytecodePrepare; Stop-OfficePrepare; Write-ClioLine "xx $m" Red; Complete-ClioRun $false $m; Exit-Installer 1 }
+function Die  ($m) { Stop-BytecodePrepare; Stop-ToolsPrepare; Write-ClioLine "xx $m" Red; Complete-ClioRun $false $m; Exit-Installer 1 }
 # DieWith CODE MESSAGE: Die, keeping the failed command's exit status.
-function DieWith ([int]$code, $m) { Stop-BytecodePrepare; Stop-OfficePrepare; Stop-ClioProviderSupport; foreach ($d in @($script:ClioStagings)) { if ($d) { Remove-ClioStaging $d } }; Write-ClioLine "xx $m" Red; Complete-ClioRun $false $m; Exit-Installer $code }
+function DieWith ([int]$code, $m) { Stop-BytecodePrepare; Stop-ToolsPrepare; Stop-ClioProviderSupport; foreach ($d in @($script:ClioStagings)) { if ($d) { Remove-ClioStaging $d } }; Write-ClioLine "xx $m" Red; Complete-ClioRun $false $m; Exit-Installer $code }
 
 # The desktop install's shared steps (install.sh has the same): resolve, download, verify,
 # install. Each step's time is reported; -Progress json writes one JSON object per line
@@ -251,7 +236,7 @@ function Remove-ClioTreeLater([string]$Path) {
     try { $deleter.PriorityClass = [Diagnostics.ProcessPriorityClass]::Idle } catch { }
 }
 # New-ClioStaging NAME: a new folder for NAME's downloads under the install itself
-# ($Prefix\_staging), not %TEMP%. The runtime alone is about 600 MB with the Office and
+# ($Prefix\_staging), not %TEMP%. The runtime alone is several hundred MB, with the
 # browser archives beside it, and %TEMP% stays on the system drive whichever drive the
 # install was given. A folder left by an interrupted run is removed a day later.
 $ClioStagings = @()
@@ -540,8 +525,8 @@ function Step-ClioRangedTransfer($t) {
 }
 
 # Complete-ClioPrefetch ITEM: a plan file is NAME.part while it downloads and NAME once its
-# bytes match the plan, which is what the setup's prepare waits on (office.py
-# installer_download, as install.sh's prefetch). A failure only means the setup fetches it.
+# bytes match the plan, which is what the setup's prepare waits on (installer_downloads.py,
+# as install.sh's prefetch). A failure only means the setup fetches it.
 function Complete-ClioPrefetch($item) {
     if ($item.Ok -and $item.Sha -eq $item.Expected) {
         try { Move-Item -LiteralPath $item.File -Destination $item.Final -Force; return } catch { }
@@ -995,8 +980,8 @@ Assert-ClioLongPathsReady
 # The released desktop setup carries its own agent, so -Desktop needs no Python, uv or
 # git. The steps are install.sh --desktop's: resolve (the release, its checksum manifest
 # and its install plan), download (the setup and the plan's files at once, hashed as they
-# arrive), verify, install. The setup itself prepares the agent and its tools (Office,
-# pnpm) before it exits, from the plan's files when their bytes match its pins
+# arrive), verify, install. The setup itself prepares the agent and its tools
+# before it exits, from the plan's files when their bytes match its pins
 # (CLIO_INSTALL_DOWNLOADS); its timed lines in CLIO_INSTALL_LOG become the prepare step.
 # -DownloadOnly DIR stops after the verified download; -Unattended runs the setup
 # silently (/S) with its defaults instead of showing its pages.
@@ -1055,14 +1040,13 @@ function Install-ClioDesktopRelease([string]$repo) {
                 $plan = @(Read-ClioPlan $planFile)
                 $planWaits = Test-ClioPlanCapability $planFile 'waits-for-partial-downloads'
                 $planDefers = Test-ClioPlanCapability $planFile 'defers-optional-packages'
-                if ($planDefers -and -not $OptPrepareToolServers) {
-                    # Heavy optional parts (Office, browser, npm) prepare in parallel in
-                    # the background after install so fresh setup finishes under 60 s.
-                    $plan = @($plan | Where-Object { $_.Kind -notin @('office', 'browser', 'npm') })
-                }
+                # Heavy optional parts (browser, npm) prepare in the background after the
+                # install so fresh setup finishes under 60 s. The setup's runtime holds the
+                # documents helper.
+                $kinds = if ($planDefers -and -not $OptPrepareToolServers) { @('runtime') } else { @('runtime', 'browser', 'npm') }
+                $plan = @($plan | Where-Object { $_.Kind -in $kinds })
                 foreach ($entry in $plan) {
                     $final = Join-Path $downloads $entry.Name
-                    if ($entry.Kind -eq 'office') { [IO.File]::WriteAllText("$final.sha256", $entry.Sha) }
                     $items += [pscustomobject]@{ Name = $entry.Name; Url = $entry.Url; File = "$final.part"; Final = $final; Expected = $entry.Sha; Bytes = $entry.Bytes; Ranges = (Join-Path $scratch 'ranges') }
                     $total += $entry.Bytes
                 }
@@ -1114,7 +1098,7 @@ function Install-ClioDesktopRelease([string]$repo) {
         if ($OptPrepareToolServers) {
             $env:CLIO_INSTALL_PREPARE_TOOL_SERVERS = '1'
         } elseif ($planDefers) {
-            # Defer heavy optional packages (Office, document stack, Chromium) to the
+            # Defer heavy optional packages (document stack, Chromium) to the
             # detached background worker so fresh Desktop setup finishes under 60 s.
             $env:CLIO_INSTALL_DEFER_OPTIONAL = '1'
         }
@@ -1246,7 +1230,7 @@ if ($PSScriptRoot) {
 }
 
 # The clone's interpreter is the longest part of the managed-tool worker's setup: fetched
-# in the clone's place it lands before the dependency and Office archives unpack, while the
+# in the clone's place it lands before the dependency archive unpacks, while the
 # CPU is still free, instead of competing with them. This process reads the ref's
 # .python-version, waits for uv, and installs it; uv's lock on its Python directory makes
 # the worker's and the dependency step's installs wait for it and reuse it.
@@ -1386,39 +1370,37 @@ function Update-SourceSubmodules([string]$Path) {
 
 # Managed tools need only the locked bootstrap packages, so their preparation
 # overlaps the agent's much larger sync without racing the main virtualenv.
-function Start-OfficePrepare {
-    if ($script:OfficeProc) { return }
+function Start-ToolsPrepare {
+    if ($script:ToolsProc) { return }
     Complete-ClioUvInstall
-    $worker = Join-Path $Src 'install/prepare-office.ps1'
+    $worker = Join-Path $Src 'install/prepare-tools.ps1'
     if (-not (Test-Path -LiteralPath $worker)) { return }  # older source ref
-    Start-ClioOfficeTreeFetch
-    $stem = Join-Path ([IO.Path]::GetTempPath()) ("clio-office-" + [Guid]::NewGuid().ToString('N'))
-    $script:OfficeLog = "$stem.log"
-    $script:OfficeErr = "$stem.err.log"
+    $stem = Join-Path ([IO.Path]::GetTempPath()) ("clio-tools-" + [Guid]::NewGuid().ToString('N'))
+    $script:ToolsLog = "$stem.log"
+    $script:ToolsErr = "$stem.err.log"
     $shell = (Get-Process -Id $PID).Path
     $workerArgs = '-NoProfile -ExecutionPolicy Bypass -File "{0}" -SourceRoot "{1}" -PythonVersion "{2}"' -f $worker, $Src, $py
-    Say "Preparing managed tools beside the agent dependencies (log: $($script:OfficeLog))"
-    $script:OfficeProc = Start-Process -FilePath $shell -ArgumentList $workerArgs `
+    Say "Preparing managed tools beside the agent dependencies (log: $($script:ToolsLog))"
+    $script:ToolsProc = Start-Process -FilePath $shell -ArgumentList $workerArgs `
         -WorkingDirectory $Src -WindowStyle Hidden -PassThru `
-        -RedirectStandardOutput $script:OfficeLog -RedirectStandardError $script:OfficeErr
-    $null = $script:OfficeProc.Handle
+        -RedirectStandardOutput $script:ToolsLog -RedirectStandardError $script:ToolsErr
+    $null = $script:ToolsProc.Handle
 }
 
-function Complete-OfficePrepare {
-    if (-not $script:OfficeProc) { return }
-    $proc = $script:OfficeProc
+function Complete-ToolsPrepare {
+    if (-not $script:ToolsProc) { return }
+    $proc = $script:ToolsProc
     $proc.WaitForExit()
     $code = $proc.ExitCode
     $seconds = [Math]::Round(($proc.ExitTime - $proc.StartTime).TotalSeconds, 1)
-    $script:OfficeProc = $null
-    Remove-ClioOfficeTreeFetch
+    $script:ToolsProc = $null
     if ($code -ne 0) {
-        Get-Content -LiteralPath $script:OfficeLog, $script:OfficeErr -Tail 80 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_ }
-        DieWith $code "Managed-tool preparation failed (logs: $($script:OfficeLog), $($script:OfficeErr)); installation was not marked ready."
+        Get-Content -LiteralPath $script:ToolsLog, $script:ToolsErr -Tail 80 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_ }
+        DieWith $code "Managed-tool preparation failed (logs: $($script:ToolsLog), $($script:ToolsErr)); installation was not marked ready."
     }
-    # office_bootstrap's last line names each sub-job's seconds; the rest is the worker's setup.
+    # tools_bootstrap's last line names each sub-job's seconds; the rest is the worker's setup.
     $detail = ''
-    $done = Get-Content -LiteralPath $script:OfficeLog -ErrorAction SilentlyContinue |
+    $done = Get-Content -LiteralPath $script:ToolsLog -ErrorAction SilentlyContinue |
         Where-Object { $_ -like '{"status": "packages_prepared"*' } | Select-Object -Last 1
     if ($done) {
         try {
@@ -1429,8 +1411,8 @@ function Complete-OfficePrepare {
         } catch { $detail = '' }
     }
     Say "Managed-tool preparation completed in $seconds s$detail; the managed-package step checks its files"
-    $script:OfficePrepared = $true
-    Remove-Item -LiteralPath $script:OfficeLog, $script:OfficeErr -Force -ErrorAction SilentlyContinue
+    $script:ToolsPrepared = $true
+    Remove-Item -LiteralPath $script:ToolsLog, $script:ToolsErr -Force -ErrorAction SilentlyContinue
 }
 
 function Start-BytecodePrepare {
@@ -1466,7 +1448,7 @@ function Complete-BytecodePrepare {
 # A release that publishes the desktop's runtime archive (gact-runtime-*.tar.zst, named
 # with its SHA-256 by the bundled install plan) installs from it instead of PyPI: one
 # download, unpacked while it arrives, holding the agent, its Python and every locked
-# dependency laid out and compiled, with Office and the document environment the managed
+# dependency laid out and compiled, with the document environment and helper the managed
 # packages adopt. The runtime is unpacked into the environment directory and the
 # environment is a virtualenv over it, so the launchers, upgrades, data check and
 # uninstall are the PyPI install's. A release without the archive installs from PyPI;
@@ -1497,9 +1479,6 @@ function Get-ClioRuntimePlan([string]$Tag, [string]$Scratch) {
     }
     $plan = @(Get-ClioReleasePlan $Tag $Scratch 'installing from PyPI')
     if (@($plan | Where-Object { $_.Kind -eq 'runtime' -and $_.Name -like 'gact-runtime-*.tar.zst' }).Count -ne 1) { return $null }
-    $officePlan = @(Get-ClioReleasePlan $Tag $Scratch "laying LibreOffice from TDF's MSI" "office-plan.$($script:ClioRuntimeTriple).txt")
-    $officeEntry = @($officePlan | Where-Object { $_.Kind -eq 'office' -and $_.Name -like 'office-*-windows-x64.tar.zst' }) | Select-Object -First 1
-    if ($officeEntry) { $plan += $officeEntry }
     return $plan
 }
 
@@ -1518,40 +1497,6 @@ function Get-ClioReleasePlan([string]$Tag, [string]$Scratch, [string]$Fallback, 
         return
     }
     Read-ClioPlan $planFile
-}
-
-# Start-ClioOfficeTreeFetch: a source install's LibreOffice as the newest release lays it
-# (scripts/build_office_tree.py): about 200 MB that the Office worker unpacks while it
-# downloads, instead of TDF's 373 MB MSI, whose CAB expands one file at a time. Its line
-# is a plan file of its own (office-plan.TRIPLE.txt), not in the bundled install plan,
-# whose every line the desktop and runtime installs fetch. The SHA-256 is written beside
-# the download; office.py takes the tree only when its name is this checkout's layout
-# and its bytes match. Otherwise the worker lays Office from the MSI.
-$OfficeTreeScratch = $null
-$OfficeTreeFetch = $null
-function Start-ClioOfficeTreeFetch {
-    if ($env:PROCESSOR_ARCHITECTURE -ne 'AMD64' -and $env:PROCESSOR_ARCHITEW6432 -ne 'AMD64') { return }
-    try {
-        $release = Resolve-ClioRelease $true
-        if (-not $release) { return }
-        $scratch = New-ClioStaging 'office-tree'
-        $script:OfficeTreeScratch = $scratch
-        $plan = @(Get-ClioReleasePlan $release.Tag $scratch "laying LibreOffice from TDF's MSI" "office-plan.$($script:ClioRuntimeTriple).txt")
-        $entry = @($plan | Where-Object { $_.Kind -eq 'office' -and $_.Name -like 'office-*-windows-x64.tar.zst' }) | Select-Object -First 1
-        if (-not $entry) { return }
-        $downloads = Join-Path $scratch 'downloads'
-        New-Item -ItemType Directory -Force -Path $downloads | Out-Null
-        $final = Join-Path $downloads $entry.Name
-        [IO.File]::WriteAllText("$final.sha256", $entry.Sha)
-        $running = @($script:ClioSideFetches).Count
-        Start-ClioSideFetch ([pscustomobject]@{ Name = $entry.Name; Url = $entry.Url; File = "$final.part"; Final = $final })
-        if (@($script:ClioSideFetches).Count -eq $running) { return }  # no curl.exe
-        $script:OfficeTreeFetch = $script:ClioSideFetches[-1]
-        $env:CLIO_INSTALL_DOWNLOADS = $downloads
-        Say "Fetching LibreOffice as release $($release.Tag) lays it ($($entry.Name), $([math]::Round($entry.Bytes / 1e6)) MB)"
-    } catch {
-        Warn "could not fetch the release's LibreOffice ($_); laying it from TDF's MSI"
-    }
 }
 
 # Start-ClioUnpackers DIR ITEM [PARTS]: tar.exe processes that unpack ITEM's archive into DIR while
@@ -1842,27 +1787,22 @@ function Grant-ClioRuntimeAccessEarly([string]$Root, [string]$Previous) {
 function Install-ClioRuntime($Plan, [string]$Scratch, [string]$Previous = '') {
     $downloads = Join-Path $Scratch 'downloads'
     New-Item -ItemType Directory -Force -Path $downloads | Out-Null
-    $items = @(foreach ($entry in $Plan) {
+    $items = @(foreach ($entry in @($Plan | Where-Object { $_.Kind -in 'runtime', 'browser', 'npm' })) {
         $final = Join-Path $downloads $entry.Name
-        if ($entry.Kind -eq 'office') { [IO.File]::WriteAllText("$final.sha256", $entry.Sha) }
         [pscustomobject]@{ Name = $entry.Name; Url = $entry.Url; File = "$final.part"; Final = $final; Expected = $entry.Sha; Bytes = $entry.Bytes; Ranges = (Join-Path $Scratch 'ranges'); Kind = $entry.Kind }
     })
     $planDefers = Test-ClioPlanCapability (Join-Path $Scratch 'plan') 'defers-optional-packages'
     # When the release plan supports deferred optional prep and -PrepareToolServers was not
-    # requested, skip blocking optional downloads (browser, npm, Office) so fresh installs
+    # requested, skip blocking optional downloads (browser, npm) so fresh installs
     # finish quickly and never block startup.
     if ($planDefers -and -not $OptPrepareToolServers) {
         $side = @()
         $items = @($items | Where-Object { $_.Kind -eq 'runtime' })
     } else {
-        # Download gact-runtime alone first so DocJob (including streaming Office unpack
-        # via _GrowingDownload) and cold server boot (-Start) launch as soon as the runtime
-        # lands, overlapping completely with the remaining Office, browser, and web fetches.
-        $side = @(
-            @($items | Where-Object { $_.Kind -eq 'office' }) +
-            @($items | Where-Object { $_.Kind -eq 'browser' })
-        )
-        $items = @($items | Where-Object { $_.Kind -notin 'office', 'browser' })
+        # Download gact-runtime alone first so DocJob and cold server boot (-Start) launch
+        # as soon as the runtime lands, overlapping with the browser and web fetches.
+        $side = @($items | Where-Object { $_.Kind -eq 'browser' })
+        $items = @($items | Where-Object { $_.Kind -ne 'browser' })
     }
     $archive = @($items | Where-Object { $_.Kind -eq 'runtime' })[0]
     $total = [int64](($items | Measure-Object -Property Bytes -Sum).Sum)
@@ -1903,7 +1843,7 @@ function Install-ClioRuntime($Plan, [string]$Scratch, [string]$Previous = '') {
     }
     # The managed-package step takes the plan's npm packages from here.
     $env:CLIO_INSTALL_DOWNLOADS = $downloads
-    # The managed packages, Office included, are prepared from the runtime's own
+    # The managed packages are prepared from the runtime's own
     # interpreter while the environment, the data check and the store migration below
     # are done: it is the longest step, and it reads none of them.
     $site = Join-Path $Venv 'python\Lib\site-packages\clio_agent'
@@ -1916,7 +1856,7 @@ function Install-ClioRuntime($Plan, [string]$Scratch, [string]$Previous = '') {
         # Provider support installs in its own job (Start-ClioProviderSupport) where the
         # runtime has that installer, unless deferred optional packages are enabled — in
         # that case the detached background worker installs provider support alongside
-        # Office and Chromium, and first use joins via tool_install_lock.
+        # Chromium, and first use joins via tool_install_lock.
         $deferOptional = $planDefers -and -not $OptPrepareToolServers
         $ownJob = (-not $deferOptional) -and $ProviderSupport -and (Select-String -LiteralPath $docInstall -SimpleMatch 'def _prepare_provider_support(' -Quiet)
         if ($ProviderSupport -and -not $ownJob -and (Select-String -LiteralPath $docInstall -SimpleMatch 'provider-support' -Quiet)) { $providerFlag = " --provider-support $ProviderSupport" }
@@ -1937,16 +1877,16 @@ function Install-ClioRuntime($Plan, [string]$Scratch, [string]$Previous = '') {
         }
         if ($script:DocsMigrate) {
             if ($providerFlag -match 'defer-optional') {
-                Say 'Preparing CLIO essentials and store (document tools and Office will finish in the background)'
+                Say 'Preparing CLIO essentials and store (document tools will finish in the background)'
             } else {
-                Say 'Installing managed Python/uv and Node/pnpm packages and Office rendering, and creating the CLIO store'
+                Say 'Installing managed Python/uv and Node/pnpm packages and document previews, and creating the CLIO store'
             }
             $script:DocJob = Start-ClioBackground (Join-Path $Venv 'python\python.exe') "-m clio_agent.runtime.document_install --setup-protected-execution$providerFlag" 'documents'
         } else {
             if ($providerFlag -match 'defer-optional') {
-                Say 'Preparing CLIO essentials (document tools and Office will finish in the background)'
+                Say 'Preparing CLIO essentials (document tools will finish in the background)'
             } else {
-                Say 'Installing managed Python/uv and Node/pnpm packages and Office rendering'
+                Say 'Installing managed Python/uv and Node/pnpm packages and document previews'
             }
             $script:DocJob = Start-ClioBackground (Join-Path $Venv 'python\python.exe') "-m clio_agent.runtime.document_install --setup-protected-execution --skip-store-migrations$providerFlag" 'documents' -Live
         }
@@ -2254,7 +2194,7 @@ $ClioVersion = $null
 $RuntimePlan = $null
 $RuntimeScratch = $null
 $DocJob = $null
-$OfficePrepared = $false
+$ToolsPrepared = $false
 $DocsMigrate = $false
 # The CLIO this install replaces, named if the data check below cannot tell.
 $PreviousVersion = $null
@@ -2325,7 +2265,7 @@ if ($OptSource) {
                 RunNative git (@('-C', $Src, 'sparse-checkout', 'set', '--cone') + $SourceSparseDirs)
             }
             $py = PythonOf (Join-Path $Src '.python-version')
-            Start-OfficePrepare
+            Start-ToolsPrepare
             Update-SourceSubmodules $Src
             if ($LASTEXITCODE -ne 0) { Die "could not fetch the submodules of '$Src' (git's message is above); run this installer again" }
         }
@@ -2333,7 +2273,7 @@ if ($OptSource) {
         Install-ClioSourceDeps $py
         $syncArgs = @('sync', '--locked', '--python', $py, '--extra', 'argonne', '--extra', 'flowcept')
     }
-    Start-OfficePrepare
+    Start-ToolsPrepare
     Complete-ClioUvInstall
     Complete-ClioPythonPrefetch
     Say "Installing clio-agent deps (uv $($syncArgs -join ' '))"
@@ -2439,7 +2379,7 @@ if ($OptSource) {
     Start-BytecodePrepare
     # Chromium and the default agents are fetches, not package work: the managed-tool
     # worker is still preparing, so they finish beside it instead of after it.
-    if ($OfficeProc -and (Select-String -LiteralPath (Join-Path $Src 'src\clio_agent\runtime\document_install.py') -SimpleMatch 'prefetch-only' -Quiet -ErrorAction SilentlyContinue)) {
+    if ($ToolsProc -and (Select-String -LiteralPath (Join-Path $Src 'src\clio_agent\runtime\document_install.py') -SimpleMatch 'prefetch-only' -Quiet -ErrorAction SilentlyContinue)) {
         $prefetchArgs = '-m clio_agent.runtime.document_install --prefetch-only'
         if ($ProviderSupport -and (Select-String -LiteralPath (Join-Path $Src 'src\clio_agent\runtime\document_install.py') -SimpleMatch 'provider-support' -Quiet -ErrorAction SilentlyContinue)) {
             $prefetchArgs += " --provider-support $ProviderSupport"
@@ -2651,7 +2591,7 @@ function Install-ClioLauncher {
 
 # Install the launcher while DocJob and KitJob are still running. When -Start is
 # requested, launch CLIO as soon as store migrations and the default marketplace are
-# ready (CLIO_INSTALL_CORE_READY) so cold boot overlaps with Office/Chromium unpack
+# ready (CLIO_INSTALL_CORE_READY) so cold boot overlaps with the Chromium unpack
 # while the installer still waits for every step and /v1/health before returning.
 if ($DocJob) {
     Install-ClioLauncher
@@ -2707,34 +2647,34 @@ if ($OptPrepareToolServers -and -not $DocJob -and -not $KitReadyFile -and (Test-
 }
 Write-ClioKitReady ($kitStatus -eq 0)
 
-Complete-OfficePrepare
+Complete-ToolsPrepare
 if ($PrefetchJob) {
     $null = Complete-ClioBackground $PrefetchJob
     $PrefetchJob = $null
 }
-if ($OfficePrepared -and (Select-String -LiteralPath (Join-Path $Src 'src\clio_agent\runtime\document_install.py') -SimpleMatch 'reuse-prepared' -Quiet -ErrorAction SilentlyContinue)) {
+if ($ToolsPrepared -and (Select-String -LiteralPath (Join-Path $Src 'src\clio_agent\runtime\document_install.py') -SimpleMatch 'reuse-prepared' -Quiet -ErrorAction SilentlyContinue)) {
     $DocFlags += '--reuse-prepared'
 }
 if ($DocJob) {
-    if ($DocsMigrate) { Say 'Finishing the managed packages, Office rendering and the CLIO store' }
+    if ($DocsMigrate) { Say 'Finishing the managed packages and the CLIO store' }
     $docsStatus = Complete-ClioBackground $DocJob
     Complete-ClioProviderSupport
     Stop-ClioSideFetches
     if ($DocsMigrate -and $docsStatus -eq 0) { $MigrateStatus = Get-ClioDocsMigrateStatus $DocJob.LastLine }
     Complete-ClioMigrate
     if ($docsStatus -ne 0) {
-        DieWith $docsStatus "installing the managed packages and Office rendering failed (exit $docsStatus); the cause is in the lines above. Fix it and run this installer again: it resumes from what is already installed."
+        DieWith $docsStatus "installing the managed packages failed (exit $docsStatus); the cause is in the lines above. Fix it and run this installer again: it resumes from what is already installed."
     }
 } else {
     & $VenvPython -c "import importlib.util, sys; sys.exit(0 if importlib.util.find_spec('clio_agent.runtime.document_install') else 3)"
     if ($LASTEXITCODE -eq 0) {
-        Say 'Installing managed Python/uv and Node/pnpm packages and Office rendering'
+        Say 'Installing managed Python/uv and Node/pnpm packages and document previews'
         $docArgs = @('-m', 'clio_agent.runtime.document_install') + $DocFlags
         & $VenvPython @docArgs
         $docsStatus = $LASTEXITCODE
         Complete-ClioMigrate
         if ($docsStatus -ne 0) {
-            DieWith $docsStatus "installing the managed packages and Office rendering failed (exit $docsStatus); the cause is in the lines above. Fix it and run this installer again: it resumes from what is already installed."
+            DieWith $docsStatus "installing the managed packages failed (exit $docsStatus); the cause is in the lines above. Fix it and run this installer again: it resumes from what is already installed."
         }
     } else {
         Complete-ClioMigrate
@@ -2844,7 +2784,7 @@ Write-Host "  4. Tab-completion:    clio completion powershell >> `$PROFILE"
 Write-Host "  5. Uninstall:         clio uninstall   (add -Purge to drop config)"
 } finally {
     Stop-BytecodePrepare
-    Stop-OfficePrepare
+    Stop-ToolsPrepare
 }
 } catch {
     if ($_.Exception -and $_.Exception.Message -eq '__CLIO_INSTALLER_STOP__') {

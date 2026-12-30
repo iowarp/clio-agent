@@ -1,8 +1,7 @@
 """Remove files the laid-out document stack never reads from a runtime pack.
 
 Every file in the runtime pack is written and scanned by Windows Defender at install,
-about 1,000 files a second (gact-tui#739). What goes, after ``build_document_env.py``
-and ``lay_office.py``:
+about 1,000 files a second (gact-tui#739). What goes, after ``build_document_env.py``:
 
 * the document environment's test suites (``tests`` and ``test`` directories, about
   3,400 files, mostly pandas and numpy) and type stubs, which only pytest and type
@@ -17,9 +16,6 @@ and ``lay_office.py``:
   which it reads when it compiles at run time;
 * Node packages' Markdown and TypeScript declarations, which Node never loads.
   Licences stay.
-
-``lay_office.py`` already pruned LibreOffice with ``office.prune_unread``, the list
-shared with macOS and Linux.
 
 Usage: ``prune_documents.py --runtime <runtime>``
 """

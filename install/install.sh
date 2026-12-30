@@ -150,7 +150,7 @@ release_tag() {
 # The released desktop installer carries its own agent, so --desktop needs no Python,
 # uv or git. Every OS runs the same steps, each timed and reported (install.ps1 too):
 #   resolve   pick the release; read its checksum manifest and install plan
-#   download  fetch the app and the plan's files (LibreOffice, pnpm) at the same time;
+#   download  fetch the app and the plan's files (pnpm, Chromium) at the same time;
 #             macOS unpacks the app archive while it arrives
 #   verify    check every download against the release's SHA-256 manifest
 #   install   put the app in place (macOS: check its signature first)
@@ -334,13 +334,12 @@ download_monitor() {
 start_job() { "$@" & DESKTOP_JOBS="$DESKTOP_JOBS $!"; }
 start_monitor() { download_monitor & DESKTOP_MONITOR=$!; }
 
-# The release's install plan lists what the first launch would fetch (LibreOffice, pnpm)
+# The release's install plan lists what the first launch would fetch (the documents helper, pnpm)
 # as "kind sha256 bytes name url"; only well-formed lines count. A "capability WORD" line
-# says what the plan's app can do with them. plan_entries PLAN kind keeps the kind.
+# says what the plan's app can do with them. plan_entries PLAN: "sha256 bytes name url".
 plan_entries() {
-  awk -v kind="${2:-}" 'NF == 5 && length($2) == 64 && $2 ~ /^[0-9a-f]+$/ && $3 ~ /^[0-9]+$/ \
-       && $4 ~ /^[A-Za-z0-9][A-Za-z0-9._+-]*$/ && $5 ~ /^https:\/\// {
-         if (kind != "") print $1, $2, $3, $4, $5; else print $2, $3, $4, $5 }' "$1"
+  awk 'NF == 5 && length($2) == 64 && $2 ~ /^[0-9a-f]+$/ && $3 ~ /^[0-9]+$/ \
+       && $4 ~ /^[A-Za-z0-9][A-Za-z0-9._+-]*$/ && $5 ~ /^https:\/\// { print $2, $3, $4, $5 }' "$1"
 }
 plan_capable() { [ -n "$1" ] && awk -v want="$2" '$1 == "capability" && $2 == want { found=1 } END { exit !found }' "$1"; }
 
@@ -361,7 +360,8 @@ fetch_plan() {  # TAG MANIFEST TRIPLE -> the plan file, or nothing
 
 prefetch() {  # SHA NAME URL: a failure only means the app fetches it itself later
   local file="$DESKTOP_SCRATCH/downloads/$2"
-  # NAME.part while it downloads, NAME once verified: the app waits on that (office.py).
+  # NAME.part while it downloads, NAME once verified: the app waits on that
+  # (installer_downloads.py).
   if fetch_hashed "$3" "$file.part" 2>/dev/null && [ "$(cat "$file.part.sha")" = "$1" ]; then
     mv "$file.part" "$file"
     rm -f "$file.part.sha"
@@ -371,40 +371,15 @@ prefetch() {  # SHA NAME URL: a failure only means the app fetches it itself lat
   fi
 }
 
-prefetch_after() {  # PID SHA NAME URL: prefetch once job PID ends, or PREFETCH_WAIT_S at most
-  local ticks=0
-  while kill -0 "$1" 2>/dev/null && [ "$ticks" -lt $(( PREFETCH_WAIT_S * 5 )) ]; do
-    sleep 0.2
-    ticks=$(( ticks + 1 ))
-  done
-  shift
-  prefetch "$@"
-}
-
-# start_prefetch PLAN [office-first]: with office-first, LibreOffice takes the line before
-# the other large files. Every download shares one saturated line, so they all land at
-# about the same time, and Office has the longest work after it lands (mount, copy, a
-# first conversion), which then decides when the install ends. A file of another kind
-# over PREFETCH_WAIT_BYTES (Chromium, whose unpack takes ~1 s) starts once LibreOffice
-# has landed, or after PREFETCH_WAIT_S. It is an empty NAME.part until then, so the app
-# waits for it rather than fetching it a second time; the app gives up on a NAME.part
-# that has not grown in 60 s (office.py _INSTALLER_STALL_S), well beyond that wait.
-PREFETCH_WAIT_BYTES=$(( 64 * 1024 * 1024 ))
-PREFETCH_WAIT_S=40
+# start_prefetch PLAN: fetch every file the plan names, all at once.
 start_prefetch() {
-  local kind sha bytes name url names="" lead=""
+  local sha bytes name url names=""
   [ -n "$1" ] || return 0
-  while read -r kind sha bytes name url; do
+  while read -r sha bytes name url; do
     DESKTOP_PLAN_BYTES=$(( DESKTOP_PLAN_BYTES + bytes ))
     names="$names${names:+, }$name"
-    if [ -n "$lead" ] && [ "$kind" != office ] && [ "$bytes" -ge "$PREFETCH_WAIT_BYTES" ]; then
-      : > "$DESKTOP_SCRATCH/downloads/$name.part"
-      start_job prefetch_after "$lead" "$sha" "$name" "$url"
-    else
-      start_job prefetch "$sha" "$name" "$url"
-      [ "${2:-}" != office-first ] || [ "$kind" != office ] || lead=$!
-    fi
-  done < <(plan_entries "$1" kind | awk '{ print ($1 == "office" ? 0 : 1), $0 }' | sort -s -n -k1,1 | cut -d' ' -f2-)
+    start_job prefetch "$sha" "$name" "$url"
+  done < <(plan_entries "$1")
   [ -z "$names" ] || say "Fetching at the same time: $names"
 }
 
@@ -539,9 +514,9 @@ install_desktop() {
     ! plan_usable || plan="$(fetch_plan "$tag" "$DESKTOP_SCRATCH/checksums" "$triple")"
     ! plan_capable "$plan" waits-for-partial-downloads || DESKTOP_PLAN_WAITS=1
     ! plan_capable "$plan" defers-optional-packages || DESKTOP_PLAN_DEFERS_OPTIONAL=1
-    # The deb and rpm carry their runtime; the plan's runtime archive is the one-liner's.
+    # The app carries its runtime, and the documents helper in it.
     if [ -n "$plan" ]; then
-      awk '$1 != "runtime"' "$plan" > "$DESKTOP_SCRATCH/plan.desktop"
+      awk '$1 == "capability" || $1 == "npm" || $1 == "browser"' "$plan" > "$DESKTOP_SCRATCH/plan.desktop"
       plan="$DESKTOP_SCRATCH/plan.desktop"
     fi
   fi
@@ -614,7 +589,7 @@ desktop_prepares() {
   [ "$(printf '%s\n%s\n' 0.9.5 "$base" | sort -V | head -n 1)" = 0.9.5 ]
 }
 
-# What a first launch would do before the agent starts (its tool packages, Office),
+# What a first launch would do before the agent starts (its tool packages),
 # done now, as the person who will open the app, as the Windows installer does. DOWNLOADS
 # holds the release plan's files fetched with the app; the app uses those whose SHA-256
 # matches its own pins instead of downloading them again. A failure fails the install, as
@@ -1291,9 +1266,9 @@ on_exit() {
 trap on_exit EXIT
 
 # ---------- work that overlaps the Python install ----------------------
-# The managed runtime step (document_install, below) downloads LibreOffice (~220 MB)
-# and pnpm itself unless they are handed to it, which used to start only after the
-# Python install. The install plan of the CLIO being installed names those files with
+# The managed runtime step (document_install, below) downloads the documents helper and
+# pnpm itself unless they are handed to it, which used to start only after the Python
+# install. The install plan of the CLIO being installed names those files with
 # their pinned SHA-256 (scripts/release_install_plan.py, the plan --desktop uses); they
 # are fetched while uv installs, into a folder named in CLIO_INSTALL_DOWNLOADS. The
 # runtime uses a file only when its bytes match its own pin, waits for one still
@@ -1305,7 +1280,7 @@ submodule_failure=""
 
 install_scratch() {
   [ -z "$DESKTOP_SCRATCH" ] || return 0
-  # Downloads stage under the install, not TMPDIR: the runtime and Office archives are
+  # Downloads stage under the install, not TMPDIR: the runtime archive is
   # several hundred MB, and /tmp is often a small or memory-backed filesystem.
   mkdir -p "$PREFIX/_staging"
   find "$PREFIX/_staging" -mindepth 1 -maxdepth 1 -type d -mtime +0 -exec rm -rf {} + 2>/dev/null || true
@@ -1341,11 +1316,11 @@ release_install_plan() {
   [ -n "$triple" ] || return 0
   if ! curl --proto '=https' --tlsv1.2 -fsSL --retry 3 \
       "$REPO_URL/releases/download/$1/SHA256SUMS.$triple.bundled.txt" -o "$DESKTOP_SCRATCH/checksums" 2>/dev/null; then
-    warn "release $1 publishes no checksums for $triple: LibreOffice and pnpm download after the Python install"
+    warn "release $1 publishes no checksums for $triple: the documents helper and pnpm download after the Python install"
     return 0
   fi
   if ! is_sha "$(manifest_sha "$DESKTOP_SCRATCH/checksums" "install-plan.$triple.bundled.txt")"; then
-    warn "release $1 publishes no install plan for $triple: LibreOffice and pnpm download after the Python install"
+    warn "release $1 publishes no install plan for $triple: the documents helper and pnpm download after the Python install"
     return 0
   fi
   fetch_plan "$1" "$DESKTOP_SCRATCH/checksums" "$triple"
@@ -1361,24 +1336,24 @@ source_install_plan() {
       --target "$triple" --no-sizes --output "$DESKTOP_SCRATCH/plan" >/dev/null 2>&1; then
     printf '%s' "$DESKTOP_SCRATCH/plan"
   else
-    warn "could not read the install plan of '$1': LibreOffice and pnpm download after the Python install"
+    warn "could not read the install plan of '$1': the documents helper and pnpm download after the Python install"
   fi
 }
 
-# start_install_downloads PLAN [KINDS]: fetch the plan's files of KINDS (default: office
-# and npm, LibreOffice and pnpm) in the background. A plan's "runtime" archive is the
-# desktop's own and not used here; its "browser" archives (Playwright's Node.js and
-# Chromium) only a runtime install uses, as PyPI's Playwright brings its own Node.js.
+# start_install_downloads PLAN [KINDS]: fetch the plan's files of KINDS (default: helper
+# and npm, the documents helper and pnpm) in the background. A runtime holds the helper.
+# The "browser" archives only a runtime install uses, as PyPI's Playwright brings its own
+# Node.js. The "runtime" archive is install_runtime_archive's.
 start_install_downloads() {
   [ -n "$1" ] && [ -s "$1" ] || return 0
   if plan_capable "$1" defers-optional-packages; then
     DESKTOP_PLAN_DEFERS_OPTIONAL=1
     return 0
   fi
-  local kinds="${2:-office npm}" part
+  local kinds="${2:-helper npm}" part
   part="$DESKTOP_SCRATCH/plan.install.${kinds// /-}"
   awk -v kinds=" $kinds " '$1 == "capability" || index(kinds, " " $1 " ")' "$1" > "$part"
-  start_prefetch "$part" office-first
+  start_prefetch "$part"
   [ -n "$DESKTOP_JOBS" ] || return 0
   INSTALL_DOWNLOADS="$DESKTOP_SCRATCH/downloads"
   # A runtime that cannot wait for a download in progress would fetch it a second time.
@@ -1514,7 +1489,7 @@ write_runtime_launchers() {
 
 # finish_release_runtime VERSION: the runtime becomes $VENV; 1 means install from PyPI.
 finish_release_runtime() {
-  local status=0 root python version previous=""
+  local status=0 root
   [ -n "$RUNTIME_JOB" ] || return 1
   wait "$RUNTIME_JOB" || status=$?
   RUNTIME_JOB=""
@@ -1526,6 +1501,13 @@ finish_release_runtime() {
     rm -rf "$RUNTIME_STAGE"
     return 1
   fi
+  place_runtime "$1" "$root"
+}
+
+# place_runtime VERSION ROOT: the unpacked runtime at ROOT (in $RUNTIME_STAGE) becomes
+# $VENV; 1 means install from PyPI, with the previous installation unchanged.
+place_runtime() {
+  local root="$2" python version previous=""
   python="$(cd "$root/python/bin" && ls python3.* 2>/dev/null | grep -v -- -config | head -1)"
   # The environment's usual entry points: bin/python, and the commands a PyPI install
   # writes (clio-agent, which `clio` runs; clio-agent-gact, which the desktop runs).
@@ -1658,16 +1640,12 @@ finish_submodules() {
 
 # ---------- a release's prebuilt runtime (Linux) ----------------------
 # A Linux release publishes the desktop's runtime archive (gact-runtime-<version>-linux-
-# <arch>.tar.zst, named with its SHA-256 by the bundled install plan): clio-agent and
-# every locked dependency, installed and compiled once in CI, and the document
-# environment's wheels. A release install takes the packages from it instead of
-# resolving and downloading them from PyPI, unpacking them while the archive downloads,
-# into the virtualenv a PyPI install makes: same layout, so the launcher, `clio update`,
-# the data check and uninstall work as they do. The archive's document wheels go to the
-# managed-package step (CLIO_INSTALL_DOWNLOADS), which checks each against its lock.
-# A release without the archive, or a failure, installs from PyPI;
-# CLIO_INSTALL_FROM=pypi chooses PyPI.
-RUNTIME_UNPACK=""
+# <arch>.tar.zst, named with its SHA-256 by the bundled install plan): the same Python,
+# packages and compiled bytecode as the deb and rpm, with uv, git, the document
+# environment and the documents helper. A release install unpacks it while it downloads
+# and makes it the environment, as macOS does with the app's runtime (place_runtime),
+# instead of resolving and downloading everything from PyPI. A release without the
+# archive, or a failure, installs from PyPI; CLIO_INSTALL_FROM=pypi chooses PyPI.
 DOC_JOB=""
 NODE_JOB=""
 
@@ -1706,116 +1684,35 @@ with open(sys.argv[1], "w", encoding="ascii") as out:
     out.write(f"{digest.hexdigest()} {size}\n")
 '
 
-# Moves the runtime's packages (argv[1]) into the virtualenv's (argv[2]) and writes, to
-# argv[3], a wheel of launchers for every entry point they declare: uv installs it
-# offline, writing bin/ as it does for the same packages from PyPI. The runtime keeps
-# no bin/ scripts: theirs named the build machine's interpreter.
-RUNTIME_FINISHER='
-import base64, hashlib, re, sys, zipfile
-from pathlib import Path
-source, site, wheel = (Path(arg) for arg in sys.argv[1:4])
-for entry in sorted(source.iterdir()):
-    if (site / entry.name).exists():
-        sys.exit(f"{entry.name} is already in the environment")
-    entry.rename(site / entry.name)
-sections = {"console_scripts": {}, "gui_scripts": {}}
-for info in sorted(site.glob("*.dist-info")):
-    # Built from a CI checkout: a PyPI install records no local source.
-    direct = info / "direct_url.json"
-    if direct.is_file():
-        direct.unlink()
-        record = info / "RECORD"
-        if record.is_file():
-            lines = record.read_text(encoding="utf-8").splitlines(keepends=True)
-            record.write_text(
-                "".join(line for line in lines if not line.startswith(f"{info.name}/direct_url.json,")),
-                encoding="utf-8",
-            )
-    points = info / "entry_points.txt"
-    if not points.is_file():
-        continue
-    section = ""
-    for line in points.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if match := re.fullmatch(r"\[(.+)\]", line):
-            section = match[1]
-        elif section in sections and (match := re.fullmatch(r"([^=\s]+)\s*=\s*(.+)", line)):
-            sections[section].setdefault(match[1], match[2])
-if "clio-agent" not in sections["console_scripts"]:
-    sys.exit("the runtime declares no clio-agent entry point")
-info = "clio_runtime_launchers-1.dist-info"
-files = {
-    f"{info}/METADATA": "Metadata-Version: 2.1\nName: clio-runtime-launchers\nVersion: 1\n"
-    "Summary: Launchers for the CLIO runtime this environment was installed from\n",
-    f"{info}/WHEEL": "Wheel-Version: 1.0\nGenerator: clio-install\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
-    f"{info}/entry_points.txt": "".join(
-        f"[{name}]\n" + "".join(f"{key} = {value}\n" for key, value in entries.items()) + "\n"
-        for name, entries in sections.items()
-        if entries
-    ),
-}
-record = []
-with zipfile.ZipFile(wheel, "w", zipfile.ZIP_DEFLATED) as archive:
-    for name, text in files.items():
-        data = text.encode()
-        archive.writestr(name, data)
-        sha = base64.urlsafe_b64encode(hashlib.sha256(data).digest()).rstrip(b"=").decode()
-        record.append(f"{name},sha256={sha},{len(data)}\n")
-    archive.writestr(f"{info}/RECORD", "".join(record) + f"{info}/RECORD,,\n")
-'
-
-# install_runtime_archive SHA BYTES NAME URL PYTHON: $VENV from the release's runtime
+# install_runtime_archive VERSION SHA BYTES NAME URL: $VENV from the release's runtime
 # archive (0), or nothing installed and a reason on stderr (1).
 install_runtime_archive() {
-  local sha="$1" bytes="$2" name="$3" url="$4" python="$5" version site status sum f
-  RUNTIME_UNPACK="$PREFIX/clio-agent/.runtime-unpack"
-  rm -rf "$RUNTIME_UNPACK"
-  mkdir -p "$RUNTIME_UNPACK"
+  local version="$1" sha="$2" bytes="$3" name="$4" url="$5" status sum
   need_uv
-  uv venv --quiet --python "$python" "$VENV" || { warn "uv could not create $VENV"; return 1; }
-  version="$("$VENV/bin/python" -I -c 'import sys; print("%d.%d" % sys.version_info[:2])')" || return 1
-  if ! "$VENV/bin/python" -I -c 'import compression.zstd' 2>/dev/null; then
-    warn "Python $version here cannot decode zstd"
-    return 1
-  fi
-  site="$VENV/lib/python$version/site-packages"
+  # Beside the environment it replaces, so moving it in is a rename.
+  mkdir -p "$PREFIX/clio-agent"
+  RUNTIME_STAGE="$PREFIX/clio-agent/.venv.incoming"
+  rm -rf "$RUNTIME_STAGE"
+  mkdir "$RUNTIME_STAGE"
   say "Downloading and unpacking the CLIO runtime ($name, $(megabytes "$bytes") MB)"
-  # Only the packages, the document wheels, uv and git: the runtime's own Python is not used.
   curl --proto '=https' --tlsv1.2 -fsSL --retry 3 --speed-limit 1 --speed-time 60 "$url" \
-    | "$VENV/bin/python" -I -c "$RUNTIME_DECODER" "$RUNTIME_UNPACK/sum" \
-    | tar -x --no-same-owner -C "$RUNTIME_UNPACK" -f - \
-        "gact-runtime/python/lib/python$version/site-packages" gact-runtime/document-wheels gact-runtime/bin \
-        gact-runtime/git \
+    | uv run --quiet --no-project --python 3.14 python -I -c "$RUNTIME_DECODER" "$DESKTOP_SCRATCH/runtime.sum" \
+    | tar -x --no-same-owner -C "$RUNTIME_STAGE" -f - \
     && status=("${PIPESTATUS[@]}") || status=("${PIPESTATUS[@]}")
+  sum="$(cat "$DESKTOP_SCRATCH/runtime.sum" 2>/dev/null || true)"
+  # A plan written without sizes says 0; the SHA-256 is what authenticates the archive.
   if [ "${status[*]}" != "0 0 0" ]; then
     warn "downloading or unpacking $name failed (curl, decoder, tar: ${status[*]})"
-    return 1
-  fi
-  sum="$(cat "$RUNTIME_UNPACK/sum" 2>/dev/null || true)"
-  # A plan written without sizes says 0; the SHA-256 is what authenticates the archive.
-  if [ "${sum%% *}" != "$sha" ] || { [ "$bytes" != 0 ] && [ "${sum#* }" != "$bytes" ]; }; then
+  elif [ "${sum%% *}" != "$sha" ] || { [ "$bytes" != 0 ] && [ "${sum#* }" != "$bytes" ]; }; then
     warn "$name does not match the release's checksum"
-    return 1
+  elif [ ! -f "$RUNTIME_STAGE/gact-runtime/runtime.json" ]; then
+    warn "$name holds no CLIO runtime"
+  else
+    place_runtime "$version" "$RUNTIME_STAGE/gact-runtime"
+    return
   fi
-  # The line is free now: the browser archives the runtime pins download while it is put
-  # in place, and the browser step of the package install finds them on disk.
-  start_install_downloads "${install_plan:-}" browser
-  "$VENV/bin/python" -I -c "$RUNTIME_FINISHER" "$RUNTIME_UNPACK/gact-runtime/python/lib/python$version/site-packages" \
-    "$site" "$RUNTIME_UNPACK/clio_runtime_launchers-1-py3-none-any.whl" || return 1
-  uv pip install --quiet --offline --no-deps --python "$VENV/bin/python" \
-    "$RUNTIME_UNPACK/clio_runtime_launchers-1-py3-none-any.whl" || { warn "uv could not install the CLIO launchers"; return 1; }
-  # A PyPI environment has uv beside its Python too (the uv package's own scripts).
-  for f in uv uvx; do
-    [ -e "$VENV/bin/$f" ] || [ ! -f "$RUNTIME_UNPACK/gact-runtime/bin/$f" ] || mv "$RUNTIME_UNPACK/gact-runtime/bin/$f" "$VENV/bin/$f"
-  done
-  # The relocatable git CLIO installs marketplace plugins with, for a machine without
-  # one; clio_agent.runtime.git_executable finds it beside the environment's Python.
-  mv "$RUNTIME_UNPACK/gact-runtime/git" "$VENV/git" || { warn "could not place the runtime's git"; return 1; }
-  if [ -f "$RUNTIME_UNPACK/gact-runtime/document-wheels/manifest.json" ]; then
-    [ -n "$INSTALL_DOWNLOADS" ] || INSTALL_DOWNLOADS="$DESKTOP_SCRATCH/downloads"
-    mkdir -p "$INSTALL_DOWNLOADS"
-    ln -sfn "$RUNTIME_UNPACK/gact-runtime/document-wheels" "$INSTALL_DOWNLOADS/document-wheels"
-  fi
+  rm -rf "$RUNTIME_STAGE"
+  return 1
 }
 
 has_module() {  # MODULE [TEXT]: the installed clio-agent has MODULE (whose source has TEXT)
@@ -1829,7 +1726,7 @@ wants_provider_support() {
   [ -n "$PROVIDER_SUPPORT" ] && has_module clio_agent.runtime.document_install --provider-support
 }
 
-# The managed packages and Office are the longest step and read nothing the data check
+# The managed packages are the longest step and read nothing the data check
 # and the store migration write, so a runtime install starts them at once.
 start_document_install() {
   local flags=()
@@ -1838,10 +1735,10 @@ start_document_install() {
   flags=(--skip-store-migrations)
   ! wants_provider_support || flags+=(--provider-support "$PROVIDER_SUPPORT")
   if [ "$DESKTOP_PLAN_DEFERS_OPTIONAL" = 1 ]; then
-    say 'Preparing startup essentials (document tools and Office will finish in the background once CLIO opens)'
+    say 'Preparing startup essentials (document tools will finish in the background once CLIO opens)'
     flags+=(--defer-optional)
   else
-    say 'Installing managed Python/uv and Node/pnpm packages and Office rendering (alongside the steps below)'
+    say 'Installing managed Python/uv and Node/pnpm packages and document previews (alongside the steps below)'
   fi
   # A runtime that cannot wait for a download still arriving gets it once it has landed.
   [ "$DESKTOP_PLAN_WAITS" = 1 ] || finish_downloads
@@ -1959,12 +1856,11 @@ print(max(v for _, v in found) if sys.argv[1] == "stable" else max(found)[1])
   install_scratch
   install_plan="$(release_install_plan "$tag")"
   start_release_runtime "$tag"
-  # The prebuilt agent is the critical path, so it downloads alone; LibreOffice and pnpm
-  # follow while the store migrates (sharing the line, all three finished ~25 s later on
-  # a 15 MB/s link). A PyPI install leaves the line free for them from the start.
-  runtime_first=0
-  if [ -n "$RUNTIME_JOB" ]; then runtime_first=1; else start_install_downloads "$install_plan"; fi
+  # The prebuilt agent is the critical path, so it downloads alone; the plan's other files
+  # follow while the store migrates. A PyPI install leaves the line free for them.
   runtime_entry="$(runtime_plan_entry "$install_plan")"
+  runtime_first=0
+  if [ -n "$RUNTIME_JOB$runtime_entry" ]; then runtime_first=1; else start_install_downloads "$install_plan"; fi
   lockdir="$(mktemp -d)"  # removed on exit (on_exit)
   for f in pyproject.toml uv.lock .python-version; do
     curl -fsSL "https://raw.githubusercontent.com/iowarp/clio-agent/$tag/$f" -o "$lockdir/$f" 2>/dev/null \
@@ -1975,18 +1871,28 @@ print(max(v for _, v in found) if sys.argv[1] == "stable" else max(found)[1])
   ( cd "$lockdir" && uv export --quiet --frozen --no-hashes --no-emit-project \
       --extra argonne --extra flowcept -o constraints.txt ) \
     || die "could not read the dependency lock of release $tag"
-  if [ "$OPT_PREPARE_TOOL_SERVERS" = 1 ] || [ -z "$RUNTIME_JOB" ] || ! plan_capable "$install_plan" defers-optional-packages; then
+  if [ "$OPT_PREPARE_TOOL_SERVERS" = 1 ] || [ "$runtime_first" = 0 ] || ! plan_capable "$install_plan" defers-optional-packages; then
     start_clio_kit "$py"
   fi
   runtime_installed=0
-  ! finish_release_runtime "$package_version" || runtime_installed=1
+  if finish_release_runtime "$package_version"; then
+    runtime_installed=1
+  elif [ -n "$runtime_entry" ]; then
+    # shellcheck disable=SC2086  # "sha bytes name url", all checked by plan_entries
+    if install_runtime_archive "$package_version" $runtime_entry; then
+      runtime_installed=1
+      RUNTIME_SHA="${runtime_entry%% *}"
+    else
+      warn "could not install from release $tag's runtime archive; installing from PyPI instead"
+    fi
+  fi
   # The browser archives (Node.js and Chromium, from the runtime's pin) only the prebuilt agent uses.
   # When the release plan defers optional packages (and --prepare-tool-servers was not requested),
-  # Office, npm and Chromium are prepared in the background inside the installed app instead of
+  # npm and Chromium are prepared in the background inside the installed app instead of
   # extending the foreground install span.
   if [ "$runtime_first" = 1 ] && [ "$runtime_installed" = 1 ]; then
     if [ "$OPT_PREPARE_TOOL_SERVERS" = 1 ] || ! plan_capable "$install_plan" defers-optional-packages; then
-      start_install_downloads "$install_plan" "office npm browser"
+      start_install_downloads "$install_plan" "npm browser"
     fi
   elif [ "$runtime_first" = 1 ]; then
     start_install_downloads "$install_plan"
@@ -1994,6 +1900,7 @@ print(max(v for _, v in found) if sys.argv[1] == "stable" else max(found)[1])
   start_web_download "$tag"
   if [ "$runtime_installed" = 1 ]; then
     CLIO_VERSION="$package_version"
+    [ "$OS" != linux ] || start_document_install
   else
     pkg_spec="clio-agent[argonne,flowcept]==$package_version"
     # On macOS, select an available Rasterio wheel for the user's OS instead
@@ -2009,28 +1916,13 @@ print(max(v for _, v in found) if sys.argv[1] == "stable" else max(found)[1])
       mv "$VENV" "$previous"
     fi
     mkdir -p "$PREFIX/clio-agent"
-    from_runtime=0
-    if [ -n "$runtime_entry" ]; then
-      # shellcheck disable=SC2086  # "sha bytes name url", all checked by plan_entries
-      if install_runtime_archive $runtime_entry "$py"; then
-        from_runtime=1
-        RUNTIME_SHA="${runtime_entry%% *}"
-        start_document_install
-      else
-        rm -rf "$VENV" "$RUNTIME_UNPACK"
-        [ -z "$INSTALL_DOWNLOADS" ] || rm -f "$INSTALL_DOWNLOADS/document-wheels"
-        warn "could not install from release $tag's runtime archive; installing from PyPI instead"
-      fi
-    fi
-    if [ "$from_runtime" = 0 ]; then
-      say "Installing $pkg_spec from PyPI (Python $py, locked by $tag)"
-      if ! { uv venv --python "$py" "$VENV" >/dev/null \
-          && uv pip install --quiet --python "$VENV/bin/python" ${wheel_arg:+"$wheel_arg"} \
-            --constraint "$lockdir/constraints.txt" "$pkg_spec"; }; then
-        rm -rf "$VENV"
-        [ -z "$previous" ] || mv "$previous" "$VENV"
-        die "could not install $pkg_spec${previous:+; the previous installation is unchanged}"
-      fi
+    say "Installing $pkg_spec from PyPI (Python $py, locked by $tag)"
+    if ! { uv venv --python "$py" "$VENV" >/dev/null \
+        && uv pip install --quiet --python "$VENV/bin/python" ${wheel_arg:+"$wheel_arg"} \
+          --constraint "$lockdir/constraints.txt" "$pkg_spec"; }; then
+      rm -rf "$VENV"
+      [ -z "$previous" ] || mv "$previous" "$VENV"
+      die "could not install $pkg_spec${previous:+; the previous installation is unchanged}"
     fi
     [ -z "$previous" ] || rm -rf "$previous"
     CLIO_VERSION="$package_version"
@@ -2139,19 +2031,18 @@ if [ -n "$DOC_JOB" ]; then
   DOC_JOB=""
   cat "$DESKTOP_SCRATCH/documents.log" 2>/dev/null || true
   [ -z "$INSTALL_DOWNLOADS" ] || finish_downloads
-  rm -rf "$RUNTIME_UNPACK"
   [ "$docs_status" = 0 ] \
-    || die_with "$docs_status" "installing the managed packages and Office rendering failed (exit $docs_status); the cause is in the lines above. Fix it and run this installer again: it resumes from what is already installed."
+    || die_with "$docs_status" "installing the managed packages failed (exit $docs_status); the cause is in the lines above. Fix it and run this installer again: it resumes from what is already installed."
   if [ -n "$NODE_JOB" ]; then
     wait "$NODE_JOB" || warn "could not fetch the browser's Node.js driver now ($(tail -n 1 "$DESKTOP_SCRATCH/browser-driver.log" 2>/dev/null)); the first browser action fetches it"
     NODE_JOB=""
   fi
 elif has_module clio_agent.runtime.document_install; then
   if [ "$DESKTOP_PLAN_DEFERS_OPTIONAL" = 1 ]; then
-    say 'Preparing startup essentials (document tools and Office will finish in the background once CLIO opens)'
+    say 'Preparing startup essentials (document tools will finish in the background once CLIO opens)'
     doc_flags+=(--defer-optional)
   else
-    say 'Installing managed Python/uv and Node/pnpm packages and Office rendering'
+    say 'Installing managed Python/uv and Node/pnpm packages and document previews'
   fi
   docs_status=0
   # A runtime that cannot wait for a download still arriving gets it once it has landed.
@@ -2176,7 +2067,7 @@ print(0 if s in ("done", "skipped") else 3 if r == "store_in_use" else 5 if s ==
     [ -z "$migrate_status" ] || migrate_warning "$migrate_status"
   fi
   [ "$docs_status" = 0 ] \
-    || die_with "$docs_status" "installing the managed packages and Office rendering failed (exit $docs_status); the cause is in the lines above. Fix it and run this installer again: it resumes from what is already installed."
+    || die_with "$docs_status" "installing the managed packages failed (exit $docs_status); the cause is in the lines above. Fix it and run this installer again: it resumes from what is already installed."
 else
   # Releases before the managed document runtime set it up on their own.
   say "clio-agent $CLIO_INSTALLED_VERSION has no managed document runtime step; skipping it"

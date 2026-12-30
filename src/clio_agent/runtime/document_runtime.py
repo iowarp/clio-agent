@@ -40,7 +40,6 @@ from clio_agent.runtime.document_stack.process import (
 )
 from clio_agent.runtime.document_venv import (
     _document_uv_cache,
-    _installer_wheel_root,
     _set_environment_home,
 )
 from clio_agent.runtime.document_wheels import bundled_wheel_requirements
@@ -366,7 +365,7 @@ def _python_runtime(
             _document_uv_cache(
                 uv,
                 cache.parent,
-                bundled=bundled_root() is not None or _installer_wheel_root() is not None,
+                bundled=bundled_root() is not None,
             )
         ),
     }
@@ -375,12 +374,6 @@ def _python_runtime(
         requirements = bundled_wheel_requirements(runtime, STACK_ROOT, project)
     except (OSError, ValueError, KeyError, TypeError) as error:
         raise DocumentRuntimeError(f"Bundled document packages are invalid: {error}") from error
-    if runtime is None and (runtime := _installer_wheel_root()) is not None:
-        try:
-            requirements = bundled_wheel_requirements(runtime, STACK_ROOT, project)
-        except (OSError, ValueError, KeyError, TypeError):
-            # Wheels for another interpreter or lock: the locked sync below downloads them.
-            runtime = requirements = None
     if requirements is not None:
         assert runtime is not None  # A verified wheel bundle can only come from a runtime.
         if not repair:

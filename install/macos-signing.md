@@ -35,9 +35,11 @@ notarization rejects them, sign the members before the wheels are packed in
 | `iowarp_core/bin/clio-run` (`clio_run` before iowarp-core 2.5) | [`clio-run.entitlements`](macos/clio-run.entitlements): `allow-dyld-environment-variables`, `disable-library-validation` | CLIO passes `DYLD_LIBRARY_PATH` (`arc/runtime_spawn.py`); its link-time libraries already resolve via `@loader_path` |
 | Everything else (`codex`, `uv`, `uvx`, `rg`, `gh`, libraries) | none | |
 
-`allow-jit` is not needed: CPython's JIT is off by default and the Node.js and
-LibreOffice runtimes are downloaded, separately signed programs outside the
-bundle. Verify `clio_run`'s need for `allow-dyld-environment-variables` on the
+The document environment's Node.js is signed with
+[`node.entitlements`](macos/node.entitlements), which has `allow-jit`; nothing else needs
+it, as CPython's JIT is off by default. The documents helper that Node.js runs
+(`document-helper/` in the `documents` tree) is JavaScript and fonts, so nothing in it is
+signed on its own. Verify `clio_run`'s need for `allow-dyld-environment-variables` on the
 first signed build by starting a session that uses ARC memory.
 
 ## Nothing writes into the bundle
@@ -46,12 +48,12 @@ A write into `Contents/` breaks the seal. The runtime guarantees this:
 
 - `runtime.json` runs the interpreter with `-I -B` and
   `PYTHONDONTWRITEBYTECODE=1`, and `protect_bundled_runtime()` re-applies it in
-  the server and document/Office preparation, so no child writes `.pyc`.
+  the server and document preparation, so no child writes `.pyc`.
 - Bytecode ships precompiled (`install/precompile_runtime.py`): the startup
   import graph, every module of `clio_agent`, `clio_kit` and `clio_schemas`,
   the standard library, and every module a real boot of the image loads while
   serving its API (`--launch-path`).
-- Package environments, Office and caches live under `~/Library/Caches` and
+- Package environments and caches live under `~/Library/Caches` and
   `~/Library/Application Support`.
 
 `scripts/smoke_macos_bundle.py` fails if a run adds or changes any file in the

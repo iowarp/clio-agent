@@ -476,7 +476,7 @@ These deliberately bypass the config store (a shared file must not be able to re
 | `CLIO_AGENT_STATE_DIR` | unmigrated | `src/clio_agent/paths.py` |
 | `CLIO_AUTH_TOKEN` | secret | `src/clio_agent/gact/auth.py`, `src/clio_agent/gact/desktop_boot.py` |
 | `CLIO_BIN_DIR` | unmigrated | `src/clio_agent/gact/infrastructure/native_service_platform.py`, `src/clio_agent/gact/infrastructure/node_models.py`, `src/clio_agent/runtime/tool_isolation.py` |
-| `CLIO_BOOTSTRAP_SYNC_SECONDS` | unmigrated | `src/clio_agent/runtime/office_bootstrap.py` |
+| `CLIO_BOOTSTRAP_SYNC_SECONDS` | unmigrated | `src/clio_agent/runtime/tools_bootstrap.py` |
 | `CLIO_BUNDLE_EXTRACT_DIR` | unmigrated | `src/clio_agent/gact/browser/driver.py` |
 | `CLIO_CODEX_RELEASE_TOKEN` | unmigrated | `src/clio_agent/runtime/codex_windows_helpers.py` |
 | `CLIO_CODEX_VARIANT` | unmigrated | `src/clio_agent/runtime/status.py` |
@@ -554,7 +554,7 @@ These deliberately bypass the config store (a shared file must not be able to re
 
 ## What CLIO downloads for an agent's plugins
 
-Some plugins' tools run on programs CLIO downloads once: a Chromium (`browser`), Office and the document packages (`document-runtime`, which every document plugin requires), Tectonic (`latex`), ripgrep (`workspace`) and the GitHub CLI (`shell`). They are downloaded in the background as soon as an agent with such a plugin is loaded, on every kind of server: the default agent when CLIO starts, a conversation's agent when it is created or opened. A script's server has no default agent, so only the script's agents decide. An agent without those plugins downloads nothing.
+Some plugins' tools run on programs CLIO downloads once: a Chromium (`browser`), the documents helper and the document packages (`document-runtime`, which every document plugin requires), Tectonic (`latex`), ripgrep (`workspace`) and the GitHub CLI (`shell`). They are downloaded in the background as soon as an agent with such a plugin is loaded, on every kind of server: the default agent when CLIO starts, a conversation's agent when it is created or opened. A script's server has no default agent, so only the script's agents decide. An agent without those plugins downloads nothing.
 
 Each download runs in a process of its own at low priority. It goes on when the server that started it stops, so a short script leaves it running and the next run finds the program; only CLIO Desktop ends its downloads when it quits. Its log is in CLIO's state folder (`prepare-runtimes.log`, `managed-packages-prepare.log`).
 

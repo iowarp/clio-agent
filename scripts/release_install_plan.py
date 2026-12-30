@@ -10,21 +10,21 @@ A first ``capability WORD`` line says the app waits for a download still in prog
 (``installer_downloads.INSTALLER_PLAN_CAPABILITY``), so the installer may prepare before its downloads
 finish; readers that predate it skip lines without five fields.
 
-The pins are read from the source (``office.py``, ``document_runtime.py``) without
-importing it, so this runs on any CI Python. With ``--browser-manifest``, ``browser`` lines
-name the Node.js and Chromium archives the built runtime pins (``clio-node.json``). Sizes
-come from the servers and only feed the installer's progress; 0 means unknown. The release
-lists the plan in its SHA256SUMS, which is what authenticates it to the installer.
+``helper`` is the documents helper, ``npm`` pnpm's packages, ``browser`` the archives of
+the browser and ``runtime`` the agent's own runtime, which holds the helper and the Node packages: a plan
+that names it names neither, and an installer that puts a runtime in place fetches neither.
+
+The pins are read from the source (``document_helper_install.py``, ``document_runtime.py``)
+without importing it, so this runs on any CI Python. With ``--browser-manifest``, ``browser``
+lines name the archives the built runtime pins (``clio-node.json``). Sizes come from the pins
+or the servers and only feed the installer's progress; 0 means unknown. The release lists the
+plan in its SHA256SUMS, which is what authenticates it to the installer.
 
     python scripts/release_install_plan.py --target aarch64-apple-darwin --output PLAN
 
-``--only office`` writes just the ``office`` line: a Windows release's
-``office-plan.TRIPLE.txt``, from which ``install.ps1``'s source install fetches the
-prepared Office tree. It is not in the bundled plan, whose every line the Windows
-desktop and runtime installs fetch, and whose runtime archive already holds Office.
-``--only deps --deps-pack PACK`` likewise writes ``deps-plan.TRIPLE.txt``: the ``deps``
-line naming ``scripts/build_source_deps.py``'s archive of a Windows source install's
-locked dependencies. No other plan names it.
+``--deps-pack PACK`` writes another plan, ``deps-plan.TRIPLE.txt``: the ``deps`` line naming
+``scripts/build_source_deps.py``'s archive of a Windows source install's locked dependencies.
+No other plan names it.
 """
 
 from __future__ import annotations
@@ -38,21 +38,25 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-OFFICE = ROOT / "src/clio_agent/runtime/document_stack/office.py"
+DOCUMENT_HELPER = ROOT / "src/clio_agent/runtime/document_helper_install.py"
 INSTALLER_DOWNLOADS = ROOT / "src/clio_agent/runtime/installer_downloads.py"
 DOCUMENT_RUNTIME = ROOT / "src/clio_agent/runtime/document_runtime.py"
 MANAGED_PACKAGES_BG = ROOT / "src/clio_agent/runtime/managed_packages_bg.py"
+#: The releases that hold the helper, one per version (``document_helper_install.URL``).
+HELPER_RELEASES = "https://github.com/iowarp/clio-agent/releases/download/document-helper"
+#: Each target and the name of its pnpm package.
 TARGETS = {
-    "aarch64-apple-darwin": (("Darwin", "aarch64"), "darwin-arm64"),
-    "x86_64-apple-darwin": (("Darwin", "x86_64"), "darwin-x64"),
-    "x86_64-unknown-linux-gnu": (("Linux", "x86_64"), "linux-x64"),
-    "aarch64-unknown-linux-gnu": (("Linux", "aarch64"), "linux-arm64"),
+    "aarch64-apple-darwin": "darwin-arm64",
+    "x86_64-apple-darwin": "darwin-x64",
+    "x86_64-unknown-linux-gnu": "linux-x64",
+    "aarch64-unknown-linux-gnu": "linux-arm64",
     # The bundled Windows setup is x64 only (it runs under emulation on ARM).
-    "x86_64-pc-windows-msvc": (("Windows", "x86_64"), "win32-x64"),
+    "x86_64-pc-windows-msvc": "win32-x64",
 }
 
 
-def _constants(path: Path, *names: str) -> dict[str, object]:
+def constants(path: Path, *names: str) -> dict[str, object]:
+    """The literal values ``path`` assigns to ``names`` at its top level."""
     found: dict[str, object] = {}
     for node in ast.parse(path.read_text(encoding="utf-8")).body:
         if isinstance(node, ast.Assign) and len(node.targets) == 1:
@@ -67,14 +71,14 @@ def _constants(path: Path, *names: str) -> dict[str, object]:
 
 def capability() -> str:
     """What this release's app does with the installer's downloads (one word)."""
-    plan = _constants(INSTALLER_DOWNLOADS, "INSTALLER_PLAN_CAPABILITY")
+    plan = constants(INSTALLER_DOWNLOADS, "INSTALLER_PLAN_CAPABILITY")
     return str(plan["INSTALLER_PLAN_CAPABILITY"])
 
 
 def capabilities() -> list[str]:
     """Plan capability words declared by this release."""
     defer = str(
-        _constants(MANAGED_PACKAGES_BG, "INSTALLER_PLAN_CAPABILITY")["INSTALLER_PLAN_CAPABILITY"]
+        constants(MANAGED_PACKAGES_BG, "INSTALLER_PLAN_CAPABILITY")["INSTALLER_PLAN_CAPABILITY"]
     )
     return [capability(), defer]
 
@@ -86,50 +90,29 @@ def _named_asset(manifest: dict[str, object], what: str) -> tuple[str, str, str]
 
 
 def entries(
-    target: str,
-    pack: dict[str, object] | None = None,
-    office_pack: dict[str, object] | None = None,
-) -> list[tuple[str, str, str, str]]:
-    """``(kind, sha256, name, url)`` for each file the target's install fetches.
+    target: str, pack: dict[str, object] | None = None
+) -> list[tuple[str, str, str, str, int]]:
+    """``(kind, sha256, name, url, bytes)`` for each file the target's install fetches.
 
     ``pack`` is a ``gact-runtime.pack.json`` that names the runtime archive as its own
-    release asset. It comes first. The Windows setup unpacks it while it downloads, and
-    that archive already holds LibreOffice (``install/lay_office.py``). The Linux archive
-    holds no Office: ``install.sh`` installs the agent from it instead of from PyPI, and
-    ``--desktop`` skips it, since the deb and rpm carry their own copy.
-
-    ``office_pack`` (``scripts/build_office_tree.py``'s ``office-tree.pack.json``) names
-    a release's prepared Office tree, its own release asset: the ``office`` line then
-    fetches it from the release instead of TDF's packages, and the app unpacks it
-    instead of laying Office from TDF's and Ubuntu's packages (Linux) or TDF's MSI
-    (Windows). A Windows plan names it only without ``pack``, whose archive holds Office.
+    release asset. The Windows setup unpacks it while it downloads, and ``install.sh``
+    installs the agent from it instead of from PyPI. ``bytes`` is 0 where only the server
+    knows it.
     """
     if target not in TARGETS:
         raise SystemExit(f"no install plan for {target}")
-    key, pnpm_host = TARGETS[target]
-    office = _constants(OFFICE, "BUILD", "MIRROR", "ASSETS")
-    pnpm = _constants(DOCUMENT_RUNTIME, "PNPM_VERSION", "PNPM_PACKAGES")
-    build = str(office["BUILD"])
-    _, suffix, checksum = office["ASSETS"][key]  # type: ignore[index]
-    # office.asset(): the pinned file on CLIO's release mirror, under its full build.
-    name = f"LibreOffice_{build}_{suffix}"
     if pack is not None:
-        plan = [("runtime", *_named_asset(pack, "runtime pack"))]
-    else:
-        plan = []
-    if office_pack is not None:
-        if key[0] == "Darwin":
-            raise SystemExit(f"no prepared Office tree in {target}'s install plan")
-        plan.append(("office", *_named_asset(office_pack, "Office tree")))
-    elif pack is None or key[0] != "Windows":
-        plan.append(("office", checksum, name, str(office["MIRROR"]).format(build=build) + name))
-    if pack is None:
-        packages: dict[str, str] = pnpm["PNPM_PACKAGES"]  # type: ignore[assignment]
-        for package in ("pnpm", f"@pnpm/exe.{pnpm_host}"):
-            if package in packages:
-                tarball = f"{package.rsplit('/', 1)[-1]}-{pnpm['PNPM_VERSION']}.tgz"
-                url = f"https://registry.npmjs.org/{package}/-/{tarball}"
-                plan.append(("npm", packages[package], tarball, url))
+        return [("runtime", *_named_asset(pack, "runtime pack"), int(str(pack["archive_bytes"])))]
+    helper = constants(DOCUMENT_HELPER, "VERSION", "ASSET", "SHA256", "BYTES")
+    url = f"{HELPER_RELEASES}-{helper['VERSION']}/{helper['ASSET']}"
+    plan = [("helper", str(helper["SHA256"]), str(helper["ASSET"]), url, int(str(helper["BYTES"])))]
+    pnpm = constants(DOCUMENT_RUNTIME, "PNPM_VERSION", "PNPM_PACKAGES")
+    packages: dict[str, str] = pnpm["PNPM_PACKAGES"]  # type: ignore[assignment]
+    for package in ("pnpm", f"@pnpm/exe.{TARGETS[target]}"):
+        if package in packages:
+            tarball = f"{package.rsplit('/', 1)[-1]}-{pnpm['PNPM_VERSION']}.tgz"
+            url = f"https://registry.npmjs.org/{package}/-/{tarball}"
+            plan.append(("npm", packages[package], tarball, url, 0))
     return plan
 
 
@@ -175,11 +158,9 @@ def main(argv: list[str] | None = None) -> int:
         "--runtime-pack", type=Path, help="the setup's gact-runtime.pack.json, if it names an asset"
     )
     parser.add_argument(
-        "--office-pack", type=Path, help="build_office_tree.py's office-tree.pack.json"
-    )
-    parser.add_argument("--only", choices=["office", "deps"], help="write only this kind's lines")
-    parser.add_argument(
-        "--deps-pack", type=Path, help="build_source_deps.py's source-deps.pack.json (--only deps)"
+        "--deps-pack",
+        type=Path,
+        help="build_source_deps.py's source-deps.pack.json: write its plan and nothing else",
     )
     parser.add_argument(
         "--browser-manifest",
@@ -187,49 +168,23 @@ def main(argv: list[str] | None = None) -> int:
         help="the built runtime's playwright/driver/clio-node.json (browser archives)",
     )
     args = parser.parse_args(argv)
-    if args.only == "deps":
-        if args.deps_pack is None:
-            raise SystemExit("--only deps needs --deps-pack")
+    if args.deps_pack is not None:
         deps = json.loads(args.deps_pack.read_text(encoding="utf-8"))
         sha, name, url = _named_asset(deps, "source dependencies")
         line = f"deps {sha} {int(deps['archive_bytes'])} {name} {url}"
         args.output.write_text(f"capability {capability()}\n{line}\n", encoding="utf-8")
         print(line)
         return 0
-    pack = office_pack = None
+    pack = None
     if args.runtime_pack is not None:
         pack = json.loads(args.runtime_pack.read_text(encoding="utf-8"))
-    if args.office_pack is not None:
-        office_pack = json.loads(args.office_pack.read_text(encoding="utf-8"))
-    browser = []
+    plan = entries(args.target, pack)
     if args.browser_manifest is not None:
-        browser = browser_entries(json.loads(args.browser_manifest.read_text(encoding="utf-8")))
-
-    def size(kind: str, url: str) -> int:
-        if kind == "runtime" and pack is not None:
-            return int(pack["archive_bytes"])
-        if kind == "office" and office_pack is not None:
-            return int(office_pack["archive_bytes"])
-        return 0 if args.no_sizes else remote_size(url)
-
-    cap_lines = (
-        [f"capability {cap}" for cap in capabilities()]
-        if args.only is None
-        else [f"capability {capability()}"]
-    )
-    lines = (
-        cap_lines
-        + [
-            f"{kind} {sha} {size(kind, url)} {name} {url}"
-            for kind, sha, name, url in entries(args.target, pack, office_pack)
-            if args.only in (None, kind)
-        ]
-        + [
-            f"{kind} {sha} {nbytes} {name} {url}"
-            for kind, sha, name, url, nbytes in browser
-            if args.only in (None, kind)
-        ]
-    )
+        plan += browser_entries(json.loads(args.browser_manifest.read_text(encoding="utf-8")))
+    lines = [f"capability {word}" for word in capabilities()]
+    for kind, sha, name, url, size in plan:
+        known = size or (0 if args.no_sizes else remote_size(url))
+        lines.append(f"{kind} {sha} {known} {name} {url}")
     args.output.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("\n".join(lines))
     return 0

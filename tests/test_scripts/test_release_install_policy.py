@@ -479,7 +479,9 @@ def test_release_is_a_draft_until_release_check_publishes_it() -> None:
     creators = [
         name
         for name, job in jobs.items()
-        if any("github_release.py ensure" in str(step.get("run", "")) for step in job["steps"])
+        if any(
+            "github_release.py ensure" in str(step.get("run", "")) for step in job.get("steps", [])
+        )
     ]
     assert creators == ["release"]
     assert jobs["release"]["if"] == (
@@ -507,11 +509,13 @@ def test_release_is_a_draft_until_release_check_publishes_it() -> None:
     uploaders = [
         name
         for name, job in jobs.items()
-        if any("upload_release_assets.sh" in str(step.get("run", "")) for step in job["steps"])
+        if any(
+            "upload_release_assets.sh" in str(step.get("run", "")) for step in job.get("steps", [])
+        )
     ]
     assert sorted(uploaders) == ["desktop", "installers", "web"]
     for name in uploaders:
-        assert jobs[name]["needs"] == "release", name
+        assert "release" in jobs[name]["needs"], name
 
     # Runs for one tag are serialized, never cancelled mid-upload.
     assert workflow["concurrency"] == {
@@ -649,7 +653,7 @@ def test_release_macos_gate_can_read_and_recheck_draft_assets() -> None:
     assert boot["run"].count('gh release download "$RELEASE_TAG"') == 2
     assert "shasum -a 256 --check" in boot["run"]
     assert "smoke_macos_bundle.py" in boot["run"]
-    # #1979: the release DMG must survive --prepare-runtime, web search and Office.
+    # #1979: the release DMG must survive --prepare-runtime, web search and documents.
     assert "--exercise" in boot["run"]
 
     # PyYAML's YAML 1.1 loader interprets the unquoted Actions key `on` as True.

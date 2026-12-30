@@ -163,8 +163,8 @@ $u = 'https://clio.iowarp.ai/install.ps1'
   downloads, verified against the checksum and the release version, and becomes
   `.venv`. Without those assets, or if the runtime cannot be verified, the install
   uses PyPI. `CLIO_INSTALL_FROM=pypi` always uses PyPI. With the release's
-  `install-plan.aarch64-apple-darwin.bundled.txt`, LibreOffice and pnpm download at
-  the same time.
+  `install-plan.aarch64-apple-darwin.bundled.txt`, pnpm and the browser
+  download at the same time.
 - **Source** uses `uv sync --locked` (a clone) or `uv sync` (your checkout, in place).
   It needs `git` and installs the service without building a frontend. Running a clone
   install again updates that clone to the requested ref and repairs what an
