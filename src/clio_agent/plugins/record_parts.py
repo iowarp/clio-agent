@@ -1,0 +1,438 @@
+"""The rows of a :class:`~.records.PluginRecord`, from what a plugin declares.
+
+:func:`record_parts` turns the parts of a :class:`~.declaration.PluginDeclaration` into the
+rows that install stores and resolution reads. It looks at the plugin's files again only for
+the text a part names (a subagent's prompt) and runs none of them. The released folders whose
+parts are text alone, such as ``commands/`` and ``prompt/``, are read by
+:mod:`~clio_agent.plugins.loader`.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterable, Mapping
+from pathlib import Path
+from typing import Any, NamedTuple
+
+import clio
+from clio._rules import SKILL_FILE
+from clio.errors import AgentDefinitionError
+from clio.external import A2aExternalAgent, ExternalAgent
+from clio.hooks import HOOK_EVENTS
+from clio_agent.plugins.class_parts import ClassFacts
+from clio_agent.plugins.class_reader import PluginClassReader
+from clio_agent.plugins.declaration import (
+    CommandPart,
+    DataPart,
+    FlowPart,
+    HookPart,
+    McpServerPart,
+    Part,
+    PeerPart,
+    PluginDeclaration,
+    ReminderPart,
+    RolePart,
+    SettingPart,
+    SkillPart,
+    SubagentPart,
+    TabPart,
+    ToolPart,
+    ViewerPart,
+)
+from clio_agent.plugins.findings import Finding, FindingCode, ManifestError
+from clio_agent.plugins.frontmatter import FrontmatterError, split_frontmatter
+from clio_agent.plugins.manifest import host_semantics, within
+from clio_agent.plugins.records import (
+    CatalogRecord,
+    CommandRecord,
+    DataRecord,
+    Diagnostic,
+    FlowRecord,
+    HookRecord,
+    ReminderRecord,
+    RoleRecord,
+    SettingRecord,
+    SkillRecord,
+    SubagentRecord,
+    TabRecord,
+    ToolRecord,
+    ViewerRecord,
+)
+from clio_agent.plugins.source import SOURCE_FOLDER, PluginSource, SourceForm
+from clio_agent.plugins.source_values import Made, Name
+
+
+class RecordParts(NamedTuple):
+    """The fields of a record that come from the plugin's parts, and what is wrong there."""
+
+    fields: dict[str, Any]
+    diagnostics: list[Diagnostic]
+
+
+def record_parts(
+    source: PluginSource, declaration: PluginDeclaration, ext: Mapping[str, Any]
+) -> RecordParts:
+    """The rows for ``declaration``.
+
+    Args:
+        source: The plugin's files.
+        declaration: What was read from them.
+        ext: The ``ai.iowarp.clio`` object of its manifest; empty when it has none.
+    """
+
+    return _Rows(source, declaration, ext).rows()
+
+
+class _Rows:
+    def __init__(
+        self, source: PluginSource, declaration: PluginDeclaration, ext: Mapping[str, Any]
+    ) -> None:
+        self.source = source
+        self.declaration = declaration
+        self.ext = ext
+        self.plugin = declaration.id
+        self.diagnostics: list[Diagnostic] = []
+
+    def rows(self) -> RecordParts:
+        """Every row, in the order the author listed the parts."""
+
+        said = self.declaration
+        servers = {part.name: dict(part.entry) for part in said.of(McpServerPart)}
+        fields: dict[str, Any] = {
+            "tools": tuple(map(self._tool, said.of(ToolPart))),
+            # A command of ``hooks.json`` is that file's own row.
+            "hooks": tuple(self._hook(part) for part in said.of(HookPart) if part.attr),
+            "commands": tuple(self._command(part) for part in said.of(CommandPart) if part.attr),
+            "skills": tuple(map(self._skill, said.of(SkillPart))),
+            "subagents": tuple(filter(None, map(self._subagent, self._subagents()))),
+            "flows": tuple(
+                FlowRecord(
+                    id=part.name,
+                    module=self._module(part),
+                    attr=part.attr,
+                    description=part.description,
+                    shape=part.shape,
+                )
+                for part in said.of(FlowPart)
+            ),
+            "reminders": tuple(
+                ReminderRecord(part.name, part.event, part.text, part.title, part.description)
+                for part in said.of(ReminderPart)
+            ),
+            "roles": tuple(
+                RoleRecord(
+                    part.name, part.title, part.description, part.role.value, dict(part.prefers)
+                )
+                for part in said.of(RolePart)
+            ),
+            "settings": tuple(
+                SettingRecord(part.name, part.title, part.description, part.default)
+                for part in said.of(SettingPart)
+            ),
+            "tabs": tuple(
+                TabRecord(
+                    id=part.name,
+                    title=part.title,
+                    page=part.page,
+                    navigation=part.navigation,
+                    titles=dict(part.titles),
+                    icon=part.icon,
+                )
+                for part in said.of(TabPart)
+                if part.page
+            ),
+            "viewers": tuple(
+                ViewerRecord(
+                    id=part.name,
+                    title=part.title,
+                    page=part.page,
+                    files=part.files,
+                    companions=part.companions,
+                    titles=dict(part.titles),
+                    icon=part.icon,
+                    edits=part.edits,
+                    default=part.default,
+                )
+                for part in said.of(ViewerPart)
+            ),
+            "data": tuple(
+                DataRecord(
+                    id=part.name,
+                    description=part.description,
+                    module=self._module(part) if part.attr else "",
+                    attr=part.attr,
+                )
+                for part in said.of(DataPart)
+            ),
+            "catalogs": self._catalogs(),
+            "mcp_servers": servers,
+            "disclosure": self._disclosure(),
+            "host": self._host(servers),
+            "external_agent": self._peer(),
+        }
+        return RecordParts(fields, self.diagnostics)
+
+    def _wrong(self, finding: Finding, *, code: str = "") -> None:
+        row = finding.diagnostic(self.plugin)
+        self.diagnostics.append(
+            Diagnostic(
+                row.severity, code or row.code, row.message, row.plugin, row.file, row.line, row.fix
+            )
+        )
+
+    def _module(self, part: Part) -> str:
+        """The part's file, from the folder the plugin's Python is in."""
+
+        path = self.source.locate(part.file)
+        return path.relative_to(self.source.python_root).as_posix()
+
+    # ----------------------------------------------------------------- functions
+
+    def _tool(self, part: ToolPart) -> ToolRecord:
+        settings: dict[str, Any] = {
+            "title": part.title,
+            "defer": part.defer,
+            "callers": part.callers.value if part.callers else None,
+            "permission": part.permission.value if part.permission else None,
+        }
+        if part.native:
+            return ToolRecord(name=part.name, kind="native", **settings)
+        return ToolRecord(
+            name=part.name,
+            kind="python",
+            module=self._module(part),
+            attr=part.attr,
+            description=part.description,
+            read_only=part.read_only,
+            timeout_s=part.timeout_s,
+            replaces=part.replaces,
+            **settings,
+        )
+
+    def _hook(self, part: HookPart) -> HookRecord:
+        named = "|".join(re.escape(name) for name in part.tools)
+        return HookRecord(
+            id=f"{self.plugin}.{part.name}",
+            event=HOOK_EVENTS[part.point.value],
+            kind="python",
+            module=self._module(part),
+            attr=part.attr,
+            tools=part.tool_pattern or (f"(?:{named})" if named else ""),
+            before=self._qualified(part.before),
+            after=self._qualified(part.after),
+            fail_closed=part.fail_closed,
+            title=part.title,
+            may=tuple(power.value for power in part.powers) if part.declares_powers else None,
+            timeout=part.timeout_s,
+            purposes=part.purposes,
+            shows=part.shows.value if part.shows else "",
+        )
+
+    def _qualified(self, names: Iterable[str]) -> tuple[str, ...]:
+        return tuple(name if "." in name else f"{self.plugin}.{name}" for name in names)
+
+    def _command(self, part: CommandPart) -> CommandRecord:
+        return CommandRecord(
+            id=part.name,
+            description=part.description,
+            path="",
+            aliases=part.aliases,
+            module=self._module(part),
+            attr=part.attr,
+            title=part.title,
+            arguments=part.arguments,
+        )
+
+    # ---------------------------------------------------------------------- text
+
+    def _skill(self, part: SkillPart) -> SkillRecord:
+        folder = part.path
+        if part.text and self.source.form is SourceForm.package:
+            folder = f"skills/{part.name}"  # where export writes the text of a class
+        file = self.source.locate(folder) / SKILL_FILE if folder else None
+        if file is not None and (part.path or file.is_file()):
+            return SkillRecord(id=part.name, description=part.description, path=str(file))
+        return SkillRecord(id=part.name, description=part.description, path="", text=part.text)
+
+    def _subagents(self) -> list[SubagentPart]:
+        """Those written as data come first, as they always have in a released package."""
+
+        parts = self.declaration.of(SubagentPart)
+        if self.source.form is not SourceForm.released:
+            return list(parts)
+        return sorted(parts, key=lambda part: not part.file.endswith(".json"))
+
+    def _subagent(self, part: SubagentPart) -> SubagentRecord | None:
+        prompt = part.prompt
+        if part.prompt_file:
+            path = self.source.locate(part.prompt_file)
+            text = _prompt(path) if within(self.source.root, path) else None
+            if text is None:
+                self._wrong(
+                    Finding(
+                        code=FindingCode.plugin_part_missing,
+                        message=f"subagent {part.name!r}: prompt file {part.prompt_file} "
+                        "does not exist",
+                        file=part.file,
+                        line=part.line,
+                        fix="Write that file, or correct the path.",
+                    ),
+                    code="prompt_file_missing",
+                )
+                return None
+            prompt = text
+        return SubagentRecord(
+            id=part.name,
+            description=part.description,
+            prompt=prompt,
+            plugins=part.plugins,
+            tools=part.tools,
+            prefers=dict(part.prefers),
+            flow=part.flow,
+            max_iters=part.max_iters,
+            structured_outputs=dict(part.structured_outputs),
+            internal=part.internal,
+            derive=part.derive.value if part.derive else "",
+            effects=part.effects.value if part.effects else "",
+        )
+
+    def _catalogs(self) -> tuple[CatalogRecord, ...]:
+        """A name of a catalog of CLIO's, or the folder of one the plugin has."""
+
+        rows = []
+        own = f"{SOURCE_FOLDER.rpartition('/')[0]}/a2ui"
+        for name in self.declaration.catalogs:
+            places = (self.source.locate(name), self.source.root / own / name)
+            folder = next((p for p in places if (p / "catalog.json").is_file()), None)
+            rows.append(CatalogRecord(id=folder.name if folder else name, path=str(folder or "")))
+        return tuple(rows)
+
+    # ------------------------------------------------------------ what the host does
+
+    def _disclosure(self) -> dict[str, Any]:
+        """What the manifest and the class say of how the servers' tools are offered."""
+
+        found = {key: self.ext[key] for key in ("defer", "servers") if key in self.ext}
+        said = {part.name: part.settings for part in self.declaration.of(McpServerPart)}
+        if rows := {name: dict(settings) for name, settings in said.items() if settings}:
+            found["servers"] = {**found.get("servers", {}), **rows}
+        return found
+
+    def _host(self, servers: Mapping[str, Any]) -> dict[str, Any]:
+        """:func:`~.manifest.host_semantics` of the tabs that show a server's resource."""
+
+        rows, navigation = [], None
+        for part in self.declaration.of(TabPart):
+            if part.page:
+                continue
+            row: dict[str, Any] = {
+                "id": part.name,
+                "title": part.title,
+                "titles": dict(part.titles),
+                "icon": part.icon,
+                "resource": part.resource,
+            }
+            if part.server:
+                row["server"] = part.server
+            if part.navigation:
+                navigation = row
+            else:
+                rows.append(row)
+        stated = {**self.ext, "title": self.declaration.title, "tabs": rows}
+        stated["navigation"] = navigation
+        try:
+            return host_semantics(stated, self.plugin, servers)
+        except ManifestError as problem:
+            self._wrong(problem.finding)
+            return {}
+
+    # --------------------------------------------------------------------- peers
+
+    def _peer(self) -> dict[str, Any]:
+        """The record of the peer the plugin brings, as its class gives it."""
+
+        parts = self.declaration.of(PeerPart)
+        if not parts:
+            return {}
+        if len(parts) > 1:
+            self._wrong(
+                Finding(
+                    code=FindingCode.plugin_not_readable,
+                    message=f"a plugin brings one external agent, found {len(parts)}",
+                    file=parts[1].file,
+                    line=parts[1].line,
+                    fix="Put each of the others in a plugin of its own.",
+                ),
+                code="peer_invalid",
+            )
+            return {}
+        (facts,) = PluginClassReader().peers(self.source)
+        try:
+            return peer_record(facts, parts[0].name)
+        except (AgentDefinitionError, TypeError, ValueError) as exc:
+            self._wrong(
+                Finding(
+                    code=FindingCode.plugin_not_readable,
+                    message=str(exc),
+                    file=parts[0].file,
+                    line=parts[0].line,
+                    fix="Correct the class.",
+                ),
+                code="peer_invalid",
+            )
+            return {}
+
+
+def peer_record(facts: ClassFacts, peer_id: str) -> dict[str, Any]:
+    """What :meth:`clio.ExternalAgent.declaration` gives for a class that was read, not run.
+
+    The class is made again from the values its file states, on ``clio``'s own base, so the
+    record of a peer is worked out in one place.
+
+    Raises:
+        AgentDefinitionError: The values make no peer.
+    """
+
+    base: type[ExternalAgent] = getattr(clio, facts.base)
+    values = {name: _value(entry.value) for name, entry in facts.fields.items()}
+    made = type(
+        facts.definition.name,
+        (base,),
+        {**values, "id": peer_id, "__doc__": facts.doc, "__module__": "_clio_plugin_read"},
+    )
+    assert issubclass(made, ExternalAgent)
+    if issubclass(made, A2aExternalAgent) and values.get("card"):
+        return made.script_declaration()  # it says itself where it is
+    return made.declaration()
+
+
+def _value(value: Any) -> Any:
+    """A value a file states, as the object of ``clio``'s it stands for."""
+
+    if isinstance(value, Name):
+        return getattr(clio, value.path)
+    if isinstance(value, Made):
+        make: Any = clio
+        for name in value.path.split("."):
+            make = getattr(make, name)
+        return make(**{key: _value(inner) for key, inner in value.arguments.items()})
+    return value
+
+
+def _prompt(path: Path) -> str | None:
+    """The text of a prompt file without its frontmatter; ``None`` when there is no file.
+
+    A file whose frontmatter names a ``section`` is a prompt fragment, and is kept whole.
+    """
+
+    if not path.is_file():
+        return None
+    text = path.read_text(encoding="utf-8")
+    try:
+        meta, body = split_frontmatter(text)
+    except FrontmatterError:
+        return text.strip()
+    return text.strip() if meta and "section" in meta else body.strip()
+
+
+__all__ = ["RecordParts", "peer_record", "record_parts"]

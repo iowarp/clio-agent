@@ -168,7 +168,7 @@ def _python_tools(resolution: "Resolution", sources: dict[str, str]) -> list[Any
 
     from clio_agent.gact.agents.script_tools import script_tool  # noqa: PLC0415
     from clio_agent.gact.agents.tool_instrumentation import plugin_tool  # noqa: PLC0415
-    from clio_agent.plugins.loader import load_attribute  # noqa: PLC0415
+    from clio_agent.plugins.code import load_attribute  # noqa: PLC0415
     from clio_agent.tools.declared_timeouts import limited  # noqa: PLC0415
 
     tools = []

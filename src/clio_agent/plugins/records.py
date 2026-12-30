@@ -1,10 +1,12 @@
 """The internal plugin record every source format is loaded into.
 
-Native Agent Plugins packages and imported Claude Code plugins both become a
-:class:`PluginRecord`. The record is plain data (JSON round-trippable): it is
-what install stores, what resolution reads and what the UI lists. Executable
-parts (Python tools, hooks, flows, subagent modules) are referenced by module
-path and attribute and imported only for trusted plugins.
+Plugin files, native Agent Plugins packages and imported Claude Code plugins all become a
+:class:`PluginRecord`. The record is plain data (JSON round-trippable): it is what install
+stores, what resolution reads and what the UI lists. Making it runs nothing of the plugin: a
+part that is Python (a tool, a hook, a command's function, a flow) is named by its file and
+the name in it, and :mod:`clio_agent.plugins.code` imports it when an accepted plugin runs it.
+Such a ``module`` starts in the folder the plugin's Python is in
+(:attr:`clio_agent.plugins.source.PluginSource.python_root`).
 """
 
 from __future__ import annotations
@@ -49,7 +51,9 @@ class Diagnostic:
 class SkillRecord:
     id: str
     description: str
+    #: Its ``SKILL.md``; empty for one a plugin file holds as ``text``.
     path: str
+    text: str = ""
 
 
 @dataclass(frozen=True)
@@ -69,9 +73,12 @@ class ToolRecord:
     callers: str | None = None
     #: Declared default permission ``allow`` / ``ask`` / ``deny``; None: not declared.
     permission: str | None = None
-    #: A script's tool only: its arguments' JSON schema, and the most seconds a call may take.
+    #: A script's tool only: its arguments' JSON schema.
     input_schema: dict[str, Any] | None = None
+    #: The most seconds a call of a Python or script tool may take.
     timeout_s: float | None = None
+    #: The tool it stands in for, as ``<plugin>.<tool>``.
+    replaces: str = ""
 
 
 @dataclass(frozen=True)
@@ -95,6 +102,18 @@ class HookRecord:
     dialect: str = ""
     #: A script's hook only: ``refuse`` or ``skip`` when the script is not running.
     offline: str = ""
+    #: Its name in the interface.
+    title: str = ""
+    #: The words of what it may do; ``None``: its author did not say.
+    may: tuple[str, ...] | None = None
+    #: The most seconds one run of a function may take. A command has ``timeout_ms``.
+    timeout: float | None = None
+    #: The purposes of a model request it runs for.
+    purposes: tuple[str, ...] = ()
+    #: How a reply is shown until it has run (``after``, ``live``); empty: not said.
+    shows: str = ""
+    #: The server's variables a command is given: names, never values.
+    env: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -150,6 +169,8 @@ class FragmentRecord:
 
 @dataclass(frozen=True)
 class CommandRecord:
+    """A command the person types: a prompt in the file ``path``, or a function."""
+
     id: str
     description: str
     path: str
@@ -158,6 +179,84 @@ class CommandRecord:
     #: A built-in handler the file names (core plugin only).
     handler: str = ""
     aliases: tuple[str, ...] = ()
+    #: One that runs a function: where that is, its title, and what may follow its name.
+    module: str = ""
+    attr: str = ""
+    title: str = ""
+    arguments: str = ""
+
+
+@dataclass(frozen=True)
+class ReminderRecord:
+    """Text the agent is given when ``event`` happens (``Reminder``, an injection file)."""
+
+    id: str
+    event: str
+    text: str
+    title: str = ""
+    description: str = ""
+
+
+@dataclass(frozen=True)
+class RoleRecord:
+    """A model the plugin's code calls."""
+
+    id: str
+    title: str
+    description: str
+    #: ``text`` or ``classifier``.
+    kind: str = "text"
+    prefers: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class SettingRecord:
+    """A value the person sets on the plugin's page."""
+
+    id: str
+    title: str
+    description: str
+    default: bool | int | float | str
+
+
+@dataclass(frozen=True)
+class TabRecord:
+    """A tab, or the plugin's page in the navigation, that shows a page of the plugin.
+
+    One that shows a resource of an MCP server is in ``PluginRecord.host``.
+    """
+
+    id: str
+    title: str
+    page: str
+    navigation: bool = False
+    titles: dict[str, str] = field(default_factory=dict)
+    icon: str = ""
+
+
+@dataclass(frozen=True)
+class ViewerRecord:
+    """A page that opens files."""
+
+    id: str
+    title: str
+    page: str
+    files: tuple[str, ...]
+    companions: tuple[str, ...] = ()
+    titles: dict[str, str] = field(default_factory=dict)
+    icon: str = ""
+    edits: bool = False
+    default: bool = False
+
+
+@dataclass(frozen=True)
+class DataRecord:
+    """A function a page of the plugin reads. A manifest names it without saying where it is."""
+
+    id: str
+    description: str = ""
+    module: str = ""
+    attr: str = ""
 
 
 @dataclass(frozen=True)
@@ -219,6 +318,19 @@ class PluginRecord:
     workflows: tuple[WorkflowRecord, ...] = ()
     catalogs: tuple[CatalogRecord, ...] = ()
     kernel_bindings: tuple[KernelBindingRecord, ...] = ()
+    reminders: tuple[ReminderRecord, ...] = ()
+    roles: tuple[RoleRecord, ...] = ()
+    settings: tuple[SettingRecord, ...] = ()
+    tabs: tuple[TabRecord, ...] = ()
+    viewers: tuple[ViewerRecord, ...] = ()
+    data: tuple[DataRecord, ...] = ()
+    #: The hosts its code and pages may reach; empty: none.
+    network: tuple[str, ...] = ()
+    #: What its code uses of ``PluginHost``, the Python packages it needs (PEP 508) and the
+    #: programs CLIO installs for its tools.
+    capabilities: tuple[str, ...] = ()
+    requirements: tuple[str, ...] = ()
+    runtimes: tuple[str, ...] = ()
     workflow_state: dict[str, Any] | None = None
     diagnostics: tuple[Diagnostic, ...] = ()
     executable_digest: str = ""
@@ -228,7 +340,7 @@ class PluginRecord:
     #: ``category``, or a Claude Code marketplace's), else empty: what ``offer_plugin``
     #: searches by category (OL-D11).
     category: str = ""
-    #: Python parts present but not imported, because the plugin is not trusted yet.
+    #: It has Python, and is not trusted yet: its parts are listed, and none of them runs.
     python_pending: bool = False
     #: Tool disclosure from the ``ai.iowarp.clio`` extension: ``defer`` for the whole
     #: plugin and ``servers`` (per MCP server: ``defer``, ``description``).
@@ -268,13 +380,18 @@ class PluginRecord:
 
     @property
     def has_executable_parts(self) -> bool:
-        # Native packages declare tools, subagents and flows in imported Python.
+        # Native packages declare tools, subagents and flows in Python.
         # A script's tools and hooks run in the script: the server runs nothing of them.
         tools = [tool for tool in self.tools if tool.kind != "script"]
         hooks = [hook for hook in self.hooks if hook.kind != "script"]
         # A kernel binding is Python too, although it is read as text and runs in the kernel.
         python = self.format == "agent-plugins" and bool(
-            tools or self.subagents or self.kernel_bindings or self.python_pending
+            tools
+            or self.subagents
+            or self.kernel_bindings
+            or self.data
+            or any(command.attr for command in self.commands)
+            or self.python_pending
         )
         peers = self.external_agent or self.peers
         return bool(self.mcp_servers or hooks or self.flows or python or peers)
@@ -304,6 +421,11 @@ class PluginRecord:
                     "aliases",
                     "inputs",
                     "steps",
+                    "may",
+                    "purposes",
+                    "env",
+                    "files",
+                    "companions",
                 ):
                     if name in values and isinstance(values[name], list):
                         values[name] = tuple(values[name])
@@ -335,6 +457,16 @@ class PluginRecord:
             workflows=rows("workflows", WorkflowRecord),
             catalogs=rows("catalogs", CatalogRecord),
             kernel_bindings=rows("kernel_bindings", KernelBindingRecord),
+            reminders=rows("reminders", ReminderRecord),
+            roles=rows("roles", RoleRecord),
+            settings=rows("settings", SettingRecord),
+            tabs=rows("tabs", TabRecord),
+            viewers=rows("viewers", ViewerRecord),
+            data=rows("data", DataRecord),
+            network=tuple(data.get("network") or ()),
+            capabilities=tuple(data.get("capabilities") or ()),
+            requirements=tuple(data.get("requirements") or ()),
+            runtimes=tuple(data.get("runtimes") or ()),
             workflow_state=data.get("workflow_state"),
             diagnostics=rows("diagnostics", Diagnostic),
             executable_digest=data.get("executable_digest") or "",

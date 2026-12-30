@@ -156,22 +156,6 @@ class PluginClassReader:
         return found
 
 
-def read_flows(path: Path, relative: str) -> tuple[FlowPart, ...] | None:
-    """The flows the module at ``path`` declares; ``None`` when it cannot be read.
-
-    Args:
-        path: The file.
-        relative: Its path in ``ai.iowarp.clio/``.
-    """
-
-    root = path.resolve().parents[len(Path(relative).parts)]
-    source = PluginSource(root, SourceForm.released)
-    parts, findings = PluginClassReader().module(source, f"{NAMESPACE}/{relative}")
-    if findings:
-        return None
-    return tuple(part for part in parts if isinstance(part, FlowPart))
-
-
 class _Class(Reader):
     """A plugin with a ``Plugin`` class."""
 
@@ -788,4 +772,4 @@ def _plugin_classes(module: SourceModule) -> list[Definition]:
     ]
 
 
-__all__ = ["ATTRIBUTES", "PluginClassReader", "read_flows"]
+__all__ = ["ATTRIBUTES", "PluginClassReader"]
