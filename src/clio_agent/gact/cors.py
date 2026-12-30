@@ -17,13 +17,16 @@ _DEFAULT_ORIGINS = [
     "http://127.0.0.1:5173",
     "http://localhost:5174",
     "http://127.0.0.1:5174",
-    # Desktop WebView origins (macOS/Linux, Windows HTTP/HTTPS); kept aligned with
-    # origin_guard.DESKTOP_WEBVIEW_ORIGINS so WebView fetch() requests (e.g. Settings -> Peers)
-    # pass CORS preflight against a local backend.
-    "tauri://localhost",
-    "http://tauri.localhost",
-    "https://tauri.localhost",
 ]
+
+DESKTOP_WEBVIEW_ORIGINS = frozenset(
+    {"tauri://localhost", "http://tauri.localhost", "https://tauri.localhost"}
+)
+"""The Desktop WebView's own origins (macOS/Linux, Windows, Windows HTTPS scheme).
+
+They are allowed whatever origins are configured: the Desktop app's own requests to a
+local server (Settings, Peers) must pass the browser's preflight.
+"""
 
 LOOPBACK_ORIGIN_REGEX = r"^http://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$"
 """Regex matching any local loopback HTTP origin (used when no explicit CORS list is configured)."""
@@ -55,28 +58,27 @@ def _explicit_cors_origins() -> list[str] | None:
 
 
 def gact_cors_origins() -> list[str]:
-    """Return configured browser origins or the trusted local defaults."""
+    """Return configured browser origins or the local defaults, with the Desktop app's own."""
 
     explicit = _explicit_cors_origins()
-    if explicit is not None:
+    if explicit == ["*"]:
         return explicit
-    return list(_DEFAULT_ORIGINS)
+    origins = list(_DEFAULT_ORIGINS) if explicit is None else explicit
+    return [*origins, *sorted(DESKTOP_WEBVIEW_ORIGINS.difference(origins))]
 
 
 def gact_cors_policy() -> tuple[list[str], str | None]:
     """Return ``(allow_origins, allow_origin_regex)`` for ``CORSMiddleware``.
 
     When ``gact.cors.origins`` / ``CLIO_GACT_CORS_ORIGINS`` is explicitly
-    configured, only those origins are allowed. Otherwise any local loopback
+    configured, only those origins and the Desktop app's own are allowed. Otherwise any local loopback
     HTTP origin (any port on ``localhost``, ``127.0.0.1``, or ``[::1]``) is
     allowed so local dev servers on isolated ports work without guessing,
     while foreign sites remain blocked.
     """
 
-    explicit = _explicit_cors_origins()
-    if explicit is not None:
-        return explicit, None
-    return list(_DEFAULT_ORIGINS), LOOPBACK_ORIGIN_REGEX
+    regex = LOOPBACK_ORIGIN_REGEX if _explicit_cors_origins() is None else None
+    return gact_cors_origins(), regex
 
 
 def is_allowed_cors_origin(origin: str) -> bool:

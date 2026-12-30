@@ -279,14 +279,14 @@ def _forward_tcp_env() -> list[str]:
     """Pass configured sandbox.forward_tcp endpoints into the Linux coding guest."""
     from clio_agent.runtime.fence_forward import (  # noqa: PLC0415
         FORWARD_ENV,
-        _authority,
+        authority,
         configured_endpoints,
     )
 
     endpoints = configured_endpoints()
     if not endpoints:
         return []
-    return [f"{FORWARD_ENV}={','.join(_authority(host, port) for host, port in endpoints)}"]
+    return [f"{FORWARD_ENV}={','.join(authority(host, port) for host, port in endpoints)}"]
 
 
 @asynccontextmanager

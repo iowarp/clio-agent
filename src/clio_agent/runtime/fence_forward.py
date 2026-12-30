@@ -83,7 +83,7 @@ def _loopback_addresses(host: str, port: int) -> list[str]:
     return found
 
 
-def _authority(host: str, port: int) -> str:
+def authority(host: str, port: int) -> str:
     return f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
 
 
@@ -114,9 +114,9 @@ def forward_plan(
             if (address, port) in taken:
                 continue
             taken.add((address, port))
-            pairs.append(f"{_authority(address, port)}={_authority(host, port)}")
+            pairs.append(f"{authority(address, port)}={authority(host, port)}")
             if not loopback:
-                published.append(f"{_authority(host, port)}={_authority(address, port)}")
+                published.append(f"{authority(host, port)}={authority(address, port)}")
     env = {PUBLISHED_ENV: ",".join(published)} if published else {}
     return pairs, remap, env
 

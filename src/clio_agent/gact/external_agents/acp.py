@@ -575,8 +575,7 @@ class AcpExternalAgent(ExternalAgent):
                     asked.cancel()
                     await asyncio.wait({asked})
                     if not asked.cancelled():
-                        with contextlib.suppress(BaseException):
-                            asked.exception()
+                        asked.exception()  # read, so that it is not reported as never retrieved
 
     async def steer(self, session_id: str, text: str) -> dict[str, Any]:
         rec = self._require_session(session_id)
