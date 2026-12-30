@@ -1,0 +1,45 @@
+{
+  "method": "clio/link",
+  "from": "page",
+  "messages": [
+    {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "clio/link",
+      "params": {
+        "url": "https://doi.org/10.1000/182"
+      }
+    }
+  ],
+  "results": [
+    {
+      "opened": false
+    }
+  ],
+  "refused": [
+    {
+      "why": "a script",
+      "reason": "invalid_request",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "clio/link",
+        "params": {
+          "url": "javascript:alert(1)"
+        }
+      }
+    },
+    {
+      "why": "a name that hides the host",
+      "reason": "invalid_request",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "clio/link",
+        "params": {
+          "url": "https://doi.org@evil.example/"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,83 @@
+{
+  "rows": [
+    {
+      "view": "cad/model",
+      "placement": "viewer",
+      "session_id": null,
+      "file": {
+        "kind": "workspace_file",
+        "path": "models/bracket.step"
+      }
+    },
+    {
+      "view": "cad/model",
+      "placement": "viewer",
+      "session_id": "sess_1",
+      "file": {
+        "kind": "artifact",
+        "id": "art_1",
+        "version": 2
+      }
+    },
+    {
+      "view": "cad/model",
+      "placement": "viewer",
+      "session_id": null,
+      "file": {
+        "kind": "resource",
+        "id": "res_1"
+      }
+    },
+    {
+      "view": "science-log/log",
+      "placement": "tab",
+      "session_id": "sess_1",
+      "file": null
+    }
+  ],
+  "refused": [
+    {
+      "why": "a viewer with no file",
+      "row": {
+        "view": "cad/model",
+        "placement": "viewer",
+        "session_id": null,
+        "file": null
+      }
+    },
+    {
+      "why": "a path outside the workspace",
+      "row": {
+        "view": "cad/model",
+        "placement": "viewer",
+        "session_id": null,
+        "file": {
+          "kind": "workspace_file",
+          "path": "../bracket.step"
+        }
+      }
+    },
+    {
+      "why": "a tab outside a conversation",
+      "row": {
+        "view": "science-log/log",
+        "placement": "tab",
+        "session_id": null,
+        "file": null
+      }
+    },
+    {
+      "why": "a field the route does not know",
+      "row": {
+        "view": "cad/model",
+        "placement": "viewer",
+        "session_id": null,
+        "file": {
+          "kind": "workspace_file",
+          "path": "models/bracket.step"
+        },
+        "network": ["evil.example"]
+      }
+    }
+  ]
+}

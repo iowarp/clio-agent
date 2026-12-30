@@ -1,0 +1,152 @@
+{
+  "method": "clio/file/propose",
+  "from": "page",
+  "messages": [
+    {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "clio/file/propose",
+      "params": {
+        "files": [
+          {
+            "target": {
+              "kind": "open"
+            },
+            "bytes": {
+              "$bytes": "SVNPLTEwMzAzLTIxOw=="
+            }
+          },
+          {
+            "target": {
+              "kind": "artifact",
+              "uri": "artifact:art_script"
+            },
+            "bytes": {
+              "$bytes": "V0FMTCA9IDMuMAo="
+            }
+          }
+        ],
+        "summary": "Wall from 2 mm to 3 mm."
+      }
+    }
+  ],
+  "results": [
+    {
+      "proposal": "prop_1"
+    }
+  ],
+  "refused": [
+    {
+      "why": "no file",
+      "reason": "invalid_request",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "clio/file/propose",
+        "params": {
+          "files": [],
+          "summary": "Nothing."
+        }
+      }
+    },
+    {
+      "why": "no sentence",
+      "reason": "invalid_request",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "clio/file/propose",
+        "params": {
+          "files": [
+            {
+              "target": {
+                "kind": "open"
+              },
+              "bytes": {
+                "$bytes": "YQ=="
+              }
+            }
+          ],
+          "summary": ""
+        }
+      }
+    },
+    {
+      "why": "one file twice",
+      "reason": "invalid_request",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "clio/file/propose",
+        "params": {
+          "files": [
+            {
+              "target": {
+                "kind": "open"
+              },
+              "bytes": {
+                "$bytes": "YQ=="
+              }
+            },
+            {
+              "target": {
+                "kind": "open"
+              },
+              "bytes": {
+                "$bytes": "Yg=="
+              }
+            }
+          ],
+          "summary": "Twice."
+        }
+      }
+    },
+    {
+      "why": "a path where a companion name is required",
+      "reason": "invalid_request",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "clio/file/propose",
+        "params": {
+          "files": [
+            {
+              "target": {
+                "kind": "companion",
+                "name": "/etc/passwd"
+              },
+              "bytes": {
+                "$bytes": "YQ=="
+              }
+            }
+          ],
+          "summary": "No."
+        }
+      }
+    },
+    {
+      "why": "a summary over the limit",
+      "reason": "too_large",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "clio/file/propose",
+        "params": {
+          "files": [
+            {
+              "target": {
+                "kind": "open"
+              },
+              "bytes": {
+                "$bytes": "YQ=="
+              }
+            }
+          ],
+          "summary": {
+            "$repeat": ["x", 601]
+          }
+        }
+      }
+    }
+  ]
+}

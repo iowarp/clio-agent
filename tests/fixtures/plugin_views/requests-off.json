@@ -1,0 +1,67 @@
+{
+  "cases": [
+    {
+      "why": "a viewer in a conversation",
+      "scope": "conversation",
+      "placement": "viewer",
+      "edits": true,
+      "file_writable": true,
+      "off": []
+    },
+    {
+      "why": "a viewer that does not edit",
+      "scope": "conversation",
+      "placement": "viewer",
+      "edits": false,
+      "file_writable": true,
+      "off": [["clio/file/propose", "edits_not_declared"]]
+    },
+    {
+      "why": "an earlier version of a file",
+      "scope": "conversation",
+      "placement": "viewer",
+      "edits": true,
+      "file_writable": false,
+      "off": [["clio/file/propose", "file_read_only"]]
+    },
+    {
+      "why": "a viewer outside a conversation still saves",
+      "scope": "workspace",
+      "placement": "viewer",
+      "edits": true,
+      "file_writable": true,
+      "off": [
+        ["tools/call", "no_conversation"],
+        ["clio/state", "no_conversation"],
+        ["clio/selection", "no_conversation"],
+        ["clio/draft", "no_conversation"],
+        ["clio/a2ui/action", "no_conversation"]
+      ]
+    },
+    {
+      "why": "a tab",
+      "scope": "conversation",
+      "placement": "tab",
+      "edits": false,
+      "file_writable": false,
+      "off": [
+        ["clio/file/propose", "no_file"],
+        ["clio/unsupported", "no_file"]
+      ]
+    },
+    {
+      "why": "a left-bar page calls its tools in its own context session",
+      "scope": "page",
+      "placement": "page",
+      "edits": false,
+      "file_writable": false,
+      "off": [
+        ["clio/state", "no_conversation"],
+        ["clio/selection", "no_conversation"],
+        ["clio/draft", "no_conversation"],
+        ["clio/file/propose", "no_file"],
+        ["clio/unsupported", "no_file"]
+      ]
+    }
+  ]
+}

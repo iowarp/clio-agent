@@ -1,0 +1,167 @@
+{
+  "method": "clio/file/read",
+  "from": "page",
+  "messages": [
+    {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "clio/file/read",
+      "params": {
+        "target": {
+          "kind": "open"
+        },
+        "start": 0,
+        "length": 67108864
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 2,
+      "method": "clio/file/read",
+      "params": {
+        "target": {
+          "kind": "companion",
+          "name": "scan.bin"
+        },
+        "start": 512,
+        "length": 512,
+        "version": "sha256:77aa"
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 3,
+      "method": "clio/file/read",
+      "params": {
+        "target": {
+          "kind": "artifact",
+          "uri": "artifact://ws_1/bracket.py@v3"
+        },
+        "start": 0,
+        "length": 4096
+      }
+    }
+  ],
+  "results": [
+    {
+      "bytes": {
+        "$bytes": "SVNPLTEwMzAzLTIxOw=="
+      },
+      "size": 48211,
+      "version": "sha256:9f2c",
+      "mimeType": "model/step"
+    }
+  ],
+  "refused": [
+    {
+      "why": "a path where a companion name is required",
+      "reason": "invalid_request",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "clio/file/read",
+        "params": {
+          "target": {
+            "kind": "companion",
+            "name": "../secrets/key.pem"
+          },
+          "start": 0,
+          "length": 1
+        }
+      }
+    },
+    {
+      "why": "a Windows path",
+      "reason": "invalid_request",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "clio/file/read",
+        "params": {
+          "target": {
+            "kind": "companion",
+            "name": "C:\\key.pem"
+          },
+          "start": 0,
+          "length": 1
+        }
+      }
+    },
+    {
+      "why": "the folder above",
+      "reason": "invalid_request",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "clio/file/read",
+        "params": {
+          "target": {
+            "kind": "companion",
+            "name": ".."
+          },
+          "start": 0,
+          "length": 1
+        }
+      }
+    },
+    {
+      "why": "a workspace path as an artifact",
+      "reason": "invalid_request",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "clio/file/read",
+        "params": {
+          "target": {
+            "kind": "artifact",
+            "uri": "notes/private.md"
+          },
+          "start": 0,
+          "length": 1
+        }
+      }
+    },
+    {
+      "why": "a negative start",
+      "reason": "invalid_request",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "clio/file/read",
+        "params": {
+          "target": {
+            "kind": "open"
+          },
+          "start": -1,
+          "length": 1
+        }
+      }
+    },
+    {
+      "why": "a range over the limit",
+      "reason": "too_large",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "clio/file/read",
+        "params": {
+          "target": {
+            "kind": "open"
+          },
+          "start": 0,
+          "length": 67108865
+        }
+      }
+    },
+    {
+      "why": "bytes as text",
+      "reason": "invalid_request",
+      "result": {
+        "bytes": "SVNP",
+        "size": 3,
+        "version": "v",
+        "mimeType": "text/plain"
+      }
+    }
+  ]
+}

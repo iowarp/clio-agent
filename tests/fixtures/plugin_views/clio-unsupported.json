@@ -1,0 +1,27 @@
+{
+  "method": "clio/unsupported",
+  "from": "page",
+  "messages": [
+    {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "clio/unsupported",
+      "params": {
+        "message": "This is a classic NetCDF file, not HDF5."
+      }
+    }
+  ],
+  "results": [{}],
+  "refused": [
+    {
+      "why": "no reason",
+      "reason": "invalid_request",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "clio/unsupported",
+        "params": {}
+      }
+    }
+  ]
+}

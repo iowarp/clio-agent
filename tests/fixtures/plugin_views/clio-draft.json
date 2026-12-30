@@ -1,0 +1,44 @@
+{
+  "method": "clio/draft",
+  "from": "page",
+  "messages": [
+    {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "clio/draft",
+      "params": {
+        "text": "Check the outlier in run 4."
+      }
+    }
+  ],
+  "results": [{}],
+  "refused": [
+    {
+      "why": "asks to be sent",
+      "reason": "invalid_request",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "clio/draft",
+        "params": {
+          "text": "Yes",
+          "send": true
+        }
+      }
+    },
+    {
+      "why": "over the limit",
+      "reason": "too_large",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "clio/draft",
+        "params": {
+          "text": {
+            "$repeat": ["x", 38401]
+          }
+        }
+      }
+    }
+  ]
+}

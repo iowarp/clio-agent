@@ -1,0 +1,39 @@
+{
+  "method": "clio/focus",
+  "from": "clio",
+  "messages": [
+    {
+      "jsonrpc": "2.0",
+      "id": "f-1",
+      "method": "clio/focus",
+      "params": {
+        "locator": "entry_12"
+      }
+    }
+  ],
+  "results": [
+    {
+      "found": true
+    }
+  ],
+  "refused": [
+    {
+      "why": "nowhere",
+      "reason": "invalid_request",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "clio/focus",
+        "params": {}
+      }
+    },
+    {
+      "why": "a result with more in it",
+      "reason": "invalid_request",
+      "result": {
+        "found": true,
+        "html": "<b>"
+      }
+    }
+  ]
+}

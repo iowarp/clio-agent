@@ -1,0 +1,88 @@
+{
+  "method": "clio/look",
+  "from": "clio",
+  "messages": [
+    {
+      "jsonrpc": "2.0",
+      "id": "l-1",
+      "method": "clio/look",
+      "params": {
+        "maxSide": 1568,
+        "scale": 2
+      }
+    }
+  ],
+  "results": [
+    {
+      "image": {
+        "$bytes": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+      },
+      "width": 640,
+      "height": 480,
+      "scale": 2,
+      "skipped": [
+        {
+          "what": "video",
+          "reason": "not_painted",
+          "count": 1
+        }
+      ],
+      "lines": ["Section at z = 4 mm"]
+    }
+  ],
+  "refused": [
+    {
+      "why": "no size",
+      "reason": "invalid_request",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "clio/look",
+        "params": {
+          "scale": 1
+        }
+      }
+    },
+    {
+      "why": "no picture",
+      "reason": "invalid_request",
+      "result": {
+        "width": 640,
+        "height": 480,
+        "scale": 2,
+        "skipped": [
+          {
+            "what": "video",
+            "reason": "not_painted",
+            "count": 1
+          }
+        ],
+        "lines": ["Section at z = 4 mm"]
+      }
+    },
+    {
+      "why": "a state line that is too long",
+      "reason": "too_large",
+      "result": {
+        "image": {
+          "$bytes": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+        },
+        "width": 640,
+        "height": 480,
+        "scale": 2,
+        "skipped": [
+          {
+            "what": "video",
+            "reason": "not_painted",
+            "count": 1
+          }
+        ],
+        "lines": [
+          {
+            "$repeat": ["x", 601]
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,102 @@
+{
+  "rows": [
+    {
+      "id": "science-log/log",
+      "plugin": "science-log",
+      "marketplace": "clio",
+      "plugin_title": "Science log",
+      "view": "log",
+      "title": "Science log",
+      "titles": {
+        "es": "Diario científico"
+      },
+      "icon": "flask-conical",
+      "available": true,
+      "reason": "",
+      "detail": "",
+      "content": "page",
+      "placement": "tab"
+    },
+    {
+      "id": "atlas/page",
+      "plugin": "atlas",
+      "marketplace": "",
+      "plugin_title": "Science log",
+      "view": "page",
+      "title": "Science log",
+      "titles": {
+        "es": "Diario científico"
+      },
+      "icon": "flask-conical",
+      "available": false,
+      "reason": "view_page_missing",
+      "detail": "views/atlas.html is not in the installed version.",
+      "content": "page",
+      "placement": "primary"
+    }
+  ],
+  "refused": [
+    {
+      "why": "an A2UI tab",
+      "row": {
+        "id": "science-log/log",
+        "plugin": "science-log",
+        "marketplace": "clio",
+        "plugin_title": "Science log",
+        "view": "log",
+        "title": "Science log",
+        "titles": {
+          "es": "Diario científico"
+        },
+        "icon": "flask-conical",
+        "available": true,
+        "reason": "",
+        "detail": "",
+        "content": "surface",
+        "placement": "tab"
+      }
+    },
+    {
+      "why": "an id that is not plugin/view",
+      "row": {
+        "id": "science-log",
+        "plugin": "science-log",
+        "marketplace": "clio",
+        "plugin_title": "Science log",
+        "view": "log",
+        "title": "Science log",
+        "titles": {
+          "es": "Diario científico"
+        },
+        "icon": "flask-conical",
+        "available": true,
+        "reason": "",
+        "detail": "",
+        "content": "page",
+        "placement": "tab"
+      }
+    },
+    {
+      "why": "a title over the limit",
+      "row": {
+        "id": "science-log/log",
+        "plugin": "science-log",
+        "marketplace": "clio",
+        "plugin_title": "Science log",
+        "view": "log",
+        "title": {
+          "$repeat": ["x", 41]
+        },
+        "titles": {
+          "es": "Diario científico"
+        },
+        "icon": "flask-conical",
+        "available": true,
+        "reason": "",
+        "detail": "",
+        "content": "page",
+        "placement": "tab"
+      }
+    }
+  ]
+}

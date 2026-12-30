@@ -1,0 +1,67 @@
+{
+  "method": "clio/file/proposal",
+  "from": "clio",
+  "messages": [
+    {
+      "jsonrpc": "2.0",
+      "method": "clio/file/proposal",
+      "params": {
+        "proposal": "prop_1",
+        "state": "conflict",
+        "files": [],
+        "message": ""
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "method": "clio/file/proposal",
+      "params": {
+        "proposal": "prop_1",
+        "state": "saved",
+        "files": [
+          {
+            "name": "bracket.step",
+            "mimeType": "model/step",
+            "size": 48211,
+            "version": "sha256:a001"
+          }
+        ],
+        "message": ""
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "method": "clio/file/proposal",
+      "params": {
+        "proposal": "prop_2",
+        "state": "discarded",
+        "files": [],
+        "message": "A newer proposal took its place."
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "method": "clio/file/proposal",
+      "params": {
+        "proposal": "prop_3",
+        "state": "failed",
+        "files": [],
+        "message": "The disk is full."
+      }
+    }
+  ],
+  "refused": [
+    {
+      "why": "an unknown state",
+      "reason": "invalid_request",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "clio/file/proposal",
+        "params": {
+          "proposal": "p",
+          "state": "maybe"
+        }
+      }
+    }
+  ]
+}

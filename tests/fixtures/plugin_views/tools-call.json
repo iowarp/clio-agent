@@ -1,0 +1,80 @@
+{
+  "method": "tools/call",
+  "from": "page",
+  "messages": [
+    {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "tools/call",
+      "params": {
+        "name": "cad_build",
+        "arguments": {
+          "script": "artifact:art_script",
+          "values": {
+            "WALL": 3
+          }
+        },
+        "_meta": {
+          "progressToken": "build-1"
+        }
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 2,
+      "method": "tools/call",
+      "params": {
+        "name": "write_report",
+        "arguments": {}
+      }
+    }
+  ],
+  "results": [
+    {
+      "content": [
+        {
+          "type": "text",
+          "text": "Built bracket.step"
+        }
+      ],
+      "structuredContent": {
+        "model": "artifact:art_model"
+      },
+      "isError": false
+    }
+  ],
+  "refused": [
+    {
+      "why": "no tool",
+      "reason": "invalid_request",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {
+          "arguments": {}
+        }
+      }
+    },
+    {
+      "why": "arguments as text",
+      "reason": "invalid_request",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {
+          "name": "cad_build",
+          "arguments": "{}"
+        }
+      }
+    },
+    {
+      "why": "content that is not a list",
+      "reason": "invalid_request",
+      "result": {
+        "content": "ok"
+      }
+    }
+  ]
+}

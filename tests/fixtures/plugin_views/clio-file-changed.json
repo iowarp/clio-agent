@@ -1,0 +1,45 @@
+{
+  "method": "clio/file/changed",
+  "from": "clio",
+  "messages": [
+    {
+      "jsonrpc": "2.0",
+      "method": "clio/file/changed",
+      "params": {
+        "file": {
+          "name": "bracket.step",
+          "mimeType": "model/step",
+          "size": 48211,
+          "version": "sha256:a001"
+        },
+        "companions": [
+          {
+            "name": "scan.bin",
+            "mimeType": "application/octet-stream",
+            "size": 1024,
+            "version": "sha256:77aa"
+          }
+        ]
+      }
+    }
+  ],
+  "refused": [
+    {
+      "why": "a file named by its path",
+      "reason": "invalid_request",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "clio/file/changed",
+        "params": {
+          "file": {
+            "name": "models/bracket.step",
+            "mimeType": "model/step",
+            "size": 48211,
+            "version": "sha256:9f2c"
+          },
+          "companions": []
+        }
+      }
+    }
+  ]
+}

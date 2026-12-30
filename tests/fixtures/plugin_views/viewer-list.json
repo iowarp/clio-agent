@@ -1,0 +1,61 @@
+{
+  "rows": [
+    {
+      "viewers": [
+        {
+          "id": "cad/model",
+          "plugin": "cad",
+          "marketplace": "clio",
+          "plugin_title": "CAD",
+          "view": "model",
+          "title": "3D",
+          "titles": {},
+          "icon": "box",
+          "available": true,
+          "reason": "",
+          "detail": "",
+          "files": ["*.step", "*.stp", "*.gltf"],
+          "companions": ["*.bin"],
+          "edits": true,
+          "origin": "default_marketplace",
+          "default": true,
+          "only_when_picked": false,
+          "workspace_id": null
+        },
+        {
+          "id": "crystals/crystal",
+          "plugin": "crystals",
+          "marketplace": "",
+          "plugin_title": "CAD",
+          "view": "crystal",
+          "title": "Crystal",
+          "titles": {},
+          "icon": "box",
+          "available": true,
+          "reason": "",
+          "detail": "",
+          "files": ["*.cif"],
+          "companions": [],
+          "edits": true,
+          "origin": "project",
+          "default": false,
+          "only_when_picked": false,
+          "workspace_id": "ws_1"
+        }
+      ],
+      "choices": {
+        ".cif": "crystals/crystal",
+        ".csv": "text",
+        ".tar.gz": "clio"
+      }
+    }
+  ],
+  "refused": [
+    {
+      "why": "no viewers",
+      "row": {
+        "choices": {}
+      }
+    }
+  ]
+}

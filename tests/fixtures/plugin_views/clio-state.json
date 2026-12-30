@@ -1,0 +1,67 @@
+{
+  "method": "clio/state",
+  "from": "page",
+  "messages": [
+    {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "clio/state",
+      "params": {
+        "lines": ["Section at z = 4 mm", "Selected part: bolt"]
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 2,
+      "method": "clio/state",
+      "params": {
+        "lines": []
+      }
+    }
+  ],
+  "results": [{}],
+  "refused": [
+    {
+      "why": "one text",
+      "reason": "invalid_request",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "clio/state",
+        "params": {
+          "lines": "Section"
+        }
+      }
+    },
+    {
+      "why": "too many lines",
+      "reason": "too_large",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "clio/state",
+        "params": {
+          "lines": {
+            "$list": ["line", 65]
+          }
+        }
+      }
+    },
+    {
+      "why": "a line that is too long",
+      "reason": "too_large",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "clio/state",
+        "params": {
+          "lines": [
+            {
+              "$repeat": ["x", 601]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

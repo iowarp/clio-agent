@@ -1,0 +1,72 @@
+{
+  "method": "clio/data/changed",
+  "from": "clio",
+  "messages": [
+    {
+      "jsonrpc": "2.0",
+      "method": "clio/data/changed",
+      "params": {
+        "request": 1,
+        "revision": 4,
+        "value": {
+          "entries": [
+            {
+              "id": "e1"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "method": "clio/data/changed",
+      "params": {
+        "request": "d-2",
+        "revision": 5,
+        "bytes": {
+          "$bytes": "AQ=="
+        },
+        "mimeType": "application/octet-stream"
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "method": "clio/data/changed",
+      "params": {
+        "request": 1,
+        "error": {
+          "reason": "plugin_failed",
+          "message": "KeyError: 'study_id'"
+        }
+      }
+    }
+  ],
+  "refused": [
+    {
+      "why": "no result and no error",
+      "reason": "invalid_request",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "clio/data/changed",
+        "params": {
+          "request": 1
+        }
+      }
+    },
+    {
+      "why": "an unknown reason",
+      "reason": "invalid_request",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "clio/data/changed",
+        "params": {
+          "request": 1,
+          "error": {
+            "reason": "oops",
+            "message": ""
+          }
+        }
+      }
+    }
+  ]
+}

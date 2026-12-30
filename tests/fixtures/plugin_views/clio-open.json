@@ -1,0 +1,183 @@
+{
+  "method": "clio/open",
+  "from": "page",
+  "messages": [
+    {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "clio/open",
+      "params": {
+        "target": {
+          "kind": "file",
+          "path": "data/run_04.csv",
+          "line": 12
+        }
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 2,
+      "method": "clio/open",
+      "params": {
+        "target": {
+          "kind": "file",
+          "path": "data/run_04.h5",
+          "locator": "/entry/data"
+        }
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 3,
+      "method": "clio/open",
+      "params": {
+        "target": {
+          "kind": "file",
+          "path": "report.pdf",
+          "page": 3
+        }
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 4,
+      "method": "clio/open",
+      "params": {
+        "target": {
+          "kind": "folder",
+          "path": "data"
+        }
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 5,
+      "method": "clio/open",
+      "params": {
+        "target": {
+          "kind": "artifact",
+          "id": "art_1"
+        }
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 6,
+      "method": "clio/open",
+      "params": {
+        "target": {
+          "kind": "call",
+          "id": "call_1",
+          "conversation": "sess_2"
+        }
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 7,
+      "method": "clio/open",
+      "params": {
+        "target": {
+          "kind": "run",
+          "id": "run_1"
+        }
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 8,
+      "method": "clio/open",
+      "params": {
+        "target": {
+          "kind": "task",
+          "id": "task_1"
+        }
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 9,
+      "method": "clio/open",
+      "params": {
+        "target": {
+          "kind": "question",
+          "id": "q_1"
+        }
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 10,
+      "method": "clio/open",
+      "params": {
+        "target": {
+          "kind": "conversation",
+          "id": "sess_2"
+        }
+      }
+    }
+  ],
+  "results": [{}],
+  "refused": [
+    {
+      "why": "a kind CLIO cannot open",
+      "reason": "invalid_request",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "clio/open",
+        "params": {
+          "target": {
+            "kind": "settings",
+            "id": "trust"
+          }
+        }
+      }
+    },
+    {
+      "why": "a path outside the workspace",
+      "reason": "invalid_request",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "clio/open",
+        "params": {
+          "target": {
+            "kind": "file",
+            "path": "data/../../key.pem"
+          }
+        }
+      }
+    },
+    {
+      "why": "an absolute path",
+      "reason": "invalid_request",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "clio/open",
+        "params": {
+          "target": {
+            "kind": "folder",
+            "path": "/etc"
+          }
+        }
+      }
+    },
+    {
+      "why": "a drive",
+      "reason": "invalid_request",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "clio/open",
+        "params": {
+          "target": {
+            "kind": "folder",
+            "path": "C:/Users"
+          }
+        }
+      }
+    }
+  ]
+}

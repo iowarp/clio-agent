@@ -1,0 +1,23 @@
+{
+  "method": "ui/notifications/initialized",
+  "from": "page",
+  "messages": [
+    {
+      "jsonrpc": "2.0",
+      "method": "ui/notifications/initialized",
+      "params": {}
+    }
+  ],
+  "refused": [
+    {
+      "why": "a notification with an id",
+      "reason": "invalid_request",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "ui/notifications/initialized",
+        "params": {}
+      }
+    }
+  ]
+}
