@@ -129,6 +129,11 @@ def test_a_flow_of_an_untrusted_plugin_brings_its_plugin_and_no_other(client: Cl
 def test_a_plugin_of_kernel_code_alone_needs_the_trust_step(client: ClioClient) -> None:
     with pytest.raises(ServiceUnavailableError, match="trust step"):
         start(client, "bound", unattended=False)
+    # A run that does not accept with nobody there is told the same, before it starts.
+    for setting in ("refuse", "ask"):
+        with pytest.raises(ServiceUnavailableError, match="trust step"):
+            start(client, "bound", fields={"settings": {"trust.unattended": setting}})
+        assert not trusted(client)
     assert recorded(client, start(client, "bound")) == [("bound", "lab")]
 
 
