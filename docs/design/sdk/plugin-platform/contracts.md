@@ -503,6 +503,44 @@ while a call runs, and either side answers `result` or `error` under the id it w
 A cancelled call is still answered (`cancelled`). A hook's result is a list of actions; an
 unreadable return is an `error` with `not_data`. Bytes travel as base64.
 
+## Reading a plugin
+
+| Module (`src/clio_agent/plugins/`) | Holds |
+| --- | --- |
+| `source.py` | `PluginSource`: a file, a folder, a package with a class, or a released package |
+| `class_reader.py` | `PluginClassReader.read(source) -> PluginDeclaration` |
+| `package_reader.py` | What a package's manifest, text files and Python folders declare |
+| `class_parts.py` | One part from what its file states about it |
+| `source_values.py` | The values a file states, from its syntax tree; `SIGNATURES` of `clio`'s types |
+
+```python
+source = PluginSource.at(path)              # SourceProblem, with a finding: no plugin there
+declaration = PluginClassReader().read(source)
+code, text = source.digests()               # the two digests of trust
+```
+
+Nothing is imported or run, and `read` does not raise for what a plugin's files hold: what is
+wrong is in `declaration.findings`, and what it is about is left out.
+
+- `source.root` is what is installed. `source.base` is the folder as the author sees it:
+  `ai.iowarp.clio/source/` in a package with a class, else the root. `file` of a part, of a
+  finding and `path` of a skill start at `base`; a file of the package around `source/` is
+  named from the root. `source.locate(name)` gives the file of either.
+- `source.resolve(written)` looks up a path of the author's, and refuses one outside `base`.
+- `line` is the line of the `def`, of the `class`, or of the call that makes the part.
+- `attr` is empty for what is written in a list and for text files.
+- A package with a class takes from its manifest and text files what the class does not say:
+  a version, the skills, `servers`, `connections`, `kernel_bindings`. In a folder with a
+  `plugin.json` beside `plugin.py`, a thing said in both is `manifest_invalid`.
+- A peer of a marketplace in `peers` adds the plugin that brings it to `requires`.
+- A value of the wrong kind in a class, text in place of a name included, is
+  `plugin_not_readable`; a file the class names that is not there is `plugin_part_missing`.
+- In a released package, what the loader says of skills, `mcp.json`, `hooks.json`, commands
+  and subagent files stays in the loader's diagnostics.
+
+`capability_not_listed`, `part_needs_own_module` and "in no list" look at the class's file, the
+Python files beside it, and what those import of the plugin.
+
 ## The plugin class
 
 | Contract | Where |
