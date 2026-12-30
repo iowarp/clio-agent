@@ -341,7 +341,7 @@ Tools and hooks have [a page of their own](/docs/python/tools-and-hooks/). Expla
 
 A skill folder, or a skill written in place. A folder is read when it is used, so an edit reaches the next run.
 
-- `dir(path: str | os.PathLike[str])`: The skill in the folder `path`.
+- `dir(path: str | os.PathLike[str])`: The skill in the folder `path`. A relative path starts at the folder of the file it is written in, or, on a `Plugin` class, at the folder of the plugin.
 - `text(name: str, description: str, text: str)`: A skill with no folder: `text` is what the agent reads when it loads it.
 
 ### `McpServer`
@@ -1927,7 +1927,7 @@ What it is:
 |---|---|
 | `id` | Its address; default: the class name in kebab case |
 | `title` | What a person calls it; default: the words of the class name |
-| `version` | Its version, which only sharing it needs |
+| `version` | Its version, needed only to share it |
 | `author` | Whom it is by |
 | `license` | Its license, such as `MIT` |
 | `homepage` | The address of its page |
@@ -1942,7 +1942,7 @@ What it is:
 ### `Reminder`
 
 ```py
-Reminder(name: str, event: On | str, text: str, title: str = "", description: str = "")
+Reminder(name: str, event: On | str, text: str)
 ```
 
 Text the agent is given at a moment of its work.
@@ -1952,14 +1952,13 @@ Text the agent is given at a moment of its work.
 | `name` | Its name in the plugin: lowercase letters, digits, `-` and `_`. |
 | `event` | When: `On.turn_start`, before the first request of a turn, or `On.tool_result`, with every tool's result. The name of a reminder CLIO itself gives, such as `"plan_stale"`, sends the text along with that one. |
 | `text` | What the agent reads, as a template. |
-| `title` | Its name in Settings, where a person can switch it off. |
-| `description` | What it tells the agent and why, for that person. |
 
 ### `Role`
 
 ```py
 Role(
     description: str,
+    *,
     title: str = "",
     prefers: Prefers | None = None,
     kind: RoleKind = ...,
@@ -1984,7 +1983,13 @@ One of `RoleKind.text`, `RoleKind.classifier`.
 ### `Setting`
 
 ```py
-Setting(name: str, title: str, default: bool | int | float | str, description: str = "")
+Setting(
+    name: str,
+    title: str,
+    default: bool | int | float | str,
+    *,
+    description: str = "",
+)
 ```
 
 A value the person can set, read with `host.settings.get(name)`.
@@ -2001,6 +2006,7 @@ A value the person can set, read with `host.settings.get(name)`.
 ```py
 Tab(
     id: str,
+    *,
     title: str,
     icon: str = "",
     page: str = "",
@@ -2029,6 +2035,7 @@ A tab beside the conversation, or the plugin's page in the left bar.
 ```py
 Viewer(
     id: str,
+    *,
     title: str,
     files: Sequence[str],
     page: str,
