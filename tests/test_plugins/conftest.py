@@ -6,6 +6,7 @@ from collections.abc import Iterator
 
 import pytest
 
+from clio_agent.runtime import own_downloads
 from tests.test_plugins.test_plugin_environments import Index
 
 
@@ -22,3 +23,10 @@ def index(monkeypatch: pytest.MonkeyPatch) -> Iterator[Index]:
     served.open.set()
     served.server.shutdown()
     served.server.server_close()
+
+
+@pytest.fixture(autouse=True)
+def _downloads_may_start() -> None:
+    """A server another test stopped in this process does not keep ``uv`` from starting."""
+
+    own_downloads.allow()
