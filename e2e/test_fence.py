@@ -144,12 +144,9 @@ def test_the_person_is_asked_before_the_agent_reads_clio_settings(
     )
     clio.start()
     with clio.client() as client:
-        # Tools run unasked, and a question of trust still waits for the person.
-        waits = {"settings": {"trust.unattended": "ask"}}
-        asks: dict[str, Any] = {"approval_mode": "bypass", "fields": waits}
-        refused = client.sessions.create(title="No", **asks).id
-        allowed = client.sessions.create(title="Yes", **asks).id
-        command = client.sessions.create(title="Command", **asks).id
+        refused = client.sessions.create(title="No", approval_mode="bypass").id
+        allowed = client.sessions.create(title="Yes", approval_mode="bypass").id
+        command = client.sessions.create(title="Command", approval_mode="bypass").id
 
     # No: the agent is told what was declined, why CLIO asked, and what the person said.
     card = _ask(clio, refused, "Please open the settings.")

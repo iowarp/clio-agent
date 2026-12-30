@@ -73,9 +73,8 @@ def offer_blocked_folders(
 
     Nothing is raised for a possible (unconfirmed) block, for elevation, for a block
     with no folder to ask for (narrowed territory: plan mode, a read-only task), for a
-    session without a workspace, for a folder policy denies, when an open card of this session
-    already asks for the same folders, or where nobody is there to see it
-    (:mod:`clio_agent.gact.unattended_trust`).
+    session without a workspace, for a folder policy denies, or when an open card of
+    this session already asks for the same folders.
     """
     boundary = _boundary(result)
     if (
@@ -106,16 +105,6 @@ def offer_blocked_folders(
         resolve("fs_root", f, policies=policies, session_id=sid, workspace_id=wid, path=f) == "deny"
         for f in folders
     ):
-        return None
-    from clio.settings import UnattendedTrust  # noqa: PLC0415
-    from clio_agent.gact.unattended_trust import what_now  # noqa: PLC0415
-
-    alone = what_now(app, sid)
-    if alone is not UnattendedTrust.ask:
-        # The result tells the agent how to ask for the folders, and that is answered then.
-        logger.info(
-            "sandbox block not offered reason=nobody_there session=%s setting=%s", sid, alone
-        )
         return None
     pid = f"perm_{uuid.uuid4().hex[:12]}"
     reading = boundary.kind == KIND_READ_DENIED and all(asked_for(f) for f in folders)

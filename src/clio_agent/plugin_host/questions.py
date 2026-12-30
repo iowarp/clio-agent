@@ -14,6 +14,7 @@ from typing import Any
 from uuid import uuid4
 
 from clio._host_rules import yes_options
+from clio.hooks.words import Unattended
 from clio.host import Answer, AnsweredBy, HostError, HostReason
 from clio_agent.plugin_host._scope import HostScope, on_app_loop
 
@@ -34,13 +35,16 @@ class HostQuestions:
         *,
         options: Sequence[str] = (),
         approves: Sequence[str] = (),
+        always: bool = False,
+        unattended: Unattended | None = None,
         about: Sequence[str] = (),
         key: str = "",
     ) -> Answer:
         """:meth:`clio.host.Questions.ask`."""
 
         from clio.settings import UnattendedTrust  # noqa: PLC0415
-        from clio_agent.gact import unattended, unattended_trust  # noqa: PLC0415
+        from clio_agent.gact import unattended_trust  # noqa: PLC0415
+        from clio_agent.gact.unattended import is_unattended  # noqa: PLC0415
 
         if not question.strip():
             raise HostError(HostReason.invalid, "a question needs its text")
@@ -52,6 +56,8 @@ class HostQuestions:
                 subject=self._scope.part or self._scope.plugin,
                 question=question,
                 plugin=self._scope.plugin,
+                always=always,
+                unattended=unattended,
             )
             alone = await asyncio.to_thread(
                 unattended_trust.answer_alone, self._scope.app, session.id, about_it
@@ -63,7 +69,7 @@ class HostQuestions:
                     answered_by=AnsweredBy.policy,
                     approved=accepted,
                 )
-        elif await asyncio.to_thread(unattended.is_unattended, self._scope.app, session.id):
+        elif await asyncio.to_thread(is_unattended, self._scope.app, session.id):
             return Answer(answered_by=AnsweredBy.policy)  # a choice CLIO does not make
         name = f"{self._scope.plugin}\0{key}" if key else uuid4().hex
         handle = "task_" + hashlib.sha256(f"{session.id}\0plugin\0{name}".encode()).hexdigest()

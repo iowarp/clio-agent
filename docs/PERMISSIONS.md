@@ -291,7 +291,7 @@ settles the two asks into one:
 
 ## Trust when nobody is there
 
-A question of trust is one a person answers about code, reach or files. Nobody is there to
+A question of trust is one a person answers about a plugin. Nobody is there to
 answer it in a script's run, and in a conversation whose approval mode accepts everything
 (`bypass`). One setting then decides for all of them, `trust.unattended`:
 
@@ -308,13 +308,16 @@ These questions go by it. Each is asked where a person is there.
 | `hook` | What a plugin's behavior asks (`hook.ask`), and a yes or no a plugin asks with `host.questions` |
 | `plugin` | A plugin nobody accepted, whoever wrote it: used in the conversation, given to a subagent, its flow run, a plugin file that waits |
 | `own_access` | A plugin's process where nothing on this computer can confine it |
-| `host` | A host a plugin's code or page tries and the plugin did not declare |
+| `host` | A host a plugin's code or page tries and its card does not name |
 | `method` | Another request than `GET` and `HEAD` from a data function or a read-only tool |
-| `sign_in` | A plugin's use of the person's sign-in at an endpoint they did not connect |
-| `folder` | A path outside the permitted folders, and one a read rule asks about, CLIO's own files included |
-| `outside_sandbox` | A command, or a connector's server, outside CLIO's sandbox |
-| `network` | A host the network rules ask about |
-| `account` | Delegated work on a model account of the person's other than the conversation's |
+| `sign_in` | The person's sign-in at an endpoint they did not connect, used by a plugin whose card nobody has read. Accepting a card approves the endpoints it names |
+| `file` | In a script's run: reading a path a read rule asks about, CLIO's own files included |
+
+**A behavior's own word.** The setting is the default for a question that says nothing. A
+behavior can make the answer stricter, never looser: `always=True` asks wherever a person can be
+reached, so on `bypass` too ("ask me before you delete anything" goes on asking), and
+`unattended=Unattended.deny` refuses in a script's run. There `always` alone follows the setting.
+`refuse`, and a managed policy's value, hold over a behavior.
 
 **Where it is set.** In a script, `unattended_trust=UnattendedTrust.refuse` on the agent or the
 run. For a conversation, `trust.unattended` in `PATCH /v1/sessions/{sid}/settings`, also while
@@ -323,8 +326,7 @@ the agent works. For the server, `trust.unattended` in the user `config.yaml` or
 
 **How long a yes lasts.** On `bypass` the yes is the person's own standing one: a plugin or a
 host is kept as if they had pressed Allow, except that a plugin CLIO wrote in that conversation
-runs in that one alone. What a script's run was given ends with the run: its plugins' trust,
-folders, hosts and a connector's server outside the sandbox.
+runs in that one alone. What a script's run was given ends with the run.
 
 **What was accepted.** `GET /v1/sessions/{sid}/unattended-answers` gives the run's list, over
 its whole session tree: `about`, `subject`, `question`, `plugin`, `hook`, `answer`, `reason`
@@ -335,6 +337,18 @@ conversation's trace has a `trust.answered_unattended` event for each row.
 **Always closed, whatever it says:** the stored sign-ins (their files, and a sign-in at a host
 that is not its own) and CLIO's own server. Neither is a question. A rule that denies still
 denies.
+
+**Not covered by this setting.** These are no trust in a plugin, and do the same on every value:
+
+| What | On `bypass` | In a script's run |
+| --- | --- | --- |
+| A command outside the sandbox (`outside_sandbox`) | Asks, for that command | Refused: nobody is there |
+| A connector's server outside the sandbox | Asks once; the answer is kept for the connector | Not asked. The server stays in the sandbox, and the agent is told |
+| Writing outside the workspace, and reading there when reading anywhere is off | Asks for the folder | Granted until the run ends, and listed in `result.approved` |
+| Reading CLIO's own files, or a path a read rule asks about | Asks | Covered (`file` above) |
+| A host the network rules ask about: a rule set to ask every time, a private address, unknown hosts in deny mode | Asks | Refused (`egress_not_allowed`), unless the run lists it |
+| The browser opening a new host | Asks | Allowed when the workspace is open and the address is public, else refused |
+| Delegated work on another model account | Asks once in a conversation | Refused (`model_spending_not_allowed`) |
 
 **Not a question of trust.** What an agent is made of is its script's to say: the person's
 plugin files do not join a script's agent, also on `accept`. A script's own plugins and tools
@@ -1175,9 +1189,9 @@ fetch, the literature tools, the browser's pages and MCP servers given by addres
 person's host rules and deny mode hold for them in every session. A tool whose hosts CLIO
 cannot know beforehand (connected data, remote CLIO) is refused to a session with a list.
 
-**With nobody there**, a host the gate would ask about goes by `trust.unattended`
-([Trust when nobody is there](#trust-when-nobody-is-there)). A refusal, and every host outside
-a list, has the reason `egress_not_allowed`.
+**An unattended run never waits.** Where the gate would ask a person, the connection is
+refused at once. That refusal, and every host outside a list, has the reason
+`egress_not_allowed`.
 
 **A folder granted to an unattended run ends with it** (`gact/run_folders.py`): it is held
 in the server's process, never written to the workspace, and revoked once no turn of the

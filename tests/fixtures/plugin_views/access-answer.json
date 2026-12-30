@@ -1,0 +1,29 @@
+{
+  "rows": [
+    {
+      "allow": true
+    },
+    {
+      "allow": false
+    }
+  ],
+  "refused": [
+    {
+      "why": "neither yes nor no",
+      "row": {}
+    },
+    {
+      "why": "a word for yes",
+      "row": {
+        "allow": "yes"
+      }
+    },
+    {
+      "why": "a field the route does not know",
+      "row": {
+        "allow": true,
+        "always": true
+      }
+    }
+  ]
+}

@@ -1,13 +1,13 @@
 """Nobody is there: every place that would ask a person goes by the one setting of the run.
 
 Each row is a question of trust put where the product puts it, in a script's run: the
-permission gate, the plugin's trust step, the start of its process, its web requests, the
-network rules and the guard on other accounts.
+permission gate, the plugin's trust step, the start of its process and its web requests.
 """
 
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -19,13 +19,14 @@ from clio._host_rules import HostAccess
 from clio.host import Capability, HostError
 from clio.settings import UnattendedTrust
 from clio_agent import paths
-from clio_agent.gact import authored_trust, folder_access, run_network
+from clio_agent.gact import authored_trust, folder_access
 from clio_agent.gact.agents.resolution import plugin_service
 from clio_agent.gact.fleet import guard
 from clio_agent.gact.unattended_trust import REASON_REFUSED, TrustAbout, answers
 from clio_agent.plugin_host import host_for, web
-from clio_agent.plugins import own_access
+from clio_agent.plugins import own_access, seen_cards
 from clio_agent.plugins.declaration import SignInPart
+from clio_agent.policy import loader
 from clio_agent.runtime import read_rules
 from tests.test_gact._host_worlds import HEADERS, declaration
 from tests.test_gact.test_gate_hooks import Conversation
@@ -43,32 +44,20 @@ def _gate(name: str, args: dict[str, Any]) -> Callable[[Conversation], str]:
     return put
 
 
-def _hook(run: Conversation) -> str:
-    run.hooks({"says": {"decision": "ask", "reason": "Run it?"}})
-    said = _gate("shell_bash", {"command": "make"})(run)
-    run.hooks()
-    return said
+def _asks(**says: Any) -> Callable[[Conversation], str]:
+    """A behavior's question about a command, with what the behavior says of it."""
 
+    def put(run: Conversation) -> str:
+        run.hooks({"says": {"decision": "ask", "reason": "Run it?", **says}})
+        said = _gate("shell_bash", {"command": "make"})(run)
+        run.hooks()
+        return said
 
-def _folder(run: Conversation) -> str:
-    outside = run.tmp_path / "elsewhere"
-    outside.mkdir(exist_ok=True)
-    return _gate("fs_write_file", {"path": str(outside / "a.txt"), "content": "x"})(run)
+    return put
 
 
 def _own_file(run: Conversation) -> str:
     return _gate("fs_read_file", {"path": str(paths.user_config_dir() / "config.yaml")})(run)
-
-
-def _command(run: Conversation) -> str:
-    return _gate(
-        "shell_bash", {"command": "make", "outside_sandbox": True, "outside_reason": "a device"}
-    )(run)
-
-
-def _network(run: Conversation) -> str:
-    said = run_network.answer_alone(run.app, run.sid, "data.example.net", 443)
-    return {"allow": "", "deny": REASON_REFUSED, "": "a person is asked"}[said]
 
 
 def _shelf(run: Conversation) -> str:
@@ -109,6 +98,9 @@ def _reach(url: str, **what: Any) -> Callable[[Conversation], str]:
     def put(run: Conversation) -> str:
         host = _host(run)
         if "sign_in" in what:
+            store = plugin_service(run.app).store
+            with store.changing() as state:  # its card was trusted with nobody there
+                seen_cards.note(state["marketplaces"][_shelf(run)], ["shelf"], seen=False)
             (what["sign_in"],) = host.scope.declaration.of(SignInPart)
         try:
             asyncio.run(web.HostWeb(host.scope).check(url, **what))
@@ -127,12 +119,6 @@ def _own_access(run: Conversation) -> str:
     return ""
 
 
-def _account(run: Conversation) -> str:
-    ran = {"provider_id": "openai", "model_id": "some-model"}
-    said = asyncio.run(guard.guard_spending(run.app, run.sid, {"source": "explicit", "ran": ran}))
-    return str(said["error"]) if said else ""
-
-
 async def _nowhere(_url: str, _port: int) -> list[str]:
     """No name is looked up here."""
     return []
@@ -140,17 +126,13 @@ async def _nowhere(_url: str, _port: int) -> list[str]:
 
 #: What each question is about, and putting it: ``""`` when it goes on, else what is read.
 ROWS: list[tuple[TrustAbout, Callable[[Conversation], str]]] = [
-    (TrustAbout.hook, _hook),
-    (TrustAbout.folder, _folder),
-    (TrustAbout.folder, _own_file),
-    (TrustAbout.outside_sandbox, _command),
-    (TrustAbout.network, _network),
+    (TrustAbout.hook, _asks()),
+    (TrustAbout.file, _own_file),
     (TrustAbout.host, _reach("https://data.example.org")),
     (TrustAbout.method, _reach(f"https://{NDP}", method="POST")),
     (TrustAbout.sign_in, _reach(f"https://{NDP}", method="GET", sign_in=True)),
     (TrustAbout.own_access, _own_access),  # before a person saw the card, which says it
     (TrustAbout.plugin, _plugin),
-    (TrustAbout.account, _account),
 ]
 
 
@@ -170,10 +152,9 @@ def test_every_question_of_trust_goes_by_the_one_setting(
     if setting is not UnattendedTrust.accept:  # accept is what holds when nobody says
         given["session_settings"] = {"trust.unattended": setting.value}
     talk.set(metadata_patch=given, approval_mode="bypass")
-    rows = [row for row in ROWS if setting is not UnattendedTrust.ask or row[1] is not _network]
-    for about, put in rows:
+    for about, put in ROWS:
         before = len(talk.asked)
-        yes = {_folder: "allow_workspace", _own_file: "allow_session"}.get(put, "allow")
+        yes = "allow_session" if put is _own_file else "allow"
         person = talk.answering({"action": yes}) if setting is UnattendedTrust.ask else None
         said = put(talk)
         if person is not None:
@@ -186,7 +167,6 @@ def test_every_question_of_trust_goes_by_the_one_setting(
 
     recorded = answers(talk.app, talk.sid)
     if setting is UnattendedTrust.ask:
-        assert _network(talk) == "a person is asked"
         assert recorded == []
         return
     assert {row["about"] for row in recorded} == {about.value for about, _ in ROWS}
@@ -196,6 +176,56 @@ def test_every_question_of_trust_goes_by_the_one_setting(
     with TestClient(talk.app) as client:
         shown = client.get(f"/v1/sessions/{talk.sid}/unattended-answers", headers=HEADERS).json()
         assert (shown["setting"], shown["answers"]) == (setting.value, recorded)
+
+
+def test_a_behavior_can_make_the_answer_stricter_and_never_looser(
+    talk: Conversation, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    always, closed = _asks(always=True), _asks(always=True, unattended="deny")
+    runs, refused, asks = "", REASON_REFUSED, "asks"
+
+    def holds(rows: dict[Callable[[Conversation], str], str]) -> None:
+        for put, expected in rows.items():
+            before = len(talk.asked)
+            person = talk.answering({"action": "allow"}) if expected == asks else None
+            said = put(talk)
+            if person is not None:
+                person.join(30)
+            assert len(talk.asked) - before == (expected == asks), (put, expected, said)
+            assert (REASON_REFUSED in said) is (expected == refused), (put, expected, said)
+
+    # On bypass a person can be reached, so what must be asked is asked.
+    talk.set(approval_mode="bypass")
+    holds({_asks(): runs, always: asks, closed: asks, _asks(unattended="deny"): runs})
+    talk.set(metadata_patch={"session_settings": {"trust.unattended": "refuse"}})
+    holds({always: refused, _asks(unattended="allow"): refused})
+
+    # In a script's run nobody can be.
+    talk.set(metadata_patch={"unattended": True, "session_settings": {}})
+    holds({_asks(): runs, always: runs, closed: refused, _asks(unattended="deny"): refused})
+
+    # What a managed policy says holds over a behavior.
+    policy = tmp_path / "policy.json"
+    policy.write_text(json.dumps({"locked": {"trust.unattended": "accept"}}), encoding="utf-8")
+    monkeypatch.setenv("CLIO_MANAGED_POLICY_PATH", str(policy))
+    loader.reload_managed_policy()
+    try:
+        holds({closed: runs})
+    finally:
+        monkeypatch.delenv("CLIO_MANAGED_POLICY_PATH")
+        loader.reload_managed_policy()
+
+
+def test_leaving_the_sandbox_and_spending_are_not_the_settings_to_allow(
+    talk: Conversation,
+) -> None:
+    talk.set(metadata_patch={"unattended": True}, approval_mode="bypass")
+    outside = {"command": "make", "outside_sandbox": True, "outside_reason": "a device"}
+    assert talk.gate("shell_bash", outside) == "deny"
+    ran = {"provider_id": "openai", "model_id": "some-model"}
+    said = asyncio.run(guard.guard_spending(talk.app, talk.sid, {"source": "explicit", "ran": ran}))
+    assert said is not None and said["reason"] == "model_spending_not_allowed"
+    assert answers(talk.app, talk.sid) == [] and not talk.asked
 
 
 def test_clios_own_service_and_a_stored_sign_in_stay_closed(
@@ -208,7 +238,6 @@ def test_clios_own_service_and_a_stored_sign_in_stay_closed(
     talk.set(metadata_patch={"unattended": True}, approval_mode="bypass")
     said = _reach("http://127.0.0.1:9100/v1/sessions")(talk)
     assert "CLIO's own service" in said
-    assert run_network.answer_alone(talk.app, talk.sid, "127.0.0.1", 9100) == "deny"
     # A stored sign-in is no question of the gate's: the file tool and the fence refuse it.
     vault = str(read_rules.secret_roots()[0])
     assert folder_access.requested_folders("fs_read_file", {"path": vault}) == []

@@ -1,7 +1,6 @@
-"""Folders granted to a run with nobody there, for as long as the run lasts.
+"""Folders granted to an unattended run, for as long as the run lasts.
 
-Where nobody is asked about the folder a tool needs, the run's setting accepts it
-(:mod:`clio_agent.gact.unattended_trust`, ``gact/unattended.py::grant_folders``).
+A script's run approves the folder a tool asks for (``gact/unattended.py::grant_folders``).
 The folder joins the workspace's permitted folders as a person's "Allow for workspace" does,
 so the shell, the file tools and the workspace's MCP servers all have it, and it leaves
 them when the run ends: no turn of the run's session tree is running any more.

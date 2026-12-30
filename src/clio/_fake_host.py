@@ -40,7 +40,7 @@ from clio._host_rules import (
 )
 from clio.hooks.calls import ArtifactEdge, ArtifactUse, CallRecord, ContextSize
 from clio.hooks.view import ModelView, TextPart, ViewError, ViewMessage, ViewRole
-from clio.hooks.words import CallOrigin, CallStatus
+from clio.hooks.words import CallOrigin, CallStatus, Unattended
 from clio.host import (
     Answer,
     AnsweredBy,
@@ -161,7 +161,8 @@ class FakeHost(GuardedHost):
             - ``calls``: :class:`CallRecord` values. :meth:`record_call` makes one.
             - ``tools``: a function for each tool, by its name.
             - ``questions``: the answers, in order: the text chosen, or an :class:`Answer`.
-              With none left nobody is there, and a question that takes a yes gets one.
+              With none left nobody is there, and a question that takes a yes gets
+              one unless it says ``unattended=Unattended.deny``.
             - ``models``: for each role the text it answers, or a function of the request.
             - ``settings``: the value of each setting.
             - ``web``: for each host what it answers: a function of ``(method, path, sign_in)``
@@ -725,6 +726,8 @@ class _Questions:
         *,
         options: Sequence[str] = (),
         approves: Sequence[str] = (),
+        always: bool = False,
+        unattended: Unattended | None = None,
         about: Sequence[str] = (),
         key: str = "",
     ) -> Answer:
@@ -758,8 +761,9 @@ class _Questions:
             )
             answer = replace(answer, approved=answer.choice in yes)
         else:
+            allowed = bool(yes) and unattended is not Unattended.deny
             answer = Answer(
-                choice=yes[0] if yes else "", answered_by=AnsweredBy.policy, approved=bool(yes)
+                choice=yes[0] if allowed else "", answered_by=AnsweredBy.policy, approved=allowed
             )
         here.tasks[handle] = replace(task, state=TaskState.completed, ended_at=_now())
         if key:

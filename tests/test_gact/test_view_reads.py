@@ -9,6 +9,8 @@ from __future__ import annotations
 import hashlib
 import json
 import struct
+import threading
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -21,6 +23,7 @@ from clio_agent.gact.app import build_app
 from clio_agent.gact.views.changes import _Watch
 from clio_agent.gact.views.contract import ViewChanged
 from clio_agent.plugin_host.processes import close_programs
+from clio_agent.plugins import own_access
 
 FIELD_LAB = Path(__file__).resolve().parents[1] / "fixtures/view_plugin/field-lab"
 HEIGHTS = [1.5, 4.0, 2.25]
@@ -164,6 +167,55 @@ def test_a_data_function_answers_a_value_or_bytes(lab: _Lab) -> None:
     broken = lab.data(viewer, "broken")
     assert _reason(broken) == (502, "plugin_failed")
     assert "the scale is not connected" in broken.json()["error"]["message"]
+
+
+def test_a_view_asks_before_its_plugin_runs_with_nothing_to_confine_it(
+    lab: _Lab, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The plugin was trusted where a sandbox held it, and this computer has lost that."""
+
+    monkeypatch.setattr(own_access, "can_confine", lambda: False)
+    with lab.store.changing() as state:
+        state["marketplaces"][lab.market].pop("own_access", None)
+    folder = lab.root.parent / "other"
+    folder.mkdir()
+    (folder / "walk.track").write_bytes(TRACK)
+    other = lab.client.post(
+        "/v1/workspaces", json={"name": "q", "root_path": str(folder), "metadata": {}}
+    ).json()["id"]
+
+    def answered(workspace: str, allow: bool) -> Any:
+        """Read a data function, and answer the question above its view."""
+        lab.workspace = workspace
+        viewer, got = lab.open(), list[Any]()
+        assert lab.client.post(f"{viewer}/access", json={"allow": True}).status_code == 404
+        reading = threading.Thread(target=lambda: got.append(lab.data(viewer, "reversed")))
+        reading.start()
+        asked = {"opening": viewer.rpartition("/")[2], "plugin": "field-lab"}
+        deadline = time.monotonic() + 60
+        while not (rows := [row for row in _heard(lab) if asked.items() <= row.items()]):
+            assert time.monotonic() < deadline and not got, got and got[0].text
+            time.sleep(0.05)
+        assert rows[0]["title"] == "Track"
+        reply = lab.client.post(f"{viewer}/access", json={"allow": allow})
+        assert reply.status_code == 204, reply.text
+        reading.join(120)
+        return got[0]
+
+    first = lab.workspace
+    assert _reason(answered(first, False)) == (502, "plugin_failed")
+    # The no holds in that workspace; a yes is kept with the plugin's trust.
+    before = len(_heard(lab))
+    assert _reason(lab.data(lab.open(), "reversed")) == (502, "plugin_failed")
+    assert len(_heard(lab)) == before
+    assert answered(other, True).status_code == 200
+    lab.workspace = first
+    assert lab.data(lab.open(), "reversed").status_code == 200
+
+
+def _heard(lab: _Lab) -> list[dict[str, Any]]:
+    rows = lab.client.get("/v1/events", params={"limit": 500}).json()["events"]
+    return [row["payload"] for row in rows if row["type"] == "view.access.requested"]
 
 
 def test_the_app_hears_what_changed(lab: _Lab) -> None:

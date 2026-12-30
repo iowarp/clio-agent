@@ -33,7 +33,7 @@ from typing import Any, Protocol, runtime_checkable
 
 from clio.hooks.calls import ArtifactEdge, ArtifactUse, CallRecord, ContextSize
 from clio.hooks.view import ModelView
-from clio.hooks.words import CallStatus, PromptSource
+from clio.hooks.words import CallStatus, PromptSource, Unattended
 
 
 class Capability(StrEnum):
@@ -784,14 +784,15 @@ class Questions(Protocol):
         *,
         options: Sequence[str] = (),
         approves: Sequence[str] = (),
+        always: bool = False,
+        unattended: Unattended | None = None,
         about: Sequence[str] = (),
         key: str = "",
     ) -> Answer:
-        """Ask, and wait for the answer. The first three mean what they mean in ``hook.ask``.
+        """Ask, and wait for the answer. The first five mean what they mean in ``hook.ask``.
 
-        ``options`` may be given without ``approves`` here, for a choice that is no yes or no. In
-        a script's run such a question gets no choice, answered by ``policy``. One that a yes
-        answers follows the run's setting where nobody is there, as ``hook.ask`` does.
+        ``options`` may be given without ``approves`` here, for a choice that is no yes or no.
+        In a script's run such a question gets no choice, answered by ``policy``.
         ``about`` names the records the question is about: a view of the plugin finds the open
         question by them (``host.tasks.query``). The same ``key`` in the same conversation is
         one question, however often it is asked.

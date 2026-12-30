@@ -82,8 +82,9 @@ engine reads.
   the ordinary approval of that exact call; a folder, leaving the sandbox and trusting code are
   still asked. In the `bypass` approval mode and in a script's run nobody is there, and the
   setting `trust.unattended` answers ([Trust when nobody is there](PERMISSIONS.md#trust-when-nobody-is-there)).
-  Its yes has the reason `hook_ask_approval_mode_bypass` or `hook_ask_unattended`. A hook that
-  must stop such a run returns `hook.deny` when `host.session.is_unattended`.
+  Its yes has the reason `hook_ask_approval_mode_bypass` or `hook_ask_unattended`. A question with
+  `always` is asked in `bypass` too, and one with `unattended` set to `deny` is refused in a script's
+  run. Neither lifts a setting that refuses.
 * **Some calls cannot be changed**: one an outside agent makes, and CLIO's own questions about
   one exact action. A change or an answer there refuses the call with `hook_change_unsupported`.
 * **`Stop`** does not run when the person stopped the turn. `submit`, with which an agent ends

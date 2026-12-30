@@ -95,9 +95,9 @@ def _port(parts: Any) -> int | None:
 
 def decision_for(app: Any, session_id: str, host: str, port: int | None = None) -> str:
     """``allow``, ``deny``, ``ask`` (a rule says ask every time) or ``""`` (no rule: ask)
-    for ``host`` in this session. A run's own list of hosts narrows what the rules say
-    (:func:`clio_agent.gact.run_network.browser_decision`). Where nobody is there, the run's
-    setting answers what is left to ask (:func:`_ask`)."""
+    for ``host`` in this session. A run's own list of hosts narrows what the rules say, and
+    a run nobody watches is never told to ask
+    (:func:`clio_agent.gact.run_network.browser_decision`)."""
     from clio_agent.gact.run_network import browser_decision  # noqa: PLC0415
 
     ruled = _ruled(app, session_id, host)
@@ -109,14 +109,7 @@ def denied(app: Any, session_id: str, host: str, *, page: str = "") -> BrowserEr
     from clio_agent.gact.run_network import EGRESS_NOT_ALLOWED  # noqa: PLC0415
 
     where = {"host": host, **({"page": page} if page else {})}
-    from clio_agent.gact import unattended_trust  # noqa: PLC0415
-
-    ruled = _ruled(app, session_id, host)
-    if ruled != "deny" and decision_for(app, session_id, host) != "deny":
-        if unattended_trust.nobody_there(app, session_id):
-            message = unattended_trust.refused_message(f"the page's host {host}")
-            return BrowserError(unattended_trust.REASON_REFUSED, message, **where)
-    if ruled == "deny" or decision_for(app, session_id, host) != "deny":
+    if _ruled(app, session_id, host) == "deny" or decision_for(app, session_id, host) != "deny":
         return BrowserError(
             "browser_host_denied", f"the person did not allow the agent to use {host}", **where
         )
@@ -335,13 +328,7 @@ def _page_shown(record: "PageRecord", url: str) -> str:
 
 
 def _ask(app: Any, record: "PageRecord", host: str, url: str) -> bool:
-    """Ask the person whether this page may load ``host``; runs in the agent call's context.
-
-    Where nobody is there the run's setting answers (:mod:`clio_agent.gact.unattended_trust`)."""
-    from clio_agent.gact import run_network  # noqa: PLC0415
-
-    if alone := run_network.answer_alone(app, record.session_id, host, _port(urlsplit(url)) or 0):
-        return alone == "allow"
+    """Ask the person whether this page may load ``host``; runs in the agent call's context."""
     from clio_agent.gact import permission_timeout  # noqa: PLC0415
     from clio_agent.gact.code_mode import grants as script_grants  # noqa: PLC0415
     from clio_agent.gact.permission_delivery import publish_permission_event  # noqa: PLC0415

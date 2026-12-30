@@ -10,15 +10,13 @@ the sandbox and nobody decided, the next time the agent touches the connector
 :func:`permission_gate._make_permission_gate`, at the first call of one of its
 tools under an active fence: before that call reaches the server, so before the server
 can start anything fenced; this is the net for a connector turned on in Settings >
-Extensions with no conversation. Neither the person's rules nor the AI reviewer answer it, and
-only allow or deny do. The answer is about
+Extensions with no conversation. Only a person answers it, whatever the approval mode, the
+person's rules or the AI reviewer would do, and only allow or deny. The answer is about
 where the server runs, not about the call, which then goes through the gate's other
 layers as before. An allow restarts the connector's server outside the sandbox in every
 resident fleet, so this very call already reaches the unfenced server. Nothing is asked
-when a rule or the mode denies the call, or when the question ends with the turn: the server
-stays fenced and the question comes again next time. Where nobody is there, their setting
-answers (:mod:`clio_agent.gact.unattended_trust`): on bypass a yes is kept as the person's, and
-in a script's run it lasts until the run ends.
+in an unattended run, when a rule or the mode denies the call, or when the question ends
+with the turn: the server stays fenced and the question comes again next time.
 """
 
 from __future__ import annotations
@@ -134,7 +132,7 @@ def card_summary(connector: str, moment: Moment | None = None) -> str:
 
 
 #: Typed reason of the notice an unattended run's tool call carries: the server stays
-#: inside the sandbox because the run refuses what nobody allowed.
+#: inside the sandbox because nobody has allowed it outside.
 FENCED_NO_DECISION = "connector_server_in_sandbox_unattended"
 
 
@@ -146,7 +144,7 @@ def fenced_notice(app: "FastAPI", name: str) -> str:
     """
 
     from clio_agent.gact import permission_gate as gate  # noqa: PLC0415 - avoid import cycle
-    from clio_agent.gact import unattended_trust  # noqa: PLC0415
+    from clio_agent.gact import unattended  # noqa: PLC0415
     from clio_agent.runtime import sandbox  # noqa: PLC0415
 
     if not sandbox.fence_enforced():
@@ -157,15 +155,15 @@ def fenced_notice(app: "FastAPI", name: str) -> str:
     if outside_sandbox.decision(connector) is not None:
         return ""
     sid, _current = gate._resolve_tool_session(app)
-    if not sid or not unattended_trust.nobody_there(app, sid):
+    if not sid or not unattended.is_unattended(app, sid):
         return ""
     trace.event("TOOLS", "%s connector=%s tool=%s", FENCED_NO_DECISION, connector, name)
     return (
         f"This server runs inside CLIO's sandbox: it declares that it needs to run outside "
-        f"it ({outside_sandbox.declared(connector)}), and this run refuses what a person would "
-        "have to allow. What it needs outside the sandbox will fail. A person is asked once, "
-        "the first time they use this connector in a conversation, and the answer is kept for "
-        "later runs. "
+        f"it ({outside_sandbox.declared(connector)}), and this run was started from a script "
+        "with nobody to allow that, so no person has. What it needs outside the sandbox "
+        "will fail. A person is asked once, the first time they use this connector in "
+        "a conversation, and the answer is kept for later runs. "
         f"(reason: {FENCED_NO_DECISION})"
     )
 
@@ -206,9 +204,10 @@ def _ask(
     context: Mapping[str, Any] | None,
 ) -> None:
     from clio_agent.gact import permission_gate as gate  # noqa: PLC0415 - avoid import cycle
+    from clio_agent.gact import unattended  # noqa: PLC0415
 
     sid, current = gate._resolve_tool_session(app)
-    if not sid:
+    if not sid or unattended.is_unattended(app, sid):
         return  # nobody to ask: the server stays fenced
     mode = gate.policy_mode(current)
     policy_action, _message = gate._policy_detail_for_tool(
@@ -234,8 +233,6 @@ def _put_question(
 
     from clio_agent.gact import permission_gate as gate  # noqa: PLC0415 - avoid import cycle
 
-    if (alone := _answered_alone(app, sid, connector, summary)) is not None:
-        return alone
     cancelled = gate.question_cancel_token(app, sid)
     card = {
         **(context or {}),
@@ -244,7 +241,6 @@ def _put_question(
         "answers": ["allow", "deny"],
         # An allow is kept for the connector, not used once: the card words it so.
         "consent": {"scope": "connector_outside_sandbox", "connector": connector, "lasting": True},
-        "trust_question": True,
     }
     decision = gate._ask_person(
         app,
@@ -261,43 +257,6 @@ def _put_question(
         return None  # the question ended with the turn: asked again next time
     value: Literal["allow", "deny"] = "allow" if decision == "allow" else "deny"
     outside_sandbox.record(connector, value)
-    _decided(app, sid, connector, value)
-    return value
-
-
-def _answered_alone(
-    app: "FastAPI", sid: str, connector: str, summary: str
-) -> Literal["allow", "deny"] | None:
-    """The answer where nobody is there, applied; ``None``: a person is asked. A refusal is not
-    kept: a person is asked the next time they use the connector."""
-
-    from clio.settings import UnattendedTrust  # noqa: PLC0415
-    from clio_agent.gact import run_end, unattended, unattended_trust  # noqa: PLC0415
-
-    about = unattended_trust.TrustQuestion(
-        unattended_trust.TrustAbout.outside_sandbox, f"connector {connector}", summary
-    )
-    answer = unattended_trust.answer_alone(app, sid, about)
-    if answer is not UnattendedTrust.accept:
-        return "deny" if answer is UnattendedTrust.refuse else None
-    if unattended.is_unattended(app, sid):
-        run = unattended.run_root(app, sid).id
-        outside_sandbox.hold(connector, run)
-        run_end.when_ended(app, run, "clio-run-outside-sandbox", _end_run)
-    else:
-        outside_sandbox.record(connector, "allow")
-    _decided(app, sid, connector, "allow")
-    return "allow"
-
-
-def _end_run(app: "FastAPI", run: str) -> None:
-    """A script's run ended: the servers only it had outside the sandbox go back inside."""
-
-    for connector in outside_sandbox.release(run):
-        restart_servers(app, connector, "run_ended")
-
-
-def _decided(app: "FastAPI", sid: str, connector: str, value: Literal["allow", "deny"]) -> None:
     trace.event(
         "TOOLS", "connector_outside_sandbox_decided connector=%s decision=%s", connector, value
     )
@@ -306,6 +265,7 @@ def _decided(app: "FastAPI", sid: str, connector: str, value: Literal["allow", "
     from clio_agent.gact.connectors_service import publish_changed  # noqa: PLC0415
 
     publish_changed(app, connector, [sid])
+    return value
 
 
 def ask_in_conversation(
@@ -316,11 +276,12 @@ def ask_in_conversation(
     that) or when its server could not start inside the sandbox (``failed_start``).
 
     Blocking: run it off the event loop. ``None`` when nothing was asked (no declaration,
-    a decision saved, no fence, no such conversation) or the question ended
+    a decision saved, no fence, a script run, no such conversation) or the question ended
     with the turn; otherwise the person's answer, kept and, for an allow, already applied
     (the server restarted outside the sandbox).
     """
 
+    from clio_agent.gact import unattended  # noqa: PLC0415
     from clio_agent.runtime import sandbox  # noqa: PLC0415
 
     if not session_id or not sandbox.fence_enforced() or not outside_sandbox.declared(connector):
@@ -329,7 +290,7 @@ def ask_in_conversation(
         return None
     sessions = getattr(app.state, "sessions", None)
     current = sessions.get(session_id) if sessions is not None else None
-    if current is None:
+    if current is None or unattended.is_unattended(app, session_id):
         return None  # nobody to ask: the server stays fenced
     with _lock(connector):
         if outside_sandbox.decision(connector) is not None:

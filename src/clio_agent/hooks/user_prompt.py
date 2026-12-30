@@ -105,23 +105,27 @@ def _apply(state: TurnState, shaped: _waiting.Shaped) -> None:
 def _question(state: TurnState, outcome: HookOutcome) -> str | None:
     """What to ask the person: ``""`` for nothing, ``None`` when the run refuses with nobody there."""
 
-    questions = [item for item in outcome.questions if isinstance(item.action, Ask)]
-    asks = [item.action for item in questions if isinstance(item.action, Ask)]
     held = [item.action for item in outcome.taken if isinstance(item.action, Defer)]
-    answer = UnattendedTrust.ask
-    for item, ask in zip(questions, asks, strict=True):
+    asks: list[Ask] = []
+    refused = False
+    for item in outcome.questions:
+        if not isinstance(ask := item.action, Ask):
+            continue
         about = unattended_trust.TrustQuestion(
             unattended_trust.TrustAbout.hook,
             subject=_EVENT,
             question=ask.question,
             plugin=item.plugin,
             hook=item.hook,
+            always=ask.always,
+            unattended=ask.unattended,
         )
         answer = unattended_trust.answer_alone(state.app, state.sid, about)
-    if answer is UnattendedTrust.refuse:
+        refused = refused or answer is UnattendedTrust.refuse
+        if answer is UnattendedTrust.ask:
+            asks.append(ask)
+    if refused:
         return None
-    if answer is UnattendedTrust.accept:
-        asks = []
     if not asks and not held:
         return ""
     texts = [ask.question for ask in asks] + [defer.reason for defer in held]

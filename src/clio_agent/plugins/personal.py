@@ -592,7 +592,7 @@ class PersonalPlugins:
                 ``requirements_failed``: the packages it needs cannot be had.
         """
 
-        from clio_agent.plugins import own_access  # noqa: PLC0415 - heavy
+        from clio_agent.plugins import own_access, seen_cards  # noqa: PLC0415 - heavy
 
         folder, plugin = self._folder(ref)
         taken = _elsewhere(self._ids(), folder, plugin)
@@ -620,6 +620,7 @@ class PersonalPlugins:
                 (entry.get("only_when_picked") or {}).pop(plugin, None)
             if keep_applying:
                 entry.setdefault("keep_applying", {})[plugin] = True
+            seen_cards.note(entry, [plugin], seen=seen)
             if seen and not confined:  # the card said so
                 own_access.cover(entry, [plugin])
             self._keep(folder, accepted)

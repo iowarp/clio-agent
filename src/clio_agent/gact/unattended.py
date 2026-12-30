@@ -6,10 +6,11 @@ library sends) and every session spawned beneath it never wait on a person:
 * **Questions** (``ask_user``, a flow's ``ctx.ask``, any Question task) are answered
   at once with :data:`NOT_AVAILABLE_REPLY`; the agent goes ahead on its own judgment.
 * **Permissions** are all granted: the session runs under ``bypass`` whatever the
-  request asked for. A person's explicit deny rules still apply. (A child whose role narrows it, such as a read-only
+  request asked for, and a folder outside the workspace is granted until it ends. A person's
+  explicit deny rules still apply. (A child whose role narrows it, such as a read-only
   reviewer, has its asks denied, typed ``unattended_no_person``, never left waiting.)
-* **Questions of trust** (a plugin nobody accepted, a host it did not declare, a folder
-  outside the workspace and the like) follow one setting, as they do on ``bypass``
+* **Questions of trust** in a plugin (one nobody accepted, a host it did not declare, what
+  its behaviors ask), and reading CLIO's own files, follow one setting, as they do on ``bypass``
   (:mod:`clio_agent.gact.unattended_trust`). By default all are accepted, and recorded on the
   run's root session (``unattended_answers``).
 * **Plugins** an agent or flow needs are then trusted until the run ends
@@ -225,13 +226,17 @@ def refuse_ask(app: Any, sid: str, name: str, args: Any, approval_mode: str) -> 
     )
 
 
-def grant_folders(app: Any, session_id: str, row: dict[str, Any]) -> None:
-    """Grant a folder-access request nobody was asked about, for as long as the run lasts.
+def grant_folders(app: Any, session_id: str, row: dict[str, Any], *, noted: bool = False) -> bool:
+    """Grant a folder-access request in an unattended run, for as long as the run lasts.
 
-    The folders join the workspace's permitted folders until no turn of the conversation's
-    tree runs any more (:mod:`clio_agent.gact.run_folders`).
+    A script run approves every permission (its deny rules were already checked). The
+    folders join the workspace's permitted folders until the run ends
+    (:mod:`clio_agent.gact.run_folders`), and the grant is recorded on the run like any
+    approval, unless it is ``noted`` already. ``False`` outside an unattended run.
     """
 
+    if not is_unattended(app, session_id):
+        return False
     from clio_agent.gact import run_folders  # noqa: PLC0415
     from clio_agent.gact.folder_access import apply_folder_permission  # noqa: PLC0415
 
@@ -240,6 +245,10 @@ def grant_folders(app: Any, session_id: str, row: dict[str, Any]) -> None:
 
     action = "allow_session" if row["access"]["access"] == "read" else "allow_workspace"
     apply_folder_permission(app, row, action, "user", grant=grant)
+    if not noted:
+        folders = ", ".join(row["access"]["folders"])
+        record_approved(app, session_id, f"Folder access: {folders}", {"granted": "run"})
+    return True
 
 
 def record_approved(app: Any, session_id: str, prompt: str, answer: dict[str, Any]) -> None:

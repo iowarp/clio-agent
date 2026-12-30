@@ -1,10 +1,9 @@
-"""Nobody is there: what now? The one answer for every question of trust.
+"""Nobody is there: what now? The one answer for every question of trust in a plugin.
 
-A question of trust is one a person answers about code, reach or files: a behavior's
-question, a plugin that nobody accepted yet, a host, a method or a sign-in its card does not
-have, its process where nothing can confine it, a path outside the permitted folders or in
-CLIO's own, a program outside the sandbox, a host the network rules ask about, and another
-model account.
+A question of trust is one a person answers about a plugin: whether it may be used, what its
+behaviors ask, a host, a method or a sign-in its card does not have, and its process where
+nothing can confine it. In a script's run it is also whether the agent may read a path a read
+rule asks about, such as CLIO's own files.
 
 Nobody is there to answer in a script's run (:mod:`clio_agent.gact.unattended`), and in a
 conversation whose approval mode accepts everything (``bypass``). Then one setting decides for
@@ -22,9 +21,14 @@ What an automatic yes gives lasts as long as the person meant it to. ``bypass`` 
 person's own standing yes, so a plugin or a host is kept as if they had pressed Allow. What a
 script's run was given ends with the run.
 
-Not a question of trust, and never answered here: the stored sign-ins and CLIO's own server,
-which stay closed whatever the setting says; a rule that denies; and what needs a value only a
-person has. What an agent was started with by name is its script's to say: the person's plugin
+On bypass a person may well be at the screen. A behavior that was installed to ask says so
+(``hook.ask(always=True)``) and asks there. What a behavior says of its own question makes the
+answer stricter, never looser (:func:`_stricter`).
+
+Not covered: the stored sign-ins and CLIO's own server, which stay closed whatever the setting
+says; a rule that denies; what needs a value only a person has; and what is no trust in a plugin:
+leaving the sandbox, writing outside the workspace, the network rules and spending on another
+account (``docs/PERMISSIONS.md`` says what each does with nobody there). What an agent was started with by name is its script's to say: the person's plugin
 files do not join a script's agent, whatever this setting is.
 """
 
@@ -38,6 +42,7 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any
 
+from clio.hooks.words import Unattended
 from clio.settings import UnattendedTrust
 from clio_agent import conf
 from clio_agent.gact.unattended import ANSWERS_KEY, REASON_NO_PERSON, is_unattended, run_root
@@ -73,14 +78,8 @@ class TrustAbout(StrEnum):
     method = "method"
     #: A sign-in at an endpoint the person did not connect.
     sign_in = "sign_in"
-    #: A path outside the permitted folders, or one a read rule asks about.
-    folder = "folder"
-    #: A command or a connector's server outside CLIO's sandbox.
-    outside_sandbox = "outside_sandbox"
-    #: A host the network rules ask about.
-    network = "network"
-    #: A model on another account than the conversation's.
-    account = "account"
+    #: A path a read rule asks about, CLIO's own files included, in a script's run.
+    file = "file"
 
 
 @dataclass(frozen=True)
@@ -93,6 +92,8 @@ class TrustQuestion:
         question: What the person would read.
         plugin: The plugin that asks or is asked about.
         hook: The behavior that asks.
+        always: The behavior wants its question asked wherever a person can be reached.
+        unattended: What the behavior wants where nobody can be.
     """
 
     about: TrustAbout
@@ -100,6 +101,8 @@ class TrustQuestion:
     question: str = ""
     plugin: str = ""
     hook: str = ""
+    always: bool = False
+    unattended: Unattended | None = None
 
 
 def check_setting(value: Any, _unattended: bool = False) -> str:
@@ -184,7 +187,27 @@ def answer_alone(
     """:func:`what_now` for ``question``, with an answer nobody gave recorded on the run."""
 
     answer = what_now(app, session_id, approval_mode=approval_mode)
+    answer = _stricter(answer, question, nobody_there(app, session_id, approval_mode=approval_mode))
     record(app, session_id, question, answer, approval_mode=approval_mode)
+    return answer
+
+
+def _stricter(answer: UnattendedTrust, question: TrustQuestion, nobody: str) -> UnattendedTrust:
+    """``answer`` with what the behavior says of its own question.
+
+    It can only turn a yes nobody gave into a question or a refusal. A person can be reached in
+    a conversation on bypass, so ``always`` asks there; in a script's run nobody can be, so
+    ``unattended`` decides. A managed policy's value holds over both.
+    """
+
+    from clio_agent.policy.loader import locked_keys  # noqa: PLC0415
+
+    if answer is not UnattendedTrust.accept or TRUST_KEY in locked_keys():
+        return answer
+    if nobody == REASON_BYPASS and question.always:
+        return UnattendedTrust.ask
+    if nobody == REASON_NO_PERSON and question.unattended is Unattended.deny:
+        return UnattendedTrust.refuse
     return answer
 
 
@@ -275,8 +298,8 @@ def refused_message(what: str) -> str:
     """What the agent or a plugin reads of ``what`` the setting refused."""
 
     return (
-        f"{REASON_REFUSED}: {what} was not allowed. Nobody is there to ask, and this run refuses "
-        "what a person would have to trust. Go on without it."
+        f"{REASON_REFUSED}: {what} was not allowed: nobody is there to ask, and only a "
+        "person could allow it here. Go on without it."
     )
 
 

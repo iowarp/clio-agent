@@ -19,8 +19,10 @@ from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse
 
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
+from clio_agent.gact.views.access import access_questions
 from clio_agent.gact.views.changes import watch_views
 from clio_agent.gact.views.contract import (
+    ViewAccessAnswer,
     ViewHostAnswer,
     ViewOpeningRefusal,
     ViewOpeningRequest,
@@ -123,7 +125,7 @@ def _service(request: Request) -> str:
     return address
 
 
-async def _decoded[Body: (ViewOpeningRequest, ViewHostAnswer)](
+async def _decoded[Body: (ViewOpeningRequest, ViewHostAnswer, ViewAccessAnswer)](
     model: type[Body], request: Request
 ) -> Body:
     try:
@@ -231,6 +233,14 @@ def register_view_routes(app: FastAPI) -> None:
         )
         if not known:
             raise _error(404, "not_found", f"Nobody is asking about {body.host}.")
+        return Response(status_code=204)
+
+    @app.post("/v1/workspaces/{workspace}/views/openings/{opening}/access", status_code=204)
+    async def answer_view_access(workspace: str, opening: str, request: Request) -> Response:
+        await of_workspace(workspace, opening)
+        body = await _decoded(ViewAccessAnswer, request)
+        if not access_questions(app).answer(opening, allow=body.allow):
+            raise _error(404, "not_found", "Nobody is asking about this view's plugin.")
         return Response(status_code=204)
 
     @app.post("/v1/views/{opening}/report", status_code=204)

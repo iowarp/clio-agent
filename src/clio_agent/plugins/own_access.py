@@ -181,6 +181,30 @@ def allow_start(scope: HostScope) -> None:
             entry.setdefault(_KEY, {})[scope.plugin] = True
 
 
+def _ask_above(scope: HostScope, title: str, refused: NotAllowedError) -> None:
+    """Ask above the view that needs the plugin, where there is no conversation."""
+
+    from clio_agent.gact.agents.resolution import plugin_service  # noqa: PLC0415
+    from clio_agent.gact.views.access import access_questions  # noqa: PLC0415
+
+    if scope.opened is None:
+        raise refused
+    store = plugin_service(scope.app).store
+    with scope.opened.waits:
+        answer = access_questions(scope.app).ask(
+            scope.app,
+            scope.opened.view,
+            allowed=lambda: _covered(store, scope.marketplace, scope.plugin),
+        )
+    if answer is None:
+        raise NotAllowedError(
+            OwnAccess.plugin_unconfined_unanswered,
+            f"the view was closed before the person said whether {title} may run",
+        )
+    if not answer:
+        raise refused
+
+
 def _ask(scope: HostScope, title: str) -> None:
     from clio_agent.gact import permission_gate as gate  # noqa: PLC0415
 
@@ -190,7 +214,8 @@ def _ask(scope: HostScope, title: str) -> None:
         "it to run with your own access. Set up the sandbox (`clio sandbox setup`), or allow it.",
     )
     if not scope.session_id:
-        raise refused
+        _ask_above(scope, title, refused)
+        return
     card = {
         "kind": "native",
         "permission_title": f"Run {title} with your own access",

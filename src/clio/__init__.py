@@ -69,6 +69,7 @@ if TYPE_CHECKING:
         Power,
         Purpose,
         Shows,
+        Unattended,
         hook,
     )
     from clio.host import Capability, PluginHost
@@ -128,7 +129,7 @@ _HOMES: dict[str, str] = {
         "CommandStatus ExternalAgent PeerProtocol PeerWorkspace"
     ),
     "clio.flow": "Flow",
-    "clio.hooks": "HOOK_EVENTS HookEvent ModelView On Power Purpose Shows hook",
+    "clio.hooks": "HOOK_EVENTS HookEvent ModelView On Power Purpose Shows Unattended hook",
     "clio.host": "Capability PluginHost",
     "clio.marketplace.sources": "Marketplace MarketplaceNotInstalled",
     "clio.mcp_server": "McpServer PluginData PluginRoot Transport",

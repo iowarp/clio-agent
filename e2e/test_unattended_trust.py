@@ -1,6 +1,6 @@
 """Journeys: what a person would have to trust, with nobody there and with them there.
 
-A script's agent writes outside its folder and runs a command a plugin's behavior asks about.
+A script's agent runs a command a behavior asks about and reads CLIO's own settings.
 By default both go on and the run's result lists them; a run that refuses stops each with a
 typed reason. In a conversation a view's data function sends a ``POST``: the person is asked,
 and it works after their yes. The model is told what to call, so these show the mechanism, not
@@ -10,10 +10,8 @@ the agent's judgement.
 from __future__ import annotations
 
 import json
-import secrets
-import shutil
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -49,16 +47,6 @@ async def listing(request, host: PluginHost):
 '''
 
 
-@pytest.fixture
-def outside() -> Iterator[Path]:
-    """A folder in the home, since every tool may write the temporary folder."""
-
-    folder = Path.home() / f"clio-e2e-trust-{secrets.token_hex(4)}"
-    folder.mkdir()
-    yield folder
-    shutil.rmtree(folder, ignore_errors=True)
-
-
 def _call(user: str, step: int, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
     calls = [{"name": name, "arguments": arguments}]
     return {"when": {"user": user, "step": step}, "reply": {"text": "On it.", "calls": calls}}
@@ -66,10 +54,11 @@ def _call(user: str, step: int, name: str, arguments: dict[str, Any]) -> dict[st
 
 # Boots its own server (clio-core daemon included) and runs two scripts' agents.
 @pytest.mark.timeout(900)
-def test_a_script_accepts_and_lists_it_or_refuses(
-    own_clio: Callable[..., Clio], outside: Path
-) -> None:
+def test_a_script_accepts_and_lists_it_or_refuses(own_clio: Callable[..., Clio]) -> None:
     clio = own_clio()
+    settings = clio.home / "config" / "config.yaml"
+    settings.parent.mkdir(parents=True, exist_ok=True)
+    settings.write_text("runtime:\n  environment: marker-in-settings\n", encoding="utf-8")
     clio.start()
 
     @hook("tool_call", tools="shell_bash", title="Ask before building", may=[Power.ask])
@@ -85,7 +74,7 @@ def test_a_script_accepts_and_lists_it_or_refuses(
     clio.model.play(
         [
             _call(ask, 0, "shell_bash", {"command": "echo built > built.txt"}),
-            _call(ask, 1, "fs_write_file", {"path": str(outside / "a.txt"), "content": "x"}),
+            _call(ask, 1, "fs_read_file", {"path": str(settings)}),
             {"when": {"user": ask, "step": 2}, "reply": {"text": "Done."}},
         ]
     )
@@ -95,25 +84,25 @@ def test_a_script_accepts_and_lists_it_or_refuses(
     try:
         result = Carpenter.run("Please build it there.", **run)
         assert result.status == "completed", f"{result.error}{clio.explain()}"
-        assert (clio.workspace / "built.txt").exists() and (outside / "a.txt").exists()
+        assert (clio.workspace / "built.txt").exists()
         listed = [(row["about"], row["answer"]) for row in result.unattended_answers]
-        assert listed == [("hook", "accept"), ("folder", "accept")], f"{listed}{clio.explain()}"
+        assert listed == [("hook", "accept"), ("file", "accept")], f"{listed}{clio.explain()}"
         assert result.unattended_answers[0]["question"] == "Build it?"
-        assert result.unattended_answers[1]["subject"] == str(outside)
+        assert result.unattended_answers[1]["subject"] == str(settings.resolve())
         assert result.settings["unattended_trust"].value == "accept"
 
         (clio.workspace / "built.txt").unlink()
-        (outside / "a.txt").unlink()
         refused = Carpenter.run(
             "Please build it there.", unattended_trust=UnattendedTrust.refuse, **run
         )
         assert refused.status == "completed", f"{refused.error}{clio.explain()}"
-        assert not (clio.workspace / "built.txt").exists() and not (outside / "a.txt").exists()
+        assert not (clio.workspace / "built.txt").exists()
         assert [row["answer"] for row in refused.unattended_answers] == ["refuse", "refuse"]
         messages = shared_client(target).messages.list(refused.session_id)
-        for tool in ("shell_bash", "fs_write_file"):
+        for tool in ("shell_bash", "fs_read_file"):
             told = " ".join(part_text(part) for part in tool_parts(messages, tool))
             assert "unattended_trust_refused" in told, told + clio.explain()
+            assert "marker-in-settings" not in told
     finally:
         shared_client(target).close()
 

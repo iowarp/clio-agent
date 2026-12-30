@@ -9,7 +9,7 @@ plugin's code names it, and never has it. What is attached is
 It goes only to the hosts the plugin's card lists for it, over TLS unless that is this computer,
 and is taken out of the answer should the host say it back. A host nobody declared, another
 method than ``GET`` or ``HEAD`` from code that only reads, and an NDP endpoint the person did not
-connect are asked about at once (:mod:`~clio_agent.plugin_host.reach`). Two things are closed and
+neither connected nor read on the plugin's card are asked about at once (:mod:`~clio_agent.plugin_host.reach`). Two things are closed and
 never asked about: CLIO's own service, and a sign-in at a host that is not its own.
 """
 
@@ -171,14 +171,13 @@ class HostWeb:
     def _beyond(self, entry: str, method: str, sign_in: SignInPart | None) -> reach.Reach:
         """What of a request the card does not have and nobody allowed yet.
 
-        A data function reads from the hosts of the plugin's sign-ins. Another host of the
-        plugin is its page's and its tools', so that is asked about for it.
+        The hosts of ``network`` and of the sign-ins are on the card, so accepting it approved
+        them, for a data function too.
         """
 
         scope = self._scope
         network = scope.declaration.network if scope.declaration is not None else ()
-        own = [host for part in self._listed() for host in part.hosts]
-        listed = own if scope.access is HostAccess.data else [*network, *own]
+        listed = [*network, *(host for part in self._listed() for host in part.hosts)]
         reads_only = scope.access is not HostAccess.full
         asks = sign_in is not None and self._not_connected(sign_in, entry)
         wanted = reach.Reach(
@@ -204,14 +203,20 @@ class HostWeb:
         return part
 
     def _not_connected(self, part: SignInPart, entry: str) -> bool:
-        """Whether a sign-in goes to an endpoint of the person's that they did not connect: its
-        service has no hosts of its own (:func:`_own_host`)."""
+        """Whether a sign-in goes to an endpoint of the person's that they neither connected nor
+        read on the plugin's card. Its service has no hosts of its own (:func:`_own_host`)."""
 
+        from clio_agent.gact.agents.resolution import plugin_service  # noqa: PLC0415
+        from clio_agent.plugins import seen_cards  # noqa: PLC0415
         from clio_agent.providers.api_hosts import provider_api_hosts  # noqa: PLC0415
 
         if part.connection is None or provider_api_hosts(part.connection) is not None:
             return False
-        return entry not in self._endpoints()
+        scope = self._scope
+        state = plugin_service(scope.app).store.view()
+        return entry not in self._endpoints() and not seen_cards.was_seen(
+            state, scope.marketplace, scope.plugin
+        )
 
     def _endpoints(self) -> set[str]:
         """The NDP endpoints the person connected with their sign-in."""

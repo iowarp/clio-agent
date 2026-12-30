@@ -138,8 +138,7 @@ def talk(tmp_path: Path) -> Iterator[Conversation]:
 def test_every_check_judges_the_arguments_a_hook_left(talk: Conversation) -> None:
     outside = talk.tmp_path / "elsewhere" / "a.txt"
     outside.parent.mkdir()
-    asks = {"trust.unattended": "ask"}
-    talk.set(approval_mode="bypass", metadata_patch={"session_settings": asks})
+    talk.set(approval_mode="bypass")
     write = {"path": str(talk.root / "a.txt"), "content": "x"}
     moved = {**write, "path": str(outside)}
     talk.hooks({"match": {"tool": "fs_write_file"}, "says": {"decision": "modify", "input": moved}})
@@ -152,13 +151,13 @@ def test_every_check_judges_the_arguments_a_hook_left(talk: Conversation) -> Non
     # The network rules read the new source, not the local folder the agent named.
     local = {"provider": "local", "root": "/data", "label": "d"}
     remote = {"decision": "modify", "input": {**local, "provider": "s3"}}
-    talk.set(metadata_patch={"session_settings": {**asks, "sandbox.network": {"allow": []}}})
+    talk.set(metadata_patch={"session_settings": {"sandbox.network": {"allow": []}}})
     assert talk.gate("connected_data_connect", local) == "allow"
     talk.hooks({"match": {"tool": "connected_data_connect"}, "says": remote})
     refused = talk.gate("connected_data_connect", local)
     assert refused == "deny" and "egress_not_allowed" in refused.message
 
-    # So is a command that asks to leave the sandbox.
+    # A command that asks to leave the sandbox is asked about even on bypass.
     asks = {"command": "make", "outside_sandbox": True, "outside_reason": "a device"}
     talk.hooks({"match": {"tool": "shell_bash"}, "says": {"decision": "modify", "input": asks}})
     talk.answering({"action": "deny"})
@@ -253,14 +252,14 @@ def test_a_hook_that_asks_asks_once_and_the_answer_holds(talk: Conversation) -> 
     assert len(talk.asked) == 2
 
 
-def test_bypass_answers_a_hooks_question_unless_it_is_set_to_ask(talk: Conversation) -> None:
+def test_bypass_answers_a_hooks_question_unless_it_must_be_asked(talk: Conversation) -> None:
     talk.set(approval_mode="bypass")
     question = {"decision": "ask", "reason": "Run it?"}
     talk.hooks({"says": question})
     assert talk.gate("shell_bash", {"command": "rm x"}) == "allow"
     assert "hook_ask_approval_mode_bypass" in talk.reasons()
 
-    talk.set(metadata_patch={"session_settings": {"trust.unattended": "ask"}})
+    talk.hooks({"says": {**question, "always": True}})
     talk.answering({"action": "deny"})
     assert talk.gate("shell_bash", {"command": "rm x"}) == "deny"
     assert talk.asked[0]["summary"] == "Run it?"

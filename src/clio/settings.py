@@ -62,9 +62,10 @@ class Approval(StrEnum):
 class UnattendedTrust(StrEnum):
     """What becomes of a question of trust when nobody is there to answer it.
 
-    Such a question is about a plugin, a host it did not declare, a folder outside the
-    workspace, a program outside the sandbox and the like. Nobody is there in a script's run,
-    and in a conversation whose approval mode accepts everything.
+    Such a question is about a plugin: whether it may be used, a host it did not declare, what
+    one of its behaviors asks. In a script's run it is also about reading CLIO's own files.
+    Nobody is there in a script's run, and in a conversation whose approval mode accepts
+    everything.
     """
 
     #: It goes on, and the run's record says what was accepted.

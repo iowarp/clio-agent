@@ -591,7 +591,6 @@ async def test_a_request_goes_to_a_declared_host_with_a_sign_in_the_plugin_never
 
     # A connection the person saved goes out the same way, and the card says so.
     get_vault().put(_saved("ndp", "ndp-t0ken-value"))
-    world.permission("allow")  # an endpoint they did not connect is asked about, once
     saved = await host.web.request(f"http://{echo}/a", sign_in="ndp")
     assert seen[-1] == "ndp-t0ken-value" and saved.json()["key"] == "[sign-in]"
     lines = card(declaration(PLUGIN, **world.declares)).lines
@@ -649,7 +648,6 @@ async def test_a_data_function_reads_from_a_sign_ins_own_hosts_and_no_further(
         reads: dict[str, Any] = {"access": HostAccess.data, "capabilities": shelf.capabilities}
         code = _loaded(root / "ai.iowarp.clio" / "data" / "listing.py")
 
-        world.permission("allow")  # an endpoint of theirs that they did not connect
         shown = await code.listing.function({}, await world.host(**reads))
         assert shown == {"status": 200, "items": ["a book"]}
         assert [headers["authorization"] for _, headers in service.asked] == [token]
@@ -659,11 +657,10 @@ async def test_a_data_function_reads_from_a_sign_ins_own_hosts_and_no_further(
         host = await world.host(**reads)
         there = f"http://{service.host}/items"
         await refused(HostReason.read_only, host.web.request(there, method="POST", body="{}"))
-        # The page reaches a host of ``network`` itself.
-        for other in (declared.host, "data.example.org"):
-            scheme = "http" if other == declared.host else "https"
-            await refused(HostReason.host_not_allowed, host.web.request(f"{scheme}://{other}/"))
-        assert len(service.asked) == 1 and not declared.asked
+        await refused(HostReason.host_not_allowed, host.web.request("https://data.example.org/"))
+        assert len(service.asked) == 1
+        # The card names the hosts of ``network`` too, and accepting it approved them.
+        assert (await host.web.request(f"http://{declared.host}/")).ok
         # Without the capability on the card, a page's data function has none of it.
         unlisted = await world.host(access=HostAccess.data, capabilities=[Capability.calls])
         with pytest.raises(CapabilityNotGranted):
@@ -695,7 +692,10 @@ async def test_a_providers_sign_in_goes_to_the_provider_alone(
     )
     assert "api.anthropic.com" in str(said) and "host.models" in str(said) and not seen
 
-    # An endpoint of the person's is asked about until they connect it.
+    # Accepting the card approved the endpoint it names. Where nobody read it, that is asked
+    # about until the person connects the endpoint.
+    assert (await host.web.request(f"http://{echo}/a", sign_in="ndp")).ok
+    monkeypatch.setattr("clio_agent.plugins.seen_cards.was_seen", lambda *_: False)
     world.refuses_alone()
     await refused(HostReason.host_not_allowed, host.web.request(f"http://{echo}/", sign_in="ndp"))
     connected = EndpointConnection(
@@ -712,7 +712,7 @@ async def test_a_providers_sign_in_goes_to_the_provider_alone(
         world.app.state.connected_storage.ndp_endpoints.store, "list", lambda *_: [row]
     )
     assert (await host.web.request(f"http://{echo}/b", sign_in="ndp")).ok
-    assert seen == ["/b"]
+    assert seen == ["/a", "/b"]
 
 
 def test_another_host_or_connection_in_a_manifest_is_asked_about_again(tmp_path: Path) -> None:

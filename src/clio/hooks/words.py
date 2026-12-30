@@ -89,6 +89,15 @@ class Shows(StrEnum):
     live = "live"
 
 
+class Unattended(StrEnum):
+    """What a behavior wants of its question where nobody can be reached, as in a script."""
+
+    #: Nothing of its own: the run's setting answers.
+    allow = "allow"
+    #: It is refused, also where the run accepts what nobody was asked.
+    deny = "deny"
+
+
 class PromptSource(StrEnum):
     """Who sent the message a turn works on."""
 

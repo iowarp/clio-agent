@@ -101,7 +101,6 @@ def _ask(app: "FastAPI", sid: str, account: str, model: str) -> GateDecision:
                 "Clio asks once per conversation for accounts that cost money."
             ),
             "always_ask": True,
-            "trust_question": True,
         },
         changeable=False,  # the answer is about this account, whatever a hook would make of it
     )
@@ -151,23 +150,6 @@ async def guard_spending(
     consented = list((getattr(root, "metadata", None) or {}).get(CONSENT_KEY) or [])
     if account in consented:
         return None
-    from clio.settings import UnattendedTrust  # noqa: PLC0415
-    from clio_agent.gact import unattended_trust  # noqa: PLC0415
-
-    about = unattended_trust.TrustQuestion(
-        unattended_trust.TrustAbout.account,
-        subject=account,
-        question=f"Run delegated work on {account}/{model_id}?",
-    )
-    alone = await asyncio.to_thread(unattended_trust.answer_alone, app, caller_sid, about)
-    if alone is UnattendedTrust.accept:
-        return None
-    if alone is UnattendedTrust.refuse:
-        return {
-            "accepted": False,
-            "reason": unattended_trust.REASON_REFUSED,
-            "error": unattended_trust.refused_message(f"delegated work on the {account} account"),
-        }
     decision = await asyncio.to_thread(_ask, app, caller_sid, account, f"{account}/{model_id}")
     if decision != "allow":
         return {

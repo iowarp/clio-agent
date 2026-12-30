@@ -18,7 +18,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from clio import On, Power, hook
-from clio.hooks import HookSpec
+from clio.hooks import HookSpec, Unattended
 from clio_agent.gact import call_ledger
 from clio_agent.gact.external_agents.permission_relay import relay_permission
 from clio_agent.gact.gate_decision import HOOK_CHANGE_UNSUPPORTED
@@ -154,17 +154,19 @@ def test_the_two_buttons_and_every_answer_decide_the_call(talk: Conversation) ->
     assert refused == "deny" and refused.answers[0]["choices"][0]["choice"] == "No"
 
 
-def test_nobody_there_is_answered_as_the_run_is_set(talk: Conversation) -> None:
+def test_nobody_there_is_answered_as_the_hook_said(talk: Conversation) -> None:
     talk.set(metadata_patch={"unattended": True}, approval_mode="bypass")
-    behaviors(on_call(lambda ev: hook.ask("Go on?"), "asks", may=[Power.ask]))
+    says = {"always": True, "unattended": Unattended.allow}
+    behaviors(on_call(lambda ev: hook.ask("Go on?", **says), "goes_on", may=[Power.ask]))
     kept = recorded(talk, {"command": "make"})
     assert kept["decision"] == "allow"
     (answer,) = kept["answers"]
     assert (answer["by"], answer["reason"]) == ("policy", "hook_ask_unattended")
 
-    talk.set(metadata_patch={"session_settings": {"trust.unattended": "refuse"}})
+    closed = {"unattended": Unattended.deny}
+    behaviors(on_call(lambda ev: hook.ask("Go on?", **closed), "stays", may=[Power.ask]))
     kept = recorded(talk, {"command": "make"})
-    assert kept["decision"] == "deny" and "Nobody is there" in kept["decision"].message
+    assert kept["decision"] == "deny" and "nobody is there" in kept["decision"].message
     assert kept["answers"][0]["action"] == "deny"
 
 
@@ -220,17 +222,16 @@ def test_arguments_the_tool_cannot_take_never_reach_it(talk: Conversation) -> No
 def test_a_yes_to_a_hook_grants_no_folder_and_no_host(talk: Conversation) -> None:
     outside = talk.tmp_path / "elsewhere" / "a.txt"
     outside.parent.mkdir()
-    asks = {"trust.unattended": "ask"}
-    talk.set(approval_mode="bypass", metadata_patch={"session_settings": asks})
+    talk.set(approval_mode="bypass")
     behaviors(
-        on_call(lambda ev: hook.ask("Write it?"), "asks", may=[Power.ask]),
+        on_call(lambda ev: hook.ask("Write it?", always=True), "asks", may=[Power.ask]),
         on_call(lambda ev: hook.allow(), "allows"),
     )
     talk.answering({"action": "allow"}, {"action": "deny"})
     assert talk.gate("fs_write_file", {"path": str(outside), "content": "x"}) == "deny"
     assert talk.asked[1]["kind"] == "folder_access"
 
-    talk.set(metadata_patch={"session_settings": {**asks, "sandbox.network": {"allow": []}}})
+    talk.set(metadata_patch={"session_settings": {"sandbox.network": {"allow": []}}})
     remote = {"provider": "s3", "root": "/data", "label": "d"}
     talk.answering({"action": "allow"})
     refused = talk.gate("connected_data_connect", remote)

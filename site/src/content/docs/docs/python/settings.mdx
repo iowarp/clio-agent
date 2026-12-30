@@ -67,7 +67,7 @@ Give it on the class, on an instance (`Reviewer(effort=Effort.low)`), or for one
 
 ## What may be trusted with nobody there
 
-In the app CLIO asks before it trusts something new: a plugin, a host a plugin did not name, a folder outside the workspace, a command outside the sandbox. Nobody is there during a script's run, so `unattended_trust` answers.
+In the app CLIO asks before it trusts something new in a plugin: the plugin itself, a host it did not name, what one of its hooks asks. It also asks before the agent reads CLIO's own files. Nobody is there during a script's run, so `unattended_trust` answers.
 
 | Value | A question of trust |
 |---|---|
@@ -75,10 +75,12 @@ In the app CLIO asks before it trusts something new: a plugin, a host a plugin d
 | `UnattendedTrust.refuse` | is refused. The agent reads why and goes on without it |
 | `UnattendedTrust.ask` | waits until a person answers it in CLIO |
 
-Give it as any setting: `Triage.run("...", unattended_trust=UnattendedTrust.refuse)`. Each entry of `result.unattended_answers` has `answer`, `about` (such as `folder` or `host`), `subject` and `question`.
+Give it as any setting: `Triage.run("...", unattended_trust=UnattendedTrust.refuse)`. Each entry of `result.unattended_answers` has `answer`, `about` (such as `plugin` or `host`), `subject` and `question`.
 
 - **Your deny rules hold on every value.** So do two limits nothing lifts: your saved sign-ins are never readable, and no plugin reaches CLIO's own server.
 - **What your class names is trusted on every value** when it is the script's own: its tools, hooks and plugins. A plugin of a marketplace that nobody trusted yet needs `accept`, or trust it once beforehand.
+- **It does not open the sandbox.** A command that asks to leave the sandbox, a host your network rules ask about and work on another model account are refused in a script's run, whatever this setting is.
+- **A hook can be stricter.** `hook.ask(..., unattended=Unattended.deny)` is refused in a script's run even with `accept`.
 - **Your own plugin files do not join a script's agent.** It has what its class names.
 
 ## Which tools the agent may call

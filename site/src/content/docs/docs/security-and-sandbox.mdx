@@ -23,7 +23,7 @@ Provably read-only tools inside permitted folders run without interrupting you. 
    - **Ask first** — Prompts before every write, command, or external action.
    - **Workspace edits** — Allows edits inside the workspace folder without prompting; asks before shell commands and external access.
    - **AI review / SPOTTER review** — Uses a reviewer to screen risky actions before running.
-   - **Bypass checks** — Runs tools immediately inside the OS sandbox. What CLIO would ask you to trust, such as a new plugin, a folder outside the workspace or a command outside the sandbox, is accepted too, and recorded. The setting `trust.unattended` makes it refuse (`refuse`) or ask you after all (`ask`). First use of a web or literature search service still asks, and `deny` rules still apply.
+   - **Bypass checks** — Runs approved tools immediately inside the OS sandbox (web/literature first-time provider consent and explicit `deny` rules still apply). A new plugin the agent uses is accepted too, and recorded; the setting `trust.unattended` can refuse that (`refuse`) or ask you (`ask`). Leaving the sandbox or the workspace still asks.
 
 When CLIO asks for approval, you can choose **Allow once**, **Deny** (optionally with a comment explaining what to do instead), **Allow for session**, or **Allow for workspace**. For file-scoped actions, **Allow for session / workspace** scopes the grant to that folder and its subfolders.
 

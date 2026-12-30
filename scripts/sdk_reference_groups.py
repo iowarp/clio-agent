@@ -65,7 +65,7 @@ SECTIONS: tuple[Section, ...] = (
         tuple(
             (
                 "Skill McpServer Transport PluginRoot PluginData Subagent Effects Derive "
-                "tool Callers hook On HookEvent HOOK_EVENTS Power Shows Purpose ModelView "
+                "tool Callers hook On HookEvent HOOK_EVENTS Power Shows Purpose Unattended ModelView "
                 "command PluginHost Capability"
             ).split()
         ),
@@ -244,6 +244,7 @@ SAYS: dict[str, str] = {
     "Shows": "How a reply is shown while a hook that may change it has not run yet: held back "
     "(`Shows.after`), or shown as it comes and then replaced (`Shows.live`).",
     "Purpose": "What a request to the model is for, to narrow a model hook with `purposes`.",
+    "Unattended": "What a behavior wants of its question where nobody can be reached.",
     "ModelView": "What the model is about to read, which a `before_model` hook may change.",
     "command": "Makes a function a command of a plugin, which a person runs by its name.",
     "PluginHost": "What a plugin's code can use of CLIO: one attribute per capability its class "

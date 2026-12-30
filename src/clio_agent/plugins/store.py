@@ -1092,6 +1092,7 @@ class PluginStore:
         from clio_agent.plugins import (  # noqa: PLC0415 - they use this
             own_access,
             personal_packages,
+            seen_cards,
             trusted_packages,
         )
 
@@ -1122,11 +1123,13 @@ class PluginStore:
             entry["trusted_at"] = _now()
             summary["diagnostics"] += found.keep(entry)
             # The card said so. On bypass, and for a run, nobody saw one.
-            if not confined and not run and reason != "authored_bypass":
-                trusted = [
-                    r.split("/", 1)[1] for r in state["plugins"] if r.startswith(f"{market}/")
-                ]
-                own_access.cover(entry, plugins.intersection(trusted) if plugins else trusted)
+            if not run:
+                here = {r.split("/", 1)[1] for r in state["plugins"] if r.startswith(f"{market}/")}
+                trusted = plugins & here if plugins else here
+                seen = reason != "authored_bypass"
+                seen_cards.note(entry, trusted, seen=seen)
+                if seen and not confined:
+                    own_access.cover(entry, trusted)
             if before is not None:
                 run_holds.after_trust(state, market, plugins, before)
             else:

@@ -143,6 +143,7 @@ def forget_settings(entry: dict[str, Any], plugin: str) -> None:
         "approved_hosts",
         "approved_methods",
         "approved_sign_ins",
+        "unseen_cards",
         "only_when_picked",
         "keep_applying",
         "own_access",

@@ -60,6 +60,7 @@ from clio.hooks.words import (
     Purpose,
     Shows,
     TurnStatus,
+    Unattended,
 )
 
 __all__ = [
@@ -84,6 +85,7 @@ __all__ = [
     "Purpose",
     "Shows",
     "TurnStatus",
+    "Unattended",
     "ViewError",
     "ViewRole",
     "hook",

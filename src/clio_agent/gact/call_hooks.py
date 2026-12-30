@@ -27,7 +27,7 @@ from clio.hooks.actions import Ask, Defer
 from clio.hooks.events import HookEvent, ToolCallEvent
 from clio.hooks.words import HookMode
 from clio.settings import UnattendedTrust
-from clio_agent.gact import call_ledger, unattended_trust
+from clio_agent.gact import call_ledger, unattended, unattended_trust
 from clio_agent.gact.gate_decision import HOOK_CHANGE_UNSUPPORTED, GateDecision
 
 if TYPE_CHECKING:
@@ -216,10 +216,12 @@ def hook_call(call: GatedCall, arguments: Mapping[str, Any]) -> HookedCall | Gat
     if refusal := call.standing_refusal(hooked.arguments):
         return hooked.settle(refusal)
     if not held:  # a deferred call always waits for its person
-        alone = _answered_alone(call, hooked, asked)
-        if alone is not UnattendedTrust.ask:
-            # No person said it, so a yes settles no question of the person's own.
-            return hooked if alone is UnattendedTrust.accept else _refused_unattended(hooked)
+        left = _answered_alone(call, hooked, asked)
+        if left is None:
+            return _refused_unattended(hooked)
+        if not left:
+            return hooked  # no person said it, so it settles no question of the person's own
+        asked = left
     answer = _ask(call, hooked, [*asked, *held], held=bool(held))
     if answer != "allow":
         return hooked.settle(answer)
@@ -263,44 +265,50 @@ def _approver_changed(
     return _unsupported(call, hooked)
 
 
-def _answered_alone(call: GatedCall, hooked: HookedCall, asked: list[Taken]) -> UnattendedTrust:
-    """What the hooks' questions get where nobody is there (:mod:`.unattended_trust`), on the
-    record; ``ask``: a person answers them."""
+def _answered_alone(call: GatedCall, hooked: HookedCall, asked: list[Taken]) -> list[Taken] | None:
+    """Answer the hooks' questions where nobody is there (:mod:`.unattended_trust`), on the
+    record.
+
+    Returns:
+        Those a person has to answer; ``None`` when one was refused.
+    """
     from clio_agent.gact.hook_question import question_rows  # noqa: PLC0415 - import cycle
 
-    rows = question_rows(asked)
-    answer = UnattendedTrust.ask
-    for row in rows:
+    got: dict[UnattendedTrust, list[Taken]] = {word: [] for word in UnattendedTrust}
+    for item in asked:
+        assert isinstance(item.action, Ask)
         question = unattended_trust.TrustQuestion(
             unattended_trust.TrustAbout.hook,
             subject=call.name,
-            question=row["question"],
-            plugin=row["plugin"],
-            hook=row["hook"],
+            question=item.action.question,
+            plugin=item.plugin,
+            hook=item.hook,
+            always=item.action.always,
+            unattended=item.action.unattended,
         )
         answer = unattended_trust.answer_alone(
             call.app, call.session_id, question, approval_mode=call.approval_mode
         )
-    if answer is UnattendedTrust.ask:
-        return answer
-    alone = unattended_trust.nobody_there(
-        call.app, call.session_id, approval_mode=call.approval_mode
-    )
-    bypass = alone == unattended_trust.REASON_BYPASS
-    reason = REASON_HOOK_ASK_BYPASS if bypass else REASON_HOOK_ASK_UNATTENDED
-    action = "allow" if answer is UnattendedTrust.accept else "deny"
-    texts = "; ".join(row["question"] for row in rows)
-    said = "yes" if action == "allow" else "no"
-    who = "The bypass approval mode" if bypass else "Nobody was there, and the run's setting"
-    _record(
-        call,
-        hooked,
-        action=action,
-        reason=reason if action == "allow" else unattended_trust.REASON_REFUSED,
-        summary=f"a hook asked: {texts}. {who} said {said}",
-    )
-    hooked.answers.append(call_ledger.automatic_answer(rows, action, reason))
-    return answer
+        got[answer].append(item)
+    refused = got[UnattendedTrust.refuse]
+    settled = refused or got[UnattendedTrust.accept]
+    if settled:
+        rows, action = question_rows(settled), "deny" if refused else "allow"
+        bypass = call.approval_mode == "bypass" and not unattended.is_unattended(
+            call.app, call.session_id
+        )
+        reason = REASON_HOOK_ASK_BYPASS if bypass else REASON_HOOK_ASK_UNATTENDED
+        who = "The bypass approval mode" if bypass else "Nobody was there, and it"
+        texts = "; ".join(row["question"] for row in rows)
+        _record(
+            call,
+            hooked,
+            action=action,
+            reason=unattended_trust.REASON_REFUSED if refused else reason,
+            summary=f"a hook asked: {texts}. {who} said {'no' if refused else 'yes'}",
+        )
+        hooked.answers.append(call_ledger.automatic_answer(rows, action, reason))
+    return None if refused else got[UnattendedTrust.ask]
 
 
 def _refused_unattended(hooked: HookedCall) -> GateDecision:
