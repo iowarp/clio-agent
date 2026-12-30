@@ -117,10 +117,10 @@ def coding_server(own_clio: Callable[..., Clio]) -> Clio:
         CLIO_SECRET_STORE="encrypted_file",
         CLIO_VAULT_PASSPHRASE=uuid4().hex,
     )
-    # A Linux network namespace has its own loopback. Declare just the fixture's
-    # ephemeral TCP endpoint; the normal workspace egress gate still applies.
+    # A Linux network namespace (native Linux or Windows's WSL2 coding guest) has its own
+    # loopback. Declare just the fixture's ephemeral TCP endpoint; workspace egress still applies.
     endpoint = urlsplit(clio.model.base_url).netloc
-    if sys.platform == "linux":
+    if sys.platform in {"linux", "win32"}:
         clio.extra_env["CLIO_SANDBOX_FORWARD_TCP"] = endpoint
     _sign_in(clio)
     root = clio.workspace
@@ -141,7 +141,7 @@ def coding_server(own_clio: Callable[..., Clio]) -> Clio:
         check=True,
     )
     _start_coding_server(clio)
-    if sys.platform == "linux":
+    if sys.platform in {"linux", "win32"}:
         grant = clio.post("/v1/workspaces/ws_default/grants", {"domain": endpoint})
         assert grant["domain"] == {"granted": True, "host_pattern": endpoint}, grant
     clio.post("/v1/providers/servers", {"preset_id": "lm_studio", "address": clio.model.base_url})

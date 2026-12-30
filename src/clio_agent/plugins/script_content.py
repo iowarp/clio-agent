@@ -41,7 +41,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from clio.versions import valid_plugin_id
-from clio_agent.platform_paths import atomic_write_text, remove_tree, rename_extended
+from clio_agent.platform_paths import (
+    atomic_write_text,
+    remove_tree,
+    rename_extended,
+    win_extended_path,
+)
 from clio_agent.plugins.loader import PluginLoadError, load_plugin
 from clio_agent.plugins.manifest import NAMESPACE
 from clio_agent.plugins.records import SCRIPT_MARKETPLACE, PluginRecord
@@ -222,12 +227,13 @@ def install(store: PluginStore, agent_id: str, content: ScriptContent) -> Plugin
     """
 
     root = store.root / "snapshots" / SCRIPT_MARKETPLACE / content.digest
-    if not root.is_dir():
-        root.parent.mkdir(parents=True, exist_ok=True)
+    ext_root = Path(win_extended_path(root.absolute()))
+    if not ext_root.is_dir():
+        Path(win_extended_path(root.parent.absolute())).mkdir(parents=True, exist_ok=True)
         staging = root.with_name(f"{root.name}.partial-{uuid.uuid4().hex[:12]}")
         try:
             for path, data in content.files.items():
-                target = staging / path
+                target = Path(win_extended_path((staging / path).absolute()))
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(data)
                 if path in content.executable:
@@ -236,7 +242,7 @@ def install(store: PluginStore, agent_id: str, content: ScriptContent) -> Plugin
         except OSError:
             with suppress(OSError):
                 remove_tree(staging)
-            if not root.is_dir():  # else another request wrote the same content first
+            if not ext_root.is_dir():  # else another request wrote the same content first
                 raise
     try:
         record = load_plugin(root, marketplace=SCRIPT_MARKETPLACE, trusted=False)

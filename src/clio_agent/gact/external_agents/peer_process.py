@@ -19,11 +19,14 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+import psutil
+
 from clio_agent import paths
 from clio_agent.gact.external_agents.lifetime import split_cleanup_exceptions
 from clio_agent.gact.external_agents.types import ExternalAgentError
 from clio_agent.runtime import sandbox, trace
 from clio_agent.runtime.command_environment import command_environ
+from clio_agent.runtime.task_process_tree import TaskProcessTree
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +35,7 @@ _STDIO_LIMIT = 16 * 1024 * 1024
 _SHUTDOWN_GRACE_S = 2.5
 _KILL_REAP_TIMEOUT_S = 2.0
 _EXIT_RACE_WAIT_S = 0.1
+_CREATE_SUSPENDED = 0x00000004
 
 
 def _release_confined_spawn(confined_spawn: sandbox.ConfinedSpawn | None, label: str) -> None:
@@ -43,7 +47,30 @@ def _release_confined_spawn(confined_spawn: sandbox.ConfinedSpawn | None, label:
         logger.warning("Failed to release confined spawn for %s: %s", label, exc)
 
 
-def _kill_process_tree(proc: asyncio.subprocess.Process) -> None:
+def _close_process_tree(process_tree: TaskProcessTree | None, label: str) -> None:
+    if process_tree is None:
+        return
+    try:
+        process_tree.close()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Failed to close process tree for %s: %s", label, exc)
+
+
+def _kill_windows_descendants(pid: int) -> None:
+    try:
+        descendants = psutil.Process(pid).children(recursive=True)
+    except (psutil.NoSuchProcess, psutil.AccessDenied, OSError):
+        return
+    for child in reversed(descendants):
+        with contextlib.suppress(psutil.NoSuchProcess, psutil.AccessDenied, OSError):
+            child.kill()
+
+
+def _kill_process_tree(
+    proc: asyncio.subprocess.Process,
+    *,
+    process_tree: TaskProcessTree | None = None,
+) -> None:
     pid = proc.pid
     if pid is None:
         return
@@ -62,6 +89,15 @@ def _kill_process_tree(proc: asyncio.subprocess.Process) -> None:
                 return
             except OSError:
                 raise group_exc from None
+    if process_tree is not None:
+        try:
+            process_tree.terminate()
+            return
+        except OSError:
+            if proc.returncode is not None:
+                return
+    if sys.platform == "win32":
+        _kill_windows_descendants(pid)
     proc.kill()
 
 
@@ -70,12 +106,13 @@ async def _force_kill_and_reap(
     *,
     label: str,
     reap_timeout_s: float | None = None,
+    process_tree: TaskProcessTree | None = None,
 ) -> None:
     timeout_s = _KILL_REAP_TIMEOUT_S if reap_timeout_s is None else reap_timeout_s
     if proc.returncode is not None:
         return
     try:
-        _kill_process_tree(proc)
+        _kill_process_tree(proc, process_tree=process_tree)
     except (ProcessLookupError, PermissionError, OSError) as exc:
         if proc.returncode is not None:
             return
@@ -124,10 +161,12 @@ class PeerProcess:
         confined_spawn: sandbox.ConfinedSpawn | None = None,
         confinement_status: str = "none",
         confinement_mechanism: str = "",
+        process_tree: TaskProcessTree | None = None,
     ) -> None:
         self.process = process
         self.label = label
         self._confined_spawn = confined_spawn
+        self._process_tree = process_tree
         self.confinement_status = confinement_status
         self.confinement_mechanism = confinement_mechanism
         self.answered = False
@@ -250,6 +289,7 @@ class PeerProcess:
                 existing_flags
                 | getattr(subprocess, "CREATE_NO_WINDOW", 0)
                 | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+                | _CREATE_SUSPENDED
             )
         elif "start_new_session" not in kwargs:
             kwargs["start_new_session"] = True
@@ -265,21 +305,26 @@ class PeerProcess:
         except BaseException:
             _release_confined_spawn(confined_spawn, label)
             raise
+        process_tree: TaskProcessTree | None = None
         try:
+            if sys.platform == "win32" and proc.pid is not None:
+                process_tree = TaskProcessTree(proc.pid)
             return cls(
                 proc,
                 label=label,
                 confined_spawn=confined_spawn,
                 confinement_status=confinement_status,
                 confinement_mechanism=active_mechanism,
+                process_tree=process_tree,
             )
         except BaseException:
             try:
                 if proc.stdin is not None:
                     with contextlib.suppress(OSError):
                         proc.stdin.close()
-                await _force_kill_and_reap(proc, label=label)
+                await _force_kill_and_reap(proc, label=label, process_tree=process_tree)
             finally:
+                _close_process_tree(process_tree, label)
                 _release_confined_spawn(confined_spawn, label)
             raise
 
@@ -546,14 +591,20 @@ class PeerProcess:
                             fast_event=event,
                         )
                     except asyncio.TimeoutError:
-                        await _force_kill_and_reap(self.process, label=self.label)
+                        await _force_kill_and_reap(
+                            self.process, label=self.label, process_tree=self._process_tree
+                        )
                 else:
-                    await _force_kill_and_reap(self.process, label=self.label)
+                    await _force_kill_and_reap(
+                        self.process, label=self.label, process_tree=self._process_tree
+                    )
         finally:
             for task in (detaching, self._stderr_task):
                 if task is not None:
                     task.cancel()
                     await asyncio.wait({task})
+            _close_process_tree(self._process_tree, self.label)
+            self._process_tree = None
             _release_confined_spawn(self._confined_spawn, self.label)
             self._confined_spawn = None
 
@@ -578,6 +629,15 @@ class PeerProcess:
             except (ProcessLookupError, PermissionError, OSError):
                 if self.process.returncode is not None:
                     return False
+        if self._process_tree is not None:
+            try:
+                self._process_tree.terminate()
+                return True
+            except OSError:
+                if self.process.returncode is not None:
+                    return False
+        if sys.platform == "win32":
+            _kill_windows_descendants(pid)
         try:
             self.process.terminate()
             return True

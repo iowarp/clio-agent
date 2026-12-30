@@ -78,6 +78,12 @@ TUI/HTTP surface aren't tracked here.
   included (its `external_agent.permission_declined` had
   `hook_intercept_unsupported_for_peer`). An approved `defer` goes through every other
   check with the arguments the approver gave.
+- Submitting a private plugin to the public marketplace no longer sends what only lies in its
+  folder: credentials (`.env`, private keys, token files), version control, caches, virtual
+  environments and editor files. `GET` and `POST
+  /v1/plugins/local/{name}/marketplace-submission` list them in `left_out` and among the
+  validation's warnings, and a plugin that uses such a credential is refused
+  (`plugin_names_credential`).
 - A request made while a conversation is being recovered after a restart (undo, rewind,
   fork, retry, an A2UI action, opening a message, search, the shared view and others)
   waits for the recovery instead of failing with `503 transcript_not_ready`. Undo no

@@ -98,11 +98,32 @@ def _shutdown_availability(details: dict[str, Any]) -> ExternalAgentAvailability
 
 
 def _probe_error_availability(details: dict[str, Any], exc: Exception) -> ExternalAgentAvailability:
+    reason = getattr(exc, "reason", "wsl_protected_probe_failed")
+    if reason == "acp_agent_outdated":
+        distro = str(details.get("distro") or "").strip()
+        distro_hint = (
+            f" Use --distro <NAME> (current guest: {distro}) and set CLIO_CODER_WSL_DISTRO "
+            "to keep the old guest until its work is landed."
+            if distro
+            else ""
+        )
+        return ExternalAgentAvailability(
+            available=False,
+            reason=reason,
+            message=str(exc),
+            fix=f"Provision a new coding guest with clio-coder-fx --wsl-import <DIR>.{distro_hint}",
+            route="unavailable",
+            details={**details, "protected_guest_available": False},
+        )
+    fix = (
+        str(getattr(exc, "fix", "") or "").strip()
+        or "Check the dedicated CLIO coding guest and Windows protected execution."
+    )
     return ExternalAgentAvailability(
         available=False,
-        reason=getattr(exc, "reason", "wsl_protected_probe_failed"),
+        reason=reason,
         message=f"The protected client could not connect to the coding guest: {exc}",
-        fix="Check the dedicated CLIO coding guest and Windows protected execution.",
+        fix=fix,
         route="unavailable",
         details={**details, "protected_guest_available": False},
     )

@@ -14,6 +14,8 @@ import traceback
 import types
 from pathlib import Path
 
+from clio_agent.platform_paths import win_extended_path
+
 
 def import_under(folder: Path, parts: tuple[str, ...]) -> types.ModuleType:
     """The module ``parts`` of the package that ``folder`` is, imported once.
@@ -28,7 +30,7 @@ def import_under(folder: Path, parts: tuple[str, ...]) -> types.ModuleType:
         name = ".".join((package, *parts[:depth]))
         if name not in sys.modules:
             made = types.ModuleType(name)
-            made.__path__ = [str(folder.joinpath(*parts[:depth]))]
+            made.__path__ = [win_extended_path(folder.joinpath(*parts[:depth]).absolute())]
             made.__package__ = name
             sys.modules[name] = made
     return importlib.import_module(".".join((package, *parts)))
