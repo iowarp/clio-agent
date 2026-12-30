@@ -36,9 +36,9 @@ from clio_agent.gact.agents.output_schema import OutputSchema, OutputSchemaInval
 from clio_agent.tools.typed_text_arguments import decode_typed_text_arguments
 
 if TYPE_CHECKING:
-    from clio_agent.gact.hooks.stop_loop import StopLoopResult
     from clio_agent.gact.message_contract import PostMessageRequest
     from clio_agent.gact.turn_state import TurnState
+    from clio_agent.hooks.stop_loop import StopLoopResult
 
 logger = logging.getLogger(__name__)
 
@@ -395,9 +395,9 @@ def send_back(state: TurnState) -> StopLoopResult | None:
     if request is None or not request.sends_back:
         return None
     from clio_agent import injections  # noqa: PLC0415
-    from clio_agent.gact.hooks.stop_loop import StopLoopResult  # noqa: PLC0415
     from clio_agent.gact.runtime.globals import _emit_semantic_event  # noqa: PLC0415
     from clio_agent.gact.session_input import accept_session_input  # noqa: PLC0415
+    from clio_agent.hooks.stop_loop import StopLoopResult  # noqa: PLC0415
 
     text = injections.render(
         CORRECTION_SOURCE, {"errors": request.told()}, app=state.app, session_id=state.sid

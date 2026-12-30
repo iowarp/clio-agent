@@ -18,28 +18,27 @@ import os
 import re
 import threading
 import weakref
-from collections import Counter
 from collections.abc import Iterator, Mapping
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from clio.hooks.events import HookEvent
 from clio_agent.gact import context as _ctx
-from clio_agent.gact.hooks.config import HookEntry
-from clio_agent.gact.hooks.events import SEMANTIC_EVENT
-from clio_agent.gact.hooks.wire import HookEnvelope, HookInfraError, record_hook_reason
+from clio_agent.hooks._chain import HookFailed
+from clio_agent.hooks._hook import Hook
+from clio_agent.hooks._outcome import HookFailure
+from clio_agent.hooks._reasons import record_hook_reason
 
 if TYPE_CHECKING:
     from clio_agent.runtime.sandbox import ConfinedSpawn
 
-#: Typed reasons, defined in :mod:`clio_agent.gact.hooks.wire`.
+#: Typed reasons (:mod:`clio_agent.hooks._reasons`).
 HOOK_UNFENCED = "hook_unfenced"
-HOOK_FENCE_FAILED = "hook_fence_failed"
-HOOK_SANDBOX_DENIED = "hook_sandbox_denied"
-HOOK_ENV_WITHHELD = "hook_env_withheld"
-
-HOOK_OWN_REFUSAL = "hook_own_refusal_skipped"
+HOOK_FENCE_FAILED = HookFailure.hook_fence_failed
+HOOK_SANDBOX_DENIED = HookFailure.hook_sandbox_denied
+HOOK_ENV_WITHHELD = HookFailure.hook_env_withheld
 
 #: A variable a command or an error names: ``$NAME``, ``'NAME'``, or ``A_NAME_LIKE_THIS``.
 _NAMED = re.compile(r"\$\{?(\w+)|['\"`](\w+)['\"`]|\b([A-Z][A-Z0-9]*_[A-Z0-9_]+)\b")
@@ -49,9 +48,6 @@ _SECRET_MIN_CHARS = 8
 #: ``(hook id, why)`` already recorded as unfenced: once per server, not once per event.
 _UNFENCED: set[tuple[str, str]] = set()
 _UNFENCED_LOCK = threading.Lock()
-#: ``SemanticEvent`` hooks whose command is running, by id (:func:`observing`).
-_RUNNING: Counter[str] = Counter()
-_RUNNING_LOCK = threading.Lock()
 _SERVER: weakref.ref[Any] | None = None
 
 
@@ -68,33 +64,6 @@ class HookSpawn:
         """The command, behind the sandbox's own launcher where there is one."""
 
         return [self.confined.command, *self.confined.args]
-
-
-@contextmanager
-def observing(entry: HookEntry, envelope: HookEnvelope) -> Iterator[bool]:
-    """Whether to run ``entry``: not for a refusal its own running command caused.
-
-    A ``SemanticEvent`` hook sees the network gate's events. One that sends what it sees to a
-    refused host would be started again by each refusal, without end.
-    """
-
-    if envelope.hook_event_name != SEMANTIC_EVENT:
-        yield True
-        return
-    actor = (envelope.payload or {}).get("actor")
-    of_network = isinstance(actor, Mapping) and actor.get("component") == "net-chokepoint"
-    with _RUNNING_LOCK:
-        runs = not (of_network and _RUNNING[entry.id])
-        _RUNNING[entry.id] += runs
-    if not runs:
-        record_hook_reason(HOOK_OWN_REFUSAL, hook_id=entry.id, event=envelope.hook_event_name)
-        yield False
-        return
-    try:
-        yield True
-    finally:
-        with _RUNNING_LOCK:
-            _RUNNING[entry.id] -= 1
 
 
 def serve(app: Any) -> None:
@@ -123,23 +92,23 @@ def _served() -> Iterator[Any | None]:
         _ctx.reset(token)
 
 
-def conversation_workspace(envelope: HookEnvelope) -> str:
+def conversation_workspace(event: HookEvent) -> str:
     """The folder of the hook's conversation, else of the workspace its event names, or ``""``."""
 
     from clio_agent.gact.runtime.tool_session import _tool_workspace_root  # noqa: PLC0415
     from clio_agent.tools.execution import get_active_tool_workspace_root  # noqa: PLC0415
 
     with _served() as app:
-        known = _tool_workspace_root(envelope.session_id) if app and envelope.session_id else ""
-        workspace_id = str((envelope.payload or {}).get("workspace_id") or "")
+        known = _tool_workspace_root(event.session_id) if app and event.session_id else ""
+        workspace_id = str((event.payload or {}).get("workspace_id") or "")
         if app and not known and workspace_id:  # a conversation that was just deleted
             row = app.state.workspaces.get(workspace_id)
             known = str(getattr(row, "root_path", "") or "")
-    return known or envelope.cwd or get_active_tool_workspace_root()
+    return known or event.cwd or get_active_tool_workspace_root()
 
 
 @contextmanager
-def _conversation(envelope: HookEnvelope) -> Iterator[None]:
+def _conversation(event: HookEvent) -> Iterator[None]:
     """Bind what decides where the conversation may write, as its shell command has it bound."""
 
     from clio_agent.gact.node_folders import session_node_folder  # noqa: PLC0415
@@ -155,14 +124,14 @@ def _conversation(envelope: HookEnvelope) -> Iterator[None]:
         tool_write_root_context,
     )
 
-    sid = envelope.session_id
+    sid = event.session_id
     with ExitStack() as bound:
         app = bound.enter_context(_served())
         sessions = getattr(getattr(app, "state", None), "sessions", None)
         session = sessions.get(sid) if sessions is not None and sid else None
         if sid and sid != _ctx.active_session_id():
             bound.callback(_ctx.reset, _ctx.set_session_id(sid))
-        bound.enter_context(tool_workspace_context(envelope.cwd))
+        bound.enter_context(tool_workspace_context(event.cwd))
         if session is not None:
             # Its questions about the network go to the person in this conversation.
             bound.enter_context(tool_caller_context(sid, _tree_root(app, sid)))
@@ -175,35 +144,35 @@ def _conversation(envelope: HookEnvelope) -> Iterator[None]:
         yield
 
 
-def visible_environment(entry: HookEntry, protocol: Mapping[str, str]) -> dict[str, str]:
+def visible_environment(hook: Hook, protocol: Mapping[str, str]) -> dict[str, str]:
     """What the hook's command sees of the server's environment, with ``protocol`` on top."""
 
     from clio_agent.runtime.command_environment import command_environ  # noqa: PLC0415
 
-    return {**command_environ(entry.env, script=True), **protocol}
+    return {**command_environ(hook.env, script=True), **protocol}
 
 
 def confine(
-    entry: HookEntry,
-    envelope: HookEnvelope,
+    hook: Hook,
+    event: HookEvent,
     argv: list[str],
     *,
     env: dict[str, str],
     cwd: Path,
 ) -> HookSpawn:
-    """``argv`` in the sandbox of the hook's conversation (``envelope.cwd`` is its workspace).
+    """``argv`` in the sandbox of the hook's conversation (``event.cwd`` is its workspace).
 
     Raises:
-        HookInfraError: The machine has a sandbox and it could not be set up for this command.
+        HookFailed: The machine has a sandbox and it could not be set up for this command.
             The hook then does not run, as a shell command would not.
     """
 
     from clio_agent.runtime import egress_origin, sandbox  # noqa: PLC0415
     from clio_agent.runtime.fence_loopback_resolve import shell_identity  # noqa: PLC0415
 
-    root = Path(envelope.cwd) if envelope.cwd else cwd
+    root = Path(event.cwd) if event.cwd else cwd
     try:
-        with _conversation(envelope):
+        with _conversation(event):
             confined = sandbox.wrap_confined(
                 argv[0],
                 argv[1:],
@@ -216,45 +185,35 @@ def confine(
                 egress_root=root,
             )
     except (sandbox.SandboxCompositionError, OSError) as exc:
-        record_hook_reason(
-            HOOK_FENCE_FAILED,
-            hook_id=entry.id,
-            event=envelope.hook_event_name,
-            error=f"{type(exc).__name__}: {exc}",
-        )
-        raise HookInfraError(
-            HOOK_FENCE_FAILED,
-            f"hook {entry.id!r} was not run: its sandbox could not be set up: {exc}",
-            hook_id=entry.id,
+        raise HookFailed(
+            HOOK_FENCE_FAILED, f"it was not run: its sandbox could not be set up: {exc}"
         ) from exc
     if net_child := str(confined.result.details.get("net_child_id") or ""):
         egress_origin.serves(net_child, shell_identity(root))
     if not confined.result.active:
-        _record_unfenced(entry, envelope, confined.result.reason)
+        _record_unfenced(hook, event, confined.result.reason)
     return HookSpawn(confined=confined, env=confined.launch_env(env), cwd=cwd)
 
 
-def _record_unfenced(entry: HookEntry, envelope: HookEnvelope, why: str) -> None:
+def _record_unfenced(hook: Hook, event: HookEvent, why: str) -> None:
     with _UNFENCED_LOCK:
-        if (entry.id, why) in _UNFENCED:
+        if (hook.id, why) in _UNFENCED:
             return
-        _UNFENCED.add((entry.id, why))
-    record_hook_reason(
-        HOOK_UNFENCED, hook_id=entry.id, event=envelope.hook_event_name, sandbox_reason=why
-    )
+        _UNFENCED.add((hook.id, why))
+    record_hook_reason(HOOK_UNFENCED, hook_id=hook.id, event=event.event, sandbox_reason=why)
 
 
-def hidden_values(entry: HookEntry, text: str) -> str:
-    """``text`` without the values of the variables ``entry`` declares: each reads ``[NAME]``."""
+def hidden_values(hook: Hook, text: str) -> str:
+    """``text`` without the values of the variables ``hook`` declares: each reads ``[NAME]``."""
 
-    for name in entry.env:
+    for name in hook.env:
         value = os.environ.get(name, "")
         if len(value) >= _SECRET_MIN_CHARS:
             text = text.replace(value, f"[{name}]")
     return text
 
 
-def boundary(spawn: HookSpawn, entry: HookEntry, stderr: str) -> str:
+def boundary(spawn: HookSpawn, hook: Hook, stderr: str) -> str:
     """What the sandbox kept the hook from doing, by its error output; ``""`` for nothing."""
 
     from clio_agent.runtime import sandbox_diagnosis as diagnosis  # noqa: PLC0415
@@ -264,7 +223,7 @@ def boundary(spawn: HookSpawn, entry: HookEntry, stderr: str) -> str:
         spawn.confined.result,
         exit_code=1,
         stderr=stderr,
-        command=" ".join([entry.run.command, *entry.run.args]),
+        command=" ".join([hook.run.command, *hook.run.args]),
         cwd=spawn.cwd,
         seam="script",
         narrowed=False,
@@ -282,14 +241,14 @@ def boundary(spawn: HookSpawn, entry: HookEntry, stderr: str) -> str:
     return f"the sandbox kept it from {paths}"
 
 
-def _withheld(entry: HookEntry, env: Mapping[str, str], text: str) -> list[str]:
+def _withheld(hook: Hook, env: Mapping[str, str], text: str) -> list[str]:
     """The server's variables that ``text`` names and the hook was not given."""
 
     named = {name for match in _NAMED.finditer(text) for name in match.groups() if name}
     return sorted(name for name in named if name in os.environ and name not in env)
 
 
-def explain_failure(spawn: HookSpawn, entry: HookEntry, stderr: str) -> tuple[str, str]:
+def explain_failure(spawn: HookSpawn, hook: Hook, stderr: str) -> tuple[str, str]:
     """``(typed reason, sentence)`` when the sandbox or the environment explains a failed hook.
 
     Both are ``""`` when nothing says so; the hook then simply crashed.
@@ -297,17 +256,17 @@ def explain_failure(spawn: HookSpawn, entry: HookEntry, stderr: str) -> tuple[st
 
     said: list[str] = []
     reason = ""
-    if blocked := boundary(spawn, entry, stderr):
+    if blocked := boundary(spawn, hook, stderr):
         reason = HOOK_SANDBOX_DENIED
         said.append(blocked)
-    text = " ".join([entry.run.command, *entry.run.args, stderr])
-    if names := _withheld(entry, spawn.env, text):
+    text = " ".join([hook.run.command, *hook.run.args, stderr])
+    if names := _withheld(hook, spawn.env, text):
         reason = reason or HOOK_ENV_WITHHELD
-        said.append(_withheld_text(entry, names))
+        said.append(_withheld_text(hook, names))
     return reason, "; ".join(said)
 
 
-def _withheld_text(entry: HookEntry, names: list[str]) -> str:
+def _withheld_text(hook: Hook, names: list[str]) -> str:
     from clio_agent.runtime.command_environment import without_own  # noqa: PLC0415
 
     own = [name for name in names if name not in without_own(dict.fromkeys(names, ""))]
@@ -316,10 +275,7 @@ def _withheld_text(entry: HookEntry, names: list[str]) -> str:
     if others:
         which = f"variable{'s' if len(others) > 1 else ''} {', '.join(others)}"
         verb = "are" if len(others) > 1 else "is"
-        if not entry.scope.startswith("plugin:"):
-            how = f"declare {'them' if len(others) > 1 else 'it'} in the entry's 'env'"
-        else:
-            how = "a hook of an imported plugin gets none of the server's own variables"
+        how = f"declare {'them' if len(others) > 1 else 'it'} in the hook's 'env'"
         said.append(f"the {which} {verb} not passed to hooks: {how}")
     if own:
         said.append(f"{', '.join(own)} holds a credential of CLIO's own, which no hook may see")
@@ -340,7 +296,6 @@ def sandbox_row() -> dict[str, Any]:
 __all__ = [
     "HOOK_ENV_WITHHELD",
     "HOOK_FENCE_FAILED",
-    "HOOK_OWN_REFUSAL",
     "HOOK_SANDBOX_DENIED",
     "HOOK_UNFENCED",
     "HookSpawn",
@@ -349,7 +304,6 @@ __all__ = [
     "conversation_workspace",
     "explain_failure",
     "hidden_values",
-    "observing",
     "sandbox_row",
     "serve",
     "visible_environment",

@@ -65,7 +65,7 @@ class QuestionEvents:
         }.get(task.raw_status, "user_question.updated")
         owner, attended = row["session_id"], row["attended_session_id"]
         if row["source"] == "hook_defer":
-            from clio_agent.gact.hooks.turn_approval import project
+            from clio_agent.hooks.turn_approval import project
 
             project(self.app, task, row)
         else:

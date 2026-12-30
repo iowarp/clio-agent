@@ -1161,7 +1161,7 @@ def build_app(
         app.state.pending_tool_observer = None
         # The PostToolUse producer, so a turn driven before _construct_agent_async runs
         # still has it wired.
-        from clio_agent.gact.hooks import make_post_tool_hook  # noqa: PLC0415
+        from clio_agent.hooks.tool_points import make_post_tool_hook  # noqa: PLC0415
 
         app.state.pending_post_tool = make_post_tool_hook(app)
 
@@ -1172,21 +1172,15 @@ def build_app(
     # test-side dispatcher stays. Metadata lands on app.state for /v1/capabilities
     # (the same wiring shape the deleted runtime registry used — no new store).
     try:
-        from clio_agent.gact.hooks import (
-            build_hook_dispatcher,
-            get_global_dispatcher,
-            install_global_dispatcher,
-        )
-        from clio_agent.gact.hooks.fence import serve as serve_hooks  # noqa: PLC0415
+        from clio_agent.hooks import engine as hook_engine  # noqa: PLC0415
+        from clio_agent.hooks._command_fence import serve as serve_hooks  # noqa: PLC0415
 
         serve_hooks(app)  # a hook fired outside a turn (SessionStart) finds its workspace
-        dispatcher = get_global_dispatcher()
+        dispatcher = hook_engine.installed()
         if dispatcher is None:
-            dispatcher = build_hook_dispatcher()
-            install_global_dispatcher(dispatcher)
-        app.state.runtime_hook_registry_metadata = (
-            dispatcher.metadata() if hasattr(dispatcher, "metadata") else {}
-        )
+            dispatcher = hook_engine.build_dispatcher()
+            hook_engine.install(dispatcher)
+        app.state.runtime_hook_registry_metadata = dispatcher.metadata()
     except Exception:  # pragma: no cover - defensive  # noqa: BLE001 - dispatcher-metadata unavailability recorded in app.state
         app.state.runtime_hook_registry_metadata = {
             "backend": "unavailable",

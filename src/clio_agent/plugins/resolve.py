@@ -415,6 +415,12 @@ def _hook_dict(hook: Any) -> dict[str, Any]:
         "before": list(hook.before),
         "after": list(hook.after),
         "fail_closed": hook.fail_closed,
+        "title": hook.title,
+        "may": None if hook.may is None else list(hook.may),
+        "timeout": hook.timeout,
+        "purposes": list(hook.purposes),
+        "shows": hook.shows,
+        "env": list(hook.env),
         **({"offline": hook.offline} if hook.kind == "script" else {}),
     }
 

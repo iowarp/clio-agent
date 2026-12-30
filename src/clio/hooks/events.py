@@ -132,9 +132,10 @@ class SessionEndEvent(_PointEvent):
     """A conversation is closed."""
 
     event: str = HOOK_EVENTS[On.session_end]
+    workspace_id: str = ""
 
     def _released(self) -> dict[str, Any]:
-        return {}
+        return {"workspace_id": self.workspace_id}
 
 
 @dataclass(frozen=True)

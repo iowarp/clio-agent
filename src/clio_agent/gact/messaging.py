@@ -37,7 +37,6 @@ from typing import Any
 
 from fastapi import HTTPException
 
-from clio_agent.gact.hooks.defer import HOOK_DEFER_RESUME_META
 from clio_agent.gact.native_delivery_outcome import (
     NATIVE_ATTACHMENT_SKIP_REASONS,
     note_delivery_outcome,
@@ -51,6 +50,7 @@ from clio_agent.gact.types import (
     UserQuestion,
     UserQuestionOption,
 )
+from clio_agent.hooks.defer import HOOK_DEFER_RESUME_META
 from clio_agent.providers.native_attachment_bounds import (
     NativeAttachmentTooLargeError,
     check_block_bytes,

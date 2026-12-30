@@ -28,8 +28,7 @@ session is let go. The remaining cases have no stop:
 * **``running``** -- the prologue was still running (never reached its own
   ``completed``/``failed`` exit) when this guard is reached. The only way that
   happens is a hard cancel: either ``prepare_turn_off_loop``'s own cooperative
-  checkpoint raised ``TurnCancelledDuringPrologue`` (or a killed hook subprocess
-  raised ``HookCancelled``), or an ``asyncio.CancelledError`` landed on the awaiting
+  checkpoint (or a hook that was ended) raised ``TurnCancelledDuringPrologue``, or an ``asyncio.CancelledError`` landed on the awaiting
   coroutine while the executor THREAD was still running past that (Python cannot
   forcibly kill a running thread; the cooperative checkpoints are what make this the
   rare case instead of the default one). Settles with ``reason``

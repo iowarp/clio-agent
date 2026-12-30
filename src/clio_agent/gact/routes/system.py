@@ -18,14 +18,16 @@ from __future__ import annotations
 import logging
 import time
 from collections.abc import Mapping
+from dataclasses import asdict
 from typing import TYPE_CHECKING, Any, Literal, Optional
 
 from fastapi import FastAPI, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 
 from clio_agent.arc import history_mode
 from clio_agent.errors import MCP_TASK_RECORD_STORE_ABSENT
-from clio_agent.gact import boot_timing, capabilities_snapshot, health_folds, shared_result
+from clio_agent.gact import boot_timing, capabilities_snapshot, context, health_folds, shared_result
 from clio_agent.gact.composer_runtime import resource_capabilities
 from clio_agent.gact.context_references import CONTEXT_REFERENCE_CAPABILITY
 from clio_agent.gact.conversation_projection import model_context_messages
@@ -651,37 +653,36 @@ def register_system_routes(app: FastAPI, deps: "GactDeps") -> None:
         )
 
     @app.get("/v1/hooks")
-    async def hooks_inspect() -> dict[str, Any]:
-        """Read-only inspection of every LOADED hook (P2.7 #1075).
+    async def hooks_inspect(session_id: str = "") -> dict[str, Any]:
+        """Every hook this server has, in the order they run, and the last runs.
 
-        The debugging entry point (the ``/hooks``-command analog) that REPLACES the
-        CRUD deleted in P2.1: it never mutates hook state. Lists each loaded hook with
-        its stable ``id``, the events it runs ``on``, its ``match`` predicate, its
-        source scope label (user/project/managed), its content ``trust`` state, and
-        whether it is ``enabled`` — plus the bounded recent per-invocation audit
-        records (the same ``hook.invoked`` records carried on the semantic highway) so
-        an operator can see what fired and how it decided without reading the trace.
+        Hooks that do not run are listed too, with why: not trusted, switched off in their
+        file, or Off for the conversation. With ``session_id``, the hooks of that
+        conversation's plugins and script are among them, and the runs are its own.
+        ``findings`` says what is wrong with entries of the hooks files that were left out.
+        Nothing is changed here: the mode of a conversation is its setting ``hooks.mode``.
         """
 
-        from clio_agent.gact.hooks import (  # noqa: PLC0415 - lazy: keep system.py leaf-only
-            get_global_dispatcher,
-            recent_hook_invocations,
-        )
+        from clio_agent.hooks import engine  # noqa: PLC0415 - lazy: keep system.py leaf-only
+        from clio_agent.hooks._records import recent_records  # noqa: PLC0415
 
-        dispatcher = get_global_dispatcher()
-        # Prefer the LIVE dispatcher (a test may install one after build_app); fall back
-        # to the boot-time metadata stamped on app.state for /v1/capabilities parity.
-        if dispatcher is not None:
-            metadata = dispatcher.metadata()
-            hooks = dispatcher.inspect()
-        else:
-            metadata = getattr(app.state, "runtime_hook_registry_metadata", {}) or {}
-            hooks = []
+        dispatcher = engine.installed()
+
+        def inspected() -> list[dict[str, Any]]:
+            if dispatcher is None:
+                return []
+            token = context.set_app(app)  # a conversation's plugins are its app's
+            try:
+                return dispatcher.inspect(session_id)
+            finally:
+                context.reset(token)
+
         return {
-            "backend": str(metadata.get("backend", "")),
-            "enabled": bool(metadata.get("enabled", False)),
-            "hooks": hooks,
-            "recent_invocations": recent_hook_invocations(),
+            "backend": engine.BACKEND if dispatcher is not None else "",
+            "enabled": dispatcher is not None,
+            "hooks": await run_in_threadpool(inspected),
+            "findings": [asdict(row) for row in dispatcher.findings] if dispatcher else [],
+            "recent_invocations": recent_records(session_id),
         }
 
     @app.get("/v1/capability-gaps")

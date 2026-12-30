@@ -79,10 +79,14 @@ class Defer(Action):
 
 @dataclass(frozen=True)
 class Change(Action):
-    """Replace what the event carries: ``fields`` by the name of each."""
+    """Replace what the event carries: ``fields`` by the name of each.
+
+    ``reason`` is why, for the person: what ``hook.replace(output, reason)`` was given.
+    """
 
     power: ClassVar[Power | None] = Power.change
     fields: Mapping[ChangeField, Any]
+    reason: str = ""
 
     def __post_init__(self) -> None:
         if not self.fields:
