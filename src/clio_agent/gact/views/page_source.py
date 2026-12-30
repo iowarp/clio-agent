@@ -14,7 +14,6 @@ from clio_agent.gact.views.catalog import carried_plugins, plugin_title, viewer_
 from clio_agent.gact.views.contract import ViewOpeningRefusal
 from clio_agent.gact.views.protocol import ViewPlacement
 from clio_agent.plugins.declaration import TabPart, ViewerPart
-from clio_agent.plugins.findings import ManifestError
 from clio_agent.plugins.view_pages import declared_views, page_file, plugin_folder
 from clio_agent.tools.request_locale import localized
 
@@ -122,13 +121,8 @@ def page_source(
             else f"This conversation does not have the {plugin} plugin, or you have not trusted "
             "it. Add it to the conversation's agent, then open the view again.",
         )
-    try:
-        part = _find(record, name, placement)
-        network = declared_views(record).network
-    except ManifestError as exc:
-        raise PageSourceError(
-            ViewOpeningRefusal.view_not_found, f"The {plugin} plugin cannot be read: {exc}"
-        ) from exc
+    part = _find(record, name, placement)
+    network = declared_views(record).network
     if part is None:
         raise missing
     root = Path(record.root)
