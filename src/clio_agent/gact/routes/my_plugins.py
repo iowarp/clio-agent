@@ -33,7 +33,7 @@ from clio_agent.gact.routes._body import json_body
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
 from clio_agent.gact.views.hosts import withdraw_host
 from clio_agent.plugins.personal import PersonalPlugins, PluginFileRow, Waiting
-from clio_agent.plugins.store import StoreError
+from clio_agent.plugins.store import Approved, StoreError
 
 #: What a refusal of the store is over HTTP; any other is 422.
 _STATUS = {
@@ -94,6 +94,8 @@ def file_row(row: PluginFileRow) -> dict[str, Any]:
         "only_when_picked": row.only_when_picked,
         "keep_applying": row.keep_applying,
         "approved_hosts": list(row.approved_hosts),
+        "approved_methods": list(row.approved_methods),
+        "approved_sign_ins": list(row.approved_sign_ins),
         "can_undo": row.can_undo,
     }
 
@@ -194,14 +196,22 @@ def register_my_plugin_routes(app: FastAPI) -> None:
         return await change(request, act)
 
     @app.delete("/v1/plugins/approved-hosts")
-    async def withdraw(ref: str, host: str) -> dict[str, Any]:
-        """Of any plugin, whatever marketplace it is from."""
+    async def withdraw(ref: str, host: str, method: str = "", sign_in: str = "") -> dict[str, Any]:
+        """Of any plugin, whatever marketplace it is from: a host, or with ``method`` or
+        ``sign_in`` only that at the host."""
 
         market, _, plugin = ref.partition("/")
-        if not await _call(withdraw_host, app, market, plugin, host):
-            raise _error(404, "host_not_approved", f"{host} is not approved for {ref}")
         store = plugin_service(app).store
-        return {"ref": ref, "approved_hosts": list(store.approved_hosts(market, plugin))}
+        if method or sign_in:
+            kind = Approved.method if method else Approved.sign_in
+            entry = f"{method or sign_in} {host}"
+            known = await _call(store.withdraw, market, plugin, kind, entry)
+        else:
+            entry, known = host, await _call(withdraw_host, app, market, plugin, host)
+        if not known:
+            raise _error(404, "host_not_approved", f"{entry} is not approved for {ref}")
+        kept = {kind.value: list(store.approved(market, plugin, kind)) for kind in Approved}
+        return {"ref": ref, **kept}
 
 
 __all__ = ["file_row", "register_my_plugin_routes", "waiting_row"]

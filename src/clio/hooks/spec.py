@@ -195,7 +195,8 @@ class _HookDecorator:
         """Ask the person first. Without ``options`` the answers are Yes and No.
 
         ``approves`` names the options that mean yes. ``always`` asks in the approval mode
-        that approves everything too. ``unattended`` is what happens when nobody is there.
+        that approves everything too. ``unattended=Unattended.deny`` refuses where nobody can be
+        reached, as in a script's run; without it the run's setting answers there.
         """
 
         return actions.Ask(

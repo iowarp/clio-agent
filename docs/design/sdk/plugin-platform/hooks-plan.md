@@ -269,8 +269,7 @@ The words hook, payload, event, matcher, manifest, MCP, A2UI, fail closed and ca
 - `options` lists the answers, and `approves=` names the ones that mean yes. Without them the answers are Yes and No. The person can add a comment the agent reads.
 - A person's Yes on a tool call also answers the ordinary approval question for that exact call, so they are not asked twice. Folder access, running outside the sandbox and trusting code are still asked.
 - A question from a subagent reaches the person through its parent.
-- On the `bypass` approval mode the answer is Yes, recorded as automatic. `always=True` asks even there.
-- In a script nobody is there: `unattended=Unattended.allow` continues and records it, `unattended=Unattended.deny` refuses.
+- On the `bypass` approval mode and in a script's run the run's setting `trust.unattended` answers (yes by default, recorded). `always=True` asks on `bypass` all the same, and `unattended=Unattended.deny` refuses in a script's run. Neither can make the answer looser.
 - A `defer` from `hooks.json` keeps its meaning: it asks on every mode, waits on a durable Question, and is refused if nobody answers within `hooks.defer_timeout`.
 
 ### What happened

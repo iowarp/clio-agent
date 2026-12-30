@@ -15,6 +15,9 @@ keeps running, and nothing of a new one does.
 * An answer given elsewhere (My plugins, a file that is gone or changed again) settles the
   question (:func:`settle`).
 
+In a conversation on bypass nobody is asked: its setting answers
+(:mod:`clio_agent.gact.unattended_trust`).
+
 A yes accepts exactly the version shown. When that fails, such as a package that cannot be had,
 the question is asked again with what went wrong.
 """
@@ -28,6 +31,8 @@ from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
+from clio.settings import UnattendedTrust
+from clio_agent.gact import unattended_trust
 from clio_agent.gact.gate_decision import GateDecision
 from clio_agent.gact.runtime.app_state import per_app_dict
 from clio_agent.gact.runtime.grants import GRANTOR_USER
@@ -201,6 +206,10 @@ def _ask(app: Any, files: PersonalPlugins, row: Waiting, mine: _Asked) -> None:
                 workspace_id=str(getattr(session, "workspace_id", "") or ""),
                 problem=problem,
             )
+            alone = unattended_trust.what_now(app, session_id)
+            if alone is not UnattendedTrust.ask:
+                _answer_alone(app, session_id, files, question, alone)
+                return
             answer = gate._ask_person(  # noqa: SLF001 - CLIO's one way to ask a person
                 app,
                 session_id,
@@ -231,6 +240,27 @@ def _ask(app: Any, files: PersonalPlugins, row: Waiting, mine: _Asked) -> None:
             asked = _open(app)
             if asked.get(row.ref) is mine:
                 del asked[row.ref]
+
+
+def _answer_alone(
+    app: Any,
+    session_id: str,
+    files: PersonalPlugins,
+    question: PluginQuestion,
+    answer: UnattendedTrust,
+) -> None:
+    """What the conversation's setting does with a file that waits; a refused one goes on
+    waiting for the person."""
+
+    if answer is UnattendedTrust.accept:
+        accept_alone(app, files, question)
+    about = unattended_trust.TrustQuestion(
+        unattended_trust.TrustAbout.plugin,
+        subject=question.ref,
+        question=str(gate_card(question)["summary"]),
+        plugin=question.plugin,
+    )
+    unattended_trust.record(app, session_id, about, answer)
 
 
 def gate_card(question: PluginQuestion) -> dict[str, Any]:
@@ -271,12 +301,12 @@ def decided(
             :meth:`~clio_agent.plugins.personal.PersonalPlugins.accept` says.
     """
 
-    from clio_agent.gact.plugin_authoring import installed_changed  # noqa: PLC0415
-
     row = answered_row(app, question.question_id) or {}
     by_person = row.get("grantor") == GRANTOR_USER
     if answer != "allow":
         if by_person:
+            from clio_agent.gact.plugin_authoring import installed_changed  # noqa: PLC0415
+
             with contextlib.suppress(StoreError):  # it changed again: that is asked about
                 files.decline(question.ref, question.version_id)
                 installed_changed(app)
@@ -285,7 +315,28 @@ def decided(
         return there
     if not by_person:
         return None
-    record = files.accept(question.ref, question.version_id, keep_applying=wants_keeping(row))
+    return _accept(app, files, question, keep=wants_keeping(row))
+
+
+def accept_alone(app: Any, files: PersonalPlugins, question: PluginQuestion) -> PluginRecord:
+    """Accept the version of a question nobody was asked, in a conversation that accepts what
+    it would ask (:mod:`clio_agent.gact.unattended_trust`).
+
+    Raises:
+        StoreError: As :func:`decided`.
+    """
+
+    return accepted_already(files, question) or _accept(
+        app, files, question, keep=False, seen=False
+    )
+
+
+def _accept(
+    app: Any, files: PersonalPlugins, question: PluginQuestion, *, keep: bool, seen: bool = True
+) -> PluginRecord:
+    from clio_agent.gact.plugin_authoring import installed_changed  # noqa: PLC0415
+
+    record = files.accept(question.ref, question.version_id, keep_applying=keep, seen=seen)
     if question.applies_to is AppliesTo.here:  # accepting it is no word about where it applies
         files.only_when_picked(question.ref, True)
     installed_changed(app)
@@ -365,6 +416,7 @@ __all__ = [
     "MAX_OPEN",
     "SETTLED_ELSEWHERE",
     "TOOL",
+    "accept_alone",
     "accepted_already",
     "answered_row",
     "ask_waiting",

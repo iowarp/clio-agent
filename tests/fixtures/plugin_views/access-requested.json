@@ -1,0 +1,28 @@
+{
+  "rows": [
+    {
+      "opening": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
+      "plugin": "crystals",
+      "plugin_title": "Crystals",
+      "title": "Structures"
+    }
+  ],
+  "refused": [
+    {
+      "why": "no view named",
+      "row": {
+        "opening": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
+        "plugin": "crystals",
+        "plugin_title": "Crystals"
+      }
+    },
+    {
+      "why": "no opening",
+      "row": {
+        "plugin": "crystals",
+        "plugin_title": "Crystals",
+        "title": "Structures"
+      }
+    }
+  ]
+}

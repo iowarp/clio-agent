@@ -352,8 +352,8 @@ one, it is an event on `GET /v1/events`:
 
 | Event | Payload | The app |
 | --- | --- | --- |
-| `view.host.requested` | `{opening, plugin, plugin_title, title, host, place, needs_https}` | Asks, and posts `{host, allow}` to `/v1/workspaces/{workspace}/views/openings/{opening}/hosts` |
-| `view.host.settled` | `{opening, host}` | Takes the question away |
+| `view.host.requested` | `{opening, plugin, plugin_title, title, host, place, needs_https, method, sign_in}` | Asks, and posts `{host, method, sign_in, allow}` to `/v1/workspaces/{workspace}/views/openings/{opening}/hosts` |
+| `view.host.settled` | `{opening, host, method, sign_in}` | Takes the question away |
 | `view.changed` | `{opening, file, companions}` | See "How bytes travel" |
 | `view.reload` | `{opening, approved}` | Loads the opening's frame again. Sent in every case after a yes |
 
@@ -367,6 +367,36 @@ it is. They are reached with or without TLS, a host on the internet over TLS onl
 is asked for an address on the internet without TLS, for IPv6, for a host one of the person's
 network rules denies, or for a navigation: a host is never a frame, and a page opens an address
 with `clio/link`.
+
+*A data function's request.* `method` and `sign_in` are empty for a host a page tried. A data
+function reads from the hosts on its plugin's card: `network` and those of the sign-ins. Another
+host, or another method than `GET` and `HEAD` (`method`, such as `POST`), is one question with
+all that applies. `sign_in` (the connection's id) is only there for a plugin that was trusted with
+nobody there: its card was never read, so the person's sign-in at an endpoint they did not
+connect is asked about. The function waits
+for the answer, and that time does not count against its 60 seconds; the frame is not loaded
+again. The answer repeats `method` and `sign_in`, which tell two questions about one host apart.
+In a conversation the permission's `consent` and arguments have them when they apply. A yes is
+kept as `approved_methods` (`POST api.example.org`) and `approved_sign_ins` (`ndp
+ndp.example.org`) beside `approved_hosts`: in the rows of `GET /v1/plugins/mine`, and withdrawn
+with `DELETE /v1/plugins/approved-hosts?ref=&host=&method=` or `&sign_in=`, which answers the three
+lists.
+
+**A plugin nothing can confine any more.** The person trusted it where a sandbox held its
+process, and there is none now. In a conversation its next start is the permission request
+`plugin_own_access`. For a view with no conversation it is an event on `GET /v1/events`:
+
+| Event | Payload | The app |
+| --- | --- | --- |
+| `view.access.requested` | `{opening, plugin, plugin_title, title}` | Asks above the view, and posts `{allow}` to `/v1/workspaces/{workspace}/views/openings/{opening}/access` (204; 404 `not_found` when nothing is asked) |
+| `view.access.settled` | `{opening}` | Takes the question away |
+
+The question says what the permission request says: this computer has no sandbox that can
+confine the plugin now, and if they allow it, its code can read and change anything they can,
+their keys and CLIO's own files included, and go online anywhere. A yes is kept with the
+plugin's trust. A no holds for that plugin in that workspace while the server runs, and the page
+reads `plugin_failed`. The data function waits for the answer. The golden files are
+`access-requested.json`, `access-settled.json` and `access-answer.json`.
 
 *Whose computer.* A page runs where CLIO is shown, so its `localhost` is the person's computer.
 The plugin's worker runs where the agent runs, so its `localhost` is that machine. With a
@@ -428,6 +458,31 @@ A choice is kept per `file_type_key`: `.step`, `.tar.gz`, or the whole name of a
 an extension. The server keeps it for the person, in the user `config.yaml` under
 `gact.views.viewer_for`, read as one mapping because its keys have dots. The table of cases
 is `viewer-selection.json`.
+
+## Trust with nobody there
+
+One rule, `gact/unattended_trust.py`, for every question of trust in a plugin (`TrustAbout`) in
+a script's run and in a conversation on `bypass`. `docs/PERMISSIONS.md` has the table of questions.
+
+| Contract | Shape |
+| --- | --- |
+| The setting | `trust.unattended`: `"accept"` (default), `"refuse"` or `"ask"`. A session setting like the others: `settings` of `POST /v1/sessions`; `GET` and `PATCH /v1/sessions/{sid}/settings` (`settings["trust.unattended"] = {value, source}`, `source` is `session`, `server` or `managed`, and `null` clears it). It can change while a turn runs. `GET /v1/session-settings` has it for a new session |
+| Its name in Python | `clio.UnattendedTrust`; the run setting is `unattended_trust` |
+| A refused value | 422 `session_setting_invalid`; 422 `session_setting_locked` when a managed policy has it |
+| What was answered | `GET /v1/sessions/{sid}/unattended-answers`: `{session_id, root_session_id, setting, nobody_there, answers}`. `nobody_there` is `unattended_no_person`, `approval_mode_bypass` or empty. A row of `answers`: `{about, subject, question, plugin, hook, answer, reason, session_id, at, last_at, times}` |
+| The same in the session | `metadata.unattended_answers` of the root session; a client cannot set it |
+| The trace | `trust.answered_unattended`, once for each row |
+| What the agent reads of a refusal | It starts with `unattended_trust_refused` |
+
+The app shows the setting where a conversation's approval mode is chosen, since it says what
+"accept everything" does with questions of trust. It is the default for a question that says
+nothing of its own. `hook.ask(always=True)` asks on `bypass` too, where a person can be reached,
+and `unattended=Unattended.deny` refuses in a script's run. Neither makes an answer looser, and
+`refuse` or a managed policy's value holds over both. A `hooks.json` answer says the same with
+`"always": true` and `"unattended": "deny"`.
+
+A caller that asks the person passes `trust_question: True` in the card it gives the gate. The
+gate then waits also in a script's run, where any other question is refused at once.
 
 ## Hooks and the host
 
@@ -501,10 +556,9 @@ else and runs a hook there.
 - A `connection` goes only to its own service (`providers/api_hosts.py`, from the catalogs CLIO
   has): another host is a finding when the plugin is read, and refused when it asks. The
   endpoints of `ndp` are the person's: one they connected in CLIO, or one they read on the
-  card and trusted. In a run nobody attends, only one they connected.
-- A tool marked read-only sends `GET` and `HEAD`. So does a data function, to the hosts of
-  `sign_ins` only and only when the class lists `Capability.web`; the card's line says so
-  (`views`).
+  card and trusted. Accepting the card approved it, so its first use asks nothing.
+- A tool marked read-only sends `GET` and `HEAD` by itself. So does a data function, only when the class lists `Capability.web`; the card's line says so
+  (`views`). Anything beyond that is asked about (`plugin_host/reach.py`).
 - `plugins/plugin_secrets.py` holds what a person gives one plugin, by marketplace, plugin and
   name: `plugin_secret`, `set_plugin_secret`, `forget_plugin_secrets`. `GET /v1/plugins/
   {marketplace}/{plugin}/sign-ins` gives each with its `SignInState`; `PUT .../{name}` with
@@ -888,7 +942,7 @@ it by `tool_call.input.trust_kind` (`add_plugin`, or `run_flow` with `flow` and 
 | `card`, `difference` | The typed lines. With a `difference` the app shows that alone, and when it is empty says that only code (`code_changed`) or text changed |
 | `files`, `changes_url`, `review_url` | The files changed, by path; the text of the change; what each part does, read from the files |
 | `packages`, `packages_bytes` | What it installs, once looked up; accepting looks it up |
-| `approved_hosts` | Hosts the person let it reach before, apart from the card's |
+| `approved_hosts`, `approved_methods`, `approved_sign_ins` | What the person let it do before, apart from the card's: hosts, methods of code that only reads (`POST api.example.org`) and sign-ins at an address (`ndp ndp.example.org`). The review's `cards` have the three too |
 | `sign_ins`, `sign_in_states` | The card's lines of its sign-ins, and what each lacks |
 | `can_confine` | This computer can confine its code |
 | `has_page`, `containment` | It has a page; how well the app's engine keeps it in (below) |
@@ -920,7 +974,7 @@ project, is asked about in the conversation they are in, within two seconds whil
 otherwise with their next message; that question holds nothing up. It is open in one conversation
 at a time, three at most in each, and never in a script's run or a subagent's session. A version
 the person declined is not asked about again. An answer given in My plugins closes the question
-(`reason: plugin_settled_elsewhere`). On bypass, a plugin CLIO wrote in that conversation, and that
+(`reason: plugin_settled_elsewhere`). On bypass the setting `trust.unattended` answers. With `accept` a plugin CLIO wrote in that conversation, and that
 no other has by itself, runs there with no question.
 
 **What a tool's result says.** `state` is `accepted` (from the next message), `accepted_here`,

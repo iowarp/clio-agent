@@ -164,7 +164,9 @@ class PluginFence:
         scope = self._scope
         declared = scope.declaration.network if scope.declaration is not None else ()
         found: list[tuple[str, int]] = []
-        for entry in reachable_hosts(scope.app, scope.marketplace, scope.plugin, declared):
+        for entry in reachable_hosts(
+            scope.app, scope.marketplace, scope.plugin, declared, session_id=scope.session_id
+        ):
             if place_of(entry) is not HostPlace.internet:
                 host, port = split_host(entry)
                 found += [(host, port)] if port else [(host, 80), (host, 443)]

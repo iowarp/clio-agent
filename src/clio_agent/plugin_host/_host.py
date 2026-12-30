@@ -11,7 +11,7 @@ from clio._host_rules import GuardedHost, HostAccess
 from clio.host import Capability, HostError, HostReason
 from clio_agent.gact import context as _ctx
 from clio_agent.plugin_host._declared import installed
-from clio_agent.plugin_host._scope import HostScope, OpenedFile
+from clio_agent.plugin_host._scope import HostScope, OpenedFile, OpenedView
 from clio_agent.plugin_host.artifacts import HostArtifacts
 from clio_agent.plugin_host.calls import HostCallsRead
 from clio_agent.plugin_host.context import HostContext
@@ -110,6 +110,7 @@ def host_for(
     tools: Mapping[str, Any] | None = None,
     original: Any = None,
     file: OpenedFile | None = None,
+    opened: OpenedView | None = None,
 ) -> ServerHost:
     """The host of one run of a plugin's code.
 
@@ -135,6 +136,7 @@ def host_for(
             this context.
         original: The tool this one replaces.
         file: The file a viewer has open.
+        opened: The view a data function runs for.
 
     Raises:
         HostError: ``no_conversation`` when the conversation is gone.
@@ -172,6 +174,7 @@ def host_for(
         tools=tools,
         original=original,
         file=file,
+        opened=opened,
     )
     return ServerHost(scope, [Capability(str(name)) for name in capabilities])
 

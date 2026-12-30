@@ -39,7 +39,6 @@ from clio.host import (
 )
 from clio_agent.gact.app import build_app
 from clio_agent.gact.storage.ndp_endpoint_models import EndpointConnection
-from clio_agent.gact.unattended import UNATTENDED_KEY
 from clio_agent.plugins.builtin_records import BUILTIN_MARKETPLACE
 from clio_agent.plugins.card import SignInLine, card
 from clio_agent.plugins.class_reader import PluginClassReader
@@ -624,23 +623,13 @@ async def test_a_host_nobody_declared_is_asked_about_and_a_yes_is_kept(
     outside = await world.host("")  # nobody can be asked there
     await refused(HostReason.host_not_allowed, outside.web.request(f"http://{echo}/"))
 
-    def permission(answer: str) -> None:
-        world.when(
-            lambda: world.client.get(
-                f"/v1/permissions?session_id={world.main}&status=pending", headers=HEADERS
-            ).json()["permissions"],
-            lambda rows: world.client.post(
-                f"/v1/permissions/{rows[0]['id']}", json={"action": answer}, headers=HEADERS
-            ),
-        )
-
-    permission("deny")
+    world.permission("deny")
     await refused(HostReason.host_not_allowed, host.web.request(f"http://{echo}/"))
     # The person said no: it is not asked again in this conversation.
     await refused(HostReason.host_not_allowed, host.web.request(f"http://{echo}/"))
     branch = world.branch(world.main)
     world.main = branch
-    permission("allow")
+    world.permission("allow")
     allowed = await world.host(branch)
     assert (await allowed.web.request(f"http://{echo}/")).ok
     assert (await allowed.web.request(f"http://{echo}/again")).ok  # kept with the plugin's trust
@@ -663,14 +652,15 @@ async def test_a_data_function_reads_from_a_sign_ins_own_hosts_and_no_further(
         assert shown == {"status": 200, "items": ["a book"]}
         assert [headers["authorization"] for _, headers in service.asked] == [token]
 
+        # Beyond that a person is asked, and this conversation refuses with nobody there.
+        world.refuses_alone()
         host = await world.host(**reads)
         there = f"http://{service.host}/items"
         await refused(HostReason.read_only, host.web.request(there, method="POST", body="{}"))
-        # The page reaches a host of ``network`` itself, and nobody is asked about another.
-        for other in (declared.host, "data.example.org"):
-            scheme = "http" if other == declared.host else "https"
-            await refused(HostReason.host_not_allowed, host.web.request(f"{scheme}://{other}/"))
-        assert len(service.asked) == 1 and not declared.asked
+        await refused(HostReason.host_not_allowed, host.web.request("https://data.example.org/"))
+        assert len(service.asked) == 1
+        # The card names the hosts of ``network`` too, and accepting it approved them.
+        assert (await host.web.request(f"http://{declared.host}/")).ok
         # Without the capability on the card, a page's data function has none of it.
         unlisted = await world.host(access=HostAccess.data, capabilities=[Capability.calls])
         with pytest.raises(CapabilityNotGranted):
@@ -702,9 +692,11 @@ async def test_a_providers_sign_in_goes_to_the_provider_alone(
     )
     assert "api.anthropic.com" in str(said) and "host.models" in str(said) and not seen
 
-    # An endpoint the card named is the person's to trust. A run nobody attends asked nobody.
+    # Accepting the card approved the endpoint it names. Where nobody read it, that is asked
+    # about until the person connects the endpoint.
     assert (await host.web.request(f"http://{echo}/a", sign_in="ndp")).ok
-    world.app.state.sessions.update(world.main, metadata_patch={UNATTENDED_KEY: True})
+    monkeypatch.setattr("clio_agent.plugins.seen_cards.was_seen", lambda *_: False)
+    world.refuses_alone()
     await refused(HostReason.host_not_allowed, host.web.request(f"http://{echo}/", sign_in="ndp"))
     connected = EndpointConnection(
         id="own",

@@ -12,7 +12,8 @@ record has no commit and no snapshot of the whole; beside what every marketplace
                      for one they went back from
     set_aside        by plugin: the versions they said no to, or went back from
     keep_applying    by plugin: true
-    only_when_picked, approved_hosts, own_access    as for any marketplace
+    only_when_picked, own_access, approved_hosts, approved_methods, approved_sign_ins
+                     as for any marketplace
 
 The version that runs is the plugin's row in ``plugins``; one that waits is in ``pending``. A
 new plugin of the person's own is in ``plugins`` too, untrusted, so it can be found and offered;
@@ -140,6 +141,9 @@ def forget_settings(entry: dict[str, Any], plugin: str) -> None:
 
     for name in (
         "approved_hosts",
+        "approved_methods",
+        "approved_sign_ins",
+        "unseen_cards",
         "only_when_picked",
         "keep_applying",
         "own_access",

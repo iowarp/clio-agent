@@ -69,6 +69,7 @@ Settings that say how it runs. A class, an instance or a run can give them:
 | `tool_policy` | Which tools the agent may call, and how (ToolPolicy) |
 | `traceparent` | The caller's trace (W3C traceparent) the run's spans go under |
 | `turn_timeout` | The most seconds a turn may go without progress |
+| `unattended_trust` | What may be trusted with nobody there (UnattendedTrust) |
 
 Methods, on the class and on an instance:
 
@@ -553,7 +554,7 @@ One of `Purpose.agent`, `Purpose.compaction`, `Purpose.answer`, `Purpose.memory`
 
 ### `Unattended`
 
-What a question becomes when nobody is there to answer, as in a script.
+What a behavior wants of its question where nobody can be reached, as in a script.
 
 One of `Unattended.allow`, `Unattended.deny`.
 
@@ -1006,8 +1007,9 @@ What a run returns (and what a stream ends with).
 | `session_id` | The conversation, which can be opened in CLIO or continued. |
 | `error` | Why the run failed or was cancelled (`ErrorInfo`), else `None`. |
 | `trusted` | The plugins trusted for the run. |
-| `approved` | What was approved with nobody there: each question and its answer. |
+| `approved` | What a tool or an offer asked and got its declared answer: each question and its answer. |
 | `refused` | What needed a person, or the script's functions refused: `what`, `why`, `reason` and `session_id`. |
+| `unattended_answers` | What was trusted or refused with nobody there: `answer`, `about`, `subject`, `question`, `plugin`, `hook`, `reason`, `session_id` and `times`. |
 | `usage` | Tokens and cost (`Usage`). |
 | `message_id` | The completed message's ID, for `chat.rewind(to=...)`. If a Stop hook elicits a duplicate answer, `text` returns the original and this ID stays with the final message. |
 | `transcript_text` | Everything the agent wrote in the final message: what it said before and between its tool calls, then the answer. |
@@ -1205,6 +1207,12 @@ A host the run may reach.
 |---|---|
 | `name` | Its name or address, without `https://`. `*.example.org` is every host below `example.org`, and not that one. |
 | `port` | Only this port. Default: any. |
+
+### `UnattendedTrust`
+
+What becomes of a question of trust when nobody is there to answer it.
+
+One of `UnattendedTrust.accept`, `UnattendedTrust.refuse`, `UnattendedTrust.ask`.
 
 ## Data sources
 

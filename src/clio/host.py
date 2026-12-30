@@ -792,7 +792,7 @@ class Questions(Protocol):
         """Ask, and wait for the answer. The first five mean what they mean in ``hook.ask``.
 
         ``options`` may be given without ``approves`` here, for a choice that is no yes or no.
-        ``unattended=None``, when nobody is there, gives no choice, answered by ``policy``.
+        In a script's run such a question gets no choice, answered by ``policy``.
         ``about`` names the records the question is about: a view of the plugin finds the open
         question by them (``host.tasks.query``). The same ``key`` in the same conversation is
         one question, however often it is asked.

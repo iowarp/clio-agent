@@ -117,9 +117,11 @@ def _answered_by(app: Any, task: TaskSnapshot, answer: QuestionReply) -> str | N
         return "agent"
     if answer.by_script:
         return "script"
+    if answer.responder_human:
+        return "human"
     from clio_agent.gact.unattended import is_unattended  # noqa: PLC0415
 
-    # An unattended run answers every Question the moment it is posted.
+    # An unattended run answers a Question the moment it is posted.
     return "unattended" if is_unattended(app, task.owner.session_id) else "human"
 
 

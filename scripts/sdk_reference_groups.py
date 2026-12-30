@@ -135,7 +135,7 @@ SECTIONS: tuple[Section, ...] = (
     Section(
         "Tools, sandbox and network",
         "/docs/python/settings/",
-        names=tuple("ToolPolicy All Mode Sandbox Network Host".split()),
+        names=tuple("ToolPolicy All Mode Sandbox Network Host UnattendedTrust".split()),
     ),
     Section(
         "Data sources",
@@ -244,7 +244,7 @@ SAYS: dict[str, str] = {
     "Shows": "How a reply is shown while a hook that may change it has not run yet: held back "
     "(`Shows.after`), or shown as it comes and then replaced (`Shows.live`).",
     "Purpose": "What a request to the model is for, to narrow a model hook with `purposes`.",
-    "Unattended": "What a hook's question does when nobody is there to answer it.",
+    "Unattended": "What a behavior wants of its question where nobody can be reached.",
     "ModelView": "What the model is about to read, which a `before_model` hook may change.",
     "command": "Makes a function a command of a plugin, which a person runs by its name.",
     "PluginHost": "What a plugin's code can use of CLIO: one attribute per capability its class "
@@ -483,9 +483,12 @@ ARGUMENTS: dict[str, dict[str, str]] = {
     "RunResult": {
         "session_id": "The conversation, which can be opened in CLIO or continued.",
         "error": "Why the run failed or was cancelled (`ErrorInfo`), else `None`.",
-        "approved": "What was approved with nobody there: each question and its answer.",
+        "approved": "What a tool or an offer asked and got its declared answer: each question "
+        "and its answer.",
         "refused": "What needed a person, or the script's functions refused: `what`, `why`, "
         "`reason` and `session_id`.",
+        "unattended_answers": "What was trusted or refused with nobody there: `answer`, `about`, "
+        "`subject`, `question`, `plugin`, `hook`, `reason`, `session_id` and `times`.",
         "message_id": "The completed message's ID, for `chat.rewind(to=...)`. If a Stop hook "
         "elicits a duplicate answer, `text` returns the original and this ID stays with the "
         "final message.",

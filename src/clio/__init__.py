@@ -96,7 +96,7 @@ if TYPE_CHECKING:
     from clio.script_plugin import SecretNotDelivered
     from clio.secret import Secret, SecretUnavailable
     from clio.setting import Setting
-    from clio.settings import Approval, Effort, Mode, SettingValue
+    from clio.settings import Approval, Effort, Mode, SettingValue, UnattendedTrust
     from clio.setup_check import (
         Missing,
         MissingKind,
@@ -145,7 +145,7 @@ _HOMES: dict[str, str] = {
     "clio.script_plugin": "SecretNotDelivered",
     "clio.secret": "Secret SecretUnavailable",
     "clio.setting": "Setting",
-    "clio.settings": "Approval Effort Mode SettingValue",
+    "clio.settings": "Approval Effort Mode SettingValue UnattendedTrust",
     "clio.setup_check": "Missing MissingKind MissingSetting Question SetupRequired check setup",
     "clio.sign_in": "Connection SignIn",
     "clio.skill": "Skill",

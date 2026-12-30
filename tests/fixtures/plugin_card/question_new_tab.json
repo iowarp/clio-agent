@@ -108,6 +108,8 @@
   "packages": [],
   "packages_bytes": null,
   "approved_hosts": [],
+  "approved_methods": [],
+  "approved_sign_ins": [],
   "sign_ins": [
     {
       "kind": "sign_in",

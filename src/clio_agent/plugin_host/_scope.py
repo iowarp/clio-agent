@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
+import threading
+import time
 from collections.abc import Callable, Coroutine, Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import cached_property
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -15,6 +17,7 @@ from clio._host_rules import HostAccess
 from clio.host import HostError, HostReason
 
 if TYPE_CHECKING:
+    from clio_agent.gact.views.openings import OpenView
     from clio_agent.plugins.declaration import PluginDeclaration
 
 
@@ -25,6 +28,43 @@ class OpenedFile:
     #: The name the page knows each by, and where it is; the open file first.
     files: Mapping[str, Path]
     media_type: str = ""
+
+
+class PersonWaits:
+    """How long a run of a plugin's code has waited for a person, over all its threads. It does
+    not count against the time the code has."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._open, self._since, self._total = 0, 0.0, 0.0
+
+    def __enter__(self) -> PersonWaits:
+        with self._lock:
+            if not self._open:
+                self._since = time.monotonic()
+            self._open += 1
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        with self._lock:
+            self._open -= 1
+            if not self._open:
+                self._total += time.monotonic() - self._since
+
+    def seconds(self) -> float:
+        """The time so far, a question that is open now included."""
+
+        with self._lock:
+            return self._total + (time.monotonic() - self._since if self._open else 0.0)
+
+
+@dataclass(frozen=True)
+class OpenedView:
+    """The view a data function runs for: where a person is asked when there is no
+    conversation, and how long they were waited for."""
+
+    view: OpenView
+    waits: PersonWaits = field(default_factory=PersonWaits)
 
 
 @dataclass(frozen=True)
@@ -47,6 +87,7 @@ class HostScope:
         tools: The tools the agent has now, by name.
         original: The tool this one replaces.
         file: The file a viewer has open.
+        opened: The view a data function runs for.
     """
 
     app: Any
@@ -63,6 +104,7 @@ class HostScope:
     tools: Mapping[str, Any] | None = None
     original: Any = None
     file: OpenedFile | None = None
+    opened: OpenedView | None = None
 
     @property
     def state(self) -> Any:
@@ -191,4 +233,4 @@ def first(rows: Iterable[Any], default: Any = None) -> Any:
     return next(iter(rows), default)
 
 
-__all__ = ["HostScope", "OpenedFile", "first", "on_app_loop"]
+__all__ = ["HostScope", "OpenedFile", "OpenedView", "PersonWaits", "first", "on_app_loop"]

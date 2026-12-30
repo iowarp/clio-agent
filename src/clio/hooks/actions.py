@@ -44,8 +44,13 @@ class Ask(Action):
         question: What to ask.
         options: The answers to choose from. Without them they are Yes and No.
         approves: The options that mean yes.
-        always: Ask in the approval mode that approves everything too.
-        unattended: What happens when nobody is there to answer.
+        always: Ask wherever a person can be reached: in the approval mode that approves
+            everything too.
+        unattended: ``deny`` refuses where nobody can be reached, as in a script's run.
+
+    Where a question says neither, the run's setting answers it when nobody is there
+    (:class:`~clio.settings.UnattendedTrust`): yes by default, on the record. What it says can
+    only make that stricter, and a setting that refuses holds over it.
     """
 
     power: ClassVar[Power | None] = Power.ask

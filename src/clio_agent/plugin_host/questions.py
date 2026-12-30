@@ -42,22 +42,35 @@ class HostQuestions:
     ) -> Answer:
         """:meth:`clio.host.Questions.ask`."""
 
+        from clio.settings import UnattendedTrust  # noqa: PLC0415
+        from clio_agent.gact import unattended_trust  # noqa: PLC0415
         from clio_agent.gact.unattended import is_unattended  # noqa: PLC0415
 
         if not question.strip():
             raise HostError(HostReason.invalid, "a question needs its text")
         yes = yes_options(options, approves)
         session = await asyncio.to_thread(self._scope.session)
-        if await asyncio.to_thread(is_unattended, self._scope.app, session.id):
-            allowed = unattended is Unattended.allow and bool(yes)
-            return Answer(
-                choice=yes[0] if allowed else "",
-                answered_by=AnsweredBy.policy,
-                approved=allowed,
+        if yes:
+            about_it = unattended_trust.TrustQuestion(
+                unattended_trust.TrustAbout.hook,
+                subject=self._scope.part or self._scope.plugin,
+                question=question,
+                plugin=self._scope.plugin,
+                always=always,
+                unattended=unattended,
             )
-        if yes and not always and session.approval_mode == "bypass":
-            # The person approves everything in this conversation: a yes or no is a yes.
-            return Answer(choice=yes[0], answered_by=AnsweredBy.policy, approved=True)
+            alone = await asyncio.to_thread(
+                unattended_trust.answer_alone, self._scope.app, session.id, about_it
+            )
+            if alone is not UnattendedTrust.ask:
+                accepted = alone is UnattendedTrust.accept
+                return Answer(
+                    choice=yes[0] if accepted else "",
+                    answered_by=AnsweredBy.policy,
+                    approved=accepted,
+                )
+        elif await asyncio.to_thread(is_unattended, self._scope.app, session.id):
+            return Answer(answered_by=AnsweredBy.policy)  # a choice CLIO does not make
         name = f"{self._scope.plugin}\0{key}" if key else uuid4().hex
         handle = "task_" + hashlib.sha256(f"{session.id}\0plugin\0{name}".encode()).hexdigest()
         offered = tuple(options) or ("Yes", "No")

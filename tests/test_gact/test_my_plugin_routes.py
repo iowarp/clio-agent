@@ -91,6 +91,11 @@ def test_a_person_takes_the_approval_of_a_host_back(server: TestClient) -> None:
     assert row["approved_hosts"] == ["tiles.example.org"]
     asked = {"ref": row["ref"], "host": "tiles.example.org"}
     answer = server.delete("/v1/plugins/approved-hosts", params=asked)
-    assert answer.json() == {"ref": row["ref"], "approved_hosts": []}
+    assert answer.json() == {
+        "ref": row["ref"],
+        "approved_hosts": [],
+        "approved_methods": [],
+        "approved_sign_ins": [],
+    }
     again = server.delete("/v1/plugins/approved-hosts", params=asked)
     assert _refused(again) == (404, "host_not_approved")

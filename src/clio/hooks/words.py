@@ -90,9 +90,11 @@ class Shows(StrEnum):
 
 
 class Unattended(StrEnum):
-    """What a question becomes when nobody is there to answer, as in a script."""
+    """What a behavior wants of its question where nobody can be reached, as in a script."""
 
+    #: Nothing of its own: the run's setting answers.
     allow = "allow"
+    #: It is refused, also where the run accepts what nobody was asked.
     deny = "deny"
 
 

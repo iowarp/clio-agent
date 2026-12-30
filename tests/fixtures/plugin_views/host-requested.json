@@ -7,7 +7,9 @@
       "title": "Structures",
       "host": "api.example.org",
       "place": "internet",
-      "needs_https": false
+      "needs_https": false,
+      "method": "",
+      "sign_in": ""
     },
     {
       "opening": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
@@ -16,7 +18,9 @@
       "title": "Structures",
       "host": "beamline-7:8443",
       "place": "local_network",
-      "needs_https": true
+      "needs_https": true,
+      "method": "",
+      "sign_in": ""
     },
     {
       "opening": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
@@ -25,7 +29,31 @@
       "title": "Structures",
       "host": "localhost:8888",
       "place": "this_computer",
-      "needs_https": false
+      "needs_https": false,
+      "method": "",
+      "sign_in": ""
+    },
+    {
+      "opening": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
+      "plugin": "crystals",
+      "plugin_title": "Crystals",
+      "title": "Structures",
+      "host": "api.example.org",
+      "place": "internet",
+      "needs_https": false,
+      "method": "POST",
+      "sign_in": ""
+    },
+    {
+      "opening": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
+      "plugin": "crystals",
+      "plugin_title": "Crystals",
+      "title": "Structures",
+      "host": "ndp.example.org",
+      "place": "internet",
+      "needs_https": false,
+      "method": "",
+      "sign_in": "ndp"
     }
   ],
   "refused": [

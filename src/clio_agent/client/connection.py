@@ -972,6 +972,14 @@ def print_refused(what: str, why: str) -> None:
     print(f"clio: not done in this run: {what}. {why}", file=sys.stderr, flush=True)
 
 
+def print_unattended(row: dict[str, Any]) -> None:
+    """Announce a question of trust the run's setting answered with nobody there, on stderr."""
+
+    said = "accepted" if row.get("answer") == "accept" else "refused"
+    what = str(row.get("question") or row.get("subject") or "")
+    print(f"clio: {said} for this run, with nobody there: {what}", file=sys.stderr, flush=True)
+
+
 def print_trusted(plugin: str, settings: list[dict[str, Any]] | None = None) -> None:
     """Announce a plugin trusted during a run, and what each of its settings is, on stderr."""
 
@@ -1001,6 +1009,7 @@ __all__ = [
     "print_connection",
     "print_refused",
     "print_trusted",
+    "print_unattended",
     "read",
     "setting_up",
 ]

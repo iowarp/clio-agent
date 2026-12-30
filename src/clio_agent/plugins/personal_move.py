@@ -153,7 +153,10 @@ def _adopt(store: PluginStore, state: dict[str, Any], found: list[_Moved]) -> No
         markets.pop(MY_PLUGINS, None)
     entry = personal_state.place_entry(state, MY_PLUGINS, store.my_plugins, Place.personal, "")
     if old:
-        for key in ("trusted", "trust_reason", "trusted_at", "installed_at", "approved_hosts"):
+        from clio_agent.plugins.store import Approved  # noqa: PLC0415 - import cycle
+
+        approved = tuple(kind.value for kind in Approved)
+        for key in ("trusted", "trust_reason", "trusted_at", "installed_at", *approved):
             if key in old:
                 entry[key] = old[key]
     kept: set[str] = {row["plugin"] for row in entry["files"].values()}

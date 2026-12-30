@@ -2521,3 +2521,6 @@ telemetry.spool.max_mb: 128
 
 # CLIO_TELEMETRY_SUBJECT_ID  (str)  <- src/clio_agent/telemetry/config.py
 # telemetry.subject_id:  # default unset; resolved in code
+
+# CLIO_TRUST_UNATTENDED  (str)  <- src/clio_agent/gact/unattended_trust.py
+trust.unattended: "accept"

@@ -92,6 +92,7 @@ class RunEngine:
         self.announced: set[str] = set()
         self.approvals_seen = 0
         self.refusals_seen = 0
+        self.answers_seen = 0
         self._tasks: dict[str, str] = {}
         #: The session's latest run.
         self.flight: Flight | None = None
@@ -266,7 +267,11 @@ class RunEngine:
     ) -> tuple[list[str], list[dict[str, Any]], list[dict[str, Any]]]:
         """Print the run's new trusts, approvals and refusals; return all of them."""
 
-        from clio_agent.client.connection import print_approved, print_refused  # noqa: PLC0415
+        from clio_agent.client.connection import (  # noqa: PLC0415
+            print_approved,
+            print_refused,
+            print_unattended,
+        )
 
         approved = [dict(row) for row in metadata.get("unattended_approved") or []]
         for row in approved[self.approvals_seen :]:
@@ -278,6 +283,10 @@ class RunEngine:
             if self.announces:
                 print_refused(str(row.get("what") or ""), str(row.get("why") or ""))
         self.refusals_seen = max(self.refusals_seen, len(refused))
+        for row in _answers(metadata)[self.answers_seen :]:
+            if self.announces and row.get("about") != "plugin":  # print_trusted has those
+                print_unattended(row)
+        self.answers_seen = max(self.answers_seen, len(_answers(metadata)))
         return self._announce_trusted(metadata), approved, refused
 
     def _announce_trusted(self, metadata: dict[str, Any]) -> list[str]:
@@ -358,6 +367,7 @@ class RunEngine:
             trusted=trusted,
             approved=approved,
             refused=refused,
+            unattended_answers=_answers(session.metadata),
             usage=Usage(self.client.sessions.usage(self.session_id)),
             message_id=completed.message_id if completed is not None else "",
             transcript_text=said,
@@ -378,6 +388,12 @@ class _End:
 def _before(stamp: str, opened: Any) -> bool:
     at = moment(stamp)
     return at is not None and opened is not None and at < opened
+
+
+def _answers(metadata: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """The questions of trust of a run that nobody was there for."""
+
+    return [dict(row) for row in (metadata or {}).get("unattended_answers") or []]
 
 
 def _stop_error(flight: Flight, turn_error: ErrorInfo | None, *, confirmed: bool) -> ErrorInfo:

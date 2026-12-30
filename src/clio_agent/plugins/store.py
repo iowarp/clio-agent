@@ -38,6 +38,7 @@ import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
@@ -100,6 +101,17 @@ STATE_VERSION = 1
 #: record than before (a hook event the importer maps, ``follows`` (3) now read): installed
 #: marketplaces are then re-read from their own snapshots, without fetching.
 READER_VERSION = 4
+
+
+class Approved(StrEnum):
+    """What a person approves for a plugin beyond its card, and the key it is kept under."""
+
+    #: A host, as ``network`` has it.
+    host = "approved_hosts"
+    #: A method at a host for code that only reads, as ``POST api.example.org``.
+    method = "approved_methods"
+    #: A sign-in at an endpoint they did not connect, as ``ndp ndp.example.org``.
+    sign_in = "approved_sign_ins"
 
 
 class StoreError(RuntimeError):
@@ -341,37 +353,50 @@ class PluginStore:
         return (market.get("trusted_digests") or {}).get(record.id) == record.executable_digest
 
     # ----------------------------------------------------- what the person set
-    def approved_hosts(self, market: str, plugin: str) -> tuple[str, ...]:
-        """The hosts the person approved for a plugin, apart from those it declares."""
+    def approved(self, market: str, plugin: str, kind: Approved) -> tuple[str, ...]:
+        """What of one kind the person approved for a plugin, apart from what it declares."""
 
-        return tuple(
-            personal_state.settings_of(self._view().state, market, "approved_hosts", plugin)
-        )
+        return tuple(personal_state.settings_of(self._view().state, market, kind.value, plugin))
 
-    def approve_host(self, market: str, plugin: str, host: str) -> None:
-        """Keep the person's approval of ``host`` for a plugin, until it is removed.
+    def approve(self, market: str, plugin: str, kind: Approved, entry: str) -> None:
+        """Keep the person's approval of ``entry`` for a plugin, until it is removed.
 
         Raises:
             StoreError: ``plugin_not_installed``.
         """
 
         with self.changing() as state:
-            hosts = self._settings(state, market, "approved_hosts").setdefault(plugin, [])
-            if host not in hosts:
-                hosts.append(host)
+            entries = self._settings(state, market, kind.value).setdefault(plugin, [])
+            if entry not in entries:
+                entries.append(entry)
 
-    def withdraw_host(self, market: str, plugin: str, host: str) -> bool:
-        """Take the approval of ``host`` back. ``False``: it was not approved."""
+    def withdraw(self, market: str, plugin: str, kind: Approved, entry: str) -> bool:
+        """Take the approval of ``entry`` back. ``False``: it was not approved."""
 
         with self.changing() as state:
-            kept = self._settings(state, market, "approved_hosts")
-            hosts = kept.get(plugin) or []
-            if host not in hosts:
+            kept = self._settings(state, market, kind.value)
+            entries = kept.get(plugin) or []
+            if entry not in entries:
                 return False
-            hosts.remove(host)
-            if not hosts:
+            entries.remove(entry)
+            if not entries:
                 del kept[plugin]
             return True
+
+    def approved_hosts(self, market: str, plugin: str) -> tuple[str, ...]:
+        """The hosts the person approved for a plugin, apart from those it declares."""
+
+        return self.approved(market, plugin, Approved.host)
+
+    def approve_host(self, market: str, plugin: str, host: str) -> None:
+        """:meth:`approve` for a host."""
+
+        self.approve(market, plugin, Approved.host, host)
+
+    def withdraw_host(self, market: str, plugin: str, host: str) -> bool:
+        """:meth:`withdraw` for a host."""
+
+        return self.withdraw(market, plugin, Approved.host, host)
 
     def only_when_picked(self, market: str, plugin: str) -> bool:
         """Whether the person set a plugin to "Only when I pick it"."""
@@ -1067,6 +1092,7 @@ class PluginStore:
         from clio_agent.plugins import (  # noqa: PLC0415 - they use this
             own_access,
             personal_packages,
+            seen_cards,
             trusted_packages,
         )
 
@@ -1097,11 +1123,13 @@ class PluginStore:
             entry["trusted_at"] = _now()
             summary["diagnostics"] += found.keep(entry)
             # The card said so. On bypass, and for a run, nobody saw one.
-            if not confined and not run and reason != "authored_bypass":
-                trusted = [
-                    r.split("/", 1)[1] for r in state["plugins"] if r.startswith(f"{market}/")
-                ]
-                own_access.cover(entry, plugins.intersection(trusted) if plugins else trusted)
+            if not run:
+                here = {r.split("/", 1)[1] for r in state["plugins"] if r.startswith(f"{market}/")}
+                trusted = plugins & here if plugins else here
+                seen = reason != "authored_bypass"
+                seen_cards.note(entry, trusted, seen=seen)
+                if seen and not confined:
+                    own_access.cover(entry, trusted)
             if before is not None:
                 run_holds.after_trust(state, market, plugins, before)
             else:

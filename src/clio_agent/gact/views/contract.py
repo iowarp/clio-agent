@@ -30,6 +30,8 @@ from clio_agent.gact.views.protocol import (
 from clio_agent.plugins.network_hosts import HostPlace, check_host
 
 __all__ = [
+    "VIEW_ACCESS_REQUESTED",
+    "VIEW_ACCESS_SETTLED",
     "VIEW_HOST_REQUESTED",
     "VIEW_HOST_SETTLED",
     "VIEW_RELOAD",
@@ -40,6 +42,9 @@ __all__ = [
     "PageTabRow",
     "TabPlacement",
     "ViewEngine",
+    "ViewAccessAnswer",
+    "ViewAccessRequested",
+    "ViewAccessSettled",
     "ViewHostAnswer",
     "ViewHostRequested",
     "ViewHostSettled",
@@ -331,12 +336,18 @@ class ViewOpening(_Row):
 #: The type of the server events below, on ``GET /v1/events``.
 VIEW_HOST_REQUESTED = "view.host.requested"
 VIEW_HOST_SETTLED = "view.host.settled"
+VIEW_ACCESS_REQUESTED = "view.access.requested"
+VIEW_ACCESS_SETTLED = "view.access.settled"
 VIEW_RELOAD = "view.reload"
 VIEW_CHANGED = "view.changed"
 
 
 class ViewHostRequested(_Row):
-    """A page tried to reach a host its plugin may not, and the app is to ask the person.
+    """A view tried what its plugin may not, and the app is to ask the person.
+
+    A page tried a host the plugin did not declare. Or one of the plugin's data functions, which
+    only read by themselves, tried one, or a ``method`` other than ``GET`` and ``HEAD``, or the
+    person's ``sign_in`` at an address they did not connect. What applies is not empty.
 
     Sent for a view with no conversation; in one, the question is a permission request like
     any other. The answer goes to ``POST .../views/openings/{opening}/hosts``.
@@ -353,6 +364,9 @@ class ViewHostRequested(_Row):
     #: A yes does not help yet: CLIO is open over HTTPS, and a browser keeps such a page from
     #: a service on the network that has none. The question says so.
     needs_https: bool = False
+    method: str = ""
+    #: The connection whose sign-in it is, such as ``ndp``.
+    sign_in: str = ""
 
 
 class ViewHostSettled(_Row):
@@ -360,13 +374,46 @@ class ViewHostSettled(_Row):
 
     opening: Text
     host: NetworkHost
+    #: As in the question, to tell two about one host apart.
+    method: str = ""
+    sign_in: str = ""
 
 
 class ViewHostAnswer(_Strict):
     """What the person answered."""
 
     host: NetworkHost
+    #: As in the question.
+    method: str = ""
+    sign_in: str = ""
     #: Kept for the plugin, not for this view alone.
+    allow: bool
+
+
+class ViewAccessRequested(_Row):
+    """The plugin of a view has to start where nothing can confine it, and the app is to ask.
+
+    With the person's yes its code can read and change anything they can, and go online
+    anywhere. Sent for a view with no conversation; in one it is a permission request. The
+    answer goes to ``POST .../views/openings/{opening}/access``.
+    """
+
+    opening: Text
+    plugin: Text
+    plugin_title: str
+    #: The view's title.
+    title: Text
+
+
+class ViewAccessSettled(_Row):
+    """The question is over: answered here or by another app, or its view was closed."""
+
+    opening: Text
+
+
+class ViewAccessAnswer(_Strict):
+    """What the person answered. A yes is kept with their trust of the plugin."""
+
     allow: bool
 
 

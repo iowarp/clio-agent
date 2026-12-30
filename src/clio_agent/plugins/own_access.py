@@ -137,8 +137,9 @@ def allow_start(scope: HostScope) -> None:
         NotAllowedError: It may not.
     """
 
+    from clio.settings import UnattendedTrust  # noqa: PLC0415
+    from clio_agent.gact import unattended_trust  # noqa: PLC0415
     from clio_agent.gact.agents.resolution import plugin_service  # noqa: PLC0415
-    from clio_agent.gact.unattended import is_unattended, record_approved  # noqa: PLC0415
 
     if can_confine():
         return
@@ -160,16 +161,48 @@ def allow_start(scope: HostScope) -> None:
     store = plugin_service(scope.app).store
     if _covered(store, scope.marketplace, scope.plugin):
         return
-    if scope.session_id and is_unattended(scope.app, scope.session_id):
-        # A run that nobody watches trusts what its agent needs, and its result says so.
-        record_approved(
-            scope.app, scope.session_id, f"{title} runs with your own access", {"allowed": True}
+    about = unattended_trust.TrustQuestion(
+        unattended_trust.TrustAbout.own_access,
+        subject=scope.plugin,
+        question=f"Run {title} with your own access?",
+        plugin=scope.plugin,
+    )
+    alone = unattended_trust.answer_alone(scope.app, scope.session_id, about)
+    if alone is UnattendedTrust.refuse:
+        raise NotAllowedError(
+            OwnAccess.plugin_unconfined_refused,
+            unattended_trust.refused_message(f"running {title} where nothing can confine it"),
         )
-        return
+    if alone is UnattendedTrust.accept:
+        return  # nobody saw a card, so it is not kept: the next start is recorded too
     _ask(scope, title)
     with store.changing() as kept:
         if (entry := kept["marketplaces"].get(scope.marketplace)) is not None:
             entry.setdefault(_KEY, {})[scope.plugin] = True
+
+
+def _ask_above(scope: HostScope, title: str, refused: NotAllowedError) -> None:
+    """Ask above the view that needs the plugin, where there is no conversation."""
+
+    from clio_agent.gact.agents.resolution import plugin_service  # noqa: PLC0415
+    from clio_agent.gact.views.access import access_questions  # noqa: PLC0415
+
+    if scope.opened is None:
+        raise refused
+    store = plugin_service(scope.app).store
+    with scope.opened.waits:
+        answer = access_questions(scope.app).ask(
+            scope.app,
+            scope.opened.view,
+            allowed=lambda: _covered(store, scope.marketplace, scope.plugin),
+        )
+    if answer is None:
+        raise NotAllowedError(
+            OwnAccess.plugin_unconfined_unanswered,
+            f"the view was closed before the person said whether {title} may run",
+        )
+    if not answer:
+        raise refused
 
 
 def _ask(scope: HostScope, title: str) -> None:
@@ -181,7 +214,8 @@ def _ask(scope: HostScope, title: str) -> None:
         "it to run with your own access. Set up the sandbox (`clio sandbox setup`), or allow it.",
     )
     if not scope.session_id:
-        raise refused
+        _ask_above(scope, title, refused)
+        return
     card = {
         "kind": "native",
         "permission_title": f"Run {title} with your own access",
@@ -192,6 +226,7 @@ def _ask(scope: HostScope, title: str) -> None:
         ),
         "answers": ["allow", "deny"],
         "consent": {"scope": "plugin_own_access", "plugin": title, "lasting": True},
+        "trust_question": True,
     }
     session = scope.state.sessions.get(scope.session_id)
     answer = gate._ask_person(

@@ -424,8 +424,12 @@ def _ask_person(
     policy_action: str,
     cancelled: Any,
 ) -> GateDecision:
-    """Publish a pending permission and wait for the answer (or the AI reviewer's)."""
-    if (refused := unattended.refuse_ask(app, sid, name, args, approval_mode)) is not None:
+    """Publish a pending permission and wait for the answer (or the AI reviewer's).
+
+    ``trust_question`` in ``context``: the caller asked what becomes of the question where
+    nobody is there (:mod:`clio_agent.gact.unattended_trust`), and it waits for a person."""
+    waits = bool(context and context.get("trust_question"))
+    if not waits and (refused := unattended.refuse_ask(app, sid, name, args, approval_mode)):
         return refused  # nobody to ask in an unattended run: denied, typed
     from clio_agent.gact import mcp_server_confirm  # noqa: PLC0415
 
@@ -805,6 +809,8 @@ def _judge(
             reason=f"policy_{layered.rule}" if by_rule else layers.REASON_DEFAULT_ALLOW,
         )
         return GateDecision.allow()
+    if bool(context and context.get("trust_accepted")):
+        return GateDecision.allow()  # recorded by who asks (gact/unattended_trust.py)
     if hooked.approved and not always_ask:
         # The person said yes to a hook's question about this exact call.
         if name in _SCRIPT_TOOLS:
