@@ -120,18 +120,41 @@ _RUN_LOCK = threading.Lock()
 _run: concurrent.futures.Future[dict[str, Any]] | None = None
 
 
-def prepare(*, verify: bool = False) -> concurrent.futures.Future[dict[str, Any]]:
+def _present() -> bool:
+    """Whether the packages this release needs are installed, by looking for them.
+
+    Cheap on purpose: a server asks as it starts. Comparing every installed file with the
+    receipt reads thousands of them, which held a restart back by one to two seconds; a tool
+    that finds a damaged package repairs it.
+    """
+    from clio_agent.runtime.document_install_receipt import _receipt_path  # noqa: PLC0415
+    from clio_agent.runtime.document_office import office_runtime_root  # noqa: PLC0415
+    from clio_agent.runtime.document_stack.office import executable  # noqa: PLC0415
+    from clio_agent.runtime.document_stack.process import (  # noqa: PLC0415
+        DocumentError,
+        find_native,
+    )
+
+    if package_preparation.document_runtime_state().state != "ready":
+        return False
+    try:
+        office = find_native("soffice") is not None or executable(office_runtime_root()) is not None
+    except DocumentError:  # CLIO_DOCUMENT_SOFFICE names no Office: the tool that needs it says so
+        office = True
+    return office and _receipt_path(None).is_file()
+
+
+def prepare() -> concurrent.futures.Future[dict[str, Any]]:
     """Make the document packages and Office ready, or join the preparation that runs.
 
     A detached worker does the work; the future ends when it has, also when another CLIO of
-    this home started it. ``verify`` compares every installed file with the install receipt
-    first; without it packages recorded as ready are taken as they are.
+    this home started it.
 
     The future ends with ``status`` ``ready`` or ``failed``, and its ``reason``.
     """
     global _run
     task: concurrent.futures.Future[dict[str, Any]] = concurrent.futures.Future()
-    if not verify and package_preparation.document_runtime_state().state == "ready":
+    if _present():
         task.set_result({"status": "ready", "reason": "managed_packages_present"})
         return task
     with _RUN_LOCK:

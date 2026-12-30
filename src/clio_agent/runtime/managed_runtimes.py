@@ -78,15 +78,12 @@ class Runtime:
             it never raises and is never cancelled.
         preparing: The typed answer while it runs; ``progress_text`` says how far it is.
         off: Why it is not prepared before its first use (``""``: it is).
-        check: What an agent's load runs in place of ``prepare``: it also verifies files
-            that ``prepare`` takes as recorded.
     """
 
     id: str
     prepare: Callable[[], Outcome]
     preparing: Callable[[], dict[str, Any]]
     off: Callable[[], str]
-    check: Callable[[], Outcome] | None = None
 
 
 class Program:
@@ -262,12 +259,6 @@ def _documents() -> Outcome:
     return managed_packages_bg.prepare()
 
 
-def _documents_checked() -> Outcome:
-    from clio_agent.runtime import managed_packages_bg  # noqa: PLC0415
-
-    return managed_packages_bg.prepare(verify=True)
-
-
 def _documents_preparing() -> dict[str, Any]:
     from clio_agent.runtime import package_preparation  # noqa: PLC0415
 
@@ -307,9 +298,7 @@ RUNTIMES: Mapping[str, Runtime] = {
         )
         for name, program in PROGRAMS.items()
     },
-    DOCUMENTS: Runtime(
-        DOCUMENTS, _documents, _documents_preparing, _packages_off, _documents_checked
-    ),
+    DOCUMENTS: Runtime(DOCUMENTS, _documents, _documents_preparing, _packages_off),
 }
 
 

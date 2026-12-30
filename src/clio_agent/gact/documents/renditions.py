@@ -226,7 +226,7 @@ def _convert_to_pdf(source: Path, output_dir: Path) -> tuple[Path, str]:
     if office_missing:
         # Office is not yet installed; start non-blocking background preparation instead of
         # making the document request sit silently through a 60 s download and seed.
-        running = prepare(verify=True)
+        running = prepare()
         concurrent.futures.wait([running], timeout=2.0)
         if not running.done():
             busy = preparing_result() or starting_result()

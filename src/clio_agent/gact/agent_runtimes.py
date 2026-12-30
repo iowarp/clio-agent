@@ -71,11 +71,7 @@ def _run(app: Any, runtime: managed_runtimes.Runtime) -> None:
 
     def work() -> dict[str, Any]:
         off = runtime.off()
-        return (
-            {"status": "skipped", "reason": off}
-            if off
-            else (runtime.check or runtime.prepare)().result()
-        )
+        return {"status": "skipped", "reason": off} if off else runtime.prepare().result()
 
     boot_timing.timeline(app).run(
         runtime.id,
