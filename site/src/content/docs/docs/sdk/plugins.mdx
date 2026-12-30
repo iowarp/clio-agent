@@ -152,7 +152,11 @@ Claiming a name CLIO does not have is an error (`native_tool_unknown`). Tool nam
 | `stdio` | `command`: a bare program name, or a `./` path inside the plugin. `args`, `env`, and `cwd`: a `./` path, `${PLUGIN_ROOT}` or `${PLUGIN_DATA}`. |
 | `streamable-http`, `sse` | `url`: `https`, or `http` only on `localhost`, `127.0.0.1` or `::1`. `headers`. |
 
-`${PLUGIN_ROOT}` is the installed plugin's folder and `${PLUGIN_DATA}` a folder that persists for the plugin across updates. Both are expanded in `args`, `env` and `cwd` and set in the server's environment; `env` may not set them. Servers start the first time one of their tools is used, in the conversation's workspace. A server's tools are named after the server, for example `web_fetch` from a server named `web`. An invalid entry is skipped with `mcp_server_invalid`. Two plugins declaring the same server name cannot be used together (`mcp_server_collision`).
+`${PLUGIN_ROOT}` is the installed plugin's folder and `${PLUGIN_DATA}` a folder that persists for the plugin across updates. Both are expanded in `args`, `env` and `cwd` and set in the server's environment; `env` may not set them.
+
+Any other `${NAME}` in `env` or `headers` is a secret of the person's. They give it once, where CLIO shows the plugin, and it reaches only the servers of this plugin that name it. Until then the server does not start (`needs_secret`); `${NAME:-text}` lets it start without one. For a value that is not secret, list a setting (`settings` in the manifest) called `NAME`, which may also be used in `args`, `cwd` and `url`. A name that is neither is refused as `plugin_variable_undeclared`. CLIO's own environment is never read for a plugin, and its servers do not inherit it.
+
+Servers start the first time one of their tools is used, in the conversation's workspace. A server's tools are named after the server, for example `web_fetch` from a server named `web`. An invalid entry is skipped with `mcp_server_invalid`. Two plugins declaring the same server name cannot be used together (`mcp_server_collision`).
 
 ### Server settings
 

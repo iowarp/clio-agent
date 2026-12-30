@@ -18,7 +18,6 @@ a definition cannot name any other variable.
 from __future__ import annotations
 
 import logging
-import os
 from collections.abc import Iterable, Mapping
 from typing import Any
 
@@ -128,8 +127,7 @@ def _token(app: Any, session_id: str, plugin_id: str, peer_id: str) -> str:
     name = token_variable(plugin_id, peer_id)
     root = run_root(app, session_id)
     held = run_secrets.held(str(root.id)) if root is not None else None
-    given = held.environment.get(name, "") if held is not None else ""
-    return given or os.environ.get(name, "")
+    return run_secrets.script_value(held.token if held is not None else "", name)
 
 
 def _run_key(app: Any, session_id: str, plugin_id: str, peer_id: str) -> str:

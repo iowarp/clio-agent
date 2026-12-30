@@ -400,7 +400,7 @@ def seen_now(
     seen = dict(question)
     if engine is not None and seen.get("has_page"):
         seen["containment"] = containment_of(engine).value
-    if record is not None and seen.get("sign_ins"):
+    if record is not None and seen.get("sign_in_states"):
         rows = sign_in_rows(record.marketplace, declaration_of(record))
         seen["sign_in_states"] = [row.model_dump(mode="json") for row in rows]
     return seen

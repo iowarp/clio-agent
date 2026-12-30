@@ -219,12 +219,11 @@ def _inputs_of(record: PluginRecord) -> tuple[PluginInput, ...] | None:
     ``None`` when only the server knows the connector."""
 
     from clio_agent.connectors import entries  # noqa: PLC0415 - lazy
-    from clio_agent.plugins.settings_report import plugin_settings  # noqa: PLC0415 - lazy
+    from clio_agent.plugins.server_variables import server_variables  # noqa: PLC0415 - lazy
 
     if not record.follows:
         return tuple(
-            PluginInput(row["name"], "variable", row["default"] is None)
-            for row in plugin_settings(record.mcp_servers)
+            PluginInput(row.name, "variable", row.required) for row in server_variables(record)
         )
     # The files alone: the connectors a server derives from clio-kit are its own to list.
     catalog = entries.Catalog()

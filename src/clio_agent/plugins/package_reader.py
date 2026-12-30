@@ -24,7 +24,6 @@ from clio_agent.plugins.class_parts import (
     decorator_of,
     made_from,
     read_skill,
-    variables_of,
 )
 from clio_agent.plugins.declaration import (
     CommandPart,
@@ -39,6 +38,7 @@ from clio_agent.plugins.declaration import (
     Point,
     Power,
     ReminderPart,
+    SettingPart,
     SkillPart,
     SubagentPart,
     TabPart,
@@ -52,6 +52,8 @@ from clio_agent.plugins.manifest import (
     read_manifest,
     read_mcp_config,
 )
+from clio_agent.plugins.records import HookRecord
+from clio_agent.plugins.server_variables import secrets_of, undeclared, undeclared_message
 from clio_agent.plugins.source import (
     CLASS_FILE,
     PYTHON_FOLDERS,
@@ -163,12 +165,36 @@ class Reader:
                         fix="Give one of them another name.",
                     )
                 )
+        self._fill_servers(kept)
         return PluginDeclaration(
             id=plugin,
             **self.facts,
             parts=tuple(kept.values()),  # type: ignore[arg-type]  # each is one of AnyPart
             findings=tuple(dict.fromkeys(self.findings)),
         )
+
+    def _fill_servers(self, kept: dict[tuple[PartKind, str], Part]) -> None:
+        """Leave out each MCP server with a ``${NAME}`` that nothing fills, and say so."""
+
+        settings = [part.name for part in kept.values() if isinstance(part, SettingPart)]
+        for key, part in [*kept.items()]:
+            if not isinstance(part, McpServerPart):
+                continue
+            if unfilled := undeclared(part.entry, part.secrets, settings):
+                message, fix = undeclared_message(part.name, unfilled)
+                self.findings.append(
+                    Finding(
+                        code=FindingCode.plugin_variable_undeclared,
+                        message=message,
+                        file=part.file,
+                        line=part.line,
+                        fix=fix,
+                    )
+                )
+                del kept[key]
+            elif any(name in settings for name in part.secrets):
+                secrets = tuple(name for name in part.secrets if name not in settings)
+                kept[key] = part.model_copy(update={"secrets": secrets})
 
     # --------------------------------------------------------- the files of a package
 
@@ -237,7 +263,7 @@ class Reader:
                 name=name,
                 entry=entry,
                 settings=dict(rows.get(name) or {}),
-                secrets=variables_of(entry),
+                secrets=secrets_of(entry),
                 file="mcp.json",
             )
         for name, connection in (ext.get("connections") or {}).items():
@@ -307,22 +333,8 @@ class Reader:
     def _hook_commands(self, plugin: str) -> Iterator[HookPart]:
         from clio_agent.plugins.claude_code import _hooks  # noqa: PLC0415 - reads the loader
 
-        root = str(self.source.root)
         for row in _hooks(self.source.root, plugin)[0]:
-            point = point_of(row.event)
-            given = {action.power for action in point.released.values()} & set(point.actions)
-            yield HookPart(
-                name=row.id.removeprefix(f"{plugin}."),
-                point=Point(point.point.value),
-                powers=tuple(power for power in Power if power.value in given),
-                declares_powers=False,
-                tool_pattern=row.tools,
-                timeout_s=row.timeout_ms / 1000 if row.timeout_ms else None,
-                command=tuple(
-                    text.replace(root, "${PLUGIN_ROOT}") for text in (row.command, *row.args)
-                ),
-                file="hooks/hooks.json",
-            )
+            yield hook_command(row, plugin, self.source.root)
 
     def _commands(self, folder: Path, plugin: str) -> Iterator[CommandPart]:
         from clio_agent.plugins.commands import read_commands  # noqa: PLC0415
@@ -347,6 +359,25 @@ class Reader:
                 text=row.text,
                 file=self.source.relative(Path(row.path)),
             )
+
+
+def hook_command(row: HookRecord, plugin: str, root: Path) -> HookPart:
+    """The part of a command of a ``hooks.json``."""
+
+    point = point_of(row.event)
+    given = {action.power for action in point.released.values()} & set(point.actions)
+    return HookPart(
+        name=row.id.removeprefix(f"{plugin}."),
+        point=Point(point.point.value),
+        powers=tuple(power for power in Power if power.value in given),
+        declares_powers=False,
+        tool_pattern=row.tools,
+        timeout_s=row.timeout_ms / 1000 if row.timeout_ms else None,
+        command=tuple(
+            text.replace(str(root), "${PLUGIN_ROOT}") for text in (row.command, *row.args)
+        ),
+        file="hooks/hooks.json",
+    )
 
 
 class FolderReader(Reader):

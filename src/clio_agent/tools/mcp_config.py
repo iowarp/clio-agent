@@ -41,7 +41,9 @@ import yaml
 from clio_agent import run_secrets
 from clio_agent.connectors.materialize import connector_spec, fill_declaration
 from clio_agent.errors import MCP_YAML_DECLARATION_UNREADABLE
+from clio_agent.plugins import server_variables
 from clio_agent.plugins.server_limits import with_limits
+from clio_agent.plugins.servers import OWNER_KEY
 from clio_agent.tools import desktop_mcp_runtime as dmr
 from clio_agent.tools.mcp_cache import _mcp_uv_cache_dir
 from clio_agent.tools.mcp_command_line import split_command
@@ -194,6 +196,9 @@ class MCPServerSpec:
     connector: str = ""  # the connector this connection was saved for
     #: Takes the place of a session plugin's same-named server (``mcp_person_precedence``).
     replaces_plugin_server: bool = False
+    #: The secrets its plugin declares that the person has not given: it does not start
+    #: (``plugins.server_variables``).
+    needs_secret: tuple[str, ...] = ()
     #: The plugin's own limits on this server (``plugins.server_limits``).
     offered_tools: tuple[str, ...] = ()
 
@@ -203,14 +208,17 @@ class MCPServerSpec:
 
 
 def expand_env(value: str, *, env: Mapping[str, str] | None = None) -> str:
-    """Expand ``${VAR}`` and ``${VAR:-default}``; raise if a required var is unset."""
+    """Expand ``${VAR}`` and ``${VAR:-default}``; raise if a required var is unset.
+
+    A variable of the process that is set to nothing counts as unset. In ``env`` it is a value.
+    """
     source = os.environ if env is None else env
 
     def _sub(match: re.Match[str]) -> str:
         name = match.group(1)
         has_default = match.group(2) is not None
         default = match.group(3) if has_default else None
-        if name in source and source[name] != "":
+        if name in source and (source[name] != "" or env is not None):
             return source[name]
         if has_default:
             return default or ""
@@ -420,12 +428,18 @@ def spec_from_declaration(
 ) -> MCPServerSpec:
     """Normalize one ``mcp_servers`` value (string command/url, or mapping).
 
-    A server of a script's conversation starts with the variables and secrets that
-    conversation was given (``run_secrets.RUN_KEY`` in the declaration names them).
+    ``${VAR}`` in what the person wrote comes from this process's environment (or ``env``).
+    In a plugin's it is one of the secrets and settings that plugin declares, and nothing
+    else (``servers.OWNER_KEY`` in the declaration names them). A server of a script's
+    conversation starts with what the script gave (``run_secrets.RUN_KEY``).
     """
-    run = str(value.get(run_secrets.RUN_KEY) or "") if isinstance(value, Mapping) else ""
-    if run and env is None:
-        env = run_secrets.environment(run)
+    fields = value if isinstance(value, Mapping) else {}
+    run = str(fields.get(run_secrets.RUN_KEY) or "")
+    owner = fields.get(OWNER_KEY)
+    lacking: tuple[str, ...] = ()
+    if owner is not None:
+        found = server_variables.values(owner, run=run)
+        env, lacking = found.given, found.lacking
     if isinstance(value, Mapping) and value.get("connector"):  # needs left unfilled (CV-D2)
         value = fill_declaration(value)
     if isinstance(value, str):
@@ -443,8 +457,11 @@ def spec_from_declaration(
         )
     if isinstance(value, Mapping) and value.get("connector"):  # its secrets (CN8)
         spec = connector_spec(spec, str(value["connector"]), run)
-    elif spec.env or spec.headers:  # ``${secret.<key>}`` references
-        spec = fill_secrets(name, spec)
+    elif owner is None and (spec.env or spec.headers):  # ``${secret.<key>}`` references
+        spec = fill_secrets(str(fields.get("saved_connection") or name), spec)
+    if owner is not None and lacking:
+        why = server_variables.needs_secret_message(str(owner["plugin"]), lacking)
+        spec = replace(spec, needs_secret=lacking, validation_errors=(why,))
     spec = with_limits(spec, value)
     name_error = _validate_server_name(name)
     if name_error:
@@ -580,6 +597,8 @@ def _merge_mcp_yaml(
             # Saved connection credentials are injected only by an enabled
             # plugin. They neither override that plugin nor mount globally.
             continue
+        if isinstance(value, Mapping):  # a file names no plugin's secrets
+            value = {key: row for key, row in value.items() if key != OWNER_KEY}
         merged[name] = spec_from_declaration(name, value, source=source, env=env)
 
 
@@ -644,7 +663,6 @@ def transport_for(spec: MCPServerSpec, *, cwd: str | None = None) -> Any:
                 command=spec.command,
             )
 
-        # Preserve the host environment beneath explicit server overrides.
         env = stdio_environment(spec.env, command=spec.command, args=spec.args)
         env.update(launcher_env)
         # A desktop connector's server outside the session CLIO found gets its variables.
@@ -724,7 +742,7 @@ def transport_for(spec: MCPServerSpec, *, cwd: str | None = None) -> Any:
         )(
             command=confined.command,
             args=confined.args,
-            env={**env, **confined.env_overlay},
+            env=confined.launch_env(env),
             cwd=cwd,
             **confined.popen_kwargs,
         )
@@ -838,9 +856,8 @@ def transport_from_spec(spec: Mapping[str, Any]) -> Any:
 
         name = str(spec.get("name") or "configured")
         confined = confine_spec_server(name, command, list(raw_args), base_env)
-        if confined.env_overlay:
-            base_env.update(confined.env_overlay)
-        return dmr.build_confined_stdio_transport(confined, base_env, name, spec=spec)
+        launch_env = confined.launch_env(base_env)
+        return dmr.build_confined_stdio_transport(confined, launch_env, name, spec=spec)
     if transport_kind in _HTTP_TRANSPORTS:
         url = str(spec.get("url") or "").strip()
         if not url:

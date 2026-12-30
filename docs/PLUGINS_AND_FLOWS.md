@@ -123,8 +123,27 @@ effective provenance configuration. A declaration that references
 the SSH hosts saved in this CLIO: one `Host` block each, with `HostName`, `User`
 and `Port` (and `IdentityFile` or `ProxyJump` only when the host names them), never
 a secret. CLIO rewrites it whenever the saved hosts change. Write it as
-`${CLIO_SAVED_SSH_CONFIG:-}` so a CLIO without the file expands it to empty. Two
-resolved plugins declaring the same
+`${CLIO_SAVED_SSH_CONFIG:-}` so a CLIO without the file expands it to empty.
+
+Any other `${NAME}` is something the plugin declares:
+
+- in `env` or `headers`, a **secret**. The person gives its value once for that plugin,
+  where CLIO shows the plugin; it is kept in the vault and reaches only the servers that
+  name it. Another plugin with a secret of the same name has its own. Without it the
+  server does not start, with the reason `needs_secret`. `${NAME:-text}` starts without it.
+  A script gives it as an input of the plugin. A class writes it as `Secret.env("NAME")`;
+- anywhere, a **setting** the plugin lists under that name (`settings` in the manifest,
+  `Setting` in a class): what the person set, or its default.
+
+A name that is neither, such as a secret in `args` or `url`, is the finding
+`plugin_variable_undeclared`, and the plugin is not loaded. CLIO's own environment is
+never read for a plugin, and no server inherits it. A stdio server starts with the search
+path, the account's folders, language, temp, proxy and certificate variables, uv's and
+npm's settings without a password, what CLIO adds, and what its declaration names. The
+same holds for a server in the person's own `mcp.yaml`, where `${NAME}` is still filled
+from CLIO's environment: write `env: {NAME: "${NAME}"}` for one the server needs.
+
+Two resolved plugins declaring the same
 server name is `mcp_server_collision`. A server's tools are namespaced by the
 server name (`web_...`).
 

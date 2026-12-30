@@ -11,11 +11,17 @@ environment. CLIO starts stdio servers in the session workspace (its write
 confinement boundary) rather than the plugin root; ``PLUGIN_ROOT`` still names
 the plugin's own files.
 
+Any other ``${NAME}`` of a plugin's configuration is a secret or a setting the plugin
+declares. The declaration names them (:data:`OWNER_KEY`), and
+:mod:`clio_agent.plugins.server_variables` finds their values when the server starts, never
+in CLIO's own environment. A saved connection (``clio-connection``) is the person's own
+configuration and follows the rules of their ``mcp.yaml``.
+
 CLIO also supplies values a server can only get from the running client:
 ``${CLIO_PROVENANCE_CONFIG}`` is a CLIO YAML file with the effective
 provenance configuration, for servers that query the stores CLIO writes. It is
 materialized only when a declaration references it; an unsupplied reference is
-left in place so the generic ``${VAR}`` expansion reports it as unset.
+left in place so the expansion of ``${NAME}`` reports it as unset.
 ``${CLIO_SOURCE_RANGE_ORIGIN}`` is the loopback URL prefix under which CLIO serves
 byte ranges of linked-source files (``connected_data_open`` with ``range``), so a
 server accepts those URLs and no other remote address.
@@ -60,6 +66,10 @@ _SUPPLIED = re.compile(r"\$\{(" + "|".join(CLIO_SUPPLIED_VARIABLES) + r")(?::-[^
 
 _LOCK = threading.Lock()
 _SETS: dict[str, dict[str, dict[str, dict[str, Any]]]] = {}
+#: The key of a server's row and of its gateway declaration that says whose names it has
+#: (:mod:`.server_variables`).
+OWNER_KEY = "plugin_variables"
+
 #: The marker between a server set's hash and its connector-values variant.
 VARIANT_MARK = "~cv-"
 #: ``{variant: {connector id: {need: value}}}``: the overlay each variant was minted from.
@@ -140,6 +150,13 @@ def _account_files(plugin: str, host: Mapping[str, Any]) -> dict[str, str]:
     }
 
 
+def _variables_owner(row: Mapping[str, Any], plugin: str) -> dict[str, Any]:
+    """Whose names the server's ``${NAME}`` are, so that nothing else fills one. A row pinned
+    by an earlier CLIO does not say, and its server gets no value."""
+
+    return {"plugin": plugin, **(row.get(OWNER_KEY) or {})}
+
+
 def server_declarations(
     mcp_servers: Mapping[str, Mapping[str, Any]],
     supplied: Mapping[str, str] | None = None,
@@ -173,6 +190,10 @@ def server_declarations(
         # A script's plugin may have the name of an installed one: its data is its own.
         data = str(plugin_data_dir(f"@script/{owner}" if row.get("from_script") else owner))
         extra = gateway_limits(row)
+        if row["spec"].get("type") == "clio-connection":
+            extra["saved_connection"] = connection
+        else:
+            extra[OWNER_KEY] = _variables_owner(row, owner)
         if row.get("from_script"):
             extra["from_script"] = True
         if spec.get("type") == "stdio" or spec.get("command"):

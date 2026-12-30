@@ -1,16 +1,18 @@
-"""The sign-ins of an installed plugin, and giving it a secret of its own.
+"""The sign-ins of an installed plugin, the secrets of its MCP servers, and giving it one.
 
-* ``GET /v1/plugins/{marketplace}/{plugin}/sign-ins``: each with its hosts and its state
+* ``GET /v1/plugins/{marketplace}/{plugin}/sign-ins``: each with where it goes and its state
   (:class:`~clio_agent.plugins.sign_ins.SignInState`).
 * ``PUT .../sign-ins/{name}`` with ``{"secret": "..."}`` keeps a secret in the vault for that
   plugin; ``DELETE`` forgets it. A sign-in that uses a saved connection has nothing to give
-  here: the person signs in to the connection itself.
+  here: the person signs in to the connection itself. A running server that takes the secret
+  starts again with it on its next use.
 
 No answer and no error holds a value.
 """
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
@@ -18,7 +20,9 @@ from fastapi import FastAPI, HTTPException, Request
 from clio_agent.gact.off_loop import run_off_loop
 from clio_agent.gact.routes._body import json_body
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
-from clio_agent.plugins.declaration import SignInPart
+from clio_agent.plugins.declaration import McpServerPart, SignInPart
+
+logger = logging.getLogger(__name__)
 
 
 def _error(status: int, code: str, message: str) -> HTTPException:
@@ -52,14 +56,31 @@ def _own_secret(app: FastAPI, marketplace: str, plugin: str, name: str) -> None:
 
     declared = _declaration(app, marketplace, plugin)
     part = next((part for part in declared.of(SignInPart) if part.name == name), None)
+    if any(name in server.secrets for server in declared.of(McpServerPart)):
+        return
     if part is None:
-        raise _error(404, "sign_in_not_found", f"{plugin} lists no sign-in {name!r}")
+        raise _error(404, "sign_in_not_found", f"{plugin} has no sign-in or secret {name!r}")
     if part.connection is not None:
         raise _error(
             409,
             "sign_in_uses_connection",
             f"{name} uses a connection saved in CLIO: sign in to that connection",
         )
+
+
+async def _changed(
+    app: FastAPI, marketplace: str, plugin: str, rows: dict[str, Any], name: str
+) -> dict[str, Any]:
+    """Have the servers that take ``name`` start again with what it is now, and no other."""
+
+    from clio_agent.gact.routes.mcp_configuration import (  # noqa: PLC0415 - import cycle
+        _refresh_agent_tool_gateway,
+    )
+
+    if any(row["name"] == name and row["servers"] for row in rows["sign_ins"]):
+        await _refresh_agent_tool_gateway(app)
+        logger.info("reason=plugin_secret_changed plugin=%s/%s name=%s", marketplace, plugin, name)
+    return rows
 
 
 def register_plugin_sign_in_routes(app: FastAPI) -> None:
@@ -88,7 +109,7 @@ def register_plugin_sign_in_routes(app: FastAPI) -> None:
                 raise _error(422, "invalid_request", str(exc)) from exc
             return _rows(app, marketplace, plugin)
 
-        return await run_off_loop(keep)
+        return await _changed(app, marketplace, plugin, await run_off_loop(keep), name)
 
     @app.delete("/v1/plugins/{marketplace}/{plugin}/sign-ins/{name}")
     async def forget_secret(marketplace: str, plugin: str, name: str) -> dict[str, Any]:
@@ -99,7 +120,7 @@ def register_plugin_sign_in_routes(app: FastAPI) -> None:
             set_plugin_secret(marketplace, plugin, name, None)
             return _rows(app, marketplace, plugin)
 
-        return await run_off_loop(forget)
+        return await _changed(app, marketplace, plugin, await run_off_loop(forget), name)
 
 
 __all__ = ["register_plugin_sign_in_routes"]

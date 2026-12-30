@@ -13,6 +13,9 @@
       PARAVIEW_PREPARE: ${need.prepare}
       PARAVIEW_PVSERVER: ${need.pvserver}
       PARAVIEW_VERSION: ${need.version}
+      # It reaches another machine over SSH with the person's agent or Kerberos ticket.
+      SSH_AUTH_SOCK: ${SSH_AUTH_SOCK:-}
+      KRB5CCNAME: ${KRB5CCNAME:-}
   needs:
     - key: address
       kind: address

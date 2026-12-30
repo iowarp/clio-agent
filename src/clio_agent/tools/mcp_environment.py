@@ -1,7 +1,17 @@
+"""The environment a stdio MCP server starts with.
+
+It does not inherit CLIO's. It gets what a program needs to start (``BASELINE`` of
+:mod:`clio_agent.runtime.command_environment`, as a hook's command and a plugin's worker do),
+the settings of the launcher that fetches and starts it (:data:`_LAUNCHER_SETTINGS`), what CLIO
+adds for it, and the variables its declaration names. A server a person configured names one of
+their machine's as ``NAME: ${NAME}`` in its ``env``.
+"""
+
 from __future__ import annotations
 
 import logging
 import os
+import re
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
@@ -14,10 +24,34 @@ logger = logging.getLogger(__name__)
 _QUIET_SERVER_DEFAULTS = {"FASTMCP_SHOW_SERVER_BANNER": "false", "FASTMCP_CHECK_FOR_UPDATES": "off"}
 
 
+#: How ``uv`` and ``npx`` find and keep what they start, and ``clio-kit``'s own knobs. An
+#: address among them passes only without a password in it (:func:`_launcher_settings`).
+_LAUNCHER_SETTINGS = (
+    *("UV_MANAGED_PYTHON", "UV_NO_MANAGED_PYTHON", "UV_PYTHON", "UV_PYTHON_*"),
+    *("UV_OFFLINE", "UV_NATIVE_TLS", "UV_SYSTEM_CERTS", "UV_HTTP_TIMEOUT", "UV_HTTP_RETRIES"),
+    *("UV_LINK_MODE", "UV_TOOL_DIR", "UV_TOOL_BIN_DIR", "UV_CONFIG_FILE", "UV_NO_CONFIG"),
+    *("UV_DEFAULT_INDEX", "UV_INDEX", "UV_INDEX_URL", "UV_EXTRA_INDEX_URL", "UV_FIND_LINKS"),
+    *("NPM_CONFIG_REGISTRY", "npm_config_registry", "CLIO_KIT_*"),
+)
+_PASSWORD_IN_ADDRESS = re.compile(r"://[^/\s]*@")
+
+
+def _launcher_settings() -> dict[str, str]:
+    from clio_agent.runtime.command_environment import command_environ  # noqa: PLC0415
+
+    # The launcher runs in the server's fence and shares its environment, so the password of a
+    # private index stays out: uv reads one from uv.toml, .netrc or a keyring too.
+    return {
+        name: value
+        for name, value in command_environ(_LAUNCHER_SETTINGS).items()
+        if not _PASSWORD_IN_ADDRESS.search(value)
+    }
+
+
 def stdio_environment(
     spec_env: Mapping[str, str], *, command: str = "", args: Sequence[str] = ()
 ) -> dict[str, str]:
-    """Merge an MCP spec environment without leaking ambient Python overrides.
+    """The environment of the server ``command args``, whose declaration sets ``spec_env``.
 
     The server starts quiet (no FastMCP banner or update check) unless its
     declaration sets those knobs itself.
@@ -27,7 +61,7 @@ def stdio_environment(
 
     # A ``uv run --project`` server runs from CLIO's environment, never ``<project>/.venv``.
     project_env = uv_project_environment(command, args, spec_env) if command else {}
-    env = {**os.environ, **_QUIET_SERVER_DEFAULTS, **project_env, **dict(spec_env)}
+    env = {**_launcher_settings(), **_QUIET_SERVER_DEFAULTS, **project_env, **dict(spec_env)}
     launcher = command.replace("\\", "/").rsplit("/", 1)[-1].lower()
     if launcher.removesuffix(".exe").removesuffix(".cmd") == "clio-kit":
         from clio_agent import paths  # noqa: PLC0415 - resolve this instance's private cache
@@ -44,7 +78,8 @@ def stdio_environment(
             if "CLIO_KIT_LEGACY_DATA_FALLBACK" not in spec_env:
                 env.pop("CLIO_KIT_LEGACY_DATA_FALLBACK", None)
         else:
-            kit_data = paths.kit_data_dir(env=env)
+            roots = {**os.environ, **env}  # where this CLIO keeps its data
+            kit_data = paths.kit_data_dir(env=roots)
             env["CLIO_KIT_DATA_DIR"] = str(kit_data)
             try:
                 kit_data.mkdir(parents=True, exist_ok=True)
@@ -54,7 +89,7 @@ def stdio_environment(
                     kit_data,
                     type(exc).__name__,
                 )
-            if paths.allow_legacy_store_fallback("data", env=env):
+            if paths.allow_legacy_store_fallback("data", env=roots):
                 if not (env.get("CLIO_KIT_LEGACY_DATA_FALLBACK") or "").strip():
                     env["CLIO_KIT_LEGACY_DATA_FALLBACK"] = "1"
             elif "CLIO_KIT_LEGACY_DATA_FALLBACK" not in spec_env:
@@ -70,9 +105,6 @@ def stdio_environment(
         # one an interrupted build or removal left invalid is rebuilt, never refused.
         remove_stale_environments(Path(env["CLIO_KIT_CACHE_DIR"]))
         repair_invalid_environments(Path(env["CLIO_KIT_CACHE_DIR"]))
-    for name in ("PYTHONHOME", "PYTHONPATH"):
-        if name not in spec_env:
-            env.pop(name, None)
     from clio_agent.runtime.git_executable import with_bundled_git  # noqa: PLC0415
 
     # ``uvx git+https://...`` launchers run git by name; a fresh Mac has only the placeholder.
