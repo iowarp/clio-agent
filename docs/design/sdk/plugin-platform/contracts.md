@@ -569,7 +569,7 @@ An answer that came while the call ran (a script's approval) is on the `tool_res
   others it is judged from the start, and the person is asked again.
 - The original's run has its own row, with `parent_call_id` and `calling_plugin`.
 - A tool of a plugin with a `PluginHost` parameter gets one
-  (`gact/agents/plugin_tools.py`): `read_only` for a tool that counts as one.
+  (`plugin_host/_tool.py`): `read_only` for a tool that counts as one.
 
 ### Records
 
