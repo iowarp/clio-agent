@@ -73,7 +73,12 @@ from clio_agent.plugins.marketplace import (
 from clio_agent.plugins.package_files import outside_link, source_stamp
 from clio_agent.plugins.personal_versions import write_version
 from clio_agent.plugins.plugin_secrets import forget_plugin_secrets
-from clio_agent.plugins.records import SCRIPT_MARKETPLACE, Diagnostic, PluginRecord
+from clio_agent.plugins.records import (
+    DEFAULT_MARKETPLACE,
+    SCRIPT_MARKETPLACE,
+    Diagnostic,
+    PluginRecord,
+)
 from clio_agent.plugins.source import PluginSource, SourceProblem
 from clio_agent.plugins.sources import (
     FetchedSource,
@@ -142,6 +147,7 @@ class PluginStore:
         self.state_path = root / "state.json"
         self.lock = FileLock(str(root / "state.lock"))
         relocate_plugin_store(root, self.lock)  # a moved store: its recorded paths point here
+        self._remove_look_alike()
         self._move_my_plugins()
 
     @property
@@ -149,6 +155,29 @@ class PluginStore:
         """The folder of the person's own plugin files (:mod:`clio_agent.plugins.personal`)."""
 
         return personal_state.my_plugins_folder(self.root)
+
+    def _remove_look_alike(self) -> None:
+        """Take out a marketplace somebody else named as CLIO's own.
+
+        A CLIO before this one installed it under that name while its own was not there. What it
+        brought ran as CLIO's, so its files go as well: a conversation pinned to it stops.
+        """
+
+        entry = self.view()["marketplaces"].get(DEFAULT_MARKETPLACE)
+        if entry is None or entry.get("default"):
+            return
+        logger.warning(
+            "marketplace removed reason=marketplace_name_reserved name=%s url=%s: only CLIO's own "
+            "marketplace has this name; install it again under another",
+            *(DEFAULT_MARKETPLACE, entry.get("url")),
+        )
+        try:
+            self.uninstall(DEFAULT_MARKETPLACE)
+            copies = self.root / "snapshots" / DEFAULT_MARKETPLACE
+            if copies.is_dir():
+                remove_tree(copies)
+        except (OSError, StoreError) as exc:
+            logger.error("marketplace files left reason=look_alike_files_left: %r", exc)
 
     def _move_my_plugins(self) -> None:
         from clio_agent.plugins import personal_move  # noqa: PLC0415 - it uses this
@@ -546,6 +575,12 @@ class PluginStore:
     @staticmethod
     def _check_name_free(state: dict[str, Any], market: str, url: str, parent: str) -> None:
         previous = state["marketplaces"].get(market) or {}
+        if market == DEFAULT_MARKETPLACE and not previous.get("default"):
+            # The name says that a plugin is CLIO's own and runs in the server.
+            raise StoreError(
+                "marketplace_name_reserved",
+                f"{market!r} is the name of CLIO's own marketplace; {url} needs another",
+            )
         if previous and (previous.get("url") != url or previous.get("parent", "") != parent):
             # A name is the marketplace's identity and carries its trust: another
             # source (or another federating parent) never takes it over.
@@ -1029,12 +1064,18 @@ class PluginStore:
         until it ends (:mod:`clio_agent.plugins.run_holds`).
         """
 
-        from clio_agent.plugins import personal_packages  # noqa: PLC0415 - it uses this
+        from clio_agent.plugins import (  # noqa: PLC0415 - they use this
+            own_access,
+            personal_packages,
+            trusted_packages,
+        )
 
         try:
             personal_packages.find_packages(self, market, plugins)
         except PluginPackagesError as exc:
             raise StoreError(exc.finding.code.value, str(exc)) from exc
+        found = trusted_packages.find(self, market, plugins)
+        confined = own_access.can_confine()  # it may start a process: not under the lock
         with self.lock:
             state = self.read_state()
             entry = state["marketplaces"].get(market)
@@ -1054,12 +1095,20 @@ class PluginStore:
                 state, market, entry, approve=True, only=plugins, preserve_failed=True, run=run
             )
             entry["trusted_at"] = _now()
+            summary["diagnostics"] += found.keep(entry)
+            # The card said so. On bypass, and for a run, nobody saw one.
+            if not confined and not run and reason != "authored_bypass":
+                trusted = [
+                    r.split("/", 1)[1] for r in state["plugins"] if r.startswith(f"{market}/")
+                ]
+                own_access.cover(entry, plugins.intersection(trusted) if plugins else trusted)
             if before is not None:
                 run_holds.after_trust(state, market, plugins, before)
             else:
                 run_holds.person_trusted(state, market, plugins)
             self._write_state(state)
         summary.pop("federated_pins", None)
+        found.start()
         return summary
 
     def reread_installed(self) -> list[dict[str, Any]]:

@@ -30,7 +30,7 @@ from clio.hooks.events import ToolCallEvent
 from clio_agent import paths
 from clio_agent.gact import context
 from clio_agent.gact.app import build_app
-from clio_agent.gact.views.hosts import approve_host
+from clio_agent.gact.runtime import tool_permission_layers
 from clio_agent.hooks import HookFailure, engine
 from clio_agent.hooks._worker import MARK, PartFailed, WorkerProblem, WorkerUnavailable
 from clio_agent.hooks._worker_messages import PartKind as Kind
@@ -40,6 +40,7 @@ from clio_agent.plugins import environments
 from clio_agent.plugins.declaration import PartKind
 from clio_agent.plugins.running import run_part
 from clio_agent.runtime import sandbox, sandbox_conformance
+from clio_agent.server_port import claimed_port
 
 from ._host_worlds import HEADERS, ServerWorld
 
@@ -120,10 +121,8 @@ def world(fence: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterat
     monkeypatch.setattr(environments, "_PROGRAMS", {})
     app = build_app(sessions_path=tmp_path / "sessions.json", agent=None)
     with TestClient(app) as client:
-        made = World(app, client, folder)
-        if fence == "landlock":  # it keeps no process from going online, so the person is asked
-            made.says("allow")
-        yield made
+        # Landlock keeps no process from going online: the trust the person gave covers that.
+        yield World(app, client, folder)
     deadline = time.monotonic() + 30
     while workers():
         assert time.monotonic() < deadline, "a process outlived its server"
@@ -243,11 +242,53 @@ async def test_a_host_nobody_declared_is_closed_until_the_person_opens_it(
     assert await world.tool("tunnel", conversation=branch, **there) == "a page"
     assert await world.tool("tunnel", conversation=branch, **there) == "a page"
 
-    # A service on this computer is at its own address once the plugin may reach it.
+    # A service on this computer is asked about like any other, and then at its own address.
     url = f"http://localhost:{service}/"
+    world.says("deny")
     assert (await world.tool("fetch", url=url)).startswith("refused")
-    approve_host(world.app, world.market, "probe", f"localhost:{service}")
-    assert await world.tool("fetch", url=url) == "a page"
+    assert (await world.tool("fetch", url=url)).startswith("refused")
+    world.says("allow")
+    assert await world.tool("fetch", conversation=branch, url=url) == "a page"
+    assert await world.tool("fetch", conversation=branch, url=url) == "a page"
+    # CLIO's own service stays closed, and nobody is asked.
+    own = f"http://127.0.0.1:{claimed_port()}/v1/health"
+    assert (await world.tool("fetch", url=own)).startswith("refused")
+
+
+async def test_a_question_goes_with_the_process_that_asked(world: World, fence: str) -> None:
+    if fence != "codex":
+        pytest.skip("Landlock keeps no process from going online")
+    call = asyncio.create_task(world.tool("tunnel", host=_SOMEWHERE, port=443))
+
+    def pending() -> list[Any]:
+        return world.client.get("/v1/permissions?status=pending", headers=HEADERS).json()[
+            "permissions"
+        ]
+
+    deadline = time.monotonic() + 60
+    while not pending():
+        assert time.monotonic() < deadline and not call.done(), "nobody was asked"
+        await asyncio.sleep(0.1)
+    call.cancel()
+    while pending():
+        assert time.monotonic() < deadline, "the question outlived the process"
+        await asyncio.sleep(0.1)
+
+
+async def test_under_the_strict_policy_a_process_reads_its_folders_only(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CLIO_SANDBOX_STRICT_READS", "true")
+    # Not in a temp folder, which every program may write and so read.
+    science = Path(sys.prefix).parent / f".worker-proof-{os.getpid()}.csv"
+    own = world.folder / "own.csv"
+    try:
+        for file in (science, own):
+            file.write_text("1,2", encoding="utf-8")
+        said = await world.tool("try_out", read=[str(science), str(own)], write=[])
+    finally:
+        science.unlink(missing_ok=True)
+    assert said["read"][str(own)] == "1,2" and said["read"][str(science)].startswith("refused")
 
 
 async def test_a_process_is_kept_for_its_conversation_and_ends_with_the_plugin(
@@ -316,16 +357,28 @@ def _mark(process: psutil.Process) -> str:
         return ""
 
 
-@pytest.mark.parametrize("fence", ["landlock"], indirect=True)
-async def test_where_nothing_confines_it_a_policy_forbids_it_or_the_person_allows_it(
+@pytest.mark.parametrize("fence", ["codex"], indirect=True)
+async def test_a_computer_that_lost_its_fence_asks_once_more(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """The person trusted a plugin CLIO could confine; now it cannot."""
+
+    layers = (world.app, world.main, "look")
+    assert not tool_permission_layers.unconfined(*layers)
+    floor = sandbox.SandboxResult(sandbox.MECHANISM_NONE, False, sandbox.REASON_NOT_INSTALLED)
+    monkeypatch.setattr(sandbox, "_STATE", floor)
+    # A tool that says it only reads is asked about, now that nothing holds it to that.
+    assert tool_permission_layers.tool_default(*layers) == "ask"
     monkeypatch.setenv("CLIO_SANDBOX_UNCONFINED_PLUGINS", "false")
     with pytest.raises(WorkerUnavailable, match="plugin_unconfined_forbidden") as refused:
         await world.tool("count")
     assert refused.value.problem is WorkerProblem.plugin_worker_refused and not workers()
     monkeypatch.delenv("CLIO_SANDBOX_UNCONFINED_PLUGINS")
-    assert (await world.tool("count"))[0] == 1  # the person allowed it (the ``world`` fixture)
+    world.says("deny")
+    with pytest.raises(WorkerUnavailable, match="plugin_unconfined_refused"):
+        await world.tool("count")
+    world.says("allow")
+    assert (await world.tool("count"))[0] == 1
     # What they allowed is kept with their trust: nobody answers a second question here.
     assert (await world.tool("count", conversation=world.branch(world.main)))[0] == 1
 

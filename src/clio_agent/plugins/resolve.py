@@ -25,11 +25,12 @@ from typing import Any
 from clio.agent import CORE_PLUGIN, AgentSpec
 from clio.versions import PluginRef, VersionRangeError
 from clio_agent.flows import REACT
-from clio_agent.plugins.compose import PRODUCT_MARKETPLACES, ComposedPrompt, compose
+from clio_agent.plugins.compose import ComposedPrompt, compose
 from clio_agent.plugins.kernel_bindings import resolution_rows as kernel_binding_rows
 from clio_agent.plugins.model_union import model_union
 from clio_agent.plugins.modes import mode_layer, mode_provenance_label
 from clio_agent.plugins.records import (
+    PRODUCT_MARKETPLACES,
     SCRIPT_MARKETPLACE,
     Diagnostic,
     FragmentRecord,

@@ -187,6 +187,7 @@ def extract_candidates(
         raise ExtractError("memory_extract_empty", "nothing new to read")
     lm, adapter, identity = memory_model("memory_extract")
     by_id = {item.id: item for item in items}
+    from clio_agent.gact import context  # noqa: PLC0415
     from clio_agent.gact.usage import _usage_from_turn_calls  # noqa: PLC0415
     from clio_agent.runtime.turn_lm_ledger import (  # noqa: PLC0415
         close_ledger,
@@ -195,6 +196,8 @@ def extract_candidates(
     )
 
     ledger = open_ledger()
+    # The conversation's hooks see what of it goes to a model, here as in a turn.
+    here = context.set_session_id(session_id)
     try:
         with outside_stateful_scope(), dspy.context(lm=lm, adapter=adapter):
             prediction = dspy.Predict(ExtractMemoryCandidates)(
@@ -215,6 +218,7 @@ def extract_candidates(
         )
     finally:
         close_ledger(ledger)
+        context.reset(here)
     raw: list[CandidateFact] = list(getattr(prediction, "candidates", []) or [])
     out: list[Candidate] = []
     dropped = {"sensitive": 0, "uncited": 0}

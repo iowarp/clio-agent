@@ -30,6 +30,7 @@ from clio._rules import NAMESPACE, within
 from clio_agent.plugins._importing import import_under, raised_at
 from clio_agent.plugins.declaration import PartKind, PluginDeclaration
 from clio_agent.plugins.findings import Finding, FindingCode
+from clio_agent.plugins.records import PRODUCT_MARKETPLACES
 from clio_agent.plugins.source import PluginSource
 
 if TYPE_CHECKING:
@@ -63,8 +64,6 @@ def home_of(marketplace: str, requirements: Iterable[str] = ()) -> CodeHome:
     CLIO's that needs Python packages (``requirements``) has a process too: the server cannot
     import them.
     """
-
-    from clio_agent.plugins.compose import PRODUCT_MARKETPLACES  # noqa: PLC0415 - it loads much
 
     ours = marketplace in PRODUCT_MARKETPLACES and not tuple(requirements)
     return CodeHome.server if ours else CodeHome.worker

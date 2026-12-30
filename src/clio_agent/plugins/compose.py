@@ -31,12 +31,9 @@ from clio_agent.plugins.records import FragmentRecord
 SECTIONS = ("identity", "guidelines", "rendering", "capabilities", "domain")
 #: Who a fragment reaches: a root session (a person reads it), a delegated one, or both.
 SESSIONS = ("root", "delegated")
+#: For authors who add to the prompt. The fragments of CLIO's own plugins are the product's
+#: prompt, judged by each agent's whole prompt.
 FRAGMENT_TOKEN_BUDGET = 150
-#: Marketplaces whose plugins are part of CLIO itself (``store.BUILTIN_MARKETPLACE`` and
-#: ``service.DEFAULT_MARKETPLACE``). Their fragments are the product's own prompt and are
-#: judged by each agent's whole prompt, not by the per-fragment budget, which guides
-#: third-party authors adding to it.
-PRODUCT_MARKETPLACES = frozenset({"clio-builtin", "clio"})
 _TEMPLATE_RE = re.compile(r"\{\{\s*(agent\.(?:id|name|role)|env\.[A-Za-z_][A-Za-z0-9_]*)\s*\}\}")
 
 

@@ -35,6 +35,9 @@ _REDIRECTS = frozenset({301, 302, 303, 307, 308})
 _NOT_ITS_OWN = frozenset({"host", "content-length", "connection", "transfer-encoding"})
 
 
+_ASKING_LOCK = threading.Lock()
+
+
 class HostWeb:
     """:class:`clio.host.Web`."""
 
@@ -90,7 +93,7 @@ class HostWeb:
 
         async with httpx.AsyncClient(follow_redirects=False, timeout=None) as client:
             for _ in range(_MAX_HOPS + 1):
-                await self._check(url)
+                await self.check(url)
                 sent = dict(headers)
                 if part is not None and _entry(url) in part.hosts:
                     if part.connection is not None:
@@ -121,8 +124,16 @@ class HostWeb:
 
     # ---- where it may go ------------------------------------------------------------
 
-    async def _check(self, url: str) -> None:
-        """Raise unless the plugin may send this request; ask about a host nobody declared."""
+    async def check(self, url: str, withdrawn: threading.Event | None = None) -> None:
+        """Raise unless the plugin may connect there; ask about a host nobody declared.
+
+        It is asked for ``host.web`` and for each connection of a plugin's process. ``withdrawn``
+        takes the question away once it is set: the process that waits for it is gone.
+
+        Raises:
+            HostError: ``host_not_allowed``, ``invalid``, or ``stopped`` when the question went
+                without an answer.
+        """
 
         from clio_agent.gact.views.hosts import is_clio, reachable_hosts  # noqa: PLC0415
         from clio_agent.plugins.network_hosts import (  # noqa: PLC0415
@@ -152,7 +163,7 @@ class HostWeb:
                 )
         elif entry not in await run_off_loop(
             reachable_hosts, scope.app, scope.marketplace, scope.plugin, [*network, *own]
-        ) and not await run_off_loop(self._asked, entry, port):
+        ) and not await run_off_loop(self._asked, entry, port, withdrawn or threading.Event()):
             raise HostError(
                 HostReason.host_not_allowed,
                 f"{scope.plugin} does not list {entry} in network, and it was not added",
@@ -161,14 +172,21 @@ class HostWeb:
         if any(map(is_clio, await _addresses(url, port))):
             raise HostError(HostReason.host_not_allowed, f"{entry} leads to CLIO's own service")
 
-    def _asked(self, entry: str, port: int) -> bool:
+    def _asked(self, entry: str, port: int, withdrawn: threading.Event) -> bool:
         """Ask the person whether to add a host, as for a page of the plugin. Once: a "no"
-        holds for the plugin in this conversation while the server runs."""
+        holds for the plugin in this conversation while the server runs, and what tries the
+        host while the question waits has the same answer."""
+
+        scope = self._scope
+        with _asking(scope.app, (scope.plugin, entry, scope.session_id)):
+            return self._answered(entry, port, withdrawn)
+
+    def _answered(self, entry: str, port: int, withdrawn: threading.Event) -> bool:
 
         from clio_agent.gact import permission_gate as gate  # noqa: PLC0415
         from clio_agent.gact.runtime.grants import _host_action_for  # noqa: PLC0415
         from clio_agent.gact.unattended import is_unattended  # noqa: PLC0415
-        from clio_agent.gact.views.hosts import approve_host  # noqa: PLC0415
+        from clio_agent.gact.views.hosts import approve_host, approved_hosts  # noqa: PLC0415
         from clio_agent.plugins.network_hosts import place_of, split_host  # noqa: PLC0415
 
         scope, sid = self._scope, self._scope.session_id
@@ -178,6 +196,8 @@ class HostWeb:
         key = (scope.plugin, entry, sid)
         if rule == "deny" or not sid or key in refused or is_unattended(scope.app, sid):
             return False
+        if entry in approved_hosts(scope.app, scope.marketplace, scope.plugin):
+            return True  # while this waited
         title = (scope.declaration.title if scope.declaration is not None else "") or scope.plugin
         card = {
             "kind": "native",
@@ -196,7 +216,7 @@ class HostWeb:
             entry,
             gate.script_grants.approval_mode(scope.state.sessions.get(sid)),
             "ask",
-            threading.Event(),
+            withdrawn,
         )
         if answer == "allow":
             approve_host(scope.app, scope.marketplace, scope.plugin, entry)
@@ -317,6 +337,16 @@ class HostWeb:
 
 #: The semantic event of a request a plugin sent.
 EVENT_TYPE = "plugin.web.request"
+
+
+def _asking(app: Any, key: tuple[str, str, str]) -> threading.Lock:
+    """One question at a time about a host, for a plugin in a conversation."""
+
+    with _ASKING_LOCK:
+        locks = getattr(app.state, "plugin_host_questions", None)
+        if locks is None:
+            locks = app.state.plugin_host_questions = {}
+        return locks.setdefault(key, threading.Lock())  # type: ignore[no-any-return]
 
 
 def _refused(app: Any) -> set[tuple[str, str, str]]:

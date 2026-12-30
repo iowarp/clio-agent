@@ -495,6 +495,8 @@ def _ask_and_wait(
     # the ledger attributes the ask to the ai-review mode (never a silent default).
     if approval_mode == "ai-review" and policy_action != "ask":
         row["reason"] = REASON_AI_REVIEW_REVIEWER_PENDING
+    elif layers.unconfined(app, sid, name):
+        row["reason"] = layers.REASON_UNCONFINED
     # A responder may act as soon as the pending row is visible.
     app.state.permission_events[pid] = evt
     app.state.permissions[pid] = row

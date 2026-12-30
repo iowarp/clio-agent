@@ -1,29 +1,30 @@
-"""The environment a plugin's process runs in, from the packages kept with its version."""
+"""The environment a plugin's process runs in, from the packages trusted with its version."""
 
 from __future__ import annotations
 
-import threading
 from collections.abc import Sequence
 from pathlib import Path
+from typing import TYPE_CHECKING
 
+from clio_agent.plugins import trusted_packages
 from clio_agent.plugins.environment_errors import PluginPackagesError
 from clio_agent.plugins.environment_lock import LOCK_FILE, Lock
 from clio_agent.plugins.environments import Environment, PluginEnvironments
 from clio_agent.plugins.personal_versions import lock_of, version_id
-from clio_agent.runtime import trace
 
-#: The locks made here, by the plugin's folder and requirements: one for the server's life.
-_MADE: dict[tuple[Path, tuple[str, ...]], Lock] = {}
-_MADE_LOCK = threading.Lock()
+if TYPE_CHECKING:
+    from clio_agent.plugins.store import PluginStore
 
 
-def lock_for(root: Path, requirements: Sequence[str]) -> Lock:
-    """The exact packages of the version at ``root``.
+def lock_for(
+    store: PluginStore, marketplace: str, plugin: str, root: Path, requirements: Sequence[str]
+) -> Lock:
+    """The exact packages of a plugin's version at ``root``.
 
     A plugin file's are kept with the version the person accepted
-    (:mod:`clio_agent.plugins.personal_versions`), and a package may bring them
-    (``pylock.toml``). Without either, the present versions that meet ``requirements`` are
-    looked up and used while the server runs.
+    (:mod:`clio_agent.plugins.personal_versions`), a package may bring them (``pylock.toml``),
+    and any other plugin's are kept with the trust in it
+    (:mod:`clio_agent.plugins.trusted_packages`).
 
     Raises:
         PluginPackagesError: They cannot be had.
@@ -32,20 +33,14 @@ def lock_for(root: Path, requirements: Sequence[str]) -> Lock:
     if (accepted := lock_of(root)) is not None:
         return accepted
     if (brought := root / LOCK_FILE).is_file():
-        kept = Lock.parse(brought.read_text(encoding="utf-8"))
-        if kept.covers(requirements):
-            return kept
-    with _MADE_LOCK:
-        key = (root, tuple(requirements))
-        if key not in _MADE:
-            if requirements:
-                trace.event("PLUGIN-ENV", "plugin_packages_not_kept root=%s", root)
-            _MADE[key] = PluginEnvironments().lock(requirements)
-        return _MADE[key]
+        lock = Lock.parse(brought.read_text(encoding="utf-8"))
+        if lock.covers(requirements):
+            return lock
+    return trusted_packages.looked_up(store, marketplace, plugin, tuple(requirements))
 
 
 def environment_for(
-    marketplace: str, plugin: str, root: Path, requirements: Sequence[str]
+    store: PluginStore, marketplace: str, plugin: str, root: Path, requirements: Sequence[str]
 ) -> Environment:
     """The installed environment of a plugin's version, waiting for it when it is not there yet.
 
@@ -53,7 +48,7 @@ def environment_for(
         PluginPackagesError: Its packages cannot be installed.
     """
 
-    lock = lock_for(root, requirements)
+    lock = lock_for(store, marketplace, plugin, root, requirements)
     return PluginEnvironments().prepare(f"{marketplace}/{plugin}", version_id(root), lock)
 
 

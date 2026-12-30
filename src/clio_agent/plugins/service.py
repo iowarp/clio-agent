@@ -26,7 +26,12 @@ from clio.versions import PluginRef
 from clio_agent.plugins import named_gone, person_peers, run_holds, script_content
 from clio_agent.plugins.personal import PersonalPlugins
 from clio_agent.plugins.prebuilt import adopt_prebuilt
-from clio_agent.plugins.records import SCRIPT_MARKETPLACE, Diagnostic, PluginRecord
+from clio_agent.plugins.records import (
+    DEFAULT_MARKETPLACE,
+    SCRIPT_MARKETPLACE,
+    Diagnostic,
+    PluginRecord,
+)
 from clio_agent.plugins.resolution_digest import resolution_digest
 from clio_agent.plugins.resolve import (
     NO_DELTA,
@@ -52,7 +57,6 @@ from clio_agent.plugins.store import (
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_MARKETPLACE = "clio"
 #: Typed ``removed`` reason of a plugin file that an agent does not resolve with.
 DOES_NOT_FIT = "plugin_does_not_fit"
 DEFAULT_AGENT = "clio/standard"
