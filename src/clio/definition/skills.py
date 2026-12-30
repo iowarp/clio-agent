@@ -1,62 +1,102 @@
-"""``skills``: skill folders the script brings (:class:`clio.skill.Skill`).
+"""``skills``: skills of its own (:class:`clio.skill.Skill`).
 
 A subclass has its parent's skills too; one with the name of a parent's replaces it.
 """
 
 from __future__ import annotations
 
+from pathlib import Path
 from types import ModuleType
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
-from clio.definition import declared
-from clio.errors import AgentDefinitionError
+from clio._skill_imports import SKILL_FILE
+from clio.definition import BOTH, Owner, Sink, declared, owner_of, refuse
+from clio.definition._lists import a_list, at, counted, folder, wrong
+from clio.errors import PluginDefinitionError, PluginProblem
 from clio.skill import Skill
 
-if TYPE_CHECKING:
-    from clio.script_plugin import ScriptPlugin
+ATTRIBUTES = {"skills": "skills of its own (`Skill`), or an imported skill folder"}
+APPLIES_TO = BOTH
+HOLDS = (Skill,)
 
-ATTRIBUTES = {"skills": "skill folders the script brings itself"}
 
+def check(owner: type, name: str, value: Any) -> None:
+    """Each entry is a skill, and no two share a name. A script's folder is read now; a
+    plugin's when it is used, so here only its path is looked at."""
 
-def check(cls: type, name: str, value: Any) -> None:
-    """Each entry is a skill whose ``SKILL.md`` can be used, and no two share a name."""
-
-    where = f"{cls.__name__}.{name}"
-    if not isinstance(value, list | tuple):
-        raise AgentDefinitionError(f"{where} must be a list of skills; got {value!r}")
+    where = f"{owner.__name__}.{name}"
+    of_plugin = owner_of(owner) is Owner.plugin
     seen: dict[str, Skill] = {}
-    for entry in value:
+    for entry in a_list(owner, name, value, "skills"):
         skill = Skill.of(entry)
         if skill is None:
-            raise AgentDefinitionError(f"{where} holds {entry!r}, {_advice(entry)}")
+            raise wrong(owner, name, entry, _advice(entry))
+        if of_plugin and not skill.body:
+            skill.path_in(folder(owner))
+            continue
         own, _description = skill.read()
         if own in seen:
-            raise AgentDefinitionError(
-                f"{where} has two skills named {own!r}: {seen[own].folder} and {skill.folder}"
-            )
+            raise refuse(owner, f"{where} has two skills named {own!r}: {seen[own]} and {skill}")
         seen[own] = skill
 
 
-def content(cls: type, plugin: ScriptPlugin) -> None:
+def content(owner: type, sink: Sink) -> None:
     """Each skill's whole folder, under the skill's own name."""
 
-    for name, skill in _skills(cls).items():
-        plugin.add_tree(skill.folder, f"skills/{name}")
+    root = _root(owner)
+    for name, skill in _skills(owner).items():
+        if skill.body:
+            sink.add(f"skills/{name}/{SKILL_FILE}", skill.file())
+        else:
+            source = skill.folder if root is None else root / skill.path_in(root)
+            sink.add_tree(source, f"skills/{name}")
 
 
-def describe(cls: type) -> str:
+def declare(owner: type, name: str) -> dict[str, Any]:
+    """Each skill, with its folder or its text. One that is not there is a finding."""
+
+    root = folder(owner)
+    parts: list[dict[str, Any]] = []
+    findings: list[dict[str, Any]] = []
+    for _klass, entries in declared(owner, name):
+        for entry in entries:
+            if (skill := Skill.of(entry)) is None:
+                continue
+            where = at(owner, skill._place)
+            try:
+                own, description = skill.read(root)
+                path = "" if skill.body else skill.path_in(root)
+            except PluginDefinitionError as exc:
+                code = exc.problem or PluginProblem.plugin_part_missing
+                findings.append(
+                    {"code": code.value, "message": exc.message, "fix": exc.fix, **where}
+                )
+                continue
+            row = {"kind": "skill", "name": own, "description": description, **where}
+            parts = [part for part in parts if part["name"] != own]
+            parts.append({**row, "path": path, "text": skill.body})
+    return {"parts": parts, "findings": findings}
+
+
+def describe(owner: type) -> str:
     """For the banner."""
 
-    count = len(_skills(cls))
-    return f"{count} skill{'s' if count != 1 else ''}" if count else ""
+    return counted(_skills(owner), "skill")
 
 
-def _skills(cls: type) -> dict[str, Skill]:
+def _root(owner: type) -> Path | None:
+    """The folder a plugin's skills are in; ``None`` for a script's, which say where they are."""
+
+    return folder(owner) if owner_of(owner) is Owner.plugin else None
+
+
+def _skills(owner: type) -> dict[str, Skill]:
+    root = _root(owner)
     found: dict[str, Skill] = {}
-    for _klass, entries in declared(cls, "skills"):
+    for _klass, entries in declared(owner, "skills"):
         for entry in entries:
             if (skill := Skill.of(entry)) is not None:
-                found[skill.read()[0]] = skill
+                found[skill.read(root)[0]] = skill
     return found
 
 

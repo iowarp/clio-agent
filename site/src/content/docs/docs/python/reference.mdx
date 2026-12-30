@@ -31,13 +31,13 @@ Attributes that say what the agent is. Only a class can set them:
 | `without` | Dropped from what the parent class carries |
 | `requires` | What it needs of a model (`Requires`) |
 | `prefers` | What it would like of a model (`Prefers`) |
-| `hooks` | Functions of the script called as the agent works |
+| `hooks` | Functions called as the agent works (`@hook`) |
 | `instructions` | What the agent's work means, added to its prompt |
-| `mcp` | MCP servers the script defines |
+| `mcp` | MCP servers of its own (`McpServer`) |
 | `peers` | External agents it can delegate to, such as ClioCoder |
-| `skills` | Skill folders the script brings itself |
-| `subagents` | Subagents the script defines |
-| `tools` | Functions of the script the agent can call |
+| `skills` | Skills of its own (`Skill`), or an imported skill folder |
+| `subagents` | Subagents of its own (`Subagent`) |
+| `tools` | Functions the agent can call (`@tool`) |
 
 Settings that say how it runs. A class, an instance or a run can give them:
 
@@ -339,9 +339,10 @@ Tools and hooks have [a page of their own](/docs/python/tools-and-hooks/). Expla
 
 ### `Skill`
 
-A skill folder. Its files are read when the agent is sent, so an edit reaches the next run.
+A skill folder, or a skill written in place. A folder is read when it is used, so an edit reaches the next run.
 
-- `dir(path: str | os.PathLike[str])`: The skill in the folder `path`; a relative path starts at the script's folder.
+- `dir(path: str | os.PathLike[str])`: The skill in the folder `path`.
+- `text(name: str, description: str, text: str)`: A skill with no folder: `text` is what the agent reads when it loads it.
 
 ### `McpServer`
 
@@ -456,6 +457,7 @@ tool(
     callers: Callers | None = None,
     permission: Action | None = None,
     timeout: float | None = None,
+    replaces = "",
 )
 ```
 
@@ -1888,11 +1890,192 @@ Explained in [Errors](/docs/python/errors/).
 
 ## For plugin authors
 
-`clio` also holds what a plugin of a marketplace is written with. A script that runs agents needs none of it. Explained in [SDK reference](/docs/sdk/reference/).
+`clio` also holds what a plugin is written with. A script that runs agents needs none of it. Explained in [SDK reference](/docs/sdk/reference/).
+
+### `Plugin`
+
+What a plugin brings, as attributes of a class. Its id comes from the class name and its description from the docstring. An attribute that is not in these tables is an error, unless its name starts with an underscore.
+
+What it brings:
+
+| Attribute | Meaning |
+|---|---|
+| `network` | The hosts its code and pages reach: `["api.example.org"]` |
+| `capabilities` | What its code uses of `PluginHost` (`Capability`) |
+| `requirements` | The Python packages it needs: `["pymatgen>=2026.1"]` |
+| `runtimes` | The programs its tools run on, which CLIO installs (`Runtime`) |
+| `catalogs` | Folders with A2UI catalogs |
+| `commands` | Functions a person runs by typing a name, such as `/read-log` |
+| `flows` | `Flow` classes an agent can run on |
+| `hooks` | Functions called as the agent works (`@hook`) |
+| `instructions` | What the agent's work means, added to its prompt |
+| `mcp` | MCP servers of its own (`McpServer`) |
+| `peers` | External agents it can delegate to, such as ClioCoder |
+| `reminders` | Texts the agent is given at a moment of its work |
+| `skills` | Skills of its own (`Skill`), or an imported skill folder |
+| `subagents` | Subagents of its own (`Subagent`) |
+| `tools` | Functions the agent can call (`@tool`) |
+| `roles` | The models its code calls, by name: `{"summary": Role("Writes the summary")}` |
+| `settings` | Values the person can set (`Setting`) |
+| `tabs` | Pages beside the conversation (`Tab`) |
+| `viewers` | Pages that open files (`Viewer`) |
+| `data` | Functions a page reads (`@view_data`) |
+
+What it is:
+
+| Attribute | Meaning |
+|---|---|
+| `id` | Its address; default: the class name in kebab case |
+| `title` | What a person calls it; default: the words of the class name |
+| `version` | Its version, which only sharing it needs |
+| `author` | Whom it is by |
+| `license` | Its license, such as `MIT` |
+| `homepage` | The address of its page |
+| `keywords` | Words a person may search for |
+| `category` | The kind of work it is for |
+| `platforms` | The systems it runs on (`Platform`); default: all |
+| `requires` | Plugins it needs, by id or imported from a marketplace module |
+| `members` | The plugins a `Pack` holds |
+| `model` | What it needs of a model (`Requires`) |
+| `prefers` | What it would like of a model (`Prefers`) |
+
+### `Reminder`
+
+```py
+Reminder(name: str, event: On | str, text: str, title: str = "", description: str = "")
+```
+
+Text the agent is given at a moment of its work.
+
+| Argument | Meaning |
+|---|---|
+| `name` | Its name in the plugin: lowercase letters, digits, `-` and `_`. |
+| `event` | When: `On.turn_start`, before the first request of a turn, or `On.tool_result`, with every tool's result. The name of a reminder CLIO itself gives, such as `"plan_stale"`, sends the text along with that one. |
+| `text` | What the agent reads, as a template. |
+| `title` | Its name in Settings, where a person can switch it off. |
+| `description` | What it tells the agent and why, for that person. |
+
+### `Role`
+
+```py
+Role(
+    description: str,
+    title: str = "",
+    prefers: Prefers | None = None,
+    kind: RoleKind = ...,
+)
+```
+
+A model the plugin's code calls with `host.models.complete`.
+
+| Argument | Meaning |
+|---|---|
+| `description` | What it is for, for the person who picks its model. |
+| `title` | Its name in Settings; without one, its name in `roles`. |
+| `prefers` | The model it works well with (`Prefers`). |
+| `kind` | `RoleKind.classifier` for one that answers with a label. |
+
+### `RoleKind`
+
+What the model of a role gives back.
+
+One of `RoleKind.text`, `RoleKind.classifier`.
+
+### `Setting`
+
+```py
+Setting(name: str, title: str, default: bool | int | float | str, description: str = "")
+```
+
+A value the person can set, read with `host.settings.get(name)`.
+
+| Argument | Meaning |
+|---|---|
+| `name` | What the code reads it by: letters, digits, `_` and `-`. |
+| `title` | Its name in Settings, at most 40 characters. |
+| `default` | Its value until the person changes it: text, a number, true or false. It says which of these the setting takes. |
+| `description` | A sentence under the title. |
+
+### `Tab`
+
+```py
+Tab(
+    id: str,
+    title: str,
+    icon: str = "",
+    page: str = "",
+    resource: str = "",
+    server: str = "",
+    titles: Mapping[str, str] = ...,
+    navigation: bool = False,
+)
+```
+
+A tab beside the conversation, or the plugin's page in the left bar.
+
+| Argument | Meaning |
+|---|---|
+| `id` | Its name in the plugin: lowercase letters, digits and `-`, at most 32. |
+| `title` | What the tab says, at most 40 characters. |
+| `icon` | The name of an icon. |
+| `page` | An HTML file, from the plugin's folder. |
+| `resource` | The address of an MCP server's own view, in place of a page. |
+| `server` | The server that has `resource`; not needed when the plugin has one. |
+| `titles` | The title in other languages, such as `{"es": "Estructuras"}`. |
+| `navigation` | `True`: it is the plugin's page in the left bar, not a tab. A plugin has one. |
+
+### `Viewer`
+
+```py
+Viewer(
+    id: str,
+    title: str,
+    files: Sequence[str],
+    page: str,
+    companions: Sequence[str] = (),
+    edits: bool = False,
+    icon: str = "",
+    titles: Mapping[str, str] = ...,
+    default: bool = False,
+)
+```
+
+A page that opens files.
+
+| Argument | Meaning |
+|---|---|
+| `id` | Its name in the plugin: lowercase letters, digits and `-`, at most 32. |
+| `title` | Its name under **Open with**, at most 40 characters. |
+| `files` | The names of the files it opens, as patterns: `["*.cif"]`. |
+| `page` | An HTML file, from the plugin's folder. |
+| `companions` | The files beside the open one that it reads too, as patterns. |
+| `edits` | `True`: it can change the file, which the person saves. |
+| `icon` | The name of an icon. |
+| `titles` | The title in other languages, such as `{"es": "Cristal"}`. |
+| `default` | `True`: it asks to open its files before the person picks a viewer. CLIO heeds that from its own plugins; any other is under **Open with** until picked. |
+
+### `view_data`
+
+```py
+view_data(name: str)
+```
+
+Declare a function a page reads by `name`: `async def study(request: dict, host: PluginHost)`.
+
+### `Runtime`
+
+A program CLIO installs, for `runtimes` on a plugin's class.
+
+One of `Runtime.chromium`, `Runtime.tectonic`, `Runtime.documents`, `Runtime.ripgrep`, `Runtime.github_cli`.
+
+### `Platform`
+
+A system a plugin runs on, for `platforms` on its class.
+
+One of `Platform.linux`, `Platform.darwin`, `Platform.windows`.
 
 | Name | What it is |
 |---|---|
-| `Plugin` | A plugin's id, version and requirements |
 | `Pack` | A plugin that only names other plugins |
 | `PromptFile` | A prompt read from a file of the plugin |
 | `native_tool` | Claims a tool CLIO has for the plugin that brings it |
