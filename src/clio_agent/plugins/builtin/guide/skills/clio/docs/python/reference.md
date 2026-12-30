@@ -492,6 +492,11 @@ hook(
     after: str | list[str] | tuple[str, ...] | None = None,
     tools = "",
     fail_closed: bool | None = None,
+    title: str = "",
+    may: str | Iterable[str] | None = None,
+    timeout: float | None = None,
+    purposes: str | Iterable[str] | None = None,
+    shows: Shows | None = None,
 )
 ```
 
@@ -510,7 +515,7 @@ Makes a function a hook on an event, one of `HOOK_EVENTS`. The function returns 
 
 The moments a hook can run at, for `hook`: `@hook(On.tool_call)`.
 
-One of `On.tool_call`, `On.tool_result`, `On.tool_batch`, `On.prompt_submit`, `On.prompt_expansion`, `On.stop`, `On.answer`, `On.session_start`, `On.session_end`, `On.subagent_start`, `On.subagent_stop`, `On.pre_compact`, `On.before_model`, `On.after_model`.
+One of `On.session_start`, `On.session_fork`, `On.session_end`, `On.prompt_submit`, `On.prompt_expansion`, `On.turn_start`, `On.before_model`, `On.after_model`, `On.model_failed`, `On.tool_call`, `On.tool_result`, `On.step_end`, `On.tool_batch`, `On.pre_compact`, `On.post_compact`, `On.subagent_start`, `On.subagent_stop`, `On.stop`, `On.answer`, `On.turn_settled`.
 
 ### `HookEvent`
 
@@ -526,7 +531,7 @@ Attributes: `event`, `session_id`, `turn_id`, `cwd`, `tool_name`, `tool_input`, 
 
 The events a hook can be on. A script's hooks take all but `session_start` and `session_end`.
 
-`tool_call`, `tool_result`, `tool_batch`, `prompt_submit`, `prompt_expansion`, `stop`, `answer`, `session_start`, `session_end`, `subagent_start`, `subagent_stop`, `pre_compact`, `before_model`, `after_model`.
+`tool_call`, `tool_result`, `tool_batch`, `prompt_submit`, `prompt_expansion`, `stop`, `answer`, `session_start`, `session_end`, `subagent_start`, `subagent_stop`, `pre_compact`, `before_model`, `after_model`, `session_fork`, `turn_start`, `model_failed`, `step_end`, `post_compact`, `turn_settled`.
 
 ## Models
 
