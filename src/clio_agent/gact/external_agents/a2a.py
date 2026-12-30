@@ -506,10 +506,10 @@ class A2aExternalAgent(ExternalAgent):
         last: StreamResponse | None = None
         state = ""
 
-        def show(texts: Sequence[str]) -> None:
+        def show(texts: Sequence[str], **how: bool) -> None:
             for text in texts:
                 if on_event is not None:
-                    on_event({"type": "text_delta", "turn_id": turn_id, "text": text})
+                    on_event({"type": "text_delta", "turn_id": turn_id, "text": text, **how})
 
         sent = rec.wire.send(
             prompt,
@@ -551,6 +551,7 @@ class A2aExternalAgent(ExternalAgent):
                 error=exc.to_error_dict(),
             )
         show(reply.finish())
+        show(reply.replaced(), new_part=True)
         text = reply.text
         if last is None:
             return ExternalAgentTurnOutcome(

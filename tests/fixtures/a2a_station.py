@@ -126,6 +126,14 @@ class Station(AgentExecutor):
                 updater.new_agent_message([new_text_part("Watching the storm")])
             )
             await asyncio.Event().wait()
+        if text == "Second thoughts on Oslo":
+            for piece, append in (("Snow", False), (", maybe.", True), (self.forecast, False)):
+                await updater.add_artifact(
+                    [new_text_part(piece)], artifact_id="forecast", append=append
+                )
+            self.tasks.pop(task.id)
+            await updater.complete()
+            return
         if not continued:
             await updater.requires_input(updater.new_agent_message([new_text_part("Which city?")]))
             return

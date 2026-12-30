@@ -144,6 +144,20 @@ class Reply:
         self._shown.update({key: self._artifacts[key] for key in waiting})
         return [text for key in waiting for text in self._show(self._artifacts[key], apart=True)]
 
+    def replaced(self) -> list[str]:
+        """Artifacts that took the place of text already shown, once nothing more comes.
+
+        Text cannot be taken back, so each is said again, whole and apart from what it
+        replaces, unless what was shown ends with it.
+        """
+
+        out = []
+        for key, text in self._artifacts.items():
+            if text and (shown := self._shown[key]) and not shown.endswith(text):
+                self._shown[key] = text
+                out.append(text)
+        return out
+
     def _joined(self) -> str:
         return "\n".join(filter(None, self._artifacts.values()))
 
