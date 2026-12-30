@@ -36,6 +36,8 @@ def _refused(reply: Any) -> tuple[int, str]:
     return reply.status_code, reply.json()["error"]["error"]
 
 
+# Where nothing confines a plugin's code, so that its changes are asked about one by one.
+@pytest.mark.usefixtures("floor_sandbox")
 def test_a_workspace_lists_its_projects_plugins_and_the_persons(
     server: TestClient, tmp_path: Path
 ) -> None:

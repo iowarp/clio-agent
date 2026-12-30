@@ -20,6 +20,7 @@ from clio_agent.gact.agents.resolution import plugin_service
 from clio_agent.gact.app import build_app
 from clio_agent.gact.views.changes import _Watch
 from clio_agent.gact.views.contract import ViewChanged
+from clio_agent.plugin_host._fence import close_programs
 
 FIELD_LAB = Path(__file__).resolve().parents[1] / "fixtures/view_plugin/field-lab"
 HEIGHTS = [1.5, 4.0, 2.25]
@@ -78,6 +79,7 @@ def lab(tmp_path: Path) -> Iterator[_Lab]:
         yield server
     finally:
         server.client.close()
+        close_programs()  # the process the plugin's data functions ran in
 
 
 def _reason(reply: Any) -> tuple[int, str]:
