@@ -26,7 +26,6 @@ from __future__ import annotations
 import logging
 import os
 from collections.abc import Callable, Iterable
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from clio_agent.arc.pid_identity import pid_alive, proc_create_time
@@ -212,7 +211,7 @@ def _take_back(store: PluginStore, state: dict[str, Any], market: str, held: set
     if not held:
         entry.update({key: hold[key] for key in _BEFORE})
     try:
-        store._apply(state, market, Path(str(entry["snapshot"])), entry)  # noqa: SLF001
+        store.reapply(state, market, entry)
     except (StoreError, OSError) as exc:
         # Its files are gone: with no digest left nothing of it passes the trust check.
         logger.warning("run trust ended reason=marketplace_unreadable market=%s: %s", market, exc)

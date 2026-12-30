@@ -21,14 +21,13 @@ from clio_agent.gact.app import build_app
 from clio_agent.gact.views.contract import PageTabRow, ViewerList
 from clio_agent.gact.views.viewer_choices import set_viewer_choice
 from clio_agent.plugins.check import check
+from clio_agent.plugins.personal import PersonalPlugins
 from clio_agent.user_config_document import user_config_path
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 CRYSTAL_LAB = FIXTURES / "view_plugin" / "crystal-lab"
 TABLE = json.loads((FIXTURES / "plugin_views" / "viewer-selection.json").read_text("utf-8"))
 ENGINE = {"name": "chromium", "version": "158.0.8127.88"}
-#: Rows of the table no install makes: a project's plugin, and one set to "Only when I pick it".
-NOT_INSTALLED = {"rocks/thin-section", "quiet/ply"}
 
 
 class _Server:
@@ -38,10 +37,13 @@ class _Server:
         self.app.state.peer_user_check = lambda _scope: True
         self.store = plugin_service(self.app).store
         self.client = TestClient(self.app, base_url="http://127.0.0.1:17800")
-        (tmp_path / "project").mkdir()
-        body = {"name": "p", "root_path": str(tmp_path / "project"), "metadata": {}}
-        self.workspace = self.client.post("/v1/workspaces", json=body).json()["id"]
+        self.workspace = self.open_folder(tmp_path / "project")
         self.views = f"/v1/workspaces/{self.workspace}/views"
+
+    def open_folder(self, folder: Path) -> str:
+        folder.mkdir()
+        body = {"name": folder.name, "root_path": str(folder), "metadata": {}}
+        return self.client.post("/v1/workspaces", json=body).json()["id"]
 
     def install(self, source: Path, *, trust: bool = True, **how: Any) -> str:
         market = self.store.install(str(source), **how)["marketplace"]
@@ -60,8 +62,9 @@ class _Server:
         reply = self.client.get(f"/v1/sessions/{session}/plugin-tabs", headers=headers)
         return [PageTabRow.decode(row).encode() for row in reply.json()["tabs"]]
 
-    def viewers(self, **query: Any) -> dict[str, Any]:
-        reply = self.client.get(f"{self.views}/viewers", params=query)
+    def viewers(self, workspace: str = "", **query: Any) -> dict[str, Any]:
+        views = f"/v1/workspaces/{workspace or self.workspace}/views"
+        reply = self.client.get(f"{views}/viewers", params=query)
         assert reply.status_code == 200, reply.text
         ViewerList.decode(reply.json())
         return reply.json()
@@ -215,43 +218,53 @@ def _package(folder: Path, name: str, row: dict[str, Any]) -> None:
 
 
 @pytest.fixture
-def table(server: _Server, tmp_path: Path) -> _Server:
+def workspaces(server: _Server, tmp_path: Path) -> dict[str, str]:
+    """The two workspaces of the table, by their ids there."""
+    return {"ws_1": server.workspace, "ws_rocks": server.open_folder(tmp_path / "rocks")}
+
+
+@pytest.fixture
+def table(server: _Server, workspaces: dict[str, str], tmp_path: Path) -> _Server:
     """A server with the plugins of the table, from the places they come from."""
-    ways = {
-        "default_marketplace": ("clio", {"default": True}),
-        "marketplace": ("lab", {}),
-        "personal": ("private-local", {}),
+    project = tmp_path / "rocks"
+    places = {
+        "personal": server.store.my_plugins,
+        "project": project / ".clio-agent" / "shared" / "plugins",
+        "default_marketplace": tmp_path / "clio" / "plugins",
+        "marketplace": tmp_path / "lab" / "plugins",
     }
-    for origin, (name, how) in ways.items():
-        source = tmp_path / name
-        for row in TABLE["viewers"]:
-            if row["origin"] == origin and row["id"] not in NOT_INSTALLED:
-                _package(source / "plugins", row["plugin"], row)
-        server.install(source, trust=not how, name=name, **how)
     for row in TABLE["viewers"]:
+        _package(places[row["origin"]], row["plugin"], row)
+    server.install(tmp_path / "clio", trust=False, name="clio", default=True)
+    server.install(tmp_path / "lab", name="lab")
+    files = PersonalPlugins(server.store, project)
+    files.refresh()
+    for waiting in files.waiting():
+        files.accept(waiting.ref, waiting.version)
+    for row in TABLE["viewers"]:
+        record = next(r for r in server.store.records(project) if r.id == row["plugin"])
+        if row["only_when_picked"]:
+            server.store.set_only_when_picked(record.marketplace, record.id, True)
         if not row["available"]:
-            record = next(r for r in server.store.records() if r.id == row["plugin"])
             (Path(record.root) / "views" / "page.html").unlink()
     return server
 
 
-def test_the_viewers_of_a_file_follow_the_rule(table: _Server) -> None:
-    listed = {row["id"]: row for row in table.viewers()["viewers"]}
+def test_the_viewers_of_a_file_follow_the_rule(table: _Server, workspaces: dict[str, str]) -> None:
+    listed = {row["id"]: row for row in table.viewers(workspaces["ws_rocks"])["viewers"]}
+    keys = ("marketplace", "origin", "default", "available", "files", "only_when_picked")
     for row in TABLE["viewers"]:
-        if row["id"] in NOT_INSTALLED:
-            continue
         got = listed[row["id"]]
-        for key in ("marketplace", "origin", "default", "available", "files", "workspace_id"):
+        for key in keys:
             assert (row["id"], key, got[key]) == (row["id"], key, row[key])
+        assert (row["id"], got["workspace_id"]) == (row["id"], workspaces.get(row["workspace_id"]))
 
-    ran = 0
     for case in TABLE["cases"]:
         expected = case["expect"]
-        if NOT_INSTALLED & set(expected["open_with"]):
-            continue
         kind = table.viewers(path=case["file"])["file_type"]
         set_viewer_choice(kind, case.get("choice"))
         got = table.viewers(
+            workspaces[case["workspace_id"]],
             path=f"data/{case['file']}",
             clio_viewer=case["clio_viewer"],
             declined=case.get("declined", []),
@@ -266,8 +279,6 @@ def test_the_viewers_of_a_file_follow_the_rule(table: _Server) -> None:
         assert [row["id"] for row in got["viewers"]] == [
             name for name in expected["open_with"] if name not in ("clio", "text")
         ]
-        ran += 1
-    assert ran > 10
 
 
 def test_another_marketplace_cannot_take_the_place_of_clios_viewer(

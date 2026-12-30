@@ -25,7 +25,6 @@ from clio_agent.plugins.export import (
     export,
 )
 from clio_agent.plugins.findings import FindingCode
-from clio_agent.plugins.local import PRIVATE_MARKETPLACE
 from clio_agent.plugins.local_export import local_marketplace_files
 from clio_agent.plugins.package_check import manifest_out_of_date, standard_findings
 from clio_agent.plugins.package_contents import LeftOutReason
@@ -359,7 +358,7 @@ def test_what_the_standard_does_not_allow_is_a_finding(
 
 def test_a_backup_holds_a_plugin_file_as_its_package(by_hand: Path, tmp_path: Path) -> None:
     store = PluginStore(tmp_path / "store")
-    plugins = store.root / "local" / PRIVATE_MARKETPLACE / "plugins"
+    plugins = store.my_plugins
     plugins.mkdir(parents=True)
     by_hand.rename(plugins / "lab")
     write(plugins / "old" / "plugin.json", '{"name": "old"}')
@@ -518,7 +517,7 @@ def test_a_package_made_again_in_place_loses_none_of_its_authors_files(
 
 def test_a_backup_has_no_credential_of_any_plugin(messy: Path, tmp_path: Path) -> None:
     store = PluginStore(tmp_path / "store")
-    plugins = store.root / "local" / PRIVATE_MARKETPLACE / "plugins"
+    plugins = store.my_plugins
     plugins.mkdir(parents=True)
     messy.rename(plugins / "lab")
     write(plugins / "old" / "plugin.json", '{"name": "old"}')

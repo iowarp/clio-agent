@@ -1,0 +1,763 @@
+"""My plugins and a project's plugins: the files a person edits, and the versions that run.
+
+A plugin file is a ``.py`` file or a folder in one of two places:
+
+=================  =======================================  ================================
+Place              Folder                                   Applies to
+=================  =======================================  ================================
+``personal``       ``my-plugins/`` in CLIO's configuration  Every conversation of the person
+``project``        ``.clio-agent/shared/plugins/``          The conversations of the workspace
+=================  =======================================  ================================
+
+:meth:`PersonalPlugins.refresh` notices what changed and reads it, without running it. It is
+called when it matters: before a turn, when an agent is resolved, and when the app lists
+plugins. No watcher runs: nothing of a changed file applies earlier than the next message, and
+the look is one walk over the files' sizes and times. The server that runs a workspace's agent
+looks, so a remote agent's project is read where it is.
+
+What runs is the version the person accepted (:mod:`.personal_versions`), never the file. A
+changed file applies by itself or waits:
+
+* the text of a plugin of the person's own (its ``.md`` files and pictures) applies;
+* code, and anything the card shows, waits, with the difference to the version that runs. After
+  "Keep applying my changes" only what the card shows does;
+* a project's plugin waits for every change, its text included, because others write it;
+* a file with a mistake waits for the person to correct it.
+
+A project is one folder: the same files in a clone or a worktree are asked about once there, and
+files that were accepted in a project are never asked about again in it.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections import Counter
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from enum import StrEnum
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from clio_agent.plugins import authored, personal_state
+from clio_agent.plugins.builtin_records import BUILTIN_MARKETPLACE
+from clio_agent.plugins.card import Card, CardDifference, CardSetting, card, difference
+from clio_agent.plugins.code import CodeHome, home_of
+from clio_agent.plugins.declaration import PluginDeclaration
+from clio_agent.plugins.findings import Finding, FindingCode
+from clio_agent.plugins.loader import PluginLoadError
+from clio_agent.plugins.personal_state import (
+    MY_PLUGINS,
+    Place,
+    place_allowed,
+    project_market,
+    project_plugins_folder,
+)
+from clio_agent.plugins.personal_versions import (
+    FileReading,
+    declaration_of,
+    keep_card,
+    left_out_rows,
+    plugin_files,
+    read_file,
+    source_digest,
+    stamp_of,
+    version_id,
+)
+from clio_agent.plugins.records import Diagnostic, PluginRecord
+from clio_agent.plugins.store import StoreError
+
+if TYPE_CHECKING:
+    from clio_agent.plugins.store import PluginStore
+
+logger = logging.getLogger(__name__)
+
+
+class ChangeKind(StrEnum):
+    """What became of a changed plugin file."""
+
+    #: The new version runs from the next message.
+    applied = "applied"
+    #: It waits for the person.
+    waiting = "waiting"
+    #: It has a mistake, or shares its id. The version accepted before goes on.
+    mistake = "mistake"
+    #: The file is gone, and the plugin with it.
+    removed = "removed"
+
+
+@dataclass(frozen=True)
+class PluginChange:
+    """One changed plugin file, as :meth:`PersonalPlugins.refresh` found it."""
+
+    kind: ChangeKind
+    ref: str
+    #: The file's name in its place; empty when it is gone.
+    file: str = ""
+    diagnostics: tuple[Diagnostic, ...] = ()
+
+
+@dataclass(frozen=True)
+class Waiting:
+    """A version of a plugin that runs only once the person accepts it."""
+
+    ref: str
+    place: Place
+    #: The file, and its name in its place.
+    path: Path
+    #: Names the version, for :meth:`PersonalPlugins.accept` and ``decline``.
+    version: str
+    #: Its card; ``None`` for a plugin of another host's format, which has none.
+    card: Card | None
+    #: What the card of the version that runs does not show; ``None`` when none runs.
+    difference: CardDifference | None
+    #: Its code is other than that of the version that runs.
+    code_changed: bool
+    #: "Keep applying my changes" can be offered with it.
+    can_keep_applying: bool
+    #: The person said no to this version, or went back from it: they are not asked again.
+    set_aside: bool
+
+
+@dataclass(frozen=True)
+class PluginFileRow:
+    """One plugin file, as My plugins lists it."""
+
+    ref: str
+    #: Its id; the file's name when none can be read.
+    plugin: str
+    place: Place
+    path: Path
+    #: The version that runs, and its card.
+    running: PluginRecord | None
+    running_card: Card | None
+    waiting: Waiting | None
+    #: What is wrong with the file, with the line.
+    diagnostics: tuple[Diagnostic, ...]
+    #: What of it is not part of the plugin: rows of :class:`~.package_contents.LeftOut`.
+    left_out: tuple[dict[str, str], ...]
+    #: Where else a plugin has this id. Until one of them is renamed it applies nowhere.
+    taken_by: tuple[str, ...]
+    only_when_picked: bool
+    keep_applying: bool
+    approved_hosts: tuple[str, ...]
+    #: There is an earlier version to go back to.
+    can_undo: bool
+
+
+@dataclass(frozen=True)
+class _Folder:
+    """One of the two places, for the project at hand."""
+
+    place: Place
+    market: str
+    path: Path
+    project: str = ""
+
+
+@dataclass
+class _Look:
+    """What a refresh of one place found outside the store's lock."""
+
+    stamps: dict[str, str]
+    readings: dict[str, FileReading] = field(default_factory=dict)
+
+
+def can_confine(market: str) -> bool:
+    """Whether the code of a plugin file runs in a process this computer confines."""
+
+    from clio_agent.runtime.sandbox import fence_enforced  # noqa: PLC0415 - heavy
+
+    return home_of(market) is not CodeHome.server and fence_enforced()
+
+
+class PersonalPlugins:
+    """The person's own plugin files, and those of one project."""
+
+    def __init__(self, store: PluginStore, project: str | Path | None = None) -> None:
+        """Look at the plugin files of ``store``.
+
+        Args:
+            store: The person's plugin store.
+            project: The folder of the workspace, whose plugins count too. Without it there are
+                only the person's own.
+        """
+
+        self.store = store
+        self.project = Path(project) if project else None
+
+    def _folders(self) -> list[_Folder]:
+        """The places there are; one a managed policy turned off is none."""
+
+        found = [_Folder(Place.personal, MY_PLUGINS, self.store.my_plugins)]
+        if self.project is not None:
+            path = project_plugins_folder(self.project)
+            project = str(self.project)
+            found.append(_Folder(Place.project, project_market(project), path, project))
+        return [folder for folder in found if place_allowed(folder.place)]
+
+    def _folder(self, ref: str) -> tuple[_Folder, str]:
+        market, _, plugin = ref.partition("/")
+        for folder in self._folders():
+            if folder.market == market and plugin:
+                return folder, plugin
+        raise _not_there(ref)
+
+    @contextmanager
+    def _changing(self) -> Iterator[dict[str, Any]]:
+        try:
+            with self.store.changing() as state:
+                yield state
+        except (PluginLoadError, OSError) as exc:
+            raise StoreError("snapshot_missing", f"a kept version cannot be read: {exc}") from exc
+
+    # ------------------------------------------------------------------ noticing
+
+    def refresh(self, *, outside_fence: bool = False) -> tuple[PluginChange, ...]:
+        """Notice what changed in the plugin files, and read it.
+
+        Args:
+            outside_fence: A command or a server of a conversation ran outside the fence since
+                the last look, so a change may not be the person's. "Keep applying my changes"
+                is suspended for what is found now.
+
+        Returns:
+            What became of each changed file. Nothing changed: nothing, after one look at the
+            files' sizes and times, without the store's lock.
+        """
+
+        changes: list[PluginChange] = []
+        for folder in self._folders():
+            changes += self._refresh(folder, outside_fence)
+        for change in changes:
+            logger.info(
+                "plugin file %s ref=%s file=%s diagnostics=%s",
+                *(change.kind, change.ref, change.file),
+                ",".join(row.code for row in change.diagnostics),
+            )
+        return tuple(changes)
+
+    def _refresh(self, folder: _Folder, outside_fence: bool) -> list[PluginChange]:
+        files = plugin_files(folder.path)
+        entry = self.store.view()["marketplaces"].get(folder.market) or {}
+        if entry and not entry.get("place"):
+            return []  # could not be moved here yet, which the start logged (personal_move)
+        known = entry.get("files") or {}
+        if not files and not known:
+            return []
+        look = _Look({name: stamp_of(path) for name, path in files.items()})
+        changed = [
+            name for name in files if _known_stamp(known, name) != _with_others(look, known, name)
+        ]
+        if not changed and set(known) <= set(files):
+            return []
+        for name in changed:
+            look.readings[name] = self._read(folder, files[name], known.get(name) or {})
+        with self._changing() as state:
+            return self._settle(state, folder, look, outside_fence)
+
+    def _read(self, folder: _Folder, path: Path, known: Mapping[str, Any]) -> FileReading:
+        """Read a changed file; one that was only touched is known already."""
+
+        if known.get("source") and not known.get("others") and path.exists():
+            stamp = stamp_of(path)
+            same_reader = stamp.split(":")[0] == known["stamp"].split(":")[0]
+            if same_reader and not path.is_symlink() and source_digest(path) == known["source"]:
+                return FileReading(path.name, stamp, known["source"], known["plugin"])
+        return read_file(self.store.root, folder.market, path)
+
+    def _settle(
+        self, state: dict[str, Any], folder: _Folder, look: _Look, outside_fence: bool
+    ) -> list[PluginChange]:
+        """Take what was found into the state."""
+
+        entry = personal_state.place_entry(
+            state, folder.market, folder.path, folder.place, folder.project
+        )
+        files: dict[str, dict[str, Any]] = entry["files"]
+        before = {name: dict(row) for name, row in files.items()}
+        for name in set(files) - set(look.stamps):
+            if not (folder.path / name).exists():  # else it was being replaced as we looked
+                del files[name]
+        news: dict[str, FileReading] = {}
+        for name, reading in look.readings.items():
+            row = before.get(name) or {}
+            if row.get("source") == reading.source and row.get("stamp") == reading.stamp:
+                continue  # another process took it in meanwhile
+            if reading.record is None and not reading.diagnostics and row:
+                files[name] = {**row, "stamp": reading.stamp}  # only touched
+                continue
+            news[name] = reading
+            files[name] = {
+                "stamp": reading.stamp,
+                "source": reading.source,
+                # A file with a mistake is still the plugin it was.
+                "plugin": reading.plugin or row.get("plugin", ""),
+                "root": reading.record.root if reading.record else "",
+                "diagnostics": [diagnostic.to_dict() for diagnostic in reading.diagnostics],
+                "left_out": left_out_rows(reading.left_out),
+            }
+        shared = Counter(row["plugin"] for row in files.values() if row["plugin"])
+        for name, row in files.items():
+            others = [
+                other
+                for other, its in files.items()
+                if other != name and row["plugin"] and its["plugin"] == row["plugin"]
+            ]
+            row["others"] = sorted(others)
+        changes: list[PluginChange] = []
+        for name, reading in news.items():
+            plugin = files[name]["plugin"]
+            ref = f"{folder.market}/{plugin or name}"
+            if reading.record is None or shared[plugin] > 1:
+                rows = reading.diagnostics or (_taken(name, plugin, files[name]["others"]),)
+                state["pending"].pop(ref, None)
+                changes.append(PluginChange(ChangeKind.mistake, ref, name, rows))
+                continue
+            kind = self._take(state, entry, folder, reading.record, outside_fence)
+            if kind is not None:
+                changes.append(PluginChange(kind, ref, name, reading.diagnostics))
+        there = {row["plugin"] for row in files.values()}
+        held = {
+            key.split("/", 1)[1]
+            for table in ("plugins", "pending")
+            for key, _row in personal_state.rows_of(state[table], folder.market)
+        }
+        for plugin in sorted(held - there):
+            personal_state.remove(state, entry, plugin)
+            changes.append(PluginChange(ChangeKind.removed, f"{folder.market}/{plugin}"))
+        personal_state.close(state, self.store.root, folder.market)
+        return changes
+
+    def _take(
+        self,
+        state: dict[str, Any],
+        entry: dict[str, Any],
+        folder: _Folder,
+        record: PluginRecord,
+        outside_fence: bool,
+    ) -> ChangeKind | None:
+        """Have a new version of a plugin run or wait; ``None`` when it is the one that runs."""
+
+        plugin, own = record.id, folder.place is Place.personal
+        current = personal_state.running(state, entry, plugin)
+        if current is not None and _same(current, record):
+            state["pending"].pop(f"{folder.market}/{plugin}", None)
+            return None
+        known = any(row["root"] == record.root for row in personal_state.versions(entry, plugin))
+        text = own and not record.has_executable_parts
+        if current is None:
+            applies = known or text
+        else:
+            told = self._difference(folder, current, record)
+            unseen = told is not None and told.empty
+            same_code = current.executable_digest == record.executable_digest
+            only_text = own and same_code and (unseen or told is None)
+            kept = bool((entry.get("keep_applying") or {}).get(plugin)) and not outside_fence
+            applies = known or only_text or (kept and unseen and self._can_keep(folder, record))
+        if not applies:
+            personal_state.wait(state, entry, record)
+            return ChangeKind.waiting
+        if current is None and not known and authored.authorship(self.store.root, plugin):
+            # What CLIO wrote reaches a conversation when it is picked, until the person
+            # accepts it for all of theirs.
+            entry.setdefault("only_when_picked", {})[plugin] = True
+        self._keep(folder, personal_state.accept(state, entry, record))
+        return ChangeKind.applied
+
+    # -------------------------------------------------------------------- listing
+
+    def listed(self) -> list[PluginFileRow]:
+        """Every plugin file of the places, with what is wrong with it. It does not refresh."""
+
+        state, ids = self.store.view(), self._ids()
+        return [
+            self._row(state, entry, folder, name, row, ids)
+            for folder, entry, name, row in self._files()
+        ]
+
+    def _files(self) -> Iterator[tuple[_Folder, Mapping[str, Any], str, Mapping[str, Any]]]:
+        """Every known plugin file: its place, the place's record, its name and its row."""
+
+        markets = self.store.view()["marketplaces"]
+        for folder in self._folders():
+            entry = markets.get(folder.market) or {}
+            for name, row in sorted((entry.get("files") or {}).items()):
+                yield folder, entry, name, row
+
+    def _ids(self) -> dict[str, set[str]]:
+        """Where each installed plugin's id is used, by marketplace."""
+
+        ids: dict[str, set[str]] = {}
+        for record in self.store.records(self.project):
+            ids.setdefault(record.id, set()).add(record.marketplace)
+        return ids
+
+    def _row(
+        self,
+        state: Mapping[str, Any],
+        entry: Mapping[str, Any],
+        folder: _Folder,
+        name: str,
+        row: Mapping[str, Any],
+        ids: Mapping[str, set[str]],
+    ) -> PluginFileRow:
+        plugin = row["plugin"]
+        market = folder.market
+        taken = [str(folder.path / other) for other in row["others"]]
+        taken += _elsewhere(ids, folder, plugin)
+        shared = bool(row["others"])
+        problems = [Diagnostic(**problem) for problem in row["diagnostics"]]
+        if taken:
+            problems.append(_taken(name, plugin, taken))
+        if plugin and not personal_state.plugin_allowed(plugin):
+            problems.append(_not_allowed(name, plugin))
+        current = None if shared else personal_state.running(state, entry, plugin)
+        kept = [] if shared else personal_state.versions(entry, plugin)
+        return PluginFileRow(
+            ref=f"{market}/{plugin or name}",
+            plugin=plugin or name,
+            place=folder.place,
+            path=folder.path / name,
+            running=current,
+            running_card=self._card(folder, current) if current else None,
+            waiting=self._waiting(state, entry, folder, name, plugin) if not taken else None,
+            diagnostics=tuple(problems),
+            left_out=tuple(row["left_out"]),
+            taken_by=tuple(taken),
+            only_when_picked=self.store.only_when_picked(market, plugin),
+            keep_applying=bool((entry.get("keep_applying") or {}).get(plugin)),
+            approved_hosts=self.store.approved_hosts(market, plugin),
+            can_undo=current is not None and any(it["root"] != current.root for it in kept),
+        )
+
+    def find(self, plugin: str) -> Path | None:
+        """The person's own file of ``plugin``, by its id, or by its name while a mistake keeps
+        the id from being read; ``None`` when there is none."""
+
+        self.refresh()
+        return next(
+            (
+                folder.path / name
+                for folder, _entry, name, row in self._files()
+                if folder.place is Place.personal and plugin in (row["plugin"], Path(name).stem)
+            ),
+            None,
+        )
+
+    def folders(self) -> dict[str, str]:
+        """The folder of each place, whether or not it is there yet."""
+
+        return {folder.place.value: str(folder.path) for folder in self._folders()}
+
+    def changes(self, ref: str) -> dict[str, Any]:
+        """What the version that waits changes in the plugin's files: those added, removed and
+        changed, and the text of it. A first version adds them all.
+
+        Raises:
+            StoreError: ``plugin_not_installed``: nothing waits under this reference.
+        """
+
+        folder, plugin = self._folder(ref)
+        state = self.store.view()
+        entry = state["marketplaces"].get(folder.market)
+        new = personal_state.candidate(state, entry, plugin) if entry else None
+        if entry is None or new is None:
+            raise _not_there(ref)
+        old = personal_state.running(state, entry, plugin)
+        return authored.changes(Path(old.root) if old else None, Path(new.root))
+
+    def waiting(self) -> list[Waiting]:
+        """What the person is to be asked about now, in the order of the files.
+
+        A version they said no to, or went back from, is not among them: a new change is.
+        """
+
+        rows = [row.waiting for row in self.listed()]
+        return [row for row in rows if row is not None and not row.set_aside]
+
+    def _waiting(
+        self,
+        state: Mapping[str, Any],
+        entry: Mapping[str, Any],
+        folder: _Folder,
+        name: str,
+        plugin: str,
+    ) -> Waiting | None:
+        record = personal_state.candidate(state, entry, plugin) if plugin else None
+        if record is None:
+            return None
+        current = personal_state.running(state, entry, plugin)
+        return Waiting(
+            ref=f"{folder.market}/{plugin}",
+            place=folder.place,
+            path=folder.path / name,
+            version=version_id(record.root),
+            card=self._card(folder, record),
+            difference=self._difference(folder, current, record) if current else None,
+            code_changed=current is None or current.executable_digest != record.executable_digest,
+            can_keep_applying=self._can_keep(folder, record),
+            set_aside=(entry.get("set_aside") or {}).get(plugin) == record.root,
+        )
+
+    def applied(self) -> tuple[str, ...]:
+        """The plugins that apply to every conversation here, by reference.
+
+        Those are the accepted ones the person did not set to "Only when I pick it", and
+        whose id no other plugin has.
+        """
+
+        state, ids = self.store.view(), self._ids()
+        found: list[str] = []
+        for folder, entry, _name, row in self._files():
+            plugin = row["plugin"]
+            if (
+                plugin
+                and not row["others"]
+                and not _elsewhere(ids, folder, plugin)
+                and personal_state.plugin_allowed(plugin)
+                and not self.store.only_when_picked(folder.market, plugin)
+                and personal_state.running(state, entry, plugin) is not None
+            ):
+                found.append(f"{folder.market}/{plugin}")
+        return tuple(found)
+
+    def summary(self) -> dict[str, Any]:
+        """The person's own plugins as the install of a marketplace answers."""
+
+        state = self.store.read_state()  # its own copy: the record may have to be made
+        if MY_PLUGINS not in state["marketplaces"]:
+            personal_state.place_entry(state, MY_PLUGINS, self.store.my_plugins, Place.personal, "")
+        return personal_state.summary(state, MY_PLUGINS)
+
+    # ------------------------------------------------------------------- deciding
+
+    def accept(self, ref: str, version: str, *, keep_applying: bool = False) -> PluginRecord:
+        """The person accepts a version: it runs from the next message.
+
+        A plugin of theirs then applies to all of their conversations, and one of the project's
+        to those of its workspace, unless they set it to "Only when I pick it".
+
+        Args:
+            ref: The plugin, as ``marketplace/id``.
+            version: The version they saw (:attr:`Waiting.version`).
+            keep_applying: Later changes to its code and text apply without a question.
+
+        Raises:
+            StoreError: ``plugin_not_installed``; ``trust_content_changed``: another version
+                waits by now; ``plugin_id_taken``; ``keep_applying_not_offered``.
+        """
+
+        folder, plugin = self._folder(ref)
+        taken = _elsewhere(self._ids(), folder, plugin)
+        for other, _entry, name, row in self._files():
+            if other == folder and row["plugin"] == plugin and row["others"]:
+                taken.append(str(folder.path / name))
+        if taken:
+            raise StoreError(FindingCode.plugin_id_taken.value, str(_taken("", plugin, taken)))
+        with self._changing() as state:
+            entry, record = self._candidate(state, folder, plugin, version)
+            if keep_applying and not self._can_keep(folder, record):
+                raise _no_keeping(ref)
+            first = not entry["accepted"].get(plugin)
+            accepted = personal_state.accept(state, entry, record)
+            personal_state.end_run_hold(state, folder.market, plugin)
+            entry["trust_reason"], entry["trusted_at"] = "accepted", personal_state.now()
+            if first:
+                (entry.get("only_when_picked") or {}).pop(plugin, None)
+            if keep_applying:
+                entry.setdefault("keep_applying", {})[plugin] = True
+            self._keep(folder, accepted)
+            personal_state.close(state, self.store.root, folder.market)
+        return accepted
+
+    def decline(self, ref: str, version: str) -> None:
+        """The person says no to a version: they are not asked about it again.
+
+        Raises:
+            StoreError: As for :meth:`accept`.
+        """
+
+        folder, plugin = self._folder(ref)
+        with self._changing() as state:
+            entry, record = self._candidate(state, folder, plugin, version)
+            entry.setdefault("set_aside", {})[plugin] = record.root
+
+    def undo(self, ref: str) -> PluginRecord:
+        """Have the version accepted before run again, from the next message.
+
+        It puts back what runs. The person's file is not changed: the version in it waits, set
+        aside, and the next change to the file is asked about against what runs then.
+
+        Raises:
+            StoreError: ``plugin_not_installed``; ``nothing_to_undo``: there is no earlier
+                version.
+        """
+
+        folder, plugin = self._folder(ref)
+        with self._changing() as state:
+            entry = state["marketplaces"].get(folder.market)
+            if entry is None:
+                raise _not_there(ref)
+            try:
+                earlier = personal_state.go_back(state, entry, plugin)
+            except LookupError:
+                raise StoreError(
+                    "nothing_to_undo",
+                    f"{plugin} has no version accepted earlier. Remove its file to take it out",
+                ) from None
+            personal_state.end_run_hold(state, folder.market, plugin)
+            personal_state.close(state, self.store.root, folder.market)
+        return earlier
+
+    def keep_applying(self, ref: str, on: bool) -> None:
+        """Set "Keep applying my changes" of a plugin.
+
+        Raises:
+            StoreError: ``plugin_not_installed``; ``keep_applying_not_offered``: its code would
+                not be confined, so every change to it is asked about.
+        """
+
+        folder, plugin = self._folder(ref)
+        with self._changing() as state:
+            entry = state["marketplaces"].get(folder.market)
+            record = entry and personal_state.running(state, entry, plugin)
+            if entry is None or not record:
+                raise _not_there(ref)
+            if on and not self._can_keep(folder, record):
+                raise _no_keeping(ref)
+            if on:
+                entry.setdefault("keep_applying", {})[plugin] = True
+            else:
+                (entry.get("keep_applying") or {}).pop(plugin, None)
+
+    def only_when_picked(self, ref: str, on: bool) -> None:
+        """Set a plugin to "Only when I pick it", or have it apply to every conversation here.
+
+        Raises:
+            StoreError: ``plugin_not_installed``.
+        """
+
+        folder, plugin = self._folder(ref)
+        if not any(
+            other == folder and row["plugin"] == plugin for other, _, _, row in self._files()
+        ):
+            raise _not_there(ref)
+        self.store.set_only_when_picked(folder.market, plugin, on)
+
+    def _candidate(
+        self, state: dict[str, Any], folder: _Folder, plugin: str, version: str
+    ) -> tuple[dict[str, Any], PluginRecord]:
+        entry = state["marketplaces"].get(folder.market)
+        record = personal_state.candidate(state, entry, plugin) if entry else None
+        if entry is None or record is None:
+            raise _not_there(f"{folder.market}/{plugin}")
+        if version_id(record.root) != version:
+            raise StoreError(
+                "trust_content_changed",
+                f"{plugin} changed after it was reviewed; review it again",
+            )
+        return entry, record
+
+    # ----------------------------------------------------------------------- cards
+
+    def _card(self, folder: _Folder, record: PluginRecord) -> Card | None:
+        stated = declaration_of(record)
+        return None if stated is None else card(stated, _setting(folder))
+
+    def _difference(
+        self, folder: _Folder, old: PluginRecord, new: PluginRecord
+    ) -> CardDifference | None:
+        before, after = declaration_of(old), declaration_of(new)
+        if before is None or after is None:
+            return None
+        return difference(before, after, _setting(folder))
+
+    def _keep(self, folder: _Folder, record: PluginRecord) -> None:
+        keep_card(record.root, self._card(folder, record))
+
+    def _can_keep(self, folder: _Folder, record: PluginRecord) -> bool:
+        """Whether changes may apply without a question: the code is confined, all of it, and
+        the fence can keep an agent's commands from writing the file."""
+
+        from clio_agent.runtime import sandbox  # noqa: PLC0415 - heavy
+
+        stated: PluginDeclaration | None = declaration_of(record)
+        if stated is None or stated.in_server or not can_confine(folder.market):
+            return False
+        fence = sandbox.current_state()
+        landlock = fence is not None and fence.mechanism == sandbox.MECHANISM_LANDLOCK
+        return not (folder.place is Place.project and landlock)
+
+
+def _setting(folder: _Folder) -> CardSetting:
+    """What the card of a plugin file depends on beside the file."""
+
+    confined = can_confine(folder.market)
+    return CardSetting(can_confine=confined, project=folder.place is Place.project)
+
+
+def _elsewhere(ids: Mapping[str, set[str]], folder: _Folder, plugin: str) -> list[str]:
+    """Where else an installed plugin has this id: a marketplace, or the other place."""
+
+    names = {BUILTIN_MARKETPLACE: "CLIO itself", MY_PLUGINS: "My plugins"}
+    others = sorted((ids.get(plugin) or set()) - {folder.market})
+    return [names.get(market, f"the marketplace {market}") for market in others]
+
+
+def _known_stamp(known: Mapping[str, Any], name: str) -> str | None:
+    row = known.get(name)
+    return None if row is None else f"{row['stamp']}|{','.join(row['others'])}"
+
+
+def _with_others(look: _Look, known: Mapping[str, Any], name: str) -> str:
+    """The stamp of a file with those that share its id, so that it is read again when one of
+    them is gone."""
+
+    others = (known.get(name) or {}).get("others") or []
+    return f"{look.stamps[name]}|{','.join(other for other in others if other in look.stamps)}"
+
+
+def _same(one: PluginRecord, other: PluginRecord) -> bool:
+    return one.root == other.root or (one.executable_digest, one.text_digest) == (
+        other.executable_digest,
+        other.text_digest,
+    )
+
+
+def _taken(name: str, plugin: str, by: list[str]) -> Diagnostic:
+    return Finding(
+        code=FindingCode.plugin_id_taken,
+        message=f"Another plugin is called {plugin} too: {', '.join(by)}.",
+        file=name,
+        fix="Give this one another id, or remove the other.",
+    ).diagnostic(plugin)
+
+
+def _not_allowed(name: str, plugin: str) -> Diagnostic:
+    message = f"The policy of this computer does not allow the plugin {plugin}."
+    fix = "Ask who manages this computer to add it to plugins.allowed_files."
+    return Diagnostic("error", "plugin_not_allowed", message, plugin, name, 0, fix)
+
+
+def _not_there(ref: str) -> StoreError:
+    return StoreError("plugin_not_installed", f"{ref!r} is no plugin file here")
+
+
+def _no_keeping(ref: str) -> StoreError:
+    return StoreError(
+        "keep_applying_not_offered",
+        f"the changes of {ref} are asked about one by one, because its code would not be "
+        "confined on this computer",
+    )
+
+
+__all__ = [
+    "ChangeKind",
+    "PersonalPlugins",
+    "Place",
+    "PluginChange",
+    "PluginFileRow",
+    "Waiting",
+    "can_confine",
+]

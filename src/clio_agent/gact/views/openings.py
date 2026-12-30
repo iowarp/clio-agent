@@ -258,7 +258,7 @@ async def open_view(app: Any, workspace_id: str, request: ViewOpeningRequest) ->
     """
     scope = _scope(app, workspace_id, request.session_id)
     source = await asyncio.to_thread(
-        page_source, app, request.view, request.placement, request.session_id
+        page_source, app, workspace_id, request.view, request.placement, request.session_id
     )
     file = request.file
     opened, companions, writable = (

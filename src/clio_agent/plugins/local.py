@@ -1,22 +1,24 @@
-"""Create local extensions without modifying their installed upstream sources."""
+"""Create a plugin of the person's own from the files the app sends."""
 
 from __future__ import annotations
 
 import io
 import json
-import shutil
 import stat
 import zipfile
-from pathlib import Path, PurePosixPath
+from pathlib import PurePosixPath
 from typing import Any
 
 from clio.versions import valid_plugin_id
+from clio_agent.platform_paths import remove_tree
 from clio_agent.plugins.manifest import NAMESPACE, PLUGIN_SCHEMA
-from clio_agent.plugins.marketplace import NATIVE_INDEX, read_marketplace
+from clio_agent.plugins.marketplace import read_marketplace
+from clio_agent.plugins.personal import PersonalPlugins
+from clio_agent.plugins.personal_state import MY_PLUGINS
 from clio_agent.plugins.store import PluginStore
 from clio_agent.plugins.upload_files import MAX_BYTES, MAX_FILES, relative_path
 
-PRIVATE_MARKETPLACE = "private-local"
+PRIVATE_MARKETPLACE = MY_PLUGINS
 
 
 def archive_files(raw: bytes) -> dict[str, str]:
@@ -69,7 +71,10 @@ def _normalize_manifest(text: str, manifest_key: str, name: str) -> str:
 
 
 def create_local(store: PluginStore, body: dict[str, Any]) -> dict[str, Any]:
-    """Install a new user-owned extension through the ordinary store and trust lifecycle."""
+    """Write a new plugin into the person's own, where they can edit it.
+
+    Its text applies; its code waits until they accept it, as for any plugin file.
+    """
     name = body.get("name")
     if not isinstance(name, str) or not valid_plugin_id(name):
         raise ValueError("Choose a lowercase name using letters, numbers, dots or hyphens")
@@ -109,37 +114,26 @@ def create_local(store: PluginStore, body: dict[str, Any]) -> dict[str, Any]:
         if manifest_key in clean:
             clean[manifest_key] = _normalize_manifest(clean[manifest_key], manifest_key, name)
     with store.lock:
-        root = store.root / "local" / PRIVATE_MARKETPLACE
-        folder = root / "plugins" / name
-        existing = store.marketplaces().get(PRIVATE_MARKETPLACE)
-        if existing and Path(str(existing.get("source", ""))).resolve() != root.resolve():
-            raise ValueError("The private-local marketplace name belongs to another source")
-        if folder.exists() or (store.root / "local" / name).exists():
+        folder = store.my_plugins / name
+        if folder.exists() or folder.with_name(f"{name}.py").exists():
             raise ValueError("That name already exists. Save this as a new variation instead")
+        # Built aside: nothing reads a half-written plugin.
+        staging = folder.with_name(f".{name}.writing")
+        remove_tree(staging)
         try:
             for relative, text in clean.items():
-                target = folder / relative
+                target = staging / relative
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(text.encode("utf-8"))
-            contents = read_marketplace(folder, trusted=False, name_hint=PRIVATE_MARKETPLACE)
+            contents = read_marketplace(staging, trusted=False, name_hint=PRIVATE_MARKETPLACE)
             errors = [row.message for row in contents.diagnostics if row.severity == "error"]
             if errors:
                 raise ValueError("; ".join(errors))
             if len(contents.plugins) != 1:
                 raise ValueError("Upload one complete skill or plugin folder")
-            index = root / NATIVE_INDEX
-            index.parent.mkdir(parents=True, exist_ok=True)
-            index.write_bytes(
-                json.dumps(
-                    {
-                        "name": PRIVATE_MARKETPLACE,
-                        "description": "Your private local skills and plugins",
-                    }
-                ).encode("utf-8")
-            )
-            return store.install(str(root), name=PRIVATE_MARKETPLACE)
-        except Exception:
-            # Only this call's newly created directory is owned by the operation.
-            if folder.resolve().is_relative_to((store.root / "local").resolve()):
-                shutil.rmtree(folder, ignore_errors=True)
-            raise
+            staging.rename(folder)
+        finally:
+            remove_tree(staging)
+        mine = PersonalPlugins(store)
+        mine.refresh()
+        return mine.summary()
