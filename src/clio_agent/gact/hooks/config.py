@@ -168,11 +168,9 @@ class HookEntry:
 def _compile_anchored(pattern: str, *, hook_id: str) -> re.Pattern[str]:
     """Compile ``pattern`` anchored (``^...$``), raising a typed error on failure."""
 
-    body = pattern
-    if not body.startswith("^"):
-        body = "^" + body
-    if not body.endswith("$"):
-        body = body + "$"
+    # The group keeps an alternation whole: ``Write|Edit`` is those two names, not every
+    # name that starts with ``Write`` or ends with ``Edit``.
+    body = f"^(?:{pattern})$"
     try:
         return re.compile(body)
     except re.error as exc:
