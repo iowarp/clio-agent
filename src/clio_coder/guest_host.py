@@ -275,12 +275,27 @@ async def _close_guest_process(
     return result
 
 
+def _forward_tcp_env() -> list[str]:
+    """Pass configured sandbox.forward_tcp endpoints into the Linux coding guest."""
+    from clio_agent.runtime.fence_forward import (  # noqa: PLC0415
+        FORWARD_ENV,
+        _authority,
+        configured_endpoints,
+    )
+
+    endpoints = configured_endpoints()
+    if not endpoints:
+        return []
+    return [f"{FORWARD_ENV}={','.join(_authority(host, port) for host, port in endpoints)}"]
+
+
 @asynccontextmanager
 async def connection(distro: str, config: Mapping[str, Any]) -> AsyncIterator[dict[str, Any]]:
     """A private owner pipe controls lifetime. Only the protected client sees the endpoint."""
     require_peer(distro)
     process = await asyncio.create_subprocess_exec(
         *_command(distro),
+        *_forward_tcp_env(),
         _PYTHON,
         "-I",
         "-B",
