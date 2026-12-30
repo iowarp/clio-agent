@@ -173,13 +173,8 @@ class _Rows:
         }
         return RecordParts(fields, self.diagnostics)
 
-    def _wrong(self, finding: Finding, *, code: str = "") -> None:
-        row = finding.diagnostic(self.plugin)
-        self.diagnostics.append(
-            Diagnostic(
-                row.severity, code or row.code, row.message, row.plugin, row.file, row.line, row.fix
-            )
-        )
+    def _wrong(self, finding: Finding) -> None:
+        self.diagnostics.append(finding.diagnostic(self.plugin))
 
     def _module(self, part: Part) -> str:
         """The part's file, from the folder the plugin's Python is in."""
@@ -277,8 +272,7 @@ class _Rows:
                         file=part.file,
                         line=part.line,
                         fix="Write that file, or correct the path.",
-                    ),
-                    code="prompt_file_missing",
+                    )
                 )
                 return None
             prompt = text
@@ -363,8 +357,7 @@ class _Rows:
                     file=parts[1].file,
                     line=parts[1].line,
                     fix="Put each of the others in a plugin of its own.",
-                ),
-                code="peer_invalid",
+                )
             )
             return {}
         (facts,) = PluginClassReader().peers(self.source)
@@ -378,8 +371,7 @@ class _Rows:
                     file=parts[0].file,
                     line=parts[0].line,
                     fix="Correct the class.",
-                ),
-                code="peer_invalid",
+                )
             )
             return {}
 
