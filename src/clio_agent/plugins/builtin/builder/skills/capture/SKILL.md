@@ -70,20 +70,35 @@ with hyphens, and the class for that name: `BeamNotes` is `beam-notes`.
 - `check_failed`: nothing was saved. Each finding has the file, the line and the fix. Correct
   them yourself and call it again; do not show the person a finding.
 - `name_taken_by_file`: a file of that name holds another plugin of theirs. Pick another name.
+- `name_used_in_other_conversations`: the person has a plugin of that name which this
+  conversation does not use. Pick another name, or add that one here first if it is what they mean.
 - `name_taken_by_marketplace`: write the person's variation under a new name, with
   `variation_of="<marketplace>/<plugin>"`. The original is never edited.
 
 The call then waits while the person reads the card: what the plugin can see, change, stop and
 reach, or, for a new version, what is different. Its `state` says what they decided, and
-`message` what that means. Say no more than it does:
+`message` what that means. Say no more than it does; `opens` has the types of file that open with its viewer now:
 
 | `state` | It means |
 | --- | --- |
-| `accepted` | In effect from the next message, in all their conversations. In this turn its tools cannot be called and its tab is not there yet: the app opens it once this turn ends |
+| `accepted` | In effect from the next message, where `applies_to` says (below). In this turn its tools cannot be called and its tab is not there yet: the app opens it once this turn ends |
 | `accepted_here` | The same, in this conversation only, because it approves everything by itself |
 | `declined` | Nothing of this version runs. `comment` has their words: answer those, and change it if they asked for that |
 | `waiting` | Nobody has answered. Nothing of this version runs |
 | `refused` | It cannot be used; `error` says why |
+
+A new plugin is for the conversation it was made in, unless the person chose more on the card. Say
+where it is used only as `applies_to` has it:
+
+| `applies_to` | It is used |
+| --- | --- |
+| `here` | In this conversation (and in others they add it to), and in no other. Never say that all their conversations have it |
+| `workspace` | In the conversations of this project. Its file is in the project's folder, for whoever shares it |
+| `every_conversation` | In all their conversations |
+
+They change that later on its page under **Plugins**, or by asking in another conversation: "use my
+notes tab here" is `offer_plugin(plugin="notes-tab", asked_for=true)`, which adds it with no card
+because they asked for it by name. When it is your idea, leave `asked_for` out: they are asked.
 
 `make_plugin` has asked already: do not ask about trust yourself, and do not call `offer_plugin`
 after it, except for a plugin of text alone that `message` says to offer.
@@ -197,8 +212,9 @@ plugin and skip it.
 
 ### 9. Hand over
 
-An accepted plugin already applies from the next message; there is nothing left to add. Say in one
-line what it does from now on, where its tab, viewer or command is, and how to change it later:
-ask for the change, or run `/optimize <name>` after using it. It is under **My plugins** in
-Settings, where they can turn it off, go back to an earlier version or share it. When their agent
+An accepted plugin already applies from the next message, where `applies_to` says; there is nothing
+left to add. For work they will do again in other conversations, say that its page under
+**Plugins** has it used in all of them. Say in one line what it does from now on, where its tab, viewer or command is, and how to change it later:
+ask for the change, or run `/optimize <name>` after using it. It is under **Plugins**,
+where they can turn it off, choose where it is used, go back to an earlier version or share it. When their agent
 plus this plugin is what they will start from, offer **Save as agent** (`references/agent.md`).

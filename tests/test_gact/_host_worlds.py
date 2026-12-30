@@ -108,6 +108,7 @@ class FakeWorld:
         *,
         plugin: str = PLUGIN,
         call: str = "",
+        step: tuple[str, int] = ("", 0),
         access: HostAccess = HostAccess.full,
         capabilities: Any = None,
     ) -> PluginHost:
@@ -118,7 +119,7 @@ class FakeWorld:
             access=access,
             capabilities=tuple(Capability) if capabilities is None else capabilities,
         )
-        return host.during(call) if call else host
+        return host.during(call, step=step[0], place=step[1]) if call else host
 
     def close(self) -> None:
         return None
@@ -335,6 +336,7 @@ class ServerWorld:
         *,
         plugin: str = PLUGIN,
         call: str = "",
+        step: tuple[str, int] = ("", 0),
         access: HostAccess = HostAccess.full,
         capabilities: Any = None,
     ) -> PluginHost:
@@ -345,6 +347,7 @@ class ServerWorld:
             app=self.app,
             workspace=self.workspace,
             call=call,
+            step=step,
             turn="",
             access=access,
             declaration=declaration(plugin, capabilities, **self.declares),

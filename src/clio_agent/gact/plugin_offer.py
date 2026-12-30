@@ -41,6 +41,7 @@ from clio_agent import conf
 from clio_agent.errors import ClioError
 from clio_agent.gact import unattended
 from clio_agent.gact.agents.tool_instrumentation import native_tool
+from clio_agent.plugins import authored
 from clio_agent.runtime import trace
 
 TOOL_NAME = "offer_plugin"
@@ -534,6 +535,8 @@ def _joined(
             f"its skills load with load_skill from your next step: "
             f"{', '.join(skill['id'] for skill in skills)}"
         )
+    if app.state.plugin_service.store.only_when_picked(record.marketplace, record.id):
+        parts.append("it is used in the conversations it was added to, not in all of theirs")
     joined_turn = bool(turn and (turn.get("joined") or turn.get("pending")))
     new = [name for name in tools if name not in set((turn or {}).get("joined") or ())]
     if new:  # the server tools the turn's own join did not bring, and where they are
@@ -711,7 +714,13 @@ MISS_HINT = (
 
 
 async def _offer_plugin(
-    app: Any, session_id: str, record: Any, reason: str, *, required: bool = True
+    app: Any,
+    session_id: str,
+    record: Any,
+    reason: str,
+    *,
+    required: bool = True,
+    asked_for: bool = False,
 ) -> dict[str, Any]:
     from clio_agent.gact import offer_detached  # noqa: PLC0415
     from clio_agent.gact.connector_setup import wait_for_card  # noqa: PLC0415
@@ -721,6 +730,9 @@ async def _offer_plugin(
         return await asyncio.to_thread(_joined, app, session_id, record, already=True)
     if await asyncio.to_thread(unattended.is_unattended, app, session_id):
         return await _add_unattended(app, session_id, record, reason)  # nobody to answer a card
+    if asked_for and authored.in_place(record.marketplace):
+        # They accepted it before, and named it for this conversation: a card would only repeat it.
+        return await _add_now(app, session_id, record, reason)
     pending = await asyncio.to_thread(offer_detached.pending_offer, app, session_id, record.id)
     if pending is not None and pending.get("detached"):
         return offer_detached.shown_result(pending, outcome=offer_detached.OFFER_PENDING)
@@ -763,6 +775,21 @@ async def _add_unattended(app: Any, session_id: str, record: Any, reason: str) -
     """A plugin of the person's library joins a script run's conversation with no card
     (:mod:`clio_agent.gact.unattended`: plugins are trusted and added); recorded on the root."""
 
+    result = await _add_now(app, session_id, record, reason)
+    if "error" not in result:
+        await asyncio.to_thread(
+            unattended.record_approved,
+            app,
+            session_id,
+            f"Add plugin {record.id} to this conversation",
+            {"plugin": _ref(record)},
+        )
+    return result
+
+
+async def _add_now(app: Any, session_id: str, record: Any, reason: str) -> dict[str, Any]:
+    """Add a plugin to the conversation and to the running turn, with no card."""
+
     from clio_agent.gact.agents.turn_rebuild import (  # noqa: PLC0415
         DEFAULT_APPLY,
         join_running_turn,
@@ -773,13 +800,6 @@ async def _add_unattended(app: Any, session_id: str, record: Any, reason: str) -
         await asyncio.to_thread(add_plugins, app, session_id, [_ref(record)])
     except ConnectorAddError as exc:
         return {"error": exc.reason, "plugin": record.id, "message": str(exc)}
-    await asyncio.to_thread(
-        unattended.record_approved,
-        app,
-        session_id,
-        f"Add plugin {record.id} to this conversation",
-        {"plugin": _ref(record)},
-    )
     turn = await asyncio.to_thread(join_running_turn, app, session_id, DEFAULT_APPLY)
     result = await asyncio.to_thread(_joined, app, session_id, record, already=False, turn=turn)
     return {**result, "reason": reason}
@@ -827,6 +847,7 @@ async def offer_plugin(
     needs: list[str] | None = None,
     required: bool = False,
     values: dict[str, str] | None = None,
+    asked_for: bool = False,
 ) -> dict[str, Any]:
     """Offer to add a plugin or connector to this conversation. With ``required`` the
     turn waits for Add or Not now; without it the card stays on screen and the turn goes
@@ -836,6 +857,9 @@ async def offer_plugin(
 
     ``values`` fills the agent-settable needs of the connector offered (HS3,
     :mod:`clio_agent.gact.connector_offer_values`); with ``needs`` it fills those needs.
+
+    ``asked_for``: the person's own words asked for this plugin of theirs here, so it is added
+    without the card. For any other plugin the card is shown all the same.
 
     ``reason`` is required (schema: no default, at least one character): the card shows
     the person why the agent asks, so an offer without one is a validation error the
@@ -881,7 +905,9 @@ async def offer_plugin(
                     connector=found.id, reason=reason, required=required, values=values
                 )
             else:
-                result = await _offer_plugin(app, session_id, found, reason, required=required)
+                result = await _offer_plugin(
+                    app, session_id, found, reason, required=required, asked_for=asked_for
+                )
             summon.started(claimed, _summon_outcome(found.id, result))
             return result
         if kind == "untrusted":
@@ -938,7 +964,8 @@ def build_offer_plugin_tool() -> Any:
             "Offer to add one of the plugins or connectors the person has that this "
             "conversation does not, when the person's request needs or would be better "
             "served by what it brings. The person sees its name and your reason and chooses "
-            "Add or Not now; you never add it yourself. The card is how you ask: the person "
+            "Add or Not now; you never add it yourself, but for a plugin of their own that they "
+            "asked for here (asked_for). The card is how you ask: the person "
             "cannot add a plugin from your text, so a plugin you would suggest is offered "
             "with this call (alongside what you deliver), not as a sentence in your answer. "
             "A connector's card also turns it on and asks for what it needs. With required "
@@ -988,6 +1015,15 @@ def build_offer_plugin_tool() -> Any:
                     "True when the request cannot go on without this plugin, so the turn "
                     "waits for the person's answer. False (the default) when you can go on "
                     "without it, for example with another source: the card stays on screen."
+                ),
+            },
+            "asked_for": {
+                "type": "boolean",
+                "description": (
+                    "True when the person's own words in this conversation ask for this very "
+                    "plugin here ('use my notes tab here'), and it is one of their own or of "
+                    "this project: it is then added with no card. False (the default) when it "
+                    "is your suggestion."
                 ),
             },
             "values": {

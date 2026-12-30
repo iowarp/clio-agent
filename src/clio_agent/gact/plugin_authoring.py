@@ -4,8 +4,8 @@
 ``Plugin`` class, and the files the class names. It checks it as ``clio-agent plugin check``
 does, running none of it: what is wrong goes back to the model with its file, line and fix, and
 nothing is saved. A plugin without a mistake is written among the person's own
-(:mod:`clio_agent.plugins.authored`), and the person is asked on its card whether to use it
-(:mod:`clio_agent.gact.authored_trust`). Its result says what the store has then: accepted and
+(:mod:`clio_agent.plugins.authored`), and the person is asked on its card whether to use it, and
+where (:mod:`clio_agent.gact.authored_trust`): in this conversation unless they choose more. Its result says what the store has then: accepted and
 in effect from the next message, declined with the person's words, or waiting. Writing the name of a
 plugin Clio wrote makes its next version, with the diff recorded, and so does that of
 one the person wrote, whose files are put back when they say no. A plugin of another marketplace
@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from clio_agent.flows.outcomes import FlowNotTrusted
-from clio_agent.gact import authored_trust, session_warmup
+from clio_agent.gact import authored_trust, plugin_scope, session_warmup
 from clio_agent.gact.agents import prompt_basis
 from clio_agent.gact.agents.resolution import (
     AGENT_RESOLUTION_KEY,
@@ -37,7 +37,9 @@ from clio_agent.gact.agents.resolution import (
 from clio_agent.gact.agents.tool_instrumentation import native_tool
 from clio_agent.gact.authored_trust import PluginState
 from clio_agent.gact.off_loop import schedule_off_loop
+from clio_agent.gact.views import made_viewers
 from clio_agent.plugins import authored
+from clio_agent.plugins.applies_to import AppliesTo
 from clio_agent.plugins.check import check
 from clio_agent.plugins.examples import Example, example_files
 from clio_agent.plugins.personal import PersonalPlugins, PluginFileRow
@@ -172,6 +174,7 @@ def installed_review(
                 store,
                 lambda row: row.marketplace == name and plugin in ("", row.id),
                 engine,
+                store.project_of(name) or None,
             ),
         }
     record = authored_trust.find_record(app, f"{authored.PRIVATE_MARKETPLACE}/{name}")
@@ -191,7 +194,10 @@ def installed_review(
 
 
 def _cards(
-    store: Any, wanted: Callable[[Any], bool], engine: ViewEngine | None
+    store: Any,
+    wanted: Callable[[Any], bool],
+    engine: ViewEngine | None,
+    project: str | None = None,
 ) -> list[dict[str, Any]]:
     """The card of each plugin that would run after the person's yes, what it changes of the
     version in use, what its sign-ins lack, the hosts the person approved for it, and how well
@@ -208,10 +214,12 @@ def _cards(
 
     sizes = {RuntimeId(name.value): size for name, size in download_bytes().items()}
     confines = can_confine()
-    running = {(row.marketplace, row.id): row for row in store.records() if store.trusted(row)}
+    running = {
+        (row.marketplace, row.id): row for row in store.records(project) if store.trusted(row)
+    }
     records = {
         (row.marketplace, row.id): row
-        for row in (*store.records(), *store.pending())
+        for row in (*store.records(project), *store.pending(project))
         if wanted(row)
     }
     cards = []
@@ -387,7 +395,7 @@ def _write(
     store = files.store
     files.refresh()  # what the person has there now
     with store.lock:
-        where = _where(files, name)
+        row = _row_of(files, name)
         folder, version = authored.write(
             store.root,
             name,
@@ -395,7 +403,8 @@ def _write(
             session_id,
             variation_of=variation_of,
             taken_elsewhere=_taken_elsewhere(store, name),
-            where=where,
+            where=row.path if row else None,
+            market=row.ref.partition("/")[0] if row else authored.PRIVATE_MARKETPLACE,
             checked=checked,
         )
     return folder, version
@@ -442,16 +451,17 @@ def _no_mistake(folder: Path, name: str, service: PluginService) -> list[dict[st
     return [_finding(row) for row in rows if row.severity == "warning"]
 
 
-def _where(files: PersonalPlugins, name: str) -> Path | None:
-    """The person's file or folder that holds the plugin ``name`` now.
+def _row_of(files: PersonalPlugins, name: str) -> PluginFileRow | None:
+    """The file or folder that holds the plugin ``name`` now: the person's, or the project's.
 
     Raises:
         authored.AuthoredError: ``name_taken_by_file``: a file of that name holds another one.
     """
 
-    rows = [row for row in files.listed() if row.place is Place.personal]
-    if (row := next((row for row in rows if row.plugin == name), None)) is not None:
-        return row.path
+    everything = files.listed()
+    if (row := next((row for row in everything if row.plugin == name), None)) is not None:
+        return row
+    rows = [row for row in everything if row.place is Place.personal]
     row = next((row for row in rows if name in (row.path.name, row.path.stem)), None)
     if row is None:
         return None
@@ -461,7 +471,29 @@ def _where(files: PersonalPlugins, name: str) -> Path | None:
             f"{row.path.name} in My plugins holds the plugin {row.plugin!r}. Pick another name, "
             f"or write {row.plugin!r} to change that one",
         )
-    return row.path  # a mistake keeps its id from being read: this is what is to be corrected
+    return row  # a mistake keeps its id from being read: this is what is to be corrected
+
+
+def _of_others(app: Any, session_id: str, files: PersonalPlugins, name: str) -> dict[str, Any]:
+    """The refusal to write over a plugin that only other conversations use; empty: none is.
+
+    This conversation was never told of it, so its model may only have picked the same name.
+    """
+
+    files.refresh()
+    row = next((row for row in files.listed() if row.plugin == name), None)
+    if row is None or row.running is None or row.applies_to is not AppliesTo.here:
+        return {}
+    if row.ref in plugin_scope.used(app, session_id, files):
+        return {}
+    made = row.running.description
+    return {
+        "reason": "name_used_in_other_conversations",
+        "error": f"{name} is a plugin of the person's that this conversation does not use: "
+        f"{made} Nothing was written. For another plugin pick another name. To change that one "
+        f"for them, add it here first with offer_plugin(plugin={row.ref!r}), read it with "
+        "plugin_files, and write it again.",
+    }
 
 
 def _version_view(version: dict[str, Any]) -> dict[str, Any]:
@@ -488,6 +520,8 @@ async def make_plugin(name: str, files: dict[str, str], variation_of: str = "") 
     if refusal is not None:
         return {"installed": False, **refusal}
     there = await asyncio.to_thread(session_plugins, app, caller.session_id)
+    if others := await asyncio.to_thread(_of_others, app, caller.session_id, there, name):
+        return {"installed": False, **others}
     remarks: list[dict[str, Any]] = []
 
     def checked(folder: Path) -> None:
@@ -518,7 +552,8 @@ async def make_plugin(name: str, files: dict[str, str], variation_of: str = "") 
     if row is not None:
         record = await asyncio.to_thread(authored_trust.find_record, app, row.ref)
     if row is None or record is None:
-        await asyncio.to_thread(authored.put_back, store.root, name)
+        market = row.ref.partition("/")[0] if row else authored.PRIVATE_MARKETPLACE
+        await asyncio.to_thread(authored.put_back, store.root, name, market, folder.parent)
         problems = [_finding(problem) for problem in row.diagnostics] if row else []
         return {
             "installed": False,
@@ -527,18 +562,20 @@ async def make_plugin(name: str, files: dict[str, str], variation_of: str = "") 
             "findings": problems,
             **version_view,
         }
-    await asyncio.to_thread(authored.note_installed, store.root, name, record.executable_digest)
+    recorded = authored.record_name(record.marketplace, name)
+    await asyncio.to_thread(authored.note_installed, store.root, recorded, record.executable_digest)
     review = await asyncio.to_thread(authored.review, folder)
     standing = await _standing(app, caller.session_id, record, row, name)
+    now = await asyncio.to_thread(there.find, name)  # in the project's folder by now, maybe
     return {
         "installed": True,
         "check": "passed",
         "plugin": record.id,
         "ref": row.ref,
-        "marketplace": authored.PRIVATE_MARKETPLACE,
+        "marketplace": str(standing.get("ref") or row.ref).partition("/")[0],
         **version_view,
         # Where the files are, so a reviewer reads them itself, not a retelling.
-        "folder": str(folder),
+        "folder": str(now or folder),
         "files": sorted(files),
         "flows": [flow["id"] for flow in review["flows"]],
         "tools": [tool["name"] for tool in review["tools"]],
@@ -552,14 +589,13 @@ async def make_plugin(name: str, files: dict[str, str], variation_of: str = "") 
 #: What the model reads of each state, so that it says of the plugin what is so.
 _STATE_MESSAGES = {
     PluginState.accepted: (
-        "{plugin} is accepted. It is in effect from the next message, here and in "
-        "{where}. In this turn its tools cannot be called and its tabs, hooks and skills are "
-        "not there yet, so do not say that they are. CLIO's app opens a tab it adds by itself "
+        "{plugin} is accepted. It is in effect from the next message, {where}. In this turn its "
+        "tools cannot be called and its tabs, hooks and skills are not there yet, so do not say that they are. CLIO's app opens a tab it adds by itself "
         "once this turn ends. It needs no offer_plugin."
     ),
     PluginState.accepted_here: (
-        "{plugin} may run in this conversation, which is on bypass, and in no other: the "
-        "person is asked before it applies there. {added}"
+        "{plugin} may run in this conversation, which is on bypass, with no question, and in no "
+        "other. It is in effect from the next message; in this turn it is not there yet."
     ),
     PluginState.declined: (
         "The person said no to this version of {plugin}. Nothing of it runs{before}. {said}"
@@ -571,6 +607,25 @@ _STATE_MESSAGES = {
     ),
     PluginState.refused: "{plugin} cannot be used: {error}. Nothing of this version runs{before}.",
 }
+#: Where an accepted plugin is used, by ``AppliesTo``: what is said of it to the person has to
+#: agree.
+_WHERE = {
+    AppliesTo.here: (
+        "in this conversation only: do not say that their other conversations have it. In "
+        "another one they can ask for it by name, and they can have it in all of them on its "
+        "page under Plugins"
+    ),
+    AppliesTo.workspace: (
+        "in the conversations of this project and in no other: its file is in the project's "
+        "folder now"
+    ),
+    AppliesTo.every_conversation: "here and in all the person's other conversations",
+}
+#: What an accepted plugin cannot do where it was to be used.
+_NOT_ADDED = (
+    "{plugin} is accepted, but this conversation cannot use it: {why}. Correct that and call "
+    "make_plugin again, and do not say that it is there."
+)
 #: A plugin of text alone runs no code, so nothing waits: it is offered like any other.
 _TEXT_ONLY = (
     "{plugin} has text only, so nothing of it waits for the person's trust. It is in no "
@@ -587,10 +642,15 @@ async def _standing(
 
     store = plugin_service(app).store
     if row.waiting is None and row.running is not None:
-        if not record.has_executable_parts and row.only_when_picked:
+        if not record.has_executable_parts and row.applies_to is AppliesTo.here:
             message = _TEXT_ONLY.format(plugin=record.id)
             return {"state": PluginState.waiting.value, "trusted": True, "message": message}
-        permit: dict[str, Any] = {"trusted": True, "state": PluginState.accepted.value}
+        permit: dict[str, Any] = {
+            "trusted": True,
+            "state": PluginState.accepted.value,
+            "ref": row.ref,
+            "applies_to": row.applies_to.value,
+        }
     else:
         permit = await authored_trust.permit_plugin(
             app,
@@ -598,27 +658,28 @@ async def _standing(
             record,
             tool="make_plugin",
             call={"name": name},
-            where="your conversations",
+            where="this conversation",
         )
     state = PluginState(permit.get("state") or PluginState.accepted)
-    picked = await asyncio.to_thread(store.only_when_picked, record.marketplace, record.id)
-    added = ""
-    if state is PluginState.accepted_here:
-        added = await asyncio.to_thread(
-            _add_here, app, session_id, f"{record.marketplace}/{record.id}"
-        )
-    said: dict[str, Any] = {
-        key: permit[key] for key in ("reason", "comment", "error", "applies_to") if key in permit
-    }
+    applies_to = AppliesTo(permit.get("applies_to") or row.applies_to)
+    keys = ("reason", "comment", "error", "applies_to", "ref")
+    said: dict[str, Any] = {key: permit[key] for key in keys if key in permit}
     comment = str(permit.get("comment") or "")
     message = _STATE_MESSAGES[state].format(
         plugin=record.id,
-        where="the conversations that have it" if picked else "the person's other conversations",
+        where=_WHERE[applies_to],
         before="; the version from before goes on" if row.running else "",
         said=f"They said: {comment}. " if comment else "",
         error=str(permit.get("error") or "").rstrip("."),
-        added=added,
     )
+    if permit.get("trusted") and applies_to is AppliesTo.here:
+        # Accepting it added it: this says why when it could not.
+        if why := await asyncio.to_thread(plugin_scope.use_in, app, session_id, permit["ref"]):
+            message = _NOT_ADDED.format(plugin=record.id, why=why.rstrip("."))
+    if permit.get("trusted"):
+        opens = await asyncio.to_thread(made_viewers.opened_by, store, str(permit["ref"]))
+        said["opens"] = opens
+        message += _opening(opens, made_viewers.types_of(record))
     return {
         "state": state.value,
         "trusted": bool(permit.get("trusted")),
@@ -627,18 +688,21 @@ async def _standing(
     }
 
 
-def _add_here(app: Any, session_id: str, ref: str) -> str:
-    """Add what may run here to the conversation; what the model reads of it."""
+def _opening(opens: list[str], all_types: list[str]) -> str:
+    """What the model reads of the files the plugin's viewers are for."""
 
-    from clio_agent.gact.connector_follow import ConnectorAddError, add_plugins  # noqa: PLC0415
-
-    if ref in session_delta(app, session_id).add:
-        return "It is in effect from the next message; in this turn it is not there yet."
-    try:
-        add_plugins(app, session_id, [ref])
-    except ConnectorAddError as exc:
-        return f"It could not be added here ({exc.reason}): the main agent offers it."
-    return "It is in effect from the next message; in this turn it is not there yet."
+    said = ""
+    if opens:
+        said += (
+            f" {', '.join(opens)} files open with its viewer now, by themselves, and one that is "
+            "open already changes to it: do not send the person to Open with."
+        )
+    if other := [kind for kind in all_types if kind not in opens]:
+        said += (
+            f" {', '.join(other)} files go on opening as before, because the person did not have "
+            "its viewer open them: it is under Open with… in such a file's Open options."
+        )
+    return said
 
 
 def _description() -> str:
@@ -654,8 +718,9 @@ def _description() -> str:
         "(views/*.html with their scripts and styles, skills/<name>/SKILL.md, Python modules). "
         "It is read, never run, before the person accepts it. A mistake comes back in findings "
         "with its file, line and fix, and nothing is saved: correct it and call again. Otherwise "
-        "the person is asked on a card that says what the plugin can do; state says what they "
-        "answered, and an accepted plugin is in effect from the next message.\n"
+        "the person is asked on a card that says what the plugin can do. A new plugin is for this "
+        "conversation unless they choose this project or all of theirs there. state says what they "
+        "answered and applies_to where it is used, from the next message.\n"
         "To change a plugin, read it with plugin_files and give every file it is to have. One "
         "of a marketplace is never edited: write a variation under a new name, with "
         "variation_of. The capture skill's references have the other parts.\n\n"

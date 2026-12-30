@@ -44,13 +44,13 @@ def read_plugin(folder: Path) -> dict[str, Any]:
     }
 
 
-def plugin_files_of(app: Any, name: str) -> dict[str, Any]:
-    """The files of the person's own plugin ``name``; a typed refusal when there is none."""
-    from clio_agent.gact.agents.resolution import plugin_service  # noqa: PLC0415
-    from clio_agent.plugins.personal import PersonalPlugins  # noqa: PLC0415
+def plugin_files_of(app: Any, session_id: str, name: str) -> dict[str, Any]:
+    """The files of the plugin ``name`` of the person or of the conversation's project; a typed
+    refusal when there is none."""
+    from clio_agent.gact.project_plugins import session_plugins  # noqa: PLC0415
 
     name = name.strip()
-    folder = PersonalPlugins(plugin_service(app).store).find(name) if name else None
+    folder = session_plugins(app, session_id).find(name) if name else None
     if folder is None:
         return {
             "read": False,

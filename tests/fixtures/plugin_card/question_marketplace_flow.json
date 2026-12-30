@@ -11,6 +11,7 @@
   "path": "",
   "workspace_id": "",
   "applies_to": "here",
+  "applies_to_choices": [],
   "where": "this conversation",
   "author": "market",
   "authored_by_clio": false,
@@ -62,6 +63,7 @@
   "sign_in_states": [],
   "can_confine": false,
   "has_page": false,
+  "opens": [],
   "containment": null,
   "answers": [
     {

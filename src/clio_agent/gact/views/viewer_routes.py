@@ -8,9 +8,11 @@ from typing import Annotated, Any
 from fastapi import FastAPI, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, RootModel
 
+from clio_agent.gact.agents.resolution import plugin_service
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
-from clio_agent.gact.views.catalog import viewer_list, viewers_for
+from clio_agent.gact.views.catalog import viewer_list, viewer_refs, viewers_for
 from clio_agent.gact.views.contract import FileSource, ViewOpeningRefusal
+from clio_agent.gact.views.made_viewers import release
 from clio_agent.gact.views.page_source import PageSourceError
 from clio_agent.gact.views.protocol import ViewProtocolError, read_model
 from clio_agent.gact.views.selection import CLIO_VIEWER, TEXT_VIEWER, file_type_key
@@ -66,6 +68,7 @@ def register_viewer_routes(app: FastAPI) -> None:
         resource: str | None = None,
         clio_viewer: bool = False,
         declined: Annotated[list[str] | None, Query()] = None,
+        session_id: str = "",
     ) -> dict[str, Any]:
         require_workspace(workspace)
         named = [
@@ -83,18 +86,25 @@ def register_viewer_routes(app: FastAPI) -> None:
                 "Name one file: path, artifact with version, or resource.",
             )
         if not files:
-            return (await asyncio.to_thread(viewer_list, app, workspace)).encode()
+            return (await asyncio.to_thread(viewer_list, app, workspace, session_id)).encode()
         file = _read(_File, "file", files[0]).root
         try:
             found = await viewers_for(
-                app, workspace, file, clio_viewer=clio_viewer, declined=declined or ()
+                app,
+                workspace,
+                file,
+                clio_viewer=clio_viewer,
+                declined=declined or (),
+                session_id=session_id,
             )
         except PageSourceError as exc:
             raise _error(404, exc.reason.value, str(exc)) from exc
         return found.encode()
 
     @app.put("/v1/workspaces/{workspace}/views/viewers/choice")
-    async def choose_viewer(workspace: str, request: Request) -> dict[str, Any]:
+    async def choose_viewer(
+        workspace: str, request: Request, session_id: str = ""
+    ) -> dict[str, Any]:
         require_workspace(workspace)
         try:
             body = await request.json()
@@ -108,17 +118,22 @@ def register_viewer_routes(app: FastAPI) -> None:
                 f"{choice.file_type} is not a type of file. Write it as .step, or as the whole "
                 "name of a file without an extension, in lowercase.",
             )
+        listed = await asyncio.to_thread(viewer_list, app, workspace, session_id)
+        if choice.viewer is not None and listed.choices.get(choice.file_type) == choice.viewer:
+            return listed.encode()  # as it is: a plugin's own pick stays where the plugin applies
         known = {CLIO_VIEWER, TEXT_VIEWER, None}
         if choice.viewer not in known:
-            listed = await asyncio.to_thread(viewer_list, app, workspace)
             if choice.viewer not in {row.id for row in listed.viewers}:
                 raise _error(
                     404,
                     ViewOpeningRefusal.view_not_found.value,
                     f"No installed and trusted plugin has a viewer {choice.viewer}.",
                 )
+        refs = await asyncio.to_thread(viewer_refs, app, workspace)
+        here = {refs[row.plugin] for row in listed.viewers}
         try:
             await asyncio.to_thread(set_viewer_choice, choice.file_type, choice.viewer)
+            await asyncio.to_thread(release, plugin_service(app).store, here, choice.file_type)
         except ChoiceNotSaved as exc:
             raise _error(500, "viewer_choice_not_saved", str(exc)) from exc
-        return (await asyncio.to_thread(viewer_list, app, workspace)).encode()
+        return (await asyncio.to_thread(viewer_list, app, workspace, session_id)).encode()

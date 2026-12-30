@@ -195,7 +195,7 @@ def test_update_moves_the_persons_plugins(own_clio: Callable[..., Clio]) -> None
     # Nobody had trusted what CLIO wrote, so it waits still.
     assert listed["reader"]["waiting"] and not listed["reader"]["running"]
     # Each stays in the conversations it was picked for, and in no other.
-    assert all(row["only_when_picked"] for row in listed.values()), listed
+    assert {row["applies_to"] for row in listed.values()} == {"here"}, listed
     agent = new.get(f"/v1/sessions/{sid}/agent", timeout=120)
     assert "count_words" in agent["resolution"]["tool_names"], new.explain()
     said = [text for text in ask(new, sid, "Please count them.", 3) if "counted 3" in text]

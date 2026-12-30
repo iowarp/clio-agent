@@ -14,7 +14,7 @@ from enum import StrEnum
 from typing import Any, cast
 
 from clio.host import (
-    LISTED_FOR_DATA,
+    FREE_FOR_DATA,
     READ_ONLY,
     Artifacts,
     Calls,
@@ -45,7 +45,8 @@ class HostAccess(StrEnum):
     full = "full"
     #: A tool marked read-only: those of them that change nothing.
     read_only = "read_only"
-    #: A page's data function: :data:`clio.host.READ_ONLY`, whatever the plugin lists.
+    #: A page's data function: the methods of :data:`clio.host.READ_ONLY`, and beside
+    #: :data:`clio.host.FREE_FOR_DATA` only of the capabilities it was given.
     data = "data"
 
 
@@ -75,7 +76,7 @@ def granted(
                 HostReason.read_only,
                 f"a data function reads and changes nothing: it has no host.{capability}",
             )
-        if capability in LISTED_FOR_DATA and capability not in capabilities:
+        if capability not in FREE_FOR_DATA and capability not in capabilities:
             raise CapabilityNotGranted(capability, plugin)
     elif capability not in capabilities:
         raise CapabilityNotGranted(capability, plugin)

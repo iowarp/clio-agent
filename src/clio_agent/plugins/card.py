@@ -621,8 +621,6 @@ _REVEALS: Mapping[Capability, tuple[Subject, ...]] = {
     Capability.tasks: (Subject.background_task,),
     Capability.file: (Subject.file,),
 }
-#: The read-only capabilities a data function has without listing them.
-_DATA_READS = (Capability.calls, Capability.tasks, Capability.artifacts)
 #: The points whose hooks are about one tool's call, so that ``tools`` narrows them.
 _TOOL_POINTS = frozenset({Point.tool_call, Point.tool_result})
 
@@ -710,12 +708,11 @@ def _access(declaration: PluginDeclaration, setting: CardSetting) -> Iterable[Ca
             yield RequiresLine(
                 plugin=ref.id, range=ref.range, marketplace=ref.marketplace, member=member
             )
-    reads = _DATA_READS if declaration.of(DataPart) else ()
     for capability in declaration.capabilities:
         yield UsesLine(capability=capability)
     if Capability.context in declaration.capabilities:
         yield ChangesLine(subject=Subject.context, power=Power.change)
-    for capability in (*declaration.capabilities, *reads):
+    for capability in declaration.capabilities:
         for subject in _REVEALS.get(capability, ()):
             yield SeesLine(subject=subject)
     for tool in declaration.of(ToolPart):

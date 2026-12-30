@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from clio_agent.plugins import personal, run_holds
+from clio_agent.plugins.applies_to import AppliesTo
 from clio_agent.plugins.environment_gc import collect_unused_environments
 from clio_agent.plugins.environments import PluginEnvironments
 from clio_agent.plugins.personal import ChangeKind, PersonalPlugins, Place, Waiting
@@ -144,11 +145,13 @@ def test_a_change_waits_with_what_it_changes_and_can_be_undone(
     store: PluginStore, mine: PersonalPlugins
 ) -> None:
     file = notes(store.my_plugins)
+    file.write_text(f"{file.read_text(encoding='utf-8')}# one", encoding="utf-8")
     mine.refresh()
     first = only(mine)
     mine.accept(OWN, first.version)
 
     notes(store.my_plugins, mark="NOTE")
+    file.write_text(f"{file.read_text(encoding='utf-8')}# two", encoding="utf-8")
     assert kinds(mine) == [("waiting", OWN)] and running(store) == {OWN: first.version}
     code = only(mine)
     assert code.code_changed and code.difference is not None and code.difference.empty
@@ -157,6 +160,8 @@ def test_a_change_waits_with_what_it_changes_and_can_be_undone(
         changes["changed"] == ["plugin.py"]
         and '+    return text.count("NOTE")' in (changes["unified"])
     )
+    # Neither version ends with a line break, and each line is a line of its own all the same.
+    assert "-# one\n+# two\n" in changes["unified"]
 
     notes(store.my_plugins, mark="NOTE", network=("api.example.org",))
     mine.refresh()
@@ -411,7 +416,7 @@ def test_an_accepted_file_is_in_every_conversation_that_does_not_leave_it_out(
     assert {"notes", "field"} <= set(service.resolve("lab/lab", project=project).plugin_ids)
     assert "notes" not in service.resolve("lab/lab", delta=Delta(remove=("notes",))).plugin_ids
     assert "notes" not in service.resolve("lab/lab", mine=False).plugin_ids
-    files.only_when_picked(OWN, True)
+    files.set_applies_to(OWN, AppliesTo.here)
     assert "notes" not in service.resolve("lab/lab").plugin_ids
     assert "notes" in service.resolve("lab/lab", delta=Delta((OWN,))).plugin_ids
 

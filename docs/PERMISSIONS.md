@@ -323,8 +323,8 @@ the agent works. For the server, `trust.unattended` in the user `config.yaml` or
 `CLIO_TRUST_UNATTENDED`; a project's file cannot set it. A managed policy can lock it.
 
 **How long a yes lasts.** On `bypass` the yes is the person's own standing one: a plugin or a
-host is kept as if they had pressed Allow, except that a plugin CLIO wrote in that conversation
-runs in that one alone. What a script's run was given ends with the run.
+host is kept as if they had pressed Allow without choosing more, so a plugin CLIO made is used
+in that conversation alone. What a script's run was given ends with the run.
 
 **What was accepted.** `GET /v1/sessions/{sid}/unattended-answers` gives the run's list, over
 its whole session tree: `about`, `subject`, `question`, `plugin`, `hook`, `answer`, `reason`

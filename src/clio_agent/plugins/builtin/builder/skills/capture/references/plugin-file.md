@@ -44,7 +44,7 @@ the tool. Nothing kept in a module's variables lasts: state goes in `host.record
 
 ```text
 await host.records.append("note", {"text": text})        # this conversation's; never edited
-page = await host.records.query("note")                  # for record in page: record.body
+page = await host.records.query("note")                  # in the order written: record.body
 await host.records.query("note", scope=RecordScope.workspace)      # from clio.host
 await host.calls.query(tool="shell_bash")                # .arguments, .result of each call
 await host.artifacts.query(kind="figure"); await host.artifacts.read(row.ref)
@@ -55,5 +55,7 @@ await host.web.request(url, sign_in="tracker")           # .status, .json(), .te
 host.session.workspace; await host.paths.data()          # a folder of its own that stays
 ```
 
-`capabilities` lists each one used (`[Capability.records]`); a missing one is a finding. Data
-functions read records, calls, tasks, artifacts and the open file without listing them.
+`capabilities` lists each one used (`[Capability.records]`); a missing one is a finding. A data
+function reads its plugin's own records and the open file without listing them. List `records`
+and nothing wider for a plugin that keeps things of its own: `calls`, `context`, `tasks`,
+`artifacts` and `session` let it read the conversation, and the card says so.

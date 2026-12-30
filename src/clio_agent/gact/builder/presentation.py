@@ -228,6 +228,14 @@ _PLUGIN_STATES = {
 }
 
 
+#: Where an accepted one is used, by ``AppliesTo``.
+_USED_IN = {
+    "here": "in this conversation",
+    "workspace": "in this project's conversations",
+    "every_conversation": "in all your conversations",
+}
+
+
 def _findings(rows: Any, status: str, severity: str) -> list[dict[str, Any]]:
     """What the check of a plugin found: where, what is wrong, and the fix."""
 
@@ -315,6 +323,10 @@ def make_plugin_presentation(
     blocks += _findings(row.get("warnings"), "to_check", "warning")
     state = str(row.get("state") or "")
     trust = _PLUGIN_STATES.get(state, "")
+    if state == "accepted" and (where := _USED_IN.get(str(row.get("applies_to")))):
+        trust += f", {where}"
+    if opens := [str(kind) for kind in row.get("opens") or []]:
+        trust += f"\nOpens {', '.join(opens)} files"
     if state == "waiting" and row.get("trusted"):
         trust = "Text only: added where it is offered and accepted"
     blocks.append({"id": "trust", "type": "text", "label": "In use", "text": trust or state})

@@ -26,8 +26,8 @@ from clio_agent.gact.views.contract import (
     ViewOpeningRefusal,
     WorkspaceFileSource,
 )
+from clio_agent.gact.views.made_viewers import with_made
 from clio_agent.gact.views.selection import SelectionReason, file_type_key, select_viewer
-from clio_agent.gact.views.viewer_choices import viewer_choices
 from clio_agent.plugins.declaration import TabPart, ViewerPart
 from clio_agent.plugins.manifest_parts import ManifestParts
 from clio_agent.plugins.view_pages import declared_views, page_file
@@ -199,8 +199,21 @@ def navigation_row(app: Any, record: PluginRecord) -> PageTabRow | None:
     return PageTabRow(**row, placement=TabPlacement.primary)
 
 
-def _viewer_rows(app: Any, workspace_id: str) -> list[ViewerRow]:
-    store = _store(app)
+def _elsewhere(app: Any, workspace_id: str, session_id: str) -> set[str]:
+    """The plugin files that apply only in other conversations than ``session_id``, by id."""
+
+    from clio_agent.gact import plugin_scope  # noqa: PLC0415
+    from clio_agent.gact.project_plugins import workspace_project  # noqa: PLC0415
+    from clio_agent.plugins.personal import PersonalPlugins  # noqa: PLC0415
+
+    files = PersonalPlugins(_store(app), workspace_project(app, workspace_id))
+    here = plugin_scope.used(app, session_id, files) if session_id else ()
+    given = set(files.usable()) - set(files.applied()) - set(here)
+    return {ref.partition("/")[2] for ref in given}
+
+
+def _viewer_rows(app: Any, workspace_id: str, session_id: str = "") -> list[ViewerRow]:
+    store, elsewhere = _store(app), _elsewhere(app, workspace_id, session_id)
     return [
         ViewerRow(
             **_row(app, record, part),
@@ -213,18 +226,33 @@ def _viewer_rows(app: Any, workspace_id: str) -> list[ViewerRow]:
             workspace_id=workspace_id if store.project_of(record.marketplace) else None,
         )
         for record in viewer_plugins(app, workspace_id).values()
+        if record.id not in elsewhere
         for part in _views(record).viewers
     ]
 
 
-def viewer_list(app: Any, workspace_id: str) -> ViewerList:
-    """Every viewer a workspace has, and what the person picked for each type of file."""
+def viewer_list(app: Any, workspace_id: str, session_id: str = "") -> ViewerList:
+    """Every viewer a workspace has, and what the person picked for each type of file.
+
+    One of a plugin that applies only in some conversations is there for ``session_id`` when
+    that is one of them."""
 
     from clio_agent.gact.project_plugins import workspace_project  # noqa: PLC0415
     from clio_agent.plugins.personal import PersonalPlugins  # noqa: PLC0415
 
     PersonalPlugins(_store(app), workspace_project(app, workspace_id)).refresh()
-    return ViewerList(viewers=_viewer_rows(app, workspace_id), choices=viewer_choices())
+    rows = _viewer_rows(app, workspace_id, session_id)
+    choices = with_made(_store(app), viewer_refs(app, workspace_id), rows)
+    return ViewerList(viewers=rows, choices=choices)
+
+
+def viewer_refs(app: Any, workspace_id: str) -> dict[str, str]:
+    """The reference of each plugin a viewer may be of, by id."""
+
+    return {
+        name: f"{record.marketplace}/{name}"
+        for name, record in viewer_plugins(app, workspace_id).items()
+    }
 
 
 async def _file_name(app: Any, workspace_id: str, file: FileSource) -> str:
@@ -242,6 +270,7 @@ async def viewers_for(
     *,
     clio_viewer: bool = False,
     declined: Collection[str] = (),
+    session_id: str = "",
 ) -> FileViewers:
     """The viewers of ``file``, in the order the selection rule gives them.
 
@@ -251,13 +280,14 @@ async def viewers_for(
         file: A file of the workspace, a version of an artifact, or an attached file.
         clio_viewer: Whether the app itself has a viewer for the file.
         declined: Viewers that answered ``clio/unsupported`` for it.
+        session_id: The conversation it is opened from, when it is from one.
 
     Raises:
         PageSourceError: There is no such artifact or attached file.
     """
 
     name = await _file_name(app, workspace_id, file)
-    listed = await asyncio.to_thread(viewer_list, app, workspace_id)
+    listed = await asyncio.to_thread(viewer_list, app, workspace_id, session_id)
     file_type = file_type_key(name)
     selection = select_viewer(
         name,

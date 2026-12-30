@@ -11,6 +11,7 @@
   "path": "/home/ada/bench/.clio-agent/shared/plugins/bench.py",
   "workspace_id": "ws_0123456789ab",
   "applies_to": "workspace",
+  "applies_to_choices": [],
   "where": "",
   "author": "",
   "authored_by_clio": false,
@@ -59,6 +60,7 @@
   "sign_in_states": [],
   "can_confine": false,
   "has_page": false,
+  "opens": [],
   "containment": null,
   "answers": [
     {

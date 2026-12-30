@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-from clio_agent.gact.views import contract, protocol, selection
+from clio_agent.gact.views import contract, made_viewers, protocol, selection
 
 ROOT = Path(__file__).resolve().parents[2]
 GOLDEN = ROOT / "tests/fixtures/plugin_views"
@@ -64,6 +64,10 @@ METHOD_FILES = {
     for row in (_golden(path.stem) for path in sorted(GOLDEN.glob("*.json")))
     if "method" in row
 }
+
+
+def test_the_app_has_a_viewer_for_the_types_the_server_says() -> None:
+    assert sorted(made_viewers.APP_FILE_TYPES) == _golden("app-viewers")["file_types"]
 
 
 def test_every_method_has_a_golden_file() -> None:

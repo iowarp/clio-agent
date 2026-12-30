@@ -26,6 +26,7 @@ from clio_agent.plugin_host.settings import HostSettings
 from clio_agent.plugin_host.tasks import HostTasks
 from clio_agent.plugin_host.tools import HostTools
 from clio_agent.plugin_host.web import HostWeb
+from clio_agent.tools.step_place import STEP_PLACE
 
 if TYPE_CHECKING:
     from clio_agent.plugins.declaration import PluginDeclaration
@@ -103,6 +104,7 @@ def host_for(
     workspace: str = "",
     call: str | None = None,
     turn: str | None = None,
+    step: tuple[str, int] | None = None,
     part: str = "",
     declaration: PluginDeclaration | None = None,
     marketplace: str = "",
@@ -126,6 +128,8 @@ def host_for(
         call: The reference of the tool call the code runs for, empty for none; ``None``: that
             of the call that runs in this context.
         turn: The turn; ``None``: the one that runs in this context.
+        step: The step of the agent that made the call, and the call's place in it; ``None``:
+            those of the call that runs in this context.
         part: The name of the tool, or the id of the hook or command, that runs.
         declaration: The plugin as its files state it: its roles, settings, subagents, hosts.
             Without it, that of the conversation's plugin with this id, with ``marketplace``
@@ -149,6 +153,7 @@ def host_for(
     if here:
         call = _call_here(session) if call is None else call
         turn = _ctx.active_turn_id() if turn is None else turn
+        step = STEP_PLACE.get() if step is None else step
         tools = tools if tools is not None else _tools_here(session)
     if session:
         found = running.state.sessions.get(session)
@@ -171,6 +176,7 @@ def host_for(
         marketplace=marketplace,
         root=root,
         part=part,
+        step=step or ("", 0),
         tools=tools,
         original=original,
         file=file,

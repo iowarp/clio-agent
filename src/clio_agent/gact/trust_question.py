@@ -24,7 +24,9 @@ from urllib.parse import urlencode
 from pydantic import BaseModel, ConfigDict, Field
 
 from clio_agent.gact.views.contract import Containment, ViewEngine
+from clio_agent.gact.views.made_viewers import OpensFiles, OpensNow, offered
 from clio_agent.plugins import authored
+from clio_agent.plugins.applies_to import AppliesTo
 from clio_agent.plugins.card import (
     Card,
     CardDifference,
@@ -38,7 +40,7 @@ from clio_agent.plugins.card_text import card_text, difference_text
 from clio_agent.plugins.declaration import PluginDeclaration, RuntimeId, TabPart, ViewerPart
 from clio_agent.plugins.personal_state import Place
 from clio_agent.plugins.sign_ins import SignInRow, sign_in_rows
-from clio_agent.plugins.store import Approved
+from clio_agent.plugins.store import Approved, StoreError
 
 if TYPE_CHECKING:
     from clio_agent.plugins.personal import PersonalPlugins, Waiting
@@ -53,17 +55,6 @@ class TrustKind(StrEnum):
     add_plugin = "add_plugin"
     #: Running one of its flows, which uses it here.
     run_flow = "run_flow"
-
-
-class AppliesTo(StrEnum):
-    """Where the plugin is used once the person accepts it."""
-
-    #: Every conversation of the person.
-    every_conversation = "every_conversation"
-    #: The conversations of the workspace.
-    workspace = "workspace"
-    #: Where the person or the agent adds it, and nowhere else.
-    here = "here"
 
 
 class AnswerId(StrEnum):
@@ -152,7 +143,11 @@ class PluginQuestion(_Payload):
     path: str = ""
     #: The workspace of a project's, which the routes of My plugins need; empty for others.
     workspace_id: str = ""
+    #: Where it is used once the person accepts it, unless they choose another.
     applies_to: AppliesTo
+    #: What they can choose, in order; empty: there is no choice. The answer has it as
+    #: ``applies_to`` in its ``input``.
+    applies_to_choices: tuple[AppliesTo, ...] = ()
     #: What it is wanted for, in words of CLIO's: ``this conversation``, ``a child``.
     where: str = ""
     author: str = ""
@@ -183,6 +178,10 @@ class PluginQuestion(_Payload):
     can_confine: bool = False
     #: It has a page of its own.
     has_page: bool = False
+    #: The types of file it has a new viewer for, when CLIO made it: a yes has it open those
+    #: that are plain text now. For another the person is asked, and the answer has the types
+    #: they ticked as ``opens`` in its ``input``.
+    opens: tuple[OpensFiles, ...] = ()
     #: How well the asking app's engine keeps that page in; ``None``: no page, or the app did
     #: not say which engine it is (``GET .../questions/{id}?engine=&engine_version=``).
     containment: Containment | None = None
@@ -240,6 +239,7 @@ def placed_question(
         more: Further fields of the question.
     """
 
+    from clio_agent.gact.plugin_pages import PAGE_WORKSPACE  # noqa: PLC0415 - import cycle
     from clio_agent.plugins.personal import can_confine  # noqa: PLC0415
     from clio_agent.plugins.personal_versions import declaration_of  # noqa: PLC0415
 
@@ -247,7 +247,8 @@ def placed_question(
     written = files.changes(waiting.ref)
     by_clio = _by_clio(store, record)
     trusted = _trusted_digest(store, record)
-    since = authored.changed_since(store.root, record.id, trusted) if by_clio else None
+    name = authored.record_name(record.marketplace, record.id)
+    since = authored.changed_since(store.root, name, trusted) if by_clio else None
     workspace = workspace_id if waiting.place is Place.project else ""
     query = {"ref": waiting.ref, **({"workspace_id": workspace} if workspace else {})}
     return _question(
@@ -259,12 +260,13 @@ def placed_question(
         version_id=waiting.version,
         place=waiting.place,
         path=str(waiting.path),
-        applies_to=(
-            AppliesTo.here
-            if store.only_when_picked(record.marketplace, record.id)
-            else AppliesTo.workspace
-            if waiting.place is Place.project
-            else AppliesTo.every_conversation
+        opens=offered(files, waiting.ref),
+        applies_to=waiting.applies_to,
+        applies_to_choices=tuple(
+            to
+            for to in waiting.choices
+            # The workspace of conversations without a folder is no project of the person's.
+            if to is not AppliesTo.workspace or workspace_id != PAGE_WORKSPACE
         ),
         where=where,
         authored_by_clio=by_clio,
@@ -348,6 +350,9 @@ def _question(
     if changed is not None:
         same = f"Its {'code' if more['code_changed'] else 'text'} changed. "
         text = difference_text(changed) or [f"{same}What it can do, by its card, is the same."]
+    for row in more.get("opens", ()):
+        if row.now is OpensNow.text:
+            text.append(f"Opens your {row.file_type} files, in place of plain text")
     if approved := kept[Approved.host]:
         text.append(f"You let it reach {', '.join(approved)} before")
     if sends := kept[Approved.method]:
@@ -394,6 +399,22 @@ def wants_keeping(row: Mapping[str, Any]) -> bool:
     return (row.get("resolution_input") or {}).get("keep_applying") is True
 
 
+def chosen(question: PluginQuestion, row: Mapping[str, Any]) -> AppliesTo | None:
+    """Where the person chose to have it apply as they answered; ``None``: they were not asked.
+
+    Raises:
+        StoreError: ``applies_to_not_offered``: the answer has another word.
+    """
+
+    if not question.applies_to_choices:
+        return None
+    said = (row.get("resolution_input") or {}).get("applies_to", question.applies_to)
+    if said not in question.applies_to_choices:
+        offered = ", ".join(question.applies_to_choices)
+        raise StoreError("applies_to_not_offered", f"{said!r} is none of {offered}")
+    return AppliesTo(said)
+
+
 def seen_now(
     question: Mapping[str, Any],
     record: PluginRecord | None,
@@ -426,9 +447,10 @@ def seen_now(
 
 
 def _by_clio(store: PluginStore, record: PluginRecord) -> bool:
-    if record.marketplace != authored.PRIVATE_MARKETPLACE:
+    if not authored.in_place(record.marketplace):
         return False
-    return authored.authorship(store.root, record.id, Path(record.root)) is not None
+    name = authored.record_name(record.marketplace, record.id)
+    return authored.authorship(store.root, name, Path(record.root)) is not None
 
 
 def _trusted_digest(store: PluginStore, record: PluginRecord) -> str:
@@ -462,6 +484,7 @@ __all__ = [
     "ReviewState",
     "TrustKind",
     "answers",
+    "chosen",
     "content_of",
     "market_question",
     "placed_question",

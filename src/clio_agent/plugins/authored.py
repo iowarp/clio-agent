@@ -46,7 +46,7 @@ from clio_agent.plugins.declaration import (
     ToolPart,
 )
 from clio_agent.plugins.loader import is_text_file
-from clio_agent.plugins.personal_state import MY_PLUGINS, my_plugins_folder
+from clio_agent.plugins.personal_state import MY_PLUGINS, PROJECT_PREFIX, my_plugins_folder
 from clio_agent.plugins.source import (
     CLASS_FILE,
     SOURCE_FOLDER,
@@ -93,6 +93,32 @@ def plugin_folder(store_root: Path, name: str) -> Path:
     """Where Clio writes the plugin ``name``."""
 
     return private_root(store_root) / name
+
+
+def in_place(market: str) -> bool:
+    """Whether the plugins of ``market`` are plugin files, which Clio may have written."""
+
+    return market == PRIVATE_MARKETPLACE or market.startswith(PROJECT_PREFIX)
+
+
+def record_name(market: str, plugin: str) -> str:
+    """What the record of who wrote a plugin file goes by: its id, with its project's before it,
+    so that two projects can have a plugin of one name."""
+
+    return plugin if market == PRIVATE_MARKETPLACE else f"{market}/{plugin}"
+
+
+def move_record(store_root: Path, plugin: str, old: str, new: str) -> None:
+    """The file of a plugin moved from one place to the other: who wrote it goes along."""
+
+    was, now = record_name(old, plugin), record_name(new, plugin)
+    for path_of in (_record_path, _before_path):
+        there = path_of(store_root, was)
+        if there.exists():
+            target = path_of(store_root, now)
+            remove_tree(target) if target.is_dir() else target.unlink(missing_ok=True)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            there.rename(target)
 
 
 def _record_path(store_root: Path, name: str) -> Path:
@@ -189,14 +215,14 @@ def _diff(before: dict[str, str], after: dict[str, str]) -> dict[str, Any]:
     changed = sorted(k for k in set(before) & set(after) if before[k] != after[k])
     chunks: list[str] = []
     for path in [*changed, *added, *removed]:
-        chunks.extend(
-            difflib.unified_diff(
-                before.get(path, "").splitlines(keepends=True),
-                after.get(path, "").splitlines(keepends=True),
-                fromfile=f"a/{path}" if path in before else "/dev/null",
-                tofile=f"b/{path}" if path in after else "/dev/null",
-            )
+        lines = difflib.unified_diff(
+            before.get(path, "").splitlines(keepends=True),
+            after.get(path, "").splitlines(keepends=True),
+            fromfile=f"a/{path}" if path in before else "/dev/null",
+            tofile=f"b/{path}" if path in after else "/dev/null",
         )
+        # A file may end without a line break, and the next line of the difference may not.
+        chunks.extend(line if line.endswith("\n") else f"{line}\n" for line in lines)
     text = "".join(chunks)
     executable = sorted(p for p in [*added, *removed, *changed] if not is_text_file(p))
     return {
@@ -235,9 +261,10 @@ def write(
     variation_of: str = "",
     taken_elsewhere: str = "",
     where: Path | None = None,
+    market: str = PRIVATE_MARKETPLACE,
     checked: Callable[[Path], None] | None = None,
 ) -> tuple[Path, dict[str, Any]]:
-    """Write ``name`` among the person's plugins.
+    """Write ``name`` among the person's plugins, or where its file is.
 
     The plugin is replaced as a whole, so a new version leaves no stale file behind; only files
     that are not text, which no caller can give, stay. What the person themselves had there is
@@ -251,7 +278,9 @@ def write(
         variation_of: The plugin it is a variation of.
         taken_elsewhere: The marketplace that already provides a plugin ``name`` (the caller
             reads the installed records); such a name is refused.
-        where: The file or folder the plugin is in now, when it is there under another name.
+        where: The file or folder the plugin is in now, when it is there under another name, or
+            in a project.
+        market: The marketplace of the place ``where`` is in.
         checked: Given the folder of the new version before anything of the person's is touched;
             what it raises leaves everything as it was.
 
@@ -284,15 +313,16 @@ def write(
     if old.is_symlink():
         raise AuthoredError(
             "plugin_path_outside",
-            f"{old.name} in My plugins is a link. Clio does not write through one: ask the "
+            f"{old.name} in {old.parent} is a link. Clio does not write through one: ask the "
             "person to put the files themselves there",
         )
     folder = old
     if old.is_file() and set(files) != {CLASS_FILE}:
-        folder = plugin_folder(store_root, name)  # it has other files now
-    record = history(store_root, name)
+        folder = old.parent / name  # it has other files now
+    recorded = record_name(market, name)
+    record = history(store_root, recorded)
     before = _read_texts(old) if old.exists() else {}
-    rewrote = bool(before) and authorship(store_root, name, old) is None
+    rewrote = bool(before) and authorship(store_root, recorded, old) is None
     staging = folder.parent / f".{name}.writing"
     remove_tree(staging)
     if old.is_dir():
@@ -324,9 +354,9 @@ def write(
     # An authorship version is its position in the plugin's history, counting from 1.
     version["version"] = len(versions)
     if rewrote:
-        _keep_before(store_root, name, old)
+        _keep_before(store_root, recorded, old)
     # The record comes first: whoever sees the new files sees that Clio wrote them.
-    _save(store_root, name, versions)
+    _save(store_root, recorded, versions)
     if old.is_file():
         old.unlink()
     else:
@@ -372,23 +402,29 @@ def forget_before(store_root: Path, name: str) -> None:
     remove_tree(_before_path(store_root, name))
 
 
-def put_back(store_root: Path, name: str) -> bool:
+def put_back(store_root: Path, plugin: str, market: str, root: Path) -> bool:
     """Put back the files the person had before Clio rewrote them.
+
+    Args:
+        store_root: The plugin store.
+        plugin: The plugin.
+        market: The marketplace of the place its file is in.
+        root: That place's folder.
 
     Returns:
         Whether it did. It does not when Clio rewrote nothing of theirs, nor when they changed
         the files since: then what is there is theirs.
     """
 
+    name = record_name(market, plugin)
     kept = _before_path(store_root, name)
     held = next(iter(kept.iterdir()), None) if kept.is_dir() else None
     if held is None:
         return False
-    root = private_root(store_root)
     there = next(
         (
             path
-            for path in (root / held.name, plugin_folder(store_root, name))
+            for path in (root / held.name, root / plugin)
             if authorship(store_root, name, path) is not None
         ),
         None,

@@ -67,7 +67,7 @@ class Capability(StrEnum):
     file = "file"
 
 
-#: What a data function may call without listing it, by capability. It changes nothing.
+#: What a data function may call, by capability. It changes nothing.
 READ_ONLY: Mapping[Capability, frozenset[str]] = {
     Capability.session: frozenset(
         {
@@ -96,8 +96,10 @@ READ_ONLY: Mapping[Capability, frozenset[str]] = {
     Capability.file: frozenset({"info", "companions", "read", "path"}),
     Capability.web: frozenset({"request"}),
 }
-#: Those of them a data function has only when the class lists them, because they go online.
-LISTED_FOR_DATA = frozenset({Capability.web})
+#: Those of them a data function has without listing them: the plugin's own records, and the file
+#: its viewer was opened on. What shows it more of the conversation, or goes online, is listed on
+#: the class like anywhere else, so that the card says it.
+FREE_FOR_DATA = frozenset({Capability.records, Capability.file})
 
 
 class HostReason(StrEnum):
@@ -461,7 +463,10 @@ class Record:
 
 @dataclass(frozen=True)
 class RecordPage:
-    """What a query found, the oldest first.
+    """What a query found, in the order it was written, the oldest first.
+
+    The calls the agent makes in one step run at the same time. What they write is in the order
+    of the calls, whichever of them wrote first.
 
     ``revision`` stands for all records that the question is about, found or not: give it to
     ``append`` and nothing is written when another one was added in between.
@@ -1246,8 +1251,8 @@ def host_parameter(function: Callable[..., Any]) -> str:
 
 __all__ = [
     "CAPABILITIES",
+    "FREE_FOR_DATA",
     "OWN_GROUP",
-    "LISTED_FOR_DATA",
     "READ_ONLY",
     "Answer",
     "AnsweredBy",

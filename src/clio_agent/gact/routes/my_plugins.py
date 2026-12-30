@@ -5,17 +5,22 @@
                                                 is wrong with it. ``workspace_id`` adds its project's.
 ``GET /v1/plugins/mine/changes``                What the waiting version of ``ref`` changes, as text;
                                                 ``applied``: what the running one changed
-``POST /v1/plugins/mine/accept``                ``{ref, version, workspace_id?, keep_applying?}``
+``POST /v1/plugins/mine/accept``                ``{ref, version, workspace_id?, keep_applying?,
+                                                applies_to?, opens?}``: ``opens`` are types of
+                                                file that have a viewer already
 ``POST /v1/plugins/mine/decline``               ``{ref, version, workspace_id?}``
 ``POST /v1/plugins/mine/undo``                  ``{ref, workspace_id?}``
 ``POST /v1/plugins/mine/update-packages``       ``{ref, workspace_id?}``: newer packages wait then
-``PATCH /v1/plugins/mine``                      ``{ref, workspace_id?, only_when_picked?,
-                                                keep_applying?}``
+``PATCH /v1/plugins/mine``                      ``{ref, workspace_id?, applies_to?, add?, remove?,
+                                                keep_applying?}``: ``applies_to`` is where it is
+                                                used, ``add`` and ``remove`` are conversations
+``GET /v1/plugins/mine/conversations``          The conversations ``ref`` was added to
 ``DELETE /v1/plugins/approved-hosts``           ``ref`` and ``host``: take an approval back
 ==============================================  ====================================================
 
-Each change answers the plugin's new row, except the last, which answers the hosts left. What
-the store refuses is a typed error.
+Each change answers the plugin's new row, except the last, which answers the hosts left. A
+plugin whose file moved to or from a project has another ``ref`` in it. What the store refuses is
+a typed error.
 """
 
 from __future__ import annotations
@@ -26,12 +31,15 @@ from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
 
+from clio_agent.gact import plugin_scope
 from clio_agent.gact.agents.resolution import plugin_service
 from clio_agent.gact.plugin_authoring import installed_changed
 from clio_agent.gact.project_plugins import workspace_project
 from clio_agent.gact.routes._body import json_body
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
+from clio_agent.gact.views import made_viewers
 from clio_agent.gact.views.hosts import withdraw_host
+from clio_agent.plugins.applies_to import AppliesTo
 from clio_agent.plugins.personal import PersonalPlugins, PluginFileRow, Waiting
 from clio_agent.plugins.store import Approved, StoreError
 
@@ -41,6 +49,8 @@ _STATUS = {
     "trust_content_changed": 409,
     "plugin_id_taken": 409,
     "nothing_to_undo": 409,
+    "plugin_file_taken": 409,
+    "conversation_not_found": 404,
 }
 
 
@@ -73,6 +83,8 @@ def waiting_row(row: Waiting) -> dict[str, Any]:
         "packages_changed": row.packages_changed,
         "can_keep_applying": row.can_keep_applying,
         "set_aside": row.set_aside,
+        "applies_to": row.applies_to.value,
+        "applies_to_choices": [to.value for to in row.choices],
     }
 
 
@@ -91,12 +103,14 @@ def file_row(row: PluginFileRow) -> dict[str, Any]:
         "diagnostics": [diagnostic.to_dict() for diagnostic in row.diagnostics],
         "left_out": list(row.left_out),
         "taken_by": list(row.taken_by),
-        "only_when_picked": row.only_when_picked,
+        "applies_to": row.applies_to.value,
+        "applies_to_choices": [to.value for to in row.choices],
         "keep_applying": row.keep_applying,
         "approved_hosts": list(row.approved_hosts),
         "approved_methods": list(row.approved_methods),
         "approved_sign_ins": list(row.approved_sign_ins),
         "can_undo": row.can_undo,
+        "opens": list(row.opens),
     }
 
 
@@ -126,21 +140,37 @@ def register_my_plugin_routes(app: FastAPI) -> None:
             return value
         raise _error(422, "invalid_request", f"{key} must be true or false")
 
+    def scope(body: dict[str, Any]) -> AppliesTo | None:
+        value = body.get("applies_to")
+        if value is None:
+            return None
+        if value not in list(AppliesTo):
+            raise _error(422, "invalid_request", f"applies_to is one of {', '.join(AppliesTo)}")
+        return AppliesTo(value)
+
+    def names(body: dict[str, Any], key: str) -> list[str]:
+        value = body.get(key) or []
+        if isinstance(value, list) and all(isinstance(name, str) and name for name in value):
+            return value
+        raise _error(422, "invalid_request", f"{key} must be a list of conversations")
+
     async def change(
         request: Request, act: Callable[[PersonalPlugins, str, dict[str, Any]], Any]
     ) -> dict[str, Any]:
-        """Do what a request asks of one plugin file, and answer its row."""
+        """Do what a request asks of one plugin file, and answer its row. ``act`` returns the
+        plugin's reference when that may be another now."""
 
         body = await json_body(request, route=f"{request.method} {request.url.path}")
         ref, workspace = text(body, "ref"), text(body, "workspace_id", optional=True)
 
         def changed() -> dict[str, Any]:
             files = mine(workspace)
-            act(files, ref, body)
+            now = act(files, ref, body)
             installed_changed(app)
-            row = next((row for row in files.listed() if row.ref == ref), None)
+            wanted = now if isinstance(now, str) else ref
+            row = next((row for row in files.listed() if row.ref == wanted), None)
             if row is None:
-                raise StoreError("plugin_not_installed", f"{ref!r} is no plugin file here")
+                raise StoreError("plugin_not_installed", f"{wanted!r} is no plugin file here")
             return file_row(row)
 
         return await _call(changed)
@@ -161,12 +191,42 @@ def register_my_plugin_routes(app: FastAPI) -> None:
     async def changes(ref: str, workspace_id: str = "", applied: bool = False) -> dict[str, Any]:
         return await _call(lambda: mine(workspace_id).changes(ref, applied=applied))
 
+    @app.get("/v1/plugins/mine/conversations")
+    async def conversations(ref: str) -> dict[str, Any]:
+        def rows() -> dict[str, Any]:
+            files = mine("")
+            made = plugin_scope.conversation_of(app, plugin_scope.made_in(files, ref))
+            return {
+                "ref": ref,
+                "conversations": [
+                    {
+                        "id": session.id,
+                        "title": session.title,
+                        "workspace_id": session.workspace_id,
+                        "archived": session.archived,
+                        "made_here": session.id == made,
+                    }
+                    for session in plugin_scope.conversations(app, ref)
+                ],
+            }
+
+        return await _call(rows)
+
     @app.post("/v1/plugins/mine/accept")
     async def accept(request: Request) -> dict[str, Any]:
-        def act(files: PersonalPlugins, ref: str, body: dict[str, Any]) -> None:
-            files.accept(
-                ref, text(body, "version"), keep_applying=bool(flag(body, "keep_applying"))
+        def act(files: PersonalPlugins, ref: str, body: dict[str, Any]) -> str:
+            to, new = scope(body), made_viewers.offered(files, ref)
+            record = files.accept(
+                ref,
+                text(body, "version"),
+                keep_applying=bool(flag(body, "keep_applying")),
+                applies_to=to,
             )
+            ref = f"{record.marketplace}/{record.id}"
+            made_viewers.keep(files.store, ref, made_viewers.agreed(new, body))
+            row = next(row for row in files.listed() if row.ref == ref)
+            # What CLIO made for one conversation is added there.
+            return plugin_scope.change(app, files, ref, row.applies_to)
 
         return await change(request, act)
 
@@ -186,12 +246,14 @@ def register_my_plugin_routes(app: FastAPI) -> None:
 
     @app.patch("/v1/plugins/mine")
     async def settings(request: Request) -> dict[str, Any]:
-        def act(files: PersonalPlugins, ref: str, body: dict[str, Any]) -> None:
-            picked, keep = flag(body, "only_when_picked"), flag(body, "keep_applying")
-            if picked is not None:
-                files.only_when_picked(ref, picked)
+        def act(files: PersonalPlugins, ref: str, body: dict[str, Any]) -> str:
+            to, add, remove = scope(body), names(body, "add"), names(body, "remove")
+            keep = flag(body, "keep_applying")
+            if to is not None or add or remove:
+                ref = plugin_scope.change(app, files, ref, to, add=add, remove=remove)
             if keep is not None:
                 files.keep_applying(ref, keep)
+            return ref
 
         return await change(request, act)
 

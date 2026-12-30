@@ -134,26 +134,37 @@ def resolve_for_session(
     """Resolve an agent for a session without touching any session.
 
     With ``session_id`` the connectors a script brought to that session are on, and the plugin
-    files of its project apply. For a session that is not there yet, ``workspace_id`` names the
+    files of its project apply, and those its conversation was given. For a session that is not there yet, ``workspace_id`` names the
     project, and ``mine`` is off when a script starts it. ``new`` are the additions of
     ``delta`` named for the first time (by default all of them).
     """
 
+    from clio_agent.gact import plugin_scope  # noqa: PLC0415 - import cycle
     from clio_agent.gact.project_plugins import (  # noqa: PLC0415
+        session_plugins,
         session_project,
         workspace_project,
     )
     from clio_agent.gact.session_inputs import connectors_on  # noqa: PLC0415
     from clio_agent.plugins.service import AgentNotFound  # noqa: PLC0415
 
+    delta = delta or Delta()
+    given: tuple[str, ...] = ()
     if session_id:
         project, mine = session_project(app, session_id), takes_plugin_files(app, session_id)
+        if mine:
+            given = plugin_scope.used(app, session_id, session_plugins(app, session_id))
+            # One the conversation has had joins as those that apply everywhere do: a version
+            # of it that does not fit is left out, and the conversation goes on.
+            had = {it for it in given if new is not None and it not in set(new)}
+            delta = Delta(tuple(it for it in delta.add if it not in had), delta.remove)
+            given = tuple(it for it in given if it not in delta.add)
     else:
         project = workspace_project(app, workspace_id)
     try:
         with connectors_on(app, session_id):
             return plugin_service(app).resolve(
-                ref, delta=delta or Delta(), mode=mode, new=new, mine=mine, project=project
+                ref, delta=delta, mode=mode, new=new, mine=mine, project=project, given=given
             )
     except AgentNotFound as exc:
         raise SessionAgentUnavailable(

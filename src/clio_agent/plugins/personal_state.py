@@ -12,6 +12,8 @@ record has no commit and no snapshot of the whole; beside what every marketplace
                      for one they went back from
     set_aside        by plugin: the versions they said no to, or went back from
     keep_applying    by plugin: true
+    opens            by plugin: the types of file its viewers open by the person's yes, each with
+                     the view and when (:mod:`clio_agent.gact.views.made_viewers`)
     only_when_picked, own_access, approved_hosts, approved_methods, approved_sign_ins
                      as for any marketplace
 
@@ -51,7 +53,8 @@ _VERSIONS_KEPT = 20
 class Place(StrEnum):
     """The two places a plugin file can be in."""
 
-    #: The person's own. Its plugins apply to all of their conversations.
+    #: The person's own. Its plugins apply to all of their conversations, or to those each was
+    #: added to (:mod:`.applies_to`).
     personal = "personal"
     #: A project's. They apply to the conversations of its workspace.
     project = "project"
@@ -135,21 +138,26 @@ def settings_of(state: Mapping[str, Any], market: str, name: str, plugin: str) -
     return (holder.get(name) or {}).get(plugin) or ()
 
 
+#: What a place's record has of each plugin that is not its versions.
+SETTINGS = (
+    "approved_hosts",
+    "approved_methods",
+    "approved_sign_ins",
+    "unseen_cards",
+    "only_when_picked",
+    "keep_applying",
+    "opens",
+    "own_access",
+    "packages",
+    "set_aside",
+)
+
+
 def forget_settings(entry: dict[str, Any], plugin: str) -> None:
     """A plugin left: what the person set for it goes. That they accepted its versions stays,
     so the same files are not asked about again when they come back."""
 
-    for name in (
-        "approved_hosts",
-        "approved_methods",
-        "approved_sign_ins",
-        "unseen_cards",
-        "only_when_picked",
-        "keep_applying",
-        "own_access",
-        "packages",
-        "set_aside",
-    ):
+    for name in SETTINGS:
         (entry.get(name) or {}).pop(plugin, None)
 
 
@@ -438,6 +446,7 @@ __all__ = [
     "MY_PLUGINS",
     "MY_PLUGINS_FOLDER",
     "PROJECT_PREFIX",
+    "SETTINGS",
     "Place",
     "accept",
     "candidate",

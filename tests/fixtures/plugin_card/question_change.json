@@ -11,6 +11,7 @@
   "path": "/home/ada/.config/clio-agent/my-plugins/lab_safety.py",
   "workspace_id": "",
   "applies_to": "every_conversation",
+  "applies_to_choices": [],
   "where": "",
   "author": "Ada",
   "authored_by_clio": false,
@@ -149,6 +150,7 @@
   "sign_in_states": [],
   "can_confine": true,
   "has_page": false,
+  "opens": [],
   "containment": null,
   "answers": [
     {

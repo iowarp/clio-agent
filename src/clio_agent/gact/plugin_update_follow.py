@@ -31,7 +31,8 @@ again (:mod:`clio_agent.plugins.named_gone`).
 
 The plugin files of the person and of the conversation's project
 (:mod:`clio_agent.plugins.personal`) follow the same way, without being named: one the person
-accepts joins every open conversation it applies to, one they change moves on, and one whose
+accepts joins every open conversation it applies to (all of them, a project's, or those it was
+added to: :mod:`clio_agent.gact.plugin_scope`), one they change moves on, and one whose
 file is gone leaves. The files are looked at before each message, and every
 :data:`FOLLOW_INTERVAL_S` while a conversation is open, which is also when the person is asked
 about those that wait (:mod:`clio_agent.gact.plugin_questions`). A plugin that only joins
@@ -101,12 +102,14 @@ def _by_ref(resolution: Any) -> dict[str, Any]:
 
 
 def _plugin_files(app: Any, session_id: str, pinned: Any, store: Any) -> _Files:
+    from clio_agent.gact import plugin_scope  # noqa: PLC0415
     from clio_agent.gact.agents.resolution import takes_plugin_files  # noqa: PLC0415
     from clio_agent.gact.project_plugins import session_plugins  # noqa: PLC0415
 
     applied: Iterable[str] = ()
     if takes_plugin_files(app, session_id):
-        applied = session_plugins(app, session_id).applied()
+        mine = session_plugins(app, session_id)
+        applied = (*mine.applied(), *plugin_scope.used(app, session_id, mine))
     places = {name for name, entry in store.marketplaces().items() if entry.get("place")}
     held = [ref for ref in _by_ref(pinned) if ref.partition("/")[0] in places]
     return _Files(frozenset(applied), frozenset(held), store.revision())
@@ -137,6 +140,7 @@ class _Moved:
         be gone back to, the views it has and had not, and whether CLIO wrote it here."""
 
         from clio_agent.gact.project_plugins import session_plugins  # noqa: PLC0415
+        from clio_agent.gact.views import made_viewers  # noqa: PLC0415
 
         kinds = {ref: kind for kind in ("joined", "changed", "left") for ref in getattr(self, kind)}
         files = session_plugins(app, session_id)
@@ -156,7 +160,8 @@ class _Moved:
                     "title": (card.title if card else "") or title or ref.partition("/")[2],
                     "can_undo": row is not None and row.can_undo,
                     "views": views,
-                    "made_here": self._written_in(files.store, ref) == session_id,
+                    "opens": made_viewers.opened_by(files.store, ref),
+                    "made_here": self._made_in(app, files.store, ref) == session_id,
                 }
             )
         return found
@@ -181,15 +186,18 @@ class _Moved:
         lines = [line for line in card(now).lines if isinstance(line, ViewLine)]
         return [it.model_dump(mode="json") for it in lines if it.key() not in known], now.title
 
-    def _written_in(self, store: Any, ref: str) -> str:
+    def _made_in(self, app: Any, store: Any, ref: str) -> str:
         """The conversation in which CLIO wrote the copy ``ref`` has now, or empty."""
+
+        from clio_agent.gact.plugin_scope import conversation_of  # noqa: PLC0415
 
         market, _, plugin = ref.partition("/")
         row = self.after.get(ref)
-        if row is None or market != authored.PRIVATE_MARKETPLACE:
+        if row is None or not authored.in_place(market):
             return ""
-        found = authored.authorship(store.root, plugin, Path(str(row.get("root") or "")))
-        return str((found or {}).get("session_id") or "")
+        name = authored.record_name(market, plugin)
+        found = authored.authorship(store.root, name, Path(str(row.get("root") or "")))
+        return conversation_of(app, str((found or {}).get("session_id") or ""))
 
 
 def _moved(before: Any, after: Any) -> _Moved:

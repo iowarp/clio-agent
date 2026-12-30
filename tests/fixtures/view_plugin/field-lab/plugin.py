@@ -7,7 +7,7 @@ drives both.
 
 import struct
 
-from clio import Plugin, PluginHost, Tab, Viewer, tool, view_data
+from clio import Capability, Plugin, PluginHost, Tab, Viewer, tool, view_data
 
 
 @tool(title="Note down", defer=False)
@@ -58,3 +58,4 @@ class FieldLab(Plugin):
     ]
     data = [notes, reversed_track, broken]
     tools = [note_down]
+    capabilities = [Capability.calls]
