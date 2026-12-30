@@ -12,9 +12,8 @@ note at the bottom of test_sse.py), and httpx's ASGITransport buffers
 SSE chunks. So we drive the ASGI app directly: construct the http scope
 ourselves, collect each ``http.response.body`` message (Starlette emits
 one per ``yield`` in the stream generator), and cancel the request task
-once we have the frames we need. Every read is bounded by
-``asyncio.wait_for`` so a regression that drops a frame fails fast
-instead of hanging the suite.
+once we have the frames we need. The per-test limit ends a read that a
+regression leaves without its frame.
 """
 
 from __future__ import annotations
@@ -30,8 +29,6 @@ from clio_agent.gact.app import build_app
 from clio_agent.gact.events import Event
 
 # ---- ASGI driving helpers -------------------------------------------------
-
-_READ_TIMEOUT = 3.0
 
 
 def _parse_frame(frame: bytes) -> dict[str, Any]:
@@ -124,28 +121,37 @@ class _SSEConnection:
             with contextlib.suppress(BaseException):
                 await self._task
 
-    async def read_raw_frame(self, timeout: float = _READ_TIMEOUT) -> bytes:
-        return await asyncio.wait_for(self._frames.get(), timeout)
+    async def read_raw_frame(self) -> bytes:
+        """The next frame; fails when the request ends without one.
 
-    async def read_frame(self, timeout: float = _READ_TIMEOUT) -> dict[str, Any]:
-        raw = await asyncio.wait_for(self._frames.get(), timeout)
-        return _parse_frame(raw)
+        The first one waits for the server's routes to be imported, which has no fixed
+        length. A dropped frame ends at the per-test limit, or at the next heartbeat.
+        """
 
-    async def read_frames(self, n: int, timeout: float = _READ_TIMEOUT) -> list[dict[str, Any]]:
-        return [await self.read_frame(timeout) for _ in range(n)]
+        assert self._task is not None
+        frame = asyncio.ensure_future(self._frames.get())
+        await asyncio.wait({frame, self._task}, return_when=asyncio.FIRST_COMPLETED)
+        if not frame.done():
+            frame.cancel()
+            self._task.result()
+            raise AssertionError("the stream ended")
+        return frame.result()
+
+    async def read_frame(self) -> dict[str, Any]:
+        return _parse_frame(await self.read_raw_frame())
+
+    async def read_frames(self, n: int) -> list[dict[str, Any]]:
+        return [await self.read_frame() for _ in range(n)]
 
     async def assert_no_frame(self, timeout: float = 0.3) -> None:
         with pytest.raises(asyncio.TimeoutError):
             await asyncio.wait_for(self._frames.get(), timeout)
 
 
-async def _wait_subscribed(app: Any, sid: str, timeout: float = _READ_TIMEOUT) -> None:
+async def _wait_subscribed(app: Any, sid: str) -> None:
     """Block until the route has registered its bus subscriber queue."""
 
-    deadline = asyncio.get_running_loop().time() + timeout
     while app.state.bus.subscriber_count(sid) < 1:
-        if asyncio.get_running_loop().time() >= deadline:
-            raise AssertionError("route never subscribed to the bus")
         await asyncio.sleep(0.01)
 
 
