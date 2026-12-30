@@ -724,7 +724,11 @@ def _judge(
     cancelled: Any,
 ) -> GateDecision:
     """CLIO's own checks on the call its hooks left."""
-    from clio_agent.gact.folder_access import request_folder_access, requested_folders
+    from clio_agent.gact.folder_access import (
+        request_folder_access,
+        requested_folders,
+        requested_reads,
+    )
 
     args = hooked.arguments
     subject = _subject(name, args, context)
@@ -773,7 +777,15 @@ def _judge(
             app, sid, name, args, subject, layered, judged.mode, judged.plan_deny_message
         )
     if folders:
-        return request_folder_access(app, sid, current, name, args, folders)
+        only_reads = set(folders) <= set(requested_reads(name, args))
+        answer = request_folder_access(app, sid, current, name, args, folders)
+        if answer != "allow" or not only_reads:
+            return answer
+        # A yes to reading a path is not a yes to the command: that is judged as ever.
+        judged_call = _judge(app, sid, current, name, context, hooked, cancelled)
+        if answer.note and not judged_call.note:
+            judged_call.note = answer.note
+        return judged_call
     if layered.action == "allow":
         by_rule = layered.source == "rule"
         if by_rule and name in _SCRIPT_TOOLS:

@@ -584,11 +584,12 @@ async def compose_shell_result(
     from clio_agent.runtime.net_refusals import confined_fields  # noqa: PLC0415
 
     def build() -> dict[str, Any]:
-        err = captures[1]
+        out, err = captures[0], captures[1]
         fields = {**base} | confined_fields(  # budgeted with the output below
             confinement,
             exit_code=base["exit_code"],
             stderr=err.full_text() + "\n" + err.tail_excerpt(8192),
+            stdout=out.full_text() + "\n" + out.tail_excerpt(8192),
             command=command,
             cwd=cwd,
         )

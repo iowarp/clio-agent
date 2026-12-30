@@ -111,7 +111,12 @@ def test_the_person_is_asked_before_the_agent_reads_clio_settings(
     sign_in = clio.home / "config" / "storage-auth" / "entry"
     sign_in.parent.mkdir(parents=True, exist_ok=True)
     sign_in.write_text("marker-in-sign-in", encoding="utf-8")
-    show = "Get-Content -LiteralPath" if os.name == "nt" else "cat"
+    # The path is put together while the command runs, so it cannot be asked about before.
+    show = (
+        f"$d='con'; Get-Content \"{clio.home}\\${{d}}fig\\config.yaml\""
+        if os.name == "nt"
+        else f'd=con; cat "{clio.home}/${{d}}fig/config.yaml"'
+    )
     clio.model.play(
         [
             *tool_turn(
@@ -131,7 +136,7 @@ def test_the_person_is_asked_before_the_agent_reads_clio_settings(
             *tool_turn(
                 "print the settings",
                 "shell_bash",
-                {"command": f"{show} '{settings}'"},
+                {"command": show},
                 say="Printing the settings.",
                 then="Seen: {{tool_result}}",
             ),
@@ -171,10 +176,12 @@ def test_the_person_is_asked_before_the_agent_reads_clio_settings(
     assert "blocked by the read rule" in told and "marker-in-sign-in" not in told, told
     assert not _pending(clio, allowed)
 
-    # A command is stopped by the sandbox; the same question follows, and a yes lets the
+    # A command that builds the path is stopped by the sandbox; the same question follows, and a yes lets the
     # same command through. That yes is for the workspace, so another conversation has it.
     card = _ask(clio, command, "Please print the settings.")
-    assert "marker-in-settings" not in _settled(clio, command)
+    told = _settled(clio, command)
+    assert "marker-in-settings" not in told, told
+    assert "do not report it as missing" in told, told
     assert card["summary"] == "Allow reading config.yaml?", card
     assert card["access"]["access"] == "read"
     clio.post(f"/v1/permissions/{card['id']}", {"action": "allow_workspace"})
@@ -186,3 +193,89 @@ def test_the_person_is_asked_before_the_agent_reads_clio_settings(
             client.messages.post(sid, words)
         assert "marker-in-settings" in _settled(clio, sid), clio.explain()
         assert not _pending(clio, sid)
+
+
+# Boots a server of its own, in a home where CLIO keeps its folders by default.
+@pytest.mark.skipif(os.name == "nt", reason="the command line is for a POSIX shell")
+@pytest.mark.timeout(600)
+def test_a_command_line_that_names_clio_settings_is_asked_about(
+    own_clio: Callable[..., Clio], tmp_path: Path
+) -> None:
+    """The command a live model wrote for "how many lines has CLIO's own config.yaml?".
+
+    It joins several reads, sends its errors to its output and ends with success, and the
+    sandbox makes the closed file look missing. The agent once told the person that the
+    file does not exist.
+    """
+    person = tmp_path / "person"
+    roots = {
+        "CONFIG": person / ".config",
+        "DATA": person / ".local" / "share",
+        "STATE": person / ".local" / "state",
+        "CACHE": person / ".cache",
+    }
+    clio = own_clio(
+        extra_env={
+            "HOME": str(person),
+            "CLIO_AGENT_HOME": "",
+            **{f"XDG_{role}_HOME": str(root) for role, root in roots.items()},
+        }
+    )
+    config, state = roots["CONFIG"] / "clio-agent", roots["STATE"] / "clio-agent"
+    config.mkdir(parents=True)
+    (config / "config.yaml").write_text("runtime:\n  environment: seen\n", encoding="utf-8")
+    command = (
+        f"wc -l {config}/config.yaml; ls -ld {config} {state} 2>&1; ls {state} 2>&1; echo done"
+    )
+    search = f"find {person} -name config.yaml 2>&1; echo searched"
+    clio.model.play(
+        [
+            *tool_turn(
+                "how many lines",
+                "shell_bash",
+                {"command": command},
+                say="Counting.",
+                then="Seen: {{tool_result}}",
+            ),
+            *tool_turn(
+                "search for the settings",
+                "shell_bash",
+                {"command": search},
+                say="Searching.",
+                then="Seen: {{tool_result}}",
+            ),
+        ]
+    )
+    clio.start()
+    lines = f" {config}/config.yaml"
+    with clio.client() as client:
+        refused = client.sessions.create(title="No", approval_mode="ask").id
+        allowed = client.sessions.create(title="Yes", approval_mode="ask").id
+        searching = client.sessions.create(title="Search", approval_mode="bypass").id
+
+    # No: nothing ran, and the agent is told the file is there and who said no.
+    card = _ask(clio, refused, "Please say how many lines the settings have.")
+    assert card["summary"] == "Allow reading config.yaml?", card
+    assert card["access"]["folders"] == [str((config / "config.yaml").resolve())]
+    clio.post(f"/v1/permissions/{card['id']}", {"action": "deny", "answer": "Leave it."})
+    told = _settled(clio, refused)
+    assert "declined reading" in told and "Leave it." in told, told
+    assert "It exists" in told and "No such file" not in told, told
+
+    # Yes: the command is then approved as any command is, runs, and reads the file. Nothing
+    # more is asked about the folders it lists beside it.
+    card = _ask(clio, allowed, "Please say how many lines the settings have.")
+    clio.post(f"/v1/permissions/{card['id']}", {"action": "allow_session"})
+    approval = wait_for(lambda: _pending(clio, allowed), 60, "the command's own approval")[0]
+    assert approval["id"] != card["id"] and "access" not in approval, approval
+    clio.post(f"/v1/permissions/{approval['id']}", {"action": "allow"})
+    told = _settled(clio, allowed)
+    assert lines in told and f"{config}/config.yaml: No such file" not in told, told
+    assert not _pending(clio, allowed)
+
+    # A search that only comes across CLIO's folder asks nobody, and says what it left out.
+    with clio.client() as client:
+        client.messages.post(searching, "Please search for the settings.")
+    told = _settled(clio, searching)
+    assert "The results leave out what is inside" in told, told
+    assert not _pending(clio, searching)

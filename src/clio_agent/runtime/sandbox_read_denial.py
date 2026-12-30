@@ -37,9 +37,33 @@ def asked_for(path: Path | str) -> bool:
     return read_rules.read_decision(path).asked_for
 
 
+def opened_by_answer(path: Path | str) -> bool:
+    """Whether the person allowed reading ``path``, which a rule asks about."""
+    return read_rules.opened_by_answer(path)
+
+
 def blocked(path: Path | str) -> bool:
     """Whether a Block read rule names ``path``: closed to every child, never a grant."""
     return read_rules.read_decision(path).action == read_rules.ACTION_BLOCK
+
+
+def kept_from(paths: Sequence[str]) -> str:
+    """What the model must know first: the path is there, whatever the program printed."""
+    named = ", ".join(paths)
+    one = len(paths) == 1
+    return (
+        f"CLIO's sandbox kept this from reading {named}, which {'exists' if one else 'exist'}. A "
+        "'No such file or directory' or 'Permission denied' about it is the sandbox's: do not "
+        f"report {'it' if one else 'them'} as missing, empty or locked."
+    )
+
+
+def passed_over_message(paths: Sequence[str]) -> str:
+    """For a command that only came across a closed path, such as a search of the disk."""
+    return (
+        f"{kept_from(paths)} The results leave out what is inside. If the request needs "
+        "something there, name that path in a command or a file tool: CLIO asks the person first."
+    )
 
 
 def read_denied_message(
@@ -57,8 +81,8 @@ def read_denied_message(
         )
     if any(asked_for(root) for root in roots):
         return (
-            f"CLIO's sandbox blocked this read: {named} is CLIO's own, and the person is asked "
-            f"before it is read. {retry}."
+            f"{kept_from(roots)} The person is asked whether you may read it. {retry}: that call "
+            "waits for their answer, and reads it if they allow."
         )
     return (
         "CLIO's sandbox blocked this read: reading outside the permitted folders is turned "
@@ -67,4 +91,13 @@ def read_denied_message(
     )
 
 
-__all__ = ["KIND_READ_DENIED", "asked_for", "blocked", "read_denied_message", "unreadable"]
+__all__ = [
+    "KIND_READ_DENIED",
+    "asked_for",
+    "blocked",
+    "kept_from",
+    "opened_by_answer",
+    "passed_over_message",
+    "read_denied_message",
+    "unreadable",
+]

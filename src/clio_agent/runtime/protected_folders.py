@@ -339,8 +339,9 @@ def _is_private(role: str, name: str) -> bool:
 def is_clio_private(path: Path | str) -> bool:
     """Whether ``path`` is in the part of CLIO's folders the person is asked about first.
 
-    The innermost CLIO folder holding the path decides, so the one-folder layout works.
-    CLIO's folders themselves can be listed; what is private in them cannot be read.
+    The innermost CLIO folder holding the path decides, so the one-folder layout works. The
+    settings and state folders themselves count: a fence closes them whole, so a listing of
+    one is asked about like a file in it.
     """
     target = _real(path)
     for home in _role_roots():
@@ -349,7 +350,7 @@ def is_clio_private(path: Path | str) -> bool:
             continue
         role, root = max(holding, key=lambda item: len(item[1].parts))
         parts = target.parts[len(root.parts) :]
-        return bool(parts) and _is_private(role, parts[0])
+        return _is_private(role, parts[0]) if parts else role in ("config", "state")
     return False
 
 

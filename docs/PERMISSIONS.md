@@ -117,9 +117,17 @@ The gate decides in this order:
    conversation** and **Approve for this workspace**. A yes is kept as an Allow
    read rule for that path, scoped to the conversation or the workspace and
    listed with the other rules; it gives no write access. A file tool's call
-   waits for the answer. A fenced command cannot wait: the sandbox hides the
-   path, the result carries a `read_denied` diagnosis and the same question is
-   raised, and the command works when run again. A no reaches the agent with
+   waits for the answer, and so does a shell command that names such a path in
+   its text (`runtime/command_paths.py`): it is asked about before it runs, by
+   the files it names, or by the folders when it names no file. Allowing the
+   read is not approving the command, which is then judged as any other.
+   A path a command only puts together while it runs meets the sandbox, which
+   hides it. The result then carries a `read_denied` diagnosis whatever the exit
+   code and whichever stream the error went to, and the same question is
+   raised. The agent reads that the path exists and that "No such file or
+   directory" is the sandbox's, so it does not report the file as missing. A
+   command that only came across a closed folder (a search of the disk) is told
+   what its results leave out, and nobody is asked. A no reaches the agent with
    the path, CLIO's reason and the person's comment. An unattended script run
    approves it, as it does every permission. A search over a folder that holds
    closed paths leaves them out and lists them (`not_searched`).
