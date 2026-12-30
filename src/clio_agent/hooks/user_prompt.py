@@ -13,7 +13,9 @@ from typing import TYPE_CHECKING, Any
 from clio.hooks import HOOK_EVENTS, On
 from clio.hooks.actions import Ask, Defer
 from clio.hooks.events import PromptSubmitEvent
-from clio.hooks.words import Power, Unattended
+from clio.hooks.words import Power
+from clio.settings import UnattendedTrust
+from clio_agent.gact import unattended_trust
 from clio_agent.gact.events import Event
 from clio_agent.gact.runtime.globals import _emit_semantic_event
 from clio_agent.gact.turn_settle_status import publish_turn_settled_status
@@ -75,7 +77,7 @@ def run_user_prompt_submit(
     refusal = outcome.denied.reason if outcome.denied is not None else None
     question = "" if refusal is not None else _question(state, outcome)
     if question is None:
-        refusal = "a hook asks the person about this message, and nobody is there to answer"
+        refusal = unattended_trust.refused_message("what a hook asks about this message")
     if refusal is not None:
         blocked = PermissionError(refusal or f"blocked by a {_EVENT} hook")
         _settle_blocked(state, blocked, update_retry_attempt=update_retry_attempt)
@@ -101,18 +103,25 @@ def _apply(state: TurnState, shaped: _waiting.Shaped) -> None:
 
 
 def _question(state: TurnState, outcome: HookOutcome) -> str | None:
-    """What to ask the person: ``""`` for nothing, ``None`` when nobody is there to ask."""
+    """What to ask the person: ``""`` for nothing, ``None`` when the run refuses with nobody there."""
 
-    from clio_agent.gact.unattended import is_unattended  # noqa: PLC0415 - app layer
-
-    asks = [item.action for item in outcome.questions if isinstance(item.action, Ask)]
+    questions = [item for item in outcome.questions if isinstance(item.action, Ask)]
+    asks = [item.action for item in questions if isinstance(item.action, Ask)]
     held = [item.action for item in outcome.taken if isinstance(item.action, Defer)]
-    if asks and is_unattended(state.app, state.sid):
-        if any(ask.unattended is Unattended.deny for ask in asks):
-            return None
+    answer = UnattendedTrust.ask
+    for item, ask in zip(questions, asks, strict=True):
+        about = unattended_trust.TrustQuestion(
+            unattended_trust.TrustAbout.hook,
+            subject=_EVENT,
+            question=ask.question,
+            plugin=item.plugin,
+            hook=item.hook,
+        )
+        answer = unattended_trust.answer_alone(state.app, state.sid, about)
+    if answer is UnattendedTrust.refuse:
+        return None
+    if answer is UnattendedTrust.accept:
         asks = []
-    if str(getattr(state.sess, "approval_mode", "") or "") == "bypass":
-        asks = [ask for ask in asks if ask.always]
     if not asks and not held:
         return ""
     texts = [ask.question for ask in asks] + [defer.reason for defer in held]

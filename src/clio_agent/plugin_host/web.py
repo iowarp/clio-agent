@@ -7,8 +7,10 @@ plugin's code names it, and never has it. What is attached is
 * a secret the person gave this one plugin (:mod:`clio_agent.plugins.plugin_secrets`).
 
 It goes only to the hosts the plugin's card lists for it, over TLS unless that is this computer,
-and is taken out of the answer should the host say it back. A host nobody declared is asked
-about at once, as when a page of the plugin tries one; CLIO's own service is never reached.
+and is taken out of the answer should the host say it back. A host nobody declared, another
+method than ``GET`` or ``HEAD`` from code that only reads, and an NDP endpoint the person did not
+connect are asked about at once (:mod:`~clio_agent.plugin_host.reach`). Two things are closed and
+never asked about: CLIO's own service, and a sign-in at a host that is not its own.
 """
 
 from __future__ import annotations
@@ -20,9 +22,10 @@ from collections.abc import Mapping
 from typing import Any
 from urllib.parse import urljoin, urlsplit
 
-from clio._host_rules import HostAccess, web_method
+from clio._host_rules import HostAccess
 from clio.host import HostError, HostReason, WebResponse
 from clio_agent.gact.off_loop import run_off_loop
+from clio_agent.plugin_host import reach
 from clio_agent.plugin_host._scope import HostScope
 from clio_agent.plugins.declaration import SignInPart
 
@@ -33,9 +36,6 @@ _MAX_HOPS = 5
 _REDIRECTS = frozenset({301, 302, 303, 307, 308})
 #: Headers that say who asks or for how long the line stays open: CLIO's to set.
 _NOT_ITS_OWN = frozenset({"host", "content-length", "connection", "transfer-encoding"})
-
-
-_ASKING_LOCK = threading.Lock()
 
 
 class HostWeb:
@@ -62,7 +62,7 @@ class HostWeb:
             raise HostError(HostReason.invalid, f"CLIO sets {', '.join(refused)} itself")
         if part is not None and part.header.lower() in given:
             raise HostError(HostReason.invalid, f"CLIO sets {part.header} for {part.name}")
-        method = web_method(self._scope.access, method)
+        method = method.upper()
         data = body.encode() if isinstance(body, str) else body
         if part is not None and _entry(url) not in part.hosts:
             raise HostError(
@@ -70,7 +70,7 @@ class HostWeb:
                 f"{part.name} is for {', '.join(part.hosts)}, not for {_entry(url)}",
             )
         if part is not None and part.connection is not None:
-            await run_off_loop(self._own_host, part, _entry(url))
+            _own_host(part, _entry(url))
         secret = await run_off_loop(self._secret, part) if part is not None else ""
         try:
             async with asyncio.timeout(timeout):
@@ -93,11 +93,12 @@ class HostWeb:
 
         async with httpx.AsyncClient(follow_redirects=False, timeout=None) as client:
             for _ in range(_MAX_HOPS + 1):
-                await self.check(url)
+                signed = part if part is not None and _entry(url) in part.hosts else None
+                if signed is not None and signed.connection is not None:
+                    _own_host(signed, _entry(url))
+                await self.check(url, method=method, sign_in=signed)
                 sent = dict(headers)
-                if part is not None and _entry(url) in part.hosts:
-                    if part.connection is not None:
-                        await run_off_loop(self._own_host, part, _entry(url))
+                if part is not None and signed is not None:
                     if urlsplit(url).scheme != "https" and not _is_here(url):
                         raise HostError(
                             HostReason.invalid, f"{part.name} is sent over https:// only"
@@ -124,18 +125,26 @@ class HostWeb:
 
     # ---- where it may go ------------------------------------------------------------
 
-    async def check(self, url: str, withdrawn: threading.Event | None = None) -> None:
-        """Raise unless the plugin may connect there; ask about a host nobody declared.
+    async def check(
+        self,
+        url: str,
+        withdrawn: threading.Event | None = None,
+        *,
+        method: str = "",
+        sign_in: SignInPart | None = None,
+    ) -> None:
+        """Raise unless the plugin may send this there; ask about what nobody allowed.
 
-        It is asked for ``host.web`` and for each connection of a plugin's process. ``withdrawn``
-        takes the question away once it is set: the process that waits for it is gone.
+        It is asked for ``host.web`` and for each connection of a plugin's process, whose method
+        nobody can see. ``withdrawn`` takes the question away once it is set: the process that
+        waits for it is gone.
 
         Raises:
-            HostError: ``host_not_allowed``, ``invalid``, or ``stopped`` when the question went
-                without an answer.
+            HostError: ``host_not_allowed``, ``read_only``, ``invalid``, or ``stopped`` when the
+                question went without an answer.
         """
 
-        from clio_agent.gact.views.hosts import is_clio, reachable_hosts  # noqa: PLC0415
+        from clio_agent.gact.views.hosts import is_clio  # noqa: PLC0415
         from clio_agent.plugins.network_hosts import (  # noqa: PLC0415
             HostPlace,
             check_host,
@@ -151,80 +160,34 @@ class HostWeb:
             raise HostError(HostReason.invalid, f"{entry} {exc}") from exc
         if is_clio(entry):
             raise HostError(HostReason.host_not_allowed, f"{entry} is CLIO's own service")
-        network = scope.declaration.network if scope.declaration is not None else ()
-        own = [host for part in self._listed() for host in part.hosts]
         port = _port(url)
-        if scope.access is HostAccess.data:
-            if entry not in own:
-                raise HostError(
-                    HostReason.host_not_allowed,
-                    f"a data function reaches the hosts of the plugin's sign_ins only, not "
-                    f"{entry}: list it there, or let the page or a tool ask it",
-                )
-        elif entry not in await run_off_loop(
-            reachable_hosts, scope.app, scope.marketplace, scope.plugin, [*network, *own]
-        ) and not await run_off_loop(self._asked, entry, port, withdrawn or threading.Event()):
-            raise HostError(
-                HostReason.host_not_allowed,
-                f"{scope.plugin} does not list {entry} in network, and it was not added",
-            )
+        wanted = await run_off_loop(self._beyond, entry, method, sign_in)
+        if wanted:
+            await run_off_loop(reach.ask, scope, wanted, port, withdrawn or threading.Event())
         # Only an allowed name is looked up: to look one up already tells its owner something.
         if any(map(is_clio, await _addresses(url, port))):
             raise HostError(HostReason.host_not_allowed, f"{entry} leads to CLIO's own service")
 
-    def _asked(self, entry: str, port: int, withdrawn: threading.Event) -> bool:
-        """Ask the person whether to add a host, as for a page of the plugin. Once: a "no"
-        holds for the plugin in this conversation while the server runs, and what tries the
-        host while the question waits has the same answer."""
+    def _beyond(self, entry: str, method: str, sign_in: SignInPart | None) -> reach.Reach:
+        """What of a request the card does not have and nobody allowed yet.
+
+        A data function reads from the hosts of the plugin's sign-ins. Another host of the
+        plugin is its page's and its tools', so that is asked about for it.
+        """
 
         scope = self._scope
-        with _asking(scope.app, (scope.plugin, entry, scope.session_id)):
-            return self._answered(entry, port, withdrawn)
-
-    def _answered(self, entry: str, port: int, withdrawn: threading.Event) -> bool:
-
-        from clio_agent.gact import permission_gate as gate  # noqa: PLC0415
-        from clio_agent.gact.runtime.grants import _host_action_for  # noqa: PLC0415
-        from clio_agent.gact.unattended import is_unattended  # noqa: PLC0415
-        from clio_agent.gact.views.hosts import approve_host, approved_hosts  # noqa: PLC0415
-        from clio_agent.plugins.network_hosts import place_of, split_host  # noqa: PLC0415
-
-        scope, sid = self._scope, self._scope.session_id
-        host = split_host(entry)[0]
-        rule = _host_action_for(scope.app, workspace_id=scope.workspace_id, host=host, port=port)
-        refused = _refused(scope.app)
-        key = (scope.plugin, entry, sid)
-        if rule == "deny" or not sid or key in refused or is_unattended(scope.app, sid):
-            return False
-        if entry in approved_hosts(scope.app, scope.marketplace, scope.plugin):
-            return True  # while this waited
-        title = (scope.declaration.title if scope.declaration is not None else "") or scope.plugin
-        card = {
-            "kind": "native",
-            "permission_title": f"Let {title} connect to {entry}",
-            "summary": f"{title} wants to connect to {entry}, which the plugin does not list. "
-            f"Allowing adds it to what {title} may reach.",
-            "answers": ["allow", "deny"],
-            "consent": {"scope": "plugin_host", "plugin": title, "host": entry, "lasting": True},
-        }
-        answer = gate._ask_person(
-            scope.app,
-            sid,
-            "plugin_view_host",
-            {"host": entry, "place": place_of(entry).value, "plugin": scope.plugin, "view": ""},
-            card,
+        network = scope.declaration.network if scope.declaration is not None else ()
+        own = [host for part in self._listed() for host in part.hosts]
+        listed = own if scope.access is HostAccess.data else [*network, *own]
+        reads_only = scope.access is not HostAccess.full
+        asks = sign_in is not None and self._not_connected(sign_in, entry)
+        wanted = reach.Reach(
             entry,
-            gate.script_grants.approval_mode(scope.state.sessions.get(sid)),
-            "ask",
-            withdrawn,
+            new_host=entry not in listed,
+            method=method if reads_only and method and method not in reach.READS else "",
+            sign_in=str(sign_in.connection) if sign_in is not None and asks else "",
         )
-        if answer == "allow":
-            approve_host(scope.app, scope.marketplace, scope.plugin, entry)
-            return True
-        if getattr(answer, "outcome", "") == "cancelled":
-            raise HostError(HostReason.stopped, "the turn was stopped before the person's answer")
-        refused.add(key)
-        return False
+        return reach.beyond(scope, wanted) if wanted else wanted
 
     # ---- the sign-in ----------------------------------------------------------------
 
@@ -240,34 +203,15 @@ class HostWeb:
             )
         return part
 
-    def _own_host(self, part: SignInPart, entry: str) -> None:
-        """Raise unless the connection may be used at a host: one of its own service, or an
-        endpoint of the person's.
+    def _not_connected(self, part: SignInPart, entry: str) -> bool:
+        """Whether a sign-in goes to an endpoint of the person's that they did not connect: its
+        service has no hosts of its own (:func:`_own_host`)."""
 
-        The person was asked about an endpoint when they set it up in CLIO, or on the plugin's
-        card, which names it with the connection. A run nobody attends trusts its plugins with
-        no question, so there only one that was set up counts.
-        """
-
-        from clio_agent.gact.unattended import is_unattended  # noqa: PLC0415
         from clio_agent.providers.api_hosts import provider_api_hosts  # noqa: PLC0415
 
-        scope = self._scope
-        assert part.connection is not None
-        known = provider_api_hosts(part.connection)
-        if known is not None:
-            if entry not in known:
-                raise HostError(
-                    HostReason.host_not_allowed,
-                    f"the {part.connection} sign-in goes to {', '.join(sorted(known))} only, not "
-                    f"to {entry}. To ask a model, use host.models",
-                )
-        elif is_unattended(scope.app, scope.session_id) and entry not in self._endpoints():
-            raise HostError(
-                HostReason.host_not_allowed,
-                f"nobody was asked about using the {part.connection} sign-in at {entry}: connect "
-                "that endpoint in CLIO first",
-            )
+        if part.connection is None or provider_api_hosts(part.connection) is not None:
+            return False
+        return entry not in self._endpoints()
 
     def _endpoints(self) -> set[str]:
         """The NDP endpoints the person connected with their sign-in."""
@@ -339,21 +283,20 @@ class HostWeb:
 EVENT_TYPE = "plugin.web.request"
 
 
-def _asking(app: Any, key: tuple[str, str, str]) -> threading.Lock:
-    """One question at a time about a host, for a plugin in a conversation."""
+def _own_host(part: SignInPart, entry: str) -> None:
+    """Raise when a connection is one to a service whose hosts CLIO knows, and ``entry`` is
+    none of them. A stored sign-in is not sent elsewhere, whoever would allow it."""
 
-    with _ASKING_LOCK:
-        locks = getattr(app.state, "plugin_host_questions", None)
-        if locks is None:
-            locks = app.state.plugin_host_questions = {}
-        return locks.setdefault(key, threading.Lock())  # type: ignore[no-any-return]
+    from clio_agent.providers.api_hosts import provider_api_hosts  # noqa: PLC0415
 
-
-def _refused(app: Any) -> set[tuple[str, str, str]]:
-    found = getattr(app.state, "plugin_refused_hosts", None)
-    if found is None:
-        found = app.state.plugin_refused_hosts = set()
-    return found  # type: ignore[no-any-return]
+    assert part.connection is not None
+    known = provider_api_hosts(part.connection)
+    if known is not None and entry not in known:
+        raise HostError(
+            HostReason.host_not_allowed,
+            f"the {part.connection} sign-in goes to {', '.join(sorted(known))} only, not to "
+            f"{entry}. To ask a model, use host.models",
+        )
 
 
 def _port(url: str) -> int:

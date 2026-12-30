@@ -6,12 +6,15 @@ library sends) and every session spawned beneath it never wait on a person:
 * **Questions** (``ask_user``, a flow's ``ctx.ask``, any Question task) are answered
   at once with :data:`NOT_AVAILABLE_REPLY`; the agent goes ahead on its own judgment.
 * **Permissions** are all granted: the session runs under ``bypass`` whatever the
-  request asked for, and a folder outside the workspace is granted until it ends. A person's
-  explicit deny rules still apply. (A child whose role narrows it, such as a read-only
+  request asked for. A person's explicit deny rules still apply. (A child whose role narrows it, such as a read-only
   reviewer, has its asks denied, typed ``unattended_no_person``, never left waiting.)
-* **Plugins** an agent or flow needs are trusted until the run ends
-  (:mod:`clio_agent.gact.run_trust`) and added, and each trust is recorded
-  on the run's root session (``unattended_trusted``) so the script can report it.
+* **Questions of trust** (a plugin nobody accepted, a host it did not declare, a folder
+  outside the workspace and the like) follow one setting, as they do on ``bypass``
+  (:mod:`clio_agent.gact.unattended_trust`). By default all are accepted, and recorded on the
+  run's root session (``unattended_answers``).
+* **Plugins** an agent or flow needs are then trusted until the run ends
+  (:mod:`clio_agent.gact.run_trust`) and added; ``unattended_trusted`` says which, with their
+  settings.
 * **An offer that needs a person** (a connector that is not on, or still needs a value, in
   ``offer_plugin``) returns at once with the typed refusal ``unattended_no_person``, no
   card, and is recorded on the root (``unattended_refused``). An offer for a connector that
@@ -46,6 +49,8 @@ RUN_CLOCK_KEY = "run_clock"
 RUN_TRACE_KEY = "run_trace"
 APPROVED_KEY = "unattended_approved"
 REFUSED_KEY = "unattended_refused"
+#: The questions of trust nobody was asked, and their answers (:mod:`.unattended_trust`).
+ANSWERS_KEY = "unattended_answers"
 _ELICITATION_SOURCE = "mcp_elicitation"
 #: Session metadata only the server sets: a client's ``metadata`` may not carry them
 #: (``agent_flow`` comes only from the validated ``flow`` field, so lineage is not forged).
@@ -66,6 +71,7 @@ RESERVED_METADATA_KEYS = frozenset(
         RUN_TRACE_KEY,
         APPROVED_KEY,
         REFUSED_KEY,
+        ANSWERS_KEY,
         # What the server decided about models and memory; a person's word for the first.
         "fleet_spending_consent",  # the accounts they allowed (fleet.guard.CONSENT_KEY)
         "model_choice",  # why a subagent runs on its model (fleet.selection.MODEL_CHOICE_KEY)
@@ -126,7 +132,7 @@ def auto_reply(app: Any, task: Any, definition: Any) -> Any:
 
     from clio_agent.arc.task_types import QuestionReply  # noqa: PLC0415
 
-    if not is_unattended(app, task.owner.session_id):
+    if not is_unattended(app, task.owner.session_id) or waits_for_person(app, task, definition):
         return None
     defaults = _tool_defaults(definition)
     if defaults is not None:
@@ -148,6 +154,20 @@ def auto_reply(app: Any, task: Any, definition: Any) -> Any:
         answer=NOT_AVAILABLE_REPLY,
         metadata={UNATTENDED_KEY: True},
         action="accept" if free else "decline",
+    )
+
+
+def waits_for_person(app: Any, task: Any, definition: Any) -> bool:
+    """Whether a Question of a script's run is one of trust that its setting has wait for a
+    person: one a plugin or a hook asks (:mod:`clio_agent.gact.unattended_trust`)."""
+
+    from clio.settings import UnattendedTrust  # noqa: PLC0415
+    from clio_agent.gact.unattended_trust import what_now  # noqa: PLC0415
+    from clio_agent.hooks import turn_approval  # noqa: PLC0415
+    from clio_agent.plugin_host import questions  # noqa: PLC0415
+
+    return definition.source in (turn_approval.SOURCE, questions.SOURCE) and (
+        what_now(app, task.owner.session_id) is UnattendedTrust.ask
     )
 
 
@@ -205,17 +225,13 @@ def refuse_ask(app: Any, sid: str, name: str, args: Any, approval_mode: str) -> 
     )
 
 
-def grant_folders(app: Any, session_id: str, row: dict[str, Any]) -> bool:
-    """Grant a folder-access request in an unattended run, for as long as the run lasts.
+def grant_folders(app: Any, session_id: str, row: dict[str, Any]) -> None:
+    """Grant a folder-access request nobody was asked about, for as long as the run lasts.
 
-    A script run approves every permission (its deny rules were already checked). The
-    folders join the workspace's permitted folders until the run ends
-    (:mod:`clio_agent.gact.run_folders`), and the grant is recorded on the run like any
-    approval. ``False`` outside an unattended run.
+    The folders join the workspace's permitted folders until no turn of the conversation's
+    tree runs any more (:mod:`clio_agent.gact.run_folders`).
     """
 
-    if not is_unattended(app, session_id):
-        return False
     from clio_agent.gact import run_folders  # noqa: PLC0415
     from clio_agent.gact.folder_access import apply_folder_permission  # noqa: PLC0415
 
@@ -224,9 +240,6 @@ def grant_folders(app: Any, session_id: str, row: dict[str, Any]) -> bool:
 
     action = "allow_session" if row["access"]["access"] == "read" else "allow_workspace"
     apply_folder_permission(app, row, action, "user", grant=grant)
-    folders = ", ".join(row["access"]["folders"])
-    record_approved(app, session_id, f"Folder access: {folders}", {"granted": "run"})
-    return True
 
 
 def record_approved(app: Any, session_id: str, prompt: str, answer: dict[str, Any]) -> None:
@@ -333,9 +346,22 @@ def record_trusted(app: Any, session_id: str, plugin: str, *, marketplace: str =
         "unattended run %s trusted plugin %r (marketplace %r)", root.id, plugin, marketplace
     )
     app.state.sessions.update(root.id, metadata_patch={TRUSTED_KEY: rows})
+    from clio.settings import UnattendedTrust  # noqa: PLC0415
+    from clio_agent.gact import unattended_trust  # noqa: PLC0415
+    from clio_agent.plugins.records import SCRIPT_MARKETPLACE  # noqa: PLC0415
+
+    if marketplace != SCRIPT_MARKETPLACE:  # what the script itself brings is no question
+        about = unattended_trust.TrustQuestion(
+            unattended_trust.TrustAbout.plugin,
+            subject=f"{marketplace or plugin}/{plugin}",
+            question=f"Use {plugin}?",
+            plugin=plugin,
+        )
+        unattended_trust.record(app, session_id, about, UnattendedTrust.accept)
 
 
 __all__ = [
+    "ANSWERS_KEY",
     "APPROVED_KEY",
     "LIMIT_REACHED_KEY",
     "RUN_CLOCK_KEY",

@@ -204,16 +204,38 @@ def without_asking(app: Any, record: EgressRecord, *, asked_of: str, rule: bool)
         rule: A person's own rule says to ask about this host.
 
     Returns:
-        ``allow`` for a listed host no rule asks about, ``deny`` where nobody is there, and
-        ``""`` when a person is to be asked.
+        ``allow`` for a listed host no rule asks about, ``""`` when a person is to be asked, and
+        where nobody is there what the setting says (:func:`answer_alone`).
     """
-
-    from clio_agent.gact.unattended import is_unattended  # noqa: PLC0415
 
     says = verdict(app, record)
     if says.listed and not rule:
         return "allow"
-    return "deny" if says.unattended or is_unattended(app, asked_of) else ""
+    asking = says.session_id if says.unattended else asked_of
+    return answer_alone(app, asking, record.host, int(record.port or 0))
+
+
+def answer_alone(app: Any, session_id: str, host: str, port: int) -> str:
+    """``allow`` or ``deny`` for a host a person would be asked about where nobody is there
+    (:mod:`clio_agent.gact.unattended_trust`), and ``""`` where one is asked.
+
+    CLIO's own service stays closed whatever the setting says."""
+
+    from clio.settings import UnattendedTrust  # noqa: PLC0415
+    from clio_agent.gact import unattended_trust  # noqa: PLC0415
+    from clio_agent.gact.views.hosts import is_clio  # noqa: PLC0415
+
+    name = host.strip().lower()
+    entry = name if not port or port == 443 else f"{name}:{port}"
+    if ":" not in name and is_clio(entry) and unattended_trust.nobody_there(app, session_id):
+        return "deny"
+    about = unattended_trust.TrustQuestion(
+        unattended_trust.TrustAbout.network, entry, f"Connect to {entry}?"
+    )
+    answer = unattended_trust.answer_alone(app, session_id, about)
+    if answer is UnattendedTrust.ask:
+        return ""
+    return "allow" if answer is UnattendedTrust.accept else "deny"
 
 
 # --------------------------------------------------------------------------- #
@@ -363,8 +385,9 @@ def browser_decision(
     ``port`` is the page's own port: an entry of the run's list that names a port
     (``127.0.0.1:9321``) covers that port only. Without it, the web's two ports are tried.
 
-    ``decision`` is ``allow``, ``deny``, ``ask`` or ``""`` (no rule). The answer is the same
-    unless the run has a list, or nobody is there to ask.
+    ``decision`` is ``allow``, ``deny``, ``ask`` or ``""`` (no rule: ask). The answer is the same
+    unless the run has a list, or nobody is there: a host any program of the run may reach is
+    then allowed. What is left to ask gets :func:`answer_alone` first.
     """
 
     from clio_agent.gact.runtime.grants import workspace_deny_mode  # noqa: PLC0415
@@ -376,15 +399,13 @@ def browser_decision(
         return "deny"
     if decision == "" and hosts is not None:
         return "allow"
-    if decision in {"allow", "deny"} or not is_unattended(app, session_id):
+    if decision or not is_unattended(app, session_id):
         return decision
-    if decision == "ask":
-        return "deny"
     from clio_agent.gact.browser.failures import private_address  # noqa: PLC0415
 
     workspace_id = str(getattr(app.state.sessions.get(session_id), "workspace_id", "") or "")
     open_ = not workspace_deny_mode(app, workspace_id) and not private_address(host)
-    return "allow" if open_ else "deny"
+    return "allow" if open_ else decision
 
 
 # --------------------------------------------------------------------------- #
@@ -413,6 +434,7 @@ __all__ = [
     "NETWORK_KEY",
     "Verdict",
     "allowed_hosts",
+    "answer_alone",
     "browser_decision",
     "check_network",
     "covers",

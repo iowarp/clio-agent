@@ -41,6 +41,7 @@ from clio_agent.gact.views.policy import (
 )
 from clio_agent.gact.views.protocol import ViewErrorReason, ViewProtocolError
 from clio_agent.gact.views.viewer_routes import register_viewer_routes
+from clio_agent.plugin_host.reach import Reach
 from clio_agent.plugins.view_pages import view_file
 
 __all__ = ["register_view_routes"]
@@ -222,7 +223,11 @@ def register_view_routes(app: FastAPI) -> None:
         await of_workspace(workspace, opening)
         body = await _decoded(ViewHostAnswer, request)
         known = await asyncio.to_thread(
-            host_questions(app).answer, app, opening, body.host, allow=body.allow
+            host_questions(app).answer,
+            app,
+            opening,
+            Reach(body.host, method=body.method, sign_in=body.sign_in),
+            allow=body.allow,
         )
         if not known:
             raise _error(404, "not_found", f"Nobody is asking about {body.host}.")
@@ -273,7 +278,13 @@ def register_view_routes(app: FastAPI) -> None:
         service = _service(request)
 
         def read() -> tuple[Path | None, tuple[str, ...]]:
-            hosts = reachable_hosts(app, *view.source.plugin, view.source.network, service=service)
+            hosts = reachable_hosts(
+                app,
+                *view.source.plugin,
+                view.source.network,
+                service=service,
+                session_id=view.opening.session_id or "",
+            )
             if path.startswith(KIT_FOLDER):
                 return kit_file(path), hosts
             return view_file(view.source.folder, path), hosts

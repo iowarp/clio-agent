@@ -30,6 +30,7 @@ from clio_agent.gact.session_settings import (
     requested_settings,
 )
 from clio_agent.gact.unattended import is_unattended, run_root
+from clio_agent.gact.unattended_trust import TRUST_KEY
 from clio_agent.hooks._mode import MODE_KEY
 
 SETTING_TURN_RUNNING = "session_setting_turn_running"
@@ -44,7 +45,10 @@ UPDATED_EVENT = "session.settings.updated"
 #: * ``fleet.subagents``: asked for when a subagent starts. One already running keeps its model.
 #: * ``hooks.mode``: asked for whenever hooks are due, so one that breaks the agent can be
 #:   switched off while it does.
-READ_WHEN_USED = frozenset({"tools.permissions", "fleet.fast", "fleet.subagents", MODE_KEY})
+#: * ``trust.unattended``: asked for at every question of trust nobody is there for.
+READ_WHEN_USED = frozenset(
+    {"tools.permissions", "fleet.fast", "fleet.subagents", MODE_KEY, TRUST_KEY}
+)
 
 #: A change reads the stored block and writes it back.
 _changing = threading.Lock()

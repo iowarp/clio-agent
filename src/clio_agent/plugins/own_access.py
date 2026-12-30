@@ -137,8 +137,9 @@ def allow_start(scope: HostScope) -> None:
         NotAllowedError: It may not.
     """
 
+    from clio.settings import UnattendedTrust  # noqa: PLC0415
+    from clio_agent.gact import unattended_trust  # noqa: PLC0415
     from clio_agent.gact.agents.resolution import plugin_service  # noqa: PLC0415
-    from clio_agent.gact.unattended import is_unattended, record_approved  # noqa: PLC0415
 
     if can_confine():
         return
@@ -160,12 +161,20 @@ def allow_start(scope: HostScope) -> None:
     store = plugin_service(scope.app).store
     if _covered(store, scope.marketplace, scope.plugin):
         return
-    if scope.session_id and is_unattended(scope.app, scope.session_id):
-        # A run that nobody watches trusts what its agent needs, and its result says so.
-        record_approved(
-            scope.app, scope.session_id, f"{title} runs with your own access", {"allowed": True}
+    about = unattended_trust.TrustQuestion(
+        unattended_trust.TrustAbout.own_access,
+        subject=scope.plugin,
+        question=f"Run {title} with your own access?",
+        plugin=scope.plugin,
+    )
+    alone = unattended_trust.answer_alone(scope.app, scope.session_id, about)
+    if alone is UnattendedTrust.refuse:
+        raise NotAllowedError(
+            OwnAccess.plugin_unconfined_refused,
+            unattended_trust.refused_message(f"running {title} where nothing can confine it"),
         )
-        return
+    if alone is UnattendedTrust.accept:
+        return  # nobody saw a card, so it is not kept: the next start is recorded too
     _ask(scope, title)
     with store.changing() as kept:
         if (entry := kept["marketplaces"].get(scope.marketplace)) is not None:
@@ -192,6 +201,7 @@ def _ask(scope: HostScope, title: str) -> None:
         ),
         "answers": ["allow", "deny"],
         "consent": {"scope": "plugin_own_access", "plugin": title, "lasting": True},
+        "trust_question": True,
     }
     session = scope.state.sessions.get(scope.session_id)
     answer = gate._ask_person(

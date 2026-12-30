@@ -18,7 +18,10 @@ from enum import StrEnum
 from typing import Any
 from urllib.parse import urlsplit
 
+from clio.settings import UnattendedTrust
+from clio_agent.gact import unattended_trust
 from clio_agent.gact.events import GLOBAL_EVENT_STREAM, Event
+from clio_agent.gact.unattended_trust import TrustAbout, TrustQuestion
 from clio_agent.gact.views.contract import (
     VIEW_HOST_REQUESTED,
     VIEW_HOST_SETTLED,
@@ -28,6 +31,7 @@ from clio_agent.gact.views.contract import (
     ViewReload,
 )
 from clio_agent.gact.views.openings import OpenView, view_openings
+from clio_agent.plugin_host.reach import Reach, beyond_kept
 from clio_agent.plugins.network_hosts import HostPlace, check_host, place_of, split_host
 
 __all__ = [
@@ -92,7 +96,13 @@ def _reload_views(app: Any, plugin: tuple[str, str]) -> None:
 
 
 def reachable_hosts(
-    app: Any, marketplace: str, plugin: str, declared: Iterable[str], *, service: str = ""
+    app: Any,
+    marketplace: str,
+    plugin: str,
+    declared: Iterable[str],
+    *,
+    service: str = "",
+    session_id: str = "",
 ) -> tuple[str, ...]:
     """Every host a plugin may reach: what it declared, and what the person approved.
 
@@ -105,8 +115,13 @@ def reachable_hosts(
         plugin: Its id.
         declared: The ``network`` of the installed and trusted plugin.
         service: For a page, CLIO's address as the app reached it.
+        session_id: The conversation. In a script's run it is also what the run accepted with
+            nobody there.
     """
-    hosts = dict.fromkeys([*declared, *approved_hosts(app, marketplace, plugin)])
+    from clio_agent.gact.unattended_trust import TrustAbout, accepted  # noqa: PLC0415
+
+    of_run = accepted(app, session_id, TrustAbout.host, plugin)
+    hosts = dict.fromkeys([*declared, *approved_hosts(app, marketplace, plugin), *of_run])
     return tuple(host for host in hosts if not is_clio(host, service))
 
 
@@ -231,12 +246,30 @@ class HostOutcome(StrEnum):
     too_many_questions = "too_many_questions"
 
 
+#: A plugin, and what a question about it is about: a host, a method and a sign-in.
+type _Key = tuple[str, str, str, str, str]
+
+
 @dataclass
 class _Question:
     view: OpenView
-    host: str
+    #: What it is about; its ``host`` alone for a page, whose requests the engine stops.
+    reach: Reach
     needs_https: bool = False
+    #: Its page tried, which loads again with the host. A data function goes on by itself.
+    page: bool = True
     withdrawn: threading.Event = field(default_factory=threading.Event)
+    #: The person's answer, once :attr:`over` is set; ``None``: it was withdrawn.
+    allowed: bool | None = None
+    over: threading.Event = field(default_factory=threading.Event)
+
+    @property
+    def host(self) -> str:
+        return self.reach.host
+
+    @property
+    def key(self) -> _Key:
+        return (*self.view.source.plugin, self.host, self.reach.method, self.reach.sign_in)
 
 
 class HostQuestions:
@@ -248,8 +281,8 @@ class HostQuestions:
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._waiting: dict[tuple[str, str, str], _Question] = {}
-        self._refused: set[tuple[str, str, str, str]] = set()
+        self._waiting: dict[_Key, _Question] = {}
+        self._refused: set[tuple[_Key, str]] = set()
 
     def report(
         self, app: Any, view: OpenView, hosts: Iterable[BlockedHost], *, service: str
@@ -262,9 +295,33 @@ class HostQuestions:
                 *(view.opening.view, blocked.host, outcome),
             )
 
-    def answer(self, app: Any, opening: str, host: str, *, allow: bool) -> bool:
+    def ask_above(
+        self, app: Any, view: OpenView, reach: Reach, withdrawn: threading.Event
+    ) -> bool | None:
+        """Ask above a view that has no conversation what one of its data functions tried, and
+        wait for the answer.
+
+        Returns:
+            Whether the person allowed it, for the caller to keep; ``None``: the view was
+            closed, or ``withdrawn`` was set, before they answered.
+        """
+        question = _Question(view, reach, page=False)
+        while (outcome := self._add(app, question)) is not HostOutcome.asked:
+            if outcome is HostOutcome.refused_before:
+                return False
+            if withdrawn.wait(0.2) or view_openings(app).get(app, view.opening.id) is None:
+                return None  # the same is asked for a page, or three others wait
+            if not beyond_kept(app, view.source.plugin, reach):
+                return True
+        self._put_above(app, question)
+        while not question.over.wait(0.2):
+            if withdrawn.is_set() or view_openings(app).get(app, view.opening.id) is None:
+                self._forget(app, question)
+        return question.allowed
+
+    def answer(self, app: Any, opening: str, reach: Reach, *, allow: bool) -> bool:
         """The person's answer to a question the app put. ``False``: nothing was asked."""
-        question = self._question(opening, host)
+        question = self._question(opening, reach)
         if question is None:
             return False
         self._settle(app, question, allow=allow)
@@ -286,13 +343,14 @@ class HostQuestions:
             if view_openings(app).get(app, opening) is None:
                 self.close(app, opening)
 
-    def _question(self, opening: str, host: str) -> _Question | None:
+    def _question(self, opening: str, reach: Reach) -> _Question | None:
+        about = (reach.host, reach.method, reach.sign_in)
         with self._lock:
             return next(
                 (
                     row
                     for row in self._waiting.values()
-                    if row.view.opening.id == opening and row.host == host
+                    if row.view.opening.id == opening and row.key[2:] == about
                 ),
                 None,
             )
@@ -315,39 +373,54 @@ class HostQuestions:
         )
         if rule == "deny":
             return HostOutcome.denied_by_rule
-        self._close_ended(app)
         # A browser allows this computer from a page served over HTTPS, and nothing else.
         needs_https = (
             blocked.plain
             and service.startswith("https:")
             and place_of(host) is HostPlace.local_network
         )
-        question = _Question(view, host, needs_https)
-        with self._lock:
-            if self._refusal(question) in self._refused:
-                return HostOutcome.refused_before
-            if (*plugin, host) in self._waiting:
-                return HostOutcome.asked_already
-            if sum(key[:2] == plugin for key in self._waiting) >= MAX_WAITING:
-                return HostOutcome.too_many_questions
-            self._waiting[*plugin, host] = question
+        question = _Question(view, Reach(host, new_host=True), needs_https)
+        outcome = self._add(app, question)
+        if outcome is not HostOutcome.asked:
+            return outcome
         if opening.session_id is None:
-            row = ViewHostRequested(
-                opening=opening.id,
-                plugin=plugin[1],
-                plugin_title=opening.plugin_title,
-                title=opening.title,
-                host=host,
-                place=place_of(host),
-                needs_https=needs_https,
-            )
-            _publish(app, VIEW_HOST_REQUESTED, row.encode())
+            self._put_above(app, question)
         else:
             # The question waits as long as the person does, so it has a thread of its own.
             threading.Thread(
                 target=self._ask_in_conversation, args=(app, question), daemon=True
             ).start()
         return HostOutcome.asked
+
+    def _add(self, app: Any, question: _Question) -> HostOutcome:
+        """Have a question wait, or say why it is not put."""
+        self._close_ended(app)
+        plugin = question.view.source.plugin
+        with self._lock:
+            if self._refusal(question) in self._refused:
+                return HostOutcome.refused_before
+            if question.key in self._waiting:
+                return HostOutcome.asked_already
+            if sum(key[:2] == plugin for key in self._waiting) >= MAX_WAITING:
+                return HostOutcome.too_many_questions
+            self._waiting[question.key] = question
+        return HostOutcome.asked
+
+    def _put_above(self, app: Any, question: _Question) -> None:
+        """Have the app ask above the view."""
+        opening, reach = question.view.opening, question.reach
+        row = ViewHostRequested(
+            opening=opening.id,
+            plugin=question.view.source.plugin[1],
+            plugin_title=opening.plugin_title,
+            title=opening.title,
+            host=reach.host,
+            place=place_of(reach.host),
+            needs_https=question.needs_https,
+            method=reach.method,
+            sign_in=reach.sign_in,
+        )
+        _publish(app, VIEW_HOST_REQUESTED, row.encode())
 
     def _ask_in_conversation(self, app: Any, question: _Question) -> None:
         """Ask as CLIO asks for any permission. Only a person answers it, never the reviewer."""
@@ -375,8 +448,16 @@ class HostQuestions:
             "answers": ["allow", "deny"],
             # Kept for the plugin, not used once: the card words it so.
             "consent": {"scope": "plugin_host", "plugin": title, "host": host, "lasting": True},
+            "trust_question": True,
         }
         try:
+            asked = f"Let {title} connect to {host}?"
+            plugin = question.view.source.plugin[1]
+            about = TrustQuestion(TrustAbout.host, host, asked, plugin)
+            alone = unattended_trust.answer_alone(app, session_id, about)
+            if alone is not UnattendedTrust.ask:
+                self._answered_alone(app, question, alone)
+                return
             answer = gate._ask_person(
                 app,
                 session_id,
@@ -397,36 +478,52 @@ class HostQuestions:
         else:
             self._settle(app, question, allow=answer == "allow")
 
+    def _answered_alone(self, app: Any, question: _Question, answer: UnattendedTrust) -> None:
+        """Do what the setting says where nobody is there. In a script's run a yes is in the
+        run's record alone, and the page loads again with it."""
+        from clio_agent.gact.unattended import is_unattended  # noqa: PLC0415
+
+        accepts = answer is UnattendedTrust.accept
+        if accepts and is_unattended(app, str(question.view.opening.session_id)):
+            self._forget(app, question)
+            _reload_views(app, question.view.source.plugin)
+        elif accepts:
+            self._settle(app, question, allow=True)
+        else:
+            self._forget(app, question)  # the setting may change, so the no is not kept
+
     def _settle(self, app: Any, question: _Question, *, allow: bool) -> None:
         plugin = question.view.source.plugin
-        if allow:
+        question.allowed = allow
+        if allow and question.page:
             approve_host(app, *plugin, question.host)
-        else:
+        elif not allow:
             with self._lock:
                 self._refused.add(self._refusal(question))
         self._forget(app, question)
-        if allow:
+        if allow and question.page:
             _reload_views(app, plugin)
 
     def _forget(self, app: Any, question: _Question) -> None:
         opening = question.view.opening
-        key = (*question.view.source.plugin, question.host)
         with self._lock:
-            if self._waiting.get(key) is not question:
+            if self._waiting.get(question.key) is not question:
                 return  # Withdrawn already, and perhaps asked again since.
-            del self._waiting[key]
+            del self._waiting[question.key]
+        question.over.set()
         if opening.session_id is None:
-            row = ViewHostSettled(opening=opening.id, host=question.host)
+            row = ViewHostSettled(
+                opening=opening.id,
+                host=question.host,
+                method=question.reach.method,
+                sign_in=question.reach.sign_in,
+            )
             _publish(app, VIEW_HOST_SETTLED, row.encode())
 
     @staticmethod
-    def _refusal(question: _Question) -> tuple[str, str, str, str]:
+    def _refusal(question: _Question) -> tuple[_Key, str]:
         opening = question.view.opening
-        return (
-            *question.view.source.plugin,
-            question.host,
-            opening.session_id or opening.workspace_id,
-        )
+        return question.key, opening.session_id or opening.workspace_id
 
 
 def _publish(app: Any, kind: str, payload: dict[str, Any]) -> None:

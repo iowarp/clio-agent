@@ -336,7 +336,11 @@ VIEW_CHANGED = "view.changed"
 
 
 class ViewHostRequested(_Row):
-    """A page tried to reach a host its plugin may not, and the app is to ask the person.
+    """A view tried what its plugin may not, and the app is to ask the person.
+
+    A page tried a host the plugin did not declare. Or one of the plugin's data functions, which
+    only read by themselves, tried one, or a ``method`` other than ``GET`` and ``HEAD``, or the
+    person's ``sign_in`` at an address they did not connect. What applies is not empty.
 
     Sent for a view with no conversation; in one, the question is a permission request like
     any other. The answer goes to ``POST .../views/openings/{opening}/hosts``.
@@ -353,6 +357,9 @@ class ViewHostRequested(_Row):
     #: A yes does not help yet: CLIO is open over HTTPS, and a browser keeps such a page from
     #: a service on the network that has none. The question says so.
     needs_https: bool = False
+    method: str = ""
+    #: The connection whose sign-in it is, such as ``ndp``.
+    sign_in: str = ""
 
 
 class ViewHostSettled(_Row):
@@ -360,12 +367,18 @@ class ViewHostSettled(_Row):
 
     opening: Text
     host: NetworkHost
+    #: As in the question, to tell two about one host apart.
+    method: str = ""
+    sign_in: str = ""
 
 
 class ViewHostAnswer(_Strict):
     """What the person answered."""
 
     host: NetworkHost
+    #: As in the question.
+    method: str = ""
+    sign_in: str = ""
     #: Kept for the plugin, not for this view alone.
     allow: bool
 

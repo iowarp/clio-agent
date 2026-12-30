@@ -69,7 +69,6 @@ if TYPE_CHECKING:
         Power,
         Purpose,
         Shows,
-        Unattended,
         hook,
     )
     from clio.host import Capability, PluginHost
@@ -96,7 +95,7 @@ if TYPE_CHECKING:
     from clio.script_plugin import SecretNotDelivered
     from clio.secret import Secret, SecretUnavailable
     from clio.setting import Setting
-    from clio.settings import Approval, Effort, Mode, SettingValue
+    from clio.settings import Approval, Effort, Mode, SettingValue, UnattendedTrust
     from clio.setup_check import (
         Missing,
         MissingKind,
@@ -129,7 +128,7 @@ _HOMES: dict[str, str] = {
         "CommandStatus ExternalAgent PeerProtocol PeerWorkspace"
     ),
     "clio.flow": "Flow",
-    "clio.hooks": "HOOK_EVENTS HookEvent ModelView On Power Purpose Shows Unattended hook",
+    "clio.hooks": "HOOK_EVENTS HookEvent ModelView On Power Purpose Shows hook",
     "clio.host": "Capability PluginHost",
     "clio.marketplace.sources": "Marketplace MarketplaceNotInstalled",
     "clio.mcp_server": "McpServer PluginData PluginRoot Transport",
@@ -145,7 +144,7 @@ _HOMES: dict[str, str] = {
     "clio.script_plugin": "SecretNotDelivered",
     "clio.secret": "Secret SecretUnavailable",
     "clio.setting": "Setting",
-    "clio.settings": "Approval Effort Mode SettingValue",
+    "clio.settings": "Approval Effort Mode SettingValue UnattendedTrust",
     "clio.setup_check": "Missing MissingKind MissingSetting Question SetupRequired check setup",
     "clio.sign_in": "Connection SignIn",
     "clio.skill": "Skill",

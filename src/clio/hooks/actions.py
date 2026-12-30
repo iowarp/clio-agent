@@ -9,7 +9,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, ClassVar
 
-from clio.hooks.words import ChangeField, Power, Unattended, name_of
+from clio.hooks.words import ChangeField, Power, name_of
 
 
 @dataclass(frozen=True)
@@ -40,20 +40,19 @@ class Deny(Action):
 class Ask(Action):
     """Put a question to the person before it goes on.
 
+    Where nobody is there, the run's setting answers (:class:`~clio.settings.UnattendedTrust`):
+    by default it goes on, and the run records it.
+
     Attributes:
         question: What to ask.
         options: The answers to choose from. Without them they are Yes and No.
         approves: The options that mean yes.
-        always: Ask in the approval mode that approves everything too.
-        unattended: What happens when nobody is there to answer.
     """
 
     power: ClassVar[Power | None] = Power.ask
     question: str
     options: tuple[str, ...] = ()
     approves: tuple[str, ...] = ()
-    always: bool = False
-    unattended: Unattended = Unattended.allow
 
     def __post_init__(self) -> None:
         if not self.question.strip():

@@ -375,12 +375,24 @@ def _ask(
             "scope": "workspace",
         },
     }
+    from clio.settings import UnattendedTrust  # noqa: PLC0415
+    from clio_agent.gact import unattended_trust  # noqa: PLC0415
     from clio_agent.gact.unattended import grant_folders  # noqa: PLC0415
 
-    if grant_folders(app, sid, row):
-        return (
-            GateDecision.allow()
-        )  # a script run: every permission is granted (deny rules held above)
+    about = unattended_trust.TrustQuestion(
+        unattended_trust.TrustAbout.folder,
+        subject=", ".join(folders),
+        question=str(row["summary"]),
+    )
+    alone = unattended_trust.answer_alone(app, sid, about)  # the deny rules held above
+    if alone is UnattendedTrust.accept:
+        grant_folders(app, sid, row)
+        return GateDecision.allow()
+    if alone is UnattendedTrust.refuse:
+        what = f"{'reading' if reading else 'access to'} {', '.join(folders)}"
+        return GateDecision.deny(
+            unattended_trust.refused_message(what), reason=unattended_trust.REASON_REFUSED
+        )
     # Human resolution may run immediately after the row becomes visible.
     app.state.permission_events[pid] = event
     app.state.permissions[pid] = row

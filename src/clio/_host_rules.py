@@ -97,7 +97,7 @@ def allowed(access: HostAccess, capability: Capability, method: str) -> None:
 
 
 def web_method(access: HostAccess, method: str) -> str:
-    """``method`` of a request, in capitals.
+    """``method`` of a request, in capitals, where nobody allowed code that only reads another.
 
     Raises:
         HostError: ``read_only`` when code of this ``access`` may only read.

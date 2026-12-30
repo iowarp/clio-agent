@@ -6,6 +6,9 @@
   effective entries, and ``fixed_while_running`` the keys that wait for the turn to end.
 * ``PATCH /v1/sessions/{sid}/settings``: change them (``{key: value | null}``); answers as
   the read does (:mod:`clio_agent.gact.session_settings_change`).
+* ``GET /v1/sessions/{sid}/unattended-answers``: the questions of trust of the session's run
+  nobody was there for, and what the setting ``trust.unattended`` answered
+  (:mod:`clio_agent.gact.unattended_trust`).
 * ``GET /v1/session-settings``: the same keys for a session that sets none of them.
 
 A session gets its first settings when it is created (``settings`` of ``POST /v1/sessions``).
@@ -18,6 +21,7 @@ from typing import Any
 
 from fastapi import FastAPI, HTTPException
 
+from clio_agent.gact import unattended_trust
 from clio_agent.gact.message_submission_errors import session_not_found
 from clio_agent.gact.off_loop import join_off_loop
 from clio_agent.gact.session_run_setup import refused_envelope
@@ -65,6 +69,17 @@ def register_session_settings_routes(app: FastAPI) -> None:
                 detail=refused_envelope(exc),
             ) from exc
         return await asyncio.to_thread(_answer, app, sid)
+
+    @app.get("/v1/sessions/{sid}/unattended-answers")
+    async def unattended_answers(sid: str) -> dict[str, Any]:
+        _known(app, sid)
+        return {
+            "session_id": sid,
+            "root_session_id": run_root(app, sid).id,
+            "setting": str(await asyncio.to_thread(unattended_trust.setting_of, app, sid)),
+            "nobody_there": unattended_trust.nobody_there(app, sid),
+            "answers": unattended_trust.answers(app, sid),
+        }
 
 
 def _known(app: FastAPI, sid: str) -> None:

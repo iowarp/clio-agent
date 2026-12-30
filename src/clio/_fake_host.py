@@ -40,7 +40,7 @@ from clio._host_rules import (
 )
 from clio.hooks.calls import ArtifactEdge, ArtifactUse, CallRecord, ContextSize
 from clio.hooks.view import ModelView, TextPart, ViewError, ViewMessage, ViewRole
-from clio.hooks.words import CallOrigin, CallStatus, Unattended
+from clio.hooks.words import CallOrigin, CallStatus
 from clio.host import (
     Answer,
     AnsweredBy,
@@ -161,11 +161,13 @@ class FakeHost(GuardedHost):
             - ``calls``: :class:`CallRecord` values. :meth:`record_call` makes one.
             - ``tools``: a function for each tool, by its name.
             - ``questions``: the answers, in order: the text chosen, or an :class:`Answer`.
-              With none left nobody is there.
+              With none left nobody is there, and a question that takes a yes gets one.
             - ``models``: for each role the text it answers, or a function of the request.
             - ``settings``: the value of each setting.
             - ``web``: for each host what it answers: a function of ``(method, path, sign_in)``
-              that gives a :class:`~clio.host.WebResponse` or data. Another host is not allowed.
+              that gives a :class:`~clio.host.WebResponse` or data. Another host is not allowed,
+              nor is another method than ``GET`` or ``HEAD`` for code that only reads: CLIO would
+              ask the person, and here they said no.
             - ``subagents``: for each what it answers, or a function of its task.
             - ``tasks``: :class:`TaskHandle` values that are there already.
             - ``file``: the open file and its companions, name to bytes, the open one first.
@@ -723,8 +725,6 @@ class _Questions:
         *,
         options: Sequence[str] = (),
         approves: Sequence[str] = (),
-        always: bool = False,
-        unattended: Unattended | None = None,
         about: Sequence[str] = (),
         key: str = "",
     ) -> Answer:
@@ -758,11 +758,8 @@ class _Questions:
             )
             answer = replace(answer, approved=answer.choice in yes)
         else:
-            allowed = unattended is Unattended.allow
             answer = Answer(
-                choice=yes[0] if allowed and yes else "",
-                answered_by=AnsweredBy.policy,
-                approved=allowed and bool(yes),
+                choice=yes[0] if yes else "", answered_by=AnsweredBy.policy, approved=bool(yes)
             )
         here.tasks[handle] = replace(task, state=TaskState.completed, ended_at=_now())
         if key:

@@ -237,16 +237,19 @@ async def permit_untrusted_flow(
     once it can start, or a typed refusal (``flow_not_trusted``, ``flow_not_added``).
     """
 
+    from clio.settings import UnattendedTrust  # noqa: PLC0415
+    from clio_agent.gact import unattended, unattended_trust  # noqa: PLC0415
     from clio_agent.gact.project_plugins import session_project  # noqa: PLC0415
-    from clio_agent.gact.unattended import is_unattended  # noqa: PLC0415
 
     store, project = plugin_service(app).store, session_project(app, session_id)
     found = await asyncio.to_thread(untrusted_flow, store, flow_id, project)
     if found is None:
         return None
-    # An unattended run (a script) has nobody to ask: its plugins are trusted until it
-    # ends, recorded.
-    if await asyncio.to_thread(is_unattended, app, session_id):
+    # A script's run has nobody to ask: where its setting accepts, its plugins are trusted
+    # until it ends, recorded.
+    alone = await asyncio.to_thread(unattended_trust.what_now, app, session_id)
+    script = await asyncio.to_thread(unattended.is_unattended, app, session_id)
+    if script and alone is UnattendedTrust.accept:
         return await _flow_for_run(app, session_id, store, found)
     record = await asyncio.to_thread(authored_trust.find_record, app, found["ref"], session_id)
     permit = await authored_trust.permit_plugin(
@@ -456,7 +459,7 @@ async def make_plugin(name: str, files: dict[str, str], variation_of: str = "") 
 #: What the model reads of each state, so that it says of the plugin what is so.
 _STATE_MESSAGES = {
     PluginState.accepted: (
-        "The person accepted {plugin}. It is in effect from the next message, here and in "
+        "{plugin} is accepted. It is in effect from the next message, here and in "
         "{where}. In this turn its tools cannot be called and its tabs, hooks and skills are "
         "not there yet, so do not say that they are. It needs no offer_plugin."
     ),

@@ -135,7 +135,7 @@ SECTIONS: tuple[Section, ...] = (
     Section(
         "Tools, sandbox and network",
         "/docs/python/settings/",
-        names=tuple("ToolPolicy All Mode Sandbox Network Host".split()),
+        names=tuple("ToolPolicy All Mode Sandbox Network Host UnattendedTrust".split()),
     ),
     Section(
         "Data sources",

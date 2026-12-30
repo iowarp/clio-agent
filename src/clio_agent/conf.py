@@ -120,6 +120,7 @@ WORKSPACE_PROTECTED_KEYS: tuple[str, ...] = (
     "hooks.managed_config",
     "hooks.trust_store",
     "permissions",
+    "trust",
     "tools.permissions",
     "tools.callers",
     "tools.write_ahead",

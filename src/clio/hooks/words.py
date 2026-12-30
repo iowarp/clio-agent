@@ -89,13 +89,6 @@ class Shows(StrEnum):
     live = "live"
 
 
-class Unattended(StrEnum):
-    """What a question becomes when nobody is there to answer, as in a script."""
-
-    allow = "allow"
-    deny = "deny"
-
-
 class PromptSource(StrEnum):
     """Who sent the message a turn works on."""
 

@@ -59,6 +59,22 @@ class Approval(StrEnum):
     ai_review = "ai-review"
 
 
+class UnattendedTrust(StrEnum):
+    """What becomes of a question of trust when nobody is there to answer it.
+
+    Such a question is about a plugin, a host it did not declare, a folder outside the
+    workspace, a program outside the sandbox and the like. Nobody is there in a script's run,
+    and in a conversation whose approval mode accepts everything.
+    """
+
+    #: It goes on, and the run's record says what was accepted.
+    accept = "accept"
+    #: It does not go on; the agent reads why.
+    refuse = "refuse"
+    #: The run waits at the question until a person answers it in CLIO.
+    ask = "ask"
+
+
 #: The settings :mod:`clio.running` handles itself: which server, model and folder a run
 #: has, how long it may take, and whether it says so.
 BUILT_IN: dict[str, str] = {
@@ -220,6 +236,7 @@ __all__ = [
     "Effort",
     "Mode",
     "SettingValue",
+    "UnattendedTrust",
     "check_settings",
     "known_settings",
     "resolve",

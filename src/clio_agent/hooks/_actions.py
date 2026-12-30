@@ -33,7 +33,7 @@ from clio.hooks.actions import (
 )
 from clio.hooks.events import AfterModelEvent, BeforeModelEvent, HookEvent
 from clio.hooks.view import ModelView, ToolCallPart, ViewError
-from clio.hooks.words import ChangeField, Power, Unattended
+from clio.hooks.words import ChangeField, Power
 from clio_agent.hooks._events import WireError, adapter
 from clio_agent.hooks._points import ReleasedForm, point_of
 from clio_agent.hooks._view import changes_from_json, changes_to_json, with_messages
@@ -193,11 +193,7 @@ def _read_released(event: HookEvent, raw: Mapping[str, Any]) -> tuple[Action, ..
                 reason, context = "\n\n".join(filter(None, (reason, context))), ""
             found.append(Deny(reason or "denied by hook"))
     elif decision == "ask":
-        question = reason or "A hook asks whether this may go on. Continue?"
-        always = bool(raw.get("always"))
-        # A question that must be asked is a refusal where nobody can answer it.
-        nobody = Unattended.deny if always else Unattended.allow
-        found.append(Ask(question, always=always, unattended=nobody))
+        found.append(Ask(reason or "A hook asks whether this may go on. Continue?"))
     elif decision == "defer":
         found.append(Defer(reason))
     elif decision == "modify":

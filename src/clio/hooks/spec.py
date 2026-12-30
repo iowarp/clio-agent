@@ -10,7 +10,7 @@ from typing import Any
 from clio.hooks import actions
 from clio.hooks.events import HookEvent
 from clio.hooks.points import HOOK_EVENTS, On
-from clio.hooks.words import ChangeField, Power, Shows, Unattended
+from clio.hooks.words import ChangeField, Power, Shows
 from clio.names import named
 
 
@@ -189,21 +189,18 @@ class _HookDecorator:
         options: Iterable[str] = (),
         *,
         approves: str | Iterable[str] = (),
-        always: bool = False,
-        unattended: Unattended = Unattended.allow,
     ) -> actions.Ask:
         """Ask the person first. Without ``options`` the answers are Yes and No.
 
-        ``approves`` names the options that mean yes. ``always`` asks in the approval mode
-        that approves everything too. ``unattended`` is what happens when nobody is there.
+        ``approves`` names the options that mean yes. Where nobody is there, the run's setting
+        answers (:class:`~clio.settings.UnattendedTrust`): by default it goes on, recorded. A
+        behavior that must stop there returns ``hook.deny`` when ``host.session.is_unattended``.
         """
 
         return actions.Ask(
             question=question,
             options=_names(options),
             approves=_names(approves),
-            always=always,
-            unattended=named("hook.ask: unattended", unattended, Unattended),
         )
 
     @staticmethod
