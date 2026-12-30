@@ -478,6 +478,7 @@ Makes a function a tool of the agent. Usable bare (`@tool`) or with options.
 | `callers` | `direct`, `code` or `both`: who may call it. |
 | `permission` | `allow`, `ask` or `deny`: the default for it. |
 | `timeout` | The most seconds one call may take. |
+| `replaces` | In a plugin: the tool this one runs in place of, such as `workspace.tools.fs_read_file`. |
 
 ### `Callers`
 
@@ -504,7 +505,7 @@ hook(
 )
 ```
 
-Makes a function a hook on an event, one of `HOOK_EVENTS`. The function returns nothing, or one of `hook.allow(context)`, `hook.deny(reason)` and `hook.replace(output)`.
+Makes a function a hook on an event, one of `HOOK_EVENTS`. The function returns nothing to let the event go on, or an action such as `hook.deny(reason)`, `hook.add(text)` or `hook.replace(output)`.
 
 | Argument | Meaning |
 |---|---|
@@ -512,7 +513,12 @@ Makes a function a hook on an event, one of `HOOK_EVENTS`. The function returns 
 | `id` | Its name, when it is not the function's. |
 | `before` | Hooks that this one goes before, by id. |
 | `after` | Hooks that this one goes after, by id. |
-| `tools` | A regular expression: only calls of tools whose whole name matches. |
+| `title` | What it is called where a person sees it. |
+| `may` | The powers it uses, as names: `[Power.ask]`. Anything else it returns is refused. |
+| `tools` | Only calls of these: tools, as in `[shell.tools.shell_bash]`, or a regular expression over their whole names. |
+| `purposes` | Only requests to the model for these, by `Purpose` or the name of a role. |
+| `shows` | How a reply is shown until a hook that may change it has run (`Shows`). |
+| `timeout` | The most seconds it may take. |
 | `fail_closed` | `True`: an exception in it, or a script that has ended, refuses. |
 
 ### `On`
@@ -1615,6 +1621,10 @@ The settings of a `ClioClient` made without `clio.connect()`.
 
 A conversation from `client.session(...)`. It has the methods of `AgentSession` except `change` and `settings`.
 
+| Attribute | Meaning |
+|---|---|
+| `schedule` | Send a prompt to the conversation later (`schedule`). |
+
 ### `Action`
 
 What a permission rule does with a call it matches.
@@ -1902,237 +1912,10 @@ Explained in [Errors](docs/python/errors.md).
 
 ## For plugin authors
 
-`clio` also holds what a plugin is written with. A script that runs agents needs none of it. Explained in [SDK reference](docs/sdk/reference.md).
-
-### `Plugin`
-
-What a plugin brings, as attributes of a class. Its id comes from the class name and its description from the docstring. An attribute that is not in these tables is an error, unless its name starts with an underscore.
-
-What it brings:
-
-| Attribute | Meaning |
-|---|---|
-| `network` | The hosts its code and pages reach: `["api.example.org"]` |
-| `capabilities` | What its code uses of `PluginHost` (`Capability`) |
-| `requirements` | The Python packages it needs: `["pymatgen>=2026.1"]` |
-| `runtimes` | The programs its tools run on, which CLIO installs (`Runtime`) |
-| `catalogs` | Folders with A2UI catalogs |
-| `commands` | Functions a person runs by typing a name, such as `/read-log` |
-| `flows` | `Flow` classes an agent can run on |
-| `hooks` | Functions called as the agent works (`@hook`) |
-| `instructions` | What the agent's work means, added to its prompt |
-| `mcp` | MCP servers of its own (`McpServer`) |
-| `peers` | External agents it can delegate to, such as ClioCoder |
-| `reminders` | Texts the agent is given at a moment of its work |
-| `sign_ins` | Sign-ins CLIO adds to its requests, which its code never sees (`SignIn`) |
-| `skills` | Skills of its own (`Skill`), or an imported skill folder |
-| `subagents` | Subagents of its own (`Subagent`) |
-| `tools` | Functions the agent can call (`@tool`) |
-| `roles` | The models its code calls, by name: `{"summary": Role("Writes the summary")}` |
-| `settings` | Values the person can set (`Setting`) |
-| `tabs` | Pages beside the conversation (`Tab`) |
-| `viewers` | Pages that open files (`Viewer`) |
-| `data` | Functions a page reads (`@view_data`) |
-
-What it is:
-
-| Attribute | Meaning |
-|---|---|
-| `id` | Its address; default: the class name in kebab case |
-| `title` | What a person calls it; default: the words of the class name |
-| `version` | Its version, needed only to share it |
-| `author` | Whom it is by |
-| `license` | Its license, such as `MIT` |
-| `homepage` | The address of its page |
-| `keywords` | Words a person may search for |
-| `category` | The kind of work it is for |
-| `platforms` | The systems it runs on (`Platform`); default: all |
-| `requires` | Plugins it needs, by id or imported from a marketplace module |
-| `members` | The plugins a `Pack` holds |
-| `model` | What it needs of a model (`Requires`) |
-| `prefers` | What it would like of a model (`Prefers`) |
-
-### `Reminder`
-
-```py
-Reminder(name: str, event: On | str, text: str)
-```
-
-Text the agent is given at a moment of its work.
-
-| Argument | Meaning |
-|---|---|
-| `name` | Its name in the plugin: lowercase letters, digits, `-` and `_`. |
-| `event` | When: `On.turn_start`, before the first request of a turn, or `On.tool_result`, with every tool's result. The name of a reminder CLIO itself gives, such as `"plan_stale"`, sends the text along with that one. |
-| `text` | What the agent reads, as a template. |
-
-### `Role`
-
-```py
-Role(
-    description: str,
-    *,
-    title: str = "",
-    prefers: Prefers | None = None,
-    kind: RoleKind = ...,
-)
-```
-
-A model the plugin's code calls with `host.models.complete`.
-
-| Argument | Meaning |
-|---|---|
-| `description` | What it is for, for the person who picks its model. |
-| `title` | Its name in Settings; without one, its name in `roles`. |
-| `prefers` | The model it works well with (`Prefers`). |
-| `kind` | `RoleKind.classifier` for one that answers with a label. |
-
-### `RoleKind`
-
-What the model of a role gives back.
-
-One of `RoleKind.text`, `RoleKind.classifier`.
-
-### `Setting`
-
-```py
-Setting(
-    name: str,
-    title: str,
-    default: bool | int | float | str,
-    *,
-    description: str = "",
-)
-```
-
-A value the person can set, read with `host.settings.get(name)`.
-
-| Argument | Meaning |
-|---|---|
-| `name` | What the code reads it by: letters, digits, `_` and `-`. |
-| `title` | Its name in Settings, at most 40 characters. |
-| `default` | Its value until the person changes it: text, a number, true or false. It says which of these the setting takes. |
-| `description` | A sentence under the title. |
-
-### `SignIn`
-
-```py
-SignIn(
-    name: str,
-    *,
-    hosts: Sequence[str],
-    connection: Connection | None = None,
-    title: str = "",
-    description: str = "",
-    header: str = "Authorization",
-    scheme: str = "Bearer",
-)
-```
-
-A sign-in for `host.web.request(..., sign_in=name)`.
-
-| Argument | Meaning |
-|---|---|
-| `name` | What the code names it by: letters, digits, `_` and `-`. |
-| `hosts` | The only hosts it is sent to, such as `api.example.org`. They need not be in `network` too. With a `connection`, they are hosts of its service. |
-| `connection` | The person's saved connection it uses (`Connection`). Without one it is a secret the person gives this plugin. |
-| `title` | For a secret of the plugin's own, what the person is asked for, such as `Tracker API key`. At most 40 characters. |
-| `description` | A sentence under the title, such as where to get the key. |
-| `header` | The header that carries it. |
-| `scheme` | The word before it in the header; empty for none. |
-
-### `Connection`
-
-A connection a person can save in CLIO, whose token or key a request can carry.
-
-One of `Connection.ndp`, `Connection.globus`, `Connection.github`, `Connection.google_drive`, `Connection.dropbox`, `Connection.box`, `Connection.argonne`, `Connection.anthropic`, `Connection.openai`, `Connection.gemini`, `Connection.openrouter`, `Connection.mercury`.
-
-### `Tab`
-
-```py
-Tab(
-    id: str,
-    *,
-    title: str,
-    icon: str = "",
-    page: str = "",
-    resource: str = "",
-    server: str = "",
-    titles: Mapping[str, str] = ...,
-    navigation: bool = False,
-)
-```
-
-A tab beside the conversation, or the plugin's page in the left bar.
-
-| Argument | Meaning |
-|---|---|
-| `id` | Its name in the plugin: lowercase letters, digits and `-`, at most 32. |
-| `title` | What the tab says, at most 40 characters. |
-| `icon` | The name of an icon. |
-| `page` | An HTML file, from the plugin's folder. |
-| `resource` | The address of an MCP server's own view, in place of a page. |
-| `server` | The server that has `resource`; not needed when the plugin has one. |
-| `titles` | The title in other languages, such as `{"es": "Estructuras"}`. |
-| `navigation` | `True`: it is the plugin's page in the left bar, not a tab. A plugin has one. |
-
-### `Viewer`
-
-```py
-Viewer(
-    id: str,
-    *,
-    title: str,
-    files: Sequence[str],
-    page: str,
-    companions: Sequence[str] = (),
-    edits: bool = False,
-    icon: str = "",
-    titles: Mapping[str, str] = ...,
-    default: bool = False,
-)
-```
-
-A page that opens files.
-
-| Argument | Meaning |
-|---|---|
-| `id` | Its name in the plugin: lowercase letters, digits and `-`, at most 32. |
-| `title` | Its name under **Open with**, at most 40 characters. |
-| `files` | The names of the files it opens, as patterns: `["*.cif"]`. |
-| `page` | An HTML file, from the plugin's folder. |
-| `companions` | The files beside the open one that it reads too, as patterns. |
-| `edits` | `True`: it can change the file, which the person saves. |
-| `icon` | The name of an icon. |
-| `titles` | The title in other languages, such as `{"es": "Cristal"}`. |
-| `default` | `True`: it asks to open its files before the person picks a viewer. CLIO heeds that from its own plugins; any other is under **Open with** until picked. |
-
-### `view_data`
-
-```py
-view_data(name: str)
-```
-
-Declare a function a page reads by `name`: `async def study(request: dict, host: PluginHost)`.
-
-### `Runtime`
-
-A program CLIO installs, for `runtimes` on a plugin's class.
-
-One of `Runtime.chromium`, `Runtime.tectonic`, `Runtime.documents`, `Runtime.ripgrep`, `Runtime.github_cli`.
-
-### `Platform`
-
-A system a plugin runs on, for `platforms` on its class.
-
-One of `Platform.linux`, `Platform.darwin`, `Platform.windows`.
+`clio` also holds what a plugin is written with: its class, its values and its fixed words. A script that runs agents needs none of it. Explained in [Plugin reference](docs/plugins/reference.md).
 
 | Name | What it is |
 |---|---|
-| `Pack` | A plugin that only names other plugins |
-| `PromptFile` | A prompt read from a file of the plugin |
-| `native_tool` | Claims a tool CLIO has for the plugin that brings it |
-| `host_call` | The server's side of a call from code the agent runs |
 | `Flow` | What a message runs, in place of the agent's own loop |
 | `Workflow` | Steps, each done by an agent, and which step waits for which |
 | `Step` | One step of a workflow |

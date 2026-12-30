@@ -1,31 +1,38 @@
 ---
-title: Plugin reference
-description: Every file a CLIO plugin may contain, the fields each accepts, and the rules CLIO checks when it loads and resolves a plugin.
+title: "The plugin package, file by file"
+description: "Every file a plugin package may contain, the fields of its manifest, and the rules CLIO checks when it installs one. For packages written by hand, and for what a plugin class has no attribute for."
+source: https://clio.iowarp.ai/docs/plugins/package/
 ---
 
-import { FileTree } from '@astrojs/starlight/components';
+# The plugin package, file by file
 
-A plugin is a folder in the [Agent Plugins 1.0.0](https://agent-plugins.org/specification) format. The portable parts, `plugin.json`, `skills/` and `mcp.json`, are readable by any client that supports the format. Everything specific to CLIO is under `ai.iowarp.clio/`.
+Every file a plugin package may contain, the fields of its manifest, and the rules CLIO checks when it installs one. For packages written by hand, and for what a plugin class has no attribute for.
 
-<FileTree>
-- pdf/
-  - plugin.json manifest
-  - mcp.json tool servers
-  - skills/
-    - work-with-pdfs/
-      - SKILL.md
-  - ai.iowarp.clio/
-    - plugin.py identity and requirements
-    - tools/ Python tools
-    - hooks/ hook functions
-    - subagents/ defined subagents
-    - flows/ flows
-    - commands/ slash commands
-    - prompt/ fragments and prompt files
-    - a2ui/ interactive catalogs
-</FileTree>
+A plugin package is a folder in the [Agent Plugins 1.0.0](https://agent-plugins.org/specification) format. `clio-agent plugin export` [writes one from a plugin file](docs/plugins/share.md), and then you do not need this page.
 
-Every folder is optional. Python under `ai.iowarp.clio/` is imported only once its marketplace is trusted. The folder is imported as a private package, so a plugin's modules can import each other with relative imports (`from ..audit import Audit`).
+Read it for two things: a key of `plugin.json` that a plugin class has no attribute for, such as `connections`, and a package written by hand, with its parts in folders:
+
+```text
+pdf/
+  plugin.json manifest
+  mcp.json MCP servers
+  skills/
+    work-with-pdfs/
+      SKILL.md
+  ai.iowarp.clio/
+    plugin.py identity and requirements
+    tools/ Python tools
+    hooks/ behaviors
+    subagents/ subagents
+    flows/ flows
+    commands/ commands as text
+    prompt/ fragments and prompt files
+    a2ui/ interactive catalogs
+```
+
+Every folder is optional. An exported package has your files in `ai.iowarp.clio/source/` in place of these folders. The portable parts, `plugin.json`, `skills/` and `mcp.json`, are readable by any program that supports the format.
+
+CLIO imports nothing of a package before it is trusted. Modules under `ai.iowarp.clio/` can import each other with relative imports (`from ..audit import Audit`).
 
 ## plugin.json
 
@@ -49,32 +56,41 @@ The manifest accepts only the format's ten fields: `$schema`, `name`, `version`,
 | Field | Meaning |
 |---|---|
 | `kind` | `plugin`, the default, or `pack`. |
-| `requires` | Plugins this one cannot work without, as [plugin references](/docs/sdk/agents/#plugin-references): `["shell"]`, `["pdf@^1"]`. |
+| `requires` | Plugins this one cannot work without, as [plugin references](docs/sdk/agents.md#plugin-references): `["shell"]`, `["pdf@^1"]`. |
 | `members` | A pack's members. Required for a pack. |
 | `model` | Model requirements: `tool_calling`, `vision`, `context_tokens`, `output_tokens`. |
 | `prefers` | Model preferences: `model`, `provider`, `effort`. They guide the choice and never block. |
-| `connections` | Saved MCP connections the plugin uses, mapping a tool namespace to a connection name on the CLIO host: `{"home": "home-assistant"}`. See [Extensions](/docs/extensions/). |
-| `follows` | A [connector](/docs/connectors/) id. While that connector is enabled, the plugin is offered under **Connectors** in a conversation's plugin picker and in the agent editor, and the person adds it where it is needed; enabling the connector adds it nowhere. A conversation that has it drops it, with the reason `connector_off`, while the connector is off. It must also bind the connector in `connections`: `{"paraview": "paraview"}`. See [Connectors and apps](/docs/sdk/connectors/#a-plugin-that-follows-a-connector). |
+| `connections` | Saved MCP connections the plugin uses, mapping a tool namespace to a connection name on the CLIO host: `{"home": "home-assistant"}`. See [Extensions](https://clio.iowarp.ai/docs/extensions/). |
+| `follows` | A [connector](https://clio.iowarp.ai/docs/connectors/) id. While that connector is enabled, the plugin is offered under **Connectors** in a conversation's plugin picker and in the agent editor, and the person adds it where it is needed; enabling the connector adds it nowhere. A conversation that has it drops it, with the reason `connector_off`, while the connector is off. It must also bind the connector in `connections`: `{"paraview": "paraview"}`. See [Connectors and apps](docs/sdk/connectors.md#a-plugin-that-follows-a-connector). |
 | `catalogs` | Ids of built-in interactive catalogs the plugin brings. |
 | `workflow_state` | The typed `workflow_state` vocabulary the plugin's agents and subagents return. At most one resolved plugin may declare one. |
-| `defer` | `true` or `false`: the default for every tool and server of the plugin that does not say otherwise. `true` lists them by name only until the agent loads them with `search_tools`. See [Tools loaded when needed](/docs/automations-and-long-runs/#scripts-and-background-commands). |
+| `defer` | `true` or `false`: the default for every tool and server of the plugin that does not say otherwise. `true` lists them by name only until the agent loads them with `search_tools`. See [Tools loaded when needed](docs/automations-and-long-runs.md#scripts-and-background-commands). |
 | `servers` | Settings for the plugin's MCP servers, by server name. See [Server settings](#server-settings). |
 | `kernel_bindings` | Python bound into `run_code` scripts under a name. See [Script bindings](#script-bindings). |
+| `title`, `tabs`, `navigation`, `viewers`, `data`, `network`, `capabilities`, `requirements`, `runtimes`, `roles`, `settings`, `sign_ins` | What the class of the same plugin states. The export writes them. |
+
+A folder with your own `plugin.py` may have a `plugin.json` beside it with the keys the class has no attribute for: `connections`, `follows`, `servers`, `defer`, `workflow_state` and `kernel_bindings`. The export keeps them. State nothing in both places. For example, this lets a plugin use an MCP connection the person saved in CLIO as `beamline-status`:
+
+```json title="plugin.json"
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "beamline-control",
+  "extensions": { "ai.iowarp.clio": { "connections": { "beamline": "beamline-status" } } }
+}
+```
 
 ## plugin.py
 
-`ai.iowarp.clio/plugin.py` declares one `Plugin` or `Pack`, as a class or an instance. It holds identity and requirements only. When both files state the id, version, kind, `requires` or `members`, they must agree (`plugin_declaration_conflict`).
+In a package with its parts in folders, `ai.iowarp.clio/plugin.py` declares one `Plugin` or `Pack`, as a class or an instance, with identity and requirements only. When both files state the id, version, kind, `requires` or `members`, they must agree (`plugin_declaration_conflict`).
 
-```python
+```py
 from clio import Pack, Plugin, Requires
-
 
 class Spectroscopy(Plugin):
     id = "spectroscopy"
     version = "0.1.0"
     requires = ["workspace"]
     model = Requires(context_tokens=64_000)
-
 
 # In another plugin: a pack, whose only content is its members.
 documents = Pack("documents", ["pdf", "docx", "xlsx", "pptx", "latex", "opendocument"])
@@ -92,9 +108,8 @@ A **requirement** is not removable on its own. Removing a plugin from a conversa
 
 `ai.iowarp.clio/tools/*.py` contributes Python tools:
 
-```python
+```py
 from clio import tool
-
 
 @tool(read_only=True)
 def find_peaks(path: str, min_height: float = 0.0) -> dict:
@@ -105,7 +120,7 @@ def find_peaks(path: str, min_height: float = 0.0) -> dict:
 
 A plugin can also claim one of CLIO's built-in tools by name, which is how CLIO's own plugins bring them:
 
-```python
+```py
 from clio import native_tool
 
 shell_bash = native_tool("shell_bash")
@@ -114,21 +129,22 @@ shell_bash = native_tool("shell_bash")
 Both forms take three settings, the plugin's defaults for the tool:
 
 - `defer=True` lists the tool by name only until the agent loads it with `search_tools`; `defer=False` keeps it listed.
-- `callers`: `"direct"` (the agent calls it; scripts cannot), `"code"` (only `run_code` scripts call it, and its description stays out of the prompt) or `"both"`.
-- `permission`: `"allow"`, `"ask"` or `"deny"`. The person's rules override it, and it overrides the confirmation policy. `"deny"` hides the tool from the agent.
+- `callers`: `Callers.direct` (the agent calls it; scripts cannot), `Callers.code` (only `run_code` scripts call it, and its description stays out of the prompt) or `Callers.both`.
+- `permission`: `Action.allow`, `Action.ask` or `Action.deny`. The person's rules override it, and it overrides the confirmation policy. `Action.deny` hides the tool from the agent.
 
-```python
-send_report = native_tool("send_report", permission="ask")
+```py
+from clio import Action, Callers, native_tool, tool
 
+send_report = native_tool("send_report", permission=Action.ask)
 
-@tool(read_only=True, callers="code")
+@tool(read_only=True, callers=Callers.code)
 def list_spectra(folder: str) -> list[str]:
     """List the spectrum files in a folder."""
 ```
 
-An unknown value fails the load. A deployment's `tools.callers` and `tools.permissions` settings override the plugin's, and a person can change each tool in the plugin's **Tools** tab; see [Choose what CLIO may do](/docs/security-and-sandbox/).
+An unknown value fails the load. A deployment's `tools.callers` and `tools.permissions` settings override the plugin's, and a person can change each tool in the plugin's **Tools** tab; see [Choose what CLIO may do](docs/security-and-sandbox.md).
 
-Claiming a name CLIO does not have is an error (`native_tool_unknown`). Tool names are shared by every plugin in a conversation: two plugins that bring the same name cannot be used together (`tool_collision`). To use a built-in tool in your plugin, require the plugin that already brings it (`"requires": ["shell"]`) instead of claiming it again. [What's available](/docs/sdk/available/) lists which plugin brings each tool.
+Claiming a name CLIO does not have is an error (`native_tool_unknown`). Tool names are shared by every plugin in a conversation: two plugins that bring the same name cannot be used together (`tool_collision`). To use a built-in tool in your plugin, require the plugin that already brings it (`"requires": ["shell"]`) instead of claiming it again. [What's available](docs/sdk/available.md) lists which plugin brings each tool.
 
 ## Tool servers
 
@@ -220,57 +236,27 @@ A Markdown file under `prompt/` without a `section` is a plain prompt file, used
 
 ## Hooks
 
-`ai.iowarp.clio/hooks/*.py` declares hooks with `@hook`:
+`ai.iowarp.clio/hooks/*.py` holds functions with `@hook`. They are written as in a plugin file: [Add a behavior](docs/plugins/behaviors.md) explains them, and the [reference](docs/plugins/reference.md#moments-of-a-behavior) has every moment.
 
-```python
-from clio import hook
+```py
+from clio import On, Power, hook
 
-
-@hook("tool_call", tools=r"fs_write_file|fs_edit_file")
+@hook(On.tool_call, tools=r"fs_(write|edit)_file", may=[Power.deny], fail_closed=True)
 def protect_raw_data(ev):
-    path = "/" + str((ev.tool_input or {}).get("filepath", "")).replace("\\", "/")
-    if "/data/raw/" in path:
-        return {"decision": "deny", "reason": "data/raw/ holds the instrument's original files."}
-    return None
+    """Refuses edits under data/raw/."""
+    if "/data/raw/" in "/" + ev.arguments["path"].replace("\\", "/"):
+        return hook.deny("data/raw/ holds the instrument's original files.")
 ```
 
-`@hook(event, *, id="", before=None, after=None, tools="", fail_closed=False)`:
-
-- `event` is one of the events below.
-- `tools` is a regular expression that must match a tool's whole name, for the tool events.
-- `id` defaults to the function's name. The full id is `<plugin>.<id>`.
-- `before` and `after` order this hook relative to other hook ids. A name without a dot means a hook of the same plugin.
-- `fail_closed=True` makes a crash or a timeout in this hook refuse the action, on events that can refuse.
-
-| SDK event | Runs | Can refuse |
-|---|---|---|
-| `tool_call` | Before a tool runs | Yes |
-| `tool_result` | After a tool returns | No |
-| `tool_batch` | After a round of tool calls | No |
-| `prompt_submit` | When the person sends a message | Yes |
-| `stop` | When the agent finishes | Limited |
-| `answer` | When the turn's answer is settled | No |
-| `session_start`, `session_end` | At the start and end of a conversation | No |
-| `subagent_start`, `subagent_stop` | At the start and end of a child conversation | No |
-| `pre_compact` | Before the conversation is compacted | No |
-| `before_model` | Before each request to the model | Yes |
-| `after_model` | After each model response | No |
-
-The function receives a `HookEvent` with `event`, `session_id`, `turn_id`, `cwd`, `tool_name`, `tool_input`, `prompt`, `payload` and `answer`. It returns:
-
-- `None` to allow;
-- a mapping with `decision` (`allow` or `deny`), `reason` and `additional_context`, which reaches the agent;
-- for `answer`, a mapping with `note` (a line under the answer), `check` (`{"passed": bool, "text": str}`) or `answer` (a revised answer, shown as a revision with `reason`; the original stays one click away).
-
-Raising `PermissionError` denies with its message. Any other exception is reported as a hook failure, which refuses the action only with `fail_closed`. A hook has 30 seconds.
-
-A conversation's hooks run child to parent: the plugins an agent subclass or a person adds run before those its parent carried. `before` and `after` then adjust the order, and a cycle stops resolution (`hook_cycle`). Plugin hooks run before the hooks in your `hooks.json` files; see [Hooks and automation](/docs/hooks/).
+- A hook with no `may` can do what hooks could before powers existed: refuse, add text, change a tool's result, and note, check or revise the answer.
+- `before` and `after` order a hook relative to others, by id. The full id is `<plugin>.<id>`. A name without a dot means a hook of the same plugin. A cycle stops the conversation's set of plugins (`hook_cycle`).
+- A conversation's hooks run child to parent: the plugins that an agent subclass or a person adds run before those its parent carried. Hooks of plugins run before those in your `hooks.json` files; see [Hooks and context injections](docs/hooks-and-injections.md).
 
 ## Subagents
 
 `ai.iowarp.clio/subagents/*.py` defines specialists:
 
-```python
+```py
 from clio import PromptFile, Subagent
 
 peak_reviewer = Subagent(
@@ -299,11 +285,11 @@ A subagent arrives and leaves with its plugin. It runs as its own conversation, 
 
 ## Commands and catalogs
 
-`ai.iowarp.clio/commands/*.md` become slash commands in conversations whose agent resolves the plugin. `ai.iowarp.clio/a2ui/<id>/catalog.json` declares an interactive catalog: the components the conversation can render. The catalogs a conversation resolves decide what it can display and feed the rendering section of its prompt. See [Interactive views and controls](/docs/widgets/).
+`ai.iowarp.clio/commands/*.md` become slash commands in conversations whose agent resolves the plugin. `ai.iowarp.clio/a2ui/<id>/catalog.json` declares an interactive catalog: the components the conversation can render. The catalogs a conversation resolves decide what it can display and feed the rendering section of its prompt. See [Interactive views and controls](docs/widgets.md).
 
 ## Flows
 
-`ai.iowarp.clio/flows/*.py` holds `Flow` classes. See [Write a flow](/docs/sdk/flows/).
+`ai.iowarp.clio/flows/*.py` holds `Flow` classes. See [Write a flow](docs/sdk/flows.md).
 
 ## Script bindings
 
@@ -328,7 +314,7 @@ writes `await stream.open("printer")` instead of raw tool calls. CLIO's built-in
 - `requires` lists the tools the binding calls. An agent gets the binding only when
   its scripts can call every one of them, so a blocked or removed tool removes the
   binding.
-- `host`, optional, is a module of [`host_call`](/docs/sdk/reference/#host_call)
+- `host`, optional, is a module of [`host_call`](docs/plugins/reference.md#host_call)
   functions that answer the binding's reserved calls (`__<binding>_<name>__`) in the
   CLIO backend without a tool call each. The stream binding's writes use this, and
   each write presents the key that the gated `open_stream` call returned.
@@ -340,15 +326,15 @@ binding needs the trust step again.
 
 ## Trust and executable parts
 
-A plugin's executable parts are `mcp.json`, `.mcp.json`, `hooks/hooks.json`, every `.py` file under `ai.iowarp.clio/`, and the scripts an imported hook runs. Its text parts are everything else. A marketplace you add loads only text until you trust it, and an update that changes an executable part waits for the trust step again, while the version you trusted earlier stays in use. Text-only updates need no trust step. See [Trust and executable parts](/docs/extensions-catalog/#trust-and-updates).
+The executable parts of a package are `mcp.json`, `.mcp.json`, `hooks/hooks.json`, its `.py` files, its pages and the scripts an imported hook runs. The rest is text. CLIO shows a package's card and asks before any executable part runs, and an update that changes one waits for a new yes. See [Trust and safety](docs/plugins/trust.md).
 
 ## Plugins from Claude Code
 
-CLIO installs Claude Code plugin marketplaces as they are. A plugin's `dependencies` become requirements, or a pack when it has no content of its own. `.mcp.json`, `skills/`, `hooks/hooks.json`, `agents/*.md` and `commands/*.md` become tool servers, skills, hooks, subagents and commands, and Claude Code's tool names map to CLIO's (`Read` to `fs_read_file`, `Bash` to `shell_bash`, and so on). See [Claude Code marketplaces](/docs/extensions-catalog/).
+CLIO installs Claude Code plugin marketplaces as they are. A plugin's `dependencies` become requirements, or a pack when it has no content of its own. `.mcp.json`, `skills/`, `hooks/hooks.json`, `agents/*.md` and `commands/*.md` become tool servers, skills, hooks, subagents and commands, and Claude Code's tool names map to CLIO's (`Read` to `fs_read_file`, `Bash` to `shell_bash`, and so on). See [Claude Code marketplaces](docs/extensions-catalog.md).
 
 ## Checks
 
-`clio-agent plugin check <folder>` loads a plugin, a marketplace or a Claude Code layout exactly as an install does, resolves each plugin, and runs every agent's full resolution. Errors fail it with exit status 1; warnings do not.
+`clio-agent plugin check <folder>` loads a plugin, a marketplace or a Claude Code layout as an install does, resolves each plugin, and runs every agent's full resolution. Errors fail it with exit status 1; warnings do not. Beside [the findings about a plugin's own files](docs/plugins/reference.md#findings), it reports how plugins fit together:
 
 | Code | Meaning |
 |---|---|

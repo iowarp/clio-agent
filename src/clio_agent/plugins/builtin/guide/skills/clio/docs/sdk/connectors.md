@@ -226,7 +226,7 @@ connector CLIO lists a plugin with no content, `connector-<id>` in the
 ship; it is CLIO's, and people see the connector.
 
 Write the plugin's skill to tell the agent how to use the tools well, and which values
-it may change with `set_connector_value`. See [Plugin reference](docs/sdk/plugins.md).
+it may change with `set_connector_value`. See [The plugin package](docs/plugins/package.md#pluginjson).
 
 ## How the agent finds a connector or plugin
 
@@ -550,4 +550,4 @@ tool.
 
 - [Connectors](https://clio.iowarp.ai/docs/connectors/): What people see when they turn a connector on.
 - [Apps](https://clio.iowarp.ai/docs/apps/): How people use an app in a card, a tab or a dashboard.
-- [Plugin reference](docs/sdk/plugins.md): Every field of a plugin's CLIO extension.
+- [The plugin package](docs/plugins/package.md): Every field of a plugin's CLIO extension.

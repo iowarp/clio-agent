@@ -81,6 +81,8 @@ export default defineConfig({
 		'/docs/background-work-reference': '/docs/automations-and-long-runs/',
 		'/docs/scripts': '/docs/automations-and-long-runs/',
 		'/docs/browser': '/docs/notebooks-and-browser/',
+		'/docs/sdk/plugins': '/docs/plugins/package/',
+		'/docs/sdk/build-a-plugin': '/docs/plugins/write-a-file/',
 		'/docs/agents-and-plugins': '/docs/plugins-and-connectors/',
 		'/docs/connectors': '/docs/plugins-and-connectors/',
 		'/docs/extensions': '/docs/plugins-and-connectors/',

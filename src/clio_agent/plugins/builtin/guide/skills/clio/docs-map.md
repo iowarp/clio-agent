@@ -66,6 +66,26 @@ https://clio.iowarp.ai/docs/<path>/ (an `index` page is its folder).
 - `docs/examples/branched-study.md`: **A branched study**. Ask a question that needs experiments, then follow the study in the Science log as parallel branches test competing answers.
 - `docs/examples/gray-scott-study.md`: **A Gray-Scott reaction-diffusion study**. Ask which feed and kill rates produce self-replicating spots in the Gray-Scott model, then inspect how pre-declared evidence checks test solver invariants, published benchmarks, resolution, and an independent spectral solver.
 
+## Plugins
+
+- `docs/plugins/index.md`: **What a plugin is**. A plugin adds something to CLIO, such as a tab, a tool, a rule or a viewer for a file type. What it can add, where each part shows up in the app, and the two forms a plugin has.
+- `docs/plugins/ask-clio.md`: **Ask CLIO for a plugin**. Describe what is missing in your own words. CLIO writes the plugin, checks it, and shows you a card of what it can do. How to read the card, where the plugin applies, and how to change or undo it.
+- `docs/plugins/trust.md`: **Trust and safety**. For the person who decides whether to accept a plugin. What the card promises, what holds a plugin to it on your computer, what happens when nobody is there, and how to take a permission back.
+- `docs/plugins/write-a-file.md`: **Write a plugin file**. The smallest plugin, where to save it, what CLIO reads from it, when it needs a folder, and what happens when you change it.
+- `docs/plugins/tools.md`: **Add a tool**. Turn a Python function into a tool the agent can call. What the agent sees of it, when it asks, and how it returns results and errors.
+- `docs/plugins/behaviors.md`: **Add a behavior**. Code that CLIO runs at a moment of the agent's work. Ask before something happens, refuse it, change it or add to it, with the powers listed on the card, and what happens when nobody is there.
+- `docs/plugins/tabs.md`: **Add a tab**. A page of your own beside the conversation, or in the left bar. The HTML page, the function that gives it data, and the view kit that connects it to CLIO.
+- `docs/plugins/viewers.md`: **Add a viewer**. Open a type of file in a page of your own. Which files it opens, how the page reads them, what the agent sees, and when CLIO opens your viewer by itself.
+- `docs/plugins/commands-and-skills.md`: **Add commands, skills and reminders**. A command starts work when you type its name. A skill, instructions and reminders are text the agent reads. Which one to use, and a plugin that has them all.
+- `docs/plugins/settings-and-secrets.md`: **Add settings, models and secrets**. Values the person chooses, a model your code can ask, keys and saved connections that CLIO adds to your requests, and secrets for an MCP server.
+- `docs/plugins/packages-and-programs.md`: **Use Python packages and programs**. Name the Python packages your plugin needs, and CLIO installs them for this plugin alone. What is refused, how versions stay fixed, and the programs CLIO can bring.
+- `docs/plugins/going-online.md`: **Go online**. Name the hosts a plugin's page and code may reach. What happens when they try another one, what this computer and your network count as, and what stays closed.
+- `docs/plugins/check-and-test.md`: **Check and test a plugin**. Read what clio-agent plugin check says, test a plugin's functions without a server, and try the plugin in a conversation.
+- `docs/plugins/share.md`: **Share a plugin**. Export a plugin file as a plugin package, see what other programs can use of it, and publish it in a marketplace of your own or in CLIO's.
+- `docs/plugins/package.md`: **The plugin package, file by file**. Every file a plugin package may contain, the fields of its manifest, and the rules CLIO checks when it installs one. For packages written by hand, and for what a plugin class has no attribute for.
+- `docs/plugins/reference.md`: **Plugin reference**. Every attribute of a plugin class, every decorator and value, the moments and powers of behaviors, what a plugin's code can call, the lines of its card and the findings of plugin check.
+- `docs/plugins/for-models.md`: **Write a plugin: the whole contract on one page**. For a language model that has to write a CLIO plugin and has nothing else. The rules, every attribute, the calls of the view kit, three complete plugins, and the mistakes the checker reports with their fixes.
+
 ## CLIO SDK
 
 - `docs/python/index.md`: **CLIO SDK: start here**. Install CLIO, define an agent in a Python script, run it, and read what it did.
@@ -140,8 +160,6 @@ https://clio.iowarp.ai/docs/<path>/ (an `index` page is its folder).
 - `docs/widgets/weather.md`: **Weather**. Current weather and hourly or daily forecasts for a field site or location.
 - `docs/widgets/workflow.md`: **Workflow**. A step/edge graph showing a multi-step plan's progress.
 - `docs/sdk/index.md`: **Build agents, plugins and flows**. How CLIO agents are made from plugins, what each piece of a plugin does, and how a session turns them into a working agent.
-- `docs/sdk/build-a-plugin.md`: **Build your first plugin**. Build a spectroscopy plugin with a tool, a skill, a prompt fragment, a hook, a subagent and a flow, add an agent that carries it, then check, install, trust and use it.
-- `docs/sdk/plugins.md`: **Plugin reference**. Every file a CLIO plugin may contain, the fields each accepts, and the rules CLIO checks when it loads and resolves a plugin.
 - `docs/sdk/agents.md`: **Agent reference**. Define an agent as a Python class, refer to plugins by id and version range, choose its flow and model requirements, and read how CLIO resolves it.
 - `docs/sdk/flows.md`: **Write a flow**. Write a procedure in Python that calls tools, subagents and agents, in parallel or in sequence, asks the person, and continues after a restart.
 - `docs/sdk/workflows.md`: **Workflows as data**. Write a procedure as a list of steps and what each waits on, let editors extend it while it runs, and start it from a flow or let the agent start it.

@@ -1,0 +1,814 @@
+---
+# Do not edit: scripts/gen_sdk_reference.py writes this page from the builder plugin's skill.
+title: "Write a plugin: the whole contract on one page"
+description: For a language model that has to write a CLIO plugin and has nothing else. The rules, every attribute, the calls of the view kit, three complete plugins, and the mistakes the checker reports with their fixes.
+---
+
+This page is enough to write a correct plugin for CLIO, an AI workspace for scientific data. It is the text CLIO's own agent reads when a person asks it for one.
+
+A **plugin file** is what you write: one Python file, or a small folder with `plugin.py` in it. It holds one class that inherits from `Plugin` and lists what the plugin adds. A **plugin package** is the form that is shared and installed. `clio-agent plugin export` makes it from a plugin file: never write one by hand.
+
+## How to work
+
+1. Choose the part from the table below, and start from the complete plugin at the end of this page that is closest.
+2. Write the file or the folder. In CLIO, give it to the tool `make_plugin(name, files)`. Outside CLIO, save it in the folder `my-plugins/` of CLIO's configuration folder, or in `.clio-agent/shared/plugins/` of a project.
+3. Check it. `make_plugin` answers with findings. Outside CLIO, run `clio-agent plugin check PATH`, which prints the plugin's card and every mistake, with its line and what to write instead. Nothing of the plugin runs. Correct the file until there is no finding.
+4. CLIO shows the person a card of what the plugin can see, change, stop and reach, and runs none of it before they accept. Do not tell them that it runs before they have.
+
+## Which part
+
+| What is wanted | Part | Read |
+|---|---|---|
+| Something that stays beside a conversation, or a page of its own | `Tab` | [Views](#views-a-tab-a-page-or-a-viewer) |
+| Seeing a kind of file | `Viewer` | [Views](#views-a-tab-a-page-or-a-viewer) |
+| A rule that must hold: ask first, refuse, hide | `@hook` | [Behavior](#behavior) |
+| The same computation each time, for the agent to call | `@tool` | [Tool](#tool) |
+| Something the person starts with `/name` | `@command` | [Command](#command) |
+| A fact the agent needs in every request | `instructions` | [Instructions and reminders](#instructions-and-reminders) |
+| A procedure for the agent to follow | `Skill` | [Skill](#skill) |
+| Work for a specialist with its own prompt | `Subagent` | [Subagent](#subagent) |
+| A fixed sequence with parallel work, checks or loops | `Flow` | [Flow](#flow) |
+| A service that needs a key | `SignIn` | [What a plugin reaches](#what-a-plugin-reaches-and-its-card) |
+
+Never write an MCP server for what a `@tool` does.
+
+## Every attribute of the class
+
+An attribute that is not in these tables is a mistake. One of your own starts with `_`.
+
+What it brings:
+
+| Attribute | Meaning |
+|---|---|
+| `network` | The hosts its code and pages reach: `["api.example.org"]` |
+| `capabilities` | What its code uses of `PluginHost` (`Capability`) |
+| `requirements` | The Python packages it needs: `["pymatgen>=2026.1"]` |
+| `runtimes` | The programs its tools run on, which CLIO installs (`Runtime`) |
+| `catalogs` | Folders with A2UI catalogs |
+| `commands` | Functions a person runs by typing a name, such as `/read-log` |
+| `flows` | `Flow` classes an agent can run on |
+| `hooks` | Functions called as the agent works (`@hook`) |
+| `instructions` | What the agent's work means, added to its prompt |
+| `mcp` | MCP servers of its own (`McpServer`) |
+| `peers` | External agents it can delegate to, such as ClioCoder |
+| `reminders` | Texts the agent is given at a moment of its work |
+| `sign_ins` | Sign-ins CLIO adds to its requests, which its code never sees (`SignIn`) |
+| `skills` | Skills of its own (`Skill`), or an imported skill folder |
+| `subagents` | Subagents of its own (`Subagent`) |
+| `tools` | Functions the agent can call (`@tool`) |
+| `roles` | The models its code calls, by name: `{"summary": Role("Writes the summary")}` |
+| `settings` | Values the person can set (`Setting`) |
+| `tabs` | Pages beside the conversation (`Tab`) |
+| `viewers` | Pages that open files (`Viewer`) |
+| `data` | Functions a page reads (`@view_data`) |
+
+What it is:
+
+| Attribute | Meaning |
+|---|---|
+| `id` | Its address; default: the class name in kebab case |
+| `title` | What a person calls it; default: the words of the class name |
+| `version` | Its version, needed only to share it |
+| `author` | Whom it is by |
+| `license` | Its license, such as `MIT` |
+| `homepage` | The address of its page |
+| `keywords` | Words a person may search for |
+| `category` | The kind of work it is for |
+| `platforms` | The systems it runs on (`Platform`); default: all |
+| `requires` | Plugins it needs, by id or imported from a marketplace module |
+| `members` | The plugins a `Pack` holds |
+| `model` | What it needs of a model (`Requires`) |
+| `prefers` | What it would like of a model (`Prefers`) |
+
+## The plugin file
+
+`plugin.py` holds one class. It lists what the plugin brings; everything else in the file is
+free Python.
+
+```text
+class LabChecks(Plugin):          # its id is lab-checks
+    """One sentence: what it does for the person."""     shown on its card
+    title = "Lab checks"          # when the class name does not read well
+    tools = [...]                 # and the other lists below
+```
+
+| List | Holds | Reference |
+| --- | --- | --- |
+| `tabs`, `viewers`, `data` | `Tab`, `Viewer`, `@view_data` functions | [Views: a tab, a page or a viewer](#views-a-tab-a-page-or-a-viewer) |
+| `tools` | `@tool` functions | [Tool](#tool) |
+| `hooks` | `@hook` functions: behaviors | [Behavior](#behavior) |
+| `commands` | `@command` functions | [Command](#command) |
+| `skills` | `Skill.dir("skills/x")`, `Skill.text(name, description, text)` | [Skill](#skill) |
+| `instructions` | Text in every request | [Instructions and reminders](#instructions-and-reminders) |
+| `reminders` | `Reminder(name, On.turn_start, text)` | [Instructions and reminders](#instructions-and-reminders) |
+| `subagents`, `flows` | `Subagent(...)`, `Flow` classes | [Subagent](#subagent), [Flow](#flow) |
+| `mcp` | `McpServer.http(...)`, `McpServer.stdio(...)` | an MCP App, [Named connection](#named-connection) |
+| `settings` | `Setting("limit", "Most rows", 20)`, read with `await host.settings.get("limit")` | |
+| `roles`, `sign_ins`, `network`, `capabilities`, `requirements`, `runtimes` | What its code reaches | [What a plugin reaches, and its card](#what-a-plugin-reaches-and-its-card) |
+| `requires` | Plugins it needs: `["pdf"]`, or `from clio.marketplace.default import pdf` and `[pdf]` | |
+
+### The class is read, not run
+
+- A value in a list is written out: a literal, a call such as `Tab(...)`, or a name the file
+  binds once to one of these or to a decorated function. No loops, conditions, comprehensions
+  or helper functions there, nor in the arguments of a decorator.
+- Every decorated function is in its list, defined at the top level, once.
+- A word of a fixed set is a name: `Power.ask`, `On.tool_call`, `Capability.records`,
+  `Action.allow`. Its text is refused.
+- An attribute the class does not know is a mistake. One of your own starts with `_`.
+- Paths start at the folder of `plugin.py`. Its own modules are imported with `from .x import y`.
+
+### What its code can use
+
+The standard library, `requirements`, `clio` and its own files. All it does with CLIO goes
+through a parameter annotated `PluginHost`, whose name is up to you and which is no argument of
+the tool. Nothing kept in a module's variables lasts: state goes in `host.records`.
+
+```text
+await host.records.append("note", {"text": text})        # this conversation's; never edited
+page = await host.records.query("note")                  # for record in page: record.body
+await host.records.query("note", scope=RecordScope.workspace)      # from clio.host
+await host.calls.query(tool="shell_bash")                # .arguments, .result of each call
+await host.artifacts.query(kind="figure"); await host.artifacts.read(row.ref)
+await host.tools.call("fs_read_file", {...})             # asks as the agent's own call would
+await host.questions.ask("Which one?", options=["a", "b"])
+await host.models.complete("summary", text)              # a role of the class; .text
+await host.web.request(url, sign_in="tracker")           # .status, .json(), .text
+host.session.workspace; await host.paths.data()          # a folder of its own that stays
+```
+
+`capabilities` lists each one used (`[Capability.records]`); a missing one is a finding. Data
+functions read records, calls, tasks, artifacts and the open file without listing them.
+
+## Tool
+
+The same computation the agent wrote in `run_python` more than once, or something a view needs
+done.
+
+```text
+@tool(read_only=True, title="Measure a beam profile")
+def beam_profile_fwhm(positions: list[float], intensities: list[float]) -> dict:
+    """What it does and when to use it, in plain words. The agent reads this."""
+```
+
+- The arguments, their types and defaults are the tool's parameters.
+- `read_only=True` when it only reads: it then runs without asking. `permission=Action.allow`
+  lets one that changes something run without asking; keep it for tools that touch nothing but
+  the plugin's own records. A tool that writes files says `read_only=False`. The card shows each.
+- It returns plain data. A wrong input raises an exception that says what is wrong.
+- `async def` with `host: PluginHost` when it uses CLIO ([The plugin file](#the-plugin-file)).
+- `timeout=` is the most seconds of a call. `replaces=workspace.tools.fs_read_file` has it run in
+  that tool's place; `await host.tools.original(arguments)` calls the one it replaced.
+- Name it for the field (`beam_profile`, not `plot`): two tools of one name do not fit one agent.
+
+When scripts call it inside larger ones, a script binding fits better (`kernel_bindings` in a
+`plugin.json` beside `plugin.py`, see the Plugin reference in the docs). Never write an MCP
+server for what a function does.
+
+## Behavior
+
+Something CLIO does by itself at a moment of the work: refuse, ask first, add, change, check. A
+rule that must hold ("never write to raw/", "ask me before sudo") is a behavior; advice is
+`instructions`.
+
+```text
+@hook(On.tool_call, title="Ask before deleting files", tools=[shell.tools.shell_bash],
+      may=[Power.ask], fail_closed=True)
+def confirm_delete(ev):
+    """What it does, for the person."""
+```
+
+- `may` lists the powers it uses. The card shows them, and an action it does not list is
+  refused.
+- `tools` limits it to some tools: a tool of a marketplace
+  (`from clio.marketplace.default import shell, workspace`), a name, or a regular expression
+  over the whole name (`r"fs_(write|edit)_file"`). Make it exactly as wide as the rule: one that
+  asks too often gets in the way every day.
+- `fail_closed=True` when a mistake in the code must stop the call rather than let it go on.
+- It may be `async`, and take `host: PluginHost`. `None` lets things be.
+
+It returns `hook.ask(question)`, `hook.ask(question, options=["Once", "No"], approves=["Once"])`,
+`hook.deny(reason)` (the agent reads the reason: say what to do instead), `hook.change(...)`,
+`hook.answer(value)`, `hook.add(text)`, `hook.note(text)`, `hook.check(passed, text)`,
+`hook.revise(text, reason)`, `hook.finish(reason)`, `hook.follow_up(text)`, `hook.again(reason)`,
+`hook.route("provider/model")` or `hook.compact()`, and each needs the power of its name.
+
+| `On.` | When | Powers there |
+| --- | --- | --- |
+| `session_start` | A conversation is created | `add` |
+| `session_fork` | Before a fork or rewind | `deny`, `ask` |
+| `session_end` | A conversation is closed | it only looks |
+| `prompt_submit` | A message is accepted, before anything is added to it | `deny`, `ask`, `change`, `answer`, `add` |
+| `prompt_expansion` | A command became its prompt | `deny`, `ask`, `change`, `add` |
+| `turn_start` | Before the prompt and tools of the turn are built | `change`, `add` |
+| `before_model` | Every model request | `deny`, `change`, `answer`, `route` |
+| `after_model` | Every reply, before it is shown or recorded | `change`, `again` |
+| `model_failed` | A request failed after the provider's own retries | `route`, `again` |
+| `tool_call` | Every tool call | `deny`, `ask`, `change`, `answer` |
+| `tool_result` | Every result, raised errors included | `change`, `add` |
+| `step_end` | A step is recorded, before the next request | `add`, `compact`, `finish` |
+| `pre_compact` | Before a compaction | `deny`, `change`, `add` |
+| `post_compact` | After a compaction succeeded or failed | `add` |
+| `subagent_start` | Before a child starts | `deny`, `ask`, `change`, `add` |
+| `subagent_stop` | A child finished, before its caller reads the answer | `deny`, `change`, `add` |
+| `stop` | The agent wants to end the turn | `deny` |
+| `answer` | The final answer, before it is saved | `note`, `check`, `revise` |
+| `turn_settled` | After the turn is published | `follow_up` |
+
+The event `ev` has `ev.tool` and `ev.arguments` on `tool_call`, with `ev.result` and
+`ev.is_error` on `tool_result`; `ev.text` on `prompt_submit` and `after_model`; `ev.answer` on
+`answer` and `stop`; `ev.view` on `before_model`. `hook.change` names what it replaces:
+`arguments=`, `result=`, `text=`, `tools=`, `view=ev.view.map_text(lambda text: ...)`. A behavior that hides something from the model is on
+`before_model`, which is every request.
+
+The names of file tools: `fs_read_file`, `fs_write_file`, `fs_edit_file`, whose path is
+`ev.arguments["path"]`. Commands are `shell_bash`, with `ev.arguments["command"]`; a rule
+about files that a command could also break needs both.
+
+## Views: a tab, a page or a viewer
+
+First choose where it shows:
+
+| The person wants | Make |
+| --- | --- |
+| One answer drawn as a chart, table or map | No plugin: `create_a2ui_surface` |
+| The same drawing each time from a file of theirs | A skill that says how ([the example `training-curves`](https://github.com/iowarp/clio-agent/blob/develop/src/clio_agent/plugins/builtin/builder/skills/capture/examples/training-curves)) |
+| Something that stays beside a conversation and fills as it goes, or has controls | **A tab** |
+| Something of its own, whatever the conversation | **A page in the left bar**: a `Tab` with `navigation=True`, one per plugin |
+| To look at a kind of file | **A viewer** |
+| Another system's own screen, served by that system | An MCP App, which its MCP server shows |
+
+A viewer opens files with or without a conversation. A tab belongs to a conversation. When the
+thing to see is a file, make a viewer, not a tab with a file picker.
+
+### In the class
+
+```text
+Tab("notes", title="Notes", icon="list", page="views/notes.html")
+Viewer("table", title="Table", icon="table", files=["*.csv"], page="views/table.html",
+       companions=["*.meta"])      # files beside it that the page reads too; optional
+```
+
+Icons: arrow-left, arrow-right, atom, axis-3d, box, boxes, camera, chart-line, check,
+crosshair, eye, filter, flask-conical, gem, grid, hand, image, info, layers, link, list, lock,
+map, maximize, move, palette, pause, pencil, play, plus, refresh-cw, rotate-3d, rotate-ccw,
+ruler, scan, search, settings, sun, table, tags, text, undo, zoom-in, zoom-out.
+
+`page` and all it loads are in one folder (`views/`); the page sees nothing outside it.
+
+### The page
+
+Plain HTML with a stylesheet and a script of its own. No framework and no build step.
+
+- The script is in a file: `<script type="module" src="notes.js">`. Code inside the HTML, and
+  `onclick="..."`, never runs. Style may be inside.
+- `<link rel="stylesheet" href="@clio/view-kit.css">` gives CLIO's look to plain elements. Use
+  its variables, not fixed colours: `--color-background-primary`, `-secondary`, `-tertiary`;
+  `--color-text-primary`, `-secondary`; `--color-border-primary`; `--space-1` to `-8`;
+  `--font-mono`. A colour of your own needs a dark one: `:root[data-theme='dark']`.
+- It fits a narrow pane and a phone, and says so when it is empty or something failed.
+- There is no `alert`, form submit, download, `localStorage`, cookie or `target="_blank"`: use
+  a button's click, `controls` with `exports`, `remember` and `link`.
+- A library is a file beside the page, or is loaded from a host in the class's `network`.
+
+### The kit
+
+```text
+import { connect, themeValue } from './@clio/view-kit.js';
+const view = await connect({ handlers });     // first, once
+view.ready();                                 // it has drawn: takes the loading state away
+```
+
+| Call | Does |
+| --- | --- |
+| `(await view.data('name', {args})).value` | A data function's result, once. Bytes come as `.bytes` |
+| `view.follow('name', {args}, ({ value }) => {...}, (error) => {...})` | The result now and each time the conversation's records, calls, tasks or artifacts change it |
+| `await view.readAll()`, `await view.read(start, length)` | The open file: an `ArrayBuffer`; `{bytes, size, version}`. `{target: {kind: 'companion', name}}` for one beside it |
+| `view.controls({ buttons, modes, menu, facts, exports, contents })` | The controls in CLIO's frame, the whole set each time. A button is `{id, label, icon}`, with `pressed` or `disabled`; a fact `{text}`; an export `{id, label}` |
+| `view.selection({ label, locator, text })` | What the person picked, offered as **Add to message** |
+| `view.state(['line', ...])` | A viewer: what is on screen, for the agent when it looks |
+| `view.remember(value)` | Comes back as `view.context.memory` after a reload |
+| `view.draft(text)`, `view.link(url)`, `view.open({ kind: 'file', path })` | A text in the message box, which the person sends; an address, after their click; something in CLIO |
+| `await view.unsupported('why')` | This file cannot be shown: the next viewer opens it |
+
+Handlers of `connect`, all optional: `control({ id, value })`, `focus(locator)`,
+`fileChanged()`, `export(id)` giving `{name, mimeType, bytes}`, `contents()` giving text for
+Copy, `context()` after a change of theme. `view.context` has `locale` and `theme`; `view.file`
+the name and size.
+
+### A data function
+
+```text
+@view_data("points")
+async def points(request: dict, host: PluginHost):
+    """What it gives, in a few words."""
+```
+
+`request` is the `args` of the page. It returns plain data or `bytes`, reads and never changes
+anything, and is no tool, so the agent does not see it. For the agent to put something in a
+view, give the plugin a tool that writes a record and a function that reads it.
+
+In a viewer, `await host.file.read()` is the open file, for a format that Python reads better
+than the page does.
+
+A page shows; it cannot call a tool, start work, ask a model or save a file. For a button that
+does something, `view.draft('Summarize the open issues')` puts the request in the message box,
+and the agent does it with the plugin's tool once the person sends it. Say so when they ask for
+a button or an editor.
+
+## What a plugin reaches, and its card
+
+The person accepts a plugin on its card, which CLIO makes from the class. Each line below puts
+something on it. State what the plugin uses and nothing more: each addition is asked about.
+
+| In the class | What it gives | On the card |
+| --- | --- | --- |
+| `capabilities = [Capability.records]` | `host.records` in its code ([The plugin file](#the-plugin-file)) | Uses records of CLIO |
+| `network = ["api.example.org"]` | Its pages and code may reach that host: `fetch`, a library, a map. Exact names, no `https://` or `*`; `localhost:8888` for this computer | Goes online |
+| `sign_ins = [SignIn(...)]` | `host.web.request(url, sign_in="name")`, for its hosts only | Uses your key, and where |
+| `roles = {"summary": Role("Writes the summary")}` | `host.models.complete("summary", text)`, on the model the person picks | Adds a role |
+| `requirements = ["pymatgen>=2026.1"]` | Python packages, as wheels, in an environment of its own | Installs |
+| `runtimes = [Runtime.tectonic]` | A program CLIO installs: `chromium`, `tectonic`, `documents`, `ripgrep`, `github_cli` | Downloads |
+| `@tool(read_only=True)` or `permission=Action.allow` | The tool runs without asking | Runs without asking. It says "can only read" with `read_only=True`, "can change files" with `read_only=False`, and neither when you leave it out |
+| `@hook(..., may=[...])` | What the behavior may do | Can see, change, stop or ask |
+| `mcp = [McpServer...]` | A server and its tools | Starts a program, or goes online |
+
+A host nobody listed is not lost: the person is asked when the code first tries it.
+
+### A service with a key
+
+The code names a sign-in and never has the key. CLIO adds
+it on the way out and asks the person for it on the card. Never ask for a key in the
+conversation and never write one in a file.
+
+```text
+SignIn("tracker", title="Tracker API key", description="From your profile page",
+       hosts=["tracker.example.org"], header="X-Api-Key", scheme="")    # header, scheme: optional
+SignIn("ndp", connection=Connection.ndp, hosts=["<the person's NDP endpoint>"])
+```
+
+With `connection` it uses what the person saved in CLIO, for the hosts of that service only:
+`ndp`, `globus`, `github`, `google_drive`, `dropbox`, `box`, `argonne`. To ask a model, use a
+role, never the key of its provider.
+
+A data function reaches the hosts of `sign_ins` with `GET`, and needs `Capability.web` listed.
+Without a key, the page can `fetch` a host of `network` itself.
+
+## Command
+
+A way for the person to start something by typing `/check-run run42.h5`.
+
+```text
+@command("check-run", title="Check a run", arguments="<run file>")
+async def check_run(args: str, host: PluginHost):
+    """What it does, in the list of commands."""
+    return command.prompt(f"Load the check-a-run skill and check {args}.")
+```
+
+`args` is what was typed after the name. It returns:
+
+- `command.prompt(text)`: starts a turn with the text. Keep it short and name the skill or flow
+  that does the work, so the procedure is in one place;
+- `command.note(text)`: shows a text; the agent does not read it;
+- `command.draft(text)`: puts it in the message box for the person to send;
+- `None` when there is nothing to say.
+
+A command that is only a text for the agent can be `commands/check-run.md` beside `plugin.py`:
+frontmatter with `description` and `argument-hint`, then the message, with `$ARGUMENTS`, `$1`.
+Two plugins with one command name are told apart as `/<plugin>:<name>`.
+
+## Instructions and reminders
+
+Something the agent could not infer and needs in every request: a data layout, a naming rule, a
+unit convention. It is part of every request, so it is one to three sentences, always relevant.
+Longer material is a skill.
+
+```text
+instructions = "Energies in this lab's files are in keV, even where an axis has no units."
+```
+
+Write facts, not orders: "Energies are in keV" rather than "ALWAYS convert to keV". Do not claim
+that the plugin is the only way to do something. A rule that must hold is a behavior
+([Behavior](#behavior)).
+
+A reminder is text given at a moment instead of always:
+
+```text
+Reminder("raw-data", On.turn_start, "raw/ holds the only copy of the instrument's files.")
+Reminder("after-export", On.tool_result,
+         "{% if tool == 'cad_export' %}Check the export before you go on.{% endif %}")
+```
+
+Only those two moments. The text is a template; one that comes out empty is not sent.
+
+## Skill
+
+A procedure the person walked the agent through, written so the agent can follow it next time
+without them. The agent sees only the name and description until it loads it, so the
+description decides whether it is ever used.
+
+In the class, `Skill.dir("skills/check-a-run")` for a folder, or
+`Skill.text("name-a-run", description, text)` for a short one.
+
+- `name`: lowercase letters, digits and single hyphens, the same as the folder. Choose one
+  specific to the person's field: two skills of one name do not fit one agent.
+- `description`: at most 1024 characters. What it does and when to use it, in the words the
+  person used ("check a run's units"), not the tool names.
+- Body: numbered steps. Write the changing values as inputs ("the run file the person names",
+  "the threshold, 0.5 unless they say otherwise"), never the one-off values of the session.
+- Files beside `SKILL.md` (references, small scripts, templates) travel with it and are read with
+  `load_skill("<name>", file="...")` when needed.
+- A step the session flagged as a shortcut or left unchecked is written the way it should have
+  been done, or left out and named as open.
+- A step an installed skill covers can name that skill, with only what this procedure adds. That
+  makes this plugin depend on the other one, which someone else may not have: tell the person,
+  and list it in `requires`, or write the guidance here.
+
+## Subagent
+
+Work handed to a specialist with its own instructions: a reviewer, a checker, a reader. It runs
+as its own conversation with its own prompt and plugins, and returns a report.
+
+| Field of `Subagent(...)` | Meaning |
+| --- | --- |
+| first | How it is started: `spawn_agent_task(agent="<id>")`, `ctx.call("<id>")` |
+| `prompt` | Its instructions as text, or `PromptFile("prompts/reviewer.md")` |
+| `description` | When to use it and what to give it; the delegating agent reads this |
+| `plugins` | Plugins it carries besides `core` and its own plugin |
+| `tools` | Optional: the only tools it may call besides `core`'s. Each comes from its plugins |
+| `prefers` | `Prefers(role="...")` for a role of the person's Fleet settings, or a model |
+| `effects` | `Effects.read`: it only reads |
+
+Write its prompt as you would brief a capable colleague: what to look at, what to report, in
+what form, and what not to do.
+
+## Flow
+
+A fixed sequence with fan-out, checks or loops: a pattern that decides its next call
+from earlier results (a check-and-retry loop, a debate, a tournament). When the steps
+can be listed as data (step, target, inputs, dependencies), a **workflow**
+(`run_workflow`) is simpler and needs no code; write a flow when the pattern needs its
+own logic.
+
+### Format
+
+`flows = [Debate]` lists a `Flow` class:
+
+- `id`: how it is started (`run_flow(flow="<id>", input=..., options=...)`).
+- `description`: what it does, in one sentence a non-specialist understands, then
+  `Options:` naming every option.
+- `shape`: the steps drawn as a railroad (`sequence`, `choice` for parallel parts,
+  `oneOrMore` for a repeat, `optional`, `terminal`). Keep it short and faithful to
+  `forward`: it is what the person reads before trusting the plugin.
+- class attributes are its options (sizes, which agent plays each part: `self`, an
+  installed agent, a subagent, another flow); the caller overrides them with `options`.
+- `async def forward(self, task, ctx)` receives the caller's input. Return text, or a
+  mapping whose `answer` is what the caller reads.
+
+Each `ctx` call is a task the person can see, stop and cancel: `ctx.call(target, input)`
+and `ctx.start(...)` run a subagent, `self`, an installed agent, another flow or a tool;
+`ctx.gather([...])` and `ctx.as_completed([...])` run calls together; `ctx.ask(question)`
+asks the person; `ctx.step(fn, *args)` records any other side effect; `ctx.workspace` is
+the session's folder. Reach nothing else directly (files, network, commands): the person
+is shown whatever the code reaches. A failed or cancelled call raises a typed outcome;
+catch it to decide what to do.
+
+Decide what happens next from results (a judge's verdict), not a fixed count, when the
+pattern calls for it. Leave sizes and bounds open by default: Clio's own limits (subagent
+depth and concurrency in the person's settings) and the person's Stop bound every run.
+Keep `forward` deterministic given its results: no clock, randomness or I/O outside
+`ctx`. After a restart it runs again from the top and re-attaches to the calls it made.
+
+A flow is in a module of its own beside `plugin.py`, because CLIO imports that module alone in
+its own process: it may not import the plugin's `requirements`, and every change to it is asked
+about.
+
+## Named connection
+
+An external service the session reached through an MCP connection the person saved (an
+instrument's control service, a lab database, a home server). The plugin names the connection;
+the credentials stay with CLIO.
+
+Connections are the one thing here the class has no list for. They go in a `plugin.json` beside
+`plugin.py`, with the plugin's id as `name` and nothing the class already says:
+
+```text
+"extensions": {"ai.iowarp.clio": {"connections": {"<tool namespace>": "<saved connection>"}}}
+```
+
+- The namespace is the prefix its tools get (`beamline_`). Use the one the session's calls had.
+- The connection is the name under **Extensions > MCP connections**. Without it there, the
+  plugin loads and its tools are missing.
+- Pair it with a skill that says how to use the service.
+- Never write an MCP server for a service that has a saved connection. For a service with a web
+  API and a key, use a sign-in in a tool or a data function ([What a plugin reaches, and its card](#what-a-plugin-reaches-and-its-card)).
+
+## Three complete plugins
+
+Each works as it is. A behavior that asks first, a tab with a tool and a data function, and a viewer for a file type.
+
+### `ask_first.py`
+
+```python title="ask_first.py"
+"""A behavior: CLIO asks before a command that deletes files."""
+
+import re
+
+from clio import On, Plugin, Power, hook
+from clio.marketplace.default import shell
+
+DANGEROUS = re.compile(r"\brm\s+-|\bsudo\b|\bmkfs\b|\bdd\s+if=")
+
+
+@hook(
+    On.tool_call,
+    title="Ask before deleting files",
+    tools=[shell.tools.shell_bash],
+    may=[Power.ask],
+    fail_closed=True,
+)
+def confirm_delete(ev):
+    """Asks before a command that deletes files or runs as administrator."""
+    if DANGEROUS.search(ev.arguments["command"]):
+        return hook.ask("This command deletes files or runs as administrator. Run it?")
+
+
+class AskFirst(Plugin):
+    """Asks before a command that deletes files or runs as administrator."""
+
+    hooks = [confirm_delete]
+```
+
+### `notes-tab`
+
+```python title="notes-tab/plugin.py"
+from clio import Action, Capability, Plugin, PluginHost, Tab, tool, view_data
+
+
+@tool(title="Take a note", permission=Action.allow)
+async def take_note(text: str, host: PluginHost) -> str:
+    """Keeps a note in the Notes tab. Use it when the person asks to note something down."""
+    await host.records.append("note", {"text": text})
+    return "Kept."
+
+
+@view_data("notes")
+async def notes(request: dict, host: PluginHost) -> list[str]:
+    """The notes of this conversation, the oldest first."""
+    return [record.body["text"] for record in await host.records.query("note")]
+
+
+class NotesTab(Plugin):
+    """Keeps the notes of a conversation and shows them in a tab."""
+
+    title = "Notes"
+    tabs = [Tab("notes", title="Notes", icon="list", page="views/notes.html")]
+    tools = [take_note]
+    data = [notes]
+    capabilities = [Capability.records]
+```
+
+```html title="notes-tab/views/notes.html"
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>Notes</title>
+    <link rel="stylesheet" href="@clio/view-kit.css" />
+    <script type="module" src="notes.js"></script>
+    <style>
+      main { padding: var(--space-4); }
+      li { cursor: pointer; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <p id="status" role="status"></p>
+      <ul id="notes"></ul>
+    </main>
+  </body>
+</html>
+```
+
+```js title="notes-tab/views/notes.js"
+import { connect } from './@clio/view-kit.js';
+
+const [status, list] = ['status', 'notes'].map((id) => document.getElementById(id));
+
+// The button starts a message, and the agent keeps the note with the plugin's tool.
+const view = await connect({ control: () => view.draft('Note down: ') });
+view.controls({ buttons: [{ id: 'write', label: 'Write a note', icon: 'pencil' }] });
+
+function row(text) {
+  const line = Object.assign(document.createElement('li'), { textContent: text });
+  line.onclick = () => view.selection({ label: 'Note', text }); // offered as Add to message
+  return line;
+}
+
+// The function's value now, and again each time a note is added.
+view.follow(
+  'notes',
+  {},
+  ({ value }) => {
+    status.textContent = value.length ? '' : 'No notes yet.';
+    list.replaceChildren(...value.map(row));
+    view.ready();
+  },
+  (error) => {
+    status.textContent = error.message;
+    view.ready();
+  },
+);
+```
+
+### `table-viewer`
+
+```python title="table-viewer/plugin.py"
+"""A viewer for ``.csv`` files. The page reads the open file itself, so there is no function."""
+
+from clio import Plugin, Viewer
+
+
+class TableViewer(Plugin):
+    """Shows a CSV file as a table that can be sorted by any column."""
+
+    viewers = [
+        Viewer(
+            "table",
+            title="Sortable table",
+            icon="table",
+            files=["*.csv"],
+            page="views/table.html",
+        )
+    ]
+```
+
+```html title="table-viewer/views/table.html"
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>Table</title>
+    <link rel="stylesheet" href="@clio/view-kit.css" />
+    <script type="module" src="table.js"></script>
+    <style>
+      main { padding: var(--space-4); }
+      th button { border: 0; padding: 0; font-weight: inherit; }
+      tbody tr { cursor: pointer; }
+      tbody tr:hover, tr[aria-selected='true'] { background: var(--color-background-tertiary); }
+    </style>
+  </head>
+  <body>
+    <main>
+      <p id="status" role="status"></p>
+      <table>
+        <thead id="head"></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </main>
+  </body>
+</html>
+```
+
+```js title="table-viewer/views/table.js"
+import { connect } from './@clio/view-kit.js';
+
+const SHOWN = 500;
+const [status, head, body] = ['status', 'head', 'rows'].map((id) => document.getElementById(id));
+let columns = [];
+let rows = [];
+let sort = {};
+
+const view = await connect({
+  fileChanged: () => load(),
+  control: ({ id }) => {
+    if (id === 'order') sortBy(undefined);
+  },
+  // Add to message sends the row's number as its locator; a link to it comes back here.
+  focus: (locator) => pick(Number(locator.replace('row:', ''))),
+});
+sort = view.context.memory ?? {};
+
+/** The rows of a CSV text. A quoted cell may hold commas, line ends and doubled quotes. */
+function parse(text) {
+  const cells = /(?:"((?:[^"]|"")*)"|([^",\r\n][^,\r\n]*|))(,|\r?\n|$)/gy;
+  const table = [];
+  for (let row = []; cells.lastIndex < text.length || row.length; ) {
+    const cell = cells.exec(text);
+    if (!cell) throw new Error('a quote is not closed');
+    row.push(cell[1]?.replaceAll('""', '"') ?? cell[2]);
+    if (cell[3] === ',') continue;
+    table.push(row);
+    row = [];
+  }
+  return table;
+}
+
+const make = (tag, props) => Object.assign(document.createElement(tag), props);
+
+function sortBy(column) {
+  sort = column === undefined ? {} : { column, down: sort.column === column && !sort.down };
+  view.remember(sort);
+  draw();
+}
+
+function pick(number) {
+  const row = rows.find((each) => each.number === number);
+  if (!row) return false;
+  for (const line of body.children) line.ariaSelected = String(line.dataset.row === `${number}`);
+  body.querySelector(`[data-row="${number}"]`)?.scrollIntoView({ block: 'nearest' });
+  view.selection({
+    label: `Row ${number}`,
+    locator: `row:${number}`,
+    text: columns.map((name, at) => `${name}: ${row.cells[at] ?? ''}`).join('\n'),
+  });
+  return true;
+}
+
+function draw() {
+  const at = columns.indexOf(sort.column);
+  const order = new Intl.Collator(view.context.locale, { numeric: true });
+  const sorted = [...rows];
+  if (at >= 0) sorted.sort((a, b) => order.compare(a.cells[at] ?? '', b.cells[at] ?? ''));
+  if (sort.down) sorted.reverse();
+  const titles = make('tr', {});
+  titles.append(
+    ...columns.map((name) => {
+      const cell = make('th', { scope: 'col' });
+      if (name === sort.column) cell.ariaSort = sort.down ? 'descending' : 'ascending';
+      const arrow = name !== sort.column ? '' : sort.down ? ' ↓' : ' ↑';
+      cell.append(make('button', { textContent: name + arrow, onclick: () => sortBy(name) }));
+      return cell;
+    }),
+  );
+  head.replaceChildren(titles);
+  body.replaceChildren(
+    ...sorted.slice(0, SHOWN).map(({ cells, number }) => {
+      const line = make('tr', { onclick: () => pick(number) });
+      line.dataset.row = number;
+      line.append(...cells.map((textContent) => make('td', { textContent })));
+      return line;
+    }),
+  );
+  const size = `${rows.length} rows, ${columns.length} columns`;
+  status.textContent = rows.length > SHOWN ? `The first ${SHOWN} of ${rows.length} rows` : '';
+  view.controls({
+    facts: [{ text: size }],
+    buttons: [{ id: 'order', label: 'File order', icon: 'undo', disabled: at < 0 }],
+  });
+  // What the agent reads when it looks at the file with the person.
+  view.state([
+    `${view.file.name}: ${size}`,
+    `Columns: ${columns.join(', ')}`.slice(0, 600),
+    at < 0 ? 'In the order of the file' : `Sorted by ${sort.column}`,
+  ]);
+}
+
+async function load() {
+  const text = new TextDecoder().decode(await view.readAll());
+  try {
+    const [names = [], ...table] = parse(text);
+    columns = names;
+    rows = table.map((cells, index) => ({ cells, number: index + 1 }));
+  } catch (error) {
+    // CLIO opens the next viewer that fits, and says why.
+    await view.unsupported(`This is not a CSV file: ${error.message}.`);
+    return;
+  }
+  draw();
+  view.ready();
+}
+
+await load();
+```
+
+## What the checker reports, and the fix
+
+| Code | What is wrong | What to do |
+|---|---|---|
+| `plugin_attribute_unknown` | The class has an attribute no part uses. | Correct the spelling. A name of your own starts with `_`. |
+| `plugin_part_not_listed` | A decorated function is in no list. | Add the function to its list on the class, such as `tools = [list_runs]`. |
+| `plugin_part_wrong_kind` | A list or folder holds another kind of part, such as a hook in `tools`. | Move it to the list of its kind: a `@hook` function goes in `hooks`. |
+| `plugin_not_readable` | A value cannot be read without running the file. | Write the value out: a literal, a call such as `Tab(...)`, or a name bound once. No loop, condition or helper function. |
+| `plugin_class_missing` | The file holds no `Plugin` class. | Write one class that inherits from `Plugin`, in `plugin.py` or the one file. |
+| `plugin_class_several` | The file holds more than one `Plugin` class. | Keep one `Plugin` class. The other needs a file of its own. |
+| `plugin_id_taken` | Another plugin has this id. | Rename the class, or give it another `id`. |
+| `plugin_import_failed` | The accepted file raised while it was imported. | Correct the line the message names: the file raised an error when it was loaded. |
+| `plugin_part_missing` | A listed function was not there after the import, or is another kind of part. | Define the function, or put the file, where the class says it is. |
+| `plugin_names_credential` | The plugin uses a file that looks like a credential, which no package holds. | Take the file out of the plugin. Use `SignIn`, or `Secret.env` for a server. |
+| `plugin_path_outside` | A path or link leaves the plugin's folder. | Copy the file into the plugin's folder, and write its path from there. |
+| `requirements_failed` | A package the plugin needs could not be installed. | Name a package that exists and has a wheel for your system, with a version that does. |
+| `manifest_out_of_date` | A package's manifest differs from its class. | Export the plugin again. Do not edit what the export wrote. |
+| `capability_not_listed` | The code uses `host.<name>` and `capabilities` does not list it. | Add the capability: `capabilities = [Capability.records]`. |
+| `part_needs_own_module` | A flow, launcher or `@host_call` function shares a module with other parts, or its module imports the plugin's packages. | Move the flow, launcher or `host_call` function to a module of its own beside `plugin.py`, without the plugin's packages. |
+| `part_needs_installing` | A script listed a part that cannot run in a script. | Install the plugin in CLIO, or leave this part out of the script. |
+| `plugin_variable_undeclared` | A server's configuration has a `${NAME}` that is no secret or setting of the plugin's. | Write a secret as `Secret.env("NAME")` in `env` or `headers`. For another value, list a `Setting` called `NAME`. |
+| `manifest_key_unknown` | `plugin.json` has a key this CLIO does not know. | Correct the key, or update CLIO when it is from a newer version. |
+| `manifest_invalid` | `plugin.json` has a value that is not valid. | Correct the value the message names in `plugin.json`, `mcp.json` or `hooks/hooks.json`. |
+| `page_script_inline` | A script is inside the page, or an element has `onclick`. Neither ever runs. | Put the code in a file: `<script type="module" src="page.js">`. |
+| `page_file_missing` | The page loads a file that is not in its folder. | Correct the path, counted from the page, or add the file to the page's folder. |
+| `page_import_unresolved` | A script imports a package by its name, which a browser cannot find. | Import the kit from `./@clio/view-kit.js`. Put a library's own file beside the page. |
+| `page_host_not_listed` | A warning: the page loads from a host the class does not list, so the person will be asked. | Add the host to `network`, or put the file beside the page. |
+| `plugin_name_differs` | The name given to `make_plugin` is not the plugin's id. | Name the class for it: `BeamNotes` is `beam-notes`. |

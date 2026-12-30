@@ -23,15 +23,15 @@ A **hook** is a command or script that CLIO runs at defined lifecycle points:
 | `PreCompact` | Before long history is compacted | Preserve critical state |
 | `Stop` / `SubagentStop` | When a turn or subagent finishes | Verify deliverables or trigger notifications |
 
-A `PreToolUse` hook can approve, deny (with a message returned to the agent), or defer a tool call to you for interactive approval. Configure hooks in a plugin's `hooks/hooks.json` or in your workspace's `.clio/hooks.json`.
+A `PreToolUse` hook can approve, deny (with a message returned to the agent), or defer a tool call to you for interactive approval. This page is about programs CLIO starts for an event, configured in your workspace's `.clio/hooks.json` or in a plugin's `hooks/hooks.json`. A hook written in Python, with a question of its own or a change to a call, is a [behavior of a plugin](docs/plugins/behaviors.md).
 
 ## Context injections
 
 **Injections** let core CLIO and installed plugins attach structured, up-to-date context to an agent's prompt without hardcoding prose into system instructions — for example active workspace files, connected cluster profiles, or available flows.
 
-Injections are declared in a plugin's `ai.iowarp.clio/injections` metadata and rendered through sandboxed Jinja templates so they stay compact and only appear when relevant to the current turn.
+A plugin file declares one as a [reminder](docs/plugins/commands-and-skills.md#reminders). A plugin package can have them in `ai.iowarp.clio/injections`. Both are sandboxed Jinja templates, so a text appears only when it is relevant to the current turn.
 
 ## Next steps
 
 - [Security and the OS sandbox](docs/security-and-sandbox.md): Combine hooks with declarative permission rules and write confinement.
-- [SDK reference](docs/sdk/plugins.md): Build plugins with custom hooks, skills, and flows.
+- [Add a behavior](docs/plugins/behaviors.md): Write a hook in Python, in a plugin: ask first, refuse, change or add.
