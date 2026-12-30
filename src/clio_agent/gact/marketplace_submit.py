@@ -37,6 +37,7 @@ from clio_agent.plugins.loader import PluginLoadError, load_plugin
 from clio_agent.plugins.local import PRIVATE_MARKETPLACE
 from clio_agent.plugins.manifest import _EXTENSION_FIELDS, NAMESPACE, within
 from clio_agent.plugins.marketplace import detect_format
+from clio_agent.plugins.never_shared import LeftOut, credentials_named, shareable
 from clio_agent.plugins.package_files import outside_link
 from clio_agent.plugins.service import PluginService
 from clio_agent.plugins.store import PluginStore
@@ -53,7 +54,6 @@ _FORK_READY_TIMEOUT_S = 25.0
 _MAX_PLUGIN_BYTES = 10 * 1024 * 1024
 _MAX_PLUGIN_FILES = 500
 _SKIPPED_DIR_NAMES = frozenset({"__pycache__", ".git", ".pytest_cache", ".mypy_cache"})
-_SKIPPED_SUFFIXES = (".pyc", ".pyo")
 
 _SEMVER = re.compile(r"^\d+\.\d+\.\d+$")
 _SKILL_NAME = re.compile(r"^[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9]))*$")
@@ -979,6 +979,37 @@ def validate_plugin_for_marketplace(
     errors.extend(_python_model_pins(plugin_dir))
     errors.extend(_literal_lint_issues(plugin_dir))
 
+    # 7. What is not sent, and a credential the plugin would need.
+    files, left_out = shareable(plugin_dir)
+    for row in left_out:
+        why = (
+            "looks like a credential"
+            if row.reason == "credential"
+            else "belongs to a tool, not to the plugin"
+        )
+        warnings.append(
+            ValidationIssue(
+                code="file_left_out",
+                severity="warning",
+                path=row.path,
+                message=f"{row.path} is not submitted: it {why}.",
+            )
+        )
+    for secret, file in credentials_named(plugin_dir, files, left_out).items():
+        errors.append(
+            ValidationIssue(
+                code="plugin_names_credential",
+                severity="error",
+                path=file,
+                message=(
+                    f"{file} uses {secret}, which looks like a credential and is never "
+                    "submitted. Take the secret from an environment variable that the person "
+                    f"sets, and move {secret} out of the plugin's folder. If it is no "
+                    "credential, rename it."
+                ),
+            )
+        )
+
     # Deduplicate identical issues while preserving order.
     dedup_errors: list[ValidationIssue] = []
     seen_errors: set[tuple[str, str, str]] = set()
@@ -1012,10 +1043,8 @@ def _collect_plugin_files(plugin_dir: Path) -> dict[str, bytes]:
     prefix = f"plugins/{plugin_dir.name}"
     files: dict[str, bytes] = {}
     total_bytes = 0
-    for path in sorted(root.rglob("*")):
-        rel = path.relative_to(root)
-        if any(part in _SKIPPED_DIR_NAMES for part in rel.parts):
-            continue
+    for name in shareable(root)[0]:
+        path, rel = root / name, Path(name)
         if path.is_symlink():
             if not within(root, path):
                 raise PublishError(
@@ -1023,8 +1052,6 @@ def _collect_plugin_files(plugin_dir: Path) -> dict[str, bytes]:
                     "unsafe_symlink",
                     f"{rel.as_posix()} links outside the plugin folder and cannot be submitted.",
                 )
-            continue
-        if not path.is_file() or path.suffix.lower() in _SKIPPED_SUFFIXES:
             continue
         data = path.read_bytes()
         total_bytes += len(data)
@@ -1062,13 +1089,7 @@ def draft_pull_request(plugin_dir: Path, validation: ValidationResult) -> dict[s
     version = str(manifest.get("version") or "0.1.0")
     description = str(manifest.get("description") or "").strip()
 
-    files = sorted(
-        p.relative_to(plugin_dir).as_posix()
-        for p in plugin_dir.rglob("*")
-        if p.is_file()
-        and not any(part in _SKIPPED_DIR_NAMES for part in p.relative_to(plugin_dir).parts)
-        and p.suffix.lower() not in _SKIPPED_SUFFIXES
-    )
+    files = [name for name in shareable(plugin_dir)[0] if not (plugin_dir / name).is_symlink()]
 
     lines = [
         "## Summary",
@@ -1421,6 +1442,12 @@ def _commit_plugin_to_fork_branch(
     raise PublishError(409, "github_branch_failed", f"Could not create branch {branch!r} on fork.")
 
 
+def _left_out(plugin_dir: Path) -> list[dict[str, str]]:
+    """What of the plugin's folder is not sent, and why, for the person who approves."""
+    rows: list[LeftOut] = shareable(plugin_dir)[1]
+    return [{"path": row.path, "reason": row.reason.value} for row in rows]
+
+
 def submission_status(app: FastAPI, plugin_name: str, *, refresh: bool = True) -> dict[str, Any]:
     """Return validation, name availability, CLIO's PR draft, and any recorded PR state."""
     service = plugin_service(app)
@@ -1490,6 +1517,7 @@ def submission_status(app: FastAPI, plugin_name: str, *, refresh: bool = True) -
             "account_url": account_url(),
         },
         "validation": validation.to_dict(),
+        "left_out": _left_out(plugin_dir),
         "name_available": name_available,
         "name_check_error": name_check_error,
         "draft": draft,
@@ -1685,4 +1713,5 @@ def submit_to_marketplace(
     return {
         "submission": record,
         "validation": validation.to_dict(),
+        "left_out": _left_out(plugin_dir),
     }
