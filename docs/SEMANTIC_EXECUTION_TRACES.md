@@ -156,66 +156,19 @@ separate CLIO artifact API.
 
 ## Hooks
 
-CLIO ships ONE hook system (`clio_agent.gact.hooks`, P2.2 #1070): a declarative,
-stable-id, tighten-only dispatcher over an internal adapter interface. A hook is a
-declared entry, not a Python file dropped in a directory — the subprocess adapter
-speaks the industry exit-0/exit-2 wire (a JSON envelope on stdin; exit 0 => parse
-stdout as the tagged-union output, empty => allow; exit 2 => deny with stderr as
-the model-facing reason; any other exit => a non-blocking infrastructure error).
+CLIO has one hook engine, `clio_agent.hooks`, described in [HOOKS.md](HOOKS.md).
 
-Events this slice ships (the ports of the old registry's live events):
+Every run of a hook is one `hook.invoked` event in the trace, with what it returned, what was
+applied and why anything did not count. CLIO also emits `hook.invocation.*` events around
+`UserPromptSubmit` and `Stop`. A message that a hook refused records `hook.invocation.blocked` and
+`turn.failed`.
 
-- `PreToolUse` — deny-capable. Fires before every check on a tool call; a read-only
-  call reaches the hooks that name its tool (`docs/HOOKS.md`). A hook deny blocks the
-  tool and its reason reaches the model.
-- `UserPromptSubmit` — deny-capable. A deny vetoes the turn.
-- `Stop` — post-turn observation (the old `post_message`).
-- `SemanticEvent` — observation over every emitted semantic event (the old
-  `semantic_event`).
+A `SemanticEvent` entry of `hooks.json` sees every semantic event. It runs beside the turn, which
+does not wait for it.
 
-CLIO emits `hook.invocation.*` semantic events around `UserPromptSubmit` and
-`Stop` dispatch so trace consumers see hook activity in the timeline. A blocked
-`UserPromptSubmit` hook records `hook.invocation.blocked` and `turn.failed`. In
-addition, EVERY hook invocation (any event) emits exactly one `hook.invoked`
-governance-audit event — see `docs/HOOKS.md`.
-
-Configuration is a single declarative JSON file discovered at user scope
-(`<user_config_dir>/hooks.json`) then project scope (`<cwd>/.clio/hooks.json`),
-merged so a project entry overrides a user entry with the same `id`. Set
-`CLIO_HOOKS_CONFIG` to point at one explicit file instead. Each entry:
-
-```json
-{
-  "version": 1,
-  "hooks": [
-    {
-      "id": "block-secrets",
-      "on": ["PreToolUse"],
-      "match": { "tool": "^(fs_write_file|fs_edit_file)$",
-                 "annotations": { "destructive": true },
-                 "argsPattern": "\\.env" },
-      "run": { "type": "command", "command": "./hooks/secrets.sh" },
-      "timeoutMs": 30000,
-      "failClosed": true,
-      "enabled": true
-    }
-  ]
-}
-```
-
-Invariants: a required stable `id` (never positional); tool regexes are anchored
-by default (`Edit` does not match `NotebookEdit`); annotation matching against the
-wire `tool_annotations` block covers MCP tools nobody enumerated (fail-safe
-defaults per MCP); a hook may only TIGHTEN (a hook `allow` never lifts a policy
-deny); a hook FAILURE is distinct from a user rejection (a timeout/crash for a
-deny-capable `failClosed` hook denies with a typed "not a user rejection"
-message); most-restrictive-wins across N hooks (`deny > ask > allow`).
-
-`/v1/capabilities` reports `x_clio_hook_backend` (`declarative`) and
-`x_clio_hook_events` (per-event handler counts) so clients can see the active
-dispatcher and its configured hooks. Every degraded path (timeout, crash, missing
-binary, unparseable stdout, fail-closed deny) records a typed reason queryable via
-`clio_agent.gact.hooks.hook_reasons()` and the `hook.fallback` audit line.
+`/v1/capabilities` reports `x_clio_hook_backend` (`declarative`) and `x_clio_hook_events` (how many
+entries watch each event). A path that went another way than asked records a typed reason
+(`clio_agent.hooks._reasons`) and a `hook.fallback` audit line.
 
 ## Benchmark Reports
 

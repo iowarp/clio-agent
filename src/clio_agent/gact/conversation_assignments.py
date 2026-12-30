@@ -176,25 +176,21 @@ def observe_child_lifecycle(self: Conversations, task: TaskSnapshot, *, started:
 
         close_child_pages(task.owner.session_id)  # this runs off the event loop
         close_child_servers(self.app, task.owner.session_id)  # its own servers close too
-    from clio_agent.gact.hooks.dispatcher import (
-        dispatch_subagent_start,
-        dispatch_subagent_stop,
-        get_global_dispatcher,
-    )
-
-    if get_global_dispatcher() is None:
-        return
+    from clio_agent.hooks import lifecycle  # noqa: PLC0415
 
     session = self.sessions.get(task.owner.session_id)
     workspace = self.app.state.workspaces.get(session.workspace_id) if session is not None else None
-    dispatch = dispatch_subagent_start if started else dispatch_subagent_stop
+    where = {
+        "session_id": task.owner.session_id,
+        "cwd": str(workspace.root_path) if workspace is not None else "",
+        "task_id": task.handle,
+    }
     token = gact_context.set_app(self.app)  # a session's plugin hooks are the app's
     try:
-        dispatch(
-            session_id=task.owner.session_id,
-            cwd=workspace.root_path if workspace is not None else "",
-            payload={"task_id": task.handle, "status": task.status},
-        )
+        if started:
+            lifecycle.subagent_started(self.app, **where)
+        else:
+            lifecycle.subagent_stopped(**where, status=str(task.status))
     finally:
         gact_context.reset(token)
 

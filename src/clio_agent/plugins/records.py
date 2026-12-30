@@ -95,6 +95,18 @@ class HookRecord:
     dialect: str = ""
     #: A script's hook only: ``refuse`` or ``skip`` when the script is not running.
     offline: str = ""
+    #: Its name in the interface.
+    title: str = ""
+    #: The words of what it may do; ``None``: its author did not say.
+    may: tuple[str, ...] | None = None
+    #: The most seconds one run of a function may take. A command has ``timeout_ms``.
+    timeout: float | None = None
+    #: The purposes of a model request it runs for.
+    purposes: tuple[str, ...] = ()
+    #: How a reply is shown until it has run (``after``, ``live``); empty: not said.
+    shows: str = ""
+    #: The server's variables a command is given: names, never values.
+    env: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -240,6 +252,8 @@ class PluginRecord:
     #: Host semantics from the ``ai.iowarp.clio`` extension, normalized: ``tabs``
     #: (each naming its server), ``accounts`` and ``elicitation``. Empty when none.
     host: dict[str, Any] = field(default_factory=dict)
+    #: The HTML files its tabs, left-bar page and viewers show. A page is code.
+    pages: tuple[str, ...] = ()
     #: Host OS platforms this plugin supports (empty = all platforms).
     platforms: tuple[str, ...] = ()
     #: Optional external agent declaration (``protocol``: ``acp`` | ``a2a``).
@@ -277,7 +291,7 @@ class PluginRecord:
             tools or self.subagents or self.kernel_bindings or self.python_pending
         )
         peers = self.external_agent or self.peers
-        return bool(self.mcp_servers or hooks or self.flows or python or peers)
+        return bool(self.mcp_servers or hooks or self.flows or python or peers or self.pages)
 
     def tool_names(self) -> list[str]:
         return [tool.name for tool in self.tools]
@@ -304,6 +318,9 @@ class PluginRecord:
                     "aliases",
                     "inputs",
                     "steps",
+                    "may",
+                    "purposes",
+                    "env",
                 ):
                     if name in values and isinstance(values[name], list):
                         values[name] = tuple(values[name])
@@ -345,6 +362,7 @@ class PluginRecord:
             disclosure=dict(data.get("disclosure") or {}),
             follows=str(data.get("follows") or ""),
             host=dict(data.get("host") or {}),
+            pages=tuple(data.get("pages") or ()),
             platforms=tuple(data.get("platforms") or ()),
             external_agent=dict(data.get("external_agent") or {}),
             peers=tuple(dict(row) for row in data.get("peers") or ()),

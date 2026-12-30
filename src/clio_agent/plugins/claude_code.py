@@ -40,6 +40,7 @@ from clio_agent.plugins.records import (
     SkillRecord,
     SubagentRecord,
 )
+from clio_agent.runtime.command_environment import check_name
 
 #: Claude Code tool name -> (CLIO tool names, the plugin that provides them).
 TOOL_MAP: dict[str, tuple[tuple[str, ...], str]] = {
@@ -246,8 +247,16 @@ def _hooks(root: Path, plugin: str) -> tuple[list[HookRecord], list[Diagnostic],
                     candidate = Path(token)
                     if candidate.is_absolute() and within(root, candidate) and candidate.is_file():
                         scripts.append(candidate)
+                try:
+                    declared = tuple(check_name(name) for name in entry.get("env") or ())
+                except ValueError as exc:
+                    diagnostics.append(
+                        Diagnostic("error", "hooks_invalid", f"{event} env: {exc}", plugin)
+                    )
+                    continue
                 hooks.append(
                     HookRecord(
+                        env=declared,
                         id=f"{plugin}.{event.lower()}-{group_index}-{hook_index}",
                         event=clio_event,
                         kind="command",

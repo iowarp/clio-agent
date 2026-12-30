@@ -61,7 +61,7 @@ SEAM_TRANSPORT_FROM_SPEC = "transport_from_spec"
 SEAM_SHELL = "shell"
 #: The run_code kernel (gact/code_mode/kernels.py), with the shell's profile and roots.
 SEAM_CODE_KERNEL = "code_kernel"
-#: A hook's command (gact/hooks/fence.py), with the shell's profile and roots.
+#: A hook's command (hooks/_command_fence.py), with the shell's profile and roots.
 SEAM_HOOK = "hook"
 WRAPPED_SEAMS: tuple[str, ...] = (
     SEAM_TRANSPORT_FOR,

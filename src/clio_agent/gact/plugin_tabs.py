@@ -3,7 +3,9 @@
 A plugin declares ``tabs`` in its ``ai.iowarp.clio`` extension, each naming one of its
 servers and an ``a2ui://`` resource. A session lists the tabs of the plugin servers its
 agent mounts. Its ``navigation`` page is a tab too, opened only in the page's
-host-owned context (:mod:`~clio_agent.gact.plugin_pages`). Opening a tab reads the
+host-owned context (:mod:`~clio_agent.gact.plugin_pages`). A tab with a page of its own has
+no server: it is listed here, from :mod:`~clio_agent.gact.views.catalog`, and opened as a view
+(:mod:`~clio_agent.gact.views.openings`). Opening a tab reads the
 resource; its A2UI contents are the tab's whole
 state. CLIO then watches the URI (a ``subscriptions/listen`` stream, or the server's
 unsolicited pushes), and each ``notifications/resources/updated`` for it re-reads it.
@@ -299,13 +301,18 @@ class PluginTabs:
     # -- listing -----------------------------------------------------------------
 
     def list(self, session_id: str) -> list[dict[str, Any]]:
+        """The conversation's tabs: those a server's resource fills, then the pages."""
+
+        from clio_agent.gact.views.catalog import page_tabs  # noqa: PLC0415
+
         with self._lock:
             failures = dict(self._failures)
-        return [
+        rows = [
             _tab_wire(tab, *failures.get((session_id, tab["plugin"], tab["tab"]), ("", "")))
             for tab in declared_tabs(self._app, session_id)
             if tab.get("placement", "tab") == "tab"
         ]
+        return rows + [row.encode() for row in page_tabs(self._app, session_id)]
 
     def failure(self, session_id: str, plugin: str, tab: str) -> str:
         """Why the open tab's last read failed ("" when it did not)."""
@@ -580,6 +587,16 @@ class PluginTabs:
         key: TabKey = (session_id, plugin, tab)
         binding = await run_off_loop(self._binding, key)
         if binding is None:
+            from clio_agent.gact.views.catalog import page_tabs  # noqa: PLC0415
+
+            pages = await run_off_loop(page_tabs, self._app, session_id)
+            if any((row.plugin, row.view) == (plugin, tab) for row in pages):
+                raise PluginTabError(
+                    409,
+                    "plugin_tab_is_page",
+                    f"{plugin}/{tab} is a page of the plugin, not a server's resource. Open it "
+                    "with POST /v1/workspaces/{workspace}/views/openings",
+                )
             raise PluginTabError(
                 404, "plugin_tab_not_found", f"no tab {plugin}/{tab} in this session"
             )

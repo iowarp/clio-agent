@@ -835,6 +835,11 @@ KEY_NOTES: dict[str, str] = {
         "Lockdown flag dropping every non-managed (user/project) hook source, keeping only "
         "admin-managed hooks; enable for a locked-down deployment."
     ),
+    "hooks.mode": (
+        "What hooks do on this server: on, watch (they run and nothing is applied) or off. The "
+        "quieter of this and a conversation's own setting counts; an administrator's hooks "
+        "ignore it."
+    ),
     "hooks.config": (
         "Explicit single hook-config file overriding the normal user+project discovery paths; set "
         "for tests or single-file deployments."

@@ -14,7 +14,7 @@ from clio_agent.gact.types import UserQuestion
 def prepare_question_gate(app: Any, task: TaskSnapshot, definition: QuestionDefinition) -> None:
     """Install approval projections before Question posting can admit an answer."""
     if definition.source == "hook_defer":
-        from clio_agent.gact.hooks.turn_approval import restore_gate as restore_hook_gate
+        from clio_agent.hooks.turn_approval import restore_gate as restore_hook_gate
 
         valid = restore_hook_gate(app, task)
     elif definition.source == "plan_exit":
@@ -212,7 +212,7 @@ def answer_question(
 
         reply = normalize_plan_exit_reply(definition, reply)
     if definition.source == "hook_defer":
-        from clio_agent.gact.hooks.turn_approval import restore_gate
+        from clio_agent.hooks.turn_approval import restore_gate
 
         if not caller.human_action:
             raise PermissionError("Hook approval requires the authenticated human control channel")
@@ -280,7 +280,7 @@ def answer_question(
         ):
             raise ValueError("Hook approval input changed before answer acceptance")
         if definition.source == "hook_defer":
-            from clio_agent.gact.hooks.turn_approval import binding, validate_decision
+            from clio_agent.hooks.turn_approval import binding, validate_decision
 
             validate_decision(
                 app,
@@ -319,7 +319,7 @@ def resolve_plan_question(app: Any, task: TaskSnapshot) -> None:
                 )
         return
     if task.tool == "hook_defer":
-        from clio_agent.gact.hooks.turn_approval import resolve
+        from clio_agent.hooks.turn_approval import resolve
 
         resolve(app, task)
         return

@@ -442,6 +442,12 @@ POST /v1/sessions/{sid}/plugin-tabs/{plugin}/{tab}/actions
   `plugin_tab_resource_failed`) when the server is not mounted or the read failed. A read
   that returns refused A2UI opens the tab empty with the HS1 reason.
 
+A tab may instead have a `page`, an HTML file of the plugin, and then no server or resource.
+The list carries it with `content: "page"`; `open` on it is `plugin_tab_is_page` (409),
+because it opens as a view: `POST /v1/workspaces/{workspace}/views/openings`. The same goes for
+a plugin page below, whose `open` answers with its context and no surfaces, and whose view is
+opened in that context. See "Views" in `docs/design/sdk/plugin-platform/contracts.md`.
+
 ## HS3: plugin pages (primary navigation)
 
 A plugin may also declare one page in the host's primary navigation (the left bar,

@@ -128,8 +128,8 @@ def register_permissions_routes(app: FastAPI, deps: "GactDeps") -> None:
         if row is None:
 
             def projected() -> dict[str, Any] | None:
-                from clio_agent.gact.hooks.turn_approval import project
                 from clio_agent.gact.question_surface import question_view
+                from clio_agent.hooks.turn_approval import project
 
                 task = app.state.task_history.task_snapshot(pid)
                 if (

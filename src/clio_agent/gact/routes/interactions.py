@@ -17,7 +17,6 @@ from clio_agent.arc.task_types import QuestionReply
 from clio_agent.errors import ClioError
 from clio_agent.gact import agent_needs, connector_setup, core_write_refusal
 from clio_agent.gact.a2ui_actions.record import last_action_wire
-from clio_agent.gact.hooks.turn_approval import permission_card
 from clio_agent.gact.human_controls import intervene
 from clio_agent.gact.off_loop import run_off_loop
 from clio_agent.gact.permission_delivery import attended_session_id, permission_title
@@ -54,6 +53,7 @@ from clio_agent.gact.types import (
     RespondInteractionRequest,
     UserQuestion,
 )
+from clio_agent.hooks.turn_approval import permission_card
 
 if TYPE_CHECKING:
     from clio_agent.gact.routes.deps import GactDeps

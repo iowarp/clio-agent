@@ -28,7 +28,7 @@ Turns in plan mode, stopped by the person, or waiting on an open question, pendi
 approval or running background task are never held.
 
 :func:`stop_decision` is what the science-log plugin's ``stop`` hook returns. The hold
-itself is the bounded Stop re-drive (:mod:`clio_agent.gact.hooks.stop_loop`).
+itself is the bounded Stop re-drive (:mod:`clio_agent.hooks.stop_loop`).
 """
 
 from __future__ import annotations
@@ -580,7 +580,7 @@ def _opened_in_current_redrive(
     study: str,
 ) -> bool:
     """True when ``study_not_opened`` just re-drove once and this re-drive created ``study``."""
-    from clio_agent.gact.hooks.stop_loop import read_stop_loop_state  # noqa: PLC0415
+    from clio_agent.hooks.stop_loop import read_stop_loop_state  # noqa: PLC0415
 
     sessions = getattr(app.state, "sessions", None)
     session = (

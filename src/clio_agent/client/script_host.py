@@ -215,7 +215,6 @@ class ScriptHost:
 
         from pydantic import ValidationError  # noqa: PLC0415 - loaded with the first call
 
-        from clio.hooks import HookEvent  # noqa: PLC0415 - import cycle
         from clio.tool_schema import arguments  # noqa: PLC0415
         from clio_agent.tools.declared_timeouts import limited  # noqa: PLC0415
         from clio_agent.tools.result_errors import ToolFailure  # noqa: PLC0415
@@ -226,8 +225,7 @@ class ScriptHost:
             if call["kind"] == "hook":
                 if name not in self._hooks:
                     return _unknown("hook", name)
-                function = self._hooks[name].function
-                value = self._run(call["id"], function, (HookEvent(**call["event"]),), {})
+                return self._hook_actions(call)
             else:
                 tool = self._tools.get(name)
                 if tool is None:
@@ -249,6 +247,23 @@ class ScriptHost:
             logger.warning("the script's %s %s failed", call["kind"], name, exc_info=exc)
             return _error("raised", type(exc).__name__, str(exc))
         return _value(name, value)
+
+    def _hook_actions(self, call: dict[str, Any]) -> dict[str, Any]:
+        """What the hook decided, as the actions a plugin's own process would send."""
+
+        from clio_agent.hooks._actions import (  # noqa: PLC0415 - loaded with the first call
+            NotAnAction,
+            actions_to_json,
+            read_returned,
+        )
+        from clio_agent.hooks._events import event_from_json  # noqa: PLC0415
+
+        event = event_from_json(call["event"])
+        returned = self._run(call["id"], self._hooks[call["name"]].function, (event,), {})
+        try:
+            return {"result": actions_to_json(event, read_returned(event, returned))}
+        except (NotAnAction, ValueError) as exc:
+            return _error("not_data", type(exc).__name__, str(exc))
 
     def _run(
         self, call_id: str, function: Callable[..., Any], args: tuple[Any, ...], kwargs: Any

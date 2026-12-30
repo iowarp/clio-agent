@@ -45,6 +45,7 @@ from clio_agent.plugins.manifest import (
     ManifestError,
     clio_extension,
     host_semantics,
+    manifest_parts,
     read_manifest,
     read_mcp_config,
     within,
@@ -68,6 +69,7 @@ from clio_agent.plugins.records import (
 from clio_agent.plugins.script_declarations import read_script_declarations
 from clio_agent.plugins.skill_rules import skill_identity, skill_problem
 from clio_agent.plugins.subagent_files import read_subagents
+from clio_agent.plugins.view_pages import declared_pages, page_diagnostics
 from clio_agent.plugins.workflows import read_workflows
 
 _PYTHON_DIRS = ("tools", "hooks", "subagents", "flows", "peers")
@@ -620,6 +622,11 @@ def _python_parts(root: Path, plugin: str, texts: dict[str, str]) -> _PythonPart
                             before=_qualify(plugin, value.before),
                             after=_qualify(plugin, value.after),
                             fail_closed=bool(value.fail_closed),
+                            title=value.title,
+                            may=None if value.may is None else tuple(map(str, value.may)),
+                            timeout=value.timeout,
+                            purposes=value.purposes,
+                            shows=str(value.shows or ""),
                         )
                     )
                 elif folder == "subagents" and isinstance(value, Subagent):
@@ -757,6 +764,7 @@ class _StaticParts:
     ext: dict[str, Any]
     servers: dict[str, Any]
     host: Any
+    pages: tuple[str, ...]
     exec_digest: str
     text_digest: str
     skills: tuple[SkillRecord, ...]
@@ -842,6 +850,8 @@ def _read_static_parts(root: Path) -> _StaticParts:
 
     file_hooks, hook_diags, _scripts = hooks_file(root, plugin)
     diagnostics += skill_diags + server_diags + fragment_diags + command_diags + hook_diags
+    views = manifest_parts(ext, plugin)
+    diagnostics += page_diagnostics(root, views, plugin)
     declared, subagent_diags = read_subagents(clio_dir, plugin)
     parts = _PythonParts()
     records = [_subagent_record(row, texts, root, plugin, parts) for row in declared]
@@ -856,6 +866,7 @@ def _read_static_parts(root: Path) -> _StaticParts:
         ext=ext,
         servers=servers,
         host=host,
+        pages=tuple(page for _view, page in declared_pages(views)),
         exec_digest=exec_digest,
         text_digest=text_digest,
         skills=tuple(skills),
@@ -1011,6 +1022,7 @@ def load_plugin(root: Path, *, marketplace: str = "", trusted: bool) -> PluginRe
         disclosure={key: ext[key] for key in ("defer", "servers") if key in ext},
         follows=str(ext.get("follows") or ""),
         host=host,
+        pages=static.pages,
         platforms=tuple(str(p) for p in ext.get("platforms") or ()),
         external_agent=parts.peers[0] if len(parts.peers) == 1 else {},
         peers=script_peers,

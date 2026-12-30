@@ -12,8 +12,9 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
-from conftest import Clio, tool_turn, wait_for
+from conftest import Clio, part_text, tool_turn, wait_for, walk_parts
 
 pytestmark = pytest.mark.e2e
 
@@ -123,3 +124,96 @@ def test_a_persons_hooks_ask_and_change_what_the_agent_does(
     assert (clio.workspace / "reworded.txt").exists(), clio.explain()
     assert not (clio.workspace / "original.txt").exists()
     assert "touch reworded.txt" in told(), told() + clio.explain()
+
+
+FLOW = """\
+import json, pathlib, sys
+
+event = json.load(sys.stdin)
+name, log = event["hook_event_name"], pathlib.Path(sys.argv[1])
+said = {}
+if name == "SemanticEvent":
+    import time
+    time.sleep(0.2)
+    with log.open("a") as file:
+        file.write(event["payload"]["event_type"] + "\\n")
+if name == "SessionStart":
+    said = {"additionalContext": "The lab closes at six."}
+if name == "UserPromptSubmit":
+    said = {"additionalContext": "The person is in a hurry."}
+if name == "BeforeModel":
+    messages = event["model_request"]["messages"]
+    texts = json.dumps(messages)
+    assert "tool_call" not in texts or '"tool_result"' in texts
+    for message in messages:
+        for part in message.get("parts", []):
+            for item in [part, *part.get("content", [])]:
+                if isinstance(item.get("text"), str):
+                    item["text"] = item["text"].replace("P123456", "[id]")
+    patch = {"messages": [m for m in messages if m["role"] != "system"]}
+    said = {"decision": "modify", "request_patch": patch}
+print(json.dumps(said))
+"""
+
+
+# Boots its own server (clio-core daemon included) and runs four turns.
+@pytest.mark.timeout(900)
+def test_hooks_reach_the_model_and_a_person_can_switch_them_off(
+    own_clio: Callable[..., Clio],
+) -> None:
+    clio = own_clio()
+    script, watched = clio.root / "flow.py", clio.workspace / "watched.txt"
+    script.write_text(FLOW, encoding="utf-8")
+    run = {"type": "command", "command": sys.executable, "args": [str(script), str(watched)]}
+    events = ["SessionStart", "UserPromptSubmit", "BeforeModel", "SemanticEvent"]
+    rows = [{"id": name, "on": [name], "run": run} for name in events]
+    rows.append({"id": "web", "on": ["Stop"], "run": {"type": "http", "url": "https://a.test"}})
+    config = clio.root / "hooks.json"
+    config.write_text(json.dumps({"hooks": rows}), encoding="utf-8")
+    clio.extra_env["CLIO_HOOKS_CONFIG"] = str(config)
+    clio.start()
+    created = {"workspace_id": "ws_default", "approval_mode": "bypass"}
+    sid = clio.post("/v1/sessions", created)["id"]
+    (clio.workspace / "visit.txt").write_text("P123456 came at two", encoding="utf-8")
+
+    def turn(said: str, seen: str) -> str:
+        """Send a message, which the model sees as ``seen``; everything the model was sent."""
+        clio.model.play(
+            tool_turn(seen, "bash", {"command": "cat visit.txt"}, say="Reading.", then="Read it.")
+        )
+        first = len(clio.model.requests())
+        with clio.client() as client:
+            before = len(client.messages.list(sid))
+            client.messages.post(sid, said)
+            wait_for(
+                lambda: (
+                    len(client.messages.list(sid)) > before + 1
+                    and client.sessions.get(sid).status == "idle"
+                ),
+                200,
+                f"the turn {said!r} to end{clio.explain()}",
+            )
+        return json.dumps(clio.model.requests()[first:], default=str)
+
+    sent = turn("read the visit of P123456", "read the visit of [id]")
+    assert "came at two" in sent and "[id]" in sent, clio.explain()
+    assert "P123456" not in sent, clio.explain()
+    # What hooks added is in the conversation, as the agent read it.
+    with clio.client() as client:
+        parts = [part for part in walk_parts(client.messages.list(sid)) if part.type == "injection"]
+    told = "\n".join(part_text(part) for part in parts)
+    assert "The lab closes at six." in told and "The person is in a hurry." in told, told
+    wait_for(lambda: watched.exists() and "turn.started" in watched.read_text(), 60, "the watcher")
+
+    listed = clio.get(f"/v1/hooks?session_id={sid}")
+    assert "web" in listed["findings"][0]["message"] and "http" in listed["findings"][0]["message"]
+    ran = {row["hook_id"]: row for row in listed["recent_invocations"]}
+    assert ran["BeforeModel"]["applied"] == ["change"], ran["BeforeModel"]
+    assert ran["UserPromptSubmit"]["applied"] == ["add"]
+
+    # The person switches them off for this conversation: the model reads the id again.
+    with httpx.Client(base_url=clio.url, headers=clio._headers()) as http:
+        changed = http.patch(f"/v1/sessions/{sid}/settings", json={"hooks.mode": "off"})
+        assert changed.status_code == 200, changed.text
+    assert "P123456" in turn("once more please", "once more please"), clio.explain()
+    assert all(not row["runs"] for row in clio.get(f"/v1/hooks?session_id={sid}")["hooks"])
