@@ -36,7 +36,7 @@ def main() -> None:
 
     end_on_termination()
     name = sys.argv[1]
-    program = managed_runtimes.PROGRAMS[name]
+    program = managed_runtimes.program(name)
     place = folder(name)
     place.mkdir(parents=True, exist_ok=True)
     end_with_home(place)

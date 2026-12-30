@@ -37,6 +37,8 @@ __all__ = [
     "TECTONIC",
     "Runtime",
     "needed_by",
+    "program",
+    "runtime_of",
     "wait",
 ]
 
@@ -302,6 +304,33 @@ RUNTIMES: Mapping[str, Runtime] = {
 }
 
 
+def program(name: str) -> Program:
+    """The program called ``name``: one of :data:`PROGRAMS`, or a plugin's Python packages.
+
+    Raises:
+        KeyError: Nothing has that name.
+    """
+
+    if name in PROGRAMS:
+        return PROGRAMS[name]
+    from clio_agent.plugins import environments  # noqa: PLC0415 - it uses this module
+
+    return environments.program(name)
+
+
+def runtime_of(name: str) -> Runtime:
+    """What :data:`RUNTIMES` has as ``name``, or a plugin's Python packages.
+
+    Raises:
+        KeyError: Nothing has that name.
+    """
+
+    if name in RUNTIMES:
+        return RUNTIMES[name]
+    packages = program(name)
+    return Runtime(name, packages.prepare, packages.preparing, _packages_off)
+
+
 def needed_by(plugins: Iterable[str]) -> list[Runtime]:
     """The runtimes the tools of ``plugins`` need, in the table's order."""
 
@@ -325,7 +354,7 @@ def wait(name: str, *, limit_s: float | None = None) -> dict[str, Any] | None:
     preparation is.
 
     Args:
-        name: A key of :data:`RUNTIMES`.
+        name: A key of :data:`RUNTIMES`, or of a plugin's packages (:func:`runtime_of`).
         limit_s: The caller's own limit, in seconds.
 
     Returns:
@@ -336,7 +365,7 @@ def wait(name: str, *, limit_s: float | None = None) -> dict[str, Any] | None:
 
     from clio_agent.runtime.cancellation import cancellation_requested  # noqa: PLC0415
 
-    runtime = RUNTIMES[name]
+    runtime = runtime_of(name)
     task = runtime.prepare()
     started = time.monotonic()
     reported, said = started, ""
