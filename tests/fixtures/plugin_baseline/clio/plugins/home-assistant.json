@@ -1,0 +1,279 @@
+{
+ "id": "home-assistant",
+ "version": "1.0.0",
+ "marketplace": "clio",
+ "kind": "plugin",
+ "format": "agent-plugins",
+ "description": "Work with your Home Assistant: read sensors and their history for analysis, control devices, and write automations, scripts, scenes, helpers and dashboards the native Home Assistant way, with the homeassistant-ai best-practices skill. It belongs to the Home Assistant connector: add it to a conversation while that connector is enabled.",
+ "keywords": [
+  "home-assistant",
+  "smart-home",
+  "sensors",
+  "automation",
+  "iot"
+ ],
+ "category": "",
+ "platforms": [],
+ "requires": [],
+ "members": [],
+ "follows": "home-assistant",
+ "model": {},
+ "prefers": {},
+ "disclosure": {},
+ "host": {
+  "title": "Home Assistant"
+ },
+ "external_agent": {},
+ "peers": [],
+ "workflow_state": null,
+ "python_pending": false,
+ "tools": [],
+ "hooks": [],
+ "fragments": [],
+ "subagents": [],
+ "flows": [],
+ "skills": [
+  {
+   "id": "home-assistant-best-practices",
+   "description": "Home Assistant (HA) best practices. Load first, before answering or exploring, on any HA request.\nTRIGGER THIS SKILL WHEN: - Creating or editing automations, scripts, scenes, dashboards, blueprints - Choosing template sensors, helpers, or Jinja macros - Restructuring triggers, conditions, or modes; button, remote, or event-entity automations - Renaming entities or migrating device_id to entity_id - Looking up card types or domain docs; writing AppDaemon apps - Deleting or restoring a backup, or upgrading Core or the OS\nSYMPTOMS: - Jinja2 templates where native options exist - device_id used instead of entity_id - Entity IDs changed without checking consumers - Wrong automation mode chosen - Raw sensor or hard-coded value used where a helper belongs - Direct .storage edits or automation lookups there; generated YAML - User told to edit configuration.yaml for UI integrations - Hardcoded Blueprint entities or skipped selectors - Existing state changed with no recovery path - Jinja copy-pasted between templates",
+   "content": "5e5e3bdf891d5301"
+  },
+  {
+   "id": "home-assistant-sensors",
+   "description": "Use when the person asks about their Home Assistant (a home, lab or greenhouse it monitors), such as what sensors and devices exist, current readings, how a reading changed over time, turning something on or off, or an automation, script, scene, helper or dashboard. Triggers on \"my Home Assistant\", \"the temperature sensor in\", \"history of\", \"turn on the\", \"make an automation that\".",
+   "content": "aebf7bcae912b215"
+  }
+ ],
+ "commands": [],
+ "workflows": [],
+ "catalogs": [],
+ "kernel_bindings": [],
+ "diagnostics": [],
+ "injections": [],
+ "mcp_servers": [
+  {
+   "name": "home-assistant",
+   "spec": {
+    "connection": "home-assistant",
+    "type": "clio-connection"
+   }
+  }
+ ],
+ "beside_core": {
+  "plugins": [
+   "clio-builtin/core",
+   "clio/home-assistant",
+   "clio-builtin/fleet",
+   "clio-builtin/streaming"
+  ],
+  "tools": [
+   "query_tasks",
+   "observe_tasks",
+   "wait_tasks",
+   "cancel_tasks",
+   "get_task_result",
+   "send_agent_message",
+   "pause_agent",
+   "resume_agent",
+   "restart_agent",
+   "ask_user",
+   "plan_enter",
+   "plan_update",
+   "plan_exit",
+   "write_todos",
+   "create_artifact",
+   "raise_alert_card",
+   "recall_context",
+   "load_skill",
+   "search_tools",
+   "set_connector_value",
+   "offer_plugin",
+   "look_at_view",
+   "show_in_workbench",
+   "run_python",
+   "manage_runtime_package",
+   "set_goal",
+   "wait_for",
+   "goal_status",
+   "set_loop",
+   "loop_wakeup",
+   "cron_create",
+   "cron_list",
+   "cron_delete",
+   "workspace_resource_list",
+   "workspace_resource_inspect",
+   "workspace_resource_wait",
+   "workspace_resource_read",
+   "workspace_resource_search",
+   "workspace_resource_structure",
+   "deploy_remote_clio",
+   "run_remote_clio_turn",
+   "stop_remote_clio",
+   "list_models",
+   "usage",
+   "refresh_provider_models",
+   "open_stream",
+   "read_stream",
+   "stop_stream"
+  ],
+  "mcp_servers": [
+   "home-assistant"
+  ],
+  "skills": [
+   "planning",
+   "task-protocol",
+   "home-assistant-best-practices",
+   "home-assistant-sensors",
+   "update-models",
+   "live-status"
+  ],
+  "hooks": [],
+  "subagents": [],
+  "flows": [
+   "react",
+   "workflow"
+  ],
+  "catalogs": [
+   "clio-workspace"
+  ],
+  "commands": [
+   "cache-stats",
+   "clear",
+   "cron",
+   "dump-trace",
+   "goal",
+   "loop"
+  ],
+  "kernel_bindings": [
+   "stream"
+  ],
+  "prompt": [
+   {
+    "id": "baseline.identity",
+    "section": "identity",
+    "reaches": {},
+    "text": "ebdc9991bba5ecf9"
+   },
+   {
+    "id": "core.finish_opus",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-opus-*"
+     ]
+    },
+    "text": "902fee7291c62974"
+   },
+   {
+    "id": "core.finish_sonnet",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-sonnet-*"
+     ]
+    },
+    "text": "ff81faeb93bd7ca4"
+   },
+   {
+    "id": "core.finish",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "providers": [
+      "claude_code",
+      "anthropic"
+     ]
+    },
+    "text": "ab583251ec52bbcc"
+   },
+   {
+    "id": "core.guidelines",
+    "section": "guidelines",
+    "reaches": {},
+    "text": "bf6bca8c3b128648"
+   },
+   {
+    "id": "core.rendering",
+    "section": "rendering",
+    "reaches": {
+     "session": "root"
+    },
+    "text": "a8a8886c60072990"
+   },
+   {
+    "id": "core.code",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "run_python"
+     ]
+    },
+    "text": "ef1662eb0c6c96f2"
+   },
+   {
+    "id": "core.deliverables",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "create_artifact"
+     ],
+     "session": "root"
+    },
+    "text": "a64c491eb5078960"
+   },
+   {
+    "id": "core.plan",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "plan_update"
+     ]
+    },
+    "text": "22d1cdd9990dab74"
+   },
+   {
+    "id": "core.tasks",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "query_tasks",
+      "wait_tasks"
+     ]
+    },
+    "text": "5102b383496d8108"
+   },
+   {
+    "id": "fleet.models",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "list_models"
+     ]
+    },
+    "text": "9b34d612ddc74034"
+   },
+   {
+    "id": "streaming.streams",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "open_stream"
+     ]
+    },
+    "text": "17c38eb72c45a271"
+   }
+  ],
+  "diagnostics": []
+ }
+}

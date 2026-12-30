@@ -1,0 +1,573 @@
+{
+ "id": "science-log",
+ "version": "1.5.2",
+ "marketplace": "clio",
+ "kind": "plugin",
+ "format": "agent-plugins",
+ "description": "Record a study as it happens, from the question to the conclusion. The Science log shows what was run, which checks held, where results disagree and the evidence behind each claim.",
+ "keywords": [
+  "science",
+  "study",
+  "hypotheses",
+  "provenance"
+ ],
+ "category": "",
+ "platforms": [],
+ "requires": [
+  "delegation",
+  "orchestration"
+ ],
+ "members": [],
+ "follows": "",
+ "model": {},
+ "prefers": {},
+ "disclosure": {},
+ "host": {
+  "title": "Science Log"
+ },
+ "external_agent": {},
+ "peers": [],
+ "workflow_state": null,
+ "python_pending": false,
+ "tools": [
+  {
+   "name": "log_entry",
+   "kind": "native",
+   "title": "Log Entry",
+   "description": "Write one entry of the study log: one of question, hypothesis, experiment, observation, evidence, reframe, conclusion, conflict, view, check. fields hold the type's fields; links name the entries it relates to ({relation: id}). Per type: question {statement: str, scope?: str, budget?: Budget} links {reframes: question?, builds_on: conclusion|question?[]}; hypothesis {claim: str, refuting_prediction: str, formula?: str} links {question: question, arises_from: evidence|hypothesis|observation?[]}; experiment {method: str, sample_size?: int} links {hypothesis: hypothesis}; observation {from_calls?: list[str], result?: str, measurements?: list[Measurement], outcome?: Outcome, cost?: float, derived_from?: str, environment?: str} links {experiment: experiment, check: check?}; evidence {interpretation: str, strength: weak|moderate|strong|inconclusive, analysis_call?: str, seed?: int|str} links {observation: observation[], supports: hypothesis?[], refutes: hypothesis?[]}; reframe {rationale: str} links {old_question: question, new_question: question, evidence: evidence|observation[]}; conclusion {answer?: str, claims: list[Claim], confidence: low|medium|high, caveats?: list[str], relation: answers|refutes_premise|replaces, unvalidated?: list[str]} links {question: question, merges: conclusion?[]}; conflict {description: str} links {between: check|conclusion|conflict|evidence|experiment|hypothesis|observation|question|reframe|view[]}; view {dashboard_id: str, title: str, purpose: str} links {serves: hypothesis|question[]}; check {statement?: str, role: objective|evidence, method: str, basis: str, kind?: str, plan_item?: int} links {serves: experiment|hypothesis|question[], supersedes: check?}. A measurement is {metric, value?, source?: {call, field}, unit?, conditions?}} (source.field is a path into the call's result, such as readings.0.value); a conclusion claim is {{text, cites, analysis_call?}}. An Observation cites the recorded calls behind it in from_calls (the call: reference each tool result carries) as each empirical run lands — refuting pilots, candidate runs whose repeats disagreed, and confirmation runs alike, so every run the answer recounts is in the log; a Conclusion's claims each cite entries. A check states what must hold before the run that decides it: role objective is a target on the phenomenon or candidate that the person asked the result to reach (absent in measurement, characterization or hypothesis-testing studies with no target), while role evidence tests whether the measurement, method or model can be trusted (including plan_item checks when no target was set); method names the engine and the result field that is the verdict, basis where the criterion and its numbers came from; plan_item binds it to that item of the approved plan's acceptance checklist and takes the item's text as its statement. An Observation resolves a check with a check link and outcome {{call, field}}: the log copies the verdict from that field of the cited call's result (true or false, the text pass, fail or inconclusive, or a process's exit_code) and never takes it from your words. An incomplete read of a result is not a failed measurement or a repeat run. Record the read limitation separately from the check's verdict. Every run stays on the record under its idea: when a check is repeated across runs, each repeat is its own observation on that check so passes and failures accumulate (state mixed when both occur). A conflict (links: {between: [...]}) records disagreement on the same inputs. It starts open; describing a resolution does not change its status. conclusion_facts flags any target cited from a passing repeat when other repeats on the same inputs failed. A Conclusion is accepted when every check in its scope has an outcome, a claim cites a passing run of each objective, and either an evidence check has an outcome or unvalidated says what could not be checked here and why. When a run refutes an initial hypothesis or surfaces a law or candidate explanation not yet in the study, that new explanation is its own hypothesis entry with its own experiment and confirmation observations rather than an untested claim placed straight into conclusion. A hypothesis may record where it came from (arises_from in links: the observations, evidence or hypotheses that prompted it or the ideas it combines); a question may record an earlier question of this study that it changes (reframes) or the conclusion or question of an earlier study it starts from (builds_on). A view attaches a dashboard this conversation published (dashboard_id: the report id publish_dashboard_report returned; build it with the create-dashboard skill) to the study; its charts and tables can read study://<study>/measurements, /entries, /checks or /records/<name>, which stay current as entries arrive. Returns the entry id; a conclusion also returns the entries of the study (including helper branches) still open, planned or running (not_closed); a refusal names its reason.",
+   "read_only": false,
+   "defer": false,
+   "callers": null,
+   "permission": null,
+   "timeout_s": null,
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "type": {
+      "type": "string",
+      "enum": [
+       "question",
+       "hypothesis",
+       "experiment",
+       "observation",
+       "evidence",
+       "reframe",
+       "conclusion",
+       "conflict",
+       "view",
+       "check"
+      ]
+     },
+     "fields": {
+      "type": "object",
+      "description": "Type-specific fields object (no extra keys). Follow exact field types and enum literals: question {statement: str, scope?: str, budget?: Budget} links {reframes: question?, builds_on: conclusion|question?[]}; hypothesis {claim: str, refuting_prediction: str, formula?: str} links {question: question, arises_from: evidence|hypothesis|observation?[]}; experiment {method: str, sample_size?: int} links {hypothesis: hypothesis}; observation {from_calls?: list[str], result?: str, measurements?: list[Measurement], outcome?: Outcome, cost?: float, derived_from?: str, environment?: str} links {experiment: experiment, check: check?}; evidence {interpretation: str, strength: weak|moderate|strong|inconclusive, analysis_call?: str, seed?: int|str} links {observation: observation[], supports: hypothesis?[], refutes: hypothesis?[]}; reframe {rationale: str} links {old_question: question, new_question: question, evidence: evidence|observation[]}; conclusion {answer?: str, claims: list[Claim], confidence: low|medium|high, caveats?: list[str], relation: answers|refutes_premise|replaces, unvalidated?: list[str]} links {question: question, merges: conclusion?[]}; conflict {description: str} links {between: check|conclusion|conflict|evidence|experiment|hypothesis|observation|question|reframe|view[]}; view {dashboard_id: str, title: str, purpose: str} links {serves: hypothesis|question[]}; check {statement?: str, role: objective|evidence, method: str, basis: str, kind?: str, plan_item?: int} links {serves: experiment|hypothesis|question[], supersedes: check?}."
+     },
+     "links": {
+      "anyOf": [
+       {
+        "type": "object"
+       },
+       {
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     }
+    },
+    "required": [
+     "type",
+     "fields"
+    ]
+   }
+  },
+  {
+   "name": "link",
+   "kind": "native",
+   "title": "Link",
+   "description": "Add a relation between two entries of the study, such as evidence that supports another branch's hypothesis. ran links an experiment to a run of it: to_id is the call: reference its tool result carries, linked as the run starts so the experiment shows running while it runs. Only runs linked this way count toward its status; calls an observation cites, such as input reads or setup, are evidence, not runs.",
+   "read_only": false,
+   "defer": false,
+   "callers": null,
+   "permission": null,
+   "timeout_s": null,
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "from_id": {
+      "type": "string"
+     },
+     "relation": {
+      "type": "string",
+      "enum": [
+       "supports",
+       "refutes",
+       "relates_to",
+       "cites",
+       "derived_from",
+       "answers",
+       "merges",
+       "ran"
+      ]
+     },
+     "to_id": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "from_id",
+     "relation",
+     "to_id"
+    ]
+   }
+  },
+  {
+   "name": "set_status",
+   "kind": "native",
+   "title": "Set Status",
+   "description": "Record a status change of an entry (for a question: answered or superseded; for a hypothesis: supported, refuted or superseded; for a dropped, unrun or superseded experiment: abandoned or superseded; deferred for one the person wants kept for later), with the reason. For a conflict, use resolved with the evidence that reconciled it, or open while the disagreement stands. An incorrect observation can be superseded by a corrected reading of the same run; a later run does not supersede an earlier failure. Experiment running, unknown, awaiting_verdict and done states come automatically from the runs linked to it and verdicts. The entry itself is never edited. Waiving a check (status waived) asks the person first and records who answered; so does withdrawing a check that already has an outcome. A no returns not_approved and the check stays open.",
+   "read_only": false,
+   "defer": false,
+   "callers": null,
+   "permission": null,
+   "timeout_s": null,
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "entry_id": {
+      "type": "string"
+     },
+     "status": {
+      "type": "string"
+     },
+     "reason": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "entry_id",
+     "status",
+     "reason"
+    ]
+   }
+  },
+  {
+   "name": "query_log",
+   "kind": "native",
+   "title": "Query Log",
+   "description": "Read the study's entries, every branch's, with sources and current status. filter may hold type (question, hypothesis, experiment, observation, evidence, reframe, conclusion, conflict, view, check — across questions, hypotheses, experiments, observations, conclusions, conflicts, and checks), branch, status, ids, links_to (with relation), text and limit. Observations' measurements also come back as rows. A check comes back with what the log derives for it (derived: its state, its results, its outcomes grouped by idea, and whether it was written after a run or changed after a result), a conclusion with the checks in its scope, and stops lists the writes the log refused and the person's decisions. Table views can also read study://<study>/checks alongside /measurements, /entries, and /records/<name>. filter.study reads another study of this workspace by its id (list_studies gives the ids): what an earlier study found can inform this one, and stays that study's record.",
+   "read_only": false,
+   "defer": false,
+   "callers": null,
+   "permission": null,
+   "timeout_s": null,
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "filter": {
+      "anyOf": [
+       {
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     }
+    },
+    "required": []
+   }
+  },
+  {
+   "name": "list_studies",
+   "kind": "native",
+   "title": "List Studies",
+   "description": "List the studies of this workspace: each one's id, its root question, whether it is concluded, how many ideas, runs (calls linked to an experiment as ran), results (observations) and checks it holds and when it was last written. Read one with query_log and filter.study.",
+   "read_only": false,
+   "defer": false,
+   "callers": null,
+   "permission": null,
+   "timeout_s": null,
+   "input_schema": {
+    "type": "object",
+    "properties": {},
+    "required": []
+   }
+  },
+  {
+   "name": "export_measurements",
+   "kind": "native",
+   "title": "Export Measurements",
+   "description": "Write the measurements of the Observations matching filter to a data file (parquet, or csv) next to a manifest with the Observation ids, condition keys and the file's SHA-256, for your own analysis code.",
+   "read_only": false,
+   "defer": null,
+   "callers": null,
+   "permission": null,
+   "timeout_s": null,
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "filter": {
+      "anyOf": [
+       {
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "format": {
+      "type": "string",
+      "enum": [
+       "parquet",
+       "csv"
+      ],
+      "default": "parquet"
+     }
+    },
+    "required": []
+   }
+  }
+ ],
+ "hooks": [
+  {
+   "id": "science-log.study-recorded",
+   "event": "Stop",
+   "kind": "python",
+   "command": "",
+   "args": [],
+   "tools": "",
+   "timeout_ms": 30000,
+   "before": [],
+   "after": [],
+   "fail_closed": false,
+   "dialect": "",
+   "offline": ""
+  }
+ ],
+ "fragments": [
+  {
+   "id": "science-log.method",
+   "section": "capabilities",
+   "when_tools": [
+    "log_entry"
+   ],
+   "when_plugins": [],
+   "when_session": "",
+   "when_providers": [],
+   "when_models": [],
+   "generate": "",
+   "body": "When you run something on data or a model to answer a question, `run-a-study` shows\nhow to record the work in the Science log as you go. It also covers resuming a study,\ncorrecting a reading and drawing a conclusion. `query_log` shows the checks and\ndisagreements behind the answer, so you can pick up from the record rather than memory."
+  }
+ ],
+ "subagents": [],
+ "flows": [],
+ "skills": [
+  {
+   "id": "run-a-study",
+   "description": "Use when running an analysis, measurement, simulation or comparison to answer a question, even in a single run. Also use when resuming a study, checking its results, correcting a reading, reconciling conflicts or writing the conclusion. Not needed for browsing files, setting up tools or answering from existing knowledge.",
+   "content": "10b2a1898baee0ab"
+  }
+ ],
+ "commands": [],
+ "workflows": [],
+ "catalogs": [],
+ "kernel_bindings": [],
+ "diagnostics": [],
+ "injections": [
+  {
+   "active": true,
+   "description": "When the main conversation enters Plan Mode, note that a study's plan becomes its hypotheses and checks.",
+   "event": "tool_result",
+   "name": "science-log.after-plan-enter",
+   "params": {},
+   "plugin": "science-log",
+   "required": "",
+   "text": "{% if not session.delegated and not tool.is_error %}If this plan is for a study, it can name the possible answers to test and the results that would decide between them. Once it's approved, these become the study's hypotheses and checks (`run-a-study`).{% endif %}",
+   "title": "A study's plan names the answers to test and what decides between them",
+   "tool": "plan_enter",
+   "trigger": "",
+   "variables": []
+  }
+ ],
+ "mcp_servers": [],
+ "beside_core": {
+  "plugins": [
+   "clio-builtin/core",
+   "clio/science-log",
+   "clio-builtin/fleet",
+   "clio-builtin/streaming",
+   "clio/delegation",
+   "clio-builtin/orchestration"
+  ],
+  "tools": [
+   "query_tasks",
+   "observe_tasks",
+   "wait_tasks",
+   "cancel_tasks",
+   "get_task_result",
+   "send_agent_message",
+   "pause_agent",
+   "resume_agent",
+   "restart_agent",
+   "ask_user",
+   "plan_enter",
+   "plan_update",
+   "plan_exit",
+   "write_todos",
+   "create_artifact",
+   "raise_alert_card",
+   "recall_context",
+   "load_skill",
+   "search_tools",
+   "set_connector_value",
+   "offer_plugin",
+   "look_at_view",
+   "show_in_workbench",
+   "run_python",
+   "manage_runtime_package",
+   "set_goal",
+   "wait_for",
+   "goal_status",
+   "set_loop",
+   "loop_wakeup",
+   "cron_create",
+   "cron_list",
+   "cron_delete",
+   "workspace_resource_list",
+   "workspace_resource_inspect",
+   "workspace_resource_wait",
+   "workspace_resource_read",
+   "workspace_resource_search",
+   "workspace_resource_structure",
+   "deploy_remote_clio",
+   "run_remote_clio_turn",
+   "stop_remote_clio",
+   "log_entry",
+   "link",
+   "set_status",
+   "query_log",
+   "list_studies",
+   "export_measurements",
+   "list_models",
+   "usage",
+   "refresh_provider_models",
+   "open_stream",
+   "read_stream",
+   "stop_stream",
+   "spawn_agent_task",
+   "spawn_agents_parallel",
+   "spawn_skill_task",
+   "fork",
+   "run_flow",
+   "run_workflow"
+  ],
+  "mcp_servers": [],
+  "skills": [
+   "planning",
+   "task-protocol",
+   "run-a-study",
+   "update-models",
+   "live-status"
+  ],
+  "hooks": [
+   "science-log.study-recorded"
+  ],
+  "subagents": [
+   "explore",
+   "planner",
+   "review"
+  ],
+  "flows": [
+   "react",
+   "workflow",
+   "arena",
+   "council"
+  ],
+  "catalogs": [
+   "clio-workspace"
+  ],
+  "commands": [
+   "cache-stats",
+   "clear",
+   "cron",
+   "dump-trace",
+   "goal",
+   "loop"
+  ],
+  "kernel_bindings": [
+   "stream"
+  ],
+  "prompt": [
+   {
+    "id": "baseline.identity",
+    "section": "identity",
+    "reaches": {},
+    "text": "ebdc9991bba5ecf9"
+   },
+   {
+    "id": "core.finish_opus",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-opus-*"
+     ]
+    },
+    "text": "902fee7291c62974"
+   },
+   {
+    "id": "core.finish_sonnet",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-sonnet-*"
+     ]
+    },
+    "text": "ff81faeb93bd7ca4"
+   },
+   {
+    "id": "core.finish",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "providers": [
+      "claude_code",
+      "anthropic"
+     ]
+    },
+    "text": "ab583251ec52bbcc"
+   },
+   {
+    "id": "core.guidelines",
+    "section": "guidelines",
+    "reaches": {},
+    "text": "bf6bca8c3b128648"
+   },
+   {
+    "id": "core.rendering",
+    "section": "rendering",
+    "reaches": {
+     "session": "root"
+    },
+    "text": "a8a8886c60072990"
+   },
+   {
+    "id": "core.code",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "run_python"
+     ]
+    },
+    "text": "ef1662eb0c6c96f2"
+   },
+   {
+    "id": "core.deliverables",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "create_artifact"
+     ],
+     "session": "root"
+    },
+    "text": "a64c491eb5078960"
+   },
+   {
+    "id": "core.plan",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "plan_update"
+     ]
+    },
+    "text": "22d1cdd9990dab74"
+   },
+   {
+    "id": "core.tasks",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "query_tasks",
+      "wait_tasks"
+     ]
+    },
+    "text": "5102b383496d8108"
+   },
+   {
+    "id": "science-log.method",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "log_entry"
+     ]
+    },
+    "text": "fd963ea72e75535d"
+   },
+   {
+    "id": "fleet.models",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "list_models"
+     ]
+    },
+    "text": "9b34d612ddc74034"
+   },
+   {
+    "id": "streaming.streams",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "open_stream"
+     ]
+    },
+    "text": "17c38eb72c45a271"
+   },
+   {
+    "id": "delegation.child",
+    "section": "capabilities",
+    "reaches": {
+     "session": "delegated"
+    },
+    "text": "cdb111c776d42ae0"
+   },
+   {
+    "id": "delegation.parent",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "spawn_agent_task"
+     ]
+    },
+    "text": "5299147d63fe369c"
+   },
+   {
+    "id": "orchestration.flows",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "run_workflow"
+     ]
+    },
+    "text": "e345599f94e8f2fa"
+   }
+  ],
+  "diagnostics": []
+ }
+}

@@ -1,0 +1,415 @@
+{
+ "id": "document-production",
+ "version": "0.2.3",
+ "marketplace": "clio",
+ "kind": "plugin",
+ "format": "agent-plugins",
+ "description": "Document production practice: edit the canonical source, preserve Office and OpenDocument packages, validate the native format, review the rendered result, and apply the person's comments on an artifact version.",
+ "keywords": [
+  "documents",
+  "office",
+  "opendocument",
+  "latex",
+  "review"
+ ],
+ "category": "",
+ "platforms": [],
+ "requires": [
+  "documents",
+  "document-runtime"
+ ],
+ "members": [],
+ "follows": "",
+ "model": {},
+ "prefers": {},
+ "disclosure": {},
+ "host": {
+  "title": "Document Production"
+ },
+ "external_agent": {},
+ "peers": [],
+ "workflow_state": null,
+ "python_pending": false,
+ "tools": [],
+ "hooks": [],
+ "fragments": [
+  {
+   "id": "document-production.mission",
+   "section": "domain",
+   "when_tools": [],
+   "when_plugins": [],
+   "when_session": "",
+   "when_providers": [],
+   "when_models": [],
+   "generate": "",
+   "body": "People bring you reports, papers, letters, workbooks and slide decks to write\nor revise, and leave with the format they asked for, editable and checked.\nEach format has its skill, and `review-document-artifact` covers turns that carry\ncomments on an artifact or a workspace file. `create_artifact` creates new\ndocuments; a saved edit to an existing artifact becomes its next revision."
+  },
+  {
+   "id": "document-production.native-formats",
+   "section": "domain",
+   "when_tools": [],
+   "when_plugins": [],
+   "when_session": "",
+   "when_providers": [],
+   "when_models": [],
+   "generate": "",
+   "body": "The person's real canonical file is the document; a lookalike export is not.\nAn existing Office or OpenDocument package's inventory, compared after an edit,\nshows whether a part dropped that the edit did not mean to change; a save that\ndrops one is the person's to accept. The deliverable is the requested native\nformat, validated as its format's skill describes; the outcome is a new artifact\nrevision or a compatibility blocker. PDF and HTML\npreviews are derived renditions unless the person made them the canonical\nsource."
+  },
+  {
+   "id": "document-production.shell-conversions",
+   "section": "domain",
+   "when_tools": [
+    "shell_bash"
+   ],
+   "when_plugins": [],
+   "when_session": "",
+   "when_providers": [],
+   "when_models": [],
+   "generate": "",
+   "body": "`shell_bash` with `background=true` runs a slow conversion as a Shell task\nhandle while other work continues; `observe_tasks` inspects it, `wait_tasks`\ncollects it and `cancel_tasks` cancels it. Acceptance is not a finished\nartifact: the format and rendering are only checkable after the conversion\nactually succeeds."
+  }
+ ],
+ "subagents": [],
+ "flows": [],
+ "skills": [
+  {
+   "id": "review-document-artifact",
+   "description": "Use when the turn carries comments on an artifact or a workspace file (a \"Review of ...\" block with marks S1, S2, ...), or a native @clio comment, to apply them to that exact version as a new revision.",
+   "content": "0d8d98a991c3a259"
+  }
+ ],
+ "commands": [],
+ "workflows": [],
+ "catalogs": [],
+ "kernel_bindings": [],
+ "diagnostics": [],
+ "injections": [],
+ "mcp_servers": [],
+ "beside_core": {
+  "plugins": [
+   "clio-builtin/core",
+   "clio/document-production",
+   "clio-builtin/fleet",
+   "clio-builtin/streaming",
+   "clio/documents",
+   "clio/pdf",
+   "clio/docx",
+   "clio/xlsx",
+   "clio/pptx",
+   "clio/latex",
+   "clio/opendocument",
+   "clio/document-runtime",
+   "clio/shell"
+  ],
+  "tools": [
+   "query_tasks",
+   "observe_tasks",
+   "wait_tasks",
+   "cancel_tasks",
+   "get_task_result",
+   "send_agent_message",
+   "pause_agent",
+   "resume_agent",
+   "restart_agent",
+   "ask_user",
+   "plan_enter",
+   "plan_update",
+   "plan_exit",
+   "write_todos",
+   "create_artifact",
+   "raise_alert_card",
+   "recall_context",
+   "load_skill",
+   "search_tools",
+   "set_connector_value",
+   "offer_plugin",
+   "look_at_view",
+   "show_in_workbench",
+   "run_python",
+   "manage_runtime_package",
+   "set_goal",
+   "wait_for",
+   "goal_status",
+   "set_loop",
+   "loop_wakeup",
+   "cron_create",
+   "cron_list",
+   "cron_delete",
+   "workspace_resource_list",
+   "workspace_resource_inspect",
+   "workspace_resource_wait",
+   "workspace_resource_read",
+   "workspace_resource_search",
+   "workspace_resource_structure",
+   "deploy_remote_clio",
+   "run_remote_clio_turn",
+   "stop_remote_clio",
+   "list_models",
+   "usage",
+   "refresh_provider_models",
+   "open_stream",
+   "read_stream",
+   "stop_stream",
+   "view_pdf",
+   "latex_build",
+   "latex_outline",
+   "latex_locate",
+   "prepare_document_runtime",
+   "prepare_document",
+   "shell_bash",
+   "prepare_execution_runtime"
+  ],
+  "mcp_servers": [],
+  "skills": [
+   "planning",
+   "task-protocol",
+   "review-document-artifact",
+   "update-models",
+   "live-status",
+   "create-pdf-report",
+   "work-with-pdfs",
+   "edit-ooxml-word",
+   "work-with-word",
+   "edit-ooxml-spreadsheet",
+   "work-with-spreadsheets",
+   "edit-ooxml-presentation",
+   "work-with-presentations",
+   "author-latex-pdf",
+   "start-a-paper",
+   "edit-opendocument",
+   "edit-markdown-html",
+   "inspect-office-package",
+   "github-releases"
+  ],
+  "hooks": [],
+  "subagents": [],
+  "flows": [
+   "react",
+   "workflow"
+  ],
+  "catalogs": [
+   "clio-workspace"
+  ],
+  "commands": [
+   "cache-stats",
+   "clear",
+   "cron",
+   "dump-trace",
+   "goal",
+   "loop"
+  ],
+  "kernel_bindings": [
+   "stream"
+  ],
+  "prompt": [
+   {
+    "id": "baseline.identity",
+    "section": "identity",
+    "reaches": {},
+    "text": "ebdc9991bba5ecf9"
+   },
+   {
+    "id": "core.finish_opus",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-opus-*"
+     ]
+    },
+    "text": "902fee7291c62974"
+   },
+   {
+    "id": "core.finish_sonnet",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-sonnet-*"
+     ]
+    },
+    "text": "ff81faeb93bd7ca4"
+   },
+   {
+    "id": "core.finish",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "providers": [
+      "claude_code",
+      "anthropic"
+     ]
+    },
+    "text": "ab583251ec52bbcc"
+   },
+   {
+    "id": "core.guidelines",
+    "section": "guidelines",
+    "reaches": {},
+    "text": "bf6bca8c3b128648"
+   },
+   {
+    "id": "core.rendering",
+    "section": "rendering",
+    "reaches": {
+     "session": "root"
+    },
+    "text": "a8a8886c60072990"
+   },
+   {
+    "id": "core.code",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "run_python"
+     ]
+    },
+    "text": "ef1662eb0c6c96f2"
+   },
+   {
+    "id": "core.deliverables",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "create_artifact"
+     ],
+     "session": "root"
+    },
+    "text": "a64c491eb5078960"
+   },
+   {
+    "id": "core.packages",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "shell"
+     ]
+    },
+    "text": "4484c40df054b245"
+   },
+   {
+    "id": "core.plan",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "plan_update"
+     ]
+    },
+    "text": "22d1cdd9990dab74"
+   },
+   {
+    "id": "core.tasks",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "query_tasks",
+      "wait_tasks"
+     ]
+    },
+    "text": "5102b383496d8108"
+   },
+   {
+    "id": "fleet.models",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "list_models"
+     ]
+    },
+    "text": "9b34d612ddc74034"
+   },
+   {
+    "id": "streaming.streams",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "open_stream"
+     ]
+    },
+    "text": "17c38eb72c45a271"
+   },
+   {
+    "id": "pdf.usage",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "load_skill"
+     ]
+    },
+    "text": "6e6f57f94e3f55d2"
+   },
+   {
+    "id": "latex.build",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "latex_build"
+     ]
+    },
+    "text": "c987a67035d8121a"
+   },
+   {
+    "id": "document-runtime.runtime",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "prepare_document_runtime"
+     ]
+    },
+    "text": "a78bcc10df6b44e6"
+   },
+   {
+    "id": "shell.prefer-gh",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "shell_bash"
+     ]
+    },
+    "text": "f917259afeb76bd3"
+   },
+   {
+    "id": "shell.runtime",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "prepare_execution_runtime"
+     ]
+    },
+    "text": "3ad34d909a7ab303"
+   },
+   {
+    "id": "document-production.mission",
+    "section": "domain",
+    "reaches": {},
+    "text": "4198422d5aedf018"
+   },
+   {
+    "id": "document-production.native-formats",
+    "section": "domain",
+    "reaches": {},
+    "text": "0a3de64e3b74e3ef"
+   },
+   {
+    "id": "document-production.shell-conversions",
+    "section": "domain",
+    "reaches": {
+     "when_tools": [
+      "shell_bash"
+     ]
+    },
+    "text": "68b4bf49cd264144"
+   }
+  ],
+  "diagnostics": []
+ }
+}

@@ -1,0 +1,293 @@
+{
+ "id": "computational-chemistry",
+ "version": "1.0.1",
+ "marketplace": "clio",
+ "kind": "plugin",
+ "format": "agent-plugins",
+ "description": "Computational chemistry method for any molecule or crystal, independent of program: the method ladder, geometry and frequencies (convergence, minima and saddle points), thermochemistry and reaction energies computed from per-species results, X-ray absorption (XANES), gas adsorption, and which view suits which result.",
+ "keywords": [
+  "chemistry",
+  "computational-chemistry",
+  "quantum-chemistry",
+  "spectroscopy",
+  "adsorption"
+ ],
+ "category": "",
+ "platforms": [],
+ "requires": [],
+ "members": [],
+ "follows": "",
+ "model": {},
+ "prefers": {},
+ "disclosure": {},
+ "host": {
+  "title": "Computational Chemistry"
+ },
+ "external_agent": {},
+ "peers": [],
+ "workflow_state": null,
+ "python_pending": false,
+ "tools": [],
+ "hooks": [],
+ "fragments": [],
+ "subagents": [],
+ "flows": [],
+ "skills": [
+  {
+   "id": "adsorption",
+   "description": "Use when a question is about how much gas a porous solid (a MOF, zeolite, porous carbon) takes up, which framework is best for a separation or storage, or how uptake changes with pressure and temperature, before setting up grand-canonical Monte Carlo simulations.",
+   "content": "e6303dd83b06ee2b"
+  },
+  {
+   "id": "chemistry-views",
+   "description": "Use when presenting chemistry results to the person - an optimization, frequencies or a spectrum, a reaction energy across methods, a screening of many materials, a crystal - to choose the view that suits the data and link it to the structure so their selection comes back as data.",
+   "content": "3c89c49623cab74e"
+  },
+  {
+   "id": "geometry-and-frequencies",
+   "description": "Use after any structure optimization, frequency, thermochemistry or energy calculation, before reporting it, to check that it means what it claims - converged, a minimum or a saddle point as intended, the right charge and spin, the units stated - and to say what was not checked.",
+   "content": "e2fb097537f348ea"
+  },
+  {
+   "id": "method-ladder",
+   "description": "Use before any energy, geometry, frequency or spectrum calculation on a molecule or crystal, to choose the level of theory (force field, semi-empirical tight binding, machine-learned potential, DFT or wavefunction) for the question, the system and the time available, and to say what the choice can and cannot show.",
+   "content": "e2fd2bbb67747776"
+  },
+  {
+   "id": "thermochemistry",
+   "description": "Use when the question is a thermodynamic quantity or an energy difference - enthalpy, entropy or Gibbs energy of a species, a reaction energy or Gibbs energy, a rotational or reaction barrier, the relative energy of conformers or isomers - to compute every species the same way and combine them in code with stoichiometry.",
+   "content": "08063ba9811268e5"
+  },
+  {
+   "id": "xanes",
+   "description": "Use when a question involves an X-ray absorption spectrum (XANES, the near-edge region) - simulating one for a structure, comparing a calculation with a measurement, or reading oxidation state, coordination or site symmetry from edge and pre-edge features.",
+   "content": "bf4edcd667858bbc"
+  }
+ ],
+ "commands": [],
+ "workflows": [],
+ "catalogs": [],
+ "kernel_bindings": [],
+ "diagnostics": [],
+ "injections": [],
+ "mcp_servers": [],
+ "beside_core": {
+  "plugins": [
+   "clio-builtin/core",
+   "clio/computational-chemistry",
+   "clio-builtin/fleet",
+   "clio-builtin/streaming"
+  ],
+  "tools": [
+   "query_tasks",
+   "observe_tasks",
+   "wait_tasks",
+   "cancel_tasks",
+   "get_task_result",
+   "send_agent_message",
+   "pause_agent",
+   "resume_agent",
+   "restart_agent",
+   "ask_user",
+   "plan_enter",
+   "plan_update",
+   "plan_exit",
+   "write_todos",
+   "create_artifact",
+   "raise_alert_card",
+   "recall_context",
+   "load_skill",
+   "search_tools",
+   "set_connector_value",
+   "offer_plugin",
+   "look_at_view",
+   "show_in_workbench",
+   "run_python",
+   "manage_runtime_package",
+   "set_goal",
+   "wait_for",
+   "goal_status",
+   "set_loop",
+   "loop_wakeup",
+   "cron_create",
+   "cron_list",
+   "cron_delete",
+   "workspace_resource_list",
+   "workspace_resource_inspect",
+   "workspace_resource_wait",
+   "workspace_resource_read",
+   "workspace_resource_search",
+   "workspace_resource_structure",
+   "deploy_remote_clio",
+   "run_remote_clio_turn",
+   "stop_remote_clio",
+   "list_models",
+   "usage",
+   "refresh_provider_models",
+   "open_stream",
+   "read_stream",
+   "stop_stream"
+  ],
+  "mcp_servers": [],
+  "skills": [
+   "planning",
+   "task-protocol",
+   "adsorption",
+   "chemistry-views",
+   "geometry-and-frequencies",
+   "method-ladder",
+   "thermochemistry",
+   "xanes",
+   "update-models",
+   "live-status"
+  ],
+  "hooks": [],
+  "subagents": [],
+  "flows": [
+   "react",
+   "workflow"
+  ],
+  "catalogs": [
+   "clio-workspace"
+  ],
+  "commands": [
+   "cache-stats",
+   "clear",
+   "cron",
+   "dump-trace",
+   "goal",
+   "loop"
+  ],
+  "kernel_bindings": [
+   "stream"
+  ],
+  "prompt": [
+   {
+    "id": "baseline.identity",
+    "section": "identity",
+    "reaches": {},
+    "text": "ebdc9991bba5ecf9"
+   },
+   {
+    "id": "core.finish_opus",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-opus-*"
+     ]
+    },
+    "text": "902fee7291c62974"
+   },
+   {
+    "id": "core.finish_sonnet",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-sonnet-*"
+     ]
+    },
+    "text": "ff81faeb93bd7ca4"
+   },
+   {
+    "id": "core.finish",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "providers": [
+      "claude_code",
+      "anthropic"
+     ]
+    },
+    "text": "ab583251ec52bbcc"
+   },
+   {
+    "id": "core.guidelines",
+    "section": "guidelines",
+    "reaches": {},
+    "text": "bf6bca8c3b128648"
+   },
+   {
+    "id": "core.rendering",
+    "section": "rendering",
+    "reaches": {
+     "session": "root"
+    },
+    "text": "a8a8886c60072990"
+   },
+   {
+    "id": "core.code",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "run_python"
+     ]
+    },
+    "text": "ef1662eb0c6c96f2"
+   },
+   {
+    "id": "core.deliverables",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "create_artifact"
+     ],
+     "session": "root"
+    },
+    "text": "a64c491eb5078960"
+   },
+   {
+    "id": "core.plan",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "plan_update"
+     ]
+    },
+    "text": "22d1cdd9990dab74"
+   },
+   {
+    "id": "core.tasks",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "query_tasks",
+      "wait_tasks"
+     ]
+    },
+    "text": "5102b383496d8108"
+   },
+   {
+    "id": "fleet.models",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "list_models"
+     ]
+    },
+    "text": "9b34d612ddc74034"
+   },
+   {
+    "id": "streaming.streams",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "open_stream"
+     ]
+    },
+    "text": "17c38eb72c45a271"
+   }
+  ],
+  "diagnostics": []
+ }
+}

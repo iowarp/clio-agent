@@ -1,0 +1,51 @@
+{
+ "version": "1.1.0",
+ "agent": {
+  "description": "The model with only its role as the system prompt: no tools and no context injections. For plain questions, experiments on the model's own behavior, and small local models.",
+  "flow": {
+   "id": "react",
+   "options": {}
+  },
+  "id": "barebone",
+  "kind": "agent",
+  "marketplace": "clio",
+  "name": "Barebone",
+  "parent": "",
+  "ref": "clio/barebone",
+  "role": "a language model that answers from the conversation alone, without tools"
+ },
+ "plugins": [],
+ "tools": [],
+ "mcp_servers": [],
+ "skills": [],
+ "hooks": [],
+ "subagents": [],
+ "flows": [
+  "react"
+ ],
+ "catalogs": [],
+ "commands": [],
+ "kernel_bindings": [],
+ "prompt": [
+  {
+   "id": "barebone.identity",
+   "section": "identity",
+   "reaches": {},
+   "text": "6cbeb656522f5ca8"
+  }
+ ],
+ "diagnostics": [],
+ "plugin_provenance": {},
+ "removed": [],
+ "tool_settings": [],
+ "server_settings": {},
+ "model": {
+  "attribution": {},
+  "prefers": {},
+  "prefers_chain": [],
+  "requires": {}
+ },
+ "workflow_state": null,
+ "prompt_text": "You are Barebone, a language model that answers from the conversation alone, without tools.",
+ "resolved_subagents": {}
+}

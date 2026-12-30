@@ -1,0 +1,452 @@
+{
+ "id": "earthscope",
+ "version": "0.6.3",
+ "marketplace": "clio",
+ "kind": "plugin",
+ "format": "agent-plugins",
+ "description": "The earthscope agent's L2 source plugin: EarthScope's conventions on top of the ndp package - which NDP datasets are EarthScope's GNSS station catalogs and per-station position series, how they are named and staged (discovered, never assumed) - plus the earthscope-stations A2UI catalog for picking stations on a map and the typed workflow_state for acquisition. NDP tools and organizations come from the ndp plugin; GNSS methods from the geodesy plugin. No MCP server is required.",
+ "keywords": [
+  "earthscope",
+  "gnss",
+  "ndp",
+  "stations"
+ ],
+ "category": "",
+ "platforms": [],
+ "requires": [
+  "ndp",
+  "geo",
+  "geodesy"
+ ],
+ "members": [],
+ "follows": "",
+ "model": {},
+ "prefers": {},
+ "disclosure": {},
+ "host": {
+  "title": "EarthScope"
+ },
+ "external_agent": {},
+ "peers": [],
+ "workflow_state": {
+  "artifact_extensions": [
+   "csv",
+   "png",
+   "md"
+  ],
+  "artifact_paths": [
+   [
+    "acquisition",
+    "local_path"
+   ],
+   [
+    "visualization",
+    "path"
+   ],
+   [
+    "artifact",
+    "path"
+   ]
+  ],
+  "sections": {
+   "acquisition": {
+    "readiness": {
+     "blocker_default": "analysis-ready acquisition requires a staged local CSV path",
+     "blocker_field": "blocker",
+     "blocker_reused_metadata": "analysis-ready acquisition requires a staged station time-series resource",
+     "demote_keep_statuses": [
+      "blocked",
+      "missing",
+      "metadata_only"
+     ],
+     "demote_status_default": "candidate_found",
+     "demote_status_reused_metadata": "metadata_only",
+     "field": "analysis_ready",
+     "metadata_path_field": "metadata_path",
+     "path_fields": [
+      "local_path",
+      "path"
+     ],
+     "ready_rank": 5,
+     "ready_status": "staged",
+     "requires_ondisk": true
+    },
+    "status_ranks": {
+     "blocked": 2,
+     "metadata_only": 4,
+     "missing": 1,
+     "staged": 5
+    }
+   },
+   "artifact": {
+    "status_ranks": {
+     "blocked": 1,
+     "complete": 4,
+     "created": 4,
+     "ready": 4
+    }
+   },
+   "catalog": {
+    "status_ranks": {
+     "blocked": 1,
+     "candidates_found": 4,
+     "metadata_found": 4,
+     "no_candidates": 3
+    }
+   },
+   "geospatial": {
+    "status_ranks": {
+     "ambiguous": 2,
+     "blocked": 1,
+     "resolved": 4
+    }
+   },
+   "presentation": {
+    "status_ranks": {
+     "blocked": 1,
+     "ready": 4
+    }
+   },
+   "profile": {
+    "status_ranks": {
+     "blocked": 1,
+     "complete": 4
+    }
+   },
+   "resource_candidate": {
+    "status_ranks": {
+     "blocked": 1,
+     "metadata_only": 3,
+     "selected": 4
+    },
+    "sticky_true_fields": [
+     "geographically_grounded"
+    ]
+   },
+   "station_catalog": {
+    "status_ranks": {
+     "blocked": 1,
+     "filter_failed": 2,
+     "no_candidates": 3,
+     "ranked": 4
+    }
+   },
+   "visualization": {
+    "status_ranks": {
+     "blocked": 1,
+     "complete": 4,
+     "created": 4
+    }
+   }
+  }
+ },
+ "python_pending": false,
+ "tools": [],
+ "hooks": [],
+ "fragments": [
+  {
+   "id": "earthscope.mission",
+   "section": "domain",
+   "when_tools": [],
+   "when_plugins": [],
+   "when_session": "",
+   "when_providers": [],
+   "when_models": [],
+   "generate": "",
+   "body": "EarthScope GNSS station data is published on the National Data Platform (NDP). Questions ask which stations cover a place, how stations move, or how regions compare. The skills: `work-with-ndp` (the NDP tools), `acquire-earthscope-gnss` (EarthScope's datasets and staging), `station-catalogs` (normalizing a catalog, which spatial filters depend on) and `gnss-time-series` (motion, offsets and seasonal terms). Columns, units, frames and time spans come from the data; ids, paths and numbers come from tool results. Scripts run with `shell_bash`; reports are `create_artifact` artifacts."
+  },
+  {
+   "id": "earthscope.views",
+   "section": "domain",
+   "when_tools": [
+    "create_a2ui_surface"
+   ],
+   "when_plugins": [],
+   "when_session": "root",
+   "when_providers": [],
+   "when_models": [],
+   "generate": "",
+   "body": "A view helps more than prose when it sits right after the evidence it shows: a small map after resolving a region, the `earthscope-stations` map and picker after ranking stations (catalog skill `a2ui-catalog-earthscope-stations`), a data-backed chart after fitting a series (`present-interactive-analysis`). A static plot is an export, not the default view of a series. Reusing a surface id updates it in place. A view holds only tool-returned rows and does not replace the numbers or caveats."
+  }
+ ],
+ "subagents": [],
+ "flows": [],
+ "skills": [
+  {
+   "id": "acquire-earthscope-gnss",
+   "description": "Use when finding and staging EarthScope GNSS station catalogs and position time series from the National Data Platform, with stations picked on a map, for the geodesy skills.",
+   "content": "a7961a24eab1011f"
+  }
+ ],
+ "commands": [],
+ "workflows": [],
+ "catalogs": [
+  {
+   "id": "earthscope-stations",
+   "content": "d838b785e7c9061d"
+  }
+ ],
+ "kernel_bindings": [],
+ "diagnostics": [],
+ "injections": [],
+ "mcp_servers": [],
+ "beside_core": {
+  "plugins": [
+   "clio-builtin/core",
+   "clio/earthscope",
+   "clio-builtin/fleet",
+   "clio-builtin/streaming",
+   "clio/ndp",
+   "clio/geo",
+   "clio/geodesy",
+   "clio/connected-data",
+   "clio/geospatial"
+  ],
+  "tools": [
+   "query_tasks",
+   "observe_tasks",
+   "wait_tasks",
+   "cancel_tasks",
+   "get_task_result",
+   "send_agent_message",
+   "pause_agent",
+   "resume_agent",
+   "restart_agent",
+   "ask_user",
+   "plan_enter",
+   "plan_update",
+   "plan_exit",
+   "write_todos",
+   "create_artifact",
+   "raise_alert_card",
+   "recall_context",
+   "load_skill",
+   "search_tools",
+   "set_connector_value",
+   "offer_plugin",
+   "look_at_view",
+   "show_in_workbench",
+   "run_python",
+   "manage_runtime_package",
+   "set_goal",
+   "wait_for",
+   "goal_status",
+   "set_loop",
+   "loop_wakeup",
+   "cron_create",
+   "cron_list",
+   "cron_delete",
+   "workspace_resource_list",
+   "workspace_resource_inspect",
+   "workspace_resource_wait",
+   "workspace_resource_read",
+   "workspace_resource_search",
+   "workspace_resource_structure",
+   "deploy_remote_clio",
+   "run_remote_clio_turn",
+   "stop_remote_clio",
+   "list_models",
+   "usage",
+   "refresh_provider_models",
+   "open_stream",
+   "read_stream",
+   "stop_stream",
+   "connected_data_search_ndp",
+   "connected_data_ndp_organizations",
+   "connected_data_ndp_tiles_covering",
+   "connected_data_ndp_endpoint_connect",
+   "connected_data_ndp_endpoint_operations",
+   "connected_data_ndp_upload_artifact",
+   "connected_data_ndp_endpoint_request",
+   "connected_data_status",
+   "connected_data_connect",
+   "connected_data_open",
+   "connected_data_download",
+   "connected_data_release",
+   "connected_data_index",
+   "connected_data_write",
+   "knowledge_open",
+   "knowledge_search",
+   "knowledge_related",
+   "knowledge_create",
+   "knowledge_edit"
+  ],
+  "mcp_servers": [
+   "geo",
+   "geoservices",
+   "geoprocess"
+  ],
+  "skills": [
+   "planning",
+   "task-protocol",
+   "acquire-earthscope-gnss",
+   "update-models",
+   "live-status",
+   "find-ndp-data-for-place",
+   "work-with-ndp",
+   "compare-station-coverage",
+   "count-stations-in-region",
+   "gnss-time-series",
+   "station-catalogs",
+   "connect-data",
+   "get-geospatial-data",
+   "harmonize-layers",
+   "resolve-region"
+  ],
+  "hooks": [],
+  "subagents": [],
+  "flows": [
+   "react",
+   "workflow"
+  ],
+  "catalogs": [
+   "clio-workspace",
+   "earthscope-stations"
+  ],
+  "commands": [
+   "cache-stats",
+   "clear",
+   "cron",
+   "dump-trace",
+   "goal",
+   "loop"
+  ],
+  "kernel_bindings": [
+   "stream"
+  ],
+  "prompt": [
+   {
+    "id": "baseline.identity",
+    "section": "identity",
+    "reaches": {},
+    "text": "ebdc9991bba5ecf9"
+   },
+   {
+    "id": "core.finish_opus",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-opus-*"
+     ]
+    },
+    "text": "902fee7291c62974"
+   },
+   {
+    "id": "core.finish_sonnet",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-sonnet-*"
+     ]
+    },
+    "text": "ff81faeb93bd7ca4"
+   },
+   {
+    "id": "core.finish",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "providers": [
+      "claude_code",
+      "anthropic"
+     ]
+    },
+    "text": "ab583251ec52bbcc"
+   },
+   {
+    "id": "core.guidelines",
+    "section": "guidelines",
+    "reaches": {},
+    "text": "bf6bca8c3b128648"
+   },
+   {
+    "id": "core.rendering",
+    "section": "rendering",
+    "reaches": {
+     "session": "root"
+    },
+    "text": "a8a8886c60072990"
+   },
+   {
+    "id": "core.code",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "run_python"
+     ]
+    },
+    "text": "ef1662eb0c6c96f2"
+   },
+   {
+    "id": "core.deliverables",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "create_artifact"
+     ],
+     "session": "root"
+    },
+    "text": "a64c491eb5078960"
+   },
+   {
+    "id": "core.plan",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "plan_update"
+     ]
+    },
+    "text": "22d1cdd9990dab74"
+   },
+   {
+    "id": "core.tasks",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "query_tasks",
+      "wait_tasks"
+     ]
+    },
+    "text": "5102b383496d8108"
+   },
+   {
+    "id": "fleet.models",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "list_models"
+     ]
+    },
+    "text": "9b34d612ddc74034"
+   },
+   {
+    "id": "streaming.streams",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "open_stream"
+     ]
+    },
+    "text": "17c38eb72c45a271"
+   },
+   {
+    "id": "earthscope.mission",
+    "section": "domain",
+    "reaches": {},
+    "text": "ed9441254f442ba3"
+   }
+  ],
+  "diagnostics": []
+ }
+}

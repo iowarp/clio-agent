@@ -1,0 +1,425 @@
+{
+ "id": "shell",
+ "version": "1.0.1",
+ "marketplace": "clio",
+ "kind": "plugin",
+ "format": "agent-plugins",
+ "description": "A shell in the session workspace, with CLIO's managed execution runtime.",
+ "keywords": [
+  "shell",
+  "execution"
+ ],
+ "category": "",
+ "platforms": [],
+ "requires": [],
+ "members": [],
+ "follows": "",
+ "model": {},
+ "prefers": {},
+ "disclosure": {},
+ "host": {
+  "title": "Shell"
+ },
+ "external_agent": {},
+ "peers": [],
+ "workflow_state": null,
+ "python_pending": false,
+ "tools": [
+  {
+   "name": "shell_bash",
+   "kind": "native",
+   "title": "Shell Bash",
+   "description": "Run one local shell command per call on a Linux host and return stdout, stderr, and exit code. Commands execute under bash. POSIX text tools (cut, sed, awk, grep) are available on this host's PATH. Paths use POSIX conventions (forward slashes). A foreground command returns when everything it started has exited; a program meant to stay open (an application, a server, a watcher) is started with background=true, which returns a Shell task handle as soon as the command starts. A foreground command still running after 60 s becomes a background task by itself: the call returns its handle and the output so far, and nothing is stopped. The task-protocol skill covers handles, Stop and cancellation. stdout and stderr each return inline up to max_output_bytes (default 32768, at most 131072) within the room one result has in your context window; the complete stream of a longer output is saved to a file the result names. CLIO accepts up to 16000 command characters; native shells and launchers can impose smaller limits.",
+   "read_only": false,
+   "defer": null,
+   "callers": null,
+   "permission": null,
+   "timeout_s": null,
+   "input_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "command": {
+      "type": "string"
+     },
+     "cwd": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Working directory, inside CLIO_ALLOWED_ROOTS or an approved downloaded source directory."
+     },
+     "timeout_s": {
+      "default": 0.0,
+      "description": "Seconds before the command is killed; 0 means no per-command deadline. Omitted uses the configured default; an operator ceiling may still apply. It is the command's own deadline: a program the command started and left running is not killed by it, and is stopped by cancelling the task.",
+      "type": "number"
+     },
+     "max_output_bytes": {
+      "default": 32768,
+      "type": "integer"
+     },
+     "background": {
+      "default": false,
+      "description": "True returns a durable task handle before completion, for a program meant to stay open or work you will check later; false waits until the command and everything it started has exited, or until it is moved to a background task.",
+      "type": "boolean"
+     },
+     "access_paths": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Files or folders outside the permitted folders this command writes, moves or deletes (for a move, both source and destination); CLIO asks the person to approve them before it runs. With reading anywhere turned off, also name the files or folders it reads there. Stored sign-in tokens and API keys are never readable."
+     },
+     "access_reason": {
+      "default": "",
+      "description": "Explain why this command needs the declared external paths.",
+      "type": "string"
+     },
+     "outside_sandbox": {
+      "default": false,
+      "description": "Run this one command outside CLIO's sandbox. Use it only when the sandbox, not the account, blocked the command (a boundary of kind privilege_denied or launch_blocked, or a system install the sandbox cannot run even with folders allowed), and give access_reason. CLIO shows the person the exact command and runs it only if they allow; it never takes a password.",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "command"
+    ]
+   }
+  },
+  {
+   "name": "prepare_execution_runtime",
+   "kind": "native",
+   "title": "Prepare Execution Runtime",
+   "description": "Read current package versions and discover modules without importing every package. This inspection never installs dependencies or creates a document environment. required_imports performs real import checks. Converter and font probes are omitted: use prepare_document_runtime for the complete document inventory.\n\nResolve Clio's executable paths, current packages and workspace.\n\nResolve the managed tools when a standalone script needs executable paths\nor an explicit import check. This is not required before every shell call\nor turn. Use a project's own environment for project work.\nUse returned commands for standalone scripts; preserve project-owned\ndependency environments. Execution inspection uses the current Clio\ninterpreter and existing tools; it never installs or repairs dependencies.\nDocument preparation separately provisions its locked package stack.\nThe package list covers the document catalog and is not exhaustive for\nthe execution host. Pass required_imports to check the modules your\nstandalone script will import before running it. For one-off missing\nmodules, use uv run --no-project --with; for lasting Python, npm, or\nbrowser packages needed across turns, use manage_runtime_package.\n",
+   "read_only": false,
+   "defer": null,
+   "callers": null,
+   "permission": null,
+   "timeout_s": null,
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "required_imports": {
+      "anyOf": [
+       {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Optional Python module names to verify in the selected interpreter."
+     }
+    },
+    "required": []
+   }
+  }
+ ],
+ "hooks": [],
+ "fragments": [
+  {
+   "id": "shell.prefer-gh",
+   "section": "capabilities",
+   "when_tools": [
+    "shell_bash"
+   ],
+   "when_plugins": [],
+   "when_session": "",
+   "when_providers": [],
+   "when_models": [],
+   "generate": "",
+   "body": "For GitHub work, the GitHub CLI (`gh`) through the shell covers repository\ninspection, issues, pull requests, Actions and releases with the CLI's configured\naccount; `gh --version` shows whether it is installed. Plain `git` works\ntoo: clone, fetch, push and ls-remote over HTTPS or SSH run under the same\nsession network permissions as any other command, and fit when the person\nasks for `git` or the work is ordinary Git. Ordinary GitHub work needs no connected\nsource; a repository URL alone is not a request to attach data. CLIO's\ncredential files and tokens are not for reading or printing. Without the CLI,\n`git`, or the public GitHub API or release page through available HTTP tools,\nstill reach GitHub. A failed command's own error output says what went wrong."
+  },
+  {
+   "id": "shell.runtime",
+   "section": "capabilities",
+   "when_tools": [
+    "prepare_execution_runtime"
+   ],
+   "when_plugins": [],
+   "when_session": "",
+   "when_providers": [],
+   "when_models": [],
+   "generate": "",
+   "body": "For standalone scripts, `prepare_execution_runtime` provides managed executable\npaths and a fresh import check; it is not required before every turn or shell\ncommand. Project work runs in the project's own environment."
+  }
+ ],
+ "subagents": [],
+ "flows": [],
+ "skills": [
+  {
+   "id": "github-releases",
+   "description": "Use when a question is about a repository's published releases or release channels (latest stable, prereleases, what shipped when).",
+   "content": "6223fa1c423a8427"
+  }
+ ],
+ "commands": [],
+ "workflows": [],
+ "catalogs": [],
+ "kernel_bindings": [],
+ "diagnostics": [],
+ "injections": [],
+ "mcp_servers": [],
+ "beside_core": {
+  "plugins": [
+   "clio-builtin/core",
+   "clio/shell",
+   "clio-builtin/fleet",
+   "clio-builtin/streaming"
+  ],
+  "tools": [
+   "query_tasks",
+   "observe_tasks",
+   "wait_tasks",
+   "cancel_tasks",
+   "get_task_result",
+   "send_agent_message",
+   "pause_agent",
+   "resume_agent",
+   "restart_agent",
+   "ask_user",
+   "plan_enter",
+   "plan_update",
+   "plan_exit",
+   "write_todos",
+   "create_artifact",
+   "raise_alert_card",
+   "recall_context",
+   "load_skill",
+   "search_tools",
+   "set_connector_value",
+   "offer_plugin",
+   "look_at_view",
+   "show_in_workbench",
+   "run_python",
+   "manage_runtime_package",
+   "set_goal",
+   "wait_for",
+   "goal_status",
+   "set_loop",
+   "loop_wakeup",
+   "cron_create",
+   "cron_list",
+   "cron_delete",
+   "workspace_resource_list",
+   "workspace_resource_inspect",
+   "workspace_resource_wait",
+   "workspace_resource_read",
+   "workspace_resource_search",
+   "workspace_resource_structure",
+   "deploy_remote_clio",
+   "run_remote_clio_turn",
+   "stop_remote_clio",
+   "shell_bash",
+   "prepare_execution_runtime",
+   "list_models",
+   "usage",
+   "refresh_provider_models",
+   "open_stream",
+   "read_stream",
+   "stop_stream"
+  ],
+  "mcp_servers": [],
+  "skills": [
+   "planning",
+   "task-protocol",
+   "github-releases",
+   "update-models",
+   "live-status"
+  ],
+  "hooks": [],
+  "subagents": [],
+  "flows": [
+   "react",
+   "workflow"
+  ],
+  "catalogs": [
+   "clio-workspace"
+  ],
+  "commands": [
+   "cache-stats",
+   "clear",
+   "cron",
+   "dump-trace",
+   "goal",
+   "loop"
+  ],
+  "kernel_bindings": [
+   "stream"
+  ],
+  "prompt": [
+   {
+    "id": "baseline.identity",
+    "section": "identity",
+    "reaches": {},
+    "text": "ebdc9991bba5ecf9"
+   },
+   {
+    "id": "core.finish_opus",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-opus-*"
+     ]
+    },
+    "text": "902fee7291c62974"
+   },
+   {
+    "id": "core.finish_sonnet",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-sonnet-*"
+     ]
+    },
+    "text": "ff81faeb93bd7ca4"
+   },
+   {
+    "id": "core.finish",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "providers": [
+      "claude_code",
+      "anthropic"
+     ]
+    },
+    "text": "ab583251ec52bbcc"
+   },
+   {
+    "id": "core.guidelines",
+    "section": "guidelines",
+    "reaches": {},
+    "text": "bf6bca8c3b128648"
+   },
+   {
+    "id": "core.rendering",
+    "section": "rendering",
+    "reaches": {
+     "session": "root"
+    },
+    "text": "a8a8886c60072990"
+   },
+   {
+    "id": "core.code",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "run_python"
+     ]
+    },
+    "text": "ef1662eb0c6c96f2"
+   },
+   {
+    "id": "core.deliverables",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "create_artifact"
+     ],
+     "session": "root"
+    },
+    "text": "a64c491eb5078960"
+   },
+   {
+    "id": "core.packages",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "shell"
+     ]
+    },
+    "text": "4484c40df054b245"
+   },
+   {
+    "id": "core.plan",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "plan_update"
+     ]
+    },
+    "text": "22d1cdd9990dab74"
+   },
+   {
+    "id": "core.tasks",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "query_tasks",
+      "wait_tasks"
+     ]
+    },
+    "text": "5102b383496d8108"
+   },
+   {
+    "id": "shell.prefer-gh",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "shell_bash"
+     ]
+    },
+    "text": "f917259afeb76bd3"
+   },
+   {
+    "id": "shell.runtime",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "prepare_execution_runtime"
+     ]
+    },
+    "text": "3ad34d909a7ab303"
+   },
+   {
+    "id": "fleet.models",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "list_models"
+     ]
+    },
+    "text": "9b34d612ddc74034"
+   },
+   {
+    "id": "streaming.streams",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "open_stream"
+     ]
+    },
+    "text": "17c38eb72c45a271"
+   }
+  ],
+  "diagnostics": []
+ }
+}

@@ -1,0 +1,583 @@
+{
+ "id": "kicad",
+ "version": "1.1.1",
+ "marketplace": "clio",
+ "kind": "plugin",
+ "format": "agent-plugins",
+ "description": "Design circuit boards with the KiCad connector, from parts and datasheets to a board house package: the views (board, schematic, BOM, checks, stackup, parts) and their workbench, placement passes as a study, routing, checks and release. It belongs to the KiCad connector: add it to a conversation while that connector is enabled.",
+ "keywords": [
+  "kicad",
+  "pcb",
+  "electronics",
+  "eda"
+ ],
+ "category": "",
+ "platforms": [],
+ "requires": [
+  "documents",
+  "science-log"
+ ],
+ "members": [],
+ "follows": "kicad",
+ "model": {},
+ "prefers": {},
+ "disclosure": {},
+ "host": {
+  "title": "KiCad"
+ },
+ "external_agent": {},
+ "peers": [],
+ "workflow_state": null,
+ "python_pending": false,
+ "tools": [],
+ "hooks": [],
+ "fragments": [],
+ "subagents": [],
+ "flows": [],
+ "skills": [
+  {
+   "id": "datasheet-pin-check",
+   "description": "Check an IC's, connector's or polarized part's symbol and footprint pin map against its datasheet's pin table, take values the distributors lack from the datasheet with the page cited, and build a missing symbol from the pin table.",
+   "content": "55c5c293e4d5f28c"
+  },
+  {
+   "id": "drc-check",
+   "description": "KiCad MCP workflow for ERC/DRC execution, issue triage, waiver review, and revalidation.",
+   "content": "c7321c95442ef21c"
+  },
+  {
+   "id": "fabrication-output",
+   "description": "KiCad MCP manufacturing release workflow for Gerbers, drill files, BOM, pick-and-place, DFM, release evidence, and final human review.",
+   "content": "8e539a41ea5f1431"
+  },
+  {
+   "id": "install-kicad",
+   "description": "Find a KiCad already on the machine (a portable or unusual folder included) and point KiCad MCP Pro at it, or install one, on Linux, macOS or Windows; and run it without a screen (headless) so the server's IPC tools work, including how to skip KiCad's first-run wizard.",
+   "content": "e2fe69890e52732e"
+  },
+  {
+   "id": "kicad-design-review",
+   "description": "Comprehensive KiCad design review skill covering schematic, PCB, DFM, manufacturing, high-speed, and simulation review workflows.",
+   "content": "1fe99389d90b8d41"
+  },
+  {
+   "id": "part-sourcing",
+   "description": "Searching for, choosing, comparing or pricing parts with the KiCad connector: which part catalogs answer and what their answers mean, adding catalog keys through a card, and what is open when a part is scarce.",
+   "content": "46ffd5670d483f9a"
+  },
+  {
+   "id": "pcb-design",
+   "description": "Safe KiCad PCB design assistance workflow using KiCad MCP board inspection, placement, routing, stackup, and quality-gate tools.",
+   "content": "68da7cb225eeb851"
+  },
+  {
+   "id": "pcb-enclosure",
+   "description": "Design a 3D-printable case around a KiCad board: measure the board's STEP, build a parametric CadQuery enclosure with its fit checks, look at it in CLIO's 3D view, and hand over STEP, STL and 3MF.",
+   "content": "5908adfc255f53b6"
+  },
+  {
+   "id": "pcb-footprints",
+   "description": "Check a KiCad footprint against a datasheet's or supplier's land pattern (pad by pad, recorded), and give every part on a board a footprint and a 3D body that match its datasheet: find one in KiCad's libraries, or generate it with KiCad Library Tools, check it against the land pattern and the KiCad Library Conventions, and assign it.",
+   "content": "fc5bbab93a1f7bf4"
+  },
+  {
+   "id": "pcb-pipeline",
+   "description": "The whole path from a board brief to a board house package with the KiCad connector in CLIO, which connector and skill covers each stage, the views and the workbench, and how placement passes can be kept as a study.",
+   "content": "2851cd75ab9d70b1"
+  },
+  {
+   "id": "pcb-placement",
+   "description": "Place a KiCad board's footprints with KiCad MCP Pro, from mechanical constraints to decoupling, and judge a placement pass by measured numbers and a look at the board.",
+   "content": "86027a5d2baf1128"
+  },
+  {
+   "id": "pcb-routing",
+   "description": "Route a KiCad board with KiCad MCP Pro: rules and stackup, power and critical nets with the hand-routing tools, FreeRouting, reviewing what an autorouter made, zones and DRC.",
+   "content": "cf10cabe219993c6"
+  },
+  {
+   "id": "schematic-review",
+   "description": "KiCad MCP schematic inspection and review workflow using ERC, connectivity, symbol, net, power, readability, and quality-gate tools.",
+   "content": "bdf117c6425271b9"
+  },
+  {
+   "id": "visual-excellence",
+   "description": "Drive a KiCad schematic to a professional, cosmetically clean state through a score → fix → render → verify loop using KiCad MCP Pro cosmetic tools.",
+   "content": "bdfd50c08cf15cbe"
+  },
+  {
+   "id": "wired-subcircuit-design",
+   "description": "Build a genuinely wired, showcase-grade KiCad schematic with KiCad MCP Pro — wired sub-circuit islands plus a tidy label bus — instead of the correct-but-plain by-name-label output of auto layout.",
+   "content": "bd2db8c184a4c897"
+  }
+ ],
+ "commands": [],
+ "workflows": [],
+ "catalogs": [],
+ "kernel_bindings": [],
+ "diagnostics": [],
+ "injections": [
+  {
+   "active": true,
+   "description": "After FreeRouting or an imported routed session, suggest reviewing the routes visually in the board view.",
+   "event": "tool_result",
+   "name": "kicad.after-autoroute",
+   "params": {},
+   "plugin": "kicad",
+   "required": "",
+   "text": "{% if not tool.is_error and tool.name in [\"kicad_route_autoroute_freerouting\", \"kicad_route_import_ses\"] %}The autorouter connected the nets without judging them, so the routes are worth a look in the board view (`view_board`, with `set_layers` and `focus` on the power nets, decoupling, differential pairs and dense areas). Its usual faults are narrow power tracks, wandering decoupling loops, split pairs, copper in a keepout, detours, needless vias and stubs; `pcb-routing` has the tools to fix them by hand.{% endif %}",
+   "title": "The autorouted tracks are worth a look",
+   "tool": "kicad_route_*",
+   "trigger": "",
+   "variables": []
+  },
+  {
+   "active": true,
+   "description": "After the enclosure script runs, suggest looking at the case with the board inside in CLIO's 3D view.",
+   "event": "tool_result",
+   "name": "kicad.after-case-build",
+   "params": {},
+   "plugin": "kicad",
+   "required": "",
+   "text": "{% if not tool.is_error and \"enclosure.py\" in (tool.args.command|default(\"\")) %}The fit report measures the case but does not show it; `enclosure.glb` in a `clio.mesh-viewport.v1` (base and lid at `nodeOpacity` about 0.3) shows the openings, standoffs and tallest parts with the board inside. The capture reports each part's centre (`parts`) in the view's Y-up frame for aiming the `camera`, and `--explode` and `--section` show what the assembled case hides.{% endif %}",
+   "title": "The case is worth a look around the board",
+   "tool": "shell_bash",
+   "trigger": "",
+   "variables": []
+  },
+  {
+   "active": true,
+   "description": "After DRC, suggest looking at the violations where they are on the board.",
+   "event": "tool_result",
+   "name": "kicad.after-drc",
+   "params": {},
+   "plugin": "kicad",
+   "required": "",
+   "text": "{% if not tool.is_error %}The violations are easier to judge where they are: `view_checks` lists them by rule, and selecting one focuses the board view (`view_board`) on it.{% endif %}",
+   "title": "The violations are easier to judge in place",
+   "tool": "kicad_run_drc",
+   "trigger": "",
+   "variables": []
+  },
+  {
+   "active": true,
+   "description": "After ERC, suggest looking at the edited symbols in the schematic view.",
+   "event": "tool_result",
+   "name": "kicad.after-erc",
+   "params": {},
+   "plugin": "kicad",
+   "required": "",
+   "text": "{% if not tool.is_error %}ERC does not see a wire on the wrong pin or a label on the wrong net; the schematic view (`view_schematic`, with `focus` on the symbols you edited) shows them.{% endif %}",
+   "title": "The schematic view shows what ERC cannot",
+   "tool": "kicad_run_erc",
+   "trigger": "",
+   "variables": []
+  },
+  {
+   "active": true,
+   "description": "When the board is synced from the schematic, suggest judging placement in the board view.",
+   "event": "tool_result",
+   "name": "kicad.after-sync",
+   "params": {},
+   "plugin": "kicad",
+   "required": "",
+   "text": "{% if not tool.is_error %}The footprints are on the board now; the board view (`view_board`, with `set_layers` to the courtyards and Edge.Cuts and `focus` on the parts) shows a placement better than the numbers alone.{% endif %}",
+   "title": "Placement shows best in the board view",
+   "tool": "kicad_pcb_sync_from_schematic",
+   "trigger": "",
+   "variables": []
+  }
+ ],
+ "mcp_servers": [
+  {
+   "name": "kicad",
+   "spec": {
+    "connection": "kicad",
+    "type": "clio-connection"
+   }
+  }
+ ],
+ "beside_core": {
+  "plugins": [
+   "clio-builtin/core",
+   "clio/kicad",
+   "clio-builtin/fleet",
+   "clio-builtin/streaming",
+   "clio/documents",
+   "clio/pdf",
+   "clio/docx",
+   "clio/xlsx",
+   "clio/pptx",
+   "clio/latex",
+   "clio/opendocument",
+   "clio/science-log",
+   "clio/document-runtime",
+   "clio/delegation",
+   "clio-builtin/orchestration",
+   "clio/shell"
+  ],
+  "tools": [
+   "query_tasks",
+   "observe_tasks",
+   "wait_tasks",
+   "cancel_tasks",
+   "get_task_result",
+   "send_agent_message",
+   "pause_agent",
+   "resume_agent",
+   "restart_agent",
+   "ask_user",
+   "plan_enter",
+   "plan_update",
+   "plan_exit",
+   "write_todos",
+   "create_artifact",
+   "raise_alert_card",
+   "recall_context",
+   "load_skill",
+   "search_tools",
+   "set_connector_value",
+   "offer_plugin",
+   "look_at_view",
+   "show_in_workbench",
+   "run_python",
+   "manage_runtime_package",
+   "set_goal",
+   "wait_for",
+   "goal_status",
+   "set_loop",
+   "loop_wakeup",
+   "cron_create",
+   "cron_list",
+   "cron_delete",
+   "workspace_resource_list",
+   "workspace_resource_inspect",
+   "workspace_resource_wait",
+   "workspace_resource_read",
+   "workspace_resource_search",
+   "workspace_resource_structure",
+   "deploy_remote_clio",
+   "run_remote_clio_turn",
+   "stop_remote_clio",
+   "list_models",
+   "usage",
+   "refresh_provider_models",
+   "open_stream",
+   "read_stream",
+   "stop_stream",
+   "view_pdf",
+   "latex_build",
+   "latex_outline",
+   "latex_locate",
+   "log_entry",
+   "link",
+   "set_status",
+   "query_log",
+   "list_studies",
+   "export_measurements",
+   "prepare_document_runtime",
+   "prepare_document",
+   "spawn_agent_task",
+   "spawn_agents_parallel",
+   "spawn_skill_task",
+   "fork",
+   "run_flow",
+   "run_workflow",
+   "shell_bash",
+   "prepare_execution_runtime"
+  ],
+  "mcp_servers": [
+   "kicad"
+  ],
+  "skills": [
+   "planning",
+   "task-protocol",
+   "datasheet-pin-check",
+   "drc-check",
+   "fabrication-output",
+   "install-kicad",
+   "kicad-design-review",
+   "part-sourcing",
+   "pcb-design",
+   "pcb-enclosure",
+   "pcb-footprints",
+   "pcb-pipeline",
+   "pcb-placement",
+   "pcb-routing",
+   "schematic-review",
+   "visual-excellence",
+   "wired-subcircuit-design",
+   "update-models",
+   "live-status",
+   "create-pdf-report",
+   "work-with-pdfs",
+   "edit-ooxml-word",
+   "work-with-word",
+   "edit-ooxml-spreadsheet",
+   "work-with-spreadsheets",
+   "edit-ooxml-presentation",
+   "work-with-presentations",
+   "author-latex-pdf",
+   "start-a-paper",
+   "edit-opendocument",
+   "run-a-study",
+   "edit-markdown-html",
+   "inspect-office-package",
+   "github-releases"
+  ],
+  "hooks": [
+   "science-log.study-recorded"
+  ],
+  "subagents": [
+   "explore",
+   "planner",
+   "review"
+  ],
+  "flows": [
+   "react",
+   "workflow",
+   "arena",
+   "council"
+  ],
+  "catalogs": [
+   "clio-workspace"
+  ],
+  "commands": [
+   "cache-stats",
+   "clear",
+   "cron",
+   "dump-trace",
+   "goal",
+   "loop"
+  ],
+  "kernel_bindings": [
+   "stream"
+  ],
+  "prompt": [
+   {
+    "id": "baseline.identity",
+    "section": "identity",
+    "reaches": {},
+    "text": "ebdc9991bba5ecf9"
+   },
+   {
+    "id": "core.finish_opus",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-opus-*"
+     ]
+    },
+    "text": "902fee7291c62974"
+   },
+   {
+    "id": "core.finish_sonnet",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-sonnet-*"
+     ]
+    },
+    "text": "ff81faeb93bd7ca4"
+   },
+   {
+    "id": "core.finish",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "providers": [
+      "claude_code",
+      "anthropic"
+     ]
+    },
+    "text": "ab583251ec52bbcc"
+   },
+   {
+    "id": "core.guidelines",
+    "section": "guidelines",
+    "reaches": {},
+    "text": "bf6bca8c3b128648"
+   },
+   {
+    "id": "core.rendering",
+    "section": "rendering",
+    "reaches": {
+     "session": "root"
+    },
+    "text": "a8a8886c60072990"
+   },
+   {
+    "id": "core.code",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "run_python"
+     ]
+    },
+    "text": "ef1662eb0c6c96f2"
+   },
+   {
+    "id": "core.deliverables",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "create_artifact"
+     ],
+     "session": "root"
+    },
+    "text": "a64c491eb5078960"
+   },
+   {
+    "id": "core.packages",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "shell"
+     ]
+    },
+    "text": "4484c40df054b245"
+   },
+   {
+    "id": "core.plan",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "plan_update"
+     ]
+    },
+    "text": "22d1cdd9990dab74"
+   },
+   {
+    "id": "core.tasks",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "query_tasks",
+      "wait_tasks"
+     ]
+    },
+    "text": "5102b383496d8108"
+   },
+   {
+    "id": "fleet.models",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "list_models"
+     ]
+    },
+    "text": "9b34d612ddc74034"
+   },
+   {
+    "id": "streaming.streams",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "open_stream"
+     ]
+    },
+    "text": "17c38eb72c45a271"
+   },
+   {
+    "id": "pdf.usage",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "load_skill"
+     ]
+    },
+    "text": "6e6f57f94e3f55d2"
+   },
+   {
+    "id": "latex.build",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "latex_build"
+     ]
+    },
+    "text": "c987a67035d8121a"
+   },
+   {
+    "id": "science-log.method",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "log_entry"
+     ]
+    },
+    "text": "fd963ea72e75535d"
+   },
+   {
+    "id": "document-runtime.runtime",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "prepare_document_runtime"
+     ]
+    },
+    "text": "a78bcc10df6b44e6"
+   },
+   {
+    "id": "delegation.child",
+    "section": "capabilities",
+    "reaches": {
+     "session": "delegated"
+    },
+    "text": "cdb111c776d42ae0"
+   },
+   {
+    "id": "delegation.parent",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "spawn_agent_task"
+     ]
+    },
+    "text": "5299147d63fe369c"
+   },
+   {
+    "id": "orchestration.flows",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "run_workflow"
+     ]
+    },
+    "text": "e345599f94e8f2fa"
+   },
+   {
+    "id": "shell.prefer-gh",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "shell_bash"
+     ]
+    },
+    "text": "f917259afeb76bd3"
+   },
+   {
+    "id": "shell.runtime",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "prepare_execution_runtime"
+     ]
+    },
+    "text": "3ad34d909a7ab303"
+   }
+  ],
+  "diagnostics": []
+ }
+}

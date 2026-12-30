@@ -1,0 +1,710 @@
+{
+ "id": "visuals",
+ "version": "1.3.1",
+ "marketplace": "clio",
+ "kind": "plugin",
+ "format": "agent-plugins",
+ "description": "Interactive analysis, dashboards, diagrams, 3D geometry for the mesh viewport (geometry-to-glb), finite-element meshes with their load case and results (fe-mesh-view) and rendered visual review in CLIO's side panel.",
+ "keywords": [
+  "a2ui",
+  "visuals",
+  "dashboards",
+  "diagrams",
+  "3d"
+ ],
+ "category": "",
+ "platforms": [],
+ "requires": [],
+ "members": [],
+ "follows": "",
+ "model": {},
+ "prefers": {},
+ "disclosure": {},
+ "host": {
+  "title": "Interactive Visuals"
+ },
+ "external_agent": {},
+ "peers": [],
+ "workflow_state": null,
+ "python_pending": false,
+ "tools": [
+  {
+   "name": "create_a2ui_surface",
+   "kind": "native",
+   "title": "Create A2Ui Surface",
+   "description": "Create or update an inline interactive view or widget in this conversation.\n\nUse focused views for evidence and drafts; retain units and identifiers.\nFind ``session_surface_ids``, call ``inspect_a2ui_surface``, then revise it in place.\nPass exactly one of ``components`` or ``components_path``.\nLoad ``a2ui-catalog-<slug>`` and inspect ``catalog.json#/components/<ExactComponentId>``.\nConnect every component to ``id=root``; use a layout for several views.\nThe renderer supplies selection, zoom and export; controls do not create questions.\nRequest decisions with ``ask_user(surface_id=..., answer_action=...)``.\nQuestions link back here without moving tabs or controls.\n",
+   "read_only": false,
+   "defer": false,
+   "callers": null,
+   "permission": null,
+   "timeout_s": null,
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "surface_id": {
+      "type": "string",
+      "description": "Stable surface id. Reuse an id from a previous result's session_surface_ids to revise that surface; any other id creates a new one."
+     },
+     "components": {
+      "anyOf": [
+       {
+        "type": "array",
+        "items": {
+         "type": "object"
+        }
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Component definitions in root-first order. Exactly one of components or components_path is required. A file or media field (dataUri, url, uri, a compare's before/after) may be a plain path inside this session's workspace; it is exported to artifact:// automatically before validation."
+     },
+     "components_path": {
+      "type": "string",
+      "description": "Workspace JSON file holding the components array, instead of passing components inline."
+     },
+     "data_model": {
+      "anyOf": [
+       {
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Optional root data model for component path bindings."
+     },
+     "catalog_id": {
+      "type": "string",
+      "description": "Catalog for a NEW surface: its full catalogId or its short name (the <slug> of a2ui-catalog-<slug>). It must be both client-advertised and one this agent declares, or the call is refused; empty selects this agent's first declared catalog the client supports."
+     }
+    },
+    "required": [
+     "surface_id"
+    ]
+   }
+  },
+  {
+   "name": "update_a2ui_components",
+   "kind": "native",
+   "title": "Update A2Ui Components",
+   "description": "Replace one or more components on an existing inline view or widget.\n\nInspect first and pass expected_revision to reject concurrent changes.\nPass exactly one of components or components_path.\nEach entry replaces the complete component: include unchanged required\nproperties such as data or dataUri. Omitted properties are removed.\nLoad a2ui-catalog-<slug>; read the exact component schema as needed.\nPreserve source measurements when changing layout, encodings or labels.\nUse capture_a2ui_surface to inspect actual rendered pixels afterward.\n",
+   "read_only": false,
+   "defer": false,
+   "callers": null,
+   "permission": null,
+   "timeout_s": null,
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "surface_id": {
+      "type": "string",
+      "description": "Existing live surface id."
+     },
+     "expected_revision": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Inspected revision; a concurrent change rejects this update."
+     },
+     "components": {
+      "anyOf": [
+       {
+        "type": "array",
+        "items": {
+         "type": "object"
+        }
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Component definitions to upsert on this surface. Exactly one of components or components_path is required. A file or media field (dataUri, url, uri, a compare's before/after) may be a plain path inside this session's workspace; it is exported to artifact:// automatically before validation."
+     },
+     "components_path": {
+      "type": "string",
+      "description": "Workspace JSON file holding the components array, instead of passing components inline."
+     }
+    },
+    "required": [
+     "surface_id"
+    ]
+   }
+  },
+  {
+   "name": "update_a2ui_data_model",
+   "kind": "native",
+   "title": "Update A2Ui Data Model",
+   "description": "Set or delete a value in an existing A2UI surface's data model.\n\nLive definition (empty artifact_id): absolute JSON Pointer; \"/\" replaces\nthe model. delete=True removes the key; value=None sets it to null.\nUse declared filter, selection or view bindings: unbound paths do not\ncontrol a viewer. Acceptance does not establish rendered image review.\nSaved dashboard (artifact_id): change one exact declared control path\nfrom inspect_a2ui_surface.controls, not a parent of several controls.\nPass its inspected viewer id and exact view epoch; inspect again before\nchanging another control.\n",
+   "read_only": false,
+   "defer": false,
+   "callers": null,
+   "permission": null,
+   "timeout_s": null,
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "surface_id": {
+      "type": "string",
+      "description": "Existing live surface id."
+     },
+     "expected_revision": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Inspected revision; a concurrent change rejects this update."
+     },
+     "artifact_id": {
+      "type": "string",
+      "description": "Pinned saved dashboard version for a local view change, or empty for a live definition."
+     },
+     "viewer_id": {
+      "type": "string",
+      "description": "Inspected viewer id; required for saved view controls."
+     },
+     "expected_view_revision": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Exact inspected viewer epoch; required for saved view controls."
+     },
+     "path": {
+      "type": "string",
+      "description": "Live definition: absolute JSON Pointer ('/' is the whole model). Saved dashboard: one exact declared control path from inspect_a2ui_surface.controls, never a parent container."
+     },
+     "value": {
+      "description": "Replacement value at path (ignored when delete=true)."
+     },
+     "delete": {
+      "type": "boolean",
+      "description": "Remove the key at path instead of setting it."
+     }
+    },
+    "required": [
+     "surface_id"
+    ]
+   }
+  },
+  {
+   "name": "delete_a2ui_surface",
+   "kind": "native",
+   "title": "Delete A2Ui Surface",
+   "description": "Delete an existing A2UI surface; deletion is terminal.\n\n``surface_id`` must name a live surface; an unknown or already\ndeleted id is a typed refusal, not an error. A deleted id cannot be\nrevised — reusing it with create_a2ui_surface mints a new surface.\n",
+   "read_only": false,
+   "defer": true,
+   "callers": null,
+   "permission": null,
+   "timeout_s": null,
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "surface_id": {
+      "type": "string",
+      "description": "Existing live surface id to delete."
+     }
+    },
+    "required": [
+     "surface_id"
+    ]
+   }
+  },
+  {
+   "name": "inspect_a2ui_surface",
+   "kind": "native",
+   "title": "Inspect A2Ui Surface",
+   "description": "Find an existing inline view or widget for a correction or follow-up.\n\nWith no id, list this conversation's live surfaces.\nWith an id, read components, data-model updates and declared bindings.\nartifact_id inspects a pinned saved dashboard version instead.\nFresh viewers report camera, active tabs, bound values and readiness.\nUse expected revisions when updating; capture_a2ui_surface returns\nthe real rendered pixels for visual investigation and review.\n",
+   "read_only": false,
+   "defer": true,
+   "callers": null,
+   "permission": null,
+   "timeout_s": null,
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "artifact_id": {
+      "type": "string",
+      "description": "Pinned saved dashboard version, or empty for live surfaces."
+     },
+     "surface_id": {
+      "type": "string",
+      "description": "Existing id, or empty to list this session's surfaces."
+     }
+    },
+    "required": []
+   }
+  },
+  {
+   "name": "capture_a2ui_surface",
+   "kind": "native",
+   "title": "Capture A2Ui Surface",
+   "description": "Inspect real pixels from an open widget or named saved dashboard version.\n\nPass the revision you inspected as expected_revision to refuse a view that has\nchanged since; without it the surface's current revision is captured, and the\nresult says which. Optionally select a viewer and view epoch.\nUse expected_view_revision=null while loading; zero is a real epoch.\ncomponent_id captures a displayed component, otherwise the whole view.\nIt needs the conversation open in a CLIO window. A hidden tab or a closed\nconversation fails explicitly, saying which and what you can still check; a\nsurface reaches the person whether or not a window is open now. A stale view\nmust be re-inspected.\nThe result attaches the matching PNG to your next model step and retains an artifact.\nUse it to review framing, labels and visible patterns, then refine declared controls.\nThis operation does not answer an ask_user question.\n",
+   "read_only": false,
+   "defer": true,
+   "callers": null,
+   "permission": null,
+   "timeout_s": null,
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "surface_id": {
+      "type": "string",
+      "description": "Surface id from inspection."
+     },
+     "expected_revision": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Definition revision you inspected; a changed view is refused. Omit to capture the current revision."
+     },
+     "component_id": {
+      "type": "string",
+      "description": "Displayed component id, or empty for whole view."
+     },
+     "viewer_id": {
+      "type": "string",
+      "description": "Viewer from inspection, or empty to select one."
+     },
+     "expected_view_revision": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Exact inspected viewer-state epoch, or null to wait for a loading viewer. Never guess zero."
+     },
+     "artifact_id": {
+      "type": "string",
+      "description": "Immutable saved dashboard version id, or empty for live surface."
+     }
+    },
+    "required": [
+     "surface_id"
+    ]
+   }
+  },
+  {
+   "name": "publish_dashboard_report",
+   "kind": "native",
+   "title": "Publish Dashboard Report",
+   "description": "Publish or revise an agent-authored dashboard as a clickable report artifact.\n\nLoad create-dashboard for the document format and authoring workflow. Publish\nthe workspace definition as an artifact in the side panel; pass report_id\nwhen revising an existing dashboard. Its UUID is returned as report_id;\nan owned dashboard artifact ID or artifact:// URI also resolves that report.\nThe active conversation opens the published version for rendered review.\nInspect and capture it; publishing alone is not visual verification.\nUse the active A2UI catalog and shared data model.\n",
+   "read_only": false,
+   "defer": true,
+   "callers": null,
+   "permission": null,
+   "timeout_s": null,
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "definition_path": {
+      "type": "string",
+      "description": "Authored dashboard JSON document inside the workspace."
+     },
+     "report_id": {
+      "type": "string",
+      "description": "Existing report UUID or owned dashboard artifact reference to revise; empty for a new report."
+     }
+    },
+    "required": [
+     "definition_path"
+    ]
+   }
+  }
+ ],
+ "hooks": [],
+ "fragments": [
+  {
+   "id": "visuals.diagrams",
+   "section": "capabilities",
+   "when_tools": [],
+   "when_plugins": [],
+   "when_session": "root",
+   "when_providers": [],
+   "when_models": [],
+   "generate": "",
+   "body": "Diagrams can clarify relationships, workflows, protocols and hierarchies.\nThe active catalog's `clio.mermaid.v1` entry supplies families, syntax and\nviewer capabilities; `create-diagram` covers choice and review. Authored HTML/SVG\nis another form, and prose, a list or a table is sometimes clearer. The captured\nimage shows whether a diagram reads well; a successful render alone does not\nestablish a readable result."
+  },
+  {
+   "id": "visuals.evidence",
+   "section": "capabilities",
+   "when_tools": [
+    "create_a2ui_surface"
+   ],
+   "when_plugins": [],
+   "when_session": "root",
+   "when_providers": [],
+   "when_models": [],
+   "generate": "",
+   "body": "`present-interactive-analysis` covers interactive evidence and `create-dashboard`\na substantial saved report. Related evidence reads best in one initial view with\nconsistent colour meanings, units and useful annotations.\n`review-visual-presentation` covers inspecting and capturing a view at the\nuser's viewing size; without rendered review, its readability is unverified."
+  },
+  {
+   "id": "visuals.figures",
+   "section": "capabilities",
+   "when_tools": [
+    "create_a2ui_surface"
+   ],
+   "when_plugins": [],
+   "when_session": "root",
+   "when_providers": [],
+   "when_models": [],
+   "generate": "",
+   "body": "A generated visual artifact (PNG, JPEG or SVG) appears in the answer once it is\nregistered and shown with the active catalog's Image component, and the file\nstays downloadable. A new figure on its own image view leaves earlier views in\nplace; reusing that view replaces it, which suits revisions. A figure shown in\nA2UI needs no Markdown image copy in prose."
+  }
+ ],
+ "subagents": [],
+ "flows": [],
+ "skills": [
+  {
+   "id": "create-dashboard",
+   "description": "Author and revise a substantial interactive dashboard in the side panel using existing A2UI components, composed layouts, shared data bindings and linked views.",
+   "content": "448e0bd426fe2b4b"
+  },
+  {
+   "id": "create-diagram",
+   "description": "Choose, compose and review diagrams from a person's material. Mermaid's component entry supplies the complete supported-family inventory, syntax and examples; this skill covers the authoring workflow.",
+   "content": "f63be570bcbbadb2"
+  },
+  {
+   "id": "fe-mesh-view",
+   "description": "Use when a finite-element mesh or deck (.inp), a solver's results or a smoothed STL should be seen in the 3D view - the mesh itself, the supports and loads, a result colored and thresholded, a cut through the part - or drawn as a report figure.",
+   "content": "5d6b33ebe3d58d0e"
+  },
+  {
+   "id": "geometry-to-glb",
+   "description": "Use when a 3D surface, mesh or point cloud (text triplets, PLY) should be looked at, to convert it to a .glb for the 3D mesh viewport.",
+   "content": "1f1cfdf77cec39c6"
+  },
+  {
+   "id": "present-interactive-analysis",
+   "description": "Use for explorable answers, generated images and SVG figures, illustrated guides, image collections, video and editable message drafts shown through the active A2UI catalog.",
+   "content": "96579dd60cac56ec"
+  },
+  {
+   "id": "review-visual-presentation",
+   "description": "Use during visual investigation or for substantial dashboards, to inspect, capture and refine complex data views at the user's viewing size before presenting them.",
+   "content": "b95cfabf99b51161"
+  }
+ ],
+ "commands": [],
+ "workflows": [],
+ "catalogs": [],
+ "kernel_bindings": [],
+ "diagnostics": [],
+ "injections": [],
+ "mcp_servers": [],
+ "beside_core": {
+  "plugins": [
+   "clio-builtin/core",
+   "clio/visuals",
+   "clio-builtin/fleet",
+   "clio-builtin/streaming"
+  ],
+  "tools": [
+   "query_tasks",
+   "observe_tasks",
+   "wait_tasks",
+   "cancel_tasks",
+   "get_task_result",
+   "send_agent_message",
+   "pause_agent",
+   "resume_agent",
+   "restart_agent",
+   "ask_user",
+   "plan_enter",
+   "plan_update",
+   "plan_exit",
+   "write_todos",
+   "create_artifact",
+   "raise_alert_card",
+   "recall_context",
+   "load_skill",
+   "search_tools",
+   "set_connector_value",
+   "offer_plugin",
+   "look_at_view",
+   "show_in_workbench",
+   "run_python",
+   "manage_runtime_package",
+   "set_goal",
+   "wait_for",
+   "goal_status",
+   "set_loop",
+   "loop_wakeup",
+   "cron_create",
+   "cron_list",
+   "cron_delete",
+   "workspace_resource_list",
+   "workspace_resource_inspect",
+   "workspace_resource_wait",
+   "workspace_resource_read",
+   "workspace_resource_search",
+   "workspace_resource_structure",
+   "deploy_remote_clio",
+   "run_remote_clio_turn",
+   "stop_remote_clio",
+   "create_a2ui_surface",
+   "update_a2ui_components",
+   "update_a2ui_data_model",
+   "delete_a2ui_surface",
+   "inspect_a2ui_surface",
+   "capture_a2ui_surface",
+   "publish_dashboard_report",
+   "list_models",
+   "usage",
+   "refresh_provider_models",
+   "open_stream",
+   "read_stream",
+   "stop_stream"
+  ],
+  "mcp_servers": [],
+  "skills": [
+   "planning",
+   "task-protocol",
+   "create-dashboard",
+   "create-diagram",
+   "fe-mesh-view",
+   "geometry-to-glb",
+   "present-interactive-analysis",
+   "review-visual-presentation",
+   "update-models",
+   "live-status"
+  ],
+  "hooks": [],
+  "subagents": [],
+  "flows": [
+   "react",
+   "workflow"
+  ],
+  "catalogs": [
+   "clio-workspace"
+  ],
+  "commands": [
+   "cache-stats",
+   "clear",
+   "cron",
+   "dump-trace",
+   "goal",
+   "loop"
+  ],
+  "kernel_bindings": [
+   "stream"
+  ],
+  "prompt": [
+   {
+    "id": "baseline.identity",
+    "section": "identity",
+    "reaches": {},
+    "text": "ebdc9991bba5ecf9"
+   },
+   {
+    "id": "core.finish_opus",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-opus-*"
+     ]
+    },
+    "text": "902fee7291c62974"
+   },
+   {
+    "id": "core.finish_sonnet",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-sonnet-*"
+     ]
+    },
+    "text": "ff81faeb93bd7ca4"
+   },
+   {
+    "id": "core.finish",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "providers": [
+      "claude_code",
+      "anthropic"
+     ]
+    },
+    "text": "ab583251ec52bbcc"
+   },
+   {
+    "id": "core.guidelines",
+    "section": "guidelines",
+    "reaches": {},
+    "text": "bf6bca8c3b128648"
+   },
+   {
+    "id": "core.visual_sonnet",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "create_a2ui_surface"
+     ],
+     "session": "root",
+     "models": [
+      "claude-sonnet-*"
+     ]
+    },
+    "text": "285672e11b639e88"
+   },
+   {
+    "id": "core.visual",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "create_a2ui_surface",
+      "capture_a2ui_surface"
+     ],
+     "session": "root"
+    },
+    "text": "0880bd5bab110265"
+   },
+   {
+    "id": "core.rendering",
+    "section": "rendering",
+    "reaches": {
+     "session": "root"
+    },
+    "text": "a8a8886c60072990"
+   },
+   {
+    "id": "core.ui_catalog",
+    "section": "rendering",
+    "reaches": {
+     "when_tools": [
+      "create_a2ui_surface"
+     ],
+     "session": "root"
+    },
+    "text": "8a40f63eeece5008"
+   },
+   {
+    "id": "core.code",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "run_python"
+     ]
+    },
+    "text": "ef1662eb0c6c96f2"
+   },
+   {
+    "id": "core.deliverables",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "create_artifact"
+     ],
+     "session": "root"
+    },
+    "text": "a64c491eb5078960"
+   },
+   {
+    "id": "core.plan",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "plan_update"
+     ]
+    },
+    "text": "22d1cdd9990dab74"
+   },
+   {
+    "id": "core.tasks",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "query_tasks",
+      "wait_tasks"
+     ]
+    },
+    "text": "5102b383496d8108"
+   },
+   {
+    "id": "visuals.diagrams",
+    "section": "capabilities",
+    "reaches": {
+     "session": "root"
+    },
+    "text": "42a140e32aa284fc"
+   },
+   {
+    "id": "visuals.evidence",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "create_a2ui_surface"
+     ],
+     "session": "root"
+    },
+    "text": "79572bdf72cdade2"
+   },
+   {
+    "id": "visuals.figures",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "create_a2ui_surface"
+     ],
+     "session": "root"
+    },
+    "text": "c99d311d9f4031c5"
+   },
+   {
+    "id": "fleet.models",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "list_models"
+     ]
+    },
+    "text": "9b34d612ddc74034"
+   },
+   {
+    "id": "streaming.streams",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "open_stream"
+     ]
+    },
+    "text": "17c38eb72c45a271"
+   }
+  ],
+  "diagnostics": []
+ }
+}

@@ -1,0 +1,359 @@
+{
+ "id": "clio-relay",
+ "version": "1.6.305",
+ "marketplace": "clio",
+ "kind": "plugin",
+ "format": "agent-plugins",
+ "description": "Relay: run jobs, commands, file transfers and services on your compute sites (clusters and supercomputers over SSH, Globus Compute, Tapis), install their software through JARVIS, and manage those sites on the Compute page.",
+ "keywords": [
+  "hpc",
+  "compute",
+  "sites",
+  "compute site",
+  "slurm",
+  "globus",
+  "ssh",
+  "cluster",
+  "supercomputer",
+  "remote compute",
+  "remote",
+  "mpi",
+  "jarvis",
+  "tapis",
+  "pbs"
+ ],
+ "category": "HPC",
+ "platforms": [],
+ "requires": [
+  "spack"
+ ],
+ "members": [],
+ "follows": "",
+ "model": {},
+ "prefers": {},
+ "disclosure": {},
+ "host": {
+  "accounts": [
+   {
+    "provider": "globus",
+    "scopes": [
+     "urn:globus:auth:scope:transfer.api.globus.org:all",
+     "https://auth.globus.org/scopes/facd7ccc-c5f4-42aa-916b-a0e270e2c2a9/all"
+    ]
+   },
+   {
+    "provider": "ndp",
+    "scopes": []
+   }
+  ],
+  "elicitation": {
+   "loopback": true,
+   "origins": [
+    "https://tacc.tapis.io"
+   ]
+  },
+  "navigation": {
+   "icon": "cpu",
+   "id": "compute",
+   "resource": "a2ui://clio-relay/compute",
+   "server": "relay",
+   "title": "Compute"
+  },
+  "setup": {
+   "files": [
+    "config/sites.yaml"
+   ]
+  },
+  "title": "Relay"
+ },
+ "external_agent": {},
+ "peers": [],
+ "workflow_state": null,
+ "python_pending": false,
+ "tools": [],
+ "hooks": [],
+ "fragments": [],
+ "subagents": [],
+ "flows": [],
+ "skills": [
+  {
+   "id": "check-run-as-configured",
+   "description": "Use after a JARVIS package run through clio-relay to confirm from describe(job=...), the settings the run wrote, and the package contract's declared outputs that the run finished with the parameters and outputs asked for.",
+   "content": "ef05da6236d5d258"
+  },
+  {
+   "id": "jarvis-package",
+   "description": "Use this skill to write a new JARVIS package that relay can install and run on the person's compute sites, for an application the site's JARVIS root holds no package for (packages_read), or to change one it holds that does not fit the run (it misreads what its program prints or writes, or lacks what the run needs), reusing a build already on the site (facts.sched.installed, under any name the application goes by) when one fits. The package is generic and takes the application's own input; the person's case is that input, not a package. It says where the clio-jarvis examples are, how the repository is laid out, what its contract must hold, how to check it and how it reaches a site.",
+   "content": "740c965a34db720b"
+  },
+  {
+   "id": "size-a-run",
+   "description": "Read before planning or sending any job for a site's scheduler, whatever the job is for. Pilots prove a run works at the site, with its live view open, and measure the rate that sizes the real run — unless recorded past runs (runs_read) already supply the evidence needed, or the whole run is already about the size of a pilot.",
+   "content": "856e9cbbef19d6dd"
+  },
+  {
+   "id": "use-relay",
+   "description": "Use this skill when the work or the data is on a cluster or other compute site the person names, to run jobs, commands, file transfers or services there through relay. It says how to find the sites and how to get each site's own guide.",
+   "content": "7050088869f47e37"
+  }
+ ],
+ "commands": [],
+ "workflows": [],
+ "catalogs": [
+  {
+   "id": "clio-relay-compute",
+   "content": "a9c402389a73d02b"
+  }
+ ],
+ "kernel_bindings": [],
+ "diagnostics": [],
+ "injections": [],
+ "mcp_servers": [
+  {
+   "name": "relay",
+   "spec": {
+    "args": [
+     "run",
+     "--project",
+     "${PLUGIN_ROOT}/server",
+     "--frozen",
+     "--no-dev",
+     "clio-relay",
+     "serve"
+    ],
+    "command": "uv",
+    "env": {
+     "CLIO_RELAY_CONFIG_DIR": "${PLUGIN_DATA}/config",
+     "CLIO_RELAY_GRANT_FILE_GLOBUS": "${CLIO_ACCOUNT_GLOBUS_FILE}",
+     "CLIO_RELAY_GRANT_FILE_NDP": "${CLIO_ACCOUNT_NDP_FILE}",
+     "CLIO_RELAY_SAVED_SSH_CONFIG": "${CLIO_SAVED_SSH_CONFIG:-}",
+     "CLIO_RELAY_STATE_DIR": "${PLUGIN_DATA}/state"
+    },
+    "type": "stdio"
+   }
+  }
+ ],
+ "beside_core": {
+  "plugins": [
+   "clio-builtin/core",
+   "clio/clio-relay",
+   "clio-builtin/fleet",
+   "clio-builtin/streaming",
+   "clio/spack"
+  ],
+  "tools": [
+   "query_tasks",
+   "observe_tasks",
+   "wait_tasks",
+   "cancel_tasks",
+   "get_task_result",
+   "send_agent_message",
+   "pause_agent",
+   "resume_agent",
+   "restart_agent",
+   "ask_user",
+   "plan_enter",
+   "plan_update",
+   "plan_exit",
+   "write_todos",
+   "create_artifact",
+   "raise_alert_card",
+   "recall_context",
+   "load_skill",
+   "search_tools",
+   "set_connector_value",
+   "offer_plugin",
+   "look_at_view",
+   "show_in_workbench",
+   "run_python",
+   "manage_runtime_package",
+   "set_goal",
+   "wait_for",
+   "goal_status",
+   "set_loop",
+   "loop_wakeup",
+   "cron_create",
+   "cron_list",
+   "cron_delete",
+   "workspace_resource_list",
+   "workspace_resource_inspect",
+   "workspace_resource_wait",
+   "workspace_resource_read",
+   "workspace_resource_search",
+   "workspace_resource_structure",
+   "deploy_remote_clio",
+   "run_remote_clio_turn",
+   "stop_remote_clio",
+   "list_models",
+   "usage",
+   "refresh_provider_models",
+   "open_stream",
+   "read_stream",
+   "stop_stream"
+  ],
+  "mcp_servers": [
+   "relay",
+   "spack"
+  ],
+  "skills": [
+   "planning",
+   "task-protocol",
+   "check-run-as-configured",
+   "jarvis-package",
+   "size-a-run",
+   "use-relay",
+   "update-models",
+   "live-status",
+   "spack"
+  ],
+  "hooks": [],
+  "subagents": [],
+  "flows": [
+   "react",
+   "workflow"
+  ],
+  "catalogs": [
+   "clio-workspace",
+   "clio-relay-compute"
+  ],
+  "commands": [
+   "cache-stats",
+   "clear",
+   "cron",
+   "dump-trace",
+   "goal",
+   "loop"
+  ],
+  "kernel_bindings": [
+   "stream"
+  ],
+  "prompt": [
+   {
+    "id": "baseline.identity",
+    "section": "identity",
+    "reaches": {},
+    "text": "ebdc9991bba5ecf9"
+   },
+   {
+    "id": "core.finish_opus",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-opus-*"
+     ]
+    },
+    "text": "902fee7291c62974"
+   },
+   {
+    "id": "core.finish_sonnet",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-sonnet-*"
+     ]
+    },
+    "text": "ff81faeb93bd7ca4"
+   },
+   {
+    "id": "core.finish",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "providers": [
+      "claude_code",
+      "anthropic"
+     ]
+    },
+    "text": "ab583251ec52bbcc"
+   },
+   {
+    "id": "core.guidelines",
+    "section": "guidelines",
+    "reaches": {},
+    "text": "bf6bca8c3b128648"
+   },
+   {
+    "id": "core.rendering",
+    "section": "rendering",
+    "reaches": {
+     "session": "root"
+    },
+    "text": "a8a8886c60072990"
+   },
+   {
+    "id": "core.code",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "run_python"
+     ]
+    },
+    "text": "ef1662eb0c6c96f2"
+   },
+   {
+    "id": "core.deliverables",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "create_artifact"
+     ],
+     "session": "root"
+    },
+    "text": "a64c491eb5078960"
+   },
+   {
+    "id": "core.plan",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "plan_update"
+     ]
+    },
+    "text": "22d1cdd9990dab74"
+   },
+   {
+    "id": "core.tasks",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "query_tasks",
+      "wait_tasks"
+     ]
+    },
+    "text": "5102b383496d8108"
+   },
+   {
+    "id": "fleet.models",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "list_models"
+     ]
+    },
+    "text": "9b34d612ddc74034"
+   },
+   {
+    "id": "streaming.streams",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "open_stream"
+     ]
+    },
+    "text": "17c38eb72c45a271"
+   }
+  ],
+  "diagnostics": []
+ }
+}

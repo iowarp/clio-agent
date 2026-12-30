@@ -1,0 +1,308 @@
+{
+ "id": "desktop-control",
+ "version": "1.0.0",
+ "marketplace": "clio",
+ "kind": "plugin",
+ "format": "agent-plugins",
+ "description": "Start here to operate a desktop application, or to install or remove the desktop driver, Cua Driver, which can work behind the person's own window. Lets CLIO open a program, read its windows, click, type and check the result, installs the driver with the person's approval, agrees with the person who has the desktop while the agent works, and goes down to the operating system's own accessibility tools when no driver can run.",
+ "keywords": [
+  "desktop",
+  "gui",
+  "application",
+  "window",
+  "click",
+  "type",
+  "screen",
+  "automation",
+  "accessibility"
+ ],
+ "category": "Desktop control",
+ "platforms": [],
+ "requires": [
+  "delegation"
+ ],
+ "members": [],
+ "follows": "",
+ "model": {},
+ "prefers": {},
+ "disclosure": {},
+ "host": {
+  "title": "Desktop control"
+ },
+ "external_agent": {},
+ "peers": [],
+ "workflow_state": null,
+ "python_pending": false,
+ "tools": [],
+ "hooks": [],
+ "fragments": [],
+ "subagents": [],
+ "flows": [],
+ "skills": [
+  {
+   "id": "drive-the-desktop",
+   "description": "Use when a request needs a desktop application on this computer operated, such as opening a program, clicking its menus, filling its dialogs or reading what its windows show. Decides whether the desktop is the right route, who has the desktop while the agent works, and what counts as done. The agent that talks with the person settles these, before it hands the driving to an operator.",
+   "content": "2226c75364ed70a1"
+  },
+  {
+   "id": "install-desktop-driver",
+   "description": "Use when the Cua Driver connector is wanted and its driver is not on this computer, when the driver has to be set up, checked or removed, or when the connector reports that the driver is missing or was blocked by the system. Looks for the driver first, installs it per user from its pinned release on Linux, macOS or Windows with the person's approval, and offers the connector pointing at it.",
+   "content": "2cb3f1811cd92cbe"
+  },
+  {
+   "id": "raw-desktop-control",
+   "description": "Use when a desktop step needs more than a driver's tools can express (a loop, a wait on a condition, a retry), or when the desktop driver cannot be installed or started on this computer. Covers the driver's command line from code, and the operating system's own accessibility tools (UI Automation on Windows, AT-SPI on Linux, the Accessibility API on macOS) with a worked example that reads a window's controls and presses one.",
+   "content": "809341a460a246a1"
+  }
+ ],
+ "commands": [],
+ "workflows": [],
+ "catalogs": [],
+ "kernel_bindings": [],
+ "diagnostics": [],
+ "injections": [],
+ "mcp_servers": [],
+ "beside_core": {
+  "plugins": [
+   "clio-builtin/core",
+   "clio/desktop-control",
+   "clio-builtin/fleet",
+   "clio-builtin/streaming",
+   "clio/delegation"
+  ],
+  "tools": [
+   "query_tasks",
+   "observe_tasks",
+   "wait_tasks",
+   "cancel_tasks",
+   "get_task_result",
+   "send_agent_message",
+   "pause_agent",
+   "resume_agent",
+   "restart_agent",
+   "ask_user",
+   "plan_enter",
+   "plan_update",
+   "plan_exit",
+   "write_todos",
+   "create_artifact",
+   "raise_alert_card",
+   "recall_context",
+   "load_skill",
+   "search_tools",
+   "set_connector_value",
+   "offer_plugin",
+   "look_at_view",
+   "show_in_workbench",
+   "run_python",
+   "manage_runtime_package",
+   "set_goal",
+   "wait_for",
+   "goal_status",
+   "set_loop",
+   "loop_wakeup",
+   "cron_create",
+   "cron_list",
+   "cron_delete",
+   "workspace_resource_list",
+   "workspace_resource_inspect",
+   "workspace_resource_wait",
+   "workspace_resource_read",
+   "workspace_resource_search",
+   "workspace_resource_structure",
+   "deploy_remote_clio",
+   "run_remote_clio_turn",
+   "stop_remote_clio",
+   "list_models",
+   "usage",
+   "refresh_provider_models",
+   "open_stream",
+   "read_stream",
+   "stop_stream",
+   "spawn_agent_task",
+   "spawn_agents_parallel",
+   "spawn_skill_task",
+   "fork"
+  ],
+  "mcp_servers": [],
+  "skills": [
+   "planning",
+   "task-protocol",
+   "drive-the-desktop",
+   "install-desktop-driver",
+   "raw-desktop-control",
+   "update-models",
+   "live-status"
+  ],
+  "hooks": [],
+  "subagents": [
+   "explore",
+   "planner",
+   "review"
+  ],
+  "flows": [
+   "react",
+   "workflow"
+  ],
+  "catalogs": [
+   "clio-workspace"
+  ],
+  "commands": [
+   "cache-stats",
+   "clear",
+   "cron",
+   "dump-trace",
+   "goal",
+   "loop"
+  ],
+  "kernel_bindings": [
+   "stream"
+  ],
+  "prompt": [
+   {
+    "id": "baseline.identity",
+    "section": "identity",
+    "reaches": {},
+    "text": "ebdc9991bba5ecf9"
+   },
+   {
+    "id": "core.finish_opus",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-opus-*"
+     ]
+    },
+    "text": "902fee7291c62974"
+   },
+   {
+    "id": "core.finish_sonnet",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-sonnet-*"
+     ]
+    },
+    "text": "ff81faeb93bd7ca4"
+   },
+   {
+    "id": "core.finish",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "providers": [
+      "claude_code",
+      "anthropic"
+     ]
+    },
+    "text": "ab583251ec52bbcc"
+   },
+   {
+    "id": "core.guidelines",
+    "section": "guidelines",
+    "reaches": {},
+    "text": "bf6bca8c3b128648"
+   },
+   {
+    "id": "core.rendering",
+    "section": "rendering",
+    "reaches": {
+     "session": "root"
+    },
+    "text": "a8a8886c60072990"
+   },
+   {
+    "id": "core.code",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "run_python"
+     ]
+    },
+    "text": "ef1662eb0c6c96f2"
+   },
+   {
+    "id": "core.deliverables",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "create_artifact"
+     ],
+     "session": "root"
+    },
+    "text": "a64c491eb5078960"
+   },
+   {
+    "id": "core.plan",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "plan_update"
+     ]
+    },
+    "text": "22d1cdd9990dab74"
+   },
+   {
+    "id": "core.tasks",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "query_tasks",
+      "wait_tasks"
+     ]
+    },
+    "text": "5102b383496d8108"
+   },
+   {
+    "id": "fleet.models",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "list_models"
+     ]
+    },
+    "text": "9b34d612ddc74034"
+   },
+   {
+    "id": "streaming.streams",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "open_stream"
+     ]
+    },
+    "text": "17c38eb72c45a271"
+   },
+   {
+    "id": "delegation.child",
+    "section": "capabilities",
+    "reaches": {
+     "session": "delegated"
+    },
+    "text": "cdb111c776d42ae0"
+   },
+   {
+    "id": "delegation.parent",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "spawn_agent_task"
+     ]
+    },
+    "text": "5299147d63fe369c"
+   }
+  ],
+  "diagnostics": []
+ }
+}

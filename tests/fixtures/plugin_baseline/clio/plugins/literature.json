@@ -1,0 +1,380 @@
+{
+ "id": "literature",
+ "version": "1.0.1",
+ "marketplace": "clio",
+ "kind": "plugin",
+ "format": "agent-plugins",
+ "description": "Find papers, preprints, reports and datasets across scholarly sources, and follow a work's references, citations and versions, with CLIO's built-in literature tools.",
+ "keywords": [
+  "literature",
+  "papers",
+  "citations",
+  "research"
+ ],
+ "category": "",
+ "platforms": [],
+ "requires": [],
+ "members": [],
+ "follows": "",
+ "model": {},
+ "prefers": {},
+ "disclosure": {},
+ "host": {
+  "title": "Literature"
+ },
+ "external_agent": {},
+ "peers": [],
+ "workflow_state": null,
+ "python_pending": false,
+ "tools": [
+  {
+   "name": "literature_search",
+   "kind": "native",
+   "title": "Literature Search",
+   "description": "Search scholarly literature across OpenAlex, Crossref, arXiv, ChemRxiv, Europe PMC,\nOSTI.gov and DataCite together.\n\nUse keyword queries (the main terms of the topic, no filler words). With the\ndefault `field=\"any\"` every broad source is asked; a `field` narrows the\nsearch to the sources that cover it (physical/computing: arXiv; chemistry:\nChemRxiv; life: Europe PMC; energy, engineering, earth, physical: OSTI.gov);\n`kind=preprint` adds arXiv, ChemRxiv and Europe PMC; `kind=dataset` asks\nDataCite for datasets. A source that did not answer is named in `notes`\nwith what to do about it. Each work has ids (DOI, arXiv, PMID), authors, year, venue, a short\nabstract, `readable_url` (read it with Fetch a web page), `found_in` (which\nsources returned it) and `versions` (preprint and published versions).\n`payload_file` holds every work found with full abstracts.",
+   "read_only": false,
+   "defer": null,
+   "callers": null,
+   "permission": null,
+   "timeout_s": null,
+   "input_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "query": {
+      "description": "Keywords, not a question",
+      "maxLength": 300,
+      "minLength": 1,
+      "type": "string"
+     },
+     "after": {
+      "default": "",
+      "description": "Published on or after YYYY-MM-DD",
+      "type": "string"
+     },
+     "before": {
+      "default": "",
+      "description": "Published on or before YYYY-MM-DD",
+      "type": "string"
+     },
+     "field": {
+      "default": "any",
+      "enum": [
+       "any",
+       "physical",
+       "life",
+       "chemistry",
+       "earth",
+       "computing",
+       "engineering",
+       "energy"
+      ],
+      "type": "string"
+     },
+     "kind": {
+      "default": "any",
+      "enum": [
+       "any",
+       "article",
+       "preprint",
+       "review",
+       "dataset"
+      ],
+      "type": "string"
+     },
+     "limit": {
+      "default": 10,
+      "maximum": 50,
+      "minimum": 1,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "query"
+    ]
+   }
+  },
+  {
+   "name": "literature_lookup",
+   "kind": "native",
+   "title": "Literature Lookup",
+   "description": "Look up one work: metadata, where to read it, what it cites and who cites it.\n\nUse it to follow a paper's references backward and its citations forward, to\nfind the published version of a preprint (or the preprint of a paper), and\nto get the best `readable_url` before reading the text with Fetch a web page.",
+   "read_only": false,
+   "defer": null,
+   "callers": null,
+   "permission": null,
+   "timeout_s": null,
+   "input_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "description": "DOI, arXiv id or URL, pmid:123, or W123",
+      "maxLength": 300,
+      "minLength": 3,
+      "type": "string"
+     },
+     "include": {
+      "default": [
+       "references",
+       "cited_by",
+       "versions"
+      ],
+      "items": {
+       "enum": [
+        "references",
+        "cited_by",
+        "versions"
+       ],
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "limit": {
+      "default": 25,
+      "maximum": 50,
+      "minimum": 1,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "id"
+    ]
+   }
+  }
+ ],
+ "hooks": [],
+ "fragments": [],
+ "subagents": [],
+ "flows": [],
+ "skills": [
+  {
+   "id": "literature-search",
+   "description": "How to search scholarly sources well with CLIO's literature tools - keyword queries, field and kind, reading merged results, following references and citations, telling preprints from published versions, and reaching readable text.",
+   "content": "3f42abcdf9eac315"
+  }
+ ],
+ "commands": [],
+ "workflows": [],
+ "catalogs": [],
+ "kernel_bindings": [],
+ "diagnostics": [],
+ "injections": [],
+ "mcp_servers": [],
+ "beside_core": {
+  "plugins": [
+   "clio-builtin/core",
+   "clio/literature",
+   "clio-builtin/fleet",
+   "clio-builtin/streaming"
+  ],
+  "tools": [
+   "query_tasks",
+   "observe_tasks",
+   "wait_tasks",
+   "cancel_tasks",
+   "get_task_result",
+   "send_agent_message",
+   "pause_agent",
+   "resume_agent",
+   "restart_agent",
+   "ask_user",
+   "plan_enter",
+   "plan_update",
+   "plan_exit",
+   "write_todos",
+   "create_artifact",
+   "raise_alert_card",
+   "recall_context",
+   "load_skill",
+   "search_tools",
+   "set_connector_value",
+   "offer_plugin",
+   "look_at_view",
+   "show_in_workbench",
+   "run_python",
+   "manage_runtime_package",
+   "set_goal",
+   "wait_for",
+   "goal_status",
+   "set_loop",
+   "loop_wakeup",
+   "cron_create",
+   "cron_list",
+   "cron_delete",
+   "workspace_resource_list",
+   "workspace_resource_inspect",
+   "workspace_resource_wait",
+   "workspace_resource_read",
+   "workspace_resource_search",
+   "workspace_resource_structure",
+   "deploy_remote_clio",
+   "run_remote_clio_turn",
+   "stop_remote_clio",
+   "literature_search",
+   "literature_lookup",
+   "list_models",
+   "usage",
+   "refresh_provider_models",
+   "open_stream",
+   "read_stream",
+   "stop_stream"
+  ],
+  "mcp_servers": [],
+  "skills": [
+   "planning",
+   "task-protocol",
+   "literature-search",
+   "update-models",
+   "live-status"
+  ],
+  "hooks": [],
+  "subagents": [],
+  "flows": [
+   "react",
+   "workflow"
+  ],
+  "catalogs": [
+   "clio-workspace"
+  ],
+  "commands": [
+   "cache-stats",
+   "clear",
+   "cron",
+   "dump-trace",
+   "goal",
+   "loop"
+  ],
+  "kernel_bindings": [
+   "stream"
+  ],
+  "prompt": [
+   {
+    "id": "baseline.identity",
+    "section": "identity",
+    "reaches": {},
+    "text": "ebdc9991bba5ecf9"
+   },
+   {
+    "id": "core.finish_opus",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-opus-*"
+     ]
+    },
+    "text": "902fee7291c62974"
+   },
+   {
+    "id": "core.finish_sonnet",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-sonnet-*"
+     ]
+    },
+    "text": "ff81faeb93bd7ca4"
+   },
+   {
+    "id": "core.finish",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "providers": [
+      "claude_code",
+      "anthropic"
+     ]
+    },
+    "text": "ab583251ec52bbcc"
+   },
+   {
+    "id": "core.guidelines",
+    "section": "guidelines",
+    "reaches": {},
+    "text": "bf6bca8c3b128648"
+   },
+   {
+    "id": "core.rendering",
+    "section": "rendering",
+    "reaches": {
+     "session": "root"
+    },
+    "text": "a8a8886c60072990"
+   },
+   {
+    "id": "core.code",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "run_python"
+     ]
+    },
+    "text": "ef1662eb0c6c96f2"
+   },
+   {
+    "id": "core.deliverables",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "create_artifact"
+     ],
+     "session": "root"
+    },
+    "text": "a64c491eb5078960"
+   },
+   {
+    "id": "core.plan",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "plan_update"
+     ]
+    },
+    "text": "22d1cdd9990dab74"
+   },
+   {
+    "id": "core.tasks",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "query_tasks",
+      "wait_tasks"
+     ]
+    },
+    "text": "5102b383496d8108"
+   },
+   {
+    "id": "fleet.models",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "list_models"
+     ]
+    },
+    "text": "9b34d612ddc74034"
+   },
+   {
+    "id": "streaming.streams",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "open_stream"
+     ]
+    },
+    "text": "17c38eb72c45a271"
+   }
+  ],
+  "diagnostics": []
+ }
+}

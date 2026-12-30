@@ -1,0 +1,436 @@
+{
+ "id": "ibm-quantum",
+ "version": "1.0.1",
+ "marketplace": "clio",
+ "kind": "plugin",
+ "format": "agent-plugins",
+ "description": "Quantum programs with Qiskit through the IBM Quantum connector, which already runs Qiskit, its exact and Aer simulators and IBM's fake devices on this machine, with nothing to install: build and simulate circuits (exactly, with ideal shots, or with a real device's noise), keep every run as a job, compare backends, see circuits, layouts, results and devices in views the person can work in, train hybrid quantum-classical models, and use real hardware only on purpose and within the time left. It belongs to the IBM Quantum connector: add it to a conversation while that connector is enabled.",
+ "keywords": [
+  "quantum",
+  "qiskit",
+  "ibm-quantum",
+  "quantum-machine-learning"
+ ],
+ "category": "",
+ "platforms": [],
+ "requires": [
+  "visuals",
+  "science-log"
+ ],
+ "members": [],
+ "follows": "ibm-quantum",
+ "model": {},
+ "prefers": {},
+ "disclosure": {},
+ "host": {
+  "title": "IBM Quantum"
+ },
+ "external_agent": {},
+ "peers": [],
+ "workflow_state": null,
+ "python_pending": false,
+ "tools": [],
+ "hooks": [],
+ "fragments": [],
+ "subagents": [],
+ "flows": [],
+ "skills": [
+  {
+   "id": "hybrid-qml",
+   "description": "Use when the person wants a quantum layer inside a machine-learning model (a hybrid quantum-classical classifier or regressor, a quantum neural network, a variational classifier), to train it, compare it with a classical model, or see how hardware noise changes its predictions. Triggers on \"hybrid quantum classifier\", \"quantum neural network\", \"EstimatorQNN\", \"TorchConnector\", \"quantum machine learning\", \"how does noise change the classifier\".",
+   "content": "e7e45f70dbe194e0"
+  },
+  {
+   "id": "ibm-quantum-budget",
+   "description": "Use before any run on a real IBM quantum computer, and when the person asks about their IBM Quantum account, key, instance, plan, queue or time left. Triggers on \"run it on real hardware\", \"IBM quantum computer\", \"how much time do I have\", \"set up my key\", \"least busy device\".",
+   "content": "ae2687b305b952b9"
+  },
+  {
+   "id": "qiskit-programming",
+   "description": "Use for any quantum circuit work - building, simulating, transpiling or running a circuit -, since the connector already runs Qiskit and its simulators with nothing to install, keeps every run as a job and shows it in a view; also to compare backends or understand a result or a device. Triggers on \"quantum circuit\", \"qubit\", \"Bell state\", \"GHZ\", \"run this on a quantum computer\", \"Qiskit\", \"simulate with noise\", \"why did this swap appear\".",
+   "content": "ac044074ddc471f5"
+  },
+  {
+   "id": "quantum-workbench",
+   "description": "Use when the person wants the circuit, how it lands on a device and its results side by side in one place, linked so that selecting a gate shows where it runs, or wants a dashboard of a quantum experiment to keep or share. Triggers on \"workbench\", \"show it all together\", \"dashboard of the runs\", \"where does this gate run\".",
+   "content": "e7283c852cb6f981"
+  }
+ ],
+ "commands": [],
+ "workflows": [],
+ "catalogs": [],
+ "kernel_bindings": [],
+ "diagnostics": [],
+ "injections": [],
+ "mcp_servers": [
+  {
+   "name": "ibm-quantum",
+   "spec": {
+    "connection": "ibm-quantum",
+    "type": "clio-connection"
+   }
+  }
+ ],
+ "beside_core": {
+  "plugins": [
+   "clio-builtin/core",
+   "clio/ibm-quantum",
+   "clio-builtin/fleet",
+   "clio-builtin/streaming",
+   "clio/visuals",
+   "clio/science-log",
+   "clio/delegation",
+   "clio-builtin/orchestration"
+  ],
+  "tools": [
+   "query_tasks",
+   "observe_tasks",
+   "wait_tasks",
+   "cancel_tasks",
+   "get_task_result",
+   "send_agent_message",
+   "pause_agent",
+   "resume_agent",
+   "restart_agent",
+   "ask_user",
+   "plan_enter",
+   "plan_update",
+   "plan_exit",
+   "write_todos",
+   "create_artifact",
+   "raise_alert_card",
+   "recall_context",
+   "load_skill",
+   "search_tools",
+   "set_connector_value",
+   "offer_plugin",
+   "look_at_view",
+   "show_in_workbench",
+   "run_python",
+   "manage_runtime_package",
+   "set_goal",
+   "wait_for",
+   "goal_status",
+   "set_loop",
+   "loop_wakeup",
+   "cron_create",
+   "cron_list",
+   "cron_delete",
+   "workspace_resource_list",
+   "workspace_resource_inspect",
+   "workspace_resource_wait",
+   "workspace_resource_read",
+   "workspace_resource_search",
+   "workspace_resource_structure",
+   "deploy_remote_clio",
+   "run_remote_clio_turn",
+   "stop_remote_clio",
+   "list_models",
+   "usage",
+   "refresh_provider_models",
+   "open_stream",
+   "read_stream",
+   "stop_stream",
+   "create_a2ui_surface",
+   "update_a2ui_components",
+   "update_a2ui_data_model",
+   "delete_a2ui_surface",
+   "inspect_a2ui_surface",
+   "capture_a2ui_surface",
+   "publish_dashboard_report",
+   "log_entry",
+   "link",
+   "set_status",
+   "query_log",
+   "list_studies",
+   "export_measurements",
+   "spawn_agent_task",
+   "spawn_agents_parallel",
+   "spawn_skill_task",
+   "fork",
+   "run_flow",
+   "run_workflow"
+  ],
+  "mcp_servers": [
+   "ibm-quantum"
+  ],
+  "skills": [
+   "planning",
+   "task-protocol",
+   "hybrid-qml",
+   "ibm-quantum-budget",
+   "qiskit-programming",
+   "quantum-workbench",
+   "update-models",
+   "live-status",
+   "create-dashboard",
+   "create-diagram",
+   "fe-mesh-view",
+   "geometry-to-glb",
+   "present-interactive-analysis",
+   "review-visual-presentation",
+   "run-a-study"
+  ],
+  "hooks": [
+   "science-log.study-recorded"
+  ],
+  "subagents": [
+   "explore",
+   "planner",
+   "review"
+  ],
+  "flows": [
+   "react",
+   "workflow",
+   "arena",
+   "council"
+  ],
+  "catalogs": [
+   "clio-workspace"
+  ],
+  "commands": [
+   "cache-stats",
+   "clear",
+   "cron",
+   "dump-trace",
+   "goal",
+   "loop"
+  ],
+  "kernel_bindings": [
+   "stream"
+  ],
+  "prompt": [
+   {
+    "id": "baseline.identity",
+    "section": "identity",
+    "reaches": {},
+    "text": "ebdc9991bba5ecf9"
+   },
+   {
+    "id": "core.finish_opus",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-opus-*"
+     ]
+    },
+    "text": "902fee7291c62974"
+   },
+   {
+    "id": "core.finish_sonnet",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-sonnet-*"
+     ]
+    },
+    "text": "ff81faeb93bd7ca4"
+   },
+   {
+    "id": "core.finish",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "providers": [
+      "claude_code",
+      "anthropic"
+     ]
+    },
+    "text": "ab583251ec52bbcc"
+   },
+   {
+    "id": "core.guidelines",
+    "section": "guidelines",
+    "reaches": {},
+    "text": "bf6bca8c3b128648"
+   },
+   {
+    "id": "core.visual_sonnet",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "create_a2ui_surface"
+     ],
+     "session": "root",
+     "models": [
+      "claude-sonnet-*"
+     ]
+    },
+    "text": "285672e11b639e88"
+   },
+   {
+    "id": "core.visual",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "create_a2ui_surface",
+      "capture_a2ui_surface"
+     ],
+     "session": "root"
+    },
+    "text": "0880bd5bab110265"
+   },
+   {
+    "id": "core.rendering",
+    "section": "rendering",
+    "reaches": {
+     "session": "root"
+    },
+    "text": "a8a8886c60072990"
+   },
+   {
+    "id": "core.ui_catalog",
+    "section": "rendering",
+    "reaches": {
+     "when_tools": [
+      "create_a2ui_surface"
+     ],
+     "session": "root"
+    },
+    "text": "8a40f63eeece5008"
+   },
+   {
+    "id": "core.code",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "run_python"
+     ]
+    },
+    "text": "ef1662eb0c6c96f2"
+   },
+   {
+    "id": "core.deliverables",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "create_artifact"
+     ],
+     "session": "root"
+    },
+    "text": "a64c491eb5078960"
+   },
+   {
+    "id": "core.plan",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "plan_update"
+     ]
+    },
+    "text": "22d1cdd9990dab74"
+   },
+   {
+    "id": "core.tasks",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "query_tasks",
+      "wait_tasks"
+     ]
+    },
+    "text": "5102b383496d8108"
+   },
+   {
+    "id": "fleet.models",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "list_models"
+     ]
+    },
+    "text": "9b34d612ddc74034"
+   },
+   {
+    "id": "streaming.streams",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "open_stream"
+     ]
+    },
+    "text": "17c38eb72c45a271"
+   },
+   {
+    "id": "visuals.diagrams",
+    "section": "capabilities",
+    "reaches": {
+     "session": "root"
+    },
+    "text": "42a140e32aa284fc"
+   },
+   {
+    "id": "visuals.evidence",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "create_a2ui_surface"
+     ],
+     "session": "root"
+    },
+    "text": "79572bdf72cdade2"
+   },
+   {
+    "id": "visuals.figures",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "create_a2ui_surface"
+     ],
+     "session": "root"
+    },
+    "text": "c99d311d9f4031c5"
+   },
+   {
+    "id": "science-log.method",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "log_entry"
+     ]
+    },
+    "text": "fd963ea72e75535d"
+   },
+   {
+    "id": "delegation.child",
+    "section": "capabilities",
+    "reaches": {
+     "session": "delegated"
+    },
+    "text": "cdb111c776d42ae0"
+   },
+   {
+    "id": "delegation.parent",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "spawn_agent_task"
+     ]
+    },
+    "text": "5299147d63fe369c"
+   },
+   {
+    "id": "orchestration.flows",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "run_workflow"
+     ]
+    },
+    "text": "e345599f94e8f2fa"
+   }
+  ],
+  "diagnostics": []
+ }
+}

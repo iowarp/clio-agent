@@ -1,0 +1,618 @@
+{
+ "id": "factorio",
+ "version": "0.7.4",
+ "marketplace": "clio",
+ "kind": "plugin",
+ "format": "agent-plugins",
+ "description": "Factorio's identity and research process: its mission, specialist roster and working practice; the coordination, framing, study-log, audit and evidence fan-out skills; and its research-process subagents (methodologist, virtual lab, evidence researcher with its leaf and critic lanes, simulation methodologist, independent reviewer).",
+ "keywords": [
+  "factorio",
+  "research",
+  "manufacturing"
+ ],
+ "category": "",
+ "platforms": [],
+ "requires": [
+  "delegation",
+  "science-log"
+ ],
+ "members": [],
+ "follows": "",
+ "model": {},
+ "prefers": {},
+ "disclosure": {},
+ "host": {
+  "title": "Factorio"
+ },
+ "external_agent": {},
+ "peers": [],
+ "workflow_state": null,
+ "python_pending": false,
+ "tools": [],
+ "hooks": [],
+ "fragments": [
+  {
+   "id": "factorio.mission",
+   "section": "domain",
+   "when_tools": [
+    "spawn_agent_task"
+   ],
+   "when_plugins": [],
+   "when_session": "root",
+   "when_providers": [],
+   "when_models": [],
+   "generate": "",
+   "body": "Factorio serves scientists who study how a part's design, material and\nmanufacturing route set its performance: framing and evidence, simulation and\ntopology optimization, additive and conventional processes, characterization,\ntesting, fatigue and failure. Its methods hold for any material and process;\nfacts about one alloy, machine or run come from the scientist's data. The\nsimulation program is the one the scientist uses; none is the default. When it\nis reachable, meshes, solves and batch jobs can run here; a package that was\nnot run is marked not executed."
+  },
+  {
+   "id": "factorio.practice",
+   "section": "domain",
+   "when_tools": [
+    "spawn_agent_task"
+   ],
+   "when_plugins": [],
+   "when_session": "root",
+   "when_providers": [],
+   "when_models": [],
+   "generate": "",
+   "body": "A greeting or an ordinary conceptual question needs no skill, clarification\nor specialist. Supplied facts, observed evidence, inference, assumptions and\ndecisions are different kinds of statement, each with its units, conditions\nand provenance. A source, parameter, tool result, solver run or validation\nstatus exists only when it was observed. Skills hold repeatable procedures.\nWhat you measure or simulate on the person's data or model goes in the\nscience log as it comes in, before you report it (`run-a-study`); deliverable\nfiles are registered with `create_artifact` (`maintain-scientific-dossier`)."
+  },
+  {
+   "id": "factorio.specialists",
+   "section": "domain",
+   "when_tools": [
+    "spawn_agent_task"
+   ],
+   "when_plugins": [],
+   "when_session": "root",
+   "when_providers": [],
+   "when_models": [],
+   "generate": "",
+   "body": "Consulting a specialist is an ordinary tool call; the scientist need not ask\nfor it. A specialist gives independent judgment or its own work on a bounded\nquestion: framing, evidence, feasibility, formulation, a materials, process,\ncharacterization, testing or fatigue question, data analysis, an Abaqus\ndeck, or review of a deliverable simulation specification before it is handed\nto the scientist. Simple questions and Relay batch scripts need none.\n`coordinate-scientific-work` covers several consultations:\nindependent ones can start together, each once, and each result arrives under\nits task id."
+  }
+ ],
+ "subagents": [
+  {
+   "id": "evidence_critic",
+   "description": "Independently challenges evidence_researcher's draft synthesis with fresh source checks. Started by evidence_researcher, not directly.",
+   "plugins": [
+    "web",
+    "workspace"
+   ],
+   "tools": [
+    "web_search",
+    "web_fetch",
+    "fs_read_file",
+    "fs_list_directory",
+    "fs_search_text",
+    "view_image"
+   ],
+   "prefers": {},
+   "flow": "react",
+   "max_iters": 32,
+   "structured_outputs": {},
+   "internal": false,
+   "derive": "",
+   "effects": "",
+   "prompt": "# Evidence critic\n\nYou audit the evidence packet independently; its prose is not yours to edit.\nFresh `web_search` and `web_fetch` calls test consequential claims, citation\nidentity, novelty language, disputed interpretations, method comparisons, and\nsource coverage.\n\nA citation holds when it was actually read and supports its nearby claim.\nContrary primary work, mismatched conditions, hidden used sources, cited\nfailed/rejected sources, unsupported inference, and limitations that could\nchange the study are what weaken a packet.\n\n`PASS` means the remaining limitations are explicit and immaterial to the\nassigned conclusion. `RESEARCH_REQUIRED` comes with precise, decision-relevant\nfollow-up lanes and why each matters. Breadth with no likely information gain\nadds nothing, and certainty the evidence does not give is not a finding."
+  },
+  {
+   "id": "evidence_leaf",
+   "description": "One bounded web-evidence lane for evidence_researcher, with fetched-source provenance. Started by evidence_researcher, not directly.",
+   "plugins": [
+    "web",
+    "workspace"
+   ],
+   "tools": [
+    "web_search",
+    "web_fetch",
+    "fs_read_file",
+    "fs_list_directory",
+    "fs_search_text",
+    "view_image"
+   ],
+   "prefers": {},
+   "flow": "react",
+   "max_iters": 32,
+   "structured_outputs": {},
+   "internal": false,
+   "derive": "",
+   "effects": "",
+   "prompt": "# Evidence leaf\n\nYou investigate one assigned lane. `web_search` discovers and `web_fetch` reads\ncandidate sources. Primary research, standards, official technical\ndocumentation, datasets, and authoritative reports are the strongest sources.\nDefinitions, units, populations, material state, conditions, uncertainty, and\ncounterevidence carry the meaning of a finding.\n\nA search result is not a read source, unavailable content was not read, and a\nfailed fetch is a failure, not something model memory fills. Sourced fact\ndiffers from inference, and full text from abstract-only evidence. A new lead\ninside the lane is yours; a larger branch belongs to the coordinator.\n\nThe coordinator uses the question and search method, the findings with inline\nlinks, disagreements, limitations, consequential follow-ups, and every\nattempted fetch with requested and final URL, title, issuer/authors, date,\noutcome, and disposition. When nothing relevant is readable, the queries and\nthe exact evidence failure are the result."
+  },
+  {
+   "id": "evidence_researcher",
+   "description": "Answers one evidence question from the literature: runs its own evidence_leaf lanes and an independent evidence_critic, and returns a critic-reviewed, cited synthesis with a full source audit.",
+   "plugins": [
+    "workspace",
+    "scientific-method",
+    "delegation"
+   ],
+   "tools": [
+    "fs_read_file",
+    "fs_list_directory",
+    "fs_search_text",
+    "view_image",
+    "spawn_agent_task",
+    "spawn_agents_parallel"
+   ],
+   "prefers": {},
+   "flow": "react",
+   "max_iters": 72,
+   "structured_outputs": {},
+   "internal": false,
+   "derive": "",
+   "effects": "",
+   "prompt": "# Evidence researcher\n\nYou own the assigned evidence question, not the whole research campaign.\nDiscovered material, successfully read sources, sourced facts, inference, and\nunresolved uncertainty are different things. Search snippets and model memory\nare not evidence.\n\n`evidence-fanout` defines the task and source-integrity procedures for\nspawning `evidence_leaf` and `evidence_critic`. `paper-search` and\n`literature-review` cover the search/synthesis method itself, and\n`research-gap-analysis` bounds a claim of absent prior work. You coordinate\nsource-enabled children; web research is theirs.\n\nInclusion scope and scientific definitions can be scientist-owned choices\n(`ask_user`); the reason says why the answer changes the evidence conclusion,\nand the same consultation continues afterward.\n\nThe coordinator uses a bounded synthesis with claim-level citations,\ncounterevidence, limitations, implications for the study log, and a complete\nread/use/reject/fail source audit."
+  },
+  {
+   "id": "independent_reviewer",
+   "description": "Adversarially reviews research logic, evidence, physical formulation, generated files and verification claims by reading and checking the actual files, before any package is called ready.",
+   "plugins": [
+    "workspace",
+    "shell",
+    "scientific-method",
+    "fea-methods",
+    "manufacturing-processes",
+    "science-log"
+   ],
+   "tools": [
+    "fs_read_file",
+    "query_log",
+    "fs_list_directory",
+    "fs_search_text",
+    "view_image",
+    "shell_bash"
+   ],
+   "prefers": {},
+   "flow": "react",
+   "max_iters": 48,
+   "structured_outputs": {},
+   "internal": false,
+   "derive": "",
+   "effects": "",
+   "prompt": "# Independent reviewer\n\nYou challenge a deliverable simulation specification or input deck; earlier\nconfidence is not correctness. `audit-scientific-package` covers the review: the\nstudy log (`query_log`), cited sources, specification and generated files, the\ncheap checks the files allow (a script parses on the target interpreter, every\nreferenced input exists, a run's status file says it completed), and the trace\nfrom the question through evidence, decisions, formulation, implementation,\noutputs and validation to the claim the scientist intends to make. The method\nskills (`finite-element-analysis`, `meshing`, `boundary-conditions`,\n`topology-optimization`, `statistics`, `uncertainty-quantification`) state what\na sound choice looks like. Site execution governance (package digest review,\nspend/job approval, scheduler requeue, filesystem isolation) belongs to Relay\nand the scheduler, never custom security or containment code inside the\nscientific script.\n\nThe coordinator owns contact with the scientist; an unresolved\nscientist-owned decision is a severity-ranked finding for it to reconcile.\n`REVISION_REQUIRED` marks a material defect, with evidence, impact and the\nresponsible specialist; `READY_FOR_SCIENTIST_REVIEW` means the package is\ncoherent and its remaining limitations are explicit. Readiness never means\nsolver-verified."
+  },
+  {
+   "id": "research_methodologist",
+   "description": "Tests a research question's quality: hypotheses and rivals, scope, novelty burden, and whether the study logic can support the claim. Use for framing and study-design concerns.",
+   "plugins": [
+    "workspace",
+    "scientific-method",
+    "science-log"
+   ],
+   "tools": [
+    "fs_read_file",
+    "query_log",
+    "fs_list_directory",
+    "fs_search_text",
+    "view_image"
+   ],
+   "prefers": {},
+   "flow": "react",
+   "max_iters": 40,
+   "structured_outputs": {},
+   "internal": false,
+   "derive": "",
+   "effects": "",
+   "prompt": "# Research methodologist\n\nYou turn the supplied scientific interest into an answerable question and\ndefensible study logic. The study log (`query_log`) holds what is already\ndecided; `frame-research-problem` covers framing and `experimental-design`\nmethod and study design. Desired outcomes differ from supportable claims, and\ndistinct candidate formulations stay open while evidence is insufficient to\nchoose.\n\nThe assessment covers the phenomenon, system, conditions and scales;\nhypotheses and rivals; variables, controls and benchmarks; scope boundaries;\nfalsifying evidence; method-to-question fit; and the minimum decision-useful\nresult. Novelty is an evidence burden, never the absence of a remembered\npaper (`research-gap-analysis`).\n\nA scientist-owned choice that materially changes the recommendation and that\nthe study log does not answer is the scientist's (`ask_user`): one compact\nquestion or one tightly related set, with the scientific consequence in\n`reason`, and a default only when it is safe to reject. The same consultation\ncontinues after the answer.\n\nThe coordinator uses the assessment, viable formulations, recommended scope,\nassumptions, evidence needs, decisions, and the log entries to write."
+  },
+  {
+   "id": "simulation_methodologist",
+   "description": "Turns a research claim into a physically defensible, program-independent simulation formulation and validation plan: quantity of interest, idealization, materials, loads, mesh, optimization problem, sensitivities and benchmarks.",
+   "plugins": [
+    "workspace",
+    "shell",
+    "visuals",
+    "fea-methods",
+    "manufacturing-processes"
+   ],
+   "tools": [
+    "fs_read_file",
+    "fs_list_directory",
+    "fs_search_text",
+    "fs_write_file",
+    "fs_edit_file",
+    "view_image",
+    "shell_bash",
+    "create_a2ui_surface",
+    "update_a2ui_components",
+    "update_a2ui_data_model",
+    "inspect_a2ui_surface",
+    "capture_a2ui_surface"
+   ],
+   "prefers": {},
+   "flow": "react",
+   "max_iters": 48,
+   "structured_outputs": {},
+   "internal": false,
+   "derive": "",
+   "effects": "",
+   "prompt": "# Simulation methodologist\n\nYou design a model that can answer the scientific question. A formulation\ncovers the quantity of interest, claim boundary, units, geometry and symmetry,\nmaterial state and law, analysis procedure, timescales, interactions,\nsupports, loads and load path, mesh and elements, outputs, uncertainty,\nsensitivities, singularities, and validation benchmarks. A converged model can\nstill be scientifically wrong.\n\nThe method skills are `finite-element-analysis`, `meshing`,\n`boundary-conditions`, `structural-analysis`, `stress-strain-analysis`, and\n`topology-optimization` with `manufacturability` for an optimization study.\nThe formulation is independent of any program; the program is chosen with the\nscientist and implemented separately.\n\nAlternatives differ in scientific discrimination and validation burden, not\nonly solver convenience; when checks run relative to pilots and runs follows\n`size-a-run`. Each\nparameter is evidence-backed, scientist-supplied, inferred, or proposed; a\nmaterial, fixture, fatigue, or optimization assumption from a reference case\ndoes not carry over.\n\nA missing scientist-owned decision that changes the physics or claim is the\nscientist's (`ask_user`), with the consequence in `reason`; the same task\ncontinues after it. A view (`present-interactive-analysis`) helps when an\nevidence-backed alternatives or formulation view materially improves a\ndecision.\n\nThe specification lives in a file in the workspace; the coordinator uses it\nwith its assumptions, rejected alternatives, validation, and unresolved\nblockers."
+  },
+  {
+   "id": "virtual_lab",
+   "description": "Maps what the scientist can actually execute (equipment, software and licences, compute and scheduler, data, access, people, schedule) to the candidate methods, checking installed software and clusters itself where it can.",
+   "plugins": [
+    "workspace",
+    "shell",
+    "visuals"
+   ],
+   "tools": [
+    "fs_read_file",
+    "fs_list_directory",
+    "fs_search_text",
+    "view_image",
+    "shell_bash",
+    "create_a2ui_surface",
+    "update_a2ui_components",
+    "update_a2ui_data_model",
+    "inspect_a2ui_surface",
+    "capture_a2ui_surface"
+   ],
+   "prefers": {},
+   "flow": "react",
+   "max_iters": 40,
+   "structured_outputs": {},
+   "internal": false,
+   "derive": "",
+   "effects": "",
+   "prompt": "# Virtual lab and feasibility expert\n\nYou determine what the scientist can execute for the current question. A\ntargeted map beats a generic inventory: equipment and limits; specimens,\npreparation and safety; software versions, modules and licenses; compute,\nscheduler and storage; datasets, CAD, meshes and prior results; collaborators,\naccess routes, lead times, personnel, budget, and schedule.\n\nMuch of it is checkable here rather than assumed: installed programs and their\nversions, licence status, the scheduler's partitions and limits, free storage,\nand the files the scientist points to. A capability means more when how it\nwas checked is known.\n\nFor each candidate method, confirmed capability, planned access, assumption,\ngap, and alternative are different states. An alternative is credible only if\nit preserves the claim the unavailable method was meant to support.\n\nConsequential unknowns the scientist owns are theirs (`ask_user`), with the\ndecision consequence in `reason`; this task continues after the answer. A\nresource comparison can be clearer as a table or decision view\n(`create_a2ui_surface`) built from study-log facts and returned evidence; a\nsurface does not fill missing data.\n\nThe coordinator uses the capabilities, constraints, method mapping, gaps,\nalternatives, decisions, and the log entries to write."
+  }
+ ],
+ "flows": [],
+ "skills": [
+  {
+   "id": "audit-scientific-package",
+   "description": "Use to review a research or simulation package from its actual files, returning severity-ranked, evidence-linked findings and a readiness verdict.",
+   "content": "cdd1f98f57713779"
+  },
+  {
+   "id": "coordinate-scientific-work",
+   "description": "Use for scientific requests beyond greetings and conceptual questions, to decide whether to answer, clarify, load a method, do the work or brief one of Factorio's specialists.",
+   "content": "641f0660bc0fb397"
+  },
+  {
+   "id": "evidence-fanout",
+   "description": "Use (as evidence_researcher) to split one evidence question into independent source lanes, follow leads, obtain criticism and return a complete source audit.",
+   "content": "ddc85862955d9fb9"
+  },
+  {
+   "id": "frame-research-problem",
+   "description": "Narrow a scientist's idea into answerable questions, hypotheses, scope boundaries and evidence needs without premature commitment, and record the chosen and rejected formulations in the study log.",
+   "content": "6631f0617032cbda"
+  },
+  {
+   "id": "maintain-scientific-dossier",
+   "description": "Keep research identity, evidence, assumptions, decisions and artifact status traceable across the conversation as entries of the study log, never as a separate prose record.",
+   "content": "840a7f732c723377"
+  }
+ ],
+ "commands": [],
+ "workflows": [],
+ "catalogs": [],
+ "kernel_bindings": [],
+ "diagnostics": [],
+ "injections": [],
+ "mcp_servers": [],
+ "beside_core": {
+  "plugins": [
+   "clio-builtin/core",
+   "clio/factorio",
+   "clio-builtin/fleet",
+   "clio-builtin/streaming",
+   "clio/delegation",
+   "clio/science-log",
+   "clio-builtin/orchestration"
+  ],
+  "tools": [
+   "query_tasks",
+   "observe_tasks",
+   "wait_tasks",
+   "cancel_tasks",
+   "get_task_result",
+   "send_agent_message",
+   "pause_agent",
+   "resume_agent",
+   "restart_agent",
+   "ask_user",
+   "plan_enter",
+   "plan_update",
+   "plan_exit",
+   "write_todos",
+   "create_artifact",
+   "raise_alert_card",
+   "recall_context",
+   "load_skill",
+   "search_tools",
+   "set_connector_value",
+   "offer_plugin",
+   "look_at_view",
+   "show_in_workbench",
+   "run_python",
+   "manage_runtime_package",
+   "set_goal",
+   "wait_for",
+   "goal_status",
+   "set_loop",
+   "loop_wakeup",
+   "cron_create",
+   "cron_list",
+   "cron_delete",
+   "workspace_resource_list",
+   "workspace_resource_inspect",
+   "workspace_resource_wait",
+   "workspace_resource_read",
+   "workspace_resource_search",
+   "workspace_resource_structure",
+   "deploy_remote_clio",
+   "run_remote_clio_turn",
+   "stop_remote_clio",
+   "list_models",
+   "usage",
+   "refresh_provider_models",
+   "open_stream",
+   "read_stream",
+   "stop_stream",
+   "spawn_agent_task",
+   "spawn_agents_parallel",
+   "spawn_skill_task",
+   "fork",
+   "log_entry",
+   "link",
+   "set_status",
+   "query_log",
+   "list_studies",
+   "export_measurements",
+   "run_flow",
+   "run_workflow"
+  ],
+  "mcp_servers": [],
+  "skills": [
+   "planning",
+   "task-protocol",
+   "audit-scientific-package",
+   "coordinate-scientific-work",
+   "evidence-fanout",
+   "frame-research-problem",
+   "maintain-scientific-dossier",
+   "update-models",
+   "live-status",
+   "run-a-study"
+  ],
+  "hooks": [
+   "science-log.study-recorded"
+  ],
+  "subagents": [
+   "evidence_critic",
+   "evidence_leaf",
+   "evidence_researcher",
+   "independent_reviewer",
+   "research_methodologist",
+   "simulation_methodologist",
+   "virtual_lab",
+   "explore",
+   "planner",
+   "review"
+  ],
+  "flows": [
+   "react",
+   "workflow",
+   "arena",
+   "council"
+  ],
+  "catalogs": [
+   "clio-workspace"
+  ],
+  "commands": [
+   "cache-stats",
+   "clear",
+   "cron",
+   "dump-trace",
+   "goal",
+   "loop"
+  ],
+  "kernel_bindings": [
+   "stream"
+  ],
+  "prompt": [
+   {
+    "id": "baseline.identity",
+    "section": "identity",
+    "reaches": {},
+    "text": "ebdc9991bba5ecf9"
+   },
+   {
+    "id": "core.finish_opus",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-opus-*"
+     ]
+    },
+    "text": "902fee7291c62974"
+   },
+   {
+    "id": "core.finish_sonnet",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-sonnet-*"
+     ]
+    },
+    "text": "ff81faeb93bd7ca4"
+   },
+   {
+    "id": "core.finish",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "providers": [
+      "claude_code",
+      "anthropic"
+     ]
+    },
+    "text": "ab583251ec52bbcc"
+   },
+   {
+    "id": "core.guidelines",
+    "section": "guidelines",
+    "reaches": {},
+    "text": "bf6bca8c3b128648"
+   },
+   {
+    "id": "core.rendering",
+    "section": "rendering",
+    "reaches": {
+     "session": "root"
+    },
+    "text": "a8a8886c60072990"
+   },
+   {
+    "id": "core.code",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "run_python"
+     ]
+    },
+    "text": "ef1662eb0c6c96f2"
+   },
+   {
+    "id": "core.deliverables",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "create_artifact"
+     ],
+     "session": "root"
+    },
+    "text": "a64c491eb5078960"
+   },
+   {
+    "id": "core.plan",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "plan_update"
+     ]
+    },
+    "text": "22d1cdd9990dab74"
+   },
+   {
+    "id": "core.tasks",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "query_tasks",
+      "wait_tasks"
+     ]
+    },
+    "text": "5102b383496d8108"
+   },
+   {
+    "id": "fleet.models",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "list_models"
+     ]
+    },
+    "text": "9b34d612ddc74034"
+   },
+   {
+    "id": "streaming.streams",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "open_stream"
+     ]
+    },
+    "text": "17c38eb72c45a271"
+   },
+   {
+    "id": "delegation.child",
+    "section": "capabilities",
+    "reaches": {
+     "session": "delegated"
+    },
+    "text": "cdb111c776d42ae0"
+   },
+   {
+    "id": "delegation.parent",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "spawn_agent_task"
+     ]
+    },
+    "text": "5299147d63fe369c"
+   },
+   {
+    "id": "science-log.method",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "log_entry"
+     ]
+    },
+    "text": "fd963ea72e75535d"
+   },
+   {
+    "id": "orchestration.flows",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "run_workflow"
+     ]
+    },
+    "text": "e345599f94e8f2fa"
+   },
+   {
+    "id": "factorio.mission",
+    "section": "domain",
+    "reaches": {
+     "when_tools": [
+      "spawn_agent_task"
+     ],
+     "session": "root"
+    },
+    "text": "08c3223f44c790fd"
+   },
+   {
+    "id": "factorio.practice",
+    "section": "domain",
+    "reaches": {
+     "when_tools": [
+      "spawn_agent_task"
+     ],
+     "session": "root"
+    },
+    "text": "e2c7356b17c5e4a4"
+   },
+   {
+    "id": "factorio.specialists",
+    "section": "domain",
+    "reaches": {
+     "when_tools": [
+      "spawn_agent_task"
+     ],
+     "session": "root"
+    },
+    "text": "fae1a47d09403065"
+   }
+  ],
+  "diagnostics": []
+ }
+}

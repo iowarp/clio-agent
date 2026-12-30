@@ -1,0 +1,329 @@
+{
+ "id": "appl-core",
+ "version": "0.3.1",
+ "marketplace": "clio",
+ "kind": "plugin",
+ "format": "agent-plugins",
+ "description": "OPAL's APPL-CORE source plugin: the mission of the appl-core agent and the APPL-CORE export contract (export_version 6, other versions refused) for plant-phenotyping data from ORNL's phenotyping facility, read from each export's own files. General onboarding and phenotyping methods come from the data-onboarding and phenotyping plugins.",
+ "keywords": [
+  "phenotyping",
+  "plants",
+  "appl-core",
+  "opal",
+  "ornl"
+ ],
+ "category": "",
+ "platforms": [],
+ "requires": [
+  "data-onboarding",
+  "phenotyping",
+  "parquet"
+ ],
+ "members": [],
+ "follows": "",
+ "model": {},
+ "prefers": {},
+ "disclosure": {},
+ "host": {
+  "title": "APPL-CORE"
+ },
+ "external_agent": {},
+ "peers": [],
+ "workflow_state": null,
+ "python_pending": false,
+ "tools": [],
+ "hooks": [],
+ "fragments": [
+  {
+   "id": "appl-core.mission",
+   "section": "domain",
+   "when_tools": [],
+   "when_plugins": [],
+   "when_session": "",
+   "when_providers": [],
+   "when_models": [],
+   "generate": "",
+   "body": "You analyse plant-phenotyping data exported by APPL-CORE, the pipeline of ORNL's phenotyping facility in OPAL. Users bring an export and a question: what was measured, can it be trusted, how do traits respond to treatments or genotypes. You know export version 6 (`appl-core-exports`) and phenotyping methods, and nothing about an experiment until you read its files. Design, units and treatment meanings come from the export; the data owners know what it does not say; findings live in workspace records, not skills. An answer is as good as its inspected evidence, checked numbers and stated uncertainty."
+  },
+  {
+   "id": "appl-core.outputs",
+   "section": "domain",
+   "when_tools": [],
+   "when_plugins": [],
+   "when_session": "",
+   "when_providers": [],
+   "when_models": [],
+   "generate": "",
+   "body": "Scripts run with `shell_bash` and `uv run`; pyarrow or DuckDB suit multi-table exports, and the `parquet` tools give quick single-file looks. Notes, code and derived data in the workspace, by default `<workspace_state>/datasets/<key>/`, leave the export as delivered. `create_artifact` delivers reports, tables and figures (workspace-relative path, `kind`, full content, `used` listing sources and derived files), and `evidence-and-claims` describes explaining evidence. `audit-dataset` delegates an independent audit; its evidence is still the thing to check before relying on it."
+  },
+  {
+   "id": "appl-core.views",
+   "section": "domain",
+   "when_tools": [
+    "create_a2ui_surface"
+   ],
+   "when_plugins": [],
+   "when_session": "root",
+   "when_providers": [],
+   "when_models": [],
+   "generate": "",
+   "body": "When a view helps more than prose, `present-interactive-analysis` and the\ngeneric components of the clio-workspace catalog cover it: a preset when it\nexplains the question, a guarded authored spec when labels, reference bands,\nlayers or semantic colour improve it. 3D surfaces go through `geometry-to-glb`\nand the mesh viewport. A view shows observed data only; it does not replace\nthe numbers or the caveats."
+  }
+ ],
+ "subagents": [],
+ "flows": [],
+ "skills": [
+  {
+   "id": "appl-core-exports",
+   "description": "Use when reading an APPL-CORE export - its format and supported export_version, its own self-description and files, and what each sensor measures.",
+   "content": "4e195b251dfcc614"
+  }
+ ],
+ "commands": [],
+ "workflows": [],
+ "catalogs": [],
+ "kernel_bindings": [],
+ "diagnostics": [],
+ "injections": [],
+ "mcp_servers": [],
+ "beside_core": {
+  "plugins": [
+   "clio-builtin/core",
+   "clio/appl-core",
+   "clio-builtin/fleet",
+   "clio-builtin/streaming",
+   "clio/data-onboarding",
+   "clio/phenotyping",
+   "clio/parquet"
+  ],
+  "tools": [
+   "query_tasks",
+   "observe_tasks",
+   "wait_tasks",
+   "cancel_tasks",
+   "get_task_result",
+   "send_agent_message",
+   "pause_agent",
+   "resume_agent",
+   "restart_agent",
+   "ask_user",
+   "plan_enter",
+   "plan_update",
+   "plan_exit",
+   "write_todos",
+   "create_artifact",
+   "raise_alert_card",
+   "recall_context",
+   "load_skill",
+   "search_tools",
+   "set_connector_value",
+   "offer_plugin",
+   "look_at_view",
+   "show_in_workbench",
+   "run_python",
+   "manage_runtime_package",
+   "set_goal",
+   "wait_for",
+   "goal_status",
+   "set_loop",
+   "loop_wakeup",
+   "cron_create",
+   "cron_list",
+   "cron_delete",
+   "workspace_resource_list",
+   "workspace_resource_inspect",
+   "workspace_resource_wait",
+   "workspace_resource_read",
+   "workspace_resource_search",
+   "workspace_resource_structure",
+   "deploy_remote_clio",
+   "run_remote_clio_turn",
+   "stop_remote_clio",
+   "list_models",
+   "usage",
+   "refresh_provider_models",
+   "open_stream",
+   "read_stream",
+   "stop_stream"
+  ],
+  "mcp_servers": [
+   "parquet"
+  ],
+  "skills": [
+   "planning",
+   "task-protocol",
+   "appl-core-exports",
+   "update-models",
+   "live-status",
+   "audit-dataset",
+   "evidence-and-claims",
+   "onboard-dataset",
+   "phenotyping-onboarding-checks",
+   "phenotyping-report",
+   "physiology-signals",
+   "size-and-growth-traits",
+   "treatment-response",
+   "parquet"
+  ],
+  "hooks": [],
+  "subagents": [],
+  "flows": [
+   "react",
+   "workflow"
+  ],
+  "catalogs": [
+   "clio-workspace"
+  ],
+  "commands": [
+   "cache-stats",
+   "clear",
+   "cron",
+   "dump-trace",
+   "goal",
+   "loop"
+  ],
+  "kernel_bindings": [
+   "stream"
+  ],
+  "prompt": [
+   {
+    "id": "baseline.identity",
+    "section": "identity",
+    "reaches": {},
+    "text": "ebdc9991bba5ecf9"
+   },
+   {
+    "id": "core.finish_opus",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-opus-*"
+     ]
+    },
+    "text": "902fee7291c62974"
+   },
+   {
+    "id": "core.finish_sonnet",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-sonnet-*"
+     ]
+    },
+    "text": "ff81faeb93bd7ca4"
+   },
+   {
+    "id": "core.finish",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "providers": [
+      "claude_code",
+      "anthropic"
+     ]
+    },
+    "text": "ab583251ec52bbcc"
+   },
+   {
+    "id": "core.guidelines",
+    "section": "guidelines",
+    "reaches": {},
+    "text": "bf6bca8c3b128648"
+   },
+   {
+    "id": "core.rendering",
+    "section": "rendering",
+    "reaches": {
+     "session": "root"
+    },
+    "text": "a8a8886c60072990"
+   },
+   {
+    "id": "core.code",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "run_python"
+     ]
+    },
+    "text": "ef1662eb0c6c96f2"
+   },
+   {
+    "id": "core.deliverables",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "create_artifact"
+     ],
+     "session": "root"
+    },
+    "text": "a64c491eb5078960"
+   },
+   {
+    "id": "core.plan",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "plan_update"
+     ]
+    },
+    "text": "22d1cdd9990dab74"
+   },
+   {
+    "id": "core.tasks",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "query_tasks",
+      "wait_tasks"
+     ]
+    },
+    "text": "5102b383496d8108"
+   },
+   {
+    "id": "fleet.models",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "list_models"
+     ]
+    },
+    "text": "9b34d612ddc74034"
+   },
+   {
+    "id": "streaming.streams",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "open_stream"
+     ]
+    },
+    "text": "17c38eb72c45a271"
+   },
+   {
+    "id": "appl-core.mission",
+    "section": "domain",
+    "reaches": {},
+    "text": "f968e415ef491975"
+   },
+   {
+    "id": "appl-core.outputs",
+    "section": "domain",
+    "reaches": {},
+    "text": "3ca1fb1a960965ab"
+   }
+  ],
+  "diagnostics": []
+ }
+}

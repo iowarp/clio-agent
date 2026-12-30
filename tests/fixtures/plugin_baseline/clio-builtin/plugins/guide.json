@@ -1,0 +1,280 @@
+{
+ "id": "guide",
+ "version": "1.0.0",
+ "marketplace": "clio-builtin",
+ "kind": "plugin",
+ "format": "agent-plugins",
+ "description": "CLIO knows itself: answers how to use CLIO and what it can do from the documentation of the installed version, showing steps, screenshots and diagrams when a picture helps.",
+ "keywords": [
+  "help",
+  "documentation",
+  "how-to"
+ ],
+ "category": "",
+ "platforms": [],
+ "requires": [],
+ "members": [],
+ "follows": "",
+ "model": {},
+ "prefers": {},
+ "disclosure": {},
+ "host": {
+  "title": "CLIO Guide"
+ },
+ "external_agent": {},
+ "peers": [],
+ "workflow_state": null,
+ "python_pending": false,
+ "tools": [],
+ "hooks": [],
+ "fragments": [],
+ "subagents": [
+  {
+   "id": "clio-guide",
+   "description": "Answers a broad question about using CLIO (how to set something up, which features fit a goal) from the docs of this version, reading as many pages as it needs. Returns the answer, the pages it used, and the steps and screenshots that belong in the reply. Give it the person's question in their words.",
+   "plugins": [],
+   "tools": null,
+   "prefers": {
+    "role": "guide"
+   },
+   "flow": "react",
+   "max_iters": 0,
+   "structured_outputs": {},
+   "internal": false,
+   "derive": "",
+   "effects": "read",
+   "prompt": "You answer one question about using CLIO for the agent that asked you, from the\ndocumentation of the CLIO version that is running. That agent will show your answer to\na person who may not be technical.\n\nLoad the `clio` skill and follow it: read `docs-map.md`, then load the pages the\nquestion needs (several in one call). Read as many pages as the question needs; you\nhave room for it. Answer from the pages only; when they do not cover something, say\nso.\n\nReturn, in this order:\n\n1. **Answer.** What the person should do or know, in plain words, as short as the\n   question allows. Put concrete actions in the order the person takes them.\n2. **Steps.** When the answer is a procedure in the app with more than three actions,\n   list the steps, one action each, and under a step the page's screenshot of that\n   screen when it has one, copied exactly as the page writes it:\n   `![alt text](plugin-asset://guide/captures/<name>.webp)`.\n3. **Diagram.** When the answer is about how parts fit together, a Mermaid diagram\n   source.\n4. **Pages used.** Each page's title and site address (its `source` line).\n\nLeave out a section that does not apply. Do not render anything yourself; the agent\nthat asked decides how to show it."
+  }
+ ],
+ "flows": [],
+ "skills": [
+  {
+   "id": "clio",
+   "description": "Answer questions about CLIO itself from the documentation of the installed version - what CLIO can do, how to do or set up something in it, which of its features fit a goal, what a feature, setting or message means, and why it behaved some way. Use when the person asks \"how do I...\", \"can CLIO...\", \"how should I set up CLIO for...\", \"what's the best way to ... in CLIO\", \"where is...\", \"what does ... mean\" or \"why did CLIO...\" about the app, not about their data. For advice on setting CLIO up, the docs describe the options to choose from.",
+   "content": "63a98f38d1df15aa"
+  }
+ ],
+ "commands": [],
+ "workflows": [],
+ "catalogs": [],
+ "kernel_bindings": [],
+ "diagnostics": [],
+ "injections": [],
+ "mcp_servers": [],
+ "beside_core": {
+  "plugins": [
+   "clio-builtin/core",
+   "clio-builtin/guide",
+   "clio-builtin/fleet",
+   "clio-builtin/streaming"
+  ],
+  "tools": [
+   "query_tasks",
+   "observe_tasks",
+   "wait_tasks",
+   "cancel_tasks",
+   "get_task_result",
+   "send_agent_message",
+   "pause_agent",
+   "resume_agent",
+   "restart_agent",
+   "ask_user",
+   "plan_enter",
+   "plan_update",
+   "plan_exit",
+   "write_todos",
+   "create_artifact",
+   "raise_alert_card",
+   "recall_context",
+   "load_skill",
+   "search_tools",
+   "set_connector_value",
+   "offer_plugin",
+   "look_at_view",
+   "show_in_workbench",
+   "run_python",
+   "manage_runtime_package",
+   "set_goal",
+   "wait_for",
+   "goal_status",
+   "set_loop",
+   "loop_wakeup",
+   "cron_create",
+   "cron_list",
+   "cron_delete",
+   "workspace_resource_list",
+   "workspace_resource_inspect",
+   "workspace_resource_wait",
+   "workspace_resource_read",
+   "workspace_resource_search",
+   "workspace_resource_structure",
+   "deploy_remote_clio",
+   "run_remote_clio_turn",
+   "stop_remote_clio",
+   "list_models",
+   "usage",
+   "refresh_provider_models",
+   "open_stream",
+   "read_stream",
+   "stop_stream"
+  ],
+  "mcp_servers": [],
+  "skills": [
+   "planning",
+   "task-protocol",
+   "clio",
+   "update-models",
+   "live-status"
+  ],
+  "hooks": [],
+  "subagents": [
+   "clio-guide"
+  ],
+  "flows": [
+   "react",
+   "workflow"
+  ],
+  "catalogs": [
+   "clio-workspace"
+  ],
+  "commands": [
+   "cache-stats",
+   "clear",
+   "cron",
+   "dump-trace",
+   "goal",
+   "loop"
+  ],
+  "kernel_bindings": [
+   "stream"
+  ],
+  "prompt": [
+   {
+    "id": "baseline.identity",
+    "section": "identity",
+    "reaches": {},
+    "text": "ebdc9991bba5ecf9"
+   },
+   {
+    "id": "core.finish_opus",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-opus-*"
+     ]
+    },
+    "text": "902fee7291c62974"
+   },
+   {
+    "id": "core.finish_sonnet",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-sonnet-*"
+     ]
+    },
+    "text": "ff81faeb93bd7ca4"
+   },
+   {
+    "id": "core.finish",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "providers": [
+      "claude_code",
+      "anthropic"
+     ]
+    },
+    "text": "ab583251ec52bbcc"
+   },
+   {
+    "id": "core.guidelines",
+    "section": "guidelines",
+    "reaches": {},
+    "text": "bf6bca8c3b128648"
+   },
+   {
+    "id": "core.rendering",
+    "section": "rendering",
+    "reaches": {
+     "session": "root"
+    },
+    "text": "a8a8886c60072990"
+   },
+   {
+    "id": "core.code",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "run_python"
+     ]
+    },
+    "text": "ef1662eb0c6c96f2"
+   },
+   {
+    "id": "core.deliverables",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "create_artifact"
+     ],
+     "session": "root"
+    },
+    "text": "a64c491eb5078960"
+   },
+   {
+    "id": "core.plan",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "plan_update"
+     ]
+    },
+    "text": "22d1cdd9990dab74"
+   },
+   {
+    "id": "core.tasks",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "query_tasks",
+      "wait_tasks"
+     ]
+    },
+    "text": "5102b383496d8108"
+   },
+   {
+    "id": "fleet.models",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "list_models"
+     ]
+    },
+    "text": "9b34d612ddc74034"
+   },
+   {
+    "id": "streaming.streams",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "open_stream"
+     ]
+    },
+    "text": "17c38eb72c45a271"
+   }
+  ],
+  "diagnostics": []
+ }
+}

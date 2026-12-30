@@ -1,0 +1,334 @@
+{
+ "id": "ocean",
+ "version": "1.1.1",
+ "marketplace": "clio",
+ "kind": "plugin",
+ "format": "agent-plugins",
+ "description": "Oceanography: CTD casts, Argo and gliders, TEOS-10 and water masses, sections and T-S diagrams, transports and overturning, tides, eddies, SWOT, particles, marine heatwaves, blooms, mixed-layer budgets, cruise plans and regional model checks, through clio-kit's ocean server, with a provenance record for every result. It belongs to the Ocean analysis connector, which holds the optional NASA Earthdata Login for SWOT downloads: add it to a conversation while that connector is enabled. Gridded products come from the Copernicus connector when it is enabled, or from public servers that need no account.",
+ "keywords": [
+  "ocean",
+  "oceanography",
+  "ctd",
+  "argo",
+  "teos-10",
+  "marine-heatwave"
+ ],
+ "category": "",
+ "platforms": [],
+ "requires": [
+  "grids"
+ ],
+ "members": [],
+ "follows": "ocean",
+ "model": {},
+ "prefers": {},
+ "disclosure": {},
+ "host": {
+  "title": "Oceanography"
+ },
+ "external_agent": {},
+ "peers": [],
+ "workflow_state": null,
+ "python_pending": false,
+ "tools": [],
+ "hooks": [],
+ "fragments": [
+  {
+   "id": "ocean.science",
+   "section": "domain",
+   "when_tools": [],
+   "when_plugins": [],
+   "when_session": "",
+   "when_providers": [],
+   "when_models": [],
+   "generate": "",
+   "body": "In ocean questions the products, definitions, thresholds, baselines and methods are choices, and their reasons are part of the answer. The skills: `ocean-hydrography` (casts, profiles, water masses, sections, `ts-diagram`), `ocean-circulation` (transports, tides, eddies, SWOT, particles), `ocean-events` (marine heatwaves, blooms, budgets, cruise plans), `regional-ocean-model` (set-up checks, grid edits, drift, model against observations). Gridded products come from the Copernicus tools when they are present (they need an account), or from public servers that need none: NOAA's ERDDAP servers (CoastWatch ocean colour, sea surface temperature and more), NOAA OISST, and Argo and gliders through the ocean tools; Copernicus is required only when no public source can answer. Every ocean server result has a provenance sidecar, which is its citation."
+  },
+  {
+   "id": "ocean.views",
+   "section": "domain",
+   "when_tools": [
+    "create_a2ui_surface"
+   ],
+   "when_plugins": [],
+   "when_session": "root",
+   "when_providers": [],
+   "when_models": [],
+   "generate": "",
+   "body": "Oceanographers judge results by looking at them. Each tool output that has a view\ndeclares it, and CLIO shows it as the result arrives: many profiles in\n`clio.profile-stack.v1`, where the person can exclude bad ones; a section in\n`clio.section.v1` beside a T-S diagram (`ts-diagram`), linked by cast; positions,\ntracks and gridded fields on `clio.layered-map.v1` with its time axis. Views no\ntool declared can be built; linked views show what belongs together (a section's\ncasts and their map positions, a field and its time series); and a rendered view\ncan be looked at and corrected before the answer. A view holds only\ntool-returned data and does not replace the numbers and caveats in the answer."
+  }
+ ],
+ "subagents": [],
+ "flows": [],
+ "skills": [
+  {
+   "id": "ocean-circulation",
+   "description": "Compute transports through sections and the overturning streamfunction, tidal harmonics and spectra, eddies from sea level and their crossings, SWOT swaths against gridded products, and Lagrangian particle pathways.",
+   "content": "b4932249068e7e8e"
+  },
+  {
+   "id": "ocean-events",
+   "description": "Find and characterise marine heatwaves against a stated climatology, bloom onsets, mixed-layer heat budgets over an event, and plan cruise stations along a forecast feature.",
+   "content": "46dfeee2c6d508af"
+  },
+  {
+   "id": "ocean-hydrography",
+   "description": "Turn CTD casts, Argo floats and glider profiles into TEOS-10 properties, water masses against a stated definition, mixed layer depth and stratification, and sections - with the views a physical oceanographer checks them in.",
+   "content": "3b86dd5cb467b475"
+  },
+  {
+   "id": "regional-ocean-model",
+   "description": "Check a regional ocean model set-up before it runs (MOM6 open boundaries, dates, mask, minimum depth, processor layout), edit its grids with the person, and evaluate runs for drift and against observations.",
+   "content": "08d5b9a9b677f8ae"
+  },
+  {
+   "id": "ts-diagram",
+   "description": "Draw a T-S diagram (Conservative Temperature against Absolute Salinity) with labelled density contours and the samples coloured by water mass, from a TEOS-10 profile table, with clio.chart.v1 and the spec and script shipped with this skill.",
+   "content": "e19ec1bb7ba01222"
+  }
+ ],
+ "commands": [],
+ "workflows": [],
+ "catalogs": [],
+ "kernel_bindings": [],
+ "diagnostics": [],
+ "injections": [],
+ "mcp_servers": [
+  {
+   "name": "ocean",
+   "spec": {
+    "connection": "ocean",
+    "type": "clio-connection"
+   }
+  }
+ ],
+ "beside_core": {
+  "plugins": [
+   "clio-builtin/core",
+   "clio/ocean",
+   "clio-builtin/fleet",
+   "clio-builtin/streaming",
+   "clio/grids"
+  ],
+  "tools": [
+   "query_tasks",
+   "observe_tasks",
+   "wait_tasks",
+   "cancel_tasks",
+   "get_task_result",
+   "send_agent_message",
+   "pause_agent",
+   "resume_agent",
+   "restart_agent",
+   "ask_user",
+   "plan_enter",
+   "plan_update",
+   "plan_exit",
+   "write_todos",
+   "create_artifact",
+   "raise_alert_card",
+   "recall_context",
+   "load_skill",
+   "search_tools",
+   "set_connector_value",
+   "offer_plugin",
+   "look_at_view",
+   "show_in_workbench",
+   "run_python",
+   "manage_runtime_package",
+   "set_goal",
+   "wait_for",
+   "goal_status",
+   "set_loop",
+   "loop_wakeup",
+   "cron_create",
+   "cron_list",
+   "cron_delete",
+   "workspace_resource_list",
+   "workspace_resource_inspect",
+   "workspace_resource_wait",
+   "workspace_resource_read",
+   "workspace_resource_search",
+   "workspace_resource_structure",
+   "deploy_remote_clio",
+   "run_remote_clio_turn",
+   "stop_remote_clio",
+   "list_models",
+   "usage",
+   "refresh_provider_models",
+   "open_stream",
+   "read_stream",
+   "stop_stream"
+  ],
+  "mcp_servers": [
+   "ocean",
+   "grids"
+  ],
+  "skills": [
+   "planning",
+   "task-protocol",
+   "ocean-circulation",
+   "ocean-events",
+   "ocean-hydrography",
+   "regional-ocean-model",
+   "ts-diagram",
+   "update-models",
+   "live-status",
+   "edit-model-grid"
+  ],
+  "hooks": [],
+  "subagents": [],
+  "flows": [
+   "react",
+   "workflow"
+  ],
+  "catalogs": [
+   "clio-workspace"
+  ],
+  "commands": [
+   "cache-stats",
+   "clear",
+   "cron",
+   "dump-trace",
+   "goal",
+   "loop"
+  ],
+  "kernel_bindings": [
+   "stream"
+  ],
+  "prompt": [
+   {
+    "id": "baseline.identity",
+    "section": "identity",
+    "reaches": {},
+    "text": "ebdc9991bba5ecf9"
+   },
+   {
+    "id": "core.finish_opus",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-opus-*"
+     ]
+    },
+    "text": "902fee7291c62974"
+   },
+   {
+    "id": "core.finish_sonnet",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-sonnet-*"
+     ]
+    },
+    "text": "ff81faeb93bd7ca4"
+   },
+   {
+    "id": "core.finish",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "providers": [
+      "claude_code",
+      "anthropic"
+     ]
+    },
+    "text": "ab583251ec52bbcc"
+   },
+   {
+    "id": "core.guidelines",
+    "section": "guidelines",
+    "reaches": {},
+    "text": "bf6bca8c3b128648"
+   },
+   {
+    "id": "core.rendering",
+    "section": "rendering",
+    "reaches": {
+     "session": "root"
+    },
+    "text": "a8a8886c60072990"
+   },
+   {
+    "id": "core.code",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "run_python"
+     ]
+    },
+    "text": "ef1662eb0c6c96f2"
+   },
+   {
+    "id": "core.deliverables",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "create_artifact"
+     ],
+     "session": "root"
+    },
+    "text": "a64c491eb5078960"
+   },
+   {
+    "id": "core.plan",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "plan_update"
+     ]
+    },
+    "text": "22d1cdd9990dab74"
+   },
+   {
+    "id": "core.tasks",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "query_tasks",
+      "wait_tasks"
+     ]
+    },
+    "text": "5102b383496d8108"
+   },
+   {
+    "id": "fleet.models",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "list_models"
+     ]
+    },
+    "text": "9b34d612ddc74034"
+   },
+   {
+    "id": "streaming.streams",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "open_stream"
+     ]
+    },
+    "text": "17c38eb72c45a271"
+   },
+   {
+    "id": "ocean.science",
+    "section": "domain",
+    "reaches": {},
+    "text": "51746dd85e5354fe"
+   }
+  ],
+  "diagnostics": []
+ }
+}

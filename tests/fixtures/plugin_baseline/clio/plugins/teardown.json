@@ -1,0 +1,320 @@
+{
+ "id": "teardown",
+ "version": "1.0.1",
+ "marketplace": "clio",
+ "kind": "plugin",
+ "format": "agent-plugins",
+ "description": "Exploded teardowns of any machine, device or mechanism, built from real dimensions: an interactive offline 3D page in the Browser tab (explode, run the mechanism, steps, x-ray, section), or a real Blender scene with renders and a film. It asks which you want, installs Blender for you only with your approval, and lets the community teardown skill reuse CLIO's browser.",
+ "keywords": [
+  "teardown",
+  "exploded view",
+  "3d",
+  "blender",
+  "mechanism",
+  "cutaway"
+ ],
+ "category": "",
+ "platforms": [],
+ "requires": [
+  "browser"
+ ],
+ "members": [],
+ "follows": "",
+ "model": {},
+ "prefers": {},
+ "disclosure": {},
+ "host": {
+  "title": "Teardown"
+ },
+ "external_agent": {},
+ "peers": [],
+ "workflow_state": null,
+ "python_pending": false,
+ "tools": [],
+ "hooks": [],
+ "fragments": [
+  {
+   "id": "teardown.capabilities",
+   "section": "capabilities",
+   "when_tools": [],
+   "when_plugins": [],
+   "when_session": "",
+   "when_providers": [],
+   "when_models": [],
+   "generate": "",
+   "body": "Exploded teardowns of any machine, device or mechanism are built from one JSON spec\nwith real dimensions (`exploded-teardown`). The output is the person's choice: the\ninteractive page in the Browser tab, a real 3D scene in Blender (`teardown-in-blender`,\nwith `install-blender` when Blender is missing), or both. A community `teardown` skill\nthe person brings works as written, with CLIO's browser Chromium in place of its own\ndownload."
+  }
+ ],
+ "subagents": [],
+ "flows": [],
+ "skills": [
+  {
+   "id": "exploded-teardown",
+   "description": "Use when someone asks to see how a machine, device or mechanism is put together or works - an exploded view, a teardown, a cutaway, a 3D explainer of a gearbox, an engine, a watch, a pump or a gadget. Builds it from real dimensions as an interactive offline page in the Browser tab or, on request, as a real 3D scene in Blender.",
+   "content": "67570ee90d091295"
+  },
+  {
+   "id": "install-blender",
+   "description": "Install Blender (the 4.5 LTS release) for the teardown's Blender path on Windows, macOS or Linux, for this user and without administrator rights, checked against Blender's published checksums; or the system-wide route when the person prefers it.",
+   "content": "e3d2c616f3b971ec"
+  },
+  {
+   "id": "teardown-in-blender",
+   "description": "Build an exploded teardown as a real 3D Blender scene - a .blend with the explode on a slider and the mechanism on the timeline, studio renders and a turntable film - from the same spec as the exploded-teardown page. Use when the person picks Blender, or asks for a teardown, exploded view or cutaway in Blender or as renders or a film.",
+   "content": "d950f91649992cfb"
+  }
+ ],
+ "commands": [],
+ "workflows": [],
+ "catalogs": [],
+ "kernel_bindings": [],
+ "diagnostics": [],
+ "injections": [],
+ "mcp_servers": [],
+ "beside_core": {
+  "plugins": [
+   "clio-builtin/core",
+   "clio/teardown",
+   "clio-builtin/fleet",
+   "clio-builtin/streaming",
+   "clio/browser"
+  ],
+  "tools": [
+   "query_tasks",
+   "observe_tasks",
+   "wait_tasks",
+   "cancel_tasks",
+   "get_task_result",
+   "send_agent_message",
+   "pause_agent",
+   "resume_agent",
+   "restart_agent",
+   "ask_user",
+   "plan_enter",
+   "plan_update",
+   "plan_exit",
+   "write_todos",
+   "create_artifact",
+   "raise_alert_card",
+   "recall_context",
+   "load_skill",
+   "search_tools",
+   "set_connector_value",
+   "offer_plugin",
+   "look_at_view",
+   "show_in_workbench",
+   "run_python",
+   "manage_runtime_package",
+   "set_goal",
+   "wait_for",
+   "goal_status",
+   "set_loop",
+   "loop_wakeup",
+   "cron_create",
+   "cron_list",
+   "cron_delete",
+   "workspace_resource_list",
+   "workspace_resource_inspect",
+   "workspace_resource_wait",
+   "workspace_resource_read",
+   "workspace_resource_search",
+   "workspace_resource_structure",
+   "deploy_remote_clio",
+   "run_remote_clio_turn",
+   "stop_remote_clio",
+   "list_models",
+   "usage",
+   "refresh_provider_models",
+   "open_stream",
+   "read_stream",
+   "stop_stream",
+   "browser_open",
+   "browser_pages",
+   "browser_close",
+   "browser_navigate",
+   "browser_snapshot",
+   "browser_read",
+   "browser_act",
+   "browser_wait",
+   "browser_screenshot",
+   "browser_evaluate"
+  ],
+  "mcp_servers": [],
+  "skills": [
+   "planning",
+   "task-protocol",
+   "exploded-teardown",
+   "install-blender",
+   "teardown-in-blender",
+   "update-models",
+   "live-status",
+   "use-the-browser"
+  ],
+  "hooks": [],
+  "subagents": [],
+  "flows": [
+   "react",
+   "workflow"
+  ],
+  "catalogs": [
+   "clio-workspace"
+  ],
+  "commands": [
+   "cache-stats",
+   "clear",
+   "cron",
+   "dump-trace",
+   "goal",
+   "loop"
+  ],
+  "kernel_bindings": [
+   "stream",
+   "browser"
+  ],
+  "prompt": [
+   {
+    "id": "baseline.identity",
+    "section": "identity",
+    "reaches": {},
+    "text": "ebdc9991bba5ecf9"
+   },
+   {
+    "id": "core.finish_opus",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-opus-*"
+     ]
+    },
+    "text": "902fee7291c62974"
+   },
+   {
+    "id": "core.finish_sonnet",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-sonnet-*"
+     ]
+    },
+    "text": "ff81faeb93bd7ca4"
+   },
+   {
+    "id": "core.finish",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "providers": [
+      "claude_code",
+      "anthropic"
+     ]
+    },
+    "text": "ab583251ec52bbcc"
+   },
+   {
+    "id": "core.guidelines",
+    "section": "guidelines",
+    "reaches": {},
+    "text": "bf6bca8c3b128648"
+   },
+   {
+    "id": "core.rendering",
+    "section": "rendering",
+    "reaches": {
+     "session": "root"
+    },
+    "text": "a8a8886c60072990"
+   },
+   {
+    "id": "core.code",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "run_python"
+     ]
+    },
+    "text": "ef1662eb0c6c96f2"
+   },
+   {
+    "id": "core.deliverables",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "create_artifact"
+     ],
+     "session": "root"
+    },
+    "text": "a64c491eb5078960"
+   },
+   {
+    "id": "core.plan",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "plan_update"
+     ]
+    },
+    "text": "22d1cdd9990dab74"
+   },
+   {
+    "id": "core.tasks",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "query_tasks",
+      "wait_tasks"
+     ]
+    },
+    "text": "5102b383496d8108"
+   },
+   {
+    "id": "teardown.capabilities",
+    "section": "capabilities",
+    "reaches": {},
+    "text": "0b18fa6b933c96b9"
+   },
+   {
+    "id": "fleet.models",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "list_models"
+     ]
+    },
+    "text": "9b34d612ddc74034"
+   },
+   {
+    "id": "streaming.streams",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "open_stream"
+     ]
+    },
+    "text": "17c38eb72c45a271"
+   },
+   {
+    "id": "browser.use",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "run_python",
+      "browser_open"
+     ]
+    },
+    "text": "5508c05b4ae9e0c7"
+   }
+  ],
+  "diagnostics": []
+ }
+}

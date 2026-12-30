@@ -1,0 +1,362 @@
+{
+ "id": "web",
+ "version": "2.0.1",
+ "marketplace": "clio",
+ "kind": "plugin",
+ "format": "agent-plugins",
+ "description": "Search the web through the person's hosted search sources and read pages as Markdown, with CLIO's built-in web tools.",
+ "keywords": [
+  "web",
+  "search",
+  "fetch"
+ ],
+ "category": "",
+ "platforms": [],
+ "requires": [],
+ "members": [],
+ "follows": "",
+ "model": {},
+ "prefers": {},
+ "disclosure": {},
+ "host": {
+  "title": "Web Search"
+ },
+ "external_agent": {},
+ "peers": [],
+ "workflow_state": null,
+ "python_pending": false,
+ "tools": [
+  {
+   "name": "web_search",
+   "kind": "native",
+   "title": "Web Search",
+   "description": "Search the web; returns a compact list of pages to read with web_fetch.\n\nWrite a specific query with the key terms and context. Put dates, sites and\nthe kind of page in the filters, not in the query text. Each result has a\ntitle, URL, date when known and a short snippet; ``payload_file`` holds\neverything the source returned (longer excerpts), readable with the file\ntools. Snippets are leads, not evidence: fetch a page before relying on it.\n``notes`` say when CLIO used the next source, applied a filter itself\n(``filters_applied_by_clio``) or could not reach a source.",
+   "read_only": false,
+   "defer": null,
+   "callers": null,
+   "permission": null,
+   "timeout_s": null,
+   "input_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "query": {
+      "maxLength": 500,
+      "minLength": 1,
+      "type": "string"
+     },
+     "after": {
+      "default": "",
+      "description": "Only pages published on or after YYYY-MM-DD",
+      "type": "string"
+     },
+     "before": {
+      "default": "",
+      "description": "Only pages published on or before YYYY-MM-DD",
+      "type": "string"
+     },
+     "include_domains": {
+      "default": [],
+      "description": "Only these sites, e.g. ['nasa.gov', 'arxiv.org']",
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "exclude_domains": {
+      "default": [],
+      "description": "Never these sites",
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "kind": {
+      "default": "any",
+      "enum": [
+       "any",
+       "research",
+       "news",
+       "pdf"
+      ],
+      "type": "string"
+     },
+     "limit": {
+      "default": 8,
+      "maximum": 50,
+      "minimum": 1,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "query"
+    ]
+   }
+  },
+  {
+   "name": "web_fetch",
+   "kind": "native",
+   "title": "Web Fetch",
+   "description": "Read one web page and return its text as Markdown.\n\nReturns ``ok``, ``status``, the final ``url`` after redirects, ``title`` and\n``content``. Quote from ``content`` exactly when you cite it. A page CLIO\ncannot read itself (blocked, script-only, a PDF) may be read through an\napproved search source's reader; ``reader`` and ``notes`` say so. A PDF is\nalso saved locally (``pdf_path``) for ``view_pdf``. Private addresses never\ngo to a hosted reader.",
+   "read_only": false,
+   "defer": null,
+   "callers": null,
+   "permission": null,
+   "timeout_s": null,
+   "input_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "url": {
+      "maxLength": 4000,
+      "minLength": 8,
+      "type": "string"
+     },
+     "max_chars": {
+      "default": 400000,
+      "maximum": 400000,
+      "minimum": 1000,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "url"
+    ]
+   }
+  }
+ ],
+ "hooks": [],
+ "fragments": [],
+ "subagents": [],
+ "flows": [],
+ "skills": [
+  {
+   "id": "web-research",
+   "description": "How to find and read web sources well with CLIO's web tools - writing queries, using filters, reading results and their saved full answers, recovering from failed reads, and quoting what a page actually says.",
+   "content": "e1ac8492658d300b"
+  }
+ ],
+ "commands": [],
+ "workflows": [],
+ "catalogs": [],
+ "kernel_bindings": [],
+ "diagnostics": [],
+ "injections": [],
+ "mcp_servers": [],
+ "beside_core": {
+  "plugins": [
+   "clio-builtin/core",
+   "clio/web",
+   "clio-builtin/fleet",
+   "clio-builtin/streaming"
+  ],
+  "tools": [
+   "query_tasks",
+   "observe_tasks",
+   "wait_tasks",
+   "cancel_tasks",
+   "get_task_result",
+   "send_agent_message",
+   "pause_agent",
+   "resume_agent",
+   "restart_agent",
+   "ask_user",
+   "plan_enter",
+   "plan_update",
+   "plan_exit",
+   "write_todos",
+   "create_artifact",
+   "raise_alert_card",
+   "recall_context",
+   "load_skill",
+   "search_tools",
+   "set_connector_value",
+   "offer_plugin",
+   "look_at_view",
+   "show_in_workbench",
+   "run_python",
+   "manage_runtime_package",
+   "set_goal",
+   "wait_for",
+   "goal_status",
+   "set_loop",
+   "loop_wakeup",
+   "cron_create",
+   "cron_list",
+   "cron_delete",
+   "workspace_resource_list",
+   "workspace_resource_inspect",
+   "workspace_resource_wait",
+   "workspace_resource_read",
+   "workspace_resource_search",
+   "workspace_resource_structure",
+   "deploy_remote_clio",
+   "run_remote_clio_turn",
+   "stop_remote_clio",
+   "web_search",
+   "web_fetch",
+   "list_models",
+   "usage",
+   "refresh_provider_models",
+   "open_stream",
+   "read_stream",
+   "stop_stream"
+  ],
+  "mcp_servers": [],
+  "skills": [
+   "planning",
+   "task-protocol",
+   "web-research",
+   "update-models",
+   "live-status"
+  ],
+  "hooks": [],
+  "subagents": [],
+  "flows": [
+   "react",
+   "workflow"
+  ],
+  "catalogs": [
+   "clio-workspace"
+  ],
+  "commands": [
+   "cache-stats",
+   "clear",
+   "cron",
+   "dump-trace",
+   "goal",
+   "loop"
+  ],
+  "kernel_bindings": [
+   "stream"
+  ],
+  "prompt": [
+   {
+    "id": "baseline.identity",
+    "section": "identity",
+    "reaches": {},
+    "text": "ebdc9991bba5ecf9"
+   },
+   {
+    "id": "core.finish_opus",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-opus-*"
+     ]
+    },
+    "text": "902fee7291c62974"
+   },
+   {
+    "id": "core.finish_sonnet",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-sonnet-*"
+     ]
+    },
+    "text": "ff81faeb93bd7ca4"
+   },
+   {
+    "id": "core.finish",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "providers": [
+      "claude_code",
+      "anthropic"
+     ]
+    },
+    "text": "ab583251ec52bbcc"
+   },
+   {
+    "id": "core.guidelines",
+    "section": "guidelines",
+    "reaches": {},
+    "text": "bf6bca8c3b128648"
+   },
+   {
+    "id": "core.rendering",
+    "section": "rendering",
+    "reaches": {
+     "session": "root"
+    },
+    "text": "a8a8886c60072990"
+   },
+   {
+    "id": "core.code",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "run_python"
+     ]
+    },
+    "text": "ef1662eb0c6c96f2"
+   },
+   {
+    "id": "core.deliverables",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "create_artifact"
+     ],
+     "session": "root"
+    },
+    "text": "a64c491eb5078960"
+   },
+   {
+    "id": "core.plan",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "plan_update"
+     ]
+    },
+    "text": "22d1cdd9990dab74"
+   },
+   {
+    "id": "core.tasks",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "query_tasks",
+      "wait_tasks"
+     ]
+    },
+    "text": "5102b383496d8108"
+   },
+   {
+    "id": "fleet.models",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "list_models"
+     ]
+    },
+    "text": "9b34d612ddc74034"
+   },
+   {
+    "id": "streaming.streams",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "open_stream"
+     ]
+    },
+    "text": "17c38eb72c45a271"
+   }
+  ],
+  "diagnostics": []
+ }
+}

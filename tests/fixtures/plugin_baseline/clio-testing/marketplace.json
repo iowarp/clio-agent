@@ -1,0 +1,16 @@
+{
+ "name": "clio-testing",
+ "plugins": [
+  "commands-clash",
+  "commands-fixture",
+  "hook-smoke",
+  "mcp-calculator-smoke",
+  "prompts-fixture"
+ ],
+ "agents": [
+  "commands-fixture",
+  "hook-smoke",
+  "mcp-calculator-smoke"
+ ],
+ "diagnostics": []
+}

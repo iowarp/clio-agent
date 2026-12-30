@@ -1,0 +1,343 @@
+{
+ "id": "ct-volumes",
+ "version": "0.1.0",
+ "marketplace": "clio",
+ "kind": "plugin",
+ "format": "agent-plugins",
+ "description": "Reconstructed CT volumes as files: image stacks, NRRD and HDF5, for grey-value scans and label stacks. Read a volume before loading it, crop or downsample it, keep a segmentation as one label volume every later step reads, measure pores from it, and apply an accepted segmentation to many scans.",
+ "keywords": [
+  "ct",
+  "x-ray-ct",
+  "tomography",
+  "volume",
+  "segmentation",
+  "porosity",
+  "nrrd"
+ ],
+ "category": "",
+ "platforms": [],
+ "requires": [
+  "shell"
+ ],
+ "members": [],
+ "follows": "",
+ "model": {},
+ "prefers": {},
+ "disclosure": {},
+ "host": {
+  "title": "CT Volumes"
+ },
+ "external_agent": {},
+ "peers": [],
+ "workflow_state": null,
+ "python_pending": false,
+ "tools": [],
+ "hooks": [],
+ "fragments": [
+  {
+   "id": "ct-volumes.capabilities",
+   "section": "capabilities",
+   "when_tools": [],
+   "when_plugins": [],
+   "when_session": "",
+   "when_providers": [],
+   "when_models": [],
+   "generate": "",
+   "body": "A question about what is inside a CT scan (how much porosity, where the pores\nor defects are, how large) is answered from a segmentation of the scan, not\nfrom its grey values alone. `read-ct-volume` reads a scan's size, voxel size\nand memory need before anything loads it. `segment-ct-volume` says what a\nsegmentation has to deliver and which enabled segmenter to use; its result is\none label volume, kept, that every later step reads. `pore-statistics`\nmeasures the void fraction and the pores from it, and `run-many-scans` applies\nan accepted segmentation to other scans."
+  }
+ ],
+ "subagents": [],
+ "flows": [],
+ "skills": [
+  {
+   "id": "pore-statistics",
+   "description": "Use when a segmented CT scan should give numbers - void fraction, pore count, equivalent diameter, sphericity, distance to the part surface, nearest-neighbour clustering - with the same numbers one threshold step either side, as a table and charts.",
+   "content": "8171eee2adae3012"
+  },
+  {
+   "id": "pores-to-meshes",
+   "description": "Use when a person wants finite-element meshes of the pores in a CT scan of a metal part, for a later stress simulation, and the scan is on a compute site - find the interior pores in one job, have the person say which are real, then mesh a small block around each one (the whole scan is too large to mesh at once). Also for \"mesh the pores\" or \"make an FE model with the pores\". For the porosity number alone, use pore-statistics.",
+   "content": "0b73cf43b13a60e2"
+  },
+  {
+   "id": "read-ct-volume",
+   "description": "Use when a reconstructed CT scan arrives as a folder of slice images (TIFF, PNG), an NRRD file or an HDF5 dataset - to learn its size, voxel size, bit depth, axis order and memory need before loading, to crop or downsample it, or to turn a folder of segmented images into the label volume.",
+   "content": "355409a585c76da1"
+  },
+  {
+   "id": "run-many-scans",
+   "description": "Use when a segmentation a person accepted on one CT scan should be repeated on other scans - keep it as a recipe, apply it to each scan for its label volume and pore statistics, and list the scans whose numbers stand apart.",
+   "content": "ab2c9aba0b35177b"
+  },
+  {
+   "id": "segment-ct-volume",
+   "description": "Use when a CT scan must be split into material, void and other phases, or its porosity, pores or defects measured - to know what a segmentation has to deliver for the later steps and to choose between the segmenters this conversation has.",
+   "content": "301aaf928e1533ec"
+  }
+ ],
+ "commands": [],
+ "workflows": [],
+ "catalogs": [],
+ "kernel_bindings": [],
+ "diagnostics": [],
+ "injections": [],
+ "mcp_servers": [],
+ "beside_core": {
+  "plugins": [
+   "clio-builtin/core",
+   "clio/ct-volumes",
+   "clio-builtin/fleet",
+   "clio-builtin/streaming",
+   "clio/shell"
+  ],
+  "tools": [
+   "query_tasks",
+   "observe_tasks",
+   "wait_tasks",
+   "cancel_tasks",
+   "get_task_result",
+   "send_agent_message",
+   "pause_agent",
+   "resume_agent",
+   "restart_agent",
+   "ask_user",
+   "plan_enter",
+   "plan_update",
+   "plan_exit",
+   "write_todos",
+   "create_artifact",
+   "raise_alert_card",
+   "recall_context",
+   "load_skill",
+   "search_tools",
+   "set_connector_value",
+   "offer_plugin",
+   "look_at_view",
+   "show_in_workbench",
+   "run_python",
+   "manage_runtime_package",
+   "set_goal",
+   "wait_for",
+   "goal_status",
+   "set_loop",
+   "loop_wakeup",
+   "cron_create",
+   "cron_list",
+   "cron_delete",
+   "workspace_resource_list",
+   "workspace_resource_inspect",
+   "workspace_resource_wait",
+   "workspace_resource_read",
+   "workspace_resource_search",
+   "workspace_resource_structure",
+   "deploy_remote_clio",
+   "run_remote_clio_turn",
+   "stop_remote_clio",
+   "list_models",
+   "usage",
+   "refresh_provider_models",
+   "open_stream",
+   "read_stream",
+   "stop_stream",
+   "shell_bash",
+   "prepare_execution_runtime"
+  ],
+  "mcp_servers": [],
+  "skills": [
+   "planning",
+   "task-protocol",
+   "pore-statistics",
+   "pores-to-meshes",
+   "read-ct-volume",
+   "run-many-scans",
+   "segment-ct-volume",
+   "update-models",
+   "live-status",
+   "github-releases"
+  ],
+  "hooks": [],
+  "subagents": [],
+  "flows": [
+   "react",
+   "workflow"
+  ],
+  "catalogs": [
+   "clio-workspace"
+  ],
+  "commands": [
+   "cache-stats",
+   "clear",
+   "cron",
+   "dump-trace",
+   "goal",
+   "loop"
+  ],
+  "kernel_bindings": [
+   "stream"
+  ],
+  "prompt": [
+   {
+    "id": "baseline.identity",
+    "section": "identity",
+    "reaches": {},
+    "text": "ebdc9991bba5ecf9"
+   },
+   {
+    "id": "core.finish_opus",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-opus-*"
+     ]
+    },
+    "text": "902fee7291c62974"
+   },
+   {
+    "id": "core.finish_sonnet",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-sonnet-*"
+     ]
+    },
+    "text": "ff81faeb93bd7ca4"
+   },
+   {
+    "id": "core.finish",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "providers": [
+      "claude_code",
+      "anthropic"
+     ]
+    },
+    "text": "ab583251ec52bbcc"
+   },
+   {
+    "id": "core.guidelines",
+    "section": "guidelines",
+    "reaches": {},
+    "text": "bf6bca8c3b128648"
+   },
+   {
+    "id": "core.rendering",
+    "section": "rendering",
+    "reaches": {
+     "session": "root"
+    },
+    "text": "a8a8886c60072990"
+   },
+   {
+    "id": "core.code",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "run_python"
+     ]
+    },
+    "text": "ef1662eb0c6c96f2"
+   },
+   {
+    "id": "core.deliverables",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "create_artifact"
+     ],
+     "session": "root"
+    },
+    "text": "a64c491eb5078960"
+   },
+   {
+    "id": "core.packages",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "shell"
+     ]
+    },
+    "text": "4484c40df054b245"
+   },
+   {
+    "id": "core.plan",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "plan_update"
+     ]
+    },
+    "text": "22d1cdd9990dab74"
+   },
+   {
+    "id": "core.tasks",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "query_tasks",
+      "wait_tasks"
+     ]
+    },
+    "text": "5102b383496d8108"
+   },
+   {
+    "id": "ct-volumes.capabilities",
+    "section": "capabilities",
+    "reaches": {},
+    "text": "83f0c55c24d5eafe"
+   },
+   {
+    "id": "fleet.models",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "list_models"
+     ]
+    },
+    "text": "9b34d612ddc74034"
+   },
+   {
+    "id": "streaming.streams",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "open_stream"
+     ]
+    },
+    "text": "17c38eb72c45a271"
+   },
+   {
+    "id": "shell.prefer-gh",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "shell_bash"
+     ]
+    },
+    "text": "f917259afeb76bd3"
+   },
+   {
+    "id": "shell.runtime",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "prepare_execution_runtime"
+     ]
+    },
+    "text": "3ad34d909a7ab303"
+   }
+  ],
+  "diagnostics": []
+ }
+}

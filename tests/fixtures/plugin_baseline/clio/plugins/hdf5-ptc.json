@@ -1,0 +1,292 @@
+{
+ "id": "hdf5-ptc",
+ "version": "0.1.3",
+ "marketplace": "clio",
+ "kind": "plugin",
+ "format": "agent-plugins",
+ "description": "HDF5 and NetCDF-4 files for agents that work in scripts: files opened by handle (many at once, local or by byte range from a linked source), the cost of a read priced from the chunk index before data moves, exact reductions located in coordinates, whole arrays for run_python scripts, and subsets written with provenance for other tools and 3D views.",
+ "keywords": [
+  "hdf5",
+  "netcdf",
+  "scientific-data",
+  "run_python"
+ ],
+ "category": "",
+ "platforms": [],
+ "requires": [],
+ "members": [],
+ "follows": "",
+ "model": {},
+ "prefers": {},
+ "disclosure": {},
+ "host": {
+  "title": "HDF5 (Scripts)"
+ },
+ "external_agent": {},
+ "peers": [],
+ "workflow_state": null,
+ "python_pending": false,
+ "tools": [],
+ "hooks": [],
+ "fragments": [],
+ "subagents": [],
+ "flows": [],
+ "skills": [
+  {
+   "id": "hdf5-ptc",
+   "description": "Use to explore or analyse HDF5 and NetCDF-4 files (.h5, .hdf5, .nc, .nc4), local or in a linked source - walking the structure, pricing a read before it moves data, computing statistics over slices, and writing subsets for charts, maps or 3D views.",
+   "content": "381fc7ae067262ab"
+  }
+ ],
+ "commands": [],
+ "workflows": [],
+ "catalogs": [],
+ "kernel_bindings": [
+  {
+   "name": "hdf5",
+   "requires": [
+    "h5_open_file",
+    "h5_read"
+   ],
+   "text": "\"\"\"``hdf5``: HDF5 and NetCDF-4 files from a script, read as NumPy arrays.\n\nEvery call is async: ``await`` each one (top-level ``await`` works in run_python).\n\n    f = await hdf5.open(\"/data/run.nc\")            # a local path, or a range URL from\n                                                   # connected_data_open(range=True)\n    print(await f.describe(\"/T\"))                  # dims, units, chunks, packing\n    print(await f.cost(\"/T\", start=[0, 0, 220, 1040], count=[1, 37, 80, 120]))\n    t = await f.read(\"/T\", start=[0, 0, 220, 1040], count=[1, 37, 80, 120])\n    print(t.shape, float(t.max()))                 # a numpy array; fills are NaN\n    rows = await f.reduce(\"/P\", ops=[\"min\", \"argmin\"], over=[1, 2])   # per time step\n    await f.close()\n\n``read`` returns the whole selection as an array (NumPy must be importable in the kernel);\na selection over the server's inline cap is refused with ``selection_exceeds_inline_cap``,\nso read it in parts. ``cost`` prices a read from the chunk index before any data moves:\ncheck it first for files in a linked source. Errors are ``ToolError`` with the server's\nreason first (``path_not_found``, ``selection_out_of_bounds``, ``unknown_handle``).\n\"\"\"\n\nfrom __future__ import annotations\n\nimport base64\nimport importlib\nfrom typing import Any\n\n\nasync def _call(name: str, **args: Any) -> Any:\n    return await tools.call(name, **args)  # noqa: F821 - bound by the kernel\n\n\ndef _array(payload: dict[str, Any]) -> Any:\n    try:\n        np = importlib.import_module(\"numpy\")\n    except ImportError as exc:  # the kernel's Python has no NumPy\n        raise ToolError(\"numpy_unavailable: this kernel's Python has no NumPy\") from exc  # noqa: F821\n    raw = base64.b64decode(payload[\"data\"])\n    return np.frombuffer(raw, dtype=payload[\"dtype\"]).reshape(payload[\"shape\"]).copy()\n\n\ndef _sel(start: Any, count: Any, step: Any) -> dict[str, Any]:\n    out = {}\n    for key, value in ((\"start\", start), (\"count\", count), (\"step\", step)):\n        if value is not None:\n            out[key] = [int(v) for v in value]\n    return out\n\n\nclass File:\n    \"\"\"An open file; every method is one call to the hdf5-ptc server.\"\"\"\n\n    def __init__(self, handle: str, info: dict[str, Any]) -> None:\n        self.handle = handle\n        self.info = info\n\n    def __repr__(self) -> str:\n        return f\"<hdf5.File {self.handle} {self.info.get('name')}>\"\n\n    async def objects(self, path: str = \"/\", depth: int = 1) -> list[dict[str, Any]]:\n        \"\"\"Groups and datasets under ``path``: shape, dtype, dims, chunks, units.\"\"\"\n        out = await _call(\"h5_list_objects\", file=self.handle, path=path, depth=depth)\n        return out[\"objects\"]\n\n    async def describe(self, path: str) -> dict[str, Any]:\n        \"\"\"One object in full: dimensions, coordinates, attributes, layout, packing.\"\"\"\n        return await _call(\"h5_describe\", file=self.handle, path=path)\n\n    async def cost(self, path: str, start=None, count=None, step=None) -> dict[str, Any]:\n        \"\"\"Chunks touched and stored bytes a read would move (no data is read).\"\"\"\n        return await _call(\n            \"h5_selection_cost\", file=self.handle, path=path, **_sel(start, count, step)\n        )\n\n    async def read(self, path: str, start=None, count=None, step=None, decode=True) -> Any:\n        \"\"\"The selection as a NumPy array (CF packing applied, fill values as NaN).\"\"\"\n        out = await _call(\n            \"h5_read\",\n            file=self.handle,\n            path=path,\n            values=\"array\",\n            decode=decode,\n            **_sel(start, count, step),\n        )\n        return _array(out[\"array\"])\n\n    async def coords(self, path: str) -> dict[str, Any]:\n        \"\"\"Each axis's coordinate values as arrays, by dimension name.\"\"\"\n        info = await self.describe(path)\n        out = {}\n        for dim in info[\"dimensions\"]:\n            name = dim.get(\"name\") or f\"dim{dim['axis']}\"\n            out[name] = await self.read(dim[\"coordinate\"]) if dim.get(\"coordinate\") else None\n        return out\n\n    async def reduce(\n        self, path: str, ops: list[str], start=None, count=None, step=None, over=None\n    ) -> list[dict[str, Any]]:\n        \"\"\"Exact statistics; ``over`` names the axes reduced, one row per kept index.\"\"\"\n        args = {\"file\": self.handle, \"path\": path, \"ops\": list(ops), **_sel(start, count, step)}\n        if over is not None:\n            args[\"over\"] = [int(a) for a in over]\n        return (await _call(\"h5_reduce\", **args))[\"rows\"]\n\n    async def write_subset(self, items: list[dict[str, Any]], out_path: str, **kw: Any) -> Any:\n        \"\"\"Write selections to a new NetCDF-4 file (or a VTK series with format='vtk').\"\"\"\n        return await _call(\n            \"h5_write_subset\", file=self.handle, items=items, out_path=out_path, **kw\n        )\n\n    async def close(self) -> None:\n        await _call(\"h5_close_file\", file=self.handle)\n\n\nclass _Hdf5:\n    async def open(self, path: str) -> File:\n        \"\"\"Open a local file or a range URL and return a :class:`File`.\"\"\"\n        info = await _call(\"h5_open_file\", path=path)\n        return File(info[\"handle\"], info)\n\n\nexport = _Hdf5()\n"
+  }
+ ],
+ "diagnostics": [],
+ "injections": [],
+ "mcp_servers": [
+  {
+   "name": "h5",
+   "spec": {
+    "args": [
+     "run",
+     "--locked",
+     "--project",
+     "${PLUGIN_ROOT}/impl",
+     "hdf5-ptc-mcp"
+    ],
+    "command": "uv",
+    "env": {
+     "CLIO_SOURCE_RANGE_ORIGIN": "${CLIO_SOURCE_RANGE_ORIGIN}"
+    },
+    "type": "stdio"
+   }
+  }
+ ],
+ "beside_core": {
+  "plugins": [
+   "clio-builtin/core",
+   "clio/hdf5-ptc",
+   "clio-builtin/fleet",
+   "clio-builtin/streaming"
+  ],
+  "tools": [
+   "query_tasks",
+   "observe_tasks",
+   "wait_tasks",
+   "cancel_tasks",
+   "get_task_result",
+   "send_agent_message",
+   "pause_agent",
+   "resume_agent",
+   "restart_agent",
+   "ask_user",
+   "plan_enter",
+   "plan_update",
+   "plan_exit",
+   "write_todos",
+   "create_artifact",
+   "raise_alert_card",
+   "recall_context",
+   "load_skill",
+   "search_tools",
+   "set_connector_value",
+   "offer_plugin",
+   "look_at_view",
+   "show_in_workbench",
+   "run_python",
+   "manage_runtime_package",
+   "set_goal",
+   "wait_for",
+   "goal_status",
+   "set_loop",
+   "loop_wakeup",
+   "cron_create",
+   "cron_list",
+   "cron_delete",
+   "workspace_resource_list",
+   "workspace_resource_inspect",
+   "workspace_resource_wait",
+   "workspace_resource_read",
+   "workspace_resource_search",
+   "workspace_resource_structure",
+   "deploy_remote_clio",
+   "run_remote_clio_turn",
+   "stop_remote_clio",
+   "list_models",
+   "usage",
+   "refresh_provider_models",
+   "open_stream",
+   "read_stream",
+   "stop_stream"
+  ],
+  "mcp_servers": [
+   "h5"
+  ],
+  "skills": [
+   "planning",
+   "task-protocol",
+   "hdf5-ptc",
+   "update-models",
+   "live-status"
+  ],
+  "hooks": [],
+  "subagents": [],
+  "flows": [
+   "react",
+   "workflow"
+  ],
+  "catalogs": [
+   "clio-workspace"
+  ],
+  "commands": [
+   "cache-stats",
+   "clear",
+   "cron",
+   "dump-trace",
+   "goal",
+   "loop"
+  ],
+  "kernel_bindings": [
+   "hdf5",
+   "stream"
+  ],
+  "prompt": [
+   {
+    "id": "baseline.identity",
+    "section": "identity",
+    "reaches": {},
+    "text": "ebdc9991bba5ecf9"
+   },
+   {
+    "id": "core.finish_opus",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-opus-*"
+     ]
+    },
+    "text": "902fee7291c62974"
+   },
+   {
+    "id": "core.finish_sonnet",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-sonnet-*"
+     ]
+    },
+    "text": "ff81faeb93bd7ca4"
+   },
+   {
+    "id": "core.finish",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "providers": [
+      "claude_code",
+      "anthropic"
+     ]
+    },
+    "text": "ab583251ec52bbcc"
+   },
+   {
+    "id": "core.guidelines",
+    "section": "guidelines",
+    "reaches": {},
+    "text": "bf6bca8c3b128648"
+   },
+   {
+    "id": "core.rendering",
+    "section": "rendering",
+    "reaches": {
+     "session": "root"
+    },
+    "text": "a8a8886c60072990"
+   },
+   {
+    "id": "core.code",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "run_python"
+     ]
+    },
+    "text": "ef1662eb0c6c96f2"
+   },
+   {
+    "id": "core.deliverables",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "create_artifact"
+     ],
+     "session": "root"
+    },
+    "text": "a64c491eb5078960"
+   },
+   {
+    "id": "core.plan",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "plan_update"
+     ]
+    },
+    "text": "22d1cdd9990dab74"
+   },
+   {
+    "id": "core.tasks",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "query_tasks",
+      "wait_tasks"
+     ]
+    },
+    "text": "5102b383496d8108"
+   },
+   {
+    "id": "fleet.models",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "list_models"
+     ]
+    },
+    "text": "9b34d612ddc74034"
+   },
+   {
+    "id": "streaming.streams",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "open_stream"
+     ]
+    },
+    "text": "17c38eb72c45a271"
+   }
+  ],
+  "diagnostics": []
+ }
+}
