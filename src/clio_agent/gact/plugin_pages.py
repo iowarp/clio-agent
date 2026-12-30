@@ -51,8 +51,12 @@ def page_context(app: Any, session_id: str) -> tuple[str, str] | None:
     return page_of(session) if session is not None else None
 
 
-def page_server(app: Any, session_id: str) -> str | None:
-    """The declared MCP server namespace of the page whose context ``session_id`` is."""
+def page_servers(app: Any, session_id: str) -> frozenset[str] | None:
+    """The MCP servers of the page whose context ``session_id`` is; ``None`` for no page.
+
+    That is the server whose resource the page shows, or, for a page that is a file of the
+    plugin, the plugin's own servers, whose tools it may call.
+    """
 
     page = page_context(app, session_id)
     if page is None:
@@ -65,9 +69,9 @@ def page_server(app: Any, session_id: str) -> str | None:
             continue
         navigation = (record.host or {}).get("navigation") or {}
         if str(navigation.get("id") or "") == page_id:
-            server = str(navigation.get("server") or "").strip()
-            return server or None
-    return None
+            return frozenset({str(navigation["server"])})
+        return frozenset(record.mcp_servers)
+    return frozenset()
 
 
 def page_event(

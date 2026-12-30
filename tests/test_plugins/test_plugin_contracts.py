@@ -87,7 +87,9 @@ def test_the_manifest_declares_parts_and_access(tmp_path: Path) -> None:
         "roles": {"summary": {"description": "Writes the summary", "prefers": {"role": "small"}}},
         "settings": [{"name": "limit", "title": "Most rows", "default": 20}],
     }
-    root = plugin(tmp_path, "crystals", ext=ext)
+    names = ("structures", "library", "crystal")
+    pages = {f"views/{name}.html": "<!doctype html>" for name in names}
+    root = plugin(tmp_path, "crystals", ext=ext, files=pages)
 
     parts = manifest_parts(clio_extension(json.loads((root / "plugin.json").read_text()), ""), "")
 
@@ -132,6 +134,7 @@ def test_the_manifest_declares_parts_and_access(tmp_path: Path) -> None:
     # The package loads. No MCP server mounts a page, so the record's host rows leave it out.
     record = load_plugin(root, trusted=False)
     assert record.valid and record.host == {}
+    assert record.pages == tuple(pages) and record.has_executable_parts
 
 
 @pytest.mark.parametrize(

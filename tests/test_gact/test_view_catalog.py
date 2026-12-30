@@ -7,6 +7,7 @@ rule that picks a viewer runs over the table the app runs too.
 from __future__ import annotations
 
 import json
+import shutil
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -19,6 +20,7 @@ from clio_agent.gact.agents.resolution import plugin_service
 from clio_agent.gact.app import build_app
 from clio_agent.gact.views.contract import PageTabRow, ViewerList
 from clio_agent.gact.views.viewer_choices import set_viewer_choice
+from clio_agent.plugins.check import check
 from clio_agent.user_config_document import user_config_path
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
@@ -150,6 +152,40 @@ def test_the_left_bar_page_opens_in_its_own_context(server: _Server) -> None:
     assert (view.status_code, view.json()["scope"]) == (201, "page")
     elsewhere = server.open("crystal-lab/page", "page", server.session("crystal-lab"))
     assert elsewhere.json()["error"]["error"] == "view_not_found"
+
+
+def test_a_page_is_code_a_person_trusts(server: _Server, tmp_path: Path) -> None:
+    """A plugin of nothing but pages asks for trust, and asks again when a page changes."""
+    from clio_agent.gact.authored_trust import needs_trust
+
+    source = tmp_path / "crystal-lab"
+    shutil.copytree(CRYSTAL_LAB, source)
+    market = server.install(source, trust=False)
+    (record,) = server.store.installed_records()
+    assert needs_trust(server.store, record)
+    server.store.trust(market)
+    (source / "views" / "lab.js").write_text("changed()")
+    server.store.install(str(source))
+    (waiting,) = server.store.pending()
+    assert waiting.id == "crystal-lab" and needs_trust(server.store, waiting)
+
+
+def test_a_page_that_is_not_in_the_plugin_is_found_when_it_is_read(tmp_path: Path) -> None:
+    source = tmp_path / "crystal-lab"
+    shutil.copytree(CRYSTAL_LAB, source)
+    (source / "views" / "structures.html").unlink()
+    report = check(source)
+    assert not report.ok
+    (found,) = [row for row in report.targets[0].diagnostics if row.severity == "error"]
+    assert (found.code, found.file) == ("manifest_invalid", "plugin.json")
+    assert "views/structures.html" in found.message and found.fix
+
+    # An exported package keeps the author's folder whole, and its pages start there.
+    folder = source / "ai.iowarp.clio" / "source"
+    shutil.copytree(CRYSTAL_LAB / "views", folder / "views")
+    shutil.rmtree(source / "views")
+    (folder / "plugin.py").write_text("")
+    assert check(source).ok
 
 
 def _package(folder: Path, name: str, row: dict[str, Any]) -> None:
