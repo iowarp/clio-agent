@@ -102,9 +102,13 @@ TEXT_TURN = 3
 PICTURE_SHAPE = 1.6
 #: The lines and curves of the outline of two letters, and more than a mark or a bar has.
 OUTLINE_PARTS = 20
+#: How high capitals are, as a share of the font's size: the height of a drawn text.
+CAPITALS = 0.7
 #: Letters further apart than this, of their size, are two texts: the columns of a table or the
 #: labels of an axis. A space is a quarter to a third, and in justified text up to one.
 TEXT_GAP = 1.2
+#: The same for labels in a row, such as the years under a chart. A space is less than a third.
+LABEL_GAP = 0.5
 #: The most the red, green or blue of a text or a line may differ, of 255. Printing rounds a
 #: colour of the theme by one or two, and Office thins the greys of dotted lines by up to 26. The
 #: next colour of a design is further: two blues of one theme differ by 64.
@@ -360,7 +364,7 @@ class Label:
     colours: tuple[int, ...]
 
 
-def labels_of(lines: list[list[Letter]]) -> list[Label]:
+def labels_of(lines: list[list[Letter]], gap: float = TEXT_GAP) -> list[Label]:
     """The texts of a page, put together by where their letters are and not by how they were drawn."""
     rows: dict[int, list[tuple[float, float, Letter]]] = {}
     for letter in (letter for line in lines for letter in line if not letter.text.isspace()):
@@ -379,20 +383,20 @@ def labels_of(lines: list[list[Letter]]) -> list[Label]:
         for down, along, letter in letters:
             # Less than a line, more than the rounding of a PDF.
             if down - last > 0.8 and row:
-                found += _labels_of_row(row)
+                found += _labels_of_row(row, gap)
                 row = []
             row.append((along, letter))
             last = down
-        found += _labels_of_row(row)
+        found += _labels_of_row(row, gap)
     return found
 
 
-def _labels_of_row(row: list[tuple[float, Letter]]) -> list[Label]:
+def _labels_of_row(row: list[tuple[float, Letter]], most: float) -> list[Label]:
     letters = [letter for _, letter in sorted(row, key=lambda item: item[0])]
     groups = [[letters[0]]]
     for before, letter in pairwise(letters):
         gap = math.dist(before.end, letter.start)
-        if gap > TEXT_GAP * max(before.size, letter.size):
+        if gap > most * max(before.size, letter.size):
             groups.append([])
         groups[-1].append(letter)
     return [
@@ -514,7 +518,7 @@ def compare_drawn_text(
         # The box of the text on the page: its length and its height, turned.
         length, high = (
             math.dist(label.start, label.end) or label.size * len(label.text) / 2,
-            label.size,
+            label.size * CAPITALS,
         )
         wide = length * abs(math.cos(turn)) + high * abs(math.sin(turn))
         tall = length * abs(math.sin(turn)) + high * abs(math.cos(turn))
@@ -528,6 +532,9 @@ def compare_drawn_text(
         if at is None or math.dist(((at[0] + at[2]) / 2, (at[1] + at[3]) / 2), (x, y)) > near:
             continue
         shape = (at[2] - at[0]) / max(1.0, at[3] - at[1])
+        size = math.dist(at[:2], at[2:]) / math.hypot(wide, tall)
+        if not 1 / PICTURE_SHAPE < size < PICTURE_SHAPE:
+            continue  # Another thing, or a part of one.
         if not 1 / PICTURE_SHAPE < shape / (wide / tall) < PICTURE_SHAPE:
             result.turned.append(f"{label.text[:24]!r} on {number}")
 
@@ -849,7 +856,8 @@ def compare(entry: Any, office_pdf: Path, helper: DocumentHelperResult) -> Compa
             scale = (theirs.rect.width / ours.rect.width, theirs.rect.height / ours.rect.height)
             their_texts, our_texts = labels_of(office_lines[number]), labels_of(helper_lines[page])
             compare_labels(number + 1, their_texts, our_texts, theirs, scale, flows, result)
-            compare_drawn_text(number + 1, theirs, their_texts, our_texts, scale, result)
+            apart = labels_of(helper_lines[page], LABEL_GAP)
+            compare_drawn_text(number + 1, theirs, their_texts, apart, scale, result)
             compare_lines(number + 1, theirs, ours, scale, result)
         result.layout = alike / len(wanted)
     return result
