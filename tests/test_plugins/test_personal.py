@@ -13,12 +13,15 @@ from pathlib import Path
 import pytest
 
 from clio_agent.plugins import personal, run_holds
+from clio_agent.plugins.environment_gc import collect_unused_environments
+from clio_agent.plugins.environments import PluginEnvironments
 from clio_agent.plugins.personal import ChangeKind, PersonalPlugins, Place, Waiting
-from clio_agent.plugins.personal_versions import version_id
+from clio_agent.plugins.personal_versions import lock_of, version_id
 from clio_agent.plugins.resolve import Delta
 from clio_agent.plugins.service import DOES_NOT_FIT, PluginService
 from clio_agent.plugins.store import PluginStore, StoreError
 from tests.test_plugins.helpers import fragment, plugin, write
+from tests.test_plugins.test_plugin_environments import Index
 
 NOTES = """
     from clio import Plugin, tool
@@ -465,3 +468,75 @@ def test_the_hosts_a_person_approved_last_until_the_plugin_leaves(
     assert store.only_when_picked("lab", "bench")
     with pytest.raises(StoreError):
         store.approve_host("nobody", "bench", "a.example")
+
+
+PACKAGED = """
+    from clio import Plugin, tool
+
+
+    @tool(read_only=True)
+    def grams() -> int:
+        "{says}"
+        import tiny_a
+
+        return tiny_a.VALUE
+
+
+    class Notes(Plugin):
+        "Weighs."
+
+        tools = [grams]
+        requirements = {requirements}
+"""
+
+
+@pytest.mark.timeout(300)  # installs with uv, in processes of their own
+def test_the_packages_accepted_with_a_version_are_the_ones_it_has(
+    index: Index, store: PluginStore, mine: PersonalPlugins, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CLIO_SKIP_BACKGROUND_PACKAGE_PREP", "0")
+
+    def save(says: str, *requirements: str) -> Waiting:
+        text = PACKAGED.format(says=says, requirements=list(requirements))
+        write(store.my_plugins / "notes.py", text)
+        mine.refresh()
+        return only(mine)
+
+    waiting = save("Weighs.", "nowhere-to-be-found")
+    with pytest.raises(StoreError) as refused:
+        mine.accept(OWN, waiting.version)
+    assert (refused.value.code, refused.value.details["reason"]) == (
+        "requirements_failed",
+        "packages_not_found",
+    )
+    assert running(store) == {} and only(mine).version == waiting.version
+
+    waiting = save("Weighs.", "tiny-a")
+    assert waiting.packages == () and waiting.card is not None
+    assert "installs" in {line.kind.value for line in waiting.card.lines}
+    accepted = mine.accept(OWN, waiting.version)
+    lock = lock_of(Path(accepted.root))
+    assert lock is not None and lock.covers(["tiny-a"])
+    # What was accepted is installed at once, and kept while the store names the version.
+    environment = PluginEnvironments().prepare(OWN, version_id(accepted.root), lock)
+    assert collect_unused_environments(store.root) == [] and environment.root.is_dir()
+
+    # Another change has the same packages; asking for newer ones is asked about.
+    changed = save("Weighs again.", "tiny-a")
+    assert changed.packages and not changed.packages_changed
+    again = mine.accept(OWN, changed.version)
+    assert (kept := lock_of(Path(again.root))) is not None and kept.digest == lock.digest
+    assert not mine.update_packages(OWN) and mine.waiting() == []
+    index.release("tiny-b", "1.1")
+    assert mine.update_packages(OWN)
+    newer = only(mine)
+    assert newer.packages_changed and not newer.code_changed and ("tiny-b", "1.1") in newer.packages
+    assert running(store) == {OWN: version_id(again.root)}
+    mine.accept(OWN, newer.version)
+    assert running(store) == {OWN: newer.version}
+    mine.undo(OWN)
+    assert running(store) == {OWN: version_id(again.root)}
+
+    (store.my_plugins / "notes.py").unlink()
+    mine.refresh()
+    assert not environment.root.exists()

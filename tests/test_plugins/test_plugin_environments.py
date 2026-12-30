@@ -19,7 +19,7 @@ import tarfile
 import threading
 import time
 import zipfile
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -73,18 +73,20 @@ def _archive(files: dict[str, bytes]) -> bytes:
     return out.getvalue()
 
 
-def _wheel(name: str, needs: tuple[str, ...] = (), tag: str = "py3-none-any") -> dict[str, bytes]:
-    info = f"{name}-1.0.dist-info"
+def _wheel(
+    name: str, needs: tuple[str, ...] = (), tag: str = "py3-none-any", version: str = "1.0"
+) -> dict[str, bytes]:
+    info = f"{name}-{version}.dist-info"
     requires = "".join(f"Requires-Dist: {need}\n" for need in needs)
     files = {
         f"{name}.py": b"VALUE = 21\n",
         f"{info}/METADATA": (
-            f"Metadata-Version: 2.1\nName: {name}\nVersion: 1.0\n{requires}".encode()
+            f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n{requires}".encode()
         ),
         f"{info}/WHEEL": f"Wheel-Version: 1.0\nRoot-Is-Purelib: true\nTag: {tag}\n".encode(),
     }
     files[f"{info}/RECORD"] = "".join(f"{f},,\n" for f in [*files, f"{info}/RECORD"]).encode()
-    return {f"{name}-1.0-{tag}.whl": _archive(files)}
+    return {f"{name}-{version}-{tag}.whl": _archive(files)}
 
 
 def _source(name: str) -> dict[str, bytes]:
@@ -158,6 +160,11 @@ class Index:
         self.url = f"http://reader:sekret@127.0.0.1:{self.server.server_port}/simple"
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
+    def release(self, name: str, version: str) -> None:
+        """Publish a newer version of one of the tiny packages."""
+
+        self.files[name] |= _wheel(name.replace("-", "_"), version=version)
+
     def answer(self, request: http.server.BaseHTTPRequestHandler) -> None:
         kind, name, *file = request.path.strip("/").split("/")
         if name not in self.files:
@@ -191,22 +198,7 @@ class Index:
             }
             for file, data in self.files[name].items()
         ]
-        return json.dumps(
-            {"meta": {"api-version": "1.1"}, "name": name, "versions": ["1.0"], "files": rows}
-        ).encode()
-
-
-@pytest.fixture
-def index(monkeypatch: pytest.MonkeyPatch) -> Iterator[Index]:
-    served = Index()
-    monkeypatch.setenv("UV_DEFAULT_INDEX", served.url)
-    monkeypatch.setenv("UV_HTTP_RETRIES", "0")
-    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
-    monkeypatch.setenv("no_proxy", "127.0.0.1")
-    yield served
-    served.open.set()
-    served.server.shutdown()
-    served.server.server_close()
+        return json.dumps({"meta": {"api-version": "1.1"}, "name": name, "files": rows}).encode()
 
 
 @pytest.fixture

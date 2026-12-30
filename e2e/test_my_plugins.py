@@ -1,13 +1,18 @@
-"""Journey: a person writes a plugin as one file, accepts it, changes it and goes back.
+"""Journeys: a person writes a plugin as one file, accepts it, changes it and goes back.
 
 The file is saved in My plugins while a conversation is open. Its card is there before any line
 of it runs; accepted, the agent has its tool; an edit to its code waits with what it changes
 while the version from before goes on; and Undo has the agent run the first version again, with
 the person's file as they left it.
+
+A plugin file that lists a program (acceptance 14) has CLIO prepare it as soon as a conversation
+has the plugin, and not before.
 """
 
 from __future__ import annotations
 
+import sys
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -15,6 +20,8 @@ from typing import Any
 import httpx
 import pytest
 from conftest import Clio, tool_turn, wait_for
+
+from clio import Runtime
 
 pytestmark = pytest.mark.e2e
 
@@ -123,3 +130,62 @@ def test_a_plugin_file_is_accepted_changed_and_undone(own_clio: Callable[..., Cl
     undone = decide("undo")
     assert undone["waiting"]["set_aside"] and file.read_text(encoding="utf-8") == text
     assert "There are 2" in answers(4)[-1]
+
+
+NEEDS_TECTONIC = '''\
+"""Typesets."""
+
+from clio import Plugin, Runtime
+
+
+class Papers(Plugin):
+    """Typesets papers."""
+
+    instructions = "Papers are typeset with Tectonic."
+    runtimes = [Runtime.tectonic]
+'''
+
+
+# Starts its own server twice.
+@pytest.mark.timeout(900)
+def test_a_plugin_file_has_what_it_lists_prepared(own_clio: Callable[..., Clio]) -> None:
+    clio = own_clio()
+    clio.start()
+    # The agent of new conversations is one whose plugins need no program.
+    defaults = httpx.patch(
+        f"{clio.url}/v1/session-defaults",
+        json={"agent_ref": "clio/clio-search"},
+        headers=clio._headers(),
+        timeout=60,
+    )
+    assert defaults.status_code == 200, defaults.text
+    clio.stop()
+    # Tectonic is on this computer already, so that preparing it downloads nothing.
+    clio.extra_env |= {
+        "CLIO_SKIP_BACKGROUND_PACKAGE_PREP": "0",
+        "CLIO_DOCUMENT_TECTONIC": sys.executable,
+    }
+    clio.start()
+
+    def prepared() -> dict[str, Any] | None:
+        boot = clio.get("/v1/health", timeout=60)["boot"]
+        rows = [*boot["steps"], *boot["running"]]
+        return next((row for row in rows if row["name"] == Runtime.tectonic), None)
+
+    folder = Path(clio.get("/v1/plugins/mine", timeout=120)["folders"]["personal"])
+    folder.mkdir(exist_ok=True)
+    (folder / "papers.py").write_text(NEEDS_TECTONIC, encoding="utf-8")
+    start = {"workspace_id": "ws_default"}
+    (papers,) = clio.get("/v1/plugins/mine", timeout=120)["plugins"]
+    (line,) = [row for row in papers["waiting"]["card"]["lines"] if row["kind"] == "downloads"]
+    assert line["runtime"] == "tectonic" and line["size_bytes"] > 1_000_000
+    clio.post("/v1/sessions", start, timeout=120)
+    time.sleep(5)
+    assert prepared() is None, "prepared for a plugin nobody accepted"
+
+    version = papers["waiting"]["version"]
+    accepted = {"ref": papers["ref"], "version": version}
+    clio.post("/v1/plugins/mine/accept", accepted, timeout=120)
+    clio.post("/v1/sessions", start, timeout=120)
+    step = wait_for(prepared, 120, f"Tectonic to be prepared{clio.explain()}")
+    assert step.get("outcome", "ok") == "ok", step

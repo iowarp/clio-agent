@@ -1,13 +1,15 @@
 """One plugin file on disk, and the versions of it CLIO keeps.
 
 What runs is never the file a person edits but a copy of it, made when CLIO noticed the change.
-A version is one folder of the plugin store, named by its content and never written again::
+A version is one folder of the plugin store, named by its files and its packages, and never
+written again::
 
     snapshots/<place>/<digest>/
         package/            the plugin as a package (plugins/packager.py): what is loaded
         declaration.json    what its files state, read without running them
         card.json           the card the person accepted; absent until they do
-        requirements.lock   its Python packages, exact and with hashes, when it has any
+        pylock.toml         its Python packages (plugins/environment_lock.py). A version whose
+                            packages were not looked up yet has none
 
 A folder of another host's format (a Claude Code plugin, or skills alone) has no class and no
 card: its ``package/`` is a copy, and there is no ``declaration.json``.
@@ -19,7 +21,7 @@ import hashlib
 import json
 import os
 import uuid
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from contextlib import suppress
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -35,6 +37,8 @@ from clio_agent.platform_paths import (
 from clio_agent.plugins.card import Card
 from clio_agent.plugins.class_reader import PluginClassReader
 from clio_agent.plugins.declaration import PluginDeclaration
+from clio_agent.plugins.environment_errors import PluginPackagesError
+from clio_agent.plugins.environment_lock import LOCK_FILE, Lock, resolve
 from clio_agent.plugins.findings import Finding, FindingCode, ManifestError
 from clio_agent.plugins.loader import PluginLoadError, load_plugin, tree_digests
 from clio_agent.plugins.marketplace import detect_format, read_marketplace
@@ -47,8 +51,6 @@ from clio_agent.plugins.source import CLASS_FILE, PluginSource, SourceProblem
 PACKAGE = "package"
 DECLARATION_FILE = "declaration.json"
 CARD_FILE = "card.json"
-#: What :mod:`clio_agent.plugins.environments` writes for a version with ``requirements``.
-LOCK_FILE = "requirements.lock"
 #: Bumped when reading the same files gives something else: every file is then read again.
 FILE_READER = 1
 
@@ -107,9 +109,13 @@ def source_digest(path: Path) -> str:
     return hashlib.sha256("".join(tree_digests(path)).encode()).hexdigest()
 
 
-def read_file(store_root: Path, market: str, path: Path) -> FileReading:
+def read_file(
+    store_root: Path, market: str, path: Path, locks: Callable[[str], Iterable[Lock]]
+) -> FileReading:
     """Read the plugin file at ``path`` without running it, and keep the version it is now.
 
+    ``locks`` gives the packages accepted for a plugin: a version that still has the same list
+    of requirements keeps them.
     A mistake is in ``diagnostics`` of the reading, named by its place in the person's own
     file. Nothing is kept then.
     """
@@ -125,7 +131,7 @@ def read_file(store_root: Path, market: str, path: Path) -> FileReading:
     reading = FileReading(path.name, stamp, source)
     try:
         if kind == "plugin":
-            return _read_plugin(store_root, market, path, reading)
+            return _read_plugin(store_root, market, path, reading, locks)
         if kind in ("claude-code-plugin", "skills"):
             return _read_copy(store_root, market, path, reading)
     except (SourceProblem, ManifestError) as exc:
@@ -142,18 +148,30 @@ def read_file(store_root: Path, market: str, path: Path) -> FileReading:
     return replace(reading, diagnostics=(nothing.diagnostic(path.name),))
 
 
-def _read_plugin(store_root: Path, market: str, path: Path, reading: FileReading) -> FileReading:
+def _read_plugin(
+    store_root: Path,
+    market: str,
+    path: Path,
+    reading: FileReading,
+    locks: Callable[[str], Iterable[Lock]],
+) -> FileReading:
     seen = load_plugin(path, marketplace=market, trusted=False)
     reading = replace(reading, plugin=seen.id)
     if seen.errors:
         return replace(reading, diagnostics=tuple(seen.errors))
     source = PluginSource.at(path)
-    packed = pack(PluginClassReader().read(source), source)
+    declaration = PluginClassReader().read(source)
+    packed = pack(declaration, source)
     left_out = packed.left_out
     if packed.findings:
         rows = tuple(finding.diagnostic(seen.id) for finding in packed.findings)
         return replace(reading, diagnostics=rows, left_out=left_out)
-    record = load_version(_write(store_root, market, packed.files), market, seen.id, trusted=False)
+    lock = next(
+        (lock for lock in locks(seen.id) if lock.covers(declaration.requirements)),
+        _no_packages(declaration),
+    )
+    root = _write(store_root, market, packed.files, lock)
+    record = load_version(root, market, seen.id, trusted=False)
     # The package is what was read last: a file saved in between is judged by its version.
     return replace(
         reading,
@@ -213,14 +231,53 @@ def write_version(store_root: Path, market: str, source: PluginSource) -> Path:
         ManifestError: Its ``plugin.json`` is not valid.
     """
 
-    return _write(store_root, market, pack(PluginClassReader().read(source), source).files)
+    declaration = PluginClassReader().read(source)
+    files = pack(declaration, source).files
+    return _write(store_root, market, files, _no_packages(declaration))
 
 
-def _write(store_root: Path, market: str, files: PackageFiles, *, described: bool = True) -> Path:
+def with_lock(store_root: Path, market: str, root: Path, lock: Lock) -> Path:
+    """The version whose package is ``root``, kept again with the packages of ``lock``."""
+
+    return _write(store_root, market, tree(root), lock)
+
+
+def _no_packages(declaration: PluginDeclaration) -> Lock | None:
+    """The lock of a plugin without requirements, which needs no package index."""
+
+    if declaration.requirements:
+        return None
+    try:
+        return resolve(())
+    except PluginPackagesError:
+        return None  # there are no packages for this kind of computer: its environment says so
+
+
+def lock_of(root: Path) -> Lock | None:
+    """The packages kept with a version; ``None`` when they were not looked up."""
+
+    if root.name != PACKAGE:
+        return None
+    try:
+        return Lock.parse((root.parent / LOCK_FILE).read_text(encoding="utf-8"))
+    except (OSError, PluginPackagesError):
+        return None
+
+
+def _write(
+    store_root: Path,
+    market: str,
+    files: PackageFiles,
+    lock: Lock | None = None,
+    *,
+    described: bool = True,
+) -> Path:
     digest = hashlib.sha256()
     for path, file in sorted(files.items()):
         digest.update(f"{path}\0{int(file.executable)}\0{len(file.data)}\0".encode())
         digest.update(file.data)
+    if lock is not None:
+        digest.update(lock.digest.encode())
     target = store_root / "snapshots" / market / digest.hexdigest()[:16]
     package = target / PACKAGE
     if target.is_dir():
@@ -232,6 +289,8 @@ def _write(store_root: Path, market: str, files: PackageFiles, *, described: boo
         if described:
             stated = PluginClassReader().read(PluginSource.at(staging / PACKAGE))
             (staging / DECLARATION_FILE).write_text(stated.model_dump_json(), encoding="utf-8")
+        if lock is not None:
+            (staging / LOCK_FILE).write_text(lock.text, encoding="utf-8", newline="\n")
         rename_extended(staging, target)
     except OSError:
         with suppress(OSError):
@@ -291,12 +350,6 @@ def keep_card(root: str | Path, card: Card | None) -> None:
         atomic_write_text(Path(root).parent / CARD_FILE, card.model_dump_json())
 
 
-def lock_file(root: str | Path) -> Path:
-    """Where the lock of a version's Python packages is kept."""
-
-    return Path(root).parent / LOCK_FILE
-
-
 def left_out_rows(rows: Iterable[LeftOut]) -> list[dict[str, str]]:
     """What of a plugin file is not in its version, as the state and the API carry it."""
 
@@ -306,18 +359,18 @@ def left_out_rows(rows: Iterable[LeftOut]) -> list[dict[str, str]]:
 __all__ = [
     "CARD_FILE",
     "DECLARATION_FILE",
-    "LOCK_FILE",
     "PACKAGE",
     "FileReading",
     "declaration_of",
     "keep_card",
     "left_out_rows",
     "load_version",
-    "lock_file",
+    "lock_of",
     "plugin_files",
     "read_file",
     "source_digest",
     "stamp_of",
     "version_id",
+    "with_lock",
     "write_version",
 ]

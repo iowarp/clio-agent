@@ -39,11 +39,12 @@ from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from clio_agent.plugins import authored, personal_state
+from clio_agent.plugins import authored, personal_packages, personal_state
 from clio_agent.plugins.builtin_records import BUILTIN_MARKETPLACE
 from clio_agent.plugins.card import Card, CardDifference, CardSetting, card, difference
 from clio_agent.plugins.code import CodeHome, home_of
-from clio_agent.plugins.declaration import PluginDeclaration
+from clio_agent.plugins.declaration import PluginDeclaration, RuntimeId
+from clio_agent.plugins.environment_errors import PluginPackagesError
 from clio_agent.plugins.findings import Finding, FindingCode
 from clio_agent.plugins.loader import PluginLoadError
 from clio_agent.plugins.personal_state import (
@@ -58,6 +59,7 @@ from clio_agent.plugins.personal_versions import (
     declaration_of,
     keep_card,
     left_out_rows,
+    lock_of,
     plugin_files,
     read_file,
     source_digest,
@@ -66,6 +68,7 @@ from clio_agent.plugins.personal_versions import (
 )
 from clio_agent.plugins.records import Diagnostic, PluginRecord
 from clio_agent.plugins.store import StoreError
+from clio_agent.runtime.managed_runtimes import download_bytes
 
 if TYPE_CHECKING:
     from clio_agent.plugins.store import PluginStore
@@ -113,6 +116,11 @@ class Waiting:
     difference: CardDifference | None
     #: Its code is other than that of the version that runs.
     code_changed: bool
+    #: The packages it installs, as ``(name, version)``; empty while they are not looked up,
+    #: which accepting it does.
+    packages: tuple[tuple[str, str], ...]
+    #: Those are other than the packages of the version that runs.
+    packages_changed: bool
     #: "Keep applying my changes" can be offered with it.
     can_keep_applying: bool
     #: The person said no to this version, or went back from it: they are not asked again.
@@ -263,7 +271,17 @@ class PersonalPlugins:
         for name in changed:
             look.readings[name] = self._read(folder, files[name], known.get(name) or {})
         with self._changing() as state:
-            return self._settle(state, folder, look, outside_fence)
+            changes = self._settle(state, folder, look, outside_fence)
+        for change in changes:
+            if change.kind is ChangeKind.removed:
+                personal_packages.remove(change.ref)
+            elif change.kind is ChangeKind.applied:
+                state = self.store.view()
+                entry = state["marketplaces"][folder.market]
+                record = personal_state.running(state, entry, change.ref.partition("/")[2])
+                if record is not None:
+                    personal_packages.install(record)
+        return changes
 
     def _read(self, folder: _Folder, path: Path, known: Mapping[str, Any]) -> FileReading:
         """Read a changed file; one that was only touched is known already."""
@@ -274,7 +292,13 @@ class PersonalPlugins:
             with suppress(OSError):  # it is read below, which says what is wrong
                 if same_reader and source_digest(path) == known["source"]:
                     return FileReading(path.name, stamp, known["source"], known["plugin"])
-        return read_file(self.store.root, folder.market, path)
+        entry = self.store.view()["marketplaces"].get(folder.market) or {"accepted": {}}
+        return read_file(
+            self.store.root,
+            folder.market,
+            path,
+            lambda plugin: personal_packages.accepted_locks(entry, plugin),
+        )
 
     def _settle(
         self, state: dict[str, Any], folder: _Folder, look: _Look, outside_fence: bool
@@ -472,6 +496,7 @@ class PersonalPlugins:
         if record is None:
             return None
         current = personal_state.running(state, entry, plugin)
+        packages, now = _packages(record), _packages(current) if current else ()
         return Waiting(
             ref=f"{folder.market}/{plugin}",
             place=folder.place,
@@ -480,6 +505,8 @@ class PersonalPlugins:
             card=self._card(folder, record),
             difference=self._difference(folder, current, record) if current else None,
             code_changed=current is None or current.executable_digest != record.executable_digest,
+            packages=packages,
+            packages_changed=packages != now,
             can_keep_applying=self._can_keep(folder, record),
             set_aside=(entry.get("set_aside") or {}).get(plugin) == record.root,
         )
@@ -529,7 +556,8 @@ class PersonalPlugins:
 
         Raises:
             StoreError: ``plugin_not_installed``; ``trust_content_changed``: another version
-                waits by now; ``plugin_id_taken``; ``keep_applying_not_offered``.
+                waits by now; ``plugin_id_taken``; ``keep_applying_not_offered``;
+                ``requirements_failed``: the packages it needs cannot be had.
         """
 
         folder, plugin = self._folder(ref)
@@ -539,8 +567,14 @@ class PersonalPlugins:
                 taken.append(str(folder.path / name))
         if taken:
             raise StoreError(FindingCode.plugin_id_taken.value, str(_taken("", plugin, taken)))
+        entry, seen = self._candidate(self.store.view(), folder, plugin, version)
+        if keep_applying and not self._can_keep(folder, seen):
+            raise _no_keeping(ref)
+        self._find_packages(folder, plugin)
         with self._changing() as state:
-            entry, record = self._candidate(state, folder, plugin, version)
+            entry, record = self._candidate(state, folder, plugin)
+            if _files(record) != _files(seen):  # its packages may be there now, and no more
+                raise _changed(plugin)
             if keep_applying and not self._can_keep(folder, record):
                 raise _no_keeping(ref)
             first = not entry["accepted"].get(plugin)
@@ -553,7 +587,31 @@ class PersonalPlugins:
                 entry.setdefault("keep_applying", {})[plugin] = True
             self._keep(folder, accepted)
             personal_state.close(state, self.store.root, folder.market)
+        personal_packages.install(accepted)
         return accepted
+
+    def update_packages(self, ref: str) -> bool:
+        """Look for newer versions of the Python packages of a plugin that runs.
+
+        They wait for the person like any change. ``False``: it has the newest.
+
+        Raises:
+            StoreError: ``plugin_not_installed``; ``requirements_failed``.
+        """
+
+        folder, plugin = self._folder(ref)
+        if ref not in {row.ref for row in self.listed() if row.running}:
+            raise _not_there(ref)
+        try:
+            return personal_packages.renew(self.store, folder.market, plugin)
+        except PluginPackagesError as exc:
+            raise _no_packages(exc) from exc
+
+    def _find_packages(self, folder: _Folder, plugin: str) -> None:
+        try:
+            personal_packages.find_packages(self.store, folder.market, {plugin})
+        except PluginPackagesError as exc:
+            raise _no_packages(exc) from exc
 
     def decline(self, ref: str, version: str) -> None:
         """The person says no to a version: they are not asked about it again.
@@ -592,6 +650,7 @@ class PersonalPlugins:
                 ) from None
             personal_state.end_run_hold(state, folder.market, plugin)
             personal_state.close(state, self.store.root, folder.market)
+        personal_packages.install(earlier)
         return earlier
 
     def keep_applying(self, ref: str, on: bool) -> None:
@@ -630,17 +689,16 @@ class PersonalPlugins:
         self.store.set_only_when_picked(folder.market, plugin, on)
 
     def _candidate(
-        self, state: dict[str, Any], folder: _Folder, plugin: str, version: str
+        self, state: dict[str, Any], folder: _Folder, plugin: str, version: str = ""
     ) -> tuple[dict[str, Any], PluginRecord]:
+        """The version that waits, which is ``version`` when that is given."""
+
         entry = state["marketplaces"].get(folder.market)
         record = personal_state.candidate(state, entry, plugin) if entry else None
         if entry is None or record is None:
             raise _not_there(f"{folder.market}/{plugin}")
-        if version_id(record.root) != version:
-            raise StoreError(
-                "trust_content_changed",
-                f"{plugin} changed after it was reviewed; review it again",
-            )
+        if version and version_id(record.root) != version:
+            raise _changed(plugin)
         return entry, record
 
     # ----------------------------------------------------------------------- cards
@@ -716,7 +774,10 @@ def _setting(folder: _Folder) -> CardSetting:
     """What the card of a plugin file depends on beside the file."""
 
     confined = can_confine(folder.market)
-    return CardSetting(can_confine=confined, project=folder.place is Place.project)
+    sizes = {RuntimeId(name.value): size for name, size in download_bytes().items()}
+    return CardSetting(
+        can_confine=confined, project=folder.place is Place.project, download_bytes=sizes
+    )
 
 
 def _elsewhere(ids: Mapping[str, set[str]], folder: _Folder, plugin: str) -> list[str]:
@@ -760,6 +821,34 @@ def _not_allowed(name: str, plugin: str) -> Diagnostic:
     message = f"The policy of this computer does not allow the plugin {plugin}."
     fix = "Ask who manages this computer to add it to plugins.allowed_files."
     return Diagnostic("error", "plugin_not_allowed", message, plugin, name, 0, fix)
+
+
+def _files(record: PluginRecord) -> tuple[str, str]:
+    return record.executable_digest, record.text_digest
+
+
+def _packages(record: PluginRecord) -> tuple[tuple[str, str], ...]:
+    """The packages a version installs on this computer, by name and version."""
+
+    lock = lock_of(Path(record.root))
+    if lock is None or not lock.requirements:
+        return ()
+    try:
+        return tuple((package.name, package.version) for package in lock.packages())
+    except PluginPackagesError:
+        return ()  # the lock is of another kind of computer; installing it says so
+
+
+def _changed(plugin: str) -> StoreError:
+    return StoreError(
+        "trust_content_changed", f"{plugin} changed after it was reviewed; review it again"
+    )
+
+
+def _no_packages(exc: PluginPackagesError) -> StoreError:
+    found = exc.finding
+    details = {"reason": exc.reason.value, "fix": found.fix}
+    return StoreError(found.code.value, f"{found.message} {found.fix}".strip(), details=details)
 
 
 def _not_there(ref: str) -> StoreError:

@@ -7,6 +7,7 @@
 ``POST /v1/plugins/mine/accept``                ``{ref, version, workspace_id?, keep_applying?}``
 ``POST /v1/plugins/mine/decline``               ``{ref, version, workspace_id?}``
 ``POST /v1/plugins/mine/undo``                  ``{ref, workspace_id?}``
+``POST /v1/plugins/mine/update-packages``       ``{ref, workspace_id?}``: newer packages wait then
 ``PATCH /v1/plugins/mine``                      ``{ref, workspace_id?, only_when_picked?,
                                                 keep_applying?}``
 ``DELETE /v1/plugins/approved-hosts``           ``ref`` and ``host``: take an approval back
@@ -42,8 +43,10 @@ _STATUS = {
 }
 
 
-def _error(status: int, code: str, message: str) -> HTTPException:
-    info = ErrorInfo(error=code, message=message, details={}, recoverable=True)
+def _error(
+    status: int, code: str, message: str, details: dict[str, Any] | None = None
+) -> HTTPException:
+    info = ErrorInfo(error=code, message=message, details=details or {}, recoverable=True)
     return HTTPException(status, detail=ErrorEnvelope(error=info).model_dump(exclude_none=True))
 
 
@@ -51,7 +54,7 @@ async def _call[T](fn: Callable[..., T], *args: Any, **kwargs: Any) -> T:
     try:
         return await asyncio.to_thread(fn, *args, **kwargs)
     except StoreError as exc:
-        raise _error(_STATUS.get(exc.code, 422), exc.code, str(exc)) from exc
+        raise _error(_STATUS.get(exc.code, 422), exc.code, str(exc), exc.details) from exc
 
 
 def waiting_row(row: Waiting) -> dict[str, Any]:
@@ -65,6 +68,8 @@ def waiting_row(row: Waiting) -> dict[str, Any]:
         "card": row.card.model_dump(mode="json") if row.card else None,
         "difference": row.difference.model_dump(mode="json") if row.difference else None,
         "code_changed": row.code_changed,
+        "packages": [{"name": name, "version": version} for name, version in row.packages],
+        "packages_changed": row.packages_changed,
         "can_keep_applying": row.can_keep_applying,
         "set_aside": row.set_aside,
     }
@@ -171,6 +176,10 @@ def register_my_plugin_routes(app: FastAPI) -> None:
     @app.post("/v1/plugins/mine/undo")
     async def undo(request: Request) -> dict[str, Any]:
         return await change(request, lambda files, ref, _body: files.undo(ref))
+
+    @app.post("/v1/plugins/mine/update-packages")
+    async def update_packages(request: Request) -> dict[str, Any]:
+        return await change(request, lambda files, ref, _body: files.update_packages(ref))
 
     @app.patch("/v1/plugins/mine")
     async def settings(request: Request) -> dict[str, Any]:

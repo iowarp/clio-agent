@@ -603,6 +603,7 @@ Python files beside it, and what those import of the plugin.
 | --- | --- |
 | `personal.py` | `PersonalPlugins(store, project)`: the two places, noticing changes, the person's decisions |
 | `personal_versions.py` | One plugin file read, and the versions kept of it |
+| `personal_packages.py` | The locks of the versions, and starting their environments |
 | `personal_state.py` | The two places in `state.json`; `my_plugins_folder`, `project_plugins_folder`, `project_market` |
 | `personal_move.py` | The one move of what older CLIOs kept in the store |
 | `gact/project_plugins.py` | `workspace_project`, `session_project`, `session_plugins(app, session_id)` |
@@ -617,6 +618,7 @@ files.accept(ref, version, keep_applying=False)
 files.decline(ref, version)                # not asked again about this version
 files.undo(ref)                            # the version accepted before runs again
 files.keep_applying(ref, on); files.only_when_picked(ref, on)
+files.update_packages(ref)                 # newer packages wait, like any change
 files.listed(); files.changes(ref); files.applied(); files.find(plugin)
 ```
 
@@ -630,20 +632,26 @@ project's path, so a clone or worktree is another project. Its record in `state.
 `project`, `files`, `accepted`, `set_aside`, `keep_applying` and `only_when_picked`. The peers of the
 person (`clio-peers`) are no plugin files and stay on the Peers page.
 
-**A version** is one folder, named by its content and never written again:
+**A version** is one folder, named by its files and its lock, and never written again:
 
 ```
 snapshots/<place>/<digest>/
   package/            what is loaded: the plugin as packager.pack() makes it
   declaration.json    what its files state (PluginDeclaration)
   card.json           the card the person accepted, once they did
-  requirements.lock   its Python packages (lock_file(root)); environments.py writes it
+  pylock.toml         its Python packages (lock_of(root)); see "A plugin's Python packages"
 ```
 
 A record's `root` is `<version>/package`. `version_id(root)` is what `accept` and `decline` take.
 The last 20 accepted versions of a plugin can be gone back to. A version is collected when neither
 the state nor a pinned resolution names it. A file of another host's format (a Claude Code plugin,
 skills alone) is copied as it is, with no declaration and no card.
+
+**Packages.** A version whose `requirements` were accepted before keeps that lock. Otherwise it waits
+without one: `accept` (and `store.trust`) asks the package index, writes the version again with its
+lock and accepts that, or fails with `requirements_failed`. `files.update_packages(ref)` has the
+running version wait with newer packages. The environment of `<place>/<plugin>` is started when a
+version runs, under `version_id(root)`, and removed with the plugin.
 
 **What applies by itself.** Compared with the version that runs:
 

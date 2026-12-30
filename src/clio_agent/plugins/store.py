@@ -52,6 +52,7 @@ from clio_agent.platform_paths import (
 from clio_agent.plugins import marketplace_updates, personal_state, run_holds
 from clio_agent.plugins.builtin_records import BUILTIN_MARKETPLACE, builtin_records
 from clio_agent.plugins.claude_code import import_claude_plugin
+from clio_agent.plugins.environment_errors import PluginPackagesError
 from clio_agent.plugins.findings import ManifestError
 from clio_agent.plugins.loader import (
     PluginLoadError,
@@ -1027,6 +1028,12 @@ class PluginStore:
         until it ends (:mod:`clio_agent.plugins.run_holds`).
         """
 
+        from clio_agent.plugins import personal_packages  # noqa: PLC0415 - it uses this
+
+        try:
+            personal_packages.find_packages(self, market, plugins)
+        except PluginPackagesError as exc:
+            raise StoreError(exc.finding.code.value, str(exc)) from exc
         with self.lock:
             state = self.read_state()
             entry = state["marketplaces"].get(market)
