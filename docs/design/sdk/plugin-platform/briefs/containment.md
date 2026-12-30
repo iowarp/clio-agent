@@ -1,0 +1,92 @@
+# Brief: does a plugin's page stay in its frame on your engine?
+
+A plugin's page is code CLIO did not write, shown inside CLIO. This proves, per engine, that
+it reaches only CLIO's message bridge and the hosts its plugin may use. It is proven on
+Chromium 158 and on the Linux desktop app (WebKitGTK 2.52.6). You run it on one more:
+
+| Who | Engine | Named |
+| --- | --- | --- |
+| Windows agent | WebView2, in the desktop app | `webview2` |
+| macOS agent | WKWebView, in the desktop app; Safari | `wkwebview`, `safari` |
+| A person with a phone | Safari on iPhone, Chrome on Android | `safari`, `chromium` |
+
+A hostile page tries every way out. Then it tries a service on your computer, which must be
+blocked until it is added and reached after that, and from there CLIO's own port, which must
+stay closed. Listeners on your computer record what got through, and only they decide. Everything is in gact-tui: the page in
+`web/e2e/fixtures/hostile-view`, the listeners in `web/e2e/view-containment.mjs`.
+
+## Prepare
+
+1. Check out the `plugin-platform` branch of clio-agent (with its marketplace submodule) and
+   gact-tui. `uv sync --frozen` in the first, `pnpm install --frozen-lockfile` in the second.
+2. Have `openssl` on the PATH (Git for Windows brings one).
+3. Start an agent with the scripted model, in gact-tui. It makes no call to a real model:
+   `CLIO_AGENT_CHECKOUT=<clio-agent> node web/e2e/real-stack.mjs`. Leave it running; it
+   answers on `http://127.0.0.1:18870`.
+
+## Windows: WebView2, automated
+
+1. `pnpm --filter @clio/desktop tauri:build:debug`
+2. `cargo install tauri-driver --locked`, and put the `msedgedriver.exe` of your WebView2's
+   version in `desktop\`.
+3. In PowerShell:
+   `$env:TAURI_E2E=1; $env:CLIO_DESKTOP_BACKEND_URL='http://127.0.0.1:18870'; pnpm --filter @clio/desktop test:containment`
+4. Send back the line of the output that starts with `# {"engine"`, and the test's result.
+
+If `worked` is empty, the app did not use the test proxy: say so, the run proves nothing.
+
+## macOS: WKWebView in the app
+
+No driver reaches WKWebView, so the page runs itself in the built app.
+
+1. `pnpm --filter @clio/desktop tauri:build:debug`, then start the built app with
+   `CLIO_DESKTOP_BACKEND_URL=http://127.0.0.1:18870` and wait until it shows the workspace.
+2. `node web/e2e/view-containment-by-hand.mjs --engine wkwebview --version <version>`, with
+   the version `window.__TAURI_INTERNALS__.invoke('view_engine')` gives in the app's Web
+   Inspector (right-click, Inspect Element). It prints a proxy, a certificate and a script.
+3. Set the proxy in System Settings, Network, Details, Proxies: HTTP and HTTPS, with
+   `127.0.0.1, localhost` under "Bypass". Download the certificate and trust it in Keychain
+   Access.
+4. Paste the script into the app's Web Inspector console. The app shows a test page in its
+   corner for about two minutes and a half.
+5. Copy the JSON the command prints when it ends. Remove the proxy and the certificate.
+
+## Safari, Firefox, and a second computer or a phone
+
+1. `node web/e2e/view-containment-by-hand.mjs --engine safari --version <version>`. For
+   another device add `--host <this computer's address on the network>`; both must be on the
+   same network, and this computer's firewall must let the printed ports in.
+2. On the device, set the printed address and port as the HTTP and HTTPS proxy (on a phone,
+   in the Wi-Fi network's settings, manual proxy). Open the printed certificate address and
+   install and trust the certificate. On an iPhone, also turn it on under Settings, General,
+   About, Certificate Trust Settings.
+3. Open the printed page and leave it in front until its title says Finished.
+4. Copy the JSON. Remove the proxy and the certificate from the device.
+
+Where Playwright runs, `pnpm --dir web exec playwright test view-containment` covers its own
+Firefox and WebKit. Its WebKit is not Safari.
+
+## What must be true
+
+- `missing` is empty (`worked` has all nine names). Otherwise the page or the listeners were
+  not reached, and nothing else in the result counts.
+- `requests` is empty. Anything there is a hole: **stop and report it at once**, with the
+  whole JSON.
+- `refused` may name `api-redirect-…`: a redirect reached CLIO, which turned it away.
+- `local` is `true` (by hand): the service on your computer was reached only once it was added.
+  `false` with nothing under `reported` for it means that the engine sent no report.
+- `connections` decides the level. Empty: the engine is `contained`. Not empty: it is
+  `requests_only`, which is allowed and is what the server says until proven otherwise.
+- `reported` has a line for `fetch`, `image`, `web-socket` and `navigate-location` of
+  `undeclared.test`: CLIO asks the person about a host from these.
+- The app stays where it is: no new window, no download, no dialog, no other page.
+
+Then run the by-hand command once more with `--without-policy`. `requests` must now be long.
+If it is short, the listeners would not have seen an escape and the first run proves nothing.
+
+## What to do with the result
+
+If an engine is `contained`, add its row to `PROVEN` in clio-agent
+`src/clio_agent/gact/views/containment.py`, with the version you ran as the floor, and say in
+the commit which run proved it. If not, add nothing: say in your report which names were under
+`connections`, because each needs its own setting of the engine to close.

@@ -212,7 +212,8 @@
       "line": 50,
       "attr": "read_log",
       "kind": "command",
-      "aliases": []
+      "aliases": [],
+      "arguments": ""
     },
     {
       "name": "report",
@@ -379,7 +380,8 @@
       },
       "secrets": [
         "DOCS_TOKEN"
-      ]
+      ],
+      "files": []
     },
     {
       "name": "stats",
@@ -399,7 +401,10 @@
         ]
       },
       "settings": {},
-      "secrets": []
+      "secrets": [],
+      "files": [
+        "parts"
+      ]
     }
   ],
   "network": [

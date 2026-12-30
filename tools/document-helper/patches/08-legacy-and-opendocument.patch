@@ -1,0 +1,3898 @@
+Subject: fix: open .odt, .rtf, .odp, .ods, .xls and .ppt files as they are
+Upstream: open as a pull request with this title at https://github.com/ChristopherVR/ooxml
+Test: test/legacy.test.mjs
+
+.odt and .rtf: a section that ends in a table no longer refuses the file, and tables have their
+borders, shading and widths. .odp: shapes, pictures, tables, charts and masters are
+read, where all but plain text frames refused the file (`odp.ts` is replaced by `odp-import/`;
+drop its test `odp.test.ts`, which expects the refusals). .xls: page setup, breaks, headers,
+charts and pictures are read, so the pages are those of the .xlsx. .ods: charts have their
+axes and colours. .ppt: transparency, cropped pictures, freeforms, hanging indents and
+superscript are read; table shading was too dark without the first.
+---
+diff --git a/src/core/chart/odf-chart-xml.ts b/src/core/chart/odf-chart-xml.ts
+new file mode 100644
+index 00000000..2f92289f
+--- /dev/null
++++ b/src/core/chart/odf-chart-xml.ts
+@@ -0,0 +1,388 @@
++/**
++ * An OpenDocument chart as the chart part Office would save for it, from the chart's own document
++ * (`Object 1/content.xml`) and the values it keeps in its `local-table`. The one chart reader and
++ * painter then serve OpenDocument too.
++ */
++import { elements } from '../xml/index';
++import { escapeAttr, escapeText } from '../xml/lite-node';
++import { ODF, lengthPx } from '../xml/odf';
++
++const CHART = 'urn:oasis:names:tc:opendocument:xmlns:chart:1.0';
++const KINDS: Readonly<Record<string, string>> = {
++	bar: 'barChart',
++	line: 'lineChart',
++	area: 'areaChart',
++	circle: 'pieChart',
++	ring: 'doughnutChart',
++	scatter: 'scatterChart',
++	bubble: 'bubbleChart',
++	radar: 'radarChart',
++	'filled-radar': 'radarChart',
++	stock: 'stockChart',
++};
++const LEGEND: Readonly<Record<string, string>> = {
++	start: 'l',
++	end: 'r',
++	top: 't',
++	bottom: 'b',
++	'top-end': 'tr',
++};
++const SYMBOLS: Readonly<Record<string, string>> = {
++	square: 'square',
++	diamond: 'diamond',
++	'arrow-down': 'triangle',
++	'arrow-up': 'triangle',
++	'arrow-right': 'triangle',
++	'arrow-left': 'triangle',
++	circle: 'circle',
++	star: 'star',
++	x: 'x',
++	plus: 'plus',
++	asterisk: 'star',
++	'horizontal-bar': 'dash',
++	'vertical-bar': 'dash',
++};
++const MAX_POINTS = 100_000;
++
++type Value = string | number | null;
++type Props = Record<string, string>;
++
++const get = (node: Element | undefined, ns: string, name: string) =>
++	node?.getAttributeNS(ns, name) || undefined;
++const is = (node: Element, ns: string, name: string) =>
++	node.namespaceURI === ns && node.localName === name;
++const kids = (node: Element | undefined) => (node ? elements(node) : []);
++const find = (node: Element | undefined, ns: string, name: string) =>
++	kids(node).find((child) => is(child, ns, name));
++const val = (name: string, value: string | number | boolean) =>
++	`<c:${name} val="${typeof value === 'boolean' ? Number(value) : escapeAttr(String(value))}"/>`;
++const textOf = (node: Element | undefined) =>
++	kids(node)
++		.filter((child) => is(child, ODF.text, 'p'))
++		.map((child) => child.textContent ?? '')
++		.join('\n');
++
++/** The cells of `local-table`, by row and column. */
++function localTable(chart: Element): Value[][] {
++	const rows: Value[][] = [];
++	let left = MAX_POINTS;
++	const read = (parent: Element | undefined): void => {
++		for (const node of kids(parent)) {
++			if (node.namespaceURI !== ODF.table || left <= 0) continue;
++			if (/^table-(?:header-)?rows$/u.test(node.localName)) read(node);
++			else if (node.localName === 'table-row') {
++				const row: Value[] = [];
++				for (const cell of kids(node)) {
++					if (!is(cell, ODF.table, 'table-cell')) continue;
++					const repeated = Math.min(
++						left,
++						Math.max(1, Number(get(cell, ODF.table, 'number-columns-repeated')) || 1),
++					);
++					const type = get(cell, ODF.office, 'value-type');
++					const number = Number(get(cell, ODF.office, 'value'));
++					const value =
++						type === undefined
++							? null
++							: type === 'string'
++								? textOf(cell)
++								: Number.isFinite(number)
++									? number
++									: null;
++					for (let index = 0; index < repeated; index++, left--) row.push(value);
++				}
++				rows.push(row);
++			}
++		}
++	};
++	read(find(chart, ODF.table, 'table'));
++	return rows;
++}
++
++const columnOf = (letters: string) =>
++	[...letters].reduce((total, letter) => total * 26 + letter.charCodeAt(0) - 64, 0) - 1;
++
++/** The values of `local-table.$B$2:.$B$5`; another table's are not here. */
++function rangeValues(rows: Value[][], reference: string | undefined): Value[] | undefined {
++	const match = /^'?local-table'?\.\$?([A-Z]+)\$?(\d+)(?::(?:'?local-table'?)?\.\$?([A-Z]+)\$?(\d+))?$/u.exec(
++		reference ?? '',
++	);
++	if (!match) return undefined;
++	const [left, top] = [columnOf(match[1]!), Number(match[2]) - 1];
++	const [right, bottom] = match[3] ? [columnOf(match[3]), Number(match[4]) - 1] : [left, top];
++	const out: Value[] = [];
++	for (let row = top; row <= bottom && row < rows.length; row++)
++		for (let column = left; column <= right; column++) out.push(rows[row]?.[column] ?? null);
++	return out;
++}
++
++function dataXml(values: readonly Value[], numeric: boolean): string {
++	const numbers = numeric || values.every((value) => value === null || typeof value === 'number');
++	const points = values
++		.map((value, index) =>
++			value === null || (numbers && typeof value !== 'number')
++				? ''
++				: `<c:pt idx="${index}"><c:v>${escapeText(String(value))}</c:v></c:pt>`,
++		)
++		.join('');
++	const cache = val('ptCount', values.length) + points;
++	return numbers
++		? `<c:numRef><c:f></c:f><c:numCache>${cache}</c:numCache></c:numRef>`
++		: `<c:strRef><c:f></c:f><c:strCache>${cache}</c:strCache></c:strRef>`;
++}
++
++/**
++ * The chart part, or nothing for a chart whose kind or values this does not know. With
++ * `lookOnly` the values may live elsewhere, as those of a spreadsheet's chart do in its cells.
++ */
++export function odfChartXml(root: Element, { lookOnly = false } = {}): string | undefined {
++	const chart = find(find(find(root, ODF.office, 'body'), ODF.office, 'chart'), CHART, 'chart');
++	const plot = find(chart, CHART, 'plot-area');
++	const kind = get(chart, CHART, 'class')?.split(':').pop() ?? '';
++	if (!chart || !plot || !Object.hasOwn(KINDS, kind)) return undefined;
++	const rows = localTable(chart);
++	const styles = new Map(
++		kids(find(root, ODF.office, 'automatic-styles'))
++			.filter((node) => is(node, ODF.style, 'style'))
++			.map((node) => [get(node, ODF.style, 'name'), node]),
++	);
++	const props = (node: Element | undefined): Props => {
++		const out: Props = {};
++		for (const child of kids(styles.get(get(node, CHART, 'style-name'))))
++			for (let index = 0; index < child.attributes.length; index++) {
++				const { localName, value } = child.attributes.item(index)!;
++				out[localName] = value;
++			}
++		return out;
++	};
++	const solid = (color: string | undefined, opacity?: string) => {
++		if (!color || !/^#[0-9a-f]{6}$/iu.test(color)) return '';
++		const share = Number.parseFloat(opacity ?? '100');
++		return `<a:solidFill><a:srgbClr val="${color.slice(1)}">${share < 100 ? `<a:alpha val="${Math.round(share * 1000)}"/>` : ''}</a:srgbClr></a:solidFill>`;
++	};
++	const line = (style: Props) => {
++		if (style['stroke'] === 'none') return '<a:ln><a:noFill/></a:ln>';
++		const color = solid(style['stroke-color'], style['stroke-opacity']);
++		const width = lengthPx(style['stroke-width']);
++		return color || width
++			? `<a:ln${width ? ` w="${Math.round(width * 9525)}"` : ''}>${color}</a:ln>`
++			: '';
++	};
++	const shape = (style: Props, lines = false) => {
++		const fill = lines
++			? ''
++			: style['fill'] === 'none'
++				? '<a:noFill/>'
++				: ['hatch', 'bitmap', 'gradient'].includes(style['fill'] ?? '')
++					? '' // Kept in the style part; the series' own colour is closer than the ground behind it.
++					: solid(style['fill-color'], style['opacity']);
++		const outline = line(style);
++		return fill || outline ? `<c:spPr>${fill}${outline}</c:spPr>` : '';
++	};
++	const typed = (style: Props) => {
++		const size = lengthPx(style['font-size']);
++		return `${size ? ` sz="${Math.round(size * 75)}"` : ''}${style['font-weight'] ? ` b="${style['font-weight'] === 'bold' ? 1 : 0}"` : ''}`;
++	};
++	const runLook = (style: Props) =>
++		`${solid(style['color'])}${style['font-family'] ? `<a:latin typeface="${escapeAttr(style['font-family'].replace(/['"]/gu, ''))}"/>` : ''}`;
++	const title = (node: Element | undefined) => {
++		const text = textOf(node);
++		if (!node || !text) return '';
++		const style = props(node);
++		return `<c:title><c:tx><c:rich><a:bodyPr/><a:p>${text
++			.split('\n')
++			.map(
++				(part) =>
++					`<a:r><a:rPr${typed(style)}>${runLook(style)}</a:rPr><a:t>${escapeText(part)}</a:t></a:r>`,
++			)
++			.join('</a:p><a:p>')}</a:p></c:rich></c:tx><c:overlay val="0"/></c:title>`;
++	};
++	const textProperties = (style: Props) =>
++		`<c:txPr><a:bodyPr/><a:p><a:pPr><a:defRPr${typed(style)}>${runLook(style)}</a:defRPr></a:pPr></a:p></c:txPr>`;
++
++	const plotStyle = props(plot);
++	const element = KINDS[kind]!;
++	const sideways = element === 'barChart' && plotStyle['vertical'] === 'true';
++	const xy = element === 'scatterChart' || element === 'bubbleChart';
++	const round = element === 'pieChart' || element === 'doughnutChart';
++	const grouping =
++		plotStyle['percentage'] === 'true'
++			? 'percentStacked'
++			: plotStyle['stacked'] === 'true'
++				? 'stacked'
++				: element === 'barChart'
++					? 'clustered'
++					: 'standard';
++	const axes = kids(plot).filter((node) => is(node, CHART, 'axis'));
++	const axis = (dimension: string, secondary = false) =>
++		axes.find(
++			(node) =>
++				get(node, CHART, 'dimension') === dimension &&
++				(get(node, CHART, 'name') ?? '').startsWith('secondary') === secondary,
++		);
++	const categories = rangeValues(
++		rows,
++		get(find(axis('x'), CHART, 'categories'), ODF.table, 'cell-range-address'),
++	);
++	const symbols = (style: Props) => {
++		const type = style['symbol-type'];
++		if (!type) return '';
++		if (type === 'none') return `<c:marker>${val('symbol', 'none')}</c:marker>`;
++		const size = lengthPx(style['symbol-width']);
++		const name = type === 'automatic' ? 'auto' : (SYMBOLS[style['symbol-name'] ?? ''] ?? 'square');
++		return `<c:marker>${val('symbol', name)}${size ? val('size', Math.min(72, Math.max(2, Math.round(size * 0.75)))) : ''}</c:marker>`;
++	};
++	const labels = (style: Props) => {
++		const number = style['data-label-number'];
++		const shown = {
++			showVal: number === 'value' || number === 'value-and-percentage',
++			showCatName: style['data-label-text'] === 'true',
++			showSerName: style['data-label-series'] === 'true',
++			showPercent: number === 'percentage' || number === 'value-and-percentage',
++		};
++		return Object.values(shown).some(Boolean)
++			? `<c:dLbls>${val('showLegendKey', style['data-label-symbol'] === 'true')}${Object.entries(shown)
++					.map(([name, on]) => val(name, on))
++					.join('')}${val('showBubbleSize', false)}</c:dLbls>`
++			: '';
++	};
++	let missing = false;
++	const seriesXml = (node: Element, index: number, type: string) => {
++		const style = props(node);
++		const values = rangeValues(rows, get(node, CHART, 'values-cell-range-address'));
++		if (!values) missing = true;
++		const domains = kids(node)
++			.filter((child) => is(child, CHART, 'domain'))
++			.map((child) => rangeValues(rows, get(child, ODF.table, 'cell-range-address')) ?? []);
++		const lines = ['lineChart', 'scatterChart', 'radarChart', 'stockChart'].includes(type);
++		const name = rangeValues(rows, get(node, CHART, 'label-cell-address'))?.join(' ');
++		let point = 0;
++		const points = kids(node)
++			.filter((child) => is(child, CHART, 'data-point'))
++			.map((child) => {
++				const at = point;
++				const repeated = Math.max(1, Number(get(child, CHART, 'repeated')) || 1);
++				point += repeated;
++				const paint = get(child, CHART, 'style-name') ? shape(props(child)) : '';
++				return paint && repeated === 1 ? `<c:dPt>${val('idx', at)}${paint}</c:dPt>` : '';
++			})
++			.join('');
++		// A bubble series lists its Y values before its X values.
++		const [first, second] = domains;
++		const xs = type === 'bubbleChart' ? second : first;
++		const ys = type === 'bubbleChart' ? first : values;
++		const common =
++			`<c:ser>${val('idx', index)}${val('order', index)}` +
++			(name ? `<c:tx><c:strRef><c:f></c:f><c:strCache>${val('ptCount', 1)}<c:pt idx="0"><c:v>${escapeText(name)}</c:v></c:pt></c:strCache></c:strRef></c:tx>` : '') +
++			shape(style, lines) +
++			(lines ? symbols({ ...plotStyle, ...style }) : '') +
++			points +
++			labels({ ...plotStyle, ...style });
++		return (
++			common +
++			(xy
++				? `<c:xVal>${dataXml(xs ?? categories ?? [], true)}</c:xVal><c:yVal>${dataXml(ys ?? [], true)}</c:yVal>${type === 'bubbleChart' ? `<c:bubbleSize>${dataXml(values ?? [], true)}</c:bubbleSize>` : ''}`
++				: `${categories ? `<c:cat>${dataXml(categories, false)}</c:cat>` : ''}<c:val>${dataXml(values ?? [], true)}</c:val>`) +
++			(lines && type !== 'radarChart'
++				? val('smooth', (plotStyle['interpolation'] ?? 'none') !== 'none')
++				: '') +
++			'</c:ser>'
++		);
++	};
++	// Series of another kind, or against the second axis, are a group of their own.
++	const groups = new Map<string, { type: string; second: boolean; series: string[] }>();
++	kids(plot)
++		.filter((node) => is(node, CHART, 'series'))
++		.forEach((node, index) => {
++			const own = get(node, CHART, 'class')?.split(':').pop() ?? kind;
++			const type = round ? element : (KINDS[own] ?? element);
++			const second = (get(node, CHART, 'attached-axis') ?? '').startsWith('secondary');
++			const key = `${type}:${second}`;
++			const group = groups.get(key) ?? { type, second, series: [] };
++			group.series.push(seriesXml(node, index, type));
++			groups.set(key, group);
++		});
++	if (!groups.size || (missing && !lookOnly)) return undefined;
++	const gap = props(axis('y'))['gap-width'];
++	const overlap = props(axis('y'))['overlap'];
++	const plots = [...groups.values()]
++		.map(({ type, second, series }) => {
++			const ids = second ? [3, 4] : [1, 2];
++			const hole = type === 'doughnutChart' ? val('holeSize', 50) : '';
++			return (
++				`<c:${type}>` +
++				(type === 'barChart' ? val('barDir', sideways ? 'bar' : 'col') : '') +
++				(type === 'scatterChart'
++					? val('scatterStyle', plotStyle['lines'] === 'false' ? 'marker' : 'lineMarker')
++					: '') +
++				(type === 'radarChart' ? val('radarStyle', kind === 'filled-radar' ? 'filled' : 'marker') : '') +
++				(['barChart', 'lineChart', 'areaChart'].includes(type) ? val('grouping', grouping) : '') +
++				(type === 'stockChart' ? '' : val('varyColors', round)) +
++				series.join('') +
++				(type === 'barChart' && gap ? val('gapWidth', Math.min(500, Math.max(0, Number(gap) || 0))) : '') +
++				(type === 'barChart'
++					? val('overlap', grouping === 'clustered' ? Math.min(100, Math.max(-100, Number(overlap) || 0)) : 100)
++					: '') +
++				(type === 'lineChart' ? val('marker', true) : '') +
++				(round
++					? `${val('firstSliceAng', Math.round((450 - (Number(plotStyle['angle-offset']) || 90)) % 360))}${hole}`
++					: ids.map((id) => val('axId', id)).join('')) +
++				`</c:${type}>`
++			);
++		})
++		.join('');
++	const axisXml = (
++		node: Element | undefined,
++		tag: 'catAx' | 'valAx',
++		id: number,
++		cross: number,
++		position: string,
++	) => {
++		const style = props(node);
++		const grids = kids(node).filter((child) => is(child, CHART, 'grid'));
++		const grid = (name: 'major' | 'minor') => {
++			const found = grids.find((child) => (get(child, CHART, 'class') ?? 'major') === name);
++			return found ? `<c:${name}Gridlines>${shape(props(found), true)}</c:${name}Gridlines>` : '';
++		};
++		const number = (name: string) => (Number.isFinite(Number(style[name] ?? NaN)) ? Number(style[name]) : undefined);
++		const [low, high, unit] = [number('minimum'), number('maximum'), number('interval-major')];
++		return (
++			`<c:${tag}>${val('axId', id)}<c:scaling>${style['logarithmic'] === 'true' ? val('logBase', 10) : ''}${val('orientation', style['reverse-direction'] === 'true' ? 'maxMin' : 'minMax')}${high === undefined ? '' : val('max', high)}${low === undefined ? '' : val('min', low)}</c:scaling>` +
++			val('delete', !node) +
++			val('axPos', position) +
++			grid('major') +
++			grid('minor') +
++			title(find(node, CHART, 'title')) +
++			val('majorTickMark', style['tick-marks-major-outer'] === 'false' ? 'none' : 'out') +
++			val('minorTickMark', 'none') +
++			val('tickLblPos', style['display-label'] === 'false' ? 'none' : 'nextTo') +
++			shape(style, true) +
++			(node ? textProperties(style) : '') +
++			val('crossAx', cross) +
++			val('crosses', 'autoZero') +
++			(unit ? val('majorUnit', unit) : '') +
++			`</c:${tag}>`
++		);
++	};
++	const second = [...groups.values()].some((group) => group.second);
++	const first = xy ? 'valAx' : 'catAx';
++	const axesXml = round
++		? ''
++		: axisXml(axis('x'), first, 1, 2, sideways ? 'l' : 'b') +
++			axisXml(axis('y'), 'valAx', 2, 1, sideways ? 'b' : 'l') +
++			(second
++				? axisXml(axis('x', true), first, 3, 4, sideways ? 'r' : 't') +
++					axisXml(axis('y', true), 'valAx', 4, 3, sideways ? 't' : 'r')
++				: '');
++	const legend = find(chart, CHART, 'legend');
++	const heading = title(find(chart, CHART, 'title'));
++	return (
++		'<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><c:chart>' +
++		heading +
++		val('autoTitleDeleted', !heading) +
++		`<c:plotArea>${plots}${axesXml}</c:plotArea>` +
++		(legend
++			? `<c:legend>${val('legendPos', LEGEND[get(legend, CHART, 'legend-position') ?? 'end'] ?? 'r')}${val('overlay', false)}${textProperties(props(legend))}</c:legend>`
++			: '') +
++		`${val('plotVisOnly', true)}${val('dispBlanksAs', plotStyle['treat-empty-cells'] === 'use-zero' ? 'zero' : 'gap')}</c:chart>${shape(props(chart))}</c:chartSpace>`
++	);
++}
+diff --git a/src/core/docx/load/import-document.ts b/src/core/docx/load/import-document.ts
+index c8cd2b1d..bc5cb82d 100644
+--- a/src/core/docx/load/import-document.ts
++++ b/src/core/docx/load/import-document.ts
+@@ -91,9 +91,31 @@ export class ImportedDocument {
+ 		return { text: '', image: { partName, relId: '', contentType, widthPx, heightPx } };
+ 	}
+ 
++	/**
++	 * Word keeps a section break in a paragraph, and the other formats can end a section on a
++	 * table: such a section gets the empty paragraph Word would have there, a point high.
++	 */
++	private endSectionsOnParagraphs(): void {
++		const { blocks, sections } = this.model;
++		for (const section of sections ?? []) {
++			const at = blocks.findIndex(({ id }) => id === section.endsAtBlockId);
++			if (at < 0 || blocks[at]!.type === 'paragraph') continue;
++			const id = this.id();
++			blocks.splice(at + 1, 0, {
++				type: 'paragraph',
++				id,
++				runs: [{ text: '' }],
++				lineSpacingTwips: signedTwips(20),
++				lineSpacingRule: 'exact',
++			});
++			section.endsAtBlockId = id;
++		}
++	}
++
+ 	async open(notice: string): Promise<LoadedDocument> {
+ 		if (!this.model.blocks.length)
+ 			this.model.blocks.push({ type: 'paragraph', id: this.id(), runs: [{ text: '' }] });
++		this.endSectionsOnParagraphs();
+ 		const loaded = await loadDocx(await this.fonts.write(await saveDocx(this.model, this.media)));
+ 		loaded.model.warnings.unshift(notice, ...new Set(this.model.warnings));
+ 		return { ...loaded, saveDocx: loaded.save };
+diff --git a/src/core/docx/load/odt-structures.ts b/src/core/docx/load/odt-structures.ts
+index ac2c6e1d..f2b84f14 100644
+--- a/src/core/docx/load/odt-structures.ts
++++ b/src/core/docx/load/odt-structures.ts
+@@ -185,6 +185,7 @@ export class OdtStructures {
+ 							else if (!continuation) vertical.delete(column);
+ 							cells.push({
+ 								...this.document.tableCell(await this.blocks(elements(el))),
++								...this.styles.tables.cell(el),
+ 								...(span > 1 && { gridSpan: span }),
+ 								...(continuation
+ 									? { verticalMerge: 'continue' }
+@@ -204,6 +205,8 @@ export class OdtStructures {
+ 			}
+ 		};
+ 		await readRows(node);
++		const grid = this.styles.tables.grid(node);
++		if (grid) table.grid = grid;
+ 		const widths = table.rows.map((row) =>
+ 			row.reduce((sum, cell) => sum + (cell.gridSpan ?? 1), 0),
+ 		);
+diff --git a/src/core/docx/load/odt-styles.ts b/src/core/docx/load/odt-styles.ts
+index c1f9f144..535cc2c9 100644
+--- a/src/core/docx/load/odt-styles.ts
++++ b/src/core/docx/load/odt-styles.ts
+@@ -1,3 +1,4 @@
++import { OdtTableStyles } from './odt-table-styles';
+ import type { DocumentModel, ParagraphFormatting, RunFormatting, TextRun } from '../model';
+ import { signedTwips, twips } from '../units';
+ import { ODF, lengthPx } from '../../xml/odf';
+@@ -117,6 +118,7 @@ export class OdtStyles {
+ 	readonly masters = new Map<string, Element>();
+ 	private readonly paragraph = new Map<string, Element>();
+ 	private readonly text = new Map<string, Element>();
++	readonly tables = new OdtTableStyles();
+ 	private readonly graphics = new Map<string, Element>();
+ 	private readonly styleIds = new Map<Element, string>();
+ 	private readonly fonts = new Map<string, string>();
+@@ -150,6 +152,7 @@ export class OdtStyles {
+ 							const family = attr(entry, ODF.style, 'family');
+ 							if (family === 'paragraph') this.paragraph.set(name, entry);
+ 							if (family === 'text') this.text.set(name, entry);
++							this.tables.add(family, name, entry);
+ 							if (family === 'graphic') this.graphics.set(name, entry);
+ 							break;
+ 						}
+diff --git a/src/core/docx/load/odt-table-styles.ts b/src/core/docx/load/odt-table-styles.ts
+new file mode 100644
+index 00000000..a6b0a079
+--- /dev/null
++++ b/src/core/docx/load/odt-table-styles.ts
+@@ -0,0 +1,107 @@
++// The look of an OpenDocument text table: cell borders, background, padding and alignment, the
++// column widths and the row heights, from the automatic styles its elements name.
++import type { TableBorderSide, TableBorders, TableCell, TableCellMargins } from '../model';
++import { eighthPoints, signedTwips, twips, type Twips } from '../units';
++import { ODF, attr, child, elements, lengthPx } from './odt-styles';
++
++const SIDES = ['top', 'right', 'bottom', 'left'] as const;
++const LINES: Readonly<Record<string, TableBorderSide['style']>> = {
++	solid: 'single',
++	double: 'double',
++	'double-thin': 'double',
++	dotted: 'dotted',
++	dashed: 'dashed',
++	groove: 'threeDEngrave',
++	ridge: 'threeDEmboss',
++	inset: 'inset',
++	outset: 'outset',
++};
++
++/** `0.5pt solid #000000`, in any order, or `none`. */
++function side(value: string | undefined): TableBorderSide | undefined {
++	if (!value) return undefined;
++	const parts = value.trim().split(/\s+/u);
++	if (parts.includes('none') || parts.includes('hidden')) return { style: 'nil' };
++	const style = parts.map((part) => LINES[part]).find(Boolean);
++	if (!style) return undefined;
++	const width = parts.map((part) => lengthPx(part)).find((px) => px !== undefined);
++	const color = parts.find((part) => /^#[0-9a-f]{6}$/iu.test(part));
++	return {
++		style,
++		sizeEighthPoints: eighthPoints(
++			Math.min(96, Math.max(2, Math.round((width ?? 1) * 0.75 * 8))),
++		),
++		...(color && { color }),
++	};
++}
++
++export class OdtTableStyles {
++	readonly #styles = new Map<string, Element>();
++
++	add(family: string | undefined, name: string, entry: Element): void {
++		if (family?.startsWith('table')) this.#styles.set(`${family}:${name}`, entry);
++	}
++
++	#properties(family: string, node: Element, kind: string): Element | undefined {
++		const name = attr(node, ODF.table, 'style-name');
++		return child(name ? this.#styles.get(`${family}:${name}`) : undefined, ODF.style, kind);
++	}
++
++	/** What the cell's own style says about it. */
++	cell(node: Element): Partial<TableCell> {
++		const properties = this.#properties('table-cell', node, 'table-cell-properties');
++		if (!properties) return {};
++		const own = (name: string, at: string) =>
++			attr(properties, ODF.fo, `${name}-${at}`) ?? attr(properties, ODF.fo, name);
++		const borders: TableBorders = {};
++		const margins: TableCellMargins = {};
++		for (const at of SIDES) {
++			const line = side(own('border', at));
++			if (line) borders[at] = line;
++			const padding = lengthPx(own('padding', at));
++			if (padding !== undefined && padding >= 0)
++				margins[at] = signedTwips(Math.round(padding * 15));
++		}
++		const fill = attr(properties, ODF.fo, 'background-color');
++		const align = attr(properties, ODF.style, 'vertical-align');
++		return {
++			...(Object.keys(borders).length && { borders }),
++			...(Object.keys(margins).length && { margins }),
++			...(fill && /^#[0-9a-f]{6}$/iu.test(fill) && { shadingFill: fill }),
++			...(align === 'middle' && { verticalAlign: 'center' as const }),
++			...(align === 'bottom' && { verticalAlign: 'bottom' as const }),
++		};
++	}
++
++	/** The widths of the table's columns, when each has one. */
++	grid(table: Element): Twips[] | undefined {
++		const widths: (number | undefined)[] = [];
++		const read = (parent: Element): void => {
++			for (const node of elements(parent)) {
++				if (node.namespaceURI !== ODF.table) continue;
++				if (/^table-(?:header-)?columns?(?:-group)?$/u.test(node.localName)) {
++					if (node.localName !== 'table-column') {
++						read(node);
++						continue;
++					}
++					const width = lengthPx(
++						attr(
++							this.#properties('table-column', node, 'table-column-properties'),
++							ODF.style,
++							'column-width',
++						),
++					);
++					const count = Math.min(
++						63 - widths.length,
++						Math.max(1, Number(attr(node, ODF.table, 'number-columns-repeated')) || 1),
++					);
++					for (let i = 0; i < count; i++) widths.push(width);
++				}
++			}
++		};
++		read(table);
++		return widths.length && widths.every((width) => width !== undefined && width > 0)
++			? widths.map((width) => twips(Math.round(width! * 15)))
++			: undefined;
++	}
++}
+diff --git a/src/core/pptx/core/PptxHandler.ts b/src/core/pptx/core/PptxHandler.ts
+index ff596fa1..c9e568eb 100644
+--- a/src/core/pptx/core/PptxHandler.ts
++++ b/src/core/pptx/core/PptxHandler.ts
+@@ -113,13 +113,13 @@ export class PptxHandler extends PptxHandlerCore {
+ 		assertPptxInputWithinLimits(data.byteLength, limits);
+ 		if (odfMime(new Uint8Array(data)) === 'application/vnd.oasis.opendocument.presentation') {
+ 			return this.withLoad(async (open) => {
+-				const { readOdp } = await import('./odp');
+-				const { slides, basicSource } = await readOdp(data, limits);
+-				// Like JSON imports, keep a fresh PowerPoint archive behind
+-				// the converted slides. No parts from the source are embedded.
+-				const result = await open(await buildBlankPresentationArchive(), {});
+-				result.slides = slides;
+-				this.importedOdp(result, basicSource);
++				const { convertOdpToPptx } = await import('./odp-import');
++				const converted = await convertOdpToPptx(data, limits);
++				// The new package is loaded like any other, pictures and charts included.
++				const result = await open(converted.bytes, {
++					...(options.preferDataUrls && { preferDataUrls: true }),
++				});
++				this.importedOdp(result, converted.basicSource, converted.omitted);
+ 				return result;
+ 			});
+ 		}
+diff --git a/src/core/pptx/core/PptxHandlerCore.ts b/src/core/pptx/core/PptxHandlerCore.ts
+index 5a01d0df..83cbfc7d 100644
+--- a/src/core/pptx/core/PptxHandlerCore.ts
++++ b/src/core/pptx/core/PptxHandlerCore.ts
+@@ -273,17 +273,30 @@ export class PptxHandlerCore {
+ 		return this.#basicSource?.slice();
+ 	}
+ 
+-	protected importedOdp(result: PptxData, source: Uint8Array | undefined) {
++	protected importedOdp(
++		result: PptxData,
++		source: Uint8Array | undefined,
++		omitted: readonly string[],
++	) {
+ 		if (this.disposed) return;
+ 		this.#basicSource = source;
+ 		this.sourceWarning = {
+-			code: 'ODP_TEXT_ONLY_IMPORT',
++			code: 'ODP_CONVERTED',
+ 			scope: 'presentation',
+ 			severity: 'warning',
+ 			message:
+-				'Only slide text frames were imported from OpenDocument. Formatting, notes, effects and Basic modules are omitted from the PowerPoint copy. Keep the original file.',
++				'The slides were converted from OpenDocument. Notes, animations and Basic modules are omitted from the PowerPoint copy. Keep the original file.',
+ 		};
+-		result.warnings = [{ ...this.sourceWarning }, ...(result.warnings ?? [])];
++		result.warnings = [
++			{ ...this.sourceWarning },
++			...omitted.map((kind) => ({
++				code: 'ODP_OMITTED',
++				scope: 'presentation' as const,
++				severity: 'warning' as const,
++				message: kind,
++			})),
++			...(result.warnings ?? []),
++		];
+ 	}
+ 
+ 	/** The bytes of the deck's trusted VBA project as loaded or last saved, if any. Never run. */
+diff --git a/src/core/pptx/core/odp-import/geometry.ts b/src/core/pptx/core/odp-import/geometry.ts
+new file mode 100644
+index 00000000..aafc9dad
+--- /dev/null
++++ b/src/core/pptx/core/odp-import/geometry.ts
+@@ -0,0 +1,347 @@
++/** Places and outlines of OpenDocument shapes as DrawingML. */
++import { parsePath } from '../../../geometry/index';
++import { elements } from '../../../xml/index';
++import { ODF, lengthPx } from '../../../xml/odf';
++import { attribute, isElement } from './styles';
++import { emu } from './xml';
++
++/** Where a shape lies, in pixels, with its turn in degrees clockwise. */
++export interface Box {
++	x: number;
++	y: number;
++	width: number;
++	height: number;
++	turn: number;
++	flipX?: boolean;
++	flipY?: boolean;
++}
++
++/**
++ * `svg:x`/`svg:y` or `draw:transform`: a list of steps, taken from left to right, that turn the
++ * shape about the page's origin and then move it. DrawingML turns it about its own centre.
++ */
++export function boxOf(node: Element): Box | undefined {
++	const value = (name: string) => lengthPx(attribute(node, ODF.svg, name));
++	const width = value('width') ?? 0;
++	const height = value('height') ?? 0;
++	const box = { x: value('x') ?? 0, y: value('y') ?? 0, width, height, turn: 0 };
++	const transform = attribute(node, ODF.draw, 'transform');
++	if (!transform) return box;
++	let [centreX, centreY, angle] = [width / 2 + box.x, height / 2 + box.y, 0];
++	for (const [, name, list] of transform.matchAll(/([a-zA-Z]+)\s*\(([^)]*)\)/gu)) {
++		const parts = list!.split(/[\s,]+/u).filter(Boolean);
++		if (name === 'rotate') {
++			const radians = Number(parts[0]);
++			if (!Number.isFinite(radians)) return undefined;
++			const [cos, sin] = [Math.cos(radians), Math.sin(radians)];
++			[centreX, centreY] = [centreX * cos + centreY * sin, centreY * cos - centreX * sin];
++			angle -= (radians * 180) / Math.PI;
++		} else if (name === 'translate') {
++			centreX += lengthPx(parts[0]) ?? 0;
++			centreY += lengthPx(parts[1]) ?? 0;
++		}
++	}
++	return { ...box, x: centreX - width / 2, y: centreY - height / 2, turn: ((angle % 360) + 360) % 360 };
++}
++
++export function transformXml(box: Box, tag = 'a:xfrm'): string {
++	const turn = Math.round(box.turn * 60_000) % 21_600_000;
++	return `<${tag}${turn ? ` rot="${turn}"` : ''}${box.flipX ? ' flipH="1"' : ''}${box.flipY ? ' flipV="1"' : ''}><a:off x="${emu(box.x)}" y="${emu(box.y)}"/><a:ext cx="${Math.max(0, emu(box.width))}" cy="${Math.max(0, emu(box.height))}"/></${tag}>`;
++}
++
++/** OpenDocument's names for shapes that DrawingML has under another one. */
++const PRESETS: Readonly<Record<string, string>> = {
++	rectangle: 'rect',
++	'round-rectangle': 'roundRect',
++	ellipse: 'ellipse',
++	circle: 'ellipse',
++	square: 'rect',
++	'isosceles-triangle': 'triangle',
++	'right-triangle': 'rtTriangle',
++	parallelogram: 'parallelogram',
++	trapezoid: 'trapezoid',
++	diamond: 'diamond',
++	pentagon: 'pentagon',
++	hexagon: 'hexagon',
++	octagon: 'octagon',
++	cross: 'plus',
++	ring: 'donut',
++	can: 'can',
++	cube: 'cube',
++	paper: 'foldedCorner',
++	smiley: 'smileyFace',
++	sun: 'sun',
++	moon: 'moon',
++	lightning: 'lightningBolt',
++	heart: 'heart',
++	cloud: 'cloud',
++	'right-arrow': 'rightArrow',
++	'left-arrow': 'leftArrow',
++	'up-arrow': 'upArrow',
++	'down-arrow': 'downArrow',
++	'left-right-arrow': 'leftRightArrow',
++	'up-down-arrow': 'upDownArrow',
++	'quad-arrow': 'quadArrow',
++	'notched-right-arrow': 'notchedRightArrow',
++	'striped-right-arrow': 'stripedRightArrow',
++	'pentagon-right': 'homePlate',
++	chevron: 'chevron',
++	star4: 'star4',
++	star5: 'star5',
++	star6: 'star6',
++	star8: 'star8',
++	star12: 'star12',
++	star24: 'star24',
++	'rectangular-callout': 'wedgeRectCallout',
++	'round-rectangular-callout': 'wedgeRoundRectCallout',
++	'round-callout': 'wedgeEllipseCallout',
++	'cloud-callout': 'cloudCallout',
++	'flowchart-process': 'flowChartProcess',
++	'flowchart-alternate-process': 'flowChartAlternateProcess',
++	'flowchart-decision': 'flowChartDecision',
++	'flowchart-data': 'flowChartInputOutput',
++	'flowchart-predefined-process': 'flowChartPredefinedProcess',
++	'flowchart-internal-storage': 'flowChartInternalStorage',
++	'flowchart-document': 'flowChartDocument',
++	'flowchart-multidocument': 'flowChartMultidocument',
++	'flowchart-terminator': 'flowChartTerminator',
++	'flowchart-preparation': 'flowChartPreparation',
++	'flowchart-manual-input': 'flowChartManualInput',
++	'flowchart-manual-operation': 'flowChartManualOperation',
++	'flowchart-connector': 'flowChartConnector',
++	'flowchart-off-page-connector': 'flowChartOffpageConnector',
++	'flowchart-magnetic-disk': 'flowChartMagneticDisk',
++};
++
++const FUNCTIONS: Readonly<Record<string, (...values: number[]) => number>> = {
++	if: (test, yes, no) => (test! > 0 ? yes! : no!),
++	min: Math.min,
++	max: Math.max,
++	abs: Math.abs,
++	sqrt: Math.sqrt,
++	sin: Math.sin,
++	cos: Math.cos,
++	tan: Math.tan,
++	atan: Math.atan,
++	atan2: Math.atan2,
++};
++
++/** Evaluates the formulas of `draw:equation` (ODF 1.3 part 3, 19.171), each once. */
++class Equations {
++	readonly #formulas = new Map<string, string>();
++	readonly #values = new Map<string, number>();
++	readonly #names: Readonly<Record<string, number>>;
++
++	constructor(
++		geometry: Element,
++		private readonly modifiers: readonly number[],
++		view: readonly [number, number, number, number],
++		size: { width: number; height: number },
++	) {
++		for (const node of elements(geometry))
++			if (isElement(node, ODF.draw, 'equation'))
++				this.#formulas.set(
++					attribute(node, ODF.draw, 'name') ?? '',
++					attribute(node, ODF.draw, 'formula') ?? '',
++				);
++		this.#names = {
++			pi: Math.PI,
++			left: view[0],
++			top: view[1],
++			right: view[0] + view[2],
++			bottom: view[1] + view[3],
++			width: view[2],
++			height: view[3],
++			logwidth: size.width,
++			logheight: size.height,
++			hasstroke: 1,
++			hasfill: 1,
++			xstretch: 0,
++			ystretch: 0,
++		};
++	}
++
++	/** A number, `$2` or `?f3`. */
++	value(token: string): number {
++		if (token.startsWith('$')) return this.modifiers[Number(token.slice(1))] ?? 0;
++		if (!token.startsWith('?')) return this.#names[token] ?? Number(token);
++		const name = token.slice(1);
++		const known = this.#values.get(name);
++		if (known !== undefined) return known;
++		// A formula that needs itself is worth nothing.
++		this.#values.set(name, 0);
++		const value = this.#evaluate(this.#formulas.get(name) ?? '0');
++		this.#values.set(name, value);
++		return value;
++	}
++
++	#evaluate(formula: string): number {
++		const tokens = formula.match(/\?\w+|\$\d+|[a-z][a-z0-9]*|\d*\.?\d+(?:e[-+]?\d+)?|[-+*/(),]/giu) ?? [];
++		let at = 0;
++		const primary = (): number => {
++			const token = tokens[at++];
++			if (token === undefined) return 0;
++			if (token === '-') return -primary();
++			if (token === '+') return primary();
++			if (token === '(') {
++				const inner = sum();
++				at++;
++				return inner;
++			}
++			const call = tokens[at] === '(' && Object.hasOwn(FUNCTIONS, token) && FUNCTIONS[token];
++			if (!call) return this.value(token);
++			const values: number[] = [];
++			do {
++				at++;
++				values.push(sum());
++			} while (tokens[at] === ',' && values.length < 8);
++			at++;
++			return call(...values);
++		};
++		const product = (): number => {
++			let value = primary();
++			while (tokens[at] === '*' || tokens[at] === '/')
++				if (tokens[at++] === '*') value *= primary();
++				else {
++					const by = primary();
++					value = by ? value / by : 0;
++				}
++			return value;
++		};
++		const sum = (): number => {
++			let value = product();
++			while (tokens[at] === '+' || tokens[at] === '-')
++				value += tokens[at++] === '+' ? product() : -product();
++			return value;
++		};
++		const value = sum();
++		return Number.isFinite(value) ? value : 0;
++	}
++}
++
++const point = (x: number, y: number) => `<a:pt x="${Math.round(x)}" y="${Math.round(y)}"/>`;
++
++function customGeometry(paths: string): string {
++	return `<a:custGeom><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/><a:rect l="0" t="0" r="r" b="b"/><a:pathLst>${paths}</a:pathLst></a:custGeom>`;
++}
++
++/** `draw:enhanced-path` with its equations worked out. */
++function enhancedPath(geometry: Element, box: Box): string | undefined {
++	const path =
++		[...Array(geometry.attributes.length).keys()]
++			.map((index) => geometry.attributes.item(index)!)
++			.filter(({ localName }) => localName === 'enhanced-path')
++			// The other writer's copy of the path keeps the arcs OpenDocument cannot name.
++			.sort((a, b) => Number(a.namespaceURI === ODF.draw) - Number(b.namespaceURI === ODF.draw))[0]
++			?.value ?? '';
++	const view = (attribute(geometry, ODF.svg, 'viewBox') ?? '').split(/\s+/u).map(Number);
++	const size = { width: emu(box.width), height: emu(box.height) };
++	const given = view.length === 4 && view.every(Number.isFinite) && view[2]! > 0 && view[3]! > 0;
++	const [left, top, width, height] = given
++		? (view as [number, number, number, number])
++		: ([0, 0, size.width, size.height] as const);
++	if (!(width > 0 && height > 0)) return undefined;
++	const modifiers = (attribute(geometry, ODF.draw, 'modifiers') ?? '').split(/\s+/u).map(Number);
++	const equations = new Equations(geometry, modifiers, [left, top, width, height], size);
++	const tokens = path.match(/[A-Z]|\?\w+|\$\d+|[a-z]+|-?\d*\.?\d+(?:e[-+]?\d+)?/gu) ?? [];
++	if (!tokens.length || tokens.length > 100_000) return undefined;
++	const paths: string[] = [];
++	let commands = '';
++	let filled = true;
++	let stroked = true;
++	const flush = () => {
++		if (commands)
++			paths.push(
++				`<a:path w="${Math.round(width)}" h="${Math.round(height)}"${filled ? '' : ' fill="none"'}${stroked ? '' : ' stroke="0"'}>${commands}</a:path>`,
++			);
++		commands = '';
++		filled = stroked = true;
++	};
++	let at = 0;
++	const isValue = () => at < tokens.length && !/^[A-Z]$/u.test(tokens[at]!);
++	const take = (count: number) =>
++		Array.from({ length: count }, () => equations.value(tokens[at++] ?? '0'));
++	const place = (values: number[], index: number) =>
++		point(values[index]! - left, values[index + 1]! - top);
++	while (at < tokens.length) {
++		const command = tokens[at++]!;
++		if (command === 'N') flush();
++		else if (command === 'Z') commands += '<a:close/>';
++		else if (command === 'F') filled = false;
++		else if (command === 'S') stroked = false;
++		else if (command === 'M' && isValue()) {
++			commands += `<a:moveTo>${place(take(2), 0)}</a:moveTo>`;
++			while (isValue()) commands += `<a:lnTo>${place(take(2), 0)}</a:lnTo>`;
++		} else if (command === 'L')
++			while (isValue()) commands += `<a:lnTo>${place(take(2), 0)}</a:lnTo>`;
++		else if (command === 'C')
++			while (isValue()) {
++				const values = take(6);
++				commands += `<a:cubicBezTo>${place(values, 0)}${place(values, 2)}${place(values, 4)}</a:cubicBezTo>`;
++			}
++		else if (command === 'Q')
++			while (isValue()) {
++				const values = take(4);
++				commands += `<a:quadBezTo>${place(values, 0)}${place(values, 2)}</a:quadBezTo>`;
++			}
++		else if (command === 'G')
++			while (isValue()) {
++				const [radiusX, radiusY, start, sweep] = take(4) as [number, number, number, number];
++				commands += `<a:arcTo wR="${Math.round(radiusX)}" hR="${Math.round(radiusY)}" stAng="${Math.round(start * 60_000)}" swAng="${Math.round(sweep * 60_000)}"/>`;
++			}
++		// Arcs written by their bounding boxes come only with shapes that have a preset.
++		else return undefined;
++	}
++	flush();
++	return paths.length ? customGeometry(paths.join('')) : undefined;
++}
++
++export const presetGeometry = (name: string, values: readonly number[] = []) =>
++	`<a:prstGeom prst="${name}"><a:avLst>${values
++		.map(
++			(value, index) =>
++				`<a:gd name="adj${values.length > 1 ? index + 1 : ''}" fmla="val ${Math.round(value)}"/>`,
++		)
++		.join('')}</a:avLst></a:prstGeom>`;
++
++/** The outline of a `draw:custom-shape`, with its flips put on `box`. */
++export function customShape(node: Element, box: Box): string {
++	const geometry = elements(node).find((child) => isElement(child, ODF.draw, 'enhanced-geometry'));
++	if (!geometry) return presetGeometry('rect');
++	if (attribute(geometry, ODF.draw, 'mirror-horizontal') === 'true') box.flipX = true;
++	if (attribute(geometry, ODF.draw, 'mirror-vertical') === 'true') box.flipY = true;
++	const type = attribute(geometry, ODF.draw, 'type') ?? '';
++	const modifiers = (attribute(geometry, ODF.draw, 'modifiers') ?? '')
++		.split(/\s+/u)
++		.filter(Boolean)
++		.map(Number);
++	if (type.startsWith('ooxml-') && type !== 'ooxml-non-primitive')
++		return presetGeometry(type.slice(6).replace(/[^\w]/gu, ''), modifiers.filter(Number.isFinite));
++	const path = type === 'rectangle' || type === 'ellipse' ? undefined : enhancedPath(geometry, box);
++	return path ?? presetGeometry(PRESETS[type] ?? 'rect');
++}
++
++/** `svg:d` or `draw:points` in the box of its `svg:viewBox`. */
++export function drawnPath(node: Element, close: boolean): string | undefined {
++	const view = (attribute(node, ODF.svg, 'viewBox') ?? '').split(/\s+/u).map(Number);
++	if (view.length !== 4 || !view.every(Number.isFinite)) return undefined;
++	const [left, top, width, height] = view as [number, number, number, number];
++	const points = attribute(node, ODF.draw, 'points')?.trim();
++	const segments = parsePath(
++		points ? `M${points.replace(/\s+/u, 'L')}${close ? 'Z' : ''}` : (attribute(node, ODF.svg, 'd') ?? ''),
++	);
++	if (!segments?.length) return undefined;
++	const at = (x: number, y: number) => point(x - left, y - top);
++	const commands = segments
++		.map((segment) => {
++			if (segment.t === 'Z') return '<a:close/>';
++			const end = at(segment.x, segment.y);
++			if (segment.t === 'M') return `<a:moveTo>${end}</a:moveTo>`;
++			if (segment.t === 'L') return `<a:lnTo>${end}</a:lnTo>`;
++			return `<a:cubicBezTo>${at(segment.x1, segment.y1)}${at(segment.x2, segment.y2)}${end}</a:cubicBezTo>`;
++		})
++		.join('');
++	return customGeometry(
++		`<a:path w="${Math.max(1, Math.round(width))}" h="${Math.max(1, Math.round(height))}">${commands}</a:path>`,
++	);
++}
+diff --git a/src/core/pptx/core/odp-import/index.ts b/src/core/pptx/core/odp-import/index.ts
+new file mode 100644
+index 00000000..7f359083
+--- /dev/null
++++ b/src/core/pptx/core/odp-import/index.ts
+@@ -0,0 +1,364 @@
++/**
++ * An OpenDocument presentation as a PowerPoint package, which the ordinary reader then loads, as a
++ * PowerPoint 97-2003 file is. Each slide carries what its master page draws and all formatting is
++ * written out, so nothing depends on a master of the new package.
++ */
++import JSZip from 'jszip';
++import { odfChartXml } from '../../../chart/odf-chart-xml';
++import { naturalSizeAtDensity, readPictureDensity } from '../../../drawingml/picture-density';
++import { inspectRasterImageStructure, RASTER_IMAGE_LIMITS } from '../../../drawingml/raster-image';
++import { declaredEntrySize } from '../../../opc/zip-limits';
++import { listBasicLibraries } from '../../../vba/basic-library';
++import { openBasicPackage } from '../../../vba/basic-source';
++import { decodeXmlBytesStrict } from '../../../xml/decode-strict';
++import { elements, parseXml } from '../../../xml/index';
++import { ODF, lengthPx } from '../../../xml/odf';
++import {
++	assertPptxInputWithinLimits,
++	assertPptxSlideCountWithinLimits,
++	createPptxZipBombError,
++	type PptxLoadLimits,
++} from '../core/load-limits';
++import { fillXml } from './paint';
++import { ShapeWriter } from './shapes';
++import { OdpStyles, attribute, isElement, type ResolvedStyle } from './styles';
++import { emu, escapeAttr } from './xml';
++
++const MIB = 1024 * 1024;
++const TYPE = 'application/vnd.oasis.opendocument.presentation';
++const OFFICE_RELATIONSHIPS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
++const PACKAGE_RELATIONSHIPS = 'http://schemas.openxmlformats.org/package/2006/relationships';
++const NAMESPACES = `xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="${OFFICE_RELATIONSHIPS}" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"`;
++const PICTURES: Readonly<Record<string, string>> = {
++	png: 'image/png',
++	jpg: 'image/jpeg',
++	jpeg: 'image/jpeg',
++	gif: 'image/gif',
++	bmp: 'image/bmp',
++	tif: 'image/tiff',
++	tiff: 'image/tiff',
++	svg: 'image/svg+xml',
++	emf: 'image/x-emf',
++	wmf: 'image/x-wmf',
++};
++const MAX_WORK = 20_000_000;
++
++const HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
++const EMPTY_TREE =
++	'<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>';
++const COLORS = {
++	dk1: '000000',
++	lt1: 'FFFFFF',
++	dk2: '44546A',
++	lt2: 'E7E6E6',
++	accent1: '729FCF',
++	accent2: 'ED7D31',
++	accent3: 'A5A5A5',
++	accent4: 'FFC000',
++	accent5: '5B9BD5',
++	accent6: '70AD47',
++	hlink: '0563C1',
++	folHlink: '954F72',
++};
++
++const relationships = (entries: { id: string; type: string; target: string }[]) =>
++	`${HEAD}<Relationships xmlns="${PACKAGE_RELATIONSHIPS}">${entries
++		.map(
++			({ id, type, target }) =>
++				`<Relationship Id="${id}" Type="${OFFICE_RELATIONSHIPS}/${type}" Target="${escapeAttr(target)}"/>`,
++		)
++		.join('')}</Relationships>`;
++
++function theme(): string {
++	const fill = '<a:solidFill><a:schemeClr val="phClr"/></a:solidFill>';
++	const line = `<a:ln w="9525">${fill}</a:ln>`;
++	const effect = '<a:effectStyle><a:effectLst/></a:effectStyle>';
++	const fonts = '<a:latin typeface="Liberation Sans"/><a:ea typeface=""/><a:cs typeface=""/>';
++	return `${HEAD}<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="OpenDocument"><a:themeElements><a:clrScheme name="OpenDocument">${Object.entries(
++		COLORS,
++	)
++		.map(([name, value]) => `<a:${name}><a:srgbClr val="${value}"/></a:${name}>`)
++		.join('')}</a:clrScheme><a:fontScheme name="OpenDocument"><a:majorFont>${fonts}</a:majorFont><a:minorFont>${fonts}</a:minorFont></a:fontScheme><a:fmtScheme name="OpenDocument"><a:fillStyleLst>${fill.repeat(3)}</a:fillStyleLst><a:lnStyleLst>${line.repeat(3)}</a:lnStyleLst><a:effectStyleLst>${effect.repeat(3)}</a:effectStyleLst><a:bgFillStyleLst>${fill.repeat(3)}</a:bgFillStyleLst></a:fmtScheme></a:themeElements></a:theme>`;
++}
++
++class Conversion {
++	readonly #out = new JSZip();
++	readonly #media = new Map<string, string>();
++	readonly #charts = new Map<string, string>();
++	readonly #sizes = new Map<string, { width: number; height: number }>();
++	readonly #omitted = new Set<string>();
++	#work = MAX_WORK;
++
++	constructor(
++		private readonly source: JSZip,
++		private readonly content: Element,
++		private readonly styles: OdpStyles,
++	) {}
++
++	#charge = (amount: number) => {
++		this.#work -= amount;
++		if (this.#work < 0) throw new Error('The OpenDocument presentation is too large to convert.');
++	};
++
++	/** Reads the pictures and charts first: writing a slide needs no more waiting. */
++	async #resources(): Promise<void> {
++		for (const entry of Object.values(this.source.files)) {
++			const extension = /\.(\w+)$/u.exec(entry.name)?.[1]?.toLowerCase() ?? '';
++			const object = /^(.*)\/content\.xml$/u.exec(entry.name)?.[1];
++			if (object) {
++				const root = parseXml(decodeXmlBytesStrict(await entry.async('uint8array')), {
++					label: 'OpenDocument object',
++				}).documentElement;
++				const chart = root && odfChartXml(root);
++				if (!chart) continue;
++				const name = `chart${this.#charts.size + 1}.xml`;
++				this.#charts.set(object, name);
++				this.#out.file(`ppt/charts/${name}`, HEAD + chart);
++			} else if (Object.hasOwn(PICTURES, extension)) {
++				const bytes = await entry.async('uint8array');
++				const name = `image${this.#media.size + 1}.${extension}`;
++				this.#media.set(entry.name, name);
++				this.#out.file(`ppt/media/${name}`, bytes);
++				try {
++					const { pixelWidth, pixelHeight } = inspectRasterImageStructure(
++						bytes,
++						RASTER_IMAGE_LIMITS,
++						{ allowPngMetadataErrors: true },
++					);
++					this.#sizes.set(
++						entry.name,
++						naturalSizeAtDensity(
++							{ width: pixelWidth, height: pixelHeight },
++							readPictureDensity(bytes),
++						),
++					);
++				} catch {
++					// A picture of another kind is not cropped.
++				}
++			}
++		}
++	}
++
++	#slide(page: Element, number: number, declarations: ReadonlyMap<string, string>): void {
++		const { styles } = this;
++		const links: { id: string; type: string; target: string }[] = [
++			{ id: 'rId1', type: 'slideLayout', target: '../slideLayouts/slideLayout1.xml' },
++		];
++		const link = (type: string, target: string) => {
++			const known = links.find((entry) => entry.target === target);
++			if (known) return known.id;
++			links.push({ id: `rId${links.length + 1}`, type, target });
++			return `rId${links.length}`;
++		};
++		const path = (href: string) => {
++			let name = href.replace(/^\.\//u, '');
++			try {
++				name = decodeURIComponent(name);
++			} catch {
++				// A name with a bare percent sign is itself.
++			}
++			return name;
++		};
++		const picture = (href: string | undefined) => {
++			const name = href && this.#media.get(path(href));
++			return name ? link('image', `../media/${name}`) : undefined;
++		};
++		const own = styles.resolve(
++			'drawing-page',
++			attribute(page, ODF.draw, 'style-name'),
++			'content',
++		).page;
++		const masterName = attribute(page, ODF.draw, 'master-page-name') ?? '';
++		const master = styles.masters.get(masterName);
++		const masterPage = styles.resolve(
++			'drawing-page',
++			attribute(master, ODF.draw, 'style-name'),
++			'master',
++		).page;
++		const shows = (name: string) => own[`display-${name}`] === 'true';
++		const declared = (name: string) => {
++			const use = attribute(page, ODF.presentation, `use-${name}-name`);
++			return use ? declarations.get(`${name}-decl:${use}`) : undefined;
++		};
++		const field = (name: string) => (name === 'page-number' ? String(number) : declared(name));
++		const outline = (level: number): ResolvedStyle | undefined =>
++			styles.find(`presentation:${masterName}-outline${level + 1}`, 'master')
++				? styles.resolve('presentation', `${masterName}-outline${level + 1}`, 'master')
++				: undefined;
++		const host = {
++			styles,
++			picture,
++			chart: (href: string) => {
++				const name = this.#charts.get(path(href));
++				return name ? link('chart', `../charts/${name}`) : undefined;
++			},
++			pictureSize: (href: string) => this.#sizes.get(path(href)),
++			field,
++			outline,
++			charge: this.#charge,
++			omit: (kind: string) => this.#omitted.add(kind),
++		};
++		let behind = '';
++		if (master && own['background-objects-visible'] !== 'false') {
++			// The master's title and outline only show where text goes; its fields are optional.
++			const drawn = master.cloneNode(true) as Element;
++			for (const shape of elements(drawn)) {
++				const role = attribute(shape, ODF.presentation, 'class');
++				if (role && !shows(role)) drawn.removeChild(shape);
++			}
++			behind = new ShapeWriter({ ...host, scope: 'master' }).page(drawn);
++		}
++		const background = [own, own['background-visible'] === 'false' ? {} : masterPage].find(
++			(props) => props['fill'] && props['fill'] !== 'none',
++		);
++		const paint = background ? fillXml(background, styles, picture) : '';
++		const shapes = new ShapeWriter({ ...host, scope: 'content' }).page(page);
++		this.#out.file(
++			`ppt/slides/slide${number}.xml`,
++			`${HEAD}<p:sld ${NAMESPACES}${own['visibility'] === 'hidden' ? ' show="0"' : ''}><p:cSld name="${escapeAttr(attribute(page, ODF.draw, 'name') ?? '')}">${paint ? `<p:bg><p:bgPr>${paint}<a:effectLst/></p:bgPr></p:bg>` : ''}<p:spTree>${EMPTY_TREE}${behind}${shapes}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`,
++		);
++		this.#out.file(`ppt/slides/_rels/slide${number}.xml.rels`, relationships(links));
++	}
++
++	#pageSize(page: Element | undefined): { width: number; height: number } {
++		const master = this.styles.masters.get(attribute(page, ODF.draw, 'master-page-name') ?? '');
++		const layout = this.styles.find(
++			`layout:${attribute(master, ODF.style, 'page-layout-name')}`,
++			'master',
++		);
++		const properties =
++			layout &&
++			elements(layout).find((node) => isElement(node, ODF.style, 'page-layout-properties'));
++		return {
++			width: lengthPx(attribute(properties, ODF.fo, 'page-width')) || 960,
++			height: lengthPx(attribute(properties, ODF.fo, 'page-height')) || 540,
++		};
++	}
++
++	async write(limits: Pick<PptxLoadLimits, 'maxSlides'>): Promise<ArrayBuffer> {
++		const child = (node: Element | undefined, name: string) =>
++			node && elements(node).find((entry) => isElement(entry, ODF.office, name));
++		const deck = child(child(this.content, 'body'), 'presentation');
++		if (!deck) throw new Error('The file is not an OpenDocument presentation.');
++		await this.#resources();
++		const declarations = new Map<string, string>();
++		const pages: Element[] = [];
++		for (const node of elements(deck)) {
++			if (isElement(node, ODF.draw, 'page')) pages.push(node);
++			else if (node.namespaceURI === ODF.presentation && node.localName.endsWith('-decl'))
++				declarations.set(
++					`${node.localName}:${attribute(node, ODF.presentation, 'name')}`,
++					node.textContent ?? '',
++				);
++		}
++		if (!pages.length) throw new Error('The OpenDocument presentation has no slides.');
++		assertPptxSlideCountWithinLimits(pages.length, {
++			maxSlides: limits.maxSlides ?? Number.MAX_SAFE_INTEGER,
++		} as Required<PptxLoadLimits>);
++		pages.forEach((page, index) => this.#slide(page, index + 1, declarations));
++		const { width, height } = this.#pageSize(pages[0]);
++		const part = (name: string, type: string) =>
++			`<Override PartName="/ppt/${name}" ContentType="application/vnd.openxmlformats-officedocument.${type}+xml"/>`;
++		const out = this.#out;
++		out.file(
++			'[Content_Types].xml',
++			`${HEAD}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${Object.entries(
++				PICTURES,
++			)
++				.map(([extension, type]) => `<Default Extension="${extension}" ContentType="${type}"/>`)
++				.join(
++					'',
++				)}${part('presentation.xml', 'presentationml.presentation.main')}${part('slideMasters/slideMaster1.xml', 'presentationml.slideMaster')}${part('slideLayouts/slideLayout1.xml', 'presentationml.slideLayout')}${part('theme/theme1.xml', 'theme')}${pages.map((_, index) => part(`slides/slide${index + 1}.xml`, 'presentationml.slide')).join('')}${[...this.#charts.values()].map((name) => part(`charts/${name}`, 'drawingml.chart')).join('')}</Types>`,
++		);
++		out.file(
++			'_rels/.rels',
++			relationships([{ id: 'rId1', type: 'officeDocument', target: 'ppt/presentation.xml' }]),
++		);
++		out.file(
++			'ppt/presentation.xml',
++			`${HEAD}<p:presentation ${NAMESPACES}><p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId1"/></p:sldMasterIdLst><p:sldIdLst>${pages.map((_, index) => `<p:sldId id="${256 + index}" r:id="rId${index + 3}"/>`).join('')}</p:sldIdLst><p:sldSz cx="${emu(width)}" cy="${emu(height)}"/><p:notesSz cx="6858000" cy="9144000"/></p:presentation>`,
++		);
++		out.file(
++			'ppt/_rels/presentation.xml.rels',
++			relationships([
++				{ id: 'rId1', type: 'slideMaster', target: 'slideMasters/slideMaster1.xml' },
++				{ id: 'rId2', type: 'theme', target: 'theme/theme1.xml' },
++				...pages.map((_, index) => ({
++					id: `rId${index + 3}`,
++					type: 'slide',
++					target: `slides/slide${index + 1}.xml`,
++				})),
++			]),
++		);
++		out.file(
++			'ppt/slideMasters/slideMaster1.xml',
++			`${HEAD}<p:sldMaster ${NAMESPACES}><p:cSld><p:bg><p:bgPr><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill><a:effectLst/></p:bgPr></p:bg><p:spTree>${EMPTY_TREE}</p:spTree></p:cSld><p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/><p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="rId1"/></p:sldLayoutIdLst></p:sldMaster>`,
++		);
++		out.file(
++			'ppt/slideMasters/_rels/slideMaster1.xml.rels',
++			relationships([
++				{ id: 'rId1', type: 'slideLayout', target: '../slideLayouts/slideLayout1.xml' },
++				{ id: 'rId2', type: 'theme', target: '../theme/theme1.xml' },
++			]),
++		);
++		out.file(
++			'ppt/slideLayouts/slideLayout1.xml',
++			`${HEAD}<p:sldLayout ${NAMESPACES} type="blank"><p:cSld name="Blank"><p:spTree>${EMPTY_TREE}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sldLayout>`,
++		);
++		out.file(
++			'ppt/slideLayouts/_rels/slideLayout1.xml.rels',
++			relationships([
++				{ id: 'rId1', type: 'slideMaster', target: '../slideMasters/slideMaster1.xml' },
++			]),
++		);
++		out.file('ppt/theme/theme1.xml', theme());
++		return out.generateAsync({ type: 'arraybuffer' });
++	}
++
++	/** What the source has and the package does not. */
++	get omitted(): string[] {
++		return [...this.#omitted];
++	}
++}
++
++export async function convertOdpToPptx(
++	data: ArrayBuffer,
++	limits: Required<PptxLoadLimits>,
++): Promise<{ bytes: ArrayBuffer; omitted: string[]; basicSource?: Uint8Array }> {
++	const bounds = Math.min(limits.maxUncompressedBytes, 500 * MIB);
++	assertPptxInputWithinLimits(data.byteLength, limits);
++	const bytes = new Uint8Array(data.slice(0));
++	const { zip, type } = await openBasicPackage(bytes, 'presentation', {
++		maxInputBytes: limits.maxInputBytes,
++		maxEntries: Math.min(limits.maxEntries, 10_000),
++		maxEntryBytes: bounds,
++		maxTotalBytes: bounds,
++		createError: createPptxZipBombError,
++	});
++	if (type !== TYPE) throw new Error('The file is not an OpenDocument presentation.');
++	const read = async (name: string) => {
++		const entry = zip.file(name);
++		if (!entry) return undefined;
++		if (declaredEntrySize(entry) > 64 * MIB)
++			throw createPptxZipBombError(`${name} is too large.`, { limit: 64 * MIB, kind: 'maxEntryBytes' });
++		return (
++			parseXml(decodeXmlBytesStrict(await entry.async('uint8array')), {
++				label: 'OpenDocument presentation',
++				limits: { maxNodes: 2_000_000 },
++			}).documentElement ?? undefined
++		);
++	};
++	const content = await read('content.xml');
++	if (!content) throw new Error('The OpenDocument presentation has no content.');
++	const conversion = new Conversion(zip, content, new OdpStyles(await read('styles.xml'), content));
++	const converted = await conversion.write(limits);
++	let basicSource: Uint8Array | undefined;
++	if (zip.file('Basic/script-lc.xml')) {
++		try {
++			if ((await listBasicLibraries(zip, type)).length) basicSource = bytes;
++		} catch {
++			// An inaccessible catalog leaves the deck usable without Basic.
++		}
++	}
++	return { bytes: converted, omitted: conversion.omitted, ...(basicSource && { basicSource }) };
++}
+diff --git a/src/core/pptx/core/odp-import/paint.ts b/src/core/pptx/core/odp-import/paint.ts
+new file mode 100644
+index 00000000..3d7d90e3
+--- /dev/null
++++ b/src/core/pptx/core/odp-import/paint.ts
+@@ -0,0 +1,149 @@
++/** Fills, lines and effects of OpenDocument graphics as DrawingML. */
++import { elements } from '../../../xml/index';
++import { ODF, lengthPx } from '../../../xml/odf';
++import { attribute, type OdpStyles, type Props } from './styles';
++import { emu, hex, lengthEmu, share, solidFill } from './xml';
++
++/** Puts a picture of the source in the new package and gives its relationship. */
++export type PictureLink = (href: string | undefined) => string | undefined;
++
++const color = (value: string, opacity: number | undefined) =>
++	solidFill(value, opacity).replace(/^<a:solidFill>|<\/a:solidFill>$/gu, '');
++
++/** `30deg`, `0.5rad` or tenths of a degree, counter-clockwise. */
++function degrees(value: string | undefined): number {
++	const number = Number.parseFloat(value ?? '0') || 0;
++	if (value?.endsWith('rad')) return (number * 180) / Math.PI;
++	return /(?:deg|grad)$/u.test(value ?? '') ? number : number / 10;
++}
++
++function gradientFill(node: Element, opacity: number | undefined): string {
++	const style = attribute(node, ODF.draw, 'style') ?? 'linear';
++	const own = elements(node)
++		.filter(({ localName }) => localName === 'gradient-stop')
++		.map((stop) => {
++			const read = (name: string) => {
++				for (let index = 0; index < stop.attributes.length; index++)
++					if (stop.attributes.item(index)!.localName === name) return stop.attributes.item(index)!.value;
++				return undefined;
++			};
++			return { at: Number(read('offset') ?? 0), color: read('color-value') ?? '' };
++		})
++		.filter((stop) => hex(stop.color) && Number.isFinite(stop.at));
++	const border = (share(attribute(node, ODF.draw, 'border')) ?? 0) / 100_000;
++	const stops = own.length
++		? own
++		: [
++				{ at: 0, color: attribute(node, ODF.draw, 'start-color') ?? '#000000' },
++				{ at: 1, color: attribute(node, ODF.draw, 'end-color') ?? '#ffffff' },
++			];
++	const linear = style === 'linear' || style === 'axial';
++	// The border is the part at the start that keeps the first colour; radial styles count their
++	// stops from the outside in, and DrawingML from the centre out.
++	const placed = stops.map(({ at, color: value }) => ({
++		at: linear ? border + at * (1 - border) : (1 - border) * (1 - at),
++		value,
++	}));
++	const mirrored =
++		style === 'axial'
++			? [
++					...placed.map(({ at, value }) => ({ at: 0.5 - at / 2, value })),
++					...placed.map(({ at, value }) => ({ at: 0.5 + at / 2, value })),
++				]
++			: placed;
++	const list = [...mirrored]
++		.sort((a, b) => a.at - b.at)
++		.map(({ at, value }) => `<a:gs pos="${Math.round(Math.min(1, Math.max(0, at)) * 100_000)}">${color(value, opacity)}</a:gs>`)
++		.join('');
++	const turn = (((90 - degrees(attribute(node, ODF.draw, 'angle'))) % 360) + 360) % 360;
++	const centre = (name: string) => share(attribute(node, ODF.draw, name)) ?? 50_000;
++	return `<a:gradFill rotWithShape="1"><a:gsLst>${list}</a:gsLst>${
++		linear
++			? `<a:lin ang="${Math.round(turn * 60_000) % 21_600_000}" scaled="0"/>`
++			: `<a:path path="${style === 'radial' || style === 'ellipsoid' ? 'circle' : 'rect'}"><a:fillToRect l="${centre('cx')}" t="${centre('cy')}" r="${100_000 - centre('cx')}" b="${100_000 - centre('cy')}"/></a:path>`
++	}</a:gradFill>`;
++}
++
++export function fillXml(props: Props, styles: OdpStyles, picture: PictureLink): string {
++	const opacity = share(props['opacity']);
++	switch (props['fill']) {
++		case 'solid':
++			return solidFill(props['fill-color'] ?? '#729fcf', opacity);
++		case 'gradient': {
++			const node = styles.drawing('gradient', props['fill-gradient-name']);
++			return node ? gradientFill(node, opacity) : solidFill(props['fill-color'], opacity);
++		}
++		case 'bitmap': {
++			const image = styles.drawing('fill-image', props['fill-image-name']);
++			const id = picture(attribute(image, ODF.xlink, 'href'));
++			if (!id) return solidFill(props['fill-color'], opacity);
++			const blip = `<a:blip r:embed="${id}">${opacity !== undefined && opacity < 100_000 ? `<a:alphaModFix amt="${opacity}"/>` : ''}</a:blip>`;
++			return `<a:blipFill rotWithShape="1">${blip}${props['repeat'] === 'repeat' ? '<a:tile/>' : '<a:stretch><a:fillRect/></a:stretch>'}</a:blipFill>`;
++		}
++		case 'hatch': {
++			const lines = attribute(styles.drawing('hatch', props['fill-hatch-name']), ODF.draw, 'color');
++			const back = props['fill-hatch-solid'] === 'true' ? props['fill-color'] : '#ffffff';
++			return `<a:pattFill prst="ltUpDiag"><a:fgClr>${color(lines ?? '#000000', opacity)}</a:fgClr><a:bgClr>${color(back ?? '#ffffff', opacity)}</a:bgClr></a:pattFill>`;
++		}
++		default:
++			return '<a:noFill/>';
++	}
++}
++
++const CAPS: Readonly<Record<string, string>> = { round: 'rnd', square: 'sq', butt: 'flat' };
++
++export function lineXml(props: Props, styles: OdpStyles, tag = 'a:ln'): string {
++	const kind = props['stroke'];
++	if (!kind || kind === 'none') return `<${tag}><a:noFill/></${tag}>`;
++	const width = lengthPx(props['stroke-width']) ?? 0;
++	const end = (name: string, element: string) => {
++		const marker = props[`marker-${name}`];
++		if (!marker) return '';
++		const type = /circle|oval|dot/iu.test(marker)
++			? 'oval'
++			: /square|diamond/iu.test(marker)
++				? 'diamond'
++				: /line|open/iu.test(marker)
++					? 'arrow'
++					: 'triangle';
++		return `<a:${element} type="${type}"/>`;
++	};
++	let dash = '';
++	if (kind === 'dash') {
++		const node = styles.drawing('stroke-dash', props['stroke-dash']);
++		const length = attribute(node, ODF.draw, 'dots1-length') ?? attribute(node, ODF.draw, 'dots2-length');
++		const px = lengthPx(length) ?? ((share(length) ?? 0) / 100_000) * Math.max(1, width);
++		const relative = px / Math.max(1, width);
++		dash = `<a:prstDash val="${relative <= 1.5 ? 'sysDot' : relative <= 5 ? 'dash' : 'lgDash'}"/>`;
++	}
++	const cap = CAPS[props['stroke-linecap'] ?? ''];
++	return (
++		`<${tag} w="${Math.max(3175, emu(width))}"${cap ? ` cap="${cap}"` : ''}>` +
++		solidFill(props['stroke-color'] ?? '#3465a4', share(props['stroke-opacity'])) +
++		dash +
++		(props['stroke-linejoin'] === 'round' ? '<a:round/>' : '') +
++		end('start', 'headEnd') +
++		end('end', 'tailEnd') +
++		`</${tag}>`
++	);
++}
++
++export function effectsXml(props: Props): string {
++	const effects: string[] = [];
++	const glow = lengthEmu(props['glow-radius']);
++	if (glow > 0)
++		effects.push(
++			`<a:glow rad="${glow}">${color(props['glow-color'] ?? '#ffff00', 100_000 - (share(props['glow-transparency']) ?? 0))}</a:glow>`,
++		);
++	if (props['shadow'] === 'visible') {
++		const x = lengthEmu(props['shadow-offset-x']);
++		const y = lengthEmu(props['shadow-offset-y']);
++		const direction = ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
++		effects.push(
++			`<a:outerShdw blurRad="${lengthEmu(props['shadow-blur'])}" dist="${Math.round(Math.hypot(x, y))}" dir="${Math.round(direction * 60_000)}" algn="tl" rotWithShape="0">${color(props['shadow-color'] ?? '#808080', share(props['shadow-opacity']))}</a:outerShdw>`,
++		);
++	}
++	const soft = lengthEmu(props['softedge-radius']);
++	if (soft > 0) effects.push(`<a:softEdge rad="${soft}"/>`);
++	return effects.length ? `<a:effectLst>${effects.join('')}</a:effectLst>` : '';
++}
+diff --git a/src/core/pptx/core/odp-import/shapes.ts b/src/core/pptx/core/odp-import/shapes.ts
+new file mode 100644
+index 00000000..7c2dce71
+--- /dev/null
++++ b/src/core/pptx/core/odp-import/shapes.ts
+@@ -0,0 +1,332 @@
++/** The drawings of an OpenDocument page as the shape tree of a slide. */
++import { elements } from '../../../xml/index';
++import { ODF, lengthPx } from '../../../xml/odf';
++import {
++	boxOf,
++	customShape,
++	drawnPath,
++	presetGeometry,
++	transformXml,
++	type Box,
++} from './geometry';
++import { effectsXml, fillXml, lineXml, type PictureLink } from './paint';
++import { attribute, isElement, type OdpStyles, type Props, type ResolvedStyle } from './styles';
++import { TextWriter, bodyProperties } from './text';
++import { emu, escapeAttr, hex, lengthEmu, solidFill } from './xml';
++
++/** What the package around a slide does for its shapes. */
++export interface SlideHost {
++	styles: OdpStyles;
++	scope: 'content' | 'master';
++	picture: PictureLink;
++	/** The part of an embedded chart, by the folder of its object. */
++	chart: (href: string) => string | undefined;
++	/** Size in pixels at 96 per inch of a picture of the source, for cropping. */
++	pictureSize: (href: string) => { width: number; height: number } | undefined;
++	field: (name: string) => string | undefined;
++	/** Outline styles of the page's master, by level. */
++	outline: (level: number) => ResolvedStyle | undefined;
++	charge: (amount: number) => void;
++	omit: (kind: string) => void;
++}
++
++const MAX_GROUPS = 32;
++const MAX_SPAN = 1000;
++
++export class ShapeWriter {
++	#next = 2;
++
++	constructor(private readonly host: SlideHost) {}
++
++	/** Everything drawn on `page`, in its order. */
++	page(page: Element): string {
++		return this.#children(page, 0);
++	}
++
++	#children(parent: Element, depth: number): string {
++		if (depth > MAX_GROUPS) return '';
++		return elements(parent)
++			.map((node, index) => ({
++				node,
++				order: Number(attribute(node, ODF.draw, 'z-index') ?? index),
++			}))
++			.sort((a, b) => a.order - b.order)
++			.map(({ node }) => this.#drawing(node, depth))
++			.join('');
++	}
++
++	#style(node: Element): ResolvedStyle {
++		const presentation = attribute(node, ODF.presentation, 'style-name');
++		return presentation
++			? this.host.styles.resolve('presentation', presentation, this.host.scope)
++			: this.host.styles.resolve(
++					'graphic',
++					attribute(node, ODF.draw, 'style-name'),
++					this.host.scope,
++				);
++	}
++
++	#name(node: Element): string {
++		const id = this.#next++;
++		const name = attribute(node, ODF.draw, 'name') ?? `${node.localName} ${id}`;
++		return `<p:cNvPr id="${id}" name="${escapeAttr(name)}"/>`;
++	}
++
++	#drawing(node: Element, depth: number): string {
++		// A page's notes and its header declarations are not on the slide.
++		if (node.namespaceURI !== ODF.draw) return '';
++		this.host.charge(100);
++		if (node.localName === 'g' || node.localName === 'a')
++			return this.#children(node, depth + 1);
++		if (attribute(node, ODF.presentation, 'placeholder') === 'true') return '';
++		const box = boxOf(node);
++		if (!box) return '';
++		switch (node.localName) {
++			case 'frame':
++				return this.#frame(node, box);
++			case 'custom-shape':
++				return this.#shape(node, box, customShape(node, box));
++			case 'rect': {
++				const radius = lengthPx(
++					attribute(node, ODF.draw, 'corner-radius') ?? attribute(node, ODF.svg, 'rx'),
++				);
++				const side = Math.min(box.width, box.height);
++				return this.#shape(
++					node,
++					box,
++					radius && side
++						? presetGeometry('roundRect', [Math.min(50_000, (radius / side) * 100_000)])
++						: presetGeometry('rect'),
++				);
++			}
++			case 'ellipse':
++			case 'circle': {
++				const radius = lengthPx(attribute(node, ODF.svg, 'r'));
++				if (radius && !box.width) box.width = box.height = radius * 2;
++				if (attribute(node, ODF.draw, 'kind') && attribute(node, ODF.draw, 'kind') !== 'full')
++					this.host.omit('The cut-out of an ellipse');
++				return this.#shape(node, box, presetGeometry('ellipse'));
++			}
++			case 'polygon':
++			case 'polyline':
++			case 'path': {
++				const path = drawnPath(node, node.localName === 'polygon');
++				return path ? this.#shape(node, box, path) : '';
++			}
++			case 'line':
++			case 'connector':
++			case 'measure':
++				return this.#line(node);
++			case 'control':
++			case 'page-thumbnail':
++				return '';
++			default:
++				this.host.omit(`A drawing of the kind ${node.localName}`);
++				return '';
++		}
++	}
++
++	#line(node: Element): string {
++		const { graphic } = this.#style(node);
++		const at = (name: string) => lengthPx(attribute(node, ODF.svg, name)) ?? 0;
++		const [x1, y1, x2, y2] = [at('x1'), at('y1'), at('x2'), at('y2')];
++		const box: Box = {
++			x: Math.min(x1, x2),
++			y: Math.min(y1, y2),
++			width: Math.abs(x2 - x1),
++			height: Math.abs(y2 - y1),
++			turn: 0,
++			flipX: x2 < x1,
++			flipY: y2 < y1,
++		};
++		const bent = attribute(node, ODF.draw, 'type');
++		let geometry = presetGeometry('line');
++		if (node.localName === 'connector' && bent !== 'line') {
++			const path = drawnPath(node, false);
++			const view = (attribute(node, ODF.svg, 'viewBox') ?? '').split(/\s+/u).map(Number);
++			// The path is in hundredths of a millimetre from the connector's own corner.
++			if (path && view.length === 4 && (view[2]! > 0 || view[3]! > 0)) {
++				const unit = 96 / 2540;
++				geometry = path.replace('<a:path ', '<a:path fill="none" ');
++				Object.assign(box, {
++					width: view[2]! * unit,
++					height: view[3]! * unit,
++					flipX: false,
++					flipY: false,
++				});
++			} else geometry = presetGeometry(bent === 'curve' ? 'curvedConnector3' : 'bentConnector3');
++		}
++		return `<p:cxnSp><p:nvCxnSpPr>${this.#name(node)}<p:cNvCxnSpPr/><p:nvPr/></p:nvCxnSpPr><p:spPr>${transformXml(box)}${geometry}${lineXml(graphic, this.host.styles)}${effectsXml(graphic)}</p:spPr></p:cxnSp>`;
++	}
++
++	#shape(node: Element, box: Box, geometry: string, textFrom: Element = node): string {
++		const style = this.#style(node);
++		const props = this.#texted(node, style);
++		const { graphic } = props;
++		const role = attribute(node, ODF.presentation, 'class');
++		const text = new TextWriter({
++			styles: this.host.styles,
++			scope: this.host.scope,
++			base: props,
++			...(role === 'outline' && { outline: this.host.outline }),
++			field: this.host.field,
++			charge: this.host.charge,
++		}).paragraphs(textFrom);
++		// Text in a drawn shape is not centred across it unless its paragraphs say so.
++		const body = text.length
++			? `<p:txBody>${bodyProperties(graphic)}<a:lstStyle/>${text.join('')}</p:txBody>`
++			: '';
++		return `<p:sp><p:nvSpPr>${this.#name(node)}<p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>${transformXml(box)}${geometry}${fillXml(graphic, this.host.styles, this.host.picture)}${lineXml(graphic, this.host.styles)}${effectsXml(graphic)}</p:spPr>${body}</p:sp>`;
++	}
++
++	/** A shape's text style (`draw:text-style-name`) lies over what its own style says. */
++	#texted(node: Element, style: ResolvedStyle): ResolvedStyle {
++		const name = attribute(node, ODF.draw, 'text-style-name');
++		if (!name) return style;
++		const own = this.host.styles.resolve('paragraph', name, this.host.scope);
++		return {
++			...style,
++			text: { ...style.text, ...own.text },
++			paragraph: { ...style.paragraph, ...own.paragraph },
++		};
++	}
++
++	#frame(node: Element, box: Box): string {
++		const inside = elements(node);
++		const text = inside.find((child) => isElement(child, ODF.draw, 'text-box'));
++		if (text) {
++			const minimum = lengthPx(attribute(text, ODF.fo, 'min-height'));
++			if (minimum && minimum > box.height) box.height = minimum;
++			return this.#shape(node, box, presetGeometry('rect'), text);
++		}
++		const table = inside.find((child) => isElement(child, ODF.table, 'table'));
++		if (table) return this.#table(node, box, table);
++		const object = inside.find((child) => isElement(child, ODF.draw, 'object'));
++		const chart = object && this.host.chart(attribute(object, ODF.xlink, 'href') ?? '');
++		if (chart)
++			return `<p:graphicFrame><p:nvGraphicFramePr>${this.#name(node)}<p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr>${transformXml(box, 'p:xfrm')}<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="${chart}"/></a:graphicData></a:graphic></p:graphicFrame>`;
++		const { graphic } = this.#style(node);
++		// The first copy of a picture is the best one; the others are for older programs.
++		for (const image of inside) {
++			if (!isElement(image, ODF.draw, 'image')) continue;
++			const href = attribute(image, ODF.xlink, 'href');
++			const id = this.host.picture(href);
++			if (!id) continue;
++			const crop = this.#crop(graphic, href!);
++			const opacity = Number.parseFloat(graphic['image-opacity'] ?? '100');
++			const mirror = graphic['mirror'] ?? 'none';
++			box.flipX = mirror.includes('horizontal');
++			box.flipY = mirror.includes('vertical');
++			return `<p:pic><p:nvPicPr>${this.#name(node)}<p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="${id}">${opacity < 100 ? `<a:alphaModFix amt="${Math.round(opacity * 1000)}"/>` : ''}</a:blip>${crop}<a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr>${transformXml(box)}${presetGeometry('rect')}${lineXml(graphic, this.host.styles)}${effectsXml(graphic)}</p:spPr></p:pic>`;
++		}
++		if (inside.some(({ localName }) => localName !== 'image' || attribute(node, ODF.xlink, 'href')))
++			this.host.omit(object ? 'An embedded object' : 'A picture or film');
++		return '';
++	}
++
++	/** `fo:clip="rect(top, right, bottom, left)"`, lengths of the picture at its own size. */
++	#crop(props: Props, href: string): string {
++		const match = /^rect\(([^)]*)\)$/u.exec(props['clip'] ?? '');
++		const sides = match?.[1]!.split(/[\s,]+/u).map((part) => lengthPx(part) ?? 0);
++		if (sides?.length !== 4 || !sides.some(Boolean)) return '';
++		const size = this.host.pictureSize(href);
++		if (!size) return '';
++		const [top, right, bottom, left] = sides as [number, number, number, number];
++		const part = (value: number, of: number) => Math.round((value / of) * 100_000);
++		return `<a:srcRect l="${part(left, size.width)}" t="${part(top, size.height)}" r="${part(right, size.width)}" b="${part(bottom, size.height)}"/>`;
++	}
++
++	#table(frame: Element, box: Box, table: Element): string {
++		const { styles, scope } = this.host;
++		const lengthOf = (family: string, node: Element, name: string) =>
++			lengthPx(
++				styles.resolve(family, attribute(node, ODF.table, 'style-name'), scope).table[name],
++			);
++		const widths: number[] = [];
++		const rows: Element[] = [];
++		const collect = (parent: Element): void => {
++			for (const node of elements(parent)) {
++				if (node.namespaceURI !== ODF.table) continue;
++				const repeated = (name: string) =>
++					Math.min(MAX_SPAN, Math.max(1, Number(attribute(node, ODF.table, name)) || 1));
++				if (node.localName === 'table-column') {
++					const width = lengthOf('table-column', node, 'column-width') ?? 0;
++					for (let count = repeated('number-columns-repeated'); count > 0; count--)
++						widths.push(width);
++				} else if (node.localName === 'table-row')
++					for (let count = repeated('number-rows-repeated'); count > 0; count--) rows.push(node);
++				else if (/^table-(?:header-)?(?:rows|columns)$/u.test(node.localName)) collect(node);
++			}
++		};
++		collect(table);
++		if (!widths.length || !rows.length) return '';
++		this.host.charge(widths.length * rows.length);
++		const total = widths.reduce((sum, width) => sum + width, 0);
++		if (!total) widths.fill(box.width / widths.length);
++		/** By column, how many rows a merged cell still covers and how wide it is. */
++		const covered = new Map<number, number>();
++		const body = rows
++			.map((row) => {
++				const height = lengthOf('table-row', row, 'row-height') ?? box.height / rows.length;
++				const standard = attribute(row, ODF.table, 'default-cell-style-name');
++				const cells: string[] = [];
++				let across = 0;
++				for (const cell of elements(row)) {
++					if (cell.namespaceURI !== ODF.table) continue;
++					const repeated = Math.max(
++						1,
++						Number(attribute(cell, ODF.table, 'number-columns-repeated')) || 1,
++					);
++					for (let count = 0; count < repeated && cells.length < widths.length; count++) {
++						const column = cells.length;
++						if (cell.localName === 'covered-table-cell') {
++							const below = covered.get(column) ?? 0;
++							if (below > 0) covered.set(column, below - 1);
++							cells.push(
++								`<a:tc${across > 0 ? ' hMerge="1"' : ''}${below > 0 ? ' vMerge="1"' : ''}><a:txBody><a:bodyPr/><a:p/></a:txBody><a:tcPr/></a:tc>`,
++							);
++							across--;
++							continue;
++						}
++						const span = Number(attribute(cell, ODF.table, 'number-columns-spanned')) || 1;
++						const deep = Number(attribute(cell, ODF.table, 'number-rows-spanned')) || 1;
++						if (deep > 1)
++							for (let at = 0; at < Math.min(span, MAX_SPAN); at++) covered.set(column + at, deep - 1);
++						across = span - 1;
++						cells.push(this.#cell(cell, standard, span, deep));
++					}
++				}
++				while (cells.length < widths.length)
++					cells.push('<a:tc><a:txBody><a:bodyPr/><a:p/></a:txBody><a:tcPr/></a:tc>');
++				return `<a:tr h="${emu(height)}">${cells.join('')}</a:tr>`;
++			})
++			.join('');
++		return `<p:graphicFrame><p:nvGraphicFramePr>${this.#name(frame)}<p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr>${transformXml(box, 'p:xfrm')}<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblPr/><a:tblGrid>${widths.map((width) => `<a:gridCol w="${emu(width)}"/>`).join('')}</a:tblGrid>${body}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>`;
++	}
++
++	#cell(node: Element, standard: string | undefined, span: number, deep: number): string {
++		const { styles, scope, field, charge, picture } = this.host;
++		const name = attribute(node, ODF.table, 'style-name') ?? standard;
++		const base = styles.resolve('table-cell', name, scope);
++		const text = new TextWriter({ styles, scope, base, field, charge }).paragraphs(node);
++		const props: Props = { ...base.paragraph, ...base.graphic };
++		const line = (side: string, element: string) => {
++			const parts = (props[`border-${side}`] ?? props['border'] ?? 'none').split(/\s+/u);
++			const color = parts.find((part) => hex(part));
++			const width = parts.map((part) => lengthPx(part)).find((px) => px !== undefined);
++			return parts.includes('none') || !color
++				? `<a:${element} w="0"><a:noFill/></a:${element}>`
++				: `<a:${element} w="${emu(width ?? 1)}">${solidFill(color)}</a:${element}>`;
++		};
++		const inset = (side: string) => lengthEmu(props[`padding-${side}`] ?? props['padding']);
++		const anchor =
++			{ middle: 'ctr', bottom: 'b' }[
++				props['textarea-vertical-align'] ?? props['vertical-align'] ?? ''
++			] ?? 't';
++		const merged = `${span > 1 ? ` gridSpan="${span}"` : ''}${deep > 1 ? ` rowSpan="${deep}"` : ''}`;
++		const fill = props['fill']
++			? fillXml(props, styles, picture)
++			: solidFill(props['background-color']) || '<a:noFill/>';
++		return `<a:tc${merged}><a:txBody><a:bodyPr/><a:lstStyle/>${text.join('') || '<a:p/>'}</a:txBody><a:tcPr marL="${inset('left')}" marR="${inset('right')}" marT="${inset('top')}" marB="${inset('bottom')}" anchor="${anchor}">${line('left', 'lnL')}${line('right', 'lnR')}${line('top', 'lnT')}${line('bottom', 'lnB')}${fill}</a:tcPr></a:tc>`;
++	}
++}
+diff --git a/src/core/pptx/core/odp-import/styles.ts b/src/core/pptx/core/odp-import/styles.ts
+new file mode 100644
+index 00000000..5087d7c6
+--- /dev/null
++++ b/src/core/pptx/core/odp-import/styles.ts
+@@ -0,0 +1,163 @@
++/**
++ * The styles of an OpenDocument presentation, resolved: a style with everything it inherits from
++ * its parents and the family's default, as one flat record per kind of property.
++ */
++import { elements } from '../../../xml/index';
++import { ODF, lengthPx } from '../../../xml/odf';
++
++export const LOEXT = 'urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0';
++
++/** Property values by local name: `fill-color`, `font-size`, `padding-left`. */
++export type Props = Readonly<Record<string, string>>;
++
++export interface ResolvedStyle {
++	graphic: Props;
++	paragraph: Props;
++	text: Props;
++	page: Props;
++	/** Table columns and rows. */
++	table: Props;
++	/** The outline or bullet list the style itself carries. */
++	list?: Element;
++}
++
++const KINDS: Readonly<Record<string, Exclude<keyof ResolvedStyle, 'list'>>> = {
++	'graphic-properties': 'graphic',
++	'table-cell-properties': 'graphic',
++	'paragraph-properties': 'paragraph',
++	'text-properties': 'text',
++	'drawing-page-properties': 'page',
++	'table-column-properties': 'table',
++	'table-row-properties': 'table',
++};
++
++export const EMPTY_STYLE: ResolvedStyle = {
++	graphic: {},
++	paragraph: {},
++	text: {},
++	page: {},
++	table: {},
++};
++
++export const attribute = (node: Element | undefined, ns: string, name: string) =>
++	node?.getAttributeNS(ns, name) || undefined;
++
++export const isElement = (node: Element, ns: string, name: string) =>
++	node.namespaceURI === ns && node.localName === name;
++
++const attributesOf = (node: Element): Record<string, string> => {
++	const out: Record<string, string> = {};
++	for (let index = 0; index < node.attributes.length; index++) {
++		const { localName, name, value } = node.attributes.item(index)!;
++		if (!name.startsWith('xmlns')) out[localName] = value;
++	}
++	return out;
++};
++
++/** A percentage of a font size or a margin refers to the parent's value. */
++function inherit(parent: Props, own: Record<string, string>): Props {
++	const size = own['font-size'];
++	const base = lengthPx(parent['font-size']);
++	if (size?.endsWith('%'))
++		if (base === undefined) delete own['font-size'];
++		else own['font-size'] = `${(base * Number.parseFloat(size)) / 100}px`;
++	// `fo:padding` and `fo:border` set all four sides of what was inherited.
++	const kept: Record<string, string> = { ...parent };
++	for (const name of ['padding', 'border', 'margin'])
++		if (own[name] !== undefined)
++			for (const side of ['top', 'right', 'bottom', 'left']) delete kept[`${name}-${side}`];
++	return { ...kept, ...own };
++}
++
++export class OdpStyles {
++	readonly #common = new Map<string, Element>();
++	readonly #automatic = { content: new Map<string, Element>(), master: new Map<string, Element>() };
++	readonly #resolved = new Map<Element, ResolvedStyle>();
++	readonly #fonts = new Map<string, string>();
++	/** `draw:gradient`, `draw:fill-image` and the like, by kind and name. */
++	readonly #drawing = new Map<string, Element>();
++	readonly masters = new Map<string, Element>();
++
++	constructor(styles: Element | undefined, content: Element) {
++		for (const [root, scope] of [
++			[styles, 'master'],
++			[content, 'content'],
++		] as const)
++			for (const section of root ? elements(root) : []) {
++				if (section.namespaceURI !== ODF.office) continue;
++				const into =
++					section.localName === 'automatic-styles' ? this.#automatic[scope] : this.#common;
++				for (const node of elements(section)) this.#add(node, into);
++			}
++	}
++
++	#add(node: Element, into: Map<string, Element>): void {
++		const name = attribute(node, ODF.style, 'name');
++		if (node.namespaceURI === ODF.draw) {
++			const drawn = attribute(node, ODF.draw, 'name');
++			if (drawn) this.#drawing.set(`${node.localName}:${drawn}`, node);
++		} else if (isElement(node, ODF.style, 'default-style'))
++			into.set(`${attribute(node, ODF.style, 'family')}:`, node);
++		else if (!name) return;
++		else if (isElement(node, ODF.style, 'style'))
++			into.set(`${attribute(node, ODF.style, 'family')}:${name}`, node);
++		else if (isElement(node, ODF.text, 'list-style')) into.set(`list:${name}`, node);
++		else if (isElement(node, ODF.style, 'page-layout')) into.set(`layout:${name}`, node);
++		else if (isElement(node, ODF.style, 'master-page')) this.masters.set(name, node);
++		else if (isElement(node, ODF.style, 'font-face')) {
++			const family = attribute(node, ODF.svg, 'font-family');
++			if (family) this.#fonts.set(name, family.split(',')[0]!.trim().replace(/^['"]|['"]$/gu, ''));
++		}
++	}
++
++	find(key: string, scope: 'content' | 'master'): Element | undefined {
++		return this.#automatic[scope].get(key) ?? this.#common.get(key);
++	}
++
++	drawing(kind: string, name: string | undefined): Element | undefined {
++		return name ? this.#drawing.get(`${kind}:${name}`) : undefined;
++	}
++
++	resolve(family: string, name: string | undefined, scope: 'content' | 'master'): ResolvedStyle {
++		const node = name ? this.find(`${family}:${name}`, scope) : undefined;
++		if (!node) return this.#default(family, scope);
++		const known = this.#resolved.get(node);
++		if (known) return known;
++		// A style that names itself as its parent ends here.
++		this.#resolved.set(node, this.#default(family, scope));
++		const parent = this.resolve(family, attribute(node, ODF.style, 'parent-style-name'), scope);
++		const style = this.#merge(parent, node);
++		this.#resolved.set(node, style);
++		return style;
++	}
++
++	#default(family: string, scope: 'content' | 'master'): ResolvedStyle {
++		// The presentation family has no default of its own: its shapes are graphics.
++		const node = this.find(`${family}:`, scope) ?? this.find('graphic:', scope);
++		const drawn = ['graphic', 'presentation'].includes(family);
++		return node && (drawn || this.find(`${family}:`, scope))
++			? this.#merge(EMPTY_STYLE, node)
++			: EMPTY_STYLE;
++	}
++
++	#merge(parent: ResolvedStyle, node: Element): ResolvedStyle {
++		const style = { ...parent };
++		for (const child of elements(node)) {
++			const kind = KINDS[child.localName];
++			if (!kind) continue;
++			style[kind] = inherit(style[kind], this.#named(attributesOf(child)));
++			const list = elements(child).find((entry) => isElement(entry, ODF.text, 'list-style'));
++			if (list) style.list = list;
++		}
++		return style;
++	}
++
++	/** `style:font-name` names a face; the document's font is the family it stands for. */
++	#named(own: Record<string, string>): Record<string, string> {
++		for (const suffix of ['', '-asian', '-complex']) {
++			const name = own[`font-name${suffix}`];
++			if (name) own[`font-family${suffix}`] = this.#fonts.get(name) ?? name;
++		}
++		return own;
++	}
++}
+diff --git a/src/core/pptx/core/odp-import/text.ts b/src/core/pptx/core/odp-import/text.ts
+new file mode 100644
+index 00000000..5b13764f
+--- /dev/null
++++ b/src/core/pptx/core/odp-import/text.ts
+@@ -0,0 +1,254 @@
++/** Text of an OpenDocument shape or table cell as DrawingML paragraphs. */
++import { elements } from '../../../xml/index';
++import { ODF, lengthPx } from '../../../xml/odf';
++import { attribute, isElement, type OdpStyles, type Props, type ResolvedStyle } from './styles';
++import { emu, escapeAttr, escapeText, lengthEmu, share, solidFill } from './xml';
++
++const ALIGN: Readonly<Record<string, string>> = {
++	start: 'l',
++	left: 'l',
++	center: 'ctr',
++	end: 'r',
++	right: 'r',
++	justify: 'just',
++};
++const NUMBERS: Readonly<Record<string, string>> = {
++	'1': 'arabic',
++	a: 'alphaLc',
++	A: 'alphaUc',
++	i: 'romanLc',
++	I: 'romanUc',
++};
++const MAX_LEVEL = 8;
++
++export interface TextContext {
++	styles: OdpStyles;
++	scope: 'content' | 'master';
++	/** What the shape's or cell's style says about its text. */
++	base: ResolvedStyle;
++	/** The style of each outline level (`Title-outline2`), for an outline placeholder. */
++	outline?: (level: number) => ResolvedStyle | undefined;
++	/** What a page number, date, header or footer field shows. */
++	field: (name: string) => string | undefined;
++	charge: (amount: number) => void;
++}
++
++function runProperties(props: Props, tag = 'a:rPr'): string {
++	const size = lengthPx(props['font-size']);
++	const position = /^(super|sub|-?[\d.]+%)(?:\s+([\d.]+)%)?$/u.exec(props['text-position'] ?? '');
++	const raise =
++		position?.[1] === 'super' ? 33_000 : position?.[1] === 'sub' ? -33_000 : share(position?.[1]);
++	const line = props['text-underline-style'];
++	const strike = props['text-line-through-style'];
++	const caps =
++		props['text-transform'] === 'uppercase'
++			? 'all'
++			: props['font-variant'] === 'small-caps'
++				? 'small'
++				: undefined;
++	const spacing = lengthPx(props['letter-spacing']);
++	const weight = props['font-weight'];
++	const attributes = [
++		props['language'] && props['country'] && props['language'] !== 'none'
++			? `lang="${escapeAttr(`${props['language']}-${props['country']}`)}"`
++			: '',
++		size ? `sz="${Math.min(400_000, Math.max(100, Math.round(size * 75)))}"` : '',
++		weight ? `b="${weight === 'bold' || Number(weight) >= 600 ? 1 : 0}"` : '',
++		props['font-style'] ? `i="${props['font-style'] === 'normal' ? 0 : 1}"` : '',
++		line ? `u="${line === 'none' ? 'none' : 'sng'}"` : '',
++		strike ? `strike="${strike === 'none' ? 'noStrike' : 'sngStrike'}"` : '',
++		raise ? `baseline="${raise}"` : '',
++		caps ? `cap="${caps}"` : '',
++		spacing ? `spc="${Math.round(spacing * 75)}"` : '',
++	].filter(Boolean);
++	const face = (name: string, element: string) =>
++		props[name]
++			? `<a:${element} typeface="${escapeAttr(props[name].split(';')[0]!.replace(/['"]/gu, ''))}"/>`
++			: '';
++	const background = props['background-color'];
++	const marked = solidFill(background).replace(/^<a:solidFill>|<\/a:solidFill>$/gu, '');
++	return (
++		`<${tag}${attributes.length ? ' ' : ''}${attributes.join(' ')}>` +
++		solidFill(props['color'], share(props['opacity'])) +
++		(marked && `<a:highlight>${marked}</a:highlight>`) +
++		face('font-family', 'latin') +
++		face('font-family-asian', 'ea') +
++		face('font-family-complex', 'cs') +
++		`</${tag}>`
++	);
++}
++
++interface ListPlace {
++	style: Element | undefined;
++	level: number;
++	/** The first paragraph of an item carries the marker. */
++	marked: boolean;
++}
++
++function levelStyle(list: Element | undefined, level: number): Element | undefined {
++	return list
++		? elements(list).find(
++				(node) => Number(attribute(node, ODF.text, 'level')) === level + 1 && /^list-level/u.test(node.localName),
++			)
++		: undefined;
++}
++
++function markerXml(level: Element | undefined, marked: boolean): string {
++	if (!level || !marked) return '<a:buNone/>';
++	const properties = elements(level).find((node) => isElement(node, ODF.style, 'text-properties'));
++	const color = solidFill(attribute(properties, ODF.fo, 'color'));
++	const size = share(attribute(properties, ODF.fo, 'font-size'));
++	const look =
++		(color && `<a:buClr>${color.replace(/^<a:solidFill>|<\/a:solidFill>$/gu, '')}</a:buClr>`) +
++		(size ? `<a:buSzPct val="${Math.min(400_000, Math.max(25_000, size))}"/>` : '');
++	if (level.localName === 'list-level-style-number') {
++		const format = NUMBERS[attribute(level, ODF.style, 'num-format') ?? ''];
++		if (!format) return '<a:buNone/>';
++		const suffix = attribute(level, ODF.style, 'num-suffix');
++		const prefix = attribute(level, ODF.style, 'num-prefix');
++		const shape = suffix === ')' ? (prefix === '(' ? 'ParenBoth' : 'ParenR') : 'Period';
++		const start = Number(attribute(level, ODF.text, 'start-value') ?? 1);
++		return `${look}<a:buAutoNum type="${format}${shape}"${start > 1 ? ` startAt="${start}"` : ''}/>`;
++	}
++	const character = attribute(level, ODF.text, 'bullet-char');
++	if (!character) return '<a:buNone/>';
++	const font =
++		attribute(properties, ODF.fo, 'font-family') ?? attribute(properties, ODF.style, 'font-name');
++	return `${look}${font ? `<a:buFont typeface="${escapeAttr(font.replace(/['"]/gu, ''))}"/>` : ''}<a:buChar char="${escapeAttr(character)}"/>`;
++}
++
++function paragraphProperties(props: Props, place: ListPlace | undefined): string {
++	let left = lengthEmu(props['margin-left']);
++	let indent = lengthEmu(props['text-indent']);
++	const level = place && levelStyle(place.style, place.level);
++	if (level) {
++		const geometry = elements(level).find((node) =>
++			isElement(node, ODF.style, 'list-level-properties'),
++		);
++		const label = geometry && elements(geometry)[0];
++		const own = attribute(label, ODF.fo, 'margin-left');
++		if (own) {
++			left += lengthEmu(own);
++			indent += lengthEmu(attribute(label, ODF.fo, 'text-indent'));
++		} else {
++			const width = lengthEmu(attribute(geometry, ODF.text, 'min-label-width'));
++			left += lengthEmu(attribute(geometry, ODF.text, 'space-before')) + width;
++			// Other paragraphs of an item start where its first one does.
++			indent -= place.marked ? width : 0;
++		}
++	}
++	const height = props['line-height'];
++	const percent = share(height);
++	const points = lengthPx(height);
++	const space = (name: string, element: string) => {
++		const px = lengthPx(props[name]);
++		return px === undefined ? '' : `<a:${element}><a:spcPts val="${Math.max(0, Math.round(px * 75))}"/></a:${element}>`;
++	};
++	const align = ALIGN[props['text-align'] ?? ''];
++	return (
++		`<a:pPr marL="${Math.max(0, left)}" indent="${indent}"${align ? ` algn="${align}"` : ''}${props['writing-mode']?.startsWith('rl') ? ' rtl="1"' : ''}>` +
++		(percent
++			? `<a:lnSpc><a:spcPct val="${percent}"/></a:lnSpc>`
++			: points
++				? `<a:lnSpc><a:spcPts val="${Math.round(points * 75)}"/></a:lnSpc>`
++				: '') +
++		space('margin-top', 'spcBef') +
++		space('margin-bottom', 'spcAft') +
++		markerXml(level, place?.marked ?? false) +
++		'</a:pPr>'
++	);
++}
++
++/** Reads the text of one shape or cell. */
++export class TextWriter {
++	constructor(private readonly context: TextContext) {}
++
++	/** The `a:p` elements of `node`, or nothing when it holds no text. */
++	paragraphs(node: Element): string[] {
++		const out: string[] = [];
++		this.#blocks(node, undefined, out);
++		return out;
++	}
++
++	#blocks(node: Element, place: ListPlace | undefined, out: string[]): void {
++		for (const child of elements(node)) {
++			if (child.namespaceURI !== ODF.text) continue;
++			if (child.localName === 'p' || child.localName === 'h') {
++				out.push(this.#paragraph(child, place));
++				if (place) place.marked = false;
++			} else if (child.localName === 'list') {
++				const { styles, scope, base } = this.context;
++				const level = place ? Math.min(MAX_LEVEL, place.level + 1) : 0;
++				const name = attribute(child, ODF.text, 'style-name');
++				const style =
++					(name ? styles.find(`list:${name}`, scope) : undefined) ??
++					place?.style ??
++					this.context.outline?.(level)?.list ??
++					base.list;
++				for (const item of elements(child))
++					if (item.namespaceURI === ODF.text && /^list-(?:item|header)$/u.test(item.localName))
++						this.#blocks(item, { style, level, marked: item.localName === 'list-item' }, out);
++			} else if (/^(?:section|soft-page-break)$/u.test(child.localName))
++				this.#blocks(child, place, out);
++		}
++	}
++
++	#paragraph(node: Element, place: ListPlace | undefined): string {
++		const { styles, scope, base, outline } = this.context;
++		// The placeholder's own style is that of the first level.
++		const level = (place?.level && outline?.(place.level)) || base;
++		const own = styles.resolve('paragraph', attribute(node, ODF.text, 'style-name'), scope);
++		const text = { ...level.text, ...own.text };
++		const runs: string[] = [];
++		this.#inline(node, text, runs);
++		return `<a:p>${paragraphProperties({ ...level.paragraph, ...own.paragraph }, place)}${runs.join('')}${runs.length ? '' : runProperties(text, 'a:endParaRPr')}</a:p>`;
++	}
++
++	#inline(node: Element, props: Props, out: string[], depth = 0): void {
++		if (depth > 32) return;
++		const { styles, scope, field, charge } = this.context;
++		const add = (value: string) => {
++			charge(value.length);
++			if (value) out.push(`<a:r>${runProperties(props)}<a:t>${escapeText(value)}</a:t></a:r>`);
++		};
++		for (let item = node.firstChild; item; item = item.nextSibling) {
++			if (item.nodeType === 3 || item.nodeType === 4) {
++				add((item.nodeValue ?? '').replace(/[\t\n\r ]+/gu, ' '));
++				continue;
++			}
++			if (item.nodeType !== 1) continue;
++			const child = item as Element;
++			if (child.namespaceURI === ODF.presentation) add(field(child.localName) ?? '');
++			else if (child.namespaceURI !== ODF.text) continue;
++			else if (child.localName === 's')
++				add(' '.repeat(Math.min(1000, Number(attribute(child, ODF.text, 'c')) || 1)));
++			else if (child.localName === 'tab') add('\t');
++			else if (child.localName === 'line-break') out.push(`<a:br>${runProperties(props)}</a:br>`);
++			else if (child.localName === 'page-number') add(field('page-number') ?? child.textContent ?? '');
++			else if (child.localName !== 'note' && child.localName !== 'bookmark') {
++				const name = child.localName === 'span' ? attribute(child, ODF.text, 'style-name') : undefined;
++				const own = name ? styles.resolve('text', name, scope).text : {};
++				const size = own['font-size'];
++				this.#inline(child, { ...props, ...own, ...(size && { 'font-size': size }) }, out, depth + 1);
++			}
++		}
++	}
++}
++
++/** `a:bodyPr` from a shape's or a cell's padding, alignment and fitting. */
++export function bodyProperties(props: Props): string {
++	const inset = (side: string) =>
++		emu(lengthPx(props[`padding-${side}`]) ?? lengthPx(props['padding']) ?? 0);
++	const anchor = { middle: 'ctr', bottom: 'b' }[props['textarea-vertical-align'] ?? ''] ?? 't';
++	const mode = props['writing-mode'];
++	const scale = share(props['fit-to-size-font-scale'] ?? props['font-scale']);
++	const shrinks = props['fit-to-size'] === 'shrink-to-fit' || props['shrink-to-fit'] === 'true';
++	const spacing = share(props['fit-to-size-spacing']);
++	return (
++		`<a:bodyPr wrap="${props['wrap-option'] === 'no-wrap' ? 'none' : 'square'}" lIns="${inset('left')}" tIns="${inset('top')}" rIns="${inset('right')}" bIns="${inset('bottom')}" anchor="${anchor}"${mode?.startsWith('tb') ? ' vert="eaVert"' : ''}${mode === 'bt-lr' ? ' vert="vert270"' : ''}>` +
++		(shrinks && scale && scale < 100_000
++			? `<a:normAutofit fontScale="${scale}"${spacing && spacing < 100_000 ? ` lnSpcReduction="${100_000 - spacing}"` : ''}/>`
++			: '<a:noAutofit/>') +
++		'</a:bodyPr>'
++	);
++}
+diff --git a/src/core/pptx/core/odp-import/xml.ts b/src/core/pptx/core/odp-import/xml.ts
+new file mode 100644
+index 00000000..4e42d4fa
+--- /dev/null
++++ b/src/core/pptx/core/odp-import/xml.ts
+@@ -0,0 +1,32 @@
++/** Small helpers for writing the converted slides. */
++import { escapeAttr, escapeText } from '../../../xml/lite-node';
++import { lengthPx } from '../../../xml/odf';
++
++const EMU_PER_PIXEL = 9525;
++
++export { escapeAttr, escapeText };
++
++export const emu = (px: number) => Math.round(px * EMU_PER_PIXEL);
++
++/** A length of the source in EMU, or `fallback` when it has none. */
++export const lengthEmu = (value: string | undefined, fallback = 0) => {
++	const px = lengthPx(value);
++	return px === undefined ? fallback : emu(px);
++};
++
++export const hex = (color: string | undefined) =>
++	color && /^#[0-9a-f]{6}$/iu.test(color) ? color.slice(1).toUpperCase() : undefined;
++
++/** `80%` as thousandths of a percent. */
++export const share = (value: string | undefined) => {
++	const match = /^(-?[\d.]+)%$/u.exec(value ?? '');
++	return match ? Math.round(Number(match[1]) * 1000) : undefined;
++};
++
++export function solidFill(color: string | undefined, opacity?: number): string {
++	const value = hex(color);
++	if (!value) return '';
++	return opacity !== undefined && opacity < 100_000
++		? `<a:solidFill><a:srgbClr val="${value}"><a:alpha val="${Math.max(0, opacity)}"/></a:srgbClr></a:solidFill>`
++		: `<a:solidFill><a:srgbClr val="${value}"/></a:solidFill>`;
++}
+diff --git a/src/core/pptx/core/odp.ts b/src/core/pptx/core/odp.ts
+deleted file mode 100644
+index 4cc3db55..00000000
+--- a/src/core/pptx/core/odp.ts
++++ /dev/null
+@@ -1,208 +0,0 @@
+-import { declaredEntrySize } from '../../opc/zip-limits';
+-import { listBasicLibraries } from '../../vba/basic-library';
+-import { openBasicPackage } from '../../vba/basic-source';
+-import { decodeXmlBytesStrict } from '../../xml/decode-strict';
+-import { elements, named, parseXml } from '../../xml/index';
+-import { ODF, lengthPx } from '../../xml/odf';
+-import {
+-	assertPptxInputWithinLimits,
+-	assertPptxSlideCountWithinLimits,
+-	countPptxShapesWithinLimits,
+-	createPptxZipBombError,
+-	type PptxLoadLimits,
+-} from './core/load-limits';
+-import type { PptxSlide, TextPptxElement } from './types';
+-
+-const MIB = 1024 * 1024;
+-function unsupported(): never {
+-	throw new Error(
+-		'Only OpenDocument presentations with simple, unambiguous text frames can be imported.',
+-	);
+-}
+-
+-function title(node: Element, fallback: string, names: Set<string>): string {
+-	const name = node.getAttributeNS(ODF.draw, 'name') || fallback;
+-	const key = name.toLowerCase();
+-	if (!name.trim() || name.length > 255 || names.has(key)) unsupported();
+-	names.add(key);
+-	return name;
+-}
+-
+-function geometry(frame: Element, name: 'x' | 'y' | 'width' | 'height'): number {
+-	const size = name === 'width' || name === 'height';
+-	const raw = frame.getAttributeNS(ODF.svg, name);
+-	const value = lengthPx(raw || (size ? undefined : '0'));
+-	if (value === undefined || (size && value <= 0)) unsupported();
+-	return value;
+-}
+-
+-/** Structural elements can only contain child elements and whitespace.
+- * A link or a bare text node cannot become an empty local text frame. */
+-function childrenOf(node: Element) {
+-	if (node.hasAttributeNS(ODF.xlink, 'href')) unsupported();
+-	for (let child = node.firstChild; child; child = child.nextSibling)
+-		if ((child.nodeType === 3 || child.nodeType === 4) && child.nodeValue?.trim()) unsupported();
+-	return elements(node);
+-}
+-
+-/** A small allow-list preserves paragraph boundaries and the order used
+- * by DrawPages.getByIndex. Never flatten unknown drawings into text. */
+-class TextReader {
+-	private remaining = 2_000_000;
+-	private readonly parts: string[] = [];
+-	private add(value: string) {
+-		this.remaining -= value.length;
+-		if (this.remaining < 0) throw new Error('Too much OpenDocument presentation text.');
+-		this.parts.push(value);
+-	}
+-	private inline(node: Element, depth = 0) {
+-		if (depth > 16 || node.hasAttributeNS(ODF.xlink, 'href')) unsupported();
+-		for (let item = node.firstChild; item; item = item.nextSibling) {
+-			if (item.nodeType === 3 || item.nodeType === 4) {
+-				this.add(item.nodeValue ?? '');
+-				continue;
+-			}
+-			if (item.nodeType === 8) continue;
+-			if (item.nodeType !== 1) unsupported();
+-			const child = item as Element;
+-			if (child.namespaceURI !== ODF.text) unsupported();
+-			if (child.localName === 'span') this.inline(child, depth + 1);
+-			else if (child.firstChild) unsupported();
+-			else if (child.localName === 'line-break') this.add('\n');
+-			else if (child.localName === 'tab') this.add('\t');
+-			else if (child.localName === 's') {
+-				const count = child.getAttributeNS(ODF.text, 'c') ?? '1';
+-				if (!/^[1-9]\d{0,3}$/.test(count)) unsupported();
+-				this.add(' '.repeat(Number(count)));
+-			} else unsupported();
+-		}
+-	}
+-	read(box: Element) {
+-		this.parts.length = 0;
+-		for (const [i, p] of childrenOf(box).entries()) {
+-			if (!named(p, 'p', ODF.text, false)) unsupported();
+-			if (i) this.add('\n');
+-			this.inline(p);
+-		}
+-		return this.parts.join('');
+-	}
+-}
+-
+-// Impress keeps an empty title, subtitle or outline in the page's XShapes.
+-// Preserve its slot so DrawPages.getByIndex(i).getByIndex(j) still targets
+-// the same frame. Non-text placeholders and prompt text are ambiguous.
+-function frameText(frame: Element, box: Element, text: TextReader) {
+-	const role = frame.getAttributeNS(ODF.presentation, 'class');
+-	if (role != null && !['title', 'subtitle', 'outline'].includes(role)) unsupported();
+-	const placeholder = frame.getAttributeNS(ODF.presentation, 'placeholder');
+-	const value = text.read(box);
+-	if (placeholder === 'true') {
+-		if (!role || value !== '') unsupported();
+-	} else if (placeholder != null && placeholder !== 'false') unsupported();
+-	return value;
+-}
+-
+-function page(node: Element, number: number, names: Set<string>, text: TextReader): PptxSlide {
+-	const shapes: TextPptxElement[] = [];
+-	const shapeNames = new Set<string>();
+-	let prior = -1;
+-	for (const frame of childrenOf(node)) {
+-		if (named(frame, 'notes', ODF.presentation, false)) continue;
+-		if (
+-			!named(frame, 'frame', ODF.draw, false) ||
+-			frame.hasAttributeNS(ODF.draw, 'transform') ||
+-			frame.hasAttributeNS(ODF.draw, 'copy-of')
+-		)
+-			unsupported();
+-		const order = Number(frame.getAttributeNS(ODF.draw, 'z-index') ?? shapes.length);
+-		if (!Number.isSafeInteger(order) || order <= prior) unsupported();
+-		prior = order;
+-		const children = childrenOf(frame);
+-		const box = children[0];
+-		if (
+-			children.length !== 1 ||
+-			!box ||
+-			!named(box, 'text-box', ODF.draw, false) ||
+-			box.hasAttributeNS(ODF.draw, 'chain-next-name')
+-		)
+-			unsupported();
+-		shapes.push({
+-			type: 'text',
+-			id: 'odp-' + number + '-' + shapes.length,
+-			name: title(frame, 'Text ' + (shapes.length + 1), shapeNames),
+-			x: geometry(frame, 'x'),
+-			y: geometry(frame, 'y'),
+-			width: geometry(frame, 'width'),
+-			height: geometry(frame, 'height'),
+-			text: frameText(frame, box, text),
+-		});
+-	}
+-	return {
+-		id: 'odp-' + number,
+-		rId: 'rIdOdp' + number,
+-		slideNumber: number,
+-		...(node.getAttributeNS(ODF.presentation, 'visibility') === 'hidden' ? { hidden: true } : {}),
+-		name: title(node, 'Slide ' + number, names),
+-		elements: shapes,
+-	};
+-}
+-
+-function only(parent: Element, local: string) {
+-	const matches = elements(parent).filter((child) => named(child, local, ODF.office, false));
+-	if (matches.length !== 1) unsupported();
+-	return matches[0]!;
+-}
+-
+-export async function readOdp(data: ArrayBuffer, limits: Required<PptxLoadLimits>) {
+-	const bounds = {
+-		maxInputBytes: Math.min(limits.maxInputBytes, 50 * MIB),
+-		maxSlides: Math.min(limits.maxSlides, 1024),
+-		maxShapes: Math.min(limits.maxShapes, 4096),
+-		maxEntries: Math.min(limits.maxEntries, 10_000),
+-		maxUncompressedBytes: Math.min(limits.maxUncompressedBytes, 100 * MIB),
+-	};
+-	assertPptxInputWithinLimits(data.byteLength, bounds);
+-	const bytes = new Uint8Array(data.slice(0));
+-	const { zip, type } = await openBasicPackage(bytes, 'presentation', {
+-		maxInputBytes: bounds.maxInputBytes,
+-		maxEntries: bounds.maxEntries,
+-		maxEntryBytes: bounds.maxUncompressedBytes,
+-		maxTotalBytes: bounds.maxUncompressedBytes,
+-		createError: createPptxZipBombError,
+-	});
+-	if (type !== 'application/vnd.oasis.opendocument.presentation') unsupported();
+-	const content = zip.file('content.xml');
+-	if (!content || declaredEntrySize(content) > 16 * MIB)
+-		throw new Error('Missing or oversized OpenDocument presentation content.');
+-	const root = parseXml(decodeXmlBytesStrict(await content.async('uint8array')), {
+-		label: 'OpenDocument presentation',
+-		limits: { maxNodes: 100_000 },
+-		warningsAsErrors: true,
+-	}).documentElement;
+-	if (!root || !named(root, 'document-content', ODF.office, false)) unsupported();
+-	const body = only(root, 'body');
+-	const deck = only(body, 'presentation');
+-	if (elements(body).length !== 1) unsupported();
+-	const text = new TextReader();
+-	const slides: PptxSlide[] = [];
+-	const names = new Set<string>();
+-	let shapes = 0;
+-	for (const child of childrenOf(deck)) {
+-		if (named(child, 'settings', ODF.presentation, false)) continue;
+-		if (!named(child, 'page', ODF.draw, false)) unsupported();
+-		assertPptxSlideCountWithinLimits(slides.length + 1, bounds);
+-		const slide = page(child, slides.length + 1, names, text);
+-		shapes = countPptxShapesWithinLimits(shapes, slide.elements, bounds);
+-		slides.push(slide);
+-	}
+-	if (!slides.length) unsupported();
+-	let basicSource: Uint8Array | undefined;
+-	if (zip.file('Basic/script-lc.xml')) {
+-		try {
+-			if ((await listBasicLibraries(zip, type)).length) basicSource = bytes;
+-		} catch {
+-			// An inaccessible catalog leaves the deck usable without Basic.
+-		}
+-	}
+-	return { slides, basicSource };
+-}
+diff --git a/src/core/pptx/core/ppt/escher/freeform.ts b/src/core/pptx/core/ppt/escher/freeform.ts
+new file mode 100644
+index 00000000..ec991899
+--- /dev/null
++++ b/src/core/pptx/core/ppt/escher/freeform.ts
+@@ -0,0 +1,137 @@
++/**
++ * The outline of a freeform ([MS-ODRAW] 2.3.6, `pVertices` and `pSegmentInfo`) as `a:custGeom`.
++ *
++ * @module ppt/escher/freeform
++ */
++import type { EscherProperties } from './properties';
++
++const GEO = { left: 320, top: 321, right: 322, bottom: 323, vertices: 325, segments: 326, guides: 342 } as const;
++
++/** An `IMsoArray`: element count, allocated count, element size, then the elements. */
++function arrayElements(payload: Uint8Array | undefined): { view: DataView; size: number; count: number } | undefined {
++	if (!payload || payload.length < 6) return undefined;
++	const header = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
++	// 0xFFF0 says each coordinate was cut to its low 16 bits.
++	const size = header.getUint16(4, true) === 0xfff0 ? 4 : header.getUint16(4, true);
++	const count = Math.min(header.getUint16(0, true), size ? Math.floor((payload.length - 6) / size) : 0);
++	return { view: new DataView(payload.buffer, payload.byteOffset + 6, payload.byteLength - 6), size, count };
++}
++
++const RADIANS = Math.PI / (180 * 65536);
++
++/** The results of the shape's formulas ([MS-ODRAW] 2.2.58, `SG`), each of which may use earlier ones. */
++function guides(props: EscherProperties): number[] {
++	const array = arrayElements(props.complex.get(GEO.guides));
++	const results: number[] = [];
++	if (!array || array.size !== 8) return results;
++	for (let index = 0; index < array.count; index++) {
++		const code = array.view.getUint16(index * 8, true);
++		const term = (at: number): number => {
++			const offset = index * 8 + 2 + at * 2;
++			if (!(code & (0x2000 << at))) return array.view.getInt16(offset, true);
++			const ref = array.view.getUint16(offset, true);
++			if (ref >= 0x400) return results[ref - 0x400] ?? 0;
++			const preset = ref === GEO.right || ref === GEO.bottom ? 21600 : 0;
++			return (props.values.get(ref) ?? preset) | 0;
++		};
++		const [a, b, c] = [term(0), term(1), term(2)];
++		const formulas: (() => number)[] = [
++			() => a + b - c,
++			() => (c ? (a * b) / c : 0),
++			() => (a + b) / 2,
++			() => Math.abs(a),
++			() => Math.min(a, b),
++			() => Math.max(a, b),
++			() => (a > 0 ? b : c),
++			() => Math.hypot(a, b, c),
++			() => Math.atan2(b, a) / RADIANS,
++			() => a * Math.sin(b * RADIANS),
++			() => a * Math.cos(b * RADIANS),
++			() => a * Math.cos(Math.atan2(c, b)),
++			() => a * Math.sin(Math.atan2(c, b)),
++			() => Math.sqrt(Math.max(0, a)),
++			() => a + b * 65536 - c * 65536,
++			() => (b ? c * Math.sqrt(Math.max(0, 1 - (a / b) ** 2)) : 0),
++			() => a * Math.tan(b * RADIANS),
++		];
++		results.push(formulas[code & 0x1fff]?.() ?? 0);
++	}
++	return results;
++}
++
++/** Points of the outline; a coordinate may name the result of a formula. */
++function readPoints(
++	props: EscherProperties,
++): { points: [number, number][]; computed: boolean } | undefined {
++	const array = arrayElements(props.complex.get(GEO.vertices));
++	if (!array || (array.size !== 4 && array.size !== 8)) return undefined;
++	const results = guides(props);
++	const { view } = array;
++	let computed = false;
++	const wide = (offset: number) => {
++		const value = view.getUint32(offset, true);
++		if (value < 0x80000000 || value >= 0x80010000) return value | 0;
++		computed = true;
++		return Math.round(results[value & 0xffff] ?? 0);
++	};
++	const points = Array.from({ length: array.count }, (_, index): [number, number] =>
++		array.size === 4
++			? [view.getInt16(index * 4, true), view.getInt16(index * 4 + 2, true)]
++			: [wide(index * 8), wide(index * 8 + 4)],
++	);
++	return { points, computed };
++}
++
++/** The `a:custGeom` of a shape that carries its own outline; nothing for any other. */
++export function freeformGeometry(props: EscherProperties): string | undefined {
++	const outline = readPoints(props);
++	if (!outline?.points.length) return undefined;
++	const { points } = outline;
++	const signed = (id: number, otherwise: number) => (props.values.get(id) ?? otherwise) | 0;
++	const left = signed(GEO.left, 0);
++	const top = signed(GEO.top, 0);
++	let width = signed(GEO.right, 21600) - left;
++	let height = signed(GEO.bottom, 21600) - top;
++	if (width === 0 && height === 0 && !outline.computed) {
++		// A writer without a coordinate space of its own: the outline fills the shape.
++		width = Math.max(...points.map(([x]) => x)) - left;
++		height = Math.max(...points.map(([, y]) => y)) - top;
++	}
++	if (width <= 0 || height <= 0) return undefined;
++	let next = 0;
++	const take = (count: number): string | undefined => {
++		const taken = points.slice(next, next + count);
++		next += count;
++		return taken.length === count
++			? taken.map(([x, y]) => `<a:pt x="${x - left}" y="${y - top}"/>`).join('')
++			: undefined;
++	};
++	const out: string[] = [];
++	const add = (element: string, size: number, times: number): boolean => {
++		for (let index = 0; index < times; index++) {
++			const drawn = take(size);
++			if (!drawn) return false;
++			out.push(`<a:${element}>${drawn}</a:${element}>`);
++		}
++		return true;
++	};
++	const segments = arrayElements(props.complex.get(GEO.segments));
++	if (!segments || segments.size !== 2) {
++		// Without segments the points are a polygon.
++		if (!add('moveTo', 1, 1) || !add('lnTo', 1, points.length - 1)) return undefined;
++	} else {
++		for (let index = 0; index < segments.count; index++) {
++			const segment = segments.view.getUint16(index * 2, true);
++			const kind = segment >> 13;
++			const count = segment & 0x1fff;
++			if (kind === 0 && !add('lnTo', 1, count)) return undefined;
++			if (kind === 1 && !add('cubicBezTo', 3, count)) return undefined;
++			if (kind === 2 && !add('moveTo', 1, Math.max(1, count))) return undefined;
++			if (kind === 3) out.push('<a:close/>');
++			// Escapes 10 to 20 say how an editor treats points; 0 to 9 are arcs, which need more.
++			if (kind === 5 && ((segment >> 8) & 0x1f) < 10) return undefined;
++		}
++	}
++	if (!out[0]?.startsWith('<a:moveTo>')) return undefined;
++	return `<a:custGeom><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/><a:rect l="0" t="0" r="r" b="b"/><a:pathLst><a:path w="${width}" h="${height}">${out.join('')}</a:path></a:pathLst></a:custGeom>`;
++}
+diff --git a/src/core/pptx/core/ppt/escher/properties.ts b/src/core/pptx/core/ppt/escher/properties.ts
+index 7c6078fc..9ce8a086 100644
+--- a/src/core/pptx/core/ppt/escher/properties.ts
++++ b/src/core/pptx/core/ppt/escher/properties.ts
+@@ -16,6 +16,10 @@ import type { PptRecord } from '../record-stream';
+ export const OPT = {
+ 	rotation: 4,
+ 	lTxid: 128,
++	cropFromTop: 256,
++	cropFromBottom: 257,
++	cropFromLeft: 258,
++	cropFromRight: 259,
+ 	pib: 260,
+ 	fillType: 384,
+ 	fillColor: 385,
+@@ -38,6 +42,9 @@ export const OPT = {
+ 	wzName: 896,
+ } as const;
+ 
++/** Properties whose payload is an `IMsoArray`: outline, connection sites, guides, stops, wrap. */
++const ARRAY_PROPERTIES = new Set([325, 326, 337, 338, 341, 342, 343, 407, 899]);
++
+ /** Parsed property table. */
+ export interface EscherProperties {
+ 	/** Simple property values by id. */
+@@ -84,7 +91,14 @@ export function parseProperties(
+ 	let cursor = entriesEnd;
+ 	const limit = rec.dataOffset + rec.recLen;
+ 	for (const ref of complexRefs) {
+-		const end = Math.min(cursor + ref.length, limit);
++		let length = ref.length;
++		if (ARRAY_PROPERTIES.has(ref.id) && cursor + 6 <= limit) {
++			const elements = view.getUint16(cursor, true);
++			const size = view.getUint16(cursor + 4, true);
++			// Some writers give the length of the elements without the array's 6-byte header.
++			if (length === elements * (size === 0xfff0 ? 4 : size)) length += 6;
++		}
++		const end = Math.min(cursor + length, limit);
+ 		complex.set(ref.id, data.subarray(cursor, end));
+ 		cursor = end;
+ 	}
+diff --git a/src/core/pptx/core/ppt/escher/shape-props.ts b/src/core/pptx/core/ppt/escher/shape-props.ts
+index f25a8583..610002c2 100644
+--- a/src/core/pptx/core/ppt/escher/shape-props.ts
++++ b/src/core/pptx/core/ppt/escher/shape-props.ts
+@@ -11,7 +11,7 @@
+ import { at } from '../../../../geometry/indexed';
+ import { SCHEME, resolveEscherColor } from '../color-scheme';
+ import type { PptColorScheme } from '../color-scheme';
+-import type { EmuRect, PptFill, PptLine } from '../ppt-model';
++import type { EmuRect, PptFill, PptLine, PptPicture } from '../ppt-model';
+ import type { PptRecord } from '../record-stream';
+ import { masterToEmu } from '../record-types';
+ import { isTextBoxType } from './geometry-map';
+@@ -90,6 +90,26 @@ function fixedAngleToDegrees(raw: number | undefined): number {
+ 	return (((signed / 65536) % 360) + 360) % 360;
+ }
+ 
++/** `fillOpacity` or `lineOpacity`, 16.16 fixed point; nothing for an opaque paint. */
++function opacity(raw: number | undefined): { alpha?: number } {
++	return raw === undefined || raw < 0 || raw >= 0x10000 ? {} : { alpha: raw / 0x10000 };
++}
++
++/** The part cut off each side of a picture, 16.16 fixed-point fractions ([MS-ODRAW] 2.3.23). */
++export function extractCrop(props: EscherProperties): PptPicture['crop'] {
++	const side = (id: number) => {
++		const raw = props.values.get(id) ?? 0;
++		return (raw > 0x7fffffff ? raw - 0x100000000 : raw) / 0x10000;
++	};
++	const crop = {
++		left: side(OPT.cropFromLeft),
++		top: side(OPT.cropFromTop),
++		right: side(OPT.cropFromRight),
++		bottom: side(OPT.cropFromBottom),
++	};
++	return Object.values(crop).some(Boolean) ? crop : undefined;
++}
++
+ /** Derive the shape fill from its FOPT properties. */
+ export function extractFill(
+ 	props: EscherProperties,
+@@ -111,6 +131,7 @@ export function extractFill(
+ 	) {
+ 		return {
+ 			kind: 'gradient',
++			...opacity(props.values.get(OPT.fillOpacity)),
+ 			angleDeg: fixedAngleToDegrees(props.values.get(OPT.fillAngle)),
+ 			stops: [
+ 				{ rgb: resolveEscherColor(fillColor, scheme), position: 0 },
+@@ -119,7 +140,11 @@ export function extractFill(
+ 		};
+ 	}
+ 	if (fillColor !== undefined) {
+-		return { kind: 'solid', rgb: resolveEscherColor(fillColor, scheme) };
++		return {
++			kind: 'solid',
++			rgb: resolveEscherColor(fillColor, scheme),
++			...opacity(props.values.get(OPT.fillOpacity)),
++		};
+ 	}
+ 	if (filled === true) {
+ 		return { kind: 'solid', rgb: at(scheme, SCHEME.fills) };
+@@ -149,6 +174,7 @@ export function extractLine(
+ 				? resolveEscherColor(lineColor, scheme)
+ 				: at(scheme, SCHEME.textAndLines),
+ 		widthEmu: lineWidth ?? 9525,
++		...opacity(props.values.get(OPT.lineOpacity)),
+ 	};
+ 	const dash = dashStyle(props.values.get(OPT.lineDashing));
+ 	if (dash) {
+diff --git a/src/core/pptx/core/ppt/escher/sp-container.ts b/src/core/pptx/core/ppt/escher/sp-container.ts
+index 2f1a73d5..c85d3428 100644
+--- a/src/core/pptx/core/ppt/escher/sp-container.ts
++++ b/src/core/pptx/core/ppt/escher/sp-container.ts
+@@ -16,10 +16,11 @@ import type { PptRecord } from '../record-stream';
+ import { OA } from '../record-types';
+ import type { PptRawText } from '../text/text-atoms';
+ import { extractExObjId, extractPlaceholder, extractText } from './client-data-extract';
++import { freeformGeometry } from './freeform';
+ import { CONNECTOR_TYPES, presetForShapeType } from './geometry-map';
+ import { OPT, decodeComplexString, parseProperties, rotationToDegrees } from './properties';
+ import type { EscherProperties } from './properties';
+-import { extractFill, extractLine, readChildAnchor, readClientAnchor } from './shape-props';
++import { extractCrop, extractFill, extractLine, readChildAnchor, readClientAnchor } from './shape-props';
+ 
+ /** Shared parse context for one drawing. */
+ export interface DrawingContext {
+@@ -113,6 +114,7 @@ function parseShape(ctx: DrawingContext, container: PptRecord): PptAnyShape | un
+ 		return {
+ 			kind: 'picture',
+ 			pictureIndex: pib - 1,
++			crop: extractCrop(props),
+ 			name,
+ 			anchor,
+ 			rotationDeg,
+@@ -125,6 +127,7 @@ function parseShape(ctx: DrawingContext, container: PptRecord): PptAnyShape | un
+ 	const shape: PptShape = {
+ 		kind: 'shape',
+ 		preset: presetForShapeType(spt),
++		geometryXml: freeformGeometry(props),
+ 		isConnector: CONNECTOR_TYPES.has(spt),
+ 		name,
+ 		anchor,
+diff --git a/src/core/pptx/core/ppt/ppt-model.ts b/src/core/pptx/core/ppt/ppt-model.ts
+index 3d05cd83..ef5fb9ce 100644
+--- a/src/core/pptx/core/ppt/ppt-model.ts
++++ b/src/core/pptx/core/ppt/ppt-model.ts
+@@ -25,6 +25,8 @@ export interface PptRun {
+ 	bold?: boolean | undefined;
+ 	italic?: boolean | undefined;
+ 	underline?: boolean | undefined;
++	/** Percent of the text size above the line (superscript) or below it (subscript). */
++	baselinePercent?: number | undefined;
+ 	sizePt?: number | undefined;
+ 	colorRgb?: string | undefined;
+ 	fontName?: string | undefined;
+@@ -55,7 +57,12 @@ export interface PptTextBody {
+ 
+ /** Solid fill, explicit no-fill, or a two-stop gradient approximation. */
+ export type PptFill =
+-	| { kind: 'solid'; rgb: string }
++	| {
++			kind: 'solid';
++			rgb: string;
++			/** 0 (clear) to 1; absent when the fill is opaque. */
++			alpha?: number;
++	  }
+ 	| { kind: 'none' }
+ 	| {
+ 			/**
+@@ -68,6 +75,7 @@ export type PptFill =
+ 			 * different producer wrote keeps only its first and last stop.
+ 			 */
+ 			kind: 'gradient';
++			alpha?: number;
+ 			angleDeg: number;
+ 			stops: [{ rgb: string; position: 0 }, { rgb: string; position: 1 }];
+ 	  };
+@@ -77,6 +85,7 @@ export interface PptLine {
+ 	kind: 'line';
+ 	rgb: string;
+ 	widthEmu: number;
++	alpha?: number;
+ 	dash?: string | undefined;
+ 	headArrow?: string | undefined;
+ 	tailArrow?: string | undefined;
+@@ -97,6 +106,8 @@ export interface PptShapeBase {
+ export interface PptShape extends PptShapeBase {
+ 	kind: 'shape';
+ 	preset: string;
++	/** `a:custGeom` of a freeform, which has no preset. */
++	geometryXml?: string | undefined;
+ 	isConnector: boolean;
+ 	fill?: PptFill | undefined;
+ 	line?: PptLine | { kind: 'noLine' } | undefined;
+@@ -110,6 +121,8 @@ export interface PptPicture extends PptShapeBase {
+ 	kind: 'picture';
+ 	/** Zero-based index into PptDeck.pictures. */
+ 	pictureIndex: number;
++	/** Part cut off each side, as a fraction of the picture. */
++	crop?: { left: number; top: number; right: number; bottom: number } | undefined;
+ }
+ 
+ /**
+diff --git a/src/core/pptx/core/ppt/pptx/master-writer.ts b/src/core/pptx/core/ppt/pptx/master-writer.ts
+index 3f3260c4..335d120c 100644
+--- a/src/core/pptx/core/ppt/pptx/master-writer.ts
++++ b/src/core/pptx/core/ppt/pptx/master-writer.ts
+@@ -22,7 +22,7 @@ function levelXml(tag: string, level: PptMasterTextLevel, fallbackSizePt: number
+ 		attrs.push(`marL="${emu(level.marginLeftEmu)}"`);
+ 	}
+ 	if (level.indentEmu !== undefined) {
+-		attrs.push(`indent="${-Math.abs(emu(level.indentEmu))}"`);
++		attrs.push(`indent="${emu(level.indentEmu)}"`);
+ 	}
+ 	attrs.push(`algn="${level.align ?? 'l'}"`);
+ 
+diff --git a/src/core/pptx/core/ppt/pptx/shape-writer.ts b/src/core/pptx/core/ppt/pptx/shape-writer.ts
+index 32e45df4..59665803 100644
+--- a/src/core/pptx/core/ppt/pptx/shape-writer.ts
++++ b/src/core/pptx/core/ppt/pptx/shape-writer.ts
+@@ -18,14 +18,20 @@ function fillXml(shape: PptShape): string {
+ 		return '';
+ 	}
+ 	if (shape.fill.kind === 'solid') {
+-		return solidFill(shape.fill.rgb);
++		return solidFill(shape.fill.rgb, shape.fill.alpha);
+ 	}
+ 	if (shape.fill.kind === 'gradient') {
+-		return gradFill(shape.fill.stops, shape.fill.angleDeg);
++		return gradFill(shape.fill.stops, shape.fill.angleDeg, shape.fill.alpha);
+ 	}
+ 	return '<a:noFill/>';
+ }
+ 
++function cropXml({ crop }: PptPicture): string {
++	if (!crop) return '';
++	const part = (value: number) => Math.round(value * 100_000);
++	return `<a:srcRect l="${part(crop.left)}" t="${part(crop.top)}" r="${part(crop.right)}" b="${part(crop.bottom)}"/>`;
++}
++
+ function lineXml(shape: PptShape): string {
+ 	if (!shape.line) {
+ 		return '';
+@@ -34,7 +40,7 @@ function lineXml(shape: PptShape): string {
+ 		return '<a:ln><a:noFill/></a:ln>';
+ 	}
+ 	const line = shape.line;
+-	let inner = solidFill(line.rgb);
++	let inner = solidFill(line.rgb, line.alpha);
+ 	if (line.dash) {
+ 		inner += `<a:prstDash val="${line.dash}"/>`;
+ 	}
+@@ -57,7 +63,7 @@ function spXml(shape: PptShape, ctx: ShapeWriterContext): string {
+ 		`<p:nvPr>${ph}</p:nvPr></p:nvSpPr>`;
+ 	const spPr = `<p:spPr>${xfrmXml(
+ 		shape,
+-	)}<a:prstGeom prst="${shape.preset}"><a:avLst/></a:prstGeom>${fillXml(shape)}${lineXml(
++	)}${shape.geometryXml ?? `<a:prstGeom prst="${shape.preset}"><a:avLst/></a:prstGeom>`}${fillXml(shape)}${lineXml(
+ 		shape,
+ 	)}</p:spPr>`;
+ 	const body = shape.text
+@@ -88,7 +94,7 @@ export function picXml(picture: PptPicture, ctx: ShapeWriterContext): string {
+ 	return (
+ 		`<p:pic>` +
+ 		`<p:nvPicPr>${cNvPrXml(id, name, picture.actionClick, ctx)}<p:cNvPicPr/><p:nvPr/></p:nvPicPr>` +
+-		`<p:blipFill><a:blip r:embed="${media.relId}"/><a:stretch><a:fillRect/></a:stretch></p:blipFill>` +
++		`<p:blipFill><a:blip r:embed="${media.relId}"/>${cropXml(picture)}<a:stretch><a:fillRect/></a:stretch></p:blipFill>` +
+ 		`<p:spPr>${xfrmXml(picture)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>` +
+ 		`</p:spPr>` +
+ 		`</p:pic>`
+diff --git a/src/core/pptx/core/ppt/pptx/txbody-writer.ts b/src/core/pptx/core/ppt/pptx/txbody-writer.ts
+index 68f53290..fe63b0cd 100644
+--- a/src/core/pptx/core/ppt/pptx/txbody-writer.ts
++++ b/src/core/pptx/core/ppt/pptx/txbody-writer.ts
+@@ -24,6 +24,9 @@ function runPropsXml(run: PptRun, ctx: ShapeWriterContext): string {
+ 	if (run.underline) {
+ 		attrs.push('u="sng"');
+ 	}
++	if (run.baselinePercent !== undefined) {
++		attrs.push(`baseline="${run.baselinePercent * 1000}"`);
++	}
+ 	attrs.push('dirty="0"');
+ 
+ 	let children = '';
+@@ -57,7 +60,7 @@ function paragraphPropsXml(paragraph: PptParagraph): string {
+ 		attrs.push(`marL="${emu(paragraph.marginLeftEmu)}"`);
+ 	}
+ 	if (paragraph.indentEmu !== undefined) {
+-		attrs.push(`indent="${-Math.abs(emu(paragraph.indentEmu))}"`);
++		attrs.push(`indent="${emu(paragraph.indentEmu)}"`);
+ 	}
+ 	if (paragraph.align !== undefined) {
+ 		attrs.push(`algn="${paragraph.align}"`);
+diff --git a/src/core/pptx/core/ppt/pptx/xml-utils.ts b/src/core/pptx/core/ppt/pptx/xml-utils.ts
+index eb8507fb..93f09d13 100644
+--- a/src/core/pptx/core/ppt/pptx/xml-utils.ts
++++ b/src/core/pptx/core/ppt/pptx/xml-utils.ts
+@@ -53,22 +53,26 @@ export function hexColor(rgb: string): string {
+ 	return rgb.replace(/^#/, '').toUpperCase();
+ }
+ 
++const colorXml = (rgb: string, alpha?: number) =>
++	alpha === undefined
++		? `<a:srgbClr val="${hexColor(rgb)}"/>`
++		: `<a:srgbClr val="${hexColor(rgb)}"><a:alpha val="${Math.round(alpha * 100_000)}"/></a:srgbClr>`;
++
+ /** A solid fill element. */
+-export function solidFill(rgb: string): string {
+-	return `<a:solidFill><a:srgbClr val="${hexColor(rgb)}"/></a:solidFill>`;
++export function solidFill(rgb: string, alpha?: number): string {
++	return `<a:solidFill>${colorXml(rgb, alpha)}</a:solidFill>`;
+ }
+ 
+ /** A straight two-stop linear gradient fill element. */
+ export function gradFill(
+ 	stops: Array<{ rgb: string; position: number }>,
+ 	angleDeg: number,
++	alpha?: number,
+ ): string {
+ 	const gsLst = stops
+ 		.map(
+ 			(s) =>
+-				`<a:gs pos="${Math.round(s.position * 100_000)}"><a:srgbClr val="${hexColor(
+-					s.rgb,
+-				)}"/></a:gs>`,
++				`<a:gs pos="${Math.round(s.position * 100_000)}">${colorXml(s.rgb, alpha)}</a:gs>`,
+ 		)
+ 		.join('');
+ 	const angle = Math.round((((angleDeg % 360) + 360) % 360) * 60_000);
+diff --git a/src/core/pptx/core/ppt/text/master-styles.ts b/src/core/pptx/core/ppt/text/master-styles.ts
+index cb7dcef8..9cf6d097 100644
+--- a/src/core/pptx/core/ppt/text/master-styles.ts
++++ b/src/core/pptx/core/ppt/text/master-styles.ts
+@@ -77,7 +77,7 @@ export function parseMasterStyleAtom(
+ 			level.marginLeftEmu = masterToEmu(pf.props.leftMarginMu);
+ 		}
+ 		if (pf.props.indentMu !== undefined) {
+-			level.indentEmu = masterToEmu(pf.props.indentMu);
++			level.indentEmu = masterToEmu(pf.props.indentMu - (pf.props.leftMarginMu ?? 0));
+ 		}
+ 		levels.push(level);
+ 	}
+diff --git a/src/core/pptx/core/ppt/text/style-props.ts b/src/core/pptx/core/ppt/text/style-props.ts
+index a97f96aa..c56fa5c4 100644
+--- a/src/core/pptx/core/ppt/text/style-props.ts
++++ b/src/core/pptx/core/ppt/text/style-props.ts
+@@ -31,7 +31,7 @@ export interface PptParagraphProps {
+ 	align?: 'l' | 'ctr' | 'r' | 'just' | undefined;
+ 	/** Left margin in master units. */
+ 	leftMarginMu?: number | undefined;
+-	/** Indent in master units. */
++	/** Where the first line starts, in master units from the same edge as the left margin. */
+ 	indentMu?: number | undefined;
+ }
+ 
+@@ -47,6 +47,8 @@ export interface PptCharProps {
+ 	fontRef?: number | undefined;
+ 	/** Font size in points. */
+ 	sizePt?: number | undefined;
++	/** Percent of the text size above the line, or below it when negative. */
++	baselinePercent?: number | undefined;
+ 	/** Text color as hex RGB. */
+ 	colorRgb?: string | undefined;
+ }
+@@ -178,7 +180,10 @@ function parseCfException(c: Cursor, scheme: PptColorScheme, out: PptCharProps):
+ 			out.colorRgb = resolveColorIndex(r, g, b, idx, scheme);
+ 		}
+ 		if (need(0x80000)) {
+-			c.i16(); // position
++			const position = c.i16();
++			if (position) {
++				out.baselinePercent = position;
++			}
+ 		}
+ 	} catch {
+ 		return false;
+diff --git a/src/core/pptx/core/ppt/text/text-builder.ts b/src/core/pptx/core/ppt/text/text-builder.ts
+index 57ec9aa7..f448903c 100644
+--- a/src/core/pptx/core/ppt/text/text-builder.ts
++++ b/src/core/pptx/core/ppt/text/text-builder.ts
+@@ -129,6 +129,9 @@ function makeRun(
+ 	if (props.underline !== undefined) {
+ 		run.underline = props.underline;
+ 	}
++	if (props.baselinePercent !== undefined) {
++		run.baselinePercent = props.baselinePercent;
++	}
+ 	if (props.sizePt !== undefined) {
+ 		run.sizePt = props.sizePt;
+ 	}
+@@ -168,8 +171,8 @@ function applyParagraphProps(
+ 	if (props.leftMarginMu !== undefined) {
+ 		paragraph.marginLeftEmu = masterToEmu(props.leftMarginMu);
+ 	}
+-	if (props.indentMu !== undefined) {
+-		paragraph.indentEmu = masterToEmu(props.indentMu);
++	if (props.indentMu !== undefined && props.leftMarginMu !== undefined) {
++		paragraph.indentEmu = masterToEmu(props.indentMu - props.leftMarginMu);
+ 	}
+ }
+ 
+diff --git a/src/core/xlsx/load/legacy-xls-drawings.ts b/src/core/xlsx/load/legacy-xls-drawings.ts
+new file mode 100644
+index 00000000..e3190976
+--- /dev/null
++++ b/src/core/xlsx/load/legacy-xls-drawings.ts
+@@ -0,0 +1,320 @@
++// The charts and pictures of a BIFF8 sheet as the drawings an .xlsx has. A chart is written as the
++// chart part Excel would save for it and read back, so both formats share one chart reader.
++import type { XlsChart, XlsSheet } from '@christophervr/ole2/legacy-excel-workbook';
++import type { XlsDocument } from '@christophervr/ole2/xls-document';
++import { EMU_PER_PIXEL } from '../../units/constants';
++import { escapeAttr, escapeText } from '../../xml/lite-node';
++import { createGridMetrics } from '../layout/metrics';
++import type { DrawingAnchor, Workbook, Worksheet } from '../model';
++import { parseChart } from '../read/chart';
++
++type Series = XlsChart['series'][number];
++type Group = XlsChart['groups'][number];
++type Axis = NonNullable<XlsChart['axes']['value']>;
++type Data = Series['values'];
++type Fill = Series['fill'];
++type Line = Series['line'];
++
++const ELEMENTS: Readonly<Record<Group['type'], string>> = {
++	column: 'barChart',
++	bar: 'barChart',
++	line: 'lineChart',
++	area: 'areaChart',
++	pie: 'pieChart',
++	doughnut: 'doughnutChart',
++	scatter: 'scatterChart',
++	bubble: 'bubbleChart',
++	radar: 'radarChart',
++	filledRadar: 'radarChart',
++	surface: 'surfaceChart',
++	pieOfPie: 'ofPieChart',
++	barOfPie: 'ofPieChart',
++};
++const LEGEND = { bottom: 'b', corner: 'tr', top: 't', right: 'r', left: 'l', manual: 'r' } as const;
++const MARKERS = { shortBar: 'dot', longBar: 'dash' } as const;
++const DASHES = { dash: 'dash', dot: 'sysDot', dashDot: 'dashDot', dashDotDot: 'lgDashDotDot' };
++const WEIGHTS = { hairline: 3175, thin: 9525, medium: 25400, thick: 38100 } as const;
++const LABELS = { none: 'none', low: 'low', high: 'high', nextToAxis: 'nextTo' } as const;
++const TICKS = { none: 'none', inside: 'in', outside: 'out', cross: 'cross' } as const;
++
++const val = (name: string, value: string | number | boolean) =>
++	`<c:${name} val="${typeof value === 'boolean' ? Number(value) : escapeAttr(String(value))}"/>`;
++
++/** A colour index resolved by the reader to `RRGGBB`. */
++const solid = (rgb: string, transparency = 0) =>
++	`<a:solidFill><a:srgbClr val="${rgb.replace('#', '')}">${transparency ? `<a:alpha val="${Math.round((1 - transparency) * 100_000)}"/>` : ''}</a:srgbClr></a:solidFill>`;
++
++function lineXml(line: Line): string {
++	if (!line) return '';
++	if (line.style === 'none') return '<a:ln><a:noFill/></a:ln>';
++	const dash = Object.hasOwn(DASHES, line.style)
++		? `<a:prstDash val="${DASHES[line.style as keyof typeof DASHES]}"/>`
++		: '';
++	return `<a:ln w="${WEIGHTS[line.weight]}">${line.rgb ? solid(line.rgb) : ''}${dash}</a:ln>`;
++}
++
++function shapeXml(fill: Fill, line: Line): string {
++	const paint =
++		fill?.type === 'none' ? '<a:noFill/>' : fill?.rgb ? solid(fill.rgb, fill.transparency) : '';
++	const outline = lineXml(line);
++	return paint || outline ? `<c:spPr>${paint}${outline}</c:spPr>` : '';
++}
++
++const titleXml = (text: string) =>
++	`<c:title><c:tx><c:rich><a:bodyPr/><a:p>${text
++		.split('\n')
++		.map((part) => `<a:r><a:t>${escapeText(part)}</a:t></a:r>`)
++		.join('</a:p><a:p>')}</a:p></c:rich></c:tx><c:overlay val="0"/></c:title>`;
++
++/** The cached values of a series, as numbers or, when one of them is text, as strings. */
++function dataXml(data: Data | undefined, numeric: boolean): string {
++	if (!data) return '';
++	const values = data.cache.map((value) =>
++		value !== null && typeof value === 'object' ? null : value,
++	);
++	const numbers = numeric || values.every((value) => value === null || typeof value === 'number');
++	const points = values
++		.map((value, index) =>
++			value === null || (numbers && typeof value !== 'number')
++				? ''
++				: `<c:pt idx="${index}"><c:v>${escapeText(String(value))}</c:v></c:pt>`,
++		)
++		.join('');
++	const cache = `${val('ptCount', values.length)}${points}`;
++	const formula = `<c:f>${escapeText(data.formula ?? '')}</c:f>`;
++	return numbers
++		? `<c:numRef>${formula}<c:numCache>${cache}</c:numCache></c:numRef>`
++		: `<c:strRef>${formula}<c:strCache>${cache}</c:strCache></c:strRef>`;
++}
++
++function labelsXml(labels: Series['labels']): string {
++	if (!labels) return '';
++	return `<c:dLbls>${val('showLegendKey', labels.legendKey)}${val('showVal', labels.value)}${val('showCatName', labels.category)}${val('showSerName', labels.seriesName)}${val('showPercent', labels.percentage)}${val('showBubbleSize', labels.bubbleSize)}</c:dLbls>`;
++}
++
++function markerXml(marker: Series['marker']): string {
++	if (!marker) return '';
++	const symbol = Object.hasOwn(MARKERS, marker.type)
++		? MARKERS[marker.type as keyof typeof MARKERS]
++		: marker.type;
++	const paint = marker.rgb ? solid(marker.rgb) : '';
++	const border = marker.borderRgb ? `<a:ln>${solid(marker.borderRgb)}</a:ln>` : '';
++	return `<c:marker>${val('symbol', symbol)}${val('size', Math.min(72, Math.max(2, Math.round(marker.size))))}${paint || border ? `<c:spPr>${paint}${border}</c:spPr>` : ''}</c:marker>`;
++}
++
++function seriesXml(series: Series, index: number, group: Group): string {
++	const xy = group.type === 'scatter' || group.type === 'bubble';
++	const lines = ['line', 'scatter', 'radar'].includes(group.type);
++	const name = series.name
++		? `<c:tx>${series.name.formula ? `<c:strRef><c:f>${escapeText(series.name.formula)}</c:f><c:strCache>${val('ptCount', 1)}<c:pt idx="0"><c:v>${escapeText(series.name.text)}</c:v></c:pt></c:strCache></c:strRef>` : `<c:v>${escapeText(series.name.text)}</c:v>`}</c:tx>`
++		: '';
++	const points = (series.points ?? [])
++		.map((point) => {
++			const paint = shapeXml(point.fill, point.line);
++			const explosion = point.explosion ? val('explosion', point.explosion) : '';
++			return paint || explosion
++				? `<c:dPt>${val('idx', point.index)}${explosion}${paint}</c:dPt>`
++				: '';
++		})
++		.join('');
++	const categories = dataXml(series.categories, xy);
++	return (
++		`<c:ser>${val('idx', index)}${val('order', series.order)}${name}` +
++		shapeXml(lines ? undefined : series.fill, series.line) +
++		(lines ? markerXml(series.marker) : '') +
++		(series.explosion ? val('explosion', series.explosion) : '') +
++		points +
++		labelsXml(series.labels) +
++		(categories && `<c:${xy ? 'xVal' : 'cat'}>${categories}</c:${xy ? 'xVal' : 'cat'}>`) +
++		`<c:${xy ? 'yVal' : 'val'}>${dataXml(series.values, true)}</c:${xy ? 'yVal' : 'val'}>` +
++		(series.bubbleSizes ? `<c:bubbleSize>${dataXml(series.bubbleSizes, true)}</c:bubbleSize>` : '') +
++		(lines && group.type !== 'radar' ? val('smooth', series.smooth) : '') +
++		'</c:ser>'
++	);
++}
++
++function groupXml(chart: XlsChart, group: Group, position: number): string {
++	const element = ELEMENTS[group.type];
++	const series = chart.series
++		.map((entry, index) => ({ entry, index }))
++		.filter(({ entry }) => entry.group === position)
++		.map(({ entry, index }) => seriesXml(entry, index, group))
++		.join('');
++	const bars = element === 'barChart';
++	const grouping =
++		group.grouping === 'percent'
++			? 'percentStacked'
++			: group.grouping === 'standard' && bars
++				? 'clustered'
++				: group.grouping;
++	const round = element === 'pieChart' || element === 'doughnutChart' || element === 'ofPieChart';
++	const connected = chart.series.some(
++		(entry) => entry.group === position && entry.line?.style !== 'none',
++	);
++	const axes = group.secondary ? [3, 4] : [1, 2];
++	return (
++		`<c:${element}>` +
++		(bars ? val('barDir', group.type === 'bar' ? 'bar' : 'col') : '') +
++		(element === 'ofPieChart' ? val('ofPieType', group.type === 'barOfPie' ? 'bar' : 'pie') : '') +
++		(element === 'scatterChart' ? val('scatterStyle', connected ? 'lineMarker' : 'marker') : '') +
++		(element === 'radarChart'
++			? val('radarStyle', group.type === 'filledRadar' ? 'filled' : 'marker')
++			: '') +
++		(bars || element === 'lineChart' || element === 'areaChart' ? val('grouping', grouping) : '') +
++		(element === 'surfaceChart' ? '' : val('varyColors', group.varyColors)) +
++		series +
++		(bars && group.gap !== undefined ? val('gapWidth', Math.min(500, Math.max(0, group.gap))) : '') +
++		(bars && (group.overlap !== undefined || group.grouping !== 'standard')
++			? val('overlap', group.grouping === 'standard' ? (group.overlap ?? 0) : 100)
++			: '') +
++		(element === 'lineChart' ? val('marker', true) : '') +
++		(round && group.firstSliceAngle ? val('firstSliceAng', group.firstSliceAngle) : '') +
++		(element === 'doughnutChart' ? val('holeSize', group.holeSize ?? 50) : '') +
++		(round ? '' : axes.map((id) => val('axId', id)).join('')) +
++		`</c:${element}>`
++	);
++}
++
++function axisXml(
++	axis: Axis | undefined,
++	element: 'catAx' | 'valAx',
++	id: number,
++	cross: number,
++	position: string,
++): string {
++	const scaling =
++		(axis?.logarithmic ? val('logBase', 10) : '') +
++		val('orientation', axis?.reversed ? 'maxMin' : 'minMax') +
++		(axis?.max === undefined ? '' : val('max', axis.max)) +
++		(axis?.min === undefined ? '' : val('min', axis.min));
++	const format = axis?.numFmt
++		? `<c:numFmt formatCode="${escapeAttr(axis.numFmt)}" sourceLinked="0"/>`
++		: '';
++	return (
++		`<c:${element}>${val('axId', id)}<c:scaling>${scaling}</c:scaling>${val('delete', !axis)}` +
++		val('axPos', position) +
++		(axis?.majorGridlines ? '<c:majorGridlines/>' : '') +
++		(axis?.minorGridlines ? '<c:minorGridlines/>' : '') +
++		(axis?.title?.text ? titleXml(axis.title.text) : '') +
++		format +
++		val('majorTickMark', TICKS[axis?.majorTicks ?? 'outside']) +
++		val('minorTickMark', TICKS[axis?.minorTicks ?? 'none']) +
++		val('tickLblPos', LABELS[axis?.labels ?? 'nextToAxis']) +
++		val('crossAx', cross) +
++		(axis?.crossesAt === 'max' ? val('crosses', 'max') : val('crosses', 'autoZero')) +
++		(element === 'valAx' && axis?.betweenCategories !== undefined
++			? val('crossBetween', axis.betweenCategories ? 'between' : 'midCat')
++			: '') +
++		(axis?.majorUnit ? val('majorUnit', axis.majorUnit) : '') +
++		(axis?.minorUnit ? val('minorUnit', axis.minorUnit) : '') +
++		`</c:${element}>`
++	);
++}
++
++/** The chart part Excel writes for this chart. */
++export function legacyChartXml(chart: XlsChart): string {
++	const { axes } = chart;
++	const flat = chart.groups.every(({ type }) =>
++		['pie', 'doughnut', 'pieOfPie', 'barOfPie'].includes(type),
++	);
++	const sideways = chart.type === 'bar';
++	const xy = chart.type === 'scatter' || chart.type === 'bubble';
++	const first = xy ? 'valAx' : 'catAx';
++	const plain =
++		axisXml(axes.category, first, 1, 2, sideways ? 'l' : 'b') +
++		axisXml(axes.value, 'valAx', 2, 1, sideways ? 'b' : 'l');
++	const second = chart.groups.some(({ secondary }) => secondary)
++		? axisXml(axes.secondaryCategory, first, 3, 4, sideways ? 'r' : 't') +
++			axisXml(axes.secondaryValue, 'valAx', 4, 3, sideways ? 't' : 'r')
++		: '';
++	const area = shapeXml(chart.chartArea.fill, chart.chartArea.line);
++	return (
++		'<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><c:chart>' +
++		(chart.title?.text ? titleXml(chart.title.text) : '') +
++		val('autoTitleDeleted', !chart.title && !chart.automaticTitle) +
++		`<c:plotArea>${chart.groups.map((group, index) => groupXml(chart, group, index)).join('')}` +
++		(flat ? '' : plain + second) +
++		`${shapeXml(chart.plotArea.fill, chart.plotArea.line)}</c:plotArea>` +
++		(chart.legend
++			? `<c:legend>${val('legendPos', LEGEND[chart.legend.position])}${val('overlay', false)}</c:legend>`
++			: '') +
++		`${val('plotVisOnly', chart.visibleOnly)}${val('dispBlanksAs', chart.emptyCells === 'interpolated' ? 'span' : chart.emptyCells)}</c:chart>${area}</c:chartSpace>`
++	);
++}
++
++function anchorOf(sheet: Worksheet, anchor: NonNullable<XlsChart['anchor']>): DrawingAnchor {
++	const metrics = createGridMetrics(sheet, { zoom: 100 });
++	const corner = ({ row, col, x, y }: typeof anchor.from) => ({
++		row,
++		col,
++		colOffset: Math.round(x * metrics.colWidth(col) * EMU_PER_PIXEL),
++		rowOffset: Math.round(y * metrics.rowHeight(row) * EMU_PER_PIXEL),
++	});
++	return { from: corner(anchor.from), to: corner(anchor.to) };
++}
++
++/** Puts a sheet's charts and pictures on it, and names what stays behind. */
++export function mapLegacyDrawings(
++	workbook: Workbook,
++	index: number,
++	source: XlsSheet,
++	pictures: ReturnType<typeof legacyPictures>,
++	media: Map<string, Uint8Array>,
++): void {
++	const sheet = workbook.sheets[index]!;
++	const omit = (kind: string, reason: string) =>
++		(workbook.importOmissions ??= []).push({ sheet: index, kind, reason });
++	for (const chart of source.charts) {
++		if (!chart.anchor || chart.hidden) continue;
++		const partName = `xl/charts/legacy${index + 1}-${chart.id}.xml`;
++		try {
++			sheet.drawings.push(
++				parseChart(legacyChartXml(chart), anchorOf(sheet, chart.anchor), partName, chart.name),
++			);
++		} catch {
++			omit('chart', 'The chart of the .xls file could not be converted.');
++		}
++	}
++	for (const picture of source.pictures) {
++		if (!picture.anchor || picture.hidden) continue;
++		const image = pictures(picture.id);
++		if (!image) {
++			omit('picture', 'The .xls file does not hold the picture, only a link to it.');
++			continue;
++		}
++		const partName = `xl/media/legacy${index + 1}-${picture.id}.${image.extension}`;
++		media.set(partName, image.data);
++		sheet.drawings.push({
++			kind: 'image',
++			anchor: anchorOf(sheet, picture.anchor),
++			partName,
++			contentType: image.mime,
++			...(picture.name && { name: picture.name }),
++			...(picture.description && { description: picture.description }),
++			...(picture.rotation && { rotation: picture.rotation }),
++			...(picture.flipH && { flipH: true }),
++			...(picture.flipV && { flipV: true }),
++			...(picture.crop && {
++				crop: {
++					cropLeft: picture.crop.left,
++					cropTop: picture.crop.top,
++					cropRight: picture.crop.right,
++					cropBottom: picture.crop.bottom,
++				},
++			}),
++		});
++	}
++	const shapes = source.shapes.filter(({ hidden, kind }) => !hidden && kind !== 'group').length;
++	if (shapes) omit('shape', `${shapes} drawn shapes or text boxes of the .xls file are left out.`);
++}
++
++/** Looks up the image files of one tab by object id. */
++export function legacyPictures(document: XlsDocument, tab: number) {
++	const nodes = new Map(document.sheets[tab]?.pictures.map((node) => [node.id, node]));
++	return (id: number) => {
++		const node = nodes.get(id);
++		const data = node?.data;
++		const mime = node?.mime;
++		return data && mime ? { data, mime, extension: node.format ?? 'bin' } : undefined;
++	};
++}
+diff --git a/src/core/xlsx/load/legacy-xls-print.ts b/src/core/xlsx/load/legacy-xls-print.ts
+new file mode 100644
+index 00000000..c7aecf80
+--- /dev/null
++++ b/src/core/xlsx/load/legacy-xls-print.ts
+@@ -0,0 +1,135 @@
++// Reads what Page Setup says about each sheet of a BIFF8 workbook: paper, scale, margins, headers and
++// manual page breaks. The shared ole2 reader leaves these records out ([MS-XLS] 2.4).
++import { unwrapXlsBytes } from '@christophervr/ole2/legacy-excel-cfb';
++import { ByteReader, readXlsRecords } from '@christophervr/ole2/legacy-excel-workbook-records';
++import type { PageSetup, PrintOptions, Worksheet } from '../model';
++import { setPageBreaks } from './page-breaks';
++
++const BOF = 0x0809;
++const EOF = 0x000a;
++const BOUNDSHEET = 0x0085;
++/** `iPaperSize` to `iCopies` of SETUP. */
++const SETUP = 0x00a1;
++/** `fFitToPage` of WSBOOL. */
++const WSBOOL = 0x0081;
++const FIT_TO_PAGE = 0x0100;
++const HEADER = 0x0014;
++const FOOTER = 0x0015;
++const MARGINS: Readonly<Record<number, 'left' | 'right' | 'top' | 'bottom'>> = {
++	0x26: 'left',
++	0x27: 'right',
++	0x28: 'top',
++	0x29: 'bottom',
++};
++const OPTIONS: Readonly<Record<number, keyof PrintOptions>> = {
++	0x2a: 'headings',
++	0x2b: 'gridLines',
++	0x83: 'horizontalCentered',
++	0x84: 'verticalCentered',
++};
++const BREAKS: Readonly<Record<number, 'rowBreaks' | 'colBreaks'>> = {
++	0x1b: 'rowBreaks',
++	0x1a: 'colBreaks',
++};
++const ERRORS = ['displayed', 'blank', 'dash', 'NA'] as const;
++/** Excel's margins, in inches, when the sheet names none. */
++const DEFAULT_MARGINS = { left: 0.75, right: 0.75, top: 1, bottom: 1, header: 0.5, footer: 0.5 };
++
++export interface LegacyPrintSettings {
++	pageSetup?: PageSetup;
++	printOptions?: PrintOptions;
++	breaks: { axis: 'rowBreaks' | 'colBreaks'; before: number[] }[];
++}
++
++function readSetup(data: Uint8Array, page: PageSetup, margins: typeof DEFAULT_MARGINS): void {
++	const reader = new ByteReader(data);
++	const paper = reader.u16();
++	const scale = reader.u16();
++	const first = reader.i16();
++	const fitWidth = reader.u16();
++	const fitHeight = reader.u16();
++	const flags = reader.u16();
++	reader.skip(4);
++	margins.header = reader.f64();
++	margins.footer = reader.f64();
++	if (flags & 1) page.pageOrder = 'overThenDown';
++	if (flags & 0x80) page.firstPageNumber = first;
++	const errors = ERRORS[(flags >> 10) & 3];
++	if (errors && errors !== 'displayed') page.errors = errors;
++	page.fitToWidth = fitWidth;
++	page.fitToHeight = fitHeight;
++	// `fNoPls`: the printer fields were never set.
++	if (flags & 4) return;
++	if (paper) page.paperSize = paper;
++	if (scale >= 10 && scale <= 400) page.scale = scale;
++	if (!(flags & 0x40)) page.orientation = flags & 2 ? 'portrait' : 'landscape';
++}
++
++/** The settings of each sheet, in the order of the workbook's tabs. */
++export function readLegacyPrintSettings(bytes: Uint8Array): LegacyPrintSettings[] {
++	const { workbookBytes } = unwrapXlsBytes(bytes);
++	const records = readXlsRecords(workbookBytes);
++	const starts = new Map(records.map((record, index) => [record.offset, index]));
++	return records
++		.filter(({ opcode }) => opcode === BOUNDSHEET)
++		.map(({ data }): LegacyPrintSettings => {
++			const from = starts.get(new ByteReader(data).u32());
++			const page: PageSetup = {};
++			const margins = { ...DEFAULT_MARGINS };
++			const options: PrintOptions = {};
++			const breaks: LegacyPrintSettings['breaks'] = [];
++			let fits = false;
++			let found = false;
++			let depth = 0;
++			for (let at = from ?? records.length; at < records.length; at++) {
++				const { opcode, data } = records[at]!;
++				if (opcode === BOF) depth++;
++				else if (opcode === EOF && --depth === 0) break;
++				// Charts on the sheet have page settings of their own.
++				if (depth !== 1) continue;
++				const reader = new ByteReader(data);
++				const margin = MARGINS[opcode];
++				const option = OPTIONS[opcode];
++				const axis = BREAKS[opcode];
++				if (opcode === SETUP) {
++					readSetup(data, page, margins);
++					found = true;
++				} else if (opcode === WSBOOL) fits = (reader.u16() & FIT_TO_PAGE) !== 0;
++				else if (margin) {
++					margins[margin] = reader.f64();
++					found = true;
++				} else if (option) {
++					if (reader.u16()) options[option] = true;
++				} else if ((opcode === HEADER || opcode === FOOTER) && data.length > 2)
++					page[opcode === HEADER ? 'header' : 'footer'] = reader.xlString();
++				else if (axis) {
++					const before = Array.from({ length: reader.u16() }, () => {
++						const id = reader.u16();
++						reader.skip(4);
++						return id;
++					});
++					breaks.push({ axis, before });
++				}
++			}
++			if (!fits) {
++				delete page.fitToWidth;
++				delete page.fitToHeight;
++			}
++			if (found) page.margins = margins;
++			return {
++				...(Object.keys(page).length && { pageSetup: page }),
++				...(Object.keys(options).length && { printOptions: options }),
++				breaks,
++			};
++		});
++}
++
++/** Puts the settings on a sheet read from the same tab. */
++export function applyLegacyPrintSettings(
++	sheet: Worksheet,
++	settings: LegacyPrintSettings | undefined,
++): void {
++	if (settings?.pageSetup) sheet.pageSetup = settings.pageSetup;
++	if (settings?.printOptions) sheet.printOptions = settings.printOptions;
++	for (const { axis, before } of settings?.breaks ?? []) setPageBreaks(sheet, axis, before);
++}
+diff --git a/src/core/xlsx/load/legacy-xls-read.ts b/src/core/xlsx/load/legacy-xls-read.ts
+index 15b6b558..321ab027 100644
+--- a/src/core/xlsx/load/legacy-xls-read.ts
++++ b/src/core/xlsx/load/legacy-xls-read.ts
+@@ -13,6 +13,7 @@ import type { DefinedName, Workbook, WorkbookProperties } from '../model';
+ import { internStyle } from '../styles';
+ import { createWorkbook, createWorksheet } from '../workbook';
+ import { LegacyXlsError, type LegacyXlsErrorCode } from './legacy-xls';
++import { applyLegacyPrintSettings, readLegacyPrintSettings } from './legacy-xls-print';
+ import { mapSheet } from './legacy-xls-sheet';
+ import { defaultXfIndex, xfToCellStyle } from './legacy-xls-styles';
+ 
+@@ -100,7 +101,7 @@ export async function readLegacyWorkbook(
+ 	if (xls.structureLocked) workbook.structureLocked = true;
+ 	const warnings = workbook.warnings;
+ 	warnings.push(
+-		'Opened an Excel 97-2003 (.xls) workbook. Save converts it to .xlsx. Save As can keep the original format for supported cell value changes. Rich text runs, named cell styles, print settings and the workbook theme are not imported.',
++		'Opened an Excel 97-2003 (.xls) workbook. Save converts it to .xlsx. Save As can keep the original format for supported cell value changes. Rich text runs, named cell styles, custom views and the workbook theme are not imported.',
+ 	);
+ 
+ 	const defaultXf = defaultXfIndex(xls);
+@@ -121,6 +122,7 @@ export async function readLegacyWorkbook(
+ 	};
+ 
+ 	const sheetIndex = new Map<number, number>();
++	const printing = readLegacyPrintSettings(bytes);
+ 	workbook.sheets = [];
+ 	let undecoded = 0;
+ 	let external = false;
+@@ -135,6 +137,7 @@ export async function readLegacyWorkbook(
+ 		const mapped = mapSheet(source, workbook.sheets.length + 1, resolve);
+ 		sheetIndex.set(index, workbook.sheets.length);
+ 		workbook.sheets.push(mapped.sheet);
++		applyLegacyPrintSettings(mapped.sheet, printing[index]);
+ 		undecoded += mapped.undecodedFormulas;
+ 		external ||= mapped.externalReferences;
+ 		if (source.unsupported.length)
+@@ -146,6 +149,17 @@ export async function readLegacyWorkbook(
+ 		workbook.sheets.push(createWorksheet('Sheet1', 1));
+ 		warnings.push('The .xls file has no worksheets; an empty sheet was added.');
+ 	}
++	if (xls.sheets.some(({ charts, pictures, shapes }) => charts.length + pictures.length + shapes.length)) {
++		const [{ XlsDocument }, { mapLegacyDrawings, legacyPictures }] = await Promise.all([
++			import('@christophervr/ole2/xls-document'),
++			import('./legacy-xls-drawings'),
++		]);
++		const document = new XlsDocument(bytes);
++		const media = new Map<string, Uint8Array>();
++		for (const [tab, index] of sheetIndex)
++			mapLegacyDrawings(workbook, index, xls.sheets[tab]!, legacyPictures(document, tab), media);
++		if (media.size) workbook.importedMedia = media;
++	}
+ 	workbook.activeSheet = sheetIndex.get(xls.activeSheet) ?? 0;
+ 
+ 	workbook.definedNames = [];
+@@ -189,13 +203,13 @@ export async function readLegacyWorkbook(
+ 	);
+ 	if (workbook.legacyAddin)
+ 		warnings[0] =
+-			'Opened an Excel 97-2003 add-in. Keep the original .xla file. Save As can keep the original format for supported cell value changes. Legacy signatures, rich text runs, named cell styles, print settings and the workbook theme are not converted.';
++			'Opened an Excel 97-2003 add-in. Keep the original .xla file. Save As can keep the original format for supported cell value changes. Legacy signatures, rich text runs, named cell styles, custom views and the workbook theme are not converted.';
+ 	if (macros) {
+ 		if (retained && workbook.legacyAddin) {
+ 			warnings.push('The .xlam copy includes the add-in’s VBA project.');
+ 		} else if (retained) {
+ 			warnings[0] =
+-				'Opened an Excel 97-2003 workbook with its VBA project. Save an .xlsm copy and keep the original. Legacy signatures, rich text runs, named cell styles, print settings and the workbook theme are not converted.';
++				'Opened an Excel 97-2003 workbook with its VBA project. Save an .xlsm copy and keep the original. Legacy signatures, rich text runs, named cell styles, custom views and the workbook theme are not converted.';
+ 		} else if (workbook.legacyAddin) {
+ 			warnings.push(
+ 				'The add-in’s VBA project or its worksheet bindings could not be converted safely. A converted copy will omit the project.',
+diff --git a/src/core/xlsx/load/page-breaks.ts b/src/core/xlsx/load/page-breaks.ts
+new file mode 100644
+index 00000000..8935b185
+--- /dev/null
++++ b/src/core/xlsx/load/page-breaks.ts
+@@ -0,0 +1,23 @@
++/** Page breaks somebody set, in the worksheet XML the print layout and the writer read. */
++import { NS } from '../../xml/index';
++import { MAX_COL, MAX_ROW } from '../address';
++import type { Worksheet } from '../model';
++
++/**
++ * Keeps the manual breaks of a sheet from a format without worksheet XML.
++ *
++ * @param before The rows or columns a new page starts with, counted from 0.
++ */
++export function setPageBreaks(
++	sheet: Worksheet,
++	axis: 'rowBreaks' | 'colBreaks',
++	before: Iterable<number>,
++): void {
++	const ids = [...new Set(before)].filter((id) => id > 0).sort((a, b) => a - b);
++	if (!ids.length) return;
++	const max = axis === 'rowBreaks' ? MAX_COL : MAX_ROW;
++	const entries = ids.map((id) => `<brk id="${id}" max="${max}" man="1"/>`).join('');
++	sheet.preserved.set(axis, [
++		`<${axis} xmlns="${NS.x}" count="${ids.length}" manualBreakCount="${ids.length}">${entries}</${axis}>`,
++	]);
++}
+diff --git a/src/core/xlsx/model.ts b/src/core/xlsx/model.ts
+index 7bddb199..9bc28d49 100644
+--- a/src/core/xlsx/model.ts
++++ b/src/core/xlsx/model.ts
+@@ -1417,6 +1417,10 @@ export interface Workbook {
+ 	 * (charts' full detail, VBA, pivot caches, custom XML) survive a save. Absent for new workbooks.
+ 	 */
+ 	source?: SourcePackage;
++	/** The pictures of a workbook imported from a format without packages, by `partName`. */
++	importedMedia?: ReadonlyMap<string, Uint8Array>;
++	/** What an import found on a sheet and left out, for a report to name. */
++	importOmissions?: { sheet: number; kind: string; reason: string }[];
+ 	/** Where the workbook came from, for honest reporting in the UI. */
+ 	format: 'xlsx' | 'xlsm' | 'xltx' | 'xltm' | 'xlam' | 'xls' | 'xlsb' | 'csv' | 'ods' | 'new';
+ 	/** BIFF8 ADDIN marker in the original workbook stream. Independent of VBA trust. */
+diff --git a/src/core/xlsx/ods/read-chart.ts b/src/core/xlsx/ods/read-chart.ts
+index 5b47c23f..a80015c8 100644
+--- a/src/core/xlsx/ods/read-chart.ts
++++ b/src/core/xlsx/ods/read-chart.ts
+@@ -1,11 +1,54 @@
+ import type { ChartPointBudget } from '../../chart/point-limit';
+ import type { ChartObject, ChartSeries, Workbook } from '../model';
++import { odfChartXml } from '../../chart/odf-chart-xml';
++import { parseChart } from '../read/chart';
+ import { chartData } from './chart-data';
+ import { categoryValue } from '../chart-label';
+ import { NS, attr, child, is, kids } from './odf';
+ import { cellText } from './read-cell';
+ import { chartClasses, legendPositions } from './chart-types';
+ 
++/**
++ * How the chart looks: its axes with their titles, its text and the paint of each series, from the
++ * same conversion a presentation's charts go through. The data stays what the sheet says.
++ */
++function look(root: Element, series: ChartSeries[]): Partial<ChartObject> {
++	const xml = odfChartXml(root, { lookOnly: true });
++	if (!xml) return {};
++	const origin = { row: 0, col: 0, colOffset: 0, rowOffset: 0 };
++	const { axes, axisIds, formatting, barGapWidth, barOverlap, series: drawn } = parseChart(
++		xml,
++		{ from: origin },
++		'',
++	);
++	for (const [index, item] of series.entries()) {
++		const { drawingColor, color, fill, line, marker, pointColors, smooth, dataLabels } =
++			drawn[index] ?? {};
++		Object.assign(
++			item,
++			Object.fromEntries(
++				Object.entries({
++					drawingColor,
++					color,
++					fill,
++					line,
++					marker,
++					pointColors,
++					smooth,
++					dataLabels,
++				}).filter(([, value]) => value !== undefined),
++			),
++		);
++	}
++	return {
++		...(axes && { axes }),
++		...(axisIds && { axisIds }),
++		...(formatting && { formatting }),
++		...(barGapWidth !== undefined && { barGapWidth }),
++		...(barOverlap !== undefined && { barOverlap }),
++	};
++}
++
+ /** ODF 1.3 section 11. A domain holds a scatter series' X values. Other charts share
+  * their category labels on the horizontal axis. No linked document is opened. */
+ export function readChart(
+@@ -81,5 +124,5 @@ export function readChart(
+ 	if (flag('percentage')) result.grouping = 'percentStacked';
+ 	else if (flag('stacked')) result.grouping = 'stacked';
+ 	warn('Chart formatting, axes and annotations may differ from the OpenDocument original.');
+-	return result;
++	return { ...look(root, series), ...result };
+ }
+diff --git a/src/core/xlsx/ods/read-sheet.ts b/src/core/xlsx/ods/read-sheet.ts
+index f9397a77..6fb3a31d 100644
+--- a/src/core/xlsx/ods/read-sheet.ts
++++ b/src/core/xlsx/ods/read-sheet.ts
+@@ -10,6 +10,7 @@ import { createWorksheet } from '../workbook';
+ import { readCell, readNote, storableHref } from './read-cell';
+ import { MAX_EMPTY_STYLED_RUN, NS, attr, intAttr, is, kids } from './odf';
+ import type { OdsStyleBook } from './styles-read';
++import { setPageBreaks } from '../load/page-breaks';
+ import type { PictureReader } from './pictures';
+ import { readProtectionKey } from './protection-key';
+ import { StyleRanges } from './style-ranges';
+@@ -33,6 +34,21 @@ const hiddenBy = (el: Element): boolean => {
+ 	return v === 'collapse' || v === 'filter';
+ };
+ 
++/** Excel has at most this many manual breaks in one direction. */
++const MAX_PAGE_BREAKS = 1026;
++
++/** Notes the pages a run of `count` equal rows or columns starts, from `first` on. */
++function addPageBreaks(
++	pages: number[],
++	first: number,
++	count: number,
++	{ before, after }: { before: boolean; after: boolean },
++): void {
++	if (!before && !after) return;
++	for (let at = first; at < first + count && pages.length < MAX_PAGE_BREAKS; at++)
++		pages.push(...(before ? [at] : []), ...(after ? [at + 1] : []));
++}
++
+ function readColumns(
+ 	table: Element,
+ 	sheet: Worksheet,
+@@ -40,6 +56,7 @@ function readColumns(
+ 	mapped: StyleRanges,
+ ): number[] {
+ 	const defaults: number[] = [];
++	const pages: number[] = [];
+ 	let col = 0;
+ 	const visit = (parent: Element, depth: number, collapsed: boolean): void => {
+ 		for (const el of kids(parent)) {
+@@ -50,6 +67,7 @@ function readColumns(
+ 					MAX_COL + 1 - col,
+ 				);
+ 				if (rep <= 0) return;
++				addPageBreaks(pages, col, rep, ctx.styles.pageBreaks('column', attr(el, NS.table, 'style-name')));
+ 				const size = ctx.styles.columnWidth(attr(el, NS.table, 'style-name'));
+ 				const styleName = attr(el, NS.table, 'default-cell-style-name');
+ 				const styleId = ctx.styles.cellStyle(styleName);
+@@ -81,6 +99,7 @@ function readColumns(
+ 		}
+ 	};
+ 	visit(table, 0, false);
++	setPageBreaks(sheet, 'colBreaks', pages);
+ 	return defaults;
+ }
+ 
+@@ -111,12 +130,14 @@ export function readTable(table: Element, sheetId: number, ctx: SheetContext): W
+ 	const links: Hyperlink[] = [];
+ 	const notes: Comment[] = [];
+ 	const validations = new Map<string, CellRange[]>();
++	const pages: number[] = [];
+ 	let row = 0;
+ 	let truncated = false;
+ 
+ 	const readRow = (el: Element, depth: number, collapsed: boolean): void => {
+ 		const rep = Math.min(intAttr(el, NS.table, 'number-rows-repeated', 1), MAX_ROW + 1 - row);
+ 		if (rep <= 0) return;
++		addPageBreaks(pages, row, rep, ctx.styles.pageBreaks('row', attr(el, NS.table, 'style-name')));
+ 		const size = ctx.styles.rowHeight(attr(el, NS.table, 'style-name'));
+ 		const rowStyleName = attr(el, NS.table, 'default-cell-style-name');
+ 		const mapCells = mapped.row(row, rep, rowStyleName);
+@@ -290,6 +311,7 @@ export function readTable(table: Element, sheetId: number, ctx: SheetContext): W
+ 		}
+ 	};
+ 	visit(table, 0, false);
++	setPageBreaks(sheet, 'rowBreaks', pages);
+ 
+ 	// The most common automatic row height is the sheet's default; other rows keep theirs.
+ 	const counts = new Map<number, number>();
+diff --git a/src/core/xlsx/ods/styles-read.ts b/src/core/xlsx/ods/styles-read.ts
+index 1422b543..e917b964 100644
+--- a/src/core/xlsx/ods/styles-read.ts
++++ b/src/core/xlsx/ods/styles-read.ts
+@@ -179,6 +179,8 @@ export interface OdsStyleBook {
+ 		font: Font;
+ 	};
+ 	columnWidth(name: string | undefined): { width?: number; hidden?: boolean };
++	/** Whether a page starts before or after a row or a column of this style. */
++	pageBreaks(family: 'row' | 'column', name: string | undefined): { before: boolean; after: boolean };
+ 	rowHeight(name: string | undefined): { height?: number; custom?: boolean };
+ 	table(name: string | undefined): { visible: boolean; tabColor?: string; rtl: boolean };
+ 	/** The `style:graphic-properties` of a drawing style, by local name after `graphic:`. */
+@@ -337,6 +339,13 @@ export function createStyleBook(workbook: Workbook, roots: readonly Element[]):
+ 			if (id === undefined) cache.set(name, (id = build(name)));
+ 			return id;
+ 		},
++		pageBreaks(family, name) {
++			const { props } = flatten(`table-${family}`, name);
++			return {
++				before: props.get(`${family}:break-before`) === 'page',
++				after: props.get(`${family}:break-after`) === 'page',
++			};
++		},
+ 		columnWidth(name) {
+ 			const { props } = flatten('table-column', name);
+ 			const pt = lengthToPoints(props.get('column:column-width'));
+diff --git a/src/core/xlsx/pdf-export/index.ts b/src/core/xlsx/pdf-export/index.ts
+index 2a961708..9cbcd1e8 100644
+--- a/src/core/xlsx/pdf-export/index.ts
++++ b/src/core/xlsx/pdf-export/index.ts
+@@ -220,6 +220,8 @@ export async function exportXlsxPdf(input: Workbook, options: XlsxPdfOptions = {
+ 	const sheets: XlsxPdfReport['sheets'] = [];
+ 	const notes = new Set<string>();
+ 	const omitted = new Map<string, XlsxPdfReport['omitted'][number]>();
++	for (const { sheet, kind, reason } of workbook.importOmissions ?? [])
++		omitted.set(`${sheet}\u0000${kind}\u0000${reason}`, { sheet, kind, reason });
+ 	let downsampledPictures = 0;
+ 	const date = options.now ?? new Date();
+ 	const numberLocale = options.locale ? numberFormatLocale(options.locale) : undefined;
+diff --git a/src/core/xlsx/pdf-export/paint-drawing.ts b/src/core/xlsx/pdf-export/paint-drawing.ts
+index e952ceb9..559cfc87 100644
+--- a/src/core/xlsx/pdf-export/paint-drawing.ts
++++ b/src/core/xlsx/pdf-export/paint-drawing.ts
+@@ -188,7 +188,7 @@ export async function prepareDrawings(
+ 	const paintPicture = (image: ImageObject, box: PixelBox) =>
+ 		prepareWorksheetPicture(
+ 			image,
+-			workbook.source?.parts,
++			workbook.source?.parts ?? workbook.importedMedia,
+ 			box,
+ 			fonts,
+ 			optimize,
+@@ -328,7 +328,7 @@ export async function prepareDrawings(
+ 					...(calcPrint && { calcPrint, textAscent }),
+ 					...(members && { member: members.slot }),
+ 					picture: (partName) => {
+-						const bytes = workbook.source?.parts.get(partName);
++						const bytes = (workbook.source?.parts ?? workbook.importedMedia)?.get(partName);
+ 						const href = bytes && chartPictureDataUrl(partName, bytes);
+ 						return href ? { href } : undefined;
+ 					},

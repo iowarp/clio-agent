@@ -3,8 +3,10 @@
 Sibling of the :mod:`clio_agent.runtime.sandbox` ladder owner (keeps it under the ratchet).
 Landlock is the Linux rung BELOW srt — the answer to bwrap being broken by the Ubuntu 24.04+
 AppArmor ``kernel.apparmor_restrict_unprivileged_userns`` restriction: an unprivileged,
-userns-free kernel LSM write-fence. It is **fs-fence only** — Landlock has no network
-control at the ABIs we target, so the net policy on this rung is reported ``env-cooperative``
+userns-free kernel LSM write-fence. What a child reads it can only allow, never deny, so a
+read rule is applied as an allow list of everything beside the protected folders
+(:func:`clio_agent.runtime.landlock_exec.readable_beside`). It is **fs-fence only** — Landlock
+has no network control at the ABIs we target, so the net policy on this rung is reported ``env-cooperative``
 (the chokepoint env is cooperation, never enforcement — B4 labels every edge honestly).
 
 Landlock restricts the CALLING thread before ``exec``, so a subprocess must apply the
@@ -180,21 +182,26 @@ def landlock_shim_prefix(
     *,
     python_exe: Optional[str] = None,
     refuse_connect_ports: Sequence[int] = (),
+    reads: Optional[landlock_exec.Reads] = None,
 ) -> list[str]:
     """Compose the Landlock launcher-shim argv PREFIX (the ladder appends the real argv).
 
-    Produces ``[python, -m, clio_agent.runtime.landlock_exec, <root>..., "--"]``; the ladder
+    Produces ``[python, -I, -S, -B, landlock_exec.py, <root>..., "--"]``; the ladder
     concatenates ``<command> <args...>`` after the ``--``. The shim
     (:mod:`clio_agent.runtime.landlock_exec`) applies the fs write-fence to the roots then
     ``execvp``s the real argv, so the fence lands on the child, not the clio server.
     ``refuse_connect_ports`` leads as ``--refuse-connect=<ports>``: the shim refuses TCP
-    connect to them where the kernel can (ABI >= 4).
+    connect to them where the kernel can (ABI >= 4). ``reads`` follows as ``--reads=<json>``:
+    what the child may read; without it reads stay open. The shim runs by its path and in
+    isolated mode, so the child's environment cannot change what it does before the fence.
     """
     interpreter = python_exe or sys.executable
-    prefix = [interpreter, "-m", "clio_agent.runtime.landlock_exec"]
+    prefix = [interpreter, "-I", "-S", "-B", str(Path(landlock_exec.__file__).resolve())]
     if refuse_connect_ports:
         listed = ",".join(str(port) for port in sorted(set(refuse_connect_ports)))
         prefix.append(f"{landlock_exec.REFUSE_CONNECT_OPTION}{listed}")
+    if reads is not None:
+        prefix.append(reads.option())
     prefix.extend(str(Path(r)) for r in write_roots)
     prefix.append("--")
     return prefix

@@ -1,0 +1,99 @@
+{
+  "rows": [
+    {
+      "opening": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
+      "plugin": "crystals",
+      "plugin_title": "Crystals",
+      "title": "Structures",
+      "host": "api.example.org",
+      "place": "internet",
+      "needs_https": false
+    },
+    {
+      "opening": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
+      "plugin": "crystals",
+      "plugin_title": "Crystals",
+      "title": "Structures",
+      "host": "beamline-7:8443",
+      "place": "local_network",
+      "needs_https": true
+    },
+    {
+      "opening": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
+      "plugin": "crystals",
+      "plugin_title": "Crystals",
+      "title": "Structures",
+      "host": "localhost:8888",
+      "place": "this_computer",
+      "needs_https": false
+    }
+  ],
+  "refused": [
+    {
+      "why": "an address instead of a host",
+      "row": {
+        "opening": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
+        "plugin": "crystals",
+        "plugin_title": "Crystals",
+        "title": "Structures",
+        "host": "https://api.example.org",
+        "place": "internet"
+      }
+    },
+    {
+      "why": "the usual port written out",
+      "row": {
+        "opening": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
+        "plugin": "crystals",
+        "plugin_title": "Crystals",
+        "title": "Structures",
+        "host": "api.example.org:443",
+        "place": "internet"
+      }
+    },
+    {
+      "why": "a port that is none",
+      "row": {
+        "opening": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
+        "plugin": "crystals",
+        "plugin_title": "Crystals",
+        "title": "Structures",
+        "host": "api.example.org:0",
+        "place": "internet"
+      }
+    },
+    {
+      "why": "no view named",
+      "row": {
+        "opening": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
+        "plugin": "crystals",
+        "plugin_title": "Crystals",
+        "host": "api.example.org",
+        "place": "internet"
+      }
+    },
+    {
+      "why": "a place nobody knows",
+      "row": {
+        "opening": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
+        "plugin": "crystals",
+        "plugin_title": "Crystals",
+        "title": "Structures",
+        "host": "api.example.org",
+        "place": "elsewhere",
+        "needs_https": false
+      }
+    },
+    {
+      "why": "no place",
+      "row": {
+        "opening": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
+        "plugin": "crystals",
+        "plugin_title": "Crystals",
+        "title": "Structures",
+        "host": "api.example.org",
+        "needs_https": false
+      }
+    }
+  ]
+}

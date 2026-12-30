@@ -196,17 +196,20 @@ def check_storage_access(path: Path, *, write: bool = False) -> None:
         )
 
 
-def require_storage_fence(mechanism: str, active: bool, write_roots: tuple[Path, ...]) -> None:
+def require_storage_fence(
+    mechanism: str, active: bool, write_roots: tuple[Path, ...], *, reads_enforced: bool = False
+) -> None:
     """Fail closed when a child cannot enforce protected data or credential exclusions.
 
     Landlock's additive write grants cannot subtract a protected descendant from
     an already writable ancestor. A tool-level check alone must not be presented
-    as protection against shell commands or arbitrary MCP child code.
+    as protection against shell commands or arbitrary MCP child code. ``reads_enforced``
+    says this Landlock child cannot read the excluded folders, sign-ins included.
     """
     if active and mechanism == "codex":
         return
     read_only, denied = storage_access_roots()
-    has_credentials = any(
+    has_credentials = not reads_enforced and any(
         (root / "credentials.json").exists() or (root / "auth_token").exists() for root in denied
     )
     protected = bool(_source_records()) and (

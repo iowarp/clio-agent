@@ -15,6 +15,8 @@
     {
       "kind": "online",
       "host": "api.example.org",
+      "port": null,
+      "place": "internet",
       "server": ""
     },
     {
@@ -36,6 +38,8 @@
     {
       "kind": "online",
       "host": "registry.example.org",
+      "port": null,
+      "place": "internet",
       "server": ""
     }
   ],

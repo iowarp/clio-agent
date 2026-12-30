@@ -304,7 +304,7 @@ class FolderReader(Reader):
         """What the package declares."""
 
         manifest, ext = self.manifest()
-        plugin = manifest.get("name") or id_from(self.source.root.name)
+        plugin = manifest.get("name") or id_of_folder(self.source.root.name)
         self.maker = PartMaker(self.modules, plugin)
         self.facts = self.manifest_facts(manifest, ext) if manifest else {}
         if catalogs := (*self.facts.get("catalogs", ()), *self.package_catalogs()):
@@ -475,7 +475,7 @@ class FolderReader(Reader):
         return self.maker.function(value) if decorator_of(value) else None
 
 
-def id_from(name: str) -> str:
+def id_of_folder(name: str) -> str:
     """An id for a plugin whose own cannot be read, from its file or folder."""
 
     plain = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:64].strip("-")
@@ -565,4 +565,4 @@ def not_one_class(module: SourceModule, names: list[str]) -> Unreadable:
     )
 
 
-__all__ = ["ATTRIBUTES", "FACTS", "FolderReader", "Reader", "id_from", "not_one_class"]
+__all__ = ["ATTRIBUTES", "FACTS", "FolderReader", "Reader", "id_of_folder", "not_one_class"]

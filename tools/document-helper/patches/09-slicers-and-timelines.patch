@@ -1,0 +1,245 @@
+Subject: feat(xlsx): draw slicers and timelines in a PDF
+Upstream: open as a pull request with this title at https://github.com/ChristopherVR/ooxml
+Test: test/workbooks.test.mjs
+
+They were left out and reported. They are drawn from the workbook with the layout, the items and
+the style colours the editor uses.
+---
+diff --git a/src/core/xlsx/pdf-export/paint-drawing.ts b/src/core/xlsx/pdf-export/paint-drawing.ts
+index 559cfc87..28e8ee6b 100644
+--- a/src/core/xlsx/pdf-export/paint-drawing.ts
++++ b/src/core/xlsx/pdf-export/paint-drawing.ts
+@@ -41,6 +41,7 @@ import { chartPictureDataUrl } from '../../chart/picture-parts';
+ import { CALC_CONTROL_UNIT } from '../layout/calc-range-control-view';
+ import { CALC_PRINT_UNIT } from './calc-print';
+ import { smartArtSvg } from './paint-smart-art';
++import { slicerFrameSvg } from '../slicer/svg';
+ import { withChartUserShapes } from '../layout/chart-user-shapes';
+ import { GroupMembers, svgPainter } from './paint-group-members';
+ import { prepareWorksheetPicture } from './paint-picture';
+@@ -295,7 +296,8 @@ export async function prepareDrawings(
+ 			else omit('picture', 'A worksheet picture could not be decoded.');
+ 			continue;
+ 		}
+-		if (chart || shape || drawing.kind === 'smartArt' || drawing.kind === 'formControl') {
++		const slicer = drawing.kind === 'slicer' || drawing.kind === 'timeline' ? drawing : undefined;
++		if (chart || shape || slicer || drawing.kind === 'smartArt' || drawing.kind === 'formControl') {
+ 			const view = chart && chartView(workbook, sheetIndex, chart, refs, calcPrint);
+ 			const usesChartGrid =
+ 				calcPrint &&
+@@ -322,6 +324,10 @@ export async function prepareDrawings(
+ 			let controlDrawing: ReturnType<typeof calcFormControlSvg>;
+ 			const members = shape?.kind === 'group' ? new GroupMembers(shape) : undefined;
+ 			if (view?.supported) markup = chartMarkup(view, chart, box);
++			else if (slicer)
++				markup = slicerFrameSvg(workbook, slicer, box.w, box.h, {
++					measureText: pdfCssTextWidth(fonts, familyOf),
++				});
+ 			else if (shape)
+ 				markup = shapeSvg(shape, box.w, box.h, {
+ 					theme: workbook.theme,
+@@ -375,7 +381,7 @@ export async function prepareDrawings(
+ 					kind,
+ 					fonts,
+ 					omit,
+-					familyOf: chart || shape || drawing.kind === 'smartArt' ? familyOf : undefined,
++					familyOf: chart || shape || slicer || drawing.kind === 'smartArt' ? familyOf : undefined,
+ 					notes: drawingNotes,
+ 					members: await members?.prepare(
+ 						{ picture: paintPicture, chart: paintGroupedChart },
+diff --git a/src/core/xlsx/slicer/svg.ts b/src/core/xlsx/slicer/svg.ts
+new file mode 100644
+index 00000000..2543a728
+--- /dev/null
++++ b/src/core/xlsx/slicer/svg.ts
+@@ -0,0 +1,190 @@
++/** Slicers and timelines as Excel prints them: the panel, its buttons and what is selected. */
++import { escapeAttr, escapeText } from '../../xml/lite-node';
++import type { SlicerFrameObject, Workbook } from '../model';
++import { slicerFiltered, slicerItems } from './items';
++import { slicerGeometry } from './layout';
++import { DEFAULT_SLICER_STYLE, slicerStyleColors, type SlicerStyleColors } from './styles';
++import { timelineGeometry, timelineView } from './timeline-view';
++
++export interface SlicerSvgOptions {
++	/** Measures text; without it labels are cut by an estimate. */
++	measureText?: ((text: string, font: string) => number) | undefined;
++}
++
++const SIZE = 14.67;
++const n = (value: number) => String(Math.round(value * 1000) / 1000);
++
++class Panel {
++	readonly #out: string[] = [];
++
++	constructor(
++		readonly width: number,
++		readonly height: number,
++		private readonly family: string,
++		private readonly options: SlicerSvgOptions,
++	) {}
++
++	rect(x: number, y: number, w: number, h: number, fill: string, stroke?: string, radius = 0) {
++		if (!(w > 0 && h > 0)) return;
++		this.#out.push(
++			`<rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}" fill="${fill}"${radius ? ` rx="${radius}"` : ''}${stroke ? ` stroke="${stroke}"` : ''}/>`,
++		);
++	}
++
++	line(x1: number, y: number, x2: number, stroke: string) {
++		this.#out.push(`<line x1="${n(x1)}" y1="${n(y)}" x2="${n(x2)}" y2="${n(y)}" stroke="${stroke}"/>`);
++	}
++
++	/** One line of text, cut with an ellipsis at `room`. */
++	text(
++		value: string,
++		x: number,
++		y: number,
++		room: number,
++		fill: string,
++		{ size = SIZE, bold = false, centre = false } = {},
++	) {
++		const font = `normal ${bold ? 'bold' : 'normal'} ${size}px ${this.family}`;
++		const width = (text: string) => {
++			const measured = this.options.measureText?.(text, font);
++			return measured !== undefined && Number.isFinite(measured)
++				? measured
++				: text.length * size * 0.52;
++		};
++		let shown = value;
++		if (width(shown) > room) {
++			const letters = [...value];
++			while (letters.length && width(`${letters.join('')}…`) > room) letters.pop();
++			shown = letters.length ? `${letters.join('')}…` : '';
++		}
++		if (!shown.trim()) return;
++		this.#out.push(
++			`<text x="${n(centre ? x + room / 2 : x)}" y="${n(y)}" font-family="${escapeAttr(this.family)}" font-size="${n(size)}" fill="${fill}"${bold ? ' font-weight="bold"' : ''}${centre ? ' text-anchor="middle"' : ''}>${escapeText(shown)}</text>`,
++		);
++	}
++
++	frame(colors: SlicerStyleColors, caption: string | undefined, headerHeight: number) {
++		const { width, height } = this;
++		this.rect(0.5, 0.5, width - 1, height - 1, colors.background, colors.border);
++		if (caption === undefined) return;
++		this.rect(1, 1, width - 2, headerHeight, colors.headerBackground);
++		this.line(1, 1 + headerHeight, width - 1, colors.headerBorder);
++		this.text(caption, 6, 1 + headerHeight / 2 + SIZE * 0.35, width - 54, colors.headerText, {
++			bold: true,
++		});
++	}
++
++	get markup(): string {
++		return `<svg xmlns="http://www.w3.org/2000/svg" width="${n(this.width)}" height="${n(this.height)}" viewBox="0 0 ${n(this.width)} ${n(this.height)}">${this.#out.join('')}</svg>`;
++	}
++}
++
++/** The drawing of a slicer's or a timeline's frame, or nothing when the workbook lacks it. */
++export function slicerFrameSvg(
++	workbook: Workbook,
++	frame: SlicerFrameObject,
++	width: number,
++	height: number,
++	options: SlicerSvgOptions = {},
++): string | undefined {
++	const family = workbook.styles[0]?.font?.name ?? 'Calibri';
++	const panel = new Panel(width, height, family, options);
++	return frame.kind === 'slicer'
++		? drawSlicer(workbook, frame.name, panel)
++		: drawTimeline(workbook, frame.name, panel);
++}
++
++function drawSlicer(workbook: Workbook, name: string, panel: Panel): string | undefined {
++	const slicer = workbook.slicers?.slicers.find((entry) => entry.name === name);
++	const cache = workbook.slicers?.caches.find((entry) => entry.name === slicer?.cache);
++	if (!slicer || !cache) return undefined;
++	const items = slicerItems(workbook, cache);
++	const { width, height } = panel;
++	const geometry = slicerGeometry(slicer, items, width, height);
++	const colors = slicerStyleColors(slicer.style ?? DEFAULT_SLICER_STYLE, workbook.theme);
++	panel.frame(
++		colors,
++		geometry.showHeader ? (slicer.caption ?? cache.sourceName) : undefined,
++		geometry.header.h,
++	);
++	if (geometry.showHeader && slicerFiltered(items)) {
++		// The funnel with a cross that clears the filter, which Excel prints in its place.
++		const { x, y, w, h } = geometry.clearFilter;
++		panel.text('×', x, y + h / 2 + 5, w, colors.headerText, { bold: true, centre: true });
++	}
++	const { body } = geometry;
++	const start = Math.min(slicer.startItem ?? 0, Math.max(0, items.length - 1));
++	const scrolled =
++		geometry.contentHeight > body.h ? (geometry.buttons[start]?.y ?? body.y) - body.y : 0;
++	for (const button of geometry.buttons) {
++		const y = button.y - scrolled;
++		const room = Math.min(button.h, body.y + body.h - y);
++		// Excel prints the part of the last button that is in view.
++		if (y < body.y - 0.5 || room <= 1) continue;
++		const selected = button.state === 'selected' || button.state === 'selectedNoData';
++		const data = button.state === 'selected' || button.state === 'unselected';
++		panel.rect(
++			button.x + 0.5,
++			y + 0.5,
++			button.w - 1,
++			room - 1,
++			selected ? (data ? colors.selectedFill : colors.noDataSelectedFill) : colors.unselectedFill,
++			selected ? colors.selectedBorder : colors.unselectedBorder,
++			2,
++		);
++		const baseline = y + button.h / 2 + SIZE * 0.35;
++		if (baseline <= body.y + body.h)
++			panel.text(
++				button.label,
++				button.x + 6,
++				baseline,
++				button.w - 12,
++				data ? (selected ? colors.selectedText : colors.unselectedText) : colors.noDataText,
++			);
++	}
++	return panel.markup;
++}
++
++function drawTimeline(workbook: Workbook, name: string, panel: Panel): string | undefined {
++	const timeline = workbook.slicers?.timelines.find((entry) => entry.name === name);
++	const cache = workbook.slicers?.timelineCaches.find((entry) => entry.name === timeline?.cache);
++	if (!timeline || !cache) return undefined;
++	const view = timelineView(cache, timeline);
++	const geometry = timelineGeometry(timeline, view, panel.width, panel.height);
++	const colors = slicerStyleColors(timeline.style ?? 'TimeSlicerStyleLight1', workbook.theme);
++	panel.frame(
++		colors,
++		geometry.showHeader ? (timeline.caption ?? cache.sourceName) : undefined,
++		geometry.header.h,
++	);
++	const { body } = geometry;
++	if (timeline.showSelectionLabel !== false)
++		panel.text(view.label, body.x, body.y + 8, body.w * 0.6, colors.unselectedText, { size: 12 });
++	const top = body.y + 14;
++	const scroll = Math.min(geometry.scrollLeft, Math.max(0, geometry.contentWidth - body.w));
++	const inView = (x: number, w: number) => {
++		const left = Math.max(0, x - scroll);
++		return { left: body.x + left, width: Math.min(body.w, x - scroll + w) - left };
++	};
++	for (const group of geometry.groups) {
++		const { left, width } = inView(group.x, group.w);
++		panel.text(group.label, left + 2, top + 12, width - 4, colors.unselectedText, { size: 12 });
++	}
++	for (const cell of geometry.cells) {
++		const { left, width } = inView(cell.x, cell.w);
++		if (width <= 2 || top + cell.y + 18 > body.y + body.h) continue;
++		panel.text(cell.label, left, top + cell.y + 10, width, colors.unselectedText, {
++			size: 11,
++			centre: true,
++		});
++		panel.rect(
++			left + 0.5,
++			top + cell.y + 16,
++			width - 1,
++			Math.min(14, body.y + body.h - top - cell.y - 16),
++			cell.selected || !view.selected ? colors.selectedFill : colors.unselectedFill,
++			cell.selected || !view.selected ? colors.selectedBorder : colors.unselectedBorder,
++		);
++	}
++	return panel.markup;
++}

@@ -10,11 +10,12 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 from urllib.parse import urlparse
 
 from clio._skill_imports import SKILL_FILE
+from clio.versions import valid_plugin_id
 
 #: The extension namespace of CLIO's own keys in a package's ``plugin.json``.
 NAMESPACE = "ai.iowarp.clio"
@@ -39,6 +40,38 @@ _SKILL_NAME = re.compile(r"^[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9]))*$")
 _STDIO_FIELDS = {"type", "command", "args", "env", "cwd"}
 _REMOTE_FIELDS = {"type", "url", "headers"}
 _RESERVED_ENV = {"PLUGIN_ROOT", "PLUGIN_DATA"}
+
+
+# --------------------------------------------------------------------------- #
+# a name and a path
+# --------------------------------------------------------------------------- #
+
+
+def words_of(name: str) -> str:
+    """The words of a class name: ``HDF5Reader`` is ``HDF5 Reader``."""
+
+    spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", " ", name)
+    return " ".join(spaced.replace("_", " ").split())
+
+
+def id_from(name: str) -> str:
+    """A class name as an id: ``BugTriage`` is ``bug-triage``; empty when it makes none."""
+
+    derived = re.sub(r"[\s-]+", "-", words_of(name)).strip("-").lower()
+    return derived if valid_plugin_id(derived) else ""
+
+
+def path_problem(path: str) -> str:
+    """Why ``path`` is not one inside a plugin's folder, or ``""``."""
+
+    parts = PurePosixPath(path)
+    if not path.strip() or not path.isprintable():
+        return "is not a path"
+    if path.startswith("~") or parts.is_absolute() or ".." in parts.parts:
+        return "leaves the plugin's folder"
+    if "\\" in path or ":" in path:
+        return "is written for one system only"
+    return ""
 
 
 # --------------------------------------------------------------------------- #
@@ -195,8 +228,11 @@ __all__ = [
     "check_callers",
     "check_permission",
     "check_timeout",
+    "id_from",
+    "path_problem",
     "skill_identity",
     "skill_problem",
     "validate_server",
     "within",
+    "words_of",
 ]

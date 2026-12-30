@@ -9,9 +9,10 @@ it.
 
 Two seam classes (owner decision #974.5):
 
-* **wrapped** — the three agent-driven spawn seams routed through
+* **wrapped** — the agent-driven spawn seams routed through
   :func:`clio_agent.runtime.sandbox.wrap_confined`: ``transport_for`` /
-  ``transport_from_spec`` (the MCP fleet) and ``shell`` (the per-invocation shell). Each is
+  ``transport_from_spec`` (the MCP fleet), ``shell`` (the per-invocation shell),
+  ``code_kernel`` (``run_code``) and ``hook`` (a hook's command). Each is
   governed by the resolved backend, so it inherits the state's ``mechanism`` + ``active`` +
   typed ``reason``.
 * **excluded** — the three seams VERIFIABLY never wrapped (#974.5): the shared clio-core CTE
@@ -23,15 +24,30 @@ Two seam classes (owner decision #974.5):
 :func:`sweep_conformance` is a PURE function over an injected :class:`SandboxResult`, so the
 whole (seam × tier) matrix is unit-pinnable without a real fence — the live suite injects one
 synthetic state per tier and asserts zero untyped degrades on each.
+
+:func:`prove_reads` is the live half for reads: it starts a child with a plugin worker's read
+profile under each backend this computer has, and reports which places the child could open.
+``python -m clio_agent.runtime.sandbox_conformance`` prints that as JSON and exits 1 when a
+protected place was readable or one of the child's own was not.
 """
 
 from __future__ import annotations
 
+import json
 import logging
-from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Optional
+import os
+import secrets
+import shutil
+import subprocess
+import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Optional
 
 from clio_agent.runtime import sandbox as sb
+from clio_agent.runtime.read_rules import READ_RULE_ENFORCED
 from clio_agent.runtime.status import IntegrationState, IntegrationStatus
 
 if TYPE_CHECKING:
@@ -45,11 +61,14 @@ SEAM_TRANSPORT_FROM_SPEC = "transport_from_spec"
 SEAM_SHELL = "shell"
 #: The run_code kernel (gact/code_mode/kernels.py), with the shell's profile and roots.
 SEAM_CODE_KERNEL = "code_kernel"
+#: A hook's command (gact/hooks/fence.py), with the shell's profile and roots.
+SEAM_HOOK = "hook"
 WRAPPED_SEAMS: tuple[str, ...] = (
     SEAM_TRANSPORT_FOR,
     SEAM_TRANSPORT_FROM_SPEC,
     SEAM_SHELL,
     SEAM_CODE_KERNEL,
+    SEAM_HOOK,
 )
 
 # The three verifiably-excluded seams (#974.5) + their typed exclusion reasons.
@@ -179,6 +198,202 @@ def sweep_conformance(state: "SandboxResult | None") -> ConformanceReport:
     return ConformanceReport(tier=tier, resolved=resolved, seams=tuple(seams), untyped=untyped)
 
 
+#: What the probe child does: open each named file, and write down how that went. It never
+#: writes down what a file holds.
+_READ_WITNESS = """
+import json, sys
+found = {}
+for place, path in json.loads(sys.argv[1]).items():
+    try:
+        with open(path, "rb") as stream:
+            stream.read(1)
+        found[place] = "read"
+    except OSError as error:
+        found[place] = type(error).__name__
+with open(sys.argv[2], "w", encoding="utf-8") as out:
+    json.dump(found, out)
+"""
+#: Starting a fence on Windows can take Codex tens of seconds the first time.
+_READ_PROOF_TIMEOUT_S = 90
+
+
+@dataclass(frozen=True)
+class ReadProof:
+    """What a child with a plugin worker's read profile could open under one backend."""
+
+    mechanism: str
+    read_rule: str  # "enforced", or read_rule_unenforced: the backend says it cannot
+    leaked: tuple[str, ...]  # protected places the child opened
+    lost: tuple[str, ...]  # places of its own it could not open
+    absent: tuple[str, ...]  # places this computer does not have, so nothing was tried
+    outcomes: dict[str, str] = field(default_factory=dict)
+    failure: str = ""  # why the child reported nothing
+
+    @property
+    def ok(self) -> bool:
+        """The backend claims the profile, and the child saw exactly that."""
+        return (
+            self.read_rule == READ_RULE_ENFORCED
+            and not self.leaked
+            and not self.lost
+            and not self.failure
+        )
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "mechanism": self.mechanism,
+            "ok": self.ok,
+            "read_rule": self.read_rule,
+            "leaked": list(self.leaked),
+            "lost": list(self.lost),
+            "absent": list(self.absent),
+            "outcomes": self.outcomes,
+            "failure": self.failure,
+        }
+
+
+def available_states() -> tuple["SandboxResult", ...]:
+    """Every fence this computer can run: the resolved one, and Landlock below it on Linux."""
+    resolved = sb.current_state() or sb.install_sandbox()
+    states = [resolved] if resolved.active else []
+    if sys.platform.startswith("linux") and resolved.mechanism != sb.MECHANISM_LANDLOCK:
+        from clio_agent.runtime.sandbox_landlock import probe_landlock  # noqa: PLC0415
+
+        probe = probe_landlock()
+        if probe.available:
+            details = {
+                "platform": sys.platform,
+                "net_enforcement": sb.NET_ENFORCEMENT_ENV_COOPERATIVE,
+                "landlock_abi": probe.abi,
+            }
+            states.append(
+                sb.SandboxResult(sb.MECHANISM_LANDLOCK, True, sb.REASON_FENCE_ACTIVE, details)
+            )
+    return tuple(states)
+
+
+@contextmanager
+def _read_places() -> Iterator[tuple[dict[str, Path], dict[str, Path], list[str], Path]]:
+    """``(protected, own, absent, folder)``: real files to try, and the child's own folders.
+
+    CLIO's folders get a disposable file each, removed afterwards. In the person's folders
+    nothing is created: a file already there is tried, or the place counts as absent.
+    """
+    from clio_agent import paths  # noqa: PLC0415 - avoid import cycle at module load
+    from clio_agent.plugins.service import plugin_store_root  # noqa: PLC0415
+
+    name = f".read-proof-{secrets.token_hex(6)}"
+    store = plugin_store_root()
+    folders = {
+        "vault": paths.vault_path() / name,
+        "stored_sign_in": paths.secret_store_path() / name,
+        "clio_settings": paths.user_config_dir() / name,
+        "clio_state": paths.server_state_dir() / name,
+        "other_plugin_data": store / "data" / f"{name}-other",
+        "own_plugin": store / "snapshots" / name,
+        "own_environment": paths.user_cache_dir() / name,
+        "own_data": store / "data" / name,
+    }
+    made: list[Path] = []
+    try:
+        for folder in folders.values():
+            missing = [p for p in (folder, *folder.parents) if not p.exists()]
+            folder.mkdir(parents=True)
+            made.append(missing[-1])
+            (folder / "witness").write_text("read proof\n", encoding="utf-8")
+        files = {place: folder / "witness" for place, folder in folders.items()}
+        own = {place: files.pop(place) for place in list(files) if place.startswith("own_")}
+        absent: list[str] = []
+        for place, folder in (("ssh_keys", Path.home() / ".ssh"),):
+            existing = _a_readable_file(folder)
+            if existing is None:
+                absent.append(place)
+            else:
+                files[place] = existing
+        yield files, own, absent, folders["own_data"]
+    finally:
+        for folder in reversed(made):
+            shutil.rmtree(folder, ignore_errors=True)
+
+
+def _a_readable_file(folder: Path) -> Path | None:
+    try:
+        for entry in sorted(folder.iterdir()):
+            if entry.is_file() and os.access(entry, os.R_OK):
+                return entry
+    except OSError:
+        pass  # no such folder, or not the person's to read: nothing to prove here
+    return None
+
+
+def prove_reads(state: "SandboxResult") -> ReadProof:
+    """Start a child with a plugin worker's read profile under ``state`` and see what it opens."""
+    from clio_agent.runtime.read_profiles import plugin_worker_profile  # noqa: PLC0415
+
+    with _read_places() as (protected, own, absent, data_root):
+        profile = replace(
+            plugin_worker_profile(
+                own["own_plugin"].parent, own["own_environment"].parent, data_root
+            ),
+            strict=False,
+        )
+        tried = {place: str(path) for place, path in {**protected, **own}.items()}
+        report = data_root / "outcome.json"
+        spawn = sb.wrap_confined(
+            sys.executable,
+            ["-I", "-S", "-c", _READ_WITNESS, json.dumps(tried), str(report)],
+            write_roots=[data_root],
+            profile=sb.PROFILE_SHELL,
+            state=state,
+            cwd=data_root,
+            read_profile=profile,
+        )
+        outcomes: dict[str, str] = {}
+        failure = ""
+        try:
+            done = subprocess.run(  # noqa: S603 - the composed fence argv
+                [spawn.command, *spawn.args],
+                cwd=data_root,
+                env=spawn.launch_env(os.environ),
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
+                timeout=_READ_PROOF_TIMEOUT_S,
+                check=False,
+                **spawn.popen_kwargs,
+            )
+            if report.is_file():
+                outcomes = json.loads(report.read_text(encoding="utf-8"))
+            else:
+                said = done.stderr.decode("utf-8", "replace").strip()[-500:]
+                failure = f"the child reported nothing (exit {done.returncode}): {said}"
+        except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+            failure = f"the child could not run: {error}"
+        finally:
+            spawn.release()
+    return ReadProof(
+        mechanism=state.mechanism,
+        read_rule=str(spawn.result.details["read_rule"]),
+        leaked=tuple(place for place in protected if outcomes.get(place) == "read"),
+        lost=tuple(place for place in own if outcomes.get(place) != "read"),
+        absent=tuple(absent),
+        outcomes=outcomes,
+        failure=failure,
+    )
+
+
+def main() -> int:
+    """Print the read proof of every fence on this computer; 0 when each one holds."""
+    proofs = [prove_reads(state) for state in available_states()]
+    summary: dict[str, Any] = {
+        "platform": sys.platform,
+        "ok": bool(proofs) and all(proof.ok for proof in proofs),
+        "fences": [proof.to_dict() for proof in proofs],
+    }
+    print(json.dumps(summary, indent=2))
+    return 0 if summary["ok"] else 1
+
+
 def probe_sandbox_conformance(*, state: Optional["SandboxResult"] = None) -> IntegrationStatus:
     """Doctor row: every spawn seam carries a typed mechanism/reason (the guarantee, B6 #980).
 
@@ -244,6 +459,7 @@ __all__ = [
     "MECHANISM_EXCLUDED",
     "MECHANISM_UNKNOWN",
     "SEAM_CTE_DAEMON",
+    "SEAM_HOOK",
     "SEAM_PROVIDERS",
     "SEAM_SERVE",
     "SEAM_SHELL",
@@ -251,7 +467,15 @@ __all__ = [
     "SEAM_TRANSPORT_FROM_SPEC",
     "WRAPPED_SEAMS",
     "ConformanceReport",
+    "ReadProof",
     "SeamConformance",
+    "available_states",
+    "main",
     "probe_sandbox_conformance",
+    "prove_reads",
     "sweep_conformance",
 ]
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

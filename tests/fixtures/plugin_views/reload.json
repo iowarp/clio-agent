@@ -1,0 +1,16 @@
+{
+  "rows": [
+    {
+      "opening": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
+      "approved": ["api.example.org", "beamline-7:8443"]
+    }
+  ],
+  "refused": [
+    {
+      "why": "no approved hosts",
+      "row": {
+        "opening": "q3X0f2m7Lk9_ZpR-1vBcD4eH"
+      }
+    }
+  ]
+}

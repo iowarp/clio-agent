@@ -100,6 +100,22 @@ sandbox.enabled: true
 # person; empty forwards nothing.
 # sandbox.forward_tcp:  # default unset; resolved in code
 
+# CLIO_SANDBOX_PROTECTED_FOLDERS  (list)  <- src/clio_agent/runtime/protected_folders.py
+# Folders no plugin's own process reads, besides stored sign-ins, CLIO's
+# folders and the person's keys and browser profiles, which always are.
+# sandbox.protected_folders:  # computed at runtime: nothing_added
+
+# CLIO_SANDBOX_STRICT_READS  (bool)  <- src/clio_agent/runtime/read_rules.py
+# Whether fenced commands, scripts, servers and plugins read only the
+# folders they are permitted, whatever the person's read rules say; lock it
+# in a managed policy.
+sandbox.strict_reads: false
+
+# CLIO_SANDBOX_STRICT_READS_PLUGINS  (list)  <- src/clio_agent/runtime/read_profiles.py
+# Plugins, by id, whose own process reads only its folder, its data and the
+# conversation's folders; the rest read anything but protected folders.
+# sandbox.strict_reads_plugins:  # computed at runtime: nobody
+
 # CLIO_RELEASE_MANIFEST_URL  (str)  <- src/clio_agent/gact/routes/latest_release.py
 # Release manifest the server reads to report the latest CLIO release to
 # clients; point at a mirror or a fork's releases feed.

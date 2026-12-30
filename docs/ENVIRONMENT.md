@@ -350,6 +350,9 @@ These resolve through `clio_agent.conf`: a value under the dotted key in `config
 | `CLIO_RESOURCE_UPLOAD_CHUNK_BYTES` | `resources.upload_chunk_bytes` | int | `8388608` | `src/clio_agent/gact/routes/resources.py` |
 | `CLIO_SANDBOX_ENABLED` | `sandbox.enabled` | bool | `true` | `src/clio_agent/runtime/sandbox.py` |
 | `CLIO_SANDBOX_FORWARD_TCP` | `sandbox.forward_tcp` | list | _(unset)_ | `src/clio_agent/runtime/fence_forward.py` |
+| `CLIO_SANDBOX_PROTECTED_FOLDERS` | `sandbox.protected_folders` | list | `nothing_added` _(computed)_ | `src/clio_agent/runtime/protected_folders.py` |
+| `CLIO_SANDBOX_STRICT_READS` | `sandbox.strict_reads` | bool | `false` | `src/clio_agent/runtime/read_rules.py` |
+| `CLIO_SANDBOX_STRICT_READS_PLUGINS` | `sandbox.strict_reads_plugins` | list | `nobody` _(computed)_ | `src/clio_agent/runtime/read_profiles.py` |
 | `CLIO_SCHEDULER_JITTER_WINDOW_S` | `scheduler.jitter_window_s` | int | `0` | `src/clio_agent/gact/scheduler.py` |
 | `CLIO_SCHEDULER_MAX_LIFETIME_S` | `scheduler.max_lifetime_s` | int | `0` | `src/clio_agent/gact/scheduler.py` |
 | `CLIO_SCHEDULER_MAX_RETRIES` | `scheduler.max_retries` | int | `5` | `src/clio_agent/gact/scheduler.py` |
@@ -499,7 +502,7 @@ These deliberately bypass the config store (a shared file must not be able to re
 | `CLIO_HUB_INGEST_TOKEN` | unmigrated | `src/clio_agent/hub/routes.py` |
 | `CLIO_INSTALL_CORE_READY` | unmigrated | `src/clio_agent/runtime/document_install.py` |
 | `CLIO_INSTALL_DEFER_OPTIONAL` | unmigrated | `src/clio_agent/runtime/managed_packages_bg.py` |
-| `CLIO_INSTALL_DOWNLOADS` | unmigrated | `src/clio_agent/runtime/document_stack/office.py` |
+| `CLIO_INSTALL_DOWNLOADS` | unmigrated | `src/clio_agent/runtime/installer_downloads.py` |
 | `CLIO_INSTALL_KIT_READY` | unmigrated | `src/clio_agent/runtime/install_tool_servers.py` |
 | `CLIO_KIT_CACHE_DIR` | unmigrated | `src/clio_agent/connectors/kit_readiness.py`, `src/clio_agent/runtime/disk_gc.py`, `src/clio_agent/runtime/fleet_runtime_paths.py`, `src/clio_agent/runtime/sandbox_roots.py`, `src/clio_agent/tools/desktop_mcp_runtime.py`, `src/clio_agent/tools/mcp_environment.py`, `src/clio_agent/tools/mcp_environment_relocation.py` |
 | `CLIO_KIT_DATA_DIR` | unmigrated | `src/clio_agent/tools/mcp_environment.py` |

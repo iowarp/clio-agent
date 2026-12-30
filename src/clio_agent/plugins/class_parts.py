@@ -17,7 +17,14 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any, NoReturn, cast
 
-from clio._rules import NAMESPACE, SKILL_FILE, TOOL_NAME, skill_identity, skill_problem
+from clio._rules import (
+    NAMESPACE,
+    SKILL_FILE,
+    TOOL_NAME,
+    id_from,
+    skill_identity,
+    skill_problem,
+)
 from clio.errors import ClioSDKError
 from clio.external import A2aExternalAgent, AcpExternalAgent, card_problem
 from clio.hooks import HOOK_EVENTS
@@ -398,19 +405,6 @@ def _plain(value: Any) -> bool:
     return value is None or isinstance(value, bool | int | float | str)
 
 
-def words_of(name: str) -> list[str]:
-    """The words of a class's name: ``LabSafety`` is ``Lab`` and ``Safety``."""
-
-    spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", " ", name)
-    return spaced.replace("_", " ").split()
-
-
-def id_of(name: str) -> str:
-    """The id a class has from its name, as an agent's: ``lab-safety``."""
-
-    return "-".join(words_of(name)).lower()
-
-
 def summary(doc: str) -> str:
     """The first paragraph of a docstring, as one line."""
 
@@ -505,7 +499,11 @@ class PartMaker:
                         "Use lowercase letters, digits, - and _, such as read-log.",
                     )
                 return CommandPart(
-                    name=name, title=given.text("title"), description=summary(doc), **facts
+                    name=name,
+                    title=given.text("title"),
+                    description=summary(doc),
+                    arguments=given.text("arguments"),
+                    **facts,
                 )
             case "view_data":
                 name = given.text("name", required=True)
@@ -793,8 +791,11 @@ class PartMaker:
         """``McpServer.stdio(...)`` or ``McpServer.http(...)``. A secret is named, never read."""
 
         given = _Arguments(made)
+        files = []
         for name in given.texts("files"):
-            if not self.path(name, made.module, made.nodes["files"]).exists():
+            path = self.path(name, made.module, made.nodes["files"])
+            files.append(path.relative_to(self.modules.source.base).as_posix())
+            if not path.exists():
                 raise made.module.missing(
                     made.nodes["files"], f"There is no `{name}` in the plugin's folder."
                 )
@@ -831,6 +832,7 @@ class PartMaker:
             entry=entry,
             settings=server.limits(),
             secrets=variables_of(entry),
+            files=tuple(files),
             file=made.module.file,
             line=made.line,
         )
@@ -910,7 +912,7 @@ class PartMaker:
         def refuse(name: str, message: str, fix: str) -> NoReturn:
             raise module.unreadable(facts.fields[name].node, message, fix)
 
-        name = facts.text("id") or id_of(definition.name)
+        name = facts.text("id") or id_from(definition.name)
         if not valid_plugin_id(name):
             raise module.unreadable(
                 facts.fields["id"].node if "id" in facts.fields else node,
@@ -1193,10 +1195,8 @@ __all__ = [
     "decorator_of",
     "describe",
     "host_parameters",
-    "id_of",
     "made_from",
     "read_skill",
     "summary",
     "variables_of",
-    "words_of",
 ]

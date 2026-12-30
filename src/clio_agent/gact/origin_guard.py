@@ -24,6 +24,13 @@ and WebSocket upgrade:
    with a typed ``403 origin_not_allowed`` when it names an ``Origin`` that is
    not allowed, or is marked ``Sec-Fetch-Site: cross-site`` without an allowed
    ``Origin``.
+3. A read is refused with the same ``403`` when it names ``Origin: null``: that is a
+   document without an origin, such as a plugin's page, which may load its own files
+   (:func:`clio_agent.gact.views.policy.is_view_route`) and nothing else of CLIO's.
+   So is one marked ``Sec-Fetch-Mode: no-cors`` and ``Sec-Fetch-Site: cross-site``: an
+   image, a style or a script another site embeds. Its answer cannot be read as text, but a
+   script runs and an image shows its size. A plugin's page can cause one, by a redirect from
+   a host it may reach. The app reads files with ``fetch`` and shows them from memory.
 
 Allowed origins (:func:`browser_origin_allowed`, also used by the Desktop SSH
 transport socket) are the Desktop WebView's own, the configured
@@ -51,6 +58,7 @@ from clio_agent.gact.cors import gact_allowed_hosts, is_allowed_cors_origin
 from clio_agent.gact.mcp_app_sandbox_origin import is_sandbox_host, sandbox_route_allowed
 from clio_agent.gact.mcp_app_service_declaration import is_service_path
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
+from clio_agent.gact.views.policy import is_view_route
 
 logger = logging.getLogger(__name__)
 
@@ -175,16 +183,26 @@ def trust_refusal(scope: Scope) -> TrustRefusal | None:
         # Only the sandbox document and service route reach here (sandbox_host_refusal);
         # the service route is bound by the capability in its path.
         return None
+    method = "GET" if scope["type"] == "websocket" else str(scope.get("method") or "").upper()
+    path = str(scope.get("path") or "")
+    if is_view_route(method, path):
+        # A plugin page's files, bound by the opening in their path. The page has no
+        # origin, and the frame reaches CLIO by whatever name the app does.
+        return None
     if not host_allowed(headers):
         return TrustRefusal("host_not_allowed", f"host={headers.get('host')!r}")
-    method = "GET" if scope["type"] == "websocket" else str(scope.get("method") or "").upper()
-    if method not in STATE_CHANGING_METHODS:
-        return None
-    if is_service_path(str(scope.get("path") or "")):
+    if is_service_path(path):
         # An app's service route (MA23) is bound by the capability in its path, and
         # its sandboxed view sends ``Origin: null``; the capability is the guard.
         return None
     origin = headers.get("origin")
+    if method not in STATE_CHANGING_METHODS:
+        embedded = headers.get("sec-fetch-mode", "").lower() == "no-cors"
+        if origin == "null" or (embedded and headers.get("sec-fetch-site") == "cross-site"):
+            return TrustRefusal(
+                "origin_not_allowed", f"origin={origin!r} cross-site embed={embedded}"
+            )
+        return None
     fetch_site = headers.get("sec-fetch-site", "").lower()
     if origin is not None and browser_origin_allowed(origin, scope, headers):
         return None

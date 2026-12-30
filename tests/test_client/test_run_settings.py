@@ -147,8 +147,9 @@ def test_a_new_definition_attribute_is_one_new_module(
     add_module: Callable[[Any, str, str], None],
 ) -> None:
     source = (
-        "from clio.definition import declared\n"
+        "from clio.definition import AGENT, declared\n"
         'ATTRIBUTES = {"lore": "knowledge the script brings"}\n'
+        "APPLIES_TO = AGENT\n"
         "def record(cls):\n"
         '    found = [name for _k, names in declared(cls, "lore") for name in names]\n'
         '    return {"lore": found} if found else {}\n'

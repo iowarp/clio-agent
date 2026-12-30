@@ -1,12 +1,17 @@
 """What a tool may read: the person's read rules, one answer for every reader (owner module).
 
 Reads are governed by ordinary permission rules of kind ``fs_read`` in the same store
-Settings > Permissions shows (``permission_policies.json``). CLIO seeds two of them, which
+Settings > Permissions shows (``permission_policies.json``). CLIO seeds three of them, which
 the person may edit or remove like any other rule:
 
 * ``read-anywhere``: Allow, path ``*``. Tools read anywhere on the computer.
 * ``read-stored-secrets``: Block, path :data:`STORED_SECRETS`. Sign-in tokens and API keys
   (CLIO's secret store ``storage-auth``, the Globus and Obsidian sign-ins) are never read.
+* ``read-clio-folders``: Block, path :data:`CLIO_FOLDERS`. CLIO's own settings, trust records,
+  conversations and logs (:mod:`.protected_folders`) are not read either.
+
+``sandbox.strict_reads`` (an organization locks it in a managed policy) turns reading
+anywhere off whatever the rules say, so only what a caller is permitted is read.
 
 A decision (:func:`read_decision`) is, in order:
 
@@ -24,8 +29,12 @@ computer minus the blocked paths; with it off, it reads its permitted folders pl
 command needs to run (its interpreter, the folders on ``PATH`` and the OS's own minimum),
 and a read elsewhere fails, is diagnosed (:mod:`.sandbox_diagnosis`) and offers the same
 folder card. A Block rule the fence cannot express (a glob in the middle of a path) is
-recorded on the spawn as :data:`REASON_READ_RULE_UNFENCED`; a fence that cannot deny reads
-at all (Landlock, the floor) records :data:`REASON_READ_RULE_UNENFORCED`.
+recorded on the spawn as :data:`REASON_READ_RULE_UNFENCED`; a spawn whose fence does not
+apply the rules (the floor, and Landlock where a protected folder is inside the child's
+writable territory) records :data:`REASON_READ_RULE_UNENFORCED`.
+
+A child that must read less than an ordinary tool gets a :class:`ReadProfile`
+(:func:`profile_read_spec`); :mod:`.read_profiles` has the ones CLIO uses.
 """
 
 from __future__ import annotations
@@ -45,10 +54,14 @@ from typing import Any
 KIND_FS_READ = "fs_read"
 #: The read rule subject naming every stored secret (expanded by :func:`secret_roots`).
 STORED_SECRETS = ":stored_secrets"
+#: The read rule subject naming CLIO's own folders (:func:`.protected_folders.is_clio_private`).
+CLIO_FOLDERS = ":clio_folders"
 #: Typed reason for a read a Block rule refuses (file tools, fence diagnosis).
 REASON_READ_BLOCKED = "read_blocked"
-#: A fence that cannot deny reads (Linux Landlock, the floor) records this, never silently.
+#: A spawn whose fence does not apply the read rules records this, never silently.
 REASON_READ_RULE_UNENFORCED = "read_rule_unenforced"
+#: What a spawn records when its fence applies them.
+READ_RULE_ENFORCED = "enforced"
 #: Block rule paths the fence cannot express; the file tools still apply them.
 REASON_READ_RULE_UNFENCED = "read_rule_unfenced"
 #: Where the policy file lives when the server's is elsewhere (set by the serving process).
@@ -56,7 +69,9 @@ POLICIES_ENV = "CLIO_PERMISSION_POLICIES"
 #: The ids CLIO seeds; until seeded, :data:`DEFAULT_READ_RULES` apply as if they were.
 READ_ANYWHERE_ID = "read-anywhere"
 READ_SECRETS_ID = "read-stored-secrets"
+READ_CLIO_FOLDERS_ID = "read-clio-folders"
 SECRETS_REASON = "sign-in tokens and API keys"
+CLIO_FOLDERS_REASON = "CLIO's own settings, conversations and logs"
 
 ACTION_ALLOW = "allow"
 ACTION_BLOCK = "block"
@@ -89,18 +104,37 @@ class ReadDecision:
 
 
 @dataclass(frozen=True)
+class ReadProfile:
+    """What one child may read, for a child that is trusted less than an ordinary tool.
+
+    It reads everything but ``denied``, or with ``strict`` only ``roots`` and what a program
+    needs to start. ``roots`` stay readable under a denied folder, and so does the territory
+    the child writes. The person's Block rules apply on top.
+    """
+
+    denied: tuple[Path, ...] = ()
+    roots: tuple[Path, ...] = ()
+    strict: bool = False
+
+
+@dataclass(frozen=True)
 class FenceReadSpec:
-    """What a fenced child reads: everything (``anywhere``) or ``roots``, minus ``denied``."""
+    """What a fenced child reads: everything (``anywhere``) or ``roots``, minus ``denied``.
+
+    ``reopened`` are the roots a :class:`ReadProfile` keeps readable under a denied folder.
+    """
 
     anywhere: bool
     roots: tuple[str, ...] = ()
     denied: tuple[Path, ...] = ()
     unfenced: tuple[str, ...] = ()
+    reopened: tuple[str, ...] = ()
 
 
 DEFAULT_READ_RULES: tuple[ReadRule, ...] = (
     ReadRule(ACTION_ALLOW, "*", "tools read anywhere on this computer", READ_ANYWHERE_ID),
     ReadRule(ACTION_BLOCK, STORED_SECRETS, SECRETS_REASON, READ_SECRETS_ID),
+    ReadRule(ACTION_BLOCK, CLIO_FOLDERS, CLIO_FOLDERS_REASON, READ_CLIO_FOLDERS_ID),
 )
 
 
@@ -197,8 +231,25 @@ def current_rules() -> tuple[ReadRule, ...]:
     return rules
 
 
+def strict_reads() -> bool:
+    """Whether ``sandbox.strict_reads`` limits every child to what it is permitted.
+
+    An organization locks it in a managed policy; a workspace's file cannot set it.
+    """
+    from clio_agent import conf  # noqa: PLC0415 - avoid import cycle at module load
+
+    return conf.resolve(
+        "sandbox.strict_reads",
+        env="CLIO_SANDBOX_STRICT_READS",
+        default=False,
+        cast=conf.as_bool,
+    )
+
+
 def reads_anywhere(rules: Sequence[ReadRule] | None = None) -> bool:
-    """Whether an Allow rule covers every path and no Block rule turns that off."""
+    """Whether an Allow rule covers every path and nothing turns that off."""
+    if strict_reads():
+        return False
     rules = current_rules() if rules is None else rules
     if any(r.action == ACTION_BLOCK and r.pattern in _ALL for r in rules):
         return False
@@ -261,6 +312,10 @@ def _pattern_matches(pattern: str, target: str) -> bool:
         return True
     if pattern == STORED_SECRETS:
         return any(_within(target, _key(root)) for root in secret_roots())
+    if pattern == CLIO_FOLDERS:
+        from clio_agent.runtime.protected_folders import is_clio_private  # noqa: PLC0415
+
+        return is_clio_private(target)
     if not any(ch in _WILDCARDS for ch in pattern):
         return _within(target, _key(_resolve(pattern)))
     return fnmatch.fnmatchcase(target, os.path.normcase(os.path.expanduser(pattern)))
@@ -342,6 +397,11 @@ def _expand(rules: Iterable[ReadRule]) -> tuple[list[Path], list[str]]:
         if rule.pattern == STORED_SECRETS:
             roots.extend(secret_roots())
             continue
+        if rule.pattern == CLIO_FOLDERS:
+            from clio_agent.runtime.protected_folders import clio_private_paths  # noqa: PLC0415
+
+            roots.extend(clio_private_paths())
+            continue
         head, tail = _split_glob(rule.pattern)
         if tail and set(tail.replace("\\", "/").strip("/")) - {"*"}:
             unfenced.append(rule.pattern)
@@ -405,9 +465,11 @@ def runtime_read_roots() -> tuple[Path, ...]:
     return tuple(keep)
 
 
-def command_read_roots(command: str, args: Sequence[str] = ()) -> tuple[Path, ...]:
+def command_read_roots(
+    command: str, args: Sequence[str] = (), *, path_folders: bool = True
+) -> tuple[Path, ...]:
     """The folders a command needs to start: its program's and every program it names
-    (a venv's base interpreter too), and each folder on ``PATH``."""
+    (a venv's base interpreter too), and with ``path_folders`` each folder on ``PATH``."""
     found: list[Path] = []
     for item in (command, *args):
         if not item or len(item) > 4096 or "\n" in item:
@@ -416,8 +478,10 @@ def command_read_roots(command: str, args: Sequence[str] = ()) -> tuple[Path, ..
         program = shutil.which(item) if not candidate.is_absolute() else item
         if program is None or not _is_file(Path(program)):
             continue
+        # As it is spelled and where it leads: a venv's Python is a link to its base's.
+        found.extend(_program_roots(Path(program)))
         found.extend(_program_roots(_resolve(program)))
-    for entry in os.environ.get("PATH", "").split(os.pathsep):
+    for entry in os.environ.get("PATH", "").split(os.pathsep) if path_folders else ():
         if entry.strip() and _is_dir(Path(entry)):
             found.append(_resolve(entry))
     return tuple(dict.fromkeys(found))
@@ -436,8 +500,8 @@ def _program_roots(program: Path) -> list[Path]:
         for line in lines:
             key, sep, value = line.partition("=")
             if sep and key.strip().lower() == "home" and value.strip():
-                home = _resolve(value.strip())
-                roots.append(home.parent if home.name == "bin" else home)
+                for home in (Path(value.strip()), _resolve(value.strip())):
+                    roots.append(home.parent if home.name == "bin" else home)
     return roots
 
 
@@ -489,7 +553,7 @@ def fence_read_spec(
         *(_resolve(root) for root in write_roots),
         *(_resolve(root) for root in caller_permitted(profile)),
         *runtime_read_roots(),
-        *command_read_roots(command, args),
+        *command_read_roots(sys.executable, (command, *args)),
         *allowed,
     ]
     existing = [str(root) for root in dict.fromkeys(roots) if root.exists()]
@@ -501,20 +565,59 @@ def fence_read_spec(
     )
 
 
-def fence_detail(*, blocks: bool, scopes: bool) -> dict[str, Any]:
-    """The read rules' outcome on one spawn's record, typed where the fence falls short.
+def profile_read_spec(
+    profile: ReadProfile,
+    write_roots: Sequence[Path | str],
+    command: str = "",
+) -> FenceReadSpec:
+    """The read side of a fenced spawn that has a :class:`ReadProfile` of its own.
 
-    ``blocks``: the fence denies the Block rules' paths; ``scopes``: it confines reads to
-    the permitted folders when reading anywhere is off.
+    The person's Block rules win over the profile's roots; the profile's roots, the write
+    territory and the folder of the program ``command`` win over the profile's ``denied``.
+    A file named in the arguments opens nothing: a profile lists what its child reads.
     """
-    rules = current_rules()
-    anywhere = reads_anywhere(rules)
-    _, unfenced = _expand(r for r in rules if _blocks(r))
-    enforced = blocks and (anywhere or scopes)
+    from clio_agent.runtime import landlock_exec  # noqa: PLC0415 - only on this path
+
+    blocked, unfenced = _expand(r for r in current_rules() if _blocks(r))
+    denied = [_resolve(path) for path in (*blocked, *profile.denied)]
+    denied = [path for path in dict.fromkeys(denied) if path.exists()]
+    roots = [
+        *profile.roots,
+        *write_roots,
+        # What CLIO's own launch of the child runs from: its interpreter and its package.
+        Path(sys.prefix),
+        Path(sys.base_prefix),
+        Path(landlock_exec.__file__).resolve().parents[1],
+        *command_read_roots(sys.executable, (command,), path_folders=False),
+    ]
+    # Each root as it is spelled too: a fence that shows only what is listed must show the
+    # link a program is started through, not just where it leads.
+    spelled = [form for root in roots for form in (Path(root).expanduser(), _resolve(root))]
+    kept = [
+        str(root)
+        for root in dict.fromkeys(spelled)
+        if root.exists() and not any(_within(_key(_resolve(root)), _key(p)) for p in blocked)
+    ]
+    reopened = [
+        root
+        for root in dict.fromkeys(str(_resolve(root)) for root in kept)
+        if any(_within(_key(root), _key(path)) for path in denied)
+    ]
+    return FenceReadSpec(
+        not profile.strict,
+        roots=tuple(kept) if profile.strict else (),
+        denied=tuple(denied),
+        unfenced=tuple(unfenced),
+        reopened=tuple(reopened),
+    )
+
+
+def fence_detail(spec: FenceReadSpec, *, enforced: bool) -> dict[str, Any]:
+    """The read rules' outcome on one spawn's record, typed where the fence falls short."""
     return {
-        "read_anywhere": anywhere,
-        "read_rule": "enforced" if enforced else REASON_READ_RULE_UNENFORCED,
-        **({REASON_READ_RULE_UNFENCED: unfenced} if unfenced else {}),
+        "read_anywhere": spec.anywhere,
+        "read_rule": READ_RULE_ENFORCED if enforced else REASON_READ_RULE_UNENFORCED,
+        **({REASON_READ_RULE_UNFENCED: list(spec.unfenced)} if spec.unfenced else {}),
     }
 
 
@@ -522,10 +625,14 @@ __all__ = [
     "ACTION_ALLOW",
     "ACTION_ASK",
     "ACTION_BLOCK",
+    "CLIO_FOLDERS",
+    "CLIO_FOLDERS_REASON",
     "DEFAULT_READ_RULES",
     "KIND_FS_READ",
     "POLICIES_ENV",
     "READ_ANYWHERE_ID",
+    "READ_CLIO_FOLDERS_ID",
+    "READ_RULE_ENFORCED",
     "READ_SECRETS_ID",
     "REASON_READ_BLOCKED",
     "REASON_READ_RULE_UNENFORCED",
@@ -535,6 +642,7 @@ __all__ = [
     "FenceReadSpec",
     "ReadBlockedError",
     "ReadDecision",
+    "ReadProfile",
     "ReadRule",
     "blocked_roots",
     "caller_permitted",
@@ -545,9 +653,11 @@ __all__ = [
     "fence_read_spec",
     "overlay_excluded_paths",
     "policies_path",
+    "profile_read_spec",
     "read_decision",
     "reads_anywhere",
     "rules_from_policies",
     "runtime_read_roots",
     "secret_roots",
+    "strict_reads",
 ]

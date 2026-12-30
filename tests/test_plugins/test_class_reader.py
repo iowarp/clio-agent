@@ -1,7 +1,6 @@
 """What a plugin declares is read from its files, and none of them runs.
 
-``tests/fixtures/plugin_files`` holds the plugins, ``tests/fixtures/plugin_declaration`` what
-each of them declares.
+That a file and its live class say the same is in ``test_plugin_class.py``.
 """
 
 from __future__ import annotations
@@ -46,12 +45,9 @@ def _read(path: Path) -> PluginDeclaration:
     return PluginClassReader().read(PluginSource.at(path))
 
 
-@pytest.mark.parametrize(
-    ("written", "declared"), [("plan_example.py", "plan_example"), ("crystals", "crystals")]
-)
-def test_a_class_reads_as_what_it_declares(written: str, declared: str) -> None:
-    golden = json.loads((FIXTURES / "plugin_declaration" / f"{declared}.json").read_text("utf-8"))
-    assert _read(FIXTURES / "plugin_files" / written).model_dump(mode="json") == golden
+def test_a_class_with_parts_in_other_modules_reads_as_what_it_declares() -> None:
+    golden = json.loads((FIXTURES / "plugin_declaration" / "crystals.json").read_text("utf-8"))
+    assert _read(FIXTURES / "plugin_files" / "crystals").model_dump(mode="json") == golden
 
 
 @pytest.mark.parametrize("form", ["file", "folder", "package", "released"])

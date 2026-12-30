@@ -1,0 +1,4 @@
+# The build applies the patches byte for byte, and the tests compare whole files.
+patches/** text eol=lf
+test/files/*.csv -text
+test/files/*.rtf -text

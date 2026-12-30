@@ -1392,6 +1392,18 @@ KEY_NOTES: dict[str, str] = {
         "Raw TCP host:port endpoints (a Slurm controller) that Linux-fenced children reach "
         "through CLIO's proxy, which records them and asks the person; empty forwards nothing."
     ),
+    "sandbox.protected_folders": (
+        "Folders no plugin's own process reads, besides stored sign-ins, CLIO's folders and the "
+        "person's keys and browser profiles, which always are."
+    ),
+    "sandbox.strict_reads": (
+        "Whether fenced commands, scripts, servers and plugins read only the folders they are "
+        "permitted, whatever the person's read rules say; lock it in a managed policy."
+    ),
+    "sandbox.strict_reads_plugins": (
+        "Plugins, by id, whose own process reads only its folder, its data and the "
+        "conversation's folders; the rest read anything but protected folders."
+    ),
     "scheduler.jitter_window_s": (
         "Seconds-wide window a schedule's fire time is deterministically jittered within; raise to "
         "spread schedules sharing one provider quota."

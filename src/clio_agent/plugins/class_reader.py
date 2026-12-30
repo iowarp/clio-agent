@@ -25,8 +25,9 @@ from typing import Any
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
-from clio._rules import NAMESPACE, SKILL_FILE
+from clio._rules import NAMESPACE, SKILL_FILE, id_from, words_of
 from clio.host import READ_ONLY
+from clio.runtime import Platform
 from clio.versions import PluginRef, parse_version, valid_plugin_id
 from clio_agent.plugins.class_parts import (
     PEER_BASES,
@@ -37,10 +38,8 @@ from clio_agent.plugins.class_parts import (
     decorator_of,
     describe,
     host_parameters,
-    id_of,
     made_from,
     summary,
-    words_of,
 )
 from clio_agent.plugins.declaration import (
     Capability,
@@ -62,7 +61,7 @@ from clio_agent.plugins.package_reader import (
     FACTS,
     FolderReader,
     Reader,
-    id_from,
+    id_of_folder,
     not_one_class,
 )
 from clio_agent.plugins.source import (
@@ -76,7 +75,6 @@ from clio_agent.plugins.source_values import (
     Definition,
     Made,
     Modules,
-    Platform,
     SourceModule,
     Unreadable,
     near,
@@ -193,7 +191,7 @@ class _Class(Reader):
 
         manifest, ext = self.manifest()
         written = self.source.name.removesuffix(".py") if self.source.name else ""
-        fallback = manifest.get("name") or id_from(written or self.source.root.name)
+        fallback = manifest.get("name") or id_of_folder(written or self.source.root.name)
         module = self.tried(self.modules.load, self.source.base / self.source.class_file)
         facts = self.tried(self._the_class, module) if module else None
         plugin = fallback
@@ -240,7 +238,7 @@ class _Class(Reader):
 
     def _id(self, facts: ClassFacts) -> str:
         written = self.tried(facts.text, "id") if "id" not in facts.unread else ""
-        plugin = written or id_of(facts.definition.name)
+        plugin = written or id_from(facts.definition.name)
         if plugin and valid_plugin_id(plugin):
             return plugin
         module = facts.definition.module
@@ -275,7 +273,7 @@ class _Class(Reader):
                 )
         about = summary(facts.doc)
         self.facts["description"] = about
-        self.facts["title"] = " ".join(words_of(facts.definition.name))
+        self.facts["title"] = words_of(facts.definition.name)
         for name, node in assigned.items():
             if name not in known or name == "id":
                 continue

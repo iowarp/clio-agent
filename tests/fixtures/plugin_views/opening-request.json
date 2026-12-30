@@ -1,6 +1,10 @@
 {
   "rows": [
     {
+      "engine": {
+        "name": "webkitgtk",
+        "version": "2.52.6"
+      },
       "view": "cad/model",
       "placement": "viewer",
       "session_id": null,
@@ -10,6 +14,10 @@
       }
     },
     {
+      "engine": {
+        "name": "chromium",
+        "version": "158.0.8127.88"
+      },
       "view": "cad/model",
       "placement": "viewer",
       "session_id": "sess_1",
@@ -20,6 +28,10 @@
       }
     },
     {
+      "engine": {
+        "name": "safari",
+        "version": "18.6"
+      },
       "view": "cad/model",
       "placement": "viewer",
       "session_id": null,
@@ -29,6 +41,10 @@
       }
     },
     {
+      "engine": {
+        "name": "other",
+        "version": ""
+      },
       "view": "science-log/log",
       "placement": "tab",
       "session_id": "sess_1",
@@ -39,6 +55,10 @@
     {
       "why": "a viewer with no file",
       "row": {
+        "engine": {
+          "name": "chromium",
+          "version": "158"
+        },
         "view": "cad/model",
         "placement": "viewer",
         "session_id": null,
@@ -48,6 +68,10 @@
     {
       "why": "a path outside the workspace",
       "row": {
+        "engine": {
+          "name": "chromium",
+          "version": "158"
+        },
         "view": "cad/model",
         "placement": "viewer",
         "session_id": null,
@@ -60,6 +84,10 @@
     {
       "why": "a tab outside a conversation",
       "row": {
+        "engine": {
+          "name": "chromium",
+          "version": "158"
+        },
         "view": "science-log/log",
         "placement": "tab",
         "session_id": null,
@@ -69,6 +97,10 @@
     {
       "why": "a field the route does not know",
       "row": {
+        "engine": {
+          "name": "chromium",
+          "version": "158"
+        },
         "view": "cad/model",
         "placement": "viewer",
         "session_id": null,
@@ -77,6 +109,41 @@
           "path": "models/bracket.step"
         },
         "network": ["evil.example"]
+      }
+    },
+    {
+      "why": "no engine named",
+      "row": {
+        "view": "science-log/log",
+        "placement": "tab",
+        "session_id": "sess_1",
+        "file": null
+      }
+    },
+    {
+      "why": "an engine nobody knows",
+      "row": {
+        "engine": {
+          "name": "netscape",
+          "version": "4"
+        },
+        "view": "science-log/log",
+        "placement": "tab",
+        "session_id": "sess_1",
+        "file": null
+      }
+    },
+    {
+      "why": "a version that is no version",
+      "row": {
+        "engine": {
+          "name": "chromium",
+          "version": "158 (like Gecko)"
+        },
+        "view": "science-log/log",
+        "placement": "tab",
+        "session_id": "sess_1",
+        "file": null
       }
     }
   ]

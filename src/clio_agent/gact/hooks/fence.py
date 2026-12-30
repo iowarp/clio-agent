@@ -97,11 +97,14 @@ def observing(entry: HookEntry, envelope: HookEnvelope) -> Iterator[bool]:
             _RUNNING[entry.id] -= 1
 
 
-def serve(app: Any) -> None:
-    """Say which application this server runs, for a hook fired outside any turn of it."""
+def serve(app: Any | None) -> None:
+    """Say which application this server runs, for a hook fired outside any turn of it.
+
+    ``None`` when it stops: a later hook in this process must not be given its workspaces.
+    """
 
     global _SERVER
-    _SERVER = weakref.ref(app)
+    _SERVER = None if app is None else weakref.ref(app)
 
 
 def _app() -> Any | None:

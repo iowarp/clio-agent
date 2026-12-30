@@ -326,7 +326,7 @@ def installer_archive(pin: dict[str, Any]) -> Path | None:
     a file matching the pin counts; one still arriving is waited for. The installer owns
     the file: the caller reads it and leaves it in place.
     """
-    from clio_agent.runtime.document_stack.office import installer_download  # noqa: PLC0415
+    from clio_agent.runtime.installer_downloads import installer_download  # noqa: PLC0415
 
     return installer_download(str(pin["url"]).rsplit("/", 1)[-1], str(pin["sha256"]))
 

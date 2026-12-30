@@ -23,6 +23,12 @@ existed gives both as text, which still loads.
 agent gets a failed call (``tool_timeout``) and goes on. An ``async`` function is
 cancelled; a plain one cannot be stopped, and is left to finish with its result dropped.
 
+``replaces`` puts a plugin's tool in place of another plugin's. The agent sees one tool, by
+the original's name, and ``host.tools.original(arguments)`` calls the one it replaced::
+
+    @tool(replaces=workspace.tools.fs_read_file)
+    async def read_file(path: str, host: PluginHost): ...
+
 Tool names are global: two resolved plugins exposing the same name is a
 resolution error naming both.
 """
@@ -34,8 +40,10 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
-from clio._rules import check_callers, check_permission, check_timeout
+from clio._paths import Place, placed
+from clio._rules import TOOL_NAME, check_callers, check_permission, check_timeout
 from clio.names import Action
+from clio.versions import valid_plugin_id
 
 
 class Callers(StrEnum):
@@ -65,6 +73,8 @@ class ToolSpec:
     permission: str | None = None
     #: The most seconds one call may take; None: no limit.
     timeout: float | None = None
+    #: The tool it stands in for, as ``<plugin>.<tool>``; empty for a tool of its own.
+    replaces: str = ""
 
     def __post_init__(self) -> None:
         check_callers(self.callers, f"tool {self.name!r}")
@@ -87,6 +97,7 @@ class NativeToolRef:
     callers: str | None = None
     #: Default permission; None follows the built-in's annotations.
     permission: str | None = None
+    _place: Place = placed()
 
     def __post_init__(self) -> None:
         check_callers(self.callers, f"native_tool {self.name!r}")
@@ -112,6 +123,22 @@ class HostCallSpec:
         return self.function(*args, **kwargs)
 
 
+def _replaced(tool: Any) -> str:
+    """The tool a plugin's own stands in for, as ``<plugin>.<tool>``."""
+
+    if not tool:
+        return ""
+    of_plugin, name = getattr(tool, "plugin", ""), getattr(tool, "name", "")
+    text = f"{of_plugin}.{name}" if of_plugin and name else tool
+    plugin, dot, own = text.rpartition(".") if isinstance(text, str) else ("", "", "")
+    if not dot or not valid_plugin_id(plugin) or not TOOL_NAME.fullmatch(own):
+        raise ValueError(
+            "tool: replaces takes a tool of another plugin, such as "
+            f'workspace.tools.fs_read_file or "workspace.fs_read_file"; got {tool!r}'
+        )
+    return text
+
+
 def host_call(name: str) -> Callable[[Callable[..., Any]], HostCallSpec]:
     """Declare ``function`` as the server side of a binding's reserved call ``name``."""
 
@@ -132,6 +159,7 @@ def tool(
     callers: Callers | None = None,
     permission: Action | None = None,
     timeout: float | None = None,
+    replaces: Any = "",
 ) -> Any:
     """Declare a Python tool. Usable bare (``@tool``) or with options.
 
@@ -139,8 +167,11 @@ def tool(
     transcript (when empty, the tool's real name is shown). ``defer=True`` offers it
     by name only until ``search_tools`` loads its schema. ``callers`` and
     ``permission`` are the plugin's defaults and ``timeout`` is the most seconds a call
-    may take (see the module docstring).
+    may take. ``replaces`` names the tool of another plugin that this one stands in for,
+    such as ``workspace.tools.fs_read_file``.
     """
+
+    replaced = _replaced(replaces)
 
     def wrap(fn: Callable[..., Any]) -> ToolSpec:
         return ToolSpec(
@@ -153,6 +184,7 @@ def tool(
             callers=callers,
             permission=permission,
             timeout=timeout,
+            replaces=replaced,
         )
 
     if function is not None:

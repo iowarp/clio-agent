@@ -46,6 +46,9 @@ What tools and sandboxed commands may read is controlled by `fs_read` rules in *
 
 - **Read anywhere** (`*`) is allowed by default so scientific tools can inspect system libraries, Python environments, and datasets on your machine. Turn it off by adding a Block rule on `*` to restrict reads strictly to permitted workspace folders.
 - **Stored secrets are always blocked** (`:stored_secrets`): CLIO stores API keys, provider tokens, connected storage credentials, and MCP sign-in tokens inside its protected secret vault (`storage-auth`), and blocks agent-spawned commands and file tools from reading it.
+- **CLIO's own folders are blocked too** (`:clio_folders`): its settings, conversations and logs. Installed plugins, caches and a workspace's own files stay readable. To let the agent read one, remove or change the rule in **Settings → Permissions**.
+
+An administrator can set `sandbox.strict_reads` in a managed policy. Commands and tools then read only the folders they are permitted.
 
 ![Settings Permissions showing allowed workspace folders and read/write access rules](plugin-asset://guide/captures/security-sandbox-100.webp)
 *Manage granted folders, read/write rules, and network permissions in Settings → Permissions.*

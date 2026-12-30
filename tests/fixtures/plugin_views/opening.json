@@ -4,6 +4,7 @@
       "id": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
       "frame": "/v1/views/q3X0f2m7Lk9_ZpR-1vBcD4eH/frame",
       "lease_seconds": 90,
+      "containment": "contained",
       "view": "cad/model",
       "placement": "viewer",
       "title": "3D",
@@ -26,7 +27,8 @@
           "version": "sha256:77aa"
         }
       ],
-      "network": ["api.materialsproject.org", "beamline-7", "192.168.1.20"],
+      "network": ["api.materialsproject.org", "beamline-7", "192.168.1.20", "localhost:8888"],
+      "approved": ["data.example.org:8443"],
       "off": [
         {
           "request": "tools/call",
@@ -54,6 +56,7 @@
       "id": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
       "frame": "/v1/views/q3X0f2m7Lk9_ZpR-1vBcD4eH/frame",
       "lease_seconds": 90,
+      "containment": "requests_only",
       "view": "science-log/log",
       "placement": "tab",
       "title": "Science log",
@@ -65,6 +68,7 @@
       "file": null,
       "companions": [],
       "network": [],
+      "approved": [],
       "off": [
         {
           "request": "clio/file/propose",
@@ -84,6 +88,7 @@
         "id": "1",
         "frame": "/v1/views/1/frame",
         "lease_seconds": 90,
+        "containment": "contained",
         "view": "cad/model",
         "placement": "viewer",
         "title": "3D",
@@ -107,6 +112,7 @@
           }
         ],
         "network": ["api.materialsproject.org", "beamline-7", "192.168.1.20"],
+        "approved": [],
         "off": [
           {
             "request": "tools/call",
@@ -137,6 +143,7 @@
         "id": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
         "frame": "/v1/views/another-opening-entirely-000/frame",
         "lease_seconds": 90,
+        "containment": "contained",
         "view": "cad/model",
         "placement": "viewer",
         "title": "3D",
@@ -160,6 +167,7 @@
           }
         ],
         "network": ["api.materialsproject.org", "beamline-7", "192.168.1.20"],
+        "approved": [],
         "off": [
           {
             "request": "tools/call",
@@ -190,6 +198,7 @@
         "id": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
         "frame": "https://evil.example/v1/views/q3X0f2m7Lk9_ZpR-1vBcD4eH/frame",
         "lease_seconds": 90,
+        "containment": "contained",
         "view": "cad/model",
         "placement": "viewer",
         "title": "3D",
@@ -213,6 +222,7 @@
           }
         ],
         "network": ["api.materialsproject.org", "beamline-7", "192.168.1.20"],
+        "approved": [],
         "off": [
           {
             "request": "tools/call",
@@ -238,11 +248,12 @@
       }
     },
     {
-      "why": "this computer as a host",
+      "why": "every address at once",
       "row": {
         "id": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
         "frame": "/v1/views/q3X0f2m7Lk9_ZpR-1vBcD4eH/frame",
         "lease_seconds": 90,
+        "containment": "contained",
         "view": "cad/model",
         "placement": "viewer",
         "title": "3D",
@@ -265,7 +276,8 @@
             "version": "sha256:77aa"
           }
         ],
-        "network": ["localhost"],
+        "network": ["0.0.0.0"],
+        "approved": [],
         "off": [
           {
             "request": "tools/call",
@@ -291,11 +303,12 @@
       }
     },
     {
-      "why": "a name of this computer",
+      "why": "an IPv6 address",
       "row": {
         "id": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
         "frame": "/v1/views/q3X0f2m7Lk9_ZpR-1vBcD4eH/frame",
         "lease_seconds": 90,
+        "containment": "contained",
         "view": "cad/model",
         "placement": "viewer",
         "title": "3D",
@@ -318,7 +331,8 @@
             "version": "sha256:77aa"
           }
         ],
-        "network": ["app.localhost"],
+        "network": ["[::1]:8888"],
+        "approved": [],
         "off": [
           {
             "request": "tools/call",
@@ -344,11 +358,12 @@
       }
     },
     {
-      "why": "a numeric address",
+      "why": "a port that is none",
       "row": {
         "id": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
         "frame": "/v1/views/q3X0f2m7Lk9_ZpR-1vBcD4eH/frame",
         "lease_seconds": 90,
+        "containment": "contained",
         "view": "cad/model",
         "placement": "viewer",
         "title": "3D",
@@ -371,7 +386,8 @@
             "version": "sha256:77aa"
           }
         ],
-        "network": ["127.0.0.1"],
+        "network": ["127.0.0.1:0"],
+        "approved": [],
         "off": [
           {
             "request": "tools/call",
@@ -402,6 +418,7 @@
         "id": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
         "frame": "/v1/views/q3X0f2m7Lk9_ZpR-1vBcD4eH/frame",
         "lease_seconds": 90,
+        "containment": "contained",
         "view": "cad/model",
         "placement": "viewer",
         "title": "3D",
@@ -425,6 +442,7 @@
           }
         ],
         "network": ["1.2.3"],
+        "approved": [],
         "off": [
           {
             "request": "tools/call",
@@ -455,6 +473,7 @@
         "id": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
         "frame": "/v1/views/q3X0f2m7Lk9_ZpR-1vBcD4eH/frame",
         "lease_seconds": 90,
+        "containment": "contained",
         "view": "cad/model",
         "placement": "viewer",
         "title": "3D",
@@ -478,6 +497,7 @@
           }
         ],
         "network": ["*.example.org"],
+        "approved": [],
         "off": [
           {
             "request": "tools/call",
@@ -508,6 +528,7 @@
         "id": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
         "frame": "/v1/views/q3X0f2m7Lk9_ZpR-1vBcD4eH/frame",
         "lease_seconds": 90,
+        "containment": "contained",
         "view": "cad/model",
         "placement": "viewer",
         "title": "3D",
@@ -531,6 +552,7 @@
           }
         ],
         "network": ["api.materialsproject.org", "beamline-7", "192.168.1.20"],
+        "approved": [],
         "off": [
           {
             "request": "tools/call",
@@ -561,6 +583,7 @@
         "id": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
         "frame": "/v1/views/q3X0f2m7Lk9_ZpR-1vBcD4eH/frame",
         "lease_seconds": 90,
+        "containment": "contained",
         "view": "cad/model",
         "placement": "viewer",
         "title": "3D",
@@ -584,6 +607,7 @@
           }
         ],
         "network": ["api.materialsproject.org", "beamline-7", "192.168.1.20"],
+        "approved": [],
         "off": [
           {
             "request": "tools/call",
@@ -614,6 +638,7 @@
         "id": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
         "frame": "/v1/views/q3X0f2m7Lk9_ZpR-1vBcD4eH/frame",
         "lease_seconds": 90,
+        "containment": "contained",
         "view": "cad/model",
         "placement": "viewer",
         "title": "3D",
@@ -632,6 +657,7 @@
           }
         ],
         "network": ["api.materialsproject.org", "beamline-7", "192.168.1.20"],
+        "approved": [],
         "off": [
           {
             "request": "tools/call",
@@ -652,6 +678,37 @@
           {
             "request": "clio/a2ui/action",
             "reason": "no_conversation"
+          }
+        ]
+      }
+    },
+    {
+      "why": "a level nobody knows",
+      "row": {
+        "id": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
+        "frame": "/v1/views/q3X0f2m7Lk9_ZpR-1vBcD4eH/frame",
+        "lease_seconds": 90,
+        "containment": "mostly",
+        "view": "science-log/log",
+        "placement": "tab",
+        "title": "Science log",
+        "plugin_title": "Science log",
+        "plugin_version": "0.2.0",
+        "scope": "conversation",
+        "workspace_id": "ws_1",
+        "session_id": "sess_1",
+        "file": null,
+        "companions": [],
+        "network": [],
+        "approved": [],
+        "off": [
+          {
+            "request": "clio/file/propose",
+            "reason": "no_file"
+          },
+          {
+            "request": "clio/unsupported",
+            "reason": "no_file"
           }
         ]
       }

@@ -237,6 +237,8 @@ class CommandPart(Part):
 
     kind: Literal[PartKind.command] = PartKind.command
     aliases: tuple[str, ...] = ()
+    #: What the person may write after its name, as its help shows it.
+    arguments: str = ""
 
 
 class SkillPart(Part):
@@ -331,6 +333,8 @@ class McpServerPart(Part):
     settings: dict[str, Any] = Field(default_factory=dict)
     #: The names of the secrets it is given.
     secrets: tuple[str, ...] = ()
+    #: The plugin's files it ships with (``McpServer.stdio(files=)``), relative to its folder.
+    files: tuple[str, ...] = ()
 
     @field_validator("entry")
     @classmethod
@@ -351,6 +355,15 @@ class McpServerPart(Part):
         """The host it is reached at; empty for a program."""
 
         return (urlsplit(str(self.entry.get("url") or "")).hostname or "").lower()
+
+    @property
+    def port(self) -> int | None:
+        """The port its address states; ``None`` when it states none."""
+
+        try:
+            return urlsplit(str(self.entry.get("url") or "")).port
+        except ValueError:
+            return None
 
     @property
     def command(self) -> tuple[str, ...]:
@@ -460,7 +473,8 @@ class PluginDeclaration(_Data):
     catalogs: tuple[str, ...] = ()
     #: In the order the author listed them.
     parts: tuple[AnyPart, ...] = ()
-    #: The hosts its code and pages may reach. Empty: none.
+    #: The hosts its code and pages may reach (:mod:`.network_hosts`), this computer and the
+    #: person's network included. Empty: none.
     network: tuple[str, ...] = ()
     capabilities: tuple[Capability, ...] = ()
     #: Python packages, as PEP 508 text.

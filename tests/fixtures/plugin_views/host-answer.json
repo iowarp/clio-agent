@@ -1,0 +1,35 @@
+{
+  "rows": [
+    {
+      "host": "api.example.org",
+      "allow": true
+    },
+    {
+      "host": "beamline-7:8443",
+      "allow": false
+    }
+  ],
+  "refused": [
+    {
+      "why": "neither yes nor no",
+      "row": {
+        "host": "api.example.org"
+      }
+    },
+    {
+      "why": "a word for yes",
+      "row": {
+        "host": "api.example.org",
+        "allow": "yes"
+      }
+    },
+    {
+      "why": "a field the route does not know",
+      "row": {
+        "host": "api.example.org",
+        "allow": true,
+        "always": true
+      }
+    }
+  ]
+}

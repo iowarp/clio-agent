@@ -431,6 +431,8 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     ``app.state.agent`` is stamped.
     """
 
+    from clio_agent.gact.hooks import fence as hook_fence  # noqa: PLC0415
+
     desktop_lifecycle.reset_for_boot()
     own_downloads.allow()
     app.state.started_at = time.time()
@@ -540,8 +542,12 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         if not getattr(app.state, "server_boot", False):
             await asyncio.shield(readiness)
         boot_timing.mark(app, "serving")
+        # A hook fired outside a turn (SessionStart) finds its workspace through the server
+        # that is running, and through none once it has stopped.
+        hook_fence.serve(app)
         yield
     finally:
+        hook_fence.serve(None)
         if vault_keeper is not None:
             try:
                 await vault_keeper.stop()
@@ -1177,9 +1183,7 @@ def build_app(
             get_global_dispatcher,
             install_global_dispatcher,
         )
-        from clio_agent.gact.hooks.fence import serve as serve_hooks  # noqa: PLC0415
 
-        serve_hooks(app)  # a hook fired outside a turn (SessionStart) finds its workspace
         dispatcher = get_global_dispatcher()
         if dispatcher is None:
             dispatcher = build_hook_dispatcher()

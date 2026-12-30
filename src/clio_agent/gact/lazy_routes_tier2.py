@@ -28,6 +28,7 @@ _TIER2_PREFIX_MAP: tuple[tuple[tuple[str, ...], str], ...] = (
         (
             "/v1/plugins",
             "/v1/plugin-pages",
+            "/v1/views",
             "/v1/external-agents",
             "/v1/compute",
             "/v1/relays",
@@ -87,6 +88,7 @@ _WORKSPACE_SUBPATH_GROUPS: dict[str, str] = {
     "resource-deliveries": "composer",
     "folder-attachments": "composer",
     "memory": "memory_context",
+    "views": "plugins",
 }
 
 
@@ -179,9 +181,11 @@ def mount_tier2_group(
             register_external_agent_routes,
         )
         from clio_agent.gact.routes.plugins import register_plugin_routes  # noqa: PLC0415
+        from clio_agent.gact.views.routes import register_view_routes  # noqa: PLC0415
 
         host_semantics_boot.install(app)  # HS1 server surfaces, HS3 plugin tab routes
         register_plugin_routes(app, deps)
+        register_view_routes(app)
         register_external_agent_routes(app, deps)
     elif group == "mcp":
         from clio_agent.gact.mcp_apps import (  # noqa: PLC0415

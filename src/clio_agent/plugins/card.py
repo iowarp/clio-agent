@@ -41,6 +41,7 @@ from clio_agent.plugins.declaration import (
     ViewerPart,
 )
 from clio_agent.plugins.findings import Finding
+from clio_agent.plugins.network_hosts import HostPlace, place_of, split_host
 
 
 class LineKind(StrEnum):
@@ -180,14 +181,21 @@ class StopsLine(_Filtered):
 
 
 class OnlineLine(_Line):
-    """**Goes online to** ``host``: its code and pages, or its MCP server ``server``."""
+    """**Goes online to** ``host``: its code and pages, or its MCP server ``server``.
+
+    ``place`` tells a host on the internet from this computer and the person's own network,
+    which the card words as lines of their own.
+    """
 
     kind: Literal[LineKind.online] = LineKind.online
     host: str
+    #: The port it states; ``None`` for the usual one.
+    port: int | None = None
+    place: HostPlace
     server: str = ""
 
     def key(self) -> tuple[Any, ...]:
-        return (self.kind, self.host, self.server)
+        return (self.kind, self.host, self.port, self.server)
 
 
 class RunsLine(_Line):
@@ -628,8 +636,9 @@ def difference(
 def _access(declaration: PluginDeclaration, setting: CardSetting) -> Iterable[CardLine]:
     """What it reaches as a whole, and where it runs."""
 
-    for host in declaration.network:
-        yield OnlineLine(host=host)
+    for entry in declaration.network:
+        host, port = split_host(entry)
+        yield OnlineLine(host=host, port=port, place=place_of(entry))
     for text in declaration.requirements:
         yield InstallsLine(package=Requirement(text).name, requirement=text)
     for runtime in declaration.runtimes:
@@ -680,7 +689,12 @@ def _parts(declaration: PluginDeclaration) -> Iterable[CardLine]:
                 if part.connection:
                     yield ConnectionLine(name=part.name, connection=part.connection)
                 elif part.host:
-                    yield OnlineLine(host=part.host, server=part.name)
+                    yield OnlineLine(
+                        host=part.host,
+                        port=part.port,
+                        place=place_of(part.host),
+                        server=part.name,
+                    )
                 elif part.command:
                     yield StartsLine(part=part.kind, name=part.name, command=part.command)
                 for name in part.secrets:

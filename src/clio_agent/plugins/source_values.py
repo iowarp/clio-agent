@@ -32,6 +32,7 @@ from typing import Any, Final
 from clio._rules import NAMESPACE
 from clio.marketplace.objects import MarketplacePlugin, Names, ToolRef
 from clio.mcp_server import PluginData, PluginPath, PluginRoot
+from clio.runtime import Platform
 from clio_agent.plugins import declaration as words
 from clio_agent.plugins.findings import Finding, FindingCode
 from clio_agent.plugins.source import PluginSource, SourceForm
@@ -75,14 +76,6 @@ SIGNATURES: Final[Mapping[str, str]] = {
 PART_DECORATORS = frozenset({"tool", "hook", "command", "view_data", "host_call"})
 #: Everything a call of which, or a decorator, makes a part of its own.
 PART_MAKERS = PART_DECORATORS | {"native_tool", "Subagent"}
-
-
-class Platform(StrEnum):
-    """The systems a plugin can name (``clio.Platform``)."""
-
-    linux = "linux"
-    darwin = "darwin"
-    windows = "windows"
 
 
 #: Fixed words the server has its own copy of, by their name in ``clio``.

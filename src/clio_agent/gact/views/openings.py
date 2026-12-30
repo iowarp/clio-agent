@@ -1,0 +1,274 @@
+"""The openings of plugin pages: which page is open, for what, and for how long.
+
+An opening is one showing of one view. Its id is a capability: whoever holds it can load the
+page and the plugin's files, and nothing else, so a frame, which cannot send a bearer token,
+can load them. It ends when the app closes it, when the plugin is turned off, or when the app
+stops renewing its lease. Openings live with the server and are not kept across a restart.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import secrets
+import threading
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from fastapi import HTTPException
+
+from clio_agent.gact.views.containment import containment_of
+from clio_agent.gact.views.contract import (
+    ArtifactSource,
+    FileSource,
+    OpenedFile,
+    ResourceSource,
+    ViewOpening,
+    ViewOpeningRefusal,
+    ViewOpeningRequest,
+    ViewScope,
+    requests_off,
+)
+from clio_agent.gact.views.page_source import PageSource, PageSourceError, is_on, page_source
+from clio_agent.gact.views.selection import matches_file_pattern
+
+__all__ = ["LEASE_SECONDS", "OpenView", "ViewOpenings", "open_view", "view_openings"]
+
+#: The app renews at a third of this; a browser slows a hidden page's timers to one a minute.
+LEASE_SECONDS = 90
+
+
+@dataclass(frozen=True)
+class OpenView:
+    """An opening with what only the server knows of it: where its files are."""
+
+    opening: ViewOpening
+    source: PageSource
+    #: The open file as the app named it. The page is never told.
+    file: FileSource | None
+
+
+class ViewOpenings:
+    """The openings of one server."""
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._open: dict[str, tuple[OpenView, float]] = {}
+
+    def add(self, view: OpenView) -> None:
+        """Keep an opening for one lease, and drop those whose lease ran out."""
+        now = self._clock()
+        with self._lock:
+            self._open = {key: row for key, row in self._open.items() if row[1] > now}
+            self._open[view.opening.id] = (view, now + LEASE_SECONDS)
+
+    def get(self, app: Any, opening: str) -> OpenView | None:
+        """The opening while it lasts, or ``None``. One whose plugin is off ends here."""
+        with self._lock:
+            view, until = self._open.get(opening, (None, 0.0))
+        if view is None:
+            return None
+        if until <= self._clock() or not is_on(app, view.source):
+            self.close(opening)
+            return None
+        return view
+
+    def renew(self, app: Any, opening: str) -> OpenView | None:
+        """Give an opening another lease; ``None`` when it has ended."""
+        view = self.get(app, opening)
+        with self._lock:
+            if view is None or opening not in self._open:
+                return None
+            self._open[opening] = (view, self._clock() + LEASE_SECONDS)
+        return view
+
+    def close(self, opening: str) -> None:
+        """End an opening. One that has ended already is no fault."""
+        with self._lock:
+            self._open.pop(opening, None)
+
+    def of_plugin(self, plugin: tuple[str, str]) -> list[str]:
+        """The openings of one plugin's views that last."""
+        now = self._clock()
+        with self._lock:
+            return [
+                key
+                for key, (view, until) in self._open.items()
+                if until > now and view.source.plugin == plugin
+            ]
+
+
+def view_openings(app: Any) -> ViewOpenings:
+    """The app's openings, made on first use."""
+    openings = getattr(app.state, "view_openings", None)
+    if openings is None:
+        openings = app.state.view_openings = ViewOpenings()
+    return openings
+
+
+def _scope(app: Any, workspace_id: str, session_id: str | None) -> ViewScope:
+    from clio_agent.gact.session_kind import session_kind  # noqa: PLC0415
+
+    if session_id is None:
+        return ViewScope.workspace
+    session = app.state.sessions.get(session_id)
+    if session is None or session.workspace_id != workspace_id:
+        raise LookupError(f"session not found in this workspace: {session_id}")
+    return ViewScope.page if session_kind(session) == "page" else ViewScope.conversation
+
+
+def _on_disk(path: Path) -> OpenedFile:
+    from clio_agent.gact.routes.workspace_file_listing import (  # noqa: PLC0415
+        workspace_file_media_type,
+    )
+
+    facts = path.stat()
+    return OpenedFile(
+        name=path.name,
+        media_type=workspace_file_media_type(path),
+        size=facts.st_size,
+        # Not a hash of the content: a file may hold terabytes.
+        version=f"{facts.st_mtime_ns:x}-{facts.st_size:x}",
+    )
+
+
+def _missing(what: str) -> PageSourceError:
+    return PageSourceError(ViewOpeningRefusal.view_file_not_found, f"The file is gone: {what}")
+
+
+def _workspace_file(
+    app: Any, workspace_id: str, path: str, source: PageSource
+) -> tuple[OpenedFile, list[OpenedFile], bool]:
+    """The file, its companions beside it, and whether CLIO may write it."""
+    from clio_agent.gact.routes.workspace_file_read import (  # noqa: PLC0415
+        readable_workspace_file,
+    )
+
+    def readable(name: str) -> Path:
+        return readable_workspace_file(app, workspace_id, name, whole_file=False)
+
+    try:
+        target = readable(path)
+        opened = _on_disk(target)
+        beside = sorted(row.name for row in os.scandir(target.parent) if row.is_file())
+    except HTTPException as exc:
+        if exc.status_code != 404:
+            raise
+        raise _missing(path) from exc
+    except OSError as exc:
+        raise _missing(path) from exc
+    folder = path.rpartition("/")[0]
+    companions = []
+    for name in beside:
+        if name == target.name or not any(
+            matches_file_pattern(pattern, name) for pattern in source.companions
+        ):
+            continue
+        try:
+            companions.append(_on_disk(readable(f"{folder}/{name}" if folder else name)))
+        except (HTTPException, OSError):
+            # One CLIO does not show (a key file) or that just went: the page is not told.
+            continue
+    return opened, companions, os.access(target, os.W_OK)
+
+
+async def _artifact(app: Any, workspace_id: str, file: ArtifactSource) -> OpenedFile:
+    from clio_agent.gact.artifacts.references import (  # noqa: PLC0415
+        ReferenceResolutionError,
+        resolve_reference,
+    )
+
+    try:
+        row = await resolve_reference(app, f"artifact:{file.id}", session_workspace_id=workspace_id)
+    except ReferenceResolutionError as exc:
+        raise _missing(file.id) from exc
+    if row["workspace_id"] != workspace_id or row["version"] != file.version:
+        raise _missing(f"{file.id} version {file.version}")
+    return OpenedFile(
+        name=str(row["name"]).replace("\\", "/").rpartition("/")[2],
+        media_type=row["media_type"] or "application/octet-stream",
+        size=row["size_bytes"] or 0,
+        version=row["artifact_id"],
+    )
+
+
+def _resource(app: Any, workspace_id: str, file: ResourceSource) -> OpenedFile:
+    store = getattr(app.state, "resource_store", None)
+    record = store.get(workspace_id, file.id) if store is not None else None
+    if record is None or record.state != "ready":
+        raise _missing(file.id)
+    return OpenedFile(
+        name=record.name,
+        media_type=record.detected_mime or record.claimed_mime or "application/octet-stream",
+        size=record.received_size or 0,
+        version=record.sha256 or record.id,
+    )
+
+
+async def _open_file(
+    app: Any, workspace_id: str, file: FileSource, source: PageSource
+) -> tuple[OpenedFile, list[OpenedFile], bool]:
+    companions: list[OpenedFile] = []
+    writable = False
+    if isinstance(file, ArtifactSource):
+        opened = await _artifact(app, workspace_id, file)
+    elif isinstance(file, ResourceSource):
+        opened = _resource(app, workspace_id, file)
+    else:
+        opened, companions, writable = await asyncio.to_thread(
+            _workspace_file, app, workspace_id, file.path, source
+        )
+    if not any(matches_file_pattern(pattern, opened.name) for pattern in source.files):
+        raise PageSourceError(
+            ViewOpeningRefusal.view_file_not_matched,
+            f"{source.title} opens {', '.join(source.files) or 'no files'}, not {opened.name}.",
+        )
+    return opened, companions, writable
+
+
+async def open_view(app: Any, workspace_id: str, request: ViewOpeningRequest) -> OpenView:
+    """Open a view and keep it for one lease.
+
+    Raises:
+        PageSourceError: The view cannot be opened; it carries the reason.
+        LookupError: The session is not one of this workspace.
+        HTTPException: CLIO does not show this file at all.
+    """
+    scope = _scope(app, workspace_id, request.session_id)
+    source = await asyncio.to_thread(page_source, app, request.view, request.placement)
+    file = request.file
+    opened, companions, writable = (
+        (None, [], False) if file is None else await _open_file(app, workspace_id, file, source)
+    )
+    from clio_agent.gact.views.hosts import approved_hosts  # noqa: PLC0415 - hosts needs this
+
+    key = secrets.token_urlsafe(24)
+    view = OpenView(
+        ViewOpening(
+            id=key,
+            frame=f"/v1/views/{key}/frame",
+            lease_seconds=LEASE_SECONDS,
+            containment=containment_of(request.engine),
+            view=request.view,
+            placement=request.placement,
+            title=source.title,
+            plugin_title=source.plugin_title,
+            plugin_version=source.plugin_version,
+            scope=scope,
+            workspace_id=workspace_id,
+            session_id=request.session_id,
+            file=opened,
+            companions=companions,
+            network=list(source.network),
+            approved=list(await asyncio.to_thread(approved_hosts, app, *source.plugin)),
+            off=requests_off(scope, request.placement, edits=source.edits, file_writable=writable),
+        ),
+        source,
+        file,
+    )
+    view_openings(app).add(view)
+    return view
