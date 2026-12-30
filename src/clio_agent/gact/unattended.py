@@ -54,6 +54,7 @@ RESERVED_METADATA_KEYS = frozenset(
         "agent_flow",
         "external_agent",  # trusted plugin binding, worktree and peer checkpoint intent
         "peer_continuation",
+        "hook_waiting",  # what a hook said before the conversation's first turn
         "last_workspace_move",  # server-recorded managed output origins
         UNATTENDED_KEY,
         RUN_LIMITS_KEY,

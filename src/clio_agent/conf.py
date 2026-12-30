@@ -113,6 +113,7 @@ WORKSPACE_PROTECTED_KEYS: tuple[str, ...] = (
     "plugins.store_root",
     "hooks.allow_managed_only",
     "hooks.config",
+    "hooks.mode",
     "hooks.managed_config",
     "hooks.trust_store",
     "permissions",

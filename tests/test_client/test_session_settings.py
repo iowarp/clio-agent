@@ -35,6 +35,7 @@ BLOCK: dict[str, Any] = {
     "sandbox.write": [str(Path(tempfile.gettempdir()).resolve())],
     "sandbox.env": ["CI"],
     "sandbox.network": {"allow": ["pypi.org"]},
+    "hooks.mode": {"conversation": "watch", "plugins": {"lab": "off"}, "behaviors": {}},
 }
 
 

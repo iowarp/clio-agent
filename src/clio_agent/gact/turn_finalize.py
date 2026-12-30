@@ -24,7 +24,6 @@ from clio_agent.gact.direct_response import promote_tool_free_response
 from clio_agent.gact.enrichment import _finalize_context_frame
 from clio_agent.gact.events import Event, EventBus, _publish_transcript_event
 from clio_agent.gact.file_changes import stamp_turn_file_changes
-from clio_agent.gact.hooks.answer import apply_answer_hooks
 from clio_agent.gact.memory.turn_use import attach_turn_memory
 from clio_agent.gact.metrics_counters import conversation_count
 from clio_agent.gact.part_atom_minter import (
@@ -63,6 +62,7 @@ from clio_agent.gact.types import (
 )
 from clio_agent.gact.unattended_plan import append_plan
 from clio_agent.gact.usage import capture_reasoning_log
+from clio_agent.hooks.answer import apply_answer_hooks
 from clio_agent.runtime import trace
 
 if TYPE_CHECKING:
@@ -532,12 +532,12 @@ def publish_finalized_turn(
 
     publication_step(steps, "comment_replies", replies_step(state, assistant_msg), retry=False)
     if state.tools_called:
-        from clio_agent.gact.hooks import fire_post_tool_batch
+        from clio_agent.hooks.lifecycle import tools_ran
 
         publication_step(
             steps,
             "tool_hook",
-            lambda: fire_post_tool_batch(
+            lambda: tools_ran(
                 state.tools_called,
                 session_id=state.sid,
                 turn_id=state.turn_id,
@@ -545,7 +545,7 @@ def publish_finalized_turn(
             ),
             retry=False,
         )
-    from clio_agent.gact.hooks.stop_loop import dispatch_stop_for_turn
+    from clio_agent.hooks.stop_loop import dispatch_stop_for_turn
 
     decision: list[Any] = []
     publication_step(

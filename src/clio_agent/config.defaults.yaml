@@ -988,32 +988,38 @@ gact.tasks.shell.url: "memory://"
 # ephemeral; persistent backends can redeliver execution.
 gact.tasks.storage.url: "memory://"
 
-# CLIO_HOOKS_ALLOW_MANAGED_ONLY  (bool)  <- src/clio_agent/gact/hooks/dispatcher.py
+# CLIO_HOOKS_ALLOW_MANAGED_ONLY  (bool)  <- src/clio_agent/hooks/engine.py
 # Lockdown flag dropping every non-managed (user/project) hook source,
 # keeping only admin-managed hooks; enable for a locked-down deployment.
 hooks.allow_managed_only: false
 
-# CLIO_HOOKS_CONFIG  (str)  <- src/clio_agent/gact/hooks/dispatcher.py
+# CLIO_HOOKS_CONFIG  (str)  <- src/clio_agent/hooks/engine.py
 # Explicit single hook-config file overriding the normal user+project
 # discovery paths; set for tests or single-file deployments.
 # hooks.config:  # default unset; resolved in code
 
-# CLIO_HOOKS_DEFER_TIMEOUT  (float)  <- src/clio_agent/gact/hooks/defer.py
+# CLIO_HOOKS_DEFER_TIMEOUT  (float)  <- src/clio_agent/hooks/defer.py
 # Seconds a parked PreToolUse defer waits for an out-of-band resolution
 # before failing safe to deny; raise to give an approver more time.
 hooks.defer_timeout: 86400.0
 
-# CLIO_HOOKS_MANAGED_CONFIG  (str)  <- src/clio_agent/gact/hooks/dispatcher.py
+# CLIO_HOOKS_MANAGED_CONFIG  (str)  <- src/clio_agent/hooks/engine.py
 # Path to the admin/managed hook config file, highest precedence and opt-in
 # (no default location); set to enable managed hooks.
 # hooks.managed_config:  # default unset; resolved in code
 
-# CLIO_HOOKS_STOP_LOOP_CAP  (int)  <- src/clio_agent/gact/hooks/stop_loop.py
+# CLIO_HOOKS  (str)  <- src/clio_agent/hooks/_mode.py
+# What hooks do on this server: on, watch (they run and nothing is applied)
+# or off. The quieter of this and a conversation's own setting counts; an
+# administrator's hooks ignore it.
+hooks.mode: "on"
+
+# CLIO_HOOKS_STOP_LOOP_CAP  (int)  <- src/clio_agent/hooks/stop_loop.py
 # Hard ceiling on Stop-hook-driven turn re-drives within one stop-sequence;
 # raise to allow more self-correction loops before settling.
 hooks.stop_loop_cap: 8
 
-# CLIO_HOOKS_TRUST_STORE  (str)  <- src/clio_agent/gact/hooks/dispatcher.py
+# CLIO_HOOKS_TRUST_STORE  (str)  <- src/clio_agent/hooks/engine.py
 # Override path for the trusted hook-fingerprint store; set to relocate
 # where hook trust decisions persist.
 # hooks.trust_store:  # default unset; resolved in code

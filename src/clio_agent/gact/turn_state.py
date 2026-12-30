@@ -49,7 +49,7 @@ if TYPE_CHECKING:
 #:   deferred transcript job).
 #: * ``running`` -- set as the FIRST statement inside ``prepare_turn_off_loop``.
 #:   Stays ``running`` (never reaches ``completed``/``failed``) ONLY when a
-#:   ``TurnCancelledDuringPrologue`` (or a hook's ``HookCancelled``) escapes the
+#:   ``TurnCancelledDuringPrologue`` escapes the
 #:   function -- i.e. the turn's cancel token tripped mid-prologue.
 #: * ``completed`` -- the prologue ran to its own end (whatever outcome string
 #:   it returned: proceed/blocked/deferred). Every prologue-derived field
@@ -71,9 +71,8 @@ class TurnCancelledDuringPrologue(RuntimeError):
     """The turn's cancel token tripped while its off-loop prologue was running.
 
     Raised directly by :func:`~clio_agent.gact.turn_start_offloop.prepare_turn_off_loop`'s
-    cooperative-cancel checkpoints (one before every prologue step) and treated
-    identically to a :class:`~clio_agent.gact.hooks.wire.HookCancelled` escaping a
-    killed ``UserPromptSubmit`` hook subprocess: BOTH leave
+    cooperative-cancel checkpoints (one before every prologue step), and by the
+    ``prompt_submit`` hooks when the token trips while one runs. It leaves
     :attr:`TurnState.prologue_phase` at ``"running"`` (never ``"failed"``), which is
     the ONE signal :func:`~clio_agent.gact.turn_prologue_guard.run_finalize_or_settle_prologue_gap`
     needs to settle the turn as cancelled, with this reason in its details, instead of a

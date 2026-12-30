@@ -316,7 +316,7 @@ def _resolve_permission(
     (idempotent — a double-resolve is a no-op, matching the route's prior behaviour).
     """
 
-    from clio_agent.gact.hooks.turn_approval import SOURCE, respond
+    from clio_agent.hooks.turn_approval import SOURCE, respond
 
     history = getattr(app.state, "task_history", None)
     task = history.task_snapshot(pid) if history is not None else None

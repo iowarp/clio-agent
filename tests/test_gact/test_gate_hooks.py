@@ -21,9 +21,9 @@ from clio_agent import conf, paths
 from clio_agent.gact import context
 from clio_agent.gact.app import build_app
 from clio_agent.gact.gate_decision import HOOK_CHANGE_UNSUPPORTED, GateDecision
-from clio_agent.gact.hooks import install_global_dispatcher
 from clio_agent.gact.permission_context import _invoke_permission_gate
 from clio_agent.gact.permission_gate import resolve_permission
+from clio_agent.hooks import engine
 from clio_agent.tools.execution import create_sync_tool_executor, tool_workspace_context
 from tests.test_gact._hook_fixtures import command_run, dispatcher_from_rows, write_hook_script
 
@@ -44,7 +44,8 @@ class Conversation:
         self.root.mkdir()
         workspace = app.state.workspaces.create(name="gate", root_path=str(self.root))
         self.sid = app.state.sessions.create(workspace_id=workspace.id).id
-        self.seen = tmp_path / "seen.jsonl"
+        # In the workspace: where another test left a working sandbox, a hook writes only there.
+        self.seen = self.root / "seen.jsonl"
         self.asked: list[dict[str, Any]] = []
 
     def set(self, **fields: Any) -> None:
@@ -68,7 +69,7 @@ class Conversation:
             script = write_hook_script(self.tmp_path, f"hook_{event}_{number}.py", body)
             match = {"match": row["match"]} if "match" in row else {}
             entries.append({"id": f"h{number}", "on": [event], "run": command_run(script), **match})
-        install_global_dispatcher(dispatcher_from_rows(entries))
+        engine.install(dispatcher_from_rows(entries))
 
     def saw(self) -> list[tuple[str, str]]:
         """``(hook, tool)`` for every call a hook was given."""
@@ -129,7 +130,7 @@ def talk(tmp_path: Path) -> Iterator[Conversation]:
         with tool_workspace_context(made.root):
             yield made
     finally:
-        install_global_dispatcher(None)
+        engine.install(None)
         for token in reversed(tokens):
             context.reset(token)
 

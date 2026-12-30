@@ -30,8 +30,10 @@ from clio.runtime import Platform, Runtime
 from clio.tool_schema import input_schema
 from clio_agent.hooks._points import point_of, released_powers
 from clio_agent.plugins import declaration as server
+from clio_agent.plugins.class_reader import PluginClassReader
 from clio_agent.plugins.findings import FindingCode
 from clio_agent.plugins.manifest import SUPPORTED_PLATFORMS
+from clio_agent.plugins.source import PluginSource
 
 FIXTURES = Path(__file__).parents[1] / "fixtures"
 #: A plugin's file, its class and the golden declaration of both.
@@ -75,11 +77,8 @@ def test_a_live_class_declares_what_its_file_says(name: str, load: Any) -> None:
 
 @pytest.mark.parametrize("name", PLUGINS)
 def test_the_class_reader_says_the_same_of_the_file(name: str) -> None:
-    reader = pytest.importorskip("clio_agent.plugins.class_reader")
-    source = importlib.import_module("clio_agent.plugins.source")
     file, _cls = PLUGINS[name]
-    plugin = source.PluginSource.at(file.parent if file.stem == "plugin" else file)
-    read = reader.PluginClassReader().read(plugin)
+    read = PluginClassReader().read(PluginSource.at(file))
     golden = json.loads((FIXTURES / "plugin_classes" / f"{name}.json").read_text("utf-8"))
     assert read.model_dump(mode="json") == golden
 

@@ -221,7 +221,7 @@ def _install_tool_runtime_hooks(app: "FastAPI") -> None:
     if observer is None:
         observer = _make_tool_observer(app)
     # The PostToolUse producer, defaulting in when a caller (test) has not pre-installed one.
-    from clio_agent.gact.hooks import make_post_tool_hook  # noqa: PLC0415
+    from clio_agent.hooks.tool_points import make_post_tool_hook  # noqa: PLC0415
 
     post_tool = getattr(app.state, "pending_post_tool", None) or make_post_tool_hook(app)
     from clio_agent.gact.runtime.app_state import resolve_tool_runtime  # noqa: PLC0415

@@ -754,11 +754,10 @@ class SessionStore:
         self, sess: Session, *, cancel_event: threading.Event | None = None
     ) -> Session:
         sid, trusted = sess.id, bool(sess.creation_digest)
-        from clio_agent.gact import hooks  # noqa: PLC0415
-        from clio_agent.gact.hooks.wire import HookCancelled  # noqa: PLC0415
+        from clio_agent.hooks import lifecycle  # noqa: PLC0415
 
         if cancel_event is not None and cancel_event.is_set():
-            raise HookCancelled("session-start")
+            raise lifecycle.SessionStartStopped
         try:
             if not trusted or not sess.creation_lifecycle_confirmed:
                 if trusted and self._lifecycle_observer is None:
@@ -779,9 +778,9 @@ class SessionStore:
         # Reuse known-unattempted initialization. An admitted hook with no
         # completion receipt is uncertain and must never be replayed by reuse.
         if cancel_event is not None and cancel_event.is_set():
-            raise HookCancelled("session-start")
+            raise lifecycle.SessionStartStopped
         # No hook can run: no 'started' receipt, so a crash here leaves 'pending' (re-run).
-        receipted = not trusted or hooks.session_start_may_run_hooks(sid)
+        receipted = not trusted or lifecycle.may_run_at_start(sid)
         if trusted and sess.creation_hook_state != "pending":
             raise RuntimeError(
                 f"SessionStart effects are unconfirmed for {sid}; inspect before retrying"
@@ -800,22 +799,12 @@ class SessionStore:
                     self._queue(current, lifecycle=True)
                 raise
         try:
-            hooks.dispatch_session_start(
-                session_id=sid,
-                cancel_event=cancel_event,
-                hooks_expected=receipted,
-                payload={
-                    "workspace_id": sess.workspace_id,
-                    "parent_session_id": sess.parent_session_id,
-                    "agent": dict(sess.agent),
-                    "mode": sess.mode,
-                },
-            )
-        except HookCancelled as error:
+            context = lifecycle.session_started(sess, cancel_event) if receipted else ""
+        except lifecycle.SessionStartStopped as error:
             if trusted and error.cleanup_confirmed:
                 with ExitStack() as after_unlock, self._lock:
                     sess.creation_hook_state = (
-                        "pending" if error.invocation_started is False else "interrupted"
+                        "interrupted" if error.invocation_started else "pending"
                     )
                     self._persist(sess, after_unlock=after_unlock, lifecycle=True)
             raise
@@ -823,6 +812,7 @@ class SessionStore:
             with ExitStack() as after_unlock, self._lock:
                 sess.creation_hook_state = "completed"
                 self._persist(sess, after_unlock=after_unlock, lifecycle=True)
+        lifecycle.keep_context(self, sid, context)
         return sess
 
     def get(self, sid: str) -> Optional[Session]:
@@ -936,9 +926,9 @@ class SessionStore:
             run_secrets.forget(sid)  # what a script gave this conversation ends with it
             # P2.3 SessionEnd lifecycle hook (observation): fires exactly once, only
             # when a session actually existed and was removed.
-            from clio_agent.gact.hooks import dispatch_session_end  # noqa: PLC0415
+            from clio_agent.hooks import lifecycle  # noqa: PLC0415
 
-            dispatch_session_end(session_id=sid, payload={"workspace_id": existing.workspace_id})
+            lifecycle.session_ended(existing)
             self._observe_lifecycle("session.deleted", existing)
         return existing is not None
 

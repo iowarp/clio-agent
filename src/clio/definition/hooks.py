@@ -97,7 +97,7 @@ def content(owner: type, sink: Sink) -> None:
         said = {
             "title": hook.title,
             "may": None if hook.may is None else [power.value for power in hook.may],
-            "timeout_s": hook.timeout,
+            "timeout": hook.timeout,
             "purposes": list(hook.purposes),
             "shows": hook.shows.value if hook.shows is not None else None,
         }
