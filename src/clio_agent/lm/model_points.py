@@ -191,32 +191,32 @@ class _Points:
     _clio_purpose: str = Purpose.agent
     _clio_shared: Shared
 
-    def __call__(self, prompt: Any = None, *, messages: Any = None, **kwargs: Any) -> Any:
+    def __call__(self, prompt: Any = None, **kwargs: Any) -> Any:
         ask = super().__call__  # type: ignore[misc]
         if not _due():
-            return ask(prompt, messages=messages, **kwargs)
-        steps = _exchange(_Call(self, prompt, messages, kwargs))
+            return ask(prompt, **kwargs)
+        steps = _exchange(_Call(self, prompt, kwargs))
         turn = _advance(steps)
         while not isinstance(turn, _Done):
             asked = ask if turn.target is self else turn.target
             try:
-                reply = asked(turn.prompt, messages=turn.messages, **turn.kwargs)
+                reply = asked(turn.prompt, **turn.kwargs)
             except Exception as failed:  # noqa: BLE001 - handed to the exchange, which raises it
                 turn = _advance(steps, failed=failed)
             else:
                 turn = _advance(steps, reply=reply)
         return turn.reply
 
-    async def acall(self, prompt: Any = None, *, messages: Any = None, **kwargs: Any) -> Any:
+    async def acall(self, prompt: Any = None, **kwargs: Any) -> Any:
         ask = super().acall  # type: ignore[misc]
         if not _due():
-            return await ask(prompt, messages=messages, **kwargs)
-        steps = _exchange(_Call(self, prompt, messages, kwargs))
+            return await ask(prompt, **kwargs)
+        steps = _exchange(_Call(self, prompt, kwargs))
         turn = await _off_loop(partial(_advance, steps))
         while not isinstance(turn, _Done):
             asked = ask if turn.target is self else turn.target.acall
             try:
-                reply = await asked(turn.prompt, messages=turn.messages, **turn.kwargs)
+                reply = await asked(turn.prompt, **turn.kwargs)
                 if turn.amend is not None:
                     reply = await turn.amend(reply)
             except Exception as failed:  # noqa: BLE001 - handed to the exchange, which raises it
@@ -297,7 +297,6 @@ class _Ask:
 
     target: Any
     prompt: Any
-    messages: Any
     kwargs: dict[str, Any]
     amend: Callable[[Any], Awaitable[Any]] | None = None
 
@@ -337,9 +336,10 @@ def _exchange(call: _Call) -> Generator[_Ask, Any, Any]:
 class _Call:
     """One request in either form, from the hooks before it to those after its reply."""
 
-    def __init__(self, lm: Any, prompt: Any, messages: Any, kwargs: Mapping[str, Any]) -> None:
+    def __init__(self, lm: Any, prompt: Any, kwargs: Mapping[str, Any]) -> None:
         self.typed = all(hasattr(prompt, name) for name in ("messages", "config", "model"))
-        self.lm, self.prompt, self.messages, self.kwargs = lm, prompt, messages, dict(kwargs)
+        self.lm, self.prompt, self.kwargs = lm, prompt, dict(kwargs)
+        self.messages = self.kwargs.pop("messages", None)
         streamed = asking_of(lm)
         self.streamed = streamed is not None
         self.asking = streamed or Asking(lm)
@@ -442,7 +442,7 @@ class _Call:
             if target is not self.lm:
                 request = for_target(request, self.lm, target)
             asked = with_params(request, params)
-            return _Ask(target, asked, None, self.kwargs, self.asking.amend)
+            return _Ask(target, asked, self.kwargs, self.asking.amend)
         prompt, rows = self.request, self.rows
         if after.view != before.view:
             given = rows if rows is not None else self._as_rows(prompt)
@@ -453,7 +453,8 @@ class _Call:
                 lambda role, text: {"role": role, "content": text},
             )
             prompt = None
-        return _Ask(target, prompt, rows, {**self.kwargs, **params})
+        form = {} if rows is None else {"messages": rows}
+        return _Ask(target, prompt, {**form, **self.kwargs, **params})
 
     # -- after -------------------------------------------------------------- #
 
