@@ -558,6 +558,31 @@ wrong is in `declaration.findings`, and what it is about is left out.
 `capability_not_listed`, `part_needs_own_module` and "in no list" look at the class's file, the
 Python files beside it, and what those import of the plugin.
 
+## Loading a plugin, and running its code
+
+| Module (`src/clio_agent/plugins/`) | Holds |
+| --- | --- |
+| `loader.py` | `load_plugin(path, marketplace=, trusted=) -> PluginRecord`, for every form; `PluginLoadError.diagnostic()` |
+| `record_parts.py` | The rows of a record from a declaration |
+| `agent_reader.py` | A marketplace's `agents/*.py`, read; the classes are made again on `clio.Agent` |
+| `code.py` | The one place that imports a plugin: `load_code`, `load_attribute`, `import_file` |
+| `card_text.py` | The card in English, for `plugin check` |
+
+- Listing, checking, reviewing, trusting and resolving import nothing. `trusted` says only
+  whether `python_pending` is set: a record nobody accepted lists its parts all the same.
+- `record.root` is what `PluginSource.at` takes: a file for a plugin file, else the folder. A
+  row's `module` starts in `source.python_root`.
+- `load_code(source, declaration, marketplace=)` gives `{(kind, name): object}` for the parts
+  with code. A worker is one more `CodeHome`: `home_of(marketplace)` chooses it and `_LOADERS`
+  has its loader. `PluginCodeError.finding` is `plugin_import_failed` or `plugin_part_missing`.
+- `PluginRecord` has `reminders` (of the class; `injections/` is read by its own package),
+  `roles`, `settings`, `tabs` and `viewers` (those with a page), `data`, `network`,
+  `capabilities`, `requirements`, `runtimes`; `ToolRecord.replaces`; a `CommandRecord` with
+  `attr` runs a function; a `SkillRecord` with no `path` has its `text`.
+- Every `Diagnostic` of a plugin's files has `file`, `line` and `fix`. Each finding of the
+  reader is an error, but a released part in the folder of another kind, which is used.
+- A plugin brings one peer. A second is an error until the peers' manager takes several.
+
 ## The plugin class
 
 | Contract | Where |
