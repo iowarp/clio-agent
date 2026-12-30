@@ -118,7 +118,14 @@ def note_answered(reply: Any, target: Any) -> None:
 
     from clio_agent.runtime.turn_lm_ledger import ledger_calls  # noqa: PLC0415
 
-    entry = next((e for e in reversed(ledger_calls()) if e.get("outputs") is reply), None)
+    entry = next(
+        (
+            e
+            for e in reversed(ledger_calls())
+            if reply is e.get("outputs") or reply is e["response"]
+        ),
+        None,
+    )
     config = getattr(target, "_clio_provider_config", None)
     if entry is not None and config is not None:
         account, _, model = model_ref(target).partition("/")
