@@ -14,8 +14,9 @@ import os
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
+from clio.script_plugin import server_secrets
+from clio.secret import Secret
 from clio.versions import PluginRef
-from clio_agent.client.secret import Secret
 
 if TYPE_CHECKING:
     from clio.agent import Agent
@@ -79,8 +80,6 @@ def wire(
     A secret that cannot be read is left out, said so: the value saved on the server is
     used (:mod:`clio.setup_check` stopped the run when there is none).
     """
-
-    from clio.script_plugin import server_secrets  # noqa: PLC0415 - import cycle
 
     plugins: dict[str, dict[str, str]] = {}
     for plugin_id, values in plugin_inputs(cls, configure).items():

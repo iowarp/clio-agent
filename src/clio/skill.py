@@ -21,7 +21,9 @@ from types import ModuleType
 from typing import Any
 
 from clio._paths import beside_caller
+from clio._rules import skill_identity, skill_problem
 from clio._skill_imports import SKILL_FILE, skill_folder
+from clio.errors import AgentDefinitionError
 
 
 class Skill:
@@ -38,8 +40,6 @@ class Skill:
         Raises:
             AgentDefinitionError: There is no such folder, or no ``SKILL.md`` in it.
         """
-
-        from clio.agent import AgentDefinitionError  # noqa: PLC0415 - import cycle
 
         folder = beside_caller(path)
         if not (folder / SKILL_FILE).is_file():
@@ -68,12 +68,10 @@ class Skill:
             AgentDefinitionError: Its ``SKILL.md`` cannot be used.
         """
 
-        from clio.agent import AgentDefinitionError  # noqa: PLC0415 - import cycle
         from clio_agent.plugins.frontmatter import (  # noqa: PLC0415 - reads YAML: lazy
             FrontmatterError,
             split_frontmatter,
         )
-        from clio_agent.plugins.skill_rules import skill_identity, skill_problem  # noqa: PLC0415
 
         file = self.folder / SKILL_FILE
         try:

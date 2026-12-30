@@ -1,7 +1,7 @@
 """``Flow``: an agent's orchestration program.
 
-A flow is a ``dspy.Module`` whose ``forward(task, ctx)`` calls subagents, agents
-and tools through the runtime context. Every ``ctx`` call is an ordinary CLIO
+A flow is a class whose ``forward(task, ctx)`` calls subagents, agents and tools
+through the runtime context. Every ``ctx`` call is an ordinary CLIO
 task, so a flow inherits handles, Stop, cancellation and restart recovery from
 the task layer. A plugin ships flows in ``ai.iowarp.clio/flows/``; an agent
 selects one by id, and the runtime's ``react`` is the default::
@@ -22,6 +22,11 @@ An agent can select a flow with options by naming it::
 Flow code must be deterministic given its results: no clock, randomness or I/O
 outside ``ctx``. The runtime re-runs ``forward`` from the top after a restart
 and every ``ctx`` call re-attaches to the task it already started.
+
+The class says what a flow is and holds no engine, so a plugin that has one is read and
+imported without it. What runs a flow (:mod:`clio_agent.flows.runner`) awaits its
+``forward``; a flow that calls a model does so with predictors it makes itself, or through
+``ctx``.
 """
 
 from __future__ import annotations
@@ -29,9 +34,6 @@ from __future__ import annotations
 import typing
 from collections.abc import Mapping
 from typing import Any, ClassVar
-
-import dspy
-from pydantic import TypeAdapter, ValidationError
 
 
 class FlowOptionsInvalid(ValueError):
@@ -60,7 +62,7 @@ _NOT_OPTIONS = frozenset({"id", "description", "shape"})
 
 def _declared_option(cls: type, key: str, hints: Mapping[str, Any]) -> bool:
     """Whether ``key`` is an option ``cls`` declares: annotated, or a plain class value
-    set on the flow (or a flow it extends), never a method or a dspy.Module internal."""
+    set on the flow (or a flow it extends), never a method."""
 
     if key in _NOT_OPTIONS or key.startswith("_"):
         return False
@@ -73,7 +75,7 @@ def _declared_option(cls: type, key: str, hints: Mapping[str, Any]) -> bool:
     )
 
 
-class Flow(dspy.Module):
+class Flow:
     """Base class for flows, and a by-id reference when instantiated directly."""
 
     id: ClassVar[str] = ""
@@ -94,7 +96,6 @@ class Flow(dspy.Module):
     model: ClassVar[str] = ""
 
     def __init__(self, ref: str | None = None, **options: Any) -> None:
-        super().__init__()
         self._ref_id = str(ref or "")
         self._ref_options = dict(options)
         for key, value in options.items():
@@ -116,6 +117,8 @@ class Flow(dspy.Module):
 
         if not options:
             return {}
+        from pydantic import TypeAdapter, ValidationError  # noqa: PLC0415 - options are rare
+
         try:
             hints = typing.get_type_hints(cls, include_extras=True)
         except (NameError, TypeError) as exc:

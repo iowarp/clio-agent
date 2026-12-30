@@ -31,6 +31,7 @@ from contextlib import asynccontextmanager
 from contextvars import ContextVar, copy_context
 from typing import Any
 
+from clio._rules import check_timeout
 from clio_agent.tools.result_errors import ToolFailure
 
 logger = logging.getLogger(__name__)
@@ -45,16 +46,6 @@ _SERVERS: dict[tuple[str, str], dict[str, Any]] = {}
 _CALL: ContextVar[tuple[str, float, asyncio.Timeout] | None] = ContextVar(
     "clio_tool_call_limit", default=None
 )
-
-
-def check_timeout(value: Any, where: str) -> float | None:
-    """``value`` if it is a time limit in seconds (or ``None``); else ``ValueError``."""
-
-    if value is None:
-        return None
-    if isinstance(value, bool) or not isinstance(value, int | float) or not 0 < value < 1e9:
-        raise ValueError(f"{where} must be a number of seconds above 0, not {value!r}")
-    return float(value)
 
 
 def remember(mcp_servers: Mapping[str, Mapping[str, Any]]) -> None:

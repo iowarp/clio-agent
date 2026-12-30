@@ -115,7 +115,7 @@ A flow is a DSPy module that a plugin contributes. It orchestrates through a run
 
 **The name.** These are flows rather than loops because CLIO already uses "loop" for interval monitoring.
 
-**Flows are plugin content.** A plugin ships flows in `ai.iowarp.clio/flows/`, and an agent selects one by id the same way it selects plugins. `ClioReAct` becomes the default flow, `react`, contributed by `core`. Because a flow is a `dspy.Module`, predictors inside it stay visible to GEPA.
+**Flows are plugin content.** A plugin ships flows in `ai.iowarp.clio/flows/`, and an agent selects one by id the same way it selects plugins. `ClioReAct` becomes the default flow, `react`, contributed by `core`. `Flow` itself is a plain class, so that a plugin with a flow can be read and imported without the engine; a predictor a flow makes is an attribute of it, where an optimizer that wants it can find it.
 
 ```python
 class Agent:

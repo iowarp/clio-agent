@@ -24,12 +24,20 @@ from contextvars import ContextVar
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 
+from clio import definition
+from clio._rules import NAMESPACE, PLUGIN_SCHEMA
+from clio.definition import mcp
+from clio.errors import AgentDefinitionError
+from clio.marketplace.sources import install_named
+from clio.mcp_server import McpServer, secret_variable
+from clio.peer import tokens
+from clio.secret import Secret
 from clio_agent.client.connection import ServerSetupError
-from clio_agent.client.secret import Secret
+from clio_agent.plugins.package_files import package_files
+from clio_agent.plugins.upload_files import MAX_BYTES, MAX_FILES, relative_path
 
 if TYPE_CHECKING:
     from clio.agent import Agent
-    from clio.mcp_server import McpServer
     from clio_agent.client.client import ClioClient
     from clio_agent.client.connection import Connection
 
@@ -57,13 +65,6 @@ class ScriptPlugin:
             AgentDefinitionError: The path cannot be used, or the plugin gets too big.
         """
 
-        from clio.agent import AgentDefinitionError  # noqa: PLC0415 - import cycle
-        from clio_agent.plugins.upload_files import (  # noqa: PLC0415 - light, lazy
-            MAX_BYTES,
-            MAX_FILES,
-            relative_path,
-        )
-
         raw = data.encode("utf-8") if isinstance(data, str) else data
         self._bytes += len(raw)
         if len(self.files) >= MAX_FILES or self._bytes > MAX_BYTES:
@@ -84,8 +85,6 @@ class ScriptPlugin:
     def add_tree(self, source: Path, to: str) -> None:
         """Add a file, or a folder with everything in it but caches and environments."""
 
-        from clio_agent.plugins.package_files import package_files  # noqa: PLC0415 - light
-
         for path in [source] if source.is_file() else package_files(source):
             inside = path.relative_to(source).as_posix() if path != source else ""
             runs = os.name != "nt" and os.access(path, os.X_OK)
@@ -93,8 +92,6 @@ class ScriptPlugin:
 
 
 def _read(path: Path) -> bytes:
-    from clio_agent.plugins.upload_files import MAX_BYTES  # noqa: PLC0415 - light
-
     with path.open("rb") as file:
         return file.read(MAX_BYTES + 1)  # enough to know that it is too big
 
@@ -111,9 +108,6 @@ def _encoded(raw: bytes, executable: bool) -> str | dict[str, Any]:
 
 def record(cls: type) -> dict[str, Any]:
     """The ``content`` of ``cls``'s record: ``{"files": {...}}``; empty for nothing."""
-
-    from clio import definition  # noqa: PLC0415 - import cycle
-    from clio_agent.plugins.manifest import NAMESPACE, PLUGIN_SCHEMA  # noqa: PLC0415 - lazy
 
     agent: Any = cls
     plugin = ScriptPlugin(str(agent.id), cls.__name__)
@@ -140,7 +134,6 @@ def record(cls: type) -> dict[str, Any]:
 
 
 def _servers(cls: type) -> Iterator[McpServer]:
-    from clio.definition import mcp  # noqa: PLC0415 - import cycle
 
     yield from mcp._servers(cls)
 
@@ -185,9 +178,6 @@ class SecretUse(NamedTuple):
 def secret_uses(cls: type[Agent]) -> Iterator[SecretUse]:
     """Each secret that the MCP servers and the own peers of ``cls`` take."""
 
-    from clio.mcp_server import secret_variable  # noqa: PLC0415 - import cycle
-    from clio.peer import tokens  # noqa: PLC0415 - import cycle
-
     for server in _servers(cls):
         for key, secret in server.secrets.items():
             variable = secret_variable(str(cls.id), server.name, key, secret)
@@ -211,8 +201,6 @@ def before_sending(client: ClioClient, cls: type[Agent]) -> None:
             secret of a workflow's step cannot reach the server
             (:class:`SecretNotDelivered`).
     """
-
-    from clio.marketplace.sources import install_named  # noqa: PLC0415 - import cycle
 
     install_named(client, cls)
     if _WITH_SESSION.get():

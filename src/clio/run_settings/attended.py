@@ -6,9 +6,9 @@ from __future__ import annotations
 
 from typing import Any
 
+from clio.names import named
 from clio.run_settings import Run
 from clio.settings import Approval, SettingValue
-from clio_agent.client.names import named
 
 SETTINGS = {
     "attended": "the functions that answer the agent (Attended)",

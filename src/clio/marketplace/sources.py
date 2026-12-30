@@ -30,13 +30,15 @@ from typing import TYPE_CHECKING, Any, NoReturn, cast
 from weakref import WeakKeyDictionary
 
 from clio._paths import beside_caller
+from clio.agent import Agent
+from clio.definition import subagents
+from clio.errors import AgentDefinitionError
 from clio.marketplace.objects import MarketplacePlugin, PluginInput
 from clio.versions import PluginRef, valid_plugin_id
 from clio_agent.client.connection import ServerSetupError
 from clio_agent.client.errors import ClioAPIError
 
 if TYPE_CHECKING:
-    from clio.agent import Agent
     from clio_agent.client.client import ClioClient
     from clio_agent.plugins.records import PluginRecord
 
@@ -64,7 +66,6 @@ class Marketplace:
     """
 
     def __init__(self, source: str, *, ref: str = "", commit: str = "", name: str = "") -> None:
-        from clio.agent import AgentDefinitionError  # noqa: PLC0415 - import cycle
 
         if not isinstance(source, str) or not source.strip():
             raise AgentDefinitionError("Marketplace(...) takes a git repository's address")
@@ -96,7 +97,6 @@ class Marketplace:
             AgentDefinitionError: It is not a marketplace that can be read.
         """
 
-        from clio.agent import AgentDefinitionError  # noqa: PLC0415 - import cycle
         from clio_agent.plugins.marketplace import read_marketplace  # noqa: PLC0415 - lazy
 
         shown, root = os.fspath(folder), beside_caller(folder)
@@ -142,8 +142,6 @@ class Marketplace:
         What it is made of is known only to the server, so it cannot be subclassed.
         """
 
-        from clio.agent import Agent, AgentDefinitionError  # noqa: PLC0415 - import cycle
-
         if not valid_plugin_id(agent_id):
             raise AgentDefinitionError(f"{agent_id!r} is not an agent id")
         class_name = "".join(part.capitalize() for part in re.split(r"[-.]", agent_id))
@@ -167,7 +165,6 @@ class Marketplace:
         return cast("type[Agent]", type(class_name, (Agent,), body))
 
     def _no_plugin(self, plugin_id: str, known: Any) -> NoReturn:
-        from clio.agent import AgentDefinitionError  # noqa: PLC0415 - import cycle
 
         has = f" It has: {', '.join(sorted(known))}." if known else ""
         raise AgentDefinitionError(f"{self._shown} has no plugin {plugin_id!r}.{has}")
@@ -261,8 +258,6 @@ _INSTALLED: WeakKeyDictionary[Any, dict[Marketplace, set[str]]] = WeakKeyDiction
 
 def _named(cls: type[Agent]) -> Iterator[tuple[Marketplace, str]]:
     """Each marketplace ``cls`` names, with the plugin named from it (or ``""``)."""
-
-    from clio.definition import subagents  # noqa: PLC0415 - import cycle
 
     shipped = cls.__dict__.get("__shipped__")
     if isinstance(shipped, _AgentRef):

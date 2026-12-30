@@ -30,10 +30,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
+from clio.names import Access, named
+from clio.secret import Secret
 from clio_agent.client.connection import ServerSetupError
 from clio_agent.client.errors import ClioAPIError
-from clio_agent.client.names import Access, named
-from clio_agent.client.secret import Secret
 
 if TYPE_CHECKING:
     from clio_agent.client.api.sources import Source

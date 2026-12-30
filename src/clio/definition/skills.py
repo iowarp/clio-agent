@@ -9,6 +9,7 @@ from types import ModuleType
 from typing import TYPE_CHECKING, Any
 
 from clio.definition import declared
+from clio.errors import AgentDefinitionError
 from clio.skill import Skill
 
 if TYPE_CHECKING:
@@ -19,8 +20,6 @@ ATTRIBUTES = {"skills": "skill folders the script brings itself"}
 
 def check(cls: type, name: str, value: Any) -> None:
     """Each entry is a skill whose ``SKILL.md`` can be used, and no two share a name."""
-
-    from clio.agent import AgentDefinitionError  # noqa: PLC0415 - import cycle
 
     where = f"{cls.__name__}.{name}"
     if not isinstance(value, list | tuple):

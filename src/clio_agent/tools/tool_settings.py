@@ -28,6 +28,15 @@ import logging
 from collections.abc import Callable, Mapping
 from typing import Any
 
+from clio._rules import (
+    CALLERS,
+    CALLERS_BOTH,
+    CALLERS_CODE,
+    CALLERS_DIRECT,
+    PERMISSIONS,
+    check_callers,
+    check_permission,
+)
 from clio_agent import conf
 
 __all__ = [
@@ -50,13 +59,6 @@ __all__ = [
 
 logger = logging.getLogger(__name__)
 
-CALLERS_DIRECT = "direct"
-CALLERS_CODE = "code"
-CALLERS_BOTH = "both"
-#: Who may call a tool.
-CALLERS = (CALLERS_DIRECT, CALLERS_CODE, CALLERS_BOTH)
-#: A tool's default permission.
-PERMISSIONS = ("allow", "ask", "deny")
 #: The tool that runs the model's scripts, and so what a ``code`` tool needs.
 RUN_CODE_TOOL = "run_python"
 #: Attribute a CLIO built-in's callable carries when it declares its own ``callers``.
@@ -68,20 +70,6 @@ SELF_GATED_ATTR = "_clio_self_gated"
 #: Typed reason: a configured ``tools.callers`` / ``tools.permissions`` entry was not
 #: understood and is ignored (logged with the key and the value).
 TOOL_SETTINGS_VALUE_INVALID = "tool_settings_value_invalid"
-
-
-def check_callers(value: Any, where: str) -> str | None:
-    """``value`` if it is a known caller setting (or ``None``); else ``ValueError``."""
-    if value is None or value in CALLERS:
-        return value
-    raise ValueError(f"{where}: callers must be one of {', '.join(CALLERS)}, not {value!r}")
-
-
-def check_permission(value: Any, where: str) -> str | None:
-    """``value`` if it is a known default permission (or ``None``); else ``ValueError``."""
-    if value is None or value in PERMISSIONS:
-        return value
-    raise ValueError(f"{where}: permission must be one of {', '.join(PERMISSIONS)}, not {value!r}")
 
 
 def _valid(raw: Mapping[str, Any], allowed: tuple[str, ...], key: str) -> dict[str, str]:

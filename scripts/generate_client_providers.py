@@ -15,7 +15,9 @@ import textwrap
 from pathlib import Path
 from typing import Any
 
-TARGET = Path(__file__).resolve().parents[1] / "src" / "clio_agent" / "client" / "providers.py"
+SRC = Path(__file__).resolve().parents[1] / "src"
+TARGET = SRC / "clio_agent" / "client" / "providers.py"
+NAMES_TARGET = SRC / "clio" / "_provider_names.py"
 
 HEADER = '''"""One class per CLIO model provider, generated from the provider catalog.
 
@@ -32,6 +34,13 @@ from __future__ import annotations
 
 from clio_agent.client.provider import Provider
 from clio_agent.client.secret import Secret
+'''
+
+NAMES_HEADER = '''"""The names of the provider classes ``clio`` exports, which load only when one is used.
+
+Do not edit: ``scripts/generate_client_providers.py`` writes this file from
+``clio_agent/providers/catalog.py``, with ``clio_agent/client/providers.py``.
+"""
 '''
 
 
@@ -91,8 +100,8 @@ def _class(entry: Any) -> str:
     )
 
 
-def render() -> str:
-    """The module text for the current catalog."""
+def _catalog() -> tuple[list[Any], list[str]]:
+    """The catalog's entries, and every name the module of their classes exports."""
 
     from clio_agent.providers.catalog import iter_providers  # noqa: PLC0415
 
@@ -103,9 +112,16 @@ def render() -> str:
     names = sorted(entry.sdk_name for entry in entries)
     if len(set(names)) != len(names):
         raise SystemExit("two catalog providers share an sdk_name")
+    return entries, ["PROVIDER_CLASSES", *names]
+
+
+def render() -> str:
+    """The module text for the current catalog."""
+
+    entries, names = _catalog()
     body = "".join(_class(entry) for entry in entries)
     by_id = "".join(f'    "{entry.id}": {entry.sdk_name},\n' for entry in entries)
-    exported = "".join(f'    "{name}",\n' for name in ["PROVIDER_CLASSES", *names])
+    exported = "".join(f'    "{name}",\n' for name in names)
     return (
         HEADER
         + body
@@ -115,9 +131,17 @@ def render() -> str:
     )
 
 
+def render_names() -> str:
+    """The text of the module that lists the names alone, for ``clio``."""
+
+    names = "".join(f'    "{name}",\n' for name in _catalog()[1])
+    return f"{NAMES_HEADER}\nPROVIDER_NAMES = (\n{names})\n"
+
+
 def main() -> int:
-    TARGET.write_text(render(), encoding="utf-8")
-    print(f"wrote {TARGET}")
+    for target, text in ((TARGET, render()), (NAMES_TARGET, render_names())):
+        target.write_text(text, encoding="utf-8")
+        print(f"wrote {target}")
     return 0
 
 

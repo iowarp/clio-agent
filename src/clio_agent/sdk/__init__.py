@@ -6,13 +6,12 @@ is the same object as in ``clio``: a class an old marketplace subclasses is the 
 the runtime checks against.
 """
 
-from typing import TYPE_CHECKING
-
 from clio import (
     HOOK_EVENTS,
     Agent,
     AgentDefinitionError,
     AgentSpec,
+    Flow,
     HookEvent,
     Pack,
     Plugin,
@@ -29,9 +28,6 @@ from clio import (
     native_tool,
     tool,
 )
-
-if TYPE_CHECKING:
-    from clio.flow import Flow as Flow
 
 __all__ = [
     "HOOK_EVENTS",
@@ -55,12 +51,3 @@ __all__ = [
     "native_tool",
     "tool",
 ]
-
-
-def __getattr__(name: str) -> object:
-    # ``Flow`` loads its engine: only on first use, as in ``clio``.
-    if name == "Flow":
-        from clio.flow import Flow  # noqa: PLC0415
-
-        return Flow
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

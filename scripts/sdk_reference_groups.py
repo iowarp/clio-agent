@@ -194,8 +194,8 @@ SECTIONS: tuple[Section, ...] = (
                 "ModelNotReachable ProviderNotAllowed ProviderNotConfigured AgentNotAvailable MarketplaceNotInstalled "
                 "DataSourceUnavailable SecretNotDelivered SessionAttended SettingRefused "
                 "ServerUnavailable ServerStartFailed VersionMismatch SshUnavailable "
-                "ServerClaimFailed AgentDefinitionError ProviderParseError SecretUnavailable "
-                "RunFailed OutputUnavailable ResultUnavailable RunInFlight NothingRunning SteeringRefused "
+                "ServerClaimFailed AgentDefinitionError PluginDefinitionError ProviderParseError "
+                "SecretUnavailable RunFailed OutputUnavailable ResultUnavailable RunInFlight NothingRunning SteeringRefused "
                 "RetryRefused UploadFailed ModelCannotSeeImages ClioConnectionError ClioAPIError "
                 "NotFoundError InvalidRequestError ConflictError PermissionDeniedError "
                 "UnsupportedError ServiceUnavailableError InternalServerError WorkflowError"
@@ -355,6 +355,7 @@ SAYS: dict[str, str] = {
     "SshUnavailable": "The machine cannot be reached with `ssh`; `.reason` says why",
     "ServerClaimFailed": "The port on the other machine is taken",
     "AgentDefinitionError": "An agent class is wrong",
+    "PluginDefinitionError": "A plugin class is wrong",
     "ProviderParseError": "`Provider.parse` could not read its text",
     "SecretUnavailable": "A `Secret` names something that is not there",
     "RunFailed": "`result.raise_for_status()` on a run that did not complete",

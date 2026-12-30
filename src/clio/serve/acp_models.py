@@ -44,8 +44,8 @@ from acp.schema import (
     UserMessageChunk,
 )
 
+from clio.names import Status
 from clio.serve.conversation import Text, ToolCall
-from clio_agent.client.names import Status
 
 if TYPE_CHECKING:
     from clio_agent.client.attended import AskedInput, AskedPermission, AskedQuestion
