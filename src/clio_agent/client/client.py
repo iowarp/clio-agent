@@ -333,7 +333,8 @@ class SessionsAPI(SessionRecordsAPI):
         sessions. ``flow``
         (``{"id", "options"}``) makes the session run that flow as its own work: the
         first message is its input. ``unattended`` marks a run nobody watches
-        (questions answered "not available", asks denied, plugins trusted);
+        (questions answered "not available", what a person would have to trust answered by
+        the setting ``trust.unattended``);
         ``max_turns`` / ``max_budget_usd`` limit its whole session tree. ``fields`` are
         request fields as the server names them, for one without a keyword here.
         """

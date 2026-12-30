@@ -100,7 +100,7 @@ def hide_patient_ids(ev):
 | Function | Meaning |
 | --- | --- |
 | `hook.deny(reason)` | Refuse. The agent reads the reason. On `stop` and `subagent_stop` it goes back to work on it. |
-| `hook.ask(question, options=, always=False, unattended=Unattended.allow)` | Put it to the person |
+| `hook.ask(question, options=, approves=)` | Put it to the person |
 | `hook.change(**fields)` | Replace named fields: `arguments`, `text`, `result`, `view`, `params`, `task`, `tools`, `focus`, `keep`, `summary` |
 | `hook.answer(value)` | Stand in for the tool, the model or the whole turn |
 | `hook.add(text)` | Context the agent reads, attributed to the plugin |
@@ -269,8 +269,7 @@ The words hook, payload, event, matcher, manifest, MCP, A2UI, fail closed and ca
 - `options` lists the answers, and `approves=` names the ones that mean yes. Without them the answers are Yes and No. The person can add a comment the agent reads.
 - A person's Yes on a tool call also answers the ordinary approval question for that exact call, so they are not asked twice. Folder access, running outside the sandbox and trusting code are still asked.
 - A question from a subagent reaches the person through its parent.
-- On the `bypass` approval mode the answer is Yes, recorded as automatic. `always=True` asks even there.
-- In a script nobody is there: `unattended=Unattended.allow` continues and records it, `unattended=Unattended.deny` refuses.
+- On the `bypass` approval mode and in a script's run nobody is there: the run's setting `trust.unattended` answers (yes by default, recorded).
 - A `defer` from `hooks.json` keeps its meaning: it asks on every mode, waits on a durable Question, and is refused if nobody answers within `hooks.defer_timeout`.
 
 ### What happened
@@ -371,7 +370,7 @@ Each lives in `examples/pi-ports/` as one file, in the form of the files plan, w
 
 | pi extension | Exercises | It passes when |
 | --- | --- | --- |
-| `permission-gate` | `ask` on `tool_call` | `rm -rf` brings the card, No reaches the agent as a refusal, and a script run is refused (`unattended=Unattended.deny`) |
+| `permission-gate` | `ask` on `tool_call` | `rm -rf` brings the card, No reaches the agent as a refusal, and a script run is refused (`hook.deny` when `host.session.is_unattended`) |
 | `protected-paths` | `deny` on `tool_call` | A write to `.env` is refused with the author's reason |
 | `tool-override` | `replaces`, `tools.original`, a command | A read of `.env` is refused, every other read returns what the original does, and `/read-log` lists them |
 | `input-transform` | `change` and `answer` on `prompt_submit`, `ev.source` | `?quick` changes the prompt, and `ping` is answered with no model request |

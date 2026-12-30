@@ -255,9 +255,9 @@ def test_a_folder_granted_to_a_run_is_gone_when_it_ends(
     result = ask("shell_bash", asking)
     assert during.exists(), f"{result.text}{server.explain()}"
     assert any(
-        str(outside) in row["question"] and row["answer"]["granted"] == "run"
-        for row in result.approved
-    ), result.approved
+        (row["about"], row["subject"], row["answer"]) == ("folder", str(outside), "accept")
+        for row in result.unattended_answers
+    ), result.unattended_answers
 
     log = server.log_path()
     ended = f"run folder grant ended run={result.session_id} folder={outside} "

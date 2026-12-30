@@ -76,7 +76,8 @@ def test_the_outside_sandbox_question_comes_at_add_before_any_start(
     assert clio.get("/v1/system/sandbox").get("active") is True, "the OS fence is not active"
     starts_file = clio.workspace / ".fixture-starts"
     with clio.client() as client:
-        sid = client.sessions.create(title="Offer", approval_mode="bypass").id
+        waits = {"settings": {"trust.unattended": "ask"}}
+        sid = client.sessions.create(title="Offer", approval_mode="bypass", fields=waits).id
         client.messages.post(sid, "Please use the fixture connector.")
         try:
             card = wait_for(

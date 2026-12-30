@@ -289,6 +289,62 @@ settles the two asks into one:
   their own error and are not counted. The check is held in memory, so a call
   that settles after an agent restart is not checked.
 
+## Trust when nobody is there
+
+A question of trust is one a person answers about code, reach or files. Nobody is there to
+answer it in a script's run, and in a conversation whose approval mode accepts everything
+(`bypass`). One setting then decides for all of them, `trust.unattended`:
+
+| Value | A question of trust with nobody there |
+| --- | --- |
+| `accept` (the default) | It goes on, and the yes is recorded on the run |
+| `refuse` | It does not go on. The agent, or the plugin, reads why (`unattended_trust_refused`), and that is recorded too |
+| `ask` | It waits for a person, as when one is there: the run stops at the question until somebody answers it in CLIO |
+
+These questions go by it. Each is asked where a person is there.
+
+| About (`about`) | The question |
+| --- | --- |
+| `hook` | What a plugin's behavior asks (`hook.ask`), and a yes or no a plugin asks with `host.questions` |
+| `plugin` | A plugin nobody accepted, whoever wrote it: used in the conversation, given to a subagent, its flow run, a plugin file that waits |
+| `own_access` | A plugin's process where nothing on this computer can confine it |
+| `host` | A host a plugin's code or page tries and the plugin did not declare |
+| `method` | Another request than `GET` and `HEAD` from a data function or a read-only tool |
+| `sign_in` | A plugin's use of the person's sign-in at an endpoint they did not connect |
+| `folder` | A path outside the permitted folders, and one a read rule asks about, CLIO's own files included |
+| `outside_sandbox` | A command, or a connector's server, outside CLIO's sandbox |
+| `network` | A host the network rules ask about |
+| `account` | Delegated work on a model account of the person's other than the conversation's |
+
+**Where it is set.** In a script, `unattended_trust=UnattendedTrust.refuse` on the agent or the
+run. For a conversation, `trust.unattended` in `PATCH /v1/sessions/{sid}/settings`, also while
+the agent works. For the server, `trust.unattended` in the user `config.yaml` or
+`CLIO_TRUST_UNATTENDED`; a project's file cannot set it. A managed policy can lock it.
+
+**How long a yes lasts.** On `bypass` the yes is the person's own standing one: a plugin or a
+host is kept as if they had pressed Allow, except that a plugin CLIO wrote in that conversation
+runs in that one alone. What a script's run was given ends with the run: its plugins' trust,
+folders, hosts and a connector's server outside the sandbox.
+
+**What was accepted.** `GET /v1/sessions/{sid}/unattended-answers` gives the run's list, over
+its whole session tree: `about`, `subject`, `question`, `plugin`, `hook`, `answer`, `reason`
+(`unattended_no_person` in a script's run, `approval_mode_bypass`), `session_id`, `at`,
+`last_at` and `times`. A script has the same rows in `result.unattended_answers`. The
+conversation's trace has a `trust.answered_unattended` event for each row.
+
+**Always closed, whatever it says:** the stored sign-ins (their files, and a sign-in at a host
+that is not its own) and CLIO's own server. Neither is a question. A rule that denies still
+denies.
+
+**Not a question of trust.** What an agent is made of is its script's to say: the person's
+plugin files do not join a script's agent, also on `accept`. A script's own plugins and tools
+run on every value. A value only a person has, such as a key a connector needs, is refused with
+`unattended_no_person`. Before a session exists nobody can be asked, so without `accept` an
+agent or a flow that needs a plugin nobody trusted does not start, and the error names it.
+
+The rule is one function, `gact/unattended_trust.py::answer_alone`. A new place that asks a
+person to trust something calls it first and has no rule of its own.
+
 ## Scripts and per-tool settings
 
 **A script is approved before it runs.** `run_code` is one non-read call: it asks the
@@ -1119,9 +1175,9 @@ fetch, the literature tools, the browser's pages and MCP servers given by addres
 person's host rules and deny mode hold for them in every session. A tool whose hosts CLIO
 cannot know beforehand (connected data, remote CLIO) is refused to a session with a list.
 
-**An unattended run never waits.** Where the gate would ask a person, the connection is
-refused at once. That refusal, and every host outside a list, has the reason
-`egress_not_allowed`.
+**With nobody there**, a host the gate would ask about goes by `trust.unattended`
+([Trust when nobody is there](#trust-when-nobody-is-there)). A refusal, and every host outside
+a list, has the reason `egress_not_allowed`.
 
 **A folder granted to an unattended run ends with it** (`gact/run_folders.py`): it is held
 in the server's process, never written to the workspace, and revoked once no turn of the
