@@ -253,6 +253,7 @@ def test_keep_applying_my_changes_covers_what_the_card_does_not_show(
     assert kinds(mine) == [("waiting", OWN)]
 
 
+@pytest.mark.usefixtures("floor_sandbox")
 def test_keep_applying_is_not_offered_where_the_code_is_not_confined(
     store: PluginStore, mine: PersonalPlugins
 ) -> None:

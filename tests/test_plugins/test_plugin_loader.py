@@ -19,7 +19,7 @@ from clio_agent.plugins.agent_reader import load_agent_specs
 from clio_agent.plugins.authored import review
 from clio_agent.plugins.check import check
 from clio_agent.plugins.class_reader import PluginClassReader
-from clio_agent.plugins.code import PluginCodeError, load_attribute, load_code
+from clio_agent.plugins.code import PluginCodeError, WorkerPart, load_attribute, load_code
 from clio_agent.plugins.declaration import PartKind
 from clio_agent.plugins.loader import PluginLoadError, load_plugin
 from clio_agent.plugins.manifest import NAMESPACE
@@ -215,13 +215,16 @@ def test_each_form_becomes_a_record_that_is_stored_whole(tmp_path: Path, form: s
     assert bodies == ([] if form == "released" else ["Count before you write."])
 
     source = PluginSource.at(root)
-    code = load_code(source, PluginClassReader().read(source))
+    code = load_code(source, PluginClassReader().read(source), marketplace="clio")
     assert set(code) == {
         (PartKind.tool, "count"),
         (PartKind.hook, "ask_first"),
         (PartKind.command, "tally"),
     }
     assert code[PartKind.tool, "count"].function("abc") == 3
+    # Of a plugin that is not CLIO's own nothing is imported here: its process does that.
+    theirs = load_code(source, PluginClassReader().read(source), marketplace="lab")
+    assert set(theirs) == set(code) and isinstance(theirs[PartKind.tool, "count"], WorkerPart)
 
 
 def test_a_folder_carries_everything_its_class_lists() -> None:
@@ -314,7 +317,7 @@ def test_code_that_does_not_run_is_a_finding(
 ) -> None:
     source = PluginSource.at(make(tmp_path))
     with pytest.raises(PluginCodeError) as refused:
-        load_code(source, PluginClassReader().read(source))
+        load_code(source, PluginClassReader().read(source), marketplace="clio")
     finding = refused.value.finding
     assert (finding.code, finding.file) == (code, source.name) and told in finding.message
     if code == "plugin_import_failed":

@@ -316,6 +316,20 @@ def _mark(process: psutil.Process) -> str:
         return ""
 
 
+@pytest.mark.parametrize("fence", ["landlock"], indirect=True)
+async def test_where_nothing_confines_it_a_policy_forbids_it_or_the_person_allows_it(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CLIO_SANDBOX_UNCONFINED_PLUGINS", "false")
+    with pytest.raises(WorkerUnavailable, match="plugin_unconfined_forbidden") as refused:
+        await world.tool("count")
+    assert refused.value.problem is WorkerProblem.plugin_worker_refused and not workers()
+    monkeypatch.delenv("CLIO_SANDBOX_UNCONFINED_PLUGINS")
+    assert (await world.tool("count"))[0] == 1  # the person allowed it (the ``world`` fixture)
+    # What they allowed is kept with their trust: nobody answers a second question here.
+    assert (await world.tool("count", conversation=world.branch(world.main)))[0] == 1
+
+
 def test_a_hook_that_fails_in_its_process_is_a_typed_failure(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
