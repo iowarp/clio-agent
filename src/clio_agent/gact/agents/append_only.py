@@ -25,7 +25,6 @@ import json
 import re
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
-from types import SimpleNamespace
 from typing import Any
 
 from clio_agent.lm import append_only_wire as wire
@@ -100,19 +99,35 @@ def without_folded_thoughts(segments: Sequence[Any]) -> list[Any]:
     its thoughts are no longer valid; the step itself stays.
     """
 
-    folded = max((s.logical_time for s in segments if s.kind == "summary"), default=-1)
+    import msgspec  # noqa: PLC0415
+
+    folded = _folded_at(segments)
     return [
-        SimpleNamespace(
-            id=s.id,
-            kind=s.kind,
-            content={**s.content, "thinking": []},
-            logical_time=s.logical_time,
-            run_span_id=getattr(s, "run_span_id", ""),
-        )
+        msgspec.structs.replace(s, content={**s.content, "thinking": []})
         if s.kind == "thought" and s.logical_time < folded and s.content.get("thinking")
         else s
         for s in segments
     ]
+
+
+def _folded_at(segments: Iterable[Any]) -> int:
+    """When the newest compaction was; ``-1`` without one."""
+
+    return max((s.logical_time for s in segments if s.kind == "summary"), default=-1)
+
+
+def fork_context(arc: Any, session: str, source: str, scope: str) -> list[Any]:
+    """The context of ``source`` for a copy of it in ``scope``, which gets the head too.
+
+    The copy's times are new, so what a compaction made invalid is left out here.
+    """
+
+    head = _head(arc.context_view(session, source).segments)
+    context = list(arc.render_working_set(session, source))
+    if head is None:
+        return context
+    arc.append_segment(session, scope, HEAD_KIND, head.content, step=-1, token_count=0)
+    return without_folded_thoughts(context)
 
 
 # --------------------------------------------------------------------------- #
@@ -132,14 +147,15 @@ def _head(segments: Iterable[Any]) -> Any:
 
 
 def _new_beginning(head: Any, segments: Sequence[Any], system: str) -> bool:
-    """Whether the conversation starts anew: compacted since the head, with another prompt.
+    """Whether this is the first request after a compaction, and its prompt is another.
 
     No thought from before is sent any more, so the prompt may be the current one again. With
     the same prompt the head stays, and the provider's cache of it with it.
     """
 
-    folded = any(s.kind == "summary" and s.logical_time > head.logical_time for s in segments)
-    return folded and head.content.get("system") != system
+    folded = _folded_at(segments)
+    thought_since = any(s.kind == "thought" and s.logical_time > folded for s in segments)
+    return folded > head.logical_time and not thought_since and head.content.get("system") != system
 
 
 def _write_head(loop: Any) -> None:
@@ -328,6 +344,7 @@ __all__ = [
     "bind",
     "carry",
     "changed_instructions",
+    "fork_context",
     "record_changes",
     "without_folded_thoughts",
 ]
