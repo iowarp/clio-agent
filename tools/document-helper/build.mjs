@@ -93,6 +93,8 @@ function writeLicences(folder, root, inputs) {
 	mkdirSync(folder, { recursive: true });
 	for (const file of ['LICENSE', 'NOTICE', 'THIRD-PARTY-LICENSES'])
 		copyFileSync(join(root, file), join(folder, `ooxml-core-${file}.txt`));
+	// The engine inside harfbuzzjs, which that package gives no notice of.
+	copyFileSync(join(HERE, 'notices/harfbuzz.txt'), join(folder, 'harfbuzz-LICENSE.txt'));
 	const names = [...new Set(inputs.map(packageOf).filter(Boolean))].sort();
 	const parts = [
 		`This program contains ${UPSTREAM.name} ${UPSTREAM.version} (Apache-2.0), changed by CLIO.`,

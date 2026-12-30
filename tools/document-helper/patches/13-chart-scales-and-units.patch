@@ -181,10 +181,10 @@ index 1558405..62d2799 100644
  }
  
 diff --git a/src/core/chart/render/chart-svg-axis-titles.ts b/src/core/chart/render/chart-svg-axis-titles.ts
-index e08aed2..48e564c 100644
+index e08aed2..8b87e7b 100644
 --- a/src/core/chart/render/chart-svg-axis-titles.ts
 +++ b/src/core/chart/render/chart-svg-axis-titles.ts
-@@ -3,6 +3,23 @@ import { chartTitleBox } from './chart-svg-title-box';
+@@ -3,6 +3,35 @@ import { chartTitleBox } from './chart-svg-title-box';
  import type { ChartSvgOptions } from './chart-svg-text-metrics';
  import type { Rect } from './chart-svg-util';
  
@@ -196,19 +196,31 @@ index e08aed2..48e564c 100644
 +	model: ChartViewModel,
 +	frame: { width: number; height: number },
 +	vertical: boolean,
++	/** What the titles before this one take at each edge. */
++	taken: Readonly<Record<'l' | 'r' | 't' | 'b', number>>,
 +): Rect | undefined {
 +	const { x, y, width, height, widthMode, heightMode } = model.plotLayout ?? {};
 +	if (widthMode === 'edge' || heightMode === 'edge') return undefined;
 +	if (x === undefined || y === undefined || !width || !height) return undefined;
 +	return vertical
-+		? { x: 0, w: frame.width, y: y * frame.height, h: height * frame.height }
-+		: { y: 0, h: frame.height, x: x * frame.width, w: width * frame.width };
++		? {
++				x: taken.l,
++				w: frame.width - taken.l - taken.r,
++				y: y * frame.height,
++				h: height * frame.height,
++			}
++		: {
++				y: taken.t,
++				h: frame.height - taken.t - taken.b,
++				x: x * frame.width,
++				w: width * frame.width,
++			};
 +}
 +
  /** Reserve a band outside the tick labels for each non-overlay cartesian axis title. */
  export function chartAxisTitlesSvg(
  	model: ChartViewModel,
-@@ -14,13 +31,21 @@ export function chartAxisTitlesSvg(
+@@ -14,13 +43,21 @@ export function chartAxisTitlesSvg(
  	const markup: string[] = [];
  	const bands = { l: 0, r: 0, t: 0, b: 0 };
  	let categoryTitleReserve = 0;
@@ -233,7 +245,7 @@ index e08aed2..48e564c 100644
  		const position = axis.source.position;
  		const vertical = fallback === 'l' || fallback === 'r';
  		// Some writers give both axes the same `c:axPos`. An axis lies where the chart's direction
-@@ -38,14 +63,14 @@ export function chartAxisTitlesSvg(
+@@ -38,14 +75,14 @@ export function chartAxisTitlesSvg(
  				: frame.width
  			: length;
  		const box = chartTitleBox({
@@ -242,7 +254,7 @@ index e08aed2..48e564c 100644
  			part: 'axisTitle',
  			side,
 -			area: plot,
-+			area: besidePlot(model, frame, vertical) ?? plot,
++			area: besidePlot(model, frame, vertical, bands) ?? plot,
  			frame,
  			options,
 -			orientation: axis.title.orientation,
@@ -252,7 +264,7 @@ index e08aed2..48e564c 100644
  			wrapLength,
  			outsideMargin: options.wordAxisTitleLayout && side === 'b' ? 12 : 0,
  		});
-@@ -54,7 +79,7 @@ export function chartAxisTitlesSvg(
+@@ -54,7 +91,7 @@ export function chartAxisTitlesSvg(
  		markup.push(
  			`<g data-chart-axis-title="${side}" transform="${box.transform}">${box.markup}</g>`,
  		);
