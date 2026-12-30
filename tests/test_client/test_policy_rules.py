@@ -66,6 +66,13 @@ def test_a_rule_the_list_would_refuse_is_refused(app: Any, client: ClioClient) -
     with pytest.raises(InvalidRequestError) as raised:
         policies.add(tool="shell_bash", action=Action.deny, workspace="*", kind="no-such-kind")
     assert [row["field"] for row in raised.value.details["policy_errors"]] == ["kind"]
+    # A field no rule has: saved, this rule would block nothing.
+    for kind, meant in [("domain", "host_pattern"), ("fs_read", "path_pattern"), (None, "tool_na")]:
+        rule = {"scope": "workspace", "scope_id": "*", "action": "deny", "pattern": "*.org"}
+        with pytest.raises(InvalidRequestError) as raised:
+            client._request("POST", "/v1/policies", json=rule | ({"kind": kind} if kind else {}))
+        [error, *_] = raised.value.details["policy_errors"]
+        assert error["field"] == "pattern" and meant in error["message"]
     assert [row.id for row in policies.list()] == [kept.id]
 
 
