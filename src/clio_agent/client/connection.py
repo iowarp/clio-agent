@@ -758,6 +758,7 @@ def close_connection(connection: Connection, http: httpx.Client) -> dict[str, An
         connection.client_id = None
     outcome["attached"] = remaining
     if connection.launcher is not None:
+        http.close()  # ssh waits for a connection still open through its forward
         outcome["stopped"] = connection.launcher.stop(in_use=bool(remaining))
         return outcome
     if outcome["lingers_s"] is not None:

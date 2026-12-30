@@ -613,7 +613,9 @@ def _terminate_tree(pid: int, *, record_create_time: float | None, trusted: bool
         children = proc.children(recursive=True)
     except Exception:  # noqa: BLE001 - process gone; nothing to enumerate
         children = []
-    victims = [*children, proc]
+    from clio_agent.runtime.preparation_workers import without_workers  # noqa: PLC0415
+
+    victims = [*without_workers(children), proc]
     for victim in victims:
         with contextlib.suppress(Exception):
             victim.terminate()

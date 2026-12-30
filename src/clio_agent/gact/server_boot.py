@@ -148,20 +148,16 @@ def start_plugin_sync(app: FastAPI) -> asyncio.Task:
     Does not hold ``/v1/health`` readiness: ``PluginService`` serves installed and
     built-in plugins immediately while this task syncs marketplace plugins off the event
     loop, with bounded automatic retries on transient failure and visible status on
-    ``/v1/health``. When the bundled runtime ships the matching local ``bundle.zip`` (or
-    the marketplace is already installed), it adopts immediately at boot instead of
-    idling behind the first-chat gate. Remote fetches wait for that gate unless
-    a bootstrap session needs the marketplace to admit its first message.
+    ``/v1/health``. It starts with the server, a remote fetch too: the marketplace ships the
+    default agent, and what that agent's plugins need is prepared once it is known
+    (:func:`start_default_agent_runtimes`).
     """
     from clio_agent.gact import boot_timing  # noqa: PLC0415
 
     plugins = app.state.plugin_service
     if hasattr(plugins, "mark_background_sync_started"):
         plugins.mark_background_sync_started()
-    local_fast = _can_adopt_marketplace_locally(plugins)
-    app.state.plugin_sync_local_prebuilt = local_fast
-    requested = None if local_fast else asyncio.Event()
-    app.state.plugin_sync_requested = requested
+    app.state.plugin_sync_local_prebuilt = _can_adopt_marketplace_locally(plugins)
     ready_event = asyncio.Event()
     app.state.plugin_ready_event = ready_event
 
@@ -213,23 +209,8 @@ def start_plugin_sync(app: FastAPI) -> asyncio.Task:
         finally:
             ready_event.set()
 
-    async def _deferred_marketplace() -> None:
+    async def _sync() -> None:
         try:
-            if requested is not None:
-                from clio_agent.gact import first_chat_gate  # noqa: PLC0415
-
-                # A host can be ready while the gate still awaits other providers.
-                # Cancel only our own waiters, never the shared startup tasks.
-                async with asyncio.TaskGroup() as group:
-                    background = group.create_task(first_chat_gate.wait_for_background_slot(app))
-                    demand = group.create_task(requested.wait())
-                    done, pending = await asyncio.wait(
-                        (background, demand), return_when=asyncio.FIRST_COMPLETED
-                    )
-                    for waiter in pending:
-                        waiter.cancel()
-                    if background in done:
-                        background.result()
             await boot_timing.timed(
                 app,
                 "marketplace",
@@ -239,7 +220,7 @@ def start_plugin_sync(app: FastAPI) -> asyncio.Task:
         finally:
             ready_event.set()
 
-    task = asyncio.create_task(_deferred_marketplace(), name="clio-marketplace-sync")
+    task = asyncio.create_task(_sync(), name="clio-marketplace-sync")
     app.state.plugin_sync_task = task
     return task
 
@@ -247,8 +228,9 @@ def start_plugin_sync(app: FastAPI) -> asyncio.Task:
 def start_default_agent_runtimes(app: FastAPI) -> asyncio.Task | None:
     """Prepare what the default agent's plugins need (:mod:`clio_agent.gact.agent_runtimes`).
 
-    The marketplace ships that agent, so this waits for it. A script's server has no default
-    agent to load.
+    It starts with the server, in the background and at low priority, and waits for no chat:
+    only for the marketplace, which ships that agent. A script's server has no default agent
+    to load.
     """
     from clio_agent.gact import agent_runtimes  # noqa: PLC0415
     from clio_agent.launch_settings import started_by_script  # noqa: PLC0415
@@ -683,8 +665,8 @@ def start_after_ready(app: FastAPI, readiness: asyncio.Future[None]) -> asyncio.
     """Start background prep only after ``task_runtime_ready`` completes.
 
     Provider support restores start at once: a recorded provider's chat needs them.
-    What the default agent's plugins need (Chromium, Office) and bundled archives wait for
-    the first chat (``first_chat_gate``), so they never compete with first-launch boot.
+    Unpacking the runtime's bundled archives waits for the first chat (``first_chat_gate``);
+    whatever needs one sooner unpacks it (``bundled_archives.ensure_bundled_archive``).
     """
 
     async def _run() -> None:
@@ -714,7 +696,6 @@ def start_after_ready(app: FastAPI, readiness: asyncio.Future[None]) -> asyncio.
             )
 
             start_legacy_cache_cleanup()
-        start_default_agent_runtimes(app)
 
     task = asyncio.create_task(_run(), name="clio-post-ready-prepare")
     app.state.post_ready_prepare_task = task

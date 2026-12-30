@@ -303,7 +303,9 @@ fi
 # Sweep leftover server processes started from this prefix. Match both the
 # current entrypoint (clio-agent serve) and the retired pre-upgrade one
 # (clio-agent-gact) so an old server left running is still cleaned up.
-leftover_pattern="$CLIO_PREFIX/clio-agent/.venv/bin/clio-agent(-gact)?"
+# A download for an agent's plugins outlives the server that started it, and would write
+# the caches again.
+leftover_pattern="$CLIO_PREFIX/clio-agent/.venv/(bin/clio-agent(-gact)?|.*clio_agent\\.runtime\\.(prepare_worker|document_install))"
 if command -v pgrep >/dev/null 2>&1; then
   while read -r pid; do
     [[ "$pid" =~ ^[0-9]+$ ]] && STOPPED_PIDS+=("$pid")

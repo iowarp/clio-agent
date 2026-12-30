@@ -2019,11 +2019,12 @@ function Complete-ClioBackground($job) {
 # Stop-ClioOrphanedInstallSteps ROOT: end the setup steps an interrupted installer left
 # running from the environment under ROOT, and say whether any were ended. Only an
 # installer's own steps qualify (the store migration, managed-package setup, provider
-# support and bytecode compile), and only while the installer that started each one is
+# support and bytecode compile), and a download for an agent's plugins that a stopped
+# CLIO left running (it would hold the files being replaced; the next start resumes it), and only while the installer that started each one is
 # gone: its parent no longer exists, or the parent's ID now names a newer process. A CLIO
 # a person started is never ended here.
 function Stop-ClioOrphanedInstallSteps([string]$Root) {
-    $steps = @('clio_agent.runtime.document_install', 'clio_agent.gact.store_migrate_command', 'precompile_runtime.py', 'provider_support.py')
+    $steps = @('clio_agent.runtime.document_install', 'clio_agent.runtime.prepare_worker', 'clio_agent.gact.store_migrate_command', 'precompile_runtime.py', 'provider_support.py')
     $all = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue)
     $byId = @{}
     foreach ($proc in $all) { $byId[[int]$proc.ProcessId] = $proc }

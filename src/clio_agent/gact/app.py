@@ -73,7 +73,7 @@ from clio_agent.gact.semantic_events import (
     build_trace_backend,
 )
 from clio_agent.prompts import PromptRegistry, PromptSource
-from clio_agent.runtime import asyncio_wait_release, own_downloads, trace
+from clio_agent.runtime import asyncio_wait_release, own_downloads, preparation_workers, trace
 from clio_agent.tools import request_locale
 
 logger = logging.getLogger(__name__)
@@ -470,6 +470,7 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     plugin_sync_task = server_boot.start_plugin_sync(
         app
     )  # the shipped default marketplace, off the loop
+    server_boot.start_default_agent_runtimes(app)
 
     task: Optional[asyncio.Task] = None
     if getattr(app.state, "schedules", None) is not None:
@@ -520,9 +521,8 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     readiness: asyncio.Future[None] = asyncio.get_running_loop().create_future()
     app.state.task_runtime_start = readiness
-    # Optional background preparation (Chromium, Office/document stack, provider restores,
-    # openai/numpy/pyarrow preload) starts right after task_runtime_ready so it never
-    # competes with first-launch boot.
+    # Optional background preparation (provider restores, bundled archives, openai/numpy/
+    # pyarrow preload) starts right after task_runtime_ready.
     post_ready_task = server_boot.start_after_ready(app, readiness)
     app.state.post_ready_task = post_ready_task
     agent_task: Optional[asyncio.Task] = None
@@ -573,8 +573,7 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         # never saw (drain() re-snapshots too); the catalog re-probe loop stops here.
         lm_config_task = getattr(app.state, "lm_config_task", None)
         reprobe_task = getattr(app.state, "provider_catalog_reprobe_task", None)
-        browser_task = getattr(app.state, "browser_prepare_task", None)
-        managed_packages_task = getattr(app.state, "managed_packages_prepare_task", None)
+        runtimes_task = getattr(app.state, "default_agent_runtimes_task", None)
         bundled_archives_task = getattr(app.state, "bundled_archives_task", None)
         plugin_prebuild_task = getattr(app.state, "plugin_prebuild_deferred_task", None)
         openapi_warm_task = getattr(app.state, "openapi_warm_task", None)
@@ -587,14 +586,15 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
             lm_config_task,
             provider_catalog_task,
             reprobe_task,
-            browser_task,
-            managed_packages_task,
+            runtimes_task,
             bundled_archives_task,
             openapi_warm_task,
         )
-        # Downloads are independent of task custody. Stop both after their
-        # producers, and join both before flushing writers and releasing Core.
+        # Installs of the server's own are independent of task custody. Stop both after
+        # their producers, and join both before flushing writers and releasing Core. The
+        # downloads for agents' plugins are not waited for: they carry on by themselves.
         runtime_stop.set()
+        preparation_workers.server_stopping()
         try:
             await asyncio.to_thread(own_downloads.end_all)
         finally:

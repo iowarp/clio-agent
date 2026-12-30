@@ -4,7 +4,9 @@ CLIO downloads the programs some plugins' tools run on: a Chromium, the document
 with Office, Tectonic, ripgrep, the GitHub CLI. They take seconds to minutes, so they are
 prepared in the background when an agent that has such a plugin is loaded
 (:mod:`clio_agent.gact.agent_runtimes`), whoever started the server. A tool that needs one
-waits here until it is ready (:func:`wait`).
+waits here until it is ready (:func:`wait`). The download runs in a process that outlives
+the server that started it (:mod:`clio_agent.runtime.preparation_workers`): a script that is
+over in seconds leaves it running, and the next run finds the program there.
 
 :data:`PLUGIN_RUNTIMES` is the only place that says which plugin needs what; nothing else
 names a plugin for this. :data:`RUNTIMES` says how each is prepared. Its downloads and their
@@ -15,19 +17,21 @@ from __future__ import annotations
 
 import concurrent.futures
 import os
+import shutil
 import threading
 import time
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from clio_agent.runtime import own_downloads
+from clio_agent.runtime import preparation_workers, prepare_worker, trace
 
 __all__ = [
     "CHROMIUM",
     "DOCUMENTS",
     "GITHUB_CLI",
     "PLUGIN_RUNTIMES",
+    "PROGRAMS",
     "RIPGREP",
     "RUNTIMES",
     "TECTONIC",
@@ -74,98 +78,173 @@ class Runtime:
             it never raises and is never cancelled.
         preparing: The typed answer while it runs; ``progress_text`` says how far it is.
         off: Why it is not prepared before its first use (``""``: it is).
-        check: What an agent's load runs in place of ``prepare``: it also verifies files
-            that ``prepare`` takes as recorded.
     """
 
     id: str
     prepare: Callable[[], Outcome]
     preparing: Callable[[], dict[str, Any]]
     off: Callable[[], str]
-    check: Callable[[], Outcome] | None = None
 
 
-class _Program:
-    """A single program, downloaded by its own module in a thread of this server.
+class Program:
+    """A runtime that one worker process downloads (:mod:`clio_agent.runtime.prepare_worker`).
 
-    Found once, it is not looked for again here: the caller's own lookup checks it.
+    Args:
+        id: Its name in the table.
+        label: Its name in a message.
+        ready: Whether it can be used now; raises when it never can be.
+        install: Downloads it, in the worker; it is given what to call with how far it is.
     """
 
-    def __init__(self, label: str, reason: str, install: Callable[[], object]) -> None:
+    def __init__(
+        self,
+        id: str,
+        label: str,
+        ready: Callable[[], bool],
+        install: Callable[[Callable[[str], None]], object],
+    ) -> None:
+        self.id = id
         self.label = label
-        self.reason = reason
+        self.ready = ready
         self.install = install
         self._lock = threading.Lock()
         self._running: Outcome | None = None
 
     def prepare(self) -> Outcome:
+        """Start the worker, or join the one that runs, whichever server started it."""
         with self._lock:
-            running = self._running
-            if running is not None and (
-                not running.done() or running.result()["status"] == "ready"
-            ):
-                return running
+            if self._running is not None and not self._running.done():
+                return self._running
             task: Outcome = concurrent.futures.Future()
+            try:
+                if self.ready():
+                    task.set_result({"status": "ready", "reason": f"{self.id}_present"})
+                    return task
+            except Exception as exc:  # noqa: BLE001 - forwards: the typed failure
+                task.set_result(self._failed(exc))
+                return task
             self._running = task
         threading.Thread(
-            target=self._run, args=(task,), name=f"clio-install-{self.reason}", daemon=True
+            target=self._follow, args=(task,), name=f"clio-follow-{self.id}", daemon=True
         ).start()
         return task
 
-    def _run(self, task: Outcome) -> None:
+    def _failed(self, exc: BaseException) -> dict[str, Any]:
+        return {
+            "status": "failed",
+            "reason": str(getattr(exc, "reason", "") or f"{self.id}_install_failed"),
+            "message": str(getattr(exc, "message", "") or f"{self.label}: {exc}"),
+        }
+
+    def _follow(self, task: Outcome) -> None:
         try:
-            if own_downloads.is_stopping():
-                raise OSError(f"CLIO is stopping reason={own_downloads.REASON_SERVER_STOPPING}")
-            self.install()
+            outcome = self._outcome()
         except Exception as exc:  # noqa: BLE001 - forwards: the typed failure to every waiter
-            task.set_result(
-                {
-                    "status": "failed",
-                    "reason": f"{self.reason}_install_failed",
-                    "message": f"{self.label} could not be installed: {exc}",
-                }
+            outcome = self._failed(exc)
+        trace.event(
+            "BOOT", "%s prepare status=%s reason=%s", self.id, outcome["status"], outcome["reason"]
+        )
+        task.set_result(outcome)
+
+    def _outcome(self) -> dict[str, Any]:
+        """What the worker's record says once it has ended."""
+        from clio_agent.runtime import package_preparation  # noqa: PLC0415
+
+        place = prepare_worker.folder(self.id)
+        began = time.time()
+        worker = None
+        if (package_preparation.current(place) or {}).get("state") != "preparing":
+            worker = preparation_workers.start(
+                preparation_workers.run_module(preparation_workers.PREPARE_MODULE, self.id),
+                LOG_NAME,
             )
-        else:
-            task.set_result({"status": "ready", "reason": f"{self.reason}_ready"})
+        while True:
+            running = worker is not None and worker.poll() is None
+            record = package_preparation.current(place) or {}
+            if not running and record.get("state") != "preparing":
+                break
+            time.sleep(_POLL_S)
+        if self.ready():
+            return {"status": "ready", "reason": f"{self.id}_prepared"}
+        said = record.get("failure") if float(record.get("finished_at") or 0) >= began else None
+        return {
+            "status": "failed",
+            "reason": f"{self.id}_install_failed",
+            "message": f"{self.label} could not be prepared: its download ended without a "
+            f"result. Its log is {LOG_NAME} in CLIO's state folder.",
+            **(said or {}),
+        }
 
     def preparing(self) -> dict[str, Any]:
-        text = f"Downloading {self.label}, first use only"
+        """The typed answer while it is prepared, with how far the worker says it is."""
+        from clio_agent.runtime import package_preparation  # noqa: PLC0415
+
+        record = package_preparation.current(prepare_worker.folder(self.id)) or {}
+        found = (record.get("components") or {}).get(self.id) or {}
+        text = str(found.get("detail") or f"Downloading {self.label}")
+        if record.get("state") != "preparing" or found.get("status") != "preparing":
+            text = f"Downloading {self.label}"
         return {
             "status": "preparing",
-            "reason": f"{self.reason}_preparing",
-            "progress_text": text,
-            "message": f"{text}. Try again when it is finished.",
+            "reason": f"{self.id}_preparing",
+            "progress_text": f"{text} (first use only)",
+            "message": (
+                f"{text}, for the first use on this computer. Try again when it is finished, "
+                "or continue with work that does not need it."
+            ),
         }
 
 
-def _tectonic() -> object:
-    from clio_agent.runtime.tectonic import tectonic_executable  # noqa: PLC0415
-
-    return tectonic_executable()
+#: Where the workers' output goes, in CLIO's state folder.
+LOG_NAME = "prepare-runtimes.log"
 
 
-def _ripgrep() -> object:
-    from clio_agent.runtime.ripgrep import ripgrep_executable  # noqa: PLC0415
+def _tectonic_ready() -> bool:
+    from clio_agent.runtime.tectonic import installed_tectonic  # noqa: PLC0415
 
-    return ripgrep_executable()
+    return bool(os.environ.get("CLIO_DOCUMENT_TECTONIC")) or installed_tectonic() is not None
 
 
-def _github_cli() -> object:
+def _tectonic(_report: Callable[[str], None]) -> object:
+    from clio_agent.runtime.tectonic import ensure_tectonic  # noqa: PLC0415
+
+    return ensure_tectonic()
+
+
+def _ripgrep_ready() -> bool:
+    from clio_agent.runtime.ripgrep import installed_ripgrep  # noqa: PLC0415
+
+    return installed_ripgrep() is not None or shutil.which("rg") is not None
+
+
+def _ripgrep(_report: Callable[[str], None]) -> object:
+    from clio_agent.runtime.ripgrep import ensure_ripgrep  # noqa: PLC0415
+
+    return ensure_ripgrep()
+
+
+def _github_cli_ready() -> bool:
+    from clio_agent.runtime.github_cli import installed_github_cli  # noqa: PLC0415
+
+    return installed_github_cli() is not None
+
+
+def _github_cli(_report: Callable[[str], None]) -> object:
     from clio_agent.runtime.github_cli import ensure_github_cli  # noqa: PLC0415
 
     return ensure_github_cli()
 
 
-def _chromium() -> Outcome:
+def _chromium_ready() -> bool:
     from clio_agent.gact.browser import install  # noqa: PLC0415
 
-    return install.prepare()
+    return install.ready()
 
 
-def _chromium_preparing() -> dict[str, Any]:
+def _chromium(report: Callable[[str], None]) -> object:
     from clio_agent.gact.browser import install  # noqa: PLC0415
 
-    return install.preparing()
+    return install.install(report)
 
 
 def _chromium_off() -> str:
@@ -178,12 +257,6 @@ def _documents() -> Outcome:
     from clio_agent.runtime import managed_packages_bg  # noqa: PLC0415
 
     return managed_packages_bg.prepare()
-
-
-def _documents_checked() -> Outcome:
-    from clio_agent.runtime import managed_packages_bg  # noqa: PLC0415
-
-    return managed_packages_bg.prepare(verify=True)
 
 
 def _documents_preparing() -> dict[str, Any]:
@@ -203,20 +276,29 @@ def _packages_off() -> str:
     return "managed_packages_prepare_at_start_off" if skipped else ""
 
 
-def _program(id_: str, label: str, install: Callable[[], object]) -> Runtime:
-    program = _Program(label, id_, install)
-    return Runtime(id_, program.prepare, program.preparing, _packages_off)
-
+#: The runtimes a worker downloads. The document packages have a worker of their own kind
+#: (:mod:`clio_agent.runtime.managed_packages_bg`).
+PROGRAMS: Mapping[str, Program] = {
+    program.id: program
+    for program in (
+        Program(CHROMIUM, "the browser", _chromium_ready, _chromium),
+        Program(TECTONIC, "Tectonic (LaTeX)", _tectonic_ready, _tectonic),
+        Program(RIPGREP, "ripgrep (file search)", _ripgrep_ready, _ripgrep),
+        Program(GITHUB_CLI, "the GitHub CLI", _github_cli_ready, _github_cli),
+    )
+}
 
 RUNTIMES: Mapping[str, Runtime] = {
-    runtime.id: runtime
-    for runtime in (
-        Runtime(CHROMIUM, _chromium, _chromium_preparing, _chromium_off),
-        Runtime(DOCUMENTS, _documents, _documents_preparing, _packages_off, _documents_checked),
-        _program(TECTONIC, "Tectonic (LaTeX)", _tectonic),
-        _program(RIPGREP, "ripgrep (file search)", _ripgrep),
-        _program(GITHUB_CLI, "the GitHub CLI", _github_cli),
-    )
+    **{
+        name: Runtime(
+            name,
+            program.prepare,
+            program.preparing,
+            _chromium_off if name == CHROMIUM else _packages_off,
+        )
+        for name, program in PROGRAMS.items()
+    },
+    DOCUMENTS: Runtime(DOCUMENTS, _documents, _documents_preparing, _packages_off),
 }
 
 

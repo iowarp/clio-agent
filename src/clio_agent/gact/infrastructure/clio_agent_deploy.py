@@ -137,11 +137,13 @@ clio_prefix_of() {
   fi
   return 1
 }
-# Stop a CLIO server: its process group (the launcher starts it with setsid),
-# a graceful window so it releases clio-core, then a hard kill.
+# Stop a CLIO server: a graceful window so it releases clio-core, then a hard kill of
+# its process group (the launcher starts it with setsid).
 stop_clio_server() {
   local pid="$1" i
-  kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
+  # The server alone: it ends its own children, and one that is stopping already runs the
+  # helper that has clio-core write out what it holds, which a signal to the group would kill.
+  kill -TERM "$pid" 2>/dev/null || true
   for i in $(seq 1 120); do
     alive "$pid" || return 0
     sleep 0.25

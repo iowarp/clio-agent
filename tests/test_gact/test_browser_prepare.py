@@ -9,7 +9,9 @@ runs until it is stopped. Nothing is downloaded.
 from __future__ import annotations
 
 import concurrent.futures
+import contextlib
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -24,7 +26,7 @@ import pytest
 from clio_agent.gact import agent_runtimes
 from clio_agent.gact.browser import driver, install, staging
 from clio_agent.gact.browser.settings import BrowserError
-from clio_agent.runtime import managed_runtimes, own_downloads
+from clio_agent.runtime import managed_runtimes, own_downloads, preparation_workers
 
 pytestmark = pytest.mark.skipif(os.name == "nt", reason="the stand-in installer is a #! script")
 
@@ -86,6 +88,12 @@ def installer(
     for pid, _ in started():
         if psutil.pid_exists(pid):
             psutil.Process(pid).kill()
+    for process in psutil.process_iter():
+        with contextlib.suppress(psutil.Error, OSError):
+            if preparation_workers.is_worker(process.cmdline()) and (
+                process.environ().get(driver.ENV) == str(script)
+            ):
+                process.kill()
 
 
 def _until(predicate: Callable[[], object], what: str, timeout: float = 30) -> None:
@@ -146,20 +154,60 @@ def test_the_loaded_plugins_decide_what_is_prepared(monkeypatch: pytest.MonkeyPa
     assert sorted(started) == ["browser_runtime", "github_cli", "managed_packages"]
 
 
-def test_a_stopped_download_leaves_nothing_behind(
+#: A server whose agent has the browser, for as long as it takes to start the download.
+SERVER = """
+import pathlib, sys, time
+from clio_agent.runtime import managed_runtimes, preparation_workers
+managed_runtimes.RUNTIMES[managed_runtimes.CHROMIUM].prepare()
+while not pathlib.Path(sys.argv[1]).exists():
+    time.sleep(0.05)
+preparation_workers.server_stopping()
+"""
+
+
+def _run_server(log: Path) -> None:
+    subprocess.run([sys.executable, "-c", SERVER, str(log)], check=True, timeout=60)  # noqa: S603
+
+
+def test_a_download_outlives_the_server_that_started_it_and_the_next_one_joins_it(
+    installer: Callable[[], list[tuple[int, Path]]], system_temp: Path, tmp_path: Path
+) -> None:
+    _run_server(tmp_path / "installs.log")
+    ((pid, download),) = installer()
+    assert psutil.pid_exists(pid) and download.is_relative_to(install.browsers_root())
+    assert install.preparing_answer() is not None  # health and doctor see it, unowned
+
+    assert managed_runtimes.wait(managed_runtimes.CHROMIUM, limit_s=2) is not None
+    (tmp_path / "finish").touch()
+    assert managed_runtimes.wait(managed_runtimes.CHROMIUM) is None
+    assert len(installer()) == 1
+    assert _left(install.browsers_root()) == [f"chromium-{install.chromium_revision()}"]
+    assert list(system_temp.iterdir()) == []
+
+
+def test_a_desktop_that_quits_ends_its_download_and_leaves_nothing(
     installer: Callable[[], list[tuple[int, Path]]],
     system_temp: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    outcome = install.prepare()
-    _until(installer, "the installer to run")
-    ((_, download),) = installer()
-    root = install.browsers_root()
-    assert download.is_relative_to(root) and list(system_temp.iterdir()) == []
+    monkeypatch.setenv("CLIO_DESKTOP_MANAGED", "1")
+    _run_server(tmp_path / "installs.log")
+    ((pid, _),) = installer()
+    _until(lambda: not psutil.pid_exists(pid), "the installer to end")
+    _until(lambda: _left(install.browsers_root()) == [], "its partial files to go")
+    assert list(system_temp.iterdir()) == []
 
-    own_downloads.end_all()  # what a stopping server does
 
-    assert outcome.result(timeout=30)["reason"] == own_downloads.REASON_SERVER_STOPPING
-    assert _left(root) == [] and list(system_temp.iterdir()) == []
+def test_a_download_ends_when_its_home_is_removed(
+    installer: Callable[[], list[tuple[int, Path]]], tmp_path: Path
+) -> None:
+    _run_server(tmp_path / "installs.log")
+    ((pid, _),) = installer()
+    shutil.rmtree(install.browsers_root().parents[1])
+    _until(lambda: not psutil.pid_exists(pid), "the installer to end")
+    time.sleep(1)
+    assert not install.browsers_root().exists()
 
 
 def test_the_next_server_removes_a_killed_servers_download_but_not_a_running_one(

@@ -199,6 +199,15 @@ class PreparationProgress:
                 pass
 
 
+def _typed(error: BaseException) -> dict[str, Any]:
+    """The reason and message an error carries, for a process that reads the record."""
+    reason = getattr(error, "reason", None)
+    if not isinstance(reason, str) or not reason:
+        return {}
+    message = str(getattr(error, "message", "") or error)
+    return {"failure": {"reason": reason, "message": message[-2000:]}}
+
+
 @contextmanager
 def preparing(
     cache_root: Path | None = None,
@@ -243,6 +252,7 @@ def preparing(
                     "state": "failed",
                     "reason": REASON_FAILED,
                     "error": f"{type(error).__name__}: {error}"[-2000:],
+                    **_typed(error),
                     "started_at": started,
                     "finished_at": time.time(),
                 },
