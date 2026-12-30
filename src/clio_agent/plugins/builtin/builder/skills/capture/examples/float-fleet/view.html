@@ -1,0 +1,59 @@
+<!doctype html><html><head><meta charset="utf-8">
+<meta name="color-scheme" content="light dark"><style>
+body{margin:0;font:13px system-ui;color:CanvasText;background:Canvas}
+main{display:grid;grid-template-columns:1fr 220px;gap:10px;padding:10px}
+svg{width:100%;height:260px;border:1px solid GrayText;border-radius:6px}
+circle{cursor:pointer}circle.picked{stroke:CanvasText;stroke-width:2}
+</style></head><body><main><svg id="map" viewBox="-180 -90 360 180"></svg>
+<div><h3 id="title">Pick a float</h3><svg id="profile" viewBox="0 0 220 260"></svg></div>
+</main><script>
+let next = 1; const waiting = {};
+const send = (m) => window.parent.postMessage(m, '*');
+const request = (method, params) => new Promise((ok, fail) => {
+  const id = 'r' + next++; waiting[id] = {ok, fail}; send({jsonrpc: '2.0', id, method, params});
+});
+const size = () => send({jsonrpc: '2.0', method: 'ui/notifications/size-changed',
+  params: {height: document.body.scrollHeight}});
+const svg = (tag, attrs) => Object.assign(
+  document.createElementNS('http://www.w3.org/2000/svg', tag), attrs);
+async function pick(f, dot) {
+  document.querySelectorAll('circle').forEach((c) => c.classList.remove('picked'));
+  dot.classList.add('picked');
+  document.getElementById('title').textContent = 'Float ' + f.id + ': loading';
+  const result = await request('tools/call', {name: 'float_profile', arguments: {float_id: f.id}});
+  const p = result.structuredContent || {levels: []};
+  const plot = document.getElementById('profile'); plot.replaceChildren();
+  const max = Math.max(1, ...p.levels.map((l) => l.depth_m));
+  const temps = p.levels.map((l) => l.temp_c), lo = Math.min(...temps), hi = Math.max(...temps);
+  const points = p.levels.map((l) =>
+    `${10 + 200 * (l.temp_c - lo) / Math.max(hi - lo, 0.1)},${10 + 240 * l.depth_m / max}`);
+  plot.append(svg('polyline', {}));
+  plot.lastChild.setAttribute('points', points.join(' '));
+  plot.lastChild.setAttribute('fill', 'none'); plot.lastChild.setAttribute('stroke', 'currentColor');
+  document.getElementById('title').textContent =
+    `Float ${f.id}: ${lo.toFixed(1)} to ${hi.toFixed(1)} degC, 0 to ${max} m`;
+  request('ui/update-model-context', {content: [{type: 'text',
+    text: `The person is looking at float ${f.id}'s latest profile (${p.time || 'time unknown'}).`}]});
+  size();
+}
+window.addEventListener('message', (e) => {
+  const m = e.data;
+  if (m?.id && waiting[m.id]) {
+    const w = waiting[m.id]; delete waiting[m.id];
+    return m.error ? w.fail(m.error) : w.ok(m.result);
+  }
+  if (m?.method === 'ui/notifications/tool-result') {
+    const map = document.getElementById('map'); map.replaceChildren();
+    for (const f of m.params?.structuredContent?.floats || []) {
+      const dot = svg('circle', {}); dot.setAttribute('cx', f.lon); dot.setAttribute('cy', -f.lat);
+      dot.setAttribute('r', 3); dot.setAttribute('fill', f.active ? '#2a7' : 'GrayText');
+      dot.addEventListener('click', () => pick(f, dot)); map.append(dot);
+    }
+    size();
+  }
+});
+request('ui/initialize', {protocolVersion: '2026-01-26',
+  appInfo: {name: 'float-fleet', version: '0.1.0'},
+  appCapabilities: {availableDisplayModes: ['inline', 'fullscreen']}})
+  .then(() => { send({jsonrpc: '2.0', method: 'ui/notifications/initialized', params: {}}); size(); });
+</script></body></html>

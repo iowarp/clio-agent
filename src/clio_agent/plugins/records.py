@@ -17,6 +17,13 @@ from typing import Any, Literal
 Severity = Literal["error", "warning"]
 #: The marketplace of what scripts define: their agents, and the plugin each brings.
 SCRIPT_MARKETPLACE = "script"
+#: The names of CLIO's own marketplaces: what ships inside it, and its default marketplace. A
+#: name says whose a plugin is, so the plugin store gives the second to one source alone, the one
+#: CLIO itself installs as its default (:meth:`~.store.PluginStore.install`), and nobody can
+#: install the first.
+BUILTIN_MARKETPLACE = "clio-builtin"
+DEFAULT_MARKETPLACE = "clio"
+PRODUCT_MARKETPLACES = frozenset({BUILTIN_MARKETPLACE, DEFAULT_MARKETPLACE})
 FRAGMENT_SECTIONS = ("guidelines", "rendering", "capabilities", "domain")
 #: A fragment's ``when.session``: empty (every session), ``root`` or ``delegated``.
 FRAGMENT_SESSIONS = frozenset({"", "root", "delegated"})

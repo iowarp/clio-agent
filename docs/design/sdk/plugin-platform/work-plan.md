@@ -47,6 +47,16 @@ The owner's decisions that bind this plan:
   the person is asked at once whether to add that host to the approved sites. Approved
   hosts are stored with the person's trust of the plugin and shown on the card apart
   from the declared ones.
+- Blocked means elevated to the person, not refused: where a limit stops something a
+  plugin or the agent tried (another host, another method, a file of CLIO's own), the
+  person is asked and their answer decides.
+- When nobody is there (the approval mode that accepts everything, or a script's run),
+  trust follows one run setting, as permissions do: by default everything is accepted and
+  recorded on the run, and a script or the person can set it to refuse or to ask. Two
+  things stay closed whatever it says: the vault and CLIO's own server.
+- The comparison of documents with Microsoft Office's own PDFs runs when the documents
+  helper changes, not on every release; the fixes to the library are kept as patches to
+  be contributed back to it.
 
 Four read-only studies mapped the plans onto the code (clio-agent `0a28603f2`, gact-tui
 `122003bc5`, marketplace `61d88f5`). What they found changes the plans in places, listed

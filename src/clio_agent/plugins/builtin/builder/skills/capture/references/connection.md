@@ -1,55 +1,20 @@
 # Named connection
 
-An external service the session reached through a saved MCP connection (an instrument's
-control service, a lab database, a home server). The plugin names the connection; the
-credentials stay on the CLIO host and never enter the plugin.
+An external service the session reached through an MCP connection the person saved (an
+instrument's control service, a lab database, a home server). The plugin names the connection;
+the credentials stay with CLIO. Load `examples/beamline-control/plugin.py` and
+`examples/beamline-control/plugin.json`.
 
-## Format
-
-In `plugin.json`, under `extensions["ai.iowarp.clio"]`:
+Connections are the one thing here the class has no list for. They go in a `plugin.json` beside
+`plugin.py`, with the plugin's id as `name` and nothing the class already says:
 
 ```text
-"connections": {"<tool namespace>": "<saved connection name>"}
+"extensions": {"ai.iowarp.clio": {"connections": {"<tool namespace>": "<saved connection>"}}}
 ```
 
-- The namespace is the prefix the connection's tools get in this plugin (`lab_` for
-  `"lab"`). Use the namespace the session's tool calls already used.
-- The connection name is the one under **Extensions > MCP connections** on this host.
-  A host without it must add it before the plugin's tools work.
-- Never write an MCP server (`mcp.json`) for a service that already has a saved
-  connection; name the connection instead.
-- Pair it with a skill that says how to use the service, and a fragment only for what
-  is needed every time.
-
-## What `plugin check` enforces
-
-- `connections` must be an object of names; another field under `ai.iowarp.clio` fails
-  the load.
-- The plugin loads without the connection present; its tools appear once the host has
-  it.
-
-## Worked example
-
-```json plugin.json
-{
-  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
-  "name": "beamline-control",
-  "version": "0.1.0",
-  "description": "Reads the beamline's status through the lab's saved connection.",
-  "author": {"name": "Clio"},
-  "license": "BSD-3-Clause",
-  "extensions": {"ai.iowarp.clio": {"connections": {"beamline": "beamline-status"}}}
-}
-```
-
-```markdown skills/beamline-status/SKILL.md
----
-name: beamline-status
-description: Read the beamline's current status (shutter, energy, ring current) before planning a run. Use when the person asks whether the beamline is ready or what it is doing now.
----
-
-# Beamline status
-
-1. Call the `beamline_` tools to read the shutter state, the energy and the ring current.
-2. Say whether the beamline is ready for the run the person plans, and what is not.
-```
+- The namespace is the prefix its tools get (`beamline_`). Use the one the session's calls had.
+- The connection is the name under **Extensions > MCP connections**. Without it there, the
+  plugin loads and its tools are missing.
+- Pair it with a skill that says how to use the service.
+- Never write an MCP server for a service that has a saved connection. For a service with a web
+  API and a key, use a sign-in in a tool or a data function (`references/access.md`).

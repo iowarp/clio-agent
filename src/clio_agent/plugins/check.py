@@ -32,6 +32,7 @@ from clio_agent.plugins.kernel_bindings import diagnostics as kernel_binding_dia
 from clio_agent.plugins.loader import PluginLoadError
 from clio_agent.plugins.marketplace import read_marketplace
 from clio_agent.plugins.package_files import package_files
+from clio_agent.plugins.page_check import page_diagnostics
 from clio_agent.plugins.records import Diagnostic, PluginRecord
 from clio_agent.plugins.resolve import ResolutionError, resolve_agent
 from clio_agent.plugins.service import PluginService
@@ -178,9 +179,13 @@ def _card(record: PluginRecord) -> Card | None:
     if record.format != "agent-plugins":
         return None
     declaration = PluginClassReader().read(PluginSource.at(record.root))
+    from clio_agent.plugins.own_access import can_confine  # noqa: PLC0415 - heavy
+
     own = Path(record.root).is_relative_to(BUILTIN_ROOT)
     known = {RuntimeId(name.value): size for name, size in download_bytes().items()}
-    return card(declaration, CardSetting(pinned=own, download_bytes=known))
+    return card(
+        declaration, CardSetting(pinned=own, can_confine=can_confine(), download_bytes=known)
+    )
 
 
 def _undescribed_servers(record: PluginRecord) -> list[Diagnostic]:
@@ -273,13 +278,16 @@ def check(
             )
         records = contents.plugins
         specs = contents.agents
-        market = contents.name
+        # A plugin alone is told from an installed one with its id by the name of its folder.
+        alone = len(records) == 1 and not specs
+        market = records[0].marketplace if alone else contents.name
         extra = records
     for record in records:
         target = CheckTarget("plugin", f"{record.id}@{record.version}")
         target.diagnostics.extend(record.diagnostics)
         target.diagnostics.extend(_syntax(record))
         target.diagnostics.extend(_out_of_date(record))
+        target.diagnostics.extend(page_diagnostics(record))
         target.diagnostics.extend(_undescribed_servers(record))
         target.diagnostics.extend(injection_diagnostics(record))
         target.diagnostics.extend(kernel_binding_diagnostics(record))

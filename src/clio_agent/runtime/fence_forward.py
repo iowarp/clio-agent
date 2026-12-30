@@ -126,12 +126,15 @@ def wrap_forwarding(
     args: Sequence[str],
     net_env: Mapping[str, str],
     more: Sequence[tuple[str, int]] = (),
+    every: bool = False,
 ) -> tuple[str, list[str], dict[str, str]]:
     """Start ``command`` behind the forwarder when the Linux fence routes it through the relay.
 
     ``net_env`` is the child's egress overlay; only the Linux proxy fence sets the relay
     variable there. ``more`` are endpoints of this child alone, such as the services on this
-    computer its plugin may reach. Returns the argv to fence and the env to add (both unchanged without a
+    computer its plugin may reach. ``every`` also gives
+    it a proxy inside the fence, which has CLIO's proxy decide on the hosts Codex's refuses.
+    Returns the argv to fence and the env to add (both unchanged without a
     declared endpoint).
     """
     from clio_agent.runtime import net_connect  # noqa: PLC0415
@@ -139,12 +142,13 @@ def wrap_forwarding(
     if not net_env.get(net_connect.RELAY_VARIABLE):
         return command, list(args), {}
     endpoints = list(dict.fromkeys([*configured_endpoints(), *more]))
-    if not endpoints:
+    if not endpoints and not every:
         return command, list(args), {}
     pairs, remap, env = forward_plan(endpoints)
     helper = str(Path(net_connect.__file__).resolve())
     hosts = [f"--hosts={','.join(f'{n}={a}' for n, a in remap.items())}"] if remap else []
-    argv = ["-I", helper, "-", "forward", *hosts, *pairs, "--", command, *args]
+    every_host = [net_connect.PROXY_OPTION] if every else []
+    argv = ["-I", helper, "-", "forward", *every_host, *hosts, *pairs, "--", command, *args]
     return sys.executable, argv, env
 
 

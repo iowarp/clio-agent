@@ -278,11 +278,14 @@ def apply_session_conversation_mode(
 
     from clio_agent.gact import plugin_tabs, session_warmup  # noqa: PLC0415
     from clio_agent.gact.agents import prompt_basis  # noqa: PLC0415
+    from clio_agent.gact.plugin_update_follow import announce  # noqa: PLC0415
 
+    previous = str(_session_metadata(app, session_id).get(AGENT_RESOLUTION_KEY) or "")
     resolution = pin_session_agent(app, session_id, conversation_mode=conversation_mode)
     prompt_basis.settle_basis(app, session_id)
     session_warmup.start_session_warmup(app, session_id, trigger="mode_changed")
     plugin_tabs.session_agent_changed(app, session_id)
+    announce(app, session_id, previous, resolution)
     return resolution
 
 

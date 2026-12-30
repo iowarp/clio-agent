@@ -14,6 +14,10 @@ A person's allow is recorded here for that exact command; the shell takes it onc
 shell without a recorded allow is refused (``outside_sandbox_not_approved``), so a path
 that skipped the gate fails closed. CLIO never takes a password: a command that needs one
 (``sudo``) is still the person's to run in their own terminal.
+
+What runs outside is counted here, commands and connector servers alike (:func:`spawn`), so
+that whoever trusts files because the sandbox keeps an agent's hands off them can ask
+:func:`ran_since`.
 """
 
 from __future__ import annotations
@@ -21,8 +25,11 @@ from __future__ import annotations
 import hashlib
 import threading
 import time
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from typing import Any
+
+from clio_agent.runtime.sandbox import MECHANISM_NONE, ConfinedSpawn, SandboxResult
 
 #: The ``shell_bash`` argument that asks for this.
 ARGUMENT = "outside_sandbox"
@@ -33,6 +40,54 @@ APPROVAL_TTL_S = 600.0
 
 _LOCK = threading.Lock()
 _APPROVED: dict[str, float] = {}
+
+
+class _Outside:
+    """One thing that runs outside the sandbox, until it is ended."""
+
+    going_on: set[_Outside] = set()
+    last_ended: float | None = None
+
+    def __init__(self) -> None:
+        with _LOCK:
+            self.going_on.add(self)
+
+    def end(self) -> None:
+        with _LOCK:
+            if self in self.going_on:
+                self.going_on.discard(self)
+                _Outside.last_ended = time.monotonic()
+
+
+@dataclass(frozen=True)
+class _OutsideSpawn(ConfinedSpawn):
+    mark: _Outside = field(default_factory=_Outside)
+
+    def release(self) -> None:
+        super().release()
+        self.mark.end()
+
+
+def spawn(command: str, args: Sequence[str], reason: str) -> ConfinedSpawn:
+    """The plan of a child that runs outside the sandbox, with the ``reason`` it may. It counts
+    as running until it is released, as every spawn is once its child has ended."""
+
+    return _OutsideSpawn(
+        command=command,
+        args=list(args),
+        env_overlay={},
+        popen_kwargs={},
+        result=SandboxResult(mechanism=MECHANISM_NONE, active=False, reason=reason),
+    )
+
+
+def ran_since(moment: float) -> bool:
+    """Whether anything ran outside the sandbox at any time since ``moment``
+    (``time.monotonic``)."""
+
+    with _LOCK:
+        ended = _Outside.last_ended
+        return bool(_Outside.going_on) or (ended is not None and ended >= moment)
 
 
 def requested(name: str, args: Mapping[str, Any]) -> bool:

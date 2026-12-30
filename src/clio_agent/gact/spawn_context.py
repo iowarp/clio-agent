@@ -51,9 +51,14 @@ def _launch_context(parent: StoredSession) -> dict[str, Any]:
 
 
 def with_plugins(
-    app: "FastAPI", child: "Resolution", pin: dict[str, Any], plugins: dict[str, list[str]]
+    app: "FastAPI",
+    parent_id: str,
+    child: "Resolution",
+    pin: dict[str, Any],
+    plugins: dict[str, list[str]],
 ) -> tuple["Resolution", dict[str, Any]]:
-    """``child`` with ``plugins`` added or removed: its agent ref and delta, resolved again."""
+    """``child`` of ``parent_id`` with ``plugins`` added or removed: its agent ref and delta,
+    resolved again. The plugins of the project the parent works in can be named."""
 
     from clio_agent.gact.agents.resolution import (  # noqa: PLC0415
         AGENT_DELTA_KEY,
@@ -77,7 +82,7 @@ def with_plugins(
     )
     ref = str(pin.get(AGENT_REF_KEY) or child.agent.get("ref") or default_agent_ref(app))
     try:
-        changed = resolve_for_session(app, ref, delta)
+        changed = resolve_for_session(app, ref, delta, session_id=parent_id)
     except SessionAgentUnavailable as exc:
         raise ValueError(f"the child's agent with these plugins cannot resolve: {exc}") from exc
     return changed, {
@@ -251,7 +256,7 @@ def prepare_child_session(
             binding["peer_task"] = target_scope["peer_task"]
         target_scope = {k: v for k, v in target_scope.items() if k not in {"peer_id", "peer_task"}}
     if plugins and (plugins.get("add") or plugins.get("remove")):
-        child, pin = with_plugins(app, child, pin, plugins)
+        child, pin = with_plugins(app, parent_id, child, pin, plugins)
     source = (
         store.snapshot(agent_id.removeprefix(FORK_TARGET))
         if agent_id.startswith(FORK_TARGET)

@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>Table</title>
+    <link rel="stylesheet" href="@clio/view-kit.css" />
+    <script type="module" src="table.js"></script>
+    <style>
+      main { padding: var(--space-4); }
+      th button { border: 0; padding: 0; font-weight: inherit; }
+      tbody tr { cursor: pointer; }
+      tbody tr:hover, tr[aria-selected='true'] { background: var(--color-background-tertiary); }
+    </style>
+  </head>
+  <body>
+    <main>
+      <p id="status" role="status"></p>
+      <table>
+        <thead id="head"></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </main>
+  </body>
+</html>

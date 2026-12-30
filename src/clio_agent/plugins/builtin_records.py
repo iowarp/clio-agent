@@ -1,7 +1,7 @@
 """The plugins that ship inside clio-agent, loaded once and re-stamped in the background.
 
 Split out of :mod:`clio_agent.plugins.store`, which re-exports :func:`builtin_records`
-and :data:`BUILTIN_MARKETPLACE` for its callers.
+and ``BUILTIN_MARKETPLACE`` for its callers.
 """
 
 from __future__ import annotations
@@ -17,9 +17,8 @@ from pathlib import Path
 from clio_agent.plugins.commands import BUILTIN_ROOT
 from clio_agent.plugins.loader import load_plugin
 from clio_agent.plugins.package_files import source_stamp
-from clio_agent.plugins.records import PluginRecord
+from clio_agent.plugins.records import BUILTIN_MARKETPLACE, PluginRecord
 
-BUILTIN_MARKETPLACE = "clio-builtin"
 logger = logging.getLogger(__name__)
 
 #: The built-in records last loaded, with the (root, file stamp) they were loaded from.

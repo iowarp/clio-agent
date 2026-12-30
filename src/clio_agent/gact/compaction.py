@@ -44,7 +44,8 @@ import re
 import threading
 import uuid
 from collections import OrderedDict
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -409,6 +410,18 @@ def forget_system_prompts(session_id: str) -> None:
 # ---------------------------------------------------------------------------
 
 
+@contextmanager
+def _in_conversation(app: Any, sid: str) -> Iterator[None]:
+    """Bind ``sid`` where no turn of it runs: the hooks of a conversation see, and may change or
+    refuse, what a compaction the person asks for sends to a model."""
+
+    with ExitStack() as bound:
+        if _ctx.active_app() is not app or _ctx.active_session_id() != sid:
+            bound.callback(_ctx.reset, _ctx.set_app(app))
+            bound.callback(_ctx.reset, _ctx.set_session_id(sid))
+        yield
+
+
 def compact_session_context(
     app: Any,
     sid: str,
@@ -460,7 +473,10 @@ def compact_session_context(
         )
     from clio_agent.gact.agents.prompt_basis import settle_basis  # noqa: PLC0415
 
-    with compaction_slot(app, sid, trigger):  # manual: 409 session_busy while a turn runs
+    with (
+        _in_conversation(app, sid),
+        compaction_slot(app, sid, trigger),  # manual: 409 session_busy while a turn runs
+    ):
         open_turn = _open_turn_id(app, sid)
         scopes = _scopes(app, sid, scope)
         skipped = ""

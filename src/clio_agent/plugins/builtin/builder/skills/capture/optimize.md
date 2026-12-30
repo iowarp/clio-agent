@@ -20,7 +20,7 @@ works across all recent sessions.
      have refused;
    - `run_python` written around one of the plugin's tools;
    - a step the person added by hand every time;
-   - a fragment the agent ignored.
+   - instructions the agent ignored.
 3. **Falling through to capture.** When the evidence shows a procedure the plugin does
    not cover at all, not a fix to what it does, say so and ask whether to grow this
    plugin or start a new one. Either way that piece goes through steps 3 to 5 of the
@@ -28,8 +28,9 @@ works across all recent sessions.
    before anything is written.
 4. **Propose the changes** as in step 4 of capture: per change, the evidence (sessions
    linked, what happened) and the part it changes.
-5. **Write.** A plugin Clio wrote: `make_plugin` with the same name makes its next
-   version, with the diff recorded. A plugin from any other marketplace (including
+5. **Write.** One of the person's own plugins: read it with `plugin_files`, then
+   `make_plugin` with the same name and every file makes its next version. One that is still a
+   `plugin.json` with folders becomes a `plugin.py` with the same id and parts. A plugin from any other marketplace (including
    CLIO's own, such as `core`): the person's variation under a new name, with
    `variation_of="<marketplace>/<plugin>"`. The original is never edited. When the
    original brings tools or servers, a copy would collide with it: the variation then
@@ -38,8 +39,8 @@ works across all recent sessions.
 6. **Review** as in step 7 of capture.
 7. **Trial: old against new.** The tasks come from the sessions where the current
    version fell short. Run each with the current version and with the new one, side by
-   side. While the new version waits for trust, the child carrying it is asked about
-   once and only its changed executable parts are named as changed.
+   side: before `make_plugin` for the current one, after the person accepted it for the
+   new one.
 8. **Hand over** as in step 9 of capture.
 
 ## /optimize (no plugin): the global run

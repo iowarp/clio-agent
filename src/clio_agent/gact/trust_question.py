@@ -383,21 +383,27 @@ def wants_keeping(row: Mapping[str, Any]) -> bool:
 
 
 def seen_now(
-    question: Mapping[str, Any], record: PluginRecord | None, engine: ViewEngine | None
+    question: Mapping[str, Any],
+    record: PluginRecord | None,
+    engine: ViewEngine | None,
+    store: PluginStore,
 ) -> dict[str, Any]:
-    """An open question's payload for one app: what its sign-ins lack now, and how well that
-    app's engine keeps the plugin's page in.
+    """An open question's payload for one app: what its sign-ins lack now, the hosts still
+    approved, and how well that app's engine keeps the plugin's page in.
 
     Args:
         question: The payload, as it was asked.
         record: The version asked about, while it is there.
         engine: The app's engine, when it says which.
+        store: Where the approved hosts are.
     """
 
     from clio_agent.gact.views.containment import containment_of  # noqa: PLC0415
     from clio_agent.plugin_host._declared import declaration_of  # noqa: PLC0415
 
     seen = dict(question)
+    if record is not None:
+        seen["approved_hosts"] = list(store.approved_hosts(record.marketplace, record.id))
     if engine is not None and seen.get("has_page"):
         seen["containment"] = containment_of(engine).value
     if record is not None and seen.get("sign_ins"):

@@ -70,6 +70,7 @@ def join_set_up_plugins(
     resolution: Any,
     *,
     conversation_mode: str | None = None,
+    workspace_id: str = "",
 ) -> Any:
     """Add the set-up plugins to a new conversation's delta in ``metadata`` (in place) and
     return its resolution; ``resolution`` unchanged when none joins."""
@@ -94,7 +95,11 @@ def join_set_up_plugins(
     metadata[AGENT_DELTA_KEY] = {"add": [*delta.add, *refs], "remove": list(delta.remove)}
     try:
         joined = prepare_session_agent(
-            app, metadata, requested, conversation_mode=conversation_mode
+            app,
+            metadata,
+            requested,
+            conversation_mode=conversation_mode,
+            workspace_id=workspace_id,
         )
     except SessionAgentUnavailable as exc:
         metadata.clear()

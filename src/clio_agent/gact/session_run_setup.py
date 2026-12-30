@@ -239,6 +239,7 @@ def prepare_run(
     from clio_agent.gact.agents.resolution import (  # noqa: PLC0415
         AGENT_DELTA_KEY,
         AGENT_REF_KEY,
+        FROM_SCRIPT_KEY,
         default_agent_ref,
         default_conversation_mode,
         plugin_service,
@@ -256,6 +257,10 @@ def prepare_run(
         found = trust_for_run(app, ref, delta_of(metadata), mode, run=run)
         trusted.extend(row for row in found if row not in trusted)
 
+    if req.from_script or req.unattended:
+        # It runs what its class names: the person's plugin files do not join it.
+        metadata[FROM_SCRIPT_KEY] = True
+    where = str(req.workspace_id or "")
     if req.unattended:
         if market := _untrusted_market(app, requested):
             _trust(app, market, run)
@@ -266,13 +271,18 @@ def prepare_run(
             plugin_service(app).store, requested.partition("/")[2], reason=run_trust.SCRIPT_REASON
         )
     resolution = prepare_session_agent(
-        app, metadata, requested, conversation_mode=conversation_mode
+        app, metadata, requested, conversation_mode=conversation_mode, workspace_id=where
     )
     from clio_agent.gact.plugin_join import join_set_up_plugins  # noqa: PLC0415
 
     # The plugins the person has set up join the new conversation (by its delta).
     resolution = join_set_up_plugins(
-        app, metadata, requested, resolution, conversation_mode=conversation_mode
+        app,
+        metadata,
+        requested,
+        resolution,
+        conversation_mode=conversation_mode,
+        workspace_id=where,
     )
     if req.flow is not None:
         flow_plugin, trusted_for_it = _flow_plugin(
@@ -286,7 +296,7 @@ def prepare_run(
             if req.unattended:
                 trust_needed()  # what the flow's plugin requires
             resolution = prepare_session_agent(
-                app, metadata, requested, conversation_mode=conversation_mode
+                app, metadata, requested, conversation_mode=conversation_mode, workspace_id=where
             )
         refusal = flow_refusal(resolution, req.flow.id, req.flow.options)
         if refusal is not None:

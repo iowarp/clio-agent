@@ -169,6 +169,7 @@ def _shape(scope: HostScope) -> _Shape:
 
 
 def _started(host: ServerHost, shape: _Shape, stopped: threading.Event | None) -> PluginWorker:
+    from clio_agent.gact.agents.resolution import plugin_service  # noqa: PLC0415
     from clio_agent.gact.approval_wait_timing import track_startup  # noqa: PLC0415
     from clio_agent.gact.code_mode.kernels import start_timeout_s  # noqa: PLC0415
     from clio_agent.plugins.own_access import NotAllowedError, allow_start  # noqa: PLC0415
@@ -187,7 +188,8 @@ def _started(host: ServerHost, shape: _Shape, stopped: threading.Event | None) -
     needs = scope.declaration.requirements if scope.declaration is not None else ()
     with track_startup("plugin_worker", label=f"{scope.plugin} plugin"):
         try:
-            environment = environment_for(scope.marketplace, scope.plugin, shape.root, needs)
+            store = plugin_service(scope.app).store
+            environment = environment_for(store, scope.marketplace, scope.plugin, shape.root, needs)
         except (PluginPackagesError, OSError) as exc:
             raise WorkerUnavailable(
                 WorkerProblem.plugin_worker_packages,

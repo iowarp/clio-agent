@@ -750,6 +750,7 @@ def wrap_confined(
     container_env: Optional[Mapping[str, str]] = None,
     read_profile: read_rules.ReadProfile | None = None,
     forward: Sequence[tuple[str, int]] = (),
+    asks: bool = False,
 ) -> ConfinedSpawn:
     """Compose the confined spawn plan for a resolved ``(command, args)`` (#975/#976).
 
@@ -774,6 +775,9 @@ def wrap_confined(
     ``reads_enforced`` false: the caller decides whether such a child may run.
     ``forward`` names services on this computer or its network, by host and port, that this
     child reaches at their own address (:mod:`.fence_forward`); the proxy still decides.
+    ``asks`` says that somebody answers for any host this child tries
+    (:func:`.net_child_hosts.restrict_child_hosts`): on Linux its clients then reach CLIO's proxy
+    for hosts of this computer and its network too, which Codex's would refuse unseen.
     """
     resolved_state = state or current_state()
     if resolved_state is None:
@@ -858,7 +862,7 @@ def wrap_confined(
 
         # UDP_PROXY: an in-fence SOCKS5 UDP endpoint. Linux fence: declared raw TCP via the relay.
         cmd, arg_list = sandbox_net.wrap_udp_proxy(cmd, arg_list, net_env, office_seatbelt)
-        cmd, arg_list, forward_env = wrap_forwarding(cmd, arg_list, net_env, forward)
+        cmd, arg_list, forward_env = wrap_forwarding(cmd, arg_list, net_env, forward, asks)
         env_overlay.update(forward_env)
         container_env = _mxc_container_env(write_roots, state=resolved_state, chosen=container_env)
         if _is_mxc(resolved_state):

@@ -9,7 +9,9 @@ before. A plugin counts as Clio-authored only while its folder still matches the
 version's digest: a file edited any other way makes it the person's.
 
 * Writing the name of a plugin Clio wrote makes its next version.
-* A name the person wrote or uploaded themselves is ``name_taken_by_person``.
+* A plugin the person wrote, uploaded or changed can be rewritten too, where its file is. They
+  are asked about the change like about any, and what they had is put back when they say no
+  (:func:`put_back`).
 * A name another marketplace (or CLIO itself) provides is ``name_taken_by_marketplace``:
   a change to someone else's plugin is written as the person's variation, under a new
   name, with ``variation_of`` naming the original, which is never edited.
@@ -26,7 +28,8 @@ import ast
 import difflib
 import hashlib
 import json
-from collections.abc import Iterable, Sequence
+import shutil
+from collections.abc import Callable, Iterable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -107,6 +110,10 @@ def _relative(path: str) -> PurePosixPath:
 
 
 def _files(folder: Path) -> list[Path]:
+    """The files of a plugin; ``folder`` is the file itself for one that is a single file."""
+
+    if folder.is_file():
+        return [folder]
     return sorted(
         p
         for p in folder.rglob("*")
@@ -117,10 +124,13 @@ def _files(folder: Path) -> list[Path]:
 def file_hashes(folder: Path) -> dict[str, str]:
     """Each file's sha256, by its path inside ``folder`` (caches excluded)."""
 
-    return {
-        p.relative_to(folder).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
-        for p in _files(folder)
-    }
+    return {_name(p, folder): hashlib.sha256(p.read_bytes()).hexdigest() for p in _files(folder)}
+
+
+def _name(path: Path, folder: Path) -> str:
+    """The path of a file inside its plugin. A plugin of one file has it as ``plugin.py``."""
+
+    return CLASS_FILE if path == folder else path.relative_to(folder).as_posix()
 
 
 def folder_digest(folder: Path) -> str:
@@ -153,7 +163,7 @@ def authorship(store_root: Path, name: str, folder: Path | None = None) -> dict[
 
     record = history(store_root, name)
     folder = folder if folder is not None else plugin_folder(store_root, name)
-    if record is None or not folder.is_dir():
+    if record is None or not folder.exists():
         return None
     latest = dict(record["versions"][-1])
     if folder_digest(folder) != latest.get("digest") and not _package_of(folder, latest):
@@ -212,8 +222,7 @@ def changes(before: Path | None, after: Path) -> dict[str, Any]:
 
 def _read_texts(folder: Path) -> dict[str, str]:
     return {
-        p.relative_to(folder).as_posix(): p.read_text(encoding="utf-8", errors="replace")
-        for p in _files(folder)
+        _name(p, folder): p.read_text(encoding="utf-8", errors="replace") for p in _files(folder)
     }
 
 
@@ -225,20 +234,42 @@ def write(
     *,
     variation_of: str = "",
     taken_elsewhere: str = "",
+    where: Path | None = None,
+    checked: Callable[[Path], None] | None = None,
 ) -> tuple[Path, dict[str, Any]]:
-    """Write ``name`` among the person's plugins; returns its folder and the new version.
+    """Write ``name`` among the person's plugins.
 
-    ``taken_elsewhere`` names the marketplace that already provides a plugin ``name``
-    (the caller reads the installed records); such a name is refused. The folder is
-    replaced as a whole, so a new version leaves no stale file behind.
+    The plugin is replaced as a whole, so a new version leaves no stale file behind; only files
+    that are not text, which no caller can give, stay. What the person themselves had there is
+    kept until they answered (:func:`put_back`).
+
+    Args:
+        store_root: The plugin store.
+        name: The plugin.
+        files: Each file's path inside the plugin, with its text.
+        session_id: The conversation it is written in.
+        variation_of: The plugin it is a variation of.
+        taken_elsewhere: The marketplace that already provides a plugin ``name`` (the caller
+            reads the installed records); such a name is refused.
+        where: The file or folder the plugin is in now, when it is there under another name.
+        checked: Given the folder of the new version before anything of the person's is touched;
+            what it raises leaves everything as it was.
+
+    Returns:
+        Where it is, and the new version. ``rewrote_person`` says that what was there was the
+        person's.
+
+    Raises:
+        AuthoredError: It cannot be written as given.
     """
 
     if not valid_plugin_id(name):
         raise AuthoredError("invalid_plugin_name", f"{name!r} is not a valid plugin name")
-    if not {CLASS_FILE, "plugin.json"} & files.keys():
+    if CLASS_FILE not in files:
         raise AuthoredError(
-            "manifest_missing",
-            f"a plugin needs a {CLASS_FILE} with a Plugin class, or a plugin.json",
+            "plugin_class_missing",
+            f"a plugin is a file named {CLASS_FILE} with one Plugin class, and beside it the "
+            f"files the class names. There is no {CLASS_FILE} in files",
         )
     if taken_elsewhere:
         raise AuthoredError(
@@ -249,40 +280,127 @@ def write(
             marketplace=taken_elsewhere,
         )
     relatives = {_relative(path): text for path, text in files.items()}
-    folder = plugin_folder(store_root, name)
+    old = where if where is not None else plugin_folder(store_root, name)
+    if old.is_symlink():
+        raise AuthoredError(
+            "plugin_path_outside",
+            f"{old.name} in My plugins is a link. Clio does not write through one: ask the "
+            "person to put the files themselves there",
+        )
+    folder = old
+    if old.is_file() and set(files) != {CLASS_FILE}:
+        folder = plugin_folder(store_root, name)  # it has other files now
     record = history(store_root, name)
-    before: dict[str, str] = {}
-    if folder.exists():
-        if authorship(store_root, name) is None:
-            raise AuthoredError(
-                "name_taken_by_person",
-                f"{name!r} is a plugin the person wrote, uploaded or changed. Clio does not "
-                "rewrite it: write a variation under a new name, with variation_of set to "
-                f"{PRIVATE_MARKETPLACE}/{name}",
-            )
-        before = _read_texts(folder)
+    before = _read_texts(old) if old.exists() else {}
+    rewrote = bool(before) and authorship(store_root, name, old) is None
     staging = folder.parent / f".{name}.writing"
     remove_tree(staging)
+    if old.is_dir():
+        for path in _files(old):
+            if (held := path.relative_to(old).as_posix()) not in files and not _is_text(path):
+                (staging / held).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(path, staging / held)
     for relative, text in relatives.items():
         target = staging / Path(*relative.parts)
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(text, encoding="utf-8")
-    remove_tree(folder)
-    staging.rename(folder)
+    if checked is not None:
+        try:
+            checked(staging)
+        except BaseException:
+            remove_tree(staging)
+            raise
     versions = list(record["versions"]) if record else []
     version = {
         "session_id": session_id,
-        "digest": folder_digest(folder),
-        "files": file_hashes(folder),
+        "digest": folder_digest(staging),
+        "files": file_hashes(staging),
         "written_at": datetime.now(UTC).isoformat(),
         "variation_of": variation_of or (versions[-1].get("variation_of", "") if versions else ""),
-        "diff": _diff(before, _read_texts(folder)) if versions else None,
+        "diff": _diff(before, _read_texts(staging)) if before else None,
+        "rewrote_person": rewrote,
     }
     versions.append(version)
     # An authorship version is its position in the plugin's history, counting from 1.
     version["version"] = len(versions)
+    if rewrote:
+        _keep_before(store_root, name, old)
+    # The record comes first: whoever sees the new files sees that Clio wrote them.
     _save(store_root, name, versions)
+    if old.is_file():
+        old.unlink()
+    else:
+        remove_tree(old)
+    if folder.suffix == ".py" and folder == old:
+        (staging / CLASS_FILE).replace(folder)
+        remove_tree(staging)
+    else:
+        staging.rename(folder)
     return folder, version
+
+
+def _is_text(path: Path) -> bool:
+    try:
+        path.read_bytes().decode("utf-8")
+    except UnicodeDecodeError:
+        return False
+    return True
+
+
+# ------------------------------------------------------- what the person had before
+
+
+def _before_path(store_root: Path, name: str) -> Path:
+    return store_root / "authorship" / f"{name}.before"
+
+
+def _keep_before(store_root: Path, name: str, old: Path) -> None:
+    """Keep the person's own files that are about to be rewritten, under their own name."""
+
+    kept = _before_path(store_root, name)
+    remove_tree(kept)
+    kept.mkdir(parents=True)
+    if old.is_file():
+        shutil.copy2(old, kept / old.name)
+    else:
+        shutil.copytree(old, kept / old.name, symlinks=True)
+
+
+def forget_before(store_root: Path, name: str) -> None:
+    """The person accepted what Clio made of their plugin: what they had is not kept."""
+
+    remove_tree(_before_path(store_root, name))
+
+
+def put_back(store_root: Path, name: str) -> bool:
+    """Put back the files the person had before Clio rewrote them.
+
+    Returns:
+        Whether it did. It does not when Clio rewrote nothing of theirs, nor when they changed
+        the files since: then what is there is theirs.
+    """
+
+    kept = _before_path(store_root, name)
+    held = next(iter(kept.iterdir()), None) if kept.is_dir() else None
+    if held is None:
+        return False
+    root = private_root(store_root)
+    there = next(
+        (
+            path
+            for path in (root / held.name, plugin_folder(store_root, name))
+            if authorship(store_root, name, path) is not None
+        ),
+        None,
+    )
+    if there is not None:
+        if there.is_file():
+            there.unlink()
+        else:
+            remove_tree(there)
+        shutil.move(held, root / held.name)
+    remove_tree(kept)
+    return there is not None
 
 
 def _save(store_root: Path, name: str, versions: list[dict[str, Any]]) -> None:

@@ -1,0 +1,12 @@
+/* CLIO's own variables follow its theme; a colour of the page's own needs both. */
+:root { --line: #257de0; }
+:root[data-theme='dark'] { --line: #338ced; }
+main { padding: var(--space-4); }
+figure { margin: 0 0 var(--space-6); }
+figcaption { display: flex; justify-content: space-between; gap: var(--space-3); }
+figcaption span { color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }
+svg { display: block; width: 100%; height: 180px; }
+text { fill: var(--color-text-secondary); font-size: 11px; }
+.grid { stroke: var(--color-border-primary); }
+.line { fill: none; stroke: var(--line); stroke-width: 2; stroke-linejoin: round; }
+.dot { fill: var(--line); stroke: var(--color-background-primary); stroke-width: 2; }

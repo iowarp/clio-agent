@@ -73,6 +73,8 @@ _COPY_VALUE_FLAGS = {"scp": frozenset("cDFiJloPSX"), "sftp": frozenset("BbcDFiJl
 #: Bound on a proxy's reply head; a larger head is not a proxy answering CONNECT.
 _MAX_REPLY_HEAD = 64 * 1024
 _CHUNK = 64 * 1024
+#: ``forward`` with this also serves a proxy inside the sandbox (:func:`_serve_proxy`).
+PROXY_OPTION = "--proxy"
 _DIAL_TIMEOUT_S = 30.0
 #: After this long without a reply to ``CONNECT`` the helper says it is waiting: CLIO holds the
 #: tunnel while the person answers a network permission request, however long that takes.
@@ -939,19 +941,7 @@ def _bridge(client: socket.socket, host: str, port: int, proxy: str, relay: str)
         _say(f"could not reach {_authority(host, port)} through the sandbox proxy: {exc}")
         client.close()
         return
-    upstream.settimeout(None)
-    try:
-        if first:
-            client.sendall(first)
-        other = threading.Thread(target=_copy, args=(client, upstream), daemon=True)
-        other.start()
-        _copy(upstream, client)
-        other.join()
-    except OSError:
-        pass
-    finally:
-        client.close()
-        upstream.close()
+    _join(client, upstream, first, b"")
 
 
 def _serve(listener: socket.socket, host: str, port: int, proxy: str, relay: str) -> None:
@@ -963,6 +953,122 @@ def _serve(listener: socket.socket, host: str, port: int, proxy: str, relay: str
         threading.Thread(
             target=_bridge, args=(client, host, port, proxy, relay), daemon=True
         ).start()
+
+
+# --------------------------------------------------------------------------- #
+# The proxy inside the sandbox: hosts Codex's proxy refuses, put to CLIO's.
+# --------------------------------------------------------------------------- #
+
+
+def _inside(host: str, port: int) -> socket.socket | None:
+    """A connection to a service of the program's own, in this sandbox, when there is one."""
+    if host != "localhost" and not host.startswith("127.") and host != "::1":
+        return None
+    try:
+        return socket.create_connection((host, port), timeout=1.0)
+    except OSError:
+        return None
+
+
+def _reach(host: str, port: int, proxy: str, relay: str) -> tuple[socket.socket, bytes]:
+    """A tunnel to ``host:port``. Codex's proxy refuses every host that is not public without
+    telling CLIO; CLIO's own then decides through the relay tunnel, and asks the person."""
+    if (own := _inside(host, port)) is not None:
+        return own, b""
+    try:
+        return open_tunnel(host, port, proxy)
+    except ProxyRefused as exc:
+        if not exc.fence_error or not relay:
+            raise
+    return open_tunnel(host, port, proxy, relay)
+
+
+def _request_of(client: socket.socket) -> tuple[str, str, list[bytes], bytes]:
+    """The method and target of a client's request, its header lines and what follows."""
+    data = b""
+    while b"\r\n\r\n" not in data:
+        chunk = client.recv(4096)
+        if not chunk or len(data) > _MAX_REPLY_HEAD:
+            raise ValueError("no request")
+        data += chunk
+    head, _, rest = data.partition(b"\r\n\r\n")
+    first, *headers = head.split(b"\r\n")
+    method, target, _version = first.decode("latin-1").split(" ", 2)
+    return method, target, headers, rest
+
+
+def _refuse(client: socket.socket, status: str, why: str) -> None:
+    text = why.replace("\r", " ").replace("\n", " ").encode("latin-1", "replace")
+    head = f"HTTP/1.1 {status}\r\nContent-Length: {len(text)}\r\nConnection: close\r\n\r\n"
+    try:
+        client.sendall(head.encode() + text)
+    except OSError:
+        pass
+
+
+def _proxied(client: socket.socket, proxy: str, relay: str) -> None:
+    """Serve one connection of a client of the proxy: a tunnel, or one plain HTTP request."""
+    try:
+        method, target, headers, rest = _request_of(client)
+        if method == "CONNECT":
+            host, port = _split_authority(target)
+        else:
+            parts = urlsplit(target)
+            if parts.scheme != "http" or not parts.hostname:
+                raise ValueError(f"{target!r} is no http:// address")
+            host, port = parts.hostname, parts.port or 80
+    except (ValueError, OSError) as exc:
+        _refuse(client, "400 Bad Request", str(exc))
+        client.close()
+        return
+    try:
+        upstream, first = _reach(host, port, proxy, relay)
+    except (ProxyRefused, OSError) as exc:
+        status = "403 Forbidden" if getattr(exc, "status", 0) == 403 else "502 Bad Gateway"
+        said = getattr(exc, "clio_error", "") or f"CLIO did not open {_authority(host, port)}"
+        _refuse(client, status, said)
+        client.close()
+        return
+    if method == "CONNECT":
+        client.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n")
+        sent = rest
+    else:
+        path = parts.path or "/"
+        origin = f"{method} {path}{f'?{parts.query}' if parts.query else ''} HTTP/1.1".encode()
+        hop = (b"proxy-", b"connection:", b"keep-alive:")
+        kept = [line for line in headers if not line.lower().startswith(hop)]
+        # One request a connection: the next one may name another host.
+        sent = b"\r\n".join([origin, *kept, b"Connection: close"]) + b"\r\n\r\n" + rest
+    _join(client, upstream, first, sent)
+
+
+def _join(client: socket.socket, upstream: socket.socket, first: bytes, sent: bytes) -> None:
+    """Carry bytes both ways until either side is done."""
+    upstream.settimeout(None)
+    client.settimeout(None)
+    try:
+        if first:
+            client.sendall(first)
+        if sent:
+            upstream.sendall(sent)
+        other = threading.Thread(target=_copy, args=(client, upstream), daemon=True)
+        other.start()
+        _copy(upstream, client)
+        other.join()
+    except OSError:
+        pass
+    finally:
+        client.close()
+        upstream.close()
+
+
+def _serve_proxy(listener: socket.socket, proxy: str, relay: str) -> None:
+    while True:
+        try:
+            client, _address = listener.accept()
+        except OSError:
+            return
+        threading.Thread(target=_proxied, args=(client, proxy, relay), daemon=True).start()
 
 
 def _listen(bind_host: str, bind_port: int) -> socket.socket:
@@ -1075,13 +1181,14 @@ def _remap_hosts(remap: dict[str, str]) -> str:
 
 
 def forward_main(args: list[str]) -> int:
-    """``forward [--hosts=name=addr,...] <bind:port=host:port>... -- <program> [args]``.
+    """``forward [--proxy] [--hosts=name=addr,...] <bind:port=host:port>... -- <program> [args]``.
 
     Each pair listens on ``bind:port`` inside the sandbox and carries every connection to
     ``host:port`` through the proxy, as the ssh helper does, so CLIO records it and asks the
     person about a host its policy does not cover. A forked process serves the listeners and
     ends with the program, which replaces this process (same pid, same standard streams).
-    ``--hosts`` names the forwarded hosts the program should find at those addresses.
+    ``--proxy`` gives the program a proxy inside the sandbox, for CLIO to decide on hosts Codex's
+    proxy refuses unseen. ``--hosts`` names the forwarded hosts the program should find at those addresses.
     """
     if "--" not in args or args.index("--") == len(args) - 1:
         _say("usage: net_connect.py <shim-dir> forward <bind:port=host:port>... -- <program>")
@@ -1097,13 +1204,18 @@ def forward_main(args: list[str]) -> int:
     proxy = proxy_from_environment(os.environ)
     relay = (os.environ.get(RELAY_VARIABLE) or "").strip()
     listeners: list[tuple[socket.socket, str, int]] = []
+    serves_proxy = PROXY_OPTION in specs
+    specs = [spec for spec in specs if spec != PROXY_OPTION]
+    door: socket.socket | None = None
+    if serves_proxy and proxy and hasattr(os, "fork"):
+        door = _listen("127.0.0.1", 0)
     for spec in specs if proxy and hasattr(os, "fork") else ():
         try:
             bind_host, bind_port, host, port = parse_forward(spec)
             listeners.append((_listen(bind_host, bind_port), host, port))
         except (ValueError, OSError) as exc:
             _say(f"not forwarding {spec}: {exc}")
-    if listeners:
+    if listeners or door is not None:
         parent = os.getpid()
         if os.fork() == 0:
             try:
@@ -1115,12 +1227,23 @@ def forward_main(args: list[str]) -> int:
                     threading.Thread(
                         target=_serve, args=(listener, host, port, proxy, relay), daemon=True
                     ).start()
+                if door is not None:
+                    threading.Thread(
+                        target=_serve_proxy, args=(door, proxy, relay), daemon=True
+                    ).start()
                 while os.getppid() == parent:
                     threading.Event().wait(1.0)
             finally:
                 os._exit(0)
         for listener, _host, _port in listeners:
             listener.close()
+        if door is not None:
+            for name in PROXY_VARIABLES:
+                os.environ[name] = f"http://127.0.0.1:{door.getsockname()[1]}"
+            # A service on this computer is outside: a client that went straight to it would
+            # find nothing here.
+            os.environ["NO_PROXY"] = os.environ["no_proxy"] = ""
+            door.close()
         if remap:
             try:
                 refused = _remap_hosts(remap)
