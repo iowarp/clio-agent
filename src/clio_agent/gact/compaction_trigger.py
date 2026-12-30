@@ -145,6 +145,47 @@ def compact_auto(guard: Any, app: Any, session: str, scope: str, *, held: bool) 
         return compact_with_fallback(run, session, scope)
 
 
+def compact_as_asked(guard: Any, app: Any, session: str, scope: str) -> bool:
+    """Run the compaction a plugin asked for (``host.context.compact``), if one did.
+
+    One that fails is audited and the turn goes on: the context is whole and not too full.
+    """
+    from clio_agent.gact.compaction import (  # noqa: PLC0415
+        AUDIT_AUTO_FAILED,
+        AUDIT_AUTO_SKIPPED,
+        CompactionError,
+        compact_session_context,
+    )
+    from clio_agent.gact.compaction_audit import stream_audit  # noqa: PLC0415
+    from clio_agent.gact.compaction_fallback import compact_with_fallback  # noqa: PLC0415
+    from clio_agent.plugin_host.context import take_asked_compaction  # noqa: PLC0415
+
+    focus = take_asked_compaction(app, session)
+    if focus is None:
+        return False
+    run = partial(
+        compact_session_context,
+        app,
+        session,
+        trigger="auto",
+        focus=focus,
+        scope=scope,
+        # The loop's own request has no place for a focus.
+        summarize=None if focus else guard.summarize,
+    )
+    try:
+        result = compact_with_fallback(run, session, scope)
+    except CompactionError as exc:
+        stream_audit(AUDIT_AUTO_FAILED, session_id=session, error=exc.error, message=exc.message)
+        return True
+    if result["compacted"]:
+        guard.compaction_id = str(result["compactions"][-1]["compaction_id"])
+        guard.awaiting_measurement = True
+    else:
+        stream_audit(AUDIT_AUTO_SKIPPED, reason=result["reason"], session_id=session)
+    return True
+
+
 def delta_description(app: Any, session: str, scope: str) -> tuple[list[str], int] | None:
     """The held step's tool results (name and size) and the characters of the agent's
     own text and calls (``None``: no step held)."""
