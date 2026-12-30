@@ -1,4 +1,4 @@
-"""The builder plugin: /capture and /optimize turn sessions into the person's plugins.
+"""The builder plugin: CLIO makes the plugins a person asks for, or turns sessions into them.
 
 Every agent carries it beside ``guide``, which it requires; an agent delta can drop it.
 """

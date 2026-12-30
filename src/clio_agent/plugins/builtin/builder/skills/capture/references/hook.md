@@ -1,59 +1,59 @@
-# Hook
+# Behavior
 
-A correction that must never be violated, such as "never write to raw/". A hook runs
-on every matching event and can refuse; its reason is what the agent reads, so write it
-as the explanation the person gave.
-
-## Format
-
-`ai.iowarp.clio/hooks/*.py`, with the `hook` decorator:
+Something CLIO does by itself at a moment of the work: refuse, ask first, add, change, check. A
+rule that must hold ("never write to raw/", "ask me before sudo") is a behavior; advice is
+`instructions`. Load `examples/ask_first.py`.
 
 ```text
-@hook(event, *, id="", before=None, after=None, tools="", fail_closed=False)
+@hook(On.tool_call, title="Ask before deleting files", tools=[shell.tools.shell_bash],
+      may=[Power.ask], fail_closed=True)
+def confirm_delete(ev):
+    """What it does, for the person."""
 ```
 
-- `event`: `tool_call` (before a tool runs; can refuse), `tool_result`, `prompt_submit`
-  (can refuse), `answer` (adds a note or check under the answer), `session_start` and
-  others (see the Hooks page).
-- `tools`: a regular expression matching a tool's whole name, for tool events.
-- Return `None` to allow, or `{"decision": "deny", "reason": "..."}` to refuse. Raising
-  `PermissionError` also refuses. A hook has 30 seconds.
-- Read the call from `ev.tool_name` and `ev.tool_input`.
+- `may` lists the powers it uses. The card shows them, and an action it does not list is
+  refused.
+- `tools` limits it to some tools: a tool of a marketplace
+  (`from clio.marketplace.default import shell, workspace`), a name, or a regular expression
+  over the whole name (`r"fs_(write|edit)_file"`). Make it exactly as wide as the rule: one that
+  asks too often gets in the way every day.
+- `fail_closed=True` when a mistake in the code must stop the call rather than let it go on.
+- It may be `async`, and take `host: PluginHost`. `None` lets things be.
 
-Make the pattern exactly as wide as the rule: a hook that blocks more than the person
-meant gets in their way every day.
+It returns `hook.ask(question)`, `hook.ask(question, options=["Once", "No"], approves=["Once"])`,
+`hook.deny(reason)` (the agent reads the reason: say what to do instead), `hook.change(...)`,
+`hook.answer(value)`, `hook.add(text)`, `hook.note(text)`, `hook.check(passed, text)`,
+`hook.revise(text, reason)`, `hook.finish(reason)`, `hook.follow_up(text)`, `hook.again(reason)`,
+`hook.route("provider/model")` or `hook.compact()`, and each needs the power of its name.
 
-## What `plugin check` enforces
+| `On.` | When | Powers there |
+| --- | --- | --- |
+| `session_start` | A conversation is created | `add` |
+| `session_fork` | Before a fork or rewind | `deny`, `ask` |
+| `session_end` | A conversation is closed | it only looks |
+| `prompt_submit` | A message is accepted, before anything is added to it | `deny`, `ask`, `change`, `answer`, `add` |
+| `prompt_expansion` | A command became its prompt | `deny`, `ask`, `change`, `add` |
+| `turn_start` | Before the prompt and tools of the turn are built | `change`, `add` |
+| `before_model` | Every model request | `deny`, `change`, `answer`, `route` |
+| `after_model` | Every reply, before it is shown or recorded | `change`, `again` |
+| `model_failed` | A request failed after the provider's own retries | `route`, `again` |
+| `tool_call` | Every tool call | `deny`, `ask`, `change`, `answer` |
+| `tool_result` | Every result, raised errors included | `change`, `add` |
+| `step_end` | A step is recorded, before the next request | `add`, `compact`, `finish` |
+| `pre_compact` | Before a compaction | `deny`, `change`, `add` |
+| `post_compact` | After a compaction succeeded or failed | `add` |
+| `subagent_start` | Before a child starts | `deny`, `ask`, `change`, `add` |
+| `subagent_stop` | A child finished, before its caller reads the answer | `deny`, `change`, `add` |
+| `stop` | The agent wants to end the turn | `deny` |
+| `answer` | The final answer, before it is saved | `note`, `check`, `revise` |
+| `turn_settled` | After the turn is published | `follow_up` |
 
-- `hook_cycle` (error): `before` and `after` form a cycle.
-- Python that does not parse (`python_syntax`) or does not import fails.
-- A hook is an executable part: the person trusts it once, and again when it changes.
+The event `ev` has `ev.tool` and `ev.arguments` on `tool_call`, with `ev.result` and
+`ev.is_error` on `tool_result`; `ev.text` on `prompt_submit` and `after_model`; `ev.answer` on
+`answer` and `stop`; `ev.view` on `before_model`. `hook.change` names what it replaces:
+`arguments=`, `result=`, `text=`, `tools=`, `view=ev.view.map_text(lambda text: ...)`. A behavior that hides something from the model is on
+`before_model`, which is every request.
 
-## Worked example
-
-```json plugin.json
-{
-  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
-  "name": "raw-data-guard",
-  "version": "0.1.0",
-  "description": "Keeps the instrument's original files untouched.",
-  "author": {"name": "Clio"},
-  "license": "BSD-3-Clause"
-}
-```
-
-```python ai.iowarp.clio/hooks/raw.py
-from clio import hook
-
-
-@hook("tool_call", tools=r"fs_write_file|fs_edit_file")
-def protect_raw_data(ev):
-    """Refuse any write under a raw/ folder."""
-    path = "/" + str((ev.tool_input or {}).get("filepath", "")).replace("\\", "/")
-    if "/raw/" in path:
-        return {
-            "decision": "deny",
-            "reason": "raw/ holds the instrument's original files; write results to processed/.",
-        }
-    return None
-```
+The names of file tools: `fs_read_file`, `fs_write_file`, `fs_edit_file`, whose path is
+`ev.arguments["path"]`. Commands are `shell_bash`, with `ev.arguments["command"]`; a rule
+about files that a command could also break needs both.

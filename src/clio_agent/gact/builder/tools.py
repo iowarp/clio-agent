@@ -121,9 +121,9 @@ def build_plugin_files_tool() -> Any:
         name="plugin_files",
         title="Plugin files",
         desc=(
-            "The files of a plugin in the person's private marketplace, as written: each "
-            "file's path and text (skills, scripts, prompt fragments, plugin.json). For "
-            "reviewing a plugin from what it says, not from a description of it. A file "
+            "The files of one of the person's own plugins, as written: each file's path and "
+            "text (plugin.py, pages, skills). For changing it with make_plugin, or reviewing "
+            "it from what it says, not from a description of it. A file "
             "longer than 60,000 characters is cut and named in cut_at_chars; files that are "
             "not text are named in not_text. plugin_not_found when there is no such plugin."
         ),
