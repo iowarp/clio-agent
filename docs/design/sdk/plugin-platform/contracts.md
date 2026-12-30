@@ -277,17 +277,56 @@ needs: `origin`, `default`, `only_when_picked`, `workspace_id`. `ViewerList` add
 person's `choices`.
 
 `POST /v1/workspaces/{workspace}/views/openings` takes a `ViewOpeningRequest`
-(`{view, placement, session_id, file}`) and answers a `ViewOpening`, or one of
+(`{engine, view, placement, session_id, file}`) and answers a `ViewOpening`, or one of
 `ViewOpeningRefusal`:
 
 ```json
 {"id": "q3X0f2m7Lk9_ZpR-1vBcD4eH", "frame": "/v1/views/q3X0f2m7Lk9_ZpR-1vBcD4eH/frame",
- "lease_seconds": 90, "view": "cad/model", "placement": "viewer", "title": "3D",
+ "lease_seconds": 90, "containment": "contained", "view": "cad/model", "placement": "viewer", "title": "3D",
  "plugin_title": "CAD", "plugin_version": "0.2.0", "scope": "workspace",
  "workspace_id": "ws_1", "session_id": null,
  "file": {"name": "bracket.step", "media_type": "model/step", "size": 48211, "version": "sha256:9f2c"},
- "companions": [], "network": [], "off": [{"request": "tools/call", "reason": "no_conversation"}]}
+ "companions": [], "network": [], "approved": [], "off": [{"request": "tools/call", "reason": "no_conversation"}]}
 ```
+
+**The engine, and how well it holds a page.** The app says which engine it is in the request
+(`engine: {name, version}`; the desktop app asks its `view_engine` command), and the opening
+answers `containment`. An opening is never refused for it: the person's trust decides, and the
+card and the view's header say what the level means.
+
+| Level | A page can | A page cannot |
+| --- | --- | --- |
+| `contained` | Load its plugin's files; reach the plugin's hosts and those the person approved; ask CLIO through the bridge | Reach any other host in any way tried; call CLIO's service; read CLIO's window or storage; leave its frame |
+| `requests_only` | The same, and open a connection to any host, by a peer connection or one made ahead of time | The same requests, calls, reads and navigation as above |
+
+A bare connection is not only a sign of contact. The name it looks up, and a peer connection's
+packets, carry a little data each, so a page that repeats them can send data out slowly. The
+table of proven engines is `gact/views/containment.py`; an engine it does not have is
+`requests_only`.
+
+**A host the plugin did not declare.** The engine blocks it and reports it to
+`POST /v1/views/{opening}/report`. The server reads the host from the report and asks the
+person. In a conversation, or a left-bar page's context session, that is a permission request
+(tool `plugin_view_host`, answers `allow` and `deny`, `consent.scope` `plugin_host`). Without
+one, it is an event on `GET /v1/events`:
+
+| Event | Payload | The app |
+| --- | --- | --- |
+| `view.host.requested` | `{opening, plugin, plugin_title, title, host}` | Asks, and posts `{host, allow}` to `/v1/workspaces/{workspace}/views/openings/{opening}/hosts` |
+| `view.host.settled` | `{opening, host}` | Takes the question away |
+| `view.reload` | `{opening, approved}` | Loads the opening's frame again. Sent in every case after a yes |
+
+A yes is kept with the plugin's trust and goes when the plugin is removed. A no holds for that
+plugin in that conversation, or workspace, while the server runs. One question per host and
+plugin, three open at once. `reachable_hosts` (`gact/views/hosts.py`) is declared plus
+approved, for the page and the worker alike. An approved host has `:port` when it is not 443.
+No question is asked for this computer, for an address without TLS, for a host one of the
+person's network rules denies, or for a navigation: a host is never a frame, and a page opens
+an address with `clio/link`.
+
+**Lease.** `POST .../openings/{opening}/renew` gives another `lease_seconds`; `DELETE
+.../openings/{opening}` closes, and closing twice is no fault. Every other route of an opening
+that has ended answers 404 `view_closed`.
 
 **One `network` list.** A plugin's pages and its worker share it. The card has one "Goes
 online to" line, and a page can pass anything to its worker through a data function, so two

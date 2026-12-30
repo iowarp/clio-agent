@@ -11,7 +11,14 @@ import ipaddress
 from enum import StrEnum
 from typing import Annotated, Any, Literal, Self
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    TypeAdapter,
+    model_validator,
+)
 from pydantic_core import PydanticCustomError
 
 from clio_agent.gact.views.protocol import (
@@ -24,12 +31,23 @@ from clio_agent.gact.views.protocol import (
 )
 
 __all__ = [
+    "VIEW_HOST_REQUESTED",
+    "VIEW_HOST_SETTLED",
+    "VIEW_RELOAD",
+    "ApprovedHost",
+    "Containment",
+    "EngineName",
     "OpenedFile",
     "PageTabRow",
     "TabPlacement",
+    "ViewEngine",
+    "ViewHostAnswer",
+    "ViewHostRequested",
+    "ViewHostSettled",
     "ViewOpening",
     "ViewOpeningRefusal",
     "ViewOpeningRequest",
+    "ViewReload",
     "ViewScope",
     "ViewerList",
     "ViewerOrigin",
@@ -92,6 +110,21 @@ type NetworkHost = Annotated[
     ),
     AfterValidator(_elsewhere),
 ]
+
+
+def _with_port(value: str) -> str:
+    host, colon, port = value.partition(":")
+    if colon and not (port.isdigit() and 0 < int(port) < 65536 and port != "443"):
+        raise PydanticCustomError("port_invalid", "must be a port that is not 443")
+    _HOST.validate_python(host)
+    return value
+
+
+_HOST: TypeAdapter[str] = TypeAdapter(NetworkHost)
+
+#: A host the person approved for a plugin: as :data:`NetworkHost`, with ``:port`` when the
+#: page asked for one that is not 443.
+type ApprovedHost = Annotated[str, Field(max_length=259), AfterValidator(_with_port)]
 
 
 class _ViewRow(_Row):
@@ -204,9 +237,47 @@ type FileSource = Annotated[
 ]
 
 
+class EngineName(StrEnum):
+    """The browser engine a view is shown in, as the app knows it."""
+
+    #: Chrome, Edge and any other browser built on Chromium.
+    chromium = "chromium"
+    #: The desktop app on Windows.
+    webview2 = "webview2"
+    #: The desktop app on Linux, with the WebKit features that open connections on a page's
+    #: behalf turned off. The app does not name it when it could not turn them off.
+    webkitgtk = "webkitgtk"
+    #: The desktop app on macOS.
+    wkwebview = "wkwebview"
+    firefox = "firefox"
+    #: Safari, and every browser on an iPhone or iPad.
+    safari = "safari"
+    other = "other"
+
+
+class ViewEngine(_Strict):
+    """The engine an opening is for, which decides how well it is contained."""
+
+    name: EngineName
+    #: The engine's own version, empty when the app cannot tell.
+    version: Annotated[str, Field(max_length=40, pattern=r"^([0-9]+(\.[0-9]+)*)?$")] = ""
+
+
+class Containment(StrEnum):
+    """What the engine keeps a page from doing (:mod:`clio_agent.gact.views.containment`)."""
+
+    #: Requests, navigation, and connections by other means are closed, and this was proven.
+    contained = "contained"
+    #: Requests and navigation are closed. A page could still open a connection to a host
+    #: its plugin did not declare, by a peer connection or a connection made ahead of time,
+    #: and what it names or sends there leaves the computer.
+    requests_only = "requests_only"
+
+
 class ViewOpeningRequest(_Strict):
     """The body of ``POST /v1/workspaces/{workspace}/views/openings``."""
 
+    engine: ViewEngine
     view: ViewId
     placement: ViewPlacement
     #: The conversation it is opened in; a left-bar page's own context session.
@@ -257,6 +328,8 @@ class ViewOpening(_Row):
     frame: str
     #: The app renews the opening within this time while the view is mounted.
     lease_seconds: Annotated[int, Field(gt=0)]
+    #: How well the engine that asked keeps the page in.
+    containment: Containment
     view: ViewId
     placement: ViewPlacement
     title: Text
@@ -270,6 +343,8 @@ class ViewOpening(_Row):
     companions: list[OpenedFile] = []
     #: The plugin's one list of hosts, for its pages and its worker alike.
     network: list[NetworkHost] = []
+    #: The hosts the person approved for this plugin, apart from what it declares.
+    approved: list[ApprovedHost] = []
     #: Requests answered with ``off``, for the page's ``ui/initialize``.
     off: list[OffRequest] = []
 
@@ -281,6 +356,50 @@ class ViewOpening(_Row):
             raise PydanticCustomError("scope_mismatch", "session_id does not fit the scope")
         _check_file(self.placement, self.file)
         return self
+
+
+#: The type of the server events below, on ``GET /v1/events``.
+VIEW_HOST_REQUESTED = "view.host.requested"
+VIEW_HOST_SETTLED = "view.host.settled"
+VIEW_RELOAD = "view.reload"
+
+
+class ViewHostRequested(_Row):
+    """A page tried to reach a host its plugin may not, and the app is to ask the person.
+
+    Sent for a view with no conversation; in one, the question is a permission request like
+    any other. The answer goes to ``POST .../views/openings/{opening}/hosts``.
+    """
+
+    opening: Text
+    plugin: Text
+    plugin_title: str
+    #: The view's title.
+    title: Text
+    host: ApprovedHost
+
+
+class ViewHostSettled(_Row):
+    """The question about ``host`` is over: answered here or by another app, or withdrawn."""
+
+    opening: Text
+    host: ApprovedHost
+
+
+class ViewHostAnswer(_Strict):
+    """What the person answered."""
+
+    host: ApprovedHost
+    #: Kept for the plugin, not for this view alone.
+    allow: bool
+
+
+class ViewReload(_Row):
+    """The app is to load the frame of this opening again: its policy has changed."""
+
+    opening: Text
+    #: As :attr:`ViewOpening.approved`, now.
+    approved: list[ApprovedHost]
 
 
 class ViewOpeningRefusal(StrEnum):
@@ -295,6 +414,8 @@ class ViewOpeningRefusal(StrEnum):
     view_file_not_matched = "view_file_not_matched"
     #: The page file is missing from the installed version.
     view_page_missing = "view_page_missing"
+    #: CLIO is open at an address no content policy can name, such as ``[::1]``.
+    view_address_unsupported = "view_address_unsupported"
 
 
 def requests_off(

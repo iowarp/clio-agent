@@ -1,0 +1,16 @@
+{
+  "rows": [
+    {
+      "opening": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
+      "host": "api.example.org"
+    }
+  ],
+  "refused": [
+    {
+      "why": "no host",
+      "row": {
+        "opening": "q3X0f2m7Lk9_ZpR-1vBcD4eH"
+      }
+    }
+  ]
+}

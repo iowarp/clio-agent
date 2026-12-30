@@ -27,6 +27,10 @@ ROWS = {
     "viewer-list": contract.ViewerList,
     "opening-request": contract.ViewOpeningRequest,
     "opening": contract.ViewOpening,
+    "host-requested": contract.ViewHostRequested,
+    "host-settled": contract.ViewHostSettled,
+    "host-answer": contract.ViewHostAnswer,
+    "reload": contract.ViewReload,
 }
 
 
