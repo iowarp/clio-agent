@@ -68,7 +68,7 @@ from clio_agent.lm.model_said import (
     where,
 )
 
-_POINTS = (On.before_model, On.after_model, On.model_failed)
+_EVENTS = tuple(HOOK_EVENTS[on] for on in (On.before_model, On.after_model, On.model_failed))
 
 #: How often hooks may have one request sent again, for a reply they refuse and for a failure
 #: together. Past it the reply counts, or the failure stands, with a typed reason.
@@ -121,8 +121,10 @@ class Asking:
     reasons: list[str] = field(default_factory=list)
     #: The model a hook chose after a failure.
     route: Routed | None = None
-    #: The model that was asked last; ``None`` when a hook answered.
+    #: The model that was asked last, where hooks had a say in that.
     target: Any = None
+    #: A hook gave the last reply, and no model was asked.
+    stood_in: bool = False
     #: The hooks that changed the last reply, by the name a person knows.
     changed_by: tuple[str, ...] = ()
     #: Makes the reply of what was streamed, before hooks see it.
@@ -277,7 +279,11 @@ def _due() -> bool:
     if dispatcher is None:
         return False
     sid = where()["session_id"]
-    return any(dispatcher.runs_on(point, sid) for point in _POINTS)
+    here = [h for h in dispatcher.hooks_of(sid) if any(h.runs_on(event) for event in _EVENTS)]
+    if not here:  # without reading the modes, which costs more than all of the rest
+        return False
+    modes = modes_of(sid)
+    return any(h.administrators or modes.of(h) is not HookMode.off for h in here)
 
 
 # --------------------------------------------------------------------------- #
@@ -345,7 +351,7 @@ class _Call:
         """Fire ``before_model``: the model to ask, or ``None`` when a hook answered."""
 
         asking = self.asking
-        asking.target, asking.changed_by = None, ()
+        asking.target, asking.stood_in, asking.changed_by = None, False, ()
         self.request, self.rows = self.prompt, self.messages
         if not self.streamed:  # a caller that repeats the request itself has put them in
             self._add_reasons()
@@ -363,6 +369,7 @@ class _Call:
         self.changed = outcome.event
         if outcome.answered is not None:
             self.reply = stand_in(outcome.answered.value, self.request if self.typed else None)
+            asking.stood_in = True
             show("model_answered")
             return None
         if self.changed != self.event:
@@ -466,7 +473,7 @@ class _Call:
             calls=calls,
             purpose=self.event.purpose,
             model=model_ref(asking.target) if asking.target is not None else self.event.model,
-            synthetic=asking.target is None,
+            synthetic=asking.stood_in,
             view=self.changed.view,
             params=self.changed.params,
         )

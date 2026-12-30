@@ -84,7 +84,7 @@ class ShownReply:
 
             settle_model_notices(CHECK, lambda key: key == self.names)
         changed_by = asking.changed_by if asking is not None else ()
-        unseen = self.held or (asking is not None and asking.target is None)
+        unseen = self.held or (asking is not None and asking.stood_in)
         if self._replaceable and (changed_by or response is None):
             by = ", ".join(changed_by) or self.names
             lm_activity.after_live_chunks(lambda: self._supersede(by, again=response is None))
