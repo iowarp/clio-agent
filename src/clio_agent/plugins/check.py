@@ -278,7 +278,9 @@ def check(
             )
         records = contents.plugins
         specs = contents.agents
-        market = contents.name
+        # A plugin alone is told from an installed one with its id by the name of its folder.
+        alone = len(records) == 1 and not specs
+        market = records[0].marketplace if alone else contents.name
         extra = records
     for record in records:
         target = CheckTarget("plugin", f"{record.id}@{record.version}")

@@ -16,8 +16,9 @@ from clio_agent.hooks._points import POINTS
 from clio_agent.plugins.check import check
 from clio_agent.plugins.cli import run_plugin_cli
 from clio_agent.plugins.commands import BUILTIN_ROOT
-from clio_agent.plugins.examples import EXAMPLES, Example, example_files, started
+from clio_agent.plugins.examples import EXAMPLES, Example, example_files, started, write_started
 from clio_agent.plugins.export import Sharing, export
+from clio_agent.plugins.personal import PersonalPlugins
 from clio_agent.plugins.service import PluginService
 from clio_agent.plugins.source import PluginSource
 from clio_agent.plugins.store import PluginStore
@@ -107,6 +108,23 @@ def test_a_page_that_could_not_start_is_told_with_its_line(
         ("error", "page_script_inline", "views/notes.html", 6),
     }
     assert all(row.fix for row in target.diagnostics)
+
+
+def test_the_next_version_of_an_accepted_plugin_is_checked_in_its_place(
+    tmp_path: Path, service: PluginService
+) -> None:
+    store = service.store
+    write_started(started("lab-notes", Example.tab), store.my_plugins, "lab-notes")
+    mine = PersonalPlugins(store)
+    mine.refresh()
+    (row,) = mine.listed()
+    assert row.waiting is not None
+    mine.accept(row.ref, row.waiting.version)
+
+    # In any folder: it does not stand beside the one that runs.
+    draft = write_started(started("lab-notes", Example.tab), tmp_path, "lab-notes")
+    report = check(draft.rename(tmp_path / "draft"), service=service)
+    assert report.ok, report.render()
 
 
 @pytest.mark.parametrize(

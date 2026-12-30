@@ -1050,3 +1050,23 @@ names, and no list says which plugin needs which: `Resolution.runtimes` is what 
 of a conversation state, and `gact/agent_runtimes.py` prepares it.
 `managed_runtimes.download_bytes()` gives the sizes for `CardSetting.download_bytes`. The
 documents have none, so their line has a null size.
+
+## Making a plugin by asking, and from the command line
+
+| Module (`src/clio_agent/`) | Holds |
+| --- | --- |
+| `plugins/builtin/builder/skills/capture/examples/` | Whole plugins: what the references name, `make_plugin`'s description shows and `plugin new` starts from |
+| `plugins/examples.py` | `Example`, `example_files`, `started`, `write_started` |
+| `plugins/page_check.py` | `page_diagnostics(record)`: what keeps a page from starting |
+| `plugins/export_text.py` | `export_text(report)`: an export in English, for the command line |
+
+`make_plugin(name, files, variation_of)` takes `plugin.py` and the files it names. `name` is the
+plugin's id. The new version is checked in a folder CLIO does not watch before anything of the
+person's is touched. A mistake gives `{installed: false, reason: "check_failed", error,
+findings: [{file, line, problem, fix, code}]}`, and nothing is saved. `warnings` of a saved one
+has the same rows. Beside the reader's codes there are `plugin_name_differs`, and of a page
+`page_script_inline`, `page_file_missing`, `page_import_unresolved` and, as a warning,
+`page_host_not_listed`.
+
+The app answers no `tools/call`, `clio/file/propose` or `clio/a2ui/action` of a page yet, so
+`references/view.md` teaches `view.draft` for a button that does something, and no editing.
