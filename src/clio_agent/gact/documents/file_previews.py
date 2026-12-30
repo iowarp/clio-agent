@@ -25,6 +25,8 @@ from clio_agent.gact.documents.comment_targets import resolve_workspace_file
 from clio_agent.gact.documents.latex.rendition import is_latex
 from clio_agent.gact.documents.profiles import document_format
 from clio_agent.gact.documents.renditions import (
+    MISSING_CHARACTERS,
+    ConvertedPdf,
     PreparedPdf,
     RenditionError,
     convert_staged,
@@ -72,6 +74,7 @@ class FilePreview:
     pdf_bytes: int
     converter: str
     reused: bool
+    missing_characters: tuple[str, ...] = ()
 
     def to_json(self) -> dict[str, object]:
         """The response body, with the URL that serves the PDF."""
@@ -90,6 +93,7 @@ class FilePreview:
                 f"/v1/workspaces/{self.workspace_id}/file-previews/{self.source_sha256}/pdf"
             ),
             "reused": self.reused,
+            MISSING_CHARACTERS: list(self.missing_characters),
         }
 
 
@@ -109,7 +113,7 @@ def _resolve(app: "FastAPI", workspace_id: str, path: str) -> tuple[Path, Path]:
 
 
 def _publish(
-    root: Path, source: Path, staged: Path, rendered: Path, converter: str, sha: str
+    root: Path, source: Path, staged: Path, converted: ConvertedPdf, sha: str
 ) -> PreparedPdf:
     if sha256_file(staged) != sha:
         raise RenditionError("source changed during PDF conversion")
@@ -118,7 +122,7 @@ def _publish(
     run_dir = output / f"preview-{uuid.uuid4().hex}"
     run_dir.mkdir()
     pdf = run_dir / f"{source.stem}.pdf"
-    shutil.copyfile(win_extended_path(rendered), win_extended_path(pdf))
+    shutil.copyfile(win_extended_path(converted.pdf), win_extended_path(pdf))
     pdf_sha256 = sha256_file(pdf)
     manifest = {
         "schema": "clio.document-preparation.v1",
@@ -130,7 +134,8 @@ def _publish(
         "source_bytes": staged.stat().st_size,
         "pdf": str(pdf),
         "pdf_sha256": pdf_sha256,
-        "converter": converter,
+        "converter": converted.converter,
+        MISSING_CHARACTERS: list(converted.missing_characters),
         "visual_review": "not performed",
         "run_directory": str(run_dir),
         "manifest": str(run_dir / "manifest.json"),
@@ -139,7 +144,13 @@ def _publish(
     partial = run_dir / "manifest.json.partial"
     partial.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     os.replace(partial, run_dir / "manifest.json")
-    return PreparedPdf(pdf, pdf_sha256, converter, run_dir / "manifest.json")
+    return PreparedPdf(
+        pdf,
+        pdf_sha256,
+        converted.converter,
+        run_dir / "manifest.json",
+        converted.missing_characters,
+    )
 
 
 def _preview_cache_root(workspace_id: str, resolved_root: Path, *, create: bool = False) -> Path:
@@ -197,9 +208,7 @@ def preview_file(app: "FastAPI", workspace_id: str, path: str) -> FilePreview:
             prepared = convert_staged(
                 cache_root,
                 stage,
-                lambda staged, rendered, converter: _publish(
-                    cache_root, absolute, staged, rendered, converter, sha
-                ),
+                lambda staged, converted: _publish(cache_root, absolute, staged, converted, sha),
             )
     relative = absolute.relative_to(root).as_posix()
     return FilePreview(
@@ -214,6 +223,7 @@ def preview_file(app: "FastAPI", workspace_id: str, path: str) -> FilePreview:
         pdf_bytes=prepared.pdf.stat().st_size,
         converter=prepared.converter,
         reused=reused,
+        missing_characters=prepared.missing_characters,
     )
 
 

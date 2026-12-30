@@ -9,7 +9,7 @@ import os
 import shutil
 import tempfile
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
@@ -34,6 +34,7 @@ from clio_agent.gact.documents.latex.rendition import (
     sources_current,
 )
 from clio_agent.platform_paths import win_extended_path
+from clio_agent.runtime.document_helper_contract import DocumentHelperResult
 from clio_agent.runtime.document_stack.process import (
     DocumentError,
     find_native,
@@ -46,6 +47,9 @@ from clio_agent.runtime.sandbox import SandboxCompositionError
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
+
+#: Where a render's manifest and a rendition's producer keep the characters no font has.
+MISSING_CHARACTERS = "missing_characters"
 
 _RENDER_WORKSPACE: ContextVar[Path | None] = ContextVar("document_render_workspace", default=None)
 _LOGGER = logging.getLogger(__name__)
@@ -82,6 +86,24 @@ class RenditionUnavailableError(RenditionError):
 
 
 @dataclass(frozen=True)
+class ConvertedPdf:
+    """What a converter made of one staged source.
+
+    ``missing_characters`` are the characters no font of the computer or of CLIO has. The PDF
+    shows a question mark for each, so whoever shows the PDF has to say which they are.
+    """
+
+    pdf: Path
+    converter: str
+    missing_characters: tuple[str, ...] = ()
+
+    @classmethod
+    def by_helper(cls, result: DocumentHelperResult) -> ConvertedPdf:
+        """The PDF of a run of the documents helper."""
+        return cls(result.output, "document-helper", result.missing_characters)
+
+
+@dataclass(frozen=True)
 class PreparedPdf:
     """A complete render manifest whose PDF still matches its recorded checksum."""
 
@@ -89,6 +111,7 @@ class PreparedPdf:
     pdf_sha256: str
     converter: str
     manifest: Path
+    missing_characters: tuple[str, ...] = ()
 
 
 class RenditionPreparingError(RenditionUnavailableError):
@@ -166,10 +189,10 @@ def _run(command: list[str], *, cwd: Path, office: bool = False) -> None:
         raise RenditionError(str(exc)) from exc
 
 
-def _convert_to_pdf(source: Path, output_dir: Path) -> tuple[Path, str]:
+def _convert_to_pdf(source: Path, output_dir: Path) -> ConvertedPdf:
     suffix = source.suffix.lower()
     if suffix == ".pdf":
-        return source, "identity"
+        return ConvertedPdf(source, "identity")
     if suffix in {".tex", ".ltx"}:
         # LaTeX renders through the one project build (latex.rendition), never here.
         raise RenditionError("LaTeX sources render through the project build")
@@ -187,7 +210,7 @@ def _convert_to_pdf(source: Path, output_dir: Path) -> tuple[Path, str]:
             _run(command, cwd=source.parent)
             if not output.is_file():
                 raise RenditionError("pandoc completed without producing a PDF")
-            return output, "pandoc+typst" if typst is not None else "pandoc"
+            return ConvertedPdf(output, "pandoc+typst" if typst is not None else "pandoc")
     from clio_agent.runtime.document_office import (
         office_profile_templates,
         office_runtime_root,
@@ -236,7 +259,7 @@ def _convert_to_pdf(source: Path, output_dir: Path) -> tuple[Path, str]:
     except DocumentError as exc:
         raise office_unavailable(exc) from exc
     try:
-        return office_convert(
+        pdf = office_convert(
             source,
             output_dir,
             "pdf",
@@ -244,7 +267,8 @@ def _convert_to_pdf(source: Path, output_dir: Path) -> tuple[Path, str]:
             executable_path=soffice,
             workspace=_RENDER_WORKSPACE.get(),
             profile_templates=office_profile_templates(),
-        ), "libreoffice"
+        )
+        return ConvertedPdf(pdf, "libreoffice")
     except DocumentError as exc:
         raise RenditionError(str(exc)) from exc
 
@@ -301,6 +325,15 @@ def render_pdf(
         raise RenditionError(str(exc)) from exc
 
 
+def missing_characters(record: Mapping[str, Any]) -> tuple[str, ...]:
+    """The characters no font has, of a render's manifest or a rendition's producer.
+
+    One made before they were kept has none, as has one whose converter does not report them.
+    """
+    kept = record.get(MISSING_CHARACTERS)
+    return tuple(str(character) for character in kept) if isinstance(kept, list) else ()
+
+
 def _prepared_pdf(workspace_root: Path, version: ArtifactVersion) -> PreparedPdf | None:
     """Reuse a successful agent render only when both immutable checksums still match."""
     if not version.sha256:
@@ -351,7 +384,13 @@ def find_prepared_pdf(workspace_root: Path, source_sha256: str) -> PreparedPdf |
             ):
                 continue
             converter = str(manifest.get("converter") or "libreoffice (prepared document)")
-            return PreparedPdf(pdf, manifest["pdf_sha256"], converter, manifest_path)
+            return PreparedPdf(
+                pdf,
+                manifest["pdf_sha256"],
+                converter,
+                manifest_path,
+                missing_characters(manifest),
+            )
         except (OSError, ValueError, TypeError) as exc:
             _LOGGER.debug("Ignoring unavailable prepared PDF manifest %s: %s", candidate, exc)
     return None
@@ -360,12 +399,12 @@ def find_prepared_pdf(workspace_root: Path, source_sha256: str) -> PreparedPdf |
 def convert_staged(
     workspace_root: Path,
     stage: Callable[[Path], Path],
-    publish: Callable[[Path, Path, str], _T],
+    publish: Callable[[Path, ConvertedPdf], _T],
 ) -> _T:
     """Convert one staged source to PDF in a disposable workspace-local run.
 
     ``stage`` copies the immutable source bytes into the run directory and returns that
-    copy; ``publish(source, rendered, converter)`` keeps the result before the run is
+    copy; ``publish(source, converted)`` keeps the result before the run is
     removed. The converter runs confined to ``workspace_root``.
     """
     # Each conversion owns a disposable run under workspace-local .tmp.
@@ -378,12 +417,12 @@ def convert_staged(
         token = _RENDER_WORKSPACE.set(workspace_root)
         try:
             try:
-                rendered, converter = _convert_to_pdf(source, temporary_root)
+                converted = _convert_to_pdf(source, temporary_root)
             except (DocumentError, OSError) as exc:
                 raise RenditionError(str(exc)) from exc
         finally:
             _RENDER_WORKSPACE.reset(token)
-        return publish(source, rendered, converter)
+        return publish(source, converted)
 
 
 def _render_pdf(
@@ -444,19 +483,20 @@ def _render_pdf(
         )
     if prepared is not None:
         _copy_preview(prepared.pdf, target, prepared.pdf_sha256)
-        converter = prepared.converter
+        converter, missing = prepared.converter, prepared.missing_characters
     else:
 
         def stage(temporary_root: Path) -> Path:
             return _source_path(workspace_root, version, temporary_root, record.name)
 
-        def publish(source: Path, rendered: Path, used: str) -> str:
+        def publish(source: Path, converted: ConvertedPdf) -> ConvertedPdf:
             if version.sha256 and sha256_file(source) != version.sha256:
                 raise RenditionError("source changed during PDF conversion")
-            _copy_preview(rendered, target)
-            return used
+            _copy_preview(converted.pdf, target)
+            return converted
 
-        converter = convert_staged(workspace_root, stage, publish)
+        converted = convert_staged(workspace_root, stage, publish)
+        converter, missing = converted.converter, converted.missing_characters
     ingested = ingest_identity(target, workspace_root=workspace_root)
     output_name = f"{record.name}.v{version.version}.pdf"
     call_id = f"document-rendition:{version.artifact_id}:{ingested.evidence.sha256}"
@@ -474,6 +514,7 @@ def _render_pdf(
             "source_artifact_id": version.artifact_id,
             "source_sha256": version.sha256,
             "converter": converter,
+            MISSING_CHARACTERS: list(missing),
         },
         custody=ingested.custody,
         path=str(target),
@@ -534,6 +575,8 @@ def _copy_preview(source: Path, target: Path, expected_sha256: str = "") -> None
 
 
 __all__ = [
+    "MISSING_CHARACTERS",
+    "ConvertedPdf",
     "PreparedPdf",
     "RenditionError",
     "RenditionPreparingError",
@@ -541,5 +584,6 @@ __all__ = [
     "RenditionUnavailableError",
     "convert_staged",
     "find_prepared_pdf",
+    "missing_characters",
     "render_pdf",
 ]

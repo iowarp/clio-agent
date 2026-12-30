@@ -17,6 +17,8 @@ export const HELPER = join(HERE, '..', 'dist', 'document-helper.mjs');
 if (!existsSync(HELPER)) throw new Error('Run `node build.mjs` first: the tests are for the built helper.');
 
 export const file = (name) => join(HERE, 'files', name);
+/** A file that Microsoft Office made, of the corpus `tests/fixtures/documents`. */
+export const office = (name) => join(HERE, '../../../tests/fixtures/documents/corpus', name);
 
 /** A folder that is removed after the test file. */
 export function folder() {

@@ -1,0 +1,420 @@
+Subject: feat(docx, xlsx): draw an SVG picture as vectors, with or without a PNG beside it
+Upstream: open as a pull request with this title at https://github.com/ChristopherVR/ooxml
+Test: test/documents.test.mjs
+Needs: 15
+
+Pictures saved as SVG alone were left out of Word documents and workbooks. Word prints the SVG itself, so
+one with a PNG beside it is drawn as vectors too, and its text stays text.
+---
+diff --git a/src/core/docx/drawing.ts b/src/core/docx/drawing.ts
+index 1d15905..ba4d7c4 100644
+--- a/src/core/docx/drawing.ts
++++ b/src/core/docx/drawing.ts
+@@ -331,9 +331,12 @@ function parseModernDrawing(node: XmlElement, context: DrawingContext): InlineIm
+ 	const uri = graphicData?.getAttribute('uri') ?? '';
+ 	const blip = descendantNS(graphicData, A_NS, 'blip');
+ 	const relId = (blip && getR(blip, 'embed')) || undefined;
+-	const picture = uri === PICTURE_GRAPHIC_URI && relId ? resolvePicture(relId, context) : undefined;
+-	const svgRelId = svgPictureRelationship(blip);
+-	const svg = picture && svgRelId ? resolvePicture(svgRelId, context) : undefined;
++	const raster = uri === PICTURE_GRAPHIC_URI && relId ? resolvePicture(relId, context) : undefined;
++	const svgRelId = uri === PICTURE_GRAPHIC_URI ? svgPictureRelationship(blip) : undefined;
++	const vector = svgRelId ? resolvePicture(svgRelId, context) : undefined;
++	const svg = raster && vector;
++	// Some writers save an SVG with no PNG beside it. The SVG is the picture then.
++	const picture = raster ?? vector;
+ 	const linkedPicture =
+ 		uri === PICTURE_GRAPHIC_URI && !picture ? readLinkedPicture(blip, context.rels) : undefined;
+ 	if (picture || linkedPicture) {
+diff --git a/src/core/docx/layout/adapt-floats.ts b/src/core/docx/layout/adapt-floats.ts
+index e71bc2e..dad5794 100644
+--- a/src/core/docx/layout/adapt-floats.ts
++++ b/src/core/docx/layout/adapt-floats.ts
+@@ -123,6 +123,7 @@ export function paragraphFloats(
+ 			...(image.altText ? { altText: image.altText } : {}),
+ 			...(image.transform ? { transform: image.transform } : {}),
+ 			...(image.pictureFill ? { pictureFill: image.pictureFill } : {}),
++			...(image.svgPartName ? { svgPartName: image.svgPartName } : {}),
+ 			contentType: image.contentType,
+ 			...(image.linkedPicture ? { linkedPicture: image.linkedPicture } : {}),
+ 			widthPx: image.widthPx,
+diff --git a/src/core/docx/layout/adapter.ts b/src/core/docx/layout/adapter.ts
+index ba84855..136abec 100644
+--- a/src/core/docx/layout/adapter.ts
++++ b/src/core/docx/layout/adapter.ts
+@@ -677,6 +677,7 @@ export function adaptDocumentModel(
+ 					? {
+ 							partName: image.partName,
+ 							...(image.pictureFill ? { pictureFill: image.pictureFill } : {}),
++							...(image.svgPartName ? { svgPartName: image.svgPartName } : {}),
+ 							...(image.altText ? { altText: image.altText } : {}),
+ 							...(image.transform ? { transform: image.transform } : {}),
+ 							...(pictureFrame ? { inlinePictureFrame: pictureFrame } : {}),
+diff --git a/src/core/docx/layout/floats.ts b/src/core/docx/layout/floats.ts
+index 0a8aa32..54d39ad 100644
+--- a/src/core/docx/layout/floats.ts
++++ b/src/core/docx/layout/floats.ts
+@@ -572,6 +572,7 @@ export function floatBox(
+ 		...(float.transform ? { transform: float.transform } : {}),
+ 		...(float.relativeHeight !== undefined ? { relativeHeight: float.relativeHeight } : {}),
+ 		...(float.pictureFill ? { pictureFill: float.pictureFill } : {}),
++		...(float.svgPartName ? { svgPartName: float.svgPartName } : {}),
+ 		...(float.linkedPicture ? { linkedPicture: float.linkedPicture } : {}),
+ 		...(float.shadow ? { shadow: float.shadow } : {}),
+ 		contentType: float.contentType,
+diff --git a/src/core/docx/layout/input.ts b/src/core/docx/layout/input.ts
+index d293f9a..dcbe28f 100644
+--- a/src/core/docx/layout/input.ts
++++ b/src/core/docx/layout/input.ts
+@@ -140,6 +140,8 @@ export interface LayoutObject {
+ 		ReturnType<typeof import('../drawing-transform').inlinePictureFrame>
+ 	>;
+ 	pictureFill?: Extract<import('../../drawingml/types').DrawingFill, { kind: 'picture' }>;
++	/** The SVG part that is the picture; `partName` is the PNG beside it. */
++	svgPartName?: string;
+ 	shadow?: import('../../drawingml/drawing-shadow').DrawingSvgShadow;
+ 	/** A picture's border, outline shape, glow, soft edge, reflection and baked colour effects. */
+ 	look?: import('../picture-look').PictureLook;
+diff --git a/src/core/docx/layout/result.ts b/src/core/docx/layout/result.ts
+index d37445e..a5395f1 100644
+--- a/src/core/docx/layout/result.ts
++++ b/src/core/docx/layout/result.ts
+@@ -495,6 +495,8 @@ export interface LayoutFloatBox {
+ 	widthPx: number;
+ 	heightPx: number;
+ 	pictureFill?: Extract<import('../../drawingml/types').DrawingFill, { kind: 'picture' }>;
++	/** The SVG part that is the picture; `partName` is the PNG beside it. */
++	svgPartName?: string;
+ 	shadow?: import('../../drawingml/drawing-shadow').DrawingSvgShadow;
+ 	partName: string;
+ 	contentType: string;
+diff --git a/src/core/docx/pdf-export/pdf-drawings.ts b/src/core/docx/pdf-export/pdf-drawings.ts
+index e8dccee..713349f 100644
+--- a/src/core/docx/pdf-export/pdf-drawings.ts
++++ b/src/core/docx/pdf-export/pdf-drawings.ts
+@@ -11,6 +11,7 @@
+ import type { LayoutBlockBox } from '../layout/index';
+ import { pxToTwips, twipsToPx } from '../layout/units';
+ import { wrapsText } from '../layout/wrap';
++import { parseSvgPicture } from '../../pdf/write/svg-picture';
+ import {
+ 	wordArtGlowGeometry,
+ 	wordArtReflectionGeometry,
+@@ -166,6 +167,19 @@ export class DocxPdfDrawings {
+ 		return 'vector';
+ 	}
+ 
++	/** Prepares a picture that is an SVG, to be drawn as vectors. */
++	async prepareSvg(partName: string, bytes: Uint8Array, whole = false): Promise<'vector' | undefined> {
++		const svg = await parseSvgPicture(
++			bytes,
++			`docx-svg-${this.#metafiles.size + 1}-`,
++			whole,
++		);
++		const prepared = svg && (await this.#ready(svg));
++		if (!prepared || typeof prepared === 'string') return undefined;
++		this.#metafiles.set(partName, prepared);
++		return 'vector';
++	}
++
+ 	hasMetafile(partName: string): boolean {
+ 		return this.#metafiles.has(partName);
+ 	}
+@@ -190,6 +204,24 @@ export class DocxPdfDrawings {
+ 	): Promise<PreparedSvg | string> {
+ 		const svg = await parseSvgMarkup(markup);
+ 		if (!svg) return 'The drawing could not be read.';
++		const prepared = await this.#ready(svg, source, embedded, pathClips);
++		if (typeof prepared === 'string') return prepared;
++		const rectangles =
++			source === 'svg' &&
++			(markup.includes('data-word-rectangle=') ||
++				(svg.getAttribute('aria-label') === 'Group' && markup.includes('<rect ')))
++				? readShapeRectangles(svg)
++				: undefined;
++		return { ...prepared, ...(rectangles && { rectangles }) };
++	}
++
++	/** The drawing with its fonts and images, or why it cannot be written as vectors. */
++	async #ready(
++		svg: Element,
++		source: DrawingSource = 'svg',
++		embedded?: MetafileSvgImages,
++		pathClips = true,
++	): Promise<PreparedSvg | string> {
+ 		for (const node of [svg, ...descendantElements(svg)])
+ 			if (node.hasAttribute('font-family'))
+ 				node.setAttribute('font-family', firstFamily(node.getAttribute('font-family')!));
+@@ -207,13 +239,7 @@ export class DocxPdfDrawings {
+ 				return `The drawing has content the PDF export cannot write as vectors (${error.message}).`;
+ 			throw error;
+ 		}
+-		const rectangles =
+-			source === 'svg' &&
+-			(markup.includes('data-word-rectangle=') ||
+-				(svg.getAttribute('aria-label') === 'Group' && markup.includes('<rect ')))
+-				? readShapeRectangles(svg)
+-				: undefined;
+-		return { svg, images, ...(rectangles && { rectangles }) };
++		return { svg, images };
+ 	}
+ 
+ 	/** A picture embedded in the SVG as a data URL; nothing else is ever fetched. */
+diff --git a/src/core/docx/pdf-export/pdf-pictures.ts b/src/core/docx/pdf-export/pdf-pictures.ts
+index bcd7c2b..38b3799 100644
+--- a/src/core/docx/pdf-export/pdf-pictures.ts
++++ b/src/core/docx/pdf-export/pdf-pictures.ts
+@@ -70,6 +70,7 @@ export type DocxPdfPicture = Pick<
+ 	| 'widthPx'
+ 	| 'heightPx'
+ 	| 'pictureFill'
++	| 'svgPartName'
+ 	| 'transform'
+ 	| 'inlinePictureFrame'
+ 	| 'shadow'
+@@ -102,6 +103,10 @@ function isWashout(fill: DocxPdfPicture['pictureFill']): boolean {
+ 	);
+ }
+ 
++/** Whether an effect changes the picture's colours; an extension list only says how it was saved. */
++const recolours = (effect: { kind: string; name?: string }): boolean =>
++	effect.kind !== 'alphaModFix' && effect.name !== 'extLst';
++
+ /** Reads, decodes and caches each picture part once per export. */
+ export class DocxPdfPictures {
+ 	readonly #resources = new Map<string, PdfImageResource | null>();
+@@ -148,7 +153,16 @@ export class DocxPdfPictures {
+ 					width: picture.widthPx,
+ 					height: picture.heightPx,
+ 				};
+-				const metafile = await this.drawings?.prepareMetafile(picture.partName, bytes, drawn);
++				// Word prints the drawing itself and not the PNG that is kept beside it for older versions.
++				const vector =
++					picture.contentType === 'image/svg+xml'
++						? bytes
++						: picture.svgPartName && !picture.pictureFill?.effects?.some(recolours)
++							? this.#bytes(picture.svgPartName)
++							: undefined;
++				const metafile =
++					(vector && (await this.drawings?.prepareSvg(picture.partName, vector, vector !== bytes))) ??
++					(await this.drawings?.prepareMetafile(picture.partName, bytes, drawn));
+ 				if (metafile !== 'vector') {
+ 					const preserveOpaquePng =
+ 						!isWashout(picture.pictureFill) && this.optimize.optimizeFor !== 'minimumSize';
+diff --git a/src/core/pdf/write/svg-picture.ts b/src/core/pdf/write/svg-picture.ts
+new file mode 100644
+index 0000000..6d1ad9b
+--- /dev/null
++++ b/src/core/pdf/write/svg-picture.ts
+@@ -0,0 +1,73 @@
++// An SVG picture from a document, made ready for the PDF's SVG painter: its own style rules on the
++// elements they name, nothing that runs or that is no drawing, and ids that are its own.
++import { descendantElements, parseSvgMarkup } from './pdf-svg-dom';
++
++const SVG = 'http://www.w3.org/2000/svg';
++/** Parts that draw nothing, and the ones a picture must not run. */
++const LEFT_OUT = new Set(['style', 'script', 'metadata', 'title', 'desc', 'foreignObject']);
++
++/** Gives each element what the picture's own `.class { … }` rules say, which win over attributes. */
++function inlineClasses(nodes: readonly Element[]): void {
++	const rules = new Map<string, [name: string, value: string][]>();
++	for (const node of nodes) {
++		if (node.localName !== 'style') continue;
++		for (const [, selectors, body] of (node.textContent ?? '').matchAll(/([^{}]+)\{([^{}]*)\}/gu))
++			for (const selector of selectors!.split(',')) {
++				const name = /^\s*\.([\w-]+)\s*$/u.exec(selector)?.[1];
++				if (!name) continue;
++				const declared = body!
++					.split(';')
++					.map((entry) => entry.split(':').map((part) => part.trim()))
++					.filter((entry): entry is [string, string] => entry.length === 2 && !!entry[0]);
++				rules.set(name, [...(rules.get(name) ?? []), ...declared]);
++			}
++	}
++	for (const node of nodes)
++		for (const name of node.getAttribute('class')?.split(/\s+/u) ?? [])
++			for (const [property, value] of rules.get(name) ?? []) node.setAttribute(property, value);
++}
++
++/** Makes the ids of one picture its own, as several pictures end up in one slide. */
++function prefixIds(nodes: readonly Element[], prefix: string): void {
++	for (const node of nodes)
++		for (const { name, value } of Array.from(node.attributes)) {
++			if (name === 'id') node.setAttribute(name, prefix + value);
++			else if (name === 'href' || name === 'xlink:href') {
++				if (value.startsWith('#')) node.setAttribute(name, `#${prefix}${value.slice(1)}`);
++			} else if (value.includes('url(#'))
++				node.setAttribute(name, value.replaceAll('url(#', `url(#${prefix}`));
++		}
++}
++
++/** The size of a length that needs no font or page to be known. */
++function pixels(length: string | null): number {
++	const [, value, unit = ''] = /^\s*([\d.]+)\s*(px|pt|in|cm|mm|)\s*$/u.exec(length ?? '') ?? [];
++	const factor = { px: 1, '': 1, pt: 4 / 3, in: 96, cm: 96 / 2.54, mm: 96 / 25.4 }[unit];
++	return value && factor ? Number(value) * factor : 0;
++}
++
++/**
++ * The picture's drawing, or undefined when it is not one that can be read. With `whole`, for a
++ * picture that has a PNG beside it, also when a part of it would be left out.
++ */
++export async function parseSvgPicture(
++	bytes: Uint8Array,
++	idPrefix: string,
++	whole = false,
++): Promise<Element | undefined> {
++	const markup = new TextDecoder().decode(bytes).replace(/^[\s\S]*?(?=<svg[\s>])/u, '');
++	const svg = await parseSvgMarkup(markup);
++	if (!svg) return undefined;
++	if (!svg.hasAttribute('viewBox')) {
++		const [width, height] = ['width', 'height'].map((name) => pixels(svg.getAttribute(name)));
++		if (!width || !height) return undefined;
++		svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
++	}
++	if (whole && descendantElements(svg).some(({ localName }) => localName === 'foreignObject'))
++		return undefined;
++	inlineClasses([svg, ...descendantElements(svg)]);
++	for (const node of descendantElements(svg))
++		if (node.namespaceURI !== SVG || LEFT_OUT.has(node.localName)) node.parentNode?.removeChild(node);
++	prefixIds([svg, ...descendantElements(svg)], idPrefix);
++	return svg;
++}
+diff --git a/src/core/pptx/pdf-export/svg-pictures.ts b/src/core/pptx/pdf-export/svg-pictures.ts
+index 60e936e..72d487a 100644
+--- a/src/core/pptx/pdf-export/svg-pictures.ts
++++ b/src/core/pptx/pdf-export/svg-pictures.ts
+@@ -1,56 +1,12 @@
+ // An SVG picture that has no PNG copy beside it, drawn into the slide as vectors.
+-import { descendantElements, parseSvgMarkup } from '../../pdf/write';
++import { parseSvgPicture } from '../../pdf/write/svg-picture';
+ import { drawablePicture, type PptxPdfMetafileContext } from './metafile-pictures';
+ 
+-const SVG = 'http://www.w3.org/2000/svg';
+-/** Parts that draw nothing, and the ones a picture must not run. */
+-const LEFT_OUT = new Set(['style', 'script', 'metadata', 'title', 'desc', 'foreignObject']);
+-
+-/** Gives each element what the picture's own `.class { … }` rules say, which win over attributes. */
+-function inlineClasses(nodes: readonly Element[]): void {
+-	const rules = new Map<string, [name: string, value: string][]>();
+-	for (const node of nodes) {
+-		if (node.localName !== 'style') continue;
+-		for (const [, selectors, body] of (node.textContent ?? '').matchAll(/([^{}]+)\{([^{}]*)\}/gu))
+-			for (const selector of selectors!.split(',')) {
+-				const name = /^\s*\.([\w-]+)\s*$/u.exec(selector)?.[1];
+-				if (!name) continue;
+-				const declared = body!
+-					.split(';')
+-					.map((entry) => entry.split(':').map((part) => part.trim()))
+-					.filter((entry): entry is [string, string] => entry.length === 2 && !!entry[0]);
+-				rules.set(name, [...(rules.get(name) ?? []), ...declared]);
+-			}
+-	}
+-	for (const node of nodes)
+-		for (const name of node.getAttribute('class')?.split(/\s+/u) ?? [])
+-			for (const [property, value] of rules.get(name) ?? []) node.setAttribute(property, value);
+-}
+-
+-/** Makes the ids of one picture its own, as several pictures end up in one slide. */
+-function prefixIds(nodes: readonly Element[], prefix: string): void {
+-	for (const node of nodes)
+-		for (const { name, value } of Array.from(node.attributes)) {
+-			if (name === 'id') node.setAttribute(name, prefix + value);
+-			else if (name === 'href' || name === 'xlink:href') {
+-				if (value.startsWith('#')) node.setAttribute(name, `#${prefix}${value.slice(1)}`);
+-			} else if (value.includes('url(#'))
+-				node.setAttribute(name, value.replaceAll('url(#', `url(#${prefix}`));
+-		}
+-}
+-
+ /** The picture's drawing, or undefined when it is not one the PDF can hold. */
+ export async function prepareSvgPicture(
+ 	bytes: Uint8Array,
+ 	context: PptxPdfMetafileContext,
+ ): Promise<Element | undefined> {
+-	const markup = new TextDecoder().decode(bytes).replace(/^[\s\S]*?(?=<svg[\s>])/u, '');
+-	const svg = await parseSvgMarkup(markup);
+-	if (!svg) return undefined;
+-	inlineClasses([svg, ...descendantElements(svg)]);
+-	for (const node of descendantElements(svg))
+-		if (node.namespaceURI !== SVG || LEFT_OUT.has(node.localName)) node.parentNode?.removeChild(node);
+-	const nodes = [svg, ...descendantElements(svg)];
+-	prefixIds(nodes, `pptx-svg-${context.nextId()}-`);
+-	return drawablePicture(svg, true, context);
++	const svg = await parseSvgPicture(bytes, `pptx-svg-${context.nextId()}-`);
++	return svg && drawablePicture(svg, true, context);
+ }
+diff --git a/src/core/xlsx/pdf-export/paint-picture.ts b/src/core/xlsx/pdf-export/paint-picture.ts
+index 52ee798..699248d 100644
+--- a/src/core/xlsx/pdf-export/paint-picture.ts
++++ b/src/core/xlsx/pdf-export/paint-picture.ts
+@@ -1,3 +1,4 @@
++import { parseSvgPicture } from '../../pdf/write/svg-picture';
+ import { pictureEffectBakeSpec } from '../../drawingml/picture-bake';
+ import { pngChunks } from '../../drawingml/raster-decode';
+ import { rotateDelta } from '../../geometry/element-transform';
+@@ -7,7 +8,6 @@ import {
+ 	loadSvgRegions,
+ 	optimizePdfPicture,
+ 	pathOperators,
+-	parseSvgMarkup,
+ 	pdfDataPictureResource,
+ 	PdfFallback,
+ 	pdfPictureResource,
+@@ -91,17 +91,10 @@ export async function prepareWorksheetPicture(
+ 	metafiles?: import('./metafile-pictures').WorksheetMetafiles,
+ ): Promise<WorksheetDrawing['paint'] | undefined> {
+ 	const vector = parts?.get(drawing.svgPartName ?? drawing.partName);
+-	let svg =
++	const svg =
+ 		vector && (drawing.svgPartName || drawing.contentType === 'image/svg+xml')
+-			? await parseSvgMarkup(new TextDecoder().decode(vector))
++			? await parseSvgPicture(vector, 'xlsx-svg-', !!drawing.svgPartName)
+ 			: undefined;
+-	if (svg && !svg.hasAttribute('viewBox')) {
+-		const width = Number(svg.getAttribute('width'));
+-		const height = Number(svg.getAttribute('height'));
+-		if (Number.isFinite(width + height) && width > 0 && height > 0)
+-			svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+-		else svg = undefined;
+-	}
+ 	const images = new Map<string, PdfImageResource>();
+ 	const regions = svg && (await loadSvgRegions(svg));
+ 	if (svg) {
+diff --git a/src/core/xlsx/read/drawing-frames.ts b/src/core/xlsx/read/drawing-frames.ts
+index b894a30..7cdc169 100644
+--- a/src/core/xlsx/read/drawing-frames.ts
++++ b/src/core/xlsx/read/drawing-frames.ts
+@@ -67,8 +67,17 @@ export function readPictureFrame(
+ 	const name = att(cNvPr, 'name');
+ 	const blipFill = xdr(content, 'blipFill');
+ 	const blip = first(blipFill, 'blip', NS.a);
+-	const rel = rels.get(relAttr(blip, 'embed') ?? '');
+-	const target = rel ? source.target(partName, rel) : undefined;
++	const svgId = svgPictureRelationship(blip);
++	const svgRel = svgId ? rels.get(svgId) : undefined;
++	const svgTarget = svgRel ? source.target(partName, svgRel) : undefined;
++	const svgPart =
++		svgTarget && source.contentType(svgTarget) === 'image/svg+xml' && source.has(svgTarget)
++			? svgTarget
++			: undefined;
++	const embedded = relAttr(blip, 'embed');
++	const rel = rels.get(embedded ?? '');
++	// Some writers save an SVG with no PNG beside it. The SVG is the picture then.
++	const target = rel ? source.target(partName, rel) : embedded ? undefined : svgPart;
+ 	if (!target || !source.has(target)) return undefined;
+ 	const image: DrawingObject = {
+ 		kind: 'image',
+@@ -80,11 +89,7 @@ export function readPictureFrame(
+ 		partName: target,
+ 		contentType: source.contentType(target) ?? 'application/octet-stream',
+ 	};
+-	const svgId = svgPictureRelationship(blip);
+-	const svgRel = svgId ? rels.get(svgId) : undefined;
+-	const svgPart = svgRel ? source.target(partName, svgRel) : undefined;
+-	if (svgPart && source.contentType(svgPart) === 'image/svg+xml' && source.has(svgPart))
+-		image.svgPartName = svgPart;
++	if (svgPart && svgPart !== target) image.svgPartName = svgPart;
+ 	const properties = xdr(content, 'spPr');
+ 	Object.assign(image, readPictureFrameLook(content));
+ 	const effects = readDrawingEffectView(properties);

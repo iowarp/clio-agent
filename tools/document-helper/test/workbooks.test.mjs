@@ -1,7 +1,7 @@
 /** Fault 9: slicers and timelines. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { convert, helperWithout, pages } from './support.mjs';
+import { convert, helperWithout, near, pages } from './support.mjs';
 
 test('slicers and timelines saved by Excel are drawn', async () => {
 	const slicers = await pages('slicers.xlsx');
@@ -34,4 +34,13 @@ test('columns are as wide as in Arial 6 for a Normal font Windows lacks, and a t
 test('without patch 12 the columns have the width of a standard font', async () => {
 	const [page] = await pages('columns.xlsx', { helper: await helperWithout('12') });
 	assert.ok(at(page, 'Right') - at(page, 'Left') > 115);
+});
+
+test('a picture on a hidden column is not printed', async () => {
+	const lime = near(0, 255, 0);
+	const [page] = await pages('hidden.xlsx');
+	assert.ok(page.pixels.share(near(255, 0, 0)) > 0.004);
+	assert.equal(page.pixels.share(lime), 0);
+	const [without] = await pages('hidden.xlsx', { helper: await helperWithout('28') });
+	assert.ok(without.pixels.share(lime) > 0);
 });

@@ -1,0 +1,534 @@
+Subject: fix(xlsx): place axis labels, turned labels and tick marks where Excel prints them
+Upstream: open as a pull request with this title at https://github.com/ChristopherVR/ooxml
+Test: test/charts.test.mjs
+Needs: 06, 09, 13
+
+The PDF of a workbook put the labels of an axis closer to it than Excel does, drew labels level that
+Excel turns by 45 degrees, and left out the tick marks and the line of a value axis. The distances are
+shares of the font's size, measured in PDFs that Excel made.
+---
+diff --git a/src/core/chart/render/chart-svg-axes.ts b/src/core/chart/render/chart-svg-axes.ts
+index 62d2799..9945cf5 100644
+--- a/src/core/chart/render/chart-svg-axes.ts
++++ b/src/core/chart/render/chart-svg-axes.ts
+@@ -2,11 +2,15 @@ import { formatChartNumber } from '../number-format';
+ import { chartLineDashArray } from '../line-dash';
+ import type { ChartAxisView, ChartAxisPaint } from './chart-view-axes';
+ import type { ChartViewModel } from './chart-view';
++import { chartPointsToPixels } from './chart-appearance';
+ import { chartStroke } from './chart-svg-appearance';
+ import { axisDivisor } from './chart-display-units';
+ import { formatAxisValue } from './chart-scale';
+ import { esc, line, type Rect } from './chart-svg-util';
+ 
++/** How far a mark of an axis reaches on each side of it, in points. */
++const EXCEL_TICK_LENGTH = 3;
++
+ /** Native number formats win over the painter's compact fallback. */
+ export function axisTickText(value: number, axis?: ChartAxisView, percent = false): string {
+ 	const format = axis?.numberFormatCode ?? axis?.source.numberFormat?.formatCode;
+@@ -48,6 +52,32 @@ function styledAxisLine(
+ 	);
+ }
+ 
++/** The marks of an axis at `ticks`, across a line at `edge`; `outward` points away from the plot. */
++export function axisTickMarks(
++	model: ChartViewModel,
++	axis: ChartAxisView | undefined,
++	part: 'categoryAxis' | 'valueAxis',
++	ticks: readonly number[],
++	edge: number,
++	outward: 1 | -1,
++	upright: boolean,
++): string {
++	if (!axis || axis.source.deleted) return '';
++	const placement = axis.source.majorTickMark ?? 'cross';
++	if (placement === 'none') return '';
++	const length = chartPointsToPixels(EXCEL_TICK_LENGTH);
++	const from = placement === 'out' ? edge : edge - outward * length;
++	const to = placement === 'in' ? edge : edge + outward * length;
++	const fallback = chartStroke(model, part);
++	return ticks
++		.map((at) =>
++			upright
++				? styledAxisLine(from, at, to, at, axis.line, fallback)
++				: styledAxisLine(at, from, at, to, axis.line, fallback),
++		)
++		.join('');
++}
++
+ /** Gridline presence belongs to its axis, independently of whether its labels are hidden. */
+ export function axisGridlines(
+ 	model: ChartViewModel,
+diff --git a/src/core/chart/render/chart-svg-cartesian.ts b/src/core/chart/render/chart-svg-cartesian.ts
+index 796644c..f6901f3 100644
+--- a/src/core/chart/render/chart-svg-cartesian.ts
++++ b/src/core/chart/render/chart-svg-cartesian.ts
+@@ -8,6 +8,9 @@ import {
+ import { chartTableMetrics } from './chart-svg-data-table';
+ import { chartDateAxis, chartDateScale, dateLabelsAbove } from './chart-svg-date-axis';
+ import {
++	EXCEL_LABEL_BASELINE,
++	EXCEL_LABEL_GAP,
++	EXCEL_TURNED_GAP,
+ 	TURNED_LABEL_GAP,
+ 	TURNED_LABEL_SHARE,
+ 	turnedTickLabels,
+@@ -18,7 +21,7 @@ import { clipLine, inPlot } from './clip-line';
+ import { chartPlotRect, wordColumnPlot } from './chart-svg-plot-layout';
+ import { hasManualLayoutFields, type ChartFrameSize } from '../manual-layout';
+ import { chartMarkerRadius, chartSeriesMarkerSvg } from './chart-svg-markers';
+-import { axisTickText, axisGridlines, axisLine } from './chart-svg-axes';
++import { axisTickText, axisGridlines, axisLine, axisTickMarks } from './chart-svg-axes';
+ import {
+ 	chartAxisRatio,
+ 	chartAxisLabels,
+@@ -137,6 +140,11 @@ export function cartesianAxes(
+ 	);
+ 	const levelRows = levels ? (levels.length - 1) * categoryLevelRow(categorySize) : 0;
+ 	const turnLabels = !options?.calcPrint && !options?.powerpointPrint;
++	const excel = options?.excelAxes === true;
++	const valueGap = excel ? valueSize * EXCEL_LABEL_GAP : 4;
++	const categoryGap = excel ? categorySize * EXCEL_LABEL_GAP : 4;
++	const turnedValueGap = excel ? valueSize * EXCEL_TURNED_GAP : TURNED_LABEL_GAP;
++	const turnedCategoryGap = excel ? categorySize * EXCEL_TURNED_GAP : TURNED_LABEL_GAP;
+ 	const highValueLabels =
+ 		!options?.calcPrint && valueLabelsAtCategoryHighEnd(model.axes, model.horizontal);
+ 	const turnedValue =
+@@ -165,9 +173,9 @@ export function cartesianAxes(
+ 				)
+ 			: undefined;
+ 	const labelW = turnedValue
+-		? turnedValue.depth + 6
++		? turnedValue.depth + turnedValueGap + 2
+ 		: valueLabels
+-			? Math.max(...labels.map((l) => textWidth(l, valueSize)), 8) + 6
++			? Math.max(...labels.map((l) => textWidth(l, valueSize)), 8) + valueGap + 2
+ 			: 4;
+ 	const horizontal = model.horizontal;
+ 	const waterfall = options?.calcPrint && model.type === 'waterfall';
+@@ -208,13 +216,13 @@ export function cartesianAxes(
+ 					: 0;
+ 	const cats = Math.max(1, model.categories.length);
+ 	const leafW = turnedCategory
+-		? turnedCategory.depth + 6
++		? turnedCategory.depth + turnedCategoryGap + 2
+ 		: Math.min(
+ 				area.w * 0.3,
+ 				Math.max(
+ 					extentOf((levels?.[0] ?? model.categories).map((c) => textWidth(c, categorySize))).max,
+ 					8,
+-				) + 6,
++				) + categoryGap + 2,
+ 			);
+ 	const levelColumns =
+ 		levels && horizontal ? categoryLevelColumns(levels, area.w, categorySize) : [];
+@@ -246,14 +254,14 @@ export function cartesianAxes(
+ 			: undefined;
+ 	const secondW = second
+ 		? turnedSecond
+-			? turnedSecond.depth + 8
++			? turnedSecond.depth + turnedValueGap + 4
+ 			: secondLabelsVisible
+ 				? calcPlot
+ 					? Math.max(
+ 							0,
+ 							...secondLabels.map((label) => chartTextWidth(label, valueAttrs, options)),
+ 						) + (combo ? 7.8 : 8.2)
+-					: Math.max(...secondLabels.map((l) => textWidth(l, valueSize)), 8) + 8
++					: Math.max(...secondLabels.map((l) => textWidth(l, valueSize)), 8) + valueGap + 4
+ 				: 4
+ 		: 0;
+ 	const left = calcPlot
+@@ -272,10 +280,12 @@ export function cartesianAxes(
+ 				: 0)
+ 		: area.x + area.w - (highValueLabels ? labelW : 4) - secondW;
+ 	const valueBand =
+-		horizontal && turnedValue ? turnedValue.depth + 6 : Math.max(16, valueSize * 1.5);
++		horizontal && turnedValue
++			? turnedValue.depth + turnedValueGap + 2
++			: Math.max(16, valueSize * (excel ? EXCEL_LABEL_BASELINE + 0.3 : 1.5));
+ 	const categoryBand = turnedCategory
+-		? turnedCategory.depth + TURNED_LABEL_GAP + 6
+-		: Math.max(20, categorySize * 1.5);
++		? turnedCategory.depth + turnedCategoryGap + 6
++		: Math.max(20, categorySize * (excel ? EXCEL_LABEL_BASELINE + 0.3 : 1.5));
+ 	const auto: Rect = horizontal
+ 		? {
+ 				x: area.x + catW,
+@@ -467,7 +477,7 @@ export function cartesianAxes(
+ 						? 3.75
+ 						: columnMargin
+ 							? CALC_AXIS_LABEL_GAP - 2 * CSS_PX_PER_HUNDREDTH_MM
+-							: 4);
++							: valueGap);
+ 	const columnScale =
+ 		columnMargin && size ? calcChartDrawingScale(size.width, size.height) : undefined;
+ 	const extendedDevice =
+@@ -521,11 +531,11 @@ export function cartesianAxes(
+ 				scale.ticks.map((t, i) => ({ along: value(t), label: labels[i] ?? '' })),
+ 				horizontal
+ 					? highValueLabels
+-						? plot.y - TURNED_LABEL_GAP
+-						: plot.y + plot.h + TURNED_LABEL_GAP
++						? plot.y - turnedValueGap
++						: plot.y + plot.h + turnedValueGap
+ 					: highValueLabels
+-						? plot.x + plot.w + TURNED_LABEL_GAP
+-						: plot.x - TURNED_LABEL_GAP,
++						? plot.x + plot.w + turnedValueGap
++						: plot.x - turnedValueGap,
+ 			),
+ 		);
+ 	scale.ticks.forEach((t, i) => {
+@@ -539,7 +549,7 @@ export function cartesianAxes(
+ 						p,
+ 						highValueLabels
+ 							? plot.y - (printPlot ? valueSize * 0.42 : 4)
+-							: plot.y + plot.h + valueSize + 2,
++							: plot.y + plot.h + (excel ? valueSize * EXCEL_LABEL_BASELINE : valueSize + 2),
+ 						label,
+ 						{ anchor: 'middle', ...valueAttrs },
+ 					),
+@@ -611,6 +621,13 @@ export function cartesianAxes(
+ 		const x = valueAxis.source.position === 'r' ? plot.x + plot.w : plot.x;
+ 		out.push(axisLine(model, valueAxis, 'valueAxis', x, plot.y, x, plot.y + plot.h));
+ 	}
++	else if (!horizontal && excel) {
++		const x = highValueLabels ? plot.x + plot.w : plot.x;
++		out.push(axisLine(model, valueAxis, 'valueAxis', x, plot.y, x, plot.y + plot.h));
++	} else if (horizontal && excel)
++		out.push(
++			axisLine(model, valueAxis, 'valueAxis', plot.x, plot.y + plot.h, plot.x + plot.w, plot.y + plot.h),
++		);
+ 	out.push(...dateMarkup);
+ 	const step = Math.max(
+ 		1,
+@@ -621,6 +638,25 @@ export function cartesianAxes(
+ 			? Math.ceil((turnedCategory.pitch * TURNED_LINE_SHARE) / Math.max(bandSize, 1e-6))
+ 			: Math.ceil(cats / Math.max(1, Math.floor((horizontal ? plot.h : plot.w) / 14)))),
+ 	);
++	if (excel) {
++		const across = highValueLabels ? 1 : -1;
++		out.push(
++			horizontal
++				? axisTickMarks(model, valueAxis, 'valueAxis', scale.ticks.map(value), highValueLabels ? plot.y : plot.y + plot.h, highValueLabels ? -1 : 1, false)
++				: axisTickMarks(model, valueAxis, 'valueAxis', scale.ticks.map(value), highValueLabels ? plot.x + plot.w : plot.x, across, true),
++		);
++		if (!dates) {
++			// Categories lie between the marks, unless the value axis crosses on one.
++			const every = Math.max(1, model.axes?.category?.source.tickMarkSkip ?? step);
++			const count = crossesOnCategory ? cats : cats + 1;
++			const at = (i: number) => {
++				const along = (reverseCategories ? count - 1 - i : i) * bandSize;
++				return horizontal ? plot.y + plot.h - along : plot.x + along;
++			};
++			const marks = Array.from({ length: Math.ceil(count / every) }, (_, i) => at(i * every));
++			out.push(axisTickMarks(model, model.axes?.category, 'categoryAxis', marks, zero, horizontal ? -1 : 1, horizontal));
++		}
++	}
+ 	const sparseSpans =
+ 		printOptions && !horizontal && categoryLabels && !dates
+ 			? sparsePowerpointLabelSpans(
+@@ -629,15 +665,19 @@ export function cartesianAxes(
+ 					model.axes?.category?.source.tickLabelSkip,
+ 				)
+ 			: undefined;
++	// Labels beside the axis go with it to the value it crosses at; `low` keeps them at the edge.
++	const labelsAt = model.axes?.category?.source.tickLabelPosition ?? 'nextTo';
++	const categoryEdge =
++		excel && labelsAt === 'nextTo' && source?.crosses !== 'max' ? zero : horizontal ? plot.x : plot.y + plot.h;
+ 	const categoryBaseline =
+-		(waterfall ? zero : plot.y + plot.h) +
+-		(printPlot
+-			? categorySize * 1.58
++		(waterfall ? zero : horizontal ? plot.y + plot.h : categoryEdge) +
++		(printPlot || excel
++			? categorySize * EXCEL_LABEL_BASELINE
+ 			: (wordPlot?.categoryLabelBaseline ??
+ 				categorySize + categoryLabelGap + (categoryDevice ? CSS_PX_PER_HUNDREDTH_MM : 0)));
+ 	const turnedEdge = horizontal
+-		? plot.x - TURNED_LABEL_GAP
+-		: plot.y + plot.h + (wordPlot ? categorySize * 0.635 : TURNED_LABEL_GAP);
++		? categoryEdge - turnedCategoryGap
++		: categoryEdge + (wordPlot ? categorySize * EXCEL_TURNED_GAP : turnedCategoryGap);
+ 	// Parent rows follow the last line of the leaf labels.
+ 	const categoryLabelBaseline = turnedCategory
+ 		? turnedEdge + turnedCategory.depth - categorySize * 0.3
+@@ -670,13 +710,13 @@ export function cartesianAxes(
+ 		if (horizontal)
+ 			out.push(
+ 				text(
+-					plot.x - (printPlot ? categoryPrintGap : 4),
++					categoryEdge - (printPlot ? categoryPrintGap : categoryGap),
+ 					p + categorySize * 0.3,
+ 					printPlot && printOptions
+ 						? fitChartText(c, plot.x - categoryPrintGap, categoryAttrs, printOptions)
+ 						: drawnLevels
+-							? fit(drawnLevels[0]?.[i] ?? '', leafW - 6, categorySize)
+-							: fit(c, catW - 6, categorySize),
++							? fit(drawnLevels[0]?.[i] ?? '', leafW - 2 - categoryGap, categorySize)
++							: fit(c, catW - 2 - categoryGap, categorySize),
+ 					{
+ 						anchor: 'end',
+ 						...categoryAttrs,
+@@ -760,6 +800,8 @@ export function cartesianAxes(
+ 			out.push(
+ 				axisGridlines(model, model.axes.secondary, second.ticks, frame.secondary, plot, false),
+ 			);
++		if (excel)
++			out.push(axisTickMarks(model, model.axes?.secondary, 'valueAxis', second.ticks.map(frame.secondary), plot.x + plot.w, 1, true));
+ 		if (turnedSecond)
+ 			out.push(
+ 				turnedTickLabelsSvg(
+@@ -768,7 +810,7 @@ export function cartesianAxes(
+ 						along: frame.secondary!(t),
+ 						label: secondLabels[i] ?? '',
+ 					})),
+-					plot.x + plot.w + TURNED_LABEL_GAP,
++					plot.x + plot.w + turnedValueGap,
+ 				),
+ 			);
+ 		else if (secondLabelsVisible)
+@@ -778,7 +820,7 @@ export function cartesianAxes(
+ 					text(
+ 						plot.x +
+ 							plot.w +
+-							(combo ? CALC_EXTENDED_VALUE_LABEL_GAP : printPlot ? valueSize * 0.92 : 4),
++							(combo ? CALC_EXTENDED_VALUE_LABEL_GAP : printPlot ? valueSize * 0.92 : valueGap),
+ 						valueLabelY(frame.secondary!(t)) + valueSize * (combo ? 0.37 : 0.3),
+ 						label,
+ 						{
+diff --git a/src/core/chart/render/chart-svg-date-axis.ts b/src/core/chart/render/chart-svg-date-axis.ts
+index a1bb0bb..23a42f6 100644
+--- a/src/core/chart/render/chart-svg-date-axis.ts
++++ b/src/core/chart/render/chart-svg-date-axis.ts
+@@ -8,7 +8,13 @@ import { chartTextAttributes } from './chart-svg-appearance';
+ import { strokeAttributes } from './chart-svg-analysis';
+ import { chartFontMetrics, chartTextWidth, type ChartSvgOptions } from './chart-svg-text-metrics';
+ import { chartPointsToPixels } from './chart-appearance';
+-import { TURNED_LABEL_GAP, type TurnedTickLabels } from './chart-svg-tick-labels';
++import {
++	EXCEL_LABEL_BASELINE,
++	EXCEL_LABEL_GAP,
++	EXCEL_TURNED_GAP,
++	TURNED_LABEL_GAP,
++	type TurnedTickLabels,
++} from './chart-svg-tick-labels';
+ 
+ interface DateAxisValueLabels {
+ 	width: number;
+@@ -152,6 +158,8 @@ export function chartDateAxis(
+ 				`<line x1="${position(serial)}" y1="${y + start}" x2="${position(serial)}" y2="${y + end}" ${strokeAttributes(stroke)} data-chart-part="dateTick"/>`,
+ 			);
+ 	};
++	const excel = options.excelAxes === true;
++	const turnedGap = excel ? size * EXCEL_TURNED_GAP : TURNED_LABEL_GAP;
+ 	let lastTurned = -Infinity;
+ 	ticks.forEach((serial, index) => {
+ 		if (index % Math.max(1, axis.tickMarkSkip ?? 1) === 0) mark(serial, axis.majorTickMark, 4);
+@@ -159,10 +167,10 @@ export function chartDateAxis(
+ 		if (label === undefined) return;
+ 		if (turned) {
+ 			const start = model.horizontal
+-				? plot.x - TURNED_LABEL_GAP
++				? plot.x - turnedGap
+ 				: dateLabelsAbove(axis)
+-					? plot.y - TURNED_LABEL_GAP
+-					: plot.y + plot.h + TURNED_LABEL_GAP;
++					? plot.y - turnedGap
++					: plot.y + plot.h + turnedGap;
+ 			const at = position(serial);
+ 			if (Math.abs(at - lastTurned) < turned.pitch) return;
+ 			lastTurned = at;
+@@ -170,7 +178,12 @@ export function chartDateAxis(
+ 			return;
+ 		}
+ 		if (model.horizontal)
+-			out.push(text(plot.x - 4, position(serial) + size * 0.3, label, { ...attrs, anchor: 'end' }));
++			out.push(
++				text(plot.x - (excel ? size * EXCEL_LABEL_GAP : 4), position(serial) + size * 0.3, label, {
++					...attrs,
++					anchor: 'end',
++				}),
++			);
+ 		else {
+ 			const above = dateLabelsAbove(axis);
+ 			const baseline =
+@@ -184,7 +197,7 @@ export function chartDateAxis(
+ 					position(serial),
+ 					!above && wordLabelBaseline !== undefined
+ 						? wordLabelBaseline
+-						: baseline + (above ? -4 : size + 3),
++						: baseline + (above ? -4 : excel ? size * EXCEL_LABEL_BASELINE : size + 3),
+ 					label,
+ 					{
+ 						...attrs,
+diff --git a/src/core/chart/render/chart-svg-text-metrics.ts b/src/core/chart/render/chart-svg-text-metrics.ts
+index ad6c614..cb09d20 100644
+--- a/src/core/chart/render/chart-svg-text-metrics.ts
++++ b/src/core/chart/render/chart-svg-text-metrics.ts
+@@ -18,6 +18,8 @@ export interface ChartSvgOptions {
+ 	defaultFontFamily?: string;
+ 	/** Draw markers at their size in points, as Excel prints them, and not at a screen size. */
+ 	physicalMarkers?: boolean;
++	/** Set the labels of an axis as far from it as Excel prints them, and draw its marks. */
++	excelAxes?: boolean;
+ 	/** Use PowerPoint's print spacing and paint defaults for supported chart layouts. */
+ 	powerpointPrint?: { measureText?: MeasureChartText };
+ 	/** Use Word's automatic axis-title margins. */
+diff --git a/src/core/chart/render/chart-svg-tick-labels.ts b/src/core/chart/render/chart-svg-tick-labels.ts
+index d8a45bc..c3d1d3c 100644
+--- a/src/core/chart/render/chart-svg-tick-labels.ts
++++ b/src/core/chart/render/chart-svg-tick-labels.ts
+@@ -17,6 +17,14 @@ type TextAttributes = NonNullable<Parameters<typeof text>[3]>;
+ /** The gap between the plot and turned labels. */
+ export const TURNED_LABEL_GAP = 4;
+ 
++/**
++ * How far Excel prints the labels of an axis from it, of their font size: beside the axis, under
++ * it to the baseline, and turned ones. Measured in PDFs of Excel 2013 to 365.
++ */
++export const EXCEL_LABEL_GAP = 0.92;
++export const EXCEL_LABEL_BASELINE = 1.58;
++export const EXCEL_TURNED_GAP = 0.635;
++
+ /** The most of the chart area turned labels may take before they are shortened. */
+ export const TURNED_LABEL_SHARE = 0.4;
+ 
+diff --git a/src/core/chart/render/chart-svg-xy.ts b/src/core/chart/render/chart-svg-xy.ts
+index dc2c0f7..abc4f47 100644
+--- a/src/core/chart/render/chart-svg-xy.ts
++++ b/src/core/chart/render/chart-svg-xy.ts
+@@ -1,7 +1,7 @@
+ import { chartLineSvg } from './chart-svg-line';
+ import { chartPlotRect } from './chart-svg-plot-layout';
+ import type { ChartFrameSize } from '../manual-layout';
+-import { axisTickText, axisGridlines, axisLine } from './chart-svg-axes';
++import { axisTickText, axisGridlines, axisLine, axisTickMarks } from './chart-svg-axes';
+ import { chartAxisRatio, chartAxisLabels, type ChartAxisView } from './chart-view-axes';
+ // Scatter and bubble plots: two numeric axes, then one dot per point (a bubble's radius follows its
+ // size, scaled as PowerPoint scales it: `../bubble-radius`).
+@@ -18,6 +18,9 @@ import { pointLabels, type PointMark } from './chart-svg-labels';
+ import { chartMarkerRadius, chartSeriesMarkerSvg } from './chart-svg-markers';
+ import { powerpointPrintPlot } from './chart-svg-powerpoint-print';
+ import {
++	EXCEL_LABEL_BASELINE,
++	EXCEL_LABEL_GAP,
++	EXCEL_TURNED_GAP,
+ 	TURNED_LABEL_GAP,
+ 	TURNED_LABEL_SHARE,
+ 	turnedTickLabels,
+@@ -60,6 +63,10 @@ export function scatter(
+ 		model.appearance?.categoryAxis?.labelsVisible !== false;
+ 	const xLabels = xs.ticks.map((t) => axisTickText(t, model.axes?.category));
+ 	const turnLabels = !options?.calcPrint && !options?.powerpointPrint;
++	const excel = options?.excelAxes === true;
++	const valueGap = excel ? valueSize * EXCEL_LABEL_GAP : 4;
++	const turnedValueGap = excel ? valueSize * EXCEL_TURNED_GAP : TURNED_LABEL_GAP;
++	const turnedCategoryGap = excel ? categorySize * EXCEL_TURNED_GAP : TURNED_LABEL_GAP;
+ 	const turnedY =
+ 		turnLabels && valueLabels
+ 			? turnedTickLabels(
+@@ -84,9 +91,9 @@ export function scatter(
+ 				)
+ 			: undefined;
+ 	const labelW = turnedY
+-		? turnedY.depth + 6
++		? turnedY.depth + turnedValueGap + 2
+ 		: valueLabels
+-			? Math.max(...yLabels.map((l) => textWidth(l, valueSize)), 8) + (calcBubble ? 3 : 6)
++			? Math.max(...yLabels.map((l) => textWidth(l, valueSize)), 8) + (calcBubble ? 3 : valueGap + 2)
+ 			: 4;
+ 	const topInset = calcBubble ? valueSize * 0.45 + 4 : 4;
+ 	const lineColor = model.appearance?.chartArea?.lineColor;
+@@ -115,7 +122,9 @@ export function scatter(
+ 		h: Math.max(
+ 			1,
+ 			area.h -
+-				(turnedX ? turnedX.depth + TURNED_LABEL_GAP + 6 : Math.max(20, categorySize * 1.5)) -
++				(turnedX
++					? turnedX.depth + turnedCategoryGap + 6
++					: Math.max(20, categorySize * (excel ? EXCEL_LABEL_BASELINE + 0.3 : 1.5))) -
+ 				(topInset - 4),
+ 		),
+ 	};
+@@ -198,7 +207,7 @@ export function scatter(
+ 			turnedTickLabelsSvg(
+ 				turnedY,
+ 				ys.ticks.map((t, i) => ({ along: py(t), label: yLabels[i] ?? '' })),
+-				plot.x - TURNED_LABEL_GAP,
++				plot.x - turnedValueGap,
+ 			),
+ 		);
+ 	if (turnedX)
+@@ -206,7 +215,7 @@ export function scatter(
+ 			turnedTickLabelsSvg(
+ 				turnedX,
+ 				xs.ticks.map((t, i) => ({ along: px(t), label: xLabels[i] ?? '' })),
+-				plotBottom + TURNED_LABEL_GAP,
++				plotBottom + turnedCategoryGap,
+ 			),
+ 		);
+ 	ys.ticks.forEach((t, i) => {
+@@ -219,7 +228,7 @@ export function scatter(
+ 							? valueSize * 0.92
+ 							: calcBubble
+ 								? CALC_AXIS_LABEL_GAP * (bubbleDevice?.x ?? 1)
+-								: 4),
++								: valueGap),
+ 					bubbleDevice
+ 						? (calcDrawingCoordinate(py(t) / bubbleDevice.y) +
+ 								calcDrawingCoordinate(valueSize / 3)) *
+@@ -242,6 +251,7 @@ export function scatter(
+ 	xs.ticks.forEach((t, i) => {
+ 		const label = xLabels[i] ?? '';
+ 		if (
++			!excel &&
+ 			!model.axes?.category?.source.deleted &&
+ 			model.axes?.category?.source.majorTickMark !== 'none'
+ 		)
+@@ -255,7 +265,8 @@ export function scatter(
+ 						: px(t),
+ 					calcBubble
+ 						? calcCategoryBaseline
+-						: plotBottom + (printPlot ? categorySize * 1.58 : categorySize + 3),
++						: plotBottom +
++							(printPlot || excel ? categorySize * EXCEL_LABEL_BASELINE : categorySize + 3),
+ 					label,
+ 					{
+ 						anchor: 'middle',
+@@ -283,6 +294,11 @@ export function scatter(
+ 	out.push(
+ 		axisLine(model, model.axes?.value, 'valueAxis', plot.x, plot.y, plot.x, plot.y + plot.h),
+ 	);
++	if (excel)
++		out.push(
++			axisTickMarks(model, model.axes?.value, 'valueAxis', ys.ticks.map(py), plot.x, -1, true),
++			axisTickMarks(model, model.axes?.category, 'categoryAxis', xs.ticks.map(px), plotBottom, 1, false),
++		);
+ 	// The groups on the second axes; their horizontal axis is the first one's unless it is shown.
+ 	const second = model.secondaryAxis;
+ 	const groups = [{ series: model.series, y: py }];
+@@ -298,7 +314,7 @@ export function scatter(
+ 			for (const tick of second.ticks)
+ 				out.push(
+ 					text(
+-						right + (printPlot ? valueSize * 0.92 : 4),
++						right + (printPlot ? valueSize * 0.92 : valueGap),
+ 						y(tick) + valueSize * 0.3,
+ 						axisTickText(tick, model.axes?.secondary),
+ 						{ anchor: 'start', ...valueAttrs },
+diff --git a/src/core/xlsx/pdf-export/paint-drawing.ts b/src/core/xlsx/pdf-export/paint-drawing.ts
+index adde12c..48f4cb5 100644
+--- a/src/core/xlsx/pdf-export/paint-drawing.ts
++++ b/src/core/xlsx/pdf-export/paint-drawing.ts
+@@ -210,7 +210,7 @@ export async function prepareDrawings(
+ 			omit('chart', `The Calc print profile displays a placeholder for the ${view.type} series.`);
+ 		const chartSvg = renderChartSvg(view, box.w, box.h, {
+ 			measureText: pdfCssTextWidth(fonts),
+-			...(!calcPrint && { physicalMarkers: true, measureFont: pdfCssFontMetrics(fonts) }),
++			...(!calcPrint && { physicalMarkers: true, excelAxes: true, measureFont: pdfCssFontMetrics(fonts) }),
+ 			...(calcPrint
+ 				? {
+ 						calcPrint,
