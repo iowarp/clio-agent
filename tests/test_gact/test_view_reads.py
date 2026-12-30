@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import shutil
 import struct
 import threading
 import time
@@ -35,12 +34,12 @@ OPEN = {"kind": "open"}
 class _Lab:
     """A server with the field lab trusted, a conversation that has it, and a workspace."""
 
-    def __init__(self, tmp_path: Path, plugin: Path = FIELD_LAB) -> None:
+    def __init__(self, tmp_path: Path, market: str = "") -> None:
         self.app = build_app(sessions_path=tmp_path / "sessions.json")
         self.app.state.peer_address_getter = lambda _scope: "127.0.0.1"
         self.app.state.peer_user_check = lambda _scope: True
         store = plugin_service(self.app).store
-        self.market = store.install(str(plugin))["marketplace"]
+        self.market = store.install(str(FIELD_LAB), name=market)["marketplace"]
         store.trust(self.market)
         self.store = store
         self.client = TestClient(self.app, base_url="http://127.0.0.1:17800")
@@ -172,12 +171,8 @@ def test_a_data_function_answers_a_value_or_bytes(lab: _Lab) -> None:
 
 @pytest.fixture
 def unconfined(tmp_path: Path) -> Iterator[_Lab]:
-    """The lab with a version of its own: a process installs a version's packages once."""
-    plugin = tmp_path / "field-lab"
-    shutil.copytree(FIELD_LAB, plugin, ignore=shutil.ignore_patterns("__pycache__"))
-    with (plugin / "plugin.py").open("a", encoding="utf-8") as file:
-        file.write("\n# Another version.\n")
-    server = _Lab(tmp_path, plugin)
+    """The lab under a name of its own: a process prepares a plugin's packages once."""
+    server = _Lab(tmp_path, "bench")
     try:
         yield server
     finally:
