@@ -156,7 +156,7 @@ class _PageTools(Mapping[str, Any]):
                 worker_tool(row)
             except (PartFailed, WorkerUnavailable) as exc:
                 return f"{name} cannot run: {exc}"
-        return f"{name} cannot be called from a page: it works inside a turn of the agent only."
+        return f"{name} cannot be called from a page: it is for the agent, in a turn."
 
 
 def _calls_others(view: OpenView) -> bool:
@@ -175,12 +175,12 @@ def _allowed(view: OpenView, tools: _PageTools, name: str) -> str:
     if known := tools.own(name):
         return known
     _, plugin = view.source.plugin
-    if name in tools or tools.server_of(name):
+    if name in tools.rows or tools.server_of(name):
         if _calls_others(view):
             return name
         raise ViewProtocolError(
             ViewErrorReason.not_declared,
-            f"{name} is not a tool of the {plugin} plugin. A page calls tools of others only "
+            f"{name} is no tool of the {plugin} plugin. A page calls tools of others only "
             "when its plugin's class lists Capability.tools.",
         )
     raise ViewProtocolError(
@@ -270,6 +270,7 @@ def _run_served(executor: Any, name: str, server: str, arguments: dict[str, Any]
         ServerActionError,
         resolve_server_tool,
     )
+    from clio_agent.tools.mcp_stderr import STDERR_NOTE  # noqa: PLC0415
 
     try:
         full = resolve_server_tool(executor, server, name.removeprefix(f"{server}_"))
@@ -279,6 +280,12 @@ def _run_served(executor: Any, name: str, server: str, arguments: dict[str, Any]
     except PermissionError as exc:
         raise ViewProtocolError(ViewErrorReason.refused, str(exc)) from exc
     wire = call_tool_result_to_wire(raw)
+    # CLIO's note for the agent, with a path on this machine, which no page is told.
+    wire["content"] = [
+        block
+        for block in wire["content"]
+        if not str(block.get("text") or "").startswith(STDERR_NOTE)
+    ]
     return {key: value for key, value in wire.items() if value is not None}
 
 
