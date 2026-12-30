@@ -63,9 +63,22 @@ def bind_folder_gate(
     return grounded
 
 
-@checked
 def requested_folders(name: str, args: Mapping[str, Any]) -> list[str]:
+    """The folders this call needs the person's answer for (:func:`_requested`)."""
+    return list(_requested(name, args))
+
+
+def requested_reads(name: str, args: Mapping[str, Any]) -> list[str]:
+    """Those of them that an Ask read rule names: exact paths, to read and not to write."""
+    return [path for path, rule in _requested(name, args).items() if rule is not None]
+
+
+@checked
+def _requested(name: str, args: Mapping[str, Any]) -> dict[str, read_rules.ReadRule | None]:
     """Return denied folders for declared path arguments, without reading files.
+
+    Each comes with the Ask read rule that names it (CLIO's own folders by default), or
+    ``None`` for a folder outside the permitted ones.
 
     Built-in file tools and the shell name theirs here; any other tool's are the
     arguments its server declares as ``local`` paths (``ai.iowarp.clio/paths``), as they
@@ -113,9 +126,9 @@ def requested_folders(name: str, args: Mapping[str, Any]) -> list[str]:
                     if spec.access == ACCESS_READ:
                         declared_reads.add(value)
         if not paths:
-            return []
+            return {}
     policy = FileAccessPolicy.from_env()
-    folders: list[str] = []
+    folders: dict[str, read_rules.ReadRule | None] = {}
     for raw, directory in paths:
         path = Path(raw).expanduser()
         # Grounding normally happens at dispatch; keep direct gate callers consistent.
@@ -145,13 +158,23 @@ def requested_folders(name: str, args: Mapping[str, Any]) -> list[str]:
         if reads:
             permitted = (*policy.allowed_roots, *policy.write_roots)
             decision = read_rules.read_decision(path, permitted)
+            if decision.asked_for:
+                folders.setdefault(str(path), decision.rule)
+                continue
             if decision.action != read_rules.ACTION_ASK or policy.allows_source_read(path):
                 continue
             folder = path if directory or path.is_dir() else path.parent
-            if str(folder) not in folders:
-                folders.append(str(folder))
+            folders.setdefault(str(folder))
             continue
         if shell_declared:
+            # What the person is asked about before a read, a command declares the same way
+            # (its denied read names it). Reading is asked first; a write asks on its own.
+            decision = read_rules.read_decision(path)
+            if decision.asked_for:
+                folders.setdefault(str(path), decision.rule)
+                continue
+            if read_rules.opened_by_answer(path):
+                continue
             if policy.allows_source_read(path):
                 continue  # a downloaded source the command only reads
             # Unapproved protected paths still cannot acquire a writable root grant.
@@ -162,9 +185,28 @@ def requested_folders(name: str, args: Mapping[str, Any]) -> list[str]:
         except FilePolicyError as exc:
             if exc.code != "outside_allowed_roots":
                 raise
-            if str(folder) not in folders:
-                folders.append(str(folder))
+            folders.setdefault(str(folder))
     return folders
+
+
+#: The answers to a question about reading: for this conversation, or from now on.
+READ_ANSWERS = ("deny", "allow_session", "allow_workspace")
+
+
+def read_question(paths: list[str]) -> str:
+    """The title of a question about reading ``paths``."""
+    named = ", ".join(Path(path).name or path for path in paths)
+    return f"Allow reading {named}?"
+
+
+def read_reason(paths: list[str]) -> str:
+    """Why CLIO asks before ``paths`` are read, from the rule that says so."""
+    rules = [read_rules.read_decision(path).rule for path in paths]
+    named = next((r for r in rules if r is not None and r.pattern != read_rules.CLIO_FOLDERS), None)
+    if named is None:
+        return "CLIO asks before the agent reads CLIO's own settings, conversations and logs."
+    why = f" ({named.reason})" if named.reason else ""
+    return f"Your read rule for {named.pattern} asks before this is read{why}."
 
 
 def _folder_reason(name: str, args: Mapping[str, Any]) -> str:
@@ -183,7 +225,30 @@ def _folder_reason(name: str, args: Mapping[str, Any]) -> str:
 def request_folder_access(
     app: FastAPI, sid: str, session: Any, name: str, args: Mapping[str, Any], folders: list[str]
 ) -> GateDecision:
-    """Park the original operation until a human grants its exact folders or declines."""
+    """Park the original operation until a human grants its exact folders or declines.
+
+    Paths a read rule asks about are their own question, first: a yes there lets this
+    conversation or this workspace read them, and gives no write access.
+    """
+    reads = [folder for folder in folders if folder in requested_reads(name, args)]
+    rest = [folder for folder in folders if folder not in reads]
+    if reads:
+        answer = _ask(app, sid, session, name, args, reads, reading=True)
+        if answer != "allow" or not rest:
+            return answer
+    return _ask(app, sid, session, name, args, rest, reading=False)
+
+
+def _ask(
+    app: FastAPI,
+    sid: str,
+    session: Any,
+    name: str,
+    args: Mapping[str, Any],
+    folders: list[str],
+    *,
+    reading: bool,
+) -> GateDecision:
     from clio_agent.gact.runtime.grant_resolver import resolve
 
     wid = str(getattr(session, "workspace_id", "") or "")
@@ -220,12 +285,14 @@ def request_folder_access(
             "input": dict(args),
             **({"call_id": call_id} if call_id else {}),
         },
-        "summary": "Allow access to another folder?"
+        "summary": read_question(folders)
+        if reading
+        else "Allow access to another folder?"
         if len(folders) == 1
         else "Allow access to these folders?",
         "created_at": datetime.now(timezone.utc).isoformat(),
         "status": "pending",
-        "actions": ["deny", "allow_workspace"],
+        "actions": list(READ_ANSWERS if reading else ("deny", "allow_workspace")),
         "access": {
             "folders": folders,
             "computer": platform.node(),
@@ -236,8 +303,10 @@ def request_folder_access(
             if "path" in args
             else list(args.get("access_paths") or []),
             "cwd": str(args.get("cwd") or getattr(session, "workspace_root", "") or ""),
-            "reason": str(args.get("access_reason") or _folder_reason(name, args)),
-            "access": "read_write",
+            "reason": read_reason(folders)
+            if reading
+            else str(args.get("access_reason") or _folder_reason(name, args)),
+            "access": "read" if reading else "read_write",
             "scope": "workspace",
         },
     }
@@ -259,9 +328,10 @@ def request_folder_access(
     ):
         return decision
     comment = person_comment(row.get("comment"))
-    if row.get("action") == "allow_workspace":
+    if row.get("action") in ("allow_session", "allow_workspace"):
         # Recheck immediately before dispatch; a concurrent revoke is not an approval.
-        if not requested_folders(name, args):
+        still = requested_folders(name, args)
+        if not any(folder in still for folder in folders):
             if running and call_id:  # a call already running reads as running again
                 publish_waiting_call(app, row, resumed=True)
             return GateDecision.allow(
@@ -271,6 +341,11 @@ def request_folder_access(
             )
         return GateDecision.deny("Folder access was revoked before the operation could start")
     said = f" They said: {comment}" if comment else ""
+    if reading:
+        return GateDecision.deny(
+            f"The person declined reading {', '.join(folders)}: {read_reason(folders)} Do not "
+            f"try another way to read it; continue without it or say what you need from it.{said}"
+        )
     return GateDecision.deny(
         "The user declined folder access. Do not retry that path without a new user request; "
         f"continue with permitted files or explain the alternative.{said}"
@@ -291,7 +366,7 @@ def apply_folder_permission(
     whose grant ends with it).
     """
     if action not in row["actions"]:
-        raise ValueError("Folder access supports Deny or Allow for workspace")
+        raise ValueError(f"This question takes one of: {', '.join(row['actions'])}")
     if action == "deny":
         return
     if grantor != "user":
@@ -323,11 +398,59 @@ def apply_folder_permission(
             raise HTTPException(
                 status_code=403, detail="Current policy denies access to this folder"
             )
+    if row["access"]["access"] == "read":
+        row["access_results"] = [
+            _allow_reading(app, row, folder, action) for folder in row["access"]["folders"]
+        ]
+        return
     if grant is None:
         grant = partial(
             _grant_to_workspace, app, row["workspace_id"], grantor=grantor, permission=row["id"]
         )
     row["access_results"] = [grant(folder) for folder in row["access"]["folders"]]
+
+
+def _allow_reading(app: FastAPI, row: dict[str, Any], path: str, action: str) -> dict[str, Any]:
+    """Keep a yes to reading ``path`` as a read rule, for the conversation or the workspace.
+
+    It is an ordinary rule in Settings > Permissions, which the person can remove.
+    """
+    from clio_agent.gact.runtime.default_read_rules import (  # noqa: PLC0415
+        restart_fleets_on_read_change,
+    )
+    from clio_agent.gact.runtime.grant_resolver import KIND_READ  # noqa: PLC0415
+    from clio_agent.gact.runtime.permission_policies import (  # noqa: PLC0415
+        _appended,
+        _flush_permission_policies,
+    )
+
+    once = action == "allow_session"
+    workspace = app.state.workspaces.get(row["workspace_id"])
+    before = list(app.state.permission_policies)
+    policy = _appended(
+        app,
+        {
+            "kind": KIND_READ,
+            "scope": "session" if once else "workspace",
+            "scope_id": row["session_id"] if once else row["workspace_id"],
+            "path_pattern": path,
+            "action": "allow",
+            "created_from_permission_id": row["id"],
+            "metadata": {}
+            if once
+            else {read_rules.WORKSPACE_ROOT: str(getattr(workspace, "root_path", "") or "")},
+        },
+    )
+    _flush_permission_policies(app)
+    if not once:
+        # A server's fence is composed when it starts; a conversation's answer is not its.
+        restart_fleets_on_read_change(app, before, app.state.permission_policies)
+    from clio_agent.gact.sandbox_folder_offer import settle_offers_for_grant  # noqa: PLC0415
+
+    asked_here = row["session_id"] if once else ""
+    row["status"] = "answered"  # this row is being resolved by its own answer
+    settle_offers_for_grant(app, row["workspace_id"], path, reading_in=asked_here)
+    return {"granted": True, "pattern": path, "scope": policy["scope"]}
 
 
 def _grant_to_workspace(
@@ -355,7 +478,11 @@ def _reissue_if_moved(app: FastAPI, row: dict[str, Any]) -> bool:
     row["access"]["folders"] = reached
     row["access"]["requested_folders"] = shown
     row["summary"] = (
-        "Allow access to another folder?" if len(reached) == 1 else "Allow access to these folders?"
+        read_question(reached)
+        if row["access"]["access"] == "read"
+        else "Allow access to another folder?"
+        if len(reached) == 1
+        else "Allow access to these folders?"
     )
     row["reissued_at"] = datetime.now(timezone.utc).isoformat()
     publish_permission_event(

@@ -1,4 +1,9 @@
-"""Portable, user-requested backups of local plugins and saved agent variations."""
+"""Portable, user-requested backups of local plugins and saved agent variations.
+
+A backup is a marketplace, and a marketplace holds plugin packages. So a plugin that is a file
+or a folder with a class goes in as the package :mod:`clio_agent.plugins.packager` makes of it,
+and a package as it is. Neither has a credential in it (:mod:`.package_contents`). One plugin is shared with :func:`clio_agent.plugins.export.export`.
+"""
 
 from __future__ import annotations
 
@@ -7,12 +12,20 @@ import io
 import json
 import re
 import zipfile
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from clio.agent import Agent
 from clio.versions import PluginRef, valid_plugin_id
+from clio_agent.plugins.class_reader import PluginClassReader
+from clio_agent.plugins.findings import ManifestError
 from clio_agent.plugins.local import MAX_BYTES, PRIVATE_MARKETPLACE
 from clio_agent.plugins.marketplace import NATIVE_INDEX
+from clio_agent.plugins.package_contents import shareable
+from clio_agent.plugins.package_files import outside_link, package_files
+from clio_agent.plugins.packager import PackageFiles, pack, read_file
+from clio_agent.plugins.source import PluginSource, SourceForm, SourceProblem
+from clio_agent.runtime import trace
 
 if TYPE_CHECKING:
     from clio_agent.plugins.service import PluginService
@@ -120,19 +133,15 @@ def local_marketplace_files(service: PluginService) -> dict[str, tuple[bytes, in
         files[path] = (data, mode)
 
     with service.store.lock:
-        if root.is_symlink():
+        if root.is_symlink() or (root.is_dir() and outside_link(root) is not None):
             raise LocalExportError(409, "The local marketplace contains an external link")
         if root.is_dir():
-            resolved = root.resolve()
-            for path in sorted(root.rglob("*")):
-                if path.is_symlink() or not path.resolve().is_relative_to(resolved):
-                    raise LocalExportError(409, "The local marketplace contains an external link")
-                if path.is_file():
-                    if path.stat().st_size > limit - size:
-                        raise LocalExportError(
-                            413, "Use the marketplace folder to back up this larger collection"
-                        )
-                    add(path.relative_to(root).as_posix(), path.read_bytes(), path.stat().st_mode)
+            if sum(path.stat().st_size for path in package_files(root)) > limit:
+                raise LocalExportError(
+                    413, "Use the marketplace folder to back up this larger collection"
+                )
+            for path, file in _packaged(root).items():
+                add(path, file.data, 0o100755 if file.executable else 0o100644)
         for ref, saved in sorted(service.store.user_agents().items()):
             if not valid_plugin_id(saved.id):
                 raise LocalExportError(409, "A saved agent has an invalid export name")
@@ -145,4 +154,32 @@ def local_marketplace_files(service: PluginService) -> dict[str, tuple[bytes, in
         index_path = NATIVE_INDEX.as_posix()
         if index_path not in files:
             add(index_path, json.dumps({"name": PRIVATE_MARKETPLACE}).encode())
+    return files
+
+
+def _packaged(root: Path) -> PackageFiles:
+    """The files of the marketplace in ``root``, with each plugin in it as its package.
+
+    What is left out is what an export leaves out, and is traced by its name.
+    """
+
+    took = shareable(root)
+    files = {path: read_file(root / path) for path in took.files}
+    left = list(took.left_out)
+    for folder in sorted((root / "plugins").glob("*")):
+        here = f"plugins/{folder.name}/"
+        try:
+            source = PluginSource.at(folder)
+            if source.form is SourceForm.released:
+                continue
+            packed = pack(PluginClassReader().read(source), source)
+        except (SourceProblem, ManifestError):
+            # Another host's format, or not a package yet: it goes as it is.
+            continue
+        files = {path: file for path, file in files.items() if not path.startswith(here)}
+        files |= {here + path: file for path, file in packed.files.items()}
+        left = [row for row in left if not row.path.startswith(here)]
+        left += [row.model_copy(update={"path": here + row.path}) for row in packed.left_out]
+    for row in left:
+        trace.event("PLUGINS", "backup_left_out reason=%s path=%s", row.reason, row.path)
     return files

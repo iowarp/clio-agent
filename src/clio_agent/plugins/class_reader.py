@@ -56,6 +56,7 @@ from clio_agent.plugins.declaration import (
     ViewerPart,
 )
 from clio_agent.plugins.findings import MANIFEST_FILE, Finding, FindingCode
+from clio_agent.plugins.manifest import read_mcp_config
 from clio_agent.plugins.package_reader import (
     ATTRIBUTES,
     FACTS,
@@ -192,7 +193,8 @@ class _Class(Reader):
             self._forgotten(facts)
             self._own_modules()
             self._capabilities()
-        if manifest:
+        if self.source.form is not SourceForm.file:
+            self._unusable_files(plugin)
             self._merge(plugin, facts, manifest, ext)
         if self.source.form is SourceForm.folder:
             self._ignored_files()
@@ -656,10 +658,12 @@ class _Class(Reader):
         manifest: Mapping[str, Any],
         ext: Mapping[str, Any],
     ) -> None:
-        """Add what only the manifest and the package's files say. The class comes first.
+        """Add what only the manifest and the files beside the class say. The class comes first.
 
-        In a folder the person wrote both files, so what is in both is a mistake. In a package
-        the manifest was made from the class (``manifest_out_of_date`` when it is another).
+        A folder needs no manifest for its ``skills/``, ``commands/``, ``hooks/hooks.json`` and
+        ``mcp.json`` to count. The person wrote both sides there, so what is in both is a
+        mistake. In a package the manifest was made from the class (``manifest_out_of_date``
+        when it is another). A class that lists skills lists all of a folder's.
         """
 
         by_hand = self.source.form is SourceForm.folder
@@ -667,7 +671,7 @@ class _Class(Reader):
         if facts is not None:
             stated -= {"title"} if "title" not in facts.fields else set()
             stated -= {"description"} if not facts.doc else set()
-        if by_hand and facts is not None and manifest["name"] != plugin:
+        if by_hand and facts is not None and manifest and manifest["name"] != plugin:
             self._both("name", f"`name` is {manifest['name']!r}, and the class is {plugin!r}.")
         for name, value in self.manifest_facts(manifest, ext).items():
             if name not in stated or not self.facts.get(name):
@@ -686,23 +690,57 @@ class _Class(Reader):
             for part in self.parts
         ]
         have = {(part.kind, part.name) for part in self.parts}  # type: ignore[attr-defined]
+        listed = "skills" in self.unread or (facts is not None and "skills" in facts.fields)
         for part in self.package_parts(manifest, ext):
-            if by_hand and isinstance(part, SkillPart):
-                continue  # a folder's skills are listed, or found by _ignored_files
+            if by_hand and listed and isinstance(part, SkillPart):
+                continue  # _ignored_files says which one the class does not list
             if (part.kind, part.name) not in have:  # type: ignore[attr-defined]
                 self.parts.append(part)
+                if not by_hand:  # a package has a command in up to three places
+                    have.add((part.kind, part.name))  # type: ignore[attr-defined]
             elif by_hand:
                 list_name = _LIST_OF[part.kind]  # type: ignore[attr-defined]
-                self._both(list_name, f"`{part.name}` is in the class and in {part.file}.")
+                message = f"`{part.name}` is in the class and in {part.file}."
+                self._both(list_name, message, part.file)
         if not by_hand:
             self._released_folders()
 
-    def _both(self, name: str, message: str) -> None:
+    def command_folders(self) -> tuple[Path, ...]:
+        """``commands/`` too: another host reads it, so an author may write it."""
+
+        starts = (self.source.base, self.source.root / NAMESPACE, self.source.root)
+        return tuple(dict.fromkeys(start / "commands" for start in starts))
+
+    def _unusable_files(self, plugin: str) -> None:
+        """What is wrong with the files beside the class, where nobody could use them."""
+
+        from clio_agent.plugins.claude_code import _hooks  # noqa: PLC0415 - reads the loader
+        from clio_agent.plugins.commands import read_commands  # noqa: PLC0415
+
+        root = self.source.root
+        rows = [("mcp.json", row) for row in read_mcp_config(root, plugin)[1]]
+        rows += [
+            ("hooks/hooks.json", row) for row in _hooks(root, plugin)[1] if row.severity == "error"
+        ]
+        for folder in self.command_folders():
+            name = self.source.relative(folder)
+            rows += [(name, row) for row in read_commands(folder, plugin)[1]]
+        self.findings.extend(
+            Finding(
+                code=FindingCode.manifest_invalid,
+                message=f"{row.message.removesuffix('.')}.",
+                file=file,
+                fix="Correct it, or remove it.",
+            )
+            for file, row in rows
+        )
+
+    def _both(self, name: str, message: str, file: str = MANIFEST_FILE) -> None:
         self.findings.append(
             Finding(
                 code=FindingCode.manifest_invalid,
                 message=message,
-                file=MANIFEST_FILE,
+                file=file,
                 fix=f"Say it in one of the two. The class is the place for {name}."
                 if name != "name"
                 else "Give both the same id.",

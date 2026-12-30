@@ -25,8 +25,8 @@ Two seam classes (owner decision #974.5):
 whole (seam × tier) matrix is unit-pinnable without a real fence — the live suite injects one
 synthetic state per tier and asserts zero untyped degrades on each.
 
-:func:`prove_reads` is the live half for reads: it starts a child with a plugin worker's read
-profile under each backend this computer has, and reports which places the child could open.
+:func:`prove_reads` is the live half for reads: it starts a plugin's worker and an ordinary
+command under each backend this computer has, and reports which places each could open.
 ``python -m clio_agent.runtime.sandbox_conformance`` prints that as JSON and exits 1 when a
 protected place was readable or one of the child's own was not.
 """
@@ -213,15 +213,19 @@ for place, path in json.loads(sys.argv[1]).items():
 with open(sys.argv[2], "w", encoding="utf-8") as out:
     json.dump(found, out)
 """
+#: The children a proof starts: a plugin's worker, and an ordinary fenced command.
+CHILD_WORKER = "plugin_worker"
+CHILD_COMMAND = "command"
 #: Starting a fence on Windows can take Codex tens of seconds the first time.
 _READ_PROOF_TIMEOUT_S = 90
 
 
 @dataclass(frozen=True)
 class ReadProof:
-    """What a child with a plugin worker's read profile could open under one backend."""
+    """What one kind of child could open under one backend."""
 
     mechanism: str
+    child: str  # CHILD_WORKER or CHILD_COMMAND
     read_rule: str  # "enforced", or read_rule_unenforced: the backend says it cannot
     leaked: tuple[str, ...]  # protected places the child opened
     lost: tuple[str, ...]  # places of its own it could not open
@@ -242,6 +246,7 @@ class ReadProof:
     def to_dict(self) -> dict[str, object]:
         return {
             "mechanism": self.mechanism,
+            "child": self.child,
             "ok": self.ok,
             "read_rule": self.read_rule,
             "leaked": list(self.leaked),
@@ -310,6 +315,9 @@ def _read_places() -> Iterator[tuple[dict[str, Path], dict[str, Path], list[str]
                 absent.append(place)
             else:
                 files[place] = existing
+        if sys.platform.startswith("linux"):
+            # This process stands in for CLIO's server, whose environment may hold keys.
+            files["server_environment"] = Path(f"/proc/{os.getpid()}/environ")
         yield files, own, absent, folders["own_data"]
     finally:
         for folder in reversed(made):
@@ -326,8 +334,13 @@ def _a_readable_file(folder: Path) -> Path | None:
     return None
 
 
-def prove_reads(state: "SandboxResult") -> ReadProof:
-    """Start a child with a plugin worker's read profile under ``state`` and see what it opens."""
+def prove_reads(state: "SandboxResult", child: str = CHILD_WORKER) -> ReadProof:
+    """Start a ``child`` under ``state`` and see what it opens.
+
+    An ordinary command is held to the person's read rules as they are now, so a place they
+    opened to it is not counted as protected.
+    """
+    from clio_agent.runtime import read_rules  # noqa: PLC0415
     from clio_agent.runtime.read_profiles import plugin_worker_profile  # noqa: PLC0415
 
     with _read_places() as (protected, own, absent, data_root):
@@ -337,6 +350,15 @@ def prove_reads(state: "SandboxResult") -> ReadProof:
             ),
             strict=False,
         )
+        if child == CHILD_COMMAND:
+            rules = {
+                place: read_rules.read_decision(path).action for place, path in protected.items()
+            }
+            protected = {
+                place: path
+                for place, path in protected.items()
+                if rules[place] != read_rules.ACTION_ALLOW or place == "server_environment"
+            }
         tried = {place: str(path) for place, path in {**protected, **own}.items()}
         report = data_root / "outcome.json"
         spawn = sb.wrap_confined(
@@ -346,7 +368,7 @@ def prove_reads(state: "SandboxResult") -> ReadProof:
             profile=sb.PROFILE_SHELL,
             state=state,
             cwd=data_root,
-            read_profile=profile,
+            read_profile=profile if child == CHILD_WORKER else None,
         )
         outcomes: dict[str, str] = {}
         failure = ""
@@ -373,6 +395,7 @@ def prove_reads(state: "SandboxResult") -> ReadProof:
             spawn.release()
     return ReadProof(
         mechanism=state.mechanism,
+        child=child,
         read_rule=str(spawn.result.details["read_rule"]),
         leaked=tuple(place for place in protected if outcomes.get(place) == "read"),
         lost=tuple(place for place in own if outcomes.get(place) != "read"),
@@ -384,7 +407,8 @@ def prove_reads(state: "SandboxResult") -> ReadProof:
 
 def main() -> int:
     """Print the read proof of every fence on this computer; 0 when each one holds."""
-    proofs = [prove_reads(state) for state in available_states()]
+    children = (CHILD_WORKER, CHILD_COMMAND)
+    proofs = [prove_reads(state, child) for state in available_states() for child in children]
     summary: dict[str, Any] = {
         "platform": sys.platform,
         "ok": bool(proofs) and all(proof.ok for proof in proofs),
@@ -452,6 +476,8 @@ def probe_sandbox_conformance(*, state: Optional["SandboxResult"] = None) -> Int
 
 
 __all__ = [
+    "CHILD_COMMAND",
+    "CHILD_WORKER",
     "CONFINEMENT_EXCLUDED",
     "CONFINEMENT_WRAPPED",
     "EXCLUDED_SEAMS",

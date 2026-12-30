@@ -91,14 +91,17 @@ The gate decides in this order:
    - **Allow: read anywhere** (`read-anywhere`, path `*`). On by default.
    - **Block: read stored secrets** (`read-stored-secrets`, path
      `:stored_secrets`): sign-in tokens and API keys. Block wins over Allow.
-   - **Block: read CLIO's own folders** (`read-clio-folders`, path
-     `:clio_folders`): CLIO's settings, trust records, conversations and logs
+   - **Ask: read CLIO's own folders** (`read-clio-folders`, path
+     `:clio_folders`): the person is asked before CLIO's settings, trust
+     records, conversations or logs are read
      (`runtime/protected_folders.py` has the list). What tools run from or are
      handed stays readable: the plugin store, caches, installed services,
      connected copies, a workspace's own state, plans and scratch.
 
    A read is decided in order: a Block rule that names the path refuses it with
-   the typed code `read_blocked` (never a card: no grant opens it); the
+   the typed code `read_blocked` (never a card: no grant opens it); an Ask
+   rule that names it asks for that path, unless an Allow rule names it too or
+   the person permitted a folder inside what the rule is about; the
    caller's permitted folders (its workspace, the workspace's state and cache,
    its scratch and grants, a fleet server's write roots) and what tools run
    from (CLIO's interpreter, the cache tree with `mcp-runtime`, the ParaView
@@ -107,7 +110,20 @@ The gate decides in this order:
    asking; otherwise the read asks for the folder. A Block rule with path `*`
    turns reading anywhere off.
 
-   These are blocked because a fenced shell or a third-party tool that could
+   **Being asked about a read.** The question is a `kind="folder_access"`
+   request with `access.access` = `read`, titled "Allow reading config.yaml?".
+   It names the exact path and offers **Decline**, **Approve for this
+   conversation** and **Approve for this workspace**. A yes is kept as an Allow
+   read rule for that path, scoped to the conversation or the workspace and
+   listed with the other rules; it gives no write access. A file tool's call
+   waits for the answer. A fenced command cannot wait: the sandbox hides the
+   path, the result carries a `read_denied` diagnosis and the same question is
+   raised, and the command works when run again. A no reaches the agent with
+   the path, CLIO's reason and the person's comment. An unattended script run
+   approves it, as it does every permission. A search over a folder that holds
+   closed paths leaves them out and lists them (`not_searched`).
+
+   Stored secrets are blocked because a fenced shell or a third-party tool that could
    read them could send them out. The
    fence blocks paths, not parts of files, so every stored secret lives under
    the secret store `storage-auth` (`paths.secret_store_dir()`): the connected
@@ -130,7 +146,8 @@ The gate decides in this order:
    `storage_access`), the Codex fence on every OS and backend (Windows MXC and
    elevated, Linux bwrap, macOS Seatbelt), the macOS Office Seatbelt and
    boundary diagnosis. With reading anywhere on, a fenced child reads the whole
-   computer minus the blocked paths, carried as `deny` entries. With it off, its
+   computer minus the blocked paths and those it must ask for, carried as
+   `deny` entries. With it off, its
    read roots are its permitted folders plus what its command needs to run (its
    program's folder and a venv's base interpreter, each folder on `PATH`, and
    the OS's own `:minimal` set), not a fixed list. The spawn record names the
@@ -143,6 +160,15 @@ The gate decides in this order:
    spawn. Landlock can only allow, so there the rules are applied as an allow
    list of everything beside the blocked paths, worked out at each start;
    names can still be listed, contents cannot be read.
+
+   A folder of CLIO's is denied whole, never file by file: CLIO saves a file by
+   replacing it, and a rule about the old file would not cover the new one. On
+   Linux Codex can only reopen a folder inside a denied one as writable, so the
+   child also runs behind Landlock there, which allows writing its own
+   territory and nothing else. A kernel whose Landlock is older than ABI 2 gets
+   entry-by-entry denials, recorded as `read_rule_unenforced`. A child of a
+   root server also gives up `CAP_SYS_PTRACE`, `CAP_SYS_ADMIN` and
+   `CAP_PERFMON`, with which it could read the server's environment.
 
    **Strict reads.** `sandbox.strict_reads` turns reading anywhere off whatever
    the rules say. An organization locks it in a managed policy; a workspace's

@@ -229,7 +229,8 @@ class Reader:
                 file=MANIFEST_FILE,
             )
         yield from self._hook_commands(plugin)
-        yield from self._commands(clio_dir / "commands", plugin)
+        for folder in self.command_folders():
+            yield from self._commands(folder, plugin)
         yield from self._injections(clio_dir / "injections", plugin)
         declared = manifest_parts(ext, plugin)
         views: tuple[TabPart | ViewerPart, ...] = (*declared.tabs, *declared.viewers)
@@ -244,6 +245,11 @@ class Reader:
                 host=str(row.get("host") or ""),
                 file=str(row["source"]),
             )
+
+    def command_folders(self) -> tuple[Path, ...]:
+        """The folders whose Markdown files are commands."""
+
+        return (self.source.root / NAMESPACE / "commands",)
 
     def package_catalogs(self) -> tuple[str, ...]:
         """The names of the A2UI catalogs a package ships."""

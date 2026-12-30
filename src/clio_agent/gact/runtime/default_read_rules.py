@@ -1,12 +1,14 @@
 """Read rules CLIO ships, seeded once as ordinary permission policies.
 
-Two ``fs_read`` rules for every workspace (``scope_id "*"``), seeded like the shipped network
+Three ``fs_read`` rules for every workspace (``scope_id "*"``), seeded like the shipped network
 rules (:mod:`.default_network_rules`: recorded under ``seeded_default_rules``, never seeded
 again once removed or edited, in the bottom priority band) and shown in Settings > Permissions:
 
 * ``read-anywhere`` (Allow ``*``): tools and fenced commands read anywhere on the computer;
 * ``read-stored-secrets`` (Block ``:stored_secrets``): sign-in tokens and API keys are never
   read. Block wins over Allow (:mod:`clio_agent.runtime.read_rules`).
+* ``read-clio-folders`` (Ask ``:clio_folders``): the person is asked before a tool reads
+  CLIO's own settings, conversations or logs.
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ from typing import TYPE_CHECKING, Any, cast
 from clio_agent.gact.runtime.default_network_rules import SOURCE, read_seeded
 from clio_agent.gact.runtime.grant_resolver import ANY_WORKSPACE, KIND_READ, SHIPPED_RULE_PRIORITY
 from clio_agent.runtime.read_rules import (
+    ACTION_ASK,
     ACTION_BLOCK,
     DEFAULT_READ_RULES,
     POLICIES_ENV,
@@ -39,7 +42,7 @@ def _policy(rule: ReadRule, version: str) -> dict[str, Any]:
         "scope": "workspace",
         "scope_id": ANY_WORKSPACE,
         "path_pattern": rule.pattern,
-        "action": "deny" if rule.action == ACTION_BLOCK else "allow",
+        "action": {ACTION_BLOCK: "deny", ACTION_ASK: "ask"}.get(rule.action, "allow"),
         "priority": SHIPPED_RULE_PRIORITY,
         "metadata": {
             "source": SOURCE,

@@ -1,7 +1,7 @@
 """A call the sandbox blocked asks the person, with the folder-access card (#1905).
 
 When a confined command or script fails with a confirmed ``write_denied`` diagnosis, or a
-``read_denied`` one (reading anywhere is turned off), that names folders to ask for, the person gets the same card a declared ``access_paths``
+``read_denied`` one (reading anywhere is turned off, or CLIO asks before the path is read), that names folders to ask for, the person gets the same card a declared ``access_paths``
 request raises: which folders, on which computer, for which command, the working
 folder, read and write access for the workspace. The card is a pending interaction, so
 the session needs the person and the usual notifications fire. Nothing waits on it:
@@ -22,7 +22,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from clio_agent.gact.folder_access import FOLDER_ACCESS_KIND
+from clio_agent.gact.folder_access import (
+    FOLDER_ACCESS_KIND,
+    READ_ANSWERS,
+    read_question,
+    read_reason,
+)
 from clio_agent.gact.permission_delivery import publish_permission_event
 from clio_agent.gact.runtime.retention import enforce_dict_bound
 from clio_agent.runtime.sandbox_diagnosis import (
@@ -31,7 +36,7 @@ from clio_agent.runtime.sandbox_diagnosis import (
     BoundaryDiagnosis,
     result_boundary,
 )
-from clio_agent.runtime.sandbox_read_denial import KIND_READ_DENIED
+from clio_agent.runtime.sandbox_read_denial import KIND_READ_DENIED, asked_for
 from clio_agent.tools.task_envelope import settled_tool_result
 
 if TYPE_CHECKING:
@@ -102,6 +107,7 @@ def offer_blocked_folders(
     ):
         return None
     pid = f"perm_{uuid.uuid4().hex[:12]}"
+    reading = boundary.kind == KIND_READ_DENIED and all(asked_for(f) for f in folders)
     named = ", ".join(Path(folder).name or folder for folder in folders)
     row: dict[str, Any] = {
         "id": pid,
@@ -111,12 +117,14 @@ def offer_blocked_folders(
         "session_id": sid,
         "workspace_id": wid,
         "tool_call": {"tool_name": tool_name, "input": dict(args)},
-        "summary": "Allow access to another folder?"
+        "summary": read_question(folders)
+        if reading
+        else "Allow access to another folder?"
         if len(folders) == 1
         else "Allow access to these folders?",
         "created_at": datetime.now(timezone.utc).isoformat(),
         "status": "pending",
-        "actions": ["deny", "allow_workspace"],
+        "actions": list(READ_ANSWERS if reading else ("deny", "allow_workspace")),
         "access": {
             "folders": folders,
             "computer": platform.node(),
@@ -126,14 +134,17 @@ def offer_blocked_folders(
             "paths": list(boundary.paths),
             "cwd": str(args.get("cwd") or getattr(workspace, "root_path", "") or ""),
             "reason": (
-                f"Reading outside the permitted folders is turned off, so the sandbox blocked "
+                f"{read_reason(folders)} The sandbox blocked this command from reading {named}. "
+                "After allowing it, ask the agent to try again."
+                if reading
+                else f"Reading outside the permitted folders is turned off, so the sandbox blocked "
                 f"this command from reading {named}. Allowing lets commands and scripts in "
                 "this workspace use it; ask the agent to try again."
                 if boundary.kind == KIND_READ_DENIED
                 else f"The sandbox blocked this command from writing to {named}. Allowing lets "
                 "commands and scripts in this workspace write there; ask the agent to try again."
             ),
-            "access": "read_write",
+            "access": "read" if reading else "read_write",
             "scope": "workspace",
         },
     }
@@ -150,8 +161,13 @@ def offer_blocked_folders(
     return row
 
 
-def settle_offers_for_grant(app: FastAPI, workspace_id: str, granted_root: str) -> list[str]:
+def settle_offers_for_grant(
+    app: FastAPI, workspace_id: str, granted_root: str, *, reading_in: str | None = None
+) -> list[str]:
     """Settle this workspace's open sandbox cards whose folders ``granted_root`` now covers.
+
+    ``reading_in`` settles only cards about reading: those of that conversation, or of the
+    whole workspace when it is empty.
 
     The person allowed the folder another way, so the card's question is answered: it is
     marked resolved as allowed (by the user, ``settled_by: workspace_grant``) and its
@@ -165,12 +181,18 @@ def settle_offers_for_grant(app: FastAPI, workspace_id: str, granted_root: str) 
             or row.get("workspace_id") != workspace_id
         ):
             continue
-        folders = (row.get("access") or {}).get("folders") or []
+        access = row.get("access") or {}
+        if reading_in is not None and (
+            access.get("access") != "read" or reading_in not in ("", row.get("session_id"))
+        ):
+            continue
+        folders = access.get("folders") or []
         if not folders or not all(_covers(granted_root, f) for f in folders):
             continue
+        action = "allow_session" if reading_in else "allow_workspace"
         row.update(
             status="resolved",
-            action="allow_workspace",
+            action=action,
             grantor="user",
             settled_by="workspace_grant",
             resolved_at=datetime.now(timezone.utc).isoformat(),
@@ -181,7 +203,7 @@ def settle_offers_for_grant(app: FastAPI, workspace_id: str, granted_root: str) 
             owner_session_id=str(row.get("session_id") or ""),
             payload={
                 "permission_id": row["id"],
-                "action": "allow_workspace",
+                "action": action,
                 "session_id": str(row.get("session_id") or ""),
                 "grantor": "user",
             },
