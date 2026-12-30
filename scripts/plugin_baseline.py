@@ -32,6 +32,7 @@ import hashlib
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -167,6 +168,8 @@ def run_scrubbed(script: str, argv: Sequence[str]) -> int | None:
     of the same length every time: some text sent to a model is cut at a length.
     """
 
+    # Being told to stop ends what was started, as leaving normally does.
+    signal.signal(signal.SIGTERM, lambda _number, _frame: sys.exit(143))
     if os.environ.get(_CHILD):
         return None
     scratch = Path(tempfile.mkdtemp(prefix="clio-baseline-", dir="/tmp"))
@@ -184,13 +187,20 @@ def run_scrubbed(script: str, argv: Sequence[str]) -> int | None:
                 "CLIO_SECRET_STORE": "memory",
                 "CLIO_SKIP_BACKGROUND_PACKAGE_PREP": "1",
                 "CLIO_BROWSER_PREPARE_AT_START": "0",
+                # Without an address, a desktop library starts a bus daemon nobody ends.
+                "DBUS_SESSION_BUS_ADDRESS": "unix:path=/dev/null",
                 "PYTHONDONTWRITEBYTECODE": "1",
             }
         )
         (scratch / "person").mkdir()
-        return subprocess.run(  # noqa: S603 - this script again
-            [sys.executable, "-B", script, *argv], env=env, cwd=REPO, check=False
-        ).returncode
+        child = subprocess.Popen(  # noqa: S603 - this script again
+            [sys.executable, "-B", script, *argv], env=env, cwd=REPO
+        )
+        try:
+            return child.wait()
+        finally:
+            child.terminate()  # no effect on a child that has ended
+            child.wait()
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
 
