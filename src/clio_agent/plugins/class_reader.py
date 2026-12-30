@@ -38,6 +38,7 @@ from clio_agent.plugins.class_parts import (
     describe,
     host_parameters,
     id_of,
+    made_from,
     summary,
     words_of,
 )
@@ -75,7 +76,6 @@ from clio_agent.plugins.source_values import (
     Definition,
     Made,
     Modules,
-    Name,
     Platform,
     SourceModule,
     Unreadable,
@@ -166,7 +166,7 @@ def read_flows(path: Path, relative: str) -> tuple[FlowPart, ...] | None:
         relative: Its path in ``ai.iowarp.clio/``.
     """
 
-    root = path.parents[len(Path(relative).parts)]
+    root = path.resolve().parents[len(Path(relative).parts)]
     source = PluginSource(root, SourceForm.released)
     parts, findings = PluginClassReader().module(source, f"{NAMESPACE}/{relative}")
     if findings:
@@ -785,22 +785,9 @@ def _plugin_classes(module: SourceModule) -> list[Definition]:
     return [
         Definition(module, node)
         for node in ast.walk(module.tree)
-        if isinstance(node, ast.ClassDef) and _is_plugin(Definition(module, node))
+        if isinstance(node, ast.ClassDef)
+        and made_from(Definition(module, node), ("Plugin", "Pack"))
     ]
-
-
-def _is_plugin(definition: Definition, seen: tuple[ast.AST, ...] = ()) -> bool:
-    """Whether a class is made from ``Plugin`` or ``Pack``, or from one that is."""
-
-    assert isinstance(definition.node, ast.ClassDef)
-    for base in definition.node.bases:
-        value = definition.module.what_is(base)
-        if isinstance(value, Name) and value.path in ("Plugin", "Pack"):
-            return True
-        if isinstance(value, Definition) and value.is_class and value.node not in seen:
-            if _is_plugin(value, (*seen, definition.node)):
-                return True
-    return False
 
 
 __all__ = ["ATTRIBUTES", "PluginClassReader", "read_flows"]

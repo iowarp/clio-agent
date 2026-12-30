@@ -18,9 +18,11 @@ from clio._rules import NAMESPACE, SKILL_FILE
 from clio.versions import PluginRef
 from clio_agent.hooks._points import point_of
 from clio_agent.plugins.class_parts import (
+    PEER_BASES,
     PartMaker,
     class_facts,
     decorator_of,
+    made_from,
     read_skill,
     variables_of,
 )
@@ -427,7 +429,7 @@ class FolderReader(Reader):
         used: set[int] = set()
         for name, binding in module.bindings.items():
             node = binding.node
-            if name.startswith("_") or not self._may_be_part(module, node):
+            if name.startswith("_") or not self.tried(self._may_be_part, module, name):
                 continue
             used.update(id(part) for part in _makers(node))
             part = self.tried(self._part, module, name, node)
@@ -435,17 +437,30 @@ class FolderReader(Reader):
                 yield part
         self.findings.extend(_unread_makers(module, used))
 
-    def _may_be_part(self, module: SourceModule, node: ast.AST | None) -> bool:
-        """Whether what a name is bound to can be a part: other code is the author's own."""
+    def _may_be_part(
+        self, module: SourceModule, name: str, seen: tuple[SourceModule, ...] = ()
+    ) -> bool:
+        """Whether what a name is bound to can be a part: other code is the author's own.
 
+        Raises:
+            Unreadable: It is imported from a file that cannot be read.
+        """
+
+        binding = module.bindings.get(name)
+        node = binding.node if binding else None
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
             return any(module.part_decorator(decorator) for decorator in node.decorator_list)
         if isinstance(node, ast.Call):
             called = module.what_is(node.func)
             return isinstance(called, Name) and called.path in PART_MAKERS - PART_DECORATORS
-        if isinstance(node, ast.ImportFrom):
-            return bool(node.level)
-        return isinstance(node, ast.ClassDef)
+        if isinstance(node, ast.ImportFrom) and binding is not None and binding.alias is not None:
+            home = module.own_module(node)
+            if home is None or home in seen:
+                return False
+            return self._may_be_part(home, binding.alias.name, (*seen, module))
+        return isinstance(node, ast.ClassDef) and made_from(
+            Definition(module, node), ("Flow", *PEER_BASES)
+        )
 
     def _part(self, module: SourceModule, name: str, node: ast.AST | None) -> Part | None:
         value = module.lookup(name, node or module.tree)

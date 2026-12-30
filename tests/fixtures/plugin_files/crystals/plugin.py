@@ -127,7 +127,12 @@ class Crystals(Plugin):
     }
     settings = [Setting("limit", "Most rows", 20)]
     subagents = [
-        Subagent("reader", prompt=PromptFile("skills/report/SKILL.md"), plugins=[shell], tools=["fs_read_file"])
+        Subagent(
+            "reader",
+            prompt=PromptFile("skills/report/SKILL.md"),
+            plugins=[shell],
+            tools=["fs_read_file"],
+        )
     ]
     flows = [Compare]
     peers = [Weather, Notebook, ClioCoder]
@@ -135,7 +140,9 @@ class Crystals(Plugin):
         McpServer.http(
             "docs", "https://docs.example.org/mcp", headers={"X-Key": Secret.env("DOCS_TOKEN")}
         ),
-        McpServer.stdio("stats", "uv", ["run", PluginRoot / "parts"], files=["parts"], optional=True),
+        McpServer.stdio(
+            "stats", "uv", ["run", PluginRoot / "parts"], files=["parts"], optional=True
+        ),
     ]
     catalogs = ["catalogs/crystal"]
     capabilities = [Capability.calls]

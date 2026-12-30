@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import ast
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from pathlib import Path
@@ -156,6 +156,22 @@ def class_fields(definition: Definition) -> tuple[dict[str, ast.expr], list[ast.
             case _:
                 other.append(statement)
     return assigned, other
+
+
+def made_from(
+    definition: Definition, bases: Collection[str], seen: tuple[ast.AST, ...] = ()
+) -> bool:
+    """Whether a class extends one of ``bases`` of ``clio``, itself or through another class."""
+
+    assert isinstance(definition.node, ast.ClassDef)
+    for base in definition.node.bases:
+        value = definition.module.what_is(base)
+        if isinstance(value, Name) and value.path in bases:
+            return True
+        if isinstance(value, Definition) and value.is_class and value.node not in seen:
+            if made_from(value, bases, (*seen, definition.node)):
+                return True
+    return False
 
 
 def class_facts(
@@ -1178,6 +1194,7 @@ __all__ = [
     "describe",
     "host_parameters",
     "id_of",
+    "made_from",
     "read_skill",
     "summary",
     "variables_of",
