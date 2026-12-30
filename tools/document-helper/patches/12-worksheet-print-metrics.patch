@@ -1,8 +1,12 @@
-Subject: fix(xlsx): print columns and rows as wide as Excel does
+Subject: fix(xlsx): print columns and rows as wide and as high as Excel does
 Upstream: open as a pull request with this title at https://github.com/ChristopherVR/ooxml
 Test: test/workbooks.test.mjs
 
-x
+Columns were as wide as the digits of whatever font stood in for the workbook's own, so a table
+was a tenth too wide, ran onto more pages or shrank. A font Windows lacks is measured as Arial,
+which Windows draws it with, the fixed-width Japanese and Chinese fonts as half a square, and the
+heights of a sheet saved on a screen of another resolution are read for that resolution. A text
+centred across cells is centred across all of them, where its start was cut off.
 ---
 diff --git a/src/core/xlsx/layout/print-layout.ts b/src/core/xlsx/layout/print-layout.ts
 index b9169e4..7523152 100644
@@ -96,8 +100,32 @@ index 6751f45..7b1e0c9 100644
  					}
  				}
  				// Excel continues text that overflows across the left edge of the page, in a print area too,
+diff --git a/src/core/xlsx/pdf-export/print-line-height.ts b/src/core/xlsx/pdf-export/print-line-height.ts
+index af6d58c..0954a59 100644
+--- a/src/core/xlsx/pdf-export/print-line-height.ts
++++ b/src/core/xlsx/pdf-export/print-line-height.ts
+@@ -34,6 +34,8 @@ const PRINT_STANDARD_ROWS = new Map([
+ 	['calibri 10.5', { units: 116, pixels: 19 }],
+ 	['aptos narrow 11', { units: 127, pixels: 20 }],
+ 	['arial 10', { units: 121, pixels: 20 }],
++	['ms gothic 11', { units: 103, pixels: 18 }],
++	['ms ゴシック 11', { units: 103, pixels: 18 }],
+ ]);
+ 
+ const PRINT_UNITS_PER_INCH = 600;
+@@ -52,7 +54,9 @@ export function printAutomaticRowPoints(
+ 	italic: boolean,
+ ): number | undefined {
+ 	if (bold || italic) return undefined;
+-	const standard = PRINT_STANDARD_ROWS.get(`${family.trim().toLowerCase()} ${sizePt}`);
++	const standard = PRINT_STANDARD_ROWS.get(
++		`${family.normalize('NFKC').trim().toLowerCase()} ${sizePt}`,
++	);
+ 	if (!standard) return undefined;
+ 	const units = Math.round((screenPoints / 0.75) * (standard.units / standard.pixels));
+ 	return (units * 72) / PRINT_UNITS_PER_INCH;
 diff --git a/src/core/xlsx/pdf-export/print-metrics.ts b/src/core/xlsx/pdf-export/print-metrics.ts
-index b3e600c..d5282ca 100644
+index b3e600c..98e1e2e 100644
 --- a/src/core/xlsx/pdf-export/print-metrics.ts
 +++ b/src/core/xlsx/pdf-export/print-metrics.ts
 @@ -1,9 +1,10 @@
@@ -112,7 +140,19 @@ index b3e600c..d5282ca 100644
  import { cellFont, fontFamilyName } from '../layout/style-view';
  import type { FontView } from '../layout/types';
  import type { PrintWrap } from '../layout/wrap-fit';
-@@ -45,11 +46,26 @@ function digitAdvance(font: Font, family: string, fonts: PdfFontSet): number | u
+@@ -37,6 +38,11 @@ const STANDARD_DIGIT_ADVANCE = new Map([
+ 	['arial', 1139 / 2048],
+ ]);
+ 
++/** Fonts whose Latin letters are half a square, whatever stands in for them. */
++const HALF_SQUARE = /^(?:ms gothic|ms mincho|ms ゴシック|ms 明朝|simsun|nsimsun|宋体|新宋体)$/u;
++const isHalfSquare = (family: string) =>
++	HALF_SQUARE.test(family.normalize('NFKC').trim().toLowerCase());
++
+ function digitAdvance(font: Font, family: string, fonts: PdfFontSet): number | undefined {
+ 	const supplied = fonts.fonts.find(
+ 		(face) =>
+@@ -45,11 +51,27 @@ function digitAdvance(font: Font, family: string, fonts: PdfFontSet): number | u
  			face.italic === !!font.italic &&
  			face.covers(DIGITS),
  	);
@@ -122,6 +162,7 @@ index b3e600c..d5282ca 100644
 -			? undefined
 -			: STANDARD_DIGIT_ADVANCE.get(family);
 +	if (supplied) return Math.max(...Array.from(DIGITS, (digit) => supplied.width(digit)));
++	if (isHalfSquare(family)) return 0.5;
 +	if (font.bold || font.italic) return undefined;
 +	const measured = STANDARD_DIGIT_ADVANCE.get(family) ?? designTextWidthEm('0', family);
 +	if (measured !== undefined) return measured;
@@ -144,7 +185,7 @@ index b3e600c..d5282ca 100644
  }
  
  /**
-@@ -66,7 +82,25 @@ const PRINT_DIGIT_UNITS = new Map([
+@@ -66,16 +88,39 @@ const PRINT_DIGIT_UNITS = new Map([
  	['calibri 16', 67],
  ]);
  
@@ -171,16 +212,25 @@ index b3e600c..d5282ca 100644
  	const size = font.size ?? 11;
  	const points = (digitAdvance(font, family, fonts) ?? 0) * size;
  	if (!Number.isFinite(points) || points <= 0)
-@@ -74,7 +108,7 @@ function digitWidths(font: Font, family: string, fonts: PdfFontSet) {
- 	const measured =
- 		font.bold || font.italic ? undefined : PRINT_DIGIT_UNITS.get(`${family} ${size}`);
+ 		return { screen: DEFAULT_MAX_DIGIT_WIDTH, print: DEFAULT_MAX_DIGIT_WIDTH };
+-	const measured =
+-		font.bold || font.italic ? undefined : PRINT_DIGIT_UNITS.get(`${family} ${size}`);
++	const outline = (points * PRINT_DPI) / 72;
++	const measured = isHalfSquare(family)
++		? // A sheet in MS Gothic 11 prints 45.83 units a digit: the outline, not the unit above it.
++			outline
++		: font.bold || font.italic
++			? undefined
++			: PRINT_DIGIT_UNITS.get(`${family} ${size}`);
  	return {
 -		screen: Math.max(1, Math.round((points * SCREEN_DPI) / 72)),
+-		print: (measured ?? Math.ceil((points * PRINT_DPI) / 72)) * (SCREEN_DPI / PRINT_DPI),
 +		screen: Math.max(1, Math.round((points * screenDpi) / 72)),
- 		print: (measured ?? Math.ceil((points * PRINT_DPI) / 72)) * (SCREEN_DPI / PRINT_DPI),
++		print: (measured ?? Math.ceil(outline)) * (SCREEN_DPI / PRINT_DPI),
  	};
  }
-@@ -160,15 +194,27 @@ export function pdfGridMetrics(
+ 
+@@ -160,15 +205,31 @@ export function pdfGridMetrics(
  	printTextAt?: (row: number, col: number) => string | undefined,
  	displayScale = 1,
  ): PdfGridMetrics {
@@ -193,10 +243,14 @@ index b3e600c..d5282ca 100644
 +	// The printer's rows were measured beside those of a 96 dpi screen. The standard row of another
 +	// screen prints half way to them: 14.5 pt of Calibri 11 (15 pt at 96 dpi) as 14.28 pt, 14 pt
 +	// beside a standard row of 12.5 pt (12.75 pt) of Arial 10 as 13.68 pt.
++	// MS Gothic 11 is 13.5 pt high at 96 dpi.
++	const standardLine = isHalfSquare(family)
++		? Math.ceil(size * (96 / 72) * 1.2) * 0.75
++		: lineHeightPoints(size, family, font);
 +	const screenRow =
 +		screenDpi === SCREEN_DPI
 +			? 1
-+			: (1 + lineHeightPoints(size, family, font) / sheet.defaultRowHeight) / 2;
++			: (1 + standardLine / sheet.defaultRowHeight) / 2;
 +	const printed = (screen: number) =>
 +		printAutomaticRowPoints(screen * screenRow, family, size, bold, italic);
  	let points = sheet.defaultRowHeight;
@@ -211,7 +265,7 @@ index b3e600c..d5282ca 100644
  		points = printed(standard) ?? standard;
  	} else if (!calcProfile && workbook.format !== 'xlsb') {
  		// An authored height prints at the same device ratio (15 pt Calibri 11 rows print 14.52 pt).
-@@ -176,7 +222,7 @@ export function pdfGridMetrics(
+@@ -176,7 +237,7 @@ export function pdfGridMetrics(
  		// to 30 pt prints 30 pt apart.
  		points = printed(points) ?? points;
  	}

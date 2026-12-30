@@ -3,7 +3,11 @@ Upstream: open as a pull request with this title at https://github.com/Christoph
 Test: test/scripts.test.mjs
 Needs: 05
 
-x
+Letters of Arabic, Devanagari, Gurmukhi and the other scripts whose letters join, move or stack
+were drawn one by one from the character map, so words were unreadable. They are now shaped by
+HarfBuzz (`harfbuzzjs`, WebAssembly) with the font that draws them, and measured by the shaped
+widths. The text of the PDF stays in reading order: `ActualText` says what a glyph stands for
+where the font cannot.
 ---
 diff --git a/src/core/docx/pdf-export/export-pdf.ts b/src/core/docx/pdf-export/export-pdf.ts
 index 1ec6eaf..3e71e2a 100644

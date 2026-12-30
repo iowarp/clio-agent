@@ -3,7 +3,9 @@ Upstream: open as a pull request with this title at https://github.com/Christoph
 Test: test/legacy.test.mjs
 Needs: 08
 
-x
+A print area was read but not used, so the whole sheet was printed. Text boxes and shapes, on the
+sheet and over its charts, were left out. The charts of an .xls file have their fonts, titles,
+places, line colours, label steps and display units.
 ---
 diff --git a/src/core/xlsx/layout/shape-view.ts b/src/core/xlsx/layout/shape-view.ts
 index 05cea3a..ea48ab4 100644

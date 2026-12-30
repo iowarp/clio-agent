@@ -4,7 +4,7 @@
  * font that has them. Only those files are read.
  */
 import { readFileSync } from 'node:fs';
-import { parseTrueType } from 'ooxml-core/text';
+import { parseTrueType, symbolCharToUnicode } from 'ooxml-core/text';
 import { loadOpenTypeReader } from 'ooxml-core/pdf/write';
 import { fontFace } from './collection.mjs';
 import { eastAsian, fontKey as key, forCharacter, PLAIN, standIns } from './replacements.mjs';
@@ -14,6 +14,8 @@ const FAMILY_KEY = /font|typeface|famil|latin|ascii|hansi|eastasia|^ea$|^cs$/iu;
 const DEFAULTS = ['Calibri', 'Aptos', 'Aptos Narrow', 'Arial', 'Cambria', 'Times New Roman'];
 /** Fonts of pictures: the library has the Unicode character of each. */
 const SYMBOL = /^(?:symbol|wingdings(?: [23])?|webdings|marlett|zapf ?dingbats|monotype sorts|mt extra)$/u;
+/** Families whose plain weight is a heavy one. */
+const HEAVY = /(?:^|\s)(?:black|heavy|extrabold|ultrabold|semibold|demibold|demi|bold)$/u;
 const MAX_STRINGS = 5_000_000;
 
 /** Every character and every family name in a loaded document. */
@@ -43,6 +45,15 @@ export function documentText(model) {
 			else for (const [inner, item] of Object.entries(value)) waiting.push([item, inner]);
 		}
 	}
+	// A bullet or an inserted symbol is one character of a font of pictures, and is drawn as the
+	// Unicode character that looks like it.
+	for (const family of families.values())
+		if (SYMBOL.test(key(family)))
+			for (const string of strings) {
+				if ([...string].length !== 1) continue;
+				const drawn = symbolCharToUnicode(family, string);
+				if (drawn) characters.add(drawn);
+			}
 	return { characters, families };
 }
 
@@ -82,11 +93,11 @@ export async function chooseFonts(model, offered, { plain = true } = {}) {
 		const parsed = data && parseTrueType(data, { cff: openType.keying });
 		return parsed && { data, parsed };
 	};
-	const take = (font) => {
-		if (chosen.some(({ source }) => source === font)) return;
+	const take = (font, source = font) => {
+		if (chosen.some((taken) => taken.source === source)) return;
 		const face = read(font);
 		if (!face) return;
-		chosen.push({ source: font, family: font.family, bold: font.bold, italic: font.italic, data: face.data });
+		chosen.push({ source, family: font.family, bold: font.bold, italic: font.italic, data: face.data });
 		if (!face.parsed.symbolEncoded)
 			for (const character of missing)
 				if (face.parsed.glyphFor(character.codePointAt(0))) missing.delete(character);
@@ -99,7 +110,17 @@ export async function chooseFonts(model, offered, { plain = true } = {}) {
 			if (family.startsWith('+') || SYMBOL.test(key(family))) continue;
 			used = [...standIns(family), ...(plain ? PLAIN : [])].find((name) => byFamily.has(key(name)));
 			if (!used) continue;
-			substitutions[family] = byFamily.get(key(used))[0].family;
+			const own = byFamily.get(key(used));
+			const heavy = HEAVY.test(key(family)) && own.filter(({ bold }) => bold);
+			if (heavy?.length) {
+				// Its plain weight is as dark as the bold of what replaces it.
+				const alias = `${own[0].family} Bold`;
+				substitutions[family] = alias;
+				for (const font of heavy)
+					for (const bold of [false, true]) take({ ...font, family: alias, bold }, `${alias} ${font.italic} ${bold}`);
+				continue;
+			}
+			substitutions[family] = own[0].family;
 		}
 		for (const font of byFamily.get(key(used)) ?? []) take(font);
 	}

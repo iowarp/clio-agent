@@ -128,6 +128,8 @@ const SCRIPTS = [
 	[/\p{Script=Ethiopic}/u, ['Noto Sans Ethiopic', 'Ebrima', 'Nyala', 'FreeSerif']],
 	[/\p{Script=Armenian}|\p{Script=Georgian}/u, ['Noto Sans Armenian', 'Noto Sans Georgian', 'Sylfaen', 'DejaVu Sans']],
 	[/\p{Extended_Pictographic}/u, ['Segoe UI Emoji', 'Noto Color Emoji', 'Apple Color Emoji', 'Segoe UI Symbol', 'DejaVu Sans']],
+	// The slanted and bold letters of equations.
+	[/[\u{1d400}-\u{1d7ff}\u2100-\u214f]/u, ['Cambria Math', 'STIX Two Math', 'Latin Modern Math', 'FreeSerif', 'DejaVu Serif']],
 	[/[\p{Sm}\p{So}]/u, ['Segoe UI Symbol', 'Cambria Math', 'STIX Two Math', 'DejaVu Sans', 'FreeSerif', 'OpenSymbol']],
 ];
 
@@ -143,8 +145,15 @@ export function eastAsian(family) {
 }
 
 const eastAsianFaces = ({ language, kind }) => {
-	const { sans, serif, [kind]: own = [] } = EAST_ASIAN[language];
-	return [...own, ...(kind.toLowerCase().endsWith('serif') ? [...serif, ...sans] : [...sans, ...serif])];
+	const { sans, serif, fixedSans = [], fixedSerif = [] } = EAST_ASIAN[language];
+	const isSerif = kind.toLowerCase().endsWith('serif');
+	const [own, other] = isSerif ? [serif, sans] : [sans, serif];
+	if (!kind.startsWith('fixed')) return [...own, ...other];
+	// The widths decide the lines, so a fixed-width face of the other class comes before a
+	// proportional one. Noto's East Asian faces have square letters too.
+	const [fixed, otherFixed] = isSerif ? [fixedSerif, fixedSans] : [fixedSans, fixedSerif];
+	const square = own.filter((name) => name.startsWith('Noto '));
+	return [...fixed, ...square, ...otherFixed, ...own, ...other];
 };
 
 /**
