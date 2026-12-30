@@ -56,6 +56,7 @@ from clio_agent.plugins.package_contents import (
     Contents,
     LeftOut,
     contents,
+    credentials_named,
     shareable,
 )
 from clio_agent.plugins.package_files import package_files
@@ -169,7 +170,8 @@ def pack(declaration: PluginDeclaration, source: PluginSource) -> Packed:
         kept = shareable(source.root)
         hand = _written(source.root)
         manifest = {MANIFEST_FILE: _json(_facts(declaration, hand, sharing=True))}
-        return Packed(_kept(_files(source.root, kept), manifest), kept.left_out)
+        named = credentials_named(declaration, source.root, kept)
+        return Packed(_kept(_files(source.root, kept), manifest), kept.left_out, named)
     if source.form is not SourceForm.package:
         took = contents(declaration, source)
         hand = _written(source.root) if source.manifest else {}
@@ -188,13 +190,17 @@ def pack(declaration: PluginDeclaration, source: PluginSource) -> Packed:
         for path, file in _files(source.root, kept).items()
         if not path.startswith(inside)
     }
+    # What the author wrote around ``source/``, such as an ``mcp.json``, can name one too.
+    outer = Contents(files=tuple(around), left_out=kept.left_out)
+    named = credentials_named(declaration, source.root, outer)
+    told = {finding.message for finding in took.findings}
     left = [row for row in kept.left_out if not row.path.startswith(inside)]
     left += [row.model_copy(update={"path": inside + row.path}) for row in took.left_out]
     made = _made(declaration, stated, own, took, hand)
     return Packed(
         _kept(around, made),
         tuple(sorted(left, key=lambda row: row.path)),
-        took.findings,
+        (*took.findings, *(finding for finding in named if finding.message not in told)),
     )
 
 
@@ -319,6 +325,8 @@ def _brought_out(theirs: PackageFiles) -> PackageFiles:
             files[name] = file
             if name.startswith(f"{_CLIO_COMMANDS}/") and name.endswith(".md"):
                 files[COMMANDS_FOLDER + name.removeprefix(_CLIO_COMMANDS)] = file
+        elif name.startswith(f"{COMMANDS_FOLDER}/") and name.endswith(".md"):
+            files[name] = files[f"{NAMESPACE}/{name}"] = file
         elif AT_THE_TOP.fullmatch(name):
             files[name] = file
     return files

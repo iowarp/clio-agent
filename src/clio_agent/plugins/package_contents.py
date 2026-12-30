@@ -37,7 +37,7 @@ AT_THE_TOP = re.compile(
     re.IGNORECASE,
 )
 #: What CLIO finds beside the class by its name.
-FOUND_BY_NAME = frozenset({MANIFEST_FILE, "mcp.json", "hooks", NAMESPACE})
+FOUND_BY_NAME = frozenset({MANIFEST_FILE, "mcp.json", "hooks", "commands", NAMESPACE})
 
 
 class LeftOutReason(StrEnum):
@@ -166,41 +166,29 @@ def contents(declaration: PluginDeclaration, own: PluginSource) -> Contents:
     by_top: dict[str, list[str]] = {}
     for path in there.files:
         by_top.setdefault(path.partition("/")[0], []).append(path)
-    credentials = {
-        row.path.rstrip("/") for row in there.left_out if row.reason is LeftOutReason.credential
-    }
     wanted: dict[str, None] = {}
-    findings: dict[str, Finding] = {}
 
-    def name_it(path: str, file: str) -> None:
-        for secret in credentials:
-            if path == secret or path.startswith(f"{secret}/"):
-                findings.setdefault(secret, _leaks(secret, file))
+    def name_it(path: str) -> None:
         if (top := path.partition("/")[0]) in by_top:
             wanted.setdefault(top)
 
-    name_it(own.class_file, "")
+    name_it(own.class_file)
     for top in by_top:
         if top in FOUND_BY_NAME or AT_THE_TOP.fullmatch(top):
             wanted.setdefault(top)
     for path in _declared(declaration):
-        name_it(path, own.class_file)
-    given = [(part.file, json.dumps(part.entry)) for part in declaration.of(McpServerPart)]
-    given += [(part.file, " ".join(part.command)) for part in declaration.of(HookPart)]
-    for file, text in given:
-        for word in _WORD.findall(_ROOT.sub(".", text)):
-            if word == "./" or (word == "." and _ROOT.search(text)):
-                wanted |= dict.fromkeys(by_top)  # it works in the plugin's folder itself
-            name_it(PurePosixPath(word).as_posix(), file)
+        name_it(path)
+    for _file, word in _started(declaration):
+        if word == ".":
+            wanted |= dict.fromkeys(by_top)  # it works in the plugin's folder itself
+        name_it(word)
     read = 0
     while read < len(wanted):
         top = list(wanted)[read]
         read += 1
         for file in by_top[top]:
             for path in _named_in(root, file):
-                # A Markdown file tells people of a ``.env``; it does not read one.
-                if not file.endswith(".md") or path not in credentials:
-                    name_it(path, file)
+                name_it(path)
     left = [
         *there.left_out,
         *(
@@ -212,11 +200,60 @@ def contents(declaration: PluginDeclaration, own: PluginSource) -> Contents:
             if top not in wanted
         ),
     ]
-    return Contents(
-        files=tuple(path for path in there.files if path.partition("/")[0] in wanted),
-        left_out=_in_order(left),
-        findings=tuple(findings.values()),
-    )
+    files = tuple(path for path in there.files if path.partition("/")[0] in wanted)
+    took = Contents(files=files, left_out=_in_order(left))
+    found = credentials_named(declaration, root, took, own.class_file)
+    return took.model_copy(update={"findings": found})
+
+
+def credentials_named(
+    declaration: PluginDeclaration, root: Path, took: Contents, class_file: str = ""
+) -> tuple[Finding, ...]:
+    """The credentials that a part, or a file that ships, uses.
+
+    Args:
+        declaration: What the plugin declares.
+        root: The folder ``took`` is of.
+        took: What ships, and what does not.
+        class_file: Where the parts name their paths; empty for a package without a class.
+    """
+
+    credentials = [
+        row.path.rstrip("/") for row in took.left_out if row.reason is LeftOutReason.credential
+    ]
+    if not credentials:
+        return ()
+    named = [(class_file, path) for path in _declared(declaration)]
+    named += _started(declaration)
+    # A Markdown file tells people of a ``.env``; it does not read one.
+    named += [
+        (file, path)
+        for file in took.files
+        if not file.endswith(".md")
+        for path in _named_in(root, file)
+    ]
+    found: dict[str, Finding] = {}
+    for file, path in named:
+        for secret in credentials:
+            if path == secret or path.startswith(f"{secret}/"):
+                found.setdefault(secret, _leaks(secret, file))
+    return tuple(found.values())
+
+
+def _started(declaration: PluginDeclaration) -> Iterator[tuple[str, str]]:
+    """What the plugin's servers and command hooks are started with, and where that is written.
+
+    A path is from the plugin's folder; ``.`` is the folder itself.
+    """
+
+    given = [(part.file, json.dumps(part.entry)) for part in declaration.of(McpServerPart)]
+    given += [(part.file, " ".join(part.command)) for part in declaration.of(HookPart)]
+    for file, text in given:
+        rooted = _ROOT.search(text) is not None
+        for word in _WORD.findall(_ROOT.sub(".", text)):
+            path = PurePosixPath(word).as_posix()
+            if path != "." or rooted or word == "./":  # a lone ``.`` is where the server runs
+                yield file, path
 
 
 def _declared(declaration: PluginDeclaration) -> Iterator[str]:
@@ -297,7 +334,7 @@ def _text_names(text: str) -> Iterator[str]:
 
 def _leaks(path: str, file: str) -> Finding:
     return Finding(
-        code=FindingCode.plugin_part_missing,
+        code=FindingCode.plugin_names_credential,
         message=f"`{path}` looks like a credential, so it is not in the package, and the plugin "
         "uses it.",
         file=file,
@@ -321,5 +358,6 @@ __all__ = [
     "LeftOut",
     "LeftOutReason",
     "contents",
+    "credentials_named",
     "shareable",
 ]
