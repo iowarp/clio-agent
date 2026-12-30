@@ -6,7 +6,7 @@ They were left out and reported. They are drawn from the workbook with the layou
 the style colours the editor uses.
 ---
 diff --git a/src/core/xlsx/pdf-export/paint-drawing.ts b/src/core/xlsx/pdf-export/paint-drawing.ts
-index 559cfc87..28e8ee6b 100644
+index 559cfc8..28e8ee6 100644
 --- a/src/core/xlsx/pdf-export/paint-drawing.ts
 +++ b/src/core/xlsx/pdf-export/paint-drawing.ts
 @@ -41,6 +41,7 @@ import { chartPictureDataUrl } from '../../chart/picture-parts';
@@ -49,7 +49,7 @@ index 559cfc87..28e8ee6b 100644
  						{ picture: paintPicture, chart: paintGroupedChart },
 diff --git a/src/core/xlsx/slicer/svg.ts b/src/core/xlsx/slicer/svg.ts
 new file mode 100644
-index 00000000..2543a728
+index 0000000..2543a72
 --- /dev/null
 +++ b/src/core/xlsx/slicer/svg.ts
 @@ -0,0 +1,190 @@

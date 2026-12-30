@@ -8,7 +8,7 @@ all axes are placed and given room, points keep their varied colours, pattern fi
 black, and the built-in chart styles give their colours.
 ---
 diff --git a/src/core/chart/built-in-text-style.ts b/src/core/chart/built-in-text-style.ts
-index 3c07f640..139cb8a3 100644
+index 3c07f64..139cb8a 100644
 --- a/src/core/chart/built-in-text-style.ts
 +++ b/src/core/chart/built-in-text-style.ts
 @@ -65,6 +65,13 @@ export function builtInChartTextStyle(
@@ -26,7 +26,7 @@ index 3c07f640..139cb8a3 100644
  		categoryAxis: { ...common },
  		valueAxis: { ...common },
 diff --git a/src/core/chart/manual-layout.ts b/src/core/chart/manual-layout.ts
-index e921d559..3420251c 100644
+index e921d55..3420251 100644
 --- a/src/core/chart/manual-layout.ts
 +++ b/src/core/chart/manual-layout.ts
 @@ -58,6 +58,8 @@ export interface ChartLayoutRect {
@@ -39,7 +39,7 @@ index e921d559..3420251c 100644
  
  export function hasManualLayoutFields(
 diff --git a/src/core/chart/render/chart-svg-axis-titles.ts b/src/core/chart/render/chart-svg-axis-titles.ts
-index 725c61e9..e08aed28 100644
+index 725c61e..e08aed2 100644
 --- a/src/core/chart/render/chart-svg-axis-titles.ts
 +++ b/src/core/chart/render/chart-svg-axis-titles.ts
 @@ -12,6 +12,7 @@ export function chartAxisTitlesSvg(
@@ -81,7 +81,7 @@ index 725c61e9..e08aed28 100644
 +	return { plot, bands, markup: markup.join(''), categoryTitleReserve };
  }
 diff --git a/src/core/chart/render/chart-svg-legend.ts b/src/core/chart/render/chart-svg-legend.ts
-index 04712c25..42de58df 100644
+index 04712c2..42de58d 100644
 --- a/src/core/chart/render/chart-svg-legend.ts
 +++ b/src/core/chart/render/chart-svg-legend.ts
 @@ -158,6 +158,9 @@ function printHorizontalLegend(
@@ -164,7 +164,7 @@ index 04712c25..42de58df 100644
  			});
  			return {
 diff --git a/src/core/chart/render/chart-svg-markers.ts b/src/core/chart/render/chart-svg-markers.ts
-index 04e4ae35..71d820ce 100644
+index 04e4ae3..71d820c 100644
 --- a/src/core/chart/render/chart-svg-markers.ts
 +++ b/src/core/chart/render/chart-svg-markers.ts
 @@ -3,6 +3,9 @@ import type { ChartMarkerSeriesView } from './chart-view-markers';
@@ -196,7 +196,7 @@ index 04e4ae35..71d820ce 100644
  		cy,
  		fill: marker.fill ?? series.pointColors?.[index] ?? series.color,
 diff --git a/src/core/chart/render/chart-svg-powerpoint-print.ts b/src/core/chart/render/chart-svg-powerpoint-print.ts
-index 0009caf8..4901c009 100644
+index 0009caf..4901c00 100644
 --- a/src/core/chart/render/chart-svg-powerpoint-print.ts
 +++ b/src/core/chart/render/chart-svg-powerpoint-print.ts
 @@ -6,6 +6,8 @@ import type { ChartViewModel } from './chart-view';
@@ -249,7 +249,7 @@ index 0009caf8..4901c009 100644
 +	return usable(withinTitles({ x, y, w, h }));
  }
 diff --git a/src/core/chart/render/chart-svg-xy.ts b/src/core/chart/render/chart-svg-xy.ts
-index 83378b16..db5a908f 100644
+index 83378b1..db5a908 100644
 --- a/src/core/chart/render/chart-svg-xy.ts
 +++ b/src/core/chart/render/chart-svg-xy.ts
 @@ -305,8 +305,10 @@ export function scatter(
@@ -266,7 +266,7 @@ index 83378b16..db5a908f 100644
  			}
  			// A negative-size bubble is not plotted at all unless the chart shows them.
 diff --git a/src/core/chart/render/chart-svg.ts b/src/core/chart/render/chart-svg.ts
-index 59ac4325..64a7e958 100644
+index 59ac432..64a7e95 100644
 --- a/src/core/chart/render/chart-svg.ts
 +++ b/src/core/chart/render/chart-svg.ts
 @@ -210,7 +210,13 @@ export function renderChartSvg(
@@ -285,7 +285,7 @@ index 59ac4325..64a7e958 100644
  			);
  		}
 diff --git a/src/core/chart/render/chart-view-series.ts b/src/core/chart/render/chart-view-series.ts
-index ce450361..b3aafa19 100644
+index ce45036..b3aafa1 100644
 --- a/src/core/chart/render/chart-view-series.ts
 +++ b/src/core/chart/render/chart-view-series.ts
 @@ -3,6 +3,7 @@ import { seriesMarkerViews } from './chart-view-markers';
@@ -375,7 +375,7 @@ index ce450361..b3aafa19 100644
  	const view: ChartSeriesView = {
  		name: seriesName(s, index, evaluateRef),
 diff --git a/src/core/chart/render/chart-view.ts b/src/core/chart/render/chart-view.ts
-index 8878a7fb..3aba3ad4 100644
+index 8878a7f..3aba3ad 100644
 --- a/src/core/chart/render/chart-view.ts
 +++ b/src/core/chart/render/chart-view.ts
 @@ -39,6 +39,7 @@ import {
@@ -441,7 +441,7 @@ index 8878a7fb..3aba3ad4 100644
  	if (titleFormatting?.layout) model.titleLayout = titleFormatting.layout;
  	if (titleFormatting?.overlay !== undefined) model.titleOverlay = titleFormatting.overlay;
 diff --git a/src/core/chart/render/summary-from-space.ts b/src/core/chart/render/summary-from-space.ts
-index 82095b5d..a1fdb532 100644
+index 82095b5..a1fdb53 100644
 --- a/src/core/chart/render/summary-from-space.ts
 +++ b/src/core/chart/render/summary-from-space.ts
 @@ -134,7 +134,13 @@ function groupSeries(
@@ -474,7 +474,7 @@ index 82095b5d..a1fdb532 100644
  	if (legendPos && ['r', 'l', 't', 'b', 'tr'].includes(legendPos))
  		summary.legendPosition = legendPos as NonNullable<ChartSummary['legendPosition']>;
 diff --git a/src/core/chart/render/summary.ts b/src/core/chart/render/summary.ts
-index f01bee1b..b5c5c581 100644
+index f01bee1..b5c5c58 100644
 --- a/src/core/chart/render/summary.ts
 +++ b/src/core/chart/render/summary.ts
 @@ -220,6 +220,10 @@ export interface ChartSummary<S extends ChartSummarySeries = ChartSummarySeries>
@@ -489,7 +489,7 @@ index f01bee1b..b5c5c581 100644
  	titleOrientation?: import('../text-orientation').ChartTextOrientation;
  	series: S[];
 diff --git a/src/core/pptx/converter/static-chart.ts b/src/core/pptx/converter/static-chart.ts
-index a1c9c14b..33403c78 100644
+index a1c9c14..33403c7 100644
 --- a/src/core/pptx/converter/static-chart.ts
 +++ b/src/core/pptx/converter/static-chart.ts
 @@ -4,6 +4,7 @@ import {
@@ -536,7 +536,7 @@ index a1c9c14b..33403c78 100644
  	} catch {
  		return undefined;
 diff --git a/src/core/pptx/pdf-export/file-export.ts b/src/core/pptx/pdf-export/file-export.ts
-index a2138dcb..8a7e81f1 100644
+index a2138dc..8a7e81f 100644
 --- a/src/core/pptx/pdf-export/file-export.ts
 +++ b/src/core/pptx/pdf-export/file-export.ts
 @@ -22,6 +22,7 @@ export async function exportPptxFilePdf(
@@ -548,7 +548,7 @@ index a2138dcb..8a7e81f1 100644
  		});
  	} finally {
 diff --git a/src/core/pptx/pdf-export/index.ts b/src/core/pptx/pdf-export/index.ts
-index b01887ed..7879e737 100644
+index b01887e..7879e73 100644
 --- a/src/core/pptx/pdf-export/index.ts
 +++ b/src/core/pptx/pdf-export/index.ts
 @@ -27,6 +27,7 @@ import { drawPlacedLine } from '../converter/svg-placed-line';
@@ -597,7 +597,7 @@ index b01887ed..7879e737 100644
  							if (markup) notes.add('Chart layout and formatting can differ from PowerPoint.');
  							return markup;
 diff --git a/src/core/xlsx/read/chart.ts b/src/core/xlsx/read/chart.ts
-index f358b0d1..9655ad21 100644
+index f358b0d..9655ad2 100644
 --- a/src/core/xlsx/read/chart.ts
 +++ b/src/core/xlsx/read/chart.ts
 @@ -137,6 +137,8 @@ export function chartObjectFromSpace(
