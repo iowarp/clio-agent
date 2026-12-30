@@ -56,6 +56,8 @@
   "packages": [],
   "packages_bytes": null,
   "approved_hosts": [],
+  "approved_methods": [],
+  "approved_sign_ins": [],
   "sign_ins": [],
   "sign_in_states": [],
   "can_confine": false,

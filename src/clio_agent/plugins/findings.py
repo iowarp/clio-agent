@@ -54,6 +54,8 @@ class FindingCode(StrEnum):
     part_needs_own_module = "part_needs_own_module"
     #: A script listed a part that cannot run in a script.
     part_needs_installing = "part_needs_installing"
+    #: A server's configuration has a ``${NAME}`` that is no secret or setting of the plugin's.
+    plugin_variable_undeclared = "plugin_variable_undeclared"
     #: ``plugin.json`` has a key this CLIO does not know.
     manifest_key_unknown = "manifest_key_unknown"
     #: ``plugin.json`` has a value that is not valid.

@@ -295,7 +295,7 @@ def record_refused(app: Any, session_id: str, what: str, why: str) -> None:
 
 
 def _settings(app: Any, plugin: str, marketplace: str, root: str = "") -> list[dict[str, Any]]:
-    """What ``plugin`` reads from the environment, and its state; every plugin of
+    """What the servers of ``plugin`` read by name, and its state; every plugin of
     ``marketplace`` when that is what was trusted."""
 
     from clio_agent import run_secrets  # noqa: PLC0415
@@ -315,11 +315,10 @@ def _settings(app: Any, plugin: str, marketplace: str, root: str = "") -> list[d
             if record.marketplace == marketplace and plugin in (record.id, marketplace)
         ]
     held = run_secrets.held(root)
-    environ = run_secrets.environment(held.token) if held is not None else None
     return [
         {"plugin": record.id, **setting}
         for record in records
-        for setting in plugin_settings(record.mcp_servers, environ)
+        for setting in plugin_settings(record, held.token if held is not None else "")
     ]
 
 

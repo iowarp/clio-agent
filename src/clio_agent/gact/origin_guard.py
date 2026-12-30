@@ -64,11 +64,6 @@ logger = logging.getLogger(__name__)
 
 STATE_CHANGING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
-DESKTOP_WEBVIEW_ORIGINS = frozenset(
-    {"tauri://localhost", "http://tauri.localhost", "https://tauri.localhost"}
-)
-"""The Desktop WebView's own origins (macOS/Linux, Windows, Windows HTTPS scheme)."""
-
 TrustReason = Literal["host_not_allowed", "origin_not_allowed", "sandbox_origin_refused"]
 
 _MESSAGES: dict[TrustReason, str] = {
@@ -137,8 +132,6 @@ def browser_origin_allowed(origin: str, scope: Scope, headers: Headers) -> bool:
         server's own origin on an allowed host.
     """
 
-    if origin in DESKTOP_WEBVIEW_ORIGINS:
-        return True
     if is_allowed_cors_origin(origin):
         return True
     host = headers.get("host", "")

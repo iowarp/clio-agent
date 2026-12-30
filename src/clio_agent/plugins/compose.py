@@ -14,13 +14,13 @@ prompt"):
 Ordering is deterministic: sections first, then plugin resolution order, then
 fragment file order. Stable sections lead, so toggling a plugin only changes the
 prompt from the capabilities section down. Templating is minimal: agent identity
-and environment variables, nothing else.
+and the settings of the plugin whose fragment it is (``{{env.NAME}}``), nothing else: no part
+of CLIO's environment reaches a prompt.
 """
 
 from __future__ import annotations
 
 import hashlib
-import os
 import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -99,19 +99,28 @@ class ComposedPrompt:
 
 
 def render_template(
-    text: str, *, identity: Mapping[str, str], environ: Mapping[str, str] | None = None
+    text: str, *, identity: Mapping[str, str], settings: Mapping[str, str] | None = None
 ) -> str:
-    """Substitute ``{{agent.id|name|role}}`` and ``{{env.NAME}}``; nothing else."""
+    """Substitute ``{{agent.id|name|role}}``, and ``{{env.NAME}}`` with the setting ``NAME`` of
+    the plugin the text is from; nothing else. A name that is no setting is left empty: the
+    author was told of it when the plugin was read (:func:`settings_named`)."""
 
-    env = os.environ if environ is None else environ
+    values = settings or {}
 
     def replace(match: re.Match[str]) -> str:
         key = match.group(1)
         if key.startswith("agent."):
             return str(identity.get(key.removeprefix("agent."), ""))
-        return str(env.get(key.removeprefix("env."), ""))
+        return str(values.get(key.removeprefix("env."), ""))
 
     return _TEMPLATE_RE.sub(replace, text)
+
+
+def settings_named(text: str) -> tuple[str, ...]:
+    """The names ``text`` has as ``{{env.NAME}}``, each once."""
+
+    keys = [match.group(1) for match in _TEMPLATE_RE.finditer(text)]
+    return tuple(dict.fromkeys(key[4:] for key in keys if key.startswith("env.")))
 
 
 def fragment_applies(
@@ -138,11 +147,12 @@ def compose(
     tools: Sequence[str],
     plugins: Sequence[str],
     generators: Mapping[str, Callable[[], str]] | None = None,
-    environ: Mapping[str, str] | None = None,
+    settings: Mapping[str, Mapping[str, str]] | None = None,
     budget_exempt: frozenset[str] = frozenset(),
 ) -> ComposedPrompt:
     """Compose the prompt. ``fragments`` are ``(plugin id, fragment)`` in resolution order.
 
+    ``settings`` are the settings of each plugin, by its id, with their values now.
     Plugins in ``budget_exempt`` (CLIO's own) are not held to the fragment budget.
     """
 
@@ -157,7 +167,7 @@ def compose(
             id=f"{identity.get('id', 'agent')}.identity",
             plugin=f"agent:{identity.get('id', '')}",
             section="identity",
-            text=render_template(head, identity=identity, environ=environ),
+            text=render_template(head, identity=identity),
             tokens=(len(head) + 3) // 4,
         )
     ]
@@ -165,7 +175,9 @@ def compose(
     for plugin, fragment in fragments:
         if not fragment_applies(fragment, tools, plugins):
             continue
-        text = render_template(fragment.body, identity=identity, environ=environ)
+        text = render_template(
+            fragment.body, identity=identity, settings=(settings or {}).get(plugin)
+        )
         if fragment.generate:
             generator = generators.get(fragment.generate)
             generated = generator() if generator is not None else ""

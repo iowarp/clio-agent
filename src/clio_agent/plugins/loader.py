@@ -23,7 +23,7 @@ import hashlib
 import json
 import os
 import re
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from pathlib import Path, PurePath, PurePosixPath
 from typing import Any
 
@@ -32,8 +32,9 @@ from clio_agent.platform_paths import win_extended_path
 from clio_agent.plugins.class_parts import SKILL_FIX
 from clio_agent.plugins.class_reader import PluginClassReader
 from clio_agent.plugins.commands import read_commands
+from clio_agent.plugins.compose import settings_named
 from clio_agent.plugins.declaration import PluginDeclaration, PluginKind
-from clio_agent.plugins.findings import FindingCode, ManifestError
+from clio_agent.plugins.findings import Finding, FindingCode, ManifestError
 from clio_agent.plugins.frontmatter import FrontmatterError, split_frontmatter
 from clio_agent.plugins.library import is_library_manifest, library_skills
 from clio_agent.plugins.manifest import (
@@ -353,6 +354,28 @@ def read_skills(
     return out, diagnostics
 
 
+def _settings_in_prompts(
+    fragments: Iterable[FragmentRecord], settings: Collection[str], plugin: str
+) -> list[Diagnostic]:
+    """What is wrong with each ``{{env.NAME}}`` of a prompt that is no setting of the plugin."""
+
+    rows = []
+    for fragment in fragments:
+        for name in settings_named(fragment.body):
+            if name in settings:
+                continue
+            message = f"The prompt `{fragment.id}` uses {{{{env.{name}}}}}, and nothing fills it."
+            finding = Finding(
+                code=FindingCode.plugin_variable_undeclared,
+                message=message,
+                file=Path(fragment.path).name,
+                fix=f"List a Setting called {name}, or take it out. A prompt never has a secret "
+                "or a variable of CLIO's environment.",
+            )
+            rows.append(finding.diagnostic(plugin))
+    return rows
+
+
 def _fragments(clio_dir: Path, plugin: str) -> tuple[list[FragmentRecord], list[Diagnostic]]:
     """The prompt fragments below ``prompt/``: its files that name a ``section``."""
 
@@ -539,6 +562,7 @@ def _read(source: PluginSource) -> _Reading:
         fragments.append(
             FragmentRecord(f"{plugin}.instructions", "domain", declaration.instructions, path)
         )
+    diagnostics += _settings_in_prompts(fragments, [row.id for row in fields["settings"]], plugin)
     executable, text = source.digests(fields["mcp_servers"])
     diagnostics += _workflow_state(ext.get("workflow_state"), plugin)
     fields |= {

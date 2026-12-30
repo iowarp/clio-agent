@@ -33,6 +33,9 @@ class DocumentHelperReason(StrEnum):
     TIMED_OUT = "timed_out"
     #: Set by whoever starts the helper, when it or its Node.js is not on this computer.
     HELPER_MISSING = "helper_missing"
+    #: Set by whoever starts the helper, when its sandbox could not be set up or the system
+    #: did not start it.
+    HELPER_NOT_STARTED = "helper_not_started"
     #: The process ended without an answer: it was killed, or ran out of memory.
     HELPER_STOPPED = "helper_stopped"
     #: The helper read the file and failed on it, which is a fault in the helper.
@@ -212,6 +215,23 @@ class Omission:
     unit: OmissionPlace
     places: tuple[str, ...]
 
+    def to_json(self) -> dict[str, Any]:
+        """The omission as the wire, a render's manifest and a document's answer have it."""
+        return {
+            "kind": self.kind,
+            "reason": self.reason,
+            "unit": self.unit.value,
+            "places": list(self.places),
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class SheetPages:
+    """A sheet of a workbook and how many pages of the PDF it takes; the sheets are in order."""
+
+    name: str
+    pages: int
+
 
 @dataclass(frozen=True, slots=True)
 class DocumentHelperResult:
@@ -222,6 +242,7 @@ class DocumentHelperResult:
         helper_version: The version of the helper.
         library_version: The version of ``ooxml-core`` in it.
         pages: The pages of the PDF; nothing for a recalculated workbook.
+        sheets: The printed sheets of a workbook, for a PDF of one.
         replaced_fonts: The fonts that are not on this computer.
         omitted: What is missing from the output.
         missing_characters: Characters none of the fonts has, drawn as a question mark.
@@ -232,10 +253,16 @@ class DocumentHelperResult:
     helper_version: str
     library_version: str
     pages: int | None = None
+    sheets: tuple[SheetPages, ...] = ()
     replaced_fonts: tuple[ReplacedFont, ...] = ()
     omitted: tuple[Omission, ...] = ()
     missing_characters: tuple[str, ...] = ()
     notes: tuple[str, ...] = ()
+
+    @property
+    def converter(self) -> str:
+        """The name a record keeps of what made the output."""
+        return f"document-helper {self.helper_version}"
 
 
 def helper_command(node: Path, program: Path) -> list[str]:
@@ -287,6 +314,7 @@ def read_answer(stdout: str, returncode: int) -> DocumentHelperResult:
         helper_version=answer["helper_version"],
         library_version=answer["library_version"],
         pages=answer["pages"],
+        sheets=tuple(SheetPages(**sheet) for sheet in answer["sheets"]),
         replaced_fonts=tuple(ReplacedFont(**font) for font in answer["replaced_fonts"]),
         omitted=tuple(
             Omission(

@@ -122,7 +122,13 @@ def build_create_artifact_tool(agent_def: "AgentDef") -> Any:
         if pdf_preview is not False or any(proposal.pdf_preview is True for proposal in proposals):
             from clio_agent.gact.artifacts.registry import get_registry
             from clio_agent.gact.documents.profiles import document_format
-            from clio_agent.gact.documents.renditions import RenditionError, render_pdf
+            from clio_agent.gact.documents.renditions import (
+                RenditionError,
+                RenditionPreparingError,
+                lacks_of,
+                render_pdf,
+            )
+            from clio_agent.runtime import managed_runtimes
 
             previews: list[dict[str, Any]] = []
             for proposal, item in zip(proposals, result["artifacts"], strict=False):
@@ -143,12 +149,18 @@ def build_create_artifact_tool(agent_def: "AgentDef") -> Any:
                 if preview_option is None and not format_row.profile.startswith(("ooxml-", "odf-")):
                     continue
                 try:
-                    rendered = render_pdf(app, sid, record, version)
+                    try:
+                        rendered = render_pdf(app, sid, record, version)
+                    except RenditionPreparingError as exc:
+                        # A tool call can wait for the download, which its row shows.
+                        managed_runtimes.wait(exc.runtime)
+                        rendered = render_pdf(app, sid, record, version)
                 except RenditionError as exc:
                     previews.append(
                         {
                             "source_artifact_id": version.artifact_id,
                             "error": str(exc),
+                            "reason": exc.reason,
                             "note": PREVIEW_FAILED_NOTE,
                         }
                     )
@@ -161,6 +173,12 @@ def build_create_artifact_tool(agent_def: "AgentDef") -> Any:
                             "sha256": rendered.version.sha256,
                             "converter": rendered.converter,
                             "path": str(rendered.workspace_path),
+                            # A chart or a character the pages lack: the agent can say so.
+                            **{
+                                key: value
+                                for key, value in lacks_of(rendered.version.producer).items()
+                                if value
+                            },
                             "note": PREVIEW_NOTE,
                         }
                     )

@@ -5,8 +5,8 @@ these checks decide. The test needs three things and is skipped, with the reason
 
 - the built helper and a Node.js, as `test_document_helper.py` does (`tools/document-helper/ci.md`);
 - PyMuPDF, which draws and measures both PDFs;
-- for the larger files, the corpus's archive (`CLIO_DOCUMENTS_CORPUS`, or its address in
-  `corpus.json`).
+- for the larger files, the corpus's archive, which only `CLIO_DOCUMENTS_CORPUS` names: the files in
+  the repository are enough for the test.
 
 A pair that fails is a finding about the helper. Its limits below are the plan's, and are not
 raised to make a file pass.
@@ -23,11 +23,12 @@ import subprocess
 import sys
 import unicodedata
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from difflib import SequenceMatcher
 from functools import cache
+from itertools import pairwise
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -35,6 +36,12 @@ from typing import Any
 import numpy as np
 import pytest
 
+from clio_agent.runtime.document_fonts import (
+    fonts_for,
+    installed_fonts,
+    pack_folder,
+    read_pack,
+)
 from clio_agent.runtime.document_helper_contract import (
     ConversionRequest,
     DocumentHelperError,
@@ -83,6 +90,49 @@ BLACK = 24
 BLACK_AREA = OBJECT_AREA / 2
 #: Points between the squares the ink is measured in, a little more than a line of text.
 SQUARE = 16
+#: How far a text that is whole on both pages may be from its place, of the page's diagonal: 20
+#: points on a Letter page. That is two lines of ten points, or a label beside the next mark of an
+#: axis. A replaced font moves one edge of a label or both, but not all of its start, middle and
+#: end, of which the nearest counts. The workbooks' texts are within 0.016, a chart's label in a
+#: wrong place was 0.09 to 0.14 away.
+TEXT_SHIFT = 0.02
+#: In a Word document text runs on from page to page, and under a paragraph whose lines break
+#: elsewhere, for a replaced font, it goes up or down with them. There only the distance across the
+#: page is compared; down the page a text may move as far as an object may.
+TEXT_FLOW = OBJECT_SHIFT
+#: Degrees between the directions of the same text. Office turns text by whole degrees, and its
+#: PDFs round a sine to three places, which is a tenth of a degree.
+TEXT_TURN = 3
+#: How much wider or narrower the picture of a text may be for its height. A year is 2.2 times as
+#: wide as high when level, and as wide as high at 45 degrees.
+PICTURE_SHAPE = 1.6
+#: The lines and curves of the outline of two letters, and more than a mark or a bar has.
+OUTLINE_PARTS = 20
+#: How high capitals are, as a share of the font's size: the height of a drawn text.
+CAPITALS = 0.7
+#: Letters further apart than this, of their size, are two texts: the columns of a table or the
+#: labels of an axis. A space is a quarter to a third, and in justified text up to one.
+TEXT_GAP = 1.2
+#: The same for labels in a row, such as the years under a chart. A space is less than a third.
+LABEL_GAP = 0.5
+#: The most the red, green or blue of a text or a line may differ, of 255. Printing rounds a
+#: colour of the theme by one or two, and Office thins the greys of dotted lines by up to 26. The
+#: next colour of a design is further: two blues of one theme differ by 64.
+COLOUR_SHIFT = 40
+#: Lines of one colour count from this length together, of the page's width: an axis, or the line
+#: of a small chart. Less is a tick or a bullet.
+LINES_LENGTH = 0.25
+#: The share of the length that has to be there in that colour. Half: dashes and lines drawn as
+#: thin boxes measure shorter or longer.
+LINES_SAME = 0.5
+#: Lines lighter than this cannot be seen on white, and Office draws them around shaded cells.
+LINE_VISIBLE = 225
+#: A filled box thinner than this many points is a line.
+LINE_THIN = 2
+#: Points between the steps a line is measured in: less than the mark of an axis is long.
+LINE_STEP = 3
+#: A line of a paragraph that is this long and breaks elsewhere moves the lines under it.
+LONG_TEXT = 20
 #: Scripts whose letters join or change with their neighbours: Arabic, and the Indic ones.
 JOINING = re.compile(r"[\u0620-\u064a\u066e-\u06d3\u0900-\u0dff]")
 #: The shapes a letter of those scripts has in Office's PDF, on average, from which the text counts
@@ -126,6 +176,11 @@ class Comparison:
         missing: Objects of Office's PDF without a counterpart, as page and kind.
         blank: Objects that are there without their contents.
         black: Pages with a black box Office does not have.
+        moved: Texts in another place on their page.
+        turned: Texts in another direction.
+        recoloured: Texts in another colour.
+        lines: Colours of lines the helper's page has not, or not as long.
+        placed: How many texts could be compared by place, direction and colour.
         apart: The scripts whose letters are joined in Office's PDF and stand apart here.
         replaced: The fonts the helper replaced, in its own words.
         omitted: What the helper says it left out.
@@ -141,6 +196,11 @@ class Comparison:
     missing: list[str] = field(default_factory=list)
     blank: list[str] = field(default_factory=list)
     black: list[str] = field(default_factory=list)
+    moved: list[str] = field(default_factory=list)
+    turned: list[str] = field(default_factory=list)
+    recoloured: list[str] = field(default_factory=list)
+    lines: list[str] = field(default_factory=list)
+    placed: int = 0
     apart: list[str] = field(default_factory=list)
     replaced: list[str] = field(default_factory=list)
     omitted: list[str] = field(default_factory=list)
@@ -163,6 +223,10 @@ class Comparison:
             ("missing", self.missing),
             ("blank", self.blank),
             ("black box", self.black),
+            ("text in another place", self.moved),
+            ("text turned another way", self.turned),
+            ("text in another colour", self.recoloured),
+            ("lines missing or in another colour", self.lines),
             ("letters not joined", self.apart),
         ):
             if places:
@@ -240,17 +304,32 @@ def marks_of(page: Any) -> list[Any]:
     ]
 
 
-def text_of(page: Any) -> str:
-    """The text of a page, without the second copy of a letter drawn twice to look bold."""
+@dataclass(frozen=True, slots=True)
+class Letter:
+    """One letter of a page, on the page as it is seen."""
+
+    text: str
+    start: tuple[float, float]
+    end: tuple[float, float]
+    angle: float
+    size: float
+    colour: int
+
+
+def lines_of(page: Any) -> list[list[Letter]]:
+    """The letters of a page by line, without the second copy of one drawn twice to look bold."""
     import pymupdf
 
     lines = []
     seen: dict[str, list[tuple[float, float]]] = {}
     # Word can put whole paragraphs under an empty replacement text, which hides them otherwise.
     raw = page.get_text("rawdict", flags=pymupdf.TEXT_IGNORE_ACTUALTEXT)
+    turned = page.rotation_matrix
     for block in raw["blocks"]:
         for line in block.get("lines", ()):
             letters = []
+            along = pymupdf.Point(line["dir"]) * pymupdf.Matrix(*list(turned)[:4], 0, 0)
+            angle = math.degrees(math.atan2(-along.y, along.x))
             for span in line["spans"]:
                 near = min(1.0, span["size"] / 10)
                 for letter in span["chars"]:
@@ -259,10 +338,291 @@ def text_of(page: Any) -> str:
                     if letter["c"].isspace() or not any(
                         abs(x - left) < near and abs(y - top) < near for left, top in places[-40:]
                     ):
-                        letters.append(letter["c"])
                         places.append((x, y))
-            lines.append("".join(letters))
-    return "\n".join(lines)
+                        start = pymupdf.Point(x, y) * turned
+                        # The box of a letter that is not level is wider than the letter.
+                        box = pymupdf.Rect(letter["bbox"])
+                        wide, high = map(abs, line["dir"])
+                        length = box.width if high < 0.1 else box.height if wide < 0.1 else 0.0
+                        letters.append(
+                            Letter(
+                                letter["c"],
+                                (start.x, start.y),
+                                (start.x + along.x * length, start.y + along.y * length),
+                                angle,
+                                span["size"],
+                                span["color"],
+                            )
+                        )
+            lines.append(letters)
+    return lines
+
+
+@dataclass(frozen=True, slots=True)
+class Label:
+    """Letters that stand together on one line: a cell, a label, or a line of a paragraph."""
+
+    text: str
+    start: tuple[float, float]
+    end: tuple[float, float]
+    angle: float
+    size: float
+    colours: tuple[int, ...]
+
+
+def labels_of(lines: list[list[Letter]], gap: float = TEXT_GAP) -> list[Label]:
+    """The texts of a page, put together by where their letters are and not by how they were drawn."""
+    rows: dict[int, list[tuple[float, float, Letter]]] = {}
+    for letter in (letter for line in lines for letter in line if not letter.text.isspace()):
+        turn = math.radians(letter.angle)
+        x, y = letter.start
+        along, down = (
+            x * math.cos(turn) - y * math.sin(turn),
+            x * math.sin(turn) + y * math.cos(turn),
+        )
+        rows.setdefault(round(letter.angle), []).append((down, along, letter))
+    found = []
+    for letters in rows.values():
+        letters.sort(key=lambda item: item[0])
+        row: list[tuple[float, Letter]] = []
+        last = -math.inf
+        for down, along, letter in letters:
+            # Less than a line, more than the rounding of a PDF.
+            if down - last > 0.8 and row:
+                found += _labels_of_row(row, gap)
+                row = []
+            row.append((along, letter))
+            last = down
+        found += _labels_of_row(row, gap)
+    return found
+
+
+def _labels_of_row(row: list[tuple[float, Letter]], most: float) -> list[Label]:
+    letters = [letter for _, letter in sorted(row, key=lambda item: item[0])]
+    groups = [[letters[0]]]
+    for before, letter in pairwise(letters):
+        gap = math.dist(before.end, letter.start)
+        if gap > most * max(before.size, letter.size):
+            groups.append([])
+        groups[-1].append(letter)
+    return [
+        Label(
+            unicodedata.normalize("NFKC", "".join(letter.text for letter in group)),
+            group[0].start,
+            group[-1].end,
+            group[0].angle,
+            group[0].size,
+            tuple(letter.colour for letter in group),
+        )
+        for group in groups
+    ]
+
+
+def compare_labels(
+    number: int,
+    office: list[Label],
+    helper: list[Label],
+    page: Any,
+    scale: tuple[float, float],
+    flows: bool,
+    result: Comparison,
+) -> None:
+    """Add the texts of a page that are on both, and not in the same place, direction or colour.
+
+    A line that breaks elsewhere is another text and is not compared: `shared_text` has its words.
+
+    Args:
+        number: The page's number.
+        office: The texts of Office's page.
+        helper: Those of the helper's.
+        page: Office's page.
+        scale: How much wider and higher Office's page is.
+        flows: Whether its text runs on from page to page, as in a Word document.
+        result: Where the findings go.
+    """
+    by_text: dict[str, list[Label]] = {}
+    for label in helper:
+        by_text.setdefault(label.text, []).append(label)
+    # The lines of running text that the helper's page breaks elsewhere, in the same column.
+    broken = [
+        label for label in office if len(label.text) >= LONG_TEXT and label.text not in by_text
+    ]
+    offsets = []
+    for index, label in enumerate(office):
+        # A single letter says too little of which one it is.
+        for at, other in enumerate(by_text.get(label.text, ()) if len(label.text) > 1 else ()):
+            start, end = (
+                (theirs[0] * scale[0] - mine[0], theirs[1] * scale[1] - mine[1])
+                for mine, theirs in ((label.start, other.start), (label.end, other.end))
+            )
+            middle = ((start[0] + end[0]) / 2, (start[1] + end[1]) / 2)
+            offset = min(start, middle, end, key=lambda moved: math.hypot(*moved))
+            offsets.append((math.hypot(*offset), index, at, offset))
+    taken: set[tuple[str, int]] = set()
+    done: set[int] = set()
+    diagonal = math.hypot(page.rect.width, page.rect.height)
+    # The nearest first: a number can be in a table many times.
+    for _, index, at, (across, down) in sorted(offsets):
+        label = office[index]
+        if index in done or (label.text, at) in taken:
+            continue
+        done.add(index)
+        taken.add((label.text, at))
+        other = by_text[label.text][at]
+        result.placed += 1
+        name = f"{label.text[:24]!r} on {number}"
+        pushed = flows or any(
+            line.start[1] < label.start[1]
+            and line.start[0] - TEXT_SHIFT * diagonal <= label.start[0] <= line.end[0]
+            for line in broken
+        )
+        if (
+            abs(across) > TEXT_SHIFT * diagonal or abs(down) > TEXT_FLOW * page.rect.height
+            if pushed
+            else math.hypot(across, down) > TEXT_SHIFT * diagonal
+        ):
+            result.moved.append(name)
+        if abs((label.angle - other.angle + 180) % 360 - 180) > TEXT_TURN:
+            result.turned.append(name)
+        # A ligature is one letter in one PDF and two in the other.
+        pairs = zip(label.colours, other.colours, strict=False)
+        if any(_colours_apart(_channels(mine), _channels(theirs)) for mine, theirs in pairs):
+            result.recoloured.append(name)
+
+
+def compare_drawn_text(
+    number: int,
+    office: Any,
+    texts: list[Label],
+    helper: list[Label],
+    scale: tuple[float, float],
+    result: Comparison,
+) -> None:
+    """Add texts of the helper's that Office's PDF has as drawings of another shape.
+
+    Office prints slanted text through a printer driver as one drawing for each text. A level label
+    is wide and low, a slanted one as high as it is wide.
+    """
+    named = {label.text for label in texts}
+    pictures = [
+        box
+        for box in (
+            *(info["bbox"] for info in office.get_image_info()),
+            *(
+                tuple(drawing["rect"])
+                for drawing in office.get_drawings()
+                if drawing["type"] == "f" and len(drawing["items"]) >= OUTLINE_PARTS
+            ),
+        )
+        if (box[2] - box[0]) * (box[3] - box[1]) < OBJECT_AREA * office.rect.get_area()
+    ]
+    near = TEXT_SHIFT * math.hypot(office.rect.width, office.rect.height)
+    for label in helper:
+        if label.text in named or len(label.text) < 2:
+            continue
+        turn = math.radians(label.angle)
+        # The box of the text on the page: its length and its height, turned.
+        length, high = (
+            math.dist(label.start, label.end) or label.size * len(label.text) / 2,
+            label.size * CAPITALS,
+        )
+        wide = length * abs(math.cos(turn)) + high * abs(math.sin(turn))
+        tall = length * abs(math.sin(turn)) + high * abs(math.cos(turn))
+        x = (label.start[0] + length * math.cos(turn) / 2) * scale[0]
+        y = (label.start[1] - length * math.sin(turn) / 2) * scale[1]
+        at = min(
+            pictures,
+            key=lambda box: math.dist(((box[0] + box[2]) / 2, (box[1] + box[3]) / 2), (x, y)),
+            default=None,
+        )
+        if at is None or math.dist(((at[0] + at[2]) / 2, (at[1] + at[3]) / 2), (x, y)) > near:
+            continue
+        shape = (at[2] - at[0]) / max(1.0, at[3] - at[1])
+        size = math.dist(at[:2], at[2:]) / math.hypot(wide, tall)
+        if not 1 / PICTURE_SHAPE < size < PICTURE_SHAPE:
+            continue  # Another thing, or a part of one.
+        if not 1 / PICTURE_SHAPE < shape / (wide / tall) < PICTURE_SHAPE:
+            result.turned.append(f"{label.text[:24]!r} on {number}")
+
+
+def _channels(colour: int) -> tuple[int, int, int]:
+    return colour >> 16 & 255, colour >> 8 & 255, colour & 255
+
+
+def _colours_apart(mine: tuple[int, ...], theirs: tuple[int, ...]) -> bool:
+    return max(abs(one - other) for one, other in zip(mine, theirs, strict=True)) > COLOUR_SHIFT
+
+
+def lines_by_colour(page: Any) -> Counter[tuple[int, ...]]:
+    """How long the lines of each colour are on a page, in points.
+
+    Counted in steps of the page they go through, not along the lines: a program can draw one line
+    twice, in dashes, or through ten thousand points of a series.
+    """
+    steps: dict[tuple[int, ...], set[tuple[int, int]]] = {}
+    # A thin box in the colour of a larger one is a part of that area, and no line.
+    areas = {
+        drawing["fill"]
+        for drawing in page.get_drawings()
+        if drawing.get("fill") and min(drawing["rect"].width, drawing["rect"].height) > LINE_THIN
+    }
+    clips: list[tuple[int, Any]] = []
+    for drawing in page.get_drawings(extended=True):
+        # What is drawn outside its clip, as a series outside its plot is, cannot be seen.
+        while clips and clips[-1][0] >= drawing["level"]:
+            clips.pop()
+        if drawing["type"] in {"clip", "group"}:
+            if drawing["type"] == "clip":
+                clips.append((drawing["level"], drawing["scissor"]))
+            continue
+        seen = page.rect
+        for _, clip in clips:
+            seen = seen & clip
+        rect = drawing["rect"]
+        parts: list[tuple[Any, Any]] = []
+        if "s" in drawing["type"] and drawing.get("color") and drawing.get("stroke_opacity"):
+            colour = drawing["color"]
+            for item in drawing["items"]:
+                if item[0] == "l":
+                    parts.append((item[1], item[2]))
+                elif item[0] == "c":
+                    parts.append((item[1], item[4]))
+                elif item[0] in {"re", "qu"}:
+                    box = item[1].quad if item[0] == "re" else item[1]
+                    corners = (box.ul, box.ur, box.lr, box.ll, box.ul)
+                    parts += pairwise(corners)
+        elif drawing.get("fill") and drawing["fill"] not in areas:
+            if min(rect.width, rect.height) <= LINE_THIN:
+                colour, parts = drawing["fill"], [(rect.tl, rect.br)]
+        if not parts:
+            continue
+        there = steps.setdefault(tuple(round(part * 255) for part in colour), set())
+        for start, end in parts:
+            count = max(1, math.ceil(math.dist(start, end) / LINE_STEP))
+            for at in range(count + 1):
+                x = start[0] + (end[0] - start[0]) * at / count
+                y = start[1] + (end[1] - start[1]) * at / count
+                if seen.x0 - 1 <= x <= seen.x1 + 1 and seen.y0 - 1 <= y <= seen.y1 + 1:
+                    there.add((int(x // LINE_STEP), int(y // LINE_STEP)))
+    return Counter({colour: len(there) * LINE_STEP for colour, there in steps.items()})
+
+
+def compare_lines(
+    number: int, office: Any, helper: Any, scale: tuple[float, float], result: Comparison
+) -> None:
+    """Add the colours of Office's lines that the helper's page has not."""
+    mine = lines_by_colour(helper)
+    for colour, length in lines_by_colour(office).items():
+        if length < LINES_LENGTH * office.rect.width or min(colour) > LINE_VISIBLE:
+            continue
+        there = sum(size for other, size in mine.items() if not _colours_apart(colour, other))
+        if there * max(scale) < LINES_SAME * length:
+            result.lines.append(f"#{bytes(colour).hex()} on {number}")
+
+
+def text_of(lines: list[list[Letter]]) -> str:
+    """The text of a page's lines."""
+    return "\n".join("".join(letter.text for letter in line) for line in lines)
 
 
 def shared_text(wanted: list[str], drawn: list[str], *, anywhere: bool = False) -> float:
@@ -425,12 +785,33 @@ def _covered(place: Any, rects: list[Any]) -> float:
     return float(hit.mean())
 
 
-def compare(office_pdf: Path, helper: DocumentHelperResult) -> Comparison:
-    """Compare the two PDFs of one source."""
+def pages_of(wanted: tuple[str, ...], helper: DocumentHelperResult) -> list[int]:
+    """The pages of the helper's PDF that hold the sheets Office's holds."""
+    pages: list[int] = []
+    first = 0
+    for sheet in helper.sheets:
+        if sheet.name in wanted:
+            pages += range(first, first + sheet.pages)
+        first += sheet.pages
+    assert {sheet.name for sheet in helper.sheets} >= set(wanted), "corpus.json names other sheets"
+    return pages
+
+
+def compare(entry: Any, office_pdf: Path, helper: DocumentHelperResult) -> Comparison:
+    """Compare the two PDFs of one source.
+
+    Args:
+        entry: The pair's entry in the manifest.
+        office_pdf: Office's PDF.
+        helper: What the helper made.
+    """
     import pymupdf
 
     tokens = corpus_script().tokens
+    flows = entry.office.application == "Word"
     with pymupdf.open(office_pdf) as office, pymupdf.open(helper.output) as mine:
+        if entry.sheets:
+            mine.select(pages_of(entry.sheets, helper))
         result = Comparison(
             office_pages=office.page_count,
             helper_pages=mine.page_count,
@@ -447,8 +828,10 @@ def compare(office_pdf: Path, helper: DocumentHelperResult) -> Comparison:
             for script, count in shapes_of(office).items()
             if count >= SHAPES_JOINED and shapes.get(script, SHAPES_JOINED) <= SHAPES_APART
         ]
-        wanted = [tokens(text_of(page)) for page in office]
-        drawn = [tokens(text_of(page)) for page in mine]
+        office_lines = [lines_of(page) for page in office]
+        helper_lines = [lines_of(page) for page in mine]
+        wanted = [tokens(text_of(lines)) for lines in office_lines]
+        drawn = [tokens(text_of(lines)) for lines in helper_lines]
         counts = [Counter(page) for page in drawn]
         letters = [sum(map(len, page)) for page in wanted]
         on_page = matched = ordered = 0.0
@@ -474,7 +857,14 @@ def compare(office_pdf: Path, helper: DocumentHelperResult) -> Comparison:
                     -abs(other - number),
                 ),
             )
-            alike += compare_page(number + 1, office[number], mine[page], result)
+            theirs, ours = office[number], mine[page]
+            alike += compare_page(number + 1, theirs, ours, result)
+            scale = (theirs.rect.width / ours.rect.width, theirs.rect.height / ours.rect.height)
+            their_texts, our_texts = labels_of(office_lines[number]), labels_of(helper_lines[page])
+            compare_labels(number + 1, their_texts, our_texts, theirs, scale, flows, result)
+            apart = labels_of(helper_lines[page], LABEL_GAP)
+            compare_drawn_text(number + 1, theirs, their_texts, apart, scale, result)
+            compare_lines(number + 1, theirs, ours, scale, result)
         result.layout = alike / len(wanted)
     return result
 
@@ -498,49 +888,16 @@ def command() -> list[str]:
 
 
 @pytest.fixture(scope="module")
-def fonts() -> tuple[HelperFont, ...]:
-    """The fonts of this computer, the free replacements of Office's own first."""
-    from PIL import ImageFont
-
-    if shutil.which("fc-list"):
-        listed = subprocess.run(
-            ["fc-list", "--format", "%{file}\n"], capture_output=True, encoding="utf-8", check=True
-        ).stdout.splitlines()
-    else:
-        folders = (Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts", Path("/Library/Fonts"))
-        folders += (Path("/System/Library/Fonts"),)
-        listed = [str(path) for folder in folders for path in folder.rglob("*")]
-    found = []
-    for name in sorted(set(listed)):
-        path = Path(name)
-        if path.suffix.lower() not in {".ttf", ".otf", ".ttc"}:
-            continue
-        for face in range(64 if path.suffix.lower() == ".ttc" else 1):
-            try:
-                family, style = ImageFont.truetype(name, 12, index=face).getname()
-            except OSError:
-                # Past the last face of a collection, or a font no library reads.
-                break
-            style = (style or "").lower()
-            found.append(
-                HelperFont(
-                    family or path.stem,
-                    path,
-                    "bold" in style,
-                    "italic" in style or "oblique" in style,
-                    face,
-                )
-            )
-    first = ("Carlito", "Caladea", "Liberation Sans", "Liberation Serif", "Liberation Mono")
-    if not found:
-        pytest.skip("No TrueType or OpenType font was found on this computer.")
-
-    def rank(font: HelperFont) -> tuple[int, bool, str, bool, bool]:
-        # Unifont is made of dots: it is the last choice for a character nothing else has.
-        place = first.index(font.family) if font.family in first else len(first)
-        return place, "Unifont" in font.family, font.family, font.bold, font.italic
-
-    return tuple(sorted(found, key=rank))
+def fonts(
+    command: list[str], tmp_path_factory: pytest.TempPathFactory
+) -> Callable[[Path], tuple[HelperFont, ...]]:
+    """The fonts for one file, chosen as CLIO chooses them."""
+    try:
+        pack = read_pack(pack_folder(Path(command[-1])))
+    except DocumentHelperError as error:
+        pytest.skip(f"{error} See tools/document-helper/ci.md.")
+    installed = installed_fonts(cache=tmp_path_factory.mktemp("fonts") / "installed.json")
+    return lambda source: fonts_for(source, installed, pack)
 
 
 @pytest.fixture(scope="module")
@@ -578,7 +935,7 @@ def archive_folder() -> Path:
 def test_a_pdf_is_faithful_to_office(
     entry: Any,
     command: list[str],
-    fonts: tuple[HelperFont, ...],
+    fonts: Callable[[Path], tuple[HelperFont, ...]],
     results: dict[str, Comparison],
     tmp_path: Path,
 ) -> None:
@@ -595,7 +952,7 @@ def test_a_pdf_is_faithful_to_office(
         now=datetime.fromisoformat(entry.office.exported or entry.fetched).replace(
             hour=12, tzinfo=UTC
         ),
-        fonts=fonts,
+        fonts=fonts(source),
     )
     try:
         run = subprocess.run(
@@ -610,7 +967,7 @@ def test_a_pdf_is_faithful_to_office(
         reason = getattr(error, "reason", DocumentHelperReason.TIMED_OUT)
         comparison = Comparison(office_pages=entry.pages, refused=f"{reason}: {error}")
     else:
-        comparison = compare(office_pdf, answer)
+        comparison = compare(entry, office_pdf, answer)
     results[entry.id] = comparison
     findings = comparison.findings()
     if findings:
@@ -629,7 +986,8 @@ def test_the_table_of_this_run(
     lines = [
         "",
         f"{'file':30} {'pages':>9} {'on page':>8} {'in file':>8} {'in order':>8} {'layout':>7}"
-        f" {'missing':>8} {'blank':>6} {'black':>6} {'apart':>6}  verdict",
+        f" {'missing':>8} {'blank':>6} {'black':>6} {'apart':>6} {'texts':>6} {'moved':>6} {'turned':>7}"
+        f" {'colour':>7} {'lines':>6}  verdict",
     ]
     names = {entry.id: entry.source.name for entry in CORPUS.pairs()}
     for name, result in results.items():
@@ -637,7 +995,8 @@ def test_the_table_of_this_run(
         lines.append(
             f"{names[name][:30]:30} {pages:>9} {result.on_page:8.1%} {result.in_file:8.1%}"
             f" {result.in_order:8.1%} {result.layout:7.2f} {len(result.missing):8} {len(result.blank):6}"
-            f" {len(result.black):6} {len(result.apart):6}  {result.verdict}"
+            f" {len(result.black):6} {len(result.apart):6} {result.placed:6} {len(result.moved):6}"
+            f" {len(result.turned):7} {len(result.recoloured):7} {len(result.lines):6}  {result.verdict}"
         )
         lines += [f"{'':32}{finding}" for finding in result.findings()]
         if result.replaced:

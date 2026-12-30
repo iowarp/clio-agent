@@ -14,7 +14,7 @@ memory or from the web.
 1. Read `docs-map.md` (`load_skill("clio", file="docs-map.md")`). It lists every page
    with its path, title and description, grouped as the docs sidebar groups them.
 2. Load only the pages the question needs, in one call:
-   `load_skill("clio", files=["docs/hooks.md", "docs/permissions.md"])`.
+   `load_skill("clio", files=["docs/hooks-and-injections.md", "docs/security-and-sandbox.md"])`.
 3. Answer from those pages. Name each page you used by its title and give its site
    address (`https://clio.iowarp.ai/docs/<path>/`, the `source` line at the top of each
    page) so the person can open it.
@@ -36,16 +36,22 @@ behind the words:
 
 | They say | Look at |
 | --- | --- |
-| "make it remember a rule", "always do X", "stop it from touching Y" | prompt fragments and hooks (`sdk/plugins.md`, `hooks.md`, `permissions.md`) |
+| "make me a tab", "a page for...", "add a button to CLIO", "show X live beside the chat" | CLIO makes it: the `capture` skill, a tab. To read about it: `sdk/build-a-plugin.md`, `plugins-and-connectors.md` |
+| "show my files of type X", "a viewer for...", "open .xyz files in CLIO" | CLIO makes it: the `capture` skill, a viewer. What it opens already: `working-with-files.md` |
+| "ask me before Z", "stop it from doing Y", "never touch W" | CLIO makes it: the `capture` skill, a behavior. What a behavior can do: `hooks-and-injections.md`; the settings for what runs without asking: `security-and-sandbox.md` |
+| "make it remember a rule", "always do X" | CLIO makes it: the `capture` skill, instructions; for the person themselves: `memory.md` |
 | "do these steps every time", "a recipe", "a checklist" | skills and flows (`sdk/plugins.md`, `flows.md`, `sdk/flows.md`) |
-| "connect to my instrument's / lab's service", "use my account on..." | connections and connectors (`connectors.md`, `mcp-servers.md`, `extensions.md`) |
-| "a helper", "a second opinion", "split the work" | subagents and background work (`subagents.md`, `tasks/index.md`) |
-| "watch it live", "keep an eye on" | streams and live sources (`live-sources.md`, `scripts.md`) |
+| "connect to my instrument's / lab's service", "use my account on..." | connections and connectors (`plugins-and-connectors.md`, `credentials.md`, `extensions-catalog.md`) |
+| "a helper", "a second opinion", "split the work" | subagents and background work (`subagents.md`, `following-work.md`) |
+| "watch it live", "keep an eye on" | streams and live sources (`automations-and-long-runs.md`, `data-sources/ndp.md`) |
 | "keep a record of what we found", "lab notebook" | the science log (`science-log.md`) |
-| "it remembers / forgot something about me" | long-term memory (`long-term-memory.md`, `memory.md`) |
-| "turn this into something reusable", "make a plugin" | `/capture` (the builder plugin), `agents-and-plugins.md`, `sdk/build-a-plugin.md` |
-| "it asked me something", "it's waiting for me" | `questions.md`, `following-work.md` |
-| "it refused", "it is not allowed to" | `permissions.md`, `troubleshooting.md` |
+| "it remembers / forgot something about me" | long-term memory (`memory.md`) |
+| "turn this into something reusable", "make a plugin" | `/capture` (the `capture` skill), `plugins-and-connectors.md`, `sdk/build-a-plugin.md` |
+| "it asked me something", "it's waiting for me" | `sessions.md`, `following-work.md` |
+| "it refused", "it is not allowed to" | `security-and-sandbox.md`, `troubleshooting.md` |
+
+When the person wants the thing made and not explained, do not answer from the pages: load the
+`capture` skill and make it.
 
 The map's descriptions are the final word: use them when a row above does not fit.
 

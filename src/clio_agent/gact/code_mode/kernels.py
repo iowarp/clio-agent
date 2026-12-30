@@ -246,7 +246,7 @@ class Kernel:
         self.process = _spawn(  # the confined, resolved kernel argv
             [confined.command, *confined.args],
             cwd=str(self.workspace),
-            env={**env, **confined.env_overlay},
+            env=confined.launch_env(env),
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,

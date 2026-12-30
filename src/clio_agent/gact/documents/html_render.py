@@ -20,6 +20,8 @@ from typing import Any
 __all__ = [
     "HtmlRender",
     "HtmlRenderError",
+    "check_unsandboxed",
+    "launch_options",
     "render_html",
 ]
 
@@ -104,27 +106,46 @@ def _executable() -> tuple[dict[str, Any], str]:
         raise HtmlRenderError(exc.reason, exc.message) from exc
 
 
-def _launch(pw: Any) -> Any:
-    from clio_agent.gact.browser import settings  # noqa: PLC0415
+def launch_options() -> dict[str, Any]:
+    """How a short-lived browser of a render is launched.
+
+    Raises:
+        HtmlRenderError: The browser could not be installed.
+    """
     from clio_agent.gact.browser.service import _chromium_env  # noqa: PLC0415
 
     options, _product = _executable()
     # The browser service's environment: a short TMPDIR, since Chromium aborts when its
     # process-singleton socket path is too long ("Socket path too long").
-    options["env"] = _chromium_env()
+    return {**options, "headless": True, "env": _chromium_env()}
+
+
+def check_unsandboxed(exc: Exception) -> None:
+    """Return when a failed launch may be repeated without Chromium's own sandbox.
+
+    Raises:
+        HtmlRenderError: It failed for another reason, or the settings do not allow it.
+    """
+    from clio_agent.gact.browser import settings  # noqa: PLC0415
+
+    text = str(exc)
+    if not any(marker in text.lower() for marker in _SANDBOX_MARKERS):
+        raise HtmlRenderError("html_render_launch_failed", text[-800:]) from exc
+    if not settings.allow_unsandboxed():
+        raise HtmlRenderError(
+            "browser_sandbox_unavailable",
+            "Chromium's sandbox could not start and browser.allow_unsandboxed is off",
+        ) from exc
+    logger.info("html render runs without the Chromium sandbox reason=sandbox_unavailable")
+
+
+def _launch(pw: Any) -> Any:
+    options = launch_options()
     try:
-        return pw.chromium.launch(headless=True, chromium_sandbox=True, **options)
-    except Exception as exc:  # noqa: BLE001 - classified into a typed refusal below
-        text = str(exc)
-        if not any(marker in text.lower() for marker in _SANDBOX_MARKERS):
-            raise HtmlRenderError("html_render_launch_failed", text[-800:]) from exc
-        if not settings.allow_unsandboxed():
-            raise HtmlRenderError(
-                "browser_sandbox_unavailable",
-                "Chromium's sandbox could not start and browser.allow_unsandboxed is off",
-            ) from exc
-        logger.info("html render runs without the Chromium sandbox reason=sandbox_unavailable")
-        return pw.chromium.launch(headless=True, chromium_sandbox=False, **options)
+        return pw.chromium.launch(chromium_sandbox=True, **options)
+    except Exception as exc:  # noqa: BLE001 - classified into a typed refusal
+        check_unsandboxed(exc)
+        return pw.chromium.launch(chromium_sandbox=False, **options)
 
 
 @contextmanager

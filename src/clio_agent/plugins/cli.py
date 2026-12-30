@@ -1,6 +1,8 @@
-"""``clio-agent plugin``: check, install, trust, update and inspect plugins.
+"""``clio-agent plugin``: start, check, share, install, trust, update and inspect plugins.
 
-clio-agent plugin check PATH              run the install resolver on a folder
+clio-agent plugin new NAME [--tab|--viewer EXT|--tool|--behavior] [--here]
+clio-agent plugin check PATH              what a file, folder or package can do, and its mistakes
+clio-agent plugin export PATH --out DIR [--version V] [--author A] [--license L]
 clio-agent plugin check --installed NAME  ... on an installed marketplace
 clio-agent plugin install SOURCE [--ref R] [--commit C] [--name N]
 clio-agent plugin trust NAME              the explicit trust step
@@ -15,12 +17,16 @@ from __future__ import annotations
 
 import argparse
 import json
+import shlex
 import sys
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from clio_agent.plugins.resolve import Delta, ResolutionError
+
+if TYPE_CHECKING:
+    from clio_agent.plugins.service import PluginService
 
 
 def _print(data: Any, as_json: bool, text: str) -> None:
@@ -36,28 +42,43 @@ def run_plugin_cli(arguments: Sequence[str]) -> int:
     load_project_env_file()
     parser = argparse.ArgumentParser(prog="clio-agent plugin")
     sub = parser.add_subparsers(dest="action", required=True)
-    p_check = sub.add_parser("check")
-    p_check.add_argument("path", nargs="?")
-    p_check.add_argument("--installed", default="")
-    p_install = sub.add_parser("install")
-    p_install.add_argument("source")
-    p_install.add_argument("--ref", default="")
-    p_install.add_argument("--commit", default="")
-    p_install.add_argument("--name", default="")
-    for name in ("trust", "update", "uninstall"):
-        sub.add_parser(name).add_argument("name")
-    sub.add_parser("list")
-    sub.add_parser("agents")
-    p_resolve = sub.add_parser("resolve")
+    _new_and_export_arguments(sub)
+    p_check = sub.add_parser(
+        "check",
+        help="Say what a plugin can do and what is wrong with it. Nothing of it runs.",
+        description="Reads a plugin file, a folder or a package and prints its card (what it can "
+        "see, change, stop and reach) and every mistake, with the line and what to write "
+        "instead. Nothing of the plugin runs.",
+    )
+    p_check.add_argument("path", nargs="?", help="The file or folder")
+    p_check.add_argument("--installed", default="", help="Check an installed marketplace instead")
+    p_install = sub.add_parser("install", help="Install a marketplace or a plugin package.")
+    p_install.add_argument("source", help="A folder, or the address of a Git repository")
+    p_install.add_argument("--ref", default="", help="The branch or tag")
+    p_install.add_argument("--commit", default="", help="The exact commit")
+    p_install.add_argument("--name", default="", help="The name to install it under")
+    for name, says in (
+        ("trust", "Let the code of an installed marketplace run."),
+        ("update", "Get the newest version of an installed marketplace."),
+        ("uninstall", "Remove an installed marketplace."),
+    ):
+        sub.add_parser(name, help=says).add_argument("name")
+    sub.add_parser("list", help="List the marketplaces and their plugins.")
+    sub.add_parser("agents", help="List the agents, your own included.")
+    p_resolve = sub.add_parser("resolve", help="Show the plugins an agent gets.")
     p_resolve.add_argument("agent", nargs="?", default="")
-    p_resolve.add_argument("--add", action="append", default=[])
-    p_resolve.add_argument("--remove", action="append", default=[])
-    p_resolve.add_argument("--prompt", action="store_true")
+    p_resolve.add_argument("--add", action="append", default=[], help="A plugin to add")
+    p_resolve.add_argument("--remove", action="append", default=[], help="A plugin to leave out")
+    p_resolve.add_argument("--prompt", action="store_true", help="Print the agent's instructions")
     for p in sub.choices.values():
-        p.add_argument("--json", action="store_true")
+        p.add_argument("--json", action="store_true", help="Print data for a program")
     args = parser.parse_args(list(arguments))
     service = PluginService()
     try:
+        if args.action == "new":
+            return _new(args, service)
+        if args.action == "export":
+            return _export(args, service)
         if args.action == "check":
             if not args.path and not args.installed:
                 parser.error("check needs PATH or --installed NAME")
@@ -162,6 +183,85 @@ def run_plugin_cli(arguments: Sequence[str]) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 1
     return 2
+
+
+def _new_and_export_arguments(sub: Any) -> None:
+    p_new = sub.add_parser(
+        "new",
+        help="Start a plugin of your own from a working one.",
+        description="Writes a small plugin that works, for you to change. It goes into My "
+        "plugins, where CLIO shows what it can do and asks before it runs any of it.",
+    )
+    p_new.add_argument("name", help="Its name, in lowercase with hyphens, such as lab-notes")
+    kind = p_new.add_mutually_exclusive_group()
+    kind.add_argument("--tool", action="store_true", help="With a tool CLIO can use (the default)")
+    kind.add_argument("--tab", action="store_true", help="With a tab beside the conversation")
+    kind.add_argument("--viewer", metavar="EXT", help="With a viewer for files such as .cif")
+    kind.add_argument(
+        "--behavior", action="store_true", help="With a behavior that asks before something runs"
+    )
+    p_new.add_argument(
+        "--here", action="store_true", help="Write it into this folder, not into My plugins"
+    )
+    p_export = sub.add_parser(
+        "export",
+        help="Write a plugin as a package, to share it.",
+        description="Writes the package of a plugin, the form marketplaces hold and other hosts "
+        "read, and says which parts run in any host, which only in CLIO, and which files were "
+        "left out. Nothing of the plugin runs.",
+    )
+    p_export.add_argument("path", help="The plugin file or folder")
+    p_export.add_argument("--out", required=True, metavar="DIR", help="Where its folder goes")
+    p_export.add_argument("--version", default="", help="Its version, such as 1.0.0")
+    p_export.add_argument("--author", default="", help="Who made it")
+    p_export.add_argument("--license", default="", help="Its license, such as MIT")
+
+
+def _new(args: argparse.Namespace, service: PluginService) -> int:
+    from clio_agent.plugins.examples import Example, started, write_started  # noqa: PLC0415
+    from clio_agent.plugins.personal_state import my_plugins_folder  # noqa: PLC0415
+
+    if args.viewer:
+        example = Example.viewer
+    else:
+        example = Example.tab if args.tab else Example.behavior if args.behavior else Example.tool
+    folder = Path.cwd() if args.here else my_plugins_folder(service.store.root)
+    try:
+        files = started(args.name, example, args.viewer or "")
+        path = write_started(files, folder, args.name)
+    except (ValueError, OSError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    lines = [f"Wrote {path}"]
+    if len(files) > 1:
+        lines += [f"  {name}" for name in files]
+    lines += [
+        "Change it, then see what it can do and what is wrong with it:",
+        f"  clio-agent plugin check {shlex.quote(str(path))}",
+    ]
+    if not args.here:
+        lines.append(
+            "CLIO shows it in your conversation and asks before it runs. Each saved change "
+            "counts from your next message."
+        )
+    _print({"path": str(path), "files": sorted(files)}, args.json, "\n".join(lines))
+    return 0
+
+
+def _export(args: argparse.Namespace, service: PluginService) -> int:
+    from clio_agent.plugins.export import ExportError, Sharing, export  # noqa: PLC0415
+    from clio_agent.plugins.export_text import export_text  # noqa: PLC0415
+    from clio_agent.plugins.source import PluginSource, SourceProblem  # noqa: PLC0415
+
+    sharing = Sharing(version=args.version, author=args.author, license=args.license)
+    try:
+        source = PluginSource.at(Path(args.path))
+        report = export(source, Path(args.out), sharing=sharing, store=service.store)
+    except (SourceProblem, ExportError, OSError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    _print(report.model_dump(mode="json"), args.json, export_text(report))
+    return 0 if report.folder else 1
 
 
 def _install_text(summary: dict[str, Any]) -> str:

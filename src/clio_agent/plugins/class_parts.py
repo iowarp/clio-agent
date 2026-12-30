@@ -59,7 +59,6 @@ from clio_agent.plugins.declaration import (
 from clio_agent.plugins.findings import FindingCode, ManifestError
 from clio_agent.plugins.manifest import clio_extension, manifest_parts
 from clio_agent.plugins.manifest_parts import ManifestParts
-from clio_agent.plugins.servers import CLIO_SUPPLIED_VARIABLES
 from clio_agent.plugins.source import SourceProblem
 from clio_agent.plugins.source_values import (
     Definition,
@@ -72,12 +71,6 @@ from clio_agent.plugins.source_values import (
     word_name,
 )
 
-_VARIABLE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-[^}]*)?\}")
-#: Names in a server's entry that CLIO fills in itself.
-_CLIO_FILLS = frozenset(
-    {"PLUGIN_ROOT", "PLUGIN_DATA", "CLAUDE_PLUGIN_ROOT", *CLIO_SUPPLIED_VARIABLES}
-)
-_ACCOUNT_FILE = re.compile(r"CLIO_ACCOUNT_[A-Z0-9_]+_FILE")
 _COMMAND_NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
 #: The classes a peer is made from, and how CLIO talks to each.
 PEER_BASES: Mapping[str, tuple[type, PeerProtocol]] = {
@@ -832,7 +825,7 @@ class PartMaker:
             name=server.name,
             entry=entry,
             settings=server.limits(),
-            secrets=variables_of(entry),
+            secrets=tuple(dict.fromkeys(s.variable for s in server.secrets.values())),
             files=tuple(files),
             file=made.module.file,
             line=made.line,
@@ -955,6 +948,12 @@ class PartMaker:
             made = auth if isinstance(auth, Made) else Made("", module, facts.fields["auth"].node)
             given = _Arguments(replace(made, nodes={"auth": facts.fields["auth"].node}))
             secrets = (self.secret(made, given, "auth").variable,)
+        named = facts.get("env") or ()
+        if not isinstance(named, list | tuple) or not all(
+            isinstance(entry, str) and entry.isidentifier() for entry in named
+        ):
+            refuse("env", "`env` takes names of variables.", 'Write env = ("NOTEBOOK_KEY",).')
+        secrets = tuple(dict.fromkeys((*secrets, *named)))
         return PeerPart(
             name=name,
             title=facts.text("title"),
@@ -1167,27 +1166,6 @@ def read_skill(file: Path) -> tuple[str, str, str]:
     return name, about, skill_problem(name, about)
 
 
-def variables_of(entry: Mapping[str, Any]) -> tuple[str, ...]:
-    """The secrets an MCP server's entry names as ``${NAME}``, without what CLIO fills in."""
-
-    def texts(value: Any) -> Iterable[str]:
-        if isinstance(value, str):
-            yield value
-        elif isinstance(value, Mapping):
-            for inner in value.values():
-                yield from texts(inner)
-        elif isinstance(value, list | tuple):
-            for inner in value:
-                yield from texts(inner)
-
-    names = [name for text in texts(entry) for name in _VARIABLE.findall(text)]
-    return tuple(
-        name
-        for name in dict.fromkeys(names)
-        if name not in _CLIO_FILLS and not _ACCOUNT_FILE.fullmatch(name)
-    )
-
-
 __all__ = [
     "PEER_BASES",
     "SKILL_FIX",
@@ -1203,5 +1181,4 @@ __all__ = [
     "made_from",
     "read_skill",
     "summary",
-    "variables_of",
 ]

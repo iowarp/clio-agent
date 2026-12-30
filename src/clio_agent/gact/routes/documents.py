@@ -35,6 +35,7 @@ from clio_agent.gact.documents.renditions import (
     RenditionResult,
     RenditionUnavailableError,
     find_pdf_rendition,
+    lacks_of,
     render_pdf,
 )
 from clio_agent.gact.documents.store import (
@@ -87,7 +88,7 @@ async def _render_while_connected(
 
 
 def preparing_error(exc: RenditionPreparingError) -> HTTPException:
-    """The 503 while background Office / document-tool preparation is running."""
+    """The 503 while what converts the document is being prepared."""
     err = _error(
         503,
         "managed_packages_preparing",
@@ -182,6 +183,7 @@ def _manifest(
         native_open=format_row.native_open,
         rendition_formats=list(format_row.rendition_formats),
         pdf_rendition_artifact_id=rendition.version.artifact_id if rendition else "",
+        **lacks_of(version.producer),
         provenance={
             "custody": version.custody.value,
             "mechanism": version.mechanism.value,
@@ -279,7 +281,7 @@ def register_document_routes(app: FastAPI, deps: "GactDeps") -> None:
         except RenditionUnavailableError as exc:
             raise unavailable_error(exc) from exc
         except RenditionError as exc:
-            raise _error(422, "rendition_failed", str(exc)) from exc
+            raise _error(422, "rendition_failed", str(exc), reason=exc.reason) from exc
         return {
             "source_artifact_id": artifact_id,
             "converter": result.converter,

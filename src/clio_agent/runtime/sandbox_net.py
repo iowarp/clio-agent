@@ -115,7 +115,7 @@ def open_child_egress(
 
 
 def wrap_udp_proxy(
-    command: str, args: Sequence[str], net_env: Mapping[str, str], skip: bool = False
+    command: str, args: Sequence[str], net_env: Mapping[str, str]
 ) -> tuple[str, list[str]]:
     """Start a fenced child behind its own in-fence SOCKS5 UDP endpoint (``UDP_PROXY``).
 
@@ -126,12 +126,11 @@ def wrap_udp_proxy(
     ``CLIO_UDP_SOCKS5`` naming it. One endpoint per child, ending with it. Each ``UDP
     ASSOCIATE`` opens a tunnel through this child's own proxy, so the chokepoint gates and
     records it as this child, with the same caps as any tunnel. ``ALL_PROXY`` is untouched.
-    ``skip`` leaves the argv unchanged (macOS LibreOffice, whose profile allows no TCP bind).
     """
     from clio_agent.runtime import net_udp_client  # noqa: PLC0415
 
     helper = net_env.get(net_udp_client.HELPER_VARIABLE)
-    if skip or not helper or not net_env.get(net_udp_client.UDP_VARIABLE):
+    if not helper or not net_env.get(net_udp_client.UDP_VARIABLE):
         return command, list(args)
     return sys.executable, ["-I", helper, "socks5", "--", command, *args]
 

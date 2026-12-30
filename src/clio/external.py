@@ -8,6 +8,7 @@ uses it (:meth:`ExternalAgent.script_declaration`).
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from enum import StrEnum
 from typing import Any, ClassVar
@@ -263,7 +264,9 @@ def _word[Word: StrEnum](cls: type, attribute: str, words: type[Word]) -> None:
 
 #: What a class may not say for a peer: a plugin's has it from the operator, and a script's
 #: own says ``card`` and ``auth``.
-_OPERATORS = ("url", "card", "headers", "auth", "token", "env")
+_OPERATORS = ("url", "card", "headers", "auth", "token")
+#: The name of an environment variable.
+_VARIABLE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 #: Names of this machine, to which a token may be sent without TLS.
 LOOPBACK = frozenset({"127.0.0.1", "::1", "localhost"})
 
@@ -407,6 +410,8 @@ class ExternalAgent(Agent):
                 record.update(command=cls.command, args=list(cls.args))
             if cls.launcher:
                 record["launcher"] = dict(cls.launcher)
+            if cls.env:
+                record["env"] = list(cls.env)
         elif issubclass(cls, A2aExternalAgent) and cls.protocol == PeerProtocol.a2a:
             record["skills"] = list(cls.required_skills)
         else:
@@ -447,7 +452,8 @@ class ExternalAgent(Agent):
                 "skills": list(cls.required_skills),
             }
         assert issubclass(cls, AcpExternalAgent)
-        return {**record, "command": cls.command.strip(), "args": list(cls.args)}
+        named = {"env": list(cls.env)} if cls.env else {}
+        return {**record, "command": cls.command.strip(), "args": list(cls.args), **named}
 
     @classmethod
     def _declared(cls) -> dict[str, Any]:
@@ -528,12 +534,22 @@ class AcpExternalAgent(ExternalAgent):
     #: The program: its name on CLIO's ``PATH``, or its path there.
     command: ClassVar[str] = ""
     args: ClassVar[tuple[str, ...]] = ()
+    #: The names of the variables it is given beside the basic ones (``PATH``, the account's
+    #: folders, language, temp, proxy), such as ``("NOTEBOOK_KEY",)``. It inherits no other.
+    #: A script's come from the script's environment; a plugin's are secrets the person gives.
+    env: ClassVar[tuple[str, ...]] = ()
     launcher: ClassVar[dict[str, str]] = {}
 
     @classmethod
     def _check_definition(cls) -> None:
         super()._check_definition()
         _texts(cls, "args")
+        _texts(cls, "env")
+        if unusable := [name for name in cls.env if not _VARIABLE.fullmatch(name)]:
+            raise AgentDefinitionError(
+                f"{cls.__name__}.env takes names of variables, such as ('NOTEBOOK_KEY',); "
+                f"got {unusable[0]!r}"
+            )
         if defined_by_script(cls):
             _not_taken(
                 cls,
@@ -541,7 +557,6 @@ class AcpExternalAgent(ExternalAgent):
                     "card": "it is an A2A peer's. Build on A2aExternalAgent for an agent at an "
                     "address",
                     "auth": "a program signs in by itself",
-                    "env": "the program gets the environment of the CLIO server",
                 },
             )
 

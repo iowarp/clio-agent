@@ -24,9 +24,8 @@ from clio_agent.runtime.document_runtime import (
     STACK_ROOT,
     _fingerprint,
     document_runtime_cache_root,
-    office_runtime_root,
 )
-from clio_agent.runtime.document_stack.process import office_profile_template, scratch_root
+from clio_agent.runtime.document_stack.process import scratch_root
 
 logger = logging.getLogger(__name__)
 
@@ -35,13 +34,10 @@ logger = logging.getLogger(__name__)
 # the same tools; that alone must not force a full re-verification.
 _PATH_TOOLS = (
     "node",
-    "soffice",
-    "libreoffice",
     "pandoc",
     "pdftoppm",
     "pdftotext",
     "tesseract",
-    "typst",
 )
 
 
@@ -66,8 +62,6 @@ def _prepared_path(cache_root: Path | None, runtime_id: str | None = None) -> Pa
 
 def _roots(result: dict[str, Any], *, interpreter: bool = True) -> list[Path]:
     javascript = Path(result["javascript"]["workspace"])
-    office = Path(result["native_tools"]["soffice"]["path"])
-    private_office = office_runtime_root().resolve()
     roots = [
         STACK_ROOT,
         Path(__file__),
@@ -86,16 +80,11 @@ def _roots(result: dict[str, Any], *, interpreter: bool = True) -> list[Path]:
             if result["javascript"].get("pnpm_argv")
             else []
         ),
-        private_office if office.resolve().is_relative_to(private_office) else office.parent,
+        Path(result["native_tools"]["document_helper"]["path"]).parent,
         Path(result["native_tools"]["gh"]["path"]),
     ]
     if result.get("helper"):
         roots.append(Path(result["helper"]))
-    # A removed seeded profile changes the roots, so prepare seeds it again.
-    if result.get("office_profiles") and (
-        template := office_profile_template(office, Path(result["office_profiles"]))
-    ):
-        roots.append(template)
     roots.extend(
         Path(tool["path"])
         for tool in result["native_tools"].values()
@@ -155,13 +144,8 @@ def _identity(workspace: Path, result: dict[str, Any], *, interpreter: bool = Tr
         "workspace": _path_identity(workspace),
         "interpreter": sys.version if interpreter else None,
         "runtime_id": _fingerprint(),
-        "office_root": _path_identity(office_runtime_root()),
         "environment": {
-            name: (
-                _path_identity(Path(value))
-                if name in {"GACT_BUNDLED_RUNTIME_DIR", "CLIO_DOCUMENT_OFFICE_ROOT"}
-                else value
-            )
+            name: (_path_identity(Path(value)) if name == "GACT_BUNDLED_RUNTIME_DIR" else value)
             for name, value in os.environ.items()
             if name == "GACT_BUNDLED_RUNTIME_DIR" or name.startswith("CLIO_DOCUMENT_")
         },

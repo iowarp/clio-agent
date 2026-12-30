@@ -11,7 +11,8 @@ A script gives them for its own run instead, in ``inputs`` of ``POST /v1/session
   connector takes the connector's needs. The connector then counts as on for this session
   tree (:func:`clio_agent.connectors.follow.carrying`), and only there. Every need it
   requires must have a value: given here, or saved by the person. Any other plugin takes
-  the variables its own MCP servers read (``${NAME}`` in ``mcp.json``).
+  the secrets and settings its own MCP servers read (``${NAME}`` in ``mcp.json``), which
+  reach no other plugin.
 * ``environment`` are variables for the ``${NAME}`` references of the MCP servers the
   script itself brings.
 * ``model_keys`` are keys by provider id. One comes before a key saved in CLIO, for every
@@ -29,7 +30,7 @@ from __future__ import annotations
 
 import dataclasses
 import logging
-from collections.abc import Iterator, Mapping
+from collections.abc import Collection, Iterator, Mapping
 from contextlib import contextmanager
 from typing import Any
 
@@ -87,6 +88,8 @@ class Accepted:
     #: Secret needs, by connector.
     secrets: Mapping[str, Mapping[str, str]] = dataclasses.field(default_factory=dict, repr=False)
     environment: Mapping[str, str] = dataclasses.field(default_factory=dict, repr=False)
+    #: What the servers of a plugin that follows no connector read, by plugin.
+    variables: Mapping[str, Mapping[str, str]] = dataclasses.field(default_factory=dict, repr=False)
     model_keys: Mapping[str, str] = dataclasses.field(default_factory=dict, repr=False)
 
     def names(self) -> dict[str, Any]:
@@ -96,6 +99,7 @@ class Accepted:
         rows = {
             "connectors": given,
             "environment": sorted(self.environment),
+            "plugins": {plugin: sorted(rows) for plugin, rows in sorted(self.variables.items())},
             "model_keys": sorted(self.model_keys),
         }
         return {key: value for key, value in rows.items() if value}
@@ -128,12 +132,12 @@ def accept(app: Any, given: SessionInputs | None) -> Accepted:
     connectors: set[str] = set()
     values: dict[str, dict[str, str]] = {}
     secret: dict[str, dict[str, str]] = {}
-    environment = _plain(given.environment)
+    own: dict[str, dict[str, str]] = {}
     for plugin_id, inputs in given.plugins.items():
         connector_id, variables = _takes(app, plugin_id)
         found = entries.get(connector_id) if connector_id else None
         if found is None:
-            environment |= _variables(plugin_id, _plain(inputs), variables)
+            own[plugin_id] = _variables(plugin_id, _plain(inputs), variables)
             continue
         connectors.add(found.id)
         plain, hidden = _needs(plugin_id, found, _plain(inputs))
@@ -150,7 +154,8 @@ def accept(app: Any, given: SessionInputs | None) -> Accepted:
         plugins=frozenset(key for key, inputs in given.plugins.items() if inputs),
         values={cid: rows for cid, rows in values.items() if rows},
         secrets={cid: rows for cid, rows in secret.items() if rows},
-        environment=environment,
+        environment=_plain(given.environment),
+        variables={plugin: rows for plugin, rows in own.items() if rows},
         model_keys=_plain(given.model_keys),
     )
     _refuse_missing(accepted, entries)
@@ -169,8 +174,9 @@ class PluginNames(BaseModel):
 
 def missing_inputs(app: Any, plugins: Mapping[str, PluginNames]) -> list[dict[str, Any]]:
     """What a conversation of these plugins would lack, ``[{plugin, connector, key, kind,
-    label, help}]``: each required input that is neither given nor saved, and each sign-in of
-    a plugin's own code that is not there.
+    label, help}]``: each required input that is neither given nor saved, each secret of a
+    plugin's servers, and each sign-in of a plugin's own code that is not there. ``setup`` can
+    save one of kind ``needs_secret`` in CLIO.
 
     Raises:
         InputsRefused: A plugin or an input is unknown.
@@ -185,17 +191,19 @@ def missing_inputs(app: Any, plugins: Mapping[str, PluginNames]) -> list[dict[st
     out: list[dict[str, Any]] = []
     for plugin_id, names in plugins.items():
         connector_id, variables = _takes(app, plugin_id)
-        out += _sign_ins(app, plugin_id)
+        lacking = _sign_ins(app, plugin_id)
+        out += lacking
+        asked_for = {row["key"] for row in lacking}
         found = entries.get(connector_id) if connector_id else None
         asked = {*names.given, *names.unread}
         if found is None:
             if unknown := sorted(asked - variables.keys()):
                 raise _unknown(plugin_id, unknown[0], sorted(variables))
-            absent = {key for key, value in variables.items() if value == "empty"}
+            absent = {key for key, row in variables.items() if row["state"] == "empty"}
             out += [
-                {"plugin": plugin_id, "connector": "", "key": key, "kind": "variable"}
-                for key in sorted(({*absent, *names.unread}) - set(names.given))
-                if variables[key] != "set"
+                {"plugin": plugin_id, "connector": "", "key": key, **_how_given(variables[key])}
+                for key in sorted(({*absent, *names.unread}) - {*names.given, *asked_for})
+                if variables[key]["state"] != "set"
             ]
             continue
         choice = choice_with(state.choice(found.id), {}, names.given)
@@ -219,16 +227,31 @@ def missing_inputs(app: Any, plugins: Mapping[str, PluginNames]) -> list[dict[st
     return out
 
 
+def _how_given(row: Mapping[str, Any]) -> dict[str, str]:
+    """How a name a plugin's servers read can be given: ``setup`` saves a secret of an
+    installed plugin; anything else only the script gives."""
+
+    from clio_agent.plugins.records import SCRIPT_MARKETPLACE  # noqa: PLC0415
+
+    if not row["secret"] or row["marketplace"] == SCRIPT_MARKETPLACE:
+        return {"kind": "variable"}
+    marketplace, name = str(row["marketplace"]), str(row["name"])
+    return {"kind": "needs_secret", "marketplace": marketplace, "label": name}
+
+
 def _sign_ins(app: Any, plugin_id: str) -> list[dict[str, Any]]:
     """What the plugin's own sign-ins lack: its secret, or a connection of the person's."""
 
     from clio_agent.gact.authored_trust import find_record  # noqa: PLC0415
     from clio_agent.plugin_host._declared import declaration_of  # noqa: PLC0415
+    from clio_agent.plugins.declaration import SignInPart  # noqa: PLC0415
     from clio_agent.plugins.sign_ins import SignInState, sign_in_rows  # noqa: PLC0415
 
     record = find_record(app, plugin_id)
     if record is None:
         return []
+    declared = declaration_of(record)
+    own = {part.name for part in declared.of(SignInPart)}
     return [
         {
             "plugin": plugin_id,
@@ -240,8 +263,9 @@ def _sign_ins(app: Any, plugin_id: str) -> list[dict[str, Any]]:
             "label": row.title or row.connection_title,
             "help": row.description,
         }
-        for row in sign_in_rows(record.marketplace, declaration_of(record))
-        if row.state is not SignInState.ready
+        for row in sign_in_rows(record.marketplace, declared)
+        # What only its servers read is among its inputs.
+        if row.name in own and row.state is not SignInState.ready
     ]
 
 
@@ -249,9 +273,9 @@ def _plain(values: Mapping[str, SecretStr]) -> dict[str, str]:
     return {key: value.get_secret_value() for key, value in values.items()}
 
 
-def _takes(app: Any, plugin_id: str) -> tuple[str, dict[str, str]]:
-    """The connector ``plugin_id`` follows ("" for none), and the variables its servers read,
-    each with its state here (``set``, ``default`` or ``empty``)."""
+def _takes(app: Any, plugin_id: str) -> tuple[str, dict[str, dict[str, Any]]]:
+    """The connector ``plugin_id`` follows ("" for none), and what its servers read by name,
+    each with its state here (:func:`~clio_agent.plugins.settings_report.plugin_settings`)."""
 
     from clio_agent.connectors.follow import CARRIER_PREFIX, connector_of  # noqa: PLC0415
     from clio_agent.gact.agents.resolution import plugin_service  # noqa: PLC0415
@@ -264,15 +288,15 @@ def _takes(app: Any, plugin_id: str) -> tuple[str, dict[str, str]]:
         )
     connector_id = next((r.follows for r in records if r.follows), connector_of(plugin_id, records))
     variables = {
-        str(row["name"]): str(row["state"])
+        str(row["name"]): {**row, "marketplace": record.marketplace}
         for record in records
-        for row in plugin_settings(record.mcp_servers)
+        for row in plugin_settings(record)
     }
     return connector_id, variables
 
 
-def _variables(plugin_id: str, given: dict[str, str], known: Mapping[str, str]) -> dict[str, str]:
-    if unknown := sorted(set(given) - known.keys()):
+def _variables(plugin_id: str, given: dict[str, str], known: Collection[str]) -> dict[str, str]:
+    if unknown := sorted(set(given) - set(known)):
         raise _unknown(plugin_id, unknown[0], sorted(known))
     return given
 
@@ -366,17 +390,22 @@ def record(accepted: Accepted, metadata: dict[str, Any]) -> None:
     if not (names := accepted.names()):
         return
     before = dict(metadata.get(KEY) or {})
-    connectors = {key: set(keys) for key, keys in (before.get("connectors") or {}).items()}
-    for connector_id, keys in (names.get("connectors") or {}).items():
-        connectors[connector_id] = connectors.get(connector_id, set()) | set(keys)
     merged: dict[str, Any] = {
-        "connectors": {key: sorted(keys) for key, keys in connectors.items()},
+        **{part: _joined(before.get(part), names.get(part)) for part in ("connectors", "plugins")},
         **{
             part: sorted({*(before.get(part) or ()), *(names.get(part) or ())})
             for part in ("environment", "model_keys")
         },
     }
     metadata[KEY] = {key: value for key, value in merged.items() if value}
+
+
+def _joined(before: Any, now: Any) -> dict[str, list[str]]:
+    owners = {**(before or {}), **(now or {})}
+    return {
+        owner: sorted({*((before or {}).get(owner) or ()), *((now or {}).get(owner) or ())})
+        for owner in owners
+    }
 
 
 def hold(session_id: str, accepted: Accepted) -> None:
@@ -386,6 +415,7 @@ def hold(session_id: str, accepted: Accepted) -> None:
         session_id,
         connectors=accepted.secrets,
         environment=accepted.environment,
+        plugins=accepted.variables,
         model_keys=accepted.model_keys,
     )
 
@@ -520,7 +550,9 @@ def server_token(app: Any, session_id: str) -> str:
         return ""
     held = run_secrets.held(root)
     if held is None or not held.for_servers:
-        if variables := names.get("environment"):
+        owned = names.get("plugins") or {}
+        of_plugins = [f"{owner}/{key}" for owner, keys in owned.items() for key in keys]
+        if variables := [*(names.get("environment") or ()), *of_plugins]:
             _say_lost(root, f"variables={','.join(variables)}")
         return ""
     return held.token

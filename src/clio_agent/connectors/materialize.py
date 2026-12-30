@@ -165,6 +165,7 @@ def connector_spec(spec: Any, connector_id: str, run: str = "") -> Any:
         {CONNECTOR_KEY: connector_id, "env": spec.env, "headers": spec.headers},
         run_secrets.connector(run, connector_id),
     )
-    return dataclasses.replace(
-        spec, env=filled["env"], headers=filled["headers"], connector=connector_id
-    )
+    # A need without a value and a variable this machine does not have are not set at all:
+    # to some programs an empty one says something (an empty KRB5CCNAME is no ticket cache).
+    env = {name: value for name, value in filled["env"].items() if value != ""}
+    return dataclasses.replace(spec, env=env, headers=filled["headers"], connector=connector_id)

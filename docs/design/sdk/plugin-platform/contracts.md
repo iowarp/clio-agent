@@ -942,7 +942,7 @@ it by `tool_call.input.trust_kind` (`add_plugin`, or `run_flow` with `flow` and 
 | `card`, `difference` | The typed lines. With a `difference` the app shows that alone, and when it is empty says that only code (`code_changed`) or text changed |
 | `files`, `changes_url`, `review_url` | The files changed, by path; the text of the change; what each part does, read from the files |
 | `packages`, `packages_bytes` | What it installs, once looked up; accepting looks it up |
-| `approved_hosts` | Hosts the person let it reach before, apart from the card's |
+| `approved_hosts`, `approved_methods`, `approved_sign_ins` | What the person let it do before, apart from the card's: hosts, methods of code that only reads (`POST api.example.org`) and sign-ins at an address (`ndp ndp.example.org`). The review's `cards` have the three too |
 | `sign_ins`, `sign_in_states` | The card's lines of its sign-ins, and what each lacks |
 | `can_confine` | This computer can confine its code |
 | `has_page`, `containment` | It has a page; how well the app's engine keeps it in (below) |
@@ -1104,3 +1104,86 @@ names, and no list says which plugin needs which: `Resolution.runtimes` is what 
 of a conversation state, and `gact/agent_runtimes.py` prepares it.
 `managed_runtimes.download_bytes()` gives the sizes for `CardSetting.download_bytes`. The
 documents have none, so their line has a null size.
+
+## Making a plugin by asking, and from the command line
+
+| Module (`src/clio_agent/`) | Holds |
+| --- | --- |
+| `plugins/builtin/builder/skills/capture/examples/` | Whole plugins: what the references name, `make_plugin`'s description shows and `plugin new` starts from |
+| `plugins/examples.py` | `Example`, `example_files`, `started`, `write_started` |
+| `plugins/page_check.py` | `page_diagnostics(record)`: what keeps a page from starting |
+| `plugins/export_text.py` | `export_text(report)`: an export in English, for the command line |
+
+`make_plugin(name, files, variation_of)` takes `plugin.py` and the files it names. `name` is the
+plugin's id. The new version is checked in a folder CLIO does not watch before anything of the
+person's is touched. A mistake gives `{installed: false, reason: "check_failed", error,
+findings: [{file, line, problem, fix, code}]}`, and nothing is saved. `warnings` of a saved one
+has the same rows. Beside the reader's codes there are `plugin_name_differs`, and of a page
+`page_script_inline`, `page_file_missing`, `page_import_unresolved` and, as a warning,
+`page_host_not_listed`.
+
+The app answers no `tools/call`, `clio/file/propose` or `clio/a2ui/action` of a page yet, so
+`references/view.md` teaches `view.draft` for a button that does something, and no editing.
+
+## Documents: the helper's state, and what a PDF lacks
+
+| Module (`src/clio_agent/`) | Holds |
+| --- | --- |
+| `runtime/document_helper_install.py` | `VERSION`, `ASSET`, `SHA256`, `BYTES`, `URL`: the pinned release; `installed_program()`, `installed_node()`, `ensure_program()` |
+| `runtime/document_helper.py` | `convert(source, output_dir)`, `recalculate(source, output_dir)`: a `HelperRun` with the `result` and the `sandbox` it ran in |
+| `runtime/document_helper_contract.py` | The helper's own wire: request, answer, `DocumentHelperReason`, `Omission` |
+| `gact/documents/browser_pdf.py` | `print_pdf`: Markdown and HTML, by the managed Chromium |
+
+**Where the installers put it.** An installer that downloads for the first start saves the archive
+as `ASSET` in the folder of `CLIO_INSTALL_DOWNLOADS`; a desktop runtime holds the unpacked folder
+as `documents/document-helper/` (or in its `documents` bundle, as `document-helper/`). The archive
+has the one folder `document-helper/`.
+
+### State, on the routes the app reads today
+
+`GET /v1/health` keeps the `managed_packages` row and `GET /v1/runtime/packages` its document
+state: same states, reasons, `endpoint` and Retry route. `Runtime.documents` is the document
+packages and the helper together. What changed in the row:
+
+- `progress.components` has `helper` (label "Document previews") and no `office`. A row while it
+  prepares, as `components` has it:
+
+  ```json
+  {"packages": {"status": "preparing", "label": "Document tools", "detail": "Setting up document tools..."},
+   "helper": {"status": "preparing", "label": "Document previews", "detail": "Downloading the document converter..."},
+   "gh": {"status": "ready", "label": "GitHub CLI", "detail": "Ready"}}
+  ```
+
+- Its sentences no longer name Office: "Document tools are getting ready in the background.",
+  "Document tools are installed.". The message keys are the same.
+
+`prepare_document_runtime`'s answer has `native_tools.document_helper` (`status`, `path`,
+`version`) in the place of `native_tools.soffice`, and no `office_root` or `office_profiles`. The
+installer's last line has `document_helper` in the place of `office`, and its timings `helper`.
+
+### A preview's answers
+
+| Answer | When | `details` |
+| --- | --- | --- |
+| 503 `managed_packages_preparing` | The converter is being prepared; ask again (`Retry-After`) | `reason`: `managed_packages_preparing` for the helper, `browser_runtime_preparing` for the browser that prints Markdown and HTML; `phase`: how far it is, for both |
+| 501 `rendition_unavailable` | It could not be prepared | `reason`, `next_action`, `next_action_key`, `technical` |
+| 422 `rendition_failed` | The document could not be converted | `reason`: a `DocumentHelperReason`, or the browser's. The message is a sentence for a person |
+
+The reasons a person can do something about: `password_protected`, `damaged_file`, `too_large`,
+`empty`, `unsupported_format`, `timed_out`.
+
+### What the pages lack
+
+Beside `missing_characters`, the answer of `POST .../file-previews` and the PDF's own document
+manifest (`GET /v1/artifacts/{id}/document` of the PDF, as for `missing_characters`) have
+`omitted`:
+
+```json
+{"converter": "document-helper 1.0.0", "missing_characters": ["\u1200"],
+ "omitted": [{"kind": "chart", "reason": "...", "unit": "sheet", "places": ["Summary"]}]}
+```
+
+`unit` is `page`, `sheet` or `slide`; `places` is empty when it is not known where, as for a
+picture a Markdown file has on a web server. `converter` is `document-helper <version>`,
+`chromium`, `tectonic...` or, for a PDF made before, the name it had then. The text to show is the
+app's: `reason` is English.

@@ -38,6 +38,7 @@ from clio_agent.plugins.card_text import card_text, difference_text
 from clio_agent.plugins.declaration import PluginDeclaration, RuntimeId, TabPart, ViewerPart
 from clio_agent.plugins.personal_state import Place
 from clio_agent.plugins.sign_ins import SignInRow, sign_in_rows
+from clio_agent.plugins.store import Approved
 
 if TYPE_CHECKING:
     from clio_agent.plugins.personal import PersonalPlugins, Waiting
@@ -171,6 +172,10 @@ class PluginQuestion(_Payload):
     packages_bytes: int | None = None
     #: Hosts the person approved for it before, apart from those the card names.
     approved_hosts: tuple[str, ...] = ()
+    #: What its code that only reads may send (``POST api.example.org``), and where it may use
+    #: a sign-in though nobody read its card (``ndp ndp.example.org``).
+    approved_methods: tuple[str, ...] = ()
+    approved_sign_ins: tuple[str, ...] = ()
     #: Its sign-ins as the card's lines, and what each lacks now.
     sign_ins: tuple[SignInLine, ...] = ()
     sign_in_states: tuple[SignInRow, ...] = ()
@@ -338,13 +343,18 @@ def _question(
     pages = stated is not None and any(
         part.page for part in stated.parts if isinstance(part, TabPart | ViewerPart)
     )
-    approved = store.approved_hosts(record.marketplace, record.id)
+    kept = {kind: store.approved(record.marketplace, record.id, kind) for kind in Approved}
     text = [] if shown is None else card_text(shown)
     if changed is not None:
         same = f"Its {'code' if more['code_changed'] else 'text'} changed. "
         text = difference_text(changed) or [f"{same}What it can do, by its card, is the same."]
-    if approved:
+    if approved := kept[Approved.host]:
         text.append(f"You let it reach {', '.join(approved)} before")
+    if sends := kept[Approved.method]:
+        text.append(f"You let it send {', '.join(sends)} before")
+    if signs := [entry.partition(" ") for entry in kept[Approved.sign_in]]:
+        named = ", ".join(f"your {name} sign-in at {host}" for name, _, host in signs)
+        text.append(f"You let it use {named} before")
     return PluginQuestion(
         question_id=qid,
         plugin=record.id,
@@ -354,7 +364,9 @@ def _question(
         version=record.version,
         card=shown,
         difference=changed,
-        approved_hosts=approved,
+        approved_hosts=kept[Approved.host],
+        approved_methods=kept[Approved.method],
+        approved_sign_ins=kept[Approved.sign_in],
         sign_ins=sign_in_lines(stated) if stated else (),
         sign_in_states=sign_in_rows(record.marketplace, stated) if stated else (),
         has_page=pages,
@@ -383,24 +395,31 @@ def wants_keeping(row: Mapping[str, Any]) -> bool:
 
 
 def seen_now(
-    question: Mapping[str, Any], record: PluginRecord | None, engine: ViewEngine | None
+    question: Mapping[str, Any],
+    record: PluginRecord | None,
+    engine: ViewEngine | None,
+    store: PluginStore,
 ) -> dict[str, Any]:
-    """An open question's payload for one app: what its sign-ins lack now, and how well that
-    app's engine keeps the plugin's page in.
+    """An open question's payload for one app: what its sign-ins lack now, the hosts still
+    approved, and how well that app's engine keeps the plugin's page in.
 
     Args:
         question: The payload, as it was asked.
         record: The version asked about, while it is there.
         engine: The app's engine, when it says which.
+        store: Where the approved hosts are.
     """
 
     from clio_agent.gact.views.containment import containment_of  # noqa: PLC0415
     from clio_agent.plugin_host._declared import declaration_of  # noqa: PLC0415
 
     seen = dict(question)
+    if record is not None:
+        for kind in Approved:
+            seen[kind.value] = list(store.approved(record.marketplace, record.id, kind))
     if engine is not None and seen.get("has_page"):
         seen["containment"] = containment_of(engine).value
-    if record is not None and seen.get("sign_ins"):
+    if record is not None and seen.get("sign_in_states"):
         rows = sign_in_rows(record.marketplace, declaration_of(record))
         seen["sign_in_states"] = [row.model_dump(mode="json") for row in rows]
     return seen

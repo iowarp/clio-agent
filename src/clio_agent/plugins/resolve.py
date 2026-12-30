@@ -40,6 +40,7 @@ from clio_agent.plugins.records import (
 from clio_agent.plugins.replacing import with_replacements
 from clio_agent.plugins.resolution_digest import resolution_digest
 from clio_agent.plugins.server_rows import server_row
+from clio_agent.plugins.server_variables import setting_texts
 
 
 class ResolutionError(ValueError):
@@ -842,6 +843,7 @@ def _finish(
         tools=tool_names,
         plugins=plugin_ids,
         generators=generators,
+        settings={entry.record.id: setting_texts(entry.record) for entry in entries},
         budget_exempt=frozenset(
             entry.record.id
             for entry in entries

@@ -53,7 +53,7 @@ def discover_declared_mcp_servers(
     :func:`clio_agent.tools.mcp_config.load_mcp_servers`.
 
     Args:
-        env: Environment mapping used for ``${VAR}`` expansion in declarations
+        env: Environment mapping used for ``${VAR}`` expansion in ``mcp.yaml``
             (defaults to the process environment when ``None``).
         records: The plugin records whose servers are merged (every usable record
             of the plugin store when ``None``).
@@ -65,6 +65,7 @@ def discover_declared_mcp_servers(
         McpUserConfigurationError,
         list_user_mcp_servers,
     )
+    from clio_agent.plugins.server_rows import server_row
     from clio_agent.plugins.servers import server_declarations
     from clio_agent.plugins.service import PluginService
     from clio_agent.tools.mcp_config import load_mcp_servers
@@ -78,7 +79,7 @@ def discover_declared_mcp_servers(
         logging.getLogger(__name__).warning("reason=mcp_connections_unavailable error=%s", exc)
         saved_connections = {}
     rows = {
-        name: {"plugin": record.id, "root": record.root, "spec": spec}
+        name: server_row(record, name, spec)
         for record in records
         for name, spec in record.mcp_servers.items()
         if not (

@@ -78,7 +78,7 @@ def declaration_from_plugin(
         platforms=tuple(record.platforms),
         command=str(raw.get("command") or "").strip(),
         args=tuple(str(a) for a in raw.get("args") or ()),
-        env={str(k): str(v) for k, v in (raw.get("env") or {}).items()},
+        env=tuple(str(name) for name in raw.get("env") or ()),
         url=at.url,
         headers=dict(at.headers),
         skills=tuple(raw.get("skills") or ()),

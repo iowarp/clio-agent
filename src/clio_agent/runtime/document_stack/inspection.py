@@ -302,6 +302,4 @@ def inspect_document(
             "text": source.read_text(encoding="utf-8"),
             "scope": "source text, not rendered layout",
         }
-    raise DocumentError(
-        f"No native extraction for {suffix}; convert legacy or OpenDocument files to DOCX/PPTX/XLSX with LibreOffice, preserving the original"
-    )
+    raise DocumentError(f"No native extraction for {suffix}; render the file to read its pages")

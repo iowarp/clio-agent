@@ -276,4 +276,9 @@ class DocumentManifest(BaseModel):
     native_open: bool
     rendition_formats: list[str] = Field(default_factory=list)
     pdf_rendition_artifact_id: str = ""
+    #: For a PDF CLIO made: the characters no font has, a question mark each on its pages.
+    missing_characters: list[str] = Field(default_factory=list)
+    #: What else of the document its PDF does not show: ``kind``, ``reason``, and the ``places``
+    #: it is on, counted in ``unit`` (``page``, ``sheet`` or ``slide``).
+    omitted: list[dict[str, Any]] = Field(default_factory=list)
     provenance: dict[str, Any] = Field(default_factory=dict)

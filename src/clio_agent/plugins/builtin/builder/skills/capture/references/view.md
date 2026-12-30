@@ -1,104 +1,104 @@
-# View
+# Views: a tab, a page or a viewer
 
-How results should look when the person keeps asking for the same picture. First ask
-who owns the data the view shows:
+First choose where it shows:
 
-- **CLIO holds it**: the person's files and runs in the workspace, results CLIO
-  computed, a reference table the plugin can carry. The view is an **A2UI surface**,
-  this reference.
-- **Another application or system owns it**: an observing program's data service, an
-  instrument's controller, a lab system with its own records and actions. The view
-  belongs with that system: an **MCP App** served by the MCP server that talks to it.
-  See `references/app.md`.
+| The person wants | Make |
+| --- | --- |
+| One answer drawn as a chart, table or map | No plugin: `create_a2ui_surface` |
+| The same drawing each time from a file of theirs | A skill that says how (`examples/training-curves`) |
+| Something that stays beside a conversation and fills as it goes, or has controls | **A tab** |
+| Something of its own, whatever the conversation | **A page in the left bar**: a `Tab` with `navigation=True`, one per plugin |
+| To look at a kind of file | **A viewer** |
+| Another system's own screen, served by that system | An MCP App (`references/app.md`) |
 
-## 1. Compose the catalog (no code)
+A viewer opens files with or without a conversation. A tab belongs to a conversation. When the
+thing to see is a file, make a viewer, not a tab with a file picker.
 
-The `clio-workspace` catalog draws the person's data from a registered file by
-reference: `clio.chart.v1`, `clio.data-table.v1`, `clio.map.v1`, metrics, steps,
-diagrams, code, diffs, callouts and layout (`Row`, `Column`, `Grid`, `Tabs`, `Card`).
-Load `a2ui-catalog-clio-workspace` for their fields. A plugin captures the view as a
-skill that says what to write, which component to use and how to configure it; the
-agent calls `create_a2ui_surface` with it.
+Load the closest example whole and change it:
 
-- Point components at the data with `dataUri` (a workspace path or `artifact://`), not
-  inline rows. `artifact://<workspace>/<name>@latest` follows a file that is still
-  growing, so the view updates as new versions are recorded.
-- Every chart is `clio.chart.v1`: a `preset` or a Vega-Lite `spec`. A new kind of plot
-  is a new `spec`, never a new component.
-- Name columns with the `*Field` properties; the validator checks them against the
-  file's real columns.
+- `examples/notes-tab/`: a tab, a tool and what they share.
+- `examples/live-plot/`: a chart that grows; colours for both themes; a CSV export.
+- `examples/table-viewer/`: a viewer; reading the file, selection, remembered settings.
+- `examples/tracker-tab/`: a service with a key, buttons in CLIO's frame, a tool that asks a model.
 
-A plugin may also ship a catalog under `ai.iowarp.clio/a2ui/<name>/`, but it only gives
-other names to widgets CLIO already renders (`implements.<Name>.kernel`); a kernel CLIO
-does not have is refused with `a2ui_component_unimplemented`. It cannot add a widget.
+## In the class
 
-## 2. A widget the catalog does not have: a change to CLIO
-
-When the person needs a kind of widget CLIO does not draw at all (a periodic table
-picker, a sequence viewer, a crystal lattice editor), it becomes a new A2UI component
-in CLIO itself: its schema, its validator and its renderer change together, and every
-plugin can then use it. No plugin can add one. Say so plainly and offer the way:
-
-> This needs a new kind of view in CLIO itself, which a plugin cannot add. If you give
-> me access to GitHub, I'll open a pull request with the new widget; it then waits for
-> CLIO's maintainers to review and approve it before it reaches your app. Until then
-> I'll show it with [the closest composition of existing widgets].
-
-Do not open anything without that access and the person's yes. With it, follow the
-`a2ui-component-design` guidance where it is available, open the pull request against
-the CLIO repositories, give the person its link, and do not describe the widget as
-available until it is merged and released. Meanwhile the plugin ships the closest
-composition, so the person is not left waiting.
-
-Do not reach for an MCP App instead: an MCP App is another system's view of its own
-data, not a way around adding a widget to CLIO.
-
-## Worked example
-
-A person training language models asks every run "show me how it trained": loss for
-training and validation over steps, and the learning rate beneath. The training script
-already writes `train_log.csv` (`step`, `split`, `loss`, `lr`), so the plugin is one
-skill that knows the file and the chart.
-
-```json plugin.json
-{
-  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
-  "name": "training-curves",
-  "version": "0.1.0",
-  "description": "Shows how a model trained: training and validation loss over steps with the learning rate beneath, from the run's train_log.csv.",
-  "author": {"name": "Clio"},
-  "license": "BSD-3-Clause"
-}
+```text
+Tab("notes", title="Notes", icon="list", page="views/notes.html")
+Viewer("table", title="Table", icon="table", files=["*.csv"], page="views/table.html",
+       companions=["*.meta"])      # files beside it that the page reads too; optional
 ```
 
-```markdown skills/training-curves/SKILL.md
----
-name: training-curves
-description: Show how a model trained, or how a training run is going ("how did it train?", "is it still improving?", "show the loss curves").
----
+Icons: arrow-left, arrow-right, atom, axis-3d, box, boxes, camera, chart-line, check,
+crosshair, eye, filter, flask-conical, gem, grid, hand, image, info, layers, link, list, lock,
+map, maximize, move, palette, pause, pencil, play, plus, refresh-cw, rotate-3d, rotate-ccw,
+ruler, scan, search, settings, sun, table, tags, text, undo, zoom-in, zoom-out.
 
-The run folder holds `train_log.csv` with columns `step`, `split` (`train` or `val`),
-`loss` and `lr`, one row per logged step and split.
+`page` and all it loads are in one folder (`views/`); the page sees nothing outside it.
 
-1. Check the columns and one row of the file before building the view.
-2. Call `create_a2ui_surface` with this one component. Replace `WORKSPACE` with the
-   workspace and `RUN` with the run folder; `@latest` makes the chart follow the file
-   while the run is still writing it.
+## The page
 
-        {"id": "curves", "component": "clio.chart.v1",
-         "dataUri": "artifact://WORKSPACE/RUN/train_log.csv@latest",
-         "spec": {"vconcat": [
-           {"mark": "line", "height": 260,
-            "encoding": {"x": {"field": "step", "type": "quantitative"},
-                         "y": {"field": "loss", "type": "quantitative", "scale": {"type": "log"}},
-                         "color": {"field": "split", "type": "nominal"}}},
-           {"mark": "line", "height": 120,
-            "transform": [{"filter": "datum.split == 'train'"}],
-            "encoding": {"x": {"field": "step", "type": "quantitative"},
-                         "y": {"field": "lr", "type": "quantitative", "title": "learning rate"}}}]}}
+Plain HTML with a stylesheet and a script of its own. No framework and no build step.
 
-3. Below the chart, say in one or two lines where validation loss bottomed out (its
-   step and value) and whether it rose after that.
+- The script is in a file: `<script type="module" src="notes.js">`. Code inside the HTML, and
+  `onclick="..."`, never runs. Style may be inside.
+- `<link rel="stylesheet" href="@clio/view-kit.css">` gives CLIO's look to plain elements. Use
+  its variables, not fixed colours: `--color-background-primary`, `-secondary`, `-tertiary`;
+  `--color-text-primary`, `-secondary`; `--color-border-primary`; `--space-1` to `-8`;
+  `--font-mono`. A colour of your own needs a dark one: `:root[data-theme='dark']`.
+- It fits a narrow pane and a phone, and says so when it is empty or something failed.
+- There is no `alert`, form submit, download, `localStorage`, cookie or `target="_blank"`: use
+  a button's click, `controls` with `exports`, `remember` and `link`.
+- A library is a file beside the page, or is loaded from a host in the class's `network`.
 
-Never redraw the curves as a static image; the chart reads the file by reference.
+## The kit
+
+```text
+import { connect, themeValue } from './@clio/view-kit.js';
+const view = await connect({ handlers });     // first, once
+view.ready();                                 // it has drawn: takes the loading state away
 ```
+
+| Call | Does |
+| --- | --- |
+| `(await view.data('name', {args})).value` | A data function's result, once. Bytes come as `.bytes` |
+| `view.follow('name', {args}, ({ value }) => {...}, (error) => {...})` | The result now and each time the conversation's records, calls, tasks or artifacts change it |
+| `await view.readAll()`, `await view.read(start, length)` | The open file: an `ArrayBuffer`; `{bytes, size, version}`. `{target: {kind: 'companion', name}}` for one beside it |
+| `view.controls({ buttons, modes, menu, facts, exports, contents })` | The controls in CLIO's frame, the whole set each time. A button is `{id, label, icon}`, with `pressed` or `disabled`; a fact `{text}`; an export `{id, label}` |
+| `view.selection({ label, locator, text })` | What the person picked, offered as **Add to message** |
+| `view.state(['line', ...])` | A viewer: what is on screen, for the agent when it looks |
+| `view.remember(value)` | Comes back as `view.context.memory` after a reload |
+| `view.draft(text)`, `view.link(url)`, `view.open({ kind: 'file', path })` | A text in the message box, which the person sends; an address, after their click; something in CLIO |
+| `await view.unsupported('why')` | This file cannot be shown: the next viewer opens it |
+
+Handlers of `connect`, all optional: `control({ id, value })`, `focus(locator)`,
+`fileChanged()`, `export(id)` giving `{name, mimeType, bytes}`, `contents()` giving text for
+Copy, `context()` after a change of theme. `view.context` has `locale` and `theme`; `view.file`
+the name and size.
+
+## A data function
+
+```text
+@view_data("points")
+async def points(request: dict, host: PluginHost):
+    """What it gives, in a few words."""
+```
+
+`request` is the `args` of the page. It returns plain data or `bytes`, reads and never changes
+anything, and is no tool, so the agent does not see it. For the agent to put something in a
+view, give the plugin a tool that writes a record and a function that reads it.
+
+In a viewer, `await host.file.read()` is the open file, for a format that Python reads better
+than the page does.
+
+A page shows; it cannot call a tool, start work, ask a model or save a file. For a button that
+does something, `view.draft('Summarize the open issues')` puts the request in the message box,
+and the agent does it with the plugin's tool once the person sends it. Say so when they ask for
+a button or an editor.
+
+## Trying it
+
+A tab is there once the person accepted it and this turn ended; a viewer is under **Open with**
+of its files, and opens them by itself once they pick it for the file type: tell them so. With
+their file open in it, `look_at_view` in a later message shows you what they see: correct what is
+wrong. You cannot look at a tab: ask the person how it looks.

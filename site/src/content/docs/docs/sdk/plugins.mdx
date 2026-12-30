@@ -152,7 +152,11 @@ Claiming a name CLIO does not have is an error (`native_tool_unknown`). Tool nam
 | `stdio` | `command`: a bare program name, or a `./` path inside the plugin. `args`, `env`, and `cwd`: a `./` path, `${PLUGIN_ROOT}` or `${PLUGIN_DATA}`. |
 | `streamable-http`, `sse` | `url`: `https`, or `http` only on `localhost`, `127.0.0.1` or `::1`. `headers`. |
 
-`${PLUGIN_ROOT}` is the installed plugin's folder and `${PLUGIN_DATA}` a folder that persists for the plugin across updates. Both are expanded in `args`, `env` and `cwd` and set in the server's environment; `env` may not set them. Servers start the first time one of their tools is used, in the conversation's workspace. A server's tools are named after the server, for example `web_fetch` from a server named `web`. An invalid entry is skipped with `mcp_server_invalid`. Two plugins declaring the same server name cannot be used together (`mcp_server_collision`).
+`${PLUGIN_ROOT}` is the installed plugin's folder and `${PLUGIN_DATA}` a folder that persists for the plugin across updates. Both are expanded in `args`, `env` and `cwd` and set in the server's environment; `env` may not set them.
+
+Any other `${NAME}` in `env` or `headers` is a secret of the person's. They give it once, where CLIO shows the plugin, and it reaches only the servers of this plugin that name it. Until then the server does not start (`needs_secret`); `${NAME:-text}` lets it start without one. For a value that is not secret, list a setting (`settings` in the manifest) called `NAME`, which may also be used in `args`, `cwd` and `url`. To sign in to other machines as the person, name their SSH agent with `"SSH_AUTH_SOCK": "${CLIO_SSH_AGENT:-}"` or their Kerberos ticket with `"KRB5CCNAME": "${CLIO_KERBEROS_TICKET:-}"` in `env`; the plugin's card says so. A name that is none of these is refused as `plugin_variable_undeclared`. CLIO's own environment is never read for a plugin, and its servers do not inherit it.
+
+Servers start the first time one of their tools is used, in the conversation's workspace. A server's tools are named after the server, for example `web_fetch` from a server named `web`. An invalid entry is skipped with `mcp_server_invalid`. Two plugins declaring the same server name cannot be used together (`mcp_server_collision`).
 
 ### Server settings
 
@@ -208,7 +212,7 @@ For GitHub work, use the GitHub CLI (`gh`) through the shell.
 | `section` | `capabilities` or `domain`. `guidelines` and `rendering` belong to `core`. |
 | `when` | Optional. `tools`: the fragment applies when a resolved tool has that name or starts with `<entry>_`. `plugins`: it applies when every listed plugin is resolved. |
 
-The prompt has five sections, always in this order: the agent's identity (`You are {name}, {role}.`), guidelines, rendering, capabilities and domain. Within a section, fragments follow the plugins' resolution order, then file order. Templating is limited to `{{agent.id}}`, `{{agent.name}}`, `{{agent.role}}` and `{{env.NAME}}`.
+The prompt has five sections, always in this order: the agent's identity (`You are {name}, {role}.`), guidelines, rendering, capabilities and domain. Within a section, fragments follow the plugins' resolution order, then file order. Templating is limited to `{{agent.id}}`, `{{agent.name}}`, `{{agent.role}}` and `{{env.NAME}}`, the value of the plugin's own setting `NAME`. A name that is no setting of the plugin is refused as `plugin_variable_undeclared`. No part of CLIO's environment reaches a prompt.
 
 Write fragments that stand alone and carry only what the model cannot infer from tool descriptions and skills. Describe what a capability does; never claim it is the only way to do something, since a competing plugin may sit beside yours. A fragment above about 150 tokens produces a `fragment_budget` warning.
 

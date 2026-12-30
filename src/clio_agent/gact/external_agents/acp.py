@@ -477,7 +477,8 @@ class AcpExternalAgent(ExternalAgent):
                     # A task of its own: cancelling this turn must not forget the request,
                     # whose answer says that the program stopped.
                     asked = asyncio.create_task(self._prompt(rec, turn.next_prompts.pop(0)))
-                    result = await asyncio.shield(asked)
+                    await asyncio.wait({asked})
+                    result = asked.result()
                     # Only replay explicitly dropped, committed mail. An ambiguous
                     # transport failure must never submit the same edit twice.
                     async with rec.steer_lock:
@@ -573,6 +574,8 @@ class AcpExternalAgent(ExternalAgent):
                 if asked is not None:
                     asked.cancel()
                     await asyncio.wait({asked})
+                    if not asked.cancelled():
+                        asked.exception()  # read, so that it is not reported as never retrieved
 
     async def steer(self, session_id: str, text: str) -> dict[str, Any]:
         rec = self._require_session(session_id)

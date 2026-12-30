@@ -154,13 +154,15 @@ def resolve_fx_binary(
             return None, "CLIO_FX_BIN does not match the pinned release for this platform"
         return override.resolve(), "env:CLIO_FX_BIN"
 
-    if asset is not None:
-        cached = _cached_binary(asset, cache_root)
-        if cached.is_file():
-            if verify_file_sha256(cached, asset.binary_sha256):
-                return cached, f"packaged:{asset.version}"
-            logger.warning("fx_packaged_checksum_mismatch path=%s", cached)
-            return None, "packaged_checksum_mismatch"
+    if asset is None:
+        host = f"{std_platform.system()} {std_platform.machine()}"
+        return None, f"fx {FX_RELEASE_VERSION} has no native build for {key or host}"
+    cached = _cached_binary(asset, cache_root)
+    if cached.is_file():
+        if verify_file_sha256(cached, asset.binary_sha256):
+            return cached, f"packaged:{asset.version}"
+        logger.warning("fx_packaged_checksum_mismatch path=%s", cached)
+        return None, "packaged_checksum_mismatch"
     return (
         None,
         f"Pinned fx {FX_RELEASE_VERSION} not installed; run {sys.executable} -m clio_coder.fx_packaging",

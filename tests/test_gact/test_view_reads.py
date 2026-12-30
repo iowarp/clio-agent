@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shutil
 import struct
 import threading
 import time
@@ -34,12 +35,12 @@ OPEN = {"kind": "open"}
 class _Lab:
     """A server with the field lab trusted, a conversation that has it, and a workspace."""
 
-    def __init__(self, tmp_path: Path) -> None:
+    def __init__(self, tmp_path: Path, plugin: Path = FIELD_LAB) -> None:
         self.app = build_app(sessions_path=tmp_path / "sessions.json")
         self.app.state.peer_address_getter = lambda _scope: "127.0.0.1"
         self.app.state.peer_user_check = lambda _scope: True
         store = plugin_service(self.app).store
-        self.market = store.install(str(FIELD_LAB))["marketplace"]
+        self.market = store.install(str(plugin))["marketplace"]
         store.trust(self.market)
         self.store = store
         self.client = TestClient(self.app, base_url="http://127.0.0.1:17800")
@@ -169,11 +170,27 @@ def test_a_data_function_answers_a_value_or_bytes(lab: _Lab) -> None:
     assert "the scale is not connected" in broken.json()["error"]["message"]
 
 
+@pytest.fixture
+def unconfined(tmp_path: Path) -> Iterator[_Lab]:
+    """The lab with a version of its own: a process installs a version's packages once."""
+    plugin = tmp_path / "field-lab"
+    shutil.copytree(FIELD_LAB, plugin, ignore=shutil.ignore_patterns("__pycache__"))
+    with (plugin / "plugin.py").open("a", encoding="utf-8") as file:
+        file.write("\n# Another version.\n")
+    server = _Lab(tmp_path, plugin)
+    try:
+        yield server
+    finally:
+        server.client.close()
+        close_programs()
+
+
 def test_a_view_asks_before_its_plugin_runs_with_nothing_to_confine_it(
-    lab: _Lab, monkeypatch: pytest.MonkeyPatch
+    unconfined: _Lab, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The plugin was trusted where a sandbox held it, and this computer has lost that."""
 
+    lab = unconfined
     monkeypatch.setattr(own_access, "can_confine", lambda: False)
     with lab.store.changing() as state:
         state["marketplaces"][lab.market].pop("own_access", None)
@@ -208,7 +225,8 @@ def test_a_view_asks_before_its_plugin_runs_with_nothing_to_confine_it(
     before = len(_heard(lab))
     assert _reason(lab.data(lab.open(), "reversed")) == (502, "plugin_failed")
     assert len(_heard(lab)) == before
-    assert answered(other, True).status_code == 200
+    allowed = answered(other, True)
+    assert allowed.status_code == 200, allowed.text
     lab.workspace = first
     assert lab.data(lab.open(), "reversed").status_code == 200
 

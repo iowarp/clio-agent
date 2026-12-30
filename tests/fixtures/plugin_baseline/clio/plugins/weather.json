@@ -1,6 +1,6 @@
 {
  "id": "weather",
- "version": "2.1.2",
+ "version": "2.1.3",
  "marketplace": "clio",
  "kind": "plugin",
  "format": "agent-plugins",
@@ -28,6 +28,20 @@
  "peers": [],
  "workflow_state": null,
  "python_pending": false,
+ "settings": [
+  {
+   "default": "",
+   "description": "The folder with the TempestExtremes programs, where they are not on the search path.",
+   "id": "TEMPESTEXTREMES_BIN",
+   "title": "TempestExtremes folder"
+  },
+  {
+   "default": "",
+   "description": "Where the large environment of the AI forecast models is kept. Empty: the temp folder.",
+   "id": "WEATHER_MCP_WORKER_ENVS",
+   "title": "AI forecast folder"
+  }
+ ],
  "tools": [
   {
    "name": "get_weather_forecast",
@@ -143,6 +157,10 @@
      "weather"
     ],
     "command": "clio-kit",
+    "env": {
+     "TEMPESTEXTREMES_BIN": "${TEMPESTEXTREMES_BIN}",
+     "WEATHER_MCP_WORKER_ENVS": "${WEATHER_MCP_WORKER_ENVS}"
+    },
     "type": "stdio"
    }
   }

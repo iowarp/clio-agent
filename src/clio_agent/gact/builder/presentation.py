@@ -228,6 +228,30 @@ _PLUGIN_STATES = {
 }
 
 
+def _findings(rows: Any, status: str, severity: str) -> list[dict[str, Any]]:
+    """What the check of a plugin found: where, what is wrong, and the fix."""
+
+    blocks: list[dict[str, Any]] = []
+    for i, row in enumerate(rows or []):
+        if not isinstance(row, Mapping):
+            continue
+        place = str(row.get("file") or "")
+        if row.get("line"):
+            place += f", line {row['line']}"
+        text = " ".join(str(row[key]) for key in ("problem", "fix") if row.get(key))
+        blocks.append(
+            {
+                "id": f"{status}-{i}",
+                "type": "check",
+                "label": place or "The plugin",
+                "status": status,
+                "text": text,
+                "severity": severity,
+            }
+        )
+    return blocks
+
+
 def make_plugin_presentation(
     args: Mapping[str, Any], result: Any, structured: Any
 ) -> dict[str, Any]:
@@ -266,25 +290,12 @@ def make_plugin_presentation(
     if row.get("diff"):
         blocks.append({"id": "diff", "type": "diff", "text": str(row["diff"])})
     if row.get("reason") == "check_failed":
-        report: Mapping[str, Any] = check if isinstance(check := row.get("check"), Mapping) else {}
-        for i, diag in enumerate(report.get("diagnostics") or []):
-            if not isinstance(diag, Mapping):
-                continue
-            blocks.append(
-                {
-                    "id": f"check-{i}",
-                    "type": "check",
-                    "label": str(diag.get("code") or ""),
-                    "status": "failed" if diag.get("severity") == "error" else "to_check",
-                    "text": str(diag.get("message") or ""),
-                    "severity": "error" if diag.get("severity") == "error" else "warning",
-                }
-            )
+        blocks += _findings(row.get("findings"), "failed", "error")
         return {
             "action": action,
             "subject": "plugin",
             "status": "failed",
-            "summary": "Check failed",
+            "summary": f"{_plural(len(row.get('findings') or []), 'mistake')}, nothing saved",
             "blocks": blocks,
         }
     parts = [
@@ -294,20 +305,14 @@ def make_plugin_presentation(
     ]
     if parts:
         blocks.append(
-            {"id": "parts", "type": "text", "label": "Executable parts", "text": "\n".join(parts)}
+            {
+                "id": "parts",
+                "type": "text",
+                "label": "Parts that run code",
+                "text": "\n".join(parts),
+            }
         )
-    for i, warning in enumerate(row.get("warnings") or []):
-        if isinstance(warning, Mapping):
-            blocks.append(
-                {
-                    "id": f"warning-{i}",
-                    "type": "check",
-                    "label": str(warning.get("code") or ""),
-                    "status": "to_check",
-                    "text": str(warning.get("message") or ""),
-                    "severity": "warning",
-                }
-            )
+    blocks += _findings(row.get("warnings"), "to_check", "warning")
     state = str(row.get("state") or "")
     trust = _PLUGIN_STATES.get(state, "")
     if state == "waiting" and row.get("trusted"):

@@ -159,6 +159,7 @@ A peer that is a program on CLIO's machine, spoken to over ACP.
 | Argument | Meaning |
 |---|---|
 | `command` | The program: its name on CLIO's `PATH`, or its path there. |
+| `env` | The names of the variables it is given beside the basic ones (`PATH`, the account's folders, language, temp, proxy), such as `("NOTEBOOK_KEY",)`. It inherits no other. A script's come from the script's environment; a plugin's are secrets the person gives. |
 
 ### `A2aExternalAgent`
 
@@ -550,6 +551,12 @@ One of `Shows.after`, `Shows.live`.
 What a request to a model is for. A plugin's own role is named by its text.
 
 One of `Purpose.agent`, `Purpose.compaction`, `Purpose.answer`, `Purpose.memory`, `Purpose.title`.
+
+### `Unattended`
+
+What a behavior wants of its question where nobody can be reached, as in a script.
+
+One of `Unattended.allow`, `Unattended.deny`.
 
 ### `ModelView`
 
@@ -1819,7 +1826,7 @@ Records of the server. One may carry more fields than its class names: they are 
 | `PermissionList` | Permission requests, newest first | `permissions`, `metadata` |
 | `UserQuestion` | A question an agent asked | `id`, `session_id`, `owner_session_id`, `attended_session_id`, `prompt`, `status`, `kind`, `options`, `allow_freeform`, `created_at`, `updated_at`, `expires_at`, `source`, `turn_id`, `attempt_id`, `answer`, `selected_options`, `answer_metadata`, `answer_input`, `metadata` |
 | `ArtifactReview` | A comment on an artifact | `id`, `session_id`, `workspace_id`, `artifact_id`, `artifact_name`, `artifact_version`, `artifact_sha256`, `anchor`, `text`, `status`, `native`, `message_id`, `created_at`, `error` |
-| `DocumentManifest` | A document an agent made, and how it can be shown | `artifact_id`, `workspace_id`, `name`, `version`, `sha256`, `mime_type`, `profile`, `content_url`, `anchors`, `native_open`, `rendition_formats`, `provenance` |
+| `DocumentManifest` | A document an agent made, and how it can be shown | `artifact_id`, `workspace_id`, `name`, `version`, `sha256`, `mime_type`, `profile`, `content_url`, `anchors`, `native_open`, `rendition_formats`, `missing_characters`, `omitted`, `provenance` |
 | `DocumentWorkingCopy` | A document under edit | `id`, `session_id`, `workspace_id`, `artifact_name`, `base_artifact_id`, `head_artifact_id`, `base_version`, `head_version`, `base_sha256`, `last_sha256`, `path`, `writable`, `auto_checkpoint`, `status`, `conflict_head_artifact_id`, `error` |
 | `DocumentAnchor` | The place in a document that a comment is about | `profile`, `exact`, `prefix`, `suffix`, `source_path`, `start`, `end`, `page_index`, `quads`, `selector`, `stable_id`, `sheet`, `cell_range`, `slide_id`, `shape_id`, `native_comment_id`, `rect`, `natural_width`, `natural_height`, `crop_asset`, `tag`, `text_excerpt`, `html_excerpt`, `src`, `viewport_width`, `source` |
 | `Health` | Whether the server works | `healthy`, `uptime_s`, `overall_status`, `integrations` |

@@ -11,7 +11,7 @@ import json
 import sys
 from collections.abc import AsyncIterator, Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 import pytest_asyncio
@@ -34,6 +34,9 @@ PROGRAM = Path(__file__).resolve().parents[1] / "fixtures" / "acp_sdk_agent.py"
 class Launcher:
     """Starts the program without the host's fence, which not every test host has."""
 
+    #: What the case tells the program: where it writes its log, and how it answers.
+    told: ClassVar[dict[str, str]] = {}
+
     def check_availability(self) -> ExternalAgentAvailability:
         return ExternalAgentAvailability(available=True, route="local")
 
@@ -49,7 +52,7 @@ class Launcher:
             argv=(sys.executable, "-B", str(PROGRAM)),
             cwd=cwd,
             agent_cwd=cwd,
-            env=dict(extra_env),
+            env={**extra_env, **self.told},
             confined_by_launcher=True,
             confinement_mechanism="test",
             mcp_servers=tuple(dict(row) for row in mcp_servers),
@@ -79,12 +82,12 @@ class Peer:
         self.away = False
 
     def declaration(self, answers: str = "") -> ExternalAgentDeclaration:
+        Launcher.told = {"ACP_LOG": str(self.log), "ACP_ANSWERS": answers}
         return ExternalAgentDeclaration(
             id="notebook",
             plugin_id="notebook",
             protocol="acp",
             title="Notebook",
-            env={"ACP_LOG": str(self.log), "ACP_ANSWERS": answers},
             launcher_module=__name__,
             launcher_attr="Launcher",
             trusted=True,

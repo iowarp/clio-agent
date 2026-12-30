@@ -125,7 +125,7 @@ def test_no_secret_is_stored_sent_or_logged(
     row = client._request("GET", f"/v1/sessions/{session_id}").json()
     assert row["metadata"]["session_inputs"] == {
         "connectors": {CONNECTOR: ["token"]},
-        "environment": ["DOCS_TOKEN"],
+        "plugins": {"docs": ["DOCS_TOKEN"]},
         "model_keys": ["anthropic"],
     }
     said = [json.dumps(row), caplog.text]

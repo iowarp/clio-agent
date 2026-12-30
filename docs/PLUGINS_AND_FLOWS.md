@@ -123,8 +123,32 @@ effective provenance configuration. A declaration that references
 the SSH hosts saved in this CLIO: one `Host` block each, with `HostName`, `User`
 and `Port` (and `IdentityFile` or `ProxyJump` only when the host names them), never
 a secret. CLIO rewrites it whenever the saved hosts change. Write it as
-`${CLIO_SAVED_SSH_CONFIG:-}` so a CLIO without the file expands it to empty. Two
-resolved plugins declaring the same
+`${CLIO_SAVED_SSH_CONFIG:-}` so a CLIO without the file expands it to empty.
+
+Any other `${NAME}` is something the plugin declares:
+
+- in `env` or `headers`, a **secret**. The person gives its value once for that plugin,
+  where CLIO shows the plugin; it is kept in the vault and reaches only the servers that
+  name it. Another plugin with a secret of the same name has its own. Without it the
+  server does not start, with the reason `needs_secret`. `${NAME:-text}` starts without it.
+  A script gives it as an input of the plugin. A class writes it as `Secret.env("NAME")`;
+- anywhere, a **setting** the plugin lists under that name (`settings` in the manifest,
+  `Setting` in a class): what the person set, or its default.
+
+A server that signs in to other machines as the person names what it needs in `env`:
+`"SSH_AUTH_SOCK": "${CLIO_SSH_AGENT:-}"` for their SSH agent and
+`"KRB5CCNAME": "${CLIO_KERBEROS_TICKET:-}"` for their Kerberos ticket. The plugin's card says
+so before anyone trusts it. Without one of these the server gets neither.
+
+A name that is neither, such as a secret in `args` or `url`, is the finding
+`plugin_variable_undeclared`, and the plugin is not loaded. CLIO's own environment is
+never read for a plugin, and no server inherits it. A stdio server starts with the search
+path, the account's folders, language, temp, proxy and certificate variables, uv's and
+npm's settings without a password, what CLIO adds, and what its declaration names. The
+same holds for a server in the person's own `mcp.yaml`, where `${NAME}` is still filled
+from CLIO's environment: write `env: {NAME: "${NAME}"}` for one the server needs.
+
+Two resolved plugins declaring the same
 server name is `mcp_server_collision`. A server's tools are namespaced by the
 server name (`web_...`).
 
@@ -284,7 +308,9 @@ fragment; one without is a plain prompt file (used by `PromptFile`).
 - `generate` names a generator that appends generated text (`core.rendering`
   uses `ui_catalog`, the components of the session's A2UI catalogs).
 - Templating is limited to `{{agent.id}}`, `{{agent.name}}`, `{{agent.role}}`
-  and `{{env.NAME}}`.
+  and `{{env.NAME}}`, the value of the plugin's own setting `NAME`. A name that is no
+  setting of the plugin is `plugin_variable_undeclared`; nothing of CLIO's environment
+  reaches a prompt.
 - The budget is about 150 tokens (four characters per token). A larger
   non-generated fragment produces a `fragment_budget` warning, not an error.
 

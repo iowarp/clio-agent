@@ -43,6 +43,7 @@ from clio.external import PeerProtocol, PeerWorkspace, card_problem
 from clio.versions import valid_plugin_id
 from clio_agent import conf
 from clio_agent.plugins.records import SCRIPT_MARKETPLACE, PluginRecord
+from clio_agent.runtime.command_environment import check_name
 from clio_agent.user_config_document import (
     USER_CONFIG_LOCK,
     read_document,
@@ -66,7 +67,7 @@ _BOTH = ("title", "description")
 #: What may be said of a person's own peer, by protocol; ``token`` is write-only.
 FIELDS: dict[str, tuple[str, ...]] = {
     PeerProtocol.a2a: (*_BOTH, "card", "token", "required_skills"),
-    PeerProtocol.acp: (*_BOTH, "command", "args", "workspace_mode"),
+    PeerProtocol.acp: (*_BOTH, "command", "args", "env", "workspace_mode"),
 }
 #: What a person's peer keeps of its agent's card, and asks to be read again with.
 _CARD, _REFRESH = "agent_card", "refresh_card"
@@ -157,6 +158,8 @@ def _record(peer_id: str, entry: Mapping[str, Any]) -> PluginRecord:
     else:
         peer["command"] = str(entry.get("command") or "")
         peer["args"] = [str(arg) for arg in entry.get("args") or ()]
+        if names := entry.get("env"):
+            peer["env"] = [str(name) for name in names]
     blob = json.dumps(peer, sort_keys=True).encode("utf-8")
     return PluginRecord(
         id=peer_id,
@@ -432,6 +435,12 @@ def _own(entry: dict[str, Any], given: Mapping[str, Any]) -> tuple[dict[str, Any
         raise PeerRefused("invalid_request", "command must name a program", field="command")
     if "args" in given:
         entry["args"] = _texts(given, "args")
+    if "env" in given:
+        entry["env"] = _texts(given, "env")
+        try:
+            [check_name(name) for name in entry["env"]]
+        except ValueError as exc:
+            raise PeerRefused("invalid_request", str(exc), field="env") from exc
     if "workspace_mode" in given:
         mode = _text(given, "workspace_mode") or PeerWorkspace.cwd.value
         if mode not in PeerWorkspace._value2member_map_:

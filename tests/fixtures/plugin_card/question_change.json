@@ -143,6 +143,8 @@
   "approved_hosts": [
     "rules.example.org"
   ],
+  "approved_methods": [],
+  "approved_sign_ins": [],
   "sign_ins": [],
   "sign_in_states": [],
   "can_confine": true,

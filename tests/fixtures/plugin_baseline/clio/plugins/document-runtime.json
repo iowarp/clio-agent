@@ -65,7 +65,7 @@
    "name": "prepare_document",
    "kind": "native",
    "title": "Prepare Document",
-   "description": "Inspect or render a workspace document, or recalculate an XLSX copy.\n\nSource files remain unchanged. Read the returned manifest and bounded content\nderivative. Rendering produces full PNG pages and labelled six-page contact\nsheets. Inspect the overviews for consistency and full pages for fine detail\nwith view_image or view_pdf; rendering alone does not perform visual review.\nLong PDFs/decks require pages such\nas '1-5,8'; large workbooks require a sheet and cell_range such as 'A1:D20'.\nRecalculation checks cached formulas and errors, not business correctness.\n",
+   "description": "Inspect or render a workspace document, or recalculate a copy of a workbook.\n\nSource files remain unchanged. Read the returned manifest and bounded content\nderivative. Rendering produces full PNG pages and labelled six-page contact\nsheets. Inspect the overviews for consistency and full pages for fine detail\nwith view_image or view_pdf; rendering alone does not perform visual review.\nLong PDFs/decks require pages such\nas '1-5,8'; large workbooks require a sheet and cell_range such as 'A1:D20'.\nRecalculation checks cached formulas and errors, not business correctness.\n",
    "read_only": false,
    "defer": null,
    "callers": null,

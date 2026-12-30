@@ -108,6 +108,8 @@
   "packages": [],
   "packages_bytes": null,
   "approved_hosts": [],
+  "approved_methods": [],
+  "approved_sign_ins": [],
   "sign_ins": [
     {
       "kind": "sign_in",
@@ -131,6 +133,8 @@
       "hosts": [
         "runs.example.org"
       ],
+      "servers": [],
+      "optional": false,
       "views": false,
       "state": "needs_secret"
     }

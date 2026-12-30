@@ -36,8 +36,25 @@ TUI/HTTP surface aren't tracked here.
   plugin, for example), by kind, with a `reason`, a `message`, the missing `tool` and the
   installed `plugins` that bring it.
 
+### Removed
+
+- LibreOffice. CLIO no longer downloads, bundles or runs it, and an update deletes the private
+  copy an earlier version installed (commit `7f8ca1aad` removes it). A LibreOffice the person
+  installed is not touched and not used. `CLIO_DOCUMENT_SOFFICE`, `CLIO_DOCUMENT_OFFICE_ROOT`,
+  `CLIO_DOCUMENT_OFFICE_PROFILES`, `CLIO_DOCUMENT_SCRATCH`, `CLIO_DOCUMENT_SHORT_TEMP` and
+  `CLIO_DOCUMENT_TYPST_FONT` do nothing any more, and Markdown is no longer converted with Pandoc
+  where that is installed. In `GET /v1/health` the `managed_packages` progress has a `helper`
+  component in the place of `office`.
+
 ### Changed
 
+- Word, Excel, PowerPoint, OpenDocument, RTF and CSV files are converted to PDF, and workbooks
+  recalculated, by CLIO's own documents helper: one process per file, without a network and with
+  only its document and fonts to read. Markdown and HTML files are printed by the browser CLIO
+  manages. `POST /v1/workspaces/{id}/file-previews` and a document's manifest gain `omitted`: what
+  the document has and its pages do not, beside `missing_characters`. A failed conversion names
+  its cause in `details.reason` (`password_protected`, `damaged_file`, `timed_out`, ...).
+  `prepare_document` recalculates `.xlsm` workbooks too.
 - `PUT` and `POST /v1/policies` refuse a rule with a field no rule has (422, `policy_errors`
   names the field and the one that was probably meant). `pattern` on a `domain` rule was
   saved and matched nothing.
@@ -78,6 +95,12 @@ TUI/HTTP surface aren't tracked here.
   included (its `external_agent.permission_declined` had
   `hook_intercept_unsupported_for_peer`). An approved `defer` goes through every other
   check with the arguments the approver gave.
+- Submitting a private plugin to the public marketplace no longer sends what only lies in its
+  folder: credentials (`.env`, private keys, token files), version control, caches, virtual
+  environments and editor files. `GET` and `POST
+  /v1/plugins/local/{name}/marketplace-submission` list them in `left_out` and among the
+  validation's warnings, and a plugin that uses such a credential is refused
+  (`plugin_names_credential`).
 - A request made while a conversation is being recovered after a restart (undo, rewind,
   fork, retry, an A2UI action, opening a message, search, the shared view and others)
   waits for the recovery instead of failing with `503 transcript_not_ready`. Undo no

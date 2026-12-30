@@ -96,6 +96,8 @@ def test_an_unmarked_child_falls_back_to_the_only_listener(monkeypatch: pytest.M
 
 def test_nothing_is_searched_off_linux(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(fence_service.sys, "platform", "win32")
+    # A server another test started here leaves its publisher.
+    monkeypatch.setattr("clio_agent.runtime.fence_loopback._PUBLISHER", None)
 
     def boom():
         raise AssertionError("searched")
