@@ -43,7 +43,7 @@ def test_only_the_one_executable_at_the_archive_root_is_read() -> None:
 
 
 def test_every_pinned_asset_has_a_sha256_and_the_bundle_is_versioned() -> None:
-    assert all(len(digest) == 64 for _, digest in tectonic.ASSETS.values())
+    assert all(len(asset.sha256) == 64 and asset.size for asset in tectonic.ASSETS.values())
     assert tectonic.BUNDLE_URL.endswith("_v33.tar")
     assert {"relay.fullyjustified.net", "data1b.fullyjustified.net"} == set(tectonic.BUNDLE_HOSTS)
 

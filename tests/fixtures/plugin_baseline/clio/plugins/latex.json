@@ -1,6 +1,6 @@
 {
  "id": "latex",
- "version": "1.2.4",
+ "version": "1.2.5",
  "marketplace": "clio",
  "kind": "plugin",
  "format": "agent-plugins",
@@ -30,6 +30,9 @@
  "peers": [],
  "workflow_state": null,
  "python_pending": false,
+ "runtimes": [
+  "tectonic"
+ ],
  "tools": [
   {
    "name": "latex_build",

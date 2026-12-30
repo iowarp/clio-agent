@@ -42,6 +42,7 @@ __all__ = [
     "SNAPSHOT_GRACE_SECONDS",
     "SnapshotCollection",
     "collect_superseded_snapshots",
+    "stored_strings",
 ]
 
 #: Seconds a fresh snapshot (or staging copy) is kept before it may be collected.
@@ -93,29 +94,37 @@ def _normalized(path: str) -> str:
     return text
 
 
-def _referenced(store_root: Path) -> set[tuple[str, str]]:
-    """``(market, digest)`` of every snapshot a state or pinned-resolution path names.
+def stored_strings(store_root: Path) -> Iterator[str]:
+    """Every text in the plugin state, the scripts' content and the pinned resolutions.
 
     Raises:
         OSError / ValueError: a record could not be read -- the caller collects nothing
         rather than deleting a snapshot an unread record may name.
     """
-    marker = _normalized(str((store_root / "snapshots").absolute())) + "/"
     documents = [store_root / "state.json", *stored_files(store_root)]
     resolved = store_root / "resolved"
     if resolved.is_dir():
         documents.extend(sorted(resolved.glob("*.json")))
-    out: set[tuple[str, str]] = set()
     for document in documents:
-        if not document.is_file():
+        if document.is_file():
+            yield from _strings(json.loads(document.read_text(encoding="utf-8")))
+
+
+def _referenced(store_root: Path) -> set[tuple[str, str]]:
+    """``(market, digest)`` of every snapshot a state or pinned-resolution path names.
+
+    Raises:
+        OSError / ValueError: see :func:`stored_strings`.
+    """
+    marker = _normalized(str((store_root / "snapshots").absolute())) + "/"
+    out: set[tuple[str, str]] = set()
+    for text in stored_strings(store_root):
+        at = _normalized(text).find(marker)
+        if at < 0:
             continue
-        for text in _strings(json.loads(document.read_text(encoding="utf-8"))):
-            at = _normalized(text).find(marker)
-            if at < 0:
-                continue
-            parts = _normalized(text)[at + len(marker) :].split("/")
-            if len(parts) >= 2 and parts[0] and parts[1]:
-                out.add((parts[0], parts[1]))
+        parts = _normalized(text)[at + len(marker) :].split("/")
+        if len(parts) >= 2 and parts[0] and parts[1]:
+            out.add((parts[0], parts[1]))
     return out
 
 

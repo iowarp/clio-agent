@@ -1,6 +1,6 @@
 {
  "id": "workspace",
- "version": "1.2.2",
+ "version": "1.2.3",
  "marketplace": "clio",
  "kind": "plugin",
  "format": "agent-plugins",
@@ -24,6 +24,9 @@
  "peers": [],
  "workflow_state": null,
  "python_pending": false,
+ "runtimes": [
+  "ripgrep"
+ ],
  "tools": [
   {
    "name": "fs_read_file",

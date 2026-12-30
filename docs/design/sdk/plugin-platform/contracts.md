@@ -734,3 +734,64 @@ the first time it also sets "Only when I pick it". `accept` is what has it apply
   the package's own. The keys in `packager.CLASS_KEYS` come from the class alone.
 - `report.parts` says for each part whether `any_host` or `clio` runs it. `report.marketplace` is
   what the public marketplace would refuse; it does not stop an export.
+
+## A plugin's Python packages
+
+| Module (`src/clio_agent/plugins/`) | Holds |
+| --- | --- |
+| `environments.py` | `PluginEnvironments`: `lock`, `size`, `start`, `prepare`, `find`, `remove`, `collect`; `Environment` |
+| `environment_lock.py` | `Lock`, `LOCK_FILE`, `LockPlatform` |
+| `environment_errors.py` | `PluginPackagesError`, `PackageProblem` |
+| `environment_authoring.py` | The copy of `clio` a plugin's process imports |
+
+**The lock** is one text file, `pylock.toml`, the standard form (PEP 751) as `uv` writes it,
+with what it was made for in a table of its own:
+
+```toml
+[tool.clio]
+python = "3.14"
+platforms = ["linux-x64", "linux-arm64", "macos-arm64", "windows-x64"]
+requirements = ["pymatgen>=2026.1"]
+```
+
+Whoever keeps an accepted version writes `lock.text` as `pylock.toml` beside the snapshot's
+card and declaration, and reads it back with `Lock.parse`. It is part of what was accepted:
+`lock.digest` goes into the version's digest, and a changed lock asks again.
+`lock.covers(declaration.requirements)` is false when the plugin's list has changed since.
+Every plugin has one; without requirements it names no package and is made without an index.
+
+- It names wheels only, each with its SHA-256. A source package, an address and a path are
+  refused. `lock.platforms` has the kinds of computer for which every package has a wheel:
+  this one always, and another only when all have.
+- It is for one Python (`3.14`). When CLIO moves to another, `prepare` answers
+  `package_lock_outdated` and the person selects Update packages.
+
+**The environment** is `<data>/pe/<plugin>/<lock>/`, one for each plugin and lock.
+`prepare(plugin_id, version_digest, lock)` gives an `Environment`:
+
+| Field | Is |
+| --- | --- |
+| `root` | The virtual environment: the plugin's packages with pydantic, and none of CLIO's |
+| `python` | Its interpreter, made from the Python that runs CLIO |
+| `authoring` | `<data>/pe/clio-<digest>/`, a folder holding a copy of the running CLIO's `clio` and nothing else |
+
+`environment.command(script, *arguments)` is how a plugin's process starts: it puts
+`authoring` first on `sys.path` and runs `script`, with `-I -B`. `clio` is not in
+`site-packages`, because an update of CLIO changes it and not the packages. The process
+needs to read `root`, `authoring` and the Python installation, and to write none of them.
+
+**The version digest** given to `start` and `prepare` is how an environment is kept. It stays
+while the plugin store's state, a script's content or a pinned resolution names that digest,
+as a value or as a folder of a path (`plugins/environment_gc.py`).
+
+**Failures** are one `PluginPackagesError` with a `PackageProblem` as `reason`, a `detail`, a
+`fix` and the `finding` (`requirements_failed`). The background worker keeps it in its record,
+so `prepare` raises the same one in every server that waits.
+
+## Runtimes
+
+`runtimes` names programs of `clio.Runtime`. `managed_runtimes.RUNTIMES` is keyed by the same
+names, and no list says which plugin needs which: `Resolution.runtimes` is what the plugins
+of a conversation state, and `gact/agent_runtimes.py` prepares it.
+`managed_runtimes.download_bytes()` gives the sizes for `CardSetting.download_bytes`. The
+documents have none, so their line has a null size.

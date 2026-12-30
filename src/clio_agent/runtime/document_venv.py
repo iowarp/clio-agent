@@ -6,43 +6,8 @@ import os
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any
 
-
-def _built_for_this_interpreter(environment: Path) -> bool:
-    """Whether a cached venv still derives from the interpreter running Clio.
-
-    The cache key covers the Python version and lock files, not the installation path. A
-    macOS app first opened translocated (from the DMG, Downloads or a quarantined copy),
-    then moved to /Applications, leaves a venv whose ``home`` no longer exists, or one
-    that silently keeps using an older copy of the app that still exists.
-    """
-    try:
-        lines = (environment / "pyvenv.cfg").read_text(encoding="utf-8").splitlines()
-    except OSError:
-        return True  # Nothing recorded to compare; the import probe still verifies it.
-    recorded = next(
-        (
-            value.strip()
-            for key, _, value in (line.partition("=") for line in lines)
-            if key.strip() == "home"
-        ),
-        "",
-    )
-    if not recorded:
-        return True
-    try:
-        home = Path(recorded).resolve(strict=True)
-    except OSError:
-        return False
-    base = Path(sys.base_prefix)
-    current = {
-        Path(sys.executable).resolve().parent,
-        Path(getattr(sys, "_base_executable", sys.executable)).resolve().parent,
-        base.resolve(),
-        (base / "bin").resolve(),
-    }
-    return home in current
+from clio_agent.runtime.uv_environments import no_window
 
 
 def _set_environment_home(environment: Path) -> None:
@@ -65,9 +30,6 @@ def _set_environment_home(environment: Path) -> None:
 
 def _uv_cache_dir(uv: str) -> Path | None:
     """The cache ``uv`` uses by default here (``uv cache dir``), or None if it cannot say."""
-    flags: dict[str, Any] = {}
-    if os.name == "nt":
-        flags["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
     try:
         process = subprocess.run(  # noqa: S603 - fixed argv, no shell
             [uv, "cache", "dir"],
@@ -76,7 +38,7 @@ def _uv_cache_dir(uv: str) -> Path | None:
             text=True,
             timeout=30,
             check=False,
-            **flags,
+            **no_window(),
         )
     except (OSError, subprocess.SubprocessError):
         return None

@@ -61,16 +61,17 @@ and `a2a-sdk` (module `a2a`).
    `python examples/sdk/serve_agent.py --port 9100`, then call it with `a2a-sdk`'s client
    (the journey `e2e/test_script_serve.py` does this); Ctrl-C must stop it.
 10. **Browser and document downloads** (`src/clio_agent/gact/browser/install.py`,
-    `staging.py`): the installer's temporary files now go under CLIO's browser cache
+    `leftovers.py`, `src/clio_agent/runtime/install_staging.py`): the installer's temporary files now go under CLIO's browser cache
     (`TEMP`/`TMP` are set for the installer), are removed however it ends, and a server
     that starts removes what a killed one left. On Windows check: the folder really is
     used, nothing is left in `%TEMP%`, removal works while files are still open, and
     killing the server in Task Manager mid-download then starting it again cleans up and
     finishes. The same for the pinned Chromium archive and the bundled Node.js.
-    When preparation starts: one table (`src/clio_agent/runtime/managed_runtimes.py`)
-    says which plugin needs which runtime (browser: Chromium; document-runtime: Office
-    and the document packages; latex: Tectonic; workspace: ripgrep; shell: the GitHub
-    CLI). It starts in the background when an agent that carries such a plugin is
+    When preparation starts: each plugin states the programs its tools run on, with
+    `runtimes = [Runtime.chromium]` on its class (`runtimes` in its `plugin.json`), and
+    `src/clio_agent/runtime/managed_runtimes.py` says how each is prepared. In the
+    default marketplace: browser: Chromium; document-runtime: Office and the document
+    packages; latex: Tectonic; workspace: ripgrep; shell: the GitHub CLI. It starts in the background when an agent that carries such a plugin is
     loaded (`src/clio_agent/gact/agent_runtimes.py`): at server start for the default
     agent, and when a conversation is created, opened or changed. A tool that needs a
     runtime still being prepared blocks, with the download's progress on its row, then

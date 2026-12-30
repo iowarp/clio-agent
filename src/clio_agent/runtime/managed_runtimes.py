@@ -1,16 +1,15 @@
-"""What each plugin needs on this machine: one table, one start, one wait.
+"""The programs CLIO installs for plugins' tools: one table, one start, one wait.
 
-CLIO downloads the programs some plugins' tools run on: a Chromium, the document packages
-with Office, Tectonic, ripgrep, the GitHub CLI. They take seconds to minutes, so they are
-prepared in the background when an agent that has such a plugin is loaded
+They are a Chromium, the document packages with Office, Tectonic, ripgrep and the GitHub CLI,
+by the names a plugin's ``runtimes`` has for them (:class:`clio.Runtime`). They take seconds
+to minutes, so they are prepared in the background when an agent that has such a plugin is loaded
 (:mod:`clio_agent.gact.agent_runtimes`), whoever started the server. A tool that needs one
 waits here until it is ready (:func:`wait`). The download runs in a process that outlives
 the server that started it (:mod:`clio_agent.runtime.preparation_workers`): a script that is
 over in seconds leaves it running, and the next run finds the program there.
 
-:data:`PLUGIN_RUNTIMES` is the only place that says which plugin needs what; nothing else
-names a plugin for this. :data:`RUNTIMES` says how each is prepared. Its downloads and their
-failures belong to the runtime's own module.
+No plugin is named here: each states its own. :data:`RUNTIMES` says how each is prepared. Its
+downloads and their failures belong to the runtime's own module.
 """
 
 from __future__ import annotations
@@ -22,42 +21,25 @@ import threading
 import time
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
+from functools import partial
 from typing import Any
 
+from clio.runtime import Runtime
 from clio_agent.runtime import preparation_workers, prepare_worker, trace
 
 __all__ = [
-    "CHROMIUM",
-    "DOCUMENTS",
-    "GITHUB_CLI",
-    "PLUGIN_RUNTIMES",
     "PROGRAMS",
-    "RIPGREP",
     "RUNTIMES",
-    "TECTONIC",
-    "Runtime",
-    "needed_by",
+    "ManagedRuntime",
+    "Program",
+    "download_bytes",
+    "named",
+    "program",
+    "runtime_of",
     "wait",
 ]
 
 Outcome = concurrent.futures.Future[dict[str, Any]]
-
-CHROMIUM = "browser_runtime"
-DOCUMENTS = "managed_packages"
-TECTONIC = "tectonic"
-RIPGREP = "ripgrep"
-GITHUB_CLI = "github_cli"
-
-#: Plugin id -> the runtimes its tools need. A plugin that requires another one (``pdf``
-#: requires ``document-runtime``) is loaded with it, so only the plugin whose own tools use
-#: the runtime is listed.
-PLUGIN_RUNTIMES: Mapping[str, tuple[str, ...]] = {
-    "browser": (CHROMIUM,),
-    "document-runtime": (DOCUMENTS,),
-    "latex": (TECTONIC,),
-    "workspace": (RIPGREP,),
-    "shell": (GITHUB_CLI,),
-}
 
 #: Seconds a call waits before its row says so, and between two reports of a preparation
 #: whose progress did not change. The reports also show the turn's no-progress watchdog
@@ -68,7 +50,7 @@ _POLL_S = 0.25
 
 
 @dataclass(frozen=True)
-class Runtime:
+class ManagedRuntime:
     """One thing CLIO prepares on this machine.
 
     Attributes:
@@ -78,12 +60,14 @@ class Runtime:
             it never raises and is never cancelled.
         preparing: The typed answer while it runs; ``progress_text`` says how far it is.
         off: Why it is not prepared before its first use (``""``: it is).
+        size: Bytes it downloads on this computer; ``None`` when that is not known.
     """
 
     id: str
     prepare: Callable[[], Outcome]
     preparing: Callable[[], dict[str, Any]]
     off: Callable[[], str]
+    size: Callable[[], int | None] = lambda: None
 
 
 class Program:
@@ -94,6 +78,7 @@ class Program:
         label: Its name in a message.
         ready: Whether it can be used now; raises when it never can be.
         install: Downloads it, in the worker; it is given what to call with how far it is.
+        reasons: What its typed reasons start with, when that is not its name.
     """
 
     def __init__(
@@ -102,8 +87,10 @@ class Program:
         label: str,
         ready: Callable[[], bool],
         install: Callable[[Callable[[str], None]], object],
+        reasons: str = "",
     ) -> None:
         self.id = id
+        self.reasons = reasons or id
         self.label = label
         self.ready = ready
         self.install = install
@@ -118,7 +105,7 @@ class Program:
             task: Outcome = concurrent.futures.Future()
             try:
                 if self.ready():
-                    task.set_result({"status": "ready", "reason": f"{self.id}_present"})
+                    task.set_result({"status": "ready", "reason": f"{self.reasons}_present"})
                     return task
             except Exception as exc:  # noqa: BLE001 - forwards: the typed failure
                 task.set_result(self._failed(exc))
@@ -132,7 +119,7 @@ class Program:
     def _failed(self, exc: BaseException) -> dict[str, Any]:
         return {
             "status": "failed",
-            "reason": str(getattr(exc, "reason", "") or f"{self.id}_install_failed"),
+            "reason": str(getattr(exc, "reason", "") or f"{self.reasons}_install_failed"),
             "message": str(getattr(exc, "message", "") or f"{self.label}: {exc}"),
         }
 
@@ -165,11 +152,11 @@ class Program:
                 break
             time.sleep(_POLL_S)
         if self.ready():
-            return {"status": "ready", "reason": f"{self.id}_prepared"}
+            return {"status": "ready", "reason": f"{self.reasons}_prepared"}
         said = record.get("failure") if float(record.get("finished_at") or 0) >= began else None
         return {
             "status": "failed",
-            "reason": f"{self.id}_install_failed",
+            "reason": f"{self.reasons}_install_failed",
             "message": f"{self.label} could not be prepared: its download ended without a "
             f"result. Its log is {LOG_NAME} in CLIO's state folder.",
             **(said or {}),
@@ -186,7 +173,7 @@ class Program:
             text = f"Downloading {self.label}"
         return {
             "status": "preparing",
-            "reason": f"{self.id}_preparing",
+            "reason": f"{self.reasons}_preparing",
             "progress_text": f"{text} (first use only)",
             "message": (
                 f"{text}, for the first use on this computer. Try again when it is finished, "
@@ -276,40 +263,100 @@ def _packages_off() -> str:
     return "managed_packages_prepare_at_start_off" if skipped else ""
 
 
+def _program_bytes(name: str) -> int | None:
+    """The pinned download's size; it is in the module that pins it."""
+
+    if name == Runtime.chromium:
+        from clio_agent.gact.browser import install  # noqa: PLC0415
+
+        return install.download_bytes()
+    from clio_agent.runtime import github_cli, release_assets, ripgrep, tectonic  # noqa: PLC0415
+
+    pinned = {
+        Runtime.tectonic: tectonic.ASSETS,
+        Runtime.ripgrep: ripgrep.ASSETS,
+        Runtime.github_cli: github_cli.ASSETS,
+    }
+    return release_assets.size(pinned[Runtime(name)])
+
+
 #: The runtimes a worker downloads. The document packages have a worker of their own kind
 #: (:mod:`clio_agent.runtime.managed_packages_bg`).
 PROGRAMS: Mapping[str, Program] = {
     program.id: program
     for program in (
-        Program(CHROMIUM, "the browser", _chromium_ready, _chromium),
-        Program(TECTONIC, "Tectonic (LaTeX)", _tectonic_ready, _tectonic),
-        Program(RIPGREP, "ripgrep (file search)", _ripgrep_ready, _ripgrep),
-        Program(GITHUB_CLI, "the GitHub CLI", _github_cli_ready, _github_cli),
+        # The app and the browser's tools know its problems by these reasons.
+        Program(Runtime.chromium, "the browser", _chromium_ready, _chromium, "browser_runtime"),
+        Program(Runtime.tectonic, "Tectonic (LaTeX)", _tectonic_ready, _tectonic),
+        Program(Runtime.ripgrep, "ripgrep (file search)", _ripgrep_ready, _ripgrep),
+        Program(Runtime.github_cli, "the GitHub CLI", _github_cli_ready, _github_cli),
     )
 }
 
-RUNTIMES: Mapping[str, Runtime] = {
+RUNTIMES: Mapping[str, ManagedRuntime] = {
     **{
-        name: Runtime(
+        name: ManagedRuntime(
             name,
             program.prepare,
             program.preparing,
-            _chromium_off if name == CHROMIUM else _packages_off,
+            _chromium_off if name == Runtime.chromium else _packages_off,
+            partial(_program_bytes, name),
         )
         for name, program in PROGRAMS.items()
     },
-    DOCUMENTS: Runtime(DOCUMENTS, _documents, _documents_preparing, _packages_off),
+    Runtime.documents: ManagedRuntime(
+        Runtime.documents, _documents, _documents_preparing, _packages_off
+    ),
 }
 
 
-def needed_by(plugins: Iterable[str]) -> list[Runtime]:
-    """The runtimes the tools of ``plugins`` need, in the table's order."""
+def program(name: str) -> Program:
+    """The program called ``name``: one of :data:`PROGRAMS`, or a plugin's Python packages.
 
-    loaded = set(plugins)
-    wanted = [
-        name for plugin, names in PLUGIN_RUNTIMES.items() if plugin in loaded for name in names
-    ]
-    return [RUNTIMES[name] for name in dict.fromkeys(wanted)]
+    Raises:
+        KeyError: Nothing has that name.
+    """
+
+    if name in PROGRAMS:
+        return PROGRAMS[name]
+    from clio_agent.plugins import environments  # noqa: PLC0415 - it uses this module
+
+    return environments.program(name)
+
+
+def runtime_of(name: str) -> ManagedRuntime:
+    """What :data:`RUNTIMES` has as ``name``, or a plugin's Python packages.
+
+    Raises:
+        KeyError: Nothing has that name.
+    """
+
+    if name in RUNTIMES:
+        return RUNTIMES[name]
+    packages = program(name)
+    return ManagedRuntime(name, packages.prepare, packages.preparing, _packages_off)
+
+
+def named(names: Iterable[str]) -> list[ManagedRuntime]:
+    """The runtimes called ``names``, in the table's order.
+
+    A name that is not there is one a newer CLIO knew, in a conversation it left.
+    """
+
+    wanted = set(names)
+    if unknown := sorted(wanted - set(RUNTIMES)):
+        trace.event("BOOT", "not prepared runtimes=%s reason=runtime_unknown", ",".join(unknown))
+    return [runtime for name, runtime in RUNTIMES.items() if name in wanted]
+
+
+def download_bytes() -> dict[Runtime, int]:
+    """About how much each runtime downloads on this computer, where that is known.
+
+    The documents are not here: their size is known once they are downloaded.
+    """
+
+    sizes = {Runtime(name): runtime.size() for name, runtime in RUNTIMES.items()}
+    return {name: size for name, size in sizes.items() if size is not None}
 
 
 def _report(message: str) -> object:
@@ -325,7 +372,7 @@ def wait(name: str, *, limit_s: float | None = None) -> dict[str, Any] | None:
     preparation is.
 
     Args:
-        name: A key of :data:`RUNTIMES`.
+        name: A key of :data:`RUNTIMES`, or of a plugin's packages (:func:`runtime_of`).
         limit_s: The caller's own limit, in seconds.
 
     Returns:
@@ -336,7 +383,7 @@ def wait(name: str, *, limit_s: float | None = None) -> dict[str, Any] | None:
 
     from clio_agent.runtime.cancellation import cancellation_requested  # noqa: PLC0415
 
-    runtime = RUNTIMES[name]
+    runtime = runtime_of(name)
     task = runtime.prepare()
     started = time.monotonic()
     reported, said = started, ""
