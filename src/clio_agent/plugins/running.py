@@ -83,11 +83,11 @@ async def run_part(
         )
         return _answer(value) if kind is PartKind.command else value
     function = found.function
-    named = {parameter: host} if (parameter := host_parameter(function)) else {}
+    named: dict[str, Any] = {parameter: host} if (parameter := host_parameter(function)) else {}
     given = arguments[_GIVEN[kind]]
     if inspect.iscoroutinefunction(function):
         return await function(given, **named)
-    return await run_off_loop(function, given, **named)
+    return await run_off_loop(lambda: function(given, **named))
 
 
 def _answer(value: Any) -> Any:

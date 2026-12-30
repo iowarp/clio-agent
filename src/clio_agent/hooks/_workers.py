@@ -13,7 +13,8 @@ A process starts at the first use and is kept for the next. It ends
 * with its conversation and with the server (:func:`~clio_agent.plugin_host._fence.close_programs`);
 * after ``plugins.worker_idle_minutes`` without a call;
 * when the conversation no longer has the plugin, or has another version of it;
-* when what it may write changed, for example with a folder the person granted;
+* when what it may write or reach on this computer changed, for example with a folder the
+  person granted;
 * when a call was stopped and did not end.
 
 The next call starts another. What a killed server left is ended by the next server's start
@@ -91,6 +92,8 @@ class _Shape:
     writes: tuple[Path, ...]
     #: The files a view has open, where the process reads only what is listed for it.
     opened: tuple[Path, ...]
+    #: The services on this computer and its network it may reach.
+    near: tuple[tuple[str, int], ...]
 
 
 @dataclass(eq=False)
@@ -159,7 +162,7 @@ def _shape(scope: HostScope) -> _Shape:
     fence = PluginFence(scope)
     listed = scope.file is not None and strict_for_plugin(scope.plugin)
     opened = tuple(scope.file.files.values()) if listed and scope.file is not None else ()
-    return _Shape(scope.root, fence.folder(), fence.writes(), opened)
+    return _Shape(scope.root, fence.folder(), fence.writes(), opened, fence.near())
 
 
 def _started(host: ServerHost, shape: _Shape, stopped: threading.Event | None) -> PluginWorker:

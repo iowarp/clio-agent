@@ -163,13 +163,15 @@ class PluginWorker:
 
         scope = host.scope
         assert scope.root is not None
+        fence = PluginFence(scope)
         stated = {
             "id": scope.plugin,
             "root": str(scope.root),
             "python": str(PluginSource.at(scope.root).python_root),
+            "near": ",".join(dict.fromkeys(name for name, _port in fence.near())),
         }
         try:
-            owned, confined = PluginFence(scope).start(
+            owned, confined = fence.start(
                 environment.command(MAIN, json.dumps(stated)),
                 folder=folder,
                 env={MARK: mark(), "PYTHONUTF8": "1"},

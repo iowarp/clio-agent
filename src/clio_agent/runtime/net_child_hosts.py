@@ -41,3 +41,18 @@ def _child_host_allowed(child_id: str, host: str, port: int, *, plain: bool) -> 
         return True
     hosts, otherwise = limit
     return host.lower() in hosts or (otherwise is not None and otherwise(host, port, plain))
+
+
+def named_by_child(child_id: str, host: str) -> bool:
+    """Whether ``child_id`` was let through to ``host`` by a yes that already said it is on this
+    computer or its network, so nobody is asked about that again.
+
+    Only a name or an address that shows where it is counts: a name of the internet that stands
+    for a private address was not approved as one.
+    """
+    from clio_agent.plugins.network_hosts import HostPlace, place_of  # noqa: PLC0415
+
+    with _CHILD_HOSTS_LOCK:
+        limit = _CHILD_HOSTS.get(child_id) if child_id else None
+    asked = limit is not None and limit[1] is not None
+    return asked and place_of(host) is not HostPlace.internet

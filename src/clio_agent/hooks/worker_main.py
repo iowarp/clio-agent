@@ -235,13 +235,9 @@ class PluginProcess:
 
             if value is None:
                 return None
-            for word, kind in {
-                "note": CommandNote,
-                "draft": CommandDraft,
-                "prompt": CommandPrompt,
-            }.items():
-                if isinstance(value, kind):
-                    return {word: value.text}
+            answers = {CommandNote: "note", CommandDraft: "draft", CommandPrompt: "prompt"}
+            if isinstance(value, CommandNote | CommandDraft | CommandPrompt):
+                return {answers[type(value)]: value.text}
             raise self._ours.messages.WireError(
                 f"{call.name} returned {type(value).__name__}; a command returns command.note, "
                 "command.draft, command.prompt or nothing"
@@ -319,6 +315,16 @@ def _leave() -> None:
     os._exit(0)
 
 
+def _nearby(hosts: str) -> None:
+    """Have clients go straight to the services the plugin may reach on this computer and its
+    network. Where the fence has a network of its own they are at their address inside it, and
+    its proxy knows hosts of the internet only."""
+
+    if hosts and os.environ.get("CLIO_EGRESS_RELAY"):
+        for name in ("NO_PROXY", "no_proxy"):
+            os.environ[name] = ",".join(filter(None, (os.environ.get(name, ""), hosts)))
+
+
 def main(arguments: Sequence[str]) -> None:
     """Run the plugin that the JSON in ``arguments`` names, until standard input ends."""
 
@@ -329,6 +335,7 @@ def main(arguments: Sequence[str]) -> None:
     os.dup2(null, 0)  # also resets the process's standard input handle on Windows
     os.close(null)
     os.dup2(2, 1)
+    _nearby(stated.get("near", ""))
     faulthandler.enable(file=2)  # a crash in a package says which line of the plugin it was
     plugin = _Plugin(stated["id"], Path(stated["root"]), Path(stated["python"]))
     process = PluginProcess(plugin, _load_ours(), out)

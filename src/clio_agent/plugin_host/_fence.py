@@ -143,6 +143,28 @@ class PluginFence:
             plugin_id=self._scope.plugin,
         )
 
+    def near(self) -> tuple[tuple[str, int], ...]:
+        """The services on this computer and its network the plugin may reach, by port.
+
+        A fence that has a network of its own (Linux) puts each at its address inside.
+        """
+
+        from clio_agent.gact.views.hosts import reachable_hosts  # noqa: PLC0415
+        from clio_agent.plugins.network_hosts import (  # noqa: PLC0415
+            HostPlace,
+            place_of,
+            split_host,
+        )
+
+        scope = self._scope
+        declared = scope.declaration.network if scope.declaration is not None else ()
+        found: list[tuple[str, int]] = []
+        for entry in reachable_hosts(scope.app, scope.marketplace, scope.plugin, declared):
+            if place_of(entry) is not HostPlace.internet:
+                host, port = split_host(entry)
+                found += [(host, port)] if port else [(host, 80), (host, 443)]
+        return tuple(found)
+
     # ---- starting one ---------------------------------------------------------------
 
     def start(
@@ -154,7 +176,6 @@ class PluginFence:
         writes: Sequence[Path] | None = None,
         environment: Path | None = None,
         reads: Sequence[Path] = (),
-        keep: str = "",
     ) -> tuple[FencedProcess, Any]:
         """Start ``argv`` with pipes for its input and output.
 
@@ -165,7 +186,6 @@ class PluginFence:
             writes: The folders it may write; without them :meth:`writes`.
             environment: The environment of the plugin's packages, for it to read.
             reads: More folders for it to read.
-            keep: The conversation it ends with; without one, that of the scope.
 
         Returns:
             The process, and how its fence was composed (``ConfinedSpawn``).
@@ -195,6 +215,7 @@ class PluginFence:
                     cwd=folder,
                     egress_root=root,
                     read_profile=self._reads(environment, reads),
+                    forward=self.near(),
                 )
                 identity = shell_identity(root)
         except (sandbox.SandboxCompositionError, OSError) as exc:
@@ -217,7 +238,7 @@ class PluginFence:
             raise
         owned = FencedProcess(process, confined)
         with _RUNNING_LOCK:
-            name = keep or self._scope.session_id
+            name = self._scope.session_id or f"workspace:{self._scope.workspace_id}"
             _RUNNING.setdefault(name, weakref.WeakSet()).add(owned)
         return owned, confined
 
