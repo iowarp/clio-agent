@@ -481,21 +481,30 @@ class PersonalPlugins:
 
         return {folder.place.value: str(folder.path) for folder in self._folders()}
 
-    def changes(self, ref: str) -> dict[str, Any]:
+    def changes(self, ref: str, *, applied: bool = False) -> dict[str, Any]:
         """What the version that waits changes in the plugin's files: those added, removed and
         changed, and the text of it. A first version adds them all.
 
+        Args:
+            ref: The plugin.
+            applied: What the version that runs changed of the one accepted before, instead.
+
         Raises:
-            StoreError: ``plugin_not_installed``: nothing waits under this reference.
+            StoreError: ``plugin_not_installed``: nothing waits (or runs) under this reference.
         """
 
         folder, plugin = self._folder(ref)
         state = self.store.view()
         entry = state["marketplaces"].get(folder.market)
-        new = personal_state.candidate(state, entry, plugin) if entry else None
+        runs = personal_state.running(state, entry, plugin) if entry else None
+        new = runs if applied else personal_state.candidate(state, entry, plugin) if entry else None
         if entry is None or new is None:
             raise _not_there(ref)
-        old = personal_state.running(state, entry, plugin)
+        if applied:
+            kept = personal_state.versions(entry, plugin)
+            earlier = [row["root"] for row in kept if row["root"] != new.root]
+            return authored.changes(Path(earlier[-1]) if earlier else None, Path(new.root))
+        old = runs
         return authored.changes(Path(old.root) if old else None, Path(new.root))
 
     def waiting(self) -> list[Waiting]:

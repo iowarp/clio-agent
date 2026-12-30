@@ -228,6 +228,8 @@ def _permission_interaction(app: FastAPI, row: Mapping[str, Any]) -> PendingInte
             "permission_id": str(row.get("id") or ""),
             **({"summary": str(row["summary"])} if row.get("summary") else {}),
             "tool_call": dict(tool_call),
+            # Why it is asked, where that is not the call itself (``plugin_unconfined``).
+            **({"reason": str(row["reason"])} if status == "pending" and row.get("reason") else {}),
             **({"execution": execution} if execution else {}),
             **({"access": row["access"]} if isinstance(row.get("access"), Mapping) else {}),
             **({"script": row["script"]} if isinstance(row.get("script"), Mapping) else {}),
