@@ -31,6 +31,7 @@ from dataclasses import dataclass
 from typing import Any, Optional
 
 from clio_agent.errors import PROCESS_CENSUS_ORPHAN_REAPED
+from clio_agent.runtime.preparation_workers import is_worker
 from clio_agent.runtime.process_snapshot import (
     ProcessNode,
     belongs_to_runtime,
@@ -50,6 +51,8 @@ _classify_child = classify_process_child
 DESCENDS_SERVER_ROOT = "server_root"
 DESCENDS_DAEMON_ROOT = "daemon_root"
 ORPHANED_FROM_TREE = "orphaned_from_tree"
+#: A download for an agent's plugins, which outlives the server that started it.
+PREPARATION_WORKER = "preparation_worker"
 
 _MAX_CHAIN_DEPTH = 64  # guard against a cyclic/self-referential ppid table
 
@@ -65,7 +68,7 @@ class ParentageRow:
         parent_chain: PIDs from this process's parent up toward a root, in order
             (empty when the parent is already unknown/dead).
         descends_from: One of :data:`DESCENDS_SERVER_ROOT`, :data:`DESCENDS_DAEMON_ROOT`,
-            or :data:`ORPHANED_FROM_TREE`.
+            :data:`PREPARATION_WORKER` or :data:`ORPHANED_FROM_TREE`.
     """
 
     pid: int
@@ -114,6 +117,7 @@ def classify_parentage(
         server_ancestors.add(cursor)
         cursor = by_pid[cursor].ppid
 
+    workers = {n.pid for n in by_pid.values() if is_worker(n.cmdline)}
     rows: list[ParentageRow] = []
     for node in by_pid.values():
         if node.pid in roots or node.pid in server_ancestors or node.kind == "other":
@@ -136,6 +140,8 @@ def classify_parentage(
             seen.add(cursor)
             chain.append(cursor)
             cursor = by_pid[cursor].ppid
+        if verdict == ORPHANED_FROM_TREE and workers.intersection((node.pid, *chain)):
+            verdict = PREPARATION_WORKER
         rows.append(
             ParentageRow(
                 pid=node.pid,

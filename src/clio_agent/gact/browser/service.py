@@ -381,9 +381,8 @@ class BrowserService:
         loop = asyncio.get_running_loop()
         product = settings.channel()
         executable = (
-            # runtime_ready waited for the download; one that began since is waited for
-            # briefly, then answers browser_runtime_preparing and carries on.
-            await loop.run_in_executor(None, install.chromium_for_action, settings.runtime_wait_s())
+            # runtime_ready waited for the download
+            await loop.run_in_executor(None, install.chromium_for_action)
             if product == "chromium"
             else None
         )

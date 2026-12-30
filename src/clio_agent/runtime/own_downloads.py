@@ -1,10 +1,9 @@
-"""The downloads this server started in the background, ended when it stops.
+"""The installs that belong to this process, ended when it stops.
 
-A fresh home's server fetches Office, the document tools and Chromium in processes of their
-own (:mod:`clio_agent.runtime.managed_packages_bg`, :mod:`clio_agent.gact.browser.install`).
-Left alone they went on for minutes after the server had stopped, writing its home. An
-interrupted preparation reads as such (``package_preparation.current``), and the next start
-begins it again. A worker the installer started is the installer's, and is left alone.
+In a server: a provider's support package being installed or updated, which writes the
+running installation itself. In a preparation worker: the installer it runs. What an agent's
+plugins need is not among a server's: those downloads outlive it
+(:mod:`clio_agent.runtime.preparation_workers`).
 """
 
 from __future__ import annotations
@@ -42,24 +41,8 @@ def wait_stopping(timeout: float) -> bool:
     return _STOP_EVENT.wait(timeout)
 
 
-def _yield_to_chat(process: subprocess.Popen[Any]) -> None:
-    """Lower the priority of a background preparation, so a reply being written goes first."""
-
-    import psutil  # noqa: PLC0415
-
-    try:
-        lower = getattr(psutil, "BELOW_NORMAL_PRIORITY_CLASS", 10)  # Windows' class, else nice
-        psutil.Process(process.pid).nice(lower)
-    except (psutil.Error, OSError) as exc:
-        logger.debug("reason=background_priority_unchanged pid=%d error=%s", process.pid, exc)
-
-
-def start(
-    command: list[str], *, low_priority: bool = False, **options: Any
-) -> subprocess.Popen[Any]:
+def start(command: list[str], **options: Any) -> subprocess.Popen[Any]:
     """Start ``command`` as a download of this server; ``options`` are ``Popen``'s.
-
-    ``low_priority`` lets the server's own work go first (what it starts inherits that).
 
     Raises:
         OSError: It could not be started, or the server is stopping.
@@ -72,16 +55,7 @@ def start(
             _OWN.discard(finished)
         process = subprocess.Popen(command, **options)  # noqa: S603 - the caller's fixed argv
         _OWN.add(process)
-    if low_priority:
-        _yield_to_chat(process)
     return process
-
-
-def is_running(pid: int) -> bool:
-    """Whether the download this server started as process ``pid`` still runs."""
-
-    with _LOCK:
-        return any(process.pid == pid and process.poll() is None for process in _OWN)
 
 
 def allow() -> None:
@@ -243,7 +217,6 @@ __all__ = [
     "REASON_SERVER_STOPPING",
     "allow",
     "end_all",
-    "is_running",
     "is_stopping",
     "run",
     "start",

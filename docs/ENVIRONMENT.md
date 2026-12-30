@@ -477,13 +477,13 @@ These deliberately bypass the config store (a shared file must not be able to re
 | `CLIO_CTE_POOL` | unmigrated | `src/clio_agent/arc/clio_core_indexer.py` |
 | `CLIO_CTE_POOL_BOUND_BY` | unmigrated | `src/clio_agent/arc/clio_core_indexer.py` |
 | `CLIO_DESKTOP_BOOT_HEARTBEAT` | unmigrated | `src/clio_agent/gact/desktop_boot.py` |
-| `CLIO_DESKTOP_MANAGED` | unmigrated | `src/clio_agent/arc/home_runtime.py` |
+| `CLIO_DESKTOP_MANAGED` | unmigrated | `src/clio_agent/arc/home_runtime.py`, `src/clio_agent/runtime/preparation_workers.py` |
 | `CLIO_DOCUMENT_CONFINED` | unmigrated | `src/clio_agent/runtime/document_stack/process.py` |
 | `CLIO_DOCUMENT_OFFICE_PROFILES` | unmigrated | `src/clio_agent/runtime/document_stack/process.py` |
 | `CLIO_DOCUMENT_OFFICE_ROOT` | unmigrated | `src/clio_agent/runtime/document_stack/process.py` |
 | `CLIO_DOCUMENT_SCRATCH` | unmigrated | `src/clio_agent/runtime/document_stack/process.py` |
 | `CLIO_DOCUMENT_SHORT_TEMP` | unmigrated | `src/clio_agent/runtime/document_stack/process.py` |
-| `CLIO_DOCUMENT_TECTONIC` | unmigrated | `src/clio_agent/runtime/tectonic.py` |
+| `CLIO_DOCUMENT_TECTONIC` | unmigrated | `src/clio_agent/runtime/managed_runtimes.py`, `src/clio_agent/runtime/tectonic.py` |
 | `CLIO_DOCUMENT_TYPST_FONT` | unmigrated | `src/clio_agent/gact/documents/renditions.py` |
 | `CLIO_EGRESS_RELAY` | unmigrated | `src/clio_agent/runtime/net_connect.py` |
 | `CLIO_ENV_FILE` | bootstrap | `src/clio_agent/env_file.py` |
@@ -552,6 +552,8 @@ These deliberately bypass the config store (a shared file must not be able to re
 ## What CLIO downloads for an agent's plugins
 
 Some plugins' tools run on programs CLIO downloads once: a Chromium (`browser`), Office and the document packages (`document-runtime`, which every document plugin requires), Tectonic (`latex`), ripgrep (`workspace`) and the GitHub CLI (`shell`). They are downloaded in the background as soon as an agent with such a plugin is loaded, on every kind of server: the default agent when CLIO starts, a conversation's agent when it is created or opened. A script's server has no default agent, so only the script's agents decide. An agent without those plugins downloads nothing.
+
+Each download runs in a process of its own at low priority. It goes on when the server that started it stops, so a short script leaves it running and the next run finds the program; only CLIO Desktop ends its downloads when it quits. Its log is in CLIO's state folder (`prepare-runtimes.log`, `managed-packages-prepare.log`).
 
 A tool that needs one that is not ready waits until it is, and shows the progress on its row. `browser.prepare_at_start=false` leaves Chromium, and `CLIO_SKIP_BACKGROUND_PACKAGE_PREP=1` the others, to the first tool that needs them. `GET /v1/health` lists each as a step of its `boot` block. CLIO marks its own script servers with `CLIO_STOP_WITH_LAST_CLIENT` or `CLIO_STARTED_BY_SCRIPT`; do not set either by hand.
 

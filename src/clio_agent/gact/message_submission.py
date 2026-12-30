@@ -518,9 +518,9 @@ TOOLSET_UPGRADE_WAIT_S = 20.0
 async def await_toolset_upgrade(app: FastAPI, sid: str) -> None:
     """Hold a new conversation's first message until the marketplace has upgraded it.
 
-    Starts the deferred sync at once (it otherwise waits behind the first reply) and
-    waits, bounded, for the sync task, which also upgrades bootstrap sessions. When the
-    sync outlasts the bound, acceptance refuses with the typed recoverable 503.
+    Waits, bounded, for the sync task that started with the server, which also upgrades
+    bootstrap sessions. When the sync outlasts the bound, acceptance refuses with the typed
+    recoverable 503.
     """
 
     if not await asyncio.to_thread(_bootstrap_sync_in_progress, app, sid):

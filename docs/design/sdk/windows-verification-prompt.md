@@ -74,9 +74,13 @@ and `a2a-sdk` (module `a2a`).
     loaded (`src/clio_agent/gact/agent_runtimes.py`): at server start for the default
     agent, and when a conversation is created, opened or changed. A tool that needs a
     runtime still being prepared blocks, with the download's progress on its row, then
-    runs. The installer and the document worker run at lowered priority. On Windows
-    check: a fresh install's first launch (the downloads start after the first chat or
-    12 quiet seconds), the Browser tab opened during the download (it should say it is
+    runs. Each download runs in its own process at lowered priority
+    (`src/clio_agent/runtime/preparation_workers.py`), which goes on when the server that
+    started it stops, except when CLIO Desktop quits. On Windows check: a fresh install's
+    first launch (the downloads start with the server, before any chat), a script that ends
+    during the download (the process stays, outside the server's Job Object, and the next
+    run joins it or finds the browser), Desktop quit during the download (nothing is left
+    running, and an update or uninstall is not blocked), the Browser tab opened during the download (it should say it is
     downloading and open by itself), a browser tool called during the download (it
     waits, then works), the lowered priority, and a script whose agent has no such
     plugin (nothing is downloaded).

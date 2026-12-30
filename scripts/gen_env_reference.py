@@ -916,6 +916,11 @@ def render_markdown(resolved: list[ResolvedVar], env_only: list[EnvOnlyVar]) -> 
         "agent, so only the script's agents decide. An agent without those plugins downloads "
         "nothing.",
         "",
+        "Each download runs in a process of its own at low priority. It goes on when the "
+        "server that started it stops, so a short script leaves it running and the next run "
+        "finds the program; only CLIO Desktop ends its downloads when it quits. Its log is in "
+        "CLIO's state folder (`prepare-runtimes.log`, `managed-packages-prepare.log`).",
+        "",
         "A tool that needs one that is not ready waits until it is, and shows the progress on "
         "its row. `browser.prepare_at_start=false` leaves Chromium, and "
         "`CLIO_SKIP_BACKGROUND_PACKAGE_PREP=1` the others, to the first tool that needs them. "

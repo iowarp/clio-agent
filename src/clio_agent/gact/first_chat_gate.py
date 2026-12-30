@@ -1,15 +1,17 @@
-"""Priority gate keeping optional background installs behind the first chat.
+"""Priority gate keeping optional background work behind the first chat.
 
-CLIO starts several heavy optional jobs at boot: marketplace sync, Playwright
-Chromium install, managed Office/document packages, non-Copilot bundled
-archives, plugin MCP ``uv sync`` prebuilds (``relay``), launch warmups, and the
+CLIO starts several heavy optional jobs at boot: unpacking the runtime's non-Copilot
+bundled archives, plugin MCP ``uv sync`` prebuilds (``relay``), launch warmups, and the
 cold doctor pass. Running them eagerly at launch starves the first conversation
 for CPU, disk, and network.
 
+What the default agent's plugins need (Chromium, Office, Tectonic) is not behind it, nor is
+the marketplace that names those plugins: they start with the server, at low priority
+(:mod:`clio_agent.gact.agent_runtimes`).
+
 This gate gives the first chat uncontested priority on real servers
 (``app.state.server_boot``): optional background jobs wait until the first reply
-starts streaming, the first turn settles, or the server goes idle. A first message
-that needs the marketplace wakes just that sync and recovery, not optional installs.
+starts streaming, the first turn settles, or the server goes idle.
 
 In-process test apps (``server_boot`` unset) pass through immediately.
 """
@@ -92,13 +94,10 @@ def _wake_recovery(app: Any) -> None:
 
 
 def note_first_chat_needs_toolset(app: Any) -> None:
-    """Wake recovery and, only if deferred, marketplace sync for the first message."""
+    """Wake recovery for a first message held until the marketplace is in."""
     if app is None or not getattr(app.state, "server_boot", False):
         return
     _wake_recovery(app)
-    requested = getattr(app.state, "plugin_sync_requested", None)
-    if requested is not None:
-        app.state.plugin_sync_task.get_loop().call_soon_threadsafe(requested.set)
 
 
 def note_turn_started(app: Any) -> None:

@@ -126,6 +126,10 @@ class Machine:
             "CLIO_LM_PROVIDER": "lm_studio",
             "CLIO_LM_API_BASE": model.base_url,
             "CLIO_LM_MODEL": MODEL_ID,
+            # The example's agent carries the browser and the document tools. Their downloads
+            # are off here as in every journey (conftest.py): this account inherits nothing.
+            "CLIO_BROWSER_PREPARE_AT_START": "0",
+            "CLIO_SKIP_BACKGROUND_PACKAGE_PREP": "1",
         }
         lines = [f"export {name}='{value}'" for name, value in account.items()]
         (self.home / ".profile").write_text("\n".join([*lines, ""]), encoding="utf-8")
@@ -161,6 +165,16 @@ class Machine:
             except (psutil.Error, OSError):
                 continue
         psutil.wait_procs(left, timeout=20)
+
+
+def ended(process: psutil.Process) -> bool:
+    """Whether ``process`` has exited, also while nobody has collected its exit status: over
+    SSH that is the machine's init, in its own time."""
+
+    try:
+        return not process.is_running() or process.status() == psutil.STATUS_ZOMBIE
+    except psutil.NoSuchProcess:
+        return True
 
 
 def listening(port: int) -> bool:
@@ -266,5 +280,7 @@ def test_the_example_installs_starts_runs_and_stops_a_remote_clio(
         forwarded = first.connection.port
     finally:
         first.close()
-    assert not server.is_running() and not listening(machine.port), machine.log()
+    # Closing returns once the server it started there has stopped, as it does on this computer.
+    assert ended(server) and not listening(machine.port), machine.log()
+    assert "required a hard kill" not in machine.log()  # clio-core wrote out what it held
     assert not listening(forwarded)

@@ -8,11 +8,10 @@ them when an agent that needs them is loaded (:func:`prepare`, through
 the GitHub CLI by themselves).
 
 The worker runs as a detached child process running
-``python -m clio_agent.runtime.document_install --background-worker``, so:
+``clio_agent.runtime.document_install --background-worker``, so:
 - It owns its own ``CLIO_ALLOWED_ROOTS`` without widening the running server's policy.
-- It runs beside the server and never holds a request up. A server that stops ends the
-  worker it started (:mod:`clio_agent.runtime.own_downloads`), and its next start begins
-  the preparation again; one the installer started runs to its end.
+- It runs beside the server and never holds a request up, and goes on when the server stops
+  (:mod:`clio_agent.runtime.preparation_workers`), so the next start finds the packages.
 - ``package_preparation.current()`` tracks its exact PID and live per-component progress
   for ``/v1/health``, document tools, and PDF renditions.
 """
@@ -24,15 +23,16 @@ import concurrent.futures
 import json
 import os
 import subprocess
-import sys
 import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from filelock import FileLock
+
 from clio_agent import paths
-from clio_agent.runtime import own_downloads, package_preparation, trace
+from clio_agent.runtime import package_preparation, preparation_workers, trace
 from clio_agent.runtime.document_install_receipt import reuse_install_receipt
 from clio_agent.runtime.document_stack.process import cancellable_pool, is_terminating
 
@@ -62,22 +62,10 @@ def is_installed(
         return False
 
 
-def _detached_kwargs() -> dict[str, Any]:
-    if sys.platform == "win32":
-        flags = (
-            getattr(subprocess, "DETACHED_PROCESS", 0)
-            | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-            | getattr(subprocess, "CREATE_NO_WINDOW", 0)
-        )
-        return {"creationflags": flags, "close_fds": True}
-    return {"start_new_session": True, "close_fds": True}
-
-
 def spawn_background_preparation(
     workspace: Path | None = None,
     *,
     cache_root: Path | None = None,
-    python_executable: str | None = None,
     provider_support: str = "",
     force: bool = False,
 ) -> dict[str, Any]:
@@ -96,45 +84,22 @@ def spawn_background_preparation(
             "pid": active.get("pid"),
             "already_running": True,
         }
-    if own_downloads.is_stopping():
-        return {"status": "skipped", "reason": own_downloads.REASON_SERVER_STOPPING}
     if not force and is_installed(target, cache_root=cache_root) and not provider_support.strip():
         return {"status": "ready", "reason": "managed_packages_present"}
 
     target.mkdir(parents=True, exist_ok=True)
-    log_dir = paths.user_state_dir()
-    log_dir.mkdir(parents=True, exist_ok=True)
-    log_path = log_dir / LOG_FILENAME
-
-    env = dict(os.environ)
-    # The detached worker performs the actual optional preparation; never re-defer.
-    env.pop(DEFER_ENV, None)
-    env["PYTHONDONTWRITEBYTECODE"] = "1"
-
-    executable = python_executable or sys.executable
-    command = [
-        executable,
-        "-I",
-        "-B",
-        "-m",
+    arguments = preparation_workers.run_module(
         "clio_agent.runtime.document_install",
         "--workspace",
         str(target),
         "--skip-store-migrations",
         "--background-worker",
-    ]
+    )
     if provider_support.strip():
-        command.extend(["--provider-support", provider_support.strip()])
-    with log_path.open("ab") as log_file:
-        process = own_downloads.start(  # the pinned interpreter running a clio_agent module
-            command,
-            stdin=subprocess.DEVNULL,
-            stdout=log_file,
-            stderr=log_file,
-            env=env,
-            low_priority=True,
-            **_detached_kwargs(),
-        )
+        arguments.extend(["--provider-support", provider_support.strip()])
+    # The worker performs the actual optional preparation; it never defers it again.
+    process = preparation_workers.start(arguments, LOG_FILENAME, **{DEFER_ENV: ""})
+    log_path = paths.user_state_dir() / LOG_FILENAME
     trace.event(
         "PACKAGES",
         "spawned background managed-package preparation pid=%d log=%s",
@@ -146,6 +111,7 @@ def spawn_background_preparation(
         "reason": package_preparation.REASON_PREPARING,
         "pid": process.pid,
         "log": str(log_path),
+        "process": process,
     }
 
 
@@ -183,9 +149,7 @@ def _follow(task: concurrent.futures.Future[dict[str, Any]]) -> None:
     try:
         answer = spawn_background_preparation()
         if answer["status"] == "preparing":
-            answer = _ended(int(answer.get("pid") or 0), started)
-        if answer["status"] == "skipped":  # the server is stopping
-            answer = {**answer, "status": "failed"}
+            answer = _ended(answer.get("process"), started)
     except Exception as exc:  # noqa: BLE001 - forwards: the typed failure to every waiter
         answer = {"status": "failed", "reason": "managed_packages_spawn_failed", "error": str(exc)}
     answer.setdefault("message", str(answer.get("issue") or answer.get("error") or ""))
@@ -193,21 +157,19 @@ def _follow(task: concurrent.futures.Future[dict[str, Any]]) -> None:
     task.set_result(answer)
 
 
-def _ended(worker: int, started: float) -> dict[str, Any]:
-    """The outcome of the preparation that process ``worker`` runs, once it has one.
+def _ended(worker: subprocess.Popen[Any] | None, started: float) -> dict[str, Any]:
+    """The outcome of the preparation that ``worker`` runs, or another server's (``None``).
 
     Between two attempts its record says ``failed`` while the worker still runs: only its
     end makes that final.
     """
     while True:
-        running = own_downloads.is_running(worker)
+        running = worker is not None and worker.poll() is None
         record = package_preparation.current() or {}
         state = record.get("state")
         if state == "ready" and (not running or float(record.get("finished_at") or 0) >= started):
             return {"status": "ready", "reason": "managed_packages_prepared"}
         if state != "preparing" and not running:
-            if own_downloads.is_stopping():
-                return {"status": "failed", "reason": own_downloads.REASON_SERVER_STOPPING}
             return package_preparation.broken_runtime_notice() or {
                 "status": "failed",
                 "reason": package_preparation.REASON_INTERRUPTED,
@@ -247,7 +209,6 @@ def retry_background_preparation(
     workspace: Path | None = None,
     *,
     cache_root: Path | None = None,
-    python_executable: str | None = None,
 ) -> dict[str, Any]:
     """Retry a failed or interrupted background managed-package preparation."""
     active = package_preparation.current(cache_root)
@@ -261,7 +222,6 @@ def retry_background_preparation(
     return spawn_background_preparation(
         workspace,
         cache_root=cache_root,
-        python_executable=python_executable,
         force=True,
     )
 
@@ -343,6 +303,10 @@ def run_background_worker(
     from clio_agent.runtime import document_install as di  # noqa: PLC0415
     from clio_agent.runtime.document_runtime import DocumentRuntimeError  # noqa: PLC0415
 
+    preparation_workers.end_with_home(paths.user_cache_dir())
+    # A second server may have started its own worker before the first recorded itself: it
+    # waits here, and then finds the packages installed.
+    lock = FileLock(str(paths.user_cache_dir() / "prepare-documents.lock"))
     installation_timings: dict[str, float] = {}
     max_attempts = 1 + len(_BACKGROUND_RETRY_DELAYS_S)
 
@@ -384,7 +348,8 @@ def run_background_worker(
 
     with cancellable_pool(max_workers=3, thread_name_prefix="clio-bg-packages") as bg:
         providers = bg.submit(di._prepare_provider_support, args, emit)
-        result = di._timed(installation_timings, "seconds", _install_with_retry)
+        with lock:
+            result = di._timed(installation_timings, "seconds", _install_with_retry)
         providers_result = providers.result()
     maintenance: dict[str, Any] = {
         "mcp_cache": di.prune_after_install(),
