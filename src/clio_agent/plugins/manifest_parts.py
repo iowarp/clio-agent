@@ -40,7 +40,17 @@ _NAME = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,63}")
 _HOST = re.compile(
     r"(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*"
 )
-_VIEWER_FIELDS = ("id", "title", "titles", "icon", "files", "companions", "page", "edits")
+_VIEWER_FIELDS = (
+    "id",
+    "title",
+    "titles",
+    "icon",
+    "files",
+    "companions",
+    "page",
+    "edits",
+    "default",
+)
 _ROLE_FIELDS = ("title", "description", "kind", "prefers")
 _SETTING_FIELDS = ("name", "title", "description", "default")
 
@@ -200,8 +210,9 @@ def _viewer(row: Any, where: str, seen: set[str]) -> ViewerPart:
     entry = check_object(row, _VIEWER_FIELDS, where)
     if not isinstance(entry.get("icon", ""), str):
         raise ManifestError(f"{where}.icon must be an icon name")
-    if not isinstance(entry.get("edits", False), bool):
-        raise ManifestError(f"{where}.edits must be true or false")
+    for flag in ("edits", "default"):
+        if not isinstance(entry.get(flag, False), bool):
+            raise ManifestError(f"{where}.{flag} must be true or false")
     files = _patterns(entry.get("files"), f"{where}.files")
     if not files:
         raise ManifestError(
@@ -216,12 +227,13 @@ def _viewer(row: Any, where: str, seen: set[str]) -> ViewerPart:
         companions=_patterns(entry.get("companions", []), f"{where}.companions"),
         page=check_page(entry.get("page"), f"{where}.page"),
         edits=entry.get("edits", False),
+        default=entry.get("default", False),
         file=MANIFEST_FILE,
     )
 
 
 def _patterns(value: Any, where: str) -> tuple[str, ...]:
-    """Patterns over a file's name: no folder, and more than wildcards."""
+    """Patterns over a file's name, with no folder: ``*.cif``."""
 
     if not isinstance(value, list) or not all(
         isinstance(text, str)
@@ -229,12 +241,12 @@ def _patterns(value: Any, where: str) -> tuple[str, ...]:
         and 1 <= len(text) <= 100
         and "/" not in text
         and "\\" not in text
-        and text.strip("*?. ")
+        and text.strip()
         for text in value
     ):
         raise ManifestError(
             f"{where} must list patterns over a file's name",
-            fix='Write each as "*.cif", with an ending or a name and no folder',
+            fix='Write each as "*.cif", with no folder and at most 100 characters',
         )
     return tuple(dict.fromkeys(value))
 

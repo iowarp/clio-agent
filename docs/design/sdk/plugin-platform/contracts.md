@@ -55,7 +55,7 @@ after the import. Only hooks have `powers`.
 | `PeerPart` | `protocol`, `address`, `command`, `launcher`, `secrets` |
 | `McpServerPart` | `entry` (as in `mcp.json`, secrets as `${NAME}`), `settings`, `secrets` |
 | `TabPart` | `navigation`, `titles`, `icon`, and `page` or `resource` with `server` |
-| `ViewerPart` | `titles`, `icon`, `files`, `companions`, `page`, `edits` |
+| `ViewerPart` | `titles`, `icon`, `files`, `companions`, `page`, `edits`, `default` |
 | `DataPart` | Nothing |
 | `KernelBindingPart` | `requires`, `host` |
 
@@ -100,7 +100,7 @@ Under `extensions."ai.iowarp.clio"` of `plugin.json`:
   "tabs": [{"id": "structures", "title": "Structures", "icon": "gem", "page": "views/structures.html"}],
   "navigation": {"title": "Library", "page": "views/library.html"},
   "viewers": [{"id": "crystal", "title": "Crystal", "titles": {"es": "Cristal"}, "icon": "gem",
-               "files": ["*.cif"], "companions": ["*.cube"], "page": "views/crystal.html", "edits": true}],
+               "files": ["*.cif"], "companions": ["*.cube"], "page": "views/crystal.html", "edits": true, "default": false}],
   "data": ["structures"],
   "network": ["api.materialsproject.org"],
   "capabilities": ["records"],
@@ -117,7 +117,10 @@ Under `extensions."ai.iowarp.clio"` of `plugin.json`:
 - `page` is an HTML file, relative to the plugin's folder: `ai.iowarp.clio/source/` in an
   exported package, the package's root in one with no `source/`. Only its shape is checked
   here; whether it exists is for the reader of the files.
-- `files` and `companions` are patterns over a file's name, ignoring case, with no folder.
+- `files` and `companions` are patterns over a file's name, ignoring case, with no folder and
+  at most 100 characters.
+- `default` asks that the viewer opens its files before the person picks one. Any plugin may
+  state it; the selection rule under "Views" heeds it only from CLIO's own.
 - `network` holds exact host names, with no scheme, port, path or `*`. This computer is
   refused. A page and the plugin's worker share the one list.
 - `requirements` refuses a URL or a path.

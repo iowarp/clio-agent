@@ -78,7 +78,7 @@ def test_the_manifest_declares_parts_and_access(tmp_path: Path) -> None:
     ext = {
         "tabs": [{"id": "structures", "title": "Structures", "page": "views/structures.html"}],
         "navigation": {"title": "Library", "page": "views/library.html"},
-        "viewers": [{**VIEWER, "companions": ["*.cube"], "edits": True}],
+        "viewers": [{**VIEWER, "companions": ["*.cube"], "edits": True, "default": True}],
         "data": ["structures"],
         "network": ["API.materialsproject.org", "192.168.1.20"],
         "capabilities": ["records", "calls"],
@@ -114,6 +114,7 @@ def test_the_manifest_declares_parts_and_access(tmp_path: Path) -> None:
             companions=("*.cube",),
             page="views/crystal.html",
             edits=True,
+            default=True,
             file="plugin.json",
         ),
     )
@@ -136,9 +137,10 @@ def test_the_manifest_declares_parts_and_access(tmp_path: Path) -> None:
         ({"tabs": [{"id": "a", "title": "A", "page": "a.html", "resource": "a2ui://x/y"}]}, "one"),
         ({"tabs": [{"id": "a", "title": "A", "page": "a.html", "server": "x"}]}, "server"),
         ({"viewers": [{**VIEWER, "files": []}]}, "files"),
-        ({"viewers": [{**VIEWER, "files": ["*"]}]}, "patterns"),
+        ({"viewers": [{**VIEWER, "files": ["x" * 101]}]}, "patterns"),
         ({"viewers": [{**VIEWER, "files": ["data/*.cif"]}]}, "patterns"),
         ({"viewers": [VIEWER, VIEWER]}, "unique"),
+        ({"viewers": [{**VIEWER, "default": "yes"}]}, "default"),
         ({"data": ["read study"]}, "not a name"),
         ({"network": ["https://api.example.org"]}, "not a host name"),
         ({"network": ["*.example.org"]}, "not a host name"),

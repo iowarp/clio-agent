@@ -55,7 +55,8 @@
         "*.cube"
       ],
       "page": "views/crystal.html",
-      "edits": true
+      "edits": true,
+      "default": false
     },
     {
       "name": "structures",

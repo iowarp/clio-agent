@@ -391,6 +391,9 @@ class ViewerPart(Part):
     page: str
     #: It may propose a changed file, which the person saves.
     edits: bool = False
+    #: It asks to open its files before the person picks a viewer. Heeded only from CLIO's own
+    #: plugins (:mod:`clio_agent.gact.views.selection`).
+    default: bool = False
 
 
 class DataPart(Part):
