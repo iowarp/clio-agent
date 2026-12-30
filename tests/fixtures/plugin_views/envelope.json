@@ -1,6 +1,34 @@
 {
   "errors": [
     {
+      "reason": "read_only",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 3,
+        "error": {
+          "code": -32000,
+          "message": "read only",
+          "data": {
+            "reason": "read_only"
+          }
+        }
+      }
+    },
+    {
+      "reason": "plugin_stopped",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 3,
+        "error": {
+          "code": -32000,
+          "message": "plugin stopped",
+          "data": {
+            "reason": "plugin_stopped"
+          }
+        }
+      }
+    },
+    {
       "reason": "invalid_request",
       "message": {
         "jsonrpc": "2.0",

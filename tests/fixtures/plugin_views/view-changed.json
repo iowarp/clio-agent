@@ -3,7 +3,8 @@
     {
       "opening": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
       "file": null,
-      "companions": []
+      "companions": [],
+      "follows": ["9f2c1a7be0d45c33"]
     },
     {
       "opening": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
@@ -20,7 +21,8 @@
           "size": 4096,
           "version": "18f3a-1000"
         }
-      ]
+      ],
+      "follows": []
     }
   ],
   "refused": [

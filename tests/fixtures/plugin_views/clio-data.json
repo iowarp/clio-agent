@@ -46,6 +46,15 @@
         "$bytes": "AAH+/w=="
       },
       "mimeType": "application/octet-stream"
+    },
+    {
+      "revision": 0,
+      "bytes": {
+        "$bytes": "AAH+/w=="
+      },
+      "mimeType": "application/x-hdf5-slab",
+      "start": 4096,
+      "size": 21474836480
     }
   ],
   "refused": [

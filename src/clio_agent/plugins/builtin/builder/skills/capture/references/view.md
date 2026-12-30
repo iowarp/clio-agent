@@ -16,7 +16,7 @@ thing to see is a file, make a viewer, not a tab with a file picker.
 
 Load the closest example whole and change it:
 
-- `examples/notes-tab/`: a tab, a tool and what they share.
+- `examples/notes-tab/`: a tab, a button that runs a tool, and what the agent sees of it.
 - `examples/live-plot/`: a chart that grows; colours for both themes; a CSV export.
 - `examples/table-viewer/`: a viewer; reading the file, selection, remembered settings.
 - `examples/tracker-tab/`: a service with a key, buttons in CLIO's frame, a tool that asks a model.
@@ -62,11 +62,12 @@ view.ready();                                 // it has drawn: takes the loading
 | Call | Does |
 | --- | --- |
 | `(await view.data('name', {args})).value` | A data function's result, once. Bytes come as `.bytes` |
-| `view.follow('name', {args}, ({ value }) => {...}, (error) => {...})` | The result now and each time the conversation's records, calls, tasks or artifacts change it |
+| `view.follow('name', {args}, ({ value }) => {...}, (error) => {...})` | The result now, and again when a record, call, task, artifact or file the function read has changed |
+| `const { isError, content, structuredContent } = await view.callTool('name', {args})` | Runs a tool of the plugin: see below |
 | `await view.readAll()`, `await view.read(start, length)` | The open file: an `ArrayBuffer`; `{bytes, size, version}`. `{target: {kind: 'companion', name}}` for one beside it |
 | `view.controls({ buttons, modes, menu, facts, exports, contents })` | The controls in CLIO's frame, the whole set each time. A button is `{id, label, icon}`, with `pressed` or `disabled`; a fact `{text}`; an export `{id, label}` |
 | `view.selection({ label, locator, text })` | What the person picked, offered as **Add to message** |
-| `view.state(['line', ...])` | A viewer: what is on screen, for the agent when it looks |
+| `view.state(['line', ...])` | What is on screen, in lines. The agent reads them with the person's next message, and when it looks |
 | `view.remember(value)` | Comes back as `view.context.memory` after a reload |
 | `view.draft(text)`, `view.link(url)`, `view.open({ kind: 'file', path })` | A text in the message box, which the person sends; an address, after their click; something in CLIO |
 | `await view.unsupported('why')` | This file cannot be shown: the next viewer opens it |
@@ -84,21 +85,44 @@ async def points(request: dict, host: PluginHost):
     """What it gives, in a few words."""
 ```
 
-`request` is the `args` of the page. It returns plain data or `bytes`, reads and never changes
-anything, and is no tool, so the agent does not see it. For the agent to put something in a
-view, give the plugin a tool that writes a record and a function that reads it.
+`request` is the `args` of the page. It returns plain data, `bytes`, or
+`ViewBytes(png, "image/png")` from `clio`. It reads and never changes anything, and is no tool, so
+the agent does not see it. For the agent to put something in a view, give the plugin a tool that
+writes a record and a function that reads it.
 
 In a viewer, `await host.file.read()` is the open file, for a format that Python reads better
-than the page does.
+than the page does. A page takes 64 MiB at once. Of a large file, give the part the page asks for:
+open `await host.file.path()` with a library that reads parts (h5py), and return
+`ViewBytes(rows, "application/octet-stream", start=offset, size=total)`.
 
-A page shows; it cannot call a tool, start work, ask a model or save a file. For a button that
-does something, `view.draft('Summarize the open issues')` puts the request in the message box,
-and the agent does it with the plugin's tool once the person sends it. Say so when they ask for
-a button or an editor.
+## A button that does something
+
+A page changes nothing by itself: it calls one of the plugin's tools.
+
+```text
+button.onclick = async () => {
+  const { isError, content } = await view.callTool('take_note', { text: input.value });
+};
+```
+
+- The call goes where the agent's calls go: the same rules, the same question to the person where
+  the tool asks, and a row in the conversation that says it was made on this page. A tool with
+  `permission=Action.allow` or `read_only=True` runs with no question.
+- `structuredContent` is what a tool that returns a dict gave, `content[0].text` its text. A tool
+  that failed has `isError`. A refusal is thrown, with the reason as the message.
+- Only the plugin's own tools, by the function's name, or `<server>_<tool>` for its MCP server. A
+  tool of CLIO or of another plugin needs `Capability.tools` on the class, which its card shows.
+- Never call a tool while the page loads or from `follow`: a call is something the person does.
+- `view.offers('tools/call')` is false for a viewer outside a conversation, or in one that does not
+  have the plugin: leave the button out.
+
+For something the agent has to think about, `view.draft('Summarize the open issues')` puts the
+request in the message box, and the person sends it. A page cannot save a file yet: say so when
+they ask for an editor.
 
 ## Trying it
 
 A tab is there once the person accepted it and this turn ended; a viewer is under **Open with**
 of its files, and opens them by itself once they pick it for the file type: tell them so. With
-their file open in it, `look_at_view` in a later message shows you what they see: correct what is
-wrong. You cannot look at a tab: ask the person how it looks.
+it on screen, `look_at_view` in a later message shows you a tab or a viewer as they see it, with its
+`view.state` lines: look, and correct what is wrong, before you ask them how it looks.

@@ -578,11 +578,13 @@ def _project_tool(context: _TranscriptProjection, part: Mapping[str, Any], part_
         message_id=str(context.wire.get("id") or ""),
     ) or current.get("presentation")
     metadata = _mapping(part.get("metadata"))
-    carried = {  # timing, and the call a nested call was made from (run_code)
+    carried: dict[str, Any] = {  # timing, and the call a nested call was made from (run_code)
         key: str(metadata.get(key) or current.get(key))
         for key in ("started_at", "completed_at", "parent_call_id")
         if metadata.get(key) or current.get(key)
     }
+    if page := metadata.get("page") or current.get("page"):  # a person made it on that page
+        carried["page"] = page
     context.tools[tool_id] = {
         "id": tool_id,
         "session_id": context.session_id,

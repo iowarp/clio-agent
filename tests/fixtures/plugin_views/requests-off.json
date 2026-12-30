@@ -39,6 +39,18 @@
       ]
     },
     {
+      "why": "a viewer in a conversation without its plugin",
+      "scope": "conversation",
+      "placement": "viewer",
+      "edits": true,
+      "file_writable": true,
+      "carried": false,
+      "off": [
+        ["tools/call", "plugin_not_in_conversation"],
+        ["clio/a2ui/action", "plugin_not_in_conversation"]
+      ]
+    },
+    {
       "why": "a tab",
       "scope": "conversation",
       "placement": "tab",

@@ -1127,9 +1127,6 @@ has the same rows. Beside the reader's codes there are `plugin_name_differs`, an
 `page_script_inline`, `page_file_missing`, `page_import_unresolved` and, as a warning,
 `page_host_not_listed`.
 
-The app answers no `tools/call`, `clio/file/propose` or `clio/a2ui/action` of a page yet, so
-`references/view.md` teaches `view.draft` for a button that does something, and no editing.
-
 ## Documents: the helper's state, and what a PDF lacks
 
 | Module (`src/clio_agent/`) | Holds |

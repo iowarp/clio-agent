@@ -51,7 +51,7 @@ SOURCE = "https://github.com/iowarp/clio-agent/blob/develop"
 
 #: Public names of ``clio`` this page has in place of the Python reference.
 VALUES = (
-    "Tab Viewer Skill Reminder Setting Role SignIn Subagent PromptFile McpServer Pack "
+    "Tab Viewer ViewBytes Skill Reminder Setting Role SignIn Subagent PromptFile McpServer Pack "
     "native_tool host_call"
 ).split()
 DECORATORS = "tool hook command view_data".split()

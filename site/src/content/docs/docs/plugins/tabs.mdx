@@ -5,7 +5,7 @@ description: A page of your own beside the conversation, or in the left bar. The
 
 A tab is an HTML page with a script, shown beside the conversation. It has no framework and no build step. CLIO's view kit gives it CLIO's look, light and dark, and a connection to your plugin's data.
 
-This page builds a tab that lists the notes of a conversation. It has three files:
+This page builds a tab that lists the notes of a conversation and adds new ones. It has three files:
 
 | File | What it is |
 |---|---|
@@ -38,7 +38,7 @@ class NotesTab(Plugin):
 - `@view_data("notes")` is the function the page reads. The agent does not see it.
 - `take_note` is a tool of the same plugin that writes a record. [Write a plugin file](/docs/plugins/write-a-file/#what-your-functions-can-use) shows it.
 
-The agent writes through the tool, the page reads through the function, and the record is what they share.
+The agent writes through the tool, and so does the page when you press **Add**. The page reads through the function, and the record is what they share.
 
 ## The page
 
@@ -48,10 +48,16 @@ The agent writes through the tool, the page reads through the function, and the 
     <style>
       main { padding: var(--space-4); }
       li { cursor: pointer; }
+      .new { display: flex; gap: var(--space-2); }
+      .new input { flex: 1; min-width: 0; }
     </style>
   </head>
   <body>
     <main>
+      <div class="new">
+        <input id="text" aria-label="A new note" placeholder="A new note" />
+        <button id="add" type="button">Add</button>
+      </div>
       <p id="status" role="status"></p>
       <ul id="notes"></ul>
     </main>
@@ -67,25 +73,42 @@ The agent writes through the tool, the page reads through the function, and the 
 ```js title="notes-tab/views/notes.js"
 import { connect } from './@clio/view-kit.js';
 
-const [status, list] = ['status', 'notes'].map((id) => document.getElementById(id));
+const [status, list, text, add] = ['status', 'notes', 'text', 'add'].map((id) =>
+  document.getElementById(id),
+);
+const view = await connect();
 
-// The button starts a message, and the agent keeps the note with the plugin's tool.
-const view = await connect({ control: () => view.draft('Note down: ') });
-view.controls({ buttons: [{ id: 'write', label: 'Write a note', icon: 'pencil' }] });
+/** The button runs the plugin's tool, as the agent's calls run: CLIO may ask the person first. */
+async function keep() {
+  const note = text.value.trim();
+  if (!note) return;
+  add.disabled = true;
+  try {
+    const { isError, content } = await view.callTool('take_note', { text: note });
+    if (isError) status.textContent = content[0].text;
+    else text.value = '';
+  } catch (error) {
+    status.textContent = error.message; // such as that the person said no
+  }
+  add.disabled = false;
+}
+add.onclick = keep;
+text.onkeydown = ({ key }) => key === 'Enter' && keep();
 
-function row(text) {
-  const line = Object.assign(document.createElement('li'), { textContent: text });
-  line.onclick = () => view.selection({ label: 'Note', text }); // offered as Add to message
+function row(note) {
+  const line = Object.assign(document.createElement('li'), { textContent: note });
+  line.onclick = () => view.selection({ label: 'Note', text: note }); // offered as Add to message
   return line;
 }
 
-// The function's value now, and again each time a note is added.
+// The function's value now, and again each time a note is added, by the agent or here.
 view.follow(
   'notes',
   {},
   ({ value }) => {
     status.textContent = value.length ? '' : 'No notes yet.';
     list.replaceChildren(...value.map(row));
+    view.state([`${value.length} notes are listed`, ...value.slice(-5)]); // for the agent
     view.ready();
   },
   (error) => {
@@ -95,18 +118,22 @@ view.follow(
 );
 ```
 
-1. `connect` comes first, once. It applies the theme and gives you `view`. Its argument holds the functions CLIO calls, here `control` for a click on a button of the frame.
-2. `view.follow` calls your function with the data now, and again each time the conversation's records, calls, tasks or files change it. The last argument hears why it failed.
-3. `view.ready()` says that the page has drawn. Until then the tab shows that it is loading, so call it when there is nothing to show and when something failed, too.
+1. `connect` comes first, once. It applies the theme and gives you `view`. It takes the functions CLIO calls, such as `control` for a click on a button of the frame.
+2. `view.callTool` runs the plugin's tool. See [A button that does something](#a-button-that-does-something).
+3. `view.follow` calls your function with the data now, and again when something the function read has changed: a record, a call, a task, an artifact or the open file. The last argument hears why it failed.
+4. `view.state` says in a few lines what the page shows. The agent reads them with your next message.
+5. `view.ready()` says that the page has drawn. Until then the tab shows that it is loading, so call it when there is nothing to show and when something failed, too.
 
 ## What the view kit can do
 
 | Call | What it does |
 |---|---|
 | `view.data('name', args)` | The function's result, once. `value` holds data, `bytes` holds bytes |
-| `view.follow('name', args, changed, failed)` | The result now, and each time it changes |
+| `view.follow('name', args, changed, failed)` | The result now, and again when something the function read has changed |
+| `view.callTool('name', args)` | Runs a tool of your plugin and gives its result |
 | `view.controls({...})` | The controls in CLIO's frame: `buttons`, `modes`, `menu`, `facts`, `exports`. Give the whole set each time |
 | `view.selection({label, locator, text})` | What the person picked. CLIO offers it as **Add to message** |
+| `view.state(['line', ...])` | What the page shows, in lines, for the agent |
 | `view.draft(text)` | Puts a text in the message box. The person sends it |
 | `view.remember(value)` | Keeps a choice, such as a sort order. It is in `view.context.memory` after a reload |
 | `view.link(url)` | Opens an address after the person's click |
@@ -114,7 +141,30 @@ view.follow(
 
 `themeValue('--color-text-primary')`, imported beside `connect`, gives a color as text, for a canvas or a chart library. `connect({context: draw})` calls `draw` again when the theme changes.
 
-A page shows things. It cannot call a tool or start work by itself. For a button that has something done, `view.draft('Summarize the open issues')` writes the request, and the agent does it when the person sends it.
+## A button that does something
+
+A data function only reads. What a page changes, it changes with a tool of the plugin:
+
+```js
+    const { isError, content } = await view.callTool('take_note', { text: note });
+```
+
+- The call goes where the agent's calls go. The same rules and behaviors apply, and where the tool asks, the question says which page asked. `take_note` has `permission=Action.allow`, so it runs without one.
+- The call is in the conversation, as one you made on this page.
+- `structuredContent` is what a tool that returns a `dict` gave, and `content[0].text` is its text. A tool that failed has `isError`. When you or a rule refuse the call, `callTool` throws, with the reason as the message.
+- A page calls the tools of its own plugin. It can call the conversation's other tools only when the class lists `Capability.tools`, which the card shows.
+
+For something the agent has to think about, `view.draft('Summarize the open issues')` writes the request in the message box, and the agent does it when you send it.
+
+## The agent sees the tab
+
+While the tab is on screen, the agent reads the lines of `view.state` with your next message, and with them what you selected. It can also look at the tab, and then gets a picture of it. So "what do you think of the tab?" works, and so does "make the third column wider".
+
+## Images and large data
+
+A data function returns bytes with their type as `ViewBytes(png, "image/png")`, from `clio`. A page takes 64 MB at once. For more, let the page ask for a part, and return `ViewBytes(rows, "application/octet-stream", start=offset, size=total)`: the page has `bytes`, `mimeType`, `start` and `size`.
+
+## What a tab cannot do
 
 A browser's own `alert`, forms, downloads, cookies and `localStorage` do not work in a tab. Use the calls above.
 
@@ -128,7 +178,7 @@ from clio import Tab
 library = Tab("library", title="Sample library", icon="layers", page="views/library.html", navigation=True)
 ```
 
-Its data function reads across the workspace: `await host.records.query("sample", scope=RecordScope.workspace)`, with `RecordScope` from `clio.host`. `view.draft` has no message box to write to there.
+Its data function reads across the workspace: `await host.records.query("sample", scope=RecordScope.workspace)`, with `RecordScope` from `clio.host`. Its tools run as in a tab. `view.draft` has no message box to write to there, and no agent reads its state.
 
 ## Larger examples
 
