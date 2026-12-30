@@ -56,6 +56,7 @@ RESERVED_METADATA_KEYS = frozenset(
         "peer_continuation",
         "hook_waiting",  # what a hook said before the conversation's first turn
         "last_workspace_move",  # server-recorded managed output origins
+        "from_script",  # a script starts it (agents.resolution.FROM_SCRIPT_KEY)
         UNATTENDED_KEY,
         RUN_LIMITS_KEY,
         TRUSTED_KEY,

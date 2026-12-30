@@ -218,6 +218,7 @@ def _run_flow_description() -> str:
         session_resolution,
     )
     from clio_agent.gact.plugin_authoring import outside_flows, untrusted_flows  # noqa: PLC0415
+    from clio_agent.gact.project_plugins import session_project  # noqa: PLC0415
 
     base = (
         "Start one of this agent's flows as owned work and return its task handle at "
@@ -253,7 +254,7 @@ def _run_flow_description() -> str:
     # flow id and who wrote it reach the model (in every conversation).
     waiting = [
         f"- {row['flow']} (the {row['plugin']} plugin, by {row['author']})"
-        for row in untrusted_flows(store)
+        for row in untrusted_flows(store, session_project(app, caller.session_id))
     ]
     if waiting:
         described += (

@@ -107,7 +107,7 @@ def confine(
     """
     from dataclasses import replace  # noqa: PLC0415
 
-    from clio_agent.runtime import egress_origin, sandbox  # noqa: PLC0415 - avoid import cycle
+    from clio_agent.runtime import egress_origin, sandbox, sandbox_outside  # noqa: PLC0415 - avoid import cycle
     from clio_agent.runtime.fence_loopback import (  # noqa: PLC0415
         AGENT_OUTSIDE,
         publisher,
@@ -121,17 +121,7 @@ def confine(
     from clio_agent.tools.execution import get_active_tool_workspace_root  # noqa: PLC0415
 
     if outside_sandbox:
-        return sandbox.ConfinedSpawn(
-            command=argv[0],
-            args=list(argv[1:]),
-            env_overlay={},
-            popen_kwargs={},
-            result=sandbox.SandboxResult(
-                mechanism=sandbox.MECHANISM_NONE,
-                active=False,
-                reason="outside_sandbox_allowed",
-            ),
-        )
+        return sandbox_outside.spawn(argv[0], argv[1:], "outside_sandbox_allowed")
     workspace_root = Path(get_active_tool_workspace_root() or safe_cwd)
     identity = shell_identity(workspace_root)
     mapping = published_ports(identity)

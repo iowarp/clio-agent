@@ -21,6 +21,7 @@ from clio_agent.plugins.plugin_secrets import plugin_secret, set_plugin_secret
 from clio_agent.plugins.resolve import Delta
 from clio_agent.plugins.service import DOES_NOT_FIT, PluginService
 from clio_agent.plugins.store import PluginStore, StoreError
+from clio_agent.runtime import sandbox_outside
 from tests.test_plugins.helpers import fragment, plugin, write
 from tests.test_plugins.test_plugin_environments import Index
 
@@ -80,8 +81,8 @@ def confined(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(personal, "can_confine", lambda _market: True)
 
 
-def kinds(files: PersonalPlugins, **how: bool) -> list[tuple[str, str]]:
-    return [(change.kind.value, change.ref) for change in files.refresh(**how)]
+def kinds(files: PersonalPlugins) -> list[tuple[str, str]]:
+    return [(change.kind.value, change.ref) for change in files.refresh()]
 
 
 def only(files: PersonalPlugins) -> Waiting:
@@ -260,8 +261,10 @@ def test_keep_applying_my_changes_covers_what_the_card_does_not_show(
 
     notes(store.my_plugins, mark="NOTE")
     assert kinds(mine) == [("applied", OWN)]
+    # Something ran outside the sandbox since the last look: this change may not be the person's.
+    sandbox_outside.spawn("true", [], "test").release()
     notes(store.my_plugins, mark="Note")
-    assert kinds(mine, outside_fence=True) == [("waiting", OWN)]
+    assert kinds(mine) == [("waiting", OWN)]
     mine.accept(OWN, only(mine).version)
     notes(store.my_plugins, mark="Note", network=("api.example.org",))
     assert kinds(mine) == [("waiting", OWN)]
