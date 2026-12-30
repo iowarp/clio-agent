@@ -1,0 +1,175 @@
+{
+  "trust_kind": "add_plugin",
+  "question_id": "plugq_0123456789ab",
+  "plugin": "run-board",
+  "marketplace": "private-local",
+  "ref": "private-local/run-board",
+  "version": "0.1.0",
+  "version_id": "5d41402abc4b2a76",
+  "content": "9f2c61:77ab10",
+  "place": "personal",
+  "path": "/home/ada/.config/clio-agent/my-plugins/run-board",
+  "workspace_id": "",
+  "applies_to": "every_conversation",
+  "where": "your conversations",
+  "author": "Clio",
+  "authored_by_clio": true,
+  "card": {
+    "id": "run-board",
+    "version": "0.1.0",
+    "kind": "plugin",
+    "title": "Run board",
+    "author": "",
+    "description": "Shows the runs of the instrument as they come in.",
+    "confined": false,
+    "lines": [
+      {
+        "subject": "tool_call",
+        "tools": [],
+        "tool_patterns": [],
+        "kind": "sees"
+      },
+      {
+        "subject": "tool_result",
+        "tools": [],
+        "tool_patterns": [],
+        "kind": "sees"
+      },
+      {
+        "subject": "background_task",
+        "tools": [],
+        "tool_patterns": [],
+        "kind": "sees"
+      },
+      {
+        "subject": "artifact",
+        "tools": [],
+        "tool_patterns": [],
+        "kind": "sees"
+      },
+      {
+        "kind": "online",
+        "host": "runs.example.org",
+        "port": null,
+        "place": "internet",
+        "server": ""
+      },
+      {
+        "kind": "sign_in",
+        "name": "runs",
+        "title": "Run server",
+        "connection": null,
+        "connection_title": "",
+        "hosts": [
+          "runs.example.org"
+        ],
+        "views": false
+      },
+      {
+        "kind": "view",
+        "view": "tab",
+        "name": "runs",
+        "title": "Runs",
+        "titles": {},
+        "files": [],
+        "companions": []
+      },
+      {
+        "kind": "adds",
+        "part": "data",
+        "name": "runs",
+        "title": ""
+      },
+      {
+        "kind": "adds",
+        "part": "tool",
+        "name": "list_runs",
+        "title": ""
+      },
+      {
+        "kind": "own_access",
+        "part": null,
+        "name": ""
+      }
+    ],
+    "findings": []
+  },
+  "difference": null,
+  "code_changed": true,
+  "files": {
+    "added": [
+      "pages/runs.html",
+      "plugin.py"
+    ],
+    "removed": [],
+    "changed": []
+  },
+  "changed_since_trusted": null,
+  "packages": [],
+  "packages_bytes": null,
+  "approved_hosts": [],
+  "sign_ins": [
+    {
+      "kind": "sign_in",
+      "name": "runs",
+      "title": "Run server",
+      "connection": null,
+      "connection_title": "",
+      "hosts": [
+        "runs.example.org"
+      ],
+      "views": false
+    }
+  ],
+  "sign_in_states": [
+    {
+      "name": "runs",
+      "title": "Run server",
+      "description": "",
+      "connection": null,
+      "connection_title": "",
+      "hosts": [
+        "runs.example.org"
+      ],
+      "views": false,
+      "state": "needs_secret"
+    }
+  ],
+  "can_confine": false,
+  "has_page": true,
+  "containment": null,
+  "answers": [
+    {
+      "id": "accept",
+      "action": "allow",
+      "input": null
+    },
+    {
+      "id": "decline",
+      "action": "deny",
+      "input": null
+    }
+  ],
+  "review_url": "/v1/plugins/run-board/review",
+  "changes_url": "/v1/plugins/mine/changes?ref=private-local/run-board",
+  "review_action": "/v1/plugins/questions/plugq_0123456789ab/review",
+  "review": null,
+  "problem": null,
+  "flow": "",
+  "file": "",
+  "text": [
+    "Run board",
+    "  Can see the tool calls it makes",
+    "  Can see the results of its tools",
+    "  Can see the background tasks",
+    "  Can see the files the conversation made",
+    "  Goes online to runs.example.org",
+    "  Uses a secret you give it, Run server, on runs.example.org",
+    "  Adds a tab: Runs (runs)",
+    "  Adds a function its pages read: runs",
+    "  Adds a tool: list_runs",
+    "  Runs with your own access to this computer",
+    "  What the author says it does:",
+    "    Shows the runs of the instrument as they come in."
+  ]
+}

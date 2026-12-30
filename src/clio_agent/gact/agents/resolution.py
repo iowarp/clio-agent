@@ -27,6 +27,7 @@ from typing import TYPE_CHECKING, Any
 
 from clio_agent.gact.runtime.app_state import per_app_dict
 from clio_agent.gact.types import AgentDef
+from clio_agent.gact.unattended import UNATTENDED_KEY, run_root
 from clio_agent.gact.workflow_state.schema import (
     GENERIC_WORKFLOW_STATE_SCHEMA,
     WorkflowStateSchema,
@@ -48,6 +49,8 @@ AGENT_REF_KEY = "agent_ref"
 AGENT_DELTA_KEY = "agent_delta"
 AGENT_RESOLUTION_KEY = "agent_resolution"
 SUBAGENT_KEY = "agent_subagent"
+#: Session metadata the server sets on a session a script starts, attended or not.
+FROM_SCRIPT_KEY = "from_script"
 
 
 class SessionAgentUnavailable(RuntimeError):
@@ -106,6 +109,17 @@ def session_conversation_mode(app: Any, session_id: str) -> ConversationMode:
     return normalize_conversation_mode(getattr(sess, "conversation_mode", None))
 
 
+def takes_plugin_files(app: Any, session_id: str) -> bool:
+    """Whether the plugin files of the person and the project apply to a conversation.
+
+    A script's run has what its class names and no more.
+    """
+
+    root = run_root(app, session_id)
+    metadata = getattr(root, "metadata", None) or {}
+    return not (metadata.get(FROM_SCRIPT_KEY) or metadata.get(UNATTENDED_KEY))
+
+
 def resolve_for_session(
     app: Any,
     ref: str,
@@ -114,19 +128,33 @@ def resolve_for_session(
     mode: str | None = None,
     session_id: str = "",
     new: Iterable[str] | None = None,
+    workspace_id: str = "",
+    mine: bool = True,
 ) -> Resolution:
     """Resolve an agent for a session without touching any session.
 
-    With ``session_id`` the connectors a script brought to that session are on. ``new`` are
-    the additions of ``delta`` named for the first time (by default all of them).
+    With ``session_id`` the connectors a script brought to that session are on, and the plugin
+    files of its project apply. For a session that is not there yet, ``workspace_id`` names the
+    project, and ``mine`` is off when a script starts it. ``new`` are the additions of
+    ``delta`` named for the first time (by default all of them).
     """
 
+    from clio_agent.gact.project_plugins import (  # noqa: PLC0415
+        session_project,
+        workspace_project,
+    )
     from clio_agent.gact.session_inputs import connectors_on  # noqa: PLC0415
     from clio_agent.plugins.service import AgentNotFound  # noqa: PLC0415
 
+    if session_id:
+        project, mine = session_project(app, session_id), takes_plugin_files(app, session_id)
+    else:
+        project = workspace_project(app, workspace_id)
     try:
         with connectors_on(app, session_id):
-            return plugin_service(app).resolve(ref, delta=delta or Delta(), mode=mode, new=new)
+            return plugin_service(app).resolve(
+                ref, delta=delta or Delta(), mode=mode, new=new, mine=mine, project=project
+            )
     except AgentNotFound as exc:
         raise SessionAgentUnavailable(
             ref, exc.reason, [{"code": exc.reason, "message": str(exc)}]
@@ -151,11 +179,17 @@ def resolution_metadata(resolution: Resolution, *, ref: str, delta: Delta) -> di
 
 
 def prepare_session_agent(
-    app: Any, metadata: dict[str, Any], ref: str = "", *, conversation_mode: str | None = None
+    app: Any,
+    metadata: dict[str, Any],
+    ref: str = "",
+    *,
+    conversation_mode: str | None = None,
+    workspace_id: str = "",
 ) -> Resolution:
     """Resolve a new session's agent and add its pin to ``metadata`` (in place).
 
-    ``ref`` (or ``metadata["agent_ref"]``) names the agent; the session
+    ``workspace_id`` is the session's: the plugin files of its project apply. Without it they
+    join with the session's first message. ``ref`` (or ``metadata["agent_ref"]``) names the agent; the session
     defaults' agent, else ``clio/standard``, otherwise. A session whose agent
     does not resolve is refused with the typed resolution errors.
     """
@@ -173,7 +207,14 @@ def prepare_session_agent(
             tuple(str(v) for v in raw.get("add") or ()),
             tuple(str(v) for v in raw.get("remove") or ()),
         )
-    resolution = resolve_for_session(app, chosen, delta, mode=chosen_mode)
+    resolution = resolve_for_session(
+        app,
+        chosen,
+        delta,
+        mode=chosen_mode,
+        workspace_id=workspace_id,
+        mine=not (metadata.get(FROM_SCRIPT_KEY) or metadata.get(UNATTENDED_KEY)),
+    )
     metadata.update(resolution_metadata(resolution, ref=chosen, delta=delta))
     return resolution
 
@@ -372,10 +413,7 @@ def session_resolution(app: Any, session_id: str) -> Resolution:
     from clio_agent.gact.session_settings_change import turn_running  # noqa: PLC0415
 
     if not turn_running(app, session_id) and follow_session(
-        app,
-        session_id,
-        svc.store.records(),
-        agent_specs=svc.store.agent_specs(),
+        app, session_id, agent_specs=svc.store.agent_specs()
     ):
         updated_digest = str(_session_metadata(app, session_id).get(AGENT_RESOLUTION_KEY) or "")
         if updated_digest and updated_digest != digest:
@@ -710,7 +748,7 @@ def session_server_set(app: Any, session_id: str) -> str:
 
     servers = without_lost(app, session_id, servers)
     store = plugin_service(app).store
-    servers = follow_installed(servers, store.installed_records(), store.trusted)
+    servers = follow_installed(servers, store.every_installed_record(), store.trusted)
     if not servers:
         return ""
     supplied = supplied_server_values(

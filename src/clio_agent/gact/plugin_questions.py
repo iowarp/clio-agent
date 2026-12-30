@@ -1,0 +1,378 @@
+"""Plugin files that wait for the person, noticed and asked about in a conversation.
+
+A person saves a plugin file, or a ``git pull`` brings one: nobody called a tool, and it waits
+to be accepted. :func:`notice` finds it, before each message and while a conversation is open,
+and :func:`ask_waiting` puts its question (:mod:`clio_agent.gact.trust_question`) to the
+conversation the person is in. The conversation goes on meanwhile: the version accepted before
+keeps running, and nothing of a new one does.
+
+* A version is asked about in one conversation at a time. When the person writes in another
+  while nobody watches the first, the question moves to them.
+* Nobody is asked in a script's run, in a subagent's session or in a page's, and not about a
+  plugin set to "Only when I pick it" that the conversation has not picked.
+* What CLIO wrote is asked about by the tool that wrote it (:mod:`.authored_trust`). Only when
+  that turn ended without an answer is it asked about here.
+* An answer given elsewhere (My plugins, a file that is gone or changed again) settles the
+  question (:func:`settle`).
+
+A yes accepts exactly the version shown. When that fails, such as a package that cannot be had,
+the question is asked again with what went wrong.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import logging
+import threading
+from collections.abc import Iterator, Mapping
+from pathlib import Path
+from typing import Any
+
+from clio_agent.gact.gate_decision import GateDecision
+from clio_agent.gact.runtime.app_state import per_app_dict
+from clio_agent.gact.runtime.grants import GRANTOR_USER
+from clio_agent.gact.trust_question import (
+    AppliesTo,
+    PluginQuestion,
+    Problem,
+    content_of,
+    placed_question,
+    wants_keeping,
+)
+from clio_agent.plugins import authored, personal_state
+from clio_agent.plugins.personal import PersonalPlugins, Waiting
+from clio_agent.plugins.personal_state import Place
+from clio_agent.plugins.records import PluginRecord
+from clio_agent.plugins.store import StoreError
+
+logger = logging.getLogger(__name__)
+
+#: The permission row's tool name of a question no tool call asks.
+TOOL = "plugin_file"
+#: The questions open at once in a conversation; the next follows an answer.
+MAX_OPEN = 3
+#: Why a question closed without the person's answer to it.
+SETTLED_ELSEWHERE = "plugin_settled_elsewhere"
+
+_LOCK = threading.Lock()
+
+
+def notice(app: Any, project: str | None) -> bool:
+    """Look at the plugin files of the person and of ``project``; whether anything changed."""
+
+    from clio_agent.gact.agents.resolution import plugin_service  # noqa: PLC0415
+    from clio_agent.gact.outside_fence import ran_outside  # noqa: PLC0415
+    from clio_agent.gact.plugin_authoring import installed_changed  # noqa: PLC0415
+
+    files = PersonalPlugins(plugin_service(app).store, project)
+    try:
+        changed = bool(files.refresh(outside_fence=ran_outside(app)))
+    except (StoreError, OSError) as exc:
+        # What was accepted goes on; the next look tries again.
+        logger.error("plugin files not read reason=plugin_files_unreadable: %r", exc)
+        return False
+    if changed:
+        installed_changed(app)
+    return changed
+
+
+# ------------------------------------------------------------------------ asking
+
+
+def ask_waiting(app: Any, session_id: str) -> None:
+    """Ask in a conversation about the plugin files that wait and apply to it.
+
+    It returns at once. Each question waits as long as the person does, on a thread of its own.
+    """
+
+    from clio_agent.gact.connector_follow import open_session_ids  # noqa: PLC0415
+    from clio_agent.gact.project_plugins import session_plugins  # noqa: PLC0415
+
+    if not _asks_in(app, session_id):
+        return
+    files = session_plugins(app, session_id)
+    waiting = [row for row in files.waiting() if _applies(app, session_id, files, row)]
+    if not waiting:
+        return
+    watched = set(open_session_ids(app)) - {session_id}
+    asked = _open(app)
+    for row in waiting:
+        with _LOCK:
+            now = asked.get(row.ref)
+            if now is not None and now.version == row.version:
+                if now.session_id in {session_id, *watched}:
+                    continue
+            elif now is None and _asked_by_a_tool(app, row):
+                continue
+            if sum(it.session_id == session_id for it in asked.values()) >= MAX_OPEN:
+                return
+            mine = asked[row.ref] = _Asked(session_id, row.version)
+        if now is not None:
+            now.withdrawn.set()
+        threading.Thread(
+            target=_ask,
+            args=(app, files, row, mine),
+            name=f"clio-plugin-question-{row.ref}",
+            daemon=True,
+        ).start()
+
+
+class _Asked:
+    """One open question of this module."""
+
+    def __init__(self, session_id: str, version: str) -> None:
+        self.session_id = session_id
+        self.version = version
+        #: Ends its wait without an answer.
+        self.withdrawn = threading.Event()
+
+
+def _open(app: Any) -> dict[str, _Asked]:
+    """The open questions, by plugin."""
+
+    return per_app_dict("plugin_file_questions", app=app)
+
+
+def _asks_in(app: Any, session_id: str) -> bool:
+    from clio_agent.gact.agents.resolution import takes_plugin_files  # noqa: PLC0415
+    from clio_agent.gact.session_kind import session_kind  # noqa: PLC0415
+
+    session = app.state.sessions.get(session_id)
+    return (
+        session is not None
+        and session_kind(session) in ("conversation", "branch")
+        and takes_plugin_files(app, session_id)
+    )
+
+
+def _applies(app: Any, session_id: str, files: PersonalPlugins, row: Waiting) -> bool:
+    """Whether the version would be used here, and nobody is about to be asked by CLIO."""
+
+    market, _, plugin = row.ref.partition("/")
+    if _being_written(app, files, plugin, row):
+        return False
+    if not files.store.only_when_picked(market, plugin):
+        return True
+    from clio_agent.gact.agents.resolution import (  # noqa: PLC0415
+        SessionAgentUnavailable,
+        session_resolution,
+    )
+
+    try:
+        held = session_resolution(app, session_id).plugins
+    except SessionAgentUnavailable:
+        return False
+    return any((it["marketplace"], it["id"]) == (market, plugin) for it in held)
+
+
+def _being_written(app: Any, files: PersonalPlugins, plugin: str, row: Waiting) -> bool:
+    """Whether CLIO wrote this version in a turn that still runs, which asks itself."""
+
+    from clio_agent.gact.session_settings_change import turn_running  # noqa: PLC0415
+
+    if row.place is not Place.personal:
+        return False
+    record = candidate(files, row.ref)
+    if record is None:
+        return False
+    found = authored.authorship(files.store.root, plugin, Path(record.root))
+    return found is not None and turn_running(app, str(found.get("session_id") or ""))
+
+
+def _asked_by_a_tool(app: Any, row: Waiting) -> bool:
+    return any(
+        held.get("ref") == row.ref and held.get("version_id") == row.version
+        for held in _payloads(app)
+    )
+
+
+def _ask(app: Any, files: PersonalPlugins, row: Waiting, mine: _Asked) -> None:
+    """Ask until the person decides, or the question goes away."""
+
+    from clio_agent.gact import permission_gate as gate  # noqa: PLC0415 - import cycle
+
+    session_id, problem = mine.session_id, None
+    try:
+        while (record := candidate(files, row.ref)) is not None:
+            session = app.state.sessions.get(session_id)
+            question = placed_question(
+                files,
+                row,
+                record,
+                workspace_id=str(getattr(session, "workspace_id", "") or ""),
+                problem=problem,
+            )
+            answer = gate._ask_person(  # noqa: SLF001 - CLIO's one way to ask a person
+                app,
+                session_id,
+                TOOL,
+                question.encode(),
+                gate_card(question),
+                question.plugin,
+                gate.script_grants.approval_mode(session),
+                "ask",
+                mine.withdrawn,
+            )
+            try:
+                decided(app, files, question, answer)
+            except StoreError as exc:
+                problem = Problem(code=exc.code, message=str(exc))
+                logger.warning("plugin not accepted reason=%s ref=%s", exc.code, row.ref)
+                again = next((it for it in files.waiting() if it.ref == row.ref), None)
+                if again is None:
+                    return
+                row = again
+                mine.version = again.version
+                continue
+            return
+    except Exception:
+        logger.exception("plugin question failed ref=%s session=%s", row.ref, session_id)
+    finally:
+        with _LOCK:
+            asked = _open(app)
+            if asked.get(row.ref) is mine:
+                del asked[row.ref]
+
+
+def gate_card(question: PluginQuestion) -> dict[str, Any]:
+    """How the permission request of a question reads where its card is not drawn."""
+
+    name = (question.card.title if question.card else "") or question.plugin
+    if question.difference is not None:
+        title = f"Accept the change to {name}"
+    else:
+        title = f"Use {name}"
+    whose = "written by Clio" if question.authored_by_clio else ""
+    if question.place is Place.project:
+        whose = "from this project's files"
+    summary = " ".join(filter(None, (title, whose and f"({whose})"))) + "?"
+    return {
+        "kind": "native",
+        "permission_title": title,
+        "summary": summary,
+        "answers": ["allow", "deny"],
+        "always_ask": True,
+    }
+
+
+# ---------------------------------------------------------------------- deciding
+
+
+def decided(
+    app: Any, files: PersonalPlugins, question: PluginQuestion, answer: GateDecision
+) -> PluginRecord | None:
+    """Do what the person answered about a plugin file: accept it, or not ask again.
+
+    Returns:
+        The version that runs from the next message; ``None`` after a no, or when nobody
+        answered.
+
+    Raises:
+        StoreError: The version cannot be accepted, as
+            :meth:`~clio_agent.plugins.personal.PersonalPlugins.accept` says.
+    """
+
+    from clio_agent.gact.plugin_authoring import installed_changed  # noqa: PLC0415
+
+    row = answered_row(app, question.question_id) or {}
+    by_person = row.get("grantor") == GRANTOR_USER
+    if answer != "allow":
+        if by_person:
+            with contextlib.suppress(StoreError):  # it changed again: that is asked about
+                files.decline(question.ref, question.version_id)
+                installed_changed(app)
+        return None
+    if (there := accepted_already(files, question)) is not None:
+        return there
+    if not by_person:
+        return None
+    record = files.accept(question.ref, question.version_id, keep_applying=wants_keeping(row))
+    if question.applies_to is AppliesTo.here:  # accepting it is no word about where it applies
+        files.only_when_picked(question.ref, True)
+    installed_changed(app)
+    return record
+
+
+def accepted_already(files: PersonalPlugins, question: PluginQuestion) -> PluginRecord | None:
+    """The version of a question when it runs by now: it was accepted in My plugins."""
+
+    market, _, plugin = question.ref.partition("/")
+    state = files.store.view()
+    entry = state["marketplaces"].get(market)
+    running = personal_state.running(state, entry, plugin) if entry else None
+    return running if running and content_of(running) == question.content else None
+
+
+def candidate(files: PersonalPlugins, ref: str) -> PluginRecord | None:
+    """The version of a plugin file that waits, whether or not the person said no to it."""
+
+    market, _, plugin = ref.partition("/")
+    state = files.store.view()
+    entry = state["marketplaces"].get(market)
+    return personal_state.candidate(state, entry, plugin) if entry else None
+
+
+# ------------------------------------------------------------- the open requests
+
+
+def answered_row(app: Any, question_id: str) -> dict[str, Any] | None:
+    """The permission request of a question, by the question's id; ``None``: there is none."""
+
+    for row in list(app.state.permissions.values()):
+        if _payload(row).get("question_id") == question_id:
+            return row
+    return None
+
+
+def _payload(row: Mapping[str, Any]) -> dict[str, Any]:
+    call = row.get("tool_call")
+    held = call.get("input") if isinstance(call, Mapping) else None
+    return held if isinstance(held, dict) else {}
+
+
+def _payloads(app: Any) -> Iterator[dict[str, Any]]:
+    for row in list(app.state.permissions.values()):
+        if row.get("status") == "pending" and (held := _payload(row)).get("question_id"):
+            yield held
+
+
+def settle(app: Any) -> None:
+    """Close the questions about plugin files that were answered elsewhere: accepted or
+    declined in My plugins, or the file is gone or another by now."""
+
+    from clio_agent.gact.agents.resolution import plugin_service  # noqa: PLC0415
+    from clio_agent.gact.permission_gate import resolve_permission  # noqa: PLC0415
+    from clio_agent.plugins.personal_versions import version_id  # noqa: PLC0415
+
+    store = plugin_service(app).store
+    state = store.view()
+    for pid, row in list(app.state.permissions.items()):
+        held = _payload(row)
+        if row.get("status") != "pending" or not held.get("place"):
+            continue
+        market, _, plugin = str(held.get("ref") or "").partition("/")
+        entry = state["marketplaces"].get(market)
+        waits = personal_state.candidate(state, entry, plugin) if entry else None
+        aside = (entry.get("set_aside") or {}).get(plugin) if entry else None
+        if waits is not None and version_id(waits.root) == held["version_id"]:
+            if waits.root != aside:
+                continue
+        runs = personal_state.running(state, entry, plugin) if entry else None
+        accepted = runs is not None and content_of(runs) == held.get("content")
+        row["reason"] = row["settled_by"] = SETTLED_ELSEWHERE
+        resolve_permission(app, pid, "allow" if accepted else "deny", grantor="system")
+
+
+__all__ = [
+    "MAX_OPEN",
+    "SETTLED_ELSEWHERE",
+    "TOOL",
+    "accepted_already",
+    "answered_row",
+    "ask_waiting",
+    "candidate",
+    "decided",
+    "gate_card",
+    "notice",
+    "settle",
+]

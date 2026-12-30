@@ -27,6 +27,14 @@ removed leaves, with the typed ``peer_removed`` row in the resolution, whether t
 conversation or its agent's definition named it; added again, it comes back. A plugin
 that was uninstalled stays in the copy the conversation runs until its agent is resolved
 again (:mod:`clio_agent.plugins.named_gone`).
+
+The plugin files of the person and of the conversation's project
+(:mod:`clio_agent.plugins.personal`) follow the same way, without being named: one the person
+accepts joins every open conversation it applies to, one they change moves on, and one whose
+file is gone leaves. The files are looked at before each message, and every
+:data:`FOLLOW_INTERVAL_S` while a conversation is open, which is also when the person is asked
+about those that wait (:mod:`clio_agent.gact.plugin_questions`). A plugin that only joins
+reaches the model as a note, so the cached prompt stays; a changed one rebuilds it.
 """
 
 from __future__ import annotations
@@ -34,8 +42,10 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
 from typing import Any, cast
 
+from clio_agent.gact.runtime.app_state import per_app_dict
 from clio_agent.gact.tool_host import fleet_host
 from clio_agent.plugins import named_gone, person_peers
 from clio_agent.runtime import trace
@@ -56,12 +66,6 @@ def _copy(row: Any) -> tuple[str, str, str]:
     )
 
 
-def updated_plugins(resolution: Any, records: Iterable[Any]) -> list[str]:
-    """The plugins ``resolution`` pinned whose installed copy has changed since."""
-
-    return [plugin for plugin, _executable in _changes(resolution, records)]
-
-
 def _changes(resolution: Any, records: Iterable[Any]) -> list[tuple[str, bool]]:
     records = list(records)
     installed = {(record.marketplace, record.id): record for record in records}
@@ -73,6 +77,80 @@ def _changes(resolution: Any, records: Iterable[Any]) -> list[tuple[str, bool]]:
     # A peer runs in no fleet: nothing of it is started from a plugin's copy.
     changes += [(peer, False) for peer in person_peers.changed(resolution, records)]
     return changes + [(plugin, False) for plugin in named_gone.back(resolution, records)]
+
+
+@dataclass(frozen=True)
+class _Files:
+    """The plugin files that apply to a conversation, beside those its pin holds."""
+
+    applied: frozenset[str] = frozenset()
+    pinned: frozenset[str] = frozenset()
+    revision: Any = None
+
+    @property
+    def differ(self) -> bool:
+        return self.applied != self.pinned
+
+
+def _by_ref(resolution: Any) -> dict[str, Any]:
+    """The plugins of a resolution, by reference."""
+
+    return {f"{row.get('marketplace')}/{row['id']}": row for row in resolution.plugins}
+
+
+def _plugin_files(app: Any, session_id: str, pinned: Any, store: Any) -> _Files:
+    from clio_agent.gact.agents.resolution import takes_plugin_files  # noqa: PLC0415
+    from clio_agent.gact.project_plugins import session_plugins  # noqa: PLC0415
+
+    applied: Iterable[str] = ()
+    if takes_plugin_files(app, session_id):
+        applied = session_plugins(app, session_id).applied()
+    places = {name for name, entry in store.marketplaces().items() if entry.get("place")}
+    held = [ref for ref in _by_ref(pinned) if ref.partition("/")[0] in places]
+    return _Files(frozenset(applied), frozenset(held), store.revision())
+
+
+@dataclass(frozen=True)
+class _Moved:
+    """What a new pin changed of a conversation's plugins, by reference."""
+
+    joined: list[str] = field(default_factory=list)
+    changed: list[str] = field(default_factory=list)
+    left: list[str] = field(default_factory=list)
+
+    def rows(self, app: Any, session_id: str) -> list[dict[str, Any]]:
+        """The plugin files among them, as ``session.updated`` tells the app: what became of
+        each, and whether the version before can be gone back to."""
+
+        from clio_agent.gact.project_plugins import session_plugins  # noqa: PLC0415
+
+        kinds = {ref: kind for kind in ("joined", "changed", "left") for ref in getattr(self, kind)}
+        there = {row.ref: row for row in session_plugins(app, session_id).listed()}
+        return [
+            {
+                "ref": ref,
+                "kind": kind,
+                "title": (row.running_card.title or row.plugin) if row.running_card else row.plugin,
+                "can_undo": row.can_undo,
+            }
+            for ref, kind in kinds.items()
+            if (row := there.get(ref)) is not None
+        ]
+
+
+def _moved(before: Any, after: Any) -> _Moved:
+    old, new = _by_ref(before), _by_ref(after)
+    return _Moved(
+        joined=[ref for ref in new if ref not in old],
+        changed=[ref for ref in new if ref in old and _copy(new[ref]) != _copy(old[ref])],
+        left=[ref for ref in old if ref not in new],
+    )
+
+
+def _has_answered(app: Any, session_id: str) -> bool:
+    """Whether a model has read the conversation's prompt, so that one is cached."""
+
+    return any(m.role == "assistant" for m in app.state.messages.get(session_id, []))
 
 
 def _agent_changed(resolution: Any, agent_specs: Mapping[str, Any] | None) -> str:
@@ -136,7 +214,9 @@ def _restart_fleet(
     return RESTART_NO_RESIDENT
 
 
-def _publish_session(app: Any, session_id: str, plugins: list[str]) -> None:
+def _publish_session(
+    app: Any, session_id: str, plugins: list[str], files: list[dict[str, Any]]
+) -> None:
     from clio_agent.gact.events import Event  # noqa: PLC0415
     from clio_agent.gact.types import Session  # noqa: PLC0415
 
@@ -149,7 +229,7 @@ def _publish_session(app: Any, session_id: str, plugins: list[str]) -> None:
         Event(
             type="session.updated",
             session_id=session_id,
-            payload={**payload, "reason": PLUGIN_UPDATED, "plugins": plugins},
+            payload={**payload, "reason": PLUGIN_UPDATED, "plugins": plugins, "files": files},
         )
     )
 
@@ -157,12 +237,12 @@ def _publish_session(app: Any, session_id: str, plugins: list[str]) -> None:
 def follow_session(
     app: Any,
     session_id: str,
-    records: list[Any],
     restarted: set[str] | None = None,
     *,
     agent_specs: Mapping[str, Any] | None = None,
 ) -> list[str]:
-    """Pin ``session_id`` again if a plugin or agent blueprint it holds was updated.
+    """Pin ``session_id`` again if a plugin or agent blueprint it holds was updated, or other
+    plugin files apply to it now.
 
     ``restarted`` collects the fleet keys already restarted in this pass, so
     conversations sharing a fleet restart it once.
@@ -180,6 +260,7 @@ def follow_session(
         plugin_service,
         promote_stand_in,
     )
+    from clio_agent.gact.project_plugins import session_project  # noqa: PLC0415
     from clio_agent.gact.session_settings_change import turn_running  # noqa: PLC0415
 
     session = app.state.sessions.get(session_id)
@@ -195,13 +276,19 @@ def follow_session(
         promote_stand_in(app, session_id, pinned)
     except SessionAgentUnavailable:
         return []
-    changes = _changes(pinned, records)
+    store = plugin_service(app).store
+    changes = _changes(pinned, store.records(session_project(app, session_id)))
     updated = [plugin for plugin, _executable in changes]
-    specs = agent_specs if agent_specs is not None else plugin_service(app).store.agent_specs()
+    files = _plugin_files(app, session_id, pinned, store)
+    # One that does not fit this agent, or that the person took out here, stays out of the
+    # new pin too: it is tried once for each state of the store.
+    tried = per_app_dict("plugin_files_tried", app=app)
+    files_differ = files.differ and tried.get(session_id) != (previous, files)
+    specs = agent_specs if agent_specs is not None else store.agent_specs()
     changed_agent = _agent_changed(pinned, specs)
     if changed_agent and not plugin_service(app).is_bootstrap_standard(pinned):
         updated.append(changed_agent)
-    if not updated:
+    if not updated and not files_differ:
         return []
     try:
         resolution = pin_session_agent(app, session_id)
@@ -214,17 +301,26 @@ def follow_session(
             exc.reason,
         )
         return []
+    tried[session_id] = (resolution.digest, files)
     if resolution.digest == previous:
         return []
+    moved = _moved(pinned, resolution)
+    # Named by id, once: what an update brought in or took out too.
+    ids = [ref.partition("/")[2] for ref in (*moved.joined, *moved.changed, *moved.left)]
+    updated = list(dict.fromkeys((*updated, *ids)))
     restarted_now = "unchanged"
     if any(executable for _plugin, executable in changes):
-        restarted_now = _restart_fleet(app, session_id, records, restarted)
-    # In-place plugin/blueprint reloads replace existing prompt fragments or agent role,
-    # so holding the pre-reload prompt basis would keep feeding stale v1 instructions.
-    prompt_basis.settle_basis(app, session_id)
+        restarted_now = _restart_fleet(app, session_id, store.every_installed_record(), restarted)
+    only_joined = bool(moved.joined) and not (changes or changed_agent or moved.left)
+    if only_joined and _has_answered(app, session_id):
+        prompt_basis.hold_basis(app, session_id, previous)
+    else:
+        # In-place plugin/blueprint reloads replace existing prompt fragments or agent role,
+        # so holding the pre-reload prompt basis would keep feeding stale v1 instructions.
+        prompt_basis.settle_basis(app, session_id)
     session_warmup.start_session_warmup(app, session_id, trigger=PLUGIN_UPDATED)
     plugin_tabs.session_agent_changed(app, session_id)
-    _publish_session(app, session_id, updated)
+    _publish_session(app, session_id, updated, moved.rows(app, session_id))
     trace.event(
         "PLUGINS",
         "plugin_update_followed session=%s plugins=%s from=%s to=%s fleet=%s",
@@ -238,7 +334,7 @@ def follow_session(
 
 
 def follow_before_turn(app: Any, session_id: str) -> None:
-    """Bring a conversation up to date between turns.
+    """Bring a conversation up to date between turns, and ask about the plugin files that wait.
 
     Called as a message arrives and each time the conversation is asked for its next turn,
     so also as a turn ends and before a scheduled or queued turn starts. A turn runs on one
@@ -246,15 +342,16 @@ def follow_before_turn(app: Any, session_id: str) -> None:
     turn would still run on what it had.
     """
 
-    from clio_agent.gact.agents.resolution import (  # noqa: PLC0415
-        SessionAgentUnavailable,
-        plugin_service,
-    )
+    from clio_agent.gact import plugin_questions  # noqa: PLC0415
+    from clio_agent.gact.agents.resolution import SessionAgentUnavailable  # noqa: PLC0415
+    from clio_agent.gact.project_plugins import session_project  # noqa: PLC0415
 
     if getattr(app.state, "plugin_service", None) is None:
         return
     try:
-        follow_session(app, session_id, plugin_service(app).store.records())
+        plugin_questions.notice(app, session_project(app, session_id))
+        follow_session(app, session_id)
+        plugin_questions.ask_waiting(app, session_id)
     except (SessionAgentUnavailable, OSError, RuntimeError, ValueError):
         # The turn runs on the pin it has; what is wrong with the store fails on its own path.
         logger.exception("plugin update follow before a turn failed session=%s", session_id)
@@ -311,7 +408,7 @@ def _restart_stale_fleets(app: Any, store: Any, restarted: set[str] | None = Non
     reaper = getattr(agent, "_workspace_reaper", None)
     if reaper is None:
         return
-    for key in stale_fleets(app, store.installed_records()):
+    for key in stale_fleets(app, store.every_installed_record()):
         if restarted is not None and key in restarted:
             continue
         try:
@@ -329,15 +426,20 @@ def follow_open_sessions(app: Any, last: Any = None) -> tuple[Any, dict[str, lis
     peers are) or the set of open conversations changed since ``last`` (the first value
     returned). Returns that key and, per session moved, the plugins whose update reached it.
     When the store changed, a resident fleet still
-    running an older copy restarts as well (:func:`stale_fleets`).
+    running an older copy restarts as well (:func:`stale_fleets`). The plugin files of the open
+    conversations are looked at every time, which is one walk over their sizes and times.
     """
 
+    from clio_agent.gact import plugin_questions  # noqa: PLC0415
     from clio_agent.gact.agents.resolution import plugin_service  # noqa: PLC0415
     from clio_agent.gact.connector_follow import open_session_ids  # noqa: PLC0415
+    from clio_agent.gact.project_plugins import session_project  # noqa: PLC0415
     from clio_agent.gact.session_settings_change import turn_running  # noqa: PLC0415
 
     store = plugin_service(app).store
     sessions = open_session_ids(app)
+    for project in {session_project(app, sid) for sid in sessions}:
+        plugin_questions.notice(app, project)
     busy = tuple(sid for sid in sessions if turn_running(app, sid))
     key = (store.revision(), tuple(sessions), busy, person_peers.revision())
     if key == last:
@@ -347,13 +449,12 @@ def follow_open_sessions(app: Any, last: Any = None) -> tuple[Any, dict[str, lis
         if store_changed:
             _restart_stale_fleets(app, store)
         return key, {}
-    records = store.records()
     agent_specs = store.agent_specs()
     moved: dict[str, list[str]] = {}
     restarted: set[str] = set()
     for session_id in sessions:
         try:
-            updated = follow_session(app, session_id, records, restarted, agent_specs=agent_specs)
+            updated = follow_session(app, session_id, restarted, agent_specs=agent_specs)
         except Exception:  # noqa: BLE001 - one session's failure must not stop the others
             logger.exception("plugin update follow failed session=%s", session_id)
             continue
@@ -361,7 +462,15 @@ def follow_open_sessions(app: Any, last: Any = None) -> tuple[Any, dict[str, lis
             moved[session_id] = updated
     if store_changed:
         _restart_stale_fleets(app, store, restarted)
+    # The conversation used last is where the person is most likely to be.
+    recent = sorted(sessions, key=lambda sid: _last_used(app, sid), reverse=True)
+    for session_id in recent:
+        plugin_questions.ask_waiting(app, session_id)
     return key, moved
+
+
+def _last_used(app: Any, session_id: str) -> str:
+    return str(getattr(app.state.sessions.get(session_id), "last_interaction_at", "") or "")
 
 
 async def _run(app: Any) -> None:
@@ -392,5 +501,4 @@ __all__ = [
     "follow_open_sessions",
     "follow_session",
     "start",
-    "updated_plugins",
 ]

@@ -1,16 +1,18 @@
 """``make_plugin``, and running a flow whose plugin is not trusted yet.
 
-``make_plugin`` (claimed by the ``builder`` plugin) writes a plugin into the person's
-``private-local`` marketplace (:mod:`clio_agent.plugins.authored`), checks it untrusted
-as ``clio-agent plugin check`` does and installs the marketplace. Writing the name of a
+``make_plugin`` (claimed by the ``builder`` plugin) writes a plugin among the person's own
+plugin files (:mod:`clio_agent.plugins.authored`), checks it as ``clio-agent plugin check``
+does, running none of it, and asks the person on its card whether to use it
+(:mod:`clio_agent.gact.authored_trust`). Its result says what the store has then: accepted and
+in effect from the next message, declined with the person's words, or waiting. Writing the name of a
 plugin Clio wrote makes its next version, with the diff recorded; a name the person
 wrote is ``name_taken_by_person``, and a plugin of another marketplace is changed only
 as the person's variation under a new name (``variation_of``).
 
 ``run_flow`` on a flow no trusted plugin of the conversation provides looks for an
 installed, untrusted plugin that declares it, read from its files without importing
-them, and asks (:mod:`clio_agent.gact.authored_trust`): allowed, that one plugin is
-trusted, added to the conversation, and the flow starts.
+them, and asks the same way: allowed, that one plugin is trusted, added to the conversation,
+and the flow starts.
 """
 
 from __future__ import annotations
@@ -30,27 +32,32 @@ from clio_agent.gact.agents.resolution import (
     session_delta,
 )
 from clio_agent.gact.agents.tool_instrumentation import native_tool
+from clio_agent.gact.authored_trust import PluginState
+from clio_agent.gact.off_loop import schedule_off_loop
 from clio_agent.plugins import authored
 from clio_agent.plugins.check import check
+from clio_agent.plugins.personal import PluginFileRow
+from clio_agent.plugins.personal_state import Place
 from clio_agent.plugins.resolve import Delta
 from clio_agent.plugins.store import BUILTIN_MARKETPLACE, StoreError
 from clio_agent.tools.tool_settings import self_gated
 
 
-def _untrusted_records(store: Any) -> list[Any]:
+def _untrusted_records(store: Any, project: str | None) -> list[Any]:
     """Installed plugins whose installed version may not run yet: never trusted, or an
     update that waits for trust (the waiting version, not the one still in use)."""
 
-    pending = {(r.marketplace, r.id): r for r in store.pending()}
-    rows = [pending.pop((r.marketplace, r.id), r) for r in store.installed_records()]
+    pending = {(r.marketplace, r.id): r for r in store.pending(project)}
+    rows = [pending.pop((r.marketplace, r.id), r) for r in store.installed_records(project)]
     return [r for r in [*rows, *pending.values()] if authored_trust.needs_trust(store, r)]
 
 
-def untrusted_flows(store: Any) -> list[dict[str, Any]]:
-    """Every flow an untrusted installed plugin declares, read from its files."""
+def untrusted_flows(store: Any, project: str | None = None) -> list[dict[str, Any]]:
+    """Every flow an untrusted installed plugin declares, read from its files; with those of
+    the plugins of ``project``, a conversation's folder."""
 
     rows: list[dict[str, Any]] = []
-    for record in sorted(_untrusted_records(store), key=lambda r: (r.marketplace, r.id)):
+    for record in sorted(_untrusted_records(store, project), key=lambda r: (r.marketplace, r.id)):
         root = Path(record.root)
         if not (root / "plugin.json").is_file():
             # Flows come from an Agent Plugins plugin; a Claude Code plugin declares none.
@@ -71,10 +78,11 @@ def untrusted_flows(store: Any) -> list[dict[str, Any]]:
     return rows
 
 
-def untrusted_flow(store: Any, flow_id: str) -> dict[str, Any] | None:
-    """The first untrusted installed plugin that declares ``flow_id``, as the ask names it."""
+def untrusted_flow(store: Any, flow_id: str, project: str | None = None) -> dict[str, Any] | None:
+    """The first untrusted installed plugin that declares ``flow_id``, with the flow's file."""
 
-    found = next((row for row in untrusted_flows(store) if row["flow"] == flow_id), None)
+    rows = untrusted_flows(store, project)
+    found = next((row for row in rows if row["flow"] == flow_id), None)
     if found is None:
         return None
     return {k: v for k, v in found.items() if k not in {"flow", "description"}}
@@ -100,15 +108,18 @@ def installed_changed(app: Any) -> None:
 
     A newly installed, updated or trusted plugin's server environments start building
     in the background (:mod:`clio_agent.gact.plugin_prebuild`); that never fails here.
-    Connected SSE clients on the global event stream are notified via ``plugins.updated``.
+    A question about a plugin that this answered is closed
+    (:func:`clio_agent.gact.plugin_questions.settle`). Connected SSE clients on the global
+    event stream are notified via ``plugins.updated``.
     """
 
     registry = getattr(app.state, "a2ui_catalogs", None)
     if registry is not None:
         registry.invalidate()
-    from clio_agent.gact import plugin_prebuild  # noqa: PLC0415
+    from clio_agent.gact import plugin_prebuild, plugin_questions  # noqa: PLC0415
 
     plugin_prebuild.schedule(app)
+    schedule_off_loop(lambda: plugin_questions.settle(app), label="plugin_questions.settle")
     bus = getattr(app.state, "bus", None)
     if bus is not None:
         from clio_agent.gact.events import GLOBAL_EVENT_STREAM, Event  # noqa: PLC0415
@@ -220,60 +231,70 @@ async def permit_untrusted_flow(
     once it can start, or a typed refusal (``flow_not_trusted``, ``flow_not_added``).
     """
 
-    store = plugin_service(app).store
-    found = await asyncio.to_thread(untrusted_flow, store, flow_id)
+    from clio_agent.gact.project_plugins import session_project  # noqa: PLC0415
+    from clio_agent.gact.unattended import is_unattended  # noqa: PLC0415
+
+    store, project = plugin_service(app).store, session_project(app, session_id)
+    found = await asyncio.to_thread(untrusted_flow, store, flow_id, project)
     if found is None:
         return None
-    from clio_agent.gact import run_trust  # noqa: PLC0415
-    from clio_agent.gact.unattended import (  # noqa: PLC0415
-        is_unattended,
-        record_trusted,
-        run_root,
-    )
-
     # An unattended run (a script) has nobody to ask: its plugins are trusted until it
     # ends, recorded.
-    unattended = await asyncio.to_thread(is_unattended, app, session_id)
-    who = "Clio" if found["authored_by_clio"] else f"the {found['marketplace']} marketplace"
-    decision = (
-        "allow"
-        if unattended
-        else await asyncio.to_thread(
-            authored_trust._ask,  # noqa: SLF001 - the one gate wording for trust asks
-            app,
-            session_id,
-            "run_flow",
-            found,
-            {"flow": flow_id, **call},
-            f"Run the {flow_id} flow, written by {who}, which is not trusted yet",
-        )
+    if await asyncio.to_thread(is_unattended, app, session_id):
+        return await _flow_for_run(app, session_id, store, found)
+    record = await asyncio.to_thread(authored_trust.find_record, app, found["ref"], session_id)
+    permit = await authored_trust.permit_plugin(
+        app,
+        session_id,
+        record,
+        tool="run_flow",
+        call=call,
+        where="this conversation",
+        flow={"flow": flow_id, "file": str(found["file"])},
     )
-    if str(decision) != "allow":
+    if not permit.get("trusted"):
+        reason = str(permit["reason"])
+        if reason == "plugin_not_trusted":
+            reason = "flow_not_trusted"
         return {
-            "accepted": False,
-            "reason": "flow_not_trusted",
-            "error": f"running {flow_id!r} was not allowed: {decision}",
-            "plugin": found["plugin"],
+            **permit,
+            "reason": reason,
+            "error": f"running {flow_id!r} was not allowed: {permit['error']}",
         }
-    session = app.state.sessions.get(session_id)
-    here = found["authored_by_clio"] and found["authored_in_session"] == session_id
-    bypass = getattr(session, "approval_mode", "") == "bypass"
-    if unattended:
-        reason, run = run_trust.REASON, run_root(app, session_id).id
-    else:
-        reason, run = "authored_bypass" if here and bypass else "allowed_to_run", ""
+    return await _flow_added(app, session_id, found)
+
+
+async def _flow_added(app: Any, session_id: str, found: dict[str, Any]) -> dict[str, Any]:
     try:
-        await asyncio.to_thread(authored_trust.trust_plugin, store, found, reason=reason, run=run)
-        installed_changed(app)
         added = await asyncio.to_thread(add_to_conversation, app, session_id, [found["ref"]])
-    except (StoreError, SessionAgentUnavailable) as exc:
+    except SessionAgentUnavailable as exc:
         return {"accepted": False, "reason": "flow_not_added", "error": str(exc)}
-    if unattended:
+    return {"trusted": True, "plugin": found["plugin"], "added": added}
+
+
+async def _flow_for_run(
+    app: Any, session_id: str, store: Any, found: dict[str, Any]
+) -> dict[str, Any]:
+    """Trust a flow's plugin until a script's run ends, and add it."""
+
+    from clio_agent.gact import run_trust  # noqa: PLC0415
+    from clio_agent.gact.unattended import record_trusted, run_root  # noqa: PLC0415
+
+    run = run_root(app, session_id).id
+    try:
+        await asyncio.to_thread(
+            authored_trust.trust_plugin, store, found, reason=run_trust.REASON, run=run
+        )
+    except StoreError as exc:
+        return {"accepted": False, "reason": "flow_not_added", "error": str(exc)}
+    installed_changed(app)
+    result = await _flow_added(app, session_id, found)
+    if result.get("trusted"):
         await asyncio.to_thread(
             record_trusted, app, session_id, found["plugin"], marketplace=found["marketplace"]
         )
         run_trust.end_with_run(app, run)
-    return {"trusted": True, "plugin": found["plugin"], "added": added}
+    return result
 
 
 # ------------------------------------------------------------------ make_plugin
@@ -305,12 +326,6 @@ def _write(
     return folder, version
 
 
-def _installed(store: Any, name: str) -> Any | None:
-    rows = {(r.marketplace, r.id): r for r in store.installed_records()}
-    rows.update({(r.marketplace, r.id): r for r in store.pending()})
-    return rows.get((authored.PRIVATE_MARKETPLACE, name))
-
-
 def _version_view(version: dict[str, Any]) -> dict[str, Any]:
     diff = version.get("diff") or {}
     return {
@@ -326,10 +341,14 @@ def _version_view(version: dict[str, Any]) -> dict[str, Any]:
 
 async def make_plugin(name: str, files: dict[str, str], variation_of: str = "") -> dict[str, Any]:
     from clio_agent.gact.flow_tools import _runtime  # noqa: PLC0415
+    from clio_agent.gact.project_plugins import session_plugins  # noqa: PLC0415
 
     app, caller = _runtime()
     service = plugin_service(app)
     store = service.store
+    refusal = await asyncio.to_thread(authored_trust.policy_refusal, Place.personal, name)
+    if refusal is not None:
+        return {"installed": False, **refusal}
     try:
         folder, version = await asyncio.to_thread(
             _write, store, name, files, caller.session_id, variation_of.strip()
@@ -346,51 +365,146 @@ async def make_plugin(name: str, files: dict[str, str], variation_of: str = "") 
             "message": "Fix the files and call make_plugin again with the same name.",
             **_version_view(version),
         }
+    files_there = await asyncio.to_thread(session_plugins, app, caller.session_id)
+
+    def noticed() -> PluginFileRow | None:
+        files_there.refresh(outside_fence=True)  # an agent wrote it, whatever runs outside
+        return next((row for row in files_there.listed() if row.path == folder), None)
+
     try:
-        await asyncio.to_thread(
-            store.install,
-            str(authored.private_root(store.root)),
-            name=authored.PRIVATE_MARKETPLACE,
-        )
-    except StoreError as exc:
-        return {"installed": False, "reason": exc.code, "error": str(exc)}
+        row = await asyncio.to_thread(noticed)
+    except (StoreError, OSError) as exc:
+        reason = exc.code if isinstance(exc, StoreError) else "plugin_files_unreadable"
+        return {"installed": False, "reason": reason, "error": str(exc)}
     installed_changed(app)
-    record = await asyncio.to_thread(_installed, store, name)
-    if record is not None:
-        await asyncio.to_thread(authored.note_installed, store.root, name, record.executable_digest)
+    version_view = _version_view(version)
+    record = None
+    if row is not None:
+        record = await asyncio.to_thread(authored_trust.find_record, app, row.ref)
+    if row is None or record is None:
+        problems = [problem.to_dict() for problem in row.diagnostics] if row else []
+        return {
+            "installed": False,
+            "reason": str(problems[0]["code"]) if problems else "plugin_not_read",
+            "error": str(problems[0]["message"]) if problems else f"{name} could not be read",
+            "diagnostics": problems,
+            **version_view,
+        }
+    await asyncio.to_thread(authored.note_installed, store.root, name, record.executable_digest)
     review = await asyncio.to_thread(authored.review, folder)
-    executable = bool(record is not None and record.has_executable_parts)
-    trusted = bool(record is not None and store.trusted(record))
+    standing = await _standing(app, caller.session_id, record, row, name)
     return {
         "installed": True,
         "check": "passed",
-        "plugin": name,
-        "ref": f"{authored.PRIVATE_MARKETPLACE}/{name}",
+        "plugin": record.id,
+        "ref": row.ref,
         "marketplace": authored.PRIVATE_MARKETPLACE,
-        **_version_view(version),
+        **version_view,
         # Where the files are, so a reviewer reads them itself, not a retelling.
         "folder": str(folder),
         "files": sorted(files),
-        "flows": [row["id"] for row in review["flows"]],
-        "tools": [row["name"] for row in review["tools"]],
-        "hooks": [row["id"] for row in review["hooks"]],
-        "executable": executable,
-        "trusted": trusted or not executable,
+        "flows": [flow["id"] for flow in review["flows"]],
+        "tools": [tool["name"] for tool in review["tools"]],
+        "hooks": [hook["id"] for hook in review["hooks"]],
+        "executable": bool(record.has_executable_parts),
         "warnings": [
-            row
-            for row in report.to_dict().get("diagnostics", [])
-            if row.get("severity") == "warning"
+            found
+            for found in report.to_dict().get("diagnostics", [])
+            if found.get("severity") == "warning"
         ],
-        "message": (
-            "Installed in the person's private marketplace. Add it to this conversation with "
-            "offer_plugin, or to a child with spawn_agent_task's plugins; "
-            + (
-                "its executable parts are asked about once when it is first used."
-                if executable and not trusted
-                else "it needs no trust step."
-            )
-        ),
+        **standing,
     }
+
+
+#: What the model reads of each state, so that it says of the plugin what is so.
+_STATE_MESSAGES = {
+    PluginState.accepted: (
+        "The person accepted {plugin}. It is in effect from the next message, here and in "
+        "{where}. In this turn its tools cannot be called and its tabs, hooks and skills are "
+        "not there yet, so do not say that they are. It needs no offer_plugin."
+    ),
+    PluginState.accepted_here: (
+        "{plugin} may run in this conversation, which is on bypass, and in no other: the "
+        "person is asked before it applies there. {added}"
+    ),
+    PluginState.declined: (
+        "The person said no to this version of {plugin}. Nothing of it runs{before}. {said}"
+        "Do not say that it is there. A changed version asks them again."
+    ),
+    PluginState.waiting: (
+        "{plugin} waits for the person's answer. Nothing of this version runs{before}, so do "
+        "not say that its tools or tabs are there."
+    ),
+    PluginState.refused: "{plugin} cannot be used: {error}. Nothing of this version runs{before}.",
+}
+#: A plugin of text alone runs no code, so nothing waits: it is offered like any other.
+_TEXT_ONLY = (
+    "{plugin} has text only, so nothing of it waits for the person's trust. It is in no "
+    "conversation yet: add it to this one with offer_plugin, or give it to a child with "
+    "spawn_agent_task's plugins."
+)
+
+
+async def _standing(
+    app: Any, session_id: str, record: Any, row: PluginFileRow, name: str
+) -> dict[str, Any]:
+    """Ask the person about the version just written, and say what became of it: ``state``
+    (:class:`~.authored_trust.PluginState`), ``trusted``, ``message`` and their ``comment``."""
+
+    store = plugin_service(app).store
+    if row.waiting is None and row.running is not None:
+        if not record.has_executable_parts and row.only_when_picked:
+            message = _TEXT_ONLY.format(plugin=record.id)
+            return {"state": PluginState.waiting.value, "trusted": True, "message": message}
+        permit: dict[str, Any] = {"trusted": True, "state": PluginState.accepted.value}
+    else:
+        permit = await authored_trust.permit_plugin(
+            app,
+            session_id,
+            record,
+            tool="make_plugin",
+            call={"name": name},
+            where="your conversations",
+        )
+    state = PluginState(permit.get("state") or PluginState.accepted)
+    picked = await asyncio.to_thread(store.only_when_picked, record.marketplace, record.id)
+    added = ""
+    if state is PluginState.accepted_here:
+        added = await asyncio.to_thread(
+            _add_here, app, session_id, f"{record.marketplace}/{record.id}"
+        )
+    said: dict[str, Any] = {
+        key: permit[key] for key in ("reason", "comment", "error", "applies_to") if key in permit
+    }
+    comment = str(permit.get("comment") or "")
+    message = _STATE_MESSAGES[state].format(
+        plugin=record.id,
+        where="the conversations that have it" if picked else "the person's other conversations",
+        before="; the version from before goes on" if row.running else "",
+        said=f"They said: {comment}. " if comment else "",
+        error=str(permit.get("error") or "").rstrip("."),
+        added=added,
+    )
+    return {
+        "state": state.value,
+        "trusted": bool(permit.get("trusted")),
+        **said,
+        "message": message,
+    }
+
+
+def _add_here(app: Any, session_id: str, ref: str) -> str:
+    """Add what may run here to the conversation; what the model reads of it."""
+
+    from clio_agent.gact.connector_follow import ConnectorAddError, add_plugins  # noqa: PLC0415
+
+    if ref in session_delta(app, session_id).add:
+        return "It is in effect from the next message; in this turn it is not there yet."
+    try:
+        add_plugins(app, session_id, [ref])
+    except ConnectorAddError as exc:
+        return f"It could not be added here ({exc.reason}): the main agent offers it."
+    return "It is in effect from the next message; in this turn it is not there yet."
 
 
 def build_make_plugin_tool() -> Any:

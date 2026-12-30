@@ -8,6 +8,13 @@ TUI/HTTP surface aren't tracked here.
 
 ### Added
 
+- A plugin is accepted in the conversation. The permission request that asks about one carries
+  its card in `tool_call.input` (`trust_kind`, `card`, `difference`, `answers`, ...), for a file
+  the person saved or a project brought (`tool_name: plugin_file`) as for one the agent wrote.
+  `GET /v1/plugins/questions/{id}` reads an open one again for an app's engine, and
+  `POST .../review` has CLIO read the plugin's code (`plugin.review.updated`). Accepted, it is in
+  effect at the next message of every open conversation it applies to; `session.updated` names
+  what changed in `files`.
 - `GET /v1/sessions/{sid}/diffs` also returns `changes`: every file the session created,
   modified or deleted, whichever tool or command did it, with how the change was detected
   (`content_hash` or `metadata_hash`), who made it and the file's version before and

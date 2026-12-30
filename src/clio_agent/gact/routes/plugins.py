@@ -2,6 +2,8 @@
 
 * ``/v1/plugins`` -- installed plugins and packs (the + menu's catalog),
   marketplaces, install, the trust step, update, uninstall and ``plugin check``.
+* ``/v1/plugins/questions/{id}`` -- an open question about trusting a plugin
+  (:mod:`~clio_agent.gact.trust_question`), and having CLIO review its code.
 * ``/v1/agents`` -- installed agents and user agents (parent plus delta),
   resolution previews (provenance and the composed prompt) and the cascade
   preview for removing a plugin.
@@ -21,7 +23,13 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import FastAPI, HTTPException, Request
 
-from clio_agent.gact import connector_plugins, plugin_authoring, session_warmup
+from clio_agent.gact import (
+    connector_plugins,
+    plugin_authoring,
+    plugin_questions,
+    plugin_review,
+    session_warmup,
+)
 from clio_agent.gact.agents import prompt_basis
 from clio_agent.gact.agents.resolution import (
     AGENT_DELTA_KEY,
@@ -239,6 +247,7 @@ def register_plugin_routes(app: FastAPI, deps: "GactDeps") -> None:
         ]:
             service.ready()
             store = service.store
+            plugin_questions.notice(app, None)  # a plugin file saved or changed since
             records = list(store.records())
             trusted_records = [(record, store.trusted(record)) for record in records]
             pending = list(store.pending())
@@ -458,6 +467,59 @@ def register_plugin_routes(app: FastAPI, deps: "GactDeps") -> None:
             return await _call(plugin_authoring.installed_review, app, name)
         except LookupError as exc:
             raise _error(404, "plugin_not_installed", f"{name!r} is not installed") from exc
+
+    @app.get("/v1/plugins/questions/{question_id}")
+    async def plugin_question(
+        question_id: str, engine: str = "", engine_version: str = ""
+    ) -> dict[str, Any]:
+        """An open question about a plugin, as it is now. ``engine`` and ``engine_version``
+        name the app's own, and ``containment`` then says how well it keeps the plugin's
+        page in."""
+
+        from pydantic import ValidationError  # noqa: PLC0415
+
+        from clio_agent.gact.authored_trust import find_record  # noqa: PLC0415
+        from clio_agent.gact.trust_question import content_of, seen_now  # noqa: PLC0415
+        from clio_agent.gact.views.contract import ViewEngine  # noqa: PLC0415
+
+        try:
+            named = (
+                ViewEngine.model_validate_strings({"name": engine, "version": engine_version})
+                if engine
+                else None
+            )
+        except ValidationError as exc:
+            raise _error(422, "invalid_request", f"engine: {exc.errors()[0]['msg']}") from exc
+
+        def read() -> dict[str, Any] | None:
+            row = plugin_questions.answered_row(app, question_id)
+            if row is None or row.get("status") != "pending":
+                return None
+            question = row["tool_call"]["input"]
+            record = find_record(app, question["ref"], str(row["session_id"]))
+            if record is not None and content_of(record) != question["content"]:
+                record = None
+            return {
+                "permission_id": row["id"],
+                "session_id": row["session_id"],
+                "question": seen_now(question, record, named),
+            }
+
+        found = await _call(read)
+        if found is None:
+            raise _error(404, "question_closed", "This question is not open any more.")
+        return found
+
+    @app.post("/v1/plugins/questions/{question_id}/review", status_code=202)
+    async def review_question(question_id: str) -> dict[str, Any]:
+        """Have CLIO read the plugin's code and say what it does; the question stays open."""
+
+        try:
+            review = await plugin_review.start_review(app, deps, question_id)
+        except plugin_review.ReviewUnavailable as exc:
+            status = 404 if exc.code == "question_closed" else 409
+            raise _error(status, exc.code, str(exc)) from exc
+        return {"question_id": question_id, "review": review.model_dump(mode="json")}
 
     @app.post("/v1/plugins/marketplaces/{name}/update")
     async def update_marketplace(name: str) -> dict[str, Any]:

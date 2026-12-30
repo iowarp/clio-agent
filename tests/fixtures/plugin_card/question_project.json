@@ -1,0 +1,88 @@
+{
+  "trust_kind": "add_plugin",
+  "question_id": "plugq_0123456789ab",
+  "plugin": "bench",
+  "marketplace": "project-0123456789abcdef",
+  "ref": "project-0123456789abcdef/bench",
+  "version": "0.0.0",
+  "version_id": "5d41402abc4b2a76",
+  "content": "9f2c61:77ab10",
+  "place": "project",
+  "path": "/home/ada/bench/.clio-agent/shared/plugins/bench.py",
+  "workspace_id": "ws_0123456789ab",
+  "applies_to": "workspace",
+  "where": "",
+  "author": "",
+  "authored_by_clio": false,
+  "card": {
+    "id": "bench",
+    "version": "",
+    "kind": "plugin",
+    "title": "Bench",
+    "author": "",
+    "description": "Submits runs of this bench.",
+    "confined": false,
+    "lines": [
+      {
+        "kind": "adds",
+        "part": "tool",
+        "name": "submit_run",
+        "title": ""
+      },
+      {
+        "kind": "own_access",
+        "part": null,
+        "name": ""
+      },
+      {
+        "kind": "project"
+      }
+    ],
+    "findings": []
+  },
+  "difference": null,
+  "code_changed": true,
+  "files": {
+    "added": [
+      "plugin.py"
+    ],
+    "removed": [],
+    "changed": []
+  },
+  "changed_since_trusted": null,
+  "packages": [],
+  "packages_bytes": null,
+  "approved_hosts": [],
+  "sign_ins": [],
+  "sign_in_states": [],
+  "can_confine": false,
+  "has_page": false,
+  "containment": null,
+  "answers": [
+    {
+      "id": "accept",
+      "action": "allow",
+      "input": null
+    },
+    {
+      "id": "decline",
+      "action": "deny",
+      "input": null
+    }
+  ],
+  "review_url": "",
+  "changes_url": "/v1/plugins/mine/changes?ref=project-0123456789abcdef/bench&workspace_id=ws_0123456789ab",
+  "review_action": "/v1/plugins/questions/plugq_0123456789ab/review",
+  "review": null,
+  "problem": null,
+  "flow": "",
+  "file": "",
+  "text": [
+    "Bench",
+    "  Adds a tool: submit_run",
+    "  Runs with your own access to this computer",
+    "  In this project, from its files",
+    "  What the author says it does:",
+    "    Submits runs of this bench."
+  ]
+}
