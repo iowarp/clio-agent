@@ -8,6 +8,7 @@ import shlex
 import shutil
 import sys
 import tempfile
+from collections.abc import Mapping
 from pathlib import Path
 from threading import RLock
 from typing import Any
@@ -150,6 +151,7 @@ def shell_environment(
     # GitHub linked in CLIO: the agent's gh reads that one link from CLIO's gh config.
     if (gh_config := linked_config_dir()) is not None:
         environment["GH_CONFIG_DIR"] = str(gh_config)
+    environment.update(_session_bus(environment))
     path = environment.get("PATH", os.environ.get("PATH", ""))
     if shutil.which("gh", path=path):
         return environment
@@ -162,6 +164,19 @@ def shell_environment(
             part for part in (directory, prefix) if part
         )
     return environment
+
+
+def _session_bus(environment: Mapping[str, str]) -> dict[str, str]:
+    """The session bus of a shell's programs: the running one, or none at all.
+
+    ``gh`` looks for its token in the desktop's keyring, and without a bus it would start one
+    that outlives the command (:func:`~clio_agent.runtime.github_cli.without_bus_launch`).
+    """
+    from clio_agent.runtime.github_cli import without_bus_launch  # noqa: PLC0415
+
+    name = "DBUS_SESSION_BUS_ADDRESS"
+    address = without_bus_launch({**os.environ, **environment}).get(name)
+    return {name: address} if address else {}
 
 
 def _bundled_git(environment: dict[str, str]) -> None:

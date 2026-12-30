@@ -182,8 +182,9 @@ def visible_environment(entry: HookEntry, protocol: Mapping[str, str]) -> dict[s
     """What the hook's command sees of the server's environment, with ``protocol`` on top."""
 
     from clio_agent.runtime.command_environment import command_environ  # noqa: PLC0415
+    from clio_agent.runtime.github_cli import without_bus_launch  # noqa: PLC0415
 
-    return {**command_environ(entry.env, script=True), **protocol}
+    return without_bus_launch({**command_environ(entry.env, script=True), **protocol})
 
 
 def confine(
