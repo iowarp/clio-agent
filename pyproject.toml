@@ -262,6 +262,7 @@ dev = [
     "hypothesis>=6",  # property-based tests (parser invariants pilot, #773 Slice 16)
     "ruff>=0.1.0",
     "mypy>=1.7.0",
+    "pymupdf>=1.26,<2",  # draws and measures PDFs (tests/test_runtime/test_document_fidelity.py)
 ]
 
 all = [
