@@ -37,10 +37,11 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, ClassVar, Self, cast
 
 from clio import definition
+from clio._rules import id_from
 from clio.errors import AgentDefinitionError
 from clio.flow import Flow
 from clio.model import Prefers, Requires
-from clio.settings import check_settings
+from clio.settings import DEFINITION, check_settings, known_settings
 from clio.versions import PluginRef, VersionRangeError, parse_version, valid_plugin_id
 
 if TYPE_CHECKING:
@@ -61,6 +62,9 @@ GUIDE_PLUGIN = "guide"
 BUILDER_PLUGIN = "builder"
 #: The private package a marketplace's agent modules import under starts with this.
 MARKETPLACE_MODULES = "_clio_marketplace_"
+#: What CLIO ships, and the private packages it imports installed plugins and marketplaces
+#: under. Their classes keep loading whatever they were written with.
+_PACKAGED = ("clio.", "_clio_")
 
 
 def _checksum(body: dict[str, Any]) -> str:
@@ -178,14 +182,6 @@ def _flow_selection(value: Any) -> dict[str, Any]:
     if not text:
         raise AgentDefinitionError("agent flow must name a flow id")
     return {"id": text, "options": {}}
-
-
-def _kebab(name: str) -> str:
-    """``BugTriage`` as ``bug-triage``; empty when that is not a valid id."""
-
-    spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", "-", name)
-    derived = re.sub(r"[-_]+", "-", spaced).strip("-").lower()
-    return derived if valid_plugin_id(derived) else ""
 
 
 def _first_sentence(doc: str) -> str:
@@ -330,6 +326,7 @@ class Agent:
     requires: ClassVar[Requires] = Requires()
     prefers: ClassVar[Prefers] = Prefers()
 
+    __definition_owner__: ClassVar[definition.Owner] = definition.Owner.agent
     #: Whether ``id`` came from the class name; a marketplace registers written ids only.
     __derived_id__: ClassVar[bool] = False
     _default_instance: ClassVar[Agent | None] = None
@@ -369,6 +366,7 @@ class Agent:
         super().__init_subclass__(**kwargs)
         cls._complete_identity()
         cls._check_definition()
+        cls._check_names()
 
     @classmethod
     def _complete_identity(cls) -> None:
@@ -378,7 +376,7 @@ class Agent:
         derived = "id" not in own
         cls.__derived_id__ = derived
         if derived:
-            cls.id = _kebab(cls.__name__)
+            cls.id = id_from(cls.__name__)
             if "name" not in own:
                 cls.name = cls.__name__
         doc = (own.get("__doc__") or "").strip()
@@ -419,8 +417,7 @@ class Agent:
                 f'conversation, write without = [{carried}] and role = "", or subclass '
                 "clio.marketplace.default.BareboneAgent"
             )
-        if problem := definition.problem(cls):
-            raise AgentDefinitionError(problem)
+        definition.check(cls)
         inherited, _layers = _flatten(cls._chain()[:-1])
         for plugin in dropped:
             if plugin not in inherited:
@@ -428,6 +425,31 @@ class Agent:
                     f"{name}.without names {plugin!r}, which {name} does not inherit. "
                     f"It inherits: {', '.join(inherited)}."
                 )
+
+    @classmethod
+    def _check_names(cls) -> None:
+        """Raise an attribute nothing reads, such as ``tolls``. A method, a class and a name
+        that starts with an underscore are the author's own."""
+
+        if cls.__module__.startswith(_PACKAGED):
+            return
+        odd = [
+            name
+            for name, value in cls.__dict__.items()
+            if not name.startswith("_")
+            and name not in DEFINITION
+            and not callable(value)
+            and not hasattr(type(value), "__get__")
+            and not any(hasattr(base, name) for base in cls.__bases__)
+        ]
+        known = {*definition.attributes(definition.Owner.agent), *DEFINITION}
+        if not set(odd) - known:
+            return
+        try:
+            known |= set(known_settings())
+        except ModuleNotFoundError:
+            return  # a plugin's own process has no clio_agent, and runs no agent
+        definition.check_names(cls, odd, known)
 
     @classmethod
     def _chain(cls) -> list[type]:

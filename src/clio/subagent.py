@@ -24,13 +24,15 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 
+from clio._paths import Place, placed
 from clio.model import Prefers
 from clio.versions import PluginRef
 
 
 @dataclass(frozen=True)
 class PromptFile:
-    """A prompt read from a file relative to the plugin's ``ai.iowarp.clio/`` folder."""
+    """A prompt read from a file, by its path from the plugin's folder. A module of a package's
+    ``ai.iowarp.clio/subagents/`` writes it from ``ai.iowarp.clio/``."""
 
     path: str
 
@@ -76,6 +78,7 @@ class Subagent:
     internal: bool = False
     derive: Derive | None = None
     effects: Effects | None = None
+    _place: Place = placed()
 
     def describe(self) -> dict[str, Any]:
         """The declaration as data, read by the loader."""

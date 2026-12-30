@@ -2,7 +2,8 @@
 
 :func:`input_schema` is what the agent is told, and :func:`arguments` turns the arguments
 of one call into what the function expects: a ``BaseModel`` parameter gets the model, a
-``Path`` a path, a parameter left out its default. Both read the signature the way
+``Path`` a path, a parameter left out its default. A parameter that takes the ``PluginHost`` is
+CLIO's to give, so the agent never hears of it. Both read the signature the way
 pydantic does, so ``Annotated[int, Field(ge=1, description="...")]`` works too.
 """
 
@@ -12,6 +13,8 @@ import functools
 import inspect
 from collections.abc import Callable, Mapping
 from typing import Any
+
+from clio.host import host_parameter
 
 
 class SignatureError(TypeError):
@@ -37,6 +40,10 @@ def input_schema(function: Callable[..., Any]) -> dict[str, Any]:
                 f"its parameter {str(parameter)!r} has no name the agent can use; give every "
                 "parameter a name of its own"
             )
+    try:
+        host_parameter(function)
+    except ValueError as exc:  # two parameters that take it
+        raise SignatureError(str(exc)) from exc
     try:
         taken: Any = _capture(function)  # pydantic reads a function as its arguments
         schema = TypeAdapter(taken).json_schema()
@@ -69,12 +76,21 @@ def arguments(function: Callable[..., Any], given: Mapping[str, Any]) -> dict[st
 def _capture(function: Callable[..., Any]) -> Callable[..., Any]:
     """A function with ``function``'s parameters that returns them."""
 
-    names = list(inspect.signature(function).parameters)
+    signature = inspect.signature(function)
+    host = host_parameter(function)
+    names = [name for name in signature.parameters if name != host]
 
     @functools.wraps(function)
     def capture(*args: Any, **kwargs: Any) -> dict[str, Any]:
         return dict(zip(names, args, strict=False)) | kwargs
 
+    if host:
+        del capture.__wrapped__  # its signature has the host
+        capture.__annotations__ = {
+            name: kind for name, kind in capture.__annotations__.items() if name != host
+        }
+        kept = [signature.parameters[name] for name in names]
+        capture.__signature__ = signature.replace(parameters=kept)  # type: ignore[attr-defined]
     return capture
 
 

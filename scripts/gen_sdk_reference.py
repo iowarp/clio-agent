@@ -214,6 +214,8 @@ def entry(name: str, value: Any) -> list[str]:
         return [*lines, prose(SAYS[name]), "", *_members(name, value), *_values(name, value)]
     if name == "Agent":
         return [*lines, prose(SAYS[name]), "", *_agent(), *_members(name, value)]
+    if name == "Plugin":
+        return [*lines, prose(SAYS[name]), "", *_plugin()]
     call = value.__call__ if name == "hook" else value
     if isinstance(value, type) and issubclass(value, enum.Enum):
         lines += [prose(summary(value)), ""]
@@ -299,7 +301,7 @@ def _values(name: str, value: Any) -> list[str]:
 def _agent() -> list[str]:
     """What an agent class may set: what it is, and its settings."""
 
-    from clio.definition import modules  # noqa: PLC0415
+    from clio.definition import Owner, modules  # noqa: PLC0415
     from clio.settings import known_settings  # noqa: PLC0415
 
     says = {
@@ -314,7 +316,7 @@ def _agent() -> list[str]:
         "requires": "What it needs of a model (`Requires`)",
         "prefers": "What it would like of a model (`Prefers`)",
     }
-    for module in modules():
+    for module in modules(Owner.agent):
         says |= {name: _capital(str(text)) for name, text in module.ATTRIBUTES.items()}
     lines = ["Attributes that say what the agent is. Only a class can set them:", ""]
     lines += table(("Attribute", "Meaning"), [(f"`{k}`", cell(v)) for k, v in says.items()])
@@ -326,6 +328,23 @@ def _agent() -> list[str]:
         "Methods, on the class and on an instance:",
         "",
     ]  # noqa: E501
+
+
+def _plugin() -> list[str]:
+    """What a plugin class may list, and the facts it may state."""
+
+    from clio.definition import Owner, facts, modules  # noqa: PLC0415
+
+    lines: list[str] = []
+    others = [module for module in modules(Owner.plugin) if module is not facts]
+    for head, found in (("What it brings:", others), ("What it is:", [facts])):
+        rows = [
+            (f"`{name}`", _capital(cell(text)))
+            for module in found
+            for name, text in module.ATTRIBUTES.items()
+        ]
+        lines += [head, "", *table(("Attribute", "Meaning"), rows)]
+    return lines
 
 
 def _capital(text: str) -> str:

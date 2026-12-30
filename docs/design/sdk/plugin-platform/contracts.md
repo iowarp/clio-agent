@@ -502,3 +502,23 @@ One JSON object a line. The server sends `call` and `cancel`, the process sends 
 while a call runs, and either side answers `result` or `error` under the id it was asked with.
 A cancelled call is still answered (`cancelled`). A hook's result is a list of actions; an
 unreadable return is an `error` with `not_data`. Bytes travel as base64.
+
+## The plugin class
+
+| Contract | Where |
+| --- | --- |
+| One module per attribute, for `Agent` and `Plugin`: `ATTRIBUTES`, `APPLIES_TO`, `HOLDS`, `check`, `declare`, `content`, `record`, `describe` | `src/clio/definition/__init__.py` |
+| `declaration(plugin)`: what a class that is here already declares, as the JSON of `PluginDeclaration` | `src/clio/plugin.py` |
+| `Skill.text`, `Reminder`, `Role`, `Setting`, `Tab`, `Viewer`, `view_data`, `Runtime`, `Platform` | `src/clio/` |
+
+- The class reader and `declaration` give the same for a file without mistakes.
+  `tests/fixtures/plugin_classes/*.json` are the declarations both must give.
+- `line` is the line of a function's `def`, of a class, or of the call that made a value. A part
+  written outside the plugin's folder has neither `file` nor `line`.
+- A part's `title` is what the author wrote. A plugin's own is the words of its class name when
+  it states none.
+- The page in the left bar is a `Tab` with `navigation=True`.
+- A peer of a marketplace is no part: its plugin joins `requires`.
+- A mistake in a value is a `PluginDefinitionError` at the `class` statement. Its `problem` is the
+  finding code, where the mistake has one. What a class cannot know while it is defined (a
+  skill's folder that is missing, a decorated function in no list) is in `findings`.

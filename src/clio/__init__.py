@@ -88,10 +88,14 @@ if TYPE_CHECKING:
     )
     from clio.plugin import Pack, Plugin
     from clio.policy import All, Main, Sampling, ToolPolicy
+    from clio.reminder import Reminder
+    from clio.role import Role, RoleKind
     from clio.running import AgentSession, SessionAttended
+    from clio.runtime import Platform, Runtime
     from clio.sandbox import Host, Network, Sandbox
     from clio.script_plugin import SecretNotDelivered
     from clio.secret import Secret, SecretUnavailable
+    from clio.setting import Setting
     from clio.settings import Approval, Effort, Mode, SettingValue
     from clio.setup_check import (
         Missing,
@@ -107,6 +111,7 @@ if TYPE_CHECKING:
     from clio.tools import Callers, host_call, native_tool, tool
     from clio.url import Url
     from clio.versions import PluginRef
+    from clio.views import Tab, Viewer, view_data
     from clio.workflow import Step, Workflow, WorkflowError
     from clio.workspaces import Scratch
     from clio_agent.client import *  # noqa: F403 - the run surface and provider classes
@@ -131,10 +136,14 @@ _HOMES: dict[str, str] = {
     "clio.names": "Access Action ChangeKind InputKind Status TaskKind TaskOrder TaskStatus",
     "clio.plugin": "Pack Plugin",
     "clio.policy": "All Main Sampling ToolPolicy",
+    "clio.reminder": "Reminder",
+    "clio.role": "Role RoleKind",
     "clio.running": "AgentSession SessionAttended",
+    "clio.runtime": "Platform Runtime",
     "clio.sandbox": "Host Network Sandbox",
     "clio.script_plugin": "SecretNotDelivered",
     "clio.secret": "Secret SecretUnavailable",
+    "clio.setting": "Setting",
     "clio.settings": "Approval Effort Mode SettingValue",
     "clio.setup_check": "Missing MissingKind MissingSetting Question SetupRequired check setup",
     "clio.skill": "Skill",
@@ -142,6 +151,7 @@ _HOMES: dict[str, str] = {
     "clio.tools": "Callers host_call native_tool tool",
     "clio.url": "Url",
     "clio.versions": "PluginRef",
+    "clio.views": "Tab Viewer view_data",
     "clio.workflow": "Step Workflow WorkflowError",
     "clio.workspaces": "Scratch",
     "clio_agent.client": (

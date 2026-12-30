@@ -207,9 +207,12 @@ SECTIONS: tuple[Section, ...] = (
     Section(
         "For plugin authors",
         "/docs/sdk/reference/",
-        "`clio` also holds what a plugin of a marketplace is written with. A script that runs "
-        "agents needs none of it.",
-        table=tuple("Plugin Pack PromptFile native_tool host_call Flow Workflow Step".split()),
+        "`clio` also holds what a plugin is written with. A script that runs agents needs none "
+        "of it.",
+        names=tuple(
+            ("Plugin Reminder Role RoleKind Setting Tab Viewer view_data Runtime Platform").split()
+        ),
+        table=tuple("Pack PromptFile native_tool host_call Flow Workflow Step".split()),
         columns=("Name", "What it is"),
     ),
 )
@@ -243,6 +246,9 @@ SAYS: dict[str, str] = {
     "command": "Makes a function a command of a plugin, which a person runs by its name.",
     "PluginHost": "What a plugin's code can use of CLIO: one attribute per capability its class "
     "lists.",
+    "Plugin": "What a plugin brings, as attributes of a class. Its id comes from the class name "
+    "and its description from the docstring. An attribute that is not in these tables is an "
+    "error, unless its name starts with an underscore.",
     "Capability": "A part of CLIO a plugin's code may use, for `capabilities` on its class.",
     "HOOK_EVENTS": "The events a hook can be on. A script's hooks take all but `session_start` "
     "and `session_end`.",
@@ -390,7 +396,6 @@ SAYS: dict[str, str] = {
     "InternalServerError": "The server failed",
     "WorkflowError": "A workflow cannot run as written",
     # Plugin authors
-    "Plugin": "A plugin's id, version and requirements",
     "Pack": "A plugin that only names other plugins",
     "PromptFile": "A prompt read from a file of the plugin",
     "native_tool": "Claims a tool CLIO has for the plugin that brings it",
@@ -556,7 +561,7 @@ OTHER_KEYS = {
 METHODS: dict[str, tuple[str, ...]] = {
     "Agent": tuple("run stream session close arun astream asession spec".split()),
     "Marketplace": ("path", "plugin", "agent"),
-    "Skill": ("dir",),
+    "Skill": ("dir", "text"),
     "McpServer": ("stdio", "http"),
     "Provider": ("parse",),
     "Secret": ("env", "vault", "file", "reveal"),
