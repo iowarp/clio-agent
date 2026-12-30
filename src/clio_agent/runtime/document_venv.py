@@ -92,7 +92,7 @@ def _installer_wheel_root() -> Path | None:
     locked wheels the desktop uses instead of downloading them again.
     ``bundled_wheel_requirements`` checks every wheel against this stack's lock.
     """
-    from clio_agent.runtime.document_stack.office import INSTALLER_DOWNLOADS
+    from clio_agent.runtime.installer_downloads import INSTALLER_DOWNLOADS
 
     folder = os.environ.get(INSTALLER_DOWNLOADS, "")
     root = Path(folder) if folder else None

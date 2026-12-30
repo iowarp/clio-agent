@@ -455,7 +455,7 @@ def _pnpm_command(package: Path, node: str, env: dict[str, str]) -> Path:
 
 def _installer_pnpm(package: Path) -> bool:
     """Unpack pnpm and its native binary from the installer's downloads, offline."""
-    from clio_agent.runtime.document_stack.office import installer_download
+    from clio_agent.runtime.installer_downloads import installer_download
 
     host = _pnpm_host_package()
     if host not in PNPM_PACKAGES:

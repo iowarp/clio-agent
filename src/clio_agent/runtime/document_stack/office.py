@@ -12,7 +12,6 @@ import tarfile
 import tempfile
 import time
 import zipfile
-from collections import deque
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
@@ -22,10 +21,14 @@ import zstandard
 from filelock import FileLock
 
 if TYPE_CHECKING or __package__:
-    from . import office_compat, office_fetch, office_tree
+    from ..installer_downloads import (
+        INSTALLER_DOWNLOADS,
+        await_installer_file,
+        installer_download,
+    )
+    from . import office_compat, office_tree
     from .office_deb import _deb_data, _extract_linux
     from .office_fetch import download as _download
-    from .office_fetch import mirror_rate as _mirror_rate
     from .office_mounts import (
         ATTACHED,
         clear_stale_staging,
@@ -54,11 +57,9 @@ if TYPE_CHECKING or __package__:
     )
 else:
     import office_compat
-    import office_fetch
     import office_tree
     from office_deb import _deb_data, _extract_linux
     from office_fetch import download as _download
-    from office_fetch import mirror_rate as _mirror_rate
     from office_mounts import (
         ATTACHED,
         clear_stale_staging,
@@ -85,6 +86,16 @@ else:
         office_profile_template,
         run,
     )
+
+    # Run as a plain folder of scripts, outside the installed app: no installer hands it files.
+    INSTALLER_DOWNLOADS = ""
+
+    def installer_download(name: str, checksum: str) -> Path | None:
+        return None
+
+    def await_installer_file(candidate: Path) -> None:
+        return None
+
 
 VERSION = "26.2.6"
 #: TDF's full build of ``VERSION``; its archive names directories and files by it.
@@ -137,6 +148,8 @@ PROFILE_STARTER = "office-profile.zip"
 PREPARED_LAYOUT = 2
 # A prepared tree's unpacked size limit (the pruned x86_64 tree is about 600 MB).
 MAX_PREPARED = 2 * 1024 * 1024 * 1024
+#: A prepared tree still arriving from the installer is abandoned when it stops growing.
+_INSTALLER_STALL_S = 60.0
 logger = logging.getLogger(__name__)
 
 
@@ -163,92 +176,6 @@ def asset_fallback() -> str:
     """TDF's archive URL for this host's pinned file, tried after ``asset()``'s mirror."""
     directory, name, _ = _host_asset()
     return f"{ARCHIVE.format(build=BUILD)}{directory}/{name}"
-
-
-INSTALLER_DOWNLOADS = "CLIO_INSTALL_DOWNLOADS"
-#: Advertised in the release's install plan (``scripts/release_install_plan.py``): this
-#: app waits for a download still in progress, so the installer may prepare before
-#: its own downloads finish.
-INSTALLER_PLAN_CAPABILITY = "waits-for-partial-downloads"
-#: A partial download that stops growing for this long is abandoned; the app fetches it.
-_INSTALLER_STALL_S = 60.0
-
-
-def _await_installer_file(candidate: Path, url: str | None = None, checksum: str = "") -> None:
-    """Wait while the installer still writes ``NAME.part``, renamed to ``NAME`` when verified.
-
-    With ``url``, a prefetch still running after one floor window is compared once with
-    the mirrors' race rate: one growing slower than the download floor (the installer's
-    curl drew a slow mirror) is left, and the app fetches the file itself.
-    """
-    partial = candidate.with_name(candidate.name + ".part")
-    began = time.monotonic()
-    size, changed = -1, began
-    window: deque[tuple[float, int]] = deque()
-    probed, reference, total = False, 0.0, 0
-    while not candidate.exists():
-        try:
-            current = partial.stat().st_size
-        except OSError:
-            return
-        now = time.monotonic()
-        if current != size:
-            size, changed = current, now
-        elif now - changed > _INSTALLER_STALL_S:
-            logger.warning("installer download %s stalled; fetching it here", candidate.name)
-            return
-        if now - began > office_fetch.DOWNLOAD_BUDGET_S:
-            logger.warning(
-                "installer download %s took over %d seconds; fetching it here",
-                candidate.name,
-                office_fetch.DOWNLOAD_BUDGET_S,
-            )
-            return
-        window.append((now, current))
-        while len(window) > 1 and now - window[1][0] >= office_fetch.FLOOR_WINDOW_S:
-            window.popleft()
-        if url and now - began >= office_fetch.FLOOR_WINDOW_S:
-            if not probed:
-                probed = True
-                reference, total = _mirror_rate(url, checksum) or (0.0, 0)
-            growth = (current - window[0][1]) / max(now - window[0][0], 1e-3)
-            if (
-                reference
-                and growth < reference * office_fetch.FLOOR_FRACTION
-                and total - current > growth * office_fetch.FLOOR_WINDOW_S
-            ):
-                logger.warning(
-                    "reason=office_prefetch_slow name=%s mb_s=%.2f mirror_mb_s=%.2f; "
-                    "fetching it here",
-                    candidate.name,
-                    growth / 1e6,
-                    reference / 1e6,
-                )
-                return
-        time.sleep(0.25)
-
-
-def installer_download(name: str, checksum: str, url: str | None = None) -> Path | None:
-    """The installer's concurrent download of this exact file, when it has one.
-
-    ``install.sh --desktop`` fetches LibreOffice while the app downloads and names the
-    folder in ``CLIO_INSTALL_DOWNLOADS``; only a file whose bytes match the pin counts.
-    A download still in progress is waited for rather than fetched a second time, unless
-    ``url``'s mirrors are much faster than it (see ``_await_installer_file``).
-    """
-    folder = os.environ.get(INSTALLER_DOWNLOADS, "")
-    if not folder or Path(name).name != name:
-        return None
-    candidate = Path(folder) / name
-    _await_installer_file(candidate, url, checksum)
-    try:
-        if not candidate.is_file() or candidate.is_symlink():
-            return None
-        with candidate.open("rb") as stream:
-            digest = hashlib.file_digest(stream, "sha256").hexdigest()
-    except OSError:
-        return None
-    return candidate if digest == checksum else None
 
 
 def prepared_tree_name() -> str | None:
@@ -335,7 +262,7 @@ def installer_prepared_tree() -> Path | None:
         if office_tree.expected_digest(candidate) and (candidate.is_file() or partial.is_file()):
             return candidate
         return None
-    _await_installer_file(candidate)
+    await_installer_file(candidate)
     if not candidate.is_file() or candidate.is_symlink():
         return None
     return candidate
@@ -588,7 +515,7 @@ def _office_archive(archive: Path, name: str, checksum: str, url: str) -> Path:
         with archive.open("rb") as stream:
             if hashlib.file_digest(stream, "sha256").hexdigest() == checksum:
                 return archive
-    prefetched = installer_download(name, checksum, url)
+    prefetched = installer_download(name, checksum)
     if prefetched is not None:
         return prefetched
     partial = archive.with_suffix(archive.suffix + ".part")
