@@ -9,6 +9,9 @@ from clio.host import FileInfo, HostError, HostReason
 from clio_agent.gact.off_loop import run_off_loop
 from clio_agent.plugin_host._scope import HostScope
 
+#: One read is one message to the plugin's process.
+MAX_READ = 64 * 1024 * 1024
+
 
 class HostFile:
     """:class:`clio.host.OpenFile` over :class:`~clio_agent.plugin_host.OpenedFile`."""
@@ -55,6 +58,14 @@ class HostFile:
 
         def read() -> bytes:
             try:
+                wants = path.stat().st_size - start if length is None else length
+                if wants > MAX_READ:
+                    raise HostError(
+                        HostReason.too_large,
+                        f"{wants} bytes of {wanted} are more than the {MAX_READ} of one read. "
+                        "Read it in parts with start and length, or open host.file.path() with "
+                        "a library that reads parts itself",
+                    )
                 with path.open("rb") as stream:
                     stream.seek(start)
                     return stream.read(-1 if length is None else length)

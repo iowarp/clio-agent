@@ -117,6 +117,39 @@ class Viewer:
 
 
 @dataclass(frozen=True)
+class ViewBytes:
+    """Bytes a data function returns with their type, or a part of something larger.
+
+    ``return ViewBytes(png, "image/png")``. A page takes 64 MiB at once, so a function over a
+    large file gives the part its ``request`` asks for: ``ViewBytes(rows,
+    "application/octet-stream", start=offset, size=total)``. The page has ``start`` and ``size``
+    beside the bytes, and asks for the next part.
+
+    Attributes:
+        content: The bytes.
+        media_type: What they are, such as ``image/png``.
+        start: Where they start in the whole.
+        size: The size of the whole, when they are a part of it.
+    """
+
+    content: bytes
+    media_type: str = "application/octet-stream"
+    _: KW_ONLY
+    start: int = 0
+    size: int | None = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.content, bytes | bytearray | memoryview):
+            raise TypeError(f"ViewBytes takes bytes, not {type(self.content).__name__}")
+        object.__setattr__(self, "content", bytes(self.content))
+        if not re.fullmatch(r"[\w.+-]+/[\w.+-]+(;[ -~]*)?", self.media_type):
+            raise ValueError(f"{self.media_type!r} is not a media type such as image/png")
+        end = self.start + len(self.content)
+        if self.start < 0 or (self.size is not None and end > self.size):
+            raise ValueError("start and size are of the whole, and the bytes lie inside it")
+
+
+@dataclass(frozen=True)
 class DataSpec:
     """A function declared with :func:`view_data`."""
 
@@ -138,9 +171,10 @@ def view_data(name: str) -> Callable[[Callable[..., Any]], DataSpec]:
     PluginHost)``.
 
     ``request`` holds what the page asked with. What it returns goes to the page: plain data,
-    or bytes. A page can follow it, and then gets a new value when a record, call or task it
-    read has changed. It can read and not change anything, so it needs no capability and never
-    asks.
+    bytes, or :class:`ViewBytes`. A page can follow it, and then gets a new value when something
+    it read through ``host`` is another: a record, call, task or artifact, or the open file. It
+    reads and does not change anything, so it needs no capability and never asks. What a page
+    changes, it changes with one of the plugin's tools.
     """
 
     if not isinstance(name, str) or not NAME.fullmatch(name):

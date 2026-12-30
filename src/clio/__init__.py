@@ -112,7 +112,7 @@ if TYPE_CHECKING:
     from clio.tools import Callers, host_call, native_tool, tool
     from clio.url import Url
     from clio.versions import PluginRef
-    from clio.views import Tab, Viewer, view_data
+    from clio.views import Tab, ViewBytes, Viewer, view_data
     from clio.workflow import Step, Workflow, WorkflowError
     from clio.workspaces import Scratch
     from clio_agent.client import *  # noqa: F403 - the run surface and provider classes
@@ -153,7 +153,7 @@ _HOMES: dict[str, str] = {
     "clio.tools": "Callers host_call native_tool tool",
     "clio.url": "Url",
     "clio.versions": "PluginRef",
-    "clio.views": "Tab Viewer view_data",
+    "clio.views": "Tab ViewBytes Viewer view_data",
     "clio.workflow": "Step Workflow WorkflowError",
     "clio.workspaces": "Scratch",
     "clio_agent.client": (

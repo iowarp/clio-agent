@@ -133,6 +133,7 @@ from clio_agent.gact.runtime.permission_policies import (
 from clio_agent.gact.runtime.retention import enforce_dict_bound
 from clio_agent.gact.side_sessions import policy_deny_reason, policy_deny_source, policy_mode
 from clio_agent.gact.spotter_permission import enforce_spotter_clearance as _spotter_clearance
+from clio_agent.plugin_host._caller import CALLING_PAGE
 from clio_agent.tools.argument_check import problem_with
 from clio_agent.tools.catalog import action_subject
 from clio_agent.tools.tool_observation import call_identity_claimed, peek_call_identity
@@ -482,6 +483,8 @@ def _ask_and_wait(
     }
     if title := sanitize_title((context or {}).get("permission_title")):
         row["title"] = title
+    if page := CALLING_PAGE.get():
+        row["asked_by"] = page.wire()  # the person used a plugin's page
     if _is_external_mcp_permission_context(context):
         row["kind"] = _EXTERNAL_MCP_PERMISSION_CONTEXT_KIND
         from clio_agent.gact import surface_consent  # noqa: PLC0415

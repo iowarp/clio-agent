@@ -48,6 +48,8 @@ class RemoteHost(GuardedHost):
         super().__init__(plugin, tuple(Capability), HostAccess.full)
         self._during, self._send = during, ask
         self._values: Mapping[str, Any] | HostError = {}
+        #: The values of ``host.session`` the code used.
+        self.used: set[str] = set()
 
     @classmethod
     async def connect(cls, plugin: str, during: str, ask: Ask) -> RemoteHost:
@@ -61,6 +63,12 @@ class RemoteHost(GuardedHost):
         except HostError as exc:  # not listed: said when the code uses it
             host._values = exc
         return host
+
+    async def tell_used(self) -> None:
+        """Say which values of ``host.session`` a data function used: a page may follow it."""
+
+        if self.used:
+            await self.ask(Capability.session, _wire.USED, names=sorted(self.used))
 
     async def ask(self, capability: Capability, method: str, /, **given: Any) -> Any:
         """One message, and its answer as data.
@@ -115,6 +123,7 @@ class _Session(_Asks):
         if name in _wire.session_values():
             if isinstance(self._host._values, HostError):
                 raise self._host._values
+            self._host.used.add(name)
             return self._host._values[name]
         return super().__getattr__(name)
 

@@ -41,6 +41,10 @@ _CALL_ROWS = frozenset({"tool_call", "tool_result"})
 #: ``metadata.origin`` of the message that holds a person's view call rows.
 VIEW_CALL_ORIGIN = "mcp_app"
 
+#: ``metadata.origin`` of the message that holds a person's call on a plugin's page. The call's
+#: part has ``metadata.page``, which says which.
+PAGE_CALL_ORIGIN = "plugin_page"
+
 #: ``metadata.origin`` of the message that holds a harness-opened run view's rows.
 HARNESS_VIEW_CALL_ORIGIN = "relay_run_view"
 
@@ -132,4 +136,11 @@ def _record(app: Any, sid: str, parts: list[Part], *, origin: str = VIEW_CALL_OR
     app.state.bus.publish(Event(type="message.created", session_id=sid, payload=message.to_wire()))
 
 
-__all__ = ["HARNESS_VIEW_CALL_ORIGIN", "VIEW_CALL_ORIGIN", "collecting", "hold", "is_harness_call"]
+__all__ = [
+    "HARNESS_VIEW_CALL_ORIGIN",
+    "PAGE_CALL_ORIGIN",
+    "VIEW_CALL_ORIGIN",
+    "collecting",
+    "hold",
+    "is_harness_call",
+]

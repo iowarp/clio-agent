@@ -141,6 +141,8 @@ class HostReason(StrEnum):
     context_unknown = "context_unknown"
     compaction_failed = "compaction_failed"
     file_unavailable = "file_unavailable"
+    #: More of a file than one read gives. Read it in parts.
+    too_large = "too_large"
     #: The plugin does not declare the host and the person did not add it, or it is CLIO itself.
     host_not_allowed = "host_not_allowed"
     #: The plugin's class lists no sign-in with this name, or not for this host.
@@ -1142,7 +1144,10 @@ class OpenFile(Protocol):
         """The files that belong to it."""
 
     async def read(self, start: int = 0, length: int | None = None, *, name: str = "") -> bytes:
-        """``length`` bytes from ``start``, to the end without one; ``name`` for a companion."""
+        """``length`` bytes from ``start``, to the end without one; ``name`` for a companion.
+
+        One read gives at most 64 MiB (``too_large``): read a larger file in parts, or open
+        :meth:`path` with a library that does."""
 
     async def path(self, name: str = "") -> Path:
         """A path this function can open for reading, on the machine it runs on."""

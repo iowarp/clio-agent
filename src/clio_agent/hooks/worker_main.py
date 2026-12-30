@@ -115,7 +115,13 @@ class PluginProcess:
     def send(self, message: Any) -> None:
         """Send one message to the server."""
 
-        line = (self._ours.messages.encode(message) + "\n").encode("utf-8")
+        messages = self._ours.messages
+        line = (messages.encode(message) + "\n").encode("utf-8")
+        if len(line) > messages.MAX_LINE:
+            size, most = len(line) // 2**20, messages.MAX_LINE // 2**20
+            raise messages.TooLargeError(
+                f"it is {size} MB as a message, and one holds {most} MB. Return a part of it"
+            )
         with self._sending:
             self._out.write(line)
             self._out.flush()
@@ -187,6 +193,8 @@ class PluginProcess:
         self._running.pop(call.id, None)
         try:
             self.send(answer)
+        except messages.TooLargeError as exc:
+            self.send(messages.Error(call.id, reasons.too_large, str(exc)))
         except messages.WireError as exc:
             self.send(messages.Error(call.id, reasons.not_data, str(exc)))
 
@@ -222,6 +230,8 @@ class PluginProcess:
             value = await function(*given, **named)
         else:
             value = await self._on_thread(lambda: function(*given, **named), running)
+        if call.part == kinds.data and name:
+            await named[name].tell_used()
         return self._as_data(call, given, value)
 
     def _as_data(self, call: Any, given: tuple[Any, ...], value: Any) -> Any:
@@ -243,6 +253,11 @@ class PluginProcess:
                 "command.draft, command.prompt or nothing"
             )
         try:
+            if call.part == kinds.data:
+                from clio.views import ViewBytes  # noqa: PLC0415
+
+                part = isinstance(value, ViewBytes)
+                return {"part" if part else "value": self._ours.wire.to_data(value)}
             return self._ours.wire.to_data(value)
         except ValueError as exc:
             raise self._ours.messages.WireError(

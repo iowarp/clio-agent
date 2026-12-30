@@ -285,7 +285,14 @@ async def open_view(app: Any, workspace_id: str, request: ViewOpeningRequest) ->
     opened, companions, writable = (
         (None, [], False) if file is None else await _open_file(app, workspace_id, file, source)
     )
+    from clio_agent.gact.views.catalog import carried_plugins  # noqa: PLC0415
     from clio_agent.gact.views.hosts import approved_hosts  # noqa: PLC0415 - hosts needs this
+
+    carried = (
+        []
+        if request.session_id is None
+        else await asyncio.to_thread(carried_plugins, app, request.session_id)
+    )
 
     key = secrets.token_urlsafe(24)
     view = OpenView(
@@ -306,7 +313,13 @@ async def open_view(app: Any, workspace_id: str, request: ViewOpeningRequest) ->
             companions=companions,
             network=list(source.network),
             approved=list(await asyncio.to_thread(approved_hosts, app, *source.plugin)),
-            off=requests_off(scope, request.placement, edits=source.edits, file_writable=writable),
+            off=requests_off(
+                scope,
+                request.placement,
+                edits=source.edits,
+                file_writable=writable,
+                carried=any((row.marketplace, row.id) == source.plugin for row in carried),
+            ),
         ),
         source,
         file,

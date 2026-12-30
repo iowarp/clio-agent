@@ -1,4 +1,4 @@
-"""Client-rendered file views: what the person sees of a file only their browser can draw.
+"""Views the person's browser draws: a file only it can draw, and a plugin's tab.
 
 A file view is a workspace file shown by a renderer that draws it in the browser, such as
 the 3D view of a STEP, STL, 3MF, OBJ, PLY or glTF file (ledger FV-D1). The server cannot
@@ -14,6 +14,9 @@ render those pixels, so the browser supplies them, as it does for an app view (C
   ``POST .../file-views/{view_id}/looks/{call_id}`` (:mod:`clio_agent.gact.file_view_routes`).
 * A region comment on a file view is a ``comment_session`` attachment of kind
   :data:`FILE_VIEW_KIND`, rendered by :mod:`clio_agent.gact.documents.file_view_comments`.
+* A tab of a plugin is a page in the browser as well, and is reported the same way: with
+  ``view`` (``<plugin>/<view>``) in place of a path, ``name`` its title and ``kind`` whose it
+  is. The agent reads its state and looks at it as at a file view.
 * While a file view is on screen, its state joins the turn's working state
   (:func:`file_view_context_injection`, ``clio.reminder.file_view_context``).
 
@@ -57,7 +60,7 @@ MAX_STATE_LINE_CHARS = 600
 #: File views a session remembers (the newest; one not on screen is dropped first).
 MAX_VIEWS_PER_SESSION = 32
 _VIEW_ID = re.compile(r"[A-Za-z0-9_-]{1,80}")
-_MAX_FIELD_CHARS = {"workspace_id": 200, "path": 4096, "name": 400, "kind": 80}
+_MAX_FIELD_CHARS = {"workspace_id": 200, "path": 4096, "name": 400, "kind": 80, "view": 200}
 
 
 class FileViewInvalid(ValueError):
@@ -95,10 +98,11 @@ def state_lines(value: Any) -> list[str]:
 
 
 def view_file(value: Any) -> dict[str, str]:
-    """The file a view shows: ``{workspace_id, path, name, kind}``.
+    """What a view shows: ``{workspace_id, path, name, kind}`` for a file, and ``view`` in place
+    of the path for a plugin's tab.
 
     Raises:
-        FileViewInvalid: ``file_view_identity_missing`` (no path) or
+        FileViewInvalid: ``file_view_identity_missing`` (neither) or
             ``file_view_identity_invalid`` (a field that is not text or is too long).
     """
     row = value if isinstance(value, Mapping) else {}
@@ -110,9 +114,9 @@ def view_file(value: Any) -> dict[str, str]:
                 "file_view_identity_invalid", f"file.{key} must be text of at most {limit} chars"
             )
         out[key] = item.strip()
-    if not out["path"]:
-        raise FileViewInvalid("file_view_identity_missing", "the file view names no file path")
-    out["name"] = out["name"] or out["path"].rsplit("/", 1)[-1]
+    if not out["path"] and not out["view"]:
+        raise FileViewInvalid("file_view_identity_missing", "the view names no file and no tab")
+    out["name"] = out["name"] or (out["path"] or out["view"]).rsplit("/", 1)[-1]
     out["kind"] = out["kind"] or "file"
     return out
 
@@ -148,6 +152,11 @@ class FileView:
     @property
     def kind(self) -> str:
         return self.file.get("kind", "file")
+
+    @property
+    def page(self) -> str:
+        """The view of a plugin's tab, ``<plugin>/<view>``; empty for a file view."""
+        return self.file.get("view", "")
 
 
 class FileViewTable:
@@ -246,21 +255,6 @@ def shown_views(app: Any, sid: str) -> list[FileView]:
     return [view for view in file_view_table(app).views(sid) if looks.shown(sid, view.view_id)]
 
 
-def describe(view: FileView, *, shown: bool) -> str:
-    """How the agent is told which file view is meant."""
-    where = "on screen" if shown else "not on screen"
-    return f"“{view.name}” ({view.kind} view of the workspace file {view.path}, {where})"
-
-
-def not_shown_text(view: FileView) -> str:
-    """Why a file view cannot be looked at, and how the person shows it."""
-    return (
-        f"The file view {describe(view, shown=False)} is not on screen, so it cannot be "
-        "looked at. The person can show it by opening the file from Files in the workbench, "
-        "or by bringing its tab forward."
-    )
-
-
 def file_view_context_injection(app: Any, sid: str) -> str:
     """The turn's block for every file view on screen, with its view state."""
     from clio_agent import injections  # noqa: PLC0415
@@ -271,6 +265,7 @@ def file_view_context_injection(app: Any, sid: str) -> str:
             FILE_VIEW_CONTEXT_SOURCE,
             {
                 "path": view.path,
+                "page": view.name if view.page else "",
                 "kind": view.kind,
                 "state": "\n".join(view.state[:MAX_STATE_LINES]),
             },

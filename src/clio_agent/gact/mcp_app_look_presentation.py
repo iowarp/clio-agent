@@ -30,6 +30,8 @@ def _text(key: str, label: str, text: str, **extra: Any) -> dict[str, Any]:
 
 def _listed(item: Mapping[str, Any]) -> str:
     """One open view in a refusal's list: an app view by server, a file view by path."""
+    if item.get("kind") == "page":
+        return f"{item.get('title')} ({item.get('renderer')})"
     if item.get("kind") == "file":
         return f"{item.get('title')} ({item.get('renderer') or 'file'} view, {item.get('path')})"
     return f"{item.get('title')} ({item.get('server')}, {item.get('app_instance_id')})"
@@ -70,7 +72,9 @@ def present(args: Mapping[str, Any], result: Any, structured: Any) -> dict[str, 
                 "label": f"What {title} showed",
             }
         )
-    if view.get("kind") == "file":
+    if view.get("kind") == "page":
+        blocks.append(_text("view", "View", str(view.get("renderer") or title)))
+    elif view.get("kind") == "file":
         blocks.append(
             _text(
                 "view",
@@ -90,7 +94,7 @@ def present(args: Mapping[str, Any], result: Any, structured: Any) -> dict[str, 
     if isinstance(context, list) and context:
         # The view's own report, line for line (it is data: keep its line breaks).
         report = "\n".join(str(x) for x in context)
-        label = "View state" if view.get("kind") == "file" else "Last reported"
+        label = "View state" if view.get("kind") in ("file", "page") else "Last reported"
         blocks.append({"id": "context", "type": "code", "label": label, "text": report})
     coverage = told if isinstance(told := row.get("coverage"), Mapping) else {}
     gaps = [line for line in coverage_lines(coverage) if line.startswith("Not in the image")]

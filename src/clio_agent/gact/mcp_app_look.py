@@ -1,7 +1,7 @@
 """The agent looks at an open view: its pixels and its last reported context (CM1, FV-D3).
 
-The view is an MCP App view, or a client-rendered file view (a 3D model the file viewer
-draws in the browser, :mod:`clio_agent.gact.file_views`): one tool for both (FV-D3).
+The view is an MCP App view, a client-rendered file view (a 3D model the file viewer draws in
+the browser) or a plugin's tab (both :mod:`clio_agent.gact.file_views`): one tool for all.
 
 ``look_at_view`` is a native tool. It names one of the session's live MCP App views (by
 title, server, tool or instance id; the only one when there is one) and returns an
@@ -341,17 +341,25 @@ class ViewIdentity:
     title: str
     resource_uri: str
     shown: bool
-    #: ``app`` (an MCP App view) or ``file`` (a client-rendered file view, FV-D3).
+    #: ``app`` (an MCP App view), ``file`` (a client-rendered file view, FV-D3) or ``page`` (a
+    #: plugin's tab, whose ``resource_uri`` is its view).
     kind: str = "app"
-    #: A file view: the kind of view ("3D model") and the file's workspace.
+    #: A file view: the kind of view ("3D model") and the file's workspace. A tab: whose it is.
     renderer: str = ""
     workspace_id: str = ""
     #: The text values the view was opened with (its saved call's arguments, such as
     #: a scene name), so the agent can name the view as it named it when opening it.
     names: tuple[str, ...] = ()
 
+    @property
+    def drawn_here(self) -> bool:
+        """The app draws it, and pictures it exactly (:mod:`clio_agent.gact.file_views`)."""
+        return self.kind != "app"
+
     def describe(self) -> str:
         where = "on screen" if self.shown else "not on screen"
+        if self.kind == "page":
+            return f"“{self.title}” ({self.renderer}, {where})"
         if self.kind == "file":
             return (
                 f"“{self.title}” ({self.renderer or 'file'} view of the workspace file "
@@ -393,7 +401,7 @@ def _views(app: Any, sid: str) -> list[ViewIdentity]:
 
 
 def _file_views(app: Any, sid: str) -> list[ViewIdentity]:
-    """The session's client-rendered file views, as look targets (FV-D3)."""
+    """The session's client-rendered file views and plugin tabs, as look targets (FV-D3)."""
     from clio_agent.gact.file_views import file_view_looks, file_view_table  # noqa: PLC0415
 
     looks = file_view_looks(app)
@@ -403,9 +411,9 @@ def _file_views(app: Any, sid: str) -> list[ViewIdentity]:
             server="",
             tool="",
             title=view.name,
-            resource_uri=view.path,
+            resource_uri=view.path or view.page,
             shown=looks.shown(sid, view.view_id),
-            kind="file",
+            kind="page" if view.page else "file",
             renderer=view.kind,
             workspace_id=view.file.get("workspace_id", ""),
         )
@@ -452,6 +460,15 @@ def _choose(views: Sequence[ViewIdentity], name: str) -> tuple[ViewIdentity | No
 
 
 def _identity_fields(view: ViewIdentity) -> dict[str, Any]:
+    if view.kind == "page":
+        return {
+            "kind": "page",
+            "view_id": view.app_instance_id,
+            "title": view.title,
+            "view": view.resource_uri,
+            "workspace_id": view.workspace_id,
+            "renderer": view.renderer,
+        }
     if view.kind == "file":
         return {
             "kind": "file",
@@ -482,6 +499,11 @@ def _refusal(reason: str, text: str, **extra: Any) -> ToolFailure:
 
 
 def _not_shown_text(view: ViewIdentity) -> str:
+    if view.kind == "page":
+        return (
+            f"The tab {view.describe()} is not on screen, so it cannot be looked at. The person "
+            "can show it by bringing it forward beside the conversation."
+        )
     if view.kind == "file":
         return (
             f"The file view {view.describe()} is not on screen, so it cannot be looked at. "
@@ -500,7 +522,7 @@ def _context_for(
 ) -> tuple[list[str], str]:
     from clio_agent.gact.mcp_app_context import stored_app_context  # noqa: PLC0415
 
-    if view.kind == "file":
+    if view.drawn_here:
         from clio_agent.gact.file_views import file_view_table  # noqa: PLC0415
 
         found = file_view_table(app).get(sid, view.app_instance_id)
@@ -523,13 +545,13 @@ def _model_text(view: ViewIdentity, context: list[str], snapshot: Mapping[str, A
     if context:
         lines.append(
             "The view state when the image was taken:"
-            if view.kind == "file"
+            if view.drawn_here
             else "What the view last reported:"
         )
         lines.extend(f"  {line}" for line in context)
     else:
         lines.append("The view has reported no context.")
-    if view.kind == "file":
+    if view.drawn_here:
         # The file viewer composites its own canvas and HTML (labels, panels) exactly.
         lines.extend(line for line in coverage_lines(snapshot) if "approximately" not in line)
     else:
@@ -588,7 +610,7 @@ def _save(app: Any, sid: str, png: bytes, call_id: str) -> dict[str, Any]:
 
 def _look_route(app: Any, view: ViewIdentity) -> tuple[ViewLooks, Any]:
     """The look table holding ``view`` and how to ask its surface for a snapshot."""
-    if view.kind == "file":
+    if view.drawn_here:
         from clio_agent.gact.file_views import (  # noqa: PLC0415
             file_view_looks,
             publish_file_view_look,
@@ -601,8 +623,8 @@ def _look_route(app: Any, view: ViewIdentity) -> tuple[ViewLooks, Any]:
 def look_at_view(view: str = "") -> dict[str, Any]:
     """Look at a view the person has open in this conversation, as they see it.
 
-    A view is an app view, or a file the file viewer draws in the person's browser (a
-    3D model: STEP, STL, 3MF, OBJ, PLY, glTF). Returns an image of what the view shows
+    A view is an app view, a plugin's tab, or a file drawn in the person's browser (a 3D
+    model: STEP, STL, 3MF, OBJ, PLY, glTF; or one in a plugin's viewer). Returns an image of what the view shows
     right now, with the context or view state it reports (its time step, camera,
     section, selection, measurements and the like) and its identity. Use it to see a 3D
     scene, a model, a structure, a plot or any other view before you describe it or act
@@ -625,7 +647,7 @@ def look_at_view(view: str = "") -> dict[str, Any]:
     if chosen is None:
         listing = "; ".join(item.describe() for item in views)
         text = (
-            "No app view or file view is open in this conversation."
+            "No app view, file view or plugin tab is open in this conversation."
             if reason == VIEW_NONE and not views
             else f"No open view matches “{view}”. Open views: {listing}."
             if reason == VIEW_NONE

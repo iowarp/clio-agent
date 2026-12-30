@@ -26,6 +26,12 @@ from clio_agent.hooks._events import WireError
 
 #: The id under which the process says that it can take calls.
 READY = "ready"
+#: The longest message in bytes: an answer of 64 MB, with its bytes as base64.
+MAX_LINE = 128 * 1024 * 1024
+
+
+class TooLargeError(Exception):
+    """What a plugin's code gave back is over :data:`MAX_LINE`."""
 
 
 class PartKind(StrEnum):
@@ -53,6 +59,8 @@ class ErrorReason(StrEnum):
     unknown = "unknown"
     #: What came back is not data.
     not_data = "not_data"
+    #: What came back is larger than a message may be.
+    too_large = "too_large"
     #: A ``HostError``; ``code`` is its reason.
     host = "host"
 
@@ -177,6 +185,7 @@ def _bytes(row: dict[str, Any]) -> Any:
 
 
 __all__ = [
+    "MAX_LINE",
     "READY",
     "Call",
     "Cancel",
@@ -185,6 +194,7 @@ __all__ = [
     "HostCall",
     "PartKind",
     "Result",
+    "TooLargeError",
     "WorkerMessage",
     "decode",
     "encode",

@@ -10,6 +10,8 @@ from typing import TYPE_CHECKING, Any
 from clio._host_rules import GuardedHost, HostAccess
 from clio.host import Capability, HostError, HostReason
 from clio_agent.gact import context as _ctx
+from clio_agent.plugin_host import _wire
+from clio_agent.plugin_host._caller import PAGE_TOOLS
 from clio_agent.plugin_host._declared import installed
 from clio_agent.plugin_host._scope import HostScope, OpenedFile, OpenedView
 from clio_agent.plugin_host.artifacts import HostArtifacts
@@ -56,11 +58,15 @@ class _Traced:
 
     def __getattr__(self, name: str) -> Any:
         found = getattr(self._part, name)
-        if name.startswith("_") or not callable(found):
+        scope = self._scope
+        if name.startswith("_"):
+            return found
+        if scope.opened is not None:
+            found = scope.opened.reads.noted(self._capability, name, found, scope.file)
+        if not callable(found):
             return found
         from clio_agent.runtime import trace  # noqa: PLC0415
 
-        scope = self._scope
         trace.event(
             "PLUGIN-HOST",
             "host.%s.%s plugin=%s session=%s call=%s",
@@ -85,6 +91,12 @@ class ServerHost(GuardedHost):
         #: work it runs beside the turn (:mod:`._serve`).
         self.programs: dict[str, Any] = {}
         self.work: dict[str, Future[Any]] = {}
+
+    def session_values(self) -> dict[str, Any]:
+        """The values of ``host.session``, for a plugin's process, which is given them all."""
+
+        self.use(Capability.session)
+        return {name: getattr(self._session, name) for name in _wire.session_values()}
 
     def part(self, capability: Capability) -> Any:
         """What answers for one capability."""
@@ -192,7 +204,7 @@ def _tools_here(session: str) -> Mapping[str, Any] | None:
     from clio_agent.gact.agents.clio_react import active_loop  # noqa: PLC0415
 
     loop = active_loop()
-    return loop.agent.tools if loop is not None and loop.session == session else None
+    return loop.agent.tools if loop is not None and loop.session == session else PAGE_TOOLS.get()
 
 
 __all__ = ["ServerHost", "host_for"]

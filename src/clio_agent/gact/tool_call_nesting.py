@@ -17,7 +17,7 @@ from __future__ import annotations
 from contextvars import ContextVar
 from typing import Any
 
-from clio_agent.plugin_host._caller import CALLING_PLUGIN
+from clio_agent.plugin_host._caller import CALLING_PAGE, CALLING_PLUGIN
 
 __all__ = ["PARENT_CALL_ID", "live_call_metadata", "nested_call_fields", "started_call_fields"]
 
@@ -25,12 +25,14 @@ PARENT_CALL_ID: ContextVar[str] = ContextVar("clio_parent_call_id", default="")
 
 
 def nested_call_fields() -> dict[str, Any]:
-    """The call this one was made inside, and the plugin whose code made it; ``{}`` for a
-    call of the agent's own."""
+    """The call this one was made inside, and the plugin whose code made it, or the page a
+    person made it on; ``{}`` for a call of the agent's own."""
     parent, plugin = PARENT_CALL_ID.get(), CALLING_PLUGIN.get()
+    page = None if parent or plugin else CALLING_PAGE.get()
     return {
         **({"parent_call_id": parent} if parent else {}),
         **({"calling_plugin": plugin} if plugin else {}),
+        **({"page": page.wire()} if page else {}),
     }
 
 

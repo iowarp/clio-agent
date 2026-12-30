@@ -110,7 +110,11 @@ class ViewErrorReason(StrEnum):
     timed_out = "timed_out"
     #: The plugin's own code failed; the message is the plugin's.
     plugin_failed = "plugin_failed"
-    #: The agent or the plugin's worker cannot be reached now.
+    #: A data function tried to change something: that is for a tool, which the page calls.
+    read_only = "read_only"
+    #: The plugin's process ended while its code ran. The next request starts another.
+    plugin_stopped = "plugin_stopped"
+    #: The agent cannot be reached now.
     unavailable = "unavailable"
     #: The view was closed, its plugin turned off, or its lease ran out.
     view_closed = "view_closed"
@@ -129,6 +133,8 @@ class ViewOffReason(StrEnum):
 
     #: No conversation: nobody to tell, and no permissions to act under.
     no_conversation = "no_conversation"
+    #: The conversation does not have the plugin, so its tools are not there.
+    plugin_not_in_conversation = "plugin_not_in_conversation"
     #: The view shows no file.
     no_file = "no_file"
     #: The viewer does not declare ``edits``.
@@ -385,6 +391,9 @@ class _DataFields(_FromClio):
     value: JsonResult = None
     data: Annotated[TransferBytes | None, Field(alias="bytes")] = None
     mime_type: Text | None = None
+    #: Of bytes that are a part of something larger: where they start, and its size.
+    start: Count | None = None
+    size: Count | None = None
 
     @property
     def _is_value(self) -> bool:
