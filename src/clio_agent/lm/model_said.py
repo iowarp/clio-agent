@@ -7,7 +7,7 @@ from typing import Any
 from clio.hooks.events import BeforeModelEvent
 from clio.hooks.view import Append, Drop, SetArguments
 from clio_agent.hooks import HookOutcome
-from clio_agent.hooks._outcome import Taken
+from clio_agent.hooks._conversation import name_of
 
 
 def where() -> dict[str, Any]:
@@ -33,12 +33,6 @@ def raise_if_stopped(outcome: HookOutcome) -> None:
 
         raise _turn_cancelled()
     raise CancellationError("the turn was stopped while a hook looked at a request")
-
-
-def name_of(taken: Taken | None) -> str:
-    """The behavior by the name a person knows."""
-
-    return (taken.title or taken.plugin or taken.hook) if taken is not None else "A behavior"
 
 
 def names_of(outcome: HookOutcome, applied: str) -> tuple[str, ...]:

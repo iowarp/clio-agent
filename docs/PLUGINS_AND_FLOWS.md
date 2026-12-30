@@ -235,7 +235,10 @@ Events map one to one onto CLIO hook events:
 | `prompt_submit` | `UserPromptSubmit` | `pre_compact` | `PreCompact` |
 | `stop` | `Stop` | `before_model` | `BeforeModel` |
 | `session_start` | `SessionStart` | `after_model` | `AfterModel` |
-| `answer` | `Answer` | | |
+| `answer` | `Answer` | `session_fork` | `SessionFork` |
+| `turn_start` | `TurnStart` | `step_end` | `StepEnd` |
+| `turn_settled` | `TurnSettled` | `post_compact` | `PostCompact` |
+| `prompt_expansion` | `UserPromptExpansion` | `model_failed` | `ModelFailed` |
 
 An `answer` hook sees the settled answer in `ev.answer` and may return `note`,
 `check` (`{"passed": bool, "text": str}`) and `answer` (a revision shown with

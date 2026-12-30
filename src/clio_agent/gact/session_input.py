@@ -16,6 +16,9 @@ HELD_BY_STOP = "stopped_before_input_commit"
 #: Held: a restart cut off the subagent this input was sent to, before its model read it.
 HELD_BY_RESTART = "restarted_before_input_commit"
 
+#: Held: a hook asks the person about it, or answered it, so it does not join a turn that runs.
+HELD_FOR_OWN_TURN = "waits_for_own_turn"
+
 #: Inputs that ask for work in words of their own. A Stop cancels such a request.
 _REQUEST_KINDS = frozenset({"human", "composer", "goal", "loop", "schedule"})
 
@@ -167,6 +170,33 @@ def settle_held_inputs(
                 history.withdraw_mail(session_id, item.id)
 
 
+def release_for_own_turn(
+    history: TaskHistory, session_id: str, eligible: Callable[[str, MailItem], bool]
+) -> bool:
+    """Let the first input go on that waits for a turn of its own; whether there was one.
+
+    For admission, when no turn runs and nothing else would start one. The next one stays held
+    until this one was read, so that two of them never share a turn. ``eligible`` says whether
+    it could start one: not while the person's answer or their next message is waited for.
+    """
+    with history.serialized():
+        waiting = [
+            item
+            for item in history.pending_mail(session_id)
+            if item.held_reason == HELD_FOR_OWN_TURN
+        ]
+        if not waiting or any(item.delivery == "eligible" for item in waiting):
+            return False
+        first = waiting[0]
+        released = input_delivery(first, held=False).model_copy(
+            update={"held_reason": HELD_FOR_OWN_TURN}
+        )
+        if not eligible(session_id, released):
+            return False
+        history.update_mail(released, expected_revision=first.revision)
+        return True
+
+
 def withdraw_assignment_input(history: TaskHistory, session_id: str, handle: str) -> None:
     """Withdraw only exact, uncommitted admitted inputs of the cancelled assignment."""
     with history.serialized():
@@ -302,8 +332,12 @@ def _starts_after_stop(item: MailItem, read: Callable[[Any], Any] | None) -> boo
         except (ClioError, OSError, RuntimeError, ValueError):  # unreadable: starts no work here
             return False
         metadata = value.get("metadata") if isinstance(value, dict) else None
-        # A Stop hook's "not done, continue" is the agent's own loop, not the person.
-        return not (isinstance(metadata, dict) and metadata.get("stop_loop_redrive"))
+        # A Stop hook's "not done, continue" is the agent's own loop, and a turn a plugin
+        # follows up with is the plugin's: neither is the person.
+        return not (
+            isinstance(metadata, dict)
+            and (metadata.get("stop_loop_redrive") or metadata.get("plugin_follow_up"))
+        )
     return item.kind in STARTING_KINDS
 
 

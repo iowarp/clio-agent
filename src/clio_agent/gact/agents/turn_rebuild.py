@@ -73,6 +73,7 @@ def _adopt(loop: Any, module: Any, *, prompt: bool) -> list[str]:
     """The running loop takes the rebuilt program's tools and tool settings."""
     from clio_agent.gact.agents.clio_react import _system  # noqa: PLC0415
     from clio_agent.gact.compaction import note_system_prompt  # noqa: PLC0415
+    from clio_agent.hooks.turn_start import with_sections  # noqa: PLC0415
 
     new = _inner_program(module.program)
     if new is None:
@@ -84,7 +85,7 @@ def _adopt(loop: Any, module: Any, *, prompt: bool) -> list[str]:
         if name.startswith("_clio_") and name != "_clio_expert_id":
             object.__setattr__(loop.agent, name, value)
     if prompt:
-        loop.inputs["system_prompt"] = module.system_prompt
+        loop.inputs["system_prompt"] = with_sections(loop.agent, module.system_prompt)
         loop.system = _system(loop.agent.signature, loop.inputs, loop.agent.tools)
         note_system_prompt(loop.session, loop.scope, loop.system)
     loop.tools = loop._listed_tools()
@@ -166,6 +167,7 @@ def join_running_turn(app: Any, session_id: str, mode: str) -> dict[str, Any]:
 
 def compact_pending_join(loop: Any) -> bool:
     """At a step boundary: run a ``compact`` join the person chose (True when it ran)."""
+    from clio.hooks.words import CompactReason  # noqa: PLC0415
     from clio_agent.gact import context as _ctx  # noqa: PLC0415
     from clio_agent.gact import working_state  # noqa: PLC0415
     from clio_agent.gact.agents.prompt_basis import settle_basis  # noqa: PLC0415
@@ -182,6 +184,7 @@ def compact_pending_join(loop: Any) -> bool:
             trigger="auto",
             scope=loop.scope,
             summarize=loop.autocompact.summarize,
+            reason=CompactReason.asked,
         )
     except CompactionError as exc:
         trace.event("TOOLS", "%s mode=compact error=%s", PLUGIN_JOIN_FAILED, exc.error)

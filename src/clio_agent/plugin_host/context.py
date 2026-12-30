@@ -120,7 +120,7 @@ class HostContext:
 
         sid = self._scope.require_conversation()
         if self._scope.state.turn_runner.busy(sid):
-            _ask_for(self._scope.app, sid, focus)
+            ask_for_compaction(self._scope.app, sid, focus)
             return
 
         await join_off_loop(_compacted, self._scope.app, sid, focus)
@@ -315,7 +315,9 @@ def _media(identity: str, rows: Any) -> list[MediaPart]:
 _ASKED_LOCK = threading.Lock()
 
 
-def _ask_for(app: Any, sid: str, focus: str) -> None:
+def ask_for_compaction(app: Any, sid: str, focus: str) -> None:
+    """Have the turn that runs compact between two of its steps (:func:`take_asked_compaction`)."""
+
     with _ASKED_LOCK:
         asked = getattr(app.state, "plugin_compactions", None)
         if asked is None:
@@ -348,4 +350,4 @@ def _compacted(app: Any, sid: str, focus: str) -> None:
         raise HostError(HostReason.compaction_failed, exc.message) from exc
 
 
-__all__ = ["HostContext", "take_asked_compaction", "view_messages"]
+__all__ = ["HostContext", "ask_for_compaction", "take_asked_compaction", "view_messages"]

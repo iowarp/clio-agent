@@ -43,28 +43,67 @@ that `may` does not list, or that the point does not take, is refused with a rea
 
 ## Points
 
-| event in `hooks.json` | `On.` | what a hook may do | what the call site cannot apply yet |
+| event in `hooks.json` | `On.` | when | what a hook may do |
 | --- | --- | --- | --- |
-| `SessionStart` | `session_start` | add context, for the first turn | |
-| `SessionEnd` | `session_end` | look | |
-| `UserPromptSubmit` | `prompt_submit` | refuse, ask, change the text, add context | an answer for the turn |
-| `UserPromptExpansion` | `prompt_expansion` | refuse, change the text, add context | a question |
-| `BeforeModel` | `before_model` | refuse, route, change the view or the parameters, answer | |
-| `AfterModel` | `after_model` | change the text | dropping calls, trying again |
-| `PreToolUse` | `tool_call` | refuse, ask, change the arguments, answer | |
-| `PostToolUse` | `tool_result` | change the result, mark it failed, add context | |
-| `PostToolBatch` | `tool_batch` | look at the turn's calls: what was asked, what ran, the result | context, compacting, ending the turn |
-| `PreCompact` | `pre_compact` | add context, read with the summary | refusing, focus, keep, summary |
-| `SubagentStart` | `subagent_start` | add context | refusing, asking, changing the task |
-| `SubagentStop` | `subagent_stop` | look | sending it back, changing the answer, context |
-| `Stop` | `stop` | refuse: one more turn with the reason | |
-| `Answer` | `answer` | note, check, revise | |
-| `SemanticEvent` | none | look at every semantic event | |
+| `SessionStart` | `session_start` | A conversation is created | `add` |
+| `SessionFork` | `session_fork` | Before a fork or rewind | `deny`, `ask` |
+| `SessionEnd` | `session_end` | A conversation is closed | it only looks |
+| `UserPromptSubmit` | `prompt_submit` | A message is accepted, before anything is added to it | `deny`, `ask`, `change`, `answer`, `add` |
+| `UserPromptExpansion` | `prompt_expansion` | A command became its prompt | `deny`, `ask`, `change`, `add` |
+| `TurnStart` | `turn_start` | Before the prompt and tools of the turn are built | `change`, `add` |
+| `BeforeModel` | `before_model` | Every model request | `deny`, `change`, `answer`, `route` |
+| `AfterModel` | `after_model` | Every reply, before it is shown or recorded | `change`, `again` |
+| `ModelFailed` | `model_failed` | A request failed after the provider's own retries | `route`, `again` |
+| `PreToolUse` | `tool_call` | Every tool call | `deny`, `ask`, `change`, `answer` |
+| `PostToolUse` | `tool_result` | Every result, raised errors included | `change`, `add` |
+| `StepEnd` | `step_end` | A step is recorded, before the next request | `add`, `compact`, `finish` |
+| `PreCompact` | `pre_compact` | Before a compaction | `deny`, `change`, `add` |
+| `PostCompact` | `post_compact` | After a compaction succeeded or failed | `add` |
+| `SubagentStart` | `subagent_start` | Before a child starts | `deny`, `ask`, `change`, `add` |
+| `SubagentStop` | `subagent_stop` | A child finished, before its caller reads the answer | `deny`, `change`, `add` |
+| `Stop` | `stop` | The agent wants to end the turn | `deny` |
+| `Answer` | `answer` | The final answer, before it is saved | `note`, `check`, `revise` |
+| `TurnSettled` | `turn_settled` | After the turn is published | `follow_up` |
+| `SemanticEvent` | none | Every semantic event | it only looks |
 
-`SessionFork`, `TurnStart`, `ModelFailed`, `StepEnd`, `PostCompact` and `TurnSettled` are known
-names whose events are not fired yet. The table in `src/clio_agent/hooks/_points.py` is what the
-engine reads.
+`PostToolBatch` (`tool_batch`) is the released name of `StepEnd`, for steps that called a tool.
+The table in `src/clio_agent/hooks/_points.py` is what the engine reads, and a test compares this
+one with it. A program of `hooks.json` does there what the [answer](#answer-stdout) has a form for.
 
+* **`UserPromptSubmit`** runs when a message is admitted, also while the agent works, on the text
+  as it was typed. A refusal accepts nothing: the request is answered `403 hook_denied` with the
+  reason. A change is what the conversation has and shows as sent; `metadata.hook_prompt` of the
+  message says what was typed and which behaviors changed it. A question lets the message wait
+  for the person, who allows or denies it, and an answer replies without a model; both give the message a turn of its
+  own, after the one that runs. A schedule's text, another agent's and a queued message that goes
+  by itself are judged as their turn begins, where a refusal ends the turn and keeps the message;
+  a schedule's text that joins a turn which runs already is not judged. News that starts a turn,
+  such as a task that ended, is nobody's message. The text of a command is changed on
+  `UserPromptExpansion`.
+* **`TurnStart`** runs once a turn. Text with a `section` goes at the end of the system prompt,
+  and `tools` narrows the turn's tools; without a `section` it is read beside the message. The
+  front of a request is what a provider caches, so a change after the first turn is stated in a
+  note and the cached prompt stays, unless `hooks.turn_start` says `now` (the prompt is written
+  again) or `compact` (with the next compaction). It is a setting of the conversation too. A
+  hook that says the same as last turn adds nothing. A tool that was left out is refused at once,
+  in scripts too (`tool_left_out`). An agent with a flow of its own reads sections beside the
+  message, and its tools cannot be narrowed.
+* **`StepEnd`** runs after each reply and its calls, before the next request, with the calls'
+  whole records. `finish` ends the turn and the person reads the reason; it goes before
+  `compact`. After the last step what is added waits for the next turn.
+* **`PreCompact`** runs once a compaction is planned. A hook sets its focus, the records that stay
+  word for word, or the summary, in which case no model is asked. A refused one is a
+  `403 hook_denied` when the person asked for it; by itself CLIO tries again when more room is
+  used up. One because a request no longer fitted cannot be refused.
+* **`SubagentStart` and `SubagentStop`** run in the conversation that gives the work out.
+  A refusal at the end sends the subagent back with the reason, as often as
+  `hooks.stop_loop_cap`. Of one that failed or was stopped a hook only hears.
+* **`SessionFork`** runs before a fork, a rewind or an undo changes anything, with the message
+  whose turn it goes back to: the `message_id` of its `TurnStart`. The request waits for the
+  person's answer.
+* **`TurnSettled`** runs when everything about a turn is saved and shown. `follow_up` starts
+  another turn, which says who started it. After `hooks.plugin_turns` in a row the person is
+  asked; nobody there means no. After Stop nothing follows.
 * **`PreToolUse`** runs before every check on a call, for MCP tools, CLIO's own and plugins'
   alike. The network, sandbox, folder, rule and approval checks then judge the final arguments,
   and an approval binds to them. A call that only reads reaches a hook that says what it `may`
@@ -173,6 +212,8 @@ under `findings`, with what to do. `run.type` takes `command` only.
 | `hooks.trust_store`        | `CLIO_HOOKS_TRUST_STORE`        | where the trusted fingerprints are kept                        |
 | `hooks.defer_timeout`      | `CLIO_HOOKS_DEFER_TIMEOUT`      | how long a held tool call waits for an answer (24 hours)       |
 | `hooks.stop_loop_cap`      | `CLIO_HOOKS_STOP_LOOP_CAP`      | how often `Stop` hooks may send one turn back (8)              |
+| `hooks.turn_start`         | `CLIO_HOOKS_TURN_START`         | how a change of the prompt reaches the model: `note`, `now`, `compact` |
+| `hooks.plugin_turns`       | `CLIO_HOOKS_PLUGIN_TURNS`       | how many turns in a row plugins start without asking (5)       |
 
 ## The wire of a command
 
@@ -227,7 +268,7 @@ running (`hook_own_refusal_skipped`), because the refusal may be its own.
   "tool_name": "hdf5_write",
   "tool_input": { … },
   "tool_annotations": {"readOnly": false, "destructive": true, "openWorld": false}
-  // prompt for a message or an expansion, payload for the rest,
+  // prompt for a message or an expansion; payload for the rest, with the event's own fields,
   // model_request: {model, messages, params, tools} for BeforeModel and AfterModel
 }
 ```

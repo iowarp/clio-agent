@@ -1041,6 +1041,9 @@ hooks.defer_timeout: 86400.0
 # administrator's hooks ignore it.
 hooks.mode: "on"
 
+# CLIO_HOOKS_PLUGIN_TURNS  (int)  <- src/clio_agent/hooks/turn_settled.py
+hooks.plugin_turns: 5
+
 # CLIO_HOOKS_STOP_LOOP_CAP  (int)  <- src/clio_agent/hooks/stop_loop.py
 # Hard ceiling on Stop-hook-driven turn re-drives within one stop-sequence;
 # raise to allow more self-correction loops before settling.
@@ -1050,6 +1053,9 @@ hooks.stop_loop_cap: 8
 # Override path for the trusted hook-fingerprint store; set to relocate
 # where hook trust decisions persist.
 # hooks.trust_store:  # default unset; resolved in code
+
+# CLIO_HOOKS_TURN_START  (str)  <- src/clio_agent/hooks/turn_start.py
+hooks.turn_start: "note"
 
 # CLIO_AI_REVIEW_MODEL  (str)  <- src/clio_agent/gact/runtime/ai_review.py
 # Optional reviewer model override on the effective caller provider and

@@ -96,10 +96,13 @@ A shell command can write to `raw/` too, and this behavior does not see it. A ru
 |---|---|---|
 | `On.tool_call` | Before a tool runs | Refuse, ask, correct the arguments |
 | `On.tool_result` | Before the agent reads a result | Shorten it, add a unit or a warning |
-| `On.prompt_submit` | When you send a message | Add something the agent should know with it |
+| `On.prompt_submit` | When you send a message | Refuse it, take an id out, or add what the agent should know with it |
+| `On.turn_start` | Before the agent starts on a message | Give it a rule with `hook.add(text, section="House rules")`, or leave tools out |
 | `On.before_model` | Before every request to a model | Hide something from the model: it sees what this leaves |
+| `On.step_end` | After each reply and its tool calls | End the turn: `hook.finish("Two tries are enough.")` |
 | `On.stop` | When the agent wants to finish | Send it back to work: `hook.deny("There is no figure yet.")` |
 | `On.answer` | Before the answer is saved | Add a note or a check under it |
+| `On.turn_settled` | When the turn is over and saved | Keep a record, or start another with `hook.follow_up(text)` |
 
 There are nineteen, each with the powers it takes, in the [reference](/docs/plugins/reference/#moments-of-a-behavior). A behavior cannot allow what one of your rules denies: CLIO's own checks come after it.
 

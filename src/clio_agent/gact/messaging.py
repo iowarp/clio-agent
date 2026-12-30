@@ -81,6 +81,9 @@ RESERVED_CLIENT_METADATA_KEYS: frozenset[str] = frozenset(
         HOOK_DEFER_RESUME_META,  # hooks/defer.py — UserPromptSubmit resume once-gate
         "retry_attempt_id",  # routes/sessions.py — retry staging
         "ask_user_resume",  # routes/sessions.py — ask-user answer fold
+        "hook_prompt",  # hooks/user_prompt.py — what the hooks made of the message
+        "plugin_follow_up",  # hooks/turn_settled.py — a plugin started the turn
+        "plugin_turns",  # hooks/turn_settled.py — how many turns in a row plugins started
         "question_id",  # plan_mode.py / hooks/defer.py — pending-question join key
         "plan_exit_resume",  # plan_mode.py — plan-exit approval resume
         "plan_exit_result",  # plan_mode.py — plan-exit outcome
@@ -575,8 +578,15 @@ def _dspy_files_from_parts(
     return files
 
 
-def queued_user_input(app: Any, session_id: str, payload: dict[str, Any]) -> dict[str, Any]:
-    """Render retained typed human input, including native media, before input commitment."""
+def queued_user_input(
+    app: Any, session_id: str, payload: dict[str, Any], *, joins_turn: bool = False
+) -> dict[str, Any]:
+    """Render retained typed human input, including native media, before input commitment.
+
+    ``joins_turn``: it is read by a turn that runs already, so what hooks added to it comes with
+    it. The turn a message starts has that as an addition of its own; an agent outside CLIO has
+    no other way to read it.
+    """
     from dspy.lm15 import Message as ModelMessage
     from dspy.lm15 import TextPart
 
@@ -596,6 +606,17 @@ def queued_user_input(app: Any, session_id: str, payload: dict[str, Any]) -> dic
     if any(part.type == "context_ref" for part in parts):
         text = enrich_with_context_references(app, session_id, payload.get("text", ""), message)
     text = enrich_with_workspace_resources(app, session_id, text, message)
+    peers = getattr(app.state, "external_agents", None)
+    if joins_turn or (peers is not None and peers.is_external_session(session_id)):
+        from clio_agent.gact.injection_parts import emit_injection
+        from clio_agent.hooks.user_prompt import Judged
+        from clio_agent.tools.harness_notes import HOOK_MARKER
+
+        judged = Judged.of(message.metadata)
+        if judged is not None and judged.context:
+            added = f"{HOOK_MARKER}{judged.context}"
+            text = f"{text}\n\n{added}"
+            emit_injection("hook", added)
     media = [
         *_dspy_images_from_parts(parts, app=app, workspace_id=session.workspace_id),
         *_dspy_files_from_parts(parts, app=app, workspace_id=session.workspace_id),

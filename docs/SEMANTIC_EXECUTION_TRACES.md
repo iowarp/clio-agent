@@ -160,8 +160,9 @@ CLIO has one hook engine, `clio_agent.hooks`, described in [HOOKS.md](HOOKS.md).
 
 Every run of a hook is one `hook.invoked` event in the trace, with what it returned, what was
 applied and why anything did not count. CLIO also emits `hook.invocation.*` events around
-`UserPromptSubmit` and `Stop`. A message that a hook refused records `hook.invocation.blocked` and
-`turn.failed`.
+`Stop`, and around `UserPromptSubmit` where it runs as a turn begins: there a message that a hook
+refused records `hook.invocation.blocked` and `turn.failed`. One refused as it was sent was never
+accepted, and has its `hook.invoked` only.
 
 A `SemanticEvent` entry of `hooks.json` sees every semantic event. It runs beside the turn, which
 does not wait for it.

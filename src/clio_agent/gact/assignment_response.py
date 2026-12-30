@@ -11,6 +11,7 @@ from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any
 
 from clio_agent.gact.parts import Part
+from clio_agent.hooks.subagents import CHANGED_KEY
 
 if TYPE_CHECKING:
     from clio_agent.arc.task_types import AssignmentDetails
@@ -86,6 +87,7 @@ def assignment_outputs(history: Any, details: AssignmentDetails, outputs: Any) -
     merged = dict(outputs)
     if calls := earlier.get("tools_called"):
         merged["tools_called"] = [*calls, *(outputs.get("tools_called") or [])]
-    if parts := earlier.get("response_parts"):
+    # A behavior that changed the answer changed all of it: what came before stays out.
+    if (parts := earlier.get("response_parts")) and not outputs.get(CHANGED_KEY):
         merged["response_parts"] = merge_response_parts(parts, outputs.get("response_parts") or [])
     return merged if merged != outputs else outputs

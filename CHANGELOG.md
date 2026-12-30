@@ -36,6 +36,15 @@ TUI/HTTP surface aren't tracked here.
   plugin, for example), by kind, with a `reason`, a `message`, the missing `tool` and the
   installed `plugins` that bring it.
 
+- Hooks run at every point of a turn and a conversation. New events: `TurnStart` (sections of
+  the prompt, narrower tools), `StepEnd` (add, compact, end the turn), `TurnSettled` (follow up
+  with a turn), `SessionFork` (refuse or ask before a fork, a rewind or an undo) and
+  `PostCompact`. `UserPromptSubmit` may answer without a model, `UserPromptExpansion` may ask,
+  `PreCompact` may refuse, set the focus and what is kept, or give the summary, and the
+  `Subagent*` hooks may refuse, ask, change the task or the answer and send the subagent back.
+  A message that hooks saw has `metadata.hook_prompt` (`typed`, `by`, `context`, `question`,
+  `answer`). New settings: `hooks.turn_start`, of a conversation too, and `hooks.plugin_turns`.
+
 ### Removed
 
 - LibreOffice. CLIO no longer downloads, bundles or runs it, and an update deletes the private
@@ -49,6 +58,14 @@ TUI/HTTP surface aren't tracked here.
   any more, and none in its place.
 
 ### Changed
+
+- `UserPromptSubmit` hooks run when a message is sent, before it is accepted and also while a
+  turn runs, on the text as typed. A refused message is not accepted:
+  `POST /v1/sessions/{sid}/messages` and the promotion of a queued message answer
+  `403 hook_denied` with the reason, where the turn used to end in `error`.
+- `PostToolBatch` hooks run after each step with its calls, not once at the end of the turn.
+  `SubagentStart` and `SubagentStop` run in the conversation that gives the work out, before the
+  subagent is admitted and before its answer is delivered.
 
 - A Linux install without Desktop uses the release's runtime archive again, as macOS does. It
   downloaded the archive, found two folders of it missing and then installed from PyPI.

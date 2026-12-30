@@ -12,12 +12,14 @@ Shared route dependencies travel on :class:`GactDeps`.
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Optional
 
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 
+from clio.hooks.words import ForkKind
 from clio_agent.gact.compaction import (
     CompactionError,
     compact_session_context,
@@ -34,6 +36,7 @@ from clio_agent.gact.protocol_v3 import project_for_request, session_to_v3
 from clio_agent.gact.routes._body import NonObjectBodyError, json_body
 from clio_agent.gact.routes.session_a2ui_preservation import preserve_a2ui, split_preserved_a2ui
 from clio_agent.gact.routes.session_creation import register_session_creation_route
+from clio_agent.gact.routes.session_fork import require_fork
 from clio_agent.gact.routes.session_import import register_session_import_route
 from clio_agent.gact.routes.session_list import register_session_list_route
 from clio_agent.gact.routes.side_sessions import register_side_session_routes
@@ -512,6 +515,12 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
                     )
                 ).model_dump(exclude_none=True),
             )
+
+        def first_undone(rows: Sequence[Any]) -> str:
+            shown, _ = split_preserved_a2ui(list(rows))
+            return next((row.id for row in shown[undo_start(shown, count) :]), "")
+
+        await require_fork(app, sess, first_undone, ForkKind.rewind)
         async with transcript_change(app, sid) as current:
             _require_undoable(current)
             messages, carried = split_preserved_a2ui(await session_messages(app, sid))
@@ -583,6 +592,7 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
                 ).model_dump(exclude_none=True),
             )
         include_target = bool(body.get("include_target", False))
+        await require_fork(app, sess, target_message_id, ForkKind.rewind)
         manager = getattr(app.state, "external_agents", None)
         binding = manager.session_binding(sid) if manager else None
         mode = str(body.get("mode") or "")

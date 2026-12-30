@@ -49,6 +49,7 @@ from clio_agent.gact.session_input import (
     describe_wake_trigger,
     harness_wake_text,
     input_delivery,
+    release_for_own_turn,
     settle_held_inputs,
 )
 from clio_agent.gact.session_mail import WRITTEN_INPUT_KINDS, SessionMail, StagedInput
@@ -333,6 +334,11 @@ class Conversations:
                 staged = self.mail.stage(caller)
                 latest = self.history.latest_assignment(sid)
                 trigger = admission_trigger(sid, staged.items, latest, self.history.read_content)
+                if trigger is None and release_for_own_turn(self.history, sid, self.eligible):
+                    staged = self.mail.stage(caller)
+                    trigger = admission_trigger(
+                        sid, staged.items, latest, self.history.read_content
+                    )
                 if trigger is None:
                     return None
                 if conversation_restart_hold.is_held(self.sessions, sid):
@@ -770,22 +776,13 @@ class Conversations:
             context_epoch=segment.context_epoch,
             context_epoch_after=segment.context_epoch_after,
         )
-        if segment.assignment.kind == "Subagent" and segment.assignment.activity in {
-            "queued",
-            "idle",
-        }:
-            await self.history.io.run(
-                conversation_assignments.observe_child_lifecycle,
-                self,
-                segment.assignment,
-                started=True,
-            )
         try:
             if self.runner.cancellation(sid).is_set():
                 raise asyncio.CancelledError
             outcome = await self.run_segment(segment)
             if self.runner.stopped(sid) or ended_by_shutdown(self.app, outcome):
                 raise asyncio.CancelledError
+            outcome = await conversation_assignments.before_answer(self, segment, outcome)
         except Exception as error:
             logger.exception(
                 "Task boundary reason=assignment_execution_failed error_type=%s",

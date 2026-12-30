@@ -194,8 +194,10 @@ These resolve through `clio_agent.conf`: a value under the dotted key in `config
 | `CLIO_HOOKS_CONFIG` | `hooks.config` | str | _(unset)_ | `src/clio_agent/hooks/engine.py` |
 | `CLIO_HOOKS_DEFER_TIMEOUT` | `hooks.defer_timeout` | float | `86400.0` | `src/clio_agent/hooks/defer.py` |
 | `CLIO_HOOKS_MANAGED_CONFIG` | `hooks.managed_config` | str | _(unset)_ | `src/clio_agent/hooks/engine.py` |
+| `CLIO_HOOKS_PLUGIN_TURNS` | `hooks.plugin_turns` | int | `5` | `src/clio_agent/hooks/turn_settled.py` |
 | `CLIO_HOOKS_STOP_LOOP_CAP` | `hooks.stop_loop_cap` | int | `8` | `src/clio_agent/hooks/stop_loop.py` |
 | `CLIO_HOOKS_TRUST_STORE` | `hooks.trust_store` | str | _(unset)_ | `src/clio_agent/hooks/engine.py` |
+| `CLIO_HOOKS_TURN_START` | `hooks.turn_start` | str | `note` | `src/clio_agent/hooks/turn_start.py` |
 | `CLIO_HUB_ENABLED` | `hub.enabled` | bool | `false` | `src/clio_agent/hub/routes.py` |
 | `CLIO_INTERACTIONS_PROJECTION_LIMIT` | `gact.interactions.projection_limit` | int | `200` | `src/clio_agent/gact/routes/interactions.py` |
 | `CLIO_LEDGER_A2UI_MESSAGES_MAX` | `gact.ledger_retention.a2ui_messages.max` | int | `512` | `src/clio_agent/gact/a2ui.py` |

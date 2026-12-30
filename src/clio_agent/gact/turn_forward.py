@@ -45,7 +45,9 @@ from clio_agent.gact.runtime.globals import (
 from clio_agent.gact.turn_reasoning import apply_turn_reasoning, record_turn_reasoning
 from clio_agent.gact.turn_sampling import apply_turn_sampling
 from clio_agent.gact.turn_watchdog import await_turn_work, cancel_requested
+from clio_agent.hooks import turn_start
 from clio_agent.hooks.lifecycle import waiting_context
+from clio_agent.hooks.user_prompt import HOOK_ANSWER
 
 if TYPE_CHECKING:
     from clio_agent.gact.turn_state import TurnState
@@ -132,6 +134,7 @@ async def _run_module(state: "TurnState", module: Any, cancel: Callable[[], bool
             # shared task writer, and Stop waits for their physical retirement.
             state.app.state.sessions.initialize(state.sid, cancel_event=state.turn_cancel_event)
             state.injections += waiting_context(state.app, state.sid)
+            turn_start.begin(state, module)
             state.app.state.conversations.note_startup_interruption(state.sid)
             if cancel():
                 raise CancellationError("Session stopped during startup")
@@ -152,9 +155,11 @@ async def _run_module(state: "TurnState", module: Any, cancel: Callable[[], bool
                 ),
             }
             injection_token = _ctx.set_turn_injections(state.injections)
+            answer_token = HOOK_ANSWER.set(state.hook_answer)
             try:
                 return module(**kwargs)
             finally:
+                HOOK_ANSWER.reset(answer_token)
                 _ctx.reset(injection_token)
 
     return await state.app.state.turn_runner.run_sync(state.sid, forward)

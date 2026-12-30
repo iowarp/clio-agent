@@ -525,6 +525,24 @@ else and runs a hook there.
   everything else takes the old value's place.
 - `stop` does not fire when the person stopped the turn.
 
+### The points of a turn and a conversation
+
+| Point | Fired in | What its caller does with it |
+| --- | --- | --- |
+| `prompt_submit` | `hooks/user_prompt.py`: `admitted` before a message is accepted, `run_user_prompt_submit` as the turn of any other text begins | A refusal is `403 hook_denied`. What the hooks made of the message is its `metadata.hook_prompt`: `typed` when the text was changed, `by` (names), `context`, `question`, `answer`. A message with a `question` or an `answer` is held (`waits_for_own_turn`) until no turn runs |
+| `prompt_expansion` | `gact/user_command_turn.py` | As above; then `prompt_submit`, without `change` |
+| `turn_start` | `hooks/turn_start.py`, on the built agent before its loop | Sections and left-out tools by the setting `hooks.turn_start`; what the model was told is kept under `hook_waiting.turn_start` of the conversation |
+| `step_end` | `hooks/step_end.py`, from the agent's loop | `finish` before `compact`; the notice `hook_turn_finished` |
+| `turn_settled` | `hooks/turn_settled.py`, the last publication step | A follow-up is an input of the kind `hook` with `plugin_follow_up` (the behavior's name) and `plugin_turns` |
+| `pre_compact`, `post_compact` | `hooks/compaction.py` | Before `compaction.started`; a refusal by itself is the skip `hook_denied` |
+| `subagent_start`, `subagent_stop` | `hooks/subagents.py`, in the conversation that gives the work out | A changed answer is the result's `answer` and its only `response_parts`, with `changed_by` |
+| `session_fork` | `hooks/lifecycle.py` | Before the conversation is held for the change |
+
+A question where neither a call nor a message can wait (`session_fork`, `subagent_start`, too many
+turns of plugins) goes through `HostQuestions` (`hooks/_conversation.py`). What a behavior did to
+a turn is said in it by a notice: `hook_prompt_changed`, `hook_prompt_answered`,
+`hook_turn_finished`, `hook_follow_up`.
+
 ### The view
 
 - Every part has the `id` of its context record; the texts, thoughts and media of one record

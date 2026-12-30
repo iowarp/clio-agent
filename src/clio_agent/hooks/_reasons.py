@@ -62,6 +62,13 @@ DETAILS: dict[str, str] = {
         "a hook on Stop asked for one more turn, but the turn it judged ended in an error (the "
         "provider refused, a usage limit); no further turn was started"
     ),
+    "hook_follow_up_refused": (
+        "a plugin asked for one more turn after it had started as many in a row as it may, and "
+        "the person did not agree"
+    ),
+    "subagent_sent_back_cap": (
+        "hooks sent a subagent back to work as often as they may; its answer was delivered"
+    ),
     "stop_loop_cap": (
         "hooks on Stop sent the turn back as often as they may; it ended without another turn"
     ),

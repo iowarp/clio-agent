@@ -363,6 +363,7 @@ def build_search_tools_tool() -> Any:
         declare_structured_content,
         native_tool,
     )
+    from clio_agent.hooks.turn_start import left_out  # noqa: PLC0415
 
     def search_tools(query: str, limit: int = 0) -> str:
         """Load the schemas of deferred tools by exact name or keywords."""
@@ -409,6 +410,9 @@ def build_search_tools_tool() -> Any:
             if here:
                 text, structured["in_this_conversation"] = f"{text}\n\n{note}", here
         names = [row["name"] for row in structured["tools"]]
+        if out := sorted(left_out(getattr(loop, "agent", None)).intersection(names)):
+            names = [name for name in names if name not in out]
+            text = f"{text}\n\nNot available in this turn, so do not call: {', '.join(out)}."
         _record_loaded(_ctx.active_app(), _ctx.active_session_id(), names)
         if (list_loaded := getattr(loop, "list_loaded", None)) is not None:
             list_loaded(names)
