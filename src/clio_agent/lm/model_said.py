@@ -10,7 +10,7 @@ from clio_agent.hooks import HookOutcome
 from clio_agent.hooks._outcome import Taken
 
 
-def where() -> dict[str, str]:
+def where() -> dict[str, Any]:
     """The conversation, the turn and the folder a request belongs to."""
 
     from clio_agent.gact import context  # noqa: PLC0415
@@ -79,9 +79,26 @@ def marked(reason: str) -> str:
     return f"{HOOK_MARKER}{reason}"
 
 
-def show(piece: str, **variables: Any) -> None:
-    """Show what a hook did to a request, as the reminder ``hook_<piece>`` words it."""
+def _in_a_turn() -> bool:
+    """Whether a turn runs here whose message can show something."""
 
+    from clio_agent.gact import context  # noqa: PLC0415
+    from clio_agent.gact.tool_observer import _session_turn_transcript  # noqa: PLC0415
+
+    app, sid = context.active_app(), context.active_session_id()
+    if app is None or not sid or not context.active_turn_id():
+        return False
+    return _session_turn_transcript(app, sid) is not None
+
+
+def show(piece: str, **variables: Any) -> None:
+    """Show what a hook did to a request, as the reminder ``hook_<piece>`` words it.
+
+    Nothing is shown for a request outside a turn (a title): the trace has every run of a hook.
+    """
+
+    if not _in_a_turn():
+        return
     from clio_agent.gact.injection_parts import emit_injection  # noqa: PLC0415
     from clio_agent.tools.harness_notes import hook_note  # noqa: PLC0415
 
@@ -91,6 +108,8 @@ def show(piece: str, **variables: Any) -> None:
 def notice(source: str, text: str, *, once: str = "") -> None:
     """Show ``text`` in the turn. With ``once``, the same again adds no second row."""
 
+    if not _in_a_turn():
+        return
     from clio_agent.gact.model_notices import post_repeated_model_notice  # noqa: PLC0415
 
     post_repeated_model_notice(str(source), once, lambda _tries: text)

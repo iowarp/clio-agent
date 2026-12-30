@@ -164,14 +164,13 @@ def _find(name: str, plugin: str, lm: Any, session_id: str) -> Routed:
 
     app = active_app()
     session = app.state.sessions.get(session_id) if app is not None and session_id else None
-    if session is None:
+    if app is None or session is None:
         raise RouteRefused("a request is sent to another model only inside a conversation")
     role, prefers, setting = _role(app, session_id, plugin, name)
     try:
-        if not isinstance(getattr(app.state, "provider_catalog", None), dict):
-            asyncio.run_coroutine_threadsafe(
-                warm_model_catalog(app), app.state.conversations._loop
-            ).result()
+        loop = app.state.conversations._loop
+        if loop is not None and not isinstance(getattr(app.state, "provider_catalog", None), dict):
+            asyncio.run_coroutine_threadsafe(warm_model_catalog(app), loop).result()
         choice = choose_model(
             fleet_entries(app, needed=True),
             explicit="" if role else name,
