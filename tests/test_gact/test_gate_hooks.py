@@ -24,7 +24,6 @@ from clio_agent.gact.gate_decision import HOOK_CHANGE_UNSUPPORTED, GateDecision
 from clio_agent.gact.hooks import install_global_dispatcher
 from clio_agent.gact.permission_context import _invoke_permission_gate
 from clio_agent.gact.permission_gate import resolve_permission
-from clio_agent.runtime import sandbox
 from clio_agent.tools.execution import create_sync_tool_executor, tool_workspace_context
 from tests.test_gact._hook_fixtures import command_run, dispatcher_from_rows, write_hook_script
 
@@ -45,7 +44,7 @@ class Conversation:
         self.root.mkdir()
         workspace = app.state.workspaces.create(name="gate", root_path=str(self.root))
         self.sid = app.state.sessions.create(workspace_id=workspace.id).id
-        self.seen = self.root / "seen.jsonl"  # a hook writes where its conversation may
+        self.seen = tmp_path / "seen.jsonl"
         self.asked: list[dict[str, Any]] = []
 
     def set(self, **fields: Any) -> None:
@@ -120,7 +119,6 @@ def talk(tmp_path: Path) -> Iterator[Conversation]:
     settings.write_text(yaml.safe_dump(layer), encoding="utf-8")
     conf.reload()
     app = build_app(sessions_path=tmp_path / "sessions.json", agent=_Host())
-    sandbox.install_sandbox()  # as a server does when it starts: its hooks run inside
     made = Conversation(app, tmp_path)
     tokens = [
         context.set_app(app),
