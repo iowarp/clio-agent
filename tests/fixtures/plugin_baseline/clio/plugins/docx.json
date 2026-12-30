@@ -1,6 +1,6 @@
 {
  "id": "docx",
- "version": "1.0.1",
+ "version": "1.0.2",
  "marketplace": "clio",
  "kind": "plugin",
  "format": "agent-plugins",
@@ -36,12 +36,12 @@
   {
    "id": "edit-ooxml-word",
    "description": "Use to create or revise .docx files, including anchored Word comments and tracked changes, that must open correctly in Microsoft Word.",
-   "content": "062752251f0b50ad"
+   "content": "75a05fd8e8505223"
   },
   {
    "id": "work-with-word",
    "description": "Create, edit and inspect Word documents and templates, preserving existing formatting and checking rendered pages.",
-   "content": "79820d316dbca6ab"
+   "content": "d04f3ca6c341313c"
   }
  ],
  "commands": [],

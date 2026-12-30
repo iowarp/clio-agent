@@ -1,6 +1,6 @@
 {
  "id": "document-runtime",
- "version": "1.0.2",
+ "version": "1.0.3",
  "marketplace": "clio",
  "kind": "plugin",
  "format": "agent-plugins",
@@ -140,7 +140,7 @@
   {
    "id": "inspect-office-package",
    "description": "Inventories and compares .docx, .xlsx, .pptx, .odt, .ods or .odp packages around an edit, so unknown parts, macros, comments and tracked changes survive.",
-   "content": "56ad52e3d1e92eb8"
+   "content": "baa8b89c790f648f"
   }
  ],
  "commands": [],

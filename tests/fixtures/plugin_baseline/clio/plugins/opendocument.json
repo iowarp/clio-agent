@@ -1,6 +1,6 @@
 {
  "id": "opendocument",
- "version": "1.0.1",
+ "version": "1.0.2",
  "marketplace": "clio",
  "kind": "plugin",
  "format": "agent-plugins",
@@ -38,7 +38,7 @@
   {
    "id": "edit-opendocument",
    "description": "Use to create or revise ODT, ODS or ODP files natively, or apply OpenDocument review comments, preserving metadata, styles, formulas, comments and media.",
-   "content": "da265daa2330a050"
+   "content": "988d51f68c9ac285"
   }
  ],
  "commands": [],
