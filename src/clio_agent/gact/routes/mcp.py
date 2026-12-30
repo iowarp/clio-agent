@@ -429,6 +429,7 @@ def register_mcp_routes(app: FastAPI, deps: "GactDeps") -> None:
                         observer_name,
                         tool_args,
                         permission_context,
+                        changeable=False,
                     ),
                 )
             except PermissionError as exc:
@@ -448,7 +449,8 @@ def register_mcp_routes(app: FastAPI, deps: "GactDeps") -> None:
                     detail=ErrorEnvelope(
                         error=ErrorInfo(
                             error="permission_error",
-                            message=f"tool call {observer_name!r} denied by permission gate",
+                            message=decision.message
+                            or f"tool call {observer_name!r} denied by permission gate",
                             recoverable=True,
                         )
                     ).model_dump(exclude_none=True),

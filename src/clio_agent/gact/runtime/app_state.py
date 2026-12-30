@@ -58,7 +58,6 @@ def resolve_tool_runtime() -> ToolRuntimeHooks | None:
     return ToolRuntimeHooks(
         permission_gate=with_connector_setup(app, getattr(state, "pending_permission_gate", None)),
         tool_observer=tool_observer,
-        tool_interceptor=getattr(state, "pending_tool_interceptor", None),
         cancellation_checker=getattr(state, "pending_cancellation_checker", None),
         mcp_app_observer=mcp_app_observer,
         post_tool=getattr(state, "pending_post_tool", None),

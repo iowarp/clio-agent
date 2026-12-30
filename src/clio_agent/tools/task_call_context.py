@@ -21,11 +21,18 @@ class InvocationApproval:
     assignment_id: str
     invocation_id: str
     tool: str
-    arguments_digest: str
     permissions_digest: str
     permissions: dict[str, Any] = field(default_factory=dict)
+    #: The arguments the gate allowed (:meth:`allow`); empty approves nothing.
+    arguments_digest: str = field(default="", init=False)
     _consumed: bool = field(default=False, init=False, repr=False)
     _lock: Any = field(default_factory=Lock, init=False, repr=False)
+
+    def allow(self, arguments: Mapping[str, Any]) -> None:
+        """Record the arguments the gate allowed: the final ones, whoever changed them."""
+        from clio_agent.arc.task_types import argument_digest
+
+        self.arguments_digest = argument_digest(server_arguments(arguments))
 
     def bind(self, invocation_id: str) -> InvocationApproval | None:
         """Bind to one observer call; never clone or rebind an approval."""
@@ -176,8 +183,12 @@ def server_arguments(args: Mapping[str, Any]) -> dict[str, Any]:
     return {key: value for key, value in args.items() if key != "_clio_task_description"}
 
 
-def capture_approval(tool: str, arguments: dict[str, Any]) -> InvocationApproval | None:
-    """Capture pre-gate custody; bind only after that gate allows these arguments."""
+def capture_approval(tool: str) -> InvocationApproval | None:
+    """Capture the custody and the rules a call to ``tool`` is asked under, before its gate.
+
+    It approves nothing until the gate has: :meth:`InvocationApproval.allow` then records
+    the arguments the call was allowed with, which a hook may have changed.
+    """
     from clio_agent.arc.task_types import argument_digest
     from clio_agent.gact import context
 
@@ -187,7 +198,6 @@ def capture_approval(tool: str, arguments: dict[str, Any]) -> InvocationApproval
     workspaces = getattr(app.state, "workspaces", None) if app is not None else None
     workspace = workspaces.get(session.workspace_id) if session and workspaces else None
     if turn.assignment_handle and session is not None and workspace is not None:
-        public = server_arguments(arguments)
         permissions = permission_snapshot(app, sid)
         return InvocationApproval(
             app=app,
@@ -197,7 +207,6 @@ def capture_approval(tool: str, arguments: dict[str, Any]) -> InvocationApproval
             assignment_id=turn.assignment_handle,
             invocation_id="",
             tool=tool,
-            arguments_digest=argument_digest(public),
             permissions_digest=argument_digest(permissions),
             permissions=permissions,
         )

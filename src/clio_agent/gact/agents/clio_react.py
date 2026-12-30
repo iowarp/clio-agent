@@ -46,7 +46,7 @@ import logging
 import threading
 import uuid
 import weakref
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -88,6 +88,7 @@ from clio_agent.gact.agents.tool_call_dedupe import (
 from clio_agent.gact.agents.tool_concurrency import run_bounded
 from clio_agent.gact.agents.typed_result import typed_result_requested
 from clio_agent.gact.context import active_app
+from clio_agent.gact.gate_decision import GateDecision
 from clio_agent.gact.highway_writer import flush_session
 from clio_agent.gact.injection_parts import emit_injection
 from clio_agent.gact.plan_reasoning import PlanEffortSwitch
@@ -655,9 +656,9 @@ class _Loop:
             with (
                 calls.call_identity_scope(),
                 injections.collect() as told,
-                native_gate(tool, call.name, call.input) as no,
+                native_gate(tool, call.name, call.input) as decision,
             ):
-                outcome = _CallOutcome(no, True) if no else calls.noted(self._run_tool(call, tool))
+                outcome = self._decided_call(call.name, call.input, tool, decision)
         finally:
             SCRIPT_MEDIA.reset(script_token)
             CALL_MEDIA.reset(media_token)
@@ -667,7 +668,7 @@ class _Loop:
         if not outcome.is_error:
             outcome.value = collected_observation(outcome.value, carried)
         outcome.value, guidance = after_tool_result(
-            call.name, dict(call.input), outcome.value, outcome.is_error
+            call.name, dict(decision.arguments or call.input), outcome.value, outcome.is_error
         )
         told.extend(guidance)
         if slot.get("call_id"):
@@ -677,7 +678,43 @@ class _Loop:
             emit_injection(source, text, call_id=call.id, agent_id=self.recorder.expert_id)
         return outcome
 
-    def _run_tool(self, call: ToolCallPart, tool: dspy.Tool) -> _CallOutcome:
+    def _decided_call(
+        self, name: str, asked: Mapping[str, Any], tool: dspy.Tool, decision: GateDecision
+    ) -> _CallOutcome:
+        """Obey the gate: refuse the call, run it as decided, or take the answer it carries.
+
+        An MCP tool's own call path fires its hooks; a built-in's are this caller's.
+        """
+        from clio_agent.gact.runtime.tool_permission_layers import hooked_here  # noqa: PLC0415
+        from clio_agent.tools import tool_hooks  # noqa: PLC0415
+        from clio_agent.tools.execution import current_tool_runtime  # noqa: PLC0415
+        from clio_agent.tools.tool_observation import noted  # noqa: PLC0415
+
+        if decision != "allow":
+            return _CallOutcome(decision.message, True)
+        args = dict(decision.arguments if decision.arguments is not None else asked)
+        said = [decision.note]
+        if decision.answered:
+            observer = current_tool_runtime().tool_observer
+            tool_hooks.hook_answer(observer, name, args, decision.result)
+            outcome = _CallOutcome(decision.result, False)
+            said.append(tool_hooks.answered_note())
+        else:
+            outcome = noted(self._run_tool(name, args, tool))
+            if decision.changed:
+                said.append(tool_hooks.arguments_note(args))
+        if hooked_here(tool, name) and outcome.escalate is None:
+            outcome.value = tool_hooks.native_observation(
+                name,
+                args,
+                outcome.value,
+                is_error=outcome.is_error,
+                synthetic=decision.answered,
+            )
+        outcome.value = tool_hooks.with_notes(said, outcome.value)
+        return outcome
+
+    def _run_tool(self, name: str, args: dict[str, Any], tool: dspy.Tool) -> _CallOutcome:
         from clio_agent.gact.runtime.globals import _TurnCancelled  # noqa: PLC0415
         from clio_agent.tools.mcp_errors import typed_mcp_protocol_error  # noqa: PLC0415
         from clio_agent.tools.result_errors import (  # noqa: PLC0415
@@ -688,9 +725,9 @@ class _Loop:
         try:
             if inspect.iscoroutinefunction(getattr(tool, "func", None)):
                 # The worker thread has no running loop; the task copies this context.
-                value = run_in_new_loop(tool.acall(**call.input))
+                value = run_in_new_loop(tool.acall(**args))
             else:
-                value = tool(**call.input)
+                value = tool(**args)
             # The call's own verdict: a native ToolFailure or an MCP isError, never its words.
             # The verdict lives on the outcome; the recorded value is plain.
             return _CallOutcome(observed_value(value), declared_failure(value))
@@ -702,8 +739,8 @@ class _Loop:
                 else (err if isinstance(err, _TurnCancelled) else None)
             )
             # The model reads the reason; where it was raised is for the log.
-            logger.info("tool call failed tool=%s reason=tool_raised", call.name, exc_info=err)
-            return _CallOutcome(f"Execution error in {call.name}: {_reason(err)}", True, escalate)
+            logger.info("tool call failed tool=%s reason=tool_raised", name, exc_info=err)
+            return _CallOutcome(f"Execution error in {name}: {_reason(err)}", True, escalate)
 
     def _submitted(
         self, calls: list[ToolCallPart], outcomes: list[_CallOutcome]

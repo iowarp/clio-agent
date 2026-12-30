@@ -150,16 +150,8 @@ def prepare_connect(
                 "endpoint": dataset.endpoint.name,
                 "resources": [item.name for item in dataset.resources],
             }
-            if not human_action and (
-                _invoke_permission_gate(
-                    gate,
-                    "connected_data_connect",
-                    args,
-                    {"kind": "native", "summary": f"Connect {label}"},
-                )
-                != "allow"
-            ):
-                raise PermissionError("Source connection was not approved")
+            if not human_action:
+                _require_approval(gate, args, label)
             existing = select_source(
                 service, session.workspace_id, dataset, Path(workspace.root_path)
             )
@@ -197,6 +189,23 @@ def prepare_connect(
     return _index_request(app, sid, session.workspace_id, workspace.root_path, service, existing)
 
 
+def _require_approval(gate: Any, args: dict[str, Any], label: str) -> None:
+    """Ask the gate for exactly this connection.
+
+    Raises:
+        PermissionError: It was refused, or a hook would have it be another one.
+    """
+    decision = _invoke_permission_gate(
+        gate,
+        "connected_data_connect",
+        args,
+        {"kind": "native", "summary": f"Connect {label}"},
+        changeable=False,
+    )
+    if decision != "allow":
+        raise PermissionError(decision.message or "Source connection was not approved")
+
+
 def _ordinary_source(
     app: Any,
     service: StorageService,
@@ -229,16 +238,8 @@ def _ordinary_source(
             getattr(app.state, "pending_permission_gate", None) or app.state.make_permission_gate()
         )
         args = body.model_dump(mode="json")
-        if not human_action and (
-            _invoke_permission_gate(
-                gate,
-                "connected_data_connect",
-                args,
-                {"kind": "native", "summary": f"Connect {label}"},
-            )
-            != "allow"
-        ):
-            raise PermissionError("Source connection was not approved")
+        if not human_action:
+            _require_approval(gate, args, label)
         prepared = service._prepare_source(workspace_id, body, workspace_root)
         service.store.put("source", prepared.source.id, prepared)
         existing = prepared

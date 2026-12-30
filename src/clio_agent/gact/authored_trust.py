@@ -21,6 +21,7 @@ import asyncio
 from pathlib import Path
 from typing import Any
 
+from clio_agent.gact.gate_decision import GateDecision
 from clio_agent.plugins import authored
 from clio_agent.plugins.store import BUILTIN_MARKETPLACE, StoreError
 
@@ -78,7 +79,7 @@ def _ask(
     row: dict[str, Any],
     call: dict[str, Any],
     summary: str,
-) -> str:
+) -> GateDecision:
     """Put the trust ask to the conversation's permission gate (blocking)."""
 
     session = app.state.sessions.get(session_id)
@@ -95,6 +96,7 @@ def _ask(
             # Only a plugin Clio wrote in THIS conversation follows its approval mode.
             "always_ask": not (here and bypass),
         },
+        changeable=False,  # the answer is about this plugin, whatever a hook would make of it
     )
 
 
@@ -150,12 +152,12 @@ async def permit_plugin(
         call,
         f"Use {record.id}, written by Clio, in {where}{detail}: not trusted yet",
     )
-    if str(decision) != "allow":
+    if decision != "allow":
         return {
             "accepted": False,
             "reason": "plugin_not_trusted",
             "plugin": record.id,
-            "error": f"using {record.id!r} was not allowed: {decision}",
+            "error": f"using {record.id!r} was not allowed: {decision.message or decision}",
         }
     session = app.state.sessions.get(session_id)
     reason = (

@@ -29,6 +29,9 @@ from clio_agent.gact.hooks.wire import HookEnvelope
 
 logger = logging.getLogger(__name__)
 
+#: A name no tool has: a pattern that matches it matches every tool.
+_NO_TOOL = "no_tool_has_this_name_5f1c"
+
 
 class HookConfigError(ValueError):
     """A single hook entry was malformed. Carries the offending ``id`` when known."""
@@ -57,6 +60,19 @@ class HookMatch:
     tool: re.Pattern[str] | None = None
     annotations: Mapping[str, bool] = field(default_factory=dict)
     args_pattern: re.Pattern[str] | None = None
+
+    def names(self, tool: str) -> bool:
+        """Whether ``tool`` is one the ``tool`` pattern singles out.
+
+        A pattern that also matches a name no tool has (``.*``) singles out none, and no
+        pattern names none. A read-only call reaches only the hooks that name its tool.
+        """
+
+        return (
+            self.tool is not None
+            and self.tool.match(tool) is not None
+            and self.tool.match(_NO_TOOL) is None
+        )
 
     def matches(self, envelope: HookEnvelope) -> bool:
         """Return whether this predicate admits ``envelope``."""

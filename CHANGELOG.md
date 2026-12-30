@@ -51,6 +51,17 @@ TUI/HTTP surface aren't tracked here.
 
 ### Fixed
 
+- `PreToolUse` hooks run before every check on a call, and the network, sandbox,
+  read-only, Spotter, folder and approval checks judge the arguments a hook left. They
+  now also see CLIO's built-in and plugins' Python tools, and read-only calls when their
+  `match.tool` names the tool; `PostToolUse` sees built-in tools' results. An `ask` asks
+  the person (in `bypass` the answer is yes, recorded as
+  `hook_ask_approval_mode_bypass`; `"always": true` asks there too), and its permission
+  row carries `hook`. A call that cannot be changed is refused with
+  `hook_change_unsupported` when a hook changes or answers it, an outside agent's call
+  included (its `external_agent.permission_declined` had
+  `hook_intercept_unsupported_for_peer`). An approved `defer` goes through every other
+  check with the arguments the approver gave.
 - A request made while a conversation is being recovered after a restart (undo, rewind,
   fork, retry, an A2UI action, opening a message, search, the shared view and others)
   waits for the recovery instead of failing with `503 transcript_not_ready`. Undo no

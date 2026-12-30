@@ -89,11 +89,7 @@ _LAZY_EXPORTS: dict[str, tuple[str, str]] = {
     "fire_post_tool_batch": ("clio_agent.gact.hooks.intercept", "fire_post_tool_batch"),
     "intercept_from_outcome": ("clio_agent.gact.hooks.intercept", "intercept_from_outcome"),
     "make_post_tool_hook": ("clio_agent.gact.hooks.intercept", "make_post_tool_hook"),
-    "pre_tool_interceptor": ("clio_agent.gact.hooks.intercept", "pre_tool_interceptor"),
     "run_post_tool": ("clio_agent.gact.hooks.intercept", "run_post_tool"),
-    "set_pre_tool_intercept": ("clio_agent.gact.hooks.intercept", "set_pre_tool_intercept"),
-    "stash_pre_tool_intercept": ("clio_agent.gact.hooks.intercept", "stash_pre_tool_intercept"),
-    "take_pre_tool_intercept": ("clio_agent.gact.hooks.intercept", "take_pre_tool_intercept"),
     # stop_loop
     "STOP_LOOP_GLOBAL_CAP_DEFAULT": (
         "clio_agent.gact.hooks.stop_loop",
@@ -210,10 +206,6 @@ __all__ = [
     "make_post_tool_hook",
     "model_hooks_active",
     "parse_hook_entries",
-    "pre_tool_interceptor",
     "run_post_tool",
-    "set_pre_tool_intercept",
-    "stash_pre_tool_intercept",
-    "take_pre_tool_intercept",
     "wire_annotations",
 ]

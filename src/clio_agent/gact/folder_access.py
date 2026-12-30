@@ -18,7 +18,8 @@ from typing import TYPE_CHECKING, Any
 
 from clio_agent.gact import permission_timeout
 from clio_agent.gact.code_task_context import question_cancel_token
-from clio_agent.gact.permission_comment import AllowDecision, person_comment
+from clio_agent.gact.gate_decision import GateDecision
+from clio_agent.gact.permission_comment import person_comment
 from clio_agent.gact.permission_delivery import publish_permission_event, publish_waiting_call
 from clio_agent.gact.permission_evidence import permission_identity
 from clio_agent.gact.runtime.retention import enforce_dict_bound
@@ -34,12 +35,18 @@ FOLDER_ACCESS_KIND = "folder_access"
 FOLDER_RESOLUTION_LOCK = threading.RLock()
 
 
-def bind_folder_gate(app: FastAPI, gate: Callable[..., str]) -> Callable[..., str]:
+def bind_folder_gate(
+    app: FastAPI, gate: Callable[..., GateDecision]
+) -> Callable[..., GateDecision]:
     """Ground direct permission calls in their session's actual workspace."""
 
     def grounded(
-        name: str, args: Mapping[str, Any], context: Mapping[str, Any] | None = None
-    ) -> str:
+        name: str,
+        args: Mapping[str, Any],
+        context: Mapping[str, Any] | None = None,
+        *,
+        changeable: bool = True,
+    ) -> GateDecision:
         from clio_agent.gact.permission_gate import _resolve_tool_session
         from clio_agent.tools.execution import (
             get_active_tool_workspace_root,
@@ -47,11 +54,11 @@ def bind_folder_gate(app: FastAPI, gate: Callable[..., str]) -> Callable[..., st
         )
 
         if get_active_tool_workspace_root():
-            return gate(name, args, context)
+            return gate(name, args, context, changeable=changeable)
         _, session = _resolve_tool_session(app)
         workspace = app.state.workspaces.get(getattr(session, "workspace_id", ""))
         with tool_workspace_context(getattr(workspace, "root_path", None)):
-            return gate(name, args, context)
+            return gate(name, args, context, changeable=changeable)
 
     return grounded
 
@@ -175,14 +182,13 @@ def _folder_reason(name: str, args: Mapping[str, Any]) -> str:
 
 def request_folder_access(
     app: FastAPI, sid: str, session: Any, name: str, args: Mapping[str, Any], folders: list[str]
-) -> str:
+) -> GateDecision:
     """Park the original operation until a human grants its exact folders or declines."""
-    from clio_agent.gact.permission_gate import DenyDecision
     from clio_agent.gact.runtime.grant_resolver import resolve
 
     wid = str(getattr(session, "workspace_id", "") or "")
     if not sid or not wid or app.state.workspaces.get(wid) is None:
-        return DenyDecision("Folder access needs an active workspace and user approval")
+        return GateDecision.deny("Folder access needs an active workspace and user approval")
     cancelled = question_cancel_token(app, sid)
     for folder in folders:
         if (
@@ -196,7 +202,7 @@ def request_folder_access(
             )
             == "deny"
         ):
-            return DenyDecision(f"Folder access denied by policy: {folder}")
+            return GateDecision.deny(f"Folder access denied by policy: {folder}")
     pid = f"perm_{uuid.uuid4().hex[:12]}"
     event = threading.Event()
     # The held call's own identity: the waiting row it projects now is the row that
@@ -238,7 +244,9 @@ def request_folder_access(
     from clio_agent.gact.unattended import grant_folders  # noqa: PLC0415
 
     if grant_folders(app, sid, row):
-        return "allow"  # a script run: every permission is granted (deny rules held above)
+        return (
+            GateDecision.allow()
+        )  # a script run: every permission is granted (deny rules held above)
     # Human resolution may run immediately after the row becomes visible.
     app.state.permission_events[pid] = event
     app.state.permissions[pid] = row
@@ -256,14 +264,14 @@ def request_folder_access(
         if not requested_folders(name, args):
             if running and call_id:  # a call already running reads as running again
                 publish_waiting_call(app, row, resumed=True)
-            return (
-                AllowDecision(f"The person allowed the folder access and commented: {comment}")
+            return GateDecision.allow(
+                note=f"The person allowed the folder access and commented: {comment}"
                 if comment
-                else "allow"
+                else ""
             )
-        return DenyDecision("Folder access was revoked before the operation could start")
+        return GateDecision.deny("Folder access was revoked before the operation could start")
     said = f" They said: {comment}" if comment else ""
-    return DenyDecision(
+    return GateDecision.deny(
         "The user declined folder access. Do not retry that path without a new user request; "
         f"continue with permitted files or explain the alternative.{said}"
     )

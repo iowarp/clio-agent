@@ -5,7 +5,8 @@ CLIO turn — before a tool runs, before a model request leaves, at the prompt/s
 boundaries, and on every observed event. It is **one** declarative dispatcher over a
 small set of transport adapters. Hooks may only **tighten** (a hook's `allow` never
 lifts a caller's `deny`), a hook infrastructure failure is distinct from a user/hook
-rejection, and reads are never gated.
+rejection, and a hook changes a call before any of CLIO's own checks, which then judge
+the call it left.
 
 This document is the wire contract, the config schema, the trust model, the event
 set, and the audit surface.
@@ -94,8 +95,8 @@ annotation reads as the most-restrictive shape).
 
 | event              | deny-capable | notes                                                                 |
 | ------------------ | ------------ | --------------------------------------------------------------------- |
-| `PreToolUse`       | ✔            | the tool gate; `modify`/`synthesize`/`defer` route the interceptor    |
-| `PostToolUse`      | —            | after a result (`payload.result`); `deny` is feedback, `updatedToolOutput` rewrites view |
+| `PreToolUse`       | ✔            | before every tool call and every check on it, see below               |
+| `PostToolUse`      | —            | after a result (`payload.result`), CLIO's built-ins included; `deny` is feedback, `updatedToolOutput` rewrites view |
 | `PostToolBatch`    | —            | after a turn's tool round resolves (observation)                      |
 | `UserPromptSubmit` | ✔            | prompt boundary; `deny` vetoes the turn, `defer` suspends it          |
 | `UserPromptExpansion` | ✔         | a typed slash command expanded, before its turn; the matcher runs against `payload.command_name` (`plugin:command`); `deny` stops the command, added context reaches the model with it |
@@ -107,6 +108,33 @@ annotation reads as the most-restrictive shape).
 | `SemanticEvent`    | —            | fires on every emitted semantic event (observability)                 |
 | `BeforeModel`      | ✔            | per LM request; `synthesize`/`model_override`/`request_patch`/`deny`  |
 | `AfterModel`       | —            | per LM response; may rewrite `llm_response` before it enters context  |
+
+### `PreToolUse`: which calls, and what happens to them
+
+The hooks of a call run first, before any check, for MCP tools, CLIO's built-in tools and
+plugins' Python tools alike.
+
+* **Read-only calls** reach only the hooks whose `match.tool` names the tool: a pattern
+  that matches it and does not match every name. `fs_read_file` and `fs_.*` see reads of
+  files; `.*`, or an entry with no `match.tool`, see none. When a hook turns a read into
+  something else, the other hooks then see that call.
+* **`modify`**: the network, sandbox, read-only, Spotter, folder, rule and approval checks
+  all judge the changed arguments, an approval binds to them, and the agent is told.
+* **`synthesize`**: the tool does not run. The call must still be allowed.
+* **`ask`**: the person gets the question (`reason`) once, on a card that shows the call as
+  it would run, with Allow and Deny. A yes is also the ordinary approval of that exact
+  call; access to a folder, leaving the sandbox and trusting code are still asked. In the
+  `bypass` approval mode the answer is yes, recorded with the reason
+  `hook_ask_approval_mode_bypass`; `"always": true` asks even there. Where nobody can
+  answer, a question that must be asked refuses the call.
+* **`defer`**: the call waits for an approval from any client, in every mode. The approver
+  may give other `input` or a `result`; the call they leave is then judged like any other.
+* Some callers can only run a call as it is or not at all: a call an outside agent makes,
+  and CLIO's own questions about one exact action (connect this source, trust this plugin,
+  run this script). A `modify` or `synthesize` there refuses the call with
+  `hook_change_unsupported`.
+
+`submit`, with which an agent ends its turn, is not a tool call: `Stop` and `Answer` hear it.
 
 ---
 
@@ -148,6 +176,7 @@ stdin, stdout/stderr are captured.
 {
   "decision": "allow",   // allow | deny | ask | modify | synthesize | defer
   "reason": "…",
+  "always": false,                   // ask: also in the bypass approval mode
   "additionalContext": "…",         // concatenated across hooks
   "input": { … },                    // modify: mutated tool input
   "result": { … },                   // synthesize: fabricated tool result
@@ -158,7 +187,8 @@ stdin, stdout/stderr are captured.
 
 Merge is **most-restrictive-wins**: `deny > defer > ask > synthesize > modify >
 allow`. Two `modify` decisions on one event is an **error** (the call is blocked,
-never an arbitrary writer-wins).
+never an arbitrary writer-wins). When one hook asks or defers and another changes or
+answers the call, the person is asked about the call as changed.
 
 ---
 

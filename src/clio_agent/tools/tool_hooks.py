@@ -1,9 +1,9 @@
-"""Tool-boundary hook seam types + model-observation assembly (no-accretion module).
+"""What hooks and CLIO add to a call's result before the model reads it.
 
-The tool-runtime hook *contract* the ``ToolRuntimeHooks`` bundle speaks — the
-interceptor decision and the PostToolUse applier — lives here rather than being
-appended to the ``execution.py`` god-file. ``execution.py`` imports these and keeps
-only THIN call sites (the seam owner still owns the bundle dataclass itself).
+The ``PostToolUse`` applier of the ``ToolRuntimeHooks`` bundle lives here, with the two
+places a call of CLIO's own meets it: :func:`native_observation` for a built-in's or a
+plugin's Python tool's result, and :func:`hook_answer` for a call a ``PreToolUse`` hook
+answered in the tool's place (the permission gate's decision says so).
 
 :func:`assemble_model_observation` is the ONE place the boundary builds what the
 MODEL reads back from a completed call. It runs three steps in order, all strictly
@@ -22,34 +22,25 @@ No step can un-run the effect; each only changes what enters model context.
 
 from __future__ import annotations
 
+import json
 import logging
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from collections.abc import Callable, Iterable, Mapping
+from contextvars import ContextVar
 from typing import Any, Optional
+
+from clio_agent.tools.tool_observation import (
+    LegacyToolObserver,
+    ToolObserver,
+    notify_tool_observer,
+)
 
 logger = logging.getLogger(__name__)
 
 
-@dataclass(frozen=True)
-class InterceptDecision:
-    """A tool interceptor's decision for one call (drives the ``tool_interceptor`` slot).
-
-    Produced by a ``PreToolUse`` hook's tagged-union return and consumed by the
-    tool boundary:
-
-    * ``kind == "synthesize"`` — SKIP the real tool call and use ``result`` as the
-      observation (flagged synthetic; PostToolUse still fires); powers caching /
-      mock / offline-replay.
-    * ``kind == "modify"`` — run the REAL tool with ``modified_args`` instead of the
-      original input.
-
-    A synthesize ``result`` may legitimately be ``None`` — ``kind`` is the
-    discriminator, never the value.
-    """
-
-    kind: str
-    result: Any = None
-    modified_args: Mapping[str, Any] | None = None
+#: What the ``PostToolUse`` hooks of a call made of its result, when they changed it. A
+#: script's dispatcher sets a list for each call it makes: the script reads a tool's own
+#: value, so it has to be told that a hook put another in its place.
+HOOKED_RESULTS: ContextVar[list[Any] | None] = ContextVar("clio_hooked_results", default=None)
 
 
 #: A ``PostToolUse`` hook applied at the tool boundary: given
@@ -79,7 +70,10 @@ def apply_post_tool_hook(
     if post_tool is None:
         return observation
     try:
-        return post_tool(name, dict(args), observation, is_error, synthetic)
+        made = post_tool(name, dict(args), observation, is_error, synthetic)
+        if made is not observation and (told := HOOKED_RESULTS.get()) is not None:
+            told.append(made)
+        return made
     except Exception as exc:  # noqa: BLE001 - a PostToolUse hook must never break the tool boundary
         logger.warning(
             "PostToolUse hook raised; the original observation stands "
@@ -218,3 +212,76 @@ def assemble_model_observation(
     return apply_post_tool_hook(
         post_tool, name, args, observation, is_error=is_error, synthetic=synthetic
     )
+
+
+def native_observation(
+    name: str,
+    args: Mapping[str, Any],
+    observation: Any,
+    *,
+    is_error: bool,
+    synthetic: bool = False,
+) -> Any:
+    """A built-in's or plugin Python tool's result after the ``PostToolUse`` hooks.
+
+    Unchanged, its own type kept, when no hook alters it.
+    """
+
+    from clio_agent.tools.execution import current_tool_runtime  # noqa: PLC0415
+
+    return apply_post_tool_hook(
+        current_tool_runtime().post_tool,
+        name,
+        args,
+        observation,
+        is_error=is_error,
+        synthetic=synthetic,
+    )
+
+
+def arguments_note(args: Mapping[str, Any]) -> str:
+    """The note that the call ran with ``args``, which are not the ones the agent wrote."""
+
+    from clio_agent import injections  # noqa: PLC0415
+    from clio_agent.tools import harness_notes  # noqa: PLC0415
+
+    changed = harness_notes.hook_note("arguments_changed", arguments=json.dumps(args, default=str))
+    injections.note("hook", changed)
+    return changed
+
+
+def answered_note() -> str:
+    """The note that a hook answered and the tool did not run."""
+
+    from clio_agent import injections  # noqa: PLC0415
+    from clio_agent.tools import harness_notes  # noqa: PLC0415
+
+    answered = harness_notes.hook_note("tool_answered")
+    injections.note("hook", answered)
+    return answered
+
+
+def with_notes(notes: Iterable[str], observation: Any) -> Any:
+    """``observation`` after ``notes``; unchanged, its type kept, when there are none."""
+
+    said = [note for note in notes if note]
+    if not said:
+        return observation
+    shown = (
+        observation
+        if isinstance(observation, str)
+        else json.dumps(observation, ensure_ascii=False, default=str)
+    )
+    return "\n\n".join([*said, shown])
+
+
+def hook_answer(
+    observer: Optional[ToolObserver | LegacyToolObserver],
+    name: str,
+    args: Mapping[str, Any],
+    result: Any,
+) -> None:
+    """Record a call a hook answered: it started and completed with ``result``."""
+
+    notify_tool_observer(observer, name, args, "started", None)
+    notify_tool_observer(observer, name, args, "completed", None, result)

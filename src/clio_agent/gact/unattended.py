@@ -184,8 +184,8 @@ def refuse_ask(app: Any, sid: str, name: str, args: Any, approval_mode: str) -> 
 
     if not is_unattended(app, sid):
         return None
+    from clio_agent.gact.gate_decision import GateDecision  # noqa: PLC0415
     from clio_agent.gact.permission_delivery import record_resolved_permission  # noqa: PLC0415
-    from clio_agent.gact.permission_gate import DenyDecision  # noqa: PLC0415
 
     record_resolved_permission(
         app,
@@ -197,7 +197,7 @@ def refuse_ask(app: Any, sid: str, name: str, args: Any, approval_mode: str) -> 
         summary=f"{name!r} needs a person's approval under {approval_mode!r}; nobody is there",
         reason=REASON_NO_PERSON,
     )
-    return DenyDecision(
+    return GateDecision.deny(
         f"{name} was denied: approval mode {approval_mode!r} would ask a person, and this "
         "run has nobody to ask. Continue without it or choose another approach."
     )

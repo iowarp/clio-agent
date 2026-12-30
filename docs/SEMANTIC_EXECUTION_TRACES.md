@@ -165,9 +165,9 @@ the model-facing reason; any other exit => a non-blocking infrastructure error).
 
 Events this slice ships (the ports of the old registry's live events):
 
-- `PreToolUse` — deny-capable. Fires at the tool gate AFTER the structural
-  `is_read_only` fast-allow, so a hook can never gate a provably read-only call. A
-  hook deny blocks the tool and its reason reaches the model.
+- `PreToolUse` — deny-capable. Fires before every check on a tool call; a read-only
+  call reaches the hooks that name its tool (`docs/HOOKS.md`). A hook deny blocks the
+  tool and its reason reaches the model.
 - `UserPromptSubmit` — deny-capable. A deny vetoes the turn.
 - `Stop` — post-turn observation (the old `post_message`).
 - `SemanticEvent` — observation over every emitted semantic event (the old

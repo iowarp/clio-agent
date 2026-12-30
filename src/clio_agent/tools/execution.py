@@ -55,7 +55,14 @@ from clio_agent.tools.mcp_permission_context import (
 )
 from clio_agent.tools.path_hints import missing_path_hint
 from clio_agent.tools.result_errors import FailedObservation, structured_tool_result_error
-from clio_agent.tools.tool_hooks import InterceptDecision, PostToolHook, assemble_model_observation
+from clio_agent.tools.tool_hooks import (
+    PostToolHook,
+    answered_note,
+    arguments_note,
+    assemble_model_observation,
+    hook_answer,
+    with_notes,
+)
 from clio_agent.tools.tool_observation import (
     LegacyToolObserver,
     ToolObserver,
@@ -144,9 +151,6 @@ class ToolRuntimeHooks:
 
     permission_gate: PermissionGate | None = None
     tool_observer: Optional[ToolObserver | LegacyToolObserver] = None
-    tool_interceptor: Optional[Callable[[str, Mapping[str, Any]], "InterceptDecision | None"]] = (
-        None
-    )
     cancellation_checker: Optional[Callable[[], bool]] = None
     # The ordinary observer gets only the sanitized public MCP projection; MCP Apps
     # need the full CallToolResult (private ``_meta``) held in a session-local store.
@@ -615,8 +619,9 @@ class SyncMCPToolExecutor(SyncNamespacePreparationMixin):
         effective_args = dict(args)
         _bind_server_cwd(name, self._server_cwd(name))
 
-        approval = task_calls.capture_approval(name, effective_args) if permission_gate else None
+        approval = task_calls.capture_approval(name) if permission_gate else None
         decision_seen: Any = None
+        changed = False
         if permission_gate is not None:
             permission_context = _declared_mcp_permission_context(
                 name,
@@ -632,50 +637,41 @@ class SyncMCPToolExecutor(SyncNamespacePreparationMixin):
                 )
             except Exception as exc:  # noqa: BLE001
                 raise PermissionError(f"permission gate raised: {exc!r}") from exc
+            # The gate's decision carries the call to run: a hook, or the person who
+            # approved it, may have changed the arguments or given the result.
+            changed = bool(getattr(decision, "changed", False))
+            if changed:
+                effective_args = dict(cast(Any, decision).arguments)
             if decision != "allow":
-                # Preserve mode-aware denials without importing GACT; legacy string hooks
-                # retain the generic refusal. The typed policy audit reason is unchanged.
-                deny_message = getattr(decision, "deny_message", "")
-                message = deny_message or f"tool call {name!r} denied by permission gate"
+                # A custom gate's plain word keeps the generic refusal.
+                message = (
+                    getattr(decision, "message", "")
+                    or f"tool call {name!r} denied by permission gate"
+                )
                 raise notify_refused_call(tool_observer, name, effective_args, message, decision)
             decision_seen = decision
+            if approval is not None:
+                approval.allow(effective_args)
 
         raise_if_cancelled("tool_call_before")
 
-        # P2.3: gate-stashed, single-fire PreToolUse decision. ``modify`` mutates input;
-        # ``synthesize`` skips the call for a fabricated result (no PostToolUse if raw).
-        intercept = (
-            hooks.tool_interceptor(name, dict(effective_args)) if hooks.tool_interceptor else None
-        )
-        hook_note = ""
-        if (
-            intercept is not None
-            and intercept.kind == "modify"
-            and intercept.modified_args is not None
-        ):
-            effective_args = dict(intercept.modified_args)
-            arguments = json.dumps(effective_args, default=str)
-            hook_note = harness_notes.hook_note("arguments_changed", arguments=arguments)
-            injections.note("hook", hook_note)
-        elif intercept is not None and intercept.kind == "synthesize":
-            notify_tool_observer(tool_observer, name, effective_args, "started", None)
-            notify_tool_observer(
-                tool_observer, name, effective_args, "completed", None, intercept.result
-            )
+        said = [getattr(decision_seen, "note", "")]  # a person's comment on their Allow
+        if getattr(decision_seen, "answered", False):
+            hook_answer(tool_observer, name, effective_args, decision_seen.result)
             self._record_tool_success(name)
             if return_raw:
-                return intercept.result  # MCP Apps bridge is not model-facing: no PostToolUse
-            synthesized = harness_notes.hook_note("tool_answered")
-            injections.note("hook", synthesized)
+                return decision_seen.result  # MCP Apps bridge is not model-facing: no PostToolUse
             observation = assemble_model_observation(
                 hooks.post_tool,
                 name,
                 effective_args,
-                intercept.result,
+                decision_seen.result,
                 is_error=False,
                 synthetic=True,
             )
-            return f"{synthesized}\n\n{observation}"
+            return with_notes([*said, answered_note()], observation)
+        if changed:
+            said.append(arguments_note(effective_args))
 
         # Refresh any relay-served loopback address (e.g. an idle-released pvserver
         # forward) before dialling a view/consumer tool so reattach succeeds on try 1.
@@ -823,8 +819,7 @@ class SyncMCPToolExecutor(SyncNamespacePreparationMixin):
         if breaker_warning:
             result = f"{breaker_warning}\n\n{result}"
             injections.note("circuit_breaker", breaker_warning)
-        if hook_note := "\n\n".join(filter(None, (getattr(decision_seen, "note", ""), hook_note))):
-            result = f"{hook_note}\n\n{result}"  # a person's comment on their Allow comes first
+        result = with_notes(said, result)  # the person's words, then what a hook changed
         # The model-visible observation (minted artifact identity, then P2.3 PostToolUse),
         # assembled AFTER the observer recorded the real effect (the trace keeps the result).
         result = assemble_model_observation(
