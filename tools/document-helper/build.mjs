@@ -10,7 +10,7 @@
  */
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { build } from 'esbuild';
@@ -70,6 +70,21 @@ function dependencyPatches(without) {
 		},
 	};
 }
+
+/** HarfBuzz looks for its WebAssembly file beside itself; here it is part of the program. */
+const shapingEngine = {
+	name: 'shaping-engine',
+	setup(setup) {
+		const path = join(HERE, 'node_modules/harfbuzzjs/dist/index.mjs');
+		const start = 'await createHarfBuzz()';
+		const parts = readFileSync(path, 'utf8').split(start);
+		if (parts.length !== 2) throw new Error('harfbuzzjs starts its engine in another way.');
+		const contents = `import wasmBinary from './harfbuzz.wasm';\n${parts.join('await createHarfBuzz({ wasmBinary })')}`;
+		setup.onLoad({ filter: /\.m?js$/ }, (file) =>
+			file.path === path ? { contents, loader: 'js', resolveDir: dirname(path) } : undefined,
+		);
+	},
+};
 
 /** The package of an input path, or nothing for the helper's and the library's own files. */
 const packageOf = (path) => /(?:^|\/)node_modules\/((?:@[^/]+\/)?[^/]+)\//u.exec(path)?.[1];
@@ -132,7 +147,8 @@ export async function buildHelper({ output, source, without }) {
 		},
 		// Not the source's own tsconfig.json, which esbuild reads for a file or not by who asks first.
 		tsconfigRaw: { compilerOptions: { strict: true, useDefineForClassFields: true } },
-		plugins: [librarySource(root), dependencyPatches(without)],
+		plugins: [librarySource(root), dependencyPatches(without), shapingEngine],
+		loader: { '.wasm': 'binary' },
 	});
 	writeLicences(join(output, 'licenses'), root, Object.keys(metafile.inputs));
 	const data = readFileSync(file);

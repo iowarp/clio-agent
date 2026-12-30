@@ -4,22 +4,17 @@
  * font that has them. Only those files are read.
  */
 import { readFileSync } from 'node:fs';
-import {
-	getSubstituteFonts,
-	METRIC_FONT_SUBSTITUTES,
-	parseTrueType,
-} from 'ooxml-core/text';
+import { parseTrueType } from 'ooxml-core/text';
 import { loadOpenTypeReader } from 'ooxml-core/pdf/write';
 import { fontFace } from './collection.mjs';
+import { eastAsian, fontKey as key, forCharacter, PLAIN, standIns } from './replacements.mjs';
 
 const FAMILY_KEY = /font|typeface|famil|latin|ascii|hansi|eastasia|^ea$|^cs$/iu;
 /** What Office draws a new document with, for text that names no font. */
 const DEFAULTS = ['Calibri', 'Aptos', 'Aptos Narrow', 'Arial', 'Cambria', 'Times New Roman'];
-/** The plain face for a family nothing is known about. */
-const LAST = ['Arial', 'Liberation Sans', 'Arimo', 'Helvetica', 'DejaVu Sans'];
+/** Fonts of pictures: the library has the Unicode character of each. */
+const SYMBOL = /^(?:symbol|wingdings(?: [23])?|webdings|marlett|zapf ?dingbats|monotype sorts|mt extra)$/u;
 const MAX_STRINGS = 5_000_000;
-
-const key = (family) => family.trim().replace(/^['"]|['"]$/gu, '').toLowerCase();
 
 /** Every character and every family name in a loaded document. */
 export function documentText(model) {
@@ -51,20 +46,16 @@ export function documentText(model) {
 	return { characters, families };
 }
 
-/** The offered families that can stand in for `family`, best first. */
-function standIns(family, offered) {
-	const known = METRIC_FONT_SUBSTITUTES[key(family)]?.fallbacks ?? [];
-	return [...known, ...getSubstituteFonts(family), ...LAST].filter((name) => offered.has(key(name)));
-}
-
 /**
  * The fonts to draw `model` with.
  *
  * @param {unknown} model The loaded document.
  * @param {{family: string, path: string, bold: boolean, italic: boolean, face: number}[]} offered
  *   The fonts of this computer and the ones CLIO ships, the preferred first.
+ * @param {{plain?: boolean}} options Whether a family whose name says nothing is drawn in a plain
+ *   face. Word has a rule of its own for those, which the library follows.
  */
-export async function chooseFonts(model, offered) {
+export async function chooseFonts(model, offered, { plain = true } = {}) {
 	const { characters, families } = documentText(model);
 	const byFamily = new Map();
 	for (const font of offered) {
@@ -105,19 +96,33 @@ export async function chooseFonts(model, offered) {
 		let used = family;
 		if (!byFamily.has(key(family))) {
 			// A theme's `+mn-lt` names a role, not a font.
-			if (family.startsWith('+')) continue;
-			used = standIns(family, byFamily)[0];
+			if (family.startsWith('+') || SYMBOL.test(key(family))) continue;
+			used = [...standIns(family), ...(plain ? PLAIN : [])].find((name) => byFamily.has(key(name)));
 			if (!used) continue;
 			substitutions[family] = byFamily.get(key(used))[0].family;
 		}
 		for (const font of byFamily.get(key(used)) ?? []) take(font);
 	}
+	const asian = [...families.values()].map(eastAsian).filter(Boolean);
+	const kana = [...characters].some((character) => /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(character));
+	/** Takes every face of a family that has a character still missing. */
+	const takeFor = (font) => {
+		const face = read(font);
+		if (!face || face.parsed.symbolEncoded) return;
+		if (![...missing].some((character) => face.parsed.glyphFor(character.codePointAt(0)))) return;
+		for (const own of byFamily.get(key(font.family))) take(own);
+	};
+	// The fonts made for a script come before any other that happens to have its letters.
+	for (const character of [...missing]) {
+		if (!missing.has(character)) continue;
+		for (const family of forCharacter(character, asian, kana)) {
+			for (const font of byFamily.get(key(family)) ?? []) takeFor(font);
+			if (!missing.has(character)) break;
+		}
+	}
 	for (const font of offered) {
 		if (!missing.size) break;
-		if (chosen.some(({ source }) => source === font)) continue;
-		const face = read(font);
-		if (!face || face.parsed.symbolEncoded) continue;
-		if ([...missing].some((character) => face.parsed.glyphFor(character.codePointAt(0)))) take(font);
+		takeFor(font);
 	}
 	return {
 		openType,
