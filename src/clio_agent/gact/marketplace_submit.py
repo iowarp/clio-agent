@@ -36,11 +36,8 @@ from clio_agent.plugins.builtin_records import BUILTIN_MARKETPLACE
 from clio_agent.plugins.check import check as check_plugin_tree
 from clio_agent.plugins.class_reader import PluginClassReader
 from clio_agent.plugins.findings import Finding, ManifestError
-from clio_agent.plugins.loader import PluginLoadError, load_plugin
 from clio_agent.plugins.local import PRIVATE_MARKETPLACE
 from clio_agent.plugins.manifest import _EXTENSION_FIELDS, NAMESPACE
-from clio_agent.plugins.marketplace import detect_format
-from clio_agent.plugins.package_files import outside_link
 from clio_agent.plugins.packager import PackageFiles, Packed, pack, write_file
 from clio_agent.plugins.service import PluginService
 from clio_agent.plugins.source import PluginSource, SourceForm, SourceProblem
@@ -67,7 +64,6 @@ _JUSTIFICATION_PATTERN = re.compile(r"#\s*model-pin-justification\s*:\s*\S", re.
 _LOAD_SKILL_CALL = re.compile(r"""\bload_skill\s*\(\s*["']([a-z0-9][a-z0-9-]*)["']""")
 _BACKTICK_TOKEN = re.compile(r"`([a-z0-9][a-z0-9-]*)`")
 _BUILTIN_ALLOWED_REQUIRES = frozenset({CORE_PLUGIN, "orchestration"})
-_UNTRUSTED_CHECK_CODES = frozenset({"plugin_untrusted", "marketplace_untrusted"})
 _DEPENDENCY_ERROR_CODES = frozenset(
     {"undeclared_skill_dependency", "private_dependency", "unknown_dependency"}
 )
@@ -490,25 +486,6 @@ def _iter_plugin_text_files(plugin_dir: Path) -> Iterator[Path]:
                 yield path
 
 
-def _plugin_is_trusted(plugin_dir: Path, *, store: PluginStore) -> bool:
-    """Return whether ``plugin_dir`` matches an explicitly trusted private-local digest.
-
-    Reads the folder without importing its Python so untrusted code is never executed.
-    """
-    resolved = plugin_dir.resolve()
-    if outside_link(resolved) is not None:
-        return False
-    if detect_format(resolved) != "plugin":
-        return False
-    try:
-        record = load_plugin(resolved, marketplace=PRIVATE_MARKETPLACE, trusted=False)
-    except (PluginLoadError, OSError, ValueError):
-        return False
-    if record.id != resolved.name:
-        return False
-    return store.trusted(record)
-
-
 def validate_plugin_for_marketplace(
     plugin_dir: Path,
     *,
@@ -522,28 +499,21 @@ def validate_plugin_for_marketplace(
     exclude_ref = f"{PRIVATE_MARKETPLACE}/{plugin_name}"
 
     # 1. Core CLIO plugin check (manifest, skills, commands, hooks, MCP, flows).
-    # Respect existing CLIO plugin trust: never import Python from an untrusted tree.
-    trusted = _plugin_is_trusted(plugin_dir, store=store)
+    # It reads the files and runs none of them, whether or not the person trusts the plugin.
     check_service = service or PluginService(store, default_marketplace=False)
-    report = check_plugin_tree(plugin_dir, service=check_service, trusted=trusted)
+    report = check_plugin_tree(plugin_dir, service=check_service)
     report_diagnostics = [
         *report.diagnostics,
         *(diag for target in report.targets for diag in target.diagnostics),
     ]
     for diag in report_diagnostics:
-        message = diag.message
-        if diag.code in _UNTRUSTED_CHECK_CODES:
-            message = (
-                f"{diag.message}; only static and Python syntax checks ran. "
-                "Trust the plugin in CLIO to run full Python import and declaration checks."
-            )
         issue = ValidationIssue(
             code=diag.code,
             severity="error"
             if diag.severity == "error" or diag.code == "skill_invalid"
             else "warning",
             path=diag.plugin or "plugin.json",
-            message=message,
+            message=diag.message,
         )
         if issue.severity == "error":
             errors.append(issue)
@@ -1168,11 +1138,6 @@ def draft_pull_request(
             "- [ ] Not ready for submission from CLIO's Extensions UI (fix validation errors first)"
         )
 
-    if any(warn.code in _UNTRUSTED_CHECK_CODES for warn in validation.warnings):
-        checks.append(
-            "- [ ] Full Python validation did not run locally "
-            "(plugin is untrusted; static and Python syntax checks ran only)"
-        )
     lines.extend(["", "## Pre-submission checks", "", *checks])
 
     return {

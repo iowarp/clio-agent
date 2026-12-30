@@ -299,8 +299,8 @@ async def make_plugin(name: str, files: dict[str, str], variation_of: str = "") 
         )
     except authored.AuthoredError as exc:
         return {"installed": False, "reason": exc.reason, "error": str(exc), **exc.details}
-    # Not trusted yet: checked without importing the Python Clio just wrote.
-    report = await asyncio.to_thread(check, folder, service=service, trusted=False)
+    # Nobody has accepted it yet, and checking it runs none of the Python Clio just wrote.
+    report = await asyncio.to_thread(check, folder, service=service)
     if not report.ok:
         return {
             "installed": False,

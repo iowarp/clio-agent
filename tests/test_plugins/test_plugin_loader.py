@@ -115,7 +115,13 @@ def _counter(tmp_path: Path, form: str, before: str = "") -> Path:
         )
     code = before + PARTS + CLASS
     if form == "package":
-        return plugin(tmp_path, "counter", files={f"{NAMESPACE}/source/plugin.py": code})
+        return plugin(
+            tmp_path,
+            "counter",
+            ext={"title": "Counter"},
+            manifest_extra={"description": "Counts files."},
+            files={f"{NAMESPACE}/source/plugin.py": code},
+        )
     root = tmp_path / ("counter.py" if form == "file" else "counter")
     write(root if form == "file" else root / "plugin.py", code)
     return root

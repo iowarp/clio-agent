@@ -49,6 +49,7 @@ from clio_agent.plugins.records import (
     FRAGMENT_SESSIONS,
     FRAGMENT_WHEN_KEYS,
     SCRIPT_MARKETPLACE,
+    CommandRecord,
     Diagnostic,
     FragmentRecord,
     PluginRecord,
@@ -491,16 +492,22 @@ def _read(source: PluginSource) -> _Reading:
     fragments: list[FragmentRecord] = []
     if source.form is not SourceForm.file:
         diagnostics += read_mcp_config(source.root, plugin)[1]
-        if source.form is not SourceForm.folder:  # a folder's skills are those its class lists
-            diagnostics += read_skills(source.root, plugin)[1]
+        diagnostics += read_skills(source.root, plugin)[1]
         if library is not None:
             diagnostics += library_skills(source.root, plugin, library)[1]
         clio_dir = source.root / NAMESPACE
         fragments, problems = _fragments(clio_dir, plugin)
         diagnostics += problems
-        commands, problems = read_commands(clio_dir / "commands", plugin)
-        diagnostics += problems
-        fields["commands"] = (*commands, *fields["commands"])
+        commands: dict[str, CommandRecord] = {}
+        for folder in source.command_folders:
+            found, problems = read_commands(folder, plugin)
+            diagnostics += problems
+            if released:
+                commands |= {row.path: row for row in found}
+            else:  # an exported package has the same command for another host too
+                known = {row.id for row in (*commands.values(), *fields["commands"])}
+                commands |= {row.path: row for row in found if row.id not in known}
+        fields["commands"] = (*commands.values(), *fields["commands"])
         fields["workflows"], problems = read_workflows(clio_dir / "workflows", plugin)
         diagnostics += problems
         # A package's hooks/hooks.json is Claude Code's hook file, read the same way.
@@ -550,9 +557,18 @@ def _read(source: PluginSource) -> _Reading:
     return _Reading(
         declaration,
         fields,
-        tuple(diagnostics),
+        _once(diagnostics),
         has_python or (clio_dir / CLASS_FILE).is_file(),
     )
+
+
+def _once(rows: Iterable[Diagnostic]) -> tuple[Diagnostic, ...]:
+    """``rows`` without what the class reader and a reader of text files both say."""
+
+    kept: dict[tuple[str, int, str], Diagnostic] = {}
+    for row in rows:
+        kept.setdefault((row.file, row.line, row.message.rstrip(".")), row)
+    return tuple(kept.values())
 
 
 def _workflow_state(value: Any, plugin: str) -> list[Diagnostic]:

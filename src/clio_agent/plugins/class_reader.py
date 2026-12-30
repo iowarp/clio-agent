@@ -705,12 +705,6 @@ class _Class(Reader):
         if not by_hand:
             self._released_folders()
 
-    def command_folders(self) -> tuple[Path, ...]:
-        """``commands/`` too: another host reads it, so an author may write it."""
-
-        starts = (self.source.base, self.source.root / NAMESPACE, self.source.root)
-        return tuple(dict.fromkeys(start / "commands" for start in starts))
-
     def _unusable_files(self, plugin: str) -> None:
         """What is wrong with the files beside the class, where nobody could use them."""
 
@@ -718,21 +712,19 @@ class _Class(Reader):
         from clio_agent.plugins.commands import read_commands  # noqa: PLC0415
 
         root = self.source.root
-        rows = [("mcp.json", row) for row in read_mcp_config(root, plugin)[1]]
-        rows += [
-            ("hooks/hooks.json", row) for row in _hooks(root, plugin)[1] if row.severity == "error"
-        ]
-        for folder in self.command_folders():
-            name = self.source.relative(folder)
-            rows += [(name, row) for row in read_commands(folder, plugin)[1]]
+        rows = list(read_mcp_config(root, plugin)[1])
+        rows += [row for row in _hooks(root, plugin)[1] if row.severity == "error"]
+        for folder in self.source.command_folders:
+            rows += read_commands(folder, plugin)[1]
         self.findings.extend(
             Finding(
                 code=FindingCode.manifest_invalid,
                 message=f"{row.message.removesuffix('.')}.",
-                file=file,
-                fix="Correct it, or remove it.",
+                file=row.file,
+                line=row.line,
+                fix=row.fix,
             )
-            for file, row in rows
+            for row in rows
         )
 
     def _both(self, name: str, message: str, file: str = MANIFEST_FILE) -> None:

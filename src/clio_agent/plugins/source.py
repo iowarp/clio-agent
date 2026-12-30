@@ -120,6 +120,17 @@ class PluginSource:
         return self.root / NAMESPACE if self.form is SourceForm.released else self.base
 
     @property
+    def command_folders(self) -> tuple[Path, ...]:
+        """The folders whose Markdown files are commands. With a class that is ``commands/``
+        too: another host reads it, so an author may write it."""
+
+        if self.form is SourceForm.file:
+            return ()
+        inside = self.root / NAMESPACE
+        starts = (inside,) if self.form is SourceForm.released else (self.base, inside, self.root)
+        return tuple(dict.fromkeys(start / "commands" for start in starts))
+
+    @property
     def path(self) -> Path:
         """What :meth:`at` finds this plugin by: its file, or its folder."""
 

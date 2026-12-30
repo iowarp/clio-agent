@@ -159,6 +159,17 @@ def _syntax(record: PluginRecord) -> list[Diagnostic]:
     return found
 
 
+def _out_of_date(record: PluginRecord) -> list[Diagnostic]:
+    """The generated files of a package that differ from its class."""
+
+    from clio_agent.plugins.package_check import manifest_out_of_date  # noqa: PLC0415 - checks too
+
+    if record.format != "agent-plugins":
+        return []
+    found = manifest_out_of_date(PluginSource.at(record.root))
+    return [finding.diagnostic(record.id) for finding in found]
+
+
 def _card(record: PluginRecord) -> Card | None:
     """The card of a plugin read from CLIO's formats."""
 
@@ -197,13 +208,8 @@ def check(
     *,
     installed: str = "",
     service: PluginService | None = None,
-    trusted: bool = True,
 ) -> CheckReport:
-    """Check a folder (``path``) or an installed marketplace (``installed``).
-
-    ``trusted=False`` says that no one has trusted the folder yet (a plugin Clio just wrote):
-    the report then warns that its Python does not run until then, and lists no agent classes.
-    """
+    """Check a folder or file (``path``) or an installed marketplace (``installed``)."""
 
     service = service or PluginService()
     if installed:
@@ -243,7 +249,7 @@ def check(
         assert path is not None
         report = CheckReport(source=str(path))
         try:
-            contents = read_marketplace(path.resolve(), trusted=trusted)
+            contents = read_marketplace(path.resolve(), trusted=True)
         except (PluginLoadError, OSError, json.JSONDecodeError) as exc:
             report.diagnostics.append(
                 exc.diagnostic(path.name)
@@ -270,6 +276,7 @@ def check(
         target = CheckTarget("plugin", f"{record.id}@{record.version}")
         target.diagnostics.extend(record.diagnostics)
         target.diagnostics.extend(_syntax(record))
+        target.diagnostics.extend(_out_of_date(record))
         target.diagnostics.extend(_undescribed_servers(record))
         target.diagnostics.extend(injection_diagnostics(record))
         target.diagnostics.extend(kernel_binding_diagnostics(record))
