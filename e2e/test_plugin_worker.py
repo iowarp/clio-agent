@@ -32,7 +32,7 @@ async def count_runs(folder: str, host: PluginHost) -> dict:
     """Count the runs in a folder of the workspace."""
     found = sorted(path.name for path in (Path(host.session.workspace) / folder).glob("*.csv"))
     await host.records.append("count", {"runs": len(found)})
-    return {"runs": found, "process": os.getpid(), "server": "server" in os.environ.get("X", "")}
+    return {"runs": found, "process": os.getpid()}
 
 
 @hook(On.before_model, title="Hide patient ids", may=[Power.change], fail_closed=True)
@@ -100,13 +100,15 @@ def test_a_plugins_code_runs_in_its_own_process_and_reaches_the_agent(
     sid = clio.post("/v1/sessions", {"workspace_id": "ws_default", "approval_mode": "bypass"})["id"]
     joined = httpx.patch(
         f"{clio.url}/v1/sessions/{sid}/agent",
-        json={"add": [trusted["plugins"][0] if trusted.get("plugins") else "lab-runs"]},
+        json={"add": ["lab-runs"]},
         headers=clio._headers(),
         timeout=120.0,
     )
     assert joined.status_code == 200, joined.text
     hooks = clio.get(f"/v1/hooks?session_id={sid}")["hooks"]
-    assert [row["run_type"] for row in hooks if row["plugin"]] == ["worker"], hooks
+    runs_in = {row["plugin"]: row["run_type"] for row in hooks if row["plugin"]}
+    # CLIO's own plugins run in the server.
+    assert runs_in.pop("lab-runs") == "worker" and "worker" not in runs_in.values(), hooks
 
     with clio.client() as client:
         client.messages.post(sid, "Count the runs of P123456")
