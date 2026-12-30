@@ -18,7 +18,8 @@ from clio.host import CallRecord, CallStatus, HostError, HostReason, ToolInfo
 from clio_agent.gact.off_loop import run_off_loop
 from clio_agent.plugin_host._call_results import RecordedCalls, read_only_calls
 from clio_agent.plugin_host._caller import CALLING_PLUGIN, called_by
-from clio_agent.plugin_host._scope import HostScope
+from clio_agent.plugin_host._scope import HostScope, on_app_loop
+from clio_agent.plugin_host.tasks import forget_when_done
 
 
 class HostTools:
@@ -41,7 +42,15 @@ class HostTools:
             if kind == PermissionError.__name__:
                 raise HostError(HostReason.tool_refused, said)
             raise HostError(HostReason.tool_failed, f"{name}: {error}")
-        return await run_off_loop(self._recorded, name, given, value, call)
+        found = await run_off_loop(self._recorded, name, given, value, call)
+        if found.task and found.status is CallStatus.running:
+            waiter = await self._scope.history.io.run(self._scope.waiter)
+
+            async def follow() -> None:
+                forget_when_done(self._scope.app, self._scope.session_id, waiter, found.task)
+
+            await on_app_loop(self._scope.app, follow)
+        return found
 
     async def listed(self) -> tuple[ToolInfo, ...]:
         """:meth:`clio.host.Tools.listed`."""
@@ -116,15 +125,28 @@ class HostTools:
         context.run(CALLING_PLUGIN.set, self._scope.plugin)
         if self._scope.call:
             context.run(PARENT_CALL_ID.set, self._scope.call.rpartition("/")[2])
-        dispatcher = Dispatcher(tools, context, _no_search)
+        carried: list[Any] = []
+        dispatcher = Dispatcher(tools, context, _no_search, collected=carried)
         try:
             ok, value, error = await _joined(
                 lambda: context.run(dispatcher._run, name, arguments), dispatcher.stopped.set
             )
         finally:
             dispatcher.close()
+        if notices := {notice for reply in carried for notice in reply.notification_ids}:
+            await self._scope.history.io.run(self._withdraw, notices)
         slot = context.run(MODEL_CALL_SLOT.get) or {}
         return ok, value, error, str(slot.get("call_id") or "")
+
+    def _withdraw(self, notices: set[str]) -> None:
+        """Take back the notices of what the plugin's call ended: it has the result, and the
+        agent did not make the call."""
+
+        history, sid = self._scope.history, self._scope.session_id
+        with history.serialized():
+            for item in history.pending_mail(sid):
+                if item.id in notices:
+                    history.withdraw_mail(sid, item.id)
 
     def _recorded(
         self, name: str, arguments: Mapping[str, Any], value: Any, call: str

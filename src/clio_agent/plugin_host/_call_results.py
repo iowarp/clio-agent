@@ -101,11 +101,11 @@ class RecordedCalls:
             bookkeeping=bool(_facts(self.app, tool).get("bookkeeping")),
             task=_task(handle, structured),
             conversation=self.conversation,
-            origin=CallOrigin.agent
-            if not parent
+            origin=CallOrigin.plugin
+            if told.get("calling_plugin")
             else CallOrigin.code
             if parent_tool in _SCRIPTS
-            else CallOrigin.plugin,
+            else CallOrigin.agent,
             parent=f"{CALL_PREFIX}{self.conversation}/{parent}" if parent else "",
             agent=_agent(session),
             model=_model(session, transforms),

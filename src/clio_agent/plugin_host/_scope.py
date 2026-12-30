@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
 from collections.abc import Callable, Coroutine, Iterable, Mapping
 from dataclasses import dataclass
 from functools import cached_property
@@ -172,13 +173,16 @@ async def on_app_loop[T](app: Any, work: Callable[[], Coroutine[Any, Any, T]]) -
     """Await ``work`` on the server's event loop, from whichever loop this one is.
 
     A tool or a hook may run on a loop of its own, and the task layer's waits belong to the
-    server's.
+    server's. The work is CLIO's own and no step of the turn the plugin's code runs in, so it
+    does not get that turn's context, as with what a person starts from the app.
     """
 
     loop = getattr(app.state, "mcp_app_loop", None)
-    if loop is None or loop is asyncio.get_running_loop():
-        return await work()
-    return await asyncio.wrap_future(asyncio.run_coroutine_threadsafe(work(), loop))
+    here, context = asyncio.get_running_loop(), contextvars.Context()
+    if loop is None or loop is here:
+        return await here.create_task(work(), context=context)
+    sent = context.run(asyncio.run_coroutine_threadsafe, work(), loop)
+    return await asyncio.wrap_future(sent)
 
 
 def first(rows: Iterable[Any], default: Any = None) -> Any:

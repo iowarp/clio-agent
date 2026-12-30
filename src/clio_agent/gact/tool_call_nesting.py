@@ -17,15 +17,21 @@ from __future__ import annotations
 from contextvars import ContextVar
 from typing import Any
 
+from clio_agent.plugin_host._caller import CALLING_PLUGIN
+
 __all__ = ["PARENT_CALL_ID", "live_call_metadata", "nested_call_fields", "started_call_fields"]
 
 PARENT_CALL_ID: ContextVar[str] = ContextVar("clio_parent_call_id", default="")
 
 
 def nested_call_fields() -> dict[str, Any]:
-    """``{"parent_call_id": ...}`` for a call made inside another, else ``{}``."""
-    parent = PARENT_CALL_ID.get()
-    return {"parent_call_id": parent} if parent else {}
+    """The call this one was made inside, and the plugin whose code made it; ``{}`` for a
+    call of the agent's own."""
+    parent, plugin = PARENT_CALL_ID.get(), CALLING_PLUGIN.get()
+    return {
+        **({"parent_call_id": parent} if parent else {}),
+        **({"calling_plugin": plugin} if plugin else {}),
+    }
 
 
 def started_call_fields(call_id: str) -> dict[str, Any]:
@@ -39,7 +45,7 @@ def started_call_fields(call_id: str) -> dict[str, Any]:
     from clio_agent.gact.artifacts.observer_bridge import MODEL_CALL_SLOT  # noqa: PLC0415
 
     fields = nested_call_fields()
-    if fields:
+    if "parent_call_id" in fields:
         from clio_agent.gact.approval_wait_timing import register_call_parent  # noqa: PLC0415
 
         register_call_parent(call_id, str(fields["parent_call_id"]))

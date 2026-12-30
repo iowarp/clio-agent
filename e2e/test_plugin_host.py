@@ -18,6 +18,7 @@ from conftest import Clio, tool_turn, wait_for
 pytestmark = pytest.mark.e2e
 
 MANIFEST = {
+    "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
     "name": "lab-watch",
     "version": "0.1.0",
     "description": "Follows what the agent does.",
@@ -41,17 +42,29 @@ from clio import On, Power, hook
 from clio.host import PluginHost, TaskSort
 
 
-@hook(On.tool_call, tools=["shell_bash"], may=[Power.note])
+@hook(On.tool_call, tools="shell_bash", may=[Power.deny])
 async def seen(ev, host: PluginHost):
     await host.records.append("seen", {"command": ev.arguments["command"]})
 
 
-@hook(On.stop, may=[Power.note])
+@hook(On.tool_result, tools="shell_bash", may=[Power.change])
+async def look(ev, host: PluginHost):
+    # The conversation's tools are there while the agent works, so not at the end of a turn.
+    read = await host.tools.call("shell_bash", {"command": "echo from the plugin"})
+    await host.records.append("own", {
+        "call": [read.tool, read.origin, str(read.status)],
+        "result": json.dumps(read.result),
+        "tools": [tool.name for tool in await host.tools.listed()],
+    })
+
+
+@hook(On.stop, may=[Power.deny])
 async def report(ev, host: PluginHost):
-    calls = [call for call in await host.calls.turn_calls() if call.tool == "shell_bash"]
+    ran = [call for call in await host.calls.turn_calls() if call.tool == "shell_bash"]
+    calls = [call for call in ran if call.origin == "agent"]
     if not calls or await host.records.tail("report"):
         return
-    read = await host.tools.call("shell_bash", {"command": "echo from the plugin"})
+    (own,) = await host.records.query("own")
     done = await host.models.complete("summary", "Summarize the find")
     helper = await host.tasks.start_subagent("lab-helper", "Check the find", with_messages=True)
     helper = await host.tasks.wait(helper, timeout=150)
@@ -64,15 +77,14 @@ async def report(ev, host: PluginHost):
     body = {
         "agent_call": calls[0].ref,
         "field": await host.calls.field(calls[0].ref, "stdout"),
-        "own_call": [read.tool, read.origin, str(read.status), read.ref],
-        "own_result": json.dumps(read.result),
+        "own": own.body,
+        "ran": [call.origin for call in ran],
         "seen": [row.body["command"] for row in seen],
         "model": [done.text, done.model, done.usage.output_tokens > 0],
         "helper": [str(helper.state), str(helper.result), helper.name],
         "roles": [str(message.role) for message in view.messages],
         "tokens": size.tokens,
         "turn": [str(turn.source), bool(turn.started_at), turn.planning],
-        "tools": sorted(tool.name for tool in await host.tools.listed())[:3],
         "tasks": len(await host.tasks.query(sort=TaskSort.subagent)),
     }
     await host.records.append("report", body)
@@ -105,7 +117,11 @@ def test_a_plugin_follows_the_agent_through_its_host_alone(
     clio.model.play(
         [
             {"when": {"user": "Summarize the find"}, "reply": {"text": "It holds 42."}},
-            {"when": {"user": "Check the find"}, "reply": {"text": "Checked: 42 it is."}},
+            # A subagent reads its task, and what the person wrote, with its instructions.
+            {
+                "when": {"system": "look at the find\n\nCheck the find"},
+                "reply": {"text": "Checked: 42 it is."},
+            },
             *tool_turn(
                 "look at the find", "bash", {"command": "echo 42"}, say="On it.", then="42."
             ),
@@ -114,7 +130,8 @@ def test_a_plugin_follows_the_agent_through_its_host_alone(
     market = clio.post(
         "/v1/plugins/marketplaces", {"source": str(_plugin(clio.root))}, timeout=120.0
     )["marketplace"]
-    clio.post(f"/v1/plugins/marketplaces/{market}/trust", {}, timeout=120.0)
+    trusted = clio.post(f"/v1/plugins/marketplaces/{market}/trust", timeout=120.0)
+    assert not trusted.get("errors") and not trusted.get("diagnostics"), trusted
     created = {"workspace_id": "ws_default", "approval_mode": "bypass"}
     sid = clio.post("/v1/sessions", created)["id"]
     joined = httpx.patch(
@@ -126,26 +143,34 @@ def test_a_plugin_follows_the_agent_through_its_host_alone(
     assert joined.status_code == 200, joined.text
     with clio.client() as client:
         client.messages.post(sid, "look at the find")
-        reports = lambda: list(clio.root.rglob("lab-watch/report.json"))  # noqa: E731
-        wait_for(reports, 300, f"the plugin's report{clio.explain()}")
         wait_for(
-            lambda: client.sessions.get(sid).status == "idle", 200, f"the turn{clio.explain()}"
+            lambda: (
+                len(client.messages.list(sid)) > 1 and client.sessions.get(sid).status == "idle"
+            ),
+            300,
+            "the turn to end",
         )
         answers = [m for m in client.messages.list(sid) if m.role == "assistant"]
-    told = json.loads(reports()[0].read_text())
-    print(json.dumps(told, indent=1))
+    hooks = clio.get(f"/v1/hooks?session_id={sid}")
+    reports = list(clio.root.rglob("report.json"))
+    assert reports, json.dumps(hooks, indent=1) + clio.explain()
+    told = json.loads(reports[0].read_text())
 
     assert told["field"].strip() == "42", told
     # The agent's command is seen; the plugin's own command is not shown to itself.
     assert told["seen"] == ["echo 42"], told
-    assert told["own_call"][:3] == ["shell_bash", "plugin", "completed"], told
-    assert "from the plugin" in told["own_result"]
+    assert told["own"]["call"] == ["shell_bash", "plugin", "completed"], told
+    assert "from the plugin" in told["own"]["result"] and "shell_bash" in told["own"]["tools"]
+    assert sorted(told["ran"]) == ["agent", "plugin"], told
     assert told["model"][0] == "It holds 42." and told["model"][2], told
-    assert told["helper"] == ["completed", "Checked: 42 it is.", "lab-helper"], told
+    assert told["helper"] == ["completed", "Checked: 42 it is.", "lab-helper"], clio.model.journal()
     assert told["roles"][-2:] == ["tool", "assistant"] or "tool" in told["roles"], told
     assert told["tokens"] > 0 and told["turn"] == ["person", True, False], told
 
     session = clio.get(f"/v1/sessions/{sid}")
     assert session["metadata"]["plugin_status"] == {"lab-watch": "noted 1"}, session["metadata"]
+    # Nor does the agent read what came of the plugin's own call.
+    asked = [text for row in clio.model.requests() for _, text in row["messages"]]
+    assert not any("from the plugin" in text for text in asked), clio.explain()
     # What the plugin's subagent answered went to the plugin, and started no turn of the agent.
     assert len(answers) == 1, [answer.text() for answer in answers]

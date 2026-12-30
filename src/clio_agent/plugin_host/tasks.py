@@ -213,7 +213,8 @@ class HostTasks:
     async def background(self, name: str, work: Callable[[], Awaitable[Any]]) -> TaskHandle:
         """:meth:`clio.host.Tasks.background`."""
 
-        return await self.background_with(name, lambda handle: _on_own_loop(handle, work))
+        context = contextvars.copy_context()
+        return await self.background_with(name, lambda handle: _on_own_loop(handle, work, context))
 
     async def background_with(self, name: str, start: Callable[[str], Future[Any]]) -> TaskHandle:
         """:meth:`background` with work that ``start`` begins, given the id of its task.
@@ -361,9 +362,12 @@ class HostTasks:
         app, history = self._scope.app, self._scope.history
 
         def prepared() -> tuple[Any, str]:
-            from clio_agent.gact.assignment_anchor import anchor_assignment  # noqa: PLC0415
-
-            anchor_assignment(app, sid, task)
+            owner = history.latest_assignment(sid)
+            if owner is None or owner.terminal_at is not None:
+                raise HostError(
+                    HostReason.scope_unavailable,
+                    "a subagent works for a turn: start it while the agent works",
+                )
             return app.state.conversations.caller(sid), self._said(sid) if with_messages else ""
 
         async def spawn() -> dict[str, Any]:
@@ -377,7 +381,7 @@ class HostTasks:
             )
             if handle := accepted.get("handle"):
                 waiter = await history.io.run(self._scope.waiter)
-                _forget_when_done(app, sid, waiter, str(handle))
+                forget_when_done(app, sid, waiter, str(handle))
             return accepted
 
         try:
@@ -417,8 +421,10 @@ class HostTasks:
         return await self.observe(found.handle)
 
 
-def _on_own_loop(handle: str, work: Callable[[], Awaitable[Any]]) -> Future[Any]:
-    """Run ``work`` on a loop and a thread of its own.
+def _on_own_loop(
+    handle: str, work: Callable[[], Awaitable[Any]], context: contextvars.Context
+) -> Future[Any]:
+    """Run ``work`` in ``context``, on a loop and a thread of its own.
 
     Not on the loop of the call that started it, which ends with the call, nor on the server's,
     which a blocking step in it would stop.
@@ -451,7 +457,6 @@ def _on_own_loop(handle: str, work: Callable[[], Awaitable[Any]]) -> Future[Any]
             place["loop"].call_soon_threadsafe(place["task"].cancel)
 
     done.add_done_callback(stop)
-    context = contextvars.copy_context()
     threading.Thread(target=context.run, args=(main,), name="clio-plugin-work", daemon=True).start()
     return done
 
@@ -515,8 +520,8 @@ def _error(history: Any, task: Any) -> str:
 _FORGETTING: set[asyncio.Task[None]] = set()
 
 
-def _forget_when_done(app: Any, sid: str, caller: Any, handle: str) -> None:
-    """Keep the end of a plugin's subagent from starting the agent that did not ask for it."""
+def forget_when_done(app: Any, sid: str, caller: Any, handle: str) -> None:
+    """Keep the end of a plugin's work from reaching the agent, which did not ask for it."""
 
     history = app.state.task_history
 
@@ -531,9 +536,9 @@ def _forget_when_done(app: Any, sid: str, caller: Any, handle: str) -> None:
         await history.io.run(withdraw)
 
     work: Coroutine[Any, Any, None] = follow()
-    following = asyncio.get_running_loop().create_task(work, name=f"plugin-subagent:{handle}")
+    following = asyncio.get_running_loop().create_task(work, name=f"plugin-asked:{handle}")
     _FORGETTING.add(following)
     following.add_done_callback(_FORGETTING.discard)
 
 
-__all__ = ["SERVER", "HostTasks", "task_state"]
+__all__ = ["SERVER", "HostTasks", "forget_when_done", "task_state"]

@@ -653,7 +653,11 @@ class ToolInfo:
 
 @runtime_checkable
 class Tools(Protocol):
-    """The tools of the conversation, called as the agent calls them."""
+    """The tools of the conversation, called as the agent calls them.
+
+    They are there while the agent works. At the ``stop`` point the turn is over and they are
+    not: call a tool from a ``tool_result`` hook, a tool or a command.
+    """
 
     async def call(self, name: str, arguments: Mapping[str, Any] | None = None) -> CallRecord:
         """Call a tool. The same behaviors and permissions apply as to the agent's calls.
