@@ -215,14 +215,14 @@ def _diff(before: dict[str, str], after: dict[str, str]) -> dict[str, Any]:
     changed = sorted(k for k in set(before) & set(after) if before[k] != after[k])
     chunks: list[str] = []
     for path in [*changed, *added, *removed]:
-        chunks.extend(
-            difflib.unified_diff(
-                before.get(path, "").splitlines(keepends=True),
-                after.get(path, "").splitlines(keepends=True),
-                fromfile=f"a/{path}" if path in before else "/dev/null",
-                tofile=f"b/{path}" if path in after else "/dev/null",
-            )
+        lines = difflib.unified_diff(
+            before.get(path, "").splitlines(keepends=True),
+            after.get(path, "").splitlines(keepends=True),
+            fromfile=f"a/{path}" if path in before else "/dev/null",
+            tofile=f"b/{path}" if path in after else "/dev/null",
         )
+        # A file may end without a line break, and the next line of the difference may not.
+        chunks.extend(line if line.endswith("\n") else f"{line}\n" for line in lines)
     text = "".join(chunks)
     executable = sorted(p for p in [*added, *removed, *changed] if not is_text_file(p))
     return {

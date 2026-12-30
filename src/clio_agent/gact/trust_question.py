@@ -234,6 +234,7 @@ def placed_question(
         more: Further fields of the question.
     """
 
+    from clio_agent.gact.plugin_pages import PAGE_WORKSPACE  # noqa: PLC0415 - import cycle
     from clio_agent.plugins.personal import can_confine  # noqa: PLC0415
     from clio_agent.plugins.personal_versions import declaration_of  # noqa: PLC0415
 
@@ -255,7 +256,12 @@ def placed_question(
         place=waiting.place,
         path=str(waiting.path),
         applies_to=waiting.applies_to,
-        applies_to_choices=waiting.choices,
+        applies_to_choices=tuple(
+            to
+            for to in waiting.choices
+            # The workspace of conversations without a folder is no project of the person's.
+            if to is not AppliesTo.workspace or workspace_id != PAGE_WORKSPACE
+        ),
         where=where,
         authored_by_clio=by_clio,
         author="Clio" if by_clio else (waiting.card.author if waiting.card else ""),

@@ -200,6 +200,7 @@ def _ask(app: Any, files: PersonalPlugins, row: Waiting, mine: _Asked) -> None:
     from clio_agent.gact import permission_gate as gate  # noqa: PLC0415 - import cycle
 
     session_id, problem = mine.session_id, None
+    wanted: AppliesTo | None = None
     try:
         while (record := candidate(files, row.ref)) is not None:
             session = app.state.sessions.get(session_id)
@@ -210,6 +211,8 @@ def _ask(app: Any, files: PersonalPlugins, row: Waiting, mine: _Asked) -> None:
                 workspace_id=str(getattr(session, "workspace_id", "") or ""),
                 problem=problem,
             )
+            if wanted in question.applies_to_choices:  # what they chose before it failed
+                question = question.model_copy(update={"applies_to": wanted})
             alone = unattended_trust.what_now(app, session_id)
             if alone is not UnattendedTrust.ask:
                 _answer_alone(app, session_id, files, question, alone)
@@ -229,6 +232,8 @@ def _ask(app: Any, files: PersonalPlugins, row: Waiting, mine: _Asked) -> None:
                 decided(app, session_id, files, question, answer)
             except StoreError as exc:
                 problem = Problem(code=exc.code, message=str(exc))
+                said = answered_row(app, question.question_id) or {}
+                wanted = (said.get("resolution_input") or {}).get("applies_to")
                 logger.warning("plugin not accepted reason=%s ref=%s", exc.code, row.ref)
                 again = next((it for it in files.waiting() if it.ref == row.ref), None)
                 if again is None:

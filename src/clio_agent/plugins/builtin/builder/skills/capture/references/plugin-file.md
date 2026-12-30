@@ -44,7 +44,7 @@ the tool. Nothing kept in a module's variables lasts: state goes in `host.record
 
 ```text
 await host.records.append("note", {"text": text})        # this conversation's; never edited
-page = await host.records.query("note")                  # for record in page: record.body
+page = await host.records.query("note")                  # in the order written: record.body
 await host.records.query("note", scope=RecordScope.workspace)      # from clio.host
 await host.calls.query(tool="shell_bash")                # .arguments, .result of each call
 await host.artifacts.query(kind="figure"); await host.artifacts.read(row.ref)

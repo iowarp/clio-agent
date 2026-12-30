@@ -479,11 +479,13 @@ workspace. CLIO looks at both before a turn and when it lists plugins; it instal
 them. What runs is the version the person accepted, kept under `snapshots/`. Until they
 accept a plugin, no line of it runs. A later change to its code, or to what its card shows,
 waits for them while the accepted version goes on; the text of a plugin of their own applies
-by itself, and that of a project's waits too. An accepted plugin is in every conversation here,
-unless the person sets it to "Only when I pick it", removes it from a conversation, or it does
-not fit the agent (`plugin_does_not_fit`: two tools of one name, for example). A script's agent
-has none of them. `GET /v1/plugins/mine` lists them, and `/v1/plugins/mine/accept`, `/decline`
-and `/undo` decide. The keys `plugins.my_plugins`, `plugins.project_plugins` and
+by itself, and that of a project's waits too. Where an accepted plugin is used is its
+`applies_to`: `every_conversation` for a file the person saved among their own, `workspace` for a
+project's, and `here`, the conversations it was added to, for what CLIO made, unless the person
+chose more as they accepted it. A conversation goes without one the person removed from it, or
+that does not fit the agent (`plugin_does_not_fit`: two tools of one name, for example). A
+script's agent has none of them. `GET /v1/plugins/mine` lists them, `/v1/plugins/mine/accept`,
+`/decline` and `/undo` decide, and `PATCH /v1/plugins/mine` changes where one is used. The keys `plugins.my_plugins`, `plugins.project_plugins` and
 `plugins.allowed_files` let a managed policy turn a place off or list what it allows. The first
 start of this version moves the plugins older versions kept in the store.
 

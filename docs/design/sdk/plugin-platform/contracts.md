@@ -439,6 +439,12 @@ person presses it.
 Without a conversation the agent does not look at the view and region comments are not
 offered. Records and data functions then have the workspace as their scope.
 
+**What a data function may read.** Its plugin's own records and the file its viewer has open
+(`clio.host.FREE_FOR_DATA`), and of the other capabilities those its class lists, of each the
+methods of `READ_ONLY`. A use of one that is not listed is `capability_not_listed`. So the card says
+"Can see" only for what a class lists: a plugin with `Capability.records` alone keeps records of its
+own and reads nothing of the conversation.
+
 ### Which viewer opens a file
 
 The first that applies:
@@ -448,6 +454,11 @@ The first that applies:
    app itself has (PDF, image, table).
 3. Another viewer from CLIO's own origins, by marketplace, plugin and view id.
 4. Text.
+
+A viewer of a plugin that applies only in some conversations (`applies_to: here`) is listed for
+those alone: `GET .../views/viewers?session_id=` and `PUT .../views/viewers/choice?session_id=` take
+the conversation the file is opened from. Its page in the left bar, where it has one, belongs to no
+conversation and stays.
 
 CLIO's own origins are what ships with CLIO and its pinned default marketplace. Every other
 plugin, and any plugin set to "Only when I pick it", is listed under **Open with** and opens
@@ -674,6 +685,9 @@ An answer that came while the call ran (a script's approval) is on the `tool_res
   `group=OWN_GROUP` starts one that has its id. Reading a group finds every record of it in the
   workspace, whichever branch wrote it. `groups()` finds the groups of a conversation or of
   the workspace.
+- A query answers in the order the records were written. The calls of one step run at the same
+  time, so what they wrote is in the order of the calls instead, whichever wrote first. For what is
+  new since a page was read compare `revision`: `after` is for reading on.
 - `key` makes writing the same twice one record. Without one, it is the tool call and the
   place in it.
 - A decision that rests on earlier records (what is left of a declared budget, an open check)
@@ -779,7 +793,9 @@ Python files beside it, and what those import of the plugin.
 | `personal_versions.py` | One plugin file read, and the versions kept of it |
 | `personal_packages.py` | The locks of the versions, and starting their environments |
 | `personal_state.py` | The two places in `state.json`; `my_plugins_folder`, `project_plugins_folder`, `project_market` |
+| `applies_to.py` | `AppliesTo`, and moving a file to the other place |
 | `personal_move.py` | The one move of what older CLIOs kept in the store |
+| `gact/plugin_scope.py` | The conversations that use a plugin: `conversation_of`, `used`, `use_in`, `conversations`, `change` |
 | `gact/project_plugins.py` | `workspace_project`, `session_project`, `session_plugins(app, session_id)` |
 | `gact/routes/my_plugins.py` | `/v1/plugins/mine` and `/v1/plugins/approved-hosts` |
 
@@ -788,12 +804,13 @@ files = PersonalPlugins(store, project)    # project: the workspace's folder, or
 files.refresh()                            # PluginChange per changed file: applied, waiting,
                                            # mistake or removed. Nothing changed: one stat walk
 files.waiting()                            # what the person is to be asked: card, difference
-files.accept(ref, version, keep_applying=False)
+files.accept(ref, version, keep_applying=False, applies_to=None)
 files.decline(ref, version)                # not asked again about this version
 files.undo(ref)                            # the version accepted before runs again
-files.keep_applying(ref, on); files.only_when_picked(ref, on)
+files.keep_applying(ref, on)
+files.set_applies_to(ref, AppliesTo.workspace)   # its reference from now on
 files.update_packages(ref)                 # newer packages wait, like any change
-files.listed(); files.changes(ref); files.applied(); files.find(plugin)
+files.listed(); files.changes(ref); files.applied(); files.usable(); files.find(plugin)
 ```
 
 **The two places.** `my-plugins/` in CLIO's configuration folder, and
@@ -845,10 +862,12 @@ where `home_of(market)` is the server or no fence is enforced, and not for a pro
 the sandbox since the last look (`runtime/sandbox_outside.py`: `spawn` counts them, `ran_since`
 answers for the whole process).
 
-**CLIO rewriting the person's own.** `make_plugin` with the name of a plugin the person wrote
-writes where its file is. What they had is kept (`<store>/authorship/<name>.before/`) until they
+**CLIO rewriting the person's own.** `make_plugin` with the name of a plugin the person or the
+project has writes where its file is. What was there is kept (`<store>/authorship/<name>.before/`,
+with the project's marketplace before the name for a project's) until they
 answer: `accept` drops it, `decline` puts it back, and so does a failed check. A file under that
-name that holds another plugin is `name_taken_by_file`.
+name that holds another plugin is `name_taken_by_file`. A plugin used only in other conversations is
+not written over: `name_used_in_other_conversations`.
 
 **Undo** puts back what runs. The file is not changed: its version waits, set aside, and nobody is
 asked about it until the file changes.
@@ -856,15 +875,41 @@ asked about it until the file changes.
 **An id another installed plugin has** is `plugin_id_taken`, with the fix to rename. The plugin
 file cannot be accepted, and the other one goes on.
 
-**Where they apply.** `PluginService.resolve(..., mine=True, project=None)` adds `files.applied()`
-to the agent, before what the person adds or removes in the conversation. Pass the workspace's
+**Where they apply.** `AppliesTo` (`plugins/applies_to.py`) is the one word for it:
+
+| `applies_to` | Used in | Recorded as |
+| --- | --- | --- |
+| `here` | The conversations it was added to | `only_when_picked` of the place's record, and the reference in each conversation's own plugins (`agent_delta`) |
+| `workspace` | The project's conversations | The file is in the project's folder |
+| `every_conversation` | All of the person's | The file is in `my-plugins/` |
+
+What CLIO made starts as `here`, in the conversation it was made in; the first acceptance can
+choose. A file the person saved is `every_conversation`. A branch copies its conversation's plugins,
+and an agent that works for a conversation has them too, unless its definition fixes its plugins.
+Choosing `workspace` moves the file into the project's folder, and `every_conversation` moves a
+project's out of it: the versions accepted, what was approved, the secrets and who wrote it go
+along, nothing is asked again, and the reference is another from then on. There the file is still
+CLIO's to change with `make_plugin`, and every change waits, as for any project's.
+
+`PluginService.resolve(..., mine=True, project=None, given=())` adds `files.applied()` and `given`
+(`plugin_scope.used`) to the agent, before what the person adds or removes in the conversation. Pass the workspace's
 folder as `project`. A script's agent and one with no plugins have none. One the agent does not
 resolve with is left out: a `removed` row with `plugin_does_not_fit`, and a warning.
 `store.records(project)`, `installed_records(project)` and `pending(project)` have a project's
 plugins only when it is named; `every_installed_record()` has all, for following a pin.
 
 **Older callers.** `store.trust("private-local", plugins=...)` trusts a plugin where it was asked for:
-the first time it also sets "Only when I pick it". `accept` is what has it apply everywhere.
+the first time it is `here`. `accept` is what gives it another.
+
+**Over HTTP.** A row of `GET /v1/plugins/mine`, and its `waiting`, have `applies_to` and
+`applies_to_choices` (what it can be set to; of `waiting`, what can be chosen in accepting it, else
+empty). `POST .../mine/accept` takes `applies_to`. `PATCH /v1/plugins/mine` takes `{ref,
+workspace_id?, applies_to?, add?, remove?}`, `add` and `remove` being ids of conversations, and
+answers the row with the reference it has now; narrowed to `here` with none using it, it goes on in
+the one it was made in. `GET /v1/plugins/mine/conversations?ref=` is `{ref, conversations: [{id, title,
+workspace_id, archived, made_here}]}`. Refusals: 422 `applies_to_not_offered`, 409
+`plugin_file_taken`, 404 `conversation_not_found`, 422 `plugin_does_not_fit`. A conversation it joins
+or leaves hears `session.updated` with `reason: plugin_updated`.
 
 **What the person sets for any plugin**: `store.approved_hosts`, `approve_host`, `withdraw_host`,
 `only_when_picked`, `set_only_when_picked`. They last through updates and go with the plugin.
@@ -938,7 +983,8 @@ it by `tool_call.input.trust_kind` (`add_plugin`, or `run_flow` with `flow` and 
 | `question_id` | Names the question for its own routes. The answer goes to the permission's id |
 | `ref`, `version_id` | Exactly what is asked about. Undo and the other routes of My plugins take `ref` |
 | `place`, `path`, `workspace_id` | `personal`, `project` or null (a marketplace's); its file; for a project's, the workspace those routes need |
-| `applies_to` | `every_conversation`, `workspace`, or `here` (where it is added, and nowhere else) |
+| `applies_to` | Where a yes has it used: `every_conversation`, `workspace`, or `here` (where it is added, and nowhere else) |
+| `applies_to_choices` | What the person can choose instead, in order, `applies_to` being the one selected; empty when there is no choice. Filled for the first version of a plugin CLIO made, without `workspace` in a conversation that is in no project. The answer has it in its `input`: `{"action": "allow", "input": {"applies_to": "workspace"}}`, beside `keep_applying` |
 | `card`, `difference` | The typed lines. With a `difference` the app shows that alone, and when it is empty says that only code (`code_changed`) or text changed |
 | `files`, `changes_url`, `review_url` | The files changed, by path; the text of the change; what each part does, read from the files |
 | `packages`, `packages_bytes` | What it installs, once looked up; accepting looks it up |
@@ -972,12 +1018,14 @@ the review, and the request is given up when the question is answered.
 wrote it. Those calls wait for the answer. A file the person saved, or that came with the
 project, is asked about in the conversation they are in, within two seconds while one is open and
 otherwise with their next message; that question holds nothing up. It is open in one conversation
-at a time, three at most in each, and never in a script's run or a subagent's session. A version
+at a time, three at most in each, and never in a script's run or a subagent's session. One CLIO made and nobody
+answered about is asked about only in the conversation it was made in. A version
 the person declined is not asked about again. An answer given in My plugins closes the question
 (`reason: plugin_settled_elsewhere`). On bypass the setting `trust.unattended` answers. With `accept` a plugin CLIO wrote in that conversation, and that
 no other has by itself, runs there with no question.
 
-**What a tool's result says.** `state` is `accepted` (from the next message), `accepted_here`,
+**What a tool's result says.** `state` is `accepted` (from the next message), `accepted_here` (on
+bypass, for this conversation), with `applies_to` and `ref`, and with `message`, which says where it is used;
 `declined` (with the person's `comment`), `waiting` or `refused`, from the store and the answer.
 A policy refuses with `plugin_place_off` or `plugin_not_allowed`, and nobody is asked.
 
@@ -985,7 +1033,7 @@ A policy refuses with `plugin_place_off` or `plugin_not_allowed`, and nobody is 
 plugin files of its pin differ, or when one of them changed. One that only joins comes as a note
 (`prompt_basis.hold_basis`); a changed or removed one rebuilds the prompt. `session.updated` with
 `reason: plugin_updated` has `files: [{ref, kind, title, can_undo, views, made_here}]`, `kind` being
-`joined`, `changed` or `left`. `views` are the card's `view` lines it has now and had not before, and
+`joined`, `changed` or `left` (a plugin taken out of the conversation, or that applies elsewhere now, too). `views` are the card's `view` lines it has now and had not before, and
 `made_here` says that CLIO wrote it in this conversation: the app then opens its new tab by itself.
 A marketplace's plugin is among them when the person added it here. It is published whenever a conversation's plugins change: a plugin taken up,
 `offer_plugin`, `PATCH /v1/sessions/{sid}/agent`, a mode or a connector
@@ -1126,6 +1174,10 @@ findings: [{file, line, problem, fix, code}]}`, and nothing is saved. `warnings`
 has the same rows. Beside the reader's codes there are `plugin_name_differs`, and of a page
 `page_script_inline`, `page_file_missing`, `page_import_unresolved` and, as a warning,
 `page_host_not_listed`.
+
+`offer_plugin(plugin, reason, asked_for)` adds a plugin of the person's own, or of the project, to
+another conversation. With `asked_for`, for words of theirs that name it, there is no card: they
+trusted it before.
 
 The app answers no `tools/call`, `clio/file/propose` or `clio/a2ui/action` of a page yet, so
 `references/view.md` teaches `view.draft` for a button that does something, and no editing.

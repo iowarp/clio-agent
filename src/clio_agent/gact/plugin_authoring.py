@@ -173,6 +173,7 @@ def installed_review(
                 store,
                 lambda row: row.marketplace == name and plugin in ("", row.id),
                 engine,
+                store.project_of(name) or None,
             ),
         }
     record = authored_trust.find_record(app, f"{authored.PRIVATE_MARKETPLACE}/{name}")
@@ -192,7 +193,10 @@ def installed_review(
 
 
 def _cards(
-    store: Any, wanted: Callable[[Any], bool], engine: ViewEngine | None
+    store: Any,
+    wanted: Callable[[Any], bool],
+    engine: ViewEngine | None,
+    project: str | None = None,
 ) -> list[dict[str, Any]]:
     """The card of each plugin that would run after the person's yes, what it changes of the
     version in use, what its sign-ins lack, the hosts the person approved for it, and how well
@@ -209,10 +213,12 @@ def _cards(
 
     sizes = {RuntimeId(name.value): size for name, size in download_bytes().items()}
     confines = can_confine()
-    running = {(row.marketplace, row.id): row for row in store.records() if store.trusted(row)}
+    running = {
+        (row.marketplace, row.id): row for row in store.records(project) if store.trusted(row)
+    }
     records = {
         (row.marketplace, row.id): row
-        for row in (*store.records(), *store.pending())
+        for row in (*store.records(project), *store.pending(project))
         if wanted(row)
     }
     cards = []

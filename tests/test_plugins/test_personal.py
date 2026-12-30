@@ -145,11 +145,13 @@ def test_a_change_waits_with_what_it_changes_and_can_be_undone(
     store: PluginStore, mine: PersonalPlugins
 ) -> None:
     file = notes(store.my_plugins)
+    file.write_text(f"{file.read_text(encoding='utf-8')}# one", encoding="utf-8")
     mine.refresh()
     first = only(mine)
     mine.accept(OWN, first.version)
 
     notes(store.my_plugins, mark="NOTE")
+    file.write_text(f"{file.read_text(encoding='utf-8')}# two", encoding="utf-8")
     assert kinds(mine) == [("waiting", OWN)] and running(store) == {OWN: first.version}
     code = only(mine)
     assert code.code_changed and code.difference is not None and code.difference.empty
@@ -158,6 +160,8 @@ def test_a_change_waits_with_what_it_changes_and_can_be_undone(
         changes["changed"] == ["plugin.py"]
         and '+    return text.count("NOTE")' in (changes["unified"])
     )
+    # Neither version ends with a line break, and each line is a line of its own all the same.
+    assert "-# one\n+# two\n" in changes["unified"]
 
     notes(store.my_plugins, mark="NOTE", network=("api.example.org",))
     mine.refresh()
