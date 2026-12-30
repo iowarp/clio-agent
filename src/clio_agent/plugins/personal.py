@@ -21,7 +21,7 @@ changed file applies by itself or waits:
 * the text of a plugin of the person's own (its ``.md`` files and pictures) applies, unless
   CLIO wrote it: what an agent changes is always asked about;
 * code, and anything the card shows, waits, with the difference to the version that runs. After
-  "Keep applying my changes" only what the card shows does;
+  "Accept future edits too" only what the card shows does;
 * a project's plugin waits for every change, its text included, because others write it;
 * a file with a mistake waits for the person to correct it.
 
@@ -128,7 +128,7 @@ class Waiting:
     packages: tuple[tuple[str, str], ...]
     #: Those are other than the packages of the version that runs.
     packages_changed: bool
-    #: "Keep applying my changes" can be offered with it.
+    #: "Accept future edits too" can be offered with it.
     can_keep_applying: bool
     #: The person said no to this version, or went back from it: they are not asked again.
     set_aside: bool
@@ -236,8 +236,8 @@ class PersonalPlugins:
         """Notice what changed in the plugin files, and read it.
 
         A change found after something ran outside the sandbox since the last look may not be
-        the person's (:func:`~clio_agent.runtime.sandbox_outside.ran_since`), so "Keep applying
-        my changes" is suspended for it.
+        the person's (:func:`~clio_agent.runtime.sandbox_outside.ran_since`), so "Accept
+        future edits too" is suspended for it.
 
         Returns:
             What became of each changed file. Nothing changed: nothing, after one look at the
@@ -706,7 +706,7 @@ class PersonalPlugins:
         return earlier
 
     def keep_applying(self, ref: str, on: bool) -> None:
-        """Set "Keep applying my changes" of a plugin.
+        """Set "Accept future edits too" of a plugin.
 
         Raises:
             StoreError: ``plugin_not_installed``; ``keep_applying_not_offered``: its code would

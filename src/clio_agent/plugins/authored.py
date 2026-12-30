@@ -503,7 +503,7 @@ def _rows(parts: Iterable[Part]) -> dict[str, list[dict[str, Any]]]:
         if isinstance(part, FlowPart):
             found["flows"].append({"id": part.name, "shape": part.shape, **about})
         elif isinstance(part, ToolPart) and not part.native:
-            found["tools"].append({"name": part.name, "read_only": part.read_only, **about})
+            found["tools"].append({"name": part.name, "read_only": bool(part.read_only), **about})
         elif isinstance(part, HookPart):
             tools = part.tool_pattern or ", ".join(part.tools)
             found["hooks"].append(

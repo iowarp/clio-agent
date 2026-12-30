@@ -150,7 +150,7 @@ def add_plugins(app: Any, session_id: str, refs: list[str]) -> Any:
         raise ConnectorAddError(exc.reason, str(exc)) from exc
     prompt_basis.hold_basis(app, session_id, previous)
     session_warmup.start_session_warmup(app, session_id, trigger="agent_changed")
-    announce(app, session_id, previous, resolution)
+    announce(app, session_id, previous, resolution, accepted=refs)
     return resolution
 
 

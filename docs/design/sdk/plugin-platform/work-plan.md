@@ -135,7 +135,7 @@ it uses. Sizes: S under 500 changed lines, M to 1,500, L to 4,000, XL more.
 | F9 | Secrets from the vault per plugin; a server no longer inherits CLIO's environment | `tools/mcp_config.py`, `mcp_environment.py`, `plugins/plugin_secrets.py` | M |
 | F10 | First-party plugins move to the class as packages with `ai.iowarp.clio/source/plugin.py` (27 marketplace plugins with Python parts, 7 built-ins) | marketplace repository, `plugins/builtin/` | M |
 | F11 | My plugins and project plugins: the two places, watching, snapshots, the move from `private-local` | `plugins/personal.py`, `store.py`, `service.py` | L |
-| F12 | Next message, the card in the conversation, the difference, Keep applying my changes, Undo | `gact/authored_trust.py`, `plugin_authoring.py`, `agents/resolution.py` | L |
+| F12 | Next message, the card in the conversation, the difference, Accept future edits too, Undo | `gact/authored_trust.py`, `plugin_authoring.py`, `agents/resolution.py` | L |
 | F13 | A `Plugin` class on a script's agent; `ScriptPlugin` replaced by the packager; script peers carried over | `clio/script_plugin.py`, `plugins/script_*`, `external_agents/script_peers.py` | M |
 | F14 | Fences deny writes to the plugin places and trust records | `runtime/sandbox_roots.py`, the gate's targets | M |
 | F15 | `plugin new`, `check`, `export`; builder and `make_plugin` write the new form | `plugins/cli.py`, `gact/plugin_authoring.py` | M |

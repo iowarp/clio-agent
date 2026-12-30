@@ -79,7 +79,7 @@ reach, or, for a new version, what is different. Its `state` says what they deci
 
 | `state` | It means |
 | --- | --- |
-| `accepted` | In effect from the next message, in all their conversations. In this turn its tools cannot be called and its tab is not there yet |
+| `accepted` | In effect from the next message, in all their conversations. In this turn its tools cannot be called and its tab is not there yet: the app opens it once this turn ends |
 | `accepted_here` | The same, in this conversation only, because it approves everything by itself |
 | `declined` | Nothing of this version runs. `comment` has their words: answer those, and change it if they asked for that |
 | `waiting` | Nobody has answered. Nothing of this version runs |

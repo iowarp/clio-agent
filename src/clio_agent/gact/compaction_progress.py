@@ -34,7 +34,6 @@ compaction a summary request is sent unstreamed, as before.
 from __future__ import annotations
 
 import logging
-import math
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -221,36 +220,15 @@ def streamed_reply(lm: Any, request: Request) -> Response:
 async def _stream(lm: Any, request: Request, received: _Received) -> Response:
     """Sends ``request`` with its reply streamed to a consumer that traces progress."""
     import anyio  # noqa: PLC0415
-    import dspy  # noqa: PLC0415
 
-    from clio_agent.gact.reasoning_extract import StreamRouter  # noqa: PLC0415
+    from clio_agent.gact.streamed_reply import stream_reply  # noqa: PLC0415
 
-    send, receive = anyio.create_memory_object_stream[Any](math.inf)
-    router = StreamRouter()
-    response: Response | None = None
-    failure: Exception | None = None
+    async def heard(pieces: list[Any]) -> None:
+        received.add(pieces)
+        if received.due():
+            # The trace write is a blocking store RPC: off the LM loop.
+            await anyio.to_thread.run_sync(
+                lambda: progress("request.streaming", **received.fields())
+            )
 
-    async def consume() -> None:
-        async with receive:
-            async for chunk in receive:
-                received.add(router.feed(chunk))
-                if received.due():
-                    # The trace write is a blocking store RPC: off the LM loop.
-                    await anyio.to_thread.run_sync(
-                        lambda: progress("request.streaming", **received.fields())
-                    )
-        received.add(router.finish())
-
-    async with anyio.create_task_group() as group:
-        group.start_soon(consume)
-        try:
-            with dspy.context(send_stream=send):
-                response = await lm.acall(request)
-        except Exception as exc:  # noqa: BLE001 - forwards: re-raised below, after the consumer
-            failure = exc
-        finally:
-            await send.aclose()
-    if failure is not None:
-        raise failure
-    assert response is not None
-    return response
+    return await stream_reply(lm, request, heard)

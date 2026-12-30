@@ -528,7 +528,7 @@ class PartMaker:
                 name=given.text("name") or name,
                 title=given.text("title"),
                 description=given.text("description").strip() or doc,
-                read_only=given.flag("read_only"),
+                read_only=given.choice("read_only"),
                 permission=given.word("permission", Action, text=True),
                 callers=given.word("callers", Callers, text=True),
                 defer=given.choice("defer"),

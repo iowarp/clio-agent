@@ -121,11 +121,11 @@ class PluginReview(_Payload):
     """What the model says of the plugin's code. It is no answer: the person gives that."""
 
     state: ReviewState
-    #: The read-only conversation it runs in, which can be opened.
-    session_id: str
     #: The model that reads the code, as ``provider/model``.
     model: str = ""
-    #: The model's words, in Markdown; empty until it is done.
+    #: When it was asked for, as an ISO time.
+    started_at: str = ""
+    #: The model's words, in Markdown, as far as they have arrived.
     text: str = ""
     #: Why it failed.
     error: str = ""
@@ -389,7 +389,7 @@ def answers(keep: bool) -> tuple[QuestionAnswer, ...]:
 
 
 def wants_keeping(row: Mapping[str, Any]) -> bool:
-    """Whether an answered request chose "Keep applying my changes"."""
+    """Whether an answered request chose "Accept future edits too"."""
 
     return (row.get("resolution_input") or {}).get("keep_applying") is True
 

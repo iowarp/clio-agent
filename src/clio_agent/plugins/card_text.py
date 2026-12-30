@@ -172,6 +172,8 @@ def _line(line: CardLine) -> str:
             if line.part is PartKind.tool:
                 what = _named(line.name, line.title)
                 what += f" of its server {line.server}" if line.server else ""
+            if line.can_change is None:
+                return f"Runs without asking {what}"
             can = "can change files" if line.can_change else "can only read"
             return f"Runs without asking {what}, which {can}"
         case ReplacesLine():

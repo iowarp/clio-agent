@@ -215,8 +215,8 @@ class RunsLine(_Line):
     title: str = ""
     #: The MCP server a tool belongs to; empty for one of the plugin's own.
     server: str = ""
-    #: It can change files; else it can only read.
-    can_change: bool
+    #: It says that it changes files (``True``) or only reads (``False``); ``None``: neither.
+    can_change: bool | None = None
 
     def key(self) -> tuple[Any, ...]:
         return (self.kind, self.part, self.name, self.server)
@@ -723,13 +723,13 @@ def _access(declaration: PluginDeclaration, setting: CardSetting) -> Iterable[Ca
         if (setting.can_confine or setting.pinned) and (
             tool.permission == Action.allow or (tool.read_only and tool.permission is None)
         ):
-            yield RunsLine(name=tool.name, title=tool.title, can_change=not tool.read_only)
+            yield RunsLine(name=tool.name, title=tool.title, can_change=_changes_files(tool))
     for server in declaration.of(McpServerPart):
         if server.settings.get("permission") == Action.allow:
-            yield RunsLine(part=PartKind.mcp_server, name=server.name, can_change=True)
+            yield RunsLine(part=PartKind.mcp_server, name=server.name)
         for name, row in (server.settings.get("tools") or {}).items():
             if row.get("permission") == Action.allow:
-                yield RunsLine(name=name, server=server.name, can_change=True)
+                yield RunsLine(name=name, server=server.name)
     if not setting.pinned:
         if not setting.can_confine:
             yield OwnAccessLine()
@@ -737,6 +737,18 @@ def _access(declaration: PluginDeclaration, setting: CardSetting) -> Iterable[Ca
             yield OwnAccessLine(part=part.kind, name=part.name)
     if setting.project:
         yield ProjectLine()
+
+
+def _changes_files(tool: ToolPart) -> bool | None:
+    """Whether a tool changes files, as far as it is declared: by the tool, or by being, or
+    standing in for, one of CLIO's that writes them. ``None``: nothing says."""
+
+    from clio_agent.tools.fs_edit import FILE_WRITE_TOOLS  # noqa: PLC0415 - app layer
+
+    if tool.read_only is not None:
+        return not tool.read_only
+    stands_for = tool.name if tool.native else tool.replaces.rpartition(".")[2]
+    return True if stands_for in FILE_WRITE_TOOLS else None
 
 
 def _parts(declaration: PluginDeclaration) -> Iterable[CardLine]:

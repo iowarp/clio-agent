@@ -447,7 +447,7 @@ ARGUMENTS: dict[str, dict[str, str]] = {
         "name": "Its name, when it is not the function's.",
         "description": "What the agent reads, when it is not the docstring.",
         "title": "What the app shows for a call.",
-        "read_only": "It changes nothing.",
+        "read_only": "`True`: it changes nothing. `False`: it changes files, which a plugin's card then says.",
         "defer": "`True`: the agent is told only its name, and looks up the rest.",
         "callers": "`direct`, `code` or `both`: who may call it.",
         "permission": "`allow`, `ask` or `deny`: the default for it.",

@@ -75,7 +75,7 @@ def content(owner: type, sink: Sink) -> None:
             "title": tool.title,
             "description": inspect.cleandoc(tool.description),
             "input_schema": input_schema(tool.function),
-            "read_only": tool.read_only,
+            "read_only": bool(tool.read_only),
             "timeout_s": tool.timeout,
             "defer": bool(tool.defer),
             "callers": tool.callers,

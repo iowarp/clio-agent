@@ -163,7 +163,7 @@ A line has a `kind` and values, never a sentence. They come in this order:
 | `changes` | Can change, add, answer for or start | `subject`, `power`, `shows`, `tools`, `tool_patterns` |
 | `stops` | Can stop (`deny`) or question (`ask`) | `subject`, `power`, `tools`, `tool_patterns` |
 | `online` | Goes online | `host`, `server` (its MCP server; empty for its own code) |
-| `runs` | Runs without asking | `part`, `name`, `title`, `server`, `can_change` |
+| `runs` | Runs without asking | `part`, `name`, `title`, `server`, `can_change` (null: nothing declares whether it changes files) |
 | `replaces` | Runs in place of another tool | `tool`, `replaced` |
 | `starts` | Starts a program | `part`, `name`, `command` |
 | `hands_work` | Hands work to | `name`, `title`, `protocol`, `address`, `host`, `command`, `launcher` |
@@ -833,12 +833,12 @@ version runs, under `version_id(root)`, and removed with the plugin.
 | --- | --- | --- |
 | Text (`.md`, pictures), nothing the card shows | applies | waits |
 | Anything CLIO wrote with `make_plugin`, its text too | waits | waits |
-| Code, nothing the card shows | waits; applies with "Keep applying my changes" | the same |
+| Code, nothing the card shows | waits; applies with "Accept future edits too" | the same |
 | Anything the card shows | waits | waits |
 | A version accepted before in this place, and not undone | applies | applies |
 | A mistake, or an id two files share | the version from before goes on | the same |
 
-A new plugin waits, but one of the person's own with text only. "Keep applying my changes" is
+A new plugin waits, but one of the person's own with text only. "Accept future edits too" is
 offered where the code is confined: not with a flow, a launcher or an `@host_call` function, not
 where `home_of(market)` is the server or no fence is enforced, and not for a project on Landlock.
 `refresh()` suspends it for a change found after a command or a connector's server ran outside
@@ -958,11 +958,14 @@ it by `tool_call.input.trust_kind` (`add_plugin`, or `run_flow` with `flow` and 
 | `POST /v1/plugins/questions/{question_id}/review` | 202 with `{question_id, review}`. Pressed again it answers the same review; a failed one starts over |
 | `POST /v1/plugins/mine/undo` | `{ref, workspace_id?}`, afterwards |
 
-**The review** is a read-only side conversation of the one that was asked, on its model:
-`{state: running | done | failed, session_id, model, text, error}`. `text` is the model's words,
-in Markdown, and the app says so. Every change is the conversation's event
-`plugin.review.updated` with `{permission_id, question_id, session_id, review}`. The question
-stays open throughout, and nothing is decided from the review.
+**The review** is one request to the model of the conversation that was asked, with the plugin's own
+files (lines numbered, 240,000 characters at most), what changed of the version in use, the card and
+instructions: no tools and no history. It runs at low effort where the model offers that.
+`{state: running | done | failed, model, started_at, text, error}`. `text` is the model's words, in
+Markdown, as far as they have arrived, and the app says whose they are. Every change is the
+conversation's event `plugin.review.updated` with `{permission_id, question_id, session_id, review}`;
+the ones while it runs are not replayed. The question stays open throughout, nothing is decided from
+the review, and the request is given up when the question is answered.
 
 **When it is asked.** `make_plugin` asks as soon as it wrote a version that waits; `offer_plugin`,
 `spawn_agent_task`'s `plugins` and `run_flow` ask about any plugin that is not trusted, whoever
@@ -981,8 +984,10 @@ A policy refuses with `plugin_place_off` or `plugin_not_allowed`, and nobody is 
 **The next message.** `follow_session` pins a conversation again when `files.applied()` and the
 plugin files of its pin differ, or when one of them changed. One that only joins comes as a note
 (`prompt_basis.hold_basis`); a changed or removed one rebuilds the prompt. `session.updated` with
-`reason: plugin_updated` has `files: [{ref, kind, title, can_undo}]`, `kind` being `joined`, `changed`
-or `left`, and is published whenever a conversation's plugins change: a plugin taken up,
+`reason: plugin_updated` has `files: [{ref, kind, title, can_undo, views, made_here}]`, `kind` being
+`joined`, `changed` or `left`. `views` are the card's `view` lines it has now and had not before, and
+`made_here` says that CLIO wrote it in this conversation: the app then opens its new tab by itself.
+A marketplace's plugin is among them when the person added it here. It is published whenever a conversation's plugins change: a plugin taken up,
 `offer_plugin`, `PATCH /v1/sessions/{sid}/agent`, a mode or a connector
 (`plugin_update_follow.announce`). It is what "Lab Safety changed", **See what changed** and **Undo** are shown from.
 `resolve_for_session` names the project of the session; for one not created yet pass

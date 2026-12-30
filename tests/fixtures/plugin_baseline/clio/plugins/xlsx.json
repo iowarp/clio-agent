@@ -1,6 +1,6 @@
 {
  "id": "xlsx",
- "version": "1.0.2",
+ "version": "1.0.3",
  "marketplace": "clio",
  "kind": "plugin",
  "format": "agent-plugins",
@@ -37,12 +37,12 @@
   {
    "id": "edit-ooxml-spreadsheet",
    "description": "Use to create or revise .xlsx workbooks, or review selected cells and ranges, preserving formulas, styles, comments, charts and macros for Microsoft Excel.",
-   "content": "2b77c881629d2c4f"
+   "content": "a46931286a76c89a"
   },
   {
    "id": "work-with-spreadsheets",
    "description": "Create, edit and analyze Excel workbooks and CSV/TSV tables, preserving formulas and checking calculated values and rendered sheets.",
-   "content": "e21e2d2d11eea417"
+   "content": "7d10f2bbe0987dd7"
   }
  ],
  "commands": [],
