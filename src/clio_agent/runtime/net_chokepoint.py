@@ -71,6 +71,7 @@ from clio_agent.runtime import net_pump as _net_pump
 from clio_agent.runtime import net_refusals as _refusals
 from clio_agent.runtime.net_child_hosts import (  # re-exported for callers
     _child_host_allowed,
+    named_by_child,
     release_child_hosts,
     restrict_child_hosts,
 )
@@ -587,11 +588,13 @@ class Chokepoint:
         entirely (treated as unwired, so egress is not severed). A non-public target
         (``network`` set) is refused in both cases instead.
         """
-        if not _child_host_allowed(child_id, host):
+        if not _child_host_allowed(child_id, host, port, plain=transport == "http" or port == 80):
             logger.info(
                 "net egress refused reason=child_host_not_allowed child=%s host=%s", child_id, host
             )
             return _refused(child_id, host, port, _refusals.CHILD_HOST_NOT_ALLOWED)
+        if network and named_by_child(child_id, host):
+            network = ""  # the person said yes to exactly this host; their rules still apply
         gate = _GATE
         if gate is None:
             # Nobody can approve a private, link-local or loopback host, so it stays closed.

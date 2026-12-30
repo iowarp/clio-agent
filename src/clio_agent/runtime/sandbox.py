@@ -749,6 +749,7 @@ def wrap_confined(
     egress_root: Path | str | None = None,
     container_env: Optional[Mapping[str, str]] = None,
     read_profile: read_rules.ReadProfile | None = None,
+    forward: Sequence[tuple[str, int]] = (),
 ) -> ConfinedSpawn:
     """Compose the confined spawn plan for a resolved ``(command, args)`` (#975/#976).
 
@@ -771,6 +772,8 @@ def wrap_confined(
     ``read_profile`` limits what the child reads beyond the person's read rules
     (:mod:`.read_profiles`). A spawn whose fence cannot apply it is still returned, with
     ``reads_enforced`` false: the caller decides whether such a child may run.
+    ``forward`` names services on this computer or its network, by host and port, that this
+    child reaches at their own address (:mod:`.fence_forward`); the proxy still decides.
     """
     resolved_state = state or current_state()
     if resolved_state is None:
@@ -855,7 +858,7 @@ def wrap_confined(
 
         # UDP_PROXY: an in-fence SOCKS5 UDP endpoint. Linux fence: declared raw TCP via the relay.
         cmd, arg_list = sandbox_net.wrap_udp_proxy(cmd, arg_list, net_env, office_seatbelt)
-        cmd, arg_list, forward_env = wrap_forwarding(cmd, arg_list, net_env)
+        cmd, arg_list, forward_env = wrap_forwarding(cmd, arg_list, net_env, forward)
         env_overlay.update(forward_env)
         container_env = _mxc_container_env(write_roots, state=resolved_state, chosen=container_env)
         if _is_mxc(resolved_state):

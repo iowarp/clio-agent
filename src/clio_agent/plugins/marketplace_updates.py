@@ -971,6 +971,7 @@ def build_marketplace_entry(
         # What the person set for its plugins, until a plugin leaves the marketplace.
         "approved_hosts": dict(previous.get("approved_hosts") or {}),
         "only_when_picked": dict(previous.get("only_when_picked") or {}),
+        "own_access": dict(previous.get("own_access") or {}),
         "installed_at": previous.get("installed_at") or now,
         "updated_at": now,
         "diagnostics": [],

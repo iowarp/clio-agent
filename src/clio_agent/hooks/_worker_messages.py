@@ -1,9 +1,10 @@
 """What the server and a plugin's process say to each other: one JSON object a line.
 
-The server sends :class:`Call` and :class:`Cancel`. While a call runs, the plugin's code may
-send :class:`HostCall` for ``host.<capability>.<method>``. Either side answers with
-:class:`Result` or :class:`Error` under the id of what it answers. Ids are made by the side that
-asks, so a server's ``1`` and a process's ``1`` are two things.
+The process first sends a :class:`Result` with the id :data:`READY`. The server sends
+:class:`Call`, and while one runs the plugin's code may send :class:`HostCall` for
+``host.<capability>.<method>``. Either side sends :class:`Cancel` for what it asked and no longer
+waits for, and answers with :class:`Result` or :class:`Error` under the id of what it answers.
+Ids are made by the side that asks, so a server's ``1`` and a process's ``1`` are two things.
 
 Only the standard library, pydantic and ``clio`` are needed here: the plugin's process loads
 this module too.
@@ -23,6 +24,9 @@ from pydantic_core import PydanticSerializationError, to_jsonable_python
 from clio.host import Capability
 from clio_agent.hooks._events import WireError
 
+#: The id under which the process says that it can take calls.
+READY = "ready"
+
 
 class PartKind(StrEnum):
     """What a call runs."""
@@ -34,6 +38,8 @@ class PartKind(StrEnum):
     command = "command"
     #: A page's data function; ``arguments`` is ``{"request": ...}``.
     data = "data"
+    #: No part: what a tool takes. The result is ``{"schema": ..., "timeout": ...}``.
+    schema = "schema"
 
 
 class ErrorReason(StrEnum):
@@ -64,6 +70,9 @@ class Call:
     #: The part's own name: a hook's id, a tool's name.
     name: str
     arguments: dict[str, Any] = field(default_factory=dict)
+    #: The file that has it, from the folder the plugin's Python is in, and its name there.
+    module: str = ""
+    attr: str = ""
     conversation: str = ""
     turn: str = ""
     call: str = ""
@@ -72,7 +81,8 @@ class Call:
 
 @dataclass(frozen=True)
 class Cancel:
-    """Stop the call with this id. It is still answered, with ``cancelled``."""
+    """Stop what was asked under this id. A cancelled :class:`Call` is still answered, with
+    ``cancelled``; a cancelled :class:`HostCall` is not."""
 
     id: str
     type: Literal["cancel"] = "cancel"
@@ -167,6 +177,7 @@ def _bytes(row: dict[str, Any]) -> Any:
 
 
 __all__ = [
+    "READY",
     "Call",
     "Cancel",
     "Error",

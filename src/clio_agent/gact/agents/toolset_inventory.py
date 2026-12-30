@@ -196,6 +196,22 @@ def record_tool_unavailable(
     )
 
 
+def record_plugin_tool_unavailable(
+    app: Any | None, sid: str, agent_id: str, tool_name: str, why: str
+) -> None:
+    """Record that a plugin's own Python tool could not be built, and why.
+
+    Its code runs in a process of the plugin's (:mod:`~clio_agent.gact.agents.worker_tools`),
+    which may not start; the other tools of the agent are not affected.
+    """
+
+    detail = f"{tool_name} unavailable: {why}"
+    if app is not None:
+        _record_reason(app, sid, agent_id, "plugin_tool_unavailable", detail)
+    emit = trace.event if _first_unavailable(agent_id, tool_name, detail) else trace.route
+    emit("TOOLSET-INVENTORY", "plugin_tool_unavailable agent_id=%s detail=%s", agent_id, detail)
+
+
 def record_tools_unavailable_degraded(
     app: Any | None,
     agent_id: str,
@@ -323,6 +339,7 @@ __all__ = [
     "declared_tool_source",
     "emit_agent_toolset_recorded",
     "mounted_namespace_set",
+    "record_plugin_tool_unavailable",
     "record_tool_unavailable",
     "record_tools_unavailable_degraded",
     "register_tool_source",

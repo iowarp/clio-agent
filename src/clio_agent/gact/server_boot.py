@@ -253,17 +253,19 @@ def start_default_agent_runtimes(app: FastAPI) -> asyncio.Task | None:
 
 
 def start_leftovers_cleanup(app: FastAPI) -> asyncio.Task:
-    """Remove the unfinished downloads that killed servers left in this home: the browser's,
-    and those of plugins' Python packages.
+    """Remove the unfinished downloads that killed servers left in this home, the browser's and
+    those of plugins' Python packages, and end the plugins' processes they left.
 
     Every server does it, one a script started too, and does not wait for the first chat:
     a script's server may be gone before that.
     """
     from clio_agent.gact import boot_timing  # noqa: PLC0415
     from clio_agent.gact.browser import leftovers  # noqa: PLC0415
+    from clio_agent.hooks._workers import end_leftovers  # noqa: PLC0415
     from clio_agent.plugins.environments import PluginEnvironments  # noqa: PLC0415
 
     def remove() -> None:
+        end_leftovers()
         leftovers.remove_abandoned()
         PluginEnvironments().remove_abandoned()
 

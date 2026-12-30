@@ -49,11 +49,16 @@ def with_replacements(
     missing = []
     for name, row in replacing_rows(resolution).items():
         if row["original"]["kind"] in ("python", "script"):
-            found[name] = built(row["original"])
+            if (before := built(row["original"], resolution)) is not None:
+                found[name] = before
         if name not in found:
             missing.append(name)
             continue
-        found[name] = replacement(row, found[name])
+        # Without its replacement a tool is not offered: that may be there to guard it.
+        if (instead := replacement(row, found[name], resolution)) is None:
+            del found[name]
+            continue
+        found[name] = instead
         toolset_inventory.register_tool_source(sources, name, f"plugin:{row['plugin']}")
     if missing:
         toolset_inventory.record_tools_unavailable_degraded(
@@ -71,13 +76,18 @@ def refreshed(resolution: Resolution) -> Callable[[list[Any]], list[Any]]:
     rows = replacing_rows(resolution)
 
     def replaced(tools: list[Any]) -> list[Any]:
-        return [replacement(rows[t.name], t) if t.name in rows else t for t in tools]
+        given = (
+            replacement(rows[tool.name], tool, resolution) if tool.name in rows else tool
+            for tool in tools
+        )
+        return [tool for tool in given if tool is not None]
 
     return replaced
 
 
-def replacement(row: Mapping[str, Any], original: Any) -> Any:
-    """The plugin's tool of ``row``, in the place of the built tool ``original``."""
+def replacement(row: Mapping[str, Any], original: Any, resolution: Resolution) -> Any | None:
+    """The plugin's tool of ``row``, in the place of the built tool ``original``; ``None`` when
+    its plugin's process does not give it (:func:`~.plugin_tools.built`)."""
 
     from clio_agent.gact.agents.dspy_native_tool import ClioNativeTool  # noqa: PLC0415
     from clio_agent.gact.agents.tool_instrumentation import (  # noqa: PLC0415
@@ -105,8 +115,11 @@ def replacement(row: Mapping[str, Any], original: Any) -> Any:
     inner = next(iter(instrument_tools([original])), None) if native else original
     tool = built(
         {**row, "read_only": read_only},
+        resolution,
         original=None if inner is None else OriginalTool(inner),
     )
+    if tool is None:
+        return None
     by = {"plugin": str(row["plugin"]), "tool": str(row["own_name"]), "read_only": read_only}
     whole = not native or bool(getattr(original.func, OUTSIDE_ATTR, False))
 

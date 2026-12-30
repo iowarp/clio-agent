@@ -16,11 +16,11 @@ run's ``tool_policy`` and the ``tool_call`` hooks.
 
 from __future__ import annotations
 
-import inspect
 from collections.abc import Mapping
 from typing import Any
 
 from clio_agent.gact import context as _ctx
+from clio_agent.gact.agents.declared_arguments import declared, given
 from clio_agent.gact.agents.script_tool_reading import returned
 from clio_agent.gact.script_calls import (
     ScriptCallStopped,
@@ -49,32 +49,13 @@ def script_tool(row: Mapping[str, Any]) -> Any:
     name, read_only = str(row["name"]), bool(row.get("read_only"))
     schema = dict(row["input_schema"])
     properties = dict(schema.get("properties") or {})
-    required = set(schema.get("required") or ())
-    #: Optional with a default the schema does not state: left out when not given.
-    unstated = {
-        key for key, spec in properties.items() if key not in required and "default" not in spec
-    }
 
     def call(**arguments: Any) -> Any:
-        given = {
-            key: value
-            for key, value in arguments.items()
-            if value is not None or key not in unstated
-        }
-        return _run(name, given, timeout_s=row.get("timeout_s"), read_only=read_only)
+        return _run(
+            name, given(arguments, schema), timeout_s=row.get("timeout_s"), read_only=read_only
+        )
 
-    call.__name__ = name
-    call.__doc__ = str(row.get("description") or "")
-    call.__signature__ = inspect.Signature(  # type: ignore[attr-defined]
-        [
-            inspect.Parameter(
-                key,
-                inspect.Parameter.KEYWORD_ONLY,
-                default=inspect.Parameter.empty if key in required else spec.get("default"),
-            )
-            for key, spec in properties.items()
-        ]
-    )
+    declared(call, name, str(row.get("description") or ""), schema)
     setattr(call, OUTSIDE_ATTR, not read_only)
     setattr(call, PRESENTER_ATTR, returned)
     return plugin_tool(

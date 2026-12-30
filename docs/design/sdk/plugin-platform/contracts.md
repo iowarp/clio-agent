@@ -634,9 +634,11 @@ An answer that came while the call ran (a script's approval) is on the `tool_res
 
 ### Messages of a worker
 
-One JSON object a line. The server sends `call` and `cancel`, the process sends `host_call`
-while a call runs, and either side answers `result` or `error` under the id it was asked with.
-A cancelled call is still answered (`cancelled`). A hook's result is a list of actions; an
+One JSON object a line. The process first sends a `result` with the id `ready`. The server sends
+`call`, the process sends `host_call` while a call runs, and either side answers `result` or
+`error` under the id it was asked with. Either side sends `cancel` for what it no longer waits
+for; a cancelled call is still answered (`cancelled`), a cancelled `host_call` is not. A call
+names its file and its name there (`module`, `attr`). The kind `schema` asks what a tool takes. A hook's result is a list of actions; an
 unreadable return is an `error` with `not_data`. Bytes travel as base64.
 
 ## Reading a plugin
@@ -704,8 +706,9 @@ Python files beside it, and what those import of the plugin.
 - `record.root` is what `PluginSource.at` takes: a file for a plugin file, else the folder. A
   row's `module` starts in `source.python_root`.
 - `load_code(source, declaration, marketplace=)` gives `{(kind, name): object}` for the parts
-  with code. A worker is one more `CodeHome`: `home_of(marketplace)` chooses it and `_LOADERS`
-  has its loader. `PluginCodeError.finding` is `plugin_import_failed` or `plugin_part_missing`.
+  with code. `home_of(marketplace, requirements)` says where that runs: the server for CLIO's own
+  plugins, and a process of its own (`CodeHome.worker`) for every other, and for one of CLIO's
+  that needs Python packages. Then the object is a `WorkerPart`: where the process finds it. `PluginCodeError.finding` is `plugin_import_failed` or `plugin_part_missing`.
 - `PluginRecord` has `reminders` (of the class; `injections/` is read by its own package),
   `roles`, `settings`, `tabs` and `viewers` (those with a page), `data`, `network`,
   `capabilities`, `requirements`, `runtimes`; `ToolRecord.replaces`; a `CommandRecord` with
@@ -804,6 +807,43 @@ the first time it also sets "Only when I pick it". `accept` is what has it apply
 **What the person sets for any plugin**: `store.approved_hosts`, `approve_host`, `withdraw_host`,
 `only_when_picked`, `set_only_when_picked`. They last through updates and go with the plugin.
 `store.changing()` is the one way to change the state; `store.view()` reads it.
+
+## A plugin's own process
+
+| Module (`src/clio_agent/`) | Holds |
+| --- | --- |
+| `hooks/_workers.py` | Which process runs what and until when; `run_in_worker`, `run_in_worker_now` |
+| `hooks/_worker.py` | One process: `PluginWorker`, `PartFailed`, `WorkerUnavailable` |
+| `hooks/worker_main.py` | What runs in it |
+| `plugin_host/_fence.py` | The fence of a plugin's processes, and of the programs its code starts |
+| `plugins/running.py` | `run_part`: a command or a data function, wherever the plugin's code runs |
+| `gact/agents/worker_tools.py` | Its tools, with what they take asked of the process |
+| `plugins/own_access.py` | `can_confine`, `cover`, and the question where nothing can confine it |
+
+```python
+host = host_for("lab-safety", None, session, part="read-log")        # not on the event loop
+said = await run_part(host, PartKind.command, "read-log", {"args": "today"})  # a CommandNote
+data = await run_part(data_host, PartKind.data, "study", {"request": {...}})  # HostAccess.data
+```
+
+- **One process** for each plugin, version and conversation, and a second for tools marked
+  read-only and data functions, which writes nothing but the plugin's scratch folder. A view
+  outside a conversation has its workspace's. What a module keeps can go at any time: state
+  belongs in `host.records`.
+- **It ends** with its conversation, the server, or its plugin; after
+  `plugins.worker_idle_minutes` (10) without a call; when what it may write or reach nearby
+  changed; and when a stopped call did not end within two seconds. The next call starts another.
+- **Cancelling** `run_part` stops the code. `PartFailed` has the exception's name (`code`) and the
+  plugin's own line (`where`); `WorkerUnavailable.problem` is a `WorkerProblem`.
+- **Imports.** The code has the standard library, its packages, the part of `clio` a plugin is
+  written with, and its own files. Anything of the server is an `ImportError`: "... is not
+  available to a plugin's code; use PluginHost."
+- **Hosts.** One nobody declared is asked about when it is tried, as for a page. In the Linux
+  fence only `host.web` asks about a host on this computer or its network; once the plugin may
+  reach it, the process has it at its own address.
+- **Where nothing can confine it** (`can_confine()` is `CardSetting.can_confine`) the card says so
+  and the person's trust covers it. A plugin trusted before the fence was lost is asked about
+  once more. `sandbox.unconfined_plugins` turned off forbids it.
 
 ## The plugin class
 

@@ -297,6 +297,7 @@ These resolve through `clio_agent.conf`: a value under the dotted key in `config
 | `CLIO_PLAN_REVIEW_CHARS` | `limits.plan_review_chars` | int | `256000` | `src/clio_agent/gact/plan_review.py` |
 | `CLIO_PLUGINS_JOIN_SET_UP` | `plugins.join_set_up` | bool | `true` | `src/clio_agent/gact/plugin_join.py` |
 | `CLIO_PLUGINS_OFFER_LISTED` | `plugins.offer_listed` | int | `20` | `src/clio_agent/gact/plugin_offer.py` |
+| `CLIO_PLUGINS_WORKER_IDLE_MINUTES` | `plugins.worker_idle_minutes` | str | `10.0` | `src/clio_agent/hooks/_workers.py` |
 | `CLIO_PLUGIN_STORE` | `plugins.store_root` | str | _(unset)_ | `src/clio_agent/plugins/service.py` |
 | `CLIO_PORT` | `gact.port` | int | `17800` | `src/clio_agent/server_port.py` |
 | `CLIO_PROJECT_PLUGINS` | `plugins.project_plugins` | bool | `true` | `src/clio_agent/plugins/personal_state.py` |
@@ -357,6 +358,7 @@ These resolve through `clio_agent.conf`: a value under the dotted key in `config
 | `CLIO_SANDBOX_PROTECTED_FOLDERS` | `sandbox.protected_folders` | list | `nothing_added` _(computed)_ | `src/clio_agent/runtime/protected_folders.py` |
 | `CLIO_SANDBOX_STRICT_READS` | `sandbox.strict_reads` | bool | `false` | `src/clio_agent/runtime/read_rules.py` |
 | `CLIO_SANDBOX_STRICT_READS_PLUGINS` | `sandbox.strict_reads_plugins` | list | `nobody` _(computed)_ | `src/clio_agent/runtime/read_profiles.py` |
+| `CLIO_SANDBOX_UNCONFINED_PLUGINS` | `sandbox.unconfined_plugins` | bool | `true` | `src/clio_agent/plugins/own_access.py` |
 | `CLIO_SCHEDULER_JITTER_WINDOW_S` | `scheduler.jitter_window_s` | int | `0` | `src/clio_agent/gact/scheduler.py` |
 | `CLIO_SCHEDULER_MAX_LIFETIME_S` | `scheduler.max_lifetime_s` | int | `0` | `src/clio_agent/gact/scheduler.py` |
 | `CLIO_SCHEDULER_MAX_RETRIES` | `scheduler.max_retries` | int | `5` | `src/clio_agent/gact/scheduler.py` |
@@ -492,7 +494,7 @@ These deliberately bypass the config store (a shared file must not be able to re
 | `CLIO_DOCUMENT_SHORT_TEMP` | unmigrated | `src/clio_agent/runtime/document_stack/process.py` |
 | `CLIO_DOCUMENT_TECTONIC` | unmigrated | `src/clio_agent/runtime/managed_runtimes.py`, `src/clio_agent/runtime/tectonic.py` |
 | `CLIO_DOCUMENT_TYPST_FONT` | unmigrated | `src/clio_agent/gact/documents/renditions.py` |
-| `CLIO_EGRESS_RELAY` | unmigrated | `src/clio_agent/runtime/net_connect.py` |
+| `CLIO_EGRESS_RELAY` | unmigrated | `src/clio_agent/hooks/worker_main.py`, `src/clio_agent/runtime/net_connect.py` |
 | `CLIO_ENV_FILE` | bootstrap | `src/clio_agent/env_file.py` |
 | `CLIO_FENCE_HOME_EXCLUDED` | unmigrated | `src/clio_agent/runtime/_fence_site/sitecustomize.py` |
 | `CLIO_FENCE_HOME_STATE` | unmigrated | `src/clio_agent/runtime/_fence_site/sitecustomize.py`, `src/clio_agent/runtime/fence_container_env.py` |

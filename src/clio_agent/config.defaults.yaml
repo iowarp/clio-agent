@@ -116,6 +116,11 @@ sandbox.strict_reads: false
 # conversation's folders; the rest read anything but protected folders.
 # sandbox.strict_reads_plugins:  # computed at runtime: nobody
 
+# CLIO_SANDBOX_UNCONFINED_PLUGINS  (bool)  <- src/clio_agent/plugins/own_access.py
+# Whether a plugin may run where nothing can confine its process, once the
+# person allowed it; turn it off in a managed policy to forbid that.
+sandbox.unconfined_plugins: true
+
 # CLIO_RELEASE_MANIFEST_URL  (str)  <- src/clio_agent/gact/routes/latest_release.py
 # Release manifest the server reads to report the latest CLIO release to
 # clients; point at a mirror or a fork's releases feed.
@@ -631,6 +636,12 @@ plugins.project_plugins: true
 # pinned session resolutions; unset uses <config>/plugins. Set it for an
 # isolated or shared store.
 # plugins.store_root:  # default unset; resolved in code
+
+# CLIO_PLUGINS_WORKER_IDLE_MINUTES  (str)  <- src/clio_agent/hooks/_workers.py
+# Minutes the process a plugin's code runs in waits for its next call before
+# CLIO ends it; the next call starts another. Raise it for a plugin that is
+# slow to start.
+plugins.worker_idle_minutes: "10.0"
 
 # CLIO_SCHEDULER_JITTER_WINDOW_S  (int)  <- src/clio_agent/gact/scheduler.py
 # Seconds-wide window a schedule's fire time is deterministically jittered

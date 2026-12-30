@@ -122,19 +122,23 @@ def forward_plan(
 
 
 def wrap_forwarding(
-    command: str, args: Sequence[str], net_env: Mapping[str, str]
+    command: str,
+    args: Sequence[str],
+    net_env: Mapping[str, str],
+    more: Sequence[tuple[str, int]] = (),
 ) -> tuple[str, list[str], dict[str, str]]:
     """Start ``command`` behind the forwarder when the Linux fence routes it through the relay.
 
     ``net_env`` is the child's egress overlay; only the Linux proxy fence sets the relay
-    variable there. Returns the argv to fence and the env to add (both unchanged without a
+    variable there. ``more`` are endpoints of this child alone, such as the services on this
+    computer its plugin may reach. Returns the argv to fence and the env to add (both unchanged without a
     declared endpoint).
     """
     from clio_agent.runtime import net_connect  # noqa: PLC0415
 
     if not net_env.get(net_connect.RELAY_VARIABLE):
         return command, list(args), {}
-    endpoints = configured_endpoints()
+    endpoints = list(dict.fromkeys([*configured_endpoints(), *more]))
     if not endpoints:
         return command, list(args), {}
     pairs, remap, env = forward_plan(endpoints)

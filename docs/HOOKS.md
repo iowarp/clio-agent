@@ -9,7 +9,7 @@ There is one engine (`src/clio_agent/hooks/`) for every hook, whoever wrote it:
 
 | A hook from | is | and runs |
 | --- | --- | --- |
-| a plugin | a `@hook` function in `ai.iowarp.clio/hooks/*.py` | in the server's process |
+| a plugin | a `@hook` function in `ai.iowarp.clio/hooks/*.py` | in a process of the plugin's own, held to what its card says; for CLIO's own plugins in the server's |
 | an imported Claude Code plugin | a command of its `hooks/hooks.json` | in the conversation's sandbox, on Claude Code's wire |
 | a script | a `@hook` function in `hooks = [...]` of its agent | in the script |
 | `hooks.json` | an entry of the person, the project or the administrator | in the conversation's sandbox, on the wire below |

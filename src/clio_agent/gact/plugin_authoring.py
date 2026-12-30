@@ -155,10 +155,10 @@ def _cards(store: Any, wanted: Callable[[Any], bool]) -> list[dict[str, Any]]:
 
     from clio_agent.plugin_host._declared import declaration_of  # noqa: PLC0415
     from clio_agent.plugins.card import CardSetting, card  # noqa: PLC0415
+    from clio_agent.plugins.own_access import can_confine  # noqa: PLC0415
     from clio_agent.plugins.sign_ins import sign_in_rows  # noqa: PLC0415
 
-    # A plugin's Python runs in the server, so none of it is confined.
-    setting = CardSetting(can_confine=False)
+    setting = CardSetting(can_confine=can_confine())
     records = {
         (row.marketplace, row.id): row
         for row in (*store.records(), *store.pending())

@@ -12,7 +12,7 @@ record has no commit and no snapshot of the whole; beside what every marketplace
                      for one they went back from
     set_aside        by plugin: the version they said no to, or went back from
     keep_applying    by plugin: true
-    only_when_picked, approved_hosts    as for any marketplace
+    only_when_picked, approved_hosts, own_access    as for any marketplace
 
 The version that runs is the plugin's row in ``plugins``; one that waits is in ``pending``. A
 new plugin of the person's own is in ``plugins`` too, untrusted, so it can be found and offered;
@@ -138,7 +138,7 @@ def forget_settings(entry: dict[str, Any], plugin: str) -> None:
     """A plugin left: what the person set for it goes. That they accepted its versions stays,
     so the same files are not asked about again when they come back."""
 
-    for name in ("approved_hosts", "only_when_picked", "keep_applying", "set_aside"):
+    for name in ("approved_hosts", "only_when_picked", "keep_applying", "own_access", "set_aside"):
         (entry.get(name) or {}).pop(plugin, None)
 
 

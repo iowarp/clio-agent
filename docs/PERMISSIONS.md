@@ -191,7 +191,9 @@ The gate decides in this order:
    folders; `sandbox.strict_reads_plugins` names plugins that read only their
    own folders. A Linux Codex fence applies such a profile through Landlock
    inside it. A spawn whose fence cannot apply it has `reads_enforced` false,
-   and the caller decides whether to start it.
+   and the caller decides whether to start it. For a plugin that is the person:
+   where nothing can confine it, it runs only once they allowed it to run with
+   their own access, and `sandbox.unconfined_plugins` turned off forbids that.
    `python -m clio_agent.runtime.sandbox_conformance` proves the profile on
    this computer with a real child under each fence it has.
 
