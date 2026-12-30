@@ -14,6 +14,7 @@ from enum import StrEnum
 from typing import Any, cast
 
 from clio.host import (
+    LISTED_FOR_DATA,
     READ_ONLY,
     Artifacts,
     Calls,
@@ -74,6 +75,8 @@ def granted(
                 HostReason.read_only,
                 f"a data function reads and changes nothing: it has no host.{capability}",
             )
+        if capability in LISTED_FOR_DATA and capability not in capabilities:
+            raise CapabilityNotGranted(capability, plugin)
     elif capability not in capabilities:
         raise CapabilityNotGranted(capability, plugin)
 
@@ -91,6 +94,20 @@ def allowed(access: HostAccess, capability: Capability, method: str) -> None:
             HostReason.read_only,
             f"host.{capability}.{method} changes something, and this tool is marked read-only",
         )
+
+
+def web_method(access: HostAccess, method: str) -> str:
+    """``method`` of a request, in capitals.
+
+    Raises:
+        HostError: ``read_only`` when code of this ``access`` may only read.
+    """
+
+    method = method.upper()
+    if access is not HostAccess.full and method not in ("GET", "HEAD"):
+        who = "a data function" if access is HostAccess.data else "a tool marked read-only"
+        raise HostError(HostReason.read_only, f"{who} sends GET and HEAD, not {method}")
+    return method
 
 
 class _Guarded:

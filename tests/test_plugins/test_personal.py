@@ -17,6 +17,7 @@ from clio_agent.plugins.environment_gc import collect_unused_environments
 from clio_agent.plugins.environments import PluginEnvironments
 from clio_agent.plugins.personal import ChangeKind, PersonalPlugins, Place, Waiting
 from clio_agent.plugins.personal_versions import lock_of, version_id
+from clio_agent.plugins.plugin_secrets import plugin_secret, set_plugin_secret
 from clio_agent.plugins.resolve import Delta
 from clio_agent.plugins.service import DOES_NOT_FIT, PluginService
 from clio_agent.plugins.store import PluginStore, StoreError
@@ -123,6 +124,19 @@ def test_a_file_runs_once_the_person_accepts_it(store: PluginStore, mine: Person
     # The same file again is the one that was accepted.
     notes(store.my_plugins)
     assert kinds(mine) == [("applied", OWN)] and running(store) == {OWN: waiting.version}
+
+
+def test_a_secret_goes_with_the_plugin_it_was_given_to(
+    store: PluginStore, mine: PersonalPlugins
+) -> None:
+    path = notes(store.my_plugins)
+    mine.refresh()
+    for plugin_id in ("notes", "notes-2"):
+        set_plugin_secret("private-local", plugin_id, "KEY", "a-key")
+    path.unlink()
+    assert kinds(mine) == [("removed", OWN)]
+    assert plugin_secret("private-local", "notes", "KEY") == ""
+    assert plugin_secret("private-local", "notes-2", "KEY") == "a-key"
 
 
 def test_a_change_waits_with_what_it_changes_and_can_be_undone(

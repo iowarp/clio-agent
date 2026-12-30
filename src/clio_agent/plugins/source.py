@@ -39,7 +39,7 @@ CLASS_FILE = "plugin.py"
 #: Where a package keeps the author's folder, unchanged.
 SOURCE_FOLDER = f"{NAMESPACE}/source"
 #: The folders of ``ai.iowarp.clio/`` that hold the Python parts of a package without a class.
-PYTHON_FOLDERS = ("tools", "hooks", "subagents", "flows", "peers")
+PYTHON_FOLDERS = ("tools", "hooks", "data", "subagents", "flows", "peers")
 
 
 class SourceForm(StrEnum):

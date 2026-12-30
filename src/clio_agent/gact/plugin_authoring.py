@@ -16,6 +16,7 @@ trusted, added to the conversation, and the flow starts.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -129,7 +130,11 @@ def installed_review(app: Any, name: str) -> dict[str, Any]:
     entry = store.marketplaces().get(name)
     if entry is not None:
         snapshot = Path(entry["snapshot"])
-        return {**authored.review(snapshot), "authored_by_clio": False}
+        return {
+            **authored.review(snapshot),
+            "authored_by_clio": False,
+            "cards": _cards(store, lambda row: row.marketplace == name),
+        }
     record = authored_trust.find_record(app, f"{authored.PRIVATE_MARKETPLACE}/{name}")
     if record is None:
         raise LookupError(f"{name!r} is not installed")
@@ -138,7 +143,39 @@ def installed_review(app: Any, name: str) -> dict[str, Any]:
         **authored.review(Path(record.root)),
         "authored_by_clio": row["authored_by_clio"],
         "changed_since_trusted": row["changed_since_trusted"],
+        "cards": _cards(
+            store, lambda row: (row.marketplace, row.id) == (record.marketplace, record.id)
+        ),
     }
+
+
+def _cards(store: Any, wanted: Callable[[Any], bool]) -> list[dict[str, Any]]:
+    """The card of each plugin that would run after the person's yes, and what its sign-ins
+    lack. A version that waits for trust comes before the one that runs."""
+
+    from clio_agent.plugin_host._declared import declaration_of  # noqa: PLC0415
+    from clio_agent.plugins.card import CardSetting, card  # noqa: PLC0415
+    from clio_agent.plugins.sign_ins import sign_in_rows  # noqa: PLC0415
+
+    # A plugin's Python runs in the server, so none of it is confined.
+    setting = CardSetting(can_confine=False)
+    records = {
+        (row.marketplace, row.id): row
+        for row in (*store.records(), *store.pending())
+        if wanted(row)
+    }
+    cards = []
+    for record in records.values():
+        declared = declaration_of(record)
+        rows = sign_in_rows(record.marketplace, declared)
+        cards.append(
+            {
+                "marketplace": record.marketplace,
+                "card": card(declared, setting).model_dump(mode="json"),
+                "sign_ins": [row.model_dump(mode="json") for row in rows],
+            }
+        )
+    return cards
 
 
 def add_to_conversation(app: Any, session_id: str, refs: list[str]) -> list[str]:

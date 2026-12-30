@@ -7,6 +7,7 @@ from clio import (
     Action,
     Callers,
     Capability,
+    Connection,
     McpServer,
     On,
     Platform,
@@ -22,6 +23,7 @@ from clio import (
     Secret,
     Setting,
     Shows,
+    SignIn,
     Skill,
     Subagent,
     command,
@@ -120,7 +122,18 @@ class BenchWork(Plugin):
         "kind": Role("Names the kind of sample", kind=RoleKind.classifier),
     }
     settings = [Setting("offset", "Offset in grams", 0.5, description="Added to every weight")]
-    capabilities = [Capability.settings, Capability.models]
+    sign_ins = [
+        SignIn("ndp", connection=Connection.ndp, hosts=["Catalog.example.org"]),
+        SignIn(
+            "scale",
+            title="Scale key",
+            description="From the label under the scale",
+            hosts=["scale.example.org", "localhost:8811"],
+            header="X-Key",
+            scheme="",
+        ),
+    ]
+    capabilities = [Capability.settings, Capability.models, Capability.web]
     network = ["Scale.example.org"]
     requirements = ["pymatgen>=2026.1"]
     runtimes = [Runtime.tectonic]

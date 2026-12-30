@@ -484,8 +484,8 @@ def test_a_released_package_is_read_from_its_folders(tmp_path: Path) -> None:
     (hook,) = declaration.of(HookPart)
     assert (hook.declares_powers, set(hook.powers)) == (False, {Power.add, Power.change})
     assert [(f.code, f.file, f.line) for f in declaration.findings] == [
-        (FindingCode.plugin_part_wrong_kind, f"{NAMESPACE}/tools/both.py", 7),
         (FindingCode.plugin_not_readable, f"{NAMESPACE}/subagents/made.py", 4),
+        (FindingCode.plugin_part_wrong_kind, f"{NAMESPACE}/tools/both.py", 7),
     ]
 
 

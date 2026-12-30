@@ -1,0 +1,25 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "shelf",
+  "version": "0.1.0",
+  "description": "Shows the shelf of a service that needs a sign-in, and puts things on it. A test fixture.",
+  "extensions": {
+    "ai.iowarp.clio": {
+      "title": "Shelf",
+      "tabs": [{ "id": "shelf", "title": "Shelf", "page": "views/shelf.html" }],
+      "data": ["listing"],
+      "capabilities": ["web"],
+      "sign_ins": [
+        { "name": "reader", "connection": "ndp", "hosts": ["127.0.0.1:8811"] },
+        {
+          "name": "desk",
+          "title": "Desk key",
+          "description": "The desk gives it to you",
+          "hosts": ["127.0.0.1:8811"],
+          "header": "X-Desk-Key",
+          "scheme": ""
+        }
+      ]
+    }
+  }
+}

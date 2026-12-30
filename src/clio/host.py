@@ -94,7 +94,10 @@ READ_ONLY: Mapping[Capability, frozenset[str]] = {
     Capability.tasks: frozenset({"query", "observe"}),
     Capability.artifacts: frozenset({"get", "query", "read"}),
     Capability.file: frozenset({"info", "companions", "read", "path"}),
+    Capability.web: frozenset({"request"}),
 }
+#: Those of them a data function has only when the class lists them, because they go online.
+LISTED_FOR_DATA = frozenset({Capability.web})
 
 
 class HostReason(StrEnum):
@@ -1063,7 +1066,7 @@ class WebResponse:
 
 @runtime_checkable
 class Web(Protocol):
-    """Requests to the hosts of ``network``, and to those the person added.
+    """Requests to the hosts of ``network`` and ``sign_ins``, and to those the person added.
 
     ``sign_in`` names a sign-in the plugin's class lists: a connection the person saved in
     CLIO, or a secret they gave this plugin. CLIO adds it to the request on its way out, only
@@ -1086,9 +1089,12 @@ class Web(Protocol):
         it. CLIO's own service is never reached. A redirect is followed to an allowed host only,
         and takes the sign-in along only to a host it is for.
 
+        A tool marked read-only sends ``GET`` and ``HEAD`` only. So does a data function, and
+        only to the hosts of the class's ``sign_ins``: a page reaches those of ``network`` itself.
+
         Raises:
-            HostError: ``host_not_allowed``, ``sign_in_unknown``, ``sign_in_missing`` or
-                ``request_failed``.
+            HostError: ``host_not_allowed``, ``sign_in_unknown``, ``sign_in_missing``,
+                ``read_only`` or ``request_failed``.
         """
 
 
@@ -1241,6 +1247,7 @@ def host_parameter(function: Callable[..., Any]) -> str:
 __all__ = [
     "CAPABILITIES",
     "OWN_GROUP",
+    "LISTED_FOR_DATA",
     "READ_ONLY",
     "Answer",
     "AnsweredBy",

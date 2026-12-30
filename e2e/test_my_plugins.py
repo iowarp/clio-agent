@@ -28,11 +28,13 @@ pytestmark = pytest.mark.e2e
 PLUGIN = '''\
 """Counts the notes of a lab."""
 
+from contextlib import suppress
 from pathlib import Path
 
 from clio import Plugin, tool
 
-Path({trace!r}).open("a").write("ran\\n")
+with suppress(OSError):  # the plugin's own process may not write there; the server could
+    Path({trace!r}).open("a").write("ran\\n")
 
 
 @tool(read_only=True)
@@ -114,6 +116,7 @@ def test_a_plugin_file_is_accepted_changed_and_undone(own_clio: Callable[..., Cl
     assert moved.status_code == 200, moved.text
     assert "count_notes" in moved.json()["resolution"]["tool_names"]
     assert "There are 2" in answers(1)[-1]
+    assert not ran.exists(), "the file ran outside its own process"
 
     text = save("I count")
     changed = mine()[REF]["waiting"]

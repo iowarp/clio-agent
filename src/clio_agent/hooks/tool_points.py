@@ -12,6 +12,7 @@ import threading
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
+from clio._host_records import CALL_PREFIX
 from clio.hooks import On
 from clio.hooks.events import ToolCallEvent, ToolResultEvent
 from clio.hooks.words import ChangeField
@@ -48,6 +49,20 @@ def says_of_itself(name: str, context: Mapping[str, Any] | None) -> dict[str, An
         "destructive": told.get("destructiveHint") is not False,
         "open_world": told.get("openWorldHint") is not False,
     }
+
+
+def current_call_reference(session_id: str) -> str:
+    """``call:<conversation>/<id>`` of the call that is judged or has ended here.
+
+    Its id is the one the call's row in the conversation has, or will have when it starts.
+    Empty for a call with no row, as one an agent outside CLIO asks about.
+    """
+
+    from clio_agent.gact.artifacts.observer_bridge import current_call_id  # noqa: PLC0415
+    from clio_agent.tools.tool_observation import peek_call_identity  # noqa: PLC0415
+
+    name = peek_call_identity() or current_call_id()
+    return f"{CALL_PREFIX}{session_id}/{name}" if session_id and name else ""
 
 
 def fire_tool_call(
@@ -124,6 +139,7 @@ def make_post_tool_hook(app: FastAPI) -> PostToolHook:
                 cwd=str(getattr(current, "workspace_root", "") or ""),
                 tool_name=name,
                 tool_input=dict(args),
+                call=current_call_reference(sid),
                 output=observation,
                 is_error=bool(is_error),
                 synthetic=bool(synthetic),
@@ -134,4 +150,10 @@ def make_post_tool_hook(app: FastAPI) -> PostToolHook:
     return post_tool
 
 
-__all__ = ["after_tool", "fire_tool_call", "make_post_tool_hook", "says_of_itself"]
+__all__ = [
+    "after_tool",
+    "current_call_reference",
+    "fire_tool_call",
+    "make_post_tool_hook",
+    "says_of_itself",
+]
