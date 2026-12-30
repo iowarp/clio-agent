@@ -17,7 +17,6 @@ of the declaration. A name of ``clio`` is told by its import, whatever it is cal
 from __future__ import annotations
 
 import ast
-import re
 import textwrap
 from collections.abc import Callable, Mapping
 from pathlib import Path
@@ -27,7 +26,6 @@ from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
 from clio._rules import NAMESPACE, SKILL_FILE
-from clio.agent import _kebab
 from clio.host import READ_ONLY
 from clio.versions import PluginRef, parse_version, valid_plugin_id
 from clio_agent.plugins.class_parts import (
@@ -38,7 +36,10 @@ from clio_agent.plugins.class_parts import (
     class_fields,
     decorator_of,
     describe,
+    host_parameters,
+    id_of,
     summary,
+    words_of,
 )
 from clio_agent.plugins.declaration import (
     Capability,
@@ -51,11 +52,10 @@ from clio_agent.plugins.declaration import (
     PluginKind,
     RuntimeId,
     SkillPart,
+    TabPart,
+    ViewerPart,
 )
 from clio_agent.plugins.findings import MANIFEST_FILE, Finding, FindingCode
-from clio_agent.plugins.manifest import (
-    SUPPORTED_PLATFORMS,
-)
 from clio_agent.plugins.package_reader import (
     ATTRIBUTES,
     FACTS,
@@ -76,6 +76,7 @@ from clio_agent.plugins.source_values import (
     Made,
     Modules,
     Name,
+    Platform,
     SourceModule,
     Unreadable,
     near,
@@ -204,6 +205,7 @@ class _Class(Reader):
             have = {PluginRef.parse(ref).id for ref in requires}
             more = sorted(ref for ref in self.brought if PluginRef.parse(ref).id not in have)
             self.facts["requires"] = (*requires, *more)
+            self._views()
             self.facts["kind"] = PluginKind.pack if facts.base == "Pack" else PluginKind.plugin
             self._forgotten(facts)
             self._own_modules()
@@ -238,7 +240,7 @@ class _Class(Reader):
 
     def _id(self, facts: ClassFacts) -> str:
         written = self.tried(facts.text, "id") if "id" not in facts.unread else ""
-        plugin = written or _kebab(facts.definition.name)
+        plugin = written or id_of(facts.definition.name)
         if plugin and valid_plugin_id(plugin):
             return plugin
         module = facts.definition.module
@@ -273,7 +275,7 @@ class _Class(Reader):
                 )
         about = summary(facts.doc)
         self.facts["description"] = about
-        self.facts["title"] = _title(facts.definition.name)
+        self.facts["title"] = " ".join(words_of(facts.definition.name))
         for name, node in assigned.items():
             if name not in known or name == "id":
                 continue
@@ -333,15 +335,11 @@ class _Class(Reader):
             return self.maker.word(name, entry, Capability, module, node)
         if name == "runtimes":
             return self.maker.word(name, entry, RuntimeId, module, node)
+        if name == "platforms":
+            return self.maker.word(name, entry, Platform, module, node).value
         if not isinstance(entry, str) or not entry.strip():
             raise module.unreadable(
                 node, f"`{name}` takes text, not {describe(entry)}.", 'Write it as "...".'
-            )
-        if name == "platforms" and entry not in SUPPORTED_PLATFORMS:
-            raise module.unreadable(
-                node,
-                "This is not a system CLIO runs on.",
-                f"Use {', '.join(SUPPORTED_PLATFORMS)}.",
             )
         if name == "catalogs":
             return self._catalog(module, str(entry), node)
@@ -357,7 +355,7 @@ class _Class(Reader):
         if written in known:
             return written
         if not (self.maker.path(written, module, node) / "catalog.json").is_file():
-            raise module.unreadable(
+            raise module.missing(
                 node,
                 f"There is no catalog.json in `{written}`.",
                 "Write the path of the folder that holds it, or the name of a catalog of CLIO's.",
@@ -541,6 +539,32 @@ class _Class(Reader):
                     )
                 )
 
+    def _views(self) -> None:
+        """One id for each tab and viewer, and one page in the left bar."""
+
+        seen: dict[str, Part] = {}
+        pages = 0
+        for part in self.parts:
+            if not isinstance(part, TabPart | ViewerPart):
+                continue
+            pages += isinstance(part, TabPart) and part.navigation
+            other = seen.setdefault(part.name, part)
+            problem = ""
+            if type(other) is not type(part):
+                problem = f"A tab and a viewer have the id `{part.name}`."
+            elif pages > 1 and isinstance(part, TabPart) and part.navigation:
+                problem = "This is a second page for the left bar, and a plugin has one."
+            if problem:
+                self.findings.append(
+                    Finding(
+                        code=FindingCode.plugin_not_readable,
+                        message=problem,
+                        file=part.file,
+                        line=part.line,
+                        fix="Give it another id." if "id" in problem else "Remove navigation=True.",
+                    )
+                )
+
     def _own_modules(self) -> None:
         """A flow, a launcher and an ``@host_call`` function run in the server: alone in a file."""
 
@@ -620,7 +644,7 @@ class _Class(Reader):
                     continue
                 reads = decorator_of(Definition(module, function)) == "view_data"
                 allowed = listed | (set(READ_ONLY) if reads else set())
-                hosts = _host_parameters(module, function)
+                hosts = host_parameters(module, function)
                 for node in ast.walk(function):
                     if (
                         isinstance(node, ast.Attribute)
@@ -745,13 +769,6 @@ def _shown(value: Any) -> str:
     return "nothing (None)" if value is None else describe(value)
 
 
-def _title(name: str) -> str:
-    """``LabSafety`` as ``Lab Safety``."""
-
-    words = re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", " ", name)
-    return " ".join(words.replace("_", " ").split())
-
-
 def _functions(definition: Definition) -> dict[str, ast.stmt]:
     """The methods and classes in the body of a class."""
 
@@ -784,23 +801,6 @@ def _is_plugin(definition: Definition, seen: tuple[ast.AST, ...] = ()) -> bool:
             if _is_plugin(value, (*seen, definition.node)):
                 return True
     return False
-
-
-def _host_parameters(
-    module: SourceModule, function: ast.FunctionDef | ast.AsyncFunctionDef
-) -> set[str]:
-    """The parameters of ``function`` that are a ``PluginHost``."""
-
-    found = set()
-    arguments = function.args
-    for argument in (*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs):
-        note = argument.annotation
-        if isinstance(note, ast.Constant) and note.value == "PluginHost":
-            found.add(argument.arg)
-        elif isinstance(note, ast.Name | ast.Attribute):
-            if module.what_is(note) == Name("PluginHost"):
-                found.add(argument.arg)
-    return found
 
 
 __all__ = ["ATTRIBUTES", "PluginClassReader", "read_flows"]

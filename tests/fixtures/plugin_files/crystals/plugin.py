@@ -6,6 +6,7 @@ from clio import (
     Capability,
     McpServer,
     On,
+    Platform,
     Plugin,
     PluginHost,
     PluginRoot,
@@ -94,7 +95,7 @@ class Crystals(Plugin):
     version = "0.2.0"
     author = "A. Person"
     keywords = ["crystal"]
-    platforms = ["linux", "darwin"]
+    platforms = [Platform.linux, Platform.darwin]
     requires = [shell >= "1", pdf.at("^1"), "web"]
     model = Requires(context_tokens=32_000)
     prefers = Prefers(role="small")
@@ -119,14 +120,14 @@ class Crystals(Plugin):
         Skill.dir("skills/report"),
         Skill.text("name-a-crystal", "How to name a crystal", "Use its formula."),
     ]
-    reminders = [Reminder("look-again", "turn_start", "Look at the structure again.")]
+    reminders = [Reminder("look-again", On.turn_start, "Look at the structure again.")]
     roles = {
         "summary": Role("Writes the summary", prefers=Prefers(role="small")),
         "sorter": Role("Sorts structures", kind=RoleKind.classifier),
     }
     settings = [Setting("limit", "Most rows", 20)]
     subagents = [
-        Subagent("reader", prompt=PromptFile("skills/report/SKILL.md"), plugins=[shell], tools=[reader])
+        Subagent("reader", prompt=PromptFile("skills/report/SKILL.md"), plugins=[shell], tools=["fs_read_file"])
     ]
     flows = [Compare]
     peers = [Weather, Notebook, ClioCoder]

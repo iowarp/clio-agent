@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import ast
 import re
-import textwrap
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
@@ -19,7 +18,6 @@ from pathlib import Path
 from typing import Any, NoReturn, cast
 
 from clio._rules import NAMESPACE, SKILL_FILE, TOOL_NAME, skill_identity, skill_problem
-from clio.agent import _kebab
 from clio.errors import ClioSDKError
 from clio.external import A2aExternalAgent, AcpExternalAgent, card_problem
 from clio.hooks import HOOK_EVENTS
@@ -384,6 +382,19 @@ def _plain(value: Any) -> bool:
     return value is None or isinstance(value, bool | int | float | str)
 
 
+def words_of(name: str) -> list[str]:
+    """The words of a class's name: ``LabSafety`` is ``Lab`` and ``Safety``."""
+
+    spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", " ", name)
+    return spaced.replace("_", " ").split()
+
+
+def id_of(name: str) -> str:
+    """The id a class has from its name, as an agent's: ``lab-safety``."""
+
+    return "-".join(words_of(name)).lower()
+
+
 def summary(doc: str) -> str:
     """The first paragraph of a docstring, as one line."""
 
@@ -481,20 +492,27 @@ class PartMaker:
                     name=name, title=given.text("title"), description=summary(doc), **facts
                 )
             case "view_data":
-                return DataPart(
-                    name=given.text("name", required=True), description=summary(doc), **facts
-                )
+                name = given.text("name", required=True)
+                self.checked({"data": [name]}, module, node)
+                if not _reads_for_a_page(module, node):
+                    raise module.unreadable(
+                        node,
+                        f"`{node.name}` cannot be called by a page.",
+                        f"Write async def {node.name}(request, host: PluginHost).",
+                    )
+                return DataPart(name=name, description=summary(doc), **facts)
         return None
 
     def _tool(self, given: _Arguments, name: str, doc: str, facts: Mapping[str, Any]) -> ToolPart:
         replaces = given.given.get("replaces")
         if isinstance(replaces, ToolRef):
             replaces = f"{replaces.plugin}.{replaces.name}"
-        elif replaces and not (isinstance(replaces, str) and "." in replaces.strip(".")):
+        owner, _, own = str(replaces or "").rpartition(".")
+        if replaces and not (valid_plugin_id(owner) and TOOL_NAME.fullmatch(own)):
             given.refuse(
                 "replaces",
                 "`replaces` takes the tool this one stands in for.",
-                "Write it as <plugin>.<tool>, such as workspace.fs_read_file.",
+                "Write the tool itself, such as workspace.tools.fs_read_file.",
             )
         return self._named_tool(
             given,
@@ -647,23 +665,24 @@ class PartMaker:
         given = _Arguments(made)
         where: dict[str, Any] = {"file": made.module.file, "line": made.line}
         if made.path == "Skill.text":
-            name, about = given.text("name", required=True), given.text("description")
-            if problem := skill_problem(name, about.strip()):
+            name = given.text("name", required=True)
+            about = " ".join(given.text("description").split())
+            if problem := skill_problem(name, about):
                 given.refuse(
                     "name",
                     f"This skill cannot be used: {problem.replace(SKILL_FILE, 'it')}.",
                     "Give it a name of lowercase letters, digits and single hyphens, and a "
                     "description of when to use it.",
                 )
-            body = textwrap.dedent(given.text("text", required=True)).strip()
-            return SkillPart(name=name, description=about.strip(), text=body, **where)
+            body = given.text("text", required=True)
+            return SkillPart(name=name, description=about, text=body, **where)
         key = "path" if made.path == "Skill.dir" else "folder"
         written = given.text(key, required=True)
         folder = self.path(written, made.module, made.nodes.get(key, made.node))
         file = folder / SKILL_FILE
         if not file.is_file():
-            given.refuse(
-                key,
+            raise made.module.missing(
+                made.nodes.get(key, made.node),
                 f"There is no {SKILL_FILE} in `{written}`.",
                 f"Write {written}/{SKILL_FILE}, or correct the path.",
             )
@@ -677,20 +696,22 @@ class PartMaker:
     def reminder(self, made: Made) -> ReminderPart:
         """``Reminder(name, event, text)``."""
 
-        from clio_agent.injections.events import events  # noqa: PLC0415 - reads core's files
+        from clio_agent.injections.events import GENERAL, events  # noqa: PLC0415 - core's files
 
         given = _Arguments(made)
-        event = given.text("event", required=True)
-        if event not in events():
+        event = given.given.get("event")
+        if isinstance(event, Point) or event in GENERAL:
+            event = given.as_word("event", event, Point).value
+        if not isinstance(event, str) or event not in events():
             given.refuse(
                 "event",
                 "This is not something a reminder can follow.",
-                near(event, events()) or "Use turn_start or tool_result.",
+                "Use On.turn_start, On.tool_result, or the name of a reminder CLIO itself gives.",
             )
         return ReminderPart(
             name=given.text("name", required=True),
             event=event,
-            text=textwrap.dedent(given.text("text", required=True)).strip(),
+            text=given.text("text", required=True),
             file=made.module.file,
             line=made.line,
         )
@@ -706,9 +727,7 @@ class PartMaker:
             node = prompt.nodes["path"]
             file = self.path(path, prompt.module, node, start=self.modules.top)
             if not file.is_file():
-                raise prompt.module.unreadable(
-                    node, f"There is no file `{path}` in the plugin.", "Write it there."
-                )
+                raise prompt.module.missing(node, f"There is no file `{path}` in the plugin.")
             prompt, prompt_file = "", self.modules.source.relative(file)
         elif not isinstance(prompt, str):
             given.refuse("prompt", "`prompt` takes text or a PromptFile.", 'Write prompt="...".')
@@ -760,8 +779,8 @@ class PartMaker:
         given = _Arguments(made)
         for name in given.texts("files"):
             if not self.path(name, made.module, made.nodes["files"]).exists():
-                given.refuse(
-                    "files", f"There is no `{name}` in the plugin's folder.", "Correct the path."
+                raise made.module.missing(
+                    made.nodes["files"], f"There is no `{name}` in the plugin's folder."
                 )
         given.texts("tools")
         given.flag("optional")
@@ -875,7 +894,7 @@ class PartMaker:
         def refuse(name: str, message: str, fix: str) -> NoReturn:
             raise module.unreadable(facts.fields[name].node, message, fix)
 
-        name = facts.text("id") or _kebab(definition.name)
+        name = facts.text("id") or id_of(definition.name)
         if not valid_plugin_id(name):
             raise module.unreadable(
                 facts.fields["id"].node if "id" in facts.fields else node,
@@ -898,7 +917,7 @@ class PartMaker:
         if started.endswith(".py"):
             at = facts.fields["launcher"].node
             if not self.path(started, module, at, start=self.modules.top).is_file():
-                refuse("launcher", f"There is no `{started}` in the plugin.", "Correct the path.")
+                raise module.missing(at, f"There is no `{started}` in the plugin.")
         if protocol is PeerProtocol.acp and not program and not started:
             raise module.unreadable(
                 node,
@@ -950,9 +969,7 @@ class PartMaker:
         if page := getattr(part, "page", ""):
             node = made.nodes["page"]
             if not self.path(page, made.module, node).is_file():
-                raise made.module.unreadable(
-                    node, f"There is no file `{page}` in the plugin.", "Write it there."
-                )
+                raise made.module.missing(node, f"There is no file `{page}` in the plugin.")
         return part.model_copy(update={"file": made.module.file, "line": made.line})
 
     def role(self, name: Any, value: Any, module: SourceModule, node: ast.AST) -> Part:
@@ -1083,6 +1100,33 @@ class PartMaker:
             raise Unreadable(problem.finding) from None
 
 
+def host_parameters(
+    module: SourceModule, function: ast.FunctionDef | ast.AsyncFunctionDef
+) -> set[str]:
+    """The parameters of ``function`` that are a ``PluginHost``."""
+
+    found = set()
+    arguments = function.args
+    for argument in (*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs):
+        note = argument.annotation
+        if isinstance(note, ast.Constant) and note.value == "PluginHost":
+            found.add(argument.arg)
+        elif isinstance(note, ast.Name | ast.Attribute):
+            if module.what_is(note) == Name("PluginHost"):
+                found.add(argument.arg)
+    return found
+
+
+def _reads_for_a_page(module: SourceModule, node: ast.AST) -> bool:
+    """Whether a data function is ``async`` and takes a request and a ``PluginHost``."""
+
+    if not isinstance(node, ast.AsyncFunctionDef):
+        return False
+    arguments = node.args
+    count = len(arguments.posonlyargs) + len(arguments.args) + len(arguments.kwonlyargs)
+    return count == 2 and len(host_parameters(module, node)) == 1
+
+
 _SKILL_FIX = (
     f"Start {SKILL_FILE} with a block between two --- lines that gives its name and description."
 )
@@ -1132,7 +1176,10 @@ __all__ = [
     "class_value",
     "decorator_of",
     "describe",
+    "host_parameters",
+    "id_of",
     "read_skill",
     "summary",
     "variables_of",
+    "words_of",
 ]

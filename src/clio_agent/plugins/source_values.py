@@ -76,6 +76,15 @@ PART_DECORATORS = frozenset({"tool", "hook", "command", "view_data", "host_call"
 #: Everything a call of which, or a decorator, makes a part of its own.
 PART_MAKERS = PART_DECORATORS | {"native_tool", "Subagent"}
 
+
+class Platform(StrEnum):
+    """The systems a plugin can name (``clio.Platform``)."""
+
+    linux = "linux"
+    darwin = "darwin"
+    windows = "windows"
+
+
 #: Fixed words the server has its own copy of, by their name in ``clio``.
 _WORDS: Final[Mapping[str, type[StrEnum]]] = {
     "On": words.Point,
@@ -85,6 +94,7 @@ _WORDS: Final[Mapping[str, type[StrEnum]]] = {
     "Runtime": words.RuntimeId,
     "RoleKind": words.RoleKind,
     "PeerProtocol": words.PeerProtocol,
+    "Platform": Platform,
 }
 _WORD_NAMES = {enum: name for name, enum in _WORDS.items()}
 _PATHS = {"PluginRoot": PluginRoot, "PluginData": PluginData}
@@ -285,6 +295,11 @@ class SourceModule:
         """An :class:`Unreadable` at ``node``."""
 
         return Unreadable(self.finding(node, message, fix))
+
+    def missing(self, node: ast.AST, message: str, fix: str = "Correct the path.") -> Unreadable:
+        """That a file the plugin names at ``node`` is not there."""
+
+        return Unreadable(self.finding(node, message, fix, FindingCode.plugin_part_missing))
 
     # -------------------------------------------------------------------- bindings
 

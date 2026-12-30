@@ -107,6 +107,13 @@ NAMES = (
 )
 #: ``(code, what the finding says or advises, source)``; the finding is on the line marked #!.
 FINDINGS = [
+    ("plugin_not_readable", "Platform.linux", "class A(Plugin):\n    platforms = ['linux']  #!"),
+    ("plugin_part_missing", "SKILL.md", "class A(Plugin):\n    skills = [Skill.dir('s')]  #!"),
+    (
+        "plugin_not_readable",
+        "async def f",
+        "@view_data('d')\ndef f(request): ...  #!\nclass A(Plugin):\n    data = [f]",
+    ),
     ("plugin_attribute_unknown", "`tools`", "class A(Plugin):\n    tolls = []  #!"),
     ("plugin_attribute_unknown", "`help`", "class A(Plugin):\n    def help(self): ...  #!"),
     (
@@ -146,7 +153,7 @@ FINDINGS = [
     (
         "capability_not_listed",
         "Capability.models",
-        "@view_data('d')\ndef f(request, host: 'PluginHost'):\n    host.records\n"
+        "@view_data('d')\nasync def f(request, host: 'PluginHost'):\n    host.records\n"
         "    host.models  #!\nclass A(Plugin):\n    data = [f]",
     ),
     (
@@ -230,7 +237,7 @@ FINDINGS = [
         "class A(Plugin):\n    viewers = [Viewer('v', title='V', files=['a/*.x'], page='p.html')]  #!",
     ),
     (
-        "plugin_not_readable",
+        "plugin_part_missing",
         "no file `v.html`",
         "class A(Plugin):\n    tabs = [Tab('t', title='T', page='v.html')]  #!",
     ),
@@ -241,7 +248,7 @@ FINDINGS = [
     ),
     (
         "plugin_not_readable",
-        "tool_result",
+        "On.tool_result",
         "class A(Plugin):\n    reminders = [Reminder('r', 'tool_results', 'x')]  #!",
     ),
 ]
