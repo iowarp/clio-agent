@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from clio.runtime import Runtime
 from clio_agent.runtime import managed_runtimes
 from clio_agent.runtime.document_runtime import (
     DocumentRuntimeError,
@@ -33,7 +34,7 @@ def _show_progress(message: str) -> None:
 
 def _packages_not_ready() -> dict[str, Any] | None:
     """Wait for the document packages; the typed answer when they are not ready, else ``None``."""
-    return managed_runtimes.wait(managed_runtimes.DOCUMENTS)
+    return managed_runtimes.wait(Runtime.documents)
 
 
 def _is_workspace_document(source: Path, root: Path) -> bool:

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import concurrent.futures
 import contextlib
+import json
 import os
 import shutil
 import subprocess
@@ -23,10 +24,19 @@ from types import SimpleNamespace
 import psutil
 import pytest
 
+from clio.agent import AgentSpec, PluginSelection
+from clio.runtime import Runtime
+from clio.versions import PluginRef
 from clio_agent.gact import agent_runtimes
-from clio_agent.gact.browser import driver, install, staging
+from clio_agent.gact.browser import driver, install, leftovers
 from clio_agent.gact.browser.settings import BrowserError
+from clio_agent.plugins.builtin_records import builtin_records
+from clio_agent.plugins.loader import load_plugin
+from clio_agent.plugins.resolve import Catalog, Resolution, resolve_agent
 from clio_agent.runtime import managed_runtimes, own_downloads, preparation_workers
+from tests.test_plugins.helpers import plugin
+
+MARKETPLACE = Path(__file__).resolve().parents[2] / "external" / "clio-agent-marketplace"
 
 pytestmark = pytest.mark.skipif(os.name == "nt", reason="the stand-in installer is a #! script")
 
@@ -129,36 +139,75 @@ def test_a_tool_waits_for_a_download_that_runs_and_then_goes_on(
     assert len(installer()) == 1  # it joined the download that ran
 
 
-def test_the_loaded_plugins_decide_what_is_prepared(monkeypatch: pytest.MonkeyPatch) -> None:
+def _resolved(plugins: Path, *names: str) -> Resolution:
+    """An agent with the plugins ``names``: some of the marketplace, some of a person's."""
+
+    released = list(builtin_records())
+    for root in sorted((MARKETPLACE / "plugins").iterdir()):
+        if (root / "plugin.json").is_file():
+            released.append(load_plugin(root, trusted=True, marketplace="clio"))
+    own = [load_plugin(root, trusted=True, marketplace="lab") for root in sorted(plugins.iterdir())]
+    natives = frozenset(row.name for r in released for row in r.tools if row.kind == "native")
+    catalog = Catalog(released + own, lambda record: True, natives, "clio")
+    agent = AgentSpec(
+        id="a",
+        version="0.0.0",
+        name="A",
+        role="",
+        description="",
+        flow={"id": "react", "options": {}},
+        plugins=tuple(PluginSelection(PluginRef.parse(n), "a") for n in ("core", *names)),
+        layers=("core", "a"),
+    )
+    return resolve_agent(catalog, agent, marketplace="clio")
+
+
+def test_the_loaded_plugins_decide_what_is_prepared(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     started: list[str] = []
 
-    def runtime(name: str) -> managed_runtimes.Runtime:
+    def runtime(name: str) -> managed_runtimes.ManagedRuntime:
         def prepare() -> managed_runtimes.Outcome:
             started.append(name)
             done: managed_runtimes.Outcome = concurrent.futures.Future()
             done.set_result({"status": "ready", "reason": "stand_in"})
             return done
 
-        return managed_runtimes.Runtime(name, prepare, dict, lambda: "")
+        return managed_runtimes.ManagedRuntime(name, prepare, dict, lambda: "")
 
     stand_ins = {name: runtime(name) for name in managed_runtimes.RUNTIMES}
     monkeypatch.setattr(managed_runtimes, "RUNTIMES", stand_ins)
     app = SimpleNamespace(state=SimpleNamespace(server_boot=True))
+    plugin(tmp_path / "plugins", "papers", ext={"runtimes": ["tectonic"]})
 
-    agent_runtimes.load(app, ["web", "literature"], why="test")
+    def load(*names: str) -> None:
+        resolution = _resolved(tmp_path / "plugins", *names)
+        # What a conversation is pinned to, read back.
+        kept = Resolution.from_dict(json.loads(json.dumps(resolution.to_dict())))
+        agent_runtimes.load(app, kept.runtimes, why="test")
+
+    load("web")
     time.sleep(0.2)
     assert started == []
-    agent_runtimes.load(app, ["shell", "document-runtime", "pdf"], why="test")
-    agent_runtimes.load(app, ["shell", "browser"], why="test")
-    _until(lambda: len(started) == 3, "what the plugins need")
-    assert sorted(started) == ["browser_runtime", "github_cli", "managed_packages"]
+    load("lab/papers")  # a person's own plugin, as any other
+    _until(lambda: started == ["tectonic"], "what a person's plugin needs")
+    load("pdf")  # it requires document-runtime, which requires shell
+    load("shell", "browser")
+    _until(lambda: len(started) == 4, "what the plugins need")
+    assert sorted(started) == ["chromium", "documents", "github_cli", "tectonic"]
+
+
+def test_the_runtimes_are_the_ones_a_plugin_can_name() -> None:
+    assert set(managed_runtimes.RUNTIMES) == {name.value for name in Runtime}
 
 
 #: A server whose agent has the browser, for as long as it takes to start the download.
 SERVER = """
 import pathlib, sys, time
+from clio import Runtime
 from clio_agent.runtime import managed_runtimes, preparation_workers
-managed_runtimes.RUNTIMES[managed_runtimes.CHROMIUM].prepare()
+managed_runtimes.RUNTIMES[Runtime.chromium].prepare()
 while not pathlib.Path(sys.argv[1]).exists():
     time.sleep(0.05)
 preparation_workers.server_stopping()
@@ -177,9 +226,9 @@ def test_a_download_outlives_the_server_that_started_it_and_the_next_one_joins_i
     assert psutil.pid_exists(pid) and download.is_relative_to(install.browsers_root())
     assert install.preparing_answer() is not None  # health and doctor see it, unowned
 
-    assert managed_runtimes.wait(managed_runtimes.CHROMIUM, limit_s=2) is not None
+    assert managed_runtimes.wait(Runtime.chromium, limit_s=2) is not None
     (tmp_path / "finish").touch()
-    assert managed_runtimes.wait(managed_runtimes.CHROMIUM) is None
+    assert managed_runtimes.wait(Runtime.chromium) is None
     assert len(installer()) == 1
     assert _left(install.browsers_root()) == [f"chromium-{install.chromium_revision()}"]
     assert list(system_temp.iterdir()) == []
@@ -217,15 +266,15 @@ def test_the_next_server_removes_a_killed_servers_download_but_not_a_running_one
     _until(installer, "the other server's installer")
     ((pid, download),) = installer()
 
-    assert staging.remove_abandoned() == []  # another server of this home is downloading
+    assert leftovers.remove_abandoned() == []  # another server of this home is downloading
     assert download.exists()
 
     server.kill()
     server.wait()
-    assert staging.remove_abandoned() == []  # its installer outlived it and still writes
+    assert leftovers.remove_abandoned() == []  # its installer outlived it and still writes
     assert download.exists()
 
     psutil.Process(pid).kill()
     _until(lambda: not psutil.pid_exists(pid), "the installer to end")
-    assert len(staging.remove_abandoned()) == 2  # the staging and the half-unpacked browser
+    assert len(leftovers.remove_abandoned()) == 2  # the staging and the half-unpacked browser
     assert _left(install.browsers_root()) == [] and list(system_temp.iterdir()) == []

@@ -47,7 +47,6 @@ from typing import Any
 from filelock import Timeout
 
 from clio_agent import paths
-from clio_agent.gact.browser.staging import Staging, installer_staging, remove_unfinished
 from clio_agent.platform_paths import atomic_write_text, remove_tree, rename_extended
 from clio_agent.plugins.environment_authoring import (
     authoring_digest,
@@ -68,6 +67,12 @@ from clio_agent.plugins.environment_lock import (
 )
 from clio_agent.runtime import managed_runtimes, own_downloads, prepare_worker, trace
 from clio_agent.runtime.install_lock import tool_install_lock
+from clio_agent.runtime.install_staging import (
+    Staging,
+    installer_staging,
+    remove_unfinished,
+    unfinished,
+)
 from clio_agent.runtime.tool_isolation import uv_process_env
 from clio_agent.runtime.uv_environments import (
     built_for_this_interpreter,
@@ -265,17 +270,22 @@ class PluginEnvironments:
             with _PROGRAMS_LOCK:
                 _PROGRAMS.pop(work.name, None)
 
-    def collect(
-        self, used: Mapping[str, Collection[str]], *, dry_run: bool = False
-    ) -> list[dict[str, Any]]:
+    def remove_abandoned(self) -> None:
+        """Remove what installations killed midway left; one that runs is left alone."""
+
+        for folder in self._plugins():
+            if unfinished(folder):
+                with contextlib.suppress(Timeout), self._locked(folder.name, timeout=0):
+                    remove_unfinished(folder)
+
+    def collect(self, used: Collection[str], *, dry_run: bool = False) -> list[dict[str, Any]]:
         """Remove what no accepted version uses, and what stopped installations left.
 
-        Like the other cleanups it is for a time when no CLIO server runs
-        (``clio-agent doctor --gc``, and the end of an installation): a running process may
-        use what is removed here.
+        :mod:`clio_agent.plugins.environment_gc` calls it, when no CLIO server runs: a
+        running process may use what is removed here.
 
         Args:
-            used: Each plugin with the digests of its versions that are kept.
+            used: The digests of the versions of plugins that are kept.
             dry_run: Say what would go, and remove nothing.
 
         Returns:
@@ -290,13 +300,10 @@ class PluginEnvironments:
                 remove_tree(path)
             trace.event("PLUGIN-ENV", "%s dry_run=%s path=%s", reason, dry_run, path)
 
-        for folder in sorted(self.root.iterdir()) if self.root.is_dir() else ():
-            if not folder.is_dir() or folder.name.startswith("."):
-                continue
-            if folder.name.startswith("clio-"):
-                if folder != self._clio():
-                    drop(folder, "plugin_clio_superseded")
-                continue
+        for folder in sorted(self.root.glob("clio-*")):
+            if folder != self._clio():
+                drop(folder, "plugin_clio_superseded")
+        for folder in self._plugins():
             try:
                 with self._locked(folder.name, timeout=0):
                     for home in sorted(folder.iterdir()):
@@ -309,6 +316,12 @@ class PluginEnvironments:
         return rows
 
     # How it is laid out
+
+    def _plugins(self) -> list[Path]:
+        """The folders of the plugins that have environments."""
+
+        found = self.root.iterdir() if self.root.is_dir() else ()
+        return sorted(p for p in found if p.is_dir() and not p.name.startswith((".", "clio-")))
 
     def _folder(self, plugin_id: str) -> Path:
         return self.root / hashlib.sha256(plugin_id.encode("utf-8")).hexdigest()[:10]
@@ -632,7 +645,7 @@ def _write_receipt(home: Path, plugin_id: str, lock: Lock, versions: Sequence[st
     atomic_write_text(home / _RECEIPT, json.dumps(receipt, indent=2))
 
 
-def _unused(home: Path, used: Mapping[str, Collection[str]]) -> str:
+def _unused(home: Path, used: Collection[str]) -> str:
     """Why nothing needs the folder ``home`` of a plugin; empty when something does."""
 
     if home.name.startswith("."):
@@ -640,7 +653,7 @@ def _unused(home: Path, used: Mapping[str, Collection[str]]) -> str:
     receipt = _read(home / _RECEIPT)
     if time.time() - float(receipt.get("used_at") or 0) < _GRACE_S:
         return ""
-    if set(used.get(str(receipt.get("plugin")), ())) & set(receipt.get("versions", ())):
+    if set(used) & set(receipt.get("versions", ())):
         return ""
     return "plugin_environment_unused"
 

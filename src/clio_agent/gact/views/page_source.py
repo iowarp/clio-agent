@@ -51,6 +51,8 @@ class PageSource:
     session_id: str | None
     #: The installed plugin, whose files its data functions are read from.
     root: Path
+    #: The workspace it is opened in, whose project may be the one that brings it.
+    workspace_id: str
     #: The top folder of the page, resolved: ``views`` for ``views/3d.html``, and the plugin's
     #: folder for a page that lies directly in it. Nothing outside it is served.
     folder: Path
@@ -58,10 +60,12 @@ class PageSource:
     entry: str
 
 
-def _held(app: Any, session_id: str | None, *, pinned: bool = False) -> dict[str, PluginRecord]:
+def _held(
+    app: Any, workspace_id: str, session_id: str | None, *, pinned: bool = False
+) -> dict[str, PluginRecord]:
     """The plugins a view may come from, by id."""
     if session_id is None:
-        return viewer_plugins(app)
+        return viewer_plugins(app, workspace_id)
     return {row.id: row for row in carried_plugins(app, session_id, pinned=pinned)}
 
 
@@ -71,7 +75,7 @@ def is_on(app: Any, source: PageSource) -> bool:
     A newer version does not end a view: it shows after Reload.
     """
     marketplace, plugin = source.plugin
-    record = _held(app, source.session_id, pinned=True).get(plugin)
+    record = _held(app, source.workspace_id, source.session_id, pinned=True).get(plugin)
     return record is not None and record.marketplace == marketplace and source.folder.is_dir()
 
 
@@ -86,12 +90,17 @@ def _find(record: PluginRecord, name: str, placement: ViewPlacement) -> TabPart 
 
 
 def page_source(
-    app: Any, view: str, placement: ViewPlacement, session_id: str | None = None
+    app: Any,
+    workspace_id: str,
+    view: str,
+    placement: ViewPlacement,
+    session_id: str | None = None,
 ) -> PageSource:
     """The page of ``view`` (``<plugin>/<view>``) in the installed version of its plugin.
 
     Args:
         app: The app.
+        workspace_id: The workspace it is opened in.
         view: The view's id.
         placement: Where it is to show.
         session_id: The conversation it is opened in, or a left-bar page's own context. A
@@ -113,7 +122,7 @@ def page_source(
             f"Open it with POST /v1/plugin-pages/{view}/open first.",
         )
     carrier = None if placement is ViewPlacement.viewer else session_id
-    record = _held(app, carrier).get(plugin)
+    record = _held(app, workspace_id, carrier).get(plugin)
     if record is None:
         raise PageSourceError(
             ViewOpeningRefusal.view_plugin_off,
@@ -147,6 +156,7 @@ def page_source(
         plugin=(record.marketplace, record.id),
         session_id=carrier,
         root=root,
+        workspace_id=workspace_id,
         folder=(plugin_folder(root) / top).resolve(),
         entry=page.relative_to(top).as_posix(),
     )

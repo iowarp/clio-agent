@@ -13,9 +13,7 @@ from __future__ import annotations
 import hashlib
 import io
 import os
-import platform
 import sys
-import sysconfig
 import tarfile
 import tempfile
 import threading
@@ -28,6 +26,7 @@ import httpcore  # noqa: F401
 import httpx
 
 from clio_agent import paths
+from clio_agent.runtime.release_assets import Assets, ReleaseAsset, host
 
 __all__ = [
     "BUNDLE_HOSTS",
@@ -42,27 +41,32 @@ __all__ = [
 ]
 
 VERSION = "0.17.0"
-# Official tectonic-typesetting/tectonic release asset digests, pinned with the version.
-ASSETS = {
-    ("linux", "amd64"): (
+# Official tectonic-typesetting/tectonic release asset digests and sizes, pinned with the version.
+ASSETS: Assets = {
+    ("linux", "amd64"): ReleaseAsset(
         "x86_64-unknown-linux-musl.tar.gz",
         "8533d07f9ccbd7a65824b9e0459041bca34af1eb33daba48f59215593753a3b7",
+        10_151_914,
     ),
-    ("linux", "arm64"): (
+    ("linux", "arm64"): ReleaseAsset(
         "aarch64-unknown-linux-musl.tar.gz",
         "b10954a95404f3ab2328d2fa59a5ebab8e657f893fab096f98be8db7c0c979b8",
+        9_926_834,
     ),
-    ("darwin", "amd64"): (
+    ("darwin", "amd64"): ReleaseAsset(
         "x86_64-apple-darwin.tar.gz",
         "7c90ef5b6ddb1eb1937e4337add5237b79338e4b9676459fa91187d24d6cdf80",
+        21_790_177,
     ),
-    ("darwin", "arm64"): (
+    ("darwin", "arm64"): ReleaseAsset(
         "aarch64-apple-darwin.tar.gz",
         "a3f1cac7c5678f01661a92212f58480ae3b0634115d880dbc59e2953ded45667",
+        21_704_674,
     ),
-    ("win32", "amd64"): (
+    ("win32", "amd64"): ReleaseAsset(
         "x86_64-pc-windows-msvc.zip",
         "f61ce51f0b0ade1015b7de7ef368541c5424e9756ecbd0d7af97d6d48030845f",
+        21_060_223,
     ),
 }
 # The versioned bundle a build always names (``--bundle``), and the hosts it is served from:
@@ -103,20 +107,10 @@ def _binary(archive: bytes, name: str) -> bytes:
 
 
 def _installation(cache_root: Path | None) -> tuple[str, str, Path]:
-    machine = (platform.machine() or sysconfig.get_platform().rsplit("-", 1)[-1]).lower()
-    architecture = (
-        "arm64"
-        if machine in {"aarch64", "arm64"}
-        else "amd64"
-        if machine in {"x86_64", "amd64"}
-        else machine
-    )
     try:
-        suffix, digest = ASSETS[(sys.platform, architecture)]
+        suffix, digest, _ = ASSETS[host()]
     except KeyError as exc:
-        raise TectonicMissing(
-            f"Managed Tectonic is unavailable on {sys.platform}/{machine}"
-        ) from exc
+        raise TectonicMissing(f"Managed Tectonic is unavailable on {'/'.join(host())}") from exc
     root = (
         (cache_root or paths.user_cache_dir() / "tectonic")
         / VERSION

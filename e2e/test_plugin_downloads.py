@@ -22,7 +22,7 @@ import psutil
 import pytest
 from conftest import MODEL_ID, Clio, _free_port, tool_turn, wait_for
 
-from clio import LMStudio
+from clio import LMStudio, Runtime
 from clio.deploy import shared_client
 from clio.marketplace.default import BareboneAgent, browser
 from clio_agent import conf
@@ -101,7 +101,7 @@ def machine(own_clio: Callable[..., Clio], tmp_path: Path) -> Iterator[Clio]:
 def _step() -> dict[str, Any] | None:
     boot = shared_client()._request("GET", "/v1/health", timeout=60).json()["boot"]
     rows = [*boot["steps"], *boot["running"]]
-    return next((row for row in rows if row["name"] == "browser_runtime"), None)
+    return next((row for row in rows if row["name"] == Runtime.chromium), None)
 
 
 # Starts one real server of the script's own.

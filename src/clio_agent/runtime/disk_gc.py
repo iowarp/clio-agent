@@ -18,7 +18,9 @@ When it may run (no live peers) it reclaims, each with a typed row in the report
    cache and the uv cache every workspace's shells share (subprocess; tolerates uv
    absent / a missing dir);
 4. stale pytest basetemp trees under the configured temp roots older than N days;
-5. marketplace snapshots nothing refers to any more (:mod:`clio_agent.plugins.snapshot_gc`).
+5. marketplace snapshots nothing refers to any more (:mod:`clio_agent.plugins.snapshot_gc`);
+6. environments of Python packages no version of a plugin uses
+   (:mod:`clio_agent.plugins.environment_gc`).
 
 ``--dry-run`` computes the exact plan (paths, reasons, bytes) and mutates NOTHING.
 
@@ -78,7 +80,7 @@ _DEFAULT_TEMP_MAX_AGE_DAYS = 3.0
 # ``--basetemp`` dirs the CLAUDE.md workflow uses under ``D:/t``). Conservative: only names
 # matching these are ever considered, so an unrelated temp dir is never deleted.
 # ``playwright-download-*`` is a browser download that was stopped midway: CLIO's went to
-# the system's temporary folder before ``gact/browser/staging.py`` kept them in its cache.
+# the system's temporary folder before ``runtime/install_staging.py`` kept them in its cache.
 _PYTEST_TEMP_GLOBS = ("pytest-of-*", "pytest-*", "garbage-*", "playwright-download-*")
 
 
@@ -604,7 +606,7 @@ def run_gc(
     """Run (or plan, under ``dry_run``) the deep disk reclamation — the #1001 fallback.
 
     REFUSES with a typed reason when any live clio peer is detected; otherwise prunes the
-    five locations and returns a :class:`GCReport` with a per-location row.
+    six locations and returns a :class:`GCReport` with a per-location row.
 
     Args:
         dry_run: Compute the plan without deleting anything.
@@ -694,6 +696,9 @@ def run_gc(
     # session resolution names them).
     report.locations.append(_collect_marketplace_snapshots(now=now, dry_run=dry_run))
 
+    # 6. environments of plugins' Python packages, once their snapshots are gone.
+    report.locations.append(_collect_plugin_environments(dry_run=dry_run))
+
     trace.event(
         "DISK-GC",
         "gc_complete dry_run=%s total_freed=%d locations=%d",
@@ -728,6 +733,33 @@ def _collect_marketplace_snapshots(*, now: float, dry_run: bool) -> GCLocationRe
         kept=collected.kept,
         removed=len(collected.removed),
         detail="kept every snapshot the plugin state or a pinned resolution names.",
+    )
+
+
+def _collect_plugin_environments(*, dry_run: bool) -> GCLocationResult:
+    """The environments no kept version of a plugin uses."""
+    from clio_agent.plugins.environment_gc import collect_unused_environments  # noqa: PLC0415
+    from clio_agent.plugins.environments import PluginEnvironments  # noqa: PLC0415
+    from clio_agent.plugins.service import plugin_store_root  # noqa: PLC0415
+
+    location, path = "plugin environments", str(PluginEnvironments().root)
+    try:
+        rows = collect_unused_environments(plugin_store_root(), dry_run=dry_run)
+    except (OSError, ValueError) as error:
+        return GCLocationResult(
+            location=location,
+            path=path,
+            reason="plugin_environment_gc_failed",
+            bytes_freed=None,
+            detail=f"not all could be removed: {error}",
+        )
+    return GCLocationResult(
+        location=location,
+        path=path,
+        reason="unused_collected",
+        bytes_freed=sum(row["bytes"] for row in rows),
+        removed=len(rows),
+        detail="kept every environment of a version the plugin state or a resolution names.",
     )
 
 

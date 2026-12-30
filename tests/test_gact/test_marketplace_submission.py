@@ -15,7 +15,6 @@ from fastapi.testclient import TestClient
 from clio._rules import MCP_SCHEMA, NAMESPACE
 from clio_agent.gact.agents.resolution import plugin_service
 from clio_agent.gact.app import build_app
-from clio_agent.plugins.local import PRIVATE_MARKETPLACE
 from tests.test_plugins.helpers import plugin, write
 
 CLASS = """
@@ -42,8 +41,7 @@ def server(tmp_path: Path) -> TestClient:
 
 
 def _private(server: TestClient) -> Path:
-    root = plugin_service(server.app).store.root
-    return root / "local" / PRIVATE_MARKETPLACE / "plugins"
+    return plugin_service(server.app).store.my_plugins
 
 
 def _status(server: TestClient) -> dict[str, Any]:
