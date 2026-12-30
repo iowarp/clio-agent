@@ -1096,7 +1096,8 @@ class PluginStore:
             )
             entry["trusted_at"] = _now()
             summary["diagnostics"] += found.keep(entry)
-            if not confined and not run:  # the card said so
+            # The card said so. On bypass, and for a run, nobody saw one.
+            if not confined and not run and reason != "authored_bypass":
                 trusted = [
                     r.split("/", 1)[1] for r in state["plugins"] if r.startswith(f"{market}/")
                 ]
