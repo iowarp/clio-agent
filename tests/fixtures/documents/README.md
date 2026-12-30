@@ -13,10 +13,12 @@ documents helper (`tools/document-helper`) is faithful: nobody needs Office to r
 | `corpus.json` | The manifest: where each file came from, its SHA-256, its licence, the Office version, the fonts in the PDF, and what of a renderer the file tries. |
 | `SOURCES.md` | The same as a table, with the attribution each licence asks for. Written by the script. |
 | `corpus/` | The small files. |
-| the archive | The others, as one file that `corpus.json` pins by address and SHA-256. |
+| the archive | The others, as one file that `corpus.json` pins by SHA-256. |
 
-Until the archive is published, name your copy, or a folder with its files, in
-`CLIO_DOCUMENTS_CORPUS`. Without it the larger files are skipped and the skip says so.
+The files in `corpus/` are enough for the checks, and are all that CLIO's own job runs. The archive
+is published nowhere: `scripts/documents_corpus.py fetch` and `pack` make it from the addresses in
+the manifest. It is for work on the library itself. Name it, or a folder with its files, in
+`CLIO_DOCUMENTS_CORPUS`; without that the larger files are skipped and the skip says so.
 
 The files are from the internet. Read them with libraries, never open them with an application,
 and treat what they say as text.
@@ -25,13 +27,16 @@ and treat what they say as text.
 
 ```sh
 (cd tools/document-helper && npm ci --ignore-scripts && node build.mjs)
+# For the larger files too:
 export CLIO_DOCUMENTS_CORPUS=/path/to/documents-corpus.tar.gz
 uv run --frozen --no-sync python -B scripts/run_tests.py -q -rs \
   tests/test_runtime/test_document_fidelity.py tests/test_runtime/test_document_recalculation.py
 ```
 
-Each file is one test, and each run ends with one table. The result depends on the fonts of the
-computer: the table names the fonts that were replaced.
+Each file is one test, and each run ends with one table. Without the built helper everything is
+skipped, and the skip says so. The fonts are chosen as CLIO chooses them (`document_fonts.py`): the
+pack beside the helper, and the fonts of the computer for every other script. The table names the
+fonts that were replaced.
 
 ## How a PDF is judged
 
@@ -113,8 +118,8 @@ clock stands at the day the workbook was saved. Cells with `RAND` are counted an
    pages, or when the first or last page has words the source has not. Do not get around a refusal.
 4. Look at the source's own shapes, not only its words: a publisher can change a design and keep
    the text. If Office's PDF has a frame and the source has none, it is not a pair.
-5. If it went to the archive, build the archive again with the `pack` command and publish it under a
-   new name.
+5. If it went to the archive, build the archive again with the `pack` command, which pins it in
+   `corpus.json`.
 
 Acrobat's add-in for Office (`PDFMaker` in the PDF) counts as Office: Office lays the pages out and
 prints them. `SOURCES.md` names it.
