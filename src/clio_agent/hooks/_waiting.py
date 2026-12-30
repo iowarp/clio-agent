@@ -15,7 +15,6 @@ from collections.abc import Mapping
 from typing import Any
 
 from clio_agent.injections import fired
-from clio_agent.tools.harness_notes import HOOK_MARKER
 
 WAITING_KEY = "hook_waiting"
 
@@ -81,9 +80,12 @@ def keep_told(sessions: Any, session_id: str, value: Mapping[str, Any] | None) -
 
 
 def as_injection(text: str) -> list[tuple[str, str]]:
-    """``text`` as an addition to a turn, or none. Each one is news, also in the same words."""
+    """``text`` as an addition to a turn, or none. Each one is news, also in the same words.
 
-    return [("hook", fired(f"{HOOK_MARKER}{text}"))] if text else []
+    The agent reads it under the name of its source, ``hook``.
+    """
+
+    return [("hook", fired(text))] if text else []
 
 
 def _waiting(sessions: Any, session_id: str) -> dict[str, Any]:

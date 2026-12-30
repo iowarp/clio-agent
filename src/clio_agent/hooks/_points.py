@@ -341,10 +341,15 @@ def released_powers(point: HookPoint) -> frozenset[Power]:
 
 
 def can_refuse(point: HookPoint, event: HookEvent) -> bool:
-    """Whether a refusal counts for this event: a compaction for overflow must go on."""
+    """Whether a refusal counts for this event."""
 
-    reason = getattr(event, "reason", None)
-    return Power.deny in point.actions and reason is not CompactReason.overflow
+    return Power.deny in point.actions and not must_go_on(event)
+
+
+def must_go_on(event: HookEvent) -> bool:
+    """Whether nothing may stop it: a compaction because a request no longer fitted."""
+
+    return getattr(event, "reason", None) is CompactReason.overflow
 
 
 def runs_for(purposes: tuple[str, ...], may: frozenset[Power], purpose: str) -> bool:
@@ -372,6 +377,7 @@ __all__ = [
     "WhenItFails",
     "accepts",
     "can_refuse",
+    "must_go_on",
     "point_of",
     "released_powers",
     "runs_for",

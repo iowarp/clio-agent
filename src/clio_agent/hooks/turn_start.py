@@ -39,7 +39,6 @@ from clio_agent.hooks._conversation import HOOK_DENIED, name_of
 from clio_agent.hooks._outcome import HookOutcome
 from clio_agent.hooks.prompt_source import source_of, typed_text
 from clio_agent.injections import fired
-from clio_agent.tools.harness_notes import HOOK_MARKER
 
 if TYPE_CHECKING:
     from clio_agent.gact.turn_state import TurnState
@@ -55,6 +54,12 @@ class Apply(StrEnum):
 
 #: The run setting that says so, of a conversation and of the server.
 APPLY_KEY = "hooks.turn_start"
+
+#: The note when hooks want what the prompt was built with again.
+_AS_BEFORE = (
+    "Your instructions and your tools are as they were at first: what was said here about them "
+    "since no longer applies."
+)
 
 #: What the running program carries: the refused tools, by who left them out, and the text and the
 #: tools the prompt and the list were built with. The names are those of its other settings.
@@ -230,7 +235,7 @@ def _deliver(
     if apply is Apply.now:
         built = said = wanted
     elif apply is Apply.note and wanted != said:
-        note = _in_note(wanted, built) or "What was said here about your work no longer applies."
+        note = _in_note(wanted, built) or _AS_BEFORE
         kept["notes"] += 1
         said = wanted
     kept |= {"prompt": built.to_json(), "said": said.to_json()}
@@ -254,7 +259,10 @@ def _in_note(wanted: Shape, built: Shape) -> str:
             said.append(f"These sections of your instructions no longer apply: {', '.join(gone)}.")
         new = tuple(row for row in wanted.sections if row not in built.sections)
         if new:
-            said.append(f"Added to your instructions from now on:\n\n{Shape(new).text()}")
+            said.append(
+                "Your instructions have these sections from now on, in the place of any with the "
+                f"same heading:\n\n{Shape(new).text()}"
+            )
     out = [name for name in wanted.left_out if name not in built.left_out]
     if out:
         said.append(
@@ -266,7 +274,7 @@ def _in_note(wanted: Shape, built: Shape) -> str:
 def _again(text: str, kept: Mapping[str, Any]) -> Any:
     """The note, recorded once however often it is offered."""
 
-    note = fired(f"{HOOK_MARKER}{text}")
+    note = fired(text)
     note.firing_id = f"turn_start:{kept['notes']}:{_digest(text)}"
     return note
 

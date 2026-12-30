@@ -170,14 +170,31 @@ def settle_held_inputs(
                 history.withdraw_mail(session_id, item.id)
 
 
-def release_for_own_turn(history: TaskHistory, session_id: str) -> None:
-    """Let the inputs go on that wait for a turn of their own. For admission: no turn runs."""
+def release_for_own_turn(
+    history: TaskHistory, session_id: str, eligible: Callable[[str, MailItem], bool]
+) -> bool:
+    """Let the first input go on that waits for a turn of its own; whether there was one.
+
+    For admission, when no turn runs and nothing else would start one. The next one stays held
+    until this one was read, so that two of them never share a turn. ``eligible`` says whether
+    it could start one: not while the person's answer or their next message is waited for.
+    """
     with history.serialized():
-        for item in history.pending_mail(session_id):
-            if item.delivery == "held" and item.held_reason == HELD_FOR_OWN_TURN:
-                history.update_mail(
-                    input_delivery(item, held=False), expected_revision=item.revision
-                )
+        waiting = [
+            item
+            for item in history.pending_mail(session_id)
+            if item.held_reason == HELD_FOR_OWN_TURN
+        ]
+        if not waiting or any(item.delivery == "eligible" for item in waiting):
+            return False
+        first = waiting[0]
+        released = input_delivery(first, held=False).model_copy(
+            update={"held_reason": HELD_FOR_OWN_TURN}
+        )
+        if not eligible(session_id, released):
+            return False
+        history.update_mail(released, expected_revision=first.revision)
+        return True
 
 
 def withdraw_assignment_input(history: TaskHistory, session_id: str, handle: str) -> None:

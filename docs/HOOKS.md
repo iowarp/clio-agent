@@ -74,7 +74,7 @@ one with it. A program of `hooks.json` does there what the [answer](#answer-stdo
   as it was typed. A refusal accepts nothing: the request is answered `403 hook_denied` with the
   reason. A change is what the conversation has and shows as sent; `metadata.hook_prompt` of the
   message says what was typed and which behaviors changed it. A question lets the message wait
-  for the person, and an answer replies without a model; both give the message a turn of its
+  for the person, who allows or denies it, and an answer replies without a model; both give the message a turn of its
   own, after the one that runs. A schedule's text, another agent's and a queued message that goes
   by itself are judged as their turn begins, where a refusal ends the turn and keeps the message;
   a schedule's text that joins a turn which runs already is not judged. News that starts a turn,

@@ -178,8 +178,12 @@ class StepRecorder:
             return  # only the confirmed input record admits this head to context
         self.head_id = self._write("user", content, 0, "")
 
-    def commit_input(self, step: int, *, attempt: int = 0) -> None:
-        """Confirm staged Core input immediately before constructing the model request."""
+    def commit_input(self, step: int, *, attempt: int = 0, alone: bool = False) -> None:
+        """Confirm staged Core input immediately before constructing the model request.
+
+        ``alone``: only the input the turn answers. No model reads this turn, so whatever else
+        arrived stays pending for the next one.
+        """
         from clio_agent.arc.task_types import ContextBoundary
         from clio_agent.gact import context
 
@@ -241,6 +245,8 @@ class StepRecorder:
             if context.current().react_run >= 0
             else owner.mail.stage(caller, collected=collected)
         )
+        if alone:
+            staged = staged.select(tuple(item for item in staged.items if item.id == identity))
         rendered = {}
         for source, text in staged.injections:
             for notification in text.notification_ids:

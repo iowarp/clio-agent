@@ -620,7 +620,7 @@ class _Loop:
         """The turn's reply that a behavior gave: recorded as the agent's, no model is asked."""
         self.step, self.span = 0, uuid.uuid4().hex[:16]
         flush_session(active_app(), self.recorder.session)
-        self.recorder.commit_input(self.step)
+        self.recorder.commit_input(self.step, alone=True)
         self._record(text, [], [], {})
         self.recorder.completed({"answer": text}, 1)
         return self._prediction({"answer": text}, "hook_answered")

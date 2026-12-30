@@ -275,4 +275,5 @@ def test_a_plugin_file_guides_turns(
         row["hook_id"].split(".")[-1]: row for row in clio.get("/v1/hooks")["recent_invocations"]
     }
     assert not [row for row in ran.values() if row["failure"]], ran
+    assert "P123" not in json.dumps(bodies), "a later request had what the person typed"
     assert {"settled", "compacted", "answer", "fork"} <= set(ran)

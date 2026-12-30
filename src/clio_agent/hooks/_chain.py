@@ -51,7 +51,14 @@ from clio_agent.hooks._actions import (
 from clio_agent.hooks._events import WireError
 from clio_agent.hooks._hook import Hook
 from clio_agent.hooks._outcome import HookFailure, HookOutcome, HookRecord, Taken
-from clio_agent.hooks._points import HookPoint, WhenItFails, accepts, can_refuse, point_of
+from clio_agent.hooks._points import (
+    HookPoint,
+    WhenItFails,
+    accepts,
+    can_refuse,
+    must_go_on,
+    point_of,
+)
 
 #: Runs one hook on an event and gives what it returned. It raises ``PermissionError`` for a
 #: refusal, :class:`HookFailed` or :class:`HookStopped`.
@@ -335,7 +342,7 @@ class _Chain:
 
         name = hook.title or hook.id
         if self.row.fails is WhenItFails.refuse:
-            if not can_refuse(self.row, self.event):
+            if must_go_on(self.event):
                 return
             self._end(hook, Deny(_closed_text(name, note)), note)
         elif self.row.fails is WhenItFails.withhold:

@@ -329,12 +329,16 @@ class Conversations:
                 if self.sessions.get(sid) is None:
                     return None  # deleted: what it left (mail, an obligation) wakes nothing
                 caller = self.caller(sid)
-                release_for_own_turn(self.history, sid)
                 # Staging applies a retry's withdrawal, so it precedes what was held.
                 settle_held_inputs(self.history, sid, self.mail.stage(caller).items)
                 staged = self.mail.stage(caller)
                 latest = self.history.latest_assignment(sid)
                 trigger = admission_trigger(sid, staged.items, latest, self.history.read_content)
+                if trigger is None and release_for_own_turn(self.history, sid, self.eligible):
+                    staged = self.mail.stage(caller)
+                    trigger = admission_trigger(
+                        sid, staged.items, latest, self.history.read_content
+                    )
                 if trigger is None:
                     return None
                 if conversation_restart_hold.is_held(self.sessions, sid):
