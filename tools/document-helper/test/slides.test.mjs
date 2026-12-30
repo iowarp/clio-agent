@@ -64,3 +64,39 @@ test('a subscript of an equation is lowered and small', async () => {
 	assert.ok(fall(await layouts()) > 4);
 	assert.equal(Math.round(fall(await layouts(await helperWithout('21')))), 0);
 });
+
+test('an equation has its own brackets and the colour of each run', async () => {
+	const [{ text, pixels }] = await pages('talk.pptx');
+	assert.match(text, /\[ ab \]/u);
+	assert.ok(pixels.share(near(0, 160, 80)) > 0);
+	const [without] = await pages('talk.pptx', { helper: await helperWithout('26') });
+	assert.match(without.text, /\( ab \)/u);
+	assert.equal(without.pixels.share(near(0, 160, 80)), 0);
+});
+
+test('a link with a colour of its own is underlined', async () => {
+	const blue = ([{ pixels }]) => pixels.share(near(0, 0, 255));
+	const drawn = blue(await pages('talk.pptx'));
+	assert.ok(drawn > 1.2 * blue(await pages('talk.pptx', { helper: await helperWithout('27') })));
+});
+
+test('an empty cell holds its row open, and a thin line has an arrow head one can see', async () => {
+	const row = ([, , page]) => find(page, 'First row').transform[5] - find(page, 'Second row').transform[5];
+	const head = ([, , { pixels }]) => pixels.share(near(255, 0, 0));
+	const drawn = await pages('talk.pptx');
+	assert.ok(row(drawn) > 60);
+	assert.ok(head(drawn) > 0);
+	const without = await pages('talk.pptx', { helper: await helperWithout('30') });
+	assert.ok(row(without) < 25);
+	assert.equal(head(without), 0);
+});
+
+test('a justified paragraph ends at the edge of its box, but for its last line', async () => {
+	const widths = ([{ items }]) => items.filter(({ str }) => str.length > 12 && !str.includes('Linked')).map(({ width }) => width);
+	const spread = (all) => Math.max(...all) - Math.min(...all);
+	const drawn = widths(await pages('talk.pptx'));
+	assert.ok(drawn.length >= 3);
+	assert.ok(spread(drawn.filter((width) => width > 200)) < 1);
+	const without = widths(await pages('talk.pptx', { helper: await helperWithout('32') }));
+	assert.ok(spread(without.filter((width) => width > 200)) > 10);
+});
