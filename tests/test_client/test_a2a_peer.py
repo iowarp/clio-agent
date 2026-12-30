@@ -105,6 +105,22 @@ def test_an_agent_answers_asks_and_is_continued(station: Station) -> None:
     _run(station, talk)
 
 
+@pytest.mark.parametrize("station", [{"streaming": True}], indirect=True)
+def test_an_answer_that_replaces_what_was_shown_is_shown_too(station: Station) -> None:
+    """The protocol lets an agent replace an artifact, and text once shown stays."""
+
+    async def talk(adapter: Adapter) -> None:
+        shown: list[dict[str, Any]] = []
+        answer = await adapter.run_turn(
+            "s1", "Second thoughts on Oslo", turn_id="turn-1", on_event=shown.append
+        )
+        assert (answer.status, answer.reply_text) == ("completed", station.forecast), answer.error
+        assert "".join(event["text"] for event in shown[:-1]) == "Snow, maybe."
+        assert (shown[-1]["text"], shown[-1]["new_part"]) == (station.forecast, True)
+
+    _run(station, talk)
+
+
 @pytest.mark.parametrize("station", _WIRES, indirect=True)
 def test_a_working_agent_is_cancelled(station: Station) -> None:
     async def talk(adapter: Adapter) -> None:

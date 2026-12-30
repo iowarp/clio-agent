@@ -41,6 +41,7 @@ from a2a.server.events import Event, EventQueue
 from a2a.server.request_handlers.default_request_handler_v2 import DefaultRequestHandlerV2
 from a2a.server.routes import create_agent_card_routes, create_jsonrpc_routes
 from a2a.server.tasks import InMemoryTaskStore
+from a2a.server.tasks.task_manager import append_artifact_to_task
 from a2a.types import (
     AgentCapabilities,
     AgentCard,
@@ -72,6 +73,7 @@ from a2a.utils.constants import (
 from a2a.utils.errors import (
     ContentTypeNotSupportedError,
     InternalError,
+    InvalidAgentResponseError,
     InvalidParamsError,
     UnsupportedOperationError,
 )
@@ -158,6 +160,9 @@ class _Task:
         self._state: Literal["working", "asks", "answered", "ended"] = "working"
         self._cancelling = False
         self._replies: queue.SimpleQueue[str | None] = queue.SimpleQueue()
+        #: The question it asks, and the last one that the protocol was told.
+        self._question: TaskStatusUpdateEvent | None = None
+        self._told: TaskStatusUpdateEvent | None = None
         #: The part of the work whose text was reported last; empty before the first.
         self._block = ""
 
@@ -185,6 +190,7 @@ class _Task:
                     self.settled.set()
                     return
                 if event.status.state == TaskState.TASK_STATE_INPUT_REQUIRED:
+                    self._told = event
                     self.settled.set()
 
     @property
@@ -199,11 +205,12 @@ class _Task:
         """Take the question the task asks, for the one message that answers it.
 
         Raises:
-            UnsupportedOperationError: It asks nothing.
+            UnsupportedOperationError: It asks nothing, or no caller can know the question
+                yet: its news, delivered after the answer, would end the answer's request.
         """
 
         with self._lock:
-            if self._state != "asks":
+            if self._state != "asks" or self._told is not self._question:
                 now = "has ended" if self._state == "ended" else "is still working"
                 raise UnsupportedOperationError(
                     f"Task {self.id} {now} and asks nothing. Leave taskId out to send a new "
@@ -251,7 +258,8 @@ class _Task:
             if self._cancelling or self._state == "ended":
                 return Deny("The caller cancelled the task.")
             self._state = "asks"
-            self._status(TaskState.TASK_STATE_INPUT_REQUIRED, "\n".join(lines))
+            self._question = self.status(TaskState.TASK_STATE_INPUT_REQUIRED, "\n".join(lines))
+            self._put(self._question)
         try:
             answer = self._replies.get(timeout=seconds)
         except queue.Empty:
@@ -531,26 +539,25 @@ class _Handler(DefaultRequestHandlerV2):
     ) -> AsyncGenerator[Event, None]:
         """Begin the stream of an answered question with its task, as any stream begins.
 
-        The base class does so only where the message makes the task.
+        The base class does so only where the message makes the task. What the agent went on
+        to say after it asked can still be on its way when the answer comes. That is not
+        news of the answer, so it is part of the task that the stream begins with.
         """
 
         named = params.message.task_id
         task = await self.task_store.get(named, context) if named else None
         async with aclosing(super().on_message_send_stream(params, context)) as events:
             async for event in events:
-                if isinstance(task, Task):
-                    if isinstance(event, TaskStatusUpdateEvent):
+                if not isinstance(task, Task):
+                    yield event
+                elif isinstance(event, TaskArtifactUpdateEvent):
+                    with contextlib.suppress(InvalidAgentResponseError):  # adds to nothing
+                        append_artifact_to_task(task, event)
+                elif isinstance(event, TaskStatusUpdateEvent):
+                    if event.status.state != TaskState.TASK_STATE_INPUT_REQUIRED:
                         task.status.CopyFrom(event.status)
-                        event = apply_history_length(task, params.configuration)  # noqa: PLW2901
-                    else:
-                        # What the agent says next can arrive before the word that it works
-                        # again: the task still comes first, as working.
-                        task.status.state = TaskState.TASK_STATE_WORKING
-                        task.status.ClearField("message")
-                        task.status.timestamp.GetCurrentTime()
                         yield apply_history_length(task, params.configuration)
-                task = None
-                yield event
+                        task = None
 
     async def on_list_tasks(
         self, params: ListTasksRequest, context: ServerCallContext
