@@ -17,6 +17,8 @@ from clio_agent.plugins.card import sign_in_lines
 from clio_agent.plugins.declaration import (
     Connection,
     McpServerPart,
+    PeerPart,
+    PeerProtocol,
     PluginDeclaration,
     SignInPart,
 )
@@ -49,7 +51,8 @@ class SignInRow(BaseModel):
     connection_title: str = ""
     #: Where it is sent; empty for one that only a program on this computer is given.
     hosts: tuple[str, ...]
-    #: The plugin's MCP servers that are given it. Empty: only CLIO uses it.
+    #: The plugin's MCP servers, and the programs it hands work to, that are given it.
+    #: Empty: only CLIO uses it.
     servers: tuple[str, ...] = ()
     #: The plugin works without it.
     optional: bool = False
@@ -65,7 +68,7 @@ def sign_in_rows(marketplace: str, declaration: PluginDeclaration) -> tuple[Sign
     A secret of a server that is called like a sign-in of the plugin's own is the same secret.
     """
 
-    servers = _server_secrets(declaration)
+    servers = _held_secrets(declaration)
     lines = {line.name: line for line in sign_in_lines(declaration)}
     rows = []
     for part in declaration.of(SignInPart):
@@ -89,22 +92,40 @@ def sign_in_rows(marketplace: str, declaration: PluginDeclaration) -> tuple[Sign
                 name=name,
                 hosts=_hosts(holders),
                 servers=tuple(holder.name for holder in holders),
-                optional=not any(takes(holder.entry, name) for holder in holders),
+                optional=not any(_required(holder, name) for holder in holders),
                 state=_given(marketplace, declaration.id, name),
             )
         )
     return tuple(rows)
 
 
-def _server_secrets(declaration: PluginDeclaration) -> dict[str, tuple[McpServerPart, ...]]:
-    found: dict[str, tuple[McpServerPart, ...]] = {}
-    for server in declaration.of(McpServerPart):
-        for name in server.secrets:
-            found[name] = (*found.get(name, ()), server)
+#: What of a plugin is given a secret's value: a server, or a program that is a peer. An A2A
+#: peer's address and token are the person's to set for that peer.
+type _Holder = McpServerPart | PeerPart
+
+
+def _held_secrets(declaration: PluginDeclaration) -> dict[str, tuple[_Holder, ...]]:
+    programs = [part for part in declaration.of(PeerPart) if part.protocol is PeerProtocol.acp]
+    found: dict[str, tuple[_Holder, ...]] = {}
+    holders: tuple[_Holder, ...] = (*declaration.of(McpServerPart), *programs)
+    for holder in holders:
+        for name in holder.secrets:
+            found[name] = (*found.get(name, ()), holder)
     return found
 
 
-def _hosts(servers: Iterable[McpServerPart]) -> tuple[str, ...]:
+def secret_names(declaration: PluginDeclaration) -> frozenset[str]:
+    """The secrets the person gives for the plugin's servers and programs."""
+
+    return frozenset(_held_secrets(declaration))
+
+
+def _required(holder: _Holder, name: str) -> bool:
+    return isinstance(holder, PeerPart) or takes(holder.entry, name)
+
+
+def _hosts(holders: Iterable[_Holder]) -> tuple[str, ...]:
+    servers = [holder for holder in holders if isinstance(holder, McpServerPart)]
     return tuple(dict.fromkeys(server.host for server in servers if server.host))
 
 
@@ -133,4 +154,4 @@ def _moment(text: str) -> datetime:
     return datetime.fromisoformat(text)
 
 
-__all__ = ["SignInRow", "SignInState", "sign_in_rows"]
+__all__ = ["SignInRow", "SignInState", "secret_names", "sign_in_rows"]

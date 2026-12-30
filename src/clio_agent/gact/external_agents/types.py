@@ -398,7 +398,8 @@ class ExternalAgentDeclaration:
     description: str = ""
     command: str = ""
     args: tuple[str, ...] = ()
-    env: dict[str, str] = field(default_factory=dict)
+    #: The names of the variables it is given (:mod:`.peer_variables`), never values.
+    env: tuple[str, ...] = ()
     url: str = ""
     headers: dict[str, str] = field(default_factory=dict, repr=False)
     skills: tuple[str, ...] = ()
@@ -419,6 +420,8 @@ class ExternalAgentDeclaration:
     trusted: bool = False
     #: The one session it is for, when that session's script defined the peer.
     session_id: str = ""
+    #: The :mod:`~clio_agent.run_secrets` token of that session's run.
+    run: str = field(default="", repr=False)
 
     @property
     def key(self) -> str:

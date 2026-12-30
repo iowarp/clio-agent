@@ -62,6 +62,7 @@ from clio_agent.plugins.package_contents import (
 )
 from clio_agent.plugins.package_files import package_files
 from clio_agent.plugins.server_limits import SERVER_LIMIT_FIELDS
+from clio_agent.plugins.server_variables import identities_of
 from clio_agent.plugins.servers import CLIO_SUPPLIED_VARIABLES, references_variable
 from clio_agent.plugins.source import (
     CLASS_FILE,
@@ -252,8 +253,10 @@ def same(path: str, one: PackageFile | None, other: PackageFile | None) -> bool:
 def needs_no_clio(server: McpServerPart) -> bool:
     """Whether another host can start a server: it takes nothing that only CLIO fills in."""
 
-    return not server.connection and not any(
-        references_variable(server.entry, name) for name in CLIO_SUPPLIED_VARIABLES
+    return (
+        not server.connection
+        and not any(references_variable(server.entry, name) for name in CLIO_SUPPLIED_VARIABLES)
+        and not identities_of(server.entry)
     )
 
 

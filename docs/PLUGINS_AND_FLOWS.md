@@ -135,6 +135,11 @@ Any other `${NAME}` is something the plugin declares:
 - anywhere, a **setting** the plugin lists under that name (`settings` in the manifest,
   `Setting` in a class): what the person set, or its default.
 
+A server that signs in to other machines as the person names what it needs in `env`:
+`"SSH_AUTH_SOCK": "${CLIO_SSH_AGENT:-}"` for their SSH agent and
+`"KRB5CCNAME": "${CLIO_KERBEROS_TICKET:-}"` for their Kerberos ticket. The plugin's card says
+so before anyone trusts it. Without one of these the server gets neither.
+
 A name that is neither, such as a secret in `args` or `url`, is the finding
 `plugin_variable_undeclared`, and the plugin is not loaded. CLIO's own environment is
 never read for a plugin, and no server inherits it. A stdio server starts with the search
@@ -303,7 +308,9 @@ fragment; one without is a plain prompt file (used by `PromptFile`).
 - `generate` names a generator that appends generated text (`core.rendering`
   uses `ui_catalog`, the components of the session's A2UI catalogs).
 - Templating is limited to `{{agent.id}}`, `{{agent.name}}`, `{{agent.role}}`
-  and `{{env.NAME}}`.
+  and `{{env.NAME}}`, the value of the plugin's own setting `NAME`. A name that is no
+  setting of the plugin is `plugin_variable_undeclared`; nothing of CLIO's environment
+  reaches a prompt.
 - The budget is about 150 tokens (four characters per token). A larger
   non-generated fragment produces a `fragment_budget` warning, not an error.
 

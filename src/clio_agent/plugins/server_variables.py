@@ -18,13 +18,19 @@ server's launch is built (:func:`values`), so none is in a declaration, a record
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Collection, Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from clio_agent import run_secrets
-from clio_agent.plugins.servers import CLIO_SUPPLIED_VARIABLES, OWNER_KEY
+from clio_agent.plugins.servers import (
+    CLIO_SUPPLIED_VARIABLES,
+    IDENTITY_VARIABLES,
+    OWNER_KEY,
+    Identity,
+)
 
 if TYPE_CHECKING:
     from clio_agent.plugins.records import PluginRecord
@@ -32,7 +38,11 @@ if TYPE_CHECKING:
 _VARIABLE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}")
 #: Names in a server's entry that CLIO fills in itself.
 _CLIO_FILLS = frozenset(
-    {"PLUGIN_ROOT", "PLUGIN_DATA", "CLAUDE_PLUGIN_ROOT", *CLIO_SUPPLIED_VARIABLES}
+    {
+        *("PLUGIN_ROOT", "PLUGIN_DATA", "CLAUDE_PLUGIN_ROOT"),
+        *CLIO_SUPPLIED_VARIABLES,
+        *IDENTITY_VARIABLES,
+    }
 )
 _ACCOUNT_FILE = re.compile(r"CLIO_ACCOUNT_[A-Z0-9_]+_FILE")
 #: The fields of an entry whose values reach the server alone.
@@ -58,6 +68,14 @@ def variables_of(value: Any) -> tuple[str, ...]:
     """The names ``value`` has as ``${NAME}``, each once, without what CLIO fills in."""
 
     return tuple(dict.fromkeys(name for name, _default in _references(value)))
+
+
+def identities_of(entry: Mapping[str, Any]) -> tuple[Identity, ...]:
+    """What of the person's a server signs in as them with, by the variables its entry has."""
+
+    text = json.dumps(entry)
+    named = {match.group(1) for match in _VARIABLE.finditer(text)}
+    return tuple(kind for name, (kind, _held) in IDENTITY_VARIABLES.items() if name in named)
 
 
 def secrets_of(entry: Mapping[str, Any]) -> tuple[str, ...]:
@@ -192,6 +210,12 @@ def values(owner: Mapping[str, Any], *, run: str = "") -> Values:
     return Values(given, tuple(lacking))
 
 
+def setting_texts(record: PluginRecord) -> dict[str, str]:
+    """The settings of ``record`` as text: what the person set, else the default."""
+
+    return {row.id: _text(_setting(record.id, row.id, row.default)) for row in record.settings}
+
+
 def _saved(marketplace: str, plugin: str, name: str) -> str:
     from clio_agent.plugins.plugin_secrets import plugin_secret  # noqa: PLC0415 - the vault
 
@@ -221,10 +245,12 @@ def needs_secret_message(plugin: str, names: tuple[str, ...]) -> str:
 __all__ = [
     "ServerVariable",
     "Values",
+    "identities_of",
     "needs_secret_message",
     "owner_row",
     "secrets_of",
     "server_variables",
+    "setting_texts",
     "takes",
     "undeclared",
     "undeclared_message",

@@ -30,7 +30,7 @@ from clio.definition import mcp
 from clio.errors import AgentDefinitionError
 from clio.marketplace.sources import install_named
 from clio.mcp_server import McpServer, secret_variable
-from clio.peer import tokens
+from clio.peer import tokens, variables
 from clio.secret import Secret
 from clio_agent.client.connection import ServerSetupError
 from clio_agent.plugins.package_files import package_files
@@ -184,6 +184,8 @@ def secret_uses(cls: type[Agent]) -> Iterator[SecretUse]:
             yield SecretUse("MCP server", server.name, key, variable, secret)
     for peer, variable, secret in tokens(cls):
         yield SecretUse("peer", peer.__name__, "auth", variable, secret)
+    for peer, name in variables(cls):
+        yield SecretUse("peer", peer.__name__, name, name, Secret.env(name))
 
 
 def server_env(cls: type[Agent]) -> dict[str, str]:

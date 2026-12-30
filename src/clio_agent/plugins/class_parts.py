@@ -948,6 +948,12 @@ class PartMaker:
             made = auth if isinstance(auth, Made) else Made("", module, facts.fields["auth"].node)
             given = _Arguments(replace(made, nodes={"auth": facts.fields["auth"].node}))
             secrets = (self.secret(made, given, "auth").variable,)
+        named = facts.get("env") or ()
+        if not isinstance(named, list | tuple) or not all(
+            isinstance(entry, str) and entry.isidentifier() for entry in named
+        ):
+            refuse("env", "`env` takes names of variables.", 'Write env = ("NOTEBOOK_KEY",).')
+        secrets = tuple(dict.fromkeys((*secrets, *named)))
         return PeerPart(
             name=name,
             title=facts.text("title"),

@@ -20,6 +20,7 @@ from clio_agent.plugins.card import (
     ConnectionLine,
     DownloadsLine,
     HandsWorkLine,
+    IdentityLine,
     InstallsLine,
     OnlineLine,
     OwnAccessLine,
@@ -38,6 +39,7 @@ from clio_agent.plugins.card import (
 )
 from clio_agent.plugins.declaration import PartKind, PluginKind, Power, Shows
 from clio_agent.plugins.network_hosts import HostPlace
+from clio_agent.plugins.servers import Identity
 
 _SUBJECTS = {
     Subject.message: "your messages",
@@ -185,6 +187,12 @@ def _line(line: CardLine) -> str:
         case SecretLine():
             where = f" with {line.host}" if line.host else f" with {line.holder}"
             return f"Uses your {line.name}{where}"
+        case IdentityLine():
+            what = {
+                Identity.ssh_agent: "your SSH keys, through your SSH agent",
+                Identity.kerberos: "your Kerberos ticket",
+            }[line.identity]
+            return f"Signs in to other machines as you with {what}: its server {line.holder}"
         case ConnectionLine():
             return f"Uses your saved connection {line.connection}"
         case SignInLine():

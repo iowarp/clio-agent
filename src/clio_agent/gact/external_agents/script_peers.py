@@ -79,7 +79,7 @@ def require_allowed(at: str) -> None:
 
 
 def declaration(
-    plugin_id: str, peer: Mapping[str, Any], *, session_id: str = "", token: str = ""
+    plugin_id: str, peer: Mapping[str, Any], *, session_id: str = "", run: str = ""
 ) -> ExternalAgentDeclaration:
     """``peer`` as the manager uses it, for the one session ``session_id``."""
 
@@ -89,7 +89,7 @@ def declaration(
         if peer["auth"]:
             at = address.with_token(
                 peer["card"],
-                token,
+                run_secrets.script_value(run, token_variable(plugin_id, peer["id"])),
                 missing="Its token comes from the script that defines it, and this server does "
                 "not have it now. Continue this conversation from the script",
             )
@@ -103,6 +103,7 @@ def declaration(
         description=peer["description"],
         command=peer.get("command", ""),
         args=tuple(peer.get("args", ())),
+        env=tuple(peer.get("env", ())),
         url=at.url,
         headers=dict(at.headers),
         binding_error=at.problem,
@@ -118,16 +119,18 @@ def declaration(
         subagent_description=alias["description"],
         trusted=True,
         session_id=session_id,
+        run=run,
     )
 
 
-def _token(app: Any, session_id: str, plugin_id: str, peer_id: str) -> str:
+def _run(app: Any, session_id: str) -> str:
+    """The token of what the script gave ``session_id``'s run; empty for nothing."""
+
     from clio_agent.gact.unattended import run_root  # noqa: PLC0415 - import cycle
 
-    name = token_variable(plugin_id, peer_id)
     root = run_root(app, session_id)
     held = run_secrets.held(str(root.id)) if root is not None else None
-    return run_secrets.script_value(held.token if held is not None else "", name)
+    return held.token if held is not None else ""
 
 
 def _run_key(app: Any, session_id: str, plugin_id: str, peer_id: str) -> str:
@@ -188,8 +191,8 @@ def described(app: Any, session_id: str, targets: Iterable[Mapping[str, Any]]) -
         kept = per_app_dict("script_peer_cards", app=app)
         key = _run_key(app, session_id, plugin["id"], peer["id"])
         if key not in kept:
-            token = _token(app, session_id, plugin["id"], peer["id"])
-            decl = declaration(plugin["id"], peer, session_id=session_id, token=token)
+            run = _run(app, session_id)
+            decl = declaration(plugin["id"], peer, session_id=session_id, run=run)
             try:
                 if decl.binding_error:
                     raise ExternalAgentError(decl.binding_error, reason="a2a_auth_unavailable")
@@ -260,8 +263,8 @@ class ScriptPeers:
                 agent_id=peer_id,
             )
         plugin, peer = found
-        token = _token(self._app, session_id, plugin["id"], peer_id)
-        self._declared[key] = declaration(plugin["id"], peer, session_id=session_id, token=token)
+        run = _run(self._app, session_id)
+        self._declared[key] = declaration(plugin["id"], peer, session_id=session_id, run=run)
         return key
 
     def forget(self, key: str) -> bool:

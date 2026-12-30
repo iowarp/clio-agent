@@ -29,6 +29,10 @@ server accepts those URLs and no other remote address.
 CLIO (:mod:`clio_agent.gact.infrastructure.saved_ssh_config`): one ``Host`` block
 each, with ``HostName``, ``User`` and ``Port``, and no secrets. Write it as
 ``${CLIO_SAVED_SSH_CONFIG:-}`` so a host without the file expands it to empty.
+``${CLIO_SSH_AGENT:-}`` and ``${CLIO_KERBEROS_TICKET:-}`` let a server sign in to other
+machines as the person (:data:`IDENTITY_VARIABLES`): ``"SSH_AUTH_SOCK": "${CLIO_SSH_AGENT:-}"``
+and ``"KRB5CCNAME": "${CLIO_KERBEROS_TICKET:-}"``. The plugin's card says so. Where the person
+has none, the variable is not set.
 
 A saved connector connection (a ``clio-connection`` row whose connection has a
 ``connector``) is filled per conversation: ``connector_values`` is that
@@ -46,6 +50,7 @@ import json
 import re
 import threading
 from collections.abc import Mapping
+from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
@@ -56,6 +61,24 @@ PROVENANCE_CONFIG_VAR = "CLIO_PROVENANCE_CONFIG"
 RANGE_ORIGIN_VAR = "CLIO_SOURCE_RANGE_ORIGIN"
 SAVED_SSH_CONFIG_VAR = "CLIO_SAVED_SSH_CONFIG"
 THEME_FILE_VAR = "CLIO_THEME_FILE"
+
+
+class Identity(StrEnum):
+    """What of the person's a server can sign in as them with, on other machines."""
+
+    #: Their SSH agent, which holds their unlocked keys.
+    ssh_agent = "ssh_agent"
+    #: Their Kerberos ticket.
+    kerberos = "kerberos"
+
+
+#: The variable that gives each to a server which names it, and where this process has it.
+#: They are filled when the server starts (``tools.mcp_config.expand_env``).
+IDENTITY_VARIABLES: Mapping[str, tuple[Identity, str]] = {
+    "CLIO_SSH_AGENT": (Identity.ssh_agent, "SSH_AUTH_SOCK"),
+    "CLIO_KERBEROS_TICKET": (Identity.kerberos, "KRB5CCNAME"),
+}
+#: The values CLIO works out for the servers that name them (``supplied_server_values``).
 CLIO_SUPPLIED_VARIABLES = (
     PROVENANCE_CONFIG_VAR,
     RANGE_ORIGIN_VAR,

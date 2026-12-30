@@ -43,6 +43,7 @@ from clio.hooks import HOOK_EVENTS, Power, Shows
 from clio.hooks.words import name_of
 from clio.versions import valid_plugin_id
 from clio_agent.plugins.records import Diagnostic, HookRecord, ToolRecord
+from clio_agent.runtime.command_environment import check_name
 
 OFFLINE = ("refuse", "skip")
 
@@ -92,7 +93,7 @@ _PEER_KEYS = frozenset(
         "client_capabilities",
     }
 )
-_PROTOCOL_KEYS = {"a2a": {"card", "auth", "skills"}, "acp": {"command", "args"}}
+_PROTOCOL_KEYS = {"a2a": {"card", "auth", "skills"}, "acp": {"command", "args", "env"}}
 
 
 def _checked(data: Any, keys: frozenset[str]) -> dict[str, Any]:
@@ -245,7 +246,8 @@ def peer_record(data: Any) -> dict[str, Any]:
         return {**record, "card": row["card"], "auth": auth, "skills": _words(row, "skills")}
     if not isinstance(row.get("command"), str) or not row["command"].strip():
         raise ValueError("command must name a program")
-    return {**record, "command": row["command"], "args": _words(row, "args")}
+    named = {"env": [check_name(name) for name in _words(row, "env")]} if row.get("env") else {}
+    return {**record, "command": row["command"], "args": _words(row, "args"), **named}
 
 
 def read_script_declarations(

@@ -20,7 +20,8 @@ from fastapi import FastAPI, HTTPException, Request
 from clio_agent.gact.off_loop import run_off_loop
 from clio_agent.gact.routes._body import json_body
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
-from clio_agent.plugins.declaration import McpServerPart, SignInPart
+from clio_agent.plugins.declaration import SignInPart
+from clio_agent.plugins.sign_ins import secret_names
 
 logger = logging.getLogger(__name__)
 
@@ -56,7 +57,7 @@ def _own_secret(app: FastAPI, marketplace: str, plugin: str, name: str) -> None:
 
     declared = _declaration(app, marketplace, plugin)
     part = next((part for part in declared.of(SignInPart) if part.name == name), None)
-    if any(name in server.secrets for server in declared.of(McpServerPart)):
+    if name in secret_names(declared):
         return
     if part is None:
         raise _error(404, "sign_in_not_found", f"{plugin} has no sign-in or secret {name!r}")

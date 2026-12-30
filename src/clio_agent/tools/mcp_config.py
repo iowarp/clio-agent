@@ -43,7 +43,8 @@ from clio_agent.connectors.materialize import connector_spec, fill_declaration
 from clio_agent.errors import MCP_YAML_DECLARATION_UNREADABLE
 from clio_agent.plugins import server_variables
 from clio_agent.plugins.server_limits import with_limits
-from clio_agent.plugins.servers import OWNER_KEY
+from clio_agent.plugins.server_variables import identities_of
+from clio_agent.plugins.servers import IDENTITY_VARIABLES, OWNER_KEY
 from clio_agent.tools import desktop_mcp_runtime as dmr
 from clio_agent.tools.mcp_cache import _mcp_uv_cache_dir
 from clio_agent.tools.mcp_command_line import split_command
@@ -211,6 +212,8 @@ def expand_env(value: str, *, env: Mapping[str, str] | None = None) -> str:
     """Expand ``${VAR}`` and ``${VAR:-default}``; raise if a required var is unset.
 
     A variable of the process that is set to nothing counts as unset. In ``env`` it is a value.
+    The person's SSH agent and Kerberos ticket (``servers.IDENTITY_VARIABLES``) are this
+    process's, in either.
     """
     source = os.environ if env is None else env
 
@@ -218,6 +221,10 @@ def expand_env(value: str, *, env: Mapping[str, str] | None = None) -> str:
         name = match.group(1)
         has_default = match.group(2) is not None
         default = match.group(3) if has_default else None
+        if name in IDENTITY_VARIABLES:
+            if held := os.environ.get(IDENTITY_VARIABLES[name][1]):
+                return held
+            logger.info("reason=person_identity_absent variable=%s", name)
         if name in source and (source[name] != "" or env is not None):
             return source[name]
         if has_default:
@@ -379,6 +386,9 @@ def _spec_from_mapping(
                 errors.append("'env' must be a mapping")
                 raw_env = {}
             env_map = _expand_map(raw_env, env=env)
+            for key, value in raw_env.items():  # an empty KRB5CCNAME is no ticket cache
+                if not env_map[str(key)] and identities_of({"env": str(value)}):
+                    del env_map[str(key)]
         else:
             declared_text["url"] = str(entry.get("url", "")).strip()
             url = expand_env(str(entry.get("url", "")), env=env).strip()

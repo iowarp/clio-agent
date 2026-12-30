@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import importlib
-import os
 import platform as std_platform
 import shutil
 import sys
@@ -14,6 +13,7 @@ from typing import Any
 
 from clio_agent.gact.external_agents import coder_provider
 from clio_agent.gact.external_agents.peer_process import has_write_fence
+from clio_agent.gact.external_agents.peer_variables import variables
 from clio_agent.gact.external_agents.types import (
     ExternalAgentAvailability,
     ExternalAgentDeclaration,
@@ -24,9 +24,6 @@ from clio_agent.gact.external_agents.types import (
     coerce_availability,
     coerce_launch_plan,
 )
-from clio_agent.plugins.person_peers import PEER_MARKETPLACE
-from clio_agent.plugins.records import SCRIPT_MARKETPLACE
-from clio_agent.runtime.command_environment import without_own
 
 
 def current_platform_name() -> str:
@@ -209,6 +206,7 @@ def build_launch_plan(
     metadata: Mapping[str, Any] | None,
 ) -> ExternalAgentLaunchPlan:
     """Have the launcher say how a session starts, or start the declared command itself."""
+    named = variables(declaration)
     if launcher is not None:
         try:
             raw_plan = launcher.prepare_launch(
@@ -222,7 +220,7 @@ def build_launch_plan(
                 protocol=model_protocol,
                 model_metadata=model_metadata,
                 mcp_servers=mcp_servers,
-                extra_env=declaration.env,
+                extra_env=named,
                 metadata=metadata,
             )
         except ExternalAgentError:
@@ -243,12 +241,7 @@ def build_launch_plan(
             ) from exc
         return coerce_launch_plan(raw_plan)
     argv = (declaration.command, *declaration.args)
-    # A program a script or a person named never passed a plugin's trust step, so it is
-    # not given CLIO's own credentials, other scripts' tokens among them.
-    named_by_plugin = declaration.marketplace not in {SCRIPT_MARKETPLACE, PEER_MARKETPLACE}
-    env = {**os.environ, **declaration.env}
-    if not named_by_plugin:
-        env = without_own(env)
+    env = dict(named)  # over the basic ones (PeerProcess.spawn); it inherits nothing of CLIO's
     if proxy_token:
         env[proxy_token_env] = proxy_token
     if proxy_url:
@@ -260,5 +253,4 @@ def build_launch_plan(
         env=env,
         route="local",
         mcp_servers=tuple(dict(row) for row in mcp_servers),
-        metadata={} if named_by_plugin else {"inherit_env": False},
     )
