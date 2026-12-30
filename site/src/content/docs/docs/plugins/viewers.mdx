@@ -1,0 +1,102 @@
+---
+title: Add a viewer
+description: Open a type of file in a page of your own. Which files it opens, how the page reads them, what the agent sees, and when CLIO opens your viewer by itself.
+---
+
+A viewer opens a type of file, with or without a conversation. If what you want to see is a file, write a viewer, not a tab with a file picker.
+
+This page follows a viewer that shows a `.csv` file as a table. `clio-agent plugin new my-table --viewer .csv` writes it for you to change.
+
+## The class
+
+```python title="table-viewer/plugin.py"
+class TableViewer(Plugin):
+    """Shows a CSV file as a table that can be sorted by any column."""
+
+    viewers = [
+        Viewer(
+            "table",
+            title="Sortable table",
+            icon="table",
+            files=["*.csv"],
+            page="views/table.html",
+        )
+    ]
+```
+
+`files` holds patterns over the file's name, such as `*.cif` or `*_spectrum.txt`. If your format comes in several files, `companions=["*.meta"]` lets the page read those beside the open one.
+
+The [page](https://github.com/iowarp/clio-agent/tree/develop/src/clio_agent/plugins/builtin/builder/skills/capture/examples/table-viewer/views) is built like that of a [tab](/docs/plugins/tabs/#the-page): HTML, a script in a file of its own, and the view kit.
+
+## Read the file
+
+```js title="table-viewer/views/table.js"
+async function load() {
+  const text = new TextDecoder().decode(await view.readAll());
+  try {
+    const [names = [], ...table] = parse(text);
+    columns = names;
+    rows = table.map((cells, index) => ({ cells, number: index + 1 }));
+  } catch (error) {
+    // CLIO opens the next viewer that fits, and says why.
+    await view.unsupported(`This is not a CSV file: ${error.message}.`);
+    return;
+  }
+  draw();
+  view.ready();
+}
+```
+
+- `await view.readAll()` is the whole file. For a large one, `await view.read(start, length)` gives a part, at most 64 MiB at a time, with the file's `size`.
+- `view.unsupported(why)` is for a file you cannot show. CLIO then opens the next viewer that fits, so the person still sees the file.
+- `view.file` has the file's name and size.
+
+If Python reads your format better than JavaScript does, add a data function that reads the open file, and let the page draw what it returns:
+
+```py
+from clio import PluginHost, view_data
+
+
+@view_data("header")
+async def header(request: dict, host: PluginHost) -> dict:
+    """The first bytes of the open file, as text."""
+    return {"header": (await host.file.read(0, 80)).decode("ascii", "replace")}
+```
+
+## Answer CLIO
+
+```js title="table-viewer/views/table.js"
+const view = await connect({
+  fileChanged: () => load(),
+  control: ({ id }) => {
+    if (id === 'order') sortBy(undefined);
+  },
+  // Add to message sends the row's number as its locator; a link to it comes back here.
+  focus: (locator) => pick(Number(locator.replace('row:', ''))),
+});
+sort = view.context.memory ?? {};
+```
+
+- `fileChanged` runs when the file on disk is another now, for example because the agent wrote it.
+- `focus` shows a place in the file again. The place is the `locator` your page gave with a selection.
+- `view.context.memory` is what `view.remember(...)` kept.
+
+## Tell the agent what you see
+
+With a file open beside the conversation, the agent can look at it with you. It gets a picture of the page, and the lines you give:
+
+```js title="table-viewer/views/table.js"
+  view.state([
+    `${view.file.name}: ${size}`,
+    `Columns: ${columns.join(', ')}`.slice(0, 600),
+    at < 0 ? 'In the order of the file' : `Sorted by ${sort.column}`,
+  ]);
+```
+
+A page that draws on a WebGL canvas needs one more function, `look`, to give the picture: draw the scene and call `drawView` from the kit at once, because the browser clears such a canvas after each frame.
+
+## When it opens
+
+CLIO does not replace a viewer you use with one from a plugin. Yours is under **Open with** in the file's **More** menu. Choose it there, with **Always open .csv files with this**, and it opens these files from then on.
+
+If CLIO has no viewer of its own for the type, the file opens as text until you choose yours.

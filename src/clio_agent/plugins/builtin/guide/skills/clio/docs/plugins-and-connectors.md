@@ -57,9 +57,11 @@ Hosted connectors that use OAuth (such as GitHub, Globus, or external data catal
 
 ## Turn a conversation into a plugin (`/capture` and `/optimize`)
 
-Once you have worked out a reusable procedure in a conversation — reading instrument files, running checks, or producing standard figures — run `/capture` (optionally with what to keep, or `@` references to other sessions). CLIO extracts the general steps, turns concrete paths and thresholds into inputs, builds a plugin in your **Private local marketplace**, runs a reviewer check, and offers a side-by-side trial before adding it. Run `/optimize <plugin>` later to refine a plugin from conversations that used it.
+After a conversation in which you worked out how something is done, such as reading an instrument's files or running a check, type `/capture`. You can add what to keep, or name other conversations with `@`. CLIO shows you the steps it found, asks which values change from run to run, and writes a plugin. You accept it on its [card](docs/plugins/ask-clio.md#read-the-card), and CLIO offers to try it beside a run without it. Later, `/optimize <plugin>` improves a plugin from the conversations that used it.
+
+To have CLIO make something new, such as a tab or a rule, [ask for it](docs/plugins/ask-clio.md).
 
 ## Next steps
 
 - [Browse the plugin marketplace](docs/extensions-catalog.md): Install curated scientific plugins and manage marketplaces.
-- [Build your own plugin (SDK)](docs/sdk/plugins.md): Package custom skills, tools, flows, and hooks.
+- [Make a plugin of your own](docs/plugins/index.md): Ask CLIO for one, or write it in Python: tabs, tools, behaviors, viewers and more.

@@ -155,5 +155,5 @@ $ clio-agent plugin resolve clio/factorio --prompt
 
 An agent that does not resolve cannot start a conversation; the error lists every problem with the plugin it comes from.
 
-- [Plugin reference](docs/sdk/plugins.md): What a plugin can contain.
+- [Plugin reference](docs/plugins/reference.md): What a plugin can contain.
 - [What's available](docs/sdk/available.md): The plugins and agents you can build on.

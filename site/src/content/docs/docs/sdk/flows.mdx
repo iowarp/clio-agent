@@ -43,7 +43,7 @@ class Review(Flow):
 ```
 
 - `forward(task, ctx)` is the procedure. It is `async`, and every `ctx` call is awaited.
-- `ctx.call(target, input)` runs one target and returns its result. Here `writer`, `critic` and `fact-checker` are [subagents](/docs/sdk/plugins/#subagents) of the same plugin.
+- `ctx.call(target, input)` runs one target and returns its result. Here `writer`, `critic` and `fact-checker` are [subagents](/docs/plugins/commands-and-skills/#subagents) of the same plugin.
 - `ctx.gather([...])` runs several calls together and returns their results in order.
 - Whatever `forward` returns is the flow's answer.
 
@@ -387,5 +387,5 @@ def test_marketplace_resolves(plugin_check):
 <CardGrid>
   <LinkCard title="Workflows as data" href="/docs/sdk/workflows/" description="Steps and dependencies the agent can write, and editors who extend them." />
   <LinkCard title="SDK reference" href="/docs/sdk/reference/" description="Every signature in one place." />
-  <LinkCard title="Build your first plugin" href="/docs/sdk/build-a-plugin/" description="A plugin with a tool, a subagent and a flow, end to end." />
+  <LinkCard title="Write a plugin file" href="/docs/plugins/write-a-file/" description="A flow is a part of a plugin. How to write one, and use it in the next message." />
 </CardGrid>

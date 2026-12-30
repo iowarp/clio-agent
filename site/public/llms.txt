@@ -15,6 +15,10 @@ not publish TUI payloads. Use `clio web` for Web or `clio start` for a service.
 - [Install CLIO (instructions for AI assistants)](https://clio.iowarp.ai/install.md): step-by-step instructions an assistant can follow to install CLIO on the user's computer.
 - [Install CLIO](https://clio.iowarp.ai/docs/install/): every install method, by operating system.
 
+## For models
+
+- [Write a plugin: the whole contract on one page](https://clio.iowarp.ai/docs/plugins/for-models.md): everything a model needs to write a correct CLIO plugin with no other context.
+
 ## Docs
 
 - [Documentation](https://clio.iowarp.ai/docs/): using CLIO.

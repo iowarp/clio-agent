@@ -45,7 +45,7 @@ class Review(Flow):
 ```
 
 - `forward(task, ctx)` is the procedure. It is `async`, and every `ctx` call is awaited.
-- `ctx.call(target, input)` runs one target and returns its result. Here `writer`, `critic` and `fact-checker` are [subagents](docs/sdk/plugins.md#subagents) of the same plugin.
+- `ctx.call(target, input)` runs one target and returns its result. Here `writer`, `critic` and `fact-checker` are [subagents](docs/plugins/commands-and-skills.md#subagents) of the same plugin.
 - `ctx.gather([...])` runs several calls together and returns their results in order.
 - Whatever `forward` returns is the flow's answer.
 
@@ -387,4 +387,4 @@ def test_marketplace_resolves(plugin_check):
 
 - [Workflows as data](docs/sdk/workflows.md): Steps and dependencies the agent can write, and editors who extend them.
 - [SDK reference](docs/sdk/reference.md): Every signature in one place.
-- [Build your first plugin](docs/sdk/build-a-plugin.md): A plugin with a tool, a subagent and a flow, end to end.
+- [Write a plugin file](docs/plugins/write-a-file.md): A flow is a part of a plugin. How to write one, and use it in the next message.
