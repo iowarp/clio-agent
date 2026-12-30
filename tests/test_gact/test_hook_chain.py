@@ -266,10 +266,11 @@ def talk(tmp_path: Path) -> Iterator[tuple[Any, str, str]]:
 
 
 def test_a_conversation_watches_or_switches_off_its_hooks_and_its_childs(
-    talk: tuple[Any, str, str], monkeypatch: pytest.MonkeyPatch
+    talk: tuple[Any, str, str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from clio_agent.gact.session_settings import effective_settings
+    from clio_agent.gact.session_settings import SettingRefused, effective_settings
     from clio_agent.gact.session_settings_change import change_settings
+    from clio_agent.policy import loader
 
     app, parent, child = talk
     ran: list[str] = []
@@ -324,6 +325,19 @@ def test_a_conversation_watches_or_switches_off_its_hooks_and_its_childs(
     assert fire(parent)[1] == []
     shown = effective_settings(app, parent)["hooks.mode"]["value"]
     assert shown == {"conversation": "off", "plugins": {}, "behaviors": {}}
+
+    # An administrator's policy decides alone.
+    policy = tmp_path / "policy.json"
+    policy.write_text(json.dumps({"locked": {"hooks.mode": "on"}, "reason": "IT"}))
+    monkeypatch.setenv("CLIO_MANAGED_POLICY_PATH", str(policy))
+    loader.reload_managed_policy()
+    try:
+        assert sorted(fire(parent)[1]) == ["change", "deny"]
+        with pytest.raises(SettingRefused, match="IT"):
+            change_settings(app, parent, {"hooks.mode": "off"})
+    finally:
+        monkeypatch.delenv("CLIO_MANAGED_POLICY_PATH")
+        loader.reload_managed_policy()
 
 
 # --------------------------------------------------------------------------- #
