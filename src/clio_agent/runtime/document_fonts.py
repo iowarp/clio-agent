@@ -3,8 +3,8 @@
 A PDF has the page breaks of Microsoft Office only when its text has the widths of the fonts the
 document names. Two sources give them:
 
-- The **pack** beside the helper: Carlito, Caladea and the Liberation families, free fonts with
-  the widths of Calibri, Cambria, Arial, Times New Roman and Courier New. ``fonts.json`` in
+- The **pack** beside the helper: Carlito, Caladea, Gelasio and the Liberation families, free
+  fonts with the widths of Calibri, Cambria, Georgia, Arial, Times New Roman and Courier New. ``fonts.json`` in
   ``tools/document-helper`` pins them.
 - The fonts **installed** on this computer. They decide for every script the pack has no letters
   of: a person who writes Hebrew has a font for it. A character that no font has is in the helper's
