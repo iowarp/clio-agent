@@ -1,11 +1,12 @@
 """Non-blocking background removal of legacy long-named cache folders on upgrade.
 
 When CLIO shortens cache directory names (e.g. ``document-runtime`` -> ``dr``,
-``document-office-profiles`` -> ``lo``, ``mcp-project-envs`` -> ``mcp``,
-``mcp-uv-cache`` -> ``uv``), existing installations would otherwise keep both the
-old and new trees on disk. This module removes the superseded directories in a
-daemon background thread so startup is never blocked and locked files are safely
-ignored for a later retry.
+``mcp-project-envs`` -> ``mcp``, ``mcp-uv-cache`` -> ``uv``), existing installations would
+otherwise keep both the old and new trees on disk. The private LibreOffice that earlier
+versions downloaded is such a tree too, with nothing in its place; one the person installed
+is not CLIO's and stays. This module removes the superseded directories in a daemon
+background thread so startup is never blocked and locked files are safely ignored for a
+later retry.
 """
 
 from __future__ import annotations
@@ -19,12 +20,16 @@ from clio_agent.platform_paths import rmtree_extended
 
 logger = logging.getLogger(__name__)
 
-# Legacy directory names under user_cache_dir() superseded by cache\{dr,lo,mcp,uv}\.
+# Legacy directory names under user_cache_dir() superseded by cache\{dr,mcp,uv}\.
 LEGACY_USER_CACHE_DIRS: tuple[str, ...] = (
     "document-runtime",
-    "document-office-profiles",
     "mcp-project-envs",
     "mcp-uv-cache",
+    # The private LibreOffice, its profiles under both of their names, and its font cache.
+    "document-office",
+    "document-office-profiles",
+    "lo",
+    "office-fontconfig",
 )
 
 # Legacy directory names that may also live under a redirected Windows mcp_build_cache_dir().

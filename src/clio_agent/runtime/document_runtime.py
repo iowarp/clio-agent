@@ -13,19 +13,20 @@ import subprocess
 import sys
 import sysconfig
 import tarfile
+import tempfile
 import time
 import tomllib
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
 from filelock import FileLock
 
-from clio_agent.runtime.document_office import (
-    office_profile_templates,
-    office_runtime_root,
-    prepare_office_runtime,
+from clio_agent.runtime.document_helper_contract import (
+    CONVERTIBLE_SUFFIXES,
+    DocumentHelperError,
 )
 from clio_agent.runtime.document_stack.node_paths import node_path
 from clio_agent.runtime.document_stack.npm_package import managed_npm
@@ -33,6 +34,7 @@ from clio_agent.runtime.document_stack.npm_package import unpack_package as _unp
 from clio_agent.runtime.document_stack.process import (
     DocumentCancelled,
     DocumentError,
+    inherit_parent_access,
     scratch_root,
     wait_process,
 )
@@ -140,9 +142,7 @@ def _fingerprint() -> str:
     return digest.hexdigest()[:8]
 
 
-def _probe(
-    python: Path, *, discovery_only: bool = False, office_checked: bool = False
-) -> dict[str, Any]:
+def _probe(python: Path, *, discovery_only: bool = False) -> dict[str, Any]:
     result = json.loads(
         _run(
             [
@@ -150,18 +150,16 @@ def _probe(
                 "-B",
                 str(STACK_ROOT / "inventory.py"),
                 *(["--execution-only"] if discovery_only else []),
-                *(["--office-checked"] if office_checked else []),
             ],
             cwd=STACK_ROOT,
             env={
                 **os.environ,
-                "CLIO_DOCUMENT_OFFICE_ROOT": str(office_runtime_root()),
                 "PYTHONDONTWRITEBYTECODE": "1",
                 # The inventory imports matplotlib, which otherwise creates the user's
                 # ~/.config/matplotlib; it belongs to this environment, inside CLIO's cache.
                 "MPLCONFIGDIR": str(python.parents[1] / ".matplotlib"),
             },
-            # Inventory probes the converters, and a cold Office can take minutes to answer.
+            # The first load of freshly installed files can take minutes on a busy computer.
             timeout=None,
         )
     )
@@ -175,7 +173,7 @@ def _probe(
     return result
 
 
-def _managed_node(environment: Path) -> Path | None:
+def managed_node(environment: Path) -> Path | None:
     """The managed Node.js executable in ``environment``, located without starting it.
 
     The layouts ``inventory.py`` accepts, under the environment's ``site-packages``.
@@ -351,7 +349,7 @@ def _python_runtime(
 
     def probe() -> dict[str, Any]:
         ensure_python_additions_pth(environment)
-        if defer_probe and (node := _managed_node(environment)) is not None:
+        if defer_probe and (node := managed_node(environment)) is not None:
             return {"node": str(node)}
         return _probe(python, discovery_only=True) if discovery_only else _probe(python)
 
@@ -643,7 +641,6 @@ def prepare_document_runtime(
     cache_root: Path | None = None,
     progress: Callable[[str], None] | None = None,
     discovery_only: bool = False,
-    office_checked: bool = False,
     force_python_resync: bool = False,
     timings: dict[str, float] | None = None,
 ) -> dict[str, Any]:
@@ -655,8 +652,6 @@ def prepare_document_runtime(
     ``discovery_only`` freshly inspects executables and package metadata, without
     importing every package or probing document converters/fonts. Requested imports
     are independently checked by the execution tool; no prior answer is reused.
-    ``office_checked`` leaves Office to a caller that verifies it at the same time and
-    reports its own result; Office is then ``not_checked`` here.
     ``timings``, when given, receives the seconds of the Python environment, the
     Node.js packages and the Python import probe.
     """
@@ -716,7 +711,7 @@ def prepare_document_runtime(
 
                 def probe() -> dict[str, Any]:
                     try:
-                        return _probe(python, office_checked=office_checked)
+                        return _probe(python)
                     finally:
                         lap("python_probe", started)
 
@@ -738,14 +733,14 @@ def prepare_document_runtime(
                 progress("Python document packages are ready.")
         output = scratch / "output"
         output.mkdir(parents=True, exist_ok=True)
+        converter = _converter()
+        inventory["native_tools"]["document_helper"] = converter
         inventory.update(
             {
                 "status": "ready",
                 "runtime_id": cache.name,
                 "uv": uv,
                 "uv_argv": [uv],
-                "office_root": str(office_runtime_root()),
-                "office_profiles": str(office_profile_templates()),
                 "distribution": "managed-cache",
                 "helper": str(STACK_ROOT / "cli.py"),
                 "output_directory": str(output),
@@ -761,7 +756,7 @@ def prepare_document_runtime(
                 "capabilities": {
                     "pdf_extract_render": "ready",
                     "office_create_inspect": "ready",
-                    "office_render_recalculate": inventory["native_tools"]["soffice"]["status"],
+                    "office_render_recalculate": converter["status"],
                     "ocr": inventory["native_tools"]["tesseract"]["status"],
                 },
             }
@@ -800,20 +795,81 @@ def prepare_document_runtime(
     return inventory
 
 
-def run_document_helper(runtime: dict[str, Any], args: list[str], *, cwd: Path) -> dict[str, Any]:
-    """Run the portable helper through the verified interpreter and parse its result."""
+def _converter() -> dict[str, Any]:
+    """The documents helper as the inventory has it."""
+    from clio_agent.runtime import document_helper_install as helper  # noqa: PLC0415
+
+    try:
+        program = helper.installed_program()
+    except DocumentHelperError as exc:
+        return {"status": "failed", "error": str(exc)}
+    if program is None:
+        return {"status": "missing", "path": None}
+    return {"status": "available", "path": str(program), "version": helper.VERSION}
+
+
+def run_document_action(
+    runtime: dict[str, Any], action: str, source: Path, options: list[str], *, cwd: Path
+) -> dict[str, Any]:
+    """Inspect or render a document, or recalculate a workbook, for the agent.
+
+    The packages of the document environment read documents and draw pages, in the sandbox of
+    the agent's own commands. A conversion or a calculation is made before that, here, by the
+    documents helper in its narrower one (:mod:`clio_agent.runtime.document_helper`).
+
+    Args:
+        runtime: What :func:`prepare_document_runtime` returned.
+        action: ``inspect``, ``render`` or ``recalculate``.
+        source: The document.
+        options: The other arguments of ``document_stack/cli.py``.
+        cwd: The workspace.
+    """
+    arguments = [action, str(source), runtime["output_directory"], *options]
+    converted = action == "recalculate" or (
+        action == "render" and source.suffix.lower() in CONVERTIBLE_SUFFIXES
+    )
+    if not converted:
+        return _run_document_worker(runtime, arguments, cwd=cwd)
+    with tempfile.TemporaryDirectory(prefix="convert-", dir=scratch_root(cwd)) as raw:
+        folder = Path(raw)
+        # On Windows the worker runs as another user, whom a private folder shuts out.
+        inherit_parent_access(folder)
+        answer = folder / "conversion.json"
+        answer.write_text(
+            json.dumps(_converted(action, source, folder / "output")), encoding="utf-8"
+        )
+        return _run_document_worker(runtime, [*arguments, "--conversion", str(answer)], cwd=cwd)
+
+
+def _converted(action: str, source: Path, folder: Path) -> dict[str, Any]:
+    """What the helper made of ``source``, or why it made nothing, for the worker to record."""
+    from clio_agent.runtime import document_helper  # noqa: PLC0415
+
+    try:
+        if action == "render":
+            run = document_helper.convert(source, folder)
+        else:
+            run = document_helper.recalculate(source, folder)
+    except DocumentHelperError as exc:
+        return {"error": str(exc), "reason": exc.reason.value}
+    result = run.result
+    return {
+        "output": str(result.output),
+        "converter": result.converter,
+        "replaced_fonts": [asdict(font) for font in result.replaced_fonts],
+        "omitted": [entry.to_json() for entry in result.omitted],
+        "missing_characters": list(result.missing_characters),
+        "notes": list(result.notes),
+        "sandbox": asdict(run.sandbox),
+    }
+
+
+def _run_document_worker(runtime: dict[str, Any], args: list[str], *, cwd: Path) -> dict[str, Any]:
+    """Run ``document_stack/cli.py`` in the verified environment and parse its result."""
     from clio_agent.runtime import sandbox
 
     command = [*runtime["helper_argv"], *args]
     environment = {**os.environ, **runtime.get("shell_environment", {})}
-    office = bool(args) and (
-        args[0] == "recalculate"
-        or (args[0] == "render" and len(args) > 1 and Path(args[1]).suffix.lower() != ".pdf")
-    )
-    if office:
-        # The trusted host owns renderer provisioning. A confined document worker
-        # must consume the verified executable, never run Windows Installer.
-        environment["CLIO_DOCUMENT_SOFFICE"] = prepare_office_runtime()
     environment["CLIO_DOCUMENT_CONFINED"] = "1"
     confined = sandbox.wrap_confined(
         command[0],
@@ -822,7 +878,6 @@ def run_document_helper(runtime: dict[str, Any], args: list[str], *, cwd: Path) 
         net_policy=sandbox.NET_ALLOW_RECORD,
         profile=sandbox.PROFILE_SHELL,
         pdeathsig=False,
-        office=office,
     )
     try:
         result = json.loads(
@@ -839,14 +894,14 @@ def run_document_helper(runtime: dict[str, Any], args: list[str], *, cwd: Path) 
                     },
                 },
                 accepted_exit_codes=(0, 1),
-                # A conversion runs until it finishes or the person stops the turn.
+                # It runs until it finishes or the person stops the turn.
                 timeout=None,
             )
         )
     except json.JSONDecodeError as exc:
-        raise DocumentRuntimeError("Document helper exited without a result") from exc
+        raise DocumentRuntimeError("The document worker exited without a result") from exc
     finally:
         confined.release()
     if not isinstance(result, dict):
-        raise DocumentRuntimeError("Document helper returned no structured result")
+        raise DocumentRuntimeError("The document worker returned no structured result")
     return result

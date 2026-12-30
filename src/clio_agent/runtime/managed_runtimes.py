@@ -1,6 +1,6 @@
 """The programs CLIO installs for plugins' tools: one table, one start, one wait.
 
-They are a Chromium, the document packages with Office, Tectonic, ripgrep and the GitHub CLI,
+They are a Chromium, the document packages with CLIO's documents helper, Tectonic, ripgrep and the GitHub CLI,
 by the names a plugin's ``runtimes`` has for them (:class:`clio.Runtime`). They take seconds
 to minutes, so they are prepared in the background when an agent that has such a plugin is loaded
 (:mod:`clio_agent.gact.agent_runtimes`), whoever started the server. A tool that needs one
@@ -352,7 +352,8 @@ def named(names: Iterable[str]) -> list[ManagedRuntime]:
 def download_bytes() -> dict[Runtime, int]:
     """About how much each runtime downloads on this computer, where that is known.
 
-    The documents are not here: their size is known once they are downloaded.
+    The documents are not here: most of theirs is Python and Node.js packages, whose size is
+    known once they are downloaded.
     """
 
     sizes = {Runtime(name): runtime.size() for name, runtime in RUNTIMES.items()}

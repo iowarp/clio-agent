@@ -85,7 +85,7 @@ def register_runtime_packages_routes(app: FastAPI) -> None:
 
     @app.post(PREPARE_ENDPOINT, status_code=status.HTTP_202_ACCEPTED)
     async def prepare_managed_packages() -> dict[str, object]:
-        """Start Office and document tools preparing again after a failed or interrupted run.
+        """Start the document tools preparing again after a failed or interrupted run.
 
         Answers ``status`` ``preparing`` (with ``already_running`` when a worker was
         already at work) or ``ready``; progress is on the ``managed_packages`` health row.

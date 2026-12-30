@@ -1,4 +1,9 @@
-"""Exercise creation, editing, extraction, rendering and formula verification on real files."""
+"""Create, edit and read real files with the document packages.
+
+It runs in the document environment and prints the files it made. Converting them is CLIO's
+documents helper's work, which ``scripts/qualification/document_runtime/verify_install.py``
+does with these files.
+"""
 
 from __future__ import annotations
 
@@ -11,8 +16,8 @@ from cli import prepare
 from process import DocumentError
 
 
-def smoke(root: Path, *, require_office: bool = True) -> dict[str, Any]:
-    """Build synthetic fixtures and verify the actual document stack end to end."""
+def smoke(root: Path) -> dict[str, Any]:
+    """Build synthetic files, read each back, and draw the pages of the PDF."""
     import pymupdf
     from docx import Document
     from openpyxl import Workbook, load_workbook
@@ -81,28 +86,14 @@ def smoke(root: Path, *, require_office: bool = True) -> dict[str, Any]:
             if extracted["pages"][1]["text"] or extracted["pages"][1]["image_count"] != 1:
                 raise DocumentError("Image-only PDF page was not distinguished from embedded text")
         results.append(inspected)
-        if source == pdf or require_office:
-            rendered = prepare(source, root / "outputs", action="render")
-            if rendered["status"] != "complete" or not rendered["images"]:
-                raise DocumentError(str(rendered))
-            results.append(rendered)
-    if require_office:
-        recalculated = prepare(workbook, root / "outputs", action="recalculate")
-        if recalculated["status"] != "complete" or recalculated["formula_count"] != 1:
-            raise DocumentError(str(recalculated))
-        formulas = load_workbook(recalculated["path"], data_only=False)
-        values = load_workbook(recalculated["path"], data_only=True)
-        if (
-            formulas["Budget Inputs"]["C2"].data_type != "f"
-            or values["Budget Inputs"]["C2"].value != 7
-        ):
-            raise DocumentError("Recalculation did not preserve the formula and expected total")
-        results.append(recalculated)
+    rendered = prepare(pdf, root / "outputs", action="render")
+    if rendered["status"] != "complete" or not rendered["images"]:
+        raise DocumentError(str(rendered))
+    results.append(rendered)
     result = {
         "status": "complete",
         "synthetic": True,
-        "office_render_verified": require_office,
-        "visual_review": "pending",
+        "convert": [str(word), str(slides), str(workbook)],
         "operations": results,
     }
     (root / "smoke.json").write_text(
@@ -112,12 +103,10 @@ def smoke(root: Path, *, require_office: bool = True) -> dict[str, Any]:
 
 
 def main() -> None:
-    """Require full Office qualification unless explicitly running the PDF/text subset."""
-    parser = argparse.ArgumentParser()
+    """Run the checks in the folder named on the command line."""
+    parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--pdf-text-only", action="store_true")
-    args = parser.parse_args()
-    result = smoke(args.output.resolve(), require_office=not args.pdf_text_only)
+    result = smoke(parser.parse_args().output.resolve())
     print(json.dumps({key: value for key, value in result.items() if key != "operations"}))
 
 

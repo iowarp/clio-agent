@@ -52,7 +52,6 @@ KIND_ELEVATION_REQUIRED = "elevation_required"
 #: replace another account's files), so no folder grant helps; the command may run
 #: outside the sandbox with the person's allow (:mod:`.sandbox_outside`).
 KIND_PRIVILEGE_DENIED = "privilege_denied"
-KIND_OFFICE_IN_SHELL = "office_in_shell"
 #: The fence refused to start the program itself, before it ran: on Windows a packaged
 #: (MSIX or Store) app, such as winget, starts only outside the sandbox, so no folder
 #: grant helps; the command may run outside the sandbox with the person's allow.
@@ -93,9 +92,6 @@ _MISSING = re.compile(
 )
 _BEFORE_MISSING = re.compile(r"(\S+): No such file or directory", re.IGNORECASE)
 
-#: #2139: AppKit LibreOffice aborts (SIGABRT) under the macOS shell fence.
-_OFFICE_COMMAND = re.compile(r"\b(?:soffice|libreoffice)\b", re.IGNORECASE)
-_ABORT_EXIT_CODES = (134, -6)
 _ELEVATION_TEXT = re.compile(
     r"requires elevation|\bERROR_ELEVATION_REQUIRED\b"
     # sudo asking for a password a confined, terminal-less command cannot give (macOS, Linux)
@@ -163,7 +159,6 @@ class BoundaryDiagnosis:
             KIND_WRITE_DENIED,
             rd.KIND_READ_DENIED,
             KIND_ELEVATION_REQUIRED,
-            KIND_OFFICE_IN_SHELL,
             KIND_PRIVILEGE_DENIED,
             KIND_LAUNCH_BLOCKED,
         ):
@@ -242,18 +237,6 @@ def diagnose_boundary(
             mechanism=mechanism,
             message=_elevation_message(platform),
             signature="ERROR_ELEVATION_REQUIRED",
-        )
-    if (
-        platform == "darwin"
-        and exit_code in _ABORT_EXIT_CODES
-        and _OFFICE_COMMAND.search(command or "")
-    ):
-        return BoundaryDiagnosis(
-            kind=KIND_OFFICE_IN_SHELL,
-            confidence=CONFIRMED,
-            mechanism=mechanism,
-            message=_office_message(),
-            signature="SIGABRT",
         )
     if platform.startswith("win") and _LAUNCH_BLOCKED_TEXT.search(text):
         return BoundaryDiagnosis(
@@ -741,15 +724,6 @@ def _narrowed_message(write_roots: Sequence[Path | str], confidence: str) -> str
     )
 
 
-def _office_message() -> str:
-    return (
-        "On macOS, LibreOffice can't start inside CLIO's shell sandbox, so don't retry soffice "
-        "here. To convert an Office file to PDF or see how it looks, call prepare_document "
-        "with action='render' on it: the result's 'pdf' field is the converted PDF. For an "
-        "XLSX recalculation, use action='recalculate'."
-    )
-
-
 def _launch_blocked_message(seam: Seam) -> str:
     retry = (
         "call shell_bash again with outside_sandbox=true and an access_reason"
@@ -857,7 +831,6 @@ __all__ = [
     "ELEVATION_EXIT_CODE",
     "KIND_ELEVATION_REQUIRED",
     "KIND_LAUNCH_BLOCKED",
-    "KIND_OFFICE_IN_SHELL",
     "KIND_WRITE_DENIED",
     "POSSIBLE",
     "WRITE_TARGET_SIGNATURE",

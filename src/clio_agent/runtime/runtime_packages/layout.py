@@ -37,7 +37,6 @@ _PYTHON_DEFAULT_IMPACTS: dict[str, str] = {
     "nodejs-wheel-binaries": "CLIO's built-in Node.js runtime and npm package manager will stop working.",
     "filelock": "Safe coordination of CLIO's managed Python environment will stop working.",
     "truststore": "Using your computer's trusted TLS certificates in Python will stop working.",
-    "zstandard": "Decompressing zstd-compressed runtime archives will stop working.",
     "psutil": "Inspecting system and process health from Python will stop working.",
 }
 

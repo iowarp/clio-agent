@@ -1,4 +1,4 @@
-"""Portable document extraction, rendering and recalculation with durable evidence."""
+"""Document extraction, page images and formula checks, each with a manifest that lasts."""
 
 from __future__ import annotations
 
@@ -6,11 +6,12 @@ import argparse
 import hashlib
 import json
 import math
+import shutil
 import sys
 import uuid
 from pathlib import Path
 from typing import Any
-from zipfile import BadZipFile, ZipFile
+from zipfile import BadZipFile
 
 from contact_sheets import make_contact_sheets
 from inspection import (
@@ -20,7 +21,7 @@ from inspection import (
     validate_source,
     workbook_calculation_evidence,
 )
-from process import DocumentError, end_on_termination, office_convert
+from process import DocumentError, end_on_termination
 
 
 def _hash(path: Path) -> str:
@@ -28,27 +29,47 @@ def _hash(path: Path) -> str:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def render(source: Path, output: Path, *, pages: str = "", dpi: int = 120) -> dict[str, Any]:
-    """Render selected PDF pages, converting Office documents through LibreOffice."""
+class ConversionFailed(DocumentError):
+    """The documents helper made no file; ``reason`` is the fixed reason it gave."""
+
+    def __init__(self, reason: str, message: str) -> None:
+        super().__init__(message)
+        self.reason = reason
+
+
+#: What a manifest keeps of the conversion before it.
+_KEPT = ("converter", "replaced_fonts", "omitted", "missing_characters", "notes", "sandbox")
+
+
+def _converted(conversion: dict[str, Any], output: Path) -> Path:
+    """Put the file CLIO's documents helper made in this run's folder.
+
+    CLIO converts before it starts this worker (``run_document_action``) and passes what came
+    of it.
+    """
+    if "error" in conversion:
+        raise ConversionFailed(conversion["reason"], conversion["error"])
+    made = Path(conversion["output"])
+    return Path(shutil.copyfile(made, output / made.name))
+
+
+def render(
+    source: Path,
+    output: Path,
+    *,
+    pages: str = "",
+    dpi: int = 120,
+    conversion: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Draw selected pages of a PDF, or of the PDF ``conversion`` made of another document."""
     import pymupdf
 
     if not 72 <= dpi <= 200:
         raise DocumentError("dpi must be between 72 and 200")
     if source.suffix.lower() == ".pdf":
         pdf = source
-    elif source.suffix.lower() in {
-        ".docx",
-        ".pptx",
-        ".xlsx",
-        ".odt",
-        ".ods",
-        ".odp",
-        ".doc",
-        ".ppt",
-        ".xls",
-        ".rtf",
-    }:
-        pdf = office_convert(source, output, "pdf")
+    elif conversion is not None:
+        pdf = _converted(conversion, output)
     else:
         raise DocumentError(f"Rendering is unsupported for {source.suffix}")
     images: list[dict[str, Any]] = []
@@ -88,18 +109,9 @@ def render(source: Path, output: Path, *, pages: str = "", dpi: int = 120) -> di
         }
 
 
-def recalculate(source: Path, output: Path) -> dict[str, Any]:
-    """Recalculate an XLSX copy, then check every formula cache and cell error."""
-    if source.suffix.lower() != ".xlsx":
-        raise DocumentError(
-            "Recalculation accepts XLSX only; macro and legacy files require a preservation-aware workflow"
-        )
-    with ZipFile(source) as archive:
-        if any(name.startswith("xl/externalLinks/") for name in archive.namelist()):
-            raise DocumentError(
-                "Workbook has external links; automatic recalculation could destroy cached values or links"
-            )
-    result = office_convert(source, output, "xlsx")
+def recalculate(output: Path, conversion: dict[str, Any]) -> dict[str, Any]:
+    """Check every formula's stored value and every cell error of a calculated copy."""
+    result = _converted(conversion, output)
     evidence = workbook_calculation_evidence(result)
     evidence.update(
         {
@@ -120,9 +132,11 @@ def prepare(
     sheet: str = "",
     cell_range: str = "",
     dpi: int = 120,
+    conversion: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Write a unique run manifest, recording failures and immutable source identity."""
-    source = validate_source(source)
+    # A converted document was read by the helper already, which says more of what is wrong.
+    source = validate_source(source) if conversion is None else source.resolve(strict=True)
     if action not in {"inspect", "render", "recalculate"}:
         raise DocumentError(f"Unknown document action: {action}")
     output_dir = output_dir.expanduser().resolve()
@@ -145,6 +159,8 @@ def prepare(
         "run_directory": str(run_dir),
         "manifest": str(run_dir / "manifest.json"),
     }
+    if conversion is not None:
+        manifest.update({key: conversion[key] for key in _KEPT if key in conversion})
     try:
         if action == "inspect":
             result = inspect_document(source, pages=pages, sheet=sheet, cell_range=cell_range)
@@ -173,10 +189,10 @@ def prepare(
                 if name in result:
                     manifest[name] = result[name]
         elif action == "render":
-            manifest.update(render(source, run_dir, pages=pages, dpi=dpi))
+            manifest.update(render(source, run_dir, pages=pages, dpi=dpi, conversion=conversion))
             manifest["status"] = "complete"
         else:
-            manifest.update(recalculate(source, run_dir))
+            manifest.update(recalculate(run_dir, conversion or {}))
         if _hash(source) != manifest["source_sha256"]:
             raise DocumentError(
                 "Source changed during preparation; derivatives are not verified against its current revision"
@@ -193,6 +209,8 @@ def prepare(
         manifest.update(
             {"status": "failed", "error_type": type(exc).__name__, "error": str(exc)[:4000]}
         )
+        if isinstance(exc, ConversionFailed):
+            manifest["reason"] = exc.reason
     target = Path(manifest["manifest"])
     temporary = target.with_suffix(f".{uuid.uuid4().hex}.tmp")
     temporary.write_text(
@@ -213,6 +231,7 @@ def main() -> int:
     parser.add_argument("--sheet", default="")
     parser.add_argument("--cell-range", default="")
     parser.add_argument("--dpi", type=int, default=120)
+    parser.add_argument("--conversion", type=Path, help="What CLIO's documents helper answered.")
     args = parser.parse_args()
     try:
         result = prepare(
@@ -223,6 +242,9 @@ def main() -> int:
             sheet=args.sheet,
             cell_range=args.cell_range,
             dpi=args.dpi,
+            conversion=(
+                json.loads(args.conversion.read_text(encoding="utf-8")) if args.conversion else None
+            ),
         )
     except (DocumentError, OSError, ValueError, BadZipFile) as exc:
         result = {"status": "failed", "error_type": type(exc).__name__, "error": str(exc)}

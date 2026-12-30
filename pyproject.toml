@@ -51,7 +51,6 @@ dependencies = [
     # The Agent Client Protocol as its own project implements it: the server's client of
     # ACP programs, the coder and an agent served over ACP all use this SDK.
     "agent-client-protocol>=1.2.0,<2",
-    "zstandard==0.25.0",  # Pinned private LibreOffice ABI packages use data.tar.zst.
     # Intentional exact prereleases: registry-backed uv installs must declare DSPy,
     # FastMCP, and FastMCP Tasks as explicit roots because the top-level release is stable.
     "dspy==3.4.0",
@@ -169,8 +168,8 @@ dependencies = [
     "tzdata>=2024.1",
     "tzlocal>=5.2",
     # Document artifact production. These are the format-native libraries used
-    # by the built-in document skills; LibreOffice/Tectonic remain explicit
-    # external render/recalculation prerequisites.
+    # by the built-in document skills. CLIO's documents helper converts and
+    # recalculates (tools/document-helper).
     "python-docx>=1.1.2,<2",
     "openpyxl>=3.1.5,<4",
     "python-pptx>=1.0.2,<2",
@@ -270,7 +269,7 @@ all = [
 ]
 
 [dependency-groups]
-# The Windows source installer prepares Office alongside the main environment.
+# The Windows source installer prepares the document tools alongside the main environment.
 # Resolve the independent managed-tool worker from the same lock, without the agent.
 install-bootstrap = [
     # FilePolicy -> read_rules -> secret_roots imports vault/argonne_auth models.
@@ -279,14 +278,13 @@ install-bootstrap = [
     "filelock>=3.12.0",
     "httpx>=0.28.1",
     "packaging>=23.0",
-    "psutil>=5.9.0",  # bounded subprocess-tree cleanup if first Office startup times out
+    "psutil>=5.9.0",  # bounded subprocess-tree cleanup
     # document_runtime reads the runtime-packages layout, whose models are pydantic.
     "pydantic>=2.12,<2.15",
     "pyyaml>=6.0.3,<7",
     # Injection text is a sandboxed Jinja template (clio_agent.injections.template).
     "jinja2>=3.1.6,<4",
     "truststore==0.10.5",
-    "zstandard==0.25.0",
 ]
 
 [project.urls]

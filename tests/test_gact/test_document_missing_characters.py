@@ -8,21 +8,17 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from clio_agent.gact.artifacts.cas import ingest_identity
 from clio_agent.gact.artifacts.minting import mint_artifact_outcome
 from clio_agent.gact.artifacts.records import ArtifactKind, Mechanism
 from clio_agent.gact.documents import renditions
-from clio_agent.gact.routes.documents import register_document_routes
-from clio_agent.gact.routes.file_previews import register_file_preview_routes
-from clio_agent.gact.sessions import SessionStore
 from clio_agent.runtime.document_helper_contract import read_answer
+from tests.test_gact._document_app import document_app
 
 MISSING = ["\u1200", "\U0001f9ea"]
 
@@ -48,30 +44,17 @@ def helper_answer(output: Path) -> str:
 @pytest.fixture
 def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     """The routes of documents over one workspace, with the helper's answer in its place."""
-    app = FastAPI()
-    app.state.sessions = SessionStore(path=tmp_path / "sessions.json")
-    app.state.session = app.state.sessions.create(workspace_id="ws1", title="t")
-    app.state.arc = SimpleNamespace(record_semantic_event=lambda event: event)
-    root = tmp_path / "work"
-    root.mkdir()
-    workspace = SimpleNamespace(root_path=str(root))
-    app.state.workspaces = SimpleNamespace(get=lambda wid: workspace if wid == "ws1" else None)
-    app.state.semantic_event_sink = object()
-    app.state.semantic_trace_detail_level = "semantic"
-    app.state.semantic_trace_backend = None
-    app.state.artifact_registry = None
+    app = document_app(tmp_path)
     runs: list[Path] = []
 
-    def convert(source: Path, output_dir: Path) -> renditions.ConvertedPdf:
+    def convert(source: Path, output_dir: Path, **_: Any) -> renditions.ConvertedPdf:
         runs.append(source)
         pdf = output_dir / f"{source.stem}.pdf"
         pdf.write_bytes(b"%PDF-1.7 a page with two question marks")
         return renditions.ConvertedPdf.by_helper(read_answer(helper_answer(pdf), 0))
 
     monkeypatch.setattr(renditions, "_convert_to_pdf", convert)
-    app.state.runs, app.state.root = runs, root
-    register_document_routes(app, SimpleNamespace())  # type: ignore[arg-type]
-    register_file_preview_routes(app, SimpleNamespace())  # type: ignore[arg-type]
+    app.state.runs = runs
     return TestClient(app)
 
 

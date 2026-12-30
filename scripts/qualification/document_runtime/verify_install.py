@@ -8,9 +8,23 @@ import os
 import shlex
 import subprocess
 from pathlib import Path
+from typing import Any
 
-from clio_agent.runtime.document_runtime import STACK_ROOT, prepare_document_runtime
+from clio_agent.runtime import sandbox
+from clio_agent.runtime.document_runtime import (
+    STACK_ROOT,
+    prepare_document_runtime,
+    run_document_action,
+)
 from clio_agent.tools.servers.shell_server import _shell_argv
+
+
+def _convert(runtime: dict[str, Any], action: str, source: Path, root: Path) -> None:
+    """Convert a file as the agent's document tool does, and stop when it fails."""
+    done = run_document_action(runtime, action, source, [], cwd=root)
+    if done["status"] != "complete" or (action == "recalculate" and done["formula_count"] != 1):
+        raise SystemExit(f"{action} of {source.name} failed: {json.dumps(done, indent=2)}")
+    print(f"{action} of {source.name}: {done.get('converter')}, sandbox {done.get('sandbox')}")
 
 
 def main() -> None:
@@ -30,10 +44,16 @@ def main() -> None:
             env=environment,
             check=True,
         )
+        sandbox.install_sandbox()
+        made = json.loads((root / "smoke" / "smoke.json").read_text(encoding="utf-8"))["convert"]
+        for source in map(Path, made):
+            _convert(result, "render", source, root)
+            if source.suffix == ".xlsx":
+                _convert(result, "recalculate", source, root)
     script = Path(result["javascript"]["workspace"]) / "verify-installed.cjs"
     script.write_text(
         "require('docx'); require('pptxgenjs'); require('sharp'); "
-        "require('assert').strictEqual(require('os').tmpdir(), process.env.CLIO_DOCUMENT_SCRATCH); "
+        f"require('assert').strictEqual(require('os').tmpdir(), {json.dumps(result['scratch_directory'])}); "
         "console.log('managed imports and workspace scratch ready');",
         encoding="utf-8",
     )

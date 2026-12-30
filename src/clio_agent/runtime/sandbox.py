@@ -33,7 +33,6 @@ from clio_agent import paths
 from clio_agent.runtime import landlock_exec, read_rules, sandbox_landlock
 from clio_agent.runtime.fence_loopback_agent import MXC_LOOPBACK_DETAILS
 from clio_agent.runtime.fence_powershell import execution_policy_env
-from clio_agent.runtime.fenced_removal import remove_tree
 from clio_agent.runtime.sandbox_codex_layers import LayerHold, layer_hold
 
 logger = logging.getLogger(__name__)
@@ -129,8 +128,6 @@ class ConfinedSpawn:
     env_overlay: dict[str, str]
     popen_kwargs: dict[str, Any]
     result: SandboxResult
-    #: Private directories created for this spawn alone, removed by :meth:`release`.
-    cleanup_dirs: tuple[str, ...] = ()
     codex_layer: LayerHold | None = None  # the spawn's Codex ``-p`` layer, dropped on release
 
     @property
@@ -164,11 +161,9 @@ class ConfinedSpawn:
 
         Each active spawn opens a loopback listener and an accept thread. A one-shot child (a
         shell command, a document helper) releases them when it exits, or they pile up to the
-        channel cap and every later child's egress loses its attribution. Any
-        :attr:`cleanup_dirs` and the spawn's layer in the person's Codex home go too.
+        channel cap and every later child's egress loses its attribution. The
+        spawn's layer in the person's Codex home goes too.
         """
-        for directory in self.cleanup_dirs:
-            remove_tree(directory, why="confined_spawn_release")
         if self.codex_layer is not None:
             self.codex_layer.release()
         child = str(self.result.details.get("net_child_id") or "")
@@ -476,11 +471,6 @@ def _child_cache_env(
     from clio_agent.runtime.session_scratch import socket_safe_temp  # noqa: PLC0415
 
     overlay.update(socket_safe_temp(overlay))
-    # LibreOffice keeps its user profile under ~/.config (XDG_CONFIG_HOME alone is not
-    # enough), which the fence makes read-only: a confined `soffice --convert-to` then
-    # aborts with an uncaught DeploymentException. Its UserInstallation bootstrap
-    # variable, read from the environment, puts the profile in this cache directory.
-    overlay["UserInstallation"] = (cache_dir / "libreoffice").as_uri()
     return overlay
 
 
@@ -670,8 +660,6 @@ def _compose_fence_prefix(
     *,
     proxy_port: Optional[int] = None,
     cwd: Path | str | None = None,
-    office: bool = False,
-    office_pipe_dir: str | None = None,
     reads: read_rules.FenceReadSpec,
     own_reads: bool = False,
 ) -> tuple[str, list[str], bool]:
@@ -687,15 +675,6 @@ def _compose_fence_prefix(
     mechanism = state.mechanism
     roots: list[str] = [str(r) for r in write_roots]
     try:
-        if mechanism == MECHANISM_CODEX and office and sys.platform == "darwin":
-            # #2139: AppKit LibreOffice needs two mach services Codex cannot grant.
-            from clio_agent.runtime import sandbox_office_seatbelt  # noqa: PLC0415
-
-            launch = sandbox_office_seatbelt.office_seatbelt_prefix(
-                roots, command, args, pipe_dir=office_pipe_dir
-            )
-            # It denies the blocked paths and leaves every other read open.
-            return *launch, reads.anywhere and not own_reads
         if mechanism == MECHANISM_CODEX:
             from clio_agent.runtime import sandbox_codex  # noqa: PLC0415
 
@@ -745,7 +724,6 @@ def wrap_confined(
     pdeathsig: bool = False,
     state: Optional[SandboxResult] = None,
     cwd: Path | str | None = None,
-    office: bool = False,
     egress_root: Path | str | None = None,
     container_env: Optional[Mapping[str, str]] = None,
     read_profile: read_rules.ReadProfile | None = None,
@@ -762,9 +740,6 @@ def wrap_confined(
     ``state`` defaults to :func:`current_state`, else a :data:`REASON_NOT_INSTALLED`
     floor; a fence that cannot compose RAISES (typed), never spawning unconfined.
     ``cwd`` selects the command directory without adding or reordering permission grants.
-    ``office`` marks CLIO's own LibreOffice worker; on macOS it runs under
-    :mod:`sandbox_office_seatbelt` instead of Codex (same territory, two mach services, and a
-    private short directory for LibreOffice's single-instance pipe that :meth:`release` removes).
     ``egress_root`` is the workspace the child's network egress belongs to (deny mode and
     approvals are per workspace); without it the first write root is used.
     ``container_env`` names ``TEMP``/``TMP``/``LOCALAPPDATA`` values the caller chose in
@@ -817,13 +792,6 @@ def wrap_confined(
             env_overlay[key] = ""
     popen_kwargs: dict[str, Any] = {}
     net_child_id = ""
-    office_seatbelt = bool(
-        office
-        and resolved_state.active
-        and resolved_state.mechanism == MECHANISM_CODEX
-        and sys.platform == "darwin"
-    )
-    office_pipe_dir: str | None = None
     codex_layer: LayerHold | None = None
     # Active backend: fence prefix INNER (pdeathsig outermost below). Every active backend opens a
     # per-child egress channel. For codex this is Recipe A: the proxy overlay lands on the spawned
@@ -842,26 +810,15 @@ def wrap_confined(
         # PermissionError writing its cache under the read-only fence. Active fence + write
         # territory ONLY — empty on the floor (env_overlay stays byte-identical there).
         env_overlay.update(_child_cache_env(write_roots, state=resolved_state, profile=profile))
-        if resolved_state.mechanism == MECHANISM_CODEX and not office_seatbelt:
+        if resolved_state.mechanism == MECHANISM_CODEX:
             from clio_agent.runtime.sandbox_codex_probe import codex_home_env  # noqa: PLC0415
 
             # Codex must read its -p layer from the home CLIO wrote it to.
             env_overlay.update(codex_home_env())
-        if office_seatbelt:
-            from clio_agent.runtime import sandbox_office_seatbelt  # noqa: PLC0415
-
-            try:
-                office_pipe_dir = sandbox_office_seatbelt.create_office_pipe_dir()
-            except (OSError, ValueError) as exc:
-                raise SandboxCompositionError(
-                    f"LibreOffice pipe directory unavailable: {type(exc).__name__}: {exc}"
-                ) from exc
-            # A helper that launches soffice passes this on; soffice itself also gets argv.
-            env_overlay[sandbox_office_seatbelt.OSL_SOCKET_PATH] = office_pipe_dir
         from clio_agent.runtime.fence_forward import wrap_forwarding  # noqa: PLC0415
 
         # UDP_PROXY: an in-fence SOCKS5 UDP endpoint. Linux fence: declared raw TCP via the relay.
-        cmd, arg_list = sandbox_net.wrap_udp_proxy(cmd, arg_list, net_env, office_seatbelt)
+        cmd, arg_list = sandbox_net.wrap_udp_proxy(cmd, arg_list, net_env)
         cmd, arg_list, forward_env = wrap_forwarding(cmd, arg_list, net_env, forward, asks)
         env_overlay.update(forward_env)
         container_env = _mxc_container_env(write_roots, state=resolved_state, chosen=container_env)
@@ -869,25 +826,18 @@ def wrap_confined(
             container_env = {**container_env, **sandbox_net.container_proxy_env(net_env)}
         if container_env:
             cmd, arg_list = _with_container_env(cmd, arg_list, container_env)
-        try:
-            cmd, arg_list, reads_enforced = _compose_fence_prefix(
-                resolved_state,
-                profile,
-                cmd,
-                arg_list,
-                write_roots,
-                proxy_port=proxy_port,
-                cwd=cwd,
-                office=office,
-                office_pipe_dir=office_pipe_dir,
-                reads=reads,
-                own_reads=read_profile is not None,
-            )
-        except BaseException:
-            if office_pipe_dir is not None:
-                remove_tree(office_pipe_dir, why="confined_spawn_release")
-            raise
-        if resolved_state.mechanism == MECHANISM_CODEX and not office_seatbelt:
+        cmd, arg_list, reads_enforced = _compose_fence_prefix(
+            resolved_state,
+            profile,
+            cmd,
+            arg_list,
+            write_roots,
+            proxy_port=proxy_port,
+            cwd=cwd,
+            reads=reads,
+            own_reads=read_profile is not None,
+        )
+        if resolved_state.mechanism == MECHANISM_CODEX:
             codex_layer = layer_hold(arg_list)
 
     # pdeathsig OUTERMOST (#974.5): the argv-prefix helper folds in last (passthrough sans setpriv).
@@ -906,7 +856,6 @@ def wrap_confined(
             "write_roots": [str(r) for r in write_roots],
             # B4: the per-child egress channel id (empty on the floor) — so a caller can close it.
             "net_child_id": net_child_id,
-            "office_seatbelt": office_seatbelt,
             **read_rules.fence_detail(reads, enforced=reads_enforced),
         },
     )
@@ -916,7 +865,6 @@ def wrap_confined(
         env_overlay=env_overlay,
         popen_kwargs=popen_kwargs,
         result=per_call,
-        cleanup_dirs=(office_pipe_dir,) if office_pipe_dir is not None else (),
         codex_layer=codex_layer,
     )
 

@@ -16,6 +16,7 @@ import os
 import shutil
 import threading
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -25,11 +26,11 @@ from clio_agent.gact.documents.comment_targets import resolve_workspace_file
 from clio_agent.gact.documents.latex.rendition import is_latex
 from clio_agent.gact.documents.profiles import document_format
 from clio_agent.gact.documents.renditions import (
-    MISSING_CHARACTERS,
     ConvertedPdf,
     PreparedPdf,
     RenditionError,
     convert_staged,
+    copy_with_time,
     find_prepared_pdf,
 )
 from clio_agent.platform_paths import win_extended_path
@@ -74,7 +75,7 @@ class FilePreview:
     pdf_bytes: int
     converter: str
     reused: bool
-    missing_characters: tuple[str, ...] = ()
+    lacks: Mapping[str, object]
 
     def to_json(self) -> dict[str, object]:
         """The response body, with the URL that serves the PDF."""
@@ -93,7 +94,7 @@ class FilePreview:
                 f"/v1/workspaces/{self.workspace_id}/file-previews/{self.source_sha256}/pdf"
             ),
             "reused": self.reused,
-            MISSING_CHARACTERS: list(self.missing_characters),
+            **self.lacks,
         }
 
 
@@ -135,7 +136,7 @@ def _publish(
         "pdf": str(pdf),
         "pdf_sha256": pdf_sha256,
         "converter": converted.converter,
-        MISSING_CHARACTERS: list(converted.missing_characters),
+        **converted.lacks(),
         "visual_review": "not performed",
         "run_directory": str(run_dir),
         "manifest": str(run_dir / "manifest.json"),
@@ -149,7 +150,7 @@ def _publish(
         pdf_sha256,
         converted.converter,
         run_dir / "manifest.json",
-        converted.missing_characters,
+        converted.lacks(),
     )
 
 
@@ -202,13 +203,15 @@ def preview_file(app: "FastAPI", workspace_id: str, path: str) -> FilePreview:
 
             def stage(temporary_root: Path) -> Path:
                 staged = temporary_root / name
-                shutil.copyfile(win_extended_path(absolute), win_extended_path(staged))
+                copy_with_time(absolute, staged)
                 return staged
 
             prepared = convert_staged(
                 cache_root,
                 stage,
                 lambda staged, converted: _publish(cache_root, absolute, staged, converted, sha),
+                original=absolute,
+                workspace=root,
             )
     relative = absolute.relative_to(root).as_posix()
     return FilePreview(
@@ -223,7 +226,7 @@ def preview_file(app: "FastAPI", workspace_id: str, path: str) -> FilePreview:
         pdf_bytes=prepared.pdf.stat().st_size,
         converter=prepared.converter,
         reused=reused,
-        missing_characters=prepared.missing_characters,
+        lacks=prepared.lacks,
     )
 
 

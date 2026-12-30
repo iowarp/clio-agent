@@ -1,4 +1,4 @@
-"""Install locked execution packages and a private Office renderer after app installation."""
+"""Install the locked document packages and the documents helper after app installation."""
 
 from __future__ import annotations
 
@@ -19,6 +19,9 @@ from clio_agent import paths
 from clio_agent.runtime import own_downloads, package_preparation
 from clio_agent.runtime.codex_desktop_setup import prepare_existing_windows_fence
 from clio_agent.runtime.codex_windows_helpers import ensure_bundled_codex_windows_helpers
+from clio_agent.runtime.document_helper_contract import DocumentHelperError
+from clio_agent.runtime.document_helper_install import VERSION as HELPER_VERSION
+from clio_agent.runtime.document_helper_install import ensure_program
 from clio_agent.runtime.document_install_receipt import (
     reuse_install_receipt,
     save_install_receipt,
@@ -28,7 +31,6 @@ from clio_agent.runtime.document_runtime import (
     DocumentRuntimeError,
     document_runtime_cache_root,
     prepare_document_runtime,
-    prepare_office_runtime,
 )
 from clio_agent.runtime.document_stack.process import (
     allow_cleanup_commands_on_current_thread,
@@ -53,7 +55,7 @@ from clio_agent.runtime.ripgrep import ensure_ripgrep
 from clio_agent.runtime.tectonic import ensure_tectonic
 from clio_agent.runtime.uv_environments import clio_uv
 
-#: The programs an install prepares beside Office and the document packages.
+#: The programs an install prepares beside the document tools.
 PROGRAMS = ("gh", "rg", "tectonic")
 
 
@@ -97,8 +99,8 @@ def prepare_managed_packages(
     """Prepare package caches without qualifying protection or saving an install receipt.
 
     ``timings``, when given, receives each sub-job's seconds (the install reports them).
-    ``tools`` are the programs prepared beside Office and the document packages; the
-    install receipt needs ``gh``.
+    ``tools`` are the programs prepared beside the document tools; the install receipt needs
+    ``gh``.
     """
     _timed(timings, "protect_runtime", protect_bundled_runtime)
     workspace.mkdir(parents=True, exist_ok=True)
@@ -113,7 +115,7 @@ def prepare_managed_packages(
                 progress(message)
 
     components = {
-        "office": "Office",
+        "helper": "Document previews",
         "packages": "Document tools",
         "gh": "GitHub CLI",
         "rg": "File search",
@@ -133,25 +135,24 @@ def prepare_managed_packages(
             report(done_msg)
             return path
 
-        def prepare_office() -> str:
-            report("Preparing and checking the Office renderer...")
-            tracker.update(
-                "office", "preparing", detail="Getting Office ready (first time only)..."
-            )
-            office = prepare_office_runtime(
-                timings=timings,
-                progress=lambda msg: tracker.update("office", "preparing", detail=msg),
-            )
-            tracker.update("office", "ready")
-            report("Office rendering is ready.")
-            return office
+        def prepare_helper() -> Path:
+            tracker.update("helper", "preparing", detail="Setting up...")
+            try:
+                program = ensure_program(
+                    lambda message: tracker.update("helper", "preparing", detail=message)
+                )
+            except DocumentHelperError as exc:
+                raise DocumentRuntimeError(str(exc)) from exc
+            tracker.update("helper", "ready")
+            report("Document previews are ready.")
+            return program
 
         def report_packages(message: str) -> None:
             report(message)
             tracker.update("packages", "preparing", detail="Setting up document tools...")
 
         with cancellable_pool(max_workers=4, thread_name_prefix="clio-install") as workers:
-            office_job = workers.submit(_timed, timings, "office", prepare_office)
+            helper_job = workers.submit(_timed, timings, "helper", prepare_helper)
             tool_specs = (
                 ("gh", "GitHub command-line tool", ensure_github_cli),
                 ("rg", "ripgrep for file search", ensure_ripgrep),
@@ -177,7 +178,6 @@ def prepare_managed_packages(
                     workspace,
                     cache_root=cache_root,
                     progress=report_packages,
-                    office_checked=True,
                     timings=timings,
                 ),
             )
@@ -186,9 +186,13 @@ def prepare_managed_packages(
                     f"Node/pnpm package installation failed: {result['javascript']}"
                 )
             tracker.update("packages", "ready")
-            office = office_job.result()
+            helper = helper_job.result()
             programs = {key: job.result() for key, job in tool_jobs.items()}
-        result["native_tools"]["soffice"] = {"status": "available", "path": office}
+        result["native_tools"]["document_helper"] = {
+            "status": "available",
+            "path": str(helper),
+            "version": HELPER_VERSION,
+        }
         result["capabilities"]["office_render_recalculate"] = "available"
         for key, path in programs.items():
             result["native_tools"][key] = {"status": "available", "path": str(path)}
@@ -266,7 +270,7 @@ def install_document_runtime(
             publish_environment(workspace, result, cache)
         if progress is not None and reused:
             progress(
-                "Verified installation unchanged; reusing Office, Python, Node.js and GitHub packages."
+                "Verified installation unchanged; reusing the document, Python, Node.js and GitHub packages."
             )
     if protection is None:
         protection = prepare_protected_execution(
@@ -394,9 +398,6 @@ def _report_warnings() -> None:
     owner = logging.getLogger("clio_agent")
     owner.addHandler(handler)
     owner.setLevel(logging.WARNING)
-    # The Office download also names the mirror that served it and its rate, so a slow
-    # install shows where the time went.
-    logging.getLogger("clio_agent.runtime.document_stack.office_fetch").setLevel(logging.INFO)
 
 
 def _cleanup_and_exit_on_termination(code: int) -> NoReturn:
@@ -486,7 +487,7 @@ def _main() -> None:
         help=(
             "Finish only startup essentials synchronously (protected execution, store "
             "migrations, default marketplace, provider support) and launch heavy optional "
-            "packages (LibreOffice, document stack, gh/rg/tectonic, Chromium) in a detached "
+            "packages (document tools, gh/rg/tectonic, Chromium) in a detached "
             "background worker."
         ),
     )
@@ -608,7 +609,7 @@ def _main() -> None:
     summary = {
         "status": result["status"],
         "runtime_id": result["runtime_id"],
-        "office": result["native_tools"]["soffice"],
+        "document_helper": result["native_tools"]["document_helper"],
         "installation": installation_timings,
         "store_migrations": migrations,
         "browser": browser_result,
@@ -629,7 +630,7 @@ def _signal_core_ready(migrations: dict[str, Any], marketplace: dict[str, Any]) 
     """Tell the installer that store migrations and marketplace adoption are complete.
 
     When the installer is also launching CLIO (``install.ps1 -Start``), the server's
-    cold boot can now overlap with the remaining Office/Chromium unpack while the
+    cold boot can now overlap with the remaining document tools and Chromium while the
     installer still waits for all of them before returning.
     """
     target = os.environ.get(CORE_READY_ENV, "").strip()

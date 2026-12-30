@@ -36,8 +36,25 @@ TUI/HTTP surface aren't tracked here.
   plugin, for example), by kind, with a `reason`, a `message`, the missing `tool` and the
   installed `plugins` that bring it.
 
+### Removed
+
+- LibreOffice. CLIO no longer downloads, bundles or runs it, and an update deletes the private
+  copy an earlier version installed (commit `7f8ca1aad` removes it). A LibreOffice the person
+  installed is not touched and not used. `CLIO_DOCUMENT_SOFFICE`, `CLIO_DOCUMENT_OFFICE_ROOT`,
+  `CLIO_DOCUMENT_OFFICE_PROFILES`, `CLIO_DOCUMENT_SCRATCH`, `CLIO_DOCUMENT_SHORT_TEMP` and
+  `CLIO_DOCUMENT_TYPST_FONT` do nothing any more, and Markdown is no longer converted with Pandoc
+  where that is installed. In `GET /v1/health` the `managed_packages` progress has a `helper`
+  component in the place of `office`.
+
 ### Changed
 
+- Word, Excel, PowerPoint, OpenDocument, RTF and CSV files are converted to PDF, and workbooks
+  recalculated, by CLIO's own documents helper: one process per file, without a network and with
+  only its document and fonts to read. Markdown and HTML files are printed by the browser CLIO
+  manages. `POST /v1/workspaces/{id}/file-previews` and a document's manifest gain `omitted`: what
+  the document has and its pages do not, beside `missing_characters`. A failed conversion names
+  its cause in `details.reason` (`password_protected`, `damaged_file`, `timed_out`, ...).
+  `prepare_document` recalculates `.xlsm` workbooks too.
 - `PUT` and `POST /v1/policies` refuse a rule with a field no rule has (422, `policy_errors`
   names the field and the one that was probably meant). `pattern` on a `domain` rule was
   saved and matched nothing.

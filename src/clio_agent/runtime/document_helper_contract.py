@@ -33,6 +33,9 @@ class DocumentHelperReason(StrEnum):
     TIMED_OUT = "timed_out"
     #: Set by whoever starts the helper, when it or its Node.js is not on this computer.
     HELPER_MISSING = "helper_missing"
+    #: Set by whoever starts the helper, when its sandbox could not be set up or the system
+    #: did not start it.
+    HELPER_NOT_STARTED = "helper_not_started"
     #: The process ended without an answer: it was killed, or ran out of memory.
     HELPER_STOPPED = "helper_stopped"
     #: The helper read the file and failed on it, which is a fault in the helper.
@@ -212,6 +215,15 @@ class Omission:
     unit: OmissionPlace
     places: tuple[str, ...]
 
+    def to_json(self) -> dict[str, Any]:
+        """The omission as the wire, a render's manifest and a document's answer have it."""
+        return {
+            "kind": self.kind,
+            "reason": self.reason,
+            "unit": self.unit.value,
+            "places": list(self.places),
+        }
+
 
 @dataclass(frozen=True, slots=True)
 class SheetPages:
@@ -246,6 +258,11 @@ class DocumentHelperResult:
     omitted: tuple[Omission, ...] = ()
     missing_characters: tuple[str, ...] = ()
     notes: tuple[str, ...] = ()
+
+    @property
+    def converter(self) -> str:
+        """The name a record keeps of what made the output."""
+        return f"document-helper {self.helper_version}"
 
 
 def helper_command(node: Path, program: Path) -> list[str]:

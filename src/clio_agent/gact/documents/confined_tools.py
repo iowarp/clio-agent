@@ -16,13 +16,11 @@ def run_confined(
     cwd: Path,
     workspace_root: Path | None,
     timeout_seconds: float | None = None,
-    office: bool = False,
 ) -> str:
     """Run ``command`` confined to the workspace's write roots with the network denied.
 
     With no ``workspace_root`` the command runs unconfined, as the rendition pipeline does
-    outside a workspace. ``office`` marks a LibreOffice command (see
-    :func:`sandbox.wrap_confined`). The command runs until it exits or is stopped through
+    outside a workspace. The command runs until it exits or is stopped through
     :func:`clio_agent.runtime.document_stack.process.watched`. Returns its standard output.
 
     Raises:
@@ -44,7 +42,6 @@ def run_confined(
             net_policy=sandbox.NET_DENY,
             profile=sandbox.PROFILE_SHELL,
             pdeathsig=False,
-            office=office,
         )
         command = [confined.command, *confined.args]
         env = {**os.environ, **confined.env_overlay}

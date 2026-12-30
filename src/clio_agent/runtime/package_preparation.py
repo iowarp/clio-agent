@@ -1,10 +1,10 @@
-"""Whether the managed packages (document tools, Office) are being prepared right now.
+"""Whether the managed packages (the document tools) are being prepared right now.
 
 A desktop installed from a .deb/.rpm/.dmg has no per-user install step, so its first
 launch installs the managed packages (~36 s) while the agent is already starting (B4:
 the agent never waits for it). The installer step
 (:mod:`clio_agent.runtime.document_install`) records its progress here, and the agent
-reads it: a turn that needs documents or Office while they are still being prepared
+reads it: a turn that needs documents while they are still being prepared
 gets a typed ``managed_packages_preparing`` answer instead of a failure or a second,
 racing install, and ``/v1/health`` shows the ``managed_packages`` row.
 
@@ -35,8 +35,8 @@ REASON_NOT_PREPARED = "managed_packages_not_prepared"
 REASON_PYTHON_MISSING = "managed_packages_python_missing"
 REASON_NPM_DEPENDS_ON_PYTHON = "managed_packages_npm_depends_on_python"
 REASON_NPM_MISSING = "managed_packages_npm_missing"
-#: What a first use is told about the wait: Office and the document tools are downloads.
-STARTING_PHASE = "Getting document tools and Office ready..."
+#: What a first use is told about the wait: the document tools are downloads.
+STARTING_PHASE = "Getting document tools ready..."
 EXPECTED_WAIT = "usually one to a few minutes, depending on the connection"
 
 _DONE_STATES = frozenset({"ready", "skipped"})
@@ -123,7 +123,7 @@ class PreparationProgress:
                     "detail": "Waiting...",
                     "updated_at": started_at,
                 }
-        self._phase = "Getting document tools and Office ready..."
+        self._phase = "Getting document tools ready..."
 
     def _build_payload(self, *, now: float) -> dict[str, Any]:
         payload: dict[str, Any] = {
@@ -153,16 +153,12 @@ class PreparationProgress:
             label = str(first.get("label") or "").strip()
             if detail and detail.lower() not in {"preparing...", "starting...", "setting up..."}:
                 return detail
-            return (
-                f"Setting up {label}..." if label else "Getting document tools and Office ready..."
-            )
+            return f"Setting up {label}..." if label else "Getting document tools ready..."
         pending = [item for item in self._components.values() if item.get("status") == "pending"]
         if pending:
             label = str(pending[0].get("label") or "").strip()
-            return (
-                f"Setting up {label}..." if label else "Getting document tools and Office ready..."
-            )
-        return "Finishing document tools and Office..."
+            return f"Setting up {label}..." if label else "Getting document tools ready..."
+        return "Finishing document tools..."
 
     def flush(self) -> None:
         """Write the current progress snapshot atomically."""
@@ -323,7 +319,7 @@ def starting_result() -> dict[str, Any]:
         "elapsed_seconds": 0.0,
         "phase": STARTING_PHASE,
         "message": (
-            "Office and document tools are getting ready in the background "
+            "Document tools are getting ready in the background "
             f"(first use only; {EXPECTED_WAIT}). Try again in a moment, "
             "or continue with work that does not need them."
         ),
@@ -355,7 +351,7 @@ def preparing_result(cache_root: Path | None = None) -> dict[str, Any] | None:
         "reason": REASON_PREPARING,
         "elapsed_seconds": round(elapsed, 1),
         "message": (
-            "Office and document tools are still getting ready in the background "
+            "Document tools are still getting ready in the background "
             f"({'; '.join(progress_bits)}; {EXPECTED_WAIT}). Try again in a moment, "
             "or continue with work that does not need them."
         ),
@@ -550,12 +546,12 @@ def probe_managed_packages() -> Any:
         completed = (record or {}).get("completed_count")
         total = (record or {}).get("total_count")
         if isinstance(completed, int) and isinstance(total, int) and total > 0:
-            prefix = f"Getting document tools and Office ready ({completed} of {total} ready)"
+            prefix = f"Getting document tools ready ({completed} of {total} ready)"
             summary = f"{prefix}: {phase}" if phase else f"{prefix}."
         elif phase:
-            summary = f"Getting document tools and Office ready: {phase}"
+            summary = f"Getting document tools ready: {phase}"
         else:
-            summary = "Office and document tools are getting ready in the background."
+            summary = "Document tools are getting ready in the background."
         next_action = PREPARING_ACTION
     elif runtime_state.state == "failed":
         notice = broken_runtime_notice()
@@ -569,21 +565,19 @@ def probe_managed_packages() -> Any:
     elif runtime_state.state == "ready":
         state, summary, next_action = (
             IntegrationState.READY,
-            "Document tools and Office are installed.",
+            "Document tools are installed.",
             "None.",
         )
     elif runtime_state.state == "needs_repair":
         state = IntegrationState.DEGRADED
-        summary = (
-            "Office and document tools need repair: the managed Python environment is missing."
-        )
+        summary = "Document tools need repair: the managed Python environment is missing."
         next_action = HEALTH_PYTHON_MISSING_REPAIR_ACTION
         details["reason"] = REASON_PYTHON_MISSING
         details["repair_command"] = REPAIR_COMMAND
         endpoint = HEALTH_PYTHON_MISSING_REPAIR_ENDPOINT
     else:
         state = IntegrationState.SKIPPED
-        summary = "Office and document tools have not been prepared yet."
+        summary = "Document tools have not been prepared yet."
         next_action = "No action required."
         details["reason"] = REASON_NOT_PREPARED
     return IntegrationStatus(

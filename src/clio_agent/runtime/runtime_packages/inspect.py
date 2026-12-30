@@ -392,9 +392,9 @@ def inspect_python(
 def _resolve_node_and_npm() -> tuple[Path | None, Path | None, str | None]:
     """Locate CLIO's managed Node.js and npm-cli.js without spawning Node."""
     env_dir = document_python_env()
-    from clio_agent.runtime.document_runtime import _managed_node  # noqa: PLC0415
+    from clio_agent.runtime.document_runtime import managed_node  # noqa: PLC0415
 
-    node = _managed_node(env_dir) if env_dir.is_dir() else None
+    node = managed_node(env_dir) if env_dir.is_dir() else None
     if node is None:
         return None, None, None
     node_root = node.parent.parent if node.parent.name == "bin" else node.parent

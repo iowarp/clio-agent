@@ -3,14 +3,12 @@
 from __future__ import annotations
 
 import contextlib
-import hashlib
 import logging
 import os
 import shutil
 import signal
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -24,6 +22,10 @@ logger = logging.getLogger(__name__)
 
 class DocumentError(RuntimeError):
     """A document operation failed without producing verified output."""
+
+
+class DocumentTimedOut(DocumentError):
+    """A document operation took longer than its caller allows; its process tree was killed."""
 
 
 class DocumentCancelled(DocumentError):
@@ -112,15 +114,9 @@ def cancellable_pool(*, max_workers: int, thread_name_prefix: str) -> Iterator[T
 
 
 def stall_message(name: str, stalled_s: float) -> str:
-    """Say plainly that a job is stuck, with the likely cause on this platform."""
-    hint = ""
-    if sys.platform == "darwin":
-        hint = (
-            " On macOS a sandbox denial can leave LibreOffice waiting on its pipe"
-            " without ever exiting."
-        )
+    """Say plainly that a job is stuck."""
     return (
-        f"{name} has done no work for {stalled_s:.0f} s and may be stuck.{hint}"
+        f"{name} has done no work for {stalled_s:.0f} s and may be stuck."
         " Stop the turn to cancel it."
     )
 
@@ -131,8 +127,8 @@ class _WorkMeter:
     A tree containing a process this user may not inspect (a sandbox account's worker)
     is never called stalled on partial evidence. Neither is a tree that may not be
     listed: macOS Seatbelt denies a fenced worker the process listing, so the worker's
-    own meter is unknown and the job runs on. The host meters that worker's whole tree,
-    soffice included, from outside the fence, so the person still sees a stall.
+    own meter is unknown and the job runs on. The host meters that worker's whole tree
+    from outside the fence, so the person still sees a stall.
     """
 
     def __init__(self, process: subprocess.Popen[Any]) -> None:
@@ -202,6 +198,12 @@ def watched(
         _WATCH.reset(token)
 
 
+def stopped() -> bool:
+    """Whether the :func:`watched` scope says to stop, for work that starts no process."""
+    cancelled, _ = _WATCH.get()
+    return _cancelled_by_termination() or (cancelled is not None and cancelled())
+
+
 def _own_group(process: subprocess.Popen[Any]) -> int | None:
     """``process``'s process group when it leads one (see :func:`run`) and is unreaped."""
     if os.name == "nt" or process.returncode is not None:
@@ -264,15 +266,18 @@ def wait_process(
     timeout: float | None = None,
     cancelled: Callable[[], bool] | None = None,
     heartbeat: Heartbeat | None = None,
+    text: str | None = None,
 ) -> tuple[Any, Any]:
     """Wait for ``process`` with no time limit unless ``timeout`` is given.
+
+    ``text`` is written to its standard input, which is then closed.
 
     A stop from ``cancelled`` (or the :func:`watched` scope) kills the process
     tree and raises :class:`DocumentCancelled`. ``timeout`` is for
     infrastructure steps only; an agent's document job never sets it.
 
-    A job whose tree does no work for :data:`STALL_IDLE_S` (a sandboxed soffice
-    blocked on a denied pipe, say) is not killed: it is logged and reported to
+    A job whose tree does no work for :data:`STALL_IDLE_S` (one blocked on something its
+    sandbox denies, say) is not killed: it is logged and reported to
     ``heartbeat`` at once as stalled, and a stop then says it was stuck. Whatever
     ends the wait early ends the process tree too, so nothing is left orphaned.
     """
@@ -290,6 +295,7 @@ def wait_process(
             timeout=timeout,
             cancelled=effective_cancelled,
             heartbeat=heartbeat or scoped_heartbeat,
+            text=text,
         )
     except BaseException:
         if process.returncode is None:
@@ -304,6 +310,7 @@ def _wait(
     timeout: float | None,
     cancelled: Callable[[], bool] | None,
     heartbeat: Heartbeat | None,
+    text: str | None,
 ) -> tuple[Any, Any]:
     started = time.monotonic()
     next_beat = started + HEARTBEAT_FIRST_S
@@ -321,13 +328,13 @@ def _wait(
         now = time.monotonic()
         if timeout is not None and now - started >= timeout:
             kill_tree(process)
-            raise DocumentError(f"{name} exceeded {timeout:g} seconds")
+            raise DocumentTimedOut(f"{name} exceeded {timeout:g} seconds")
         wait = _POLL_S if timeout is None else max(0.0, min(_POLL_S, started + timeout - now))
         try:
             # Retrying communicate after TimeoutExpired loses no output.
-            return process.communicate(timeout=wait)
+            return process.communicate(input=text, timeout=wait)
         except subprocess.TimeoutExpired:
-            pass
+            text = None  # The first call goes on writing it; a second one may not name it again.
         now = time.monotonic()
         was_stalled = stalled is not None
         stalled = meter.stalled_s(now) if meter is not None else None
@@ -355,58 +362,6 @@ def _wait(
                     process.pid,
                     exc_info=True,
                 )
-
-
-# LibreOffice reads user settings from <UserInstallation>/user, not the profile root.
-# OpenCL only accelerates interactive Calc; its per-machine device test costs a
-# headless conversion several seconds and would tie a seeded profile to one GPU.
-OFFICE_PROFILE_SETTINGS = (
-    '<oor:items xmlns:oor="http://openoffice.org/2001/registry">'
-    '<item oor:path="/org.openoffice.Office.Common/Security/Scripting">'
-    '<prop oor:name="MacroSecurityLevel" oor:op="fuse"><value>3</value></prop></item>'
-    '<item oor:path="/org.openoffice.Office.Common/Misc">'
-    '<prop oor:name="UseOpenCL" oor:op="fuse"><value>false</value></prop></item>'
-    "</oor:items>"
-)
-
-
-def office_profile_key(executable: str | Path) -> str:
-    """Name the seeded profile for one Office build; the profile itself is relocatable."""
-    path = Path(executable).resolve()
-    info = path.stat()
-    return hashlib.sha256(f"{path.name}:{info.st_size}:{info.st_mtime_ns}".encode()).hexdigest()[
-        :12
-    ]
-
-
-def office_profile_template(executable: str | Path, templates: Path | None = None) -> Path | None:
-    """Return this build's seeded first-start profile, if prepare created one."""
-    if templates is None and (configured := os.environ.get("CLIO_DOCUMENT_OFFICE_PROFILES")):
-        templates = Path(configured)
-    if templates is None:
-        return None
-    try:
-        base = templates / office_profile_key(executable)
-        if (base / "user" / "registrymodifications.xcu").is_file():
-            return base
-        legacy = base / "profile"
-        return legacy if (legacy / "user" / "registrymodifications.xcu").is_file() else None
-    except OSError:
-        return None
-
-
-def new_office_profile(profile: Path, template: Path | None = None) -> None:
-    """Start from the seeded profile when readable; otherwise LibreOffice builds one."""
-    if template is not None:
-        try:
-            shutil.copytree(template, profile)
-            return
-        except OSError:
-            shutil.rmtree(profile, ignore_errors=True)
-    (profile / "user").mkdir(parents=True)
-    (profile / "user" / "registrymodifications.xcu").write_text(
-        OFFICE_PROFILE_SETTINGS, encoding="utf-8"
-    )
 
 
 def _windows_dacl_protected(path: Path) -> bool:
@@ -450,9 +405,8 @@ def inherit_parent_access(path: Path) -> None:
     """Keep published document directories accessible under their parent's existing grants.
 
     Windows Python 3.13+ creates private temporary directories with a protected
-    ACL. That is appropriate for an Office profile, but excludes the host or
-    sandbox user from shared output/cache directories. Only protected roots need
-    repair; ordinary calls never recursively reapply permissions.
+    ACL, which excludes the host or sandbox user from shared output/cache directories.
+    Only protected roots need repair; ordinary calls never recursively reapply permissions.
     """
     if _windows_dacl_protected(path):
         run(["icacls", str(path), "/inheritancelevel:e", "/Q"], cwd=path, timeout=30)
@@ -493,10 +447,8 @@ def scratch_root(workspace: Path, *, create: bool = True) -> Path:
 def end_on_termination() -> None:
     """Turn SIGTERM/SIGHUP into an exit that unwinds, so ``finally`` cleanup runs.
 
-    A confined worker starts LibreOffice in its own process group (:func:`run`), out
-    of reach of a signal sent to this worker's group; the installer detaches the
-    LibreOffice image it mounted when a quitting desktop sends SIGTERM after SIGINT.
-    Windows has neither signal.
+    A confined worker starts its converters in process groups of their own (:func:`run`),
+    out of reach of a signal sent to this worker's group. Windows has neither signal.
     """
     if os.name == "nt":
         return
@@ -509,27 +461,29 @@ def end_on_termination() -> None:
         signal.signal(number, terminated)
 
 
-def run(
+def complete(
     command: list[str],
     *,
     cwd: Path,
     timeout: float | None = None,
     env: dict[str, str] | None = None,
-    windows_command_line: str | None = None,
+    text: str | None = None,
     cancelled: Callable[[], bool] | None = None,
     heartbeat: Heartbeat | None = None,
-) -> str:
-    """Run without a shell, allowing explicit Windows quoting for non-CRT parsers.
+) -> subprocess.CompletedProcess[str]:
+    """Run a program without a shell and return what it wrote, whatever its exit code.
 
-    The command runs until it exits or is stopped (see :func:`wait_process`);
-    only infrastructure steps pass a ``timeout``.
-    Children never write bytecode: LibreOffice's embedded Python would otherwise
-    write ``.pyc`` into its application tree and break macOS's code-signature seal.
+    It runs until it exits or is stopped (see :func:`wait_process`). ``text`` is its standard
+    input; without it there is none. Children never write bytecode: a ``.pyc`` in an
+    application's folder breaks macOS's code-signature seal.
+
+    Raises:
+        DocumentError: It did not start, ran out of time (:class:`DocumentTimedOut`) or was
+            stopped (:class:`DocumentCancelled`).
     """
-    if windows_command_line is not None and os.name != "nt":
-        raise DocumentError("An explicit Windows command line requires Windows")
+    name = Path(command[0]).name
     if _cancelled_by_termination():
-        raise DocumentCancelled(f"{Path(command[0]).name} was stopped; process is terminating")
+        raise DocumentCancelled(f"{name} was stopped; process is terminating")
     env = {**(os.environ if env is None else env), "PYTHONDONTWRITEBYTECODE": "1"}
     flags: dict[str, Any] = {}
     if os.name == "nt":
@@ -540,11 +494,10 @@ def run(
         flags["start_new_session"] = True
     try:
         process = subprocess.Popen(
-            windows_command_line if windows_command_line is not None else command,
-            executable=command[0] if windows_command_line is not None else None,
+            command,
             cwd=cwd,
             env=env,
-            stdin=subprocess.DEVNULL,
+            stdin=subprocess.DEVNULL if text is None else subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
@@ -553,176 +506,53 @@ def run(
             **flags,
         )
     except OSError as exc:
-        raise DocumentError(f"Could not run {Path(command[0]).name}: {exc}") from exc
+        raise DocumentError(f"Could not run {name}: {exc}") from exc
     with _ACTIVE_CHILDREN_LOCK:
         _ACTIVE_CHILDREN.add(process)
     try:
         stdout, stderr = wait_process(
             process,
-            name=Path(command[0]).name,
+            name=name,
             timeout=timeout,
             cancelled=cancelled,
             heartbeat=heartbeat,
+            text=text,
         )
     finally:
         with _ACTIVE_CHILDREN_LOCK:
             _ACTIVE_CHILDREN.discard(process)
-    if process.returncode:
-        detail = (stderr or stdout).strip()[-4000:]
-        raise DocumentError(f"{Path(command[0]).name} exited {process.returncode}: {detail}")
-    return stdout or stderr
+    return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
+
+
+def run(
+    command: list[str],
+    *,
+    cwd: Path,
+    timeout: float | None = None,
+    env: dict[str, str] | None = None,
+    cancelled: Callable[[], bool] | None = None,
+    heartbeat: Heartbeat | None = None,
+) -> str:
+    """:func:`complete` a program that has to succeed, and return its output.
+
+    Raises:
+        DocumentError: As :func:`complete`, or its exit code was not 0.
+    """
+    done = complete(
+        command, cwd=cwd, timeout=timeout, env=env, cancelled=cancelled, heartbeat=heartbeat
+    )
+    if done.returncode:
+        detail = (done.stderr or done.stdout).strip()[-4000:]
+        raise DocumentError(f"{Path(command[0]).name} exited {done.returncode}: {detail}")
+    return done.stdout or done.stderr
 
 
 def find_native(name: str) -> str | None:
-    """Find a configured native tool, including standard desktop install paths."""
+    """Find a native tool: the one ``CLIO_DOCUMENT_<NAME>`` names, else the one on ``PATH``."""
     override = os.environ.get(f"CLIO_DOCUMENT_{name.upper()}", "").strip()
     if override:
         candidate = Path(override).expanduser().resolve()
         if not candidate.is_file():
             raise DocumentError(f"CLIO_DOCUMENT_{name.upper()} is not an executable file")
         return str(candidate)
-    found = shutil.which(name)
-    if found:
-        return found
-    if name == "soffice":
-        from importlib import import_module
-
-        office = import_module(f"{__package__}.office" if __package__ else "office")
-        roots = (
-            [Path(os.environ["CLIO_DOCUMENT_OFFICE_ROOT"])]
-            if os.environ.get("CLIO_DOCUMENT_OFFICE_ROOT")
-            else []
-        )
-        if bundled := os.environ.get("GACT_BUNDLED_RUNTIME_DIR"):
-            roots.append(Path(bundled) / "documents" / "office")
-        # Where a read-only runtime's bundles were extracted (bundled_archives.EXTRACT_DIR_ENV).
-        if extracted := os.environ.get("CLIO_BUNDLE_EXTRACT_DIR"):
-            roots.append(Path(extracted) / "documents" / "office")
-        roots.extend(
-            parent / "documents" / "office" for parent in Path(sys.executable).resolve().parents[:4]
-        )
-        for root in roots:
-            if private_candidate := office.executable(root):
-                return str(private_candidate)
-        try:
-            from clio_agent.runtime.bundled_archives import (  # noqa: PLC0415
-                ensure_bundled_archive,
-            )
-
-            extracted_docs = ensure_bundled_archive("documents")
-            if extracted_docs is not None:
-                if private_candidate := office.executable(extracted_docs / "office"):
-                    return str(private_candidate)
-        except Exception:  # noqa: BLE001
-            pass
-        candidates = [Path("/Applications/LibreOffice.app/Contents/MacOS/soffice")]
-        if sys.platform == "win32":
-            candidates.extend(
-                Path(install_root) / "LibreOffice" / "program" / "soffice.com"
-                for key in ("ProgramFiles", "ProgramFiles(x86)")
-                if (install_root := os.environ.get(key))
-            )
-        for candidate in candidates:
-            if candidate.is_file():
-                return str(candidate)
-        return shutil.which("libreoffice")
-    return None
-
-
-def office_convert(
-    source: Path,
-    output_dir: Path,
-    target: str,
-    *,
-    execute: Callable[[list[str], Path], None] | None = None,
-    executable_path: str | None = None,
-    workspace: Path | None = None,
-    profile_templates: Path | None = None,
-) -> Path:
-    """Convert a copy using a fresh LibreOffice profile; never overwrite the source.
-
-    The fresh profile is a copy of the one seeded during prepare, so each call
-    skips LibreOffice's first-start profile build.
-    """
-    executable = executable_path or find_native("soffice")
-    if not executable:
-        if os.environ.get("CLIO_DOCUMENT_CONFINED") == "1":
-            raise DocumentError(
-                "The prepared Office renderer is unavailable to the confined worker; "
-                "repair renderer access on the CLIO host before retrying. "
-                "Renderer installation cannot run inside document execution."
-            )
-        root = os.environ.get("CLIO_DOCUMENT_OFFICE_ROOT", "")
-        if not root:
-            raise DocumentError(
-                "LibreOffice is unavailable; prepare Clio's execution runtime first"
-            )
-        from importlib import import_module
-
-        office = import_module(f"{__package__}.office" if __package__ else "office")
-        executable = office.ensure_office(Path(root))
-    output_dir.mkdir(parents=True, exist_ok=True)
-    output = output_dir / f"{source.stem}.{target}"
-    if output.exists() or output.resolve() == source.resolve():
-        raise DocumentError(f"Refusing to overwrite {output}")
-    profile_root = scratch_root(workspace) if workspace is not None else None
-    if profile_root is None and (configured := os.environ.get("CLIO_DOCUMENT_SCRATCH")):
-        profile_root = Path(configured).resolve()
-    # Native Windows profile APIs still have MAX_PATH limits. Only the disposable
-    # profile may need a short allowed TMP path; document staging stays in .tmp.
-    if profile_root is not None and os.name == "nt" and len(str(profile_root)) > 80:
-        profile_root = Path(os.environ.get("CLIO_DOCUMENT_SHORT_TEMP", tempfile.gettempdir()))
-    temporary = tempfile.TemporaryDirectory(prefix="lo-", dir=profile_root)
-    try:
-        if execute is not None:
-            # A host-created profile must be reachable by the confined executor.
-            # Profiles created inside the worker keep their private ACL instead.
-            inherit_parent_access(Path(temporary.name))
-        profile = Path(temporary.name).resolve() / "profile"
-        new_office_profile(profile, office_profile_template(executable, profile_templates))
-        command = [
-            executable,
-            f"-env:UserInstallation={profile.as_uri()}",
-            "--headless",
-            "--nologo",
-            "--nodefault",
-            "--nofirststartwizard",
-            "--convert-to",
-            target,
-            "--outdir",
-            str(output_dir),
-            str(source),
-        ]
-        # CLIO's macOS Office fence grants the single-instance pipe only this directory.
-        if pipe_dir := os.environ.get("OSL_SOCKET_PATH"):
-            command.insert(1, f"-env:OSL_SOCKET_PATH={pipe_dir}")
-        if execute is None:
-            run(command, cwd=output_dir)
-        else:
-            execute(command, output_dir)
-    finally:
-        _cleanup_profile(temporary)
-    if not output.is_file() or not output.stat().st_size:
-        raise DocumentError("LibreOffice returned without producing a nonempty output file")
-    return output
-
-
-def _cleanup_profile(temporary: tempfile.TemporaryDirectory[str]) -> None:
-    # Windows can release Office's profile handles just after the console exits.
-    for attempt in range(20):
-        try:
-            if os.name == "nt":
-                root = str(Path(temporary.name).resolve())
-                extended = (
-                    "\\\\?\\UNC\\" + root[2:] if root.startswith("\\\\") else "\\\\?\\" + root
-                )
-                try:
-                    shutil.rmtree(extended)
-                except FileNotFoundError:
-                    pass
-            temporary.cleanup()
-            return
-        except OSError as exc:
-            if getattr(exc, "winerror", None) not in {5, 32, 145} or attempt == 19:
-                raise DocumentError(f"Could not clean the private Office profile: {exc}") from exc
-            time.sleep(0.1)
+    return shutil.which(name)
