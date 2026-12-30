@@ -9,8 +9,11 @@ the agent's judgement.
 
 from __future__ import annotations
 
+import json
+import secrets
+import shutil
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -18,7 +21,7 @@ import httpx
 import pytest
 from conftest import MODEL_ID, REPO, Clio, part_text, tool_parts, wait_for
 
-from clio import HookEvent, LMStudio, UnattendedTrust, hook
+from clio import HookEvent, LMStudio, Power, UnattendedTrust, hook
 from clio.deploy import Remote, shared_client
 from clio.marketplace.default import StandardAgent
 from tests.fixtures.protected_service import protected_service, shelf_plugin
@@ -30,11 +33,11 @@ LISTING = '''
 import json
 
 from clio import view_data
-from clio.host import HostError
+from clio.host import HostError, PluginHost
 
 
 @view_data("listing")
-async def listing(request, host):
+async def listing(request, host: PluginHost):
     """What the page asks for, sent as it says."""
 
     body = json.dumps({"item": request["item"]}) if "item" in request else ""
@@ -46,6 +49,16 @@ async def listing(request, host):
 '''
 
 
+@pytest.fixture
+def outside() -> Iterator[Path]:
+    """A folder in the home, since every tool may write the temporary folder."""
+
+    folder = Path.home() / f"clio-e2e-trust-{secrets.token_hex(4)}"
+    folder.mkdir()
+    yield folder
+    shutil.rmtree(folder, ignore_errors=True)
+
+
 def _call(user: str, step: int, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
     calls = [{"name": name, "arguments": arguments}]
     return {"when": {"user": user, "step": step}, "reply": {"text": "On it.", "calls": calls}}
@@ -53,17 +66,17 @@ def _call(user: str, step: int, name: str, arguments: dict[str, Any]) -> dict[st
 
 # Boots its own server (clio-core daemon included) and runs two scripts' agents.
 @pytest.mark.timeout(900)
-def test_a_script_accepts_and_lists_it_or_refuses(own_clio: Callable[..., Clio]) -> None:
+def test_a_script_accepts_and_lists_it_or_refuses(
+    own_clio: Callable[..., Clio], outside: Path
+) -> None:
     clio = own_clio()
-    outside = clio.root / "elsewhere"
-    outside.mkdir()
     clio.start()
 
-    @hook("tool_call", tools="shell_bash", title="Ask before building")
+    @hook("tool_call", tools="shell_bash", title="Ask before building", may=[Power.ask])
     def asks(_event: HookEvent) -> Any:
         return hook.ask("Build it?")
 
-    class Builder(StandardAgent):
+    class Carpenter(StandardAgent):
         """Builds what it is told to."""
 
         hooks = [asks]
@@ -80,18 +93,18 @@ def test_a_script_accepts_and_lists_it_or_refuses(own_clio: Callable[..., Clio])
     run: dict[str, Any] = {"on": target, "workspace": clio.workspace, "banner": False}
     run["model"] = LMStudio(MODEL_ID)
     try:
-        result = Builder.run("Please build it there.", **run)
+        result = Carpenter.run("Please build it there.", **run)
         assert result.status == "completed", f"{result.error}{clio.explain()}"
         assert (clio.workspace / "built.txt").exists() and (outside / "a.txt").exists()
         listed = [(row["about"], row["answer"]) for row in result.unattended_answers]
-        assert listed == [("hook", "accept"), ("folder", "accept")], result.unattended_answers
+        assert listed == [("hook", "accept"), ("folder", "accept")], f"{listed}{clio.explain()}"
         assert result.unattended_answers[0]["question"] == "Build it?"
         assert result.unattended_answers[1]["subject"] == str(outside)
         assert result.settings["unattended_trust"].value == "accept"
 
         (clio.workspace / "built.txt").unlink()
         (outside / "a.txt").unlink()
-        refused = Builder.run(
+        refused = Carpenter.run(
             "Please build it there.", unattended_trust=UnattendedTrust.refuse, **run
         )
         assert refused.status == "completed", f"{refused.error}{clio.explain()}"
@@ -113,6 +126,10 @@ def test_a_views_post_is_asked_about_and_works_after_a_yes(own_clio: Callable[..
     with protected_service() as service, protected_service() as other:
         folder = shelf_plugin(SHELF, clio.root, service.host)
         Path(folder, "ai.iowarp.clio", "data", "listing.py").write_text(LISTING, encoding="utf-8")
+        manifest = json.loads((folder / "plugin.json").read_text(encoding="utf-8"))
+        viewer = {"id": "file", "title": "Shelf", "page": "views/shelf.html", "files": ["*.shelf"]}
+        manifest["extensions"]["ai.iowarp.clio"]["viewers"] = [viewer]
+        (folder / "plugin.json").write_text(json.dumps(manifest), encoding="utf-8")
         market = clio.post("/v1/plugins/marketplaces", {"source": str(folder)}, timeout=120.0)
         name = market["marketplace"]
         trusted = clio.post(f"/v1/plugins/marketplaces/{name}/trust", timeout=120.0)
@@ -125,13 +142,8 @@ def test_a_views_post_is_asked_about_and_works_after_a_yes(own_clio: Callable[..
             joined = http.patch(f"/v1/sessions/{sid}/agent", json={"add": ["shelf"]})
             assert joined.status_code == 200, joined.text
 
-            def opened(placement: str, session: str | None) -> str:
-                body = {
-                    "view": "shelf/shelf",
-                    "placement": placement,
-                    "session_id": session,
-                    "engine": {"name": "chromium", "version": "158.0.8127.88"},
-                }
+            def opened(**what: Any) -> str:
+                body = {"engine": {"name": "chromium", "version": "158.0.8127.88"}, **what}
                 made = http.post(openings, json=body)
                 assert made.status_code < 300, made.text
                 return f"{openings}/{made.json()['id']}"
@@ -151,7 +163,7 @@ def test_a_views_post_is_asked_about_and_works_after_a_yes(own_clio: Callable[..
                 return thread
 
             # Its sign-in's own host is read without a question; a POST there is one.
-            view, got = opened("tab", sid), list[Any]()
+            view, got = opened(view="shelf/shelf", placement="tab", session_id=sid), list[Any]()
             there = f"http://{service.host}/items"
             read(view, {"to": there, "method": "GET"}, got).join(120)
             assert got == [{"items": ["a book"]}], str(got) + clio.explain()
@@ -169,7 +181,9 @@ def test_a_views_post_is_asked_about_and_works_after_a_yes(own_clio: Callable[..
 
             # Outside a conversation the question is above the view, with the same answer.
             got.clear()
-            page = opened("tab", None)
+            (clio.workspace / "a.shelf").write_text("a shelf", encoding="utf-8")
+            file = {"kind": "workspace_file", "path": "a.shelf"}
+            page = opened(view="shelf/file", placement="viewer", session_id=None, file=file)
             waiting = read(page, {"to": f"http://{other.host}/items", "method": "GET"}, got)
 
             def question() -> dict[str, Any] | None:
