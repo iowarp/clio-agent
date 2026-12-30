@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Iterator, Optional, Protocol, cast
 
-from clio.hooks.words import Power
+from clio.hooks.words import CallOrigin, Power
 from clio_agent import conf, injections
 from clio_agent.errors import ClioError
 from clio_agent.runtime import commitment_activity
@@ -58,6 +58,7 @@ from clio_agent.tools.mcp_permission_context import (
 from clio_agent.tools.path_hints import missing_path_hint
 from clio_agent.tools.result_errors import FailedObservation, structured_tool_result_error
 from clio_agent.tools.tool_hooks import (
+    CALL_ORIGIN,
     HookedResult,
     PostToolHook,
     answered_note,
@@ -575,10 +576,12 @@ class SyncMCPToolExecutor(SyncNamespacePreparationMixin):
         with self._inflight_lock:
             self._inflight += 1
             self._last_activity = time.monotonic()
+        origin = CALL_ORIGIN.set(CALL_ORIGIN.get() if for_agent else CallOrigin.view)
         try:
             with call_identity_scope(), stall_watch.watch("tool_call_before_started", name):
                 return self._call_tool_inner(name, args, return_raw=True, for_agent=for_agent)
         finally:
+            CALL_ORIGIN.reset(origin)
             with self._inflight_lock:
                 self._inflight -= 1
                 self._last_activity = time.monotonic()

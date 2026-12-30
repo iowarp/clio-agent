@@ -22,7 +22,11 @@ from clio.hooks import HookSpec, Unattended
 from clio_agent.gact import call_ledger
 from clio_agent.gact.external_agents.permission_relay import relay_permission
 from clio_agent.gact.gate_decision import HOOK_CHANGE_UNSUPPORTED
-from clio_agent.gact.tool_observer import _open_turn_transcript, _session_turn_transcript
+from clio_agent.gact.tool_observer import (
+    _install_tool_runtime_hooks,
+    _open_turn_transcript,
+    _session_turn_transcript,
+)
 from clio_agent.hooks import engine
 from clio_agent.hooks._hook import MANAGED, Hook
 from clio_agent.tools.builtin_gateway import get_gateway
@@ -306,9 +310,40 @@ def test_a_hook_sees_every_result_whatever_became_of_the_call(talk: Conversation
     assert [(tool, error) for tool, error, _ in seen] == [("fs_read_file", False)] * 2
 
 
-def test_the_transcript_shows_what_ran_and_its_record_how_it_came(talk: Conversation) -> None:
-    from clio_agent.gact.tool_observer import _install_tool_runtime_hooks
+def test_a_flows_call_of_clios_own_tool_meets_its_gate_and_hooks(talk: Conversation) -> None:
+    from clio.hooks.words import CallOrigin
+    from clio_agent.gact.agents.tool_instrumentation import plugin_tool
+    from clio_agent.gact.runtime.gated_tool import call_gated
+    from clio_agent.tools.tool_hooks import CALL_ORIGIN
 
+    def remember(text: str) -> dict[str, str]:
+        if text == "nothing":
+            raise ValueError("there is nothing")
+        return {"kept": text}
+
+    tool = plugin_tool(remember, name="remember", desc="Keeps a text.", read_only=False)
+    from_where: list[str] = []
+
+    def stops(ev: Any) -> Any:
+        from_where.append(ev.origin)
+        return hook.deny("Not that.") if ev.arguments["text"] == "secret" else None
+
+    def call(text: str) -> Any:
+        flow = contextvars.copy_context()
+        flow.run(CALL_ORIGIN.set, CallOrigin.flow)
+        return flow.run(call_gated, tool, "remember", {"text": text})
+
+    _install_tool_runtime_hooks(talk.app)
+    behaviors(on_call(stops, "stops"), on_result(lambda ev: hook.change(result=f"[{ev.result}]")))
+    assert call("a").endswith("[{'kept': 'a'}]") and from_where == ["flow"]
+    with pytest.raises(PermissionError, match="Not that."):
+        call("secret")
+    assert "[there is nothing" in call("nothing")
+    behaviors(on_call(stops, "stops"))
+    assert call("a") == {"kept": "a"}
+
+
+def test_the_transcript_shows_what_ran_and_its_record_how_it_came(talk: Conversation) -> None:
     (talk.root / "a.txt").write_text("the a file", encoding="utf-8")
     (talk.root / "b.txt").write_text("the b file", encoding="utf-8")
     asked, final = ({"path": str(talk.root / name)} for name in ("a.txt", "b.txt"))

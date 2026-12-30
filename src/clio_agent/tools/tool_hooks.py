@@ -33,7 +33,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, Optional, Protocol
 
-from clio.hooks.words import Power
+from clio.hooks.words import CallOrigin, Power
 from clio_agent.tools.tool_observation import (
     LegacyToolObserver,
     ToolObserver,
@@ -68,7 +68,7 @@ class HookedResult:
 
         if not self.before and not self.after:
             return self.value
-        shown = _text(self.value)
+        shown = as_text(self.value)
         return "\n\n".join([*self.before, *([shown] if shown else []), *self.after])
 
 
@@ -78,6 +78,8 @@ class HookedResult:
 HOOKED_RESULTS: ContextVar[list[HookedResult] | None] = ContextVar(
     "clio_hooked_results", default=None
 )
+#: Where the calls of this context come from, when it is not the agent's own (``ev.origin``).
+CALL_ORIGIN: ContextVar[CallOrigin] = ContextVar("clio_call_origin", default=CallOrigin.agent)
 #: The call runs as a part of another call, whose result the hooks see: the original of a tool
 #: that a plugin's replaces.
 PART_OF_A_CALL: ContextVar[bool] = ContextVar("clio_part_of_a_call", default=False)
@@ -102,7 +104,7 @@ class PostToolHook(Protocol):
     ) -> HookedResult: ...
 
 
-def _text(observation: Any) -> str:
+def as_text(observation: Any) -> str:
     """``observation`` as the text a note is added to: a tool of CLIO's own may return data."""
 
     if isinstance(observation, str):
@@ -196,7 +198,7 @@ def raw_result(raw: Any, made: HookedResult) -> Any:
         return made.value
     whole = raw is None or made.replaced
     content = (
-        [mcp_types.TextContent(type="text", text=_text(made.value))]
+        [mcp_types.TextContent(type="text", text=as_text(made.value))]
         if whole
         else list(getattr(raw, "content", None) or [])
     )
@@ -391,7 +393,7 @@ def with_notes(notes: Iterable[str], observation: Any) -> Any:
     """``observation`` after ``notes``; unchanged, its type kept, when there are none."""
 
     said = [note for note in notes if note]
-    return "\n\n".join([*said, _text(observation)]) if said else observation
+    return "\n\n".join([*said, as_text(observation)]) if said else observation
 
 
 def hook_answer(

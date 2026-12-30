@@ -13,20 +13,36 @@ from typing import TYPE_CHECKING, Any
 
 from clio.hooks import On
 from clio.hooks.events import HookEvent, ToolCallEvent, ToolResultEvent
-from clio.hooks.words import ChangeField, Power
+from clio.hooks.words import CallOrigin, ChangeField, Power
 from clio_agent.hooks import engine
 from clio_agent.hooks._actions import Pass
 from clio_agent.hooks._hook import Hook
 from clio_agent.hooks._outcome import HookOutcome, HookRecord
 from clio_agent.hooks._points import point_of
-from clio_agent.tools.tool_hooks import HookedResult, PostToolHook
+from clio_agent.tools.tool_hooks import CALL_ORIGIN, HookedResult, PostToolHook
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
 
 
+def origin_of(context: Mapping[str, Any] | None = None) -> CallOrigin:
+    """Where the call of this context comes from.
+
+    ``context`` is the gate's, which knows a call that an agent outside CLIO asks about.
+    """
+
+    from clio_agent.gact.permission_context import (  # noqa: PLC0415 - app layer
+        is_external_agent_permission_context,
+    )
+    from clio_agent.plugin_host._caller import CALLING_PLUGIN  # noqa: PLC0415
+
+    if is_external_agent_permission_context(context):
+        return CallOrigin.peer
+    return CallOrigin.plugin if CALLING_PLUGIN.get() else CALL_ORIGIN.get()
+
+
 def says_of_itself(name: str, context: Mapping[str, Any] | None) -> dict[str, Any]:
-    """What the tool ``name`` says of itself, for the event of its call.
+    """What the tool ``name`` says of itself and where its call comes from, for the event of it.
 
     An MCP server's tool brings its annotations in the gate's ``context``; those of CLIO's own
     are in the catalog. A tool that says nothing counts as the riskier of the two.
@@ -45,6 +61,7 @@ def says_of_itself(name: str, context: Mapping[str, Any] | None) -> dict[str, An
         "read_only": annotations_are_read_only(said),
         "destructive": told.get("destructiveHint") is not False,
         "open_world": told.get("openWorldHint") is not False,
+        "origin": origin_of(context),
     }
 
 
@@ -155,4 +172,4 @@ def make_post_tool_hook(app: FastAPI) -> PostToolHook:
     return post_tool
 
 
-__all__ = ["after_tool", "fire_tool_call", "make_post_tool_hook", "says_of_itself"]
+__all__ = ["after_tool", "fire_tool_call", "make_post_tool_hook", "origin_of", "says_of_itself"]
