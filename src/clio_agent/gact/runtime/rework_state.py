@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -55,34 +56,68 @@ def initialize_a2ui_store(app: FastAPI, state_root: Path) -> None:
     app.state.a2ui_store = A2UIStore(app=app, bus=app.state.bus)
 
 
-class _LazyA2UIState(State):
-    """Starlette ``State`` that materializes the A2UI stack on first attribute access.
+def _initialize_composer(app: FastAPI, state_root: Path) -> None:
+    from clio_agent.gact.composer_runtime import initialize_composer_state  # noqa: PLC0415
 
-    Importing ``clio_schemas`` and ``a2ui_catalogs`` takes ~1.1 s on cold start
-    while A2UI routes are deferred to Tier 2. Materializing on first access keeps
-    ``build_app()`` fast without changing any caller contract.
+    initialize_composer_state(app, state_root)
+
+
+def _initialize_infrastructure(app: FastAPI, state_root: Path) -> None:
+    from clio_agent.gact.infrastructure.app_state import (  # noqa: PLC0415
+        initialize_infrastructure_state,
+    )
+
+    initialize_infrastructure_state(app, state_root)
+
+
+#: The stores that turns, tools and other routes read, and what makes them. The routes that
+#: own them mount on demand, so none may depend on such a mount having happened.
+_LAZY_STATE: tuple[tuple[frozenset[str], Callable[[FastAPI, Path], None]], ...] = (
+    (_A2UI_STATE_KEYS, initialize_a2ui_store),
+    (
+        frozenset(
+            {
+                "resource_store",
+                "resource_delivery_store",
+                "resource_processing_store",
+                "resource_converter_factory",
+                "legacy_message_intents_path",
+            }
+        ),
+        _initialize_composer,
+    ),
+    (frozenset({"infrastructure_store"}), _initialize_infrastructure),
+)
+
+
+class _LazyState(State):
+    """Starlette ``State`` that makes the stores of :data:`_LAZY_STATE` on first access.
+
+    Importing ``clio_schemas`` and ``a2ui_catalogs`` alone takes ~1.1 s on cold start.
+    Materializing on first access keeps ``build_app()`` fast without changing any caller
+    contract.
     """
 
     def __init__(self, app: FastAPI, state_root: Path, initial: dict[str, Any]) -> None:
         super().__init__(initial)
-        self.__dict__["_a2ui_app"] = app
-        self.__dict__["_a2ui_state_root"] = state_root
-        self.__dict__["_a2ui_lock"] = threading.RLock()
-        self.__dict__["_a2ui_initialized"] = False
+        self.__dict__["_lazy_app"] = app
+        self.__dict__["_lazy_state_root"] = state_root
+        self.__dict__["_lazy_lock"] = threading.RLock()
+        self.__dict__["_lazy_made"] = set()
 
     def __getattr__(self, key: str) -> Any:
-        if key in _A2UI_STATE_KEYS and not self.__dict__["_a2ui_initialized"]:
-            with self.__dict__["_a2ui_lock"]:
-                if not self.__dict__["_a2ui_initialized"]:
-                    initialize_a2ui_store(
-                        self.__dict__["_a2ui_app"], self.__dict__["_a2ui_state_root"]
-                    )
-                    self.__dict__["_a2ui_initialized"] = True
+        for number, (keys, make) in enumerate(_LAZY_STATE):
+            if key not in keys or key in self._state or number in self.__dict__["_lazy_made"]:
+                continue
+            with self.__dict__["_lazy_lock"]:
+                if number not in self.__dict__["_lazy_made"]:
+                    make(self.__dict__["_lazy_app"], self.__dict__["_lazy_state_root"])
+                    self.__dict__["_lazy_made"].add(number)
         return super().__getattr__(key)
 
 
-def install_lazy_a2ui_store(app: FastAPI, state_root: Path) -> None:
-    """Wrap ``app.state`` so A2UI state initializes lazily on first access.
+def install_lazy_state(app: FastAPI, state_root: Path) -> None:
+    """Wrap ``app.state`` so its lazy stores are made on first access.
 
     Share the existing ``State._state`` dict instead of copying it so
     middlewares that captured ``app.state`` earlier (such as
@@ -93,7 +128,7 @@ def install_lazy_a2ui_store(app: FastAPI, state_root: Path) -> None:
     existing = getattr(app.state, "_state", None)
     if not isinstance(existing, dict):
         existing = {}
-    app.state = _LazyA2UIState(app, state_root, existing)
+    app.state = _LazyState(app, state_root, existing)
 
 
 def initialize_session_defaults(app: FastAPI, sessions_path: Path | None) -> None:

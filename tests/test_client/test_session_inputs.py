@@ -132,10 +132,12 @@ def test_no_secret_is_stored_sent_or_logged(
     for path in ("agent", "messages", "settings", "events/history"):
         answer = client._http.get(f"/v1/sessions/{session_id}/{path}")
         said.append(answer.text)
+    # A link is not something the server stored: the sandbox links its 300 MB executable three
+    # times under here, and reading those took this process past 4 GB.
     said += [
         file.read_bytes().decode("utf-8", "replace")
         for file in tmp_path.rglob("*")
-        if file.is_file()
+        if file.is_file() and not file.is_symlink()
     ]
     for secret in (TOKEN, DOCS, KEY):
         assert not [text[:200] for text in said if secret in text]

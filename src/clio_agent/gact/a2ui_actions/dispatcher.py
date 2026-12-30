@@ -590,6 +590,9 @@ async def _deliver_run(
     elif operation == "retry":
         source_id = str(context.get("message_id") or "")
         try:
+            from clio_agent.gact.lazy_routes import ensure_group_mounted  # noqa: PLC0415
+
+            await run_off_loop(ensure_group_mounted, app, "session_extras")  # owns the action
             attempt = await app.state.retry_turn_action(
                 sid,
                 source_id,

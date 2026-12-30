@@ -87,6 +87,10 @@ def build_manage_runtime_package_tool() -> Any:
         app = _ctx.active_app()
         session_id = _ctx.active_session_id() or None
         turn_id = _ctx.active_turn_id() or None
+        if app is not None:
+            from clio_agent.gact.lazy_routes import ensure_group_mounted  # noqa: PLC0415
+
+            ensure_group_mounted(app, "session_extras")  # its routes own the service
         service: RuntimePackagesService | None = (
             getattr(app.state, "runtime_packages_service", None) if app is not None else None
         )

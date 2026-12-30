@@ -10,7 +10,10 @@ several seconds to cold startup before uvicorn can even bind.
 ``install_lazy_routes`` defers those imports until either:
 - the first HTTP request targeting a deferred route arrives (mounted on the
   spot by :class:`LazyRoutesMiddleware`, so no caller ever sees a 404), or
-- :func:`ensure_mounted` is called right after ``serving`` in background boot.
+- a caller that needs one group's state asks for it (:func:`ensure_group_mounted`).
+
+Stores that turns and tools read are not among them: ``app.state`` makes those itself
+(:mod:`clio_agent.gact.runtime.rework_state`).
 """
 
 from __future__ import annotations
@@ -522,7 +525,6 @@ class DeferredRoutes:
     def __init__(self, app: FastAPI, deps: Any, session_store_path: Path) -> None:
         self._app = app
         self._deps = deps
-        self._session_store_path = session_store_path
         self._data_dir = session_store_path.parent
         self._lock = threading.Lock()
         self._mounted_groups: set[str] = set()
@@ -589,6 +591,25 @@ class DeferredRoutes:
                 return True
         return False
 
+    def needs_deferred_group(self, scope: Scope) -> bool:
+        """Whether a deferred path has to mount a group before it can be answered.
+
+        A path no group owns is one of chat core's own (``/v1/settings/...``) or a new
+        route nobody placed. Routes mounted later never take precedence over one that
+        answers now, so the first kind mounts nothing more.
+        """
+        from starlette.routing import Match  # noqa: PLC0415
+
+        from clio_agent.gact.lazy_routes_tier2 import tier2_groups_for_path  # noqa: PLC0415
+
+        if tier2_groups_for_path(str(scope.get("path") or "")):
+            return True
+        return not any(
+            route.matches(scope)[0] is Match.FULL
+            for route in list(self._app.router.routes)
+            if not _is_spa_route(route)
+        )
+
     def _keep_spa_last(self) -> None:
         routes = self._app.router.routes
         tail = [r for r in routes if _is_spa_route(r)]
@@ -654,7 +675,7 @@ class DeferredRoutes:
             mount_tier2_group,
         )
 
-        mount_tier2_group(group, self._app, self._deps, self._session_store_path, self._data_dir)
+        mount_tier2_group(group, self._app, self._deps, self._data_dir)
         # The new routes land after the SPA catch-all; reorder before publishing the group
         # as mounted, or a concurrent request for it is answered by the SPA's API 404.
         self._keep_spa_last()
@@ -910,9 +931,9 @@ class LazyRoutesMiddleware:
                             return
                     else:
                         completed = True
-                        if tier == 1 and not self._deferred.chat_mounted:
+                        if not self._deferred.chat_mounted:
                             completed = await self._deferred.mount_chat_core_async()
-                        elif tier == 2:
+                        if completed and tier == 2 and self._deferred.needs_deferred_group(scope):
                             completed = await self._deferred.mount_for_path_async(path)
                         # The prefix maps only narrow what mounts first; a path they place in the
                         # wrong group must still reach its route instead of answering 404.
@@ -970,15 +991,5 @@ def ensure_group_mounted(app: Any, group: str) -> None:
     if isinstance(deferred, DeferredRoutes):
         try:
             deferred.mount_group(group)
-        except _MountAbortedByShutdown:
-            return
-
-
-def ensure_mounted(app: Any) -> None:
-    """Synchronously mount deferred routes if installed and not yet mounted."""
-    deferred = getattr(getattr(app, "state", None), "deferred_routes", None)
-    if isinstance(deferred, DeferredRoutes) and not deferred.mounted:
-        try:
-            deferred.mount_all()
         except _MountAbortedByShutdown:
             return
