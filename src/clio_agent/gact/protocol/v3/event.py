@@ -107,6 +107,19 @@ def _session_upsert(event: Event, payload: dict[str, Any], session: Any) -> _Pro
     return _Projection("session.upserted", projected, str(projected["id"]))
 
 
+def _session_updated(event: Event, payload: dict[str, Any], session: Any) -> _Projection | None:
+    """The conversation, and what became of its plugins when that is why it is sent: a client
+    reads their tabs again and says which changed. The Session record cannot carry it."""
+
+    projected = _session_upsert(event, payload, session)
+    if projected is None or payload.get("reason") != "plugin_updated":
+        return projected
+    said: dict[str, Any] = {
+        key: payload[key] for key in ("reason", "plugins", "files") if key in payload
+    }
+    return _Projection("session.updated", {**projected.payload, **said}, projected.entity_id)
+
+
 def _message_upsert(event: Event, payload: dict[str, Any], session: Any) -> _Projection:
     del event, session
     projected = message_to_v3(payload)
@@ -527,7 +540,7 @@ _EVENT_PROJECTORS: dict[str, _Projector] = {
     "server.connected": _stream_live,
     "session.snapshot": _session_upsert,
     "session.status_changed": _session_upsert,
-    "session.updated": _session_upsert,
+    "session.updated": _session_updated,
     "session.rewind": _session_rollback,
     "session.undo": _session_rollback,
     "message.created": _message_upsert,
