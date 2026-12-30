@@ -472,8 +472,7 @@ async function Y(e, { maxSide: t, scale: n }) {
 		let t = await Te(e, {
 			pixelRatio: o,
 			skipFonts: !0,
-			style: { background: "transparent" },
-			filter: (e) => !(e instanceof HTMLCanvasElement)
+			style: { background: "transparent" }
 		});
 		c.drawImage(t, r.left, r.top, r.width, r.height);
 	} catch {
