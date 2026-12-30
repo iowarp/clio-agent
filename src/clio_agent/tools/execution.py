@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Iterator, Optional, Protocol, cast
 
+from clio.hooks.words import CallOrigin, Power
 from clio_agent import conf, injections
 from clio_agent.errors import ClioError
 from clio_agent.runtime import commitment_activity
@@ -47,6 +48,7 @@ from clio_agent.tools.mcp_executor import (
     MCPClientProtocol,
     UncertainMutatingToolOutcomeError,
     _clean_tool_timeouts,
+    _tool_input_schema,
 )
 from clio_agent.tools.mcp_namespace_executor import SyncNamespacePreparationMixin
 from clio_agent.tools.mcp_permission_context import (
@@ -56,11 +58,16 @@ from clio_agent.tools.mcp_permission_context import (
 from clio_agent.tools.path_hints import missing_path_hint
 from clio_agent.tools.result_errors import FailedObservation, structured_tool_result_error
 from clio_agent.tools.tool_hooks import (
+    CALL_ORIGIN,
+    HookedResult,
     PostToolHook,
     answered_note,
+    apply_post_tool_hook,
     arguments_note,
     assemble_model_observation,
     hook_answer,
+    raised_result,
+    raw_result,
     with_notes,
 )
 from clio_agent.tools.tool_observation import (
@@ -554,11 +561,14 @@ class SyncMCPToolExecutor(SyncNamespacePreparationMixin):
                 self._inflight -= 1
                 self._last_activity = time.monotonic()
 
-    def call_tool_result(self, name: str, args: Mapping[str, Any]) -> Any:
-        """Call a tool through the normal gate/observers and return CallToolResult.
+    def call_tool_result(
+        self, name: str, args: Mapping[str, Any], *, for_agent: bool = False
+    ) -> Any:
+        """Call a tool through the normal gate, hooks and observers and return CallToolResult.
 
-        This is reserved for the MCP Apps bridge. Agent-facing callers must use
-        :meth:`call_tool`, whose result is the legacy trace-safe text projection.
+        For the callers that need the server's own result: an MCP App's page, CLIO itself, and
+        an agent outside CLIO (``for_agent``), which also reads what hooks add. CLIO's agents
+        use :meth:`call_tool`, whose result is text.
         """
 
         if self._closed:
@@ -566,10 +576,12 @@ class SyncMCPToolExecutor(SyncNamespacePreparationMixin):
         with self._inflight_lock:
             self._inflight += 1
             self._last_activity = time.monotonic()
+        origin = CALL_ORIGIN.set(CALL_ORIGIN.get() if for_agent else CallOrigin.view)
         try:
             with call_identity_scope(), stall_watch.watch("tool_call_before_started", name):
-                return self._call_tool_inner(name, args, return_raw=True)
+                return self._call_tool_inner(name, args, return_raw=True, for_agent=for_agent)
         finally:
+            CALL_ORIGIN.reset(origin)
             with self._inflight_lock:
                 self._inflight -= 1
                 self._last_activity = time.monotonic()
@@ -595,14 +607,30 @@ class SyncMCPToolExecutor(SyncNamespacePreparationMixin):
             return str(base) if base is not None else ""
         return ""
 
+    def bind_paths(self, name: str) -> None:
+        """Tell this context's checks which arguments of ``name`` are paths, and from where."""
+        tool_paths.bind_call(name, self._mcp_tools.get(name))
+        _bind_server_cwd(name, self._server_cwd(name))
+
+    def gate_context(self, name: str) -> dict[str, Any]:
+        """What the permission gate is told of the tool ``name``: what its server says of it."""
+        definition = self._mcp_tools.get(name)
+        said = _declared_mcp_permission_context(
+            name, definition, self._async_executor._namespace_servers
+        )
+        return {**(said or {}), "input_schema": _tool_input_schema(definition)}
+
     def _call_tool_inner(
         self,
         name: str,
         args: Mapping[str, Any],
         *,
         return_raw: bool,
+        for_agent: bool = True,
     ) -> Any:
         hooks = current_tool_runtime()
+        #: What the reader of the result cannot take: a page has no agent to tell something.
+        lacks = frozenset[Power]() if for_agent else frozenset({Power.add})
         permission_gate = self._permission_gate or hooks.permission_gate
         tool_observer = self._tool_observer or hooks.tool_observer
         mcp_app_observer = hooks.mcp_app_observer
@@ -615,19 +643,14 @@ class SyncMCPToolExecutor(SyncNamespacePreparationMixin):
         # The call runs exactly as the agent asked: a relative path is the server's to
         # resolve, against its working directory; a failed call gets a "did you mean"
         # hint, never a rewrite.
-        tool_paths.bind_call(name, self._mcp_tools.get(name))  # its paths
+        self.bind_paths(name)
         effective_args = dict(args)
-        _bind_server_cwd(name, self._server_cwd(name))
 
         approval = task_calls.capture_approval(name) if permission_gate else None
         decision_seen: Any = None
         changed = False
         if permission_gate is not None:
-            permission_context = _declared_mcp_permission_context(
-                name,
-                self._mcp_tools.get(name),
-                self._async_executor._namespace_servers,
-            )
+            permission_context = self.gate_context(name)
             try:
                 decision = _invoke_permission_gate(
                     permission_gate,
@@ -660,8 +683,19 @@ class SyncMCPToolExecutor(SyncNamespacePreparationMixin):
             hook_answer(tool_observer, name, effective_args, decision_seen.result)
             self._record_tool_success(name)
             if return_raw:
-                return decision_seen.result  # MCP Apps bridge is not model-facing: no PostToolUse
-            observation = assemble_model_observation(
+                return raw_result(
+                    None,
+                    apply_post_tool_hook(
+                        hooks.post_tool,
+                        name,
+                        effective_args,
+                        decision_seen.result,
+                        is_error=False,
+                        synthetic=True,
+                        lacks=lacks,
+                    ),
+                )
+            answered = assemble_model_observation(
                 hooks.post_tool,
                 name,
                 effective_args,
@@ -669,7 +703,8 @@ class SyncMCPToolExecutor(SyncNamespacePreparationMixin):
                 is_error=False,
                 synthetic=True,
             )
-            return with_notes([*said, answered_note()], observation)
+            read = with_notes([*said, answered_note()], answered.read())
+            return FailedObservation(read) if answered.failed else read
         if changed:
             said.append(arguments_note(effective_args))
 
@@ -745,6 +780,10 @@ class SyncMCPToolExecutor(SyncNamespacePreparationMixin):
                 )
                 error_text = repr(uncertain)
                 notify_tool_observer(tool_observer, name, effective_args, "completed", error_text)
+                if made := raised_result(
+                    hooks.post_tool, name, effective_args, uncertain, lacks=lacks
+                ):
+                    return _hooked_error(made, said, return_raw=return_raw)
                 raise uncertain from exc
             error_text = repr(exc)
             if (typed := start_failure.describe(exc)) is not None:  # DC5: the typed reason
@@ -765,6 +804,8 @@ class SyncMCPToolExecutor(SyncNamespacePreparationMixin):
             notify_tool_observer(
                 tool_observer, name, effective_args, "completed", error_text, trace
             )
+            if made := raised_result(hooks.post_tool, name, effective_args, exc, lacks=lacks):
+                return _hooked_error(made, said, return_raw=return_raw)
             raise
         finally:
             task_calls.TASK_CALL.reset(task_call_token)
@@ -812,7 +853,18 @@ class SyncMCPToolExecutor(SyncNamespacePreparationMixin):
                     )
 
         if return_raw:
-            return outcome.raw_result  # MCP Apps bridge is not model-facing: no PostToolUse
+            return raw_result(
+                outcome.raw_result,
+                apply_post_tool_hook(
+                    hooks.post_tool,
+                    name,
+                    effective_args,
+                    outcome.model_text,
+                    is_error=structured_error is not None,
+                    synthetic=False,
+                    lacks=lacks,
+                ),
+            )
         if structured_error and (hint := missing_path_hint(effective_args)):
             result = f"{hint}\n\n{result}"
             injections.note("path_hint", hint)
@@ -822,7 +874,7 @@ class SyncMCPToolExecutor(SyncNamespacePreparationMixin):
         result = with_notes(said, result)  # the person's words, then what a hook changed
         # The model-visible observation (minted artifact identity, then P2.3 PostToolUse),
         # assembled AFTER the observer recorded the real effect (the trace keeps the result).
-        result = assemble_model_observation(
+        made = assemble_model_observation(
             hooks.post_tool,
             name,
             effective_args,
@@ -830,7 +882,8 @@ class SyncMCPToolExecutor(SyncNamespacePreparationMixin):
             is_error=structured_error is not None,
             synthetic=False,
         )
-        if structured_error is not None and isinstance(result, str):
+        result = made.read()
+        if made.failed and isinstance(result, str):
             # The transport's isError reaches the calling loop with the text (gap 2).
             result = FailedObservation(result)
         return result
@@ -946,6 +999,14 @@ class SyncMCPToolExecutor(SyncNamespacePreparationMixin):
 
 class MCPToolBridge(SyncMCPToolExecutor):
     """Backward-compatible name for the sync MCP tool executor."""
+
+
+def _hooked_error(made: HookedResult, said: list[str], *, return_raw: bool) -> Any:
+    """The result of a call that raised, as its hooks left it."""
+    if return_raw:
+        return raw_result(None, made)
+    read = with_notes(said, made.read())
+    return FailedObservation(read) if made.failed else read
 
 
 # The designation module owns where an output path lands (#966); imported LAZILY

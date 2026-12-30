@@ -36,6 +36,7 @@ from clio_agent.plugins.records import (
     PluginRecord,
     SubagentRecord,
 )
+from clio_agent.plugins.replacing import with_replacements
 from clio_agent.plugins.resolution_digest import resolution_digest
 from clio_agent.plugins.server_rows import server_row
 
@@ -551,6 +552,7 @@ def _react_row() -> dict[str, Any]:
 
 def _collect(builder: _Builder, entries: list[Entry]) -> dict[str, Any]:
     tools: list[dict[str, Any]] = []
+    replacing: list[dict[str, Any]] = []
     tool_owner: dict[str, str] = {}
     servers: dict[str, dict[str, Any]] = {}
     skills: list[dict[str, Any]] = []
@@ -570,15 +572,16 @@ def _collect(builder: _Builder, entries: list[Entry]) -> dict[str, Any]:
                     "native_tool_unknown", f"CLIO has no built-in tool {tool.name!r}", record.id
                 )
                 continue
-            if tool.name in tool_owner:
+            if tool.name in tool_owner and not tool.replaces:
                 builder.error(
                     "tool_collision",
                     f"tool {tool.name!r} is exposed by both {tool_owner[tool.name]} and {record.id}",
                     record.id,
                 )
                 continue
-            tool_owner[tool.name] = record.id
-            tools.append(
+            if not tool.replaces:  # that one goes by the name of the tool it replaces
+                tool_owner[tool.name] = record.id
+            (replacing if tool.replaces else tools).append(
                 {
                     "name": tool.name,
                     "plugin": record.id,
@@ -696,6 +699,8 @@ def _collect(builder: _Builder, entries: list[Entry]) -> dict[str, Any]:
                 )
             else:
                 workflow_state = (record.id, record.workflow_state)
+    if replacing:
+        tools = with_replacements(tools, replacing, servers, builder.error)
     return {
         "tools": tools,
         "servers": servers,

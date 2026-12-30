@@ -67,8 +67,8 @@ def row_of(record: HookRecord, hook: Hook, event: HookEvent) -> dict[str, Any]:
         "applied": list(record.applied),
         "failure": str(record.failure) if record.failure else "",
         "message": record.message,
-        "before": _data(record.before),
-        "after": _data(record.after),
+        "before": data_of(record.before),
+        "after": data_of(record.after),
         "replaced_by": record.replaced_by,
         "started_at": record.started_at,
         "duration_ms": record.duration_ms,
@@ -95,8 +95,8 @@ def keep(record: HookRecord, hook: Hook, event: HookEvent) -> None:
     _trace(row)
 
 
-def _data(values: Any) -> Any:
-    """``values`` as JSON data, with long texts cut."""
+def data_of(values: Any) -> Any:
+    """``values``, by name, as JSON data with long texts cut."""
 
     try:
         plain = to_jsonable_python(values, fallback=str)
@@ -145,4 +145,4 @@ def _trace(row: dict[str, Any]) -> None:
         )
 
 
-__all__ = ["INVOKED", "TEXT_KEPT", "keep", "recent_records", "row_of"]
+__all__ = ["INVOKED", "TEXT_KEPT", "data_of", "keep", "recent_records", "row_of"]

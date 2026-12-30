@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from clio_agent.gact.call_ledger import ORIGINAL_ARGS
 from clio_agent.gact.evidence import _bounded_tool_call_result
 from clio_agent.gact.tool_event_identity import _tool_call_event_key, _tool_call_name_args_key
 
@@ -49,6 +50,7 @@ def _normalize_tool_call_row(call: Mapping[str, Any]) -> dict[str, Any]:
         "error",
         "outcome",
         "telemetry_source",
+        ORIGINAL_ARGS,
     ):
         if key in call:
             row[key] = call[key]
@@ -91,7 +93,11 @@ def _merge_tool_call_rows(
         supplemental_ok = supplemental.get("ok")
         candidate_indexes = list(by_key.get(key, []))
         if not candidate_indexes:
-            fallback_indexes = by_name_args.get(_tool_call_name_args_key(supplemental), [])
+            # The agent's own row of a call that was changed has the arguments it asked for.
+            asked = supplemental.get(ORIGINAL_ARGS, supplemental.get("args"))
+            fallback_indexes = by_name_args.get(
+                _tool_call_name_args_key({**supplemental, "args": asked}), []
+            )
             if supplemental_has_result:
                 fallback_indexes = [
                     index for index in fallback_indexes if merged[index].get("ok") is not False
@@ -123,6 +129,8 @@ def _merge_tool_call_rows(
 
         existing = merged[candidate_index]
         old_key = _tool_call_event_key(existing)
+        if ORIGINAL_ARGS in supplemental:
+            existing["args"] = supplemental.get("args")
         for field_name, value in supplemental.items():
             if field_name in {"result", "observation", "output", "response", "result_preview"}:
                 if not _tool_call_has_result_evidence(existing):

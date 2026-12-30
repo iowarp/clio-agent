@@ -81,6 +81,10 @@ READ_ONLY_ATTR = "_clio_tool_read_only"
 #: records (a server, a view the person sees, a connector's state): its calls follow the
 #: session's approval mode like an MCP tool's (:func:`acts_outside`).
 OUTSIDE_ATTR = "_clio_tool_acts_outside"
+#: On a plugin's tool that replaces another: gives what the permission gate is told of its
+#: call, which is asked about as the original's would be
+#: (:mod:`clio_agent.gact.agents.replaced_tools`).
+GATE_CONTEXT_ATTR = "_clio_tool_gate_context"
 #: Marker a native tool construction stamps when it DECLARES its calls start no work of
 #: their own: they keep CLIO's records, show a view, talk to the person, or wait on or
 #: steer work already started (:func:`native_tool`).
@@ -452,6 +456,7 @@ def rebuilt_tool(
         DOMAIN_ATTR,
         READ_ONLY_ATTR,
         OUTSIDE_ATTR,
+        GATE_CONTEXT_ATTR,
         BOOKKEEPING_ATTR,
         CALLERS_ATTR,
     ):

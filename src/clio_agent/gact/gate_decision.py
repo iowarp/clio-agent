@@ -29,6 +29,7 @@ class GateDecision(str):
 
     __slots__ = (
         "answered",
+        "answers",
         "arguments",
         "changed",
         "decided_by",
@@ -49,6 +50,10 @@ class GateDecision(str):
     answered: bool
     #: That answer (``None`` is a valid one: read :attr:`answered`).
     result: Any
+    #: What was answered about the call, in order: who said it (``by``), ``action``, the
+    #: ``comment`` they wrote and, for hooks' questions, the ``choices``
+    #: (:func:`clio_agent.gact.call_ledger.answer_of`).
+    answers: tuple[Mapping[str, Any], ...]
     #: For a refusal, what the agent reads.
     message: str
     #: What refused the call when no person did, in words for the person.
@@ -72,6 +77,7 @@ class GateDecision(str):
         changed: bool = False,
         answered: bool = False,
         result: Any = None,
+        answers: tuple[Mapping[str, Any], ...] = (),
         message: str = "",
         decided_by: str = "",
         note: str = "",
@@ -85,6 +91,7 @@ class GateDecision(str):
         made = super().__new__(cls, verdict)
         made.arguments = None if arguments is None else dict(arguments)
         made.changed, made.answered, made.result = changed, answered, result
+        made.answers = tuple(answers)
         made.message, made.decided_by, made.note = message, decided_by, note
         made.reason, made.outcome, made.server_confirm = reason, outcome, server_confirm
         made.hook_records = tuple(hook_records)

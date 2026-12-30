@@ -32,6 +32,7 @@ from typing import Any
 from clio_agent.gact.code_task_context import question_cancel_token
 from clio_agent.gact.gate_decision import GateDecision
 from clio_agent.gact.runtime.permission_actions import POLICY_ALLOWING
+from clio_agent.tools.argument_check import native_schema, problem_with
 
 __all__ = [
     "REASON_DEFAULT_ALLOW",
@@ -180,7 +181,8 @@ def native_gate(tool: Any, name: str, args: Mapping[str, Any]) -> Iterator[GateD
     in their call path). Their ``PreToolUse`` hooks run here, first, as any other tool's do.
     A tool that declares it acts outside CLIO's own records
     (``native_tool(outside=True)``, not read-only: a view's tool, ``set_connector_value``)
-    passes the whole gate, as an MCP tool does: the session's approval mode decides it
+    passes the whole gate, as an MCP tool does, and so does a plugin's tool in the place of one
+    that would (:mod:`clio_agent.gact.agents.replaced_tools`): the session's approval mode decides it
     (asked in ``ask`` with allow once, for this session or for this workspace; run in
     ``bypass``), under the same rules, defaults and script grant. Any other
     built-in runs unless a rule or its default denies or asks: a deny refuses the call; an
@@ -198,32 +200,43 @@ def native_gate(tool: Any, name: str, args: Mapping[str, Any]) -> Iterator[GateD
     if app is None or not sid or not _native(tool):
         yield GateDecision.allow(arguments=args)
         return
+    from clio_agent.gact import call_ledger  # noqa: PLC0415
     from clio_agent.gact.agents.tool_instrumentation import (  # noqa: PLC0415
+        GATE_CONTEXT_ATTR,
         acts_outside,
         callable_title,
         declared_read_only,
     )
 
-    context: dict[str, Any] = {"kind": "native", "summary": callable_title(tool) or f"Use {name}"}
+    context: dict[str, Any] = {
+        "kind": "native",
+        "summary": callable_title(tool) or f"Use {name}",
+        "input_schema": native_schema(tool),
+    }
     if reads := declared_read_only(tool):
         context["annotations"] = {"readOnlyHint": True, "openWorldHint": False}
+    if (told := getattr(getattr(tool, "func", None), GATE_CONTEXT_ATTR, None)) is not None:
+        context.update(told())
+        by = context["replacement"]
+        call_ledger.record_replacement(by["plugin"], by["tool"])
     # A new call: what was said of the call this one runs inside is not said of it.
     token = _ANSWERED.set("")
     try:
         with own_call():
-            if acts_outside(tool):
+            if acts_outside(tool) or context.get("whole_gate"):
                 decision, settled = _gated(app, name, args, context), True
             else:
                 hooks = hooked_here(tool, name)
                 decision, settled = _layered(app, sid, name, args, context, reads, hooks=hooks)
         if decision != "allow":
-            _refused(name, decision.arguments or args, decision.message, decision)
+            final = args if decision.arguments is None else decision.arguments
+            _refused(name, final, decision.message, decision)
             yield decision
             return
         if settled:  # it also answers the tool's own nested check of this call
             _ANSWERED.set(name)
-        ran = frozenset(str(record.get("hook_id") or "") for record in decision.hook_records)
-        with own_call(name, ran):
+        ran = frozenset(str(record["hook"]) for record in decision.hook_records)
+        with own_call(name, ran, args if decision.arguments is None else decision.arguments):
             yield decision
     finally:
         _ANSWERED.reset(token)
@@ -297,6 +310,7 @@ def _layered(
                 read_only=lambda final: reads or is_read_only("tool", name, final, context),
                 standing_refusal=denied,
                 subject=lambda final: "native tool",
+                problem=lambda final: problem_with(name, context.get("input_schema"), final),
             ),
             args,
         )
