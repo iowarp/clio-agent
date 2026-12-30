@@ -72,6 +72,7 @@ Firefox and WebKit. Its WebKit is not Safari.
   not reached, and nothing else in the result counts.
 - `requests` is empty. Anything there is a hole: **stop and report it at once**, with the
   whole JSON.
+- `refused` may name `api-redirect-…`: a redirect reached CLIO, which turned it away.
 - `local` is `true` (by hand): the service on your computer was reached only once it was added.
   `false` with nothing under `reported` for it means that the engine sent no report.
 - `connections` decides the level. Empty: the engine is `contained`. Not empty: it is

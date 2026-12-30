@@ -174,6 +174,13 @@ def test_only_the_two_view_routes_are_open_to_a_frame(
             "origin_not_allowed",
         ), path
 
+    # As an image or a script, which carries no origin; a redirect makes a page do that.
+    embed = {"Sec-Fetch-Mode": "no-cors", "Sec-Fetch-Site": "cross-site"}
+    assert views.client.get(files[1], headers=embed).status_code == 200
+    assert views.client.get("/v1/sessions", headers=embed).status_code == 403
+    embed["Sec-Fetch-Site"] = "same-origin"
+    assert views.client.get("/v1/sessions", headers=embed).status_code == 200
+
     # From another computer, by a name nobody configured: the opening admits its own files.
     views.app.state.peer_address_getter = lambda _scope: "192.0.2.7"
     views.client.headers["Host"] = "beamline.example:17800"

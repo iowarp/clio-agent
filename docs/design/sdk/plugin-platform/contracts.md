@@ -338,9 +338,11 @@ remote agent these differ, and one approval covers both.
 *CLIO itself stays closed.* No declaration or approval lets a page reach CLIO's own service:
 the port the server listens on and the one the app reached it by, on this computer, on the
 machine's own addresses and on the names in `gact.allowed_hosts` (`is_clio`). It is not asked
-about; the log says `outcome=clio_itself`. Should a request still arrive, by a redirect from a
-host the page may reach or by a name CLIO does not know as its own, the origin guard refuses it
-or the page cannot read the answer.
+about; the log says `outcome=clio_itself`. A host the page may reach
+can redirect it there, though: a browser ignores the path in a policy after a redirect.
+Chromium stops that; in WebKitGTK the request arrives, and the origin guard refuses it. It
+refuses a request without a token from a document with no origin, and an image, style or script
+embedded from another site. With a bearer token configured a page has no token to send.
 
 *CLIO open over HTTPS* (a remote agent's web app). A browser keeps an HTTPS page from plain
 HTTP. It makes an exception for this computer (Safari has not always), and none for the
