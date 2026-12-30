@@ -145,6 +145,17 @@ class ServerWorld:
         created = self.app.state.sessions.create(workspace_id=self.workspace, title=title, **fields)
         return str(created.id)
 
+    def permission(self, answer: str) -> None:
+        """Answer the next permission request of the main conversation, once it is there."""
+
+        asked = f"/v1/permissions?session_id={self.main}&status=pending"
+        self.when(
+            lambda: self.client.get(asked, headers=HEADERS).json()["permissions"],
+            lambda rows: self.client.post(
+                f"/v1/permissions/{rows[0]['id']}", json={"action": answer}, headers=HEADERS
+            ),
+        )
+
     def refuses_alone(self) -> None:
         """Nobody is there in the main conversation, and it refuses what one would be asked."""
 
