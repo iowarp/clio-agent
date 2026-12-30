@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from clio_agent.gact import permission_timeout
+from clio_agent.gact.call_ledger import answer_of
 from clio_agent.gact.code_task_context import question_cancel_token
 from clio_agent.gact.gate_decision import GateDecision
 from clio_agent.gact.permission_comment import person_comment
@@ -327,6 +328,7 @@ def _ask(
         app, pid, row, event, tool_name=name, cancelled=cancelled
     ):
         return decision
+    answers = (answer_of(row),)
     comment = person_comment(row.get("comment"))
     if row.get("action") in ("allow_session", "allow_workspace"):
         # Recheck immediately before dispatch; a concurrent revoke is not an approval.
@@ -337,18 +339,23 @@ def _ask(
             return GateDecision.allow(
                 note=f"The person allowed the folder access and commented: {comment}"
                 if comment
-                else ""
+                else "",
+                answers=answers,
             )
-        return GateDecision.deny("Folder access was revoked before the operation could start")
+        return GateDecision.deny(
+            "Folder access was revoked before the operation could start", answers=answers
+        )
     said = f" They said: {comment}" if comment else ""
     if reading:
         return GateDecision.deny(
             f"The person declined reading {', '.join(folders)}: {read_reason(folders)} Do not "
-            f"try another way to read it; continue without it or say what you need from it.{said}"
+            f"try another way to read it; continue without it or say what you need from it.{said}",
+            answers=answers,
         )
     return GateDecision.deny(
         "The user declined folder access. Do not retry that path without a new user request; "
-        f"continue with permitted files or explain the alternative.{said}"
+        f"continue with permitted files or explain the alternative.{said}",
+        answers=answers,
     )
 
 

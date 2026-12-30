@@ -7,24 +7,20 @@ alike. The effect stands: a hook replaces what the agent reads, objects to it or
 
 from __future__ import annotations
 
-import json
 import threading
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
 from clio.hooks import On
-from clio.hooks.events import ToolCallEvent, ToolResultEvent
-from clio.hooks.words import ChangeField
+from clio.hooks.events import HookEvent, ToolCallEvent, ToolResultEvent
+from clio.hooks.words import ChangeField, Power
 from clio_agent.hooks import engine
 from clio_agent.hooks._hook import Hook
-from clio_agent.hooks._outcome import HookOutcome
-from clio_agent.tools.tool_hooks import PostToolHook
+from clio_agent.hooks._outcome import HookOutcome, HookRecord
+from clio_agent.tools.tool_hooks import HookedResult, PostToolHook
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
-
-#: What the boundary that asks for the result cannot do yet: mark a call as failed.
-_RESULT_LACKS = frozenset({ChangeField.failed})
 
 
 def says_of_itself(name: str, context: Mapping[str, Any] | None) -> dict[str, Any]:
@@ -51,7 +47,12 @@ def says_of_itself(name: str, context: Mapping[str, Any] | None) -> dict[str, An
 
 
 def fire_tool_call(
-    event: ToolCallEvent, *, reads: bool, ran: frozenset[str], cancel: threading.Event | None
+    event: ToolCallEvent,
+    *,
+    reads: bool,
+    ran: frozenset[str],
+    cancel: threading.Event | None,
+    check: Callable[[HookEvent], None],
 ) -> HookOutcome:
     """Fire ``tool_call``.
 
@@ -61,6 +62,7 @@ def fire_tool_call(
             what they ``may`` do, and of the others those whose pattern names this very tool.
         ran: The ids of the hooks that saw this call already.
         cancel: Set when the turn is stopped.
+        check: Raises ``ValueError`` for a call whose arguments the tool cannot take.
     """
 
     def admit(hook: Hook) -> bool:
@@ -68,52 +70,63 @@ def fire_tool_call(
             return False
         return not reads or hook.may is not None or hook.match.names(event.tool)
 
-    return engine.fire(On.tool_call, event, cancel, admit=admit)
+    return engine.fire(On.tool_call, event, cancel, admit=admit, check=check)
 
 
-def after_tool(event: ToolResultEvent) -> Any:
-    """Fire ``tool_result`` and give the result as the agent reads it.
+def after_tool(event: ToolResultEvent, *, lacks: frozenset[Power] = frozenset()) -> HookedResult:
+    """Fire ``tool_result`` and give the result as its reader gets it.
 
-    A replacement comes first, then what a hook objects, then the context hooks added. The
-    result keeps its own type when no hook touched it.
+    ``lacks`` is what the reader cannot take: a page is told nothing an agent should read, so it
+    has no ``add`` and no notes.
     """
 
     from clio_agent import injections  # noqa: PLC0415 - app layer
     from clio_agent.tools.harness_notes import HOOK_MARKER, hook_note  # noqa: PLC0415
 
-    outcome = engine.fire(On.tool_result, event, lacks=_RESULT_LACKS)
+    outcome = engine.fire(On.tool_result, event, lacks=lacks)
     if outcome.stopped:
-        return event.output
+        return HookedResult(event.output, event.is_error)
     assert isinstance(outcome.event, ToolResultEvent)
-    result = outcome.event.output
-    if any("change" in record.applied for record in outcome.records):
-        note = hook_note("result_replaced")
-        injections.note("hook", note)
-        result = f"{note}\n\n{_text(result)}"
+    result, failed = outcome.event.output, outcome.event.is_error
+    fields = {name for record in outcome.records if _acted(record) for name in record.after}
+    withheld = any(_acted(record) and record.failure for record in outcome.records)
+    replaced = withheld or ChangeField.result in fields
+    marked = failed != event.is_error
+    before = [hook_note("result_replaced")] if replaced else []
+    before += [hook_note("result_failed")] if marked and failed else []
     objections, added = outcome.added(objections=True), outcome.added()
-    said = [hook_note("objected", reason=objections)] if objections else []
-    said += [f"{HOOK_MARKER}{added}"] if added else []
-    for text in said:
+    after = [hook_note("objected", reason=objections)] if objections else []
+    after += [f"{HOOK_MARKER}{added}"] if added else []
+    if Power.add in lacks:
+        before = []
+    for text in (*before, *after):
         injections.note("hook", text)
-        shown = _text(result)
-        result = f"{shown}\n\n{text}" if shown else text
-    return result
+    return HookedResult(
+        value=result,
+        failed=failed,
+        altered=replaced or marked or bool(after),
+        replaced=replaced,
+        before=tuple(before),
+        after=tuple(after),
+    )
 
 
-def _text(observation: Any) -> str:
-    """``observation`` as the text a note is added to: a tool of CLIO's own may return data."""
-
-    if isinstance(observation, str):
-        return observation
-    return json.dumps(observation, ensure_ascii=False, default=str)
+def _acted(record: HookRecord) -> bool:
+    return "change" in record.applied
 
 
 def make_post_tool_hook(app: FastAPI) -> PostToolHook:
     """:func:`after_tool` for the tool runtime of ``app``."""
 
     def post_tool(
-        name: str, args: Mapping[str, Any], observation: Any, is_error: bool, synthetic: bool
-    ) -> Any:
+        name: str,
+        args: Mapping[str, Any],
+        observation: Any,
+        is_error: bool,
+        synthetic: bool,
+        *,
+        lacks: frozenset[Power] = frozenset(),
+    ) -> HookedResult:
         from clio_agent.gact.runtime.globals import _resolve_tool_session  # noqa: PLC0415
 
         sid, current = _resolve_tool_session(app)
@@ -128,7 +141,8 @@ def make_post_tool_hook(app: FastAPI) -> PostToolHook:
                 is_error=bool(is_error),
                 synthetic=bool(synthetic),
                 **says_of_itself(name, None),
-            )
+            ),
+            lacks=lacks,
         )
 
     return post_tool

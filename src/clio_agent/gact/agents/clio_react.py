@@ -704,13 +704,14 @@ class _Loop:
             if decision.changed:
                 said.append(tool_hooks.arguments_note(args))
         if hooked_here(tool, name) and outcome.escalate is None:
-            outcome.value = tool_hooks.native_observation(
+            made = tool_hooks.native_observation(
                 name,
                 args,
                 outcome.value,
                 is_error=outcome.is_error,
                 synthetic=decision.answered,
             )
+            outcome.value, outcome.is_error = made.read(), made.failed
         outcome.value = tool_hooks.with_notes(said, outcome.value)
         return outcome
 

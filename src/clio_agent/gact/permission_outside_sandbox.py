@@ -41,7 +41,7 @@ def answer_fields(context: Mapping[str, Any] | None) -> dict[str, Any]:
     if isinstance(consent := (context or {}).get("consent"), Mapping):
         fields["consent"] = dict(consent)
     if isinstance(hook := (context or {}).get("hook"), Mapping):
-        fields["hook"] = dict(hook)  # the hooks that asked, and whether one changed the call
+        fields["hook"] = dict(hook)  # what hooks ask and changed (:mod:`.hook_question`)
     fields.update(script_grants.row_fields(answers))
     return fields
 

@@ -32,6 +32,7 @@ from typing import Any
 from clio_agent.gact.code_task_context import question_cancel_token
 from clio_agent.gact.gate_decision import GateDecision
 from clio_agent.gact.runtime.permission_actions import POLICY_ALLOWING
+from clio_agent.tools.argument_check import native_schema, problem_with
 
 __all__ = [
     "REASON_DEFAULT_ALLOW",
@@ -204,7 +205,11 @@ def native_gate(tool: Any, name: str, args: Mapping[str, Any]) -> Iterator[GateD
         declared_read_only,
     )
 
-    context: dict[str, Any] = {"kind": "native", "summary": callable_title(tool) or f"Use {name}"}
+    context: dict[str, Any] = {
+        "kind": "native",
+        "summary": callable_title(tool) or f"Use {name}",
+        "input_schema": native_schema(tool),
+    }
     if reads := declared_read_only(tool):
         context["annotations"] = {"readOnlyHint": True, "openWorldHint": False}
     # A new call: what was said of the call this one runs inside is not said of it.
@@ -217,12 +222,13 @@ def native_gate(tool: Any, name: str, args: Mapping[str, Any]) -> Iterator[GateD
                 hooks = hooked_here(tool, name)
                 decision, settled = _layered(app, sid, name, args, context, reads, hooks=hooks)
         if decision != "allow":
-            _refused(name, decision.arguments or args, decision.message, decision)
+            final = args if decision.arguments is None else decision.arguments
+            _refused(name, final, decision.message, decision)
             yield decision
             return
         if settled:  # it also answers the tool's own nested check of this call
             _ANSWERED.set(name)
-        ran = frozenset(str(record.get("hook_id") or "") for record in decision.hook_records)
+        ran = frozenset(str(record["hook"]) for record in decision.hook_records)
         with own_call(name, ran):
             yield decision
     finally:
@@ -297,6 +303,7 @@ def _layered(
                 read_only=lambda final: reads or is_read_only("tool", name, final, context),
                 standing_refusal=denied,
                 subject=lambda final: "native tool",
+                problem=lambda final: problem_with(name, context.get("input_schema"), final),
             ),
             args,
         )

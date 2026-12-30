@@ -73,6 +73,7 @@ class Dispatcher:
         *,
         admit: Callable[[Hook], bool] | None = None,
         lacks: frozenset[StrEnum] = frozenset(),
+        check: Callable[[HookEvent], None] = lambda _event: None,
     ) -> HookOutcome:
         """Run the hooks of the event's conversation at ``point``.
 
@@ -83,6 +84,7 @@ class Dispatcher:
                 ends the hooks as well.
             admit: Leaves out the hooks it says no to.
             lacks: What this call site cannot apply (:func:`~clio_agent.hooks._chain.run_chain`).
+            check: Raises ``ValueError`` for an event this call site cannot go on with.
         """
 
         if payload.event != HOOK_EVENTS[point]:
@@ -105,6 +107,7 @@ class Dispatcher:
             cancel=cancel or _stop_of(sid),
             mode_of=modes_of(sid).of,
             lacks=lacks,
+            check=check,
         )
         by_id = {hook.id: hook for hook in due}
         for record in outcome.records:
@@ -290,12 +293,13 @@ def fire(
     *,
     admit: Callable[[Hook], bool] | None = None,
     lacks: frozenset[StrEnum] = frozenset(),
+    check: Callable[[HookEvent], None] = lambda _event: None,
 ) -> HookOutcome:
     """:meth:`Dispatcher.fire` on the server's dispatcher; nothing happens without one."""
 
     if _INSTALLED is None:
         return HookOutcome(payload)
-    return _INSTALLED.fire(point, payload, cancel, admit=admit, lacks=lacks)
+    return _INSTALLED.fire(point, payload, cancel, admit=admit, lacks=lacks, check=check)
 
 
 def build_dispatcher(*, cwd: Path | None = None) -> Dispatcher:

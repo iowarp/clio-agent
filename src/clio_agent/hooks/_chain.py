@@ -91,6 +91,7 @@ def run_chain(
     cancel: threading.Event | None = None,
     mode_of: Callable[[Hook], HookMode] = lambda _hook: HookMode.on,
     lacks: frozenset[StrEnum] = frozenset(),
+    check: Callable[[HookEvent], None] = lambda _event: None,
 ) -> HookOutcome:
     """Run ``hooks``, in their order, on ``event``.
 
@@ -102,9 +103,11 @@ def run_chain(
         mode_of: The mode of each hook. An administrator's hook acts whatever it says.
         lacks: Powers and fields of a change that the caller cannot apply. They are refused
             as something the point does not take.
+        check: Raises ``ValueError`` for an event the caller cannot go on with. The change
+            that made it so is not taken (``hook_change_invalid``).
     """
 
-    chain = _Chain(point_of(event.event), event, run, cancel, mode_of, lacks)
+    chain = _Chain(point_of(event.event), event, run, cancel, mode_of, lacks, check)
     ours = [hook for hook in hooks if not hook.administrators]
     shaping = [hook for hook in ours if hook.pass_at(chain.row) is Pass.shape]
     first = {hook.id for hook in shaping}
@@ -136,6 +139,7 @@ class _Chain:
     cancel: threading.Event | None
     mode_of: Callable[[Hook], HookMode]
     lacks: frozenset[StrEnum]
+    check: Callable[[HookEvent], None]
     ended: Taken | None = None
     taken: list[Taken] = field(default_factory=list)
     records: list[HookRecord] = field(default_factory=list)
@@ -270,16 +274,29 @@ class _Chain:
 
     def _change(self, action: Change, given: HookEvent, note: _Note) -> None:
         try:
-            after = changed(self.event, action)
+            after = self._changed(action)
         except ValueError as wrong:
             note.fail(HookFailure.hook_change_invalid, str(wrong))
             return
-        if _same(after, self.event):
+        if after is self.event:
             return  # it gave back what it got
         self._remember(action, given, note)
         self.event = after
         self.version += 1
         note.applied.append(_WORDS[Change])
+
+    def _changed(self, action: Change) -> HookEvent:
+        """The event with ``action`` made, or the one there is when nothing is different.
+
+        Raises:
+            ValueError: The point or the caller does not take it.
+        """
+
+        after = changed(self.event, action)
+        if _same(after, self.event):
+            return self.event
+        self.check(after)
+        return after
 
     def _remember(self, action: Change, given: HookEvent, note: _Note) -> None:
         """The values before and after a change; of a view, its operations."""
@@ -346,7 +363,7 @@ class _Chain:
             if self._refused(hook, action, note) or not isinstance(action, Change):
                 continue
             try:
-                if not _same(changed(self.event, action), self.event):
+                if self._changed(action) is not self.event:
                     self._remember(action, given, note)
             except ValueError as wrong:
                 note.fail(HookFailure.hook_change_invalid, str(wrong))

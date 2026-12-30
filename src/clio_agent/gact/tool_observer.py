@@ -15,8 +15,8 @@ from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any, Optional, cast
 
 from clio_agent.gact import approval_wait_timing as _wait_timing
+from clio_agent.gact import call_ledger, view_call_transcript
 from clio_agent.gact import context as _ctx
-from clio_agent.gact import view_call_transcript
 from clio_agent.gact.artifacts.change_tracking import begin_call
 from clio_agent.gact.artifacts.ingest_edges import join_call_to_serving_child
 from clio_agent.gact.artifacts.observer_bridge import report_observer_call
@@ -519,6 +519,7 @@ def _make_tool_observer(app: "FastAPI"):
             join_call_to_serving_child(app, sid, name, call_id)
             begin_call(app, sid, name, args, call_id)  # its files as they are before it
             _emit_live_tool_route_context(app, sid, name)
+            how_it_came = call_ledger.started_fields(name)
             # Shared by the semantic event + the dedicated bus event below (safe:
             # _build_semantic_event copies rather than mutating it).
             started_payload = {
@@ -531,6 +532,7 @@ def _make_tool_observer(app: "FastAPI"):
                 **representation_fields,
                 **tool_title_fields,
                 **nesting.started_call_fields(call_id),
+                **how_it_came,
             }
             _emit_semantic_event(
                 app,
@@ -573,6 +575,7 @@ def _make_tool_observer(app: "FastAPI"):
                     head=raw_step_thought[:120],
                 )
             call_metadata = nesting.live_call_metadata(_iso_from_epoch(started_at), thought_step_id)
+            call_metadata.update(how_it_came)
             # Per-tool STARTED metadata via the registry (tool_instrumentation.py)
             # -- never a hardcoded tool name in this generic path.
             metadata_resolver = tool_call_metadata_resolver(name)
@@ -647,6 +650,7 @@ def _make_tool_observer(app: "FastAPI"):
             provenance = tool_provenance_metadata(transform_record)
             # Never None here (completed_presentation returns dict); narrows the Optional cast.
             presentation = cast(dict[str, Any], with_provenance_blocks(presentation, provenance))
+            answered_since = call_ledger.completed_fields()
             # Served payload = the tool-response atom's FACTS (ok/duration/cached/result/
             # error). No ui_summary/result_summary captions — clio transmits, it does not
             # author UI labels; the envelope ``summary`` below is the one short caption.
@@ -666,6 +670,7 @@ def _make_tool_observer(app: "FastAPI"):
                 **({"result": _bounded_tool_call_result(result)} if result is not None else {}),
                 **cancellation_metadata,
                 **nesting.nested_call_fields(),  # a script's call nests from any first event
+                **answered_since,
             }
             # Append to the per-session ledger FIRST -- before the (potentially I/O-bound)
             # semantic emit + live parts -- so the turn handler's post-forward drain never
@@ -741,13 +746,16 @@ def _make_tool_observer(app: "FastAPI"):
                                     text=result_text,
                                 )
                             ],
-                            metadata=completed_tool_metadata(
-                                result,
-                                completed_at=_iso_from_epoch(completed_epoch),
-                                cancellation=cancellation_metadata,
-                                provenance=provenance,
-                                outcome=outcome,
-                            ),
+                            metadata={
+                                **completed_tool_metadata(
+                                    result,
+                                    completed_at=_iso_from_epoch(completed_epoch),
+                                    cancellation=cancellation_metadata,
+                                    provenance=provenance,
+                                    outcome=outcome,
+                                ),
+                                **answered_since,
+                            },
                         ),
                     )
                 # A write that ran is on disk even if the turn was cancelled meanwhile.

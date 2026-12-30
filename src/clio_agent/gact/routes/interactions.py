@@ -17,6 +17,7 @@ from clio_agent.arc.task_types import QuestionReply
 from clio_agent.errors import ClioError
 from clio_agent.gact import agent_needs, connector_setup, core_write_refusal
 from clio_agent.gact.a2ui_actions.record import last_action_wire
+from clio_agent.gact.hook_question import InvalidChoice, settled
 from clio_agent.gact.human_controls import intervene
 from clio_agent.gact.off_loop import run_off_loop
 from clio_agent.gact.permission_delivery import attended_session_id, permission_title
@@ -231,6 +232,8 @@ def _permission_interaction(app: FastAPI, row: Mapping[str, Any]) -> PendingInte
             **({"access": row["access"]} if isinstance(row.get("access"), Mapping) else {}),
             **({"script": row["script"]} if isinstance(row.get("script"), Mapping) else {}),
             **({"consent": row["consent"]} if isinstance(row.get("consent"), Mapping) else {}),
+            **({"hook": row["hook"]} if isinstance(row.get("hook"), Mapping) else {}),
+            **({"choices": row["choices"]} if row.get("choices") else {}),
             **(
                 {"standing_scope": row["standing_scope"]}
                 if isinstance(row.get("standing_scope"), Mapping)
@@ -741,6 +744,10 @@ def register_interaction_routes(app: FastAPI, deps: "GactDeps") -> None:
             if permission.get("status") != "pending":
                 raise _error(409, "interaction_resolved", "interaction is already resolved")
             action = request.action
+            try:
+                action, choices = settled(permission, action, request.metadata.get("choices"))
+            except InvalidChoice as wrong:
+                raise _error(422, "validation_error", str(wrong)) from wrong
             if not offered(permission, action):
                 raise _error(422, "validation_error", "permission response action is invalid")
             if permission.get("kind") == "folder_access" and action not in permission["actions"]:
@@ -759,6 +766,7 @@ def register_interaction_routes(app: FastAPI, deps: "GactDeps") -> None:
                     grantor=GRANTOR_USER,
                     intercept=_permission_intercept(request.metadata),
                     comment=request.answer,  # the person's comment, passed to the agent
+                    choices=choices,
                 )
             )
             if updated_permission is None:

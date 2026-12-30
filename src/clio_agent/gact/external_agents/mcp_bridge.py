@@ -460,7 +460,7 @@ class ExternalMcpBridge(LoopbackService):
 
         def _invoke() -> Any:
             with _bound_session_executor(self._app, session.id) as executor:
-                return executor.call_tool_result(name, host_args)
+                return executor.call_tool_result(name, host_args, for_agent=True)
 
         try:
             result = await asyncio.to_thread(_invoke)

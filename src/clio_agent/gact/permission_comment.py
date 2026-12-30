@@ -11,6 +11,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from clio_agent.gact.call_ledger import answer_of
 from clio_agent.gact.gate_decision import GateDecision
 from clio_agent.gact.runtime.permission_actions import allows
 
@@ -30,9 +31,21 @@ def person_decision(row: Mapping[str, Any]) -> GateDecision:
 
     action, comment = str(row.get("action") or "deny"), person_comment(row.get("comment"))
     title = permission_title(row) or "this action"
+    answers = (answer_of(row),)
+    chosen = _chosen(answers[0])
     if allows(action):
-        return GateDecision.allow(
-            note=f'The person allowed "{title}" and commented: {comment}' if comment else ""
-        )
+        said = " and commented: " if comment else "."
+        note = chosen or (f'The person allowed "{title}"' if comment else "")
+        return GateDecision.allow(note=f"{note}{said}{comment}" if note else "", answers=answers)
     said = f" and said: {comment}" if comment else ""
-    return GateDecision.deny(f'The person declined "{title}"{said}')
+    refused = f'The person declined "{title}"'
+    return GateDecision.deny(f"{chosen or refused}{said}", answers=answers)
+
+
+def _chosen(answer: Mapping[str, Any]) -> str:
+    """What the person chose of the answers a hook offered; empty for a plain yes or no."""
+    return " and ".join(
+        f'The person answered "{row["choice"]}" to "{row["question"]}"'
+        for row in answer.get("choices") or ()
+        if row["choice"] and row["choice"] not in ("Yes", "No")
+    )
