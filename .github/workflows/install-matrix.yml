@@ -24,6 +24,7 @@ on:
       - 'src/clio_agent/runtime/installer_downloads.py'
       - 'src/clio_agent/runtime/document_runtime.py'
       - 'src/clio_agent/runtime/document_venv.py'
+      - 'src/clio_agent/runtime/uv_environments.py'
       - 'src/clio_agent/runtime/document_stack/office.py'
       - 'src/clio_agent/runtime/document_stack/office_deb.py'
       - 'src/clio_agent/runtime/document_stack/office_fetch.py'

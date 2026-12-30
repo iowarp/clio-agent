@@ -1005,7 +1005,7 @@ requires-dist = [
     { name = "odfpy", specifier = ">=1.4.1,<2" },
     { name = "openai-codex-cli-bin", specifier = ">=0.179.0" },
     { name = "openpyxl", specifier = ">=3.1.5,<4" },
-    { name = "packaging", specifier = ">=24.0" },
+    { name = "packaging", specifier = ">=26.1" },
     { name = "pandas", marker = "extra == 'flowcept'", specifier = ">=2.0.0,<3" },
     { name = "paramiko", specifier = ">=3.5.0" },
     { name = "pillow", specifier = ">=10" },
