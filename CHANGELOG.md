@@ -65,6 +65,8 @@ TUI/HTTP surface aren't tracked here.
 - The first line of a message removed by a rewind, undo or delete could still be read in
   task reads and exports as an assignment's wake reason.
 - Reading the settings no longer empties a vault kept in memory or locks an unlocked one.
+- On Linux without a session bus, looking for a GitHub sign-in no longer starts one: each
+  server left several `dbus-daemon` processes behind.
 
 ## [0.9.7.8] - 2026-12-14
 

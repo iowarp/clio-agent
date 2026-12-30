@@ -124,14 +124,19 @@ def gh_cli_token(*, force_refresh: bool = False) -> str:
     gh = shutil.which("gh")
     token = ""
     if gh:
+        from clio_agent.runtime.github_cli import without_bus_launch  # noqa: PLC0415
+
         kwargs: dict[str, Any] = {
             "stdin": subprocess.DEVNULL,
             "capture_output": True,
             "text": True,
             "timeout": 3.0,
+            "env": without_bus_launch(
+                os.environ
+                if env_allowed
+                else {k: v for k, v in os.environ.items() if k not in _GH_ENV_VARS}
+            ),
         }
-        if not env_allowed:
-            kwargs["env"] = {k: v for k, v in os.environ.items() if k not in _GH_ENV_VARS}
         if sys.platform == "win32":
             kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         try:

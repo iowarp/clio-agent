@@ -13,6 +13,7 @@ import tarfile
 import tempfile
 import threading
 import zipfile
+from collections.abc import Mapping
 from pathlib import Path
 
 # httpx imports its transport (httpcore, anyio) on the first Client; the installer's worker
@@ -165,6 +166,24 @@ def ensure_github_cli(*, cache_root: Path | None = None) -> Path:
         return executable
 
 
+def without_bus_launch(source: Mapping[str, str]) -> dict[str, str]:
+    """``source`` for a ``gh`` that must not start a session bus.
+
+    ``gh`` looks for its token in the desktop's keyring. On Linux without a session bus it
+    starts one with ``dbus-launch``, and that ``dbus-daemon`` outlives ``gh`` and CLIO. A bus
+    that already runs is still used: by its address, or where ``gh`` itself finds one.
+    """
+    environment = dict(source)
+    if not sys.platform.startswith("linux") or environment.get("DBUS_SESSION_BUS_ADDRESS"):
+        return environment
+    runtime = Path(environment.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
+    if (bus := runtime / "bus").exists():
+        environment["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path={bus}"
+    else:
+        environment["DBUS_SESSION_BUS_ADDRESS"] = "disabled:"
+    return environment
+
+
 def run_github_cli(
     arguments: list[str], *, token: str, config_root: Path
 ) -> subprocess.CompletedProcess[str]:
@@ -185,7 +204,7 @@ def run_github_cli(
         environment["GH_TOKEN"] = token
     completed = subprocess.run(
         [str(ensure_github_cli()), *arguments],
-        env=environment,
+        env=without_bus_launch(environment),
         cwd=config_root,
         stdin=subprocess.DEVNULL,
         capture_output=True,
