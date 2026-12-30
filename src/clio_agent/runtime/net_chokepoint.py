@@ -587,7 +587,7 @@ class Chokepoint:
         entirely (treated as unwired, so egress is not severed). A non-public target
         (``network`` set) is refused in both cases instead.
         """
-        if not _child_host_allowed(child_id, host):
+        if not _child_host_allowed(child_id, host, port, plain=transport == "http"):
             logger.info(
                 "net egress refused reason=child_host_not_allowed child=%s host=%s", child_id, host
             )

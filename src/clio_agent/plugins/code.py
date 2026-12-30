@@ -4,32 +4,36 @@ Listing, checking, reviewing and resolving a plugin read its files
 (:mod:`clio_agent.plugins.class_reader`) and import none of them. What runs an accepted
 plugin's code comes here:
 
-* :func:`load_code` gives every function and class a plugin declares, by its part. It is what
-  runs a plugin's tools, hooks, commands and data functions.
+* :func:`load_code` gives every function and class a plugin declares, by its part. For a plugin
+  whose code runs in a process of its own that is where to find each (:class:`WorkerPart`), and
+  nothing is imported here.
 * :func:`load_attribute` and :func:`import_file` give one of them, or one file, for a caller
   that runs a single module in the server: a flow, a peer's launcher and the ``@host_call``
   functions of a kernel binding.
 
 Where the code of a plugin runs depends on where the plugin comes from: :func:`home_of` says
-it, and ``_LOADERS`` has the way for each :class:`CodeHome`.
+it, and ``_LOADERS`` has the way for each :class:`CodeHome`. What runs a part is
+:mod:`clio_agent.plugins.running`.
 """
 
 from __future__ import annotations
 
-import hashlib
-import importlib
-import sys
 import traceback
 import types
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from clio._rules import NAMESPACE, within
+from clio_agent.plugins._importing import import_under, raised_at
 from clio_agent.plugins.declaration import PartKind, PluginDeclaration
 from clio_agent.plugins.findings import Finding, FindingCode
 from clio_agent.plugins.source import PluginSource
+
+if TYPE_CHECKING:
+    from clio_agent.plugins.resolve import Resolution
 
 #: The parts of an accepted plugin's code, by kind and name.
 PluginCode = Mapping[tuple[PartKind, str], Any]
@@ -48,13 +52,47 @@ class CodeHome(StrEnum):
 
     #: Imported into the server.
     server = "server"
+    #: A process of the plugin's own (:mod:`clio_agent.hooks._workers`).
+    worker = "worker"
 
 
-def home_of(marketplace: str) -> CodeHome:
-    """Where the code of a plugin of ``marketplace`` runs. Today that is the server for all."""
+def home_of(marketplace: str, requirements: Iterable[str] = ()) -> CodeHome:
+    """Where the code of a plugin of ``marketplace`` runs.
 
-    del marketplace
-    return CodeHome.server
+    That is the server for CLIO's own plugins and a process of its own for every other. One of
+    CLIO's that needs Python packages (``requirements``) has a process too: the server cannot
+    import them.
+    """
+
+    from clio_agent.plugins.compose import PRODUCT_MARKETPLACES  # noqa: PLC0415 - it loads much
+
+    ours = marketplace in PRODUCT_MARKETPLACES and not tuple(requirements)
+    return CodeHome.server if ours else CodeHome.worker
+
+
+def home_in(resolution: Resolution, plugin: str) -> CodeHome:
+    """Where the code of ``plugin`` runs, for a conversation with ``resolution``.
+
+    Raises:
+        LookupError: The conversation does not have it.
+    """
+
+    row = next((row for row in resolution.plugins if row["id"] == plugin), None)
+    if row is None:
+        raise LookupError(f"the conversation has no plugin {plugin!r}")
+    return home_of(str(row.get("marketplace") or ""), row.get("requirements") or ())
+
+
+@dataclass(frozen=True)
+class WorkerPart:
+    """A part of a plugin whose code runs in a process of its own: where that finds it."""
+
+    kind: PartKind
+    name: str
+    #: Its file, from the folder the plugin's Python is in.
+    module: str
+    #: Its name in the file.
+    attr: str
 
 
 def load_code(
@@ -74,7 +112,7 @@ def load_code(
         PluginCodeError: A file raised while it was imported, or a listed part is not there.
     """
 
-    return _LOADERS[home_of(marketplace)](source, declaration)
+    return _LOADERS[home_of(marketplace, declaration.requirements)](source, declaration)
 
 
 def _load_in_server(source: PluginSource, declaration: PluginDeclaration) -> PluginCode:
@@ -97,8 +135,22 @@ def _load_in_server(source: PluginSource, declaration: PluginDeclaration) -> Plu
     return found
 
 
+def _parts_of_worker(source: PluginSource, declaration: PluginDeclaration) -> PluginCode:
+    return {
+        (part.kind, part.name): WorkerPart(
+            part.kind,
+            part.name,
+            source.locate(part.file).relative_to(source.python_root).as_posix(),
+            part.attr,
+        )
+        for part in declaration.parts
+        if part.attr and part.kind in _IN_WORKER
+    }
+
+
 _LOADERS: Mapping[CodeHome, Callable[[PluginSource, PluginDeclaration], PluginCode]] = {
     CodeHome.server: _load_in_server,
+    CodeHome.worker: _parts_of_worker,
 }
 
 
@@ -162,17 +214,8 @@ def import_file(source: PluginSource, path: Path) -> types.ModuleType:
                 fix="Put it in the plugin's folder, under a name Python can import.",
             )
         )
-    digest = hashlib.sha256(str(folder.resolve()).encode("utf-8")).hexdigest()[:16]
-    package = f"_clio_plugin_{digest}"
-    for depth in range(len(parts)):
-        name = ".".join((package, *parts[:depth]))
-        if name not in sys.modules:
-            made = types.ModuleType(name)
-            made.__path__ = [str(folder.joinpath(*parts[:depth]))]
-            made.__package__ = name
-            sys.modules[name] = made
     try:
-        return importlib.import_module(".".join((package, *parts)))
+        return import_under(folder, parts)
     except Exception as exc:
         raise PluginCodeError(_import_problem(source, file, exc)) from exc
 
@@ -181,15 +224,8 @@ def _import_problem(source: PluginSource, file: str, exc: Exception) -> Finding:
     """That ``file`` raised ``exc`` while it was imported, at the plugin's own last line."""
 
     line = 0
-    if isinstance(exc, SyntaxError) and exc.filename:
-        frames = [(exc.filename, exc.lineno or 0)]
-    else:
-        frames = [
-            (row.filename, row.lineno or 0) for row in traceback.extract_tb(exc.__traceback__)
-        ]
-    for name, at in frames:
-        if Path(name).is_relative_to(source.root):
-            file, line = source.relative(Path(name)), at
+    if at := raised_at(source.root, exc):
+        file, line = source.relative(at[0]), at[1]
     detail = traceback.format_exception_only(type(exc), exc)[-1].strip()
     return Finding(
         code=FindingCode.plugin_import_failed,
@@ -210,6 +246,12 @@ _HOLDS = {
 }
 
 
+#: The parts whose code runs where the plugin's does. The others with code (a flow, a peer's
+#: launcher, the ``@host_call`` functions of a kernel binding) run in the server, whoever wrote
+#: them, and the plugin's card says so.
+_IN_WORKER = frozenset({PartKind.tool, PartKind.hook, PartKind.command, PartKind.data})
+
+
 def _is_a(value: Any, kind: PartKind) -> bool:
     """Whether ``value`` is what a list of that kind of part holds."""
 
@@ -222,6 +264,8 @@ __all__ = [
     "CodeHome",
     "PluginCode",
     "PluginCodeError",
+    "WorkerPart",
+    "home_in",
     "home_of",
     "import_file",
     "load_attribute",

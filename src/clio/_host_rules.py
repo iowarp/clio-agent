@@ -322,6 +322,12 @@ class ProgramRun:
 
         return self._process.pid
 
+    @property
+    def ended(self) -> bool:
+        """It is over, and what it wrote was read."""
+
+        return self._ended
+
     async def write(self, text: str) -> None:
         """:meth:`clio.host.RunningProcess.write`."""
 

@@ -773,6 +773,7 @@ def _finish(
                 "text_digest": entry.record.text_digest,
                 "follows": entry.record.follows,
                 **({"runtimes": list(runtimes)} if (runtimes := entry.record.runtimes) else {}),
+                **({"requirements": list(needs)} if (needs := entry.record.requirements) else {}),
                 **(
                     {
                         "peer": {

@@ -10,15 +10,22 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Mapping
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from clio.hooks import HookSpec
 from clio.hooks.events import HookEvent
-from clio.host import PluginHost, host_parameter
+from clio.host import host_parameter
+from clio_agent.hooks._actions import actions_from_json
 from clio_agent.hooks._call import call_function
-from clio_agent.hooks._chain import HookFailed
+from clio_agent.hooks._chain import HookFailed, HookStopped
+from clio_agent.hooks._events import event_to_json
 from clio_agent.hooks._hook import Hook, HookKind
 from clio_agent.hooks._outcome import HookFailure
+from clio_agent.hooks._worker import PartFailed, WorkerProblem, WorkerUnavailable
+from clio_agent.hooks._worker_messages import ErrorReason, PartKind
+
+if TYPE_CHECKING:
+    from clio_agent.plugin_host import ServerHost
 
 
 class HookTransport(Protocol):
@@ -50,21 +57,51 @@ class PythonTransport:
 
 
 class WorkerTransport:
-    """A plugin's function, in the plugin's own process.
-
-    The process is the plugin worker's. Until there is one, a hook of this kind says so
-    instead of running somewhere it should not.
-    """
+    """A plugin's function, in a process of the plugin's own (:mod:`clio_agent.hooks._workers`)."""
 
     def run(self, hook: Hook, event: HookEvent, cancel: threading.Event | None) -> Any:
-        del event, cancel
-        raise HookFailed(
-            HookFailure.hook_worker_unavailable,
-            f"{hook.id} runs in a process of its plugin's own, and this server has none",
-        )
+        from clio_agent.hooks._workers import CallStopped, run_in_worker_now  # noqa: PLC0415
+
+        host = _host_of(hook, event)
+        if host is None:
+            raise HookFailed(
+                HookFailure.hook_worker_unavailable,
+                f"{hook.id} runs in a process of its plugin's own, for a conversation of a server",
+            )
+        try:
+            value = run_in_worker_now(
+                host,
+                PartKind.hook,
+                hook.id,
+                {"event": event_to_json(event)},
+                module=hook.run.module,
+                attr=hook.run.attr,
+                timeout=hook.timeout,
+                stopped=cancel,
+            )
+        except CallStopped:
+            raise HookStopped from None
+        except TimeoutError as exc:
+            raise HookFailed(HookFailure.hook_timed_out, str(exc)) from exc
+        except WorkerUnavailable as gone:
+            died = gone.problem is WorkerProblem.plugin_worker_died
+            failure = HookFailure.hook_worker_died if died else HookFailure.hook_worker_unavailable
+            raise HookFailed(failure, _at(str(gone), gone.where)) from gone
+        except PartFailed as failed:
+            if failed.reason is ErrorReason.denied:
+                raise PermissionError(str(failed)) from failed
+            if failed.reason is ErrorReason.not_data:
+                raise HookFailed(HookFailure.hook_result_invalid, str(failed)) from failed
+            message = f"{failed.code}: {failed}" if failed.code else str(failed)
+            raise HookFailed(HookFailure.hook_raised, _at(message, failed.where)) from failed
+        return actions_from_json(event, value)
 
 
-def _host_of(hook: Hook, event: HookEvent) -> PluginHost | None:
+def _at(message: str, where: str) -> str:
+    return f"{message} ({where})" if where else message
+
+
+def _host_of(hook: Hook, event: HookEvent) -> ServerHost | None:
     """What the hook's plugin may use of CLIO; ``None`` with no server or no conversation."""
 
     from clio_agent.gact.context import active_app  # noqa: PLC0415 - app layer

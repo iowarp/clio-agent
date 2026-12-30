@@ -168,7 +168,8 @@ def _python_tools(resolution: "Resolution", sources: dict[str, str]) -> list[Any
 
     from clio_agent.gact.agents.script_tools import script_tool  # noqa: PLC0415
     from clio_agent.gact.agents.tool_instrumentation import plugin_tool  # noqa: PLC0415
-    from clio_agent.plugins.code import load_attribute  # noqa: PLC0415
+    from clio_agent.gact.agents.worker_tools import built_worker_tool  # noqa: PLC0415
+    from clio_agent.plugins.code import CodeHome, home_in, load_attribute  # noqa: PLC0415
     from clio_agent.tools.declared_timeouts import limited  # noqa: PLC0415
 
     tools = []
@@ -177,6 +178,12 @@ def _python_tools(resolution: "Resolution", sources: dict[str, str]) -> list[Any
             tools.append(script_tool(row))
             toolset_inventory.register_tool_source(sources, row["name"], f"plugin:{row['plugin']}")
         if row["kind"] != "python":
+            continue
+        if home_in(resolution, row["plugin"]) is CodeHome.worker:
+            if (tool := built_worker_tool(row, str(resolution.agent["id"]))) is not None:
+                tools.append(tool)
+                source = f"plugin:{row['plugin']}"
+                toolset_inventory.register_tool_source(sources, row["name"], source)
             continue
         spec = load_attribute(row["root"], row["module"], row["attr"])
         tools.append(

@@ -12,7 +12,7 @@ import threading
 from collections.abc import Callable, Mapping, Sequence
 from enum import StrEnum
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from clio.hooks import HOOK_EVENTS, On
 from clio.hooks.events import HookEvent
@@ -27,7 +27,11 @@ from clio_agent.hooks._points import SEMANTIC_EVENT
 from clio_agent.hooks._records import keep
 from clio_agent.hooks._transports import HookTransport, transports
 from clio_agent.plugin_host._caller import CALLING_PLUGIN
+from clio_agent.plugins.code import CodeHome, home_in
 from clio_agent.plugins.records import Diagnostic
+
+if TYPE_CHECKING:
+    from clio_agent.plugins.resolve import Resolution
 
 #: What ``GET /v1/capabilities`` calls this engine.
 BACKEND = "declarative"
@@ -248,9 +252,17 @@ def plugin_hooks(session_id: str) -> list[Hook]:
     with _PLUGIN_LOCK:
         found = _PLUGIN_HOOKS.get(resolution.digest)
         if found is None:
-            found = [Hook.of_row(row) for row in resolution.hooks]
+            found = [Hook.of_row(_at_home(row, resolution)) for row in resolution.hooks]
             _PLUGIN_HOOKS[resolution.digest] = found
     return found
+
+
+def _at_home(row: Mapping[str, Any], resolution: Resolution) -> Mapping[str, Any]:
+    """The row of a plugin's function, with the kind of the place its code runs in."""
+
+    if row["kind"] != HookKind.python or home_in(resolution, row["plugin"]) is CodeHome.server:
+        return row
+    return {**row, "kind": str(HookKind.worker)}
 
 
 # --------------------------------------------------------------------------- #

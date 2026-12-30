@@ -297,6 +297,10 @@ KEY_NOTES: dict[str, str] = {
         "Folder holding installed marketplaces, plugin snapshots, user agents and pinned session "
         "resolutions; unset uses <config>/plugins. Set it for an isolated or shared store."
     ),
+    "plugins.worker_idle_minutes": (
+        "Minutes the process a plugin's code runs in waits for its next call before CLIO ends it; "
+        "the next call starts another. Raise it for a plugin that is slow to start."
+    ),
     "connectors.catalog_dirs": (
         "More folders of connector entries, separated like PATH, read after the shipped "
         "catalogs/connectors; a later folder cannot replace an entry. Set it for test fixtures."
@@ -1408,6 +1412,10 @@ KEY_NOTES: dict[str, str] = {
     "sandbox.strict_reads_plugins": (
         "Plugins, by id, whose own process reads only its folder, its data and the "
         "conversation's folders; the rest read anything but protected folders."
+    ),
+    "sandbox.unconfined_plugins": (
+        "Whether a plugin may run where nothing can confine its process, once the person allowed "
+        "it; turn it off in a managed policy to forbid that."
     ),
     "scheduler.jitter_window_s": (
         "Seconds-wide window a schedule's fire time is deterministically jittered within; raise to "
