@@ -27,14 +27,11 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 
+from clio.errors import ClioSDKError
 from clio_agent.client.types import ErrorInfo
 
 if TYPE_CHECKING:
     from clio_agent.client.results import RunResult
-
-
-class ClioSDKError(Exception):
-    """Base class for every error the SDK raises on purpose."""
 
 
 class ClioConnectionError(ClioSDKError):

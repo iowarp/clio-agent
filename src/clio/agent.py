@@ -38,6 +38,7 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, ClassVar, Self, cast
 
 from clio import definition
+from clio.errors import AgentDefinitionError
 from clio.model import Prefers, Requires
 from clio.settings import check_settings
 from clio.versions import PluginRef, VersionRangeError, parse_version, valid_plugin_id
@@ -60,10 +61,6 @@ GUIDE_PLUGIN = "guide"
 BUILDER_PLUGIN = "builder"
 #: The private package a marketplace's agent modules import under starts with this.
 MARKETPLACE_MODULES = "_clio_marketplace_"
-
-
-class AgentDefinitionError(ValueError):
-    """An agent class does not satisfy the SDK contract."""
 
 
 def _checksum(body: dict[str, Any]) -> str:

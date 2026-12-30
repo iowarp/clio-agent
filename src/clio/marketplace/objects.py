@@ -12,8 +12,8 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 from typing import Any, Literal, Self
 
+from clio.secret import Secret
 from clio.versions import PluginRef
-from clio_agent.client.secret import Secret
 
 
 @dataclass(frozen=True)

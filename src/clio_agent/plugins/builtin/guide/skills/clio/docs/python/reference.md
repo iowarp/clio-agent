@@ -1799,6 +1799,7 @@ Explained in [Errors](docs/python/errors.md).
 | `SshUnavailable` | The machine cannot be reached with `ssh`; `.reason` says why | `ServerUnavailable` |
 | `ServerClaimFailed` | The port on the other machine is taken | `ServerSetupError` |
 | `AgentDefinitionError` | An agent class is wrong | `ValueError` |
+| `PluginDefinitionError` | A plugin class is wrong | `ValueError` |
 | `ProviderParseError` | `Provider.parse` could not read its text | `ValueError`, `ArgumentTypeError` |
 | `SecretUnavailable` | A `Secret` names something that is not there | `ClioSDKError` |
 | `RunFailed` | `result.raise_for_status()` on a run that did not complete | `ClioSDKError` |

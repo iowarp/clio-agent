@@ -26,15 +26,17 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from clio import run_inputs
+from clio.data import SIGN_INS, DataSource
+from clio.external import AcpExternalAgent, ExternalAgent, is_clio_coder
+from clio.script_plugin import secret_uses
+from clio.secret import Secret
 from clio_agent.client.connection import MissingModel, ServerSetupError
 from clio_agent.client.errors import ClioAPIError
 from clio_agent.client.model_check import ModelUse, NotSignedIn, check_model
 from clio_agent.client.provider import Provider
-from clio_agent.client.secret import Secret
 
 if TYPE_CHECKING:
     from clio.agent import Agent
-    from clio.data import DataSource
     from clio.settings import SettingValue
     from clio_agent.client.api.auth import SignIn
     from clio_agent.client.client import ClioClient
@@ -180,7 +182,6 @@ def look(
     if model is not None:
         return model, missing
     named: Provider | None = value("model")
-    from clio.external import AcpExternalAgent, ExternalAgent, is_clio_coder  # noqa: PLC0415
 
     if named is None and issubclass(cls, ExternalAgent) and not cls.model_proxy:
         direct = (
@@ -316,7 +317,6 @@ def _unread(kind: MissingKind, name: str, what: str, secret: Secret) -> Missing:
 
 
 def _servers(cls: type[Agent]) -> list[Missing]:
-    from clio.script_plugin import secret_uses  # noqa: PLC0415 - import cycle
 
     return [
         _unread(
@@ -331,7 +331,6 @@ def _servers(cls: type[Agent]) -> list[Missing]:
 
 
 def _sources(client: ClioClient, sources: Iterable[DataSource]) -> list[Missing]:
-    from clio.data import SIGN_INS  # noqa: PLC0415 - import cycle
 
     missing: list[Missing] = []
     accounts: dict[str, SignIn] | None = None

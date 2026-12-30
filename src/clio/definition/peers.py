@@ -19,6 +19,7 @@ import json
 from typing import TYPE_CHECKING, Any, cast
 
 from clio.definition import declared
+from clio.errors import AgentDefinitionError
 
 if TYPE_CHECKING:
     from clio.agent import Agent
@@ -35,7 +36,6 @@ def check(cls: type, name: str, value: Any) -> None:
     """Each entry is a peer the class can delegate to; the plugin of each joins ``plugins``."""
 
     # Imported here: clio.external defines agents, so it is loading when this module is.
-    from clio.agent import AgentDefinitionError  # noqa: PLC0415
     from clio.external import ExternalAgent, defined_by_script  # noqa: PLC0415
     from clio.peer import is_peer, plugin_id, plugins_of  # noqa: PLC0415
 
@@ -128,7 +128,6 @@ def record(cls: type) -> dict[str, Any]:
         AgentDefinitionError: A subclass kept a peer and dropped what delegates to it.
     """
 
-    from clio.agent import AgentDefinitionError  # noqa: PLC0415 - as in check
     from clio.peer import peers_of  # noqa: PLC0415 - as in check
 
     if any(peers_of(cls)) and (problem := _cannot_delegate(cast("type[Agent]", cls))):

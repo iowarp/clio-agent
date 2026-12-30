@@ -8,7 +8,9 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any
 
+from clio._rules import MCP_SCHEMA
 from clio.definition import declared
+from clio.errors import AgentDefinitionError
 from clio.mcp_server import McpServer
 
 if TYPE_CHECKING:
@@ -19,8 +21,6 @@ ATTRIBUTES = {"mcp": "MCP servers the script defines"}
 
 def check(cls: type, name: str, value: Any) -> None:
     """Each entry is an ``McpServer``, and no two share a name."""
-
-    from clio.agent import AgentDefinitionError  # noqa: PLC0415 - import cycle
 
     where = f"{cls.__name__}.{name}"
     if not isinstance(value, list | tuple):
@@ -38,9 +38,6 @@ def check(cls: type, name: str, value: Any) -> None:
 
 def content(cls: type, plugin: ScriptPlugin) -> None:
     """``mcp.json``, what the manifest says of each server, and the files they ship."""
-
-    from clio.agent import AgentDefinitionError  # noqa: PLC0415 - import cycle
-    from clio_agent.plugins.manifest import MCP_SCHEMA  # noqa: PLC0415 - light, lazy
 
     servers = _servers(cls)
     if not servers:

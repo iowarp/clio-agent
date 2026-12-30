@@ -10,6 +10,7 @@ import textwrap
 from typing import TYPE_CHECKING, Any
 
 from clio.definition import declared
+from clio.errors import AgentDefinitionError
 
 if TYPE_CHECKING:
     from clio.script_plugin import ScriptPlugin
@@ -19,8 +20,6 @@ ATTRIBUTES = {"instructions": "what the agent's work means, added to its prompt"
 
 def check(cls: type, name: str, value: Any) -> None:
     """``value`` must be text."""
-
-    from clio.agent import AgentDefinitionError  # noqa: PLC0415 - import cycle
 
     if not isinstance(value, str):
         raise AgentDefinitionError(f"{cls.__name__}.{name} must be text; got {value!r}")

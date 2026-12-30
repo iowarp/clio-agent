@@ -25,6 +25,8 @@ from enum import StrEnum
 from functools import cache
 from typing import Any
 
+from clio.definition import attributes
+
 
 class Effort(StrEnum):
     """How hard the model thinks before it answers."""
@@ -113,8 +115,6 @@ _DEFINITION = frozenset(
 
 
 def _is_definition(name: str) -> bool:
-    from clio.definition import attributes  # noqa: PLC0415 - loaded on first use
-
     return name in _DEFINITION or name in attributes()
 
 

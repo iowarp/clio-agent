@@ -10,6 +10,7 @@ import json
 from typing import TYPE_CHECKING, Any
 
 from clio.definition import declared
+from clio.errors import AgentDefinitionError
 from clio.subagent import PromptFile, Subagent
 from clio.versions import VersionRangeError, valid_plugin_id
 
@@ -21,8 +22,6 @@ ATTRIBUTES = {"subagents": "subagents the script defines"}
 
 def check(cls: type, name: str, value: Any) -> None:
     """Each entry is a ``Subagent`` that the server can use, and no two share an id."""
-
-    from clio.agent import AgentDefinitionError  # noqa: PLC0415 - import cycle
 
     where = f"{cls.__name__}.{name}"
     if not isinstance(value, list | tuple):

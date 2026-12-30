@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from typing import Any
 
+from clio.names import named
 from clio.run_settings import Run
 from clio.settings import Effort
-from clio_agent.client.names import named
 
 SETTINGS = {"effort": "how hard the model thinks (Effort)"}
 

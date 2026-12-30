@@ -19,7 +19,7 @@ from clio.versions import PluginRef
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-    from clio_agent.client.secret import Secret
+    from clio.secret import Secret
 
 
 def is_peer(value: Any) -> TypeGuard[type[ExternalAgent]]:

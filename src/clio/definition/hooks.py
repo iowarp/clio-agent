@@ -11,7 +11,9 @@ import json
 import re
 from typing import TYPE_CHECKING, Any
 
+from clio._rules import OWN_EVENTS
 from clio.definition import declared
+from clio.errors import AgentDefinitionError
 from clio.hooks import HookSpec
 
 if TYPE_CHECKING:
@@ -22,9 +24,6 @@ ATTRIBUTES = {"hooks": "functions of the script called as the agent works"}
 
 def check(cls: type, name: str, value: Any) -> None:
     """Each entry is a ``@hook`` function on an event that can reach a script."""
-
-    from clio.agent import AgentDefinitionError  # noqa: PLC0415 - import cycle
-    from clio_agent.plugins.script_declarations import OWN_EVENTS  # noqa: PLC0415 - lazy
 
     where = f"{cls.__name__}.{name}"
     if not isinstance(value, list | tuple):

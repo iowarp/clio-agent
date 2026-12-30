@@ -17,8 +17,11 @@ package). Everything a script or a plugin author uses is here:
   a row of ``ClioClient.agents()`` is :class:`AgentInfo`. ``clio_agent.sdk`` is this
   SDK's earlier name, kept for marketplaces written against it.
 
-Importing ``clio`` loads no server code and no model engine (``Flow`` loads its
-engine on first use).
+Importing ``clio`` loads nothing but this file: a name's module is imported when the name is
+first used (:data:`_HOMES`). What a plugin's file is written with (:class:`Plugin`,
+:func:`tool`, :func:`hook`, :class:`Skill`, the names of :mod:`clio.marketplace.default`, ...)
+imports only the standard library and pydantic, because a plugin's code runs in a process
+that has nothing else. What runs an agent needs ``clio_agent``.
 
 Example:
     >>> from clio import ClaudeCode
@@ -29,138 +32,157 @@ Example:
     >>> print(Triage.run("parse_duration('1h30m') returns 1800").text)
 """
 
+# ruff: noqa: F401 - the imports below are the module's names; __all__ is made from the table
+import importlib
+import importlib.util
 from typing import TYPE_CHECKING
 
-from clio import data
-from clio.agent import Agent, AgentDefinitionError, AgentSpec
-from clio.data import DataSource, DataSourceUnavailable
-from clio.external import (
-    A2aExternalAgent,
-    AcpExternalAgent,
-    CodeCommand,
-    CodeCommit,
-    CodeFile,
-    CodeReport,
-    CodeTask,
-    CommandStatus,
-    ExternalAgent,
-    PeerProtocol,
-    PeerWorkspace,
-)
-from clio.hooks import HOOK_EVENTS, HookEvent, On, hook
-from clio.marketplace import Marketplace, MarketplaceNotInstalled
-from clio.mcp_server import McpServer, PluginData, PluginRoot, Transport
-from clio.model import Prefers, Requires
-from clio.plugin import Pack, Plugin
-from clio.policy import All, Main, Sampling, ToolPolicy
-from clio.sandbox import Host, Network, Sandbox
-from clio.script_plugin import SecretNotDelivered
-from clio.settings import Approval, Effort, Mode, SettingValue
-from clio.setup_check import (
-    Missing,
-    MissingKind,
-    MissingSetting,
-    Question,
-    SetupRequired,
-    check,
-    setup,
-)
-from clio.skill import Skill
-from clio.subagent import Derive, Effects, PromptFile, Subagent
-from clio.tools import Callers, host_call, native_tool, tool
-from clio.url import Url
-from clio.versions import PluginRef
-from clio.workflow import Step, Workflow, WorkflowError
-from clio.workspaces import Scratch
-from clio_agent.client import *  # noqa: F403 - the run surface and provider classes
-from clio_agent.client import __all__ as _client_names
+from clio import _skill_imports
+from clio._provider_names import PROVIDER_NAMES
 
 if TYPE_CHECKING:
-    from clio.flow import Flow as Flow
-    from clio.running import AgentSession as AgentSession
-    from clio.running import SessionAttended as SessionAttended
+    # What an editor and a type checker see: the names of ``_HOMES``.
+    from clio import data as data
+    from clio.agent import Agent, AgentSpec
+    from clio.data import DataSource, DataSourceUnavailable
+    from clio.errors import AgentDefinitionError, ClioSDKError, PluginDefinitionError
+    from clio.external import (
+        A2aExternalAgent,
+        AcpExternalAgent,
+        CodeCommand,
+        CodeCommit,
+        CodeFile,
+        CodeReport,
+        CodeTask,
+        CommandStatus,
+        ExternalAgent,
+        PeerProtocol,
+        PeerWorkspace,
+    )
+    from clio.flow import Flow
+    from clio.hooks import HOOK_EVENTS, HookEvent, On, hook
+    from clio.marketplace.sources import Marketplace, MarketplaceNotInstalled
+    from clio.mcp_server import McpServer, PluginData, PluginRoot, Transport
+    from clio.model import Prefers, Requires
+    from clio.names import (
+        Access,
+        Action,
+        ChangeKind,
+        InputKind,
+        Status,
+        TaskKind,
+        TaskOrder,
+        TaskStatus,
+    )
+    from clio.plugin import Pack, Plugin
+    from clio.policy import All, Main, Sampling, ToolPolicy
+    from clio.running import AgentSession, SessionAttended
+    from clio.sandbox import Host, Network, Sandbox
+    from clio.script_plugin import SecretNotDelivered
+    from clio.secret import Secret, SecretUnavailable
+    from clio.settings import Approval, Effort, Mode, SettingValue
+    from clio.setup_check import (
+        Missing,
+        MissingKind,
+        MissingSetting,
+        Question,
+        SetupRequired,
+        check,
+        setup,
+    )
+    from clio.skill import Skill
+    from clio.subagent import Derive, Effects, PromptFile, Subagent
+    from clio.tools import Callers, host_call, native_tool, tool
+    from clio.url import Url
+    from clio.versions import PluginRef
+    from clio.workflow import Step, Workflow, WorkflowError
+    from clio.workspaces import Scratch
+    from clio_agent.client import *  # noqa: F403 - the run surface and provider classes
 
-__all__ = [
-    "A2aExternalAgent",
-    "AcpExternalAgent",
-    "Approval",
-    "Callers",
-    "CodeCommand",
-    "CodeCommit",
-    "CodeFile",
-    "CodeReport",
-    "CodeTask",
-    "CommandStatus",
-    "Derive",
-    "Effects",
-    "ExternalAgent",
-    "On",
-    "PeerProtocol",
-    "PeerWorkspace",
-    "Transport",
-    "HOOK_EVENTS",
-    "Agent",
-    "AgentDefinitionError",
-    "AgentSession",
-    "All",
-    "DataSource",
-    "DataSourceUnavailable",
-    "Host",
-    "Main",
-    "Marketplace",
-    "Missing",
-    "MissingKind",
-    "MissingSetting",
-    "MarketplaceNotInstalled",
-    "McpServer",
-    "PluginData",
-    "PluginRoot",
-    "Network",
-    "Question",
-    "Sandbox",
-    "SecretNotDelivered",
-    "SetupRequired",
-    "Url",
-    "check",
-    "data",
-    "setup",
-    "Skill",
-    "Sampling",
-    "SessionAttended",
-    "ToolPolicy",
-    "AgentSpec",
-    "Effort",
-    "Flow",
-    "HookEvent",
-    "Mode",
-    "Pack",
-    "Plugin",
-    "PluginRef",
-    "Prefers",
-    "PromptFile",
-    "Requires",
-    "Scratch",
-    "SettingValue",
-    "Step",
-    "Subagent",
-    "Workflow",
-    "WorkflowError",
-    "hook",
-    "host_call",
-    "native_tool",
-    "tool",
-]
-__all__ += _client_names
+#: Every public name, by the module it is imported from when it is first used. To export one
+#: more, add it here and to the imports above.
+_HOMES: dict[str, str] = {
+    "clio.agent": "Agent AgentSpec",
+    "clio.data": "DataSource DataSourceUnavailable",
+    "clio.errors": "AgentDefinitionError ClioSDKError PluginDefinitionError",
+    "clio.external": (
+        "A2aExternalAgent AcpExternalAgent CodeCommand CodeCommit CodeFile CodeReport CodeTask "
+        "CommandStatus ExternalAgent PeerProtocol PeerWorkspace"
+    ),
+    "clio.flow": "Flow",
+    "clio.hooks": "HOOK_EVENTS HookEvent On hook",
+    "clio.marketplace.sources": "Marketplace MarketplaceNotInstalled",
+    "clio.mcp_server": "McpServer PluginData PluginRoot Transport",
+    "clio.model": "Prefers Requires",
+    "clio.names": "Access Action ChangeKind InputKind Status TaskKind TaskOrder TaskStatus",
+    "clio.plugin": "Pack Plugin",
+    "clio.policy": "All Main Sampling ToolPolicy",
+    "clio.running": "AgentSession SessionAttended",
+    "clio.sandbox": "Host Network Sandbox",
+    "clio.script_plugin": "SecretNotDelivered",
+    "clio.secret": "Secret SecretUnavailable",
+    "clio.settings": "Approval Effort Mode SettingValue",
+    "clio.setup_check": "Missing MissingKind MissingSetting Question SetupRequired check setup",
+    "clio.skill": "Skill",
+    "clio.subagent": "Derive Effects PromptFile Subagent",
+    "clio.tools": "Callers host_call native_tool tool",
+    "clio.url": "Url",
+    "clio.versions": "PluginRef",
+    "clio.workflow": "Step Workflow WorkflowError",
+    "clio.workspaces": "Scratch",
+    "clio_agent.client": (
+        "AgentInfo AgentNotAvailable Allow Artifact ArtifactReview AskedInput AskedPermission "
+        "AskedQuestion AsyncClioClient AsyncRunHandle AsyncRunSession AsyncRunStream Attended "
+        "Capabilities Change ClioAPIError ClioClient ClioConnectionError ClioOptions "
+        "ConflictError Context Deny DocumentAnchor DocumentManifest DocumentWorkingCopy "
+        "DocumentsAPI ErrorInfo EventStream FileDiffApplied FileDiffReverted Health Integration "
+        "InternalServerError InvalidRequestError LMProvider LMProviderFailed LMProviderPreset "
+        "LandOutcome LandStrategy Landing McpServerError McpServerReconnected Message "
+        "MessageCanvas MessageCompleted MessageCreated MessageDeleted MessagePartAdded "
+        "MessagePartCompleted MessagePartDelta MessagePartUpdated MessagesAPI Metrics MetricsCost "
+        "MetricsLatencyStat MetricsMessages MetricsSessions MetricsTokens MissingModel "
+        "ModelCannotSeeImages ModelNotReachable ModelUse NotFoundError NothingRunning "
+        "OutputUnavailable Part PeerAuth PeerCard PeerInterface PeerProblem PeerSkill PeerSource "
+        "PeerTextSource PermissionDeniedError PermissionList PermissionRequest "
+        "PermissionRequested PermissionResolved PermissionsAPI PostMessageAck Provider "
+        "ProviderNotAllowed ProviderNotConfigured ProviderParseError ResourcesAPI "
+        "ResultUnavailable RetryRefused RunFailed RunHandle RunInFlight RunResult RunSession "
+        "RunStream RunTask ServerClaimFailed ServerConnected ServerHeartbeat ServerSetupError "
+        "ServerStartFailed ServerUnavailable ServiceUnavailableError Session SessionCleared "
+        "SessionSnapshot SessionStatusChanged SessionUpdated SessionsAPI SettingRefused "
+        "SshUnavailable SteeringRefused StoredPeerCard StreamEvent TaskSettled TaskStarted "
+        "TaskUpdated Telemetry Tokens Tool ToolCallCompleted ToolCallProgress ToolCallStarted "
+        "TraceEvent TurnRetryRequested UnsupportedError UploadFailed Usage UserQuestion "
+        "UserQuestionAnswered UserQuestionCancelled UserQuestionCreated UserQuestionExpired "
+        "UserQuestionOption UserQuestionUpdated VersionMismatch Workspace WorkspacesAPI connect "
+        "use"
+    ),
+    "clio_agent.client.providers": " ".join(PROVIDER_NAMES),
+}
+_HOME_OF = {name: module for module, names in _HOMES.items() for name in names.split()}
+
+__all__ = ["data", *_HOME_OF]
+
+# ``import triage_skill``: a folder with a SKILL.md imports as a skill from here on.
+_skill_imports.install()
 
 
-def __getattr__(name: str) -> object:
-    # ``Flow`` is a dspy.Module: loaded on first use so ``import clio`` stays light.
-    if name == "Flow":
-        from clio.flow import Flow  # noqa: PLC0415
+def _load(name: str) -> object:
+    """The public name ``name``, or the module ``clio.<name>``, imported now and kept."""
 
-        return Flow
-    if name in {"AgentSession", "SessionAttended"}:  # loaded with the first run
-        from clio import running  # noqa: PLC0415
-
-        return getattr(running, name)
+    home = _HOME_OF.get(name)
+    if home is not None:
+        value: object = getattr(importlib.import_module(home), name)
+        globals()[name] = value
+        return value
+    if not name.startswith("_") and importlib.util.find_spec(f"{__name__}.{name}") is not None:
+        return importlib.import_module(f"{__name__}.{name}")
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def __dir__() -> list[str]:
+    return sorted({*globals(), *__all__})
+
+
+if not TYPE_CHECKING:  # or a type checker would accept any name of this module
+    __getattr__ = _load

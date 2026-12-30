@@ -24,13 +24,16 @@ def _generator():
     return module
 
 
-def test_the_generated_module_matches_the_catalog() -> None:
-    expected = _generator().render()
-    actual = (ROOT / "src" / "clio_agent" / "client" / "providers.py").read_text(encoding="utf-8")
-    assert actual == expected, (
-        "src/clio_agent/client/providers.py is out of date with the provider catalog: "
-        "run `uv run python scripts/generate_client_providers.py`"
-    )
+def test_the_generated_modules_match_the_catalog() -> None:
+    generator = _generator()
+    for target, expected in (
+        (generator.TARGET, generator.render()),
+        (generator.NAMES_TARGET, generator.render_names()),
+    ):
+        assert target.read_text(encoding="utf-8") == expected, (
+            f"{target.relative_to(ROOT)} is out of date with the provider catalog: "
+            "run `uv run python scripts/generate_client_providers.py`"
+        )
 
 
 def test_every_catalog_provider_has_its_class_in_clio() -> None:

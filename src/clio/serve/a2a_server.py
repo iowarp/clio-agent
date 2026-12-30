@@ -85,6 +85,8 @@ from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 from starlette.types import Receive, Scope, Send
 
+from clio.names import Status
+from clio.secret import Secret
 from clio.serve.a2a import is_loopback
 from clio.serve.conversation import (
     Conversation,
@@ -95,9 +97,7 @@ from clio.serve.conversation import (
     declared_defaults,
 )
 from clio_agent.client.attended import Allow, AskedInput, AskedPermission, AskedQuestion, Deny
-from clio_agent.client.names import Status
 from clio_agent.client.results import OutputUnavailable
-from clio_agent.client.secret import Secret
 
 if TYPE_CHECKING:
     from clio.agent import Agent

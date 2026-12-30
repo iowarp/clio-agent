@@ -12,8 +12,12 @@
 :class:`Marketplace` names any other: a git repository, or a folder on this machine.
 """
 
+from typing import TYPE_CHECKING
+
 from clio.marketplace.objects import MarketplacePlugin, PluginInput, SubagentRef, ToolRef
-from clio.marketplace.sources import Marketplace, MarketplaceNotInstalled
+
+if TYPE_CHECKING:
+    from clio.marketplace.sources import Marketplace, MarketplaceNotInstalled
 
 __all__ = [
     "Marketplace",
@@ -23,3 +27,17 @@ __all__ = [
     "SubagentRef",
     "ToolRef",
 ]
+
+
+def _load(name: str) -> object:
+    """What installs a marketplace needs a server: it is imported on first use."""
+
+    if name in ("Marketplace", "MarketplaceNotInstalled"):
+        from clio.marketplace import sources  # noqa: PLC0415
+
+        return getattr(sources, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+if not TYPE_CHECKING:  # or a type checker would accept any name of this module
+    __getattr__ = _load

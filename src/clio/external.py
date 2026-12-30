@@ -22,11 +22,12 @@ from pydantic import (
     field_validator,
 )
 
-from clio.agent import Agent, AgentDefinitionError, _first_sentence
+from clio.agent import Agent, _first_sentence
+from clio.errors import AgentDefinitionError
+from clio.names import ChangeKind, ServerWord, Status, named
+from clio.secret import Secret
 from clio.settings import Approval
 from clio.versions import valid_plugin_id
-from clio_agent.client.names import ChangeKind, ServerWord, Status, named
-from clio_agent.client.secret import Secret
 
 
 class PeerProtocol(StrEnum):

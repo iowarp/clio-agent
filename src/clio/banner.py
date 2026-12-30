@@ -11,11 +11,11 @@ import sys
 from typing import TYPE_CHECKING
 
 from clio import definition, run_settings
+from clio.agent import Agent
 from clio.peer import peers_of
 from clio.settings import SettingValue
 
 if TYPE_CHECKING:
-    from clio.agent import Agent
     from clio.run_settings import Run
     from clio_agent.client.types import Session
 
@@ -27,8 +27,6 @@ NOBODY_ASKED = (
 
 def composition(cls: type[Agent]) -> str:
     """What ``cls`` is made of: ``standard + ndp - browser``."""
-
-    from clio.agent import Agent  # noqa: PLC0415 - it imports what runs an agent lazily
 
     if "__shipped__" in cls.__dict__:
         return "a shipped agent"

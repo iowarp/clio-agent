@@ -14,7 +14,7 @@ Two forms are collected from each module:
 
 Both forms take ``callers`` (a :class:`Callers`: who may call the tool; ``None`` keeps
 the tool's own default, ``Callers.both`` unless it says otherwise) and ``permission``
-(an :class:`~clio_agent.client.names.Action`: the default permission, below the
+(an :class:`~clio.names.Action`: the default permission, below the
 person's rules and above the approval mode; ``None`` follows the tool's annotations).
 An unknown value is an error when the plugin loads. A plugin written before the names
 existed gives both as text, which still loads.
@@ -34,9 +34,8 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
-from clio_agent.client.names import Action
-from clio_agent.tools.declared_timeouts import check_timeout
-from clio_agent.tools.tool_settings import check_callers, check_permission
+from clio._rules import check_callers, check_permission, check_timeout
+from clio.names import Action
 
 
 class Callers(StrEnum):

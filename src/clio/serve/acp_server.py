@@ -45,6 +45,7 @@ from acp.schema import (
     PromptResponse,
 )
 
+from clio.names import InputKind
 from clio.serve.acp_connection import Connection, Unanswered, on_thread
 from clio.serve.acp_models import (
     ALLOW,
@@ -69,7 +70,6 @@ from clio.serve.acp_models import (
 from clio.serve.conversation import Conversation, Service, Text, ToolCall, Turn
 from clio_agent.client.attended import Allow, AskedInput, AskedPermission, AskedQuestion, Deny
 from clio_agent.client.errors import ClioSDKError
-from clio_agent.client.names import InputKind
 
 if TYPE_CHECKING:
     from clio.agent import Agent

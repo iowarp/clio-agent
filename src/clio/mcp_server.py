@@ -25,8 +25,10 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Literal
 
 from clio._paths import beside_caller
-from clio_agent.client.names import named
-from clio_agent.client.secret import Secret
+from clio._rules import validate_server
+from clio.errors import AgentDefinitionError
+from clio.names import named
+from clio.secret import Secret
 
 
 class PluginPath:
@@ -67,7 +69,6 @@ _RESERVED = frozenset(
 
 
 def _error(name: str, message: str) -> Exception:
-    from clio.agent import AgentDefinitionError  # noqa: PLC0415 - import cycle
 
     return AgentDefinitionError(f"McpServer {name!r}: {message}")
 
@@ -202,8 +203,6 @@ class McpServer:
         )._checked()
 
     def _checked(self) -> McpServer:
-        from clio_agent.plugins.manifest import validate_server  # noqa: PLC0415 - light, lazy
-
         # The server's own rules; the shipped files are not there yet, so any root will do.
         if problem := validate_server(Path("plugin"), self.name, self.entry(self.name)):
             raise _error(self.name, problem.partition(": ")[2])
