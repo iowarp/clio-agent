@@ -1,0 +1,33 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "crystal-lab",
+  "version": "1.2.0",
+  "description": "Crystal structures as a tab, a page in the left bar and a file viewer. A test fixture.",
+  "extensions": {
+    "ai.iowarp.clio": {
+      "title": "Crystal lab",
+      "tabs": [
+        {
+          "id": "structures",
+          "title": "Structures",
+          "titles": { "es": "Estructuras" },
+          "icon": "gem",
+          "page": "views/structures.html"
+        }
+      ],
+      "navigation": { "title": "Library", "page": "views/library.html" },
+      "viewers": [
+        {
+          "id": "crystal",
+          "title": "Crystal",
+          "files": ["*.cif"],
+          "companions": ["*.cube"],
+          "page": "views/crystal.html",
+          "edits": true,
+          "default": true
+        }
+      ],
+      "network": ["api.example.org"]
+    }
+  }
+}

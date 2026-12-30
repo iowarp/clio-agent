@@ -27,7 +27,7 @@ from clio_agent.gact.views.contract import (
 from clio_agent.gact.views.frame_document import SCRIPT_SOURCE, STYLE_SOURCE, frame_document
 from clio_agent.gact.views.hosts import blocked_hosts, host_questions, reachable_hosts
 from clio_agent.gact.views.openings import OpenView, open_view, view_openings
-from clio_agent.gact.views.page_source import PageSourceError, view_file
+from clio_agent.gact.views.page_source import PageSourceError
 from clio_agent.gact.views.policy import (
     frame_headers,
     page_address,
@@ -36,6 +36,8 @@ from clio_agent.gact.views.policy import (
     service_address,
 )
 from clio_agent.gact.views.protocol import ViewErrorReason, ViewProtocolError
+from clio_agent.gact.views.viewer_routes import register_viewer_routes
+from clio_agent.plugins.view_pages import view_file
 
 __all__ = ["register_view_routes"]
 
@@ -118,7 +120,9 @@ def _media_type(path: Path) -> str:
 
 
 def register_view_routes(app: FastAPI) -> None:
-    """Register the opening routes and the two a frame loads."""
+    """Register the opening routes, the two a frame loads, and the list of viewers."""
+
+    register_viewer_routes(app)
 
     async def current(opening: str) -> OpenView:
         view = await asyncio.to_thread(view_openings(app).get, app, opening)
