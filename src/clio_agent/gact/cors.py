@@ -17,6 +17,12 @@ _DEFAULT_ORIGINS = [
     "http://127.0.0.1:5173",
     "http://localhost:5174",
     "http://127.0.0.1:5174",
+    # Desktop WebView origins (macOS/Linux, Windows HTTP/HTTPS); kept aligned with
+    # origin_guard.DESKTOP_WEBVIEW_ORIGINS so WebView fetch() requests (e.g. Settings -> Peers)
+    # pass CORS preflight against a local backend.
+    "tauri://localhost",
+    "http://tauri.localhost",
+    "https://tauri.localhost",
 ]
 
 LOOPBACK_ORIGIN_REGEX = r"^http://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$"
