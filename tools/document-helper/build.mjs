@@ -130,6 +130,8 @@ export async function buildHelper({ output, source, without }) {
 		banner: {
 			js: "import { createRequire as __createRequire } from 'node:module'; const require = __createRequire(import.meta.url);",
 		},
+		// Not the source's own tsconfig.json, which esbuild reads for a file or not by who asks first.
+		tsconfigRaw: { compilerOptions: { strict: true, useDefineForClassFields: true } },
 		plugins: [librarySource(root), dependencyPatches(without)],
 	});
 	writeLicences(join(output, 'licenses'), root, Object.keys(metafile.inputs));

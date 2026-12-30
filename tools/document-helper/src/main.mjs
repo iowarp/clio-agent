@@ -11,7 +11,7 @@ import { dirname } from 'node:path';
 import { HelperFailure, failureOf } from './failure.mjs';
 import { convert } from './convert.mjs';
 import { recalculate } from './recalculate.mjs';
-import { parseRequest, requestText } from './request.mjs';
+import { checkContainer, parseRequest, requestText } from './request.mjs';
 
 // Standard output carries the answer and nothing else.
 for (const level of ['log', 'info', 'debug']) console[level] = console.error;
@@ -38,6 +38,7 @@ function write(output, data) {
 async function answer() {
 	const request = parseRequest(requestText(process.argv[2]));
 	const bytes = new Uint8Array(readFileSync(request.source));
+	checkContainer(bytes, request);
 	const { data, result } = await (request.action === 'convert' ? convert : recalculate)(bytes, request);
 	write(request.output, data);
 	return { output: request.output, ...result };

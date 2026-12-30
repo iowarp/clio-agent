@@ -202,10 +202,18 @@ index a7c7bb68..d55a2253 100644
  	 * The glyphless font of this document's invisible text layer, for text over a picture of it
  	 * that no supplied font can write (one font for every page, created on first use).
 diff --git a/src/core/pdf/write/pdf-static-text.ts b/src/core/pdf/write/pdf-static-text.ts
-index e3f5d480..6450a918 100644
+index e3f5d480..bb97a6ef 100644
 --- a/src/core/pdf/write/pdf-static-text.ts
 +++ b/src/core/pdf/write/pdf-static-text.ts
-@@ -31,6 +31,7 @@ export function staticPdfFonts(
+@@ -5,6 +5,7 @@ import {
+ 	type PdfFontFile,
+ 	type PdfPairKerning,
+ } from './pdf-embedded-font';
++import { primaryFamily } from './pdf-drawing-font';
+ import { encodeWinAnsi, pdfBaseFont, pdfTextWidth } from './pdf-fonts';
+ import { RankedPdfFontSet } from './pdf-ranked-font-set';
+ import type { PdfVectorPage } from './pdf-vector';
+@@ -31,11 +32,15 @@ export function staticPdfFonts(
  	);
  	// The fonts and substitutions are fixed for the export: each family and style is ranked once.
  	return new RankedPdfFontSet(options.fonts, {
@@ -213,7 +221,16 @@ index e3f5d480..6450a918 100644
  		embedAll: options.pdfA === true,
  		truncateWidths: options.truncateWidths === true,
  		...(options.openType && { openType: options.openType }),
-@@ -209,6 +210,21 @@ export function pdfCssFontMetrics(fonts: PdfFontSet, resolveFamily?: (family: st
+ 		...(pairKerning && { pairKerning }),
+-		substitute: (family) => substitutions.get(family.trim().toLowerCase()),
++		// A drawing's text lists its family with what to use instead of it: the first is the one named.
++		substitute: (family) =>
++			substitutions.get(family.trim().toLowerCase()) ??
++			substitutions.get(primaryFamily(family).toLowerCase()),
+ 	});
+ }
+ 
+@@ -209,6 +214,21 @@ export function pdfCssFontMetrics(fonts: PdfFontSet, resolveFamily?: (family: st
  	};
  }
  
@@ -235,7 +252,7 @@ index e3f5d480..6450a918 100644
  /** Measures and paints using the same embedded or standard font. */
  export function staticPdfText(text: string, style: StaticPdfTextStyle, fonts: PdfFontSet) {
  	const { family, size, bold = false, italic = false } = style;
-@@ -228,6 +244,7 @@ export function staticPdfText(text: string, style: StaticPdfTextStyle, fonts: Pd
+@@ -228,6 +248,7 @@ export function staticPdfText(text: string, style: StaticPdfTextStyle, fonts: Pd
  			: prefers || winAnsi === undefined
  				? fonts.pick(family, bold, italic, text)
  				: undefined;
@@ -243,7 +260,7 @@ index e3f5d480..6450a918 100644
  		return encodedRun(
  			text,
  			face,
-@@ -239,6 +256,7 @@ export function staticPdfText(text: string, style: StaticPdfTextStyle, fonts: Pd
+@@ -239,6 +260,7 @@ export function staticPdfText(text: string, style: StaticPdfTextStyle, fonts: Pd
  			style.roundGlyphPositions,
  		);
  	}

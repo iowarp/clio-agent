@@ -14,6 +14,20 @@ function fixedRandom() {
 	};
 }
 
+/** Calculates every formula of `book` in place. */
+export function calculate(book, now) {
+	createCalcEngine(book, { now: () => now, random: fixedRandom() }).recalculateAll();
+}
+
+/** Whether a formula has no stored value, as in a workbook a program wrote and nothing opened. */
+export function hasUncalculated(book) {
+	for (const sheet of book.sheets)
+		for (const row of sheet.rows.values())
+			for (const cell of row.values())
+				if (cell.formula !== undefined && (cell.value ?? null) === null) return true;
+	return false;
+}
+
 /** The recalculated workbook's bytes, in the format it came in. */
 export async function recalculate(bytes, request) {
 	let book;
@@ -28,8 +42,7 @@ export async function recalculate(bytes, request) {
 			'external_links',
 			'The workbook takes values from other workbooks, which are not here to calculate with.',
 		);
-	const engine = createCalcEngine(book, { now: () => request.now, random: fixedRandom() });
-	engine.recalculateAll();
+	calculate(book, request.now);
 	return {
 		data: await saveWorkbook(book, 'xlsx'),
 		result: { pages: null, replaced_fonts: [], omitted: [], missing_characters: [], notes: [] },

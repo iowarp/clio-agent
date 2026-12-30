@@ -58,10 +58,10 @@ index 6d425436..0ef4236d 100644
  		// Clip paths are approximated as vectors, which still beats a missing picture.
 diff --git a/src/core/drawingml/metafile-transparency.ts b/src/core/drawingml/metafile-transparency.ts
 new file mode 100644
-index 00000000..786e664a
+index 00000000..bd9c8ed3
 --- /dev/null
 +++ b/src/core/drawingml/metafile-transparency.ts
-@@ -0,0 +1,146 @@
+@@ -0,0 +1,147 @@
 +/**
 + * Metafiles whose bitmaps are combined with what is already drawn. A picture with transparent
 + * parts is often recorded as a mask (`SRCAND`) and the picture on black (`SRCPAINT` or
@@ -87,7 +87,8 @@ index 00000000..786e664a
 +/** Whether a ternary raster operation's result depends on what is under it. */
 +const readsDestination = (operation: number) => {
 +	const table = (operation >>> 16) & 0xff;
-+	return (table & 0x55) !== ((table >> 1) & 0x55);
++	// 0xaa leaves the destination as it is: such a record draws nothing.
++	return table !== 0xaa && (table & 0x55) !== ((table >> 1) & 0x55);
 +};
 +
 +const isEmf = (view: DataView) => view.byteLength >= 88 && view.getUint32(0, true) === 1;

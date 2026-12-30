@@ -4,8 +4,8 @@ Test: test/slides.test.mjs and test/documents.test.mjs
 
 A slide's table cell was drawn with the size and colour of its first run, and text ran under
 the next row. Every run now has its own, paragraphs keep their bullets and alignment, and a
-row grows with its text. In Word tables the patterned shadings were painted with the pattern's
-colour alone and came out too dark.
+row grows with its text. In Word tables a solid or a lined shading was left out, and the cell had
+the pattern's ground alone. (Shading that is too dark is in .ppt tables: patch 08.)
 ---
 diff --git a/src/core/docx/percentage-shading.ts b/src/core/docx/percentage-shading.ts
 index 0cb8b934..b1cc3b4e 100644
@@ -175,10 +175,10 @@ index 82d198aa..c84becd1 100644
  /** Whether the cell says anything about its own lines, so no default grid is drawn for it. */
 diff --git a/src/core/pptx/converter/svg-table-text.ts b/src/core/pptx/converter/svg-table-text.ts
 new file mode 100644
-index 00000000..edf7d7eb
+index 00000000..dc3d96e7
 --- /dev/null
 +++ b/src/core/pptx/converter/svg-table-text.ts
-@@ -0,0 +1,79 @@
+@@ -0,0 +1,94 @@
 +import type {
 +	PptxTableCell,
 +	PptxTableCellParagraph,
@@ -190,6 +190,20 @@ index 00000000..edf7d7eb
 +const PIXELS_PER_POINT = 96 / 72;
 +
 +/**
++ * What was set on the whole cell since it was loaded. A loaded cell's own style is read from one of
++ * its runs, so a value that no run has is somebody's change, and it is for all of them.
++ */
++function changedText({ style, textRuns }: PptxTableCell): TextStyle {
++	const { fontSize, color } = style ?? {};
++	const read = (key: 'fontSize' | 'color', value: unknown) =>
++		value === undefined || textRuns?.some((run) => run[key] === value);
++	return {
++		...(!read('fontSize', fontSize) && { fontSize: fontSize! * PIXELS_PER_POINT }),
++		...(!read('color', color) && { color }),
++	};
++}
++
++/**
 + * The runs of a loaded table cell as the segments shape text is drawn from, so each run keeps its
 + * own size, colour and weight and each paragraph its own layout.
 + *
@@ -198,6 +212,7 @@ index 00000000..edf7d7eb
 + */
 +export function cellTextSegments(cell: PptxTableCell, inherited: TextStyle): TextSegment[] {
 +	const segments: TextSegment[] = [];
++	const changed = changedText(cell);
 +	const numbers = { type: '', next: 0 };
 +	let paragraph = -1;
 +	let layout: PptxTableCellParagraph = {};
@@ -209,7 +224,7 @@ index 00000000..edf7d7eb
 +		segments.push({
 +			text: '',
 +			...segment,
-+			style: { ...inherited, ...segment.style },
++			style: { ...inherited, ...segment.style, ...changed },
 +			paragraphProperties: own,
 +		});
 +	};

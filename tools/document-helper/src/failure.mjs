@@ -39,9 +39,11 @@ export function failureOf(error, otherwise) {
 	if (error instanceof HelperFailure) return error;
 	const message = error instanceof Error ? error.message : String(error);
 	const marks = [error?.code, error?.name, error?.cause?.code, error?.cause?.name];
-	if (marks.some((mark) => PASSWORD.has(mark)) || /password.protected|encrypted/iu.test(message))
+	if (marks.some((mark) => PASSWORD.has(mark)) || /\bis password protected|^Encrypted\b/iu.test(message))
 		return new HelperFailure('password_protected', 'The file is protected with a password.');
 	if (marks.some((mark) => TOO_LARGE.has(mark)) || /has more than|exceeds|too (?:many|large)/iu.test(message))
 		return new HelperFailure('too_large', message);
+	if (/no printable pages/iu.test(message))
+		return new HelperFailure('empty', 'The workbook has nothing to print.');
 	return new HelperFailure(otherwise, message);
 }

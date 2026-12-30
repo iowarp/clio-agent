@@ -48,6 +48,19 @@ function fontsOf(value) {
 	});
 }
 
+/** The first bytes of a ZIP and of an OLE file, which an encrypted Office file is. */
+const CONTAINERS = [
+	[0x50, 0x4b],
+	[0xd0, 0xcf, 0x11, 0xe0],
+];
+
+/** Refuses a packaged format that is no package: the library would read its bytes as text. */
+export function checkContainer(bytes, { extension }) {
+	if (!/^\.(?:docx|docm|xlsx|xlsm|pptx|pptm|odt|ods|odp)$/u.test(extension)) return;
+	if (!CONTAINERS.some((first) => first.every((byte, at) => bytes[at] === byte)))
+		throw new HelperFailure('damaged_file', `The contents are not those of an ${extension} file.`);
+}
+
 /** The request as checked values, with the source's bytes still unread. */
 export function parseRequest(text) {
 	let raw;
@@ -81,6 +94,7 @@ export function parseRequest(text) {
 	return {
 		action,
 		family,
+		extension,
 		source,
 		name: basename(source),
 		output: join(outputDir, `${basename(source, extname(source))}.${target}`),

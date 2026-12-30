@@ -3,7 +3,7 @@ Upstream: open as a pull request with this title at https://github.com/Christoph
 Test: test/legacy.test.mjs
 
 .odt and .rtf: a section that ends in a table no longer refuses the file, and tables have their
-borders, shading and widths. .odp: shapes, pictures, tables, charts, notes and masters are
+borders, shading and widths. .odp: shapes, pictures, tables, charts and masters are
 read, where all but plain text frames refused the file (`odp.ts` is replaced by `odp-import/`;
 drop its test `odp.test.ts`, which expects the refusals). .xls: page setup, breaks, headers,
 charts and pictures are read, so the pages are those of the .xlsx. .ods: charts have their
@@ -625,10 +625,10 @@ index ff596fa1..c9e568eb 100644
  			});
  		}
 diff --git a/src/core/pptx/core/PptxHandlerCore.ts b/src/core/pptx/core/PptxHandlerCore.ts
-index 5a01d0df..e28f7202 100644
+index 5a01d0df..83cbfc7d 100644
 --- a/src/core/pptx/core/PptxHandlerCore.ts
 +++ b/src/core/pptx/core/PptxHandlerCore.ts
-@@ -273,15 +273,21 @@ export class PptxHandlerCore {
+@@ -273,17 +273,30 @@ export class PptxHandlerCore {
  		return this.#basicSource?.slice();
  	}
  
@@ -645,15 +645,24 @@ index 5a01d0df..e28f7202 100644
 +			code: 'ODP_CONVERTED',
  			scope: 'presentation',
  			severity: 'warning',
--			message:
+ 			message:
 -				'Only slide text frames were imported from OpenDocument. Formatting, notes, effects and Basic modules are omitted from the PowerPoint copy. Keep the original file.',
-+			message: [
 +				'The slides were converted from OpenDocument. Notes, animations and Basic modules are omitted from the PowerPoint copy. Keep the original file.',
-+				...omitted.map((kind) => `${kind} was left out.`),
-+			].join(' '),
  		};
- 		result.warnings = [{ ...this.sourceWarning }, ...(result.warnings ?? [])];
+-		result.warnings = [{ ...this.sourceWarning }, ...(result.warnings ?? [])];
++		result.warnings = [
++			{ ...this.sourceWarning },
++			...omitted.map((kind) => ({
++				code: 'ODP_OMITTED',
++				scope: 'presentation' as const,
++				severity: 'warning' as const,
++				message: kind,
++			})),
++			...(result.warnings ?? []),
++		];
  	}
+ 
+ 	/** The bytes of the deck's trusted VBA project as loaded or last saved, if any. Never run. */
 diff --git a/src/core/pptx/core/odp-import/geometry.ts b/src/core/pptx/core/odp-import/geometry.ts
 new file mode 100644
 index 00000000..aafc9dad
@@ -3424,17 +3433,16 @@ index 00000000..e3190976
 +}
 diff --git a/src/core/xlsx/load/legacy-xls-print.ts b/src/core/xlsx/load/legacy-xls-print.ts
 new file mode 100644
-index 00000000..9c3490b3
+index 00000000..c7aecf80
 --- /dev/null
 +++ b/src/core/xlsx/load/legacy-xls-print.ts
-@@ -0,0 +1,141 @@
+@@ -0,0 +1,135 @@
 +// Reads what Page Setup says about each sheet of a BIFF8 workbook: paper, scale, margins, headers and
 +// manual page breaks. The shared ole2 reader leaves these records out ([MS-XLS] 2.4).
 +import { unwrapXlsBytes } from '@christophervr/ole2/legacy-excel-cfb';
 +import { ByteReader, readXlsRecords } from '@christophervr/ole2/legacy-excel-workbook-records';
-+import { NS } from '../../xml/index';
-+import { MAX_COL, MAX_ROW } from '../address';
 +import type { PageSetup, PrintOptions, Worksheet } from '../model';
++import { setPageBreaks } from './page-breaks';
 +
 +const BOF = 0x0809;
 +const EOF = 0x000a;
@@ -3469,8 +3477,7 @@ index 00000000..9c3490b3
 +export interface LegacyPrintSettings {
 +	pageSetup?: PageSetup;
 +	printOptions?: PrintOptions;
-+	/** `rowBreaks` and `colBreaks` as worksheet XML, which the layout reads. */
-+	breaks: { name: 'rowBreaks' | 'colBreaks'; xml: string }[];
++	breaks: { axis: 'rowBreaks' | 'colBreaks'; before: number[] }[];
 +}
 +
 +function readSetup(data: Uint8Array, page: PageSetup, margins: typeof DEFAULT_MARGINS): void {
@@ -3535,16 +3542,12 @@ index 00000000..9c3490b3
 +				} else if ((opcode === HEADER || opcode === FOOTER) && data.length > 2)
 +					page[opcode === HEADER ? 'header' : 'footer'] = reader.xlString();
 +				else if (axis) {
-+					const entries = Array.from({ length: reader.u16() }, () => {
++					const before = Array.from({ length: reader.u16() }, () => {
 +						const id = reader.u16();
 +						reader.skip(4);
-+						return `<brk id="${id}" max="${axis === 'rowBreaks' ? MAX_COL : MAX_ROW}" man="1"/>`;
++						return id;
 +					});
-+					if (entries.length)
-+						breaks.push({
-+							name: axis,
-+							xml: `<${axis} xmlns="${NS.x}" count="${entries.length}" manualBreakCount="${entries.length}">${entries.join('')}</${axis}>`,
-+						});
++					breaks.push({ axis, before });
 +				}
 +			}
 +			if (!fits) {
@@ -3567,7 +3570,7 @@ index 00000000..9c3490b3
 +): void {
 +	if (settings?.pageSetup) sheet.pageSetup = settings.pageSetup;
 +	if (settings?.printOptions) sheet.printOptions = settings.printOptions;
-+	for (const { name, xml } of settings?.breaks ?? []) sheet.preserved.set(name, [xml]);
++	for (const { axis, before } of settings?.breaks ?? []) setPageBreaks(sheet, axis, before);
 +}
 diff --git a/src/core/xlsx/load/legacy-xls-read.ts b/src/core/xlsx/load/legacy-xls-read.ts
 index 15b6b558..321ab027 100644
@@ -3640,6 +3643,35 @@ index 15b6b558..321ab027 100644
  		} else if (workbook.legacyAddin) {
  			warnings.push(
  				'The add-in’s VBA project or its worksheet bindings could not be converted safely. A converted copy will omit the project.',
+diff --git a/src/core/xlsx/load/page-breaks.ts b/src/core/xlsx/load/page-breaks.ts
+new file mode 100644
+index 00000000..8935b185
+--- /dev/null
++++ b/src/core/xlsx/load/page-breaks.ts
+@@ -0,0 +1,23 @@
++/** Page breaks somebody set, in the worksheet XML the print layout and the writer read. */
++import { NS } from '../../xml/index';
++import { MAX_COL, MAX_ROW } from '../address';
++import type { Worksheet } from '../model';
++
++/**
++ * Keeps the manual breaks of a sheet from a format without worksheet XML.
++ *
++ * @param before The rows or columns a new page starts with, counted from 0.
++ */
++export function setPageBreaks(
++	sheet: Worksheet,
++	axis: 'rowBreaks' | 'colBreaks',
++	before: Iterable<number>,
++): void {
++	const ids = [...new Set(before)].filter((id) => id > 0).sort((a, b) => a - b);
++	if (!ids.length) return;
++	const max = axis === 'rowBreaks' ? MAX_COL : MAX_ROW;
++	const entries = ids.map((id) => `<brk id="${id}" max="${max}" man="1"/>`).join('');
++	sheet.preserved.set(axis, [
++		`<${axis} xmlns="${NS.x}" count="${ids.length}" manualBreakCount="${ids.length}">${entries}</${axis}>`,
++	]);
++}
 diff --git a/src/core/xlsx/model.ts b/src/core/xlsx/model.ts
 index 7bddb199..9bc28d49 100644
 --- a/src/core/xlsx/model.ts
@@ -3721,6 +3753,114 @@ index 5b47c23f..a80015c8 100644
 -	return result;
 +	return { ...look(root, series), ...result };
  }
+diff --git a/src/core/xlsx/ods/read-sheet.ts b/src/core/xlsx/ods/read-sheet.ts
+index f9397a77..6fb3a31d 100644
+--- a/src/core/xlsx/ods/read-sheet.ts
++++ b/src/core/xlsx/ods/read-sheet.ts
+@@ -10,6 +10,7 @@ import { createWorksheet } from '../workbook';
+ import { readCell, readNote, storableHref } from './read-cell';
+ import { MAX_EMPTY_STYLED_RUN, NS, attr, intAttr, is, kids } from './odf';
+ import type { OdsStyleBook } from './styles-read';
++import { setPageBreaks } from '../load/page-breaks';
+ import type { PictureReader } from './pictures';
+ import { readProtectionKey } from './protection-key';
+ import { StyleRanges } from './style-ranges';
+@@ -33,6 +34,21 @@ const hiddenBy = (el: Element): boolean => {
+ 	return v === 'collapse' || v === 'filter';
+ };
+ 
++/** Excel has at most this many manual breaks in one direction. */
++const MAX_PAGE_BREAKS = 1026;
++
++/** Notes the pages a run of `count` equal rows or columns starts, from `first` on. */
++function addPageBreaks(
++	pages: number[],
++	first: number,
++	count: number,
++	{ before, after }: { before: boolean; after: boolean },
++): void {
++	if (!before && !after) return;
++	for (let at = first; at < first + count && pages.length < MAX_PAGE_BREAKS; at++)
++		pages.push(...(before ? [at] : []), ...(after ? [at + 1] : []));
++}
++
+ function readColumns(
+ 	table: Element,
+ 	sheet: Worksheet,
+@@ -40,6 +56,7 @@ function readColumns(
+ 	mapped: StyleRanges,
+ ): number[] {
+ 	const defaults: number[] = [];
++	const pages: number[] = [];
+ 	let col = 0;
+ 	const visit = (parent: Element, depth: number, collapsed: boolean): void => {
+ 		for (const el of kids(parent)) {
+@@ -50,6 +67,7 @@ function readColumns(
+ 					MAX_COL + 1 - col,
+ 				);
+ 				if (rep <= 0) return;
++				addPageBreaks(pages, col, rep, ctx.styles.pageBreaks('column', attr(el, NS.table, 'style-name')));
+ 				const size = ctx.styles.columnWidth(attr(el, NS.table, 'style-name'));
+ 				const styleName = attr(el, NS.table, 'default-cell-style-name');
+ 				const styleId = ctx.styles.cellStyle(styleName);
+@@ -81,6 +99,7 @@ function readColumns(
+ 		}
+ 	};
+ 	visit(table, 0, false);
++	setPageBreaks(sheet, 'colBreaks', pages);
+ 	return defaults;
+ }
+ 
+@@ -111,12 +130,14 @@ export function readTable(table: Element, sheetId: number, ctx: SheetContext): W
+ 	const links: Hyperlink[] = [];
+ 	const notes: Comment[] = [];
+ 	const validations = new Map<string, CellRange[]>();
++	const pages: number[] = [];
+ 	let row = 0;
+ 	let truncated = false;
+ 
+ 	const readRow = (el: Element, depth: number, collapsed: boolean): void => {
+ 		const rep = Math.min(intAttr(el, NS.table, 'number-rows-repeated', 1), MAX_ROW + 1 - row);
+ 		if (rep <= 0) return;
++		addPageBreaks(pages, row, rep, ctx.styles.pageBreaks('row', attr(el, NS.table, 'style-name')));
+ 		const size = ctx.styles.rowHeight(attr(el, NS.table, 'style-name'));
+ 		const rowStyleName = attr(el, NS.table, 'default-cell-style-name');
+ 		const mapCells = mapped.row(row, rep, rowStyleName);
+@@ -290,6 +311,7 @@ export function readTable(table: Element, sheetId: number, ctx: SheetContext): W
+ 		}
+ 	};
+ 	visit(table, 0, false);
++	setPageBreaks(sheet, 'rowBreaks', pages);
+ 
+ 	// The most common automatic row height is the sheet's default; other rows keep theirs.
+ 	const counts = new Map<number, number>();
+diff --git a/src/core/xlsx/ods/styles-read.ts b/src/core/xlsx/ods/styles-read.ts
+index 1422b543..e917b964 100644
+--- a/src/core/xlsx/ods/styles-read.ts
++++ b/src/core/xlsx/ods/styles-read.ts
+@@ -179,6 +179,8 @@ export interface OdsStyleBook {
+ 		font: Font;
+ 	};
+ 	columnWidth(name: string | undefined): { width?: number; hidden?: boolean };
++	/** Whether a page starts before or after a row or a column of this style. */
++	pageBreaks(family: 'row' | 'column', name: string | undefined): { before: boolean; after: boolean };
+ 	rowHeight(name: string | undefined): { height?: number; custom?: boolean };
+ 	table(name: string | undefined): { visible: boolean; tabColor?: string; rtl: boolean };
+ 	/** The `style:graphic-properties` of a drawing style, by local name after `graphic:`. */
+@@ -337,6 +339,13 @@ export function createStyleBook(workbook: Workbook, roots: readonly Element[]):
+ 			if (id === undefined) cache.set(name, (id = build(name)));
+ 			return id;
+ 		},
++		pageBreaks(family, name) {
++			const { props } = flatten(`table-${family}`, name);
++			return {
++				before: props.get(`${family}:break-before`) === 'page',
++				after: props.get(`${family}:break-after`) === 'page',
++			};
++		},
+ 		columnWidth(name) {
+ 			const { props } = flatten('table-column', name);
+ 			const pt = lengthToPoints(props.get('column:column-width'));
 diff --git a/src/core/xlsx/pdf-export/index.ts b/src/core/xlsx/pdf-export/index.ts
 index 2a961708..9cbcd1e8 100644
 --- a/src/core/xlsx/pdf-export/index.ts

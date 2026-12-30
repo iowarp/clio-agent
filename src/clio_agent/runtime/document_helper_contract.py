@@ -1,0 +1,307 @@
+"""What CLIO asks of its documents helper and what the helper answers.
+
+The helper is one Node.js program, ``document-helper.mjs``, built in ``tools/document-helper``.
+One process answers one request: the request is JSON on its standard input, the answer one line
+of JSON on its standard output. The JSON of the classes here is that wire, and
+``src/request.mjs`` and ``src/main.mjs`` of the helper are its other end. This module starts
+nothing and imports only the standard library, so the server and the programs of the document
+environment read the same types.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from enum import StrEnum
+from pathlib import Path
+from typing import Any
+
+
+class DocumentHelperReason(StrEnum):
+    """Why there is no output file."""
+
+    UNSUPPORTED_FORMAT = "unsupported_format"
+    DAMAGED_FILE = "damaged_file"
+    PASSWORD_PROTECTED = "password_protected"
+    #: The workbook takes values from other workbooks, so a new calculation would lose them.
+    EXTERNAL_LINKS = "external_links"
+    TOO_LARGE = "too_large"
+    #: A workbook without a cell or a drawing, which has no page to show.
+    EMPTY = "empty"
+    #: Set by whoever starts the helper and stops it after its time.
+    TIMED_OUT = "timed_out"
+    #: Set by whoever starts the helper, when it or its Node.js is not on this computer.
+    HELPER_MISSING = "helper_missing"
+    #: The process ended without an answer: it was killed, or ran out of memory.
+    HELPER_STOPPED = "helper_stopped"
+    #: The helper read the file and failed on it, which is a fault in the helper.
+    HELPER_FAILED = "helper_failed"
+    #: The request itself is wrong, which is a fault in the caller.
+    INVALID_REQUEST = "invalid_request"
+
+
+class DocumentHelperAction(StrEnum):
+    """What one run of the helper does."""
+
+    CONVERT = "convert"
+    RECALCULATE = "recalculate"
+
+
+class DocumentTarget(StrEnum):
+    """What a file can be converted to."""
+
+    PDF = "pdf"
+
+
+class PaperSize(StrEnum):
+    """The paper of a workbook that names none. Other files always name theirs."""
+
+    LETTER = "letter"
+    A4 = "a4"
+
+
+class OmissionPlace(StrEnum):
+    """What the places of an omission count."""
+
+    PAGE = "page"
+    SHEET = "sheet"
+    SLIDE = "slide"
+
+
+#: The formats the helper converts, by extension.
+CONVERTIBLE_SUFFIXES = frozenset(
+    {
+        *(".docx", ".docm", ".doc", ".rtf", ".odt"),
+        *(".xlsx", ".xlsm", ".xls", ".ods", ".csv"),
+        *(".pptx", ".pptm", ".ppt", ".odp"),
+    }
+)
+
+#: The formats the helper calculates again and writes back as they were.
+RECALCULABLE_SUFFIXES = frozenset({".xlsx", ".xlsm"})
+
+
+class DocumentHelperError(Exception):
+    """The helper gave no output file.
+
+    Attributes:
+        reason: The fixed reason.
+    """
+
+    def __init__(self, reason: DocumentHelperReason, message: str) -> None:
+        """Keep the reason beside the sentence for a person."""
+        super().__init__(message)
+        self.reason = reason
+
+
+@dataclass(frozen=True, slots=True)
+class HelperFont:
+    """One face of one font file the helper may draw with.
+
+    Attributes:
+        family: The family name a document asks for it by.
+        path: The font file, a ``.ttc`` collection included.
+        bold: Whether this is the bold face.
+        italic: Whether this is the italic face.
+        face: Which font of a collection; 0 for any other file.
+    """
+
+    family: str
+    path: Path
+    bold: bool = False
+    italic: bool = False
+    face: int = 0
+
+    def to_json(self) -> dict[str, Any]:
+        """The font as the wire has it."""
+        return {
+            "family": self.family,
+            "path": str(self.path),
+            "bold": self.bold,
+            "italic": self.italic,
+            "face": self.face,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class ConversionRequest:
+    """One file to convert.
+
+    Attributes:
+        source: The file, absolute. Its extension says what it is.
+        output_dir: The folder to write in, absolute. The output has the source's name and the
+            target's extension, and an existing file of that name is refused.
+        now: The time in the PDF and in date formulas. The same source, fonts and time give the
+            same bytes, so pass the time the source was changed and not the clock's.
+        fonts: What to draw with, the preferred first. The helper opens only the files it needs.
+        target: What to convert to.
+        paper: The paper of a workbook that names none.
+    """
+
+    source: Path
+    output_dir: Path
+    now: datetime
+    fonts: tuple[HelperFont, ...] = ()
+    target: DocumentTarget = DocumentTarget.PDF
+    paper: PaperSize = PaperSize.LETTER
+
+    def to_json(self) -> str:
+        """The request as the helper reads it."""
+        return json.dumps(
+            {
+                "action": DocumentHelperAction.CONVERT,
+                "source": str(self.source),
+                "output_dir": str(self.output_dir),
+                "now": _utc(self.now),
+                "target": self.target,
+                "paper": self.paper,
+                "fonts": [font.to_json() for font in self.fonts],
+            }
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class RecalculationRequest:
+    """One workbook to calculate again, into a copy.
+
+    Attributes:
+        source: The workbook, absolute.
+        output_dir: The folder to write in, absolute. The copy has the workbook's own name, so
+            this is not the workbook's folder.
+        now: The time ``NOW`` and ``TODAY`` give.
+    """
+
+    source: Path
+    output_dir: Path
+    now: datetime
+
+    def to_json(self) -> str:
+        """The request as the helper reads it."""
+        return json.dumps(
+            {
+                "action": DocumentHelperAction.RECALCULATE,
+                "source": str(self.source),
+                "output_dir": str(self.output_dir),
+                "now": _utc(self.now),
+            }
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class ReplacedFont:
+    """A font the document names and the one its text was drawn with."""
+
+    wanted: str
+    used: str
+
+
+@dataclass(frozen=True, slots=True)
+class Omission:
+    """Something of the document that is not in the output.
+
+    Attributes:
+        kind: What it is, such as ``chart`` or ``picture``.
+        reason: Why it was left out, as a sentence.
+        unit: What ``places`` names.
+        places: The pages, sheets or slides it is on; empty when that is not known.
+    """
+
+    kind: str
+    reason: str
+    unit: OmissionPlace
+    places: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class DocumentHelperResult:
+    """The output of one run.
+
+    Attributes:
+        output: The file it wrote.
+        helper_version: The version of the helper.
+        library_version: The version of ``ooxml-core`` in it.
+        pages: The pages of the PDF; nothing for a recalculated workbook.
+        replaced_fonts: The fonts that are not on this computer.
+        omitted: What is missing from the output.
+        missing_characters: Characters none of the fonts has, drawn as a question mark.
+        notes: What may look different from Office, as sentences.
+    """
+
+    output: Path
+    helper_version: str
+    library_version: str
+    pages: int | None = None
+    replaced_fonts: tuple[ReplacedFont, ...] = ()
+    omitted: tuple[Omission, ...] = ()
+    missing_characters: tuple[str, ...] = ()
+    notes: tuple[str, ...] = ()
+
+
+def helper_command(node: Path, program: Path) -> list[str]:
+    """The command of one run, which then reads its request from standard input.
+
+    Args:
+        node: The managed Node.js.
+        program: ``document-helper.mjs``.
+
+    Raises:
+        DocumentHelperError: One of the two is not there.
+    """
+    for path, name in ((node, "Node.js"), (program, "The documents helper")):
+        if not path.is_file():
+            raise DocumentHelperError(
+                DocumentHelperReason.HELPER_MISSING, f"{name} is not installed at {path}."
+            )
+    return [str(node), str(program)]
+
+
+def read_answer(stdout: str, returncode: int) -> DocumentHelperResult:
+    """The answer of a run that has ended.
+
+    Args:
+        stdout: Everything it wrote on standard output.
+        returncode: Its exit code.
+
+    Returns:
+        What it made.
+
+    Raises:
+        DocumentHelperError: It made nothing, with the reason it gave, or
+            ``HELPER_STOPPED`` when it ended before it answered.
+    """
+    lines = stdout.splitlines()
+    try:
+        answer = json.loads(lines[-1]) if lines else None
+    except ValueError:
+        answer = None
+    if returncode != 0 or not isinstance(answer, dict) or "ok" not in answer:
+        raise DocumentHelperError(
+            DocumentHelperReason.HELPER_STOPPED,
+            f"The documents helper ended with code {returncode} and gave no answer.",
+        )
+    if not answer["ok"]:
+        raise DocumentHelperError(DocumentHelperReason(answer["reason"]), answer["message"])
+    return DocumentHelperResult(
+        output=Path(answer["output"]),
+        helper_version=answer["helper_version"],
+        library_version=answer["library_version"],
+        pages=answer["pages"],
+        replaced_fonts=tuple(ReplacedFont(**font) for font in answer["replaced_fonts"]),
+        omitted=tuple(
+            Omission(
+                kind=entry["kind"],
+                reason=entry["reason"],
+                unit=OmissionPlace(entry["unit"]),
+                places=tuple(entry["places"]),
+            )
+            for entry in answer["omitted"]
+        ),
+        missing_characters=tuple(answer["missing_characters"]),
+        notes=tuple(answer["notes"]),
+    )
+
+
+def _utc(moment: datetime) -> str:
+    """A time as the wire has it; one without a zone is this computer's."""
+    return moment.astimezone(timezone.utc).isoformat(timespec="milliseconds")

@@ -1,0 +1,91 @@
+# The documents helper in CI and in a release
+
+This is a job description. No workflow file runs it yet.
+
+## Job `document-helper`
+
+Runs on a pull request that changes `tools/document-helper/**`,
+`src/clio_agent/runtime/document_helper_contract.py` or
+`tests/test_runtime/test_document_helper.py`, and in every release build. One Linux runner
+(`ubuntu-24.04`) is enough for the build: the program is the same file on every system. The tests of
+step 4 also run on `windows-latest` and `macos-latest`, with the file of step 2.
+
+It needs `github.com` (Git, for the pinned commit of `ooxml-core`) and `registry.npmjs.org`. It
+needs no LibreOffice and no Microsoft Office.
+
+1. **Node.js and the packages.** The version is the one CLIO installs with
+   `nodejs-wheel-binaries`; change both together.
+
+   ```sh
+   # actions/setup-node with node-version: 24.19.0
+   cd tools/document-helper
+   npm ci --ignore-scripts
+   ```
+
+2. **The build.** It fetches the commit in `upstream.json`, compares the source with the SHA-256
+   there, runs `git apply --check` for every patch before it applies it, checks the edits of
+   `patches/dependencies.json`, and bundles. Any of these that does not hold fails the job.
+
+   ```sh
+   node build.mjs
+   ```
+
+3. **The checksum.** A second build has to give the same file as `document-helper.json` names.
+
+   ```sh
+   node build.mjs --output "$RUNNER_TEMP/again"
+   test "$(jq -r .sha256 dist/document-helper.json)" = "$(sha256sum dist/document-helper.mjs | cut -d' ' -f1)"
+   cmp dist/document-helper.json "$RUNNER_TEMP/again/document-helper.json"
+   ```
+
+4. **The tests**, for the built file. Those of a patch also build the helper without it and expect
+   the fault. Allow ten minutes.
+
+   ```sh
+   npm test
+   cd ../..
+   uv run --frozen --no-sync python -B scripts/run_tests.py \
+     tests/test_runtime/test_document_helper.py -q -rs
+   ```
+
+   The Python test is skipped where the program was not built, as in the ordinary contract job. Here
+   a skip is a failure: check that the last line has no `skipped`.
+
+5. **What the job keeps:** `dist/` as an artifact, for the release job and for the comparison with
+   Microsoft Office's PDFs.
+
+## A newer `ooxml-core`
+
+A weekly job changes `version`, `tag` and `commit` in a copy of `upstream.json` to the newest
+release, builds once for each patch left out, and runs that patch's test file. A patch whose test
+passes without it is one to delete. It opens no pull request itself.
+
+## Proposal: where the program is published
+
+The same way as the prepared Office tree today (`scripts/build_office_tree.py`): one asset of
+CLIO's own GitHub release, named by a small manifest that `scripts/release_install_plan.py` turns
+into a line of the install plan. It differs in two ways: there is one asset for all systems, and a
+release without it fails, because nothing takes its place.
+
+```sh
+version="$(jq -r .version dist/document-helper.json)"
+name="document-helper-$version.tar.gz"
+mkdir -p "$RUNNER_TEMP/pack" && cp -r dist "$RUNNER_TEMP/pack/document-helper"
+tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
+  -C "$RUNNER_TEMP/pack" -cf - document-helper | gzip -9n > "$RUNNER_TEMP/$name"
+jq -n --arg asset "$name" \
+  --arg sha256 "$(sha256sum "$RUNNER_TEMP/$name" | cut -d' ' -f1)" \
+  --argjson archive_bytes "$(stat -c %s "$RUNNER_TEMP/$name")" \
+  --arg url "$RELEASE_URL/$name" \
+  '{asset: $asset, sha256: $sha256, archive_bytes: $archive_bytes, url: $url}' \
+  > "$RUNNER_TEMP/document-helper.pack.json"
+```
+
+- The archive has one folder, `document-helper/`, with `document-helper.mjs`,
+  `document-helper.json` and `licenses/`. The licences have to stay beside the program.
+- `release_install_plan.py` gets `--helper-pack` and writes a `helper` line in place of the `office`
+  line, for every target.
+- The desktop bundles hold the folder unpacked: it is 13 MB, and 4.4 MB in the download.
+- The server finds the program in its document tools' folder and compares it with the SHA-256 in
+  `document-helper.json` after unpacking. `helper_version` in every answer tells the PDFs of two
+  versions apart.
