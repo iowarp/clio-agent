@@ -186,7 +186,10 @@ def test_clio_makes_a_tab_and_the_person_accepts_it_on_its_card(
     row = talk.question()
     asked = row["tool_call"]["input"]
     kinds = {line["kind"] for line in asked["card"]["lines"]}
-    assert {"view", "own_access"} <= kinds and asked["authored_by_clio"] and asked["has_page"]
+    assert "view" in kinds and asked["authored_by_clio"] and asked["has_page"]
+    # Its code runs in a confined process of its own where this computer can confine one,
+    # and the card says "runs with your own access" only where it cannot.
+    assert ("own_access" in kinds) is (not asked["can_confine"])
     assert asked["difference"] is None and any("Runs" in line for line in asked["text"])
     assert [it["id"] for it in asked["answers"]] == ["accept", "decline"]
     assert not ran.exists() and tabs() == [], "something of it was used before it was accepted"
