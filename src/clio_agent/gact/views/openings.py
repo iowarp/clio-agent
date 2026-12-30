@@ -30,6 +30,7 @@ from clio_agent.gact.views.contract import (
     ViewOpeningRefusal,
     ViewOpeningRequest,
     ViewScope,
+    WorkspaceFileSource,
     requests_off,
 )
 from clio_agent.gact.views.page_source import PageSource, PageSourceError, is_on, page_source
@@ -39,6 +40,8 @@ __all__ = [
     "LEASE_SECONDS",
     "OpenView",
     "ViewOpenings",
+    "file_facts",
+    "on_disk",
     "open_view",
     "opened_name",
     "view_openings",
@@ -98,6 +101,12 @@ class ViewOpenings:
         with self._lock:
             self._open.pop(opening, None)
 
+    def lasting(self) -> list[OpenView]:
+        """The openings whose lease has not run out."""
+        now = self._clock()
+        with self._lock:
+            return [view for view, until in self._open.values() if until > now]
+
     def of_plugin(self, plugin: tuple[str, str]) -> list[str]:
         """The openings of one plugin's views that last."""
         now = self._clock()
@@ -128,7 +137,8 @@ def _scope(app: Any, workspace_id: str, session_id: str | None) -> ViewScope:
     return ViewScope.page if session_kind(session) == "page" else ViewScope.conversation
 
 
-def _on_disk(path: Path) -> OpenedFile:
+def on_disk(path: Path) -> OpenedFile:
+    """The facts of a file as it is now."""
     from clio_agent.gact.routes.workspace_file_listing import (  # noqa: PLC0415
         workspace_file_media_type,
     )
@@ -147,6 +157,17 @@ def _missing(what: str) -> PageSourceError:
     return PageSourceError(ViewOpeningRefusal.view_file_not_found, f"The file is gone: {what}")
 
 
+def file_facts(app: Any, view: OpenView) -> tuple[OpenedFile, list[OpenedFile]]:
+    """The open workspace file and its companions as they are now.
+
+    Raises:
+        PageSourceError: The file is gone.
+    """
+    assert isinstance(view.file, WorkspaceFileSource)
+    workspace = view.opening.workspace_id
+    return _workspace_file(app, workspace, view.file.path, view.source)[:2]
+
+
 def _workspace_file(
     app: Any, workspace_id: str, path: str, source: PageSource
 ) -> tuple[OpenedFile, list[OpenedFile], bool]:
@@ -160,7 +181,7 @@ def _workspace_file(
 
     try:
         target = readable(path)
-        opened = _on_disk(target)
+        opened = on_disk(target)
         beside = sorted(row.name for row in os.scandir(target.parent) if row.is_file())
     except HTTPException as exc:
         if exc.status_code != 404:
@@ -176,7 +197,7 @@ def _workspace_file(
         ):
             continue
         try:
-            companions.append(_on_disk(readable(f"{folder}/{name}" if folder else name)))
+            companions.append(on_disk(readable(f"{folder}/{name}" if folder else name)))
         except (HTTPException, OSError):
             # One CLIO does not show (a key file) or that just went: the page is not told.
             continue

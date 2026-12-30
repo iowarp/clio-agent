@@ -233,6 +233,7 @@ show first, the remembered settings, and the requests that are `off`.
 | `clio/link {url}` | `{opened}`, after the person's click |
 | `clio/a2ui/action {catalogId, message}` | The reply of an action on any surface |
 | `clio/unsupported {message}` | `{}`. CLIO opens the next viewer that fits and says why |
+| `clio/leave` | None. The person pressed Escape: the keyboard goes back to CLIO. Other keys stay the page's own, and CLIO's shortcuts do not work while it has the keyboard |
 
 | CLIO sends | Answer |
 | --- | --- |
@@ -264,16 +265,37 @@ Between the app and the server they are raw HTTP bodies: a file read is a `GET` 
 `Range`, a data function's bytes are the response body, a proposed file is one request body
 each. Size, version and revision go in headers. JSON never carries them.
 
-The desktop app is the slow part today: `gact_http` returns every body as base64 inside JSON
-(`desktop/src-tauri/src/gact_http.rs`). The app host must add to it:
+| Route under `/v1/workspaces/{workspace}/views/openings/{opening}` | What it carries |
+| --- | --- |
+| `GET /file?kind=open`, `?kind=companion&name=`, `?kind=artifact&uri=` | A range (`Range: bytes=<first>-<last>`, required, at most 64 MiB) as a 206. `Content-Range` has the size, `ETag` the version, `X-Clio-Media-Type` the type. `If-Match` refuses another version with 412 `file_changed` |
+| `POST /data/{name}` with `{args}` | A data function's result: JSON or bytes, `X-Clio-Data: value` or `bytes` saying which. `ETag` is of the content; `If-None-Match` answers 304 when it is the same |
 
-1. A command that returns `tauri::ipc::Response` for `responseType: "bytes"`: four bytes of
-   header length, a JSON header `{status, status_text, headers}`, then the body, which the
-   app reads as one `ArrayBuffer` and slices. For `rawBody`, the body goes as the raw invoke
-   payload with the request described in the invoke headers. The base64 path is deleted.
-2. `ipc: http://ipc.localhost` in `connect-src` of `tauri.conf.json`. Without it Tauri falls
-   back to messages, which turn a raw body into JSON again.
-3. The same 64 MiB ceiling (`MAX_TRANSFER_BYTES`): a page reads a larger file in ranges.
+Errors are the page's own reasons (`ViewErrorReason`) as the error code. While a view is open,
+`view.changed {opening, file, companions}` on `GET /v1/events` says that something it shows may
+be another now: `file` when the file or a companion is, `null` when a conversation of the
+workspace moved. The app then reads each followed function again and passes on what differs.
+The event is not kept for replay; an app that was away reads again when it is back.
+
+The desktop app carries every body as bytes (`desktop/src-tauri/src/gact_http.rs`). The command
+answers `tauri::ipc::Response`: four bytes of head length, the head as JSON
+(`{status, status_text, headers}`), then the body. A `rawBody` is the raw invoke payload, with
+the request percent-encoded in the invoke header `x-gact-request`. `connect-src` of
+`tauri.conf.json` has `ipc: http://ipc.localhost`; without it Tauri falls back to messages,
+which turn bytes into JSON. One response is at most 64 MiB (`MAX_TRANSFER_BYTES`), so a page
+reads a larger file in ranges.
+
+### The kit
+
+`@clio/view-kit.js` and `@clio/view-kit.css`, relative to the page's folder, are the page's
+side of the protocol and CLIO's look for plain HTML. They need no framework and no build. The
+server serves them under the page's own address, so no policy is wider for them
+(`gact/views/kit_files.py`); `@clio/` in a plugin's folder of pages is CLIO's name.
+
+They are built in gact-tui (`packages/view-kit`, its `served/` folder) and copied to
+`gact/views/kit/`, byte for byte: `test_view_contract.py` compares them at the pinned gact-tui.
+So the kit has the version of the server, not of the app. What the two must share is the
+protocol version in `ui/initialize`: a new app shows a page of an older remote agent while it
+speaks that version, and otherwise answers `protocol_version_unsupported`.
 
 ### Rows and the opening
 
@@ -310,7 +332,7 @@ comes before one from another marketplace.
 **The engine, and how well it holds a page.** The app says which engine it is in the request
 (`engine: {name, version}`; the desktop app asks its `view_engine` command), and the opening
 answers `containment`. An opening is never refused for it: the person's trust decides, and the
-card and the view's header say what the level means.
+plugin's card says what the level means when they give it.
 
 | Level | A page can | A page cannot |
 | --- | --- | --- |
@@ -332,6 +354,7 @@ one, it is an event on `GET /v1/events`:
 | --- | --- | --- |
 | `view.host.requested` | `{opening, plugin, plugin_title, title, host, place, needs_https}` | Asks, and posts `{host, allow}` to `/v1/workspaces/{workspace}/views/openings/{opening}/hosts` |
 | `view.host.settled` | `{opening, host}` | Takes the question away |
+| `view.changed` | `{opening, file, companions}` | See "How bytes travel" |
 | `view.reload` | `{opening, approved}` | Loads the opening's frame again. Sent in every case after a yes |
 
 A yes is kept with the plugin's trust and goes when the plugin is removed. A no holds for that
@@ -361,7 +384,7 @@ embedded from another site. With a bearer token configured a page has no token t
 *CLIO open over HTTPS* (a remote agent's web app). A browser keeps an HTTPS page from plain
 HTTP. It makes an exception for this computer (Safari has not always), and none for the
 network, so there a yes to `http://10.0.0.5` does not help until that service has HTTPS. The
-question says so: `needs_https` in the event, a sentence in the permission. The desktop app is
+question says so: `needs_https` in the event and in the permission's arguments. The desktop app is
 not affected: it reaches a remote agent through a forward on this computer. Chromium may also
 ask, or refuse, before a page from another computer reaches this one (local network access);
 that is not proven here.

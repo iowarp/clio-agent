@@ -362,6 +362,7 @@ class HostQuestions:
             "place": place.value,
             "plugin": question.view.source.plugin[1],
             "view": opening.title,
+            "needs_https": question.needs_https,
         }
         card = {
             "kind": "native",

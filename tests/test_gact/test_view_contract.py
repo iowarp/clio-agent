@@ -20,6 +20,8 @@ from clio_agent.gact.views import contract, protocol, selection
 ROOT = Path(__file__).resolve().parents[2]
 GOLDEN = ROOT / "tests/fixtures/plugin_views"
 APP_COPY = ROOT / "external/gact-tui/packages/core/src/v3/fixtures/plugin-views"
+KIT = ROOT / "src/clio_agent/gact/views/kit"
+KIT_BUILD = ROOT / "external/gact-tui/packages/view-kit/served"
 
 ROWS = {
     "row-tab": contract.PageTabRow,
@@ -31,6 +33,7 @@ ROWS = {
     "host-settled": contract.ViewHostSettled,
     "host-answer": contract.ViewHostAnswer,
     "reload": contract.ViewReload,
+    "view-changed": contract.ViewChanged,
 }
 
 
@@ -151,3 +154,10 @@ def test_the_app_reads_the_same_golden_files() -> None:
         pytest.skip("the pinned gact-tui is not checked out, or is older than plugin views")
     ours = {path.name: path.read_bytes() for path in GOLDEN.glob("*.json")}
     assert {path.name: path.read_bytes() for path in APP_COPY.glob("*.json")} == ours
+
+
+def test_the_kit_is_the_apps_build() -> None:
+    if not KIT_BUILD.is_dir():
+        pytest.skip("the pinned gact-tui is not checked out, or is older than the view kit")
+    ours = {path.name: path.read_bytes() for path in KIT.iterdir()}
+    assert {path.name: path.read_bytes() for path in KIT_BUILD.iterdir()} == ours

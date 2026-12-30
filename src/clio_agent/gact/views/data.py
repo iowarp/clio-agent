@@ -1,0 +1,178 @@
+"""``clio/data``: run one of a plugin's data functions for a page.
+
+A data function reads and changes nothing: its ``PluginHost`` is of
+:attr:`~clio_agent.plugin_host.HostAccess.data`, whatever the plugin's class lists. It is no
+tool, so no model sees it, it asks for no permission and it is not in the call ledger.
+
+``POST .../openings/{opening}/data/{name}`` answers a value as JSON and bytes as they are, with
+``X-Clio-Data`` saying which. ``ETag`` is of the content, so an app that follows a function asks
+again with ``If-None-Match`` when :mod:`~clio_agent.gact.views.changes` says that something may
+have changed, and tells the page only of a result that is another.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextvars
+import hashlib
+import json
+import logging
+from collections.abc import Awaitable, Callable
+from functools import lru_cache, partial
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from fastapi import Response
+
+from clio_agent.gact.views.file_reads import opened_paths
+from clio_agent.gact.views.protocol import (
+    MAX_TRANSFER_BYTES,
+    DataParams,
+    ViewErrorReason,
+    ViewProtocolError,
+    read_model,
+)
+
+if TYPE_CHECKING:
+    from clio_agent.gact.views.openings import OpenView
+    from clio_agent.plugin_host import ServerHost
+    from clio_agent.plugins.declaration import PluginDeclaration
+
+__all__ = ["DATA_SECONDS", "read_data"]
+
+logger = logging.getLogger(__name__)
+
+#: A page waits this long for one result, and then reads ``timed_out``.
+DATA_SECONDS = 60.0
+
+
+@lru_cache(maxsize=128)
+def _declaration(root: Path) -> PluginDeclaration:
+    """What the plugin installed at ``root`` declares. The folder changes with its version."""
+    from clio_agent.plugins.class_reader import PluginClassReader  # noqa: PLC0415
+    from clio_agent.plugins.source import PluginSource  # noqa: PLC0415
+
+    return PluginClassReader().read(PluginSource.at(root))
+
+
+def _function(view: OpenView, name: str) -> Callable[..., Awaitable[Any]]:
+    from clio_agent.plugins.code import PluginCodeError, load_code  # noqa: PLC0415
+    from clio_agent.plugins.declaration import DataPart, PartKind  # noqa: PLC0415
+    from clio_agent.plugins.source import PluginSource  # noqa: PLC0415
+
+    marketplace, plugin = view.source.plugin
+    declaration = _declaration(view.source.root)
+    if not any(part.name == name for part in declaration.of(DataPart)):
+        raise ViewProtocolError(
+            ViewErrorReason.not_declared,
+            f"The {plugin} plugin has no data function named {name}. Its class lists them "
+            "in data = [...].",
+        )
+    try:
+        code = load_code(PluginSource.at(view.source.root), declaration, marketplace=marketplace)
+    except PluginCodeError as exc:
+        raise ViewProtocolError(ViewErrorReason.plugin_failed, str(exc)) from exc
+    return code[PartKind.data, name]
+
+
+def _host(app: Any, view: OpenView, name: str) -> ServerHost:
+    from clio_agent.plugin_host import HostAccess, OpenedFile, host_for  # noqa: PLC0415
+
+    opening = view.opening
+    marketplace, plugin = view.source.plugin
+    file = opening.file
+    return host_for(
+        plugin,
+        None,
+        opening.session_id or "",
+        app=app,
+        access=HostAccess.data,
+        workspace=opening.workspace_id,
+        call="",
+        turn="",
+        part=name,
+        declaration=_declaration(view.source.root),
+        marketplace=marketplace,
+        root=view.source.root,
+        file=OpenedFile(opened_paths(app, view), file.media_type) if file else None,
+    )
+
+
+def _encoded(name: str, result: Any) -> tuple[bytes, str]:
+    """The result as its body, and what it is: ``value`` or ``bytes``."""
+    if isinstance(result, (bytes, bytearray, memoryview)):
+        body, kind = bytes(result), "bytes"
+    else:
+        try:
+            body = json.dumps(result, ensure_ascii=False, allow_nan=False).encode()
+        except (TypeError, ValueError) as exc:
+            raise ViewProtocolError(
+                ViewErrorReason.plugin_failed,
+                f"{name} returned something that is neither plain data nor bytes: {exc}",
+            ) from exc
+        kind = "value"
+    if len(body) > MAX_TRANSFER_BYTES:
+        raise ViewProtocolError(
+            ViewErrorReason.too_large,
+            f"{name} returned {len(body)} bytes, and a page takes {MAX_TRANSFER_BYTES}. "
+            "Return a part of it.",
+        )
+    return body, kind
+
+
+def _run(app: Any, view: OpenView, asked: DataParams, seconds: float) -> tuple[bytes, str]:
+    """Load the function and run it on a loop of its own, so what it holds up is no one else."""
+    from clio.host import HostError  # noqa: PLC0415
+
+    function = _function(view, asked.name)
+    try:
+        host = _host(app, view, asked.name)
+
+        async def call() -> Any:
+            async with asyncio.timeout(seconds):
+                return await function(dict(asked.args), host)
+
+        result = asyncio.run(call())
+    except TimeoutError as exc:
+        raise ViewProtocolError(
+            ViewErrorReason.timed_out, f"{asked.name} did not answer within {seconds:g} seconds."
+        ) from exc
+    except HostError as exc:
+        raise ViewProtocolError(ViewErrorReason.plugin_failed, f"{asked.name}: {exc}") from exc
+    except ViewProtocolError:
+        raise
+    except Exception as exc:
+        # The plugin's own words; the traceback is for the log.
+        logger.warning(
+            "view data failed view=%s name=%s", view.opening.view, asked.name, exc_info=exc
+        )
+        raise ViewProtocolError(
+            ViewErrorReason.plugin_failed, f"{asked.name} failed: {type(exc).__name__}: {exc}"
+        ) from exc
+    return _encoded(asked.name, result)
+
+
+async def read_data(app: Any, view: OpenView, name: str, body: Any, *, known: str) -> Response:
+    """Answer one read of a data function.
+
+    Args:
+        app: The app.
+        view: The opening.
+        name: The function's name.
+        body: ``{"args": {...}}``.
+        known: The request's ``If-None-Match``.
+
+    Raises:
+        ViewProtocolError: ``invalid_request``, ``not_declared``, ``timed_out``, ``too_large`` or
+            ``plugin_failed``, with a message for a person.
+    """
+    fields = body if isinstance(body, dict) else {}
+    asked = read_model(DataParams, "clio/data", {**fields, "name": name})
+    work = partial(_run, app, view, asked, DATA_SECONDS)
+    # Its own context: a data function runs in no turn.
+    data, kind = await asyncio.to_thread(contextvars.Context().run, work)
+    tag = f'"{hashlib.sha256(kind.encode() + data).hexdigest()}"'
+    headers = {"ETag": tag, "X-Clio-Data": kind, "Cache-Control": "no-store"}
+    if known == tag:
+        return Response(status_code=304, headers=headers)
+    return Response(data, media_type="application/octet-stream", headers=headers)
