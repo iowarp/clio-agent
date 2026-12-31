@@ -78,9 +78,9 @@ function Bench({ view }) {
       ),
       h(
         'label',
-        null,
+        { className: 'dry' },
         h(Checkbox, { checked: dryOnly, onCheckedChange: setDryOnly, 'aria-label': 'Dry only' }),
-        ' Dry only',
+        'Dry only',
       ),
       h(IconButton, { icon: h(RefreshIcon), label: 'Start over', onClick: reset }),
     ),
