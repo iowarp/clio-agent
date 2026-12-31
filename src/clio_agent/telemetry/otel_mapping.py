@@ -27,16 +27,6 @@ from clio_agent.traceparent import TraceParent
 # Standard OTel histogram buckets in seconds for turn/LLM/tool duration
 DURATION_BUCKETS_S: tuple[float, ...] = (0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0)
 
-ALLOWED_LIFECYCLE_LOG_EVENTS: frozenset[str] = frozenset(
-    {
-        "clio.startup.ready",
-        "clio.policy.applied",
-        "clio.policy.violation_blocked",
-        "clio.sandbox.degraded",
-        "clio.core.wal_repaired",
-    }
-)
-
 
 def derive_trace_id(session_id: str, turn_or_trace_id: str) -> str:
     """Derive a deterministic non-zero 32-char lowercase hex W3C traceId."""
@@ -367,22 +357,6 @@ class OtelBatchAccumulator:
         """Record OTLP spool self-observability gauges."""
         self._spool_bytes["queued"] = max(0, int(queued_bytes))
         self._spool_bytes["failed_batches"] = max(0, int(failed_batches))
-
-    def record_lifecycle_log(self, event_name: str, attributes: dict[str, Any]) -> None:
-        """Record one allow-listed out-of-session daemon/policy lifecycle log record."""
-        if event_name not in ALLOWED_LIFECYCLE_LOG_EVENTS:
-            return
-        now_ns = str(time.time_ns())
-        self._logs.append(
-            {
-                "timeUnixNano": now_ns,
-                "observedTimeUnixNano": now_ns,
-                "severityNumber": 9,
-                "severityText": "INFO",
-                "body": {"stringValue": event_name},
-                "attributes": _attrs_dict_to_otlp({"event.name": event_name, **attributes}),
-            }
-        )
 
     def drain_otlp_payloads(
         self,

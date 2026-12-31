@@ -30,7 +30,6 @@ __all__ = [
     "build_form_content",
     "build_form_metadata",
     "build_url_metadata",
-    "check_url_trust",
     "classify_url_trust",
     "namespaced_meta",
     "punycode_warning",
@@ -192,13 +191,12 @@ def _array_field(name: str, spec: Mapping[str, Any], required: set[str]) -> dict
         # SEP-1330 finding (Opus review, C1-S4): minItems/maxItems are
         # standard JSON-Schema array constraints on the ARRAY field itself
         # (not on ``items``) -- carried through so a multi-select's selection
-        # COUNT is enforced, not just per-element enum membership (see
-        # :func:`_valid_multi_enum`).
+        # COUNT is enforced, not just per-element enum membership.
         "min_items": _bounded_int(spec.get("minItems")),
         "max_items": _bounded_int(spec.get("maxItems")),
         # minLength/maxLength apply to a scalar STRING field, never an array
         # field itself -- present-with-None here only for descriptor-shape
-        # parity with ``_scalar_field`` (see :func:`_field_validation_error`).
+        # parity with ``_scalar_field``.
         "min_length": None,
         "max_length": None,
         "default": spec.get("default"),
@@ -262,7 +260,7 @@ def _scalar_field(name: str, spec: Mapping[str, Any], required: set[str]) -> dic
         # permits -- an agent-authored answer of unbounded length otherwise.
         # Carrying the schema's own minLength/maxLength through is the same
         # dropped-declared-constraint fix C1-S4 already made for array
-        # minItems/maxItems (see :func:`_valid_scalar`).
+        # minItems/maxItems.
         "min_length": _bounded_int(spec.get("minLength")),
         "max_length": _bounded_int(spec.get("maxLength")),
         "default": spec.get("default"),
@@ -479,18 +477,6 @@ def _origin(url: str) -> str:
     return f"{parts.scheme.lower()}://{netloc}" if netloc else ""
 
 
-def check_url_trust(url: str, trusted_origins: Sequence[str]) -> str | None:
-    """Return a typed reject reason for ``url``, or ``None`` when it is trusted.
-
-    Trust is decided WITHOUT fetching the URL: only its origin is inspected. A
-    non-https URL is rejected outright; an origin absent from ``trusted_origins``
-    (a configured allow-list) is rejected. An empty allow-list means the url
-    trust flow is not configured, so every url is rejected as not-declared.
-    """
-
-    return classify_url_trust(url, trusted_origins)[0]
-
-
 #: Where an accepted url-mode origin's trust came from (``metadata.elicitation.origin_trust``).
 URL_TRUST_CONFIGURED = "configured"
 URL_TRUST_PLUGIN_ORIGIN = "plugin_origin"
@@ -598,7 +584,7 @@ _FALSE_STRINGS = frozenset({"false", "no", "0", "off", "n"})
 def _coerce(value: Any, field_type: str) -> Any:
     """Coerce a string answer toward the declared scalar type (best-effort, strict).
 
-    Only STRINGS are coerced; non-strings pass through unchanged so :func:`_valid_scalar`
+    Only STRINGS are coerced; non-strings pass through unchanged so the schema check (:mod:`~clio_agent.gact.questions`)
     can reject a wrong type (e.g. a bool handed to an integer field). An unparseable
     numeric string or an UNRECOGNISED boolean string is returned unchanged — never
     silently coerced to ``0``/``False`` — so validation rejects it (finding 7).

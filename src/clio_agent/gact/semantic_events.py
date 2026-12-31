@@ -406,13 +406,10 @@ def project_hook(event: SemanticEvent, *, full: bool = False) -> dict[str, Any]:
 # --- _events log → durable-trace derivation (design §2.8.a / §4.3; #737 S1) ---
 # The ARC ``_events`` semantic-event log is the CANONICAL floor: every event is folded
 # into ``_events`` (via ``build_event_content``) BEFORE the durable-trace sink writes
-# its JSONL line (``to_dict("full")``). The seams below PIN that the trace is a
+# its JSONL line (``to_dict("full")``). The seam below PINS that the trace is a
 # *derivation* of the log, not an independent second history:
 #   * ``semantic_event_from_events_content`` folds a stored ``_events`` content dict back
 #     into a SemanticEvent so the trace line can be RE-DERIVED and diffed (this file).
-#   * ``backfill_events_from_trace`` (``gact.trace_backfill``) is the INVERSE recovery
-#     seam for the #762 case where ``release_session`` erases ``_events`` when
-#     ``trace.backend=file``: the JSONL is then the lossless backfill source.
 
 
 def semantic_event_from_events_content(
@@ -425,9 +422,9 @@ def semantic_event_from_events_content(
     """Fold a stored ``_events`` segment ``content`` dict back into a SemanticEvent.
 
     ``content`` is exactly what :func:`clio_agent.arc.live.build_event_content` stored
-    (the carried fields, :data:`EVENTS_CONTENT_CARRIED_FIELDS`); ``session_id`` and
+    (the carried fields); ``session_id`` and
     ``turn_id`` come from the owning ``Segment`` envelope (the caller passes them). The
-    fields ``_events`` does not carry (:data:`EVENTS_CONTENT_UNCARRIED_TRACE_FIELDS`)
+    fields ``_events`` does not carry
     take deterministic empties — in particular ``span_id=""`` and a carried or
     caller-supplied ``event_id`` so the fold NEVER mints a random id — which is why
     ``to_dict("full")`` on the result matches the durable trace line on every carried

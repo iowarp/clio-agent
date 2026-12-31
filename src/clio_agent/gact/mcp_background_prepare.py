@@ -10,9 +10,8 @@ The service also lists the default agent's servers when the agent becomes ready 
 when a workspace is created (:mod:`clio_agent.gact.workspace_warmup`). Those listings
 persist in the listing cache, so the first turn's fleet already has every definition.
 
-A turn calls :func:`prepare_for_turn` only for missing definitions. A listing cached
-after its fleet was built is adopted at once. Otherwise it joins the preparation already
-running, including its real tools/list, before building the first request. A
+A turn calls :func:`schedule_for_turn` only for missing definitions. A listing cached
+after its fleet was built is adopted at once. A
 preparation of the same server for another fleet (the launch warm-up) is joined, never
 repeated: its persisted listing then serves this fleet too. Valid cached definitions need
 no wait and start no server. The existing transport owns launch, connection,

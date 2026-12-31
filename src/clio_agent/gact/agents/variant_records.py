@@ -7,7 +7,7 @@ selected. Each state change appends one full snapshot (kind ``variant_record``) 
 session's ``_events/v`` lane in clio-core; the latest snapshot per ``variants_id`` is the
 run. That is what a human-judged run pauses on and resumes from (it survives a
 restart: nothing lives only in memory), and a finished run's last snapshot is its
-preference record (:func:`preference_records`), the log a DSPy optimizer reads.
+record of what was preferred.
 
 The lane is under ``_events``: search-excluded, never an agent context, erased with the
 session's log. In the loud History mode the plane is the in-memory History plane.

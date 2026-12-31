@@ -25,8 +25,7 @@ The prune manages the ``environments-v*/`` ephemeral venvs (the unbounded growth
 the shared wheel/sdist archive (uv owns that; ``clio doctor --gc`` runs ``uv cache prune``
 for it). Two passes: (1) delete any env whose mtime is older than ``max_age_days``, then
 (2) while the whole cache is over ``max_bytes``, evict the OLDEST remaining env until under
-budget. Every eviction records a **typed reason** (:data:`_PRUNE_REASONS`, unknown reasons
-rejected) with the bytes freed — mirroring the ``stream_fallback`` reason-catalog contract
+budget. Every eviction records a **typed reason** with the bytes freed — mirroring the ``stream_fallback`` reason-catalog contract
 in :mod:`clio_agent.gact.streaming` and the eviction catalog in
 :mod:`clio_agent.gact.runtime.retention`. No silent degradation, ever.
 
@@ -82,11 +81,6 @@ def _mcp_uv_cache_dir() -> Path:
 # manages; the sibling ``wheels-v*`` / ``sdists-v*`` archive is uv's shared, dedup'd build
 # input and is left to ``uv cache prune`` (run by ``clio doctor --gc``), never deleted here.
 _ENV_SUBDIR_GLOB = "environments-v*"
-
-
-# --------------------------------------------------------------------------- #
-# Typed prune reason catalog (closed set; unknown reasons rejected)
-# --------------------------------------------------------------------------- #
 
 
 # --------------------------------------------------------------------------- #

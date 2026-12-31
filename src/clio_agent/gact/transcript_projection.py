@@ -409,8 +409,7 @@ def on_ledger_deleted(app: "FastAPI", session_id: str) -> None:
     Backs ``session_store._delete_session_messages`` (``DELETE /messages`` /
     ``session.cleared`` / the ``DELETE /sessions`` cascade). Erases ONLY the
     ``_events/m`` transcript lane, as a replace with nothing
-    (:func:`~clio_agent.arc.lane_generations.erase_lane`: never a half-erased
-    transcript); the ARC working-set scopes (ARC memory) are untouched -- the frozen
+    (never a half-erased transcript); the ARC working-set scopes (ARC memory) are untouched -- the frozen
     ``gact_visible_transcript_only`` semantics (1.11, sabotage-c).
 
     Runs BEFORE the caller removes anything else. Every step is idempotent, so a

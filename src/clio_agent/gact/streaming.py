@@ -1,7 +1,6 @@
 """Prediction rendering + the sibling reason catalogs (#714 decomposition).
 
 * :func:`_extract_tools_called` -- a finished prediction's tool-call trace, wire-shaped;
-* :func:`_signature_prompt` -- a signature docstring for catalog display;
 * the ambient-LM and workflow_state-schema reason catalogs (siblings of the
   stream-fallback catalog in :mod:`clio_agent.gact.runtime.capabilities`);
 * re-exports of the stream-fallback ledger (:mod:`clio_agent.gact.stream_fallbacks`).
@@ -15,9 +14,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from clio_agent.gact.evidence import _bounded_tool_call_result
-from clio_agent.gact.stream_fallbacks import (
-    peek_stream_fallback as _peek_stream_fallback,  # noqa: F401
-)
 from clio_agent.gact.stream_fallbacks import (
     pop_stream_fallback as _pop_stream_fallback,  # noqa: F401
 )

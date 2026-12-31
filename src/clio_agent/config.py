@@ -628,7 +628,7 @@ def has_explicit_model_override(env: Mapping[str, str] | None = None) -> bool:
 # ============================================================================
 # config.py owns dotenv, LMProviderConfig (+ resolve_effective_max_tokens),
 # load_config_from_env / has_explicit_model_override, setup_dspy +
-# is_local_openai_compatible_backend, and the _resolve_argonne_api_key
+# the _resolve_argonne_api_key
 # monkeypatch seam. Everything else that used to live here now lives in the
 # clio_agent.lm.* package and clio_agent.providers.lmstudio_discovery; these
 # re-exports keep the historical ``from clio_agent.config import X`` seams (and

@@ -14,7 +14,7 @@ This module is the shared record between the two halves:
   builds for a known server, the gateway proxy backends included) calls
   :func:`mark_tools_changed`;
 * an executor that has talked to the namespace re-lists it over its own persistent
-  connection when :func:`tools_changed_generation` moved past what it last saw
+  connection when :func:`changed_since` says it moved past what it last saw
   (:meth:`~clio_agent.tools.mcp_namespace_executor.AsyncNamespacePreparationMixin.
   refresh_changed_namespaces`), and replaces that namespace's definitions with
   :func:`prefixed_namespace_tools`, the same ``<namespace>_<tool>`` form a mount uses.

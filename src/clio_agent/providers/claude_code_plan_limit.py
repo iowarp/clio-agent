@@ -52,8 +52,8 @@ PLAN_LIMIT_HTTP_STATUS = 429
 #: cannot change that third-party wrapping. This marker is CLIO's, so it
 #: survives verbatim inside the wrapped text exactly the way
 #: ``CLAUDE_CODE_SIGNED_OUT_MESSAGE`` survives in ``claude_code_errors.py``:
-#: :func:`contains_claude_code_plan_limit` / :func:`claude_code_plan_limit_message`
-#: recover the clean, typed sentence from the mangled text by locating this
+#: :func:`claude_code_plan_limit_message`
+#: recovers the clean, typed sentence from the mangled text by locating this
 #: marker, never by re-interpreting the provider's/LiteLLM's own prose.
 PLAN_LIMIT_MESSAGE_MARKER = "Claude subscription usage limit reached"
 
@@ -179,9 +179,8 @@ def _plan_limit_extra_details(node: Any) -> dict[str, Any]:
 
 #: This signal's registry entry (see
 #: :mod:`clio_agent.providers.terminal_signal_catalog`) -- the SAME table
-#: entry :func:`find_claude_code_plan_limit` / :func:`contains_claude_code_plan_limit`
-#: / :func:`claude_code_plan_limit_message` below use, kept as this module's
-#: own thin wrappers around the shared mechanism for backward-compatible names.
+#: entry :func:`find_claude_code_plan_limit` and
+#: :func:`claude_code_plan_limit_message` below use.
 PLAN_LIMIT_SIGNAL = TerminalProviderSignal(
     reason="claude_code_plan_limit",
     marker=PLAN_LIMIT_MESSAGE_MARKER,

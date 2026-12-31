@@ -160,8 +160,6 @@ def memory_model_identity(role: MemoryRole) -> dict[str, str]:
     ``source``: ``fleet`` (the role's own model), ``fast`` / ``account_fast`` (the fast
     model, :mod:`clio_agent.gact.fleet.fast_model`) or ``server_default``.
 
-    Raises:
-        MemoryModelUnconfigured: No fleet choice and no server default model.
     """
     raw = role_choice(role)
     if raw:

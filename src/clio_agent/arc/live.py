@@ -74,7 +74,7 @@ EVENTS_SCOPE = "_events"
 
 
 def events_chunk_index(scope: str) -> int:
-    """Chunk index of an ``_events`` family scope (inverse of :func:`events_chunk_scope`).
+    """Chunk index of an ``_events`` family scope.
 
     ``_events`` -> 1; ``_events/N`` -> N. A non-family scope (or an unparsable tail)
     maps to 1 so ordering is total and never raises.

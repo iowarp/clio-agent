@@ -5,7 +5,7 @@ Split out of ``gact/a2ui_capabilities.py`` (docs/design/a2ui-compat-campaign-
 one core concern: that module owns parsing/remembering/door-guarding the
 official capability objects; this one owns the SELECTION decision --
 :func:`select_catalog` picking a catalog for a session -- and the per-agent
-catalog projection (:func:`resolution_catalog_ids`) the agent routes render.
+catalog projection the agent routes render.
 
 Public names stay importable from ``gact.a2ui_capabilities`` (re-exported
 there) so no caller's import path changes; this module only ever reaches

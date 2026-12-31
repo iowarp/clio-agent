@@ -29,7 +29,7 @@ Garbage bound: a replace that fails before its switch can leave a partial ``cur 
 and one that fails after its switch can leave the old ``cur - 1``. Every replace first
 erases both neighbours of the current generation, so at most generations
 ``cur - 1 .. cur + 1`` ever hold records, and nothing unreachable outlives the next
-replace or erase. Erasing (:func:`erase_lane`) is a replace with nothing, then the
+replace or erase. Erasing is a replace with nothing, then the
 pointer's removal -- by then only empty generations remain, so no stale generation can
 become current again.
 

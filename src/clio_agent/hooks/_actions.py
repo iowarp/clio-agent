@@ -1,6 +1,6 @@
 """What a hook returned, read into actions; actions as JSON; and how several come together.
 
-How they come together is data here (:data:`PASSES`, :data:`MERGES`). The chain that runs the
+How they come together is data here (:data:`PASSES`). The chain that runs the
 hooks applies it.
 """
 
@@ -57,21 +57,6 @@ PASSES: Mapping[Power, Pass] = MappingProxyType(
         for power in Power
     }
 )
-
-
-class Merge(StrEnum):
-    """What several hooks doing the same come to."""
-
-    #: Each works on what the one before it left.
-    chained = "chained"
-    #: The first one ends its pass.
-    ends_pass = "ends_pass"
-    #: The last one counts. The trace names the ones it took the place of.
-    last_wins = "last_wins"
-    #: All of them count, in order.
-    collected = "collected"
-    #: All of them come to one, with their texts together.
-    joined = "joined"
 
 
 class NotAnAction(ValueError):
@@ -371,7 +356,6 @@ def _action_from_json(event: HookEvent, row: Any) -> Action:
 
 __all__ = [
     "PASSES",
-    "Merge",
     "NotAnAction",
     "Pass",
     "actions_from_json",

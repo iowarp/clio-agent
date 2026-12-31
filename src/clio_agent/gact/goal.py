@@ -321,7 +321,7 @@ class GoalDecision:
 
     ``outcome`` is action-bearing: ``"met"`` settles + auto-clears, ``"capped"`` settles DONE
     on a tripped bound, ``"redrive"`` re-drives one more turn carrying ``guidance``. ``reason``
-    is a :data:`GOAL_OUTCOME_REASONS` code; ``new_state`` is the goal snapshot to persist."""
+    is a typed outcome code; ``new_state`` is the goal snapshot to persist."""
 
     outcome: Literal["met", "redrive", "capped", "waiting"]
     reason: str

@@ -33,7 +33,7 @@ THREADING CONTRACT (PR2)
   into the turn's async ``_emit_chunk`` adapter — the bridge is explicit,
   never a direct cross-thread ledger call.
 - The tool observer and the delegation settle paths append from EXECUTOR
-  THREADS (MCPToolBridge worker threads / ``run_in_executor``).
+  THREADS (tool-call worker threads / ``run_in_executor``).
 - One re-entrant lock serializes all of it; events publish while the lock is
   held, so ledger order == bus order. This requires ``bus.publish`` to be
   non-blocking (it is: ``queue.put_nowait`` behind ``call_soon_threadsafe``;

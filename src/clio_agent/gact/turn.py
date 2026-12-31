@@ -548,10 +548,7 @@ async def _run_turn_in_background(
         # falls back to a bare "Internal error". details still carries the
         # FULL to_dict() payload -- json_rpc_code, protocol_data, and
         # details["reason"], which is what actually matters structurally:
-        # turn_spawn_failures.child_task_error_reason reads details["reason"]
-        # (never the top-level error) to project the typed reason onto a
-        # spawned child's AgentTask record (agent_tasks.ERROR_REASONS carries
-        # the typed reason strings, not error_type strings).
+        # the typed reason, never the top-level error, names the failure.
         # An error whose details name no reason (a context fold/read/write failure) is
         # given its own stable code there, which the client shows (FN-16).
         payload = exc.to_dict()

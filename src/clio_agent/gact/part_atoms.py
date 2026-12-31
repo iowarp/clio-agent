@@ -749,10 +749,3 @@ def mint_message_part_atoms(
     ]
     contents.append(build_envelope_atom(message))
     return append_part_atoms(store, session_id, contents, lane=lane)
-
-
-# NOTE (#737 S5): the persist-seam hook that dual-wrote atoms in S4
-# (``record_message_parts_for_message``) is superseded by
-# :func:`clio_agent.gact.transcript_projection.on_message_appended`, which pins the
-# session regime and applies the regime-aware must-succeed / best-effort mint policy.
-# ``mint_message_part_atoms`` above remains the low-level mint primitive it calls.

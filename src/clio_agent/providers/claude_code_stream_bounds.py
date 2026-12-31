@@ -21,7 +21,7 @@ rather than ``(model, cwd, thinking, scope)``:
   keeps an ACTIVELY-used session's connection warm regardless of this TTL.
 * **Concurrency cap** (:func:`max_concurrent_claude_processes`, wired into
   the pool's connect gate) — a resource BACKSTOP (computed runaway
-  protection, like ``MAX_SPAWN_DEPTH`` — never a correctness rule): resident
+  protection — never a correctness rule): resident
   CLI count tracks actively-streaming SESSIONS directly (#1305's
   deterministic per-session connection release), so this cap only ever bites
   a genuine runaway fan-out. The idle reap cannot bound a genuinely ACTIVE

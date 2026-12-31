@@ -63,8 +63,7 @@ def _with_native_capability_flags(app: "FastAPI", cfg: dict[str, Any]) -> dict[s
     flags could never reach it.
 
     ``supports_pdf``/``supports_pdf_source`` are stamped the SAME way, for the
-    same reason: without this, :func:`_pdf_capability`'s typed reason (the
-    :data:`PDF_CAPABILITY_REASONS` catalog) had zero consumers and the PDF
+    same reason: without this, :func:`_pdf_capability`'s typed reason had zero consumers and the PDF
     capability decision never reached the effective config or the wire, so
     ``view_pdf`` could silently disappear from an agent's tool list with no
     way to see why.
@@ -588,8 +587,7 @@ def _vision_capability(app: "FastAPI", provider_id: str, model_id: str) -> tuple
 
     Delegates to :func:`~clio_agent.gact.modality_evidence.image_input_capability`,
     the SAME decision delivery planning and the message route use, so the gates
-    cannot disagree about what a model can receive. The reason is a key of
-    :data:`~clio_agent.gact.modality_evidence.IMAGE_INPUT_REASONS`: known
+    cannot disagree about what a model can receive. Known
     modalities decide, and UNKNOWN is permitted under ``modality_unknown`` rather
     than refused. There is deliberately no provider-name allowlist and no static
     registry flag standing in for evidence.
@@ -614,7 +612,7 @@ def _pdf_capability(app: "FastAPI", provider_id: str, model_id: str) -> tuple[bo
 
     Reads the SAME three-valued modality evidence as :func:`_vision_capability`
     and checks ``"pdf"``. Known modalities decide; unknown answers ``False``
-    under ``modality_unknown`` (see :data:`PDF_CAPABILITY_REASONS`).
+    under ``modality_unknown``.
     """
 
     if not provider_id or not model_id:

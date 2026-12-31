@@ -9,7 +9,6 @@ Error hierarchy:
     ClioError (base)
     ├── ProviderError  -- LM provider unavailable/timeout
     ├── RoutingError   -- Router failed to classify
-    ├── ExpertError    -- Expert execution failed
     ├── ToolError      -- MCP tool call failed
     ├── ConfigError    -- Configuration invalid
     └── CancellationError -- User-requested cancellation

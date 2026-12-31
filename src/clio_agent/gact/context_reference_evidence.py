@@ -165,7 +165,7 @@ def _bounded_payload(
         max_chars = snapshot_payload_string_chars()
     if max_children is None:
         max_children = snapshot_payload_children()
-    # Runaway backstop, not a knob (same class as ``MAX_SPAWN_DEPTH``): it exists
+    # Runaway backstop, not a knob: it exists
     # so a cyclic or pathologically nested payload terminates, and the two bounds
     # an operator would actually tune -- width and string length -- are the
     # conf-resolved ones above.

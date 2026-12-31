@@ -32,7 +32,7 @@ each a cited constraint:
   next delta re-opens it). No ``replace``, no tombstone, is ever emitted while streaming.
 * **Write-amplification is O(1) atoms per part**, independent of token count — the budget
   the §4.2 step-7 risk note demands. The mechanism's *own* durable footprint is bounded
-  by :data:`LIVE_EDGE_MAX_ATOMS_PER_PART` (default policy writes ZERO extra atoms; the
+  (default policy writes ZERO extra atoms; the
   seal is S5's, always one). :func:`durable_atoms_for_part` reports it so the budget is a
   standing test assertion, not an aspiration.
 * **The seal byte-matches S4/S5.** The slot does NOT mint the sealed ``_events/m`` atom —

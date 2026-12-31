@@ -33,7 +33,7 @@ module replaces that per-tool opt-in with ONE assembly seam:
   may only ADD adornment on top, never remove the call row. ``"handoff"`` is
   the one exception, because its own runtime already emits equivalent call
   evidence (no double-emission).
-* :func:`boundary_observed_tool` / the bridge marker in
+* the bridge marker in
   ``clio_agent.tools.execution._make_dspy_tool`` — MCP-bridged tools already
   notify the observer through the execution boundary, so they carry
   ``TOOL_OBSERVED_ATTR`` from construction and the seam never double-wraps
@@ -453,7 +453,7 @@ def rebuilt_tool(
 def tool_domain(tool: Any) -> ToolDomain | None:
     """Return a constructed tool's declared domain (#1350), typed, or ``None`` if undeclared.
 
-    Reads the marker :func:`native_tool` / :func:`boundary_observed_tool` stamp
+    Reads the marker :func:`native_tool` stamps
     on the CALLABLE (:data:`DOMAIN_ATTR`) — accepts either the constructed
     ``dspy.Tool`` (unwraps its ``.func``) or a bare callable directly, the same
     dual shape :func:`declared_tool_title` et al. rely on elsewhere in this

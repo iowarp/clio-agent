@@ -28,7 +28,7 @@ single-line marker. The tiny suppression counter lives on ``session.metadata`` a
 path.
 
 The block is SERVER grounding prepended to the turn input — never user text, never model output
-— so it carries a stable, greppable marker (:data:`PLAN_MODE_REMINDER_MARKER`, the #881 marker
+— so it carries a stable, greppable marker (the #881 marker
 discipline). ``turn.py`` calls :func:`plan_mode_reminder` from its enrichment step. Its wording is
 the reminder ``clio.reminder.plan_mode`` and its ``plan_mode_*`` pieces
 (``plugins/builtin/core/ai.iowarp.clio/injections/``); this module decides when the full contract is due.

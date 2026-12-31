@@ -39,7 +39,6 @@ from clio_agent.gact.message_context_tokens import (
     TOKEN_ESTIMATE_METHOD,
     estimate_message_context_tokens,
     estimate_text_tokens,
-    message_context_text,
 )
 from clio_agent.gact.providers.config import _active_lm_model_ref
 from clio_agent.gact.resource_enrichment import enrich_with_workspace_resources
@@ -103,10 +102,6 @@ def _context_file_access_error(
 
 def _estimate_context_tokens(text: str) -> int:
     return estimate_text_tokens(text)
-
-
-def _message_text_for_frame(message: "Message") -> str:
-    return message_context_text(message)
 
 
 def _prompt_input_metadata(usage: Any, *, turn_id: str = "") -> dict[str, Any]:

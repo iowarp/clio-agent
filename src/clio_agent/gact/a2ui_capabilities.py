@@ -30,20 +30,10 @@ metadata merge + flush-to-disk), so "last advertisement wins" and survives a
 process restart exactly like ``goal``/``loop`` state (RULE 4: no fifth
 store). It is never stored in a NEW structure.
 
-**Sub-agent stripping.** :func:`strip_renderer_metadata` removes the raw
-wire keys (``a2uiClientCapabilities``, ``a2uiClientDataModel``) AND the
-accepted-message's renamed keys from any metadata mapping about to ride onto
-a spawned child/expert turn — the protocol's own rule ("sent exclusively to
-the server that created the surface... orchestrators MUST strip it before
-sub-agents"), applied at every site :mod:`clio_agent.gact.turn_spawn` and
-:mod:`clio_agent.gact.agent_message_transport` hand a metadata mapping to a
-child session.
-
 **Selection and per-row projection live in a sibling module.** Catalog
 SELECTION (:func:`~clio_agent.gact.a2ui_capability_selection.select_catalog`,
 :class:`~clio_agent.gact.a2ui_capability_selection.CatalogSelection`) and the
 per-agent catalog projection
-(:func:`~clio_agent.gact.a2ui_capability_selection.resolution_catalog_ids`)
 are a distinct concern from parsing/remembering/door-guarding,
 so they live in :mod:`clio_agent.gact.a2ui_capability_selection` (hygiene
 split, issue #1369) — re-exported here so no existing import path changes.

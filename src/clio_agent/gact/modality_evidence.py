@@ -238,7 +238,7 @@ def live_model_modalities(app: Any, model: ModelRef) -> ModalityEvidence:
 
 
 def image_input_capability(app: Any, model: ModelRef) -> tuple[bool, str]:
-    """Whether ``model`` may receive image parts, with an :data:`IMAGE_INPUT_REASONS` key.
+    """Whether ``model`` may receive image parts, with a typed reason.
 
     Only KNOWN modalities that omit image refuse. Unknown -- the model's row states
     no modalities, or no row exists yet -- is permitted with the typed

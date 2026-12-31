@@ -95,7 +95,7 @@ class Entry:
     #: user-scope installer), in words; "" for nothing. The person is asked once
     #: whether the server may run outside the sandbox (``connectors/outside_sandbox.py``).
     outside_sandbox: str = ""
-    #: The desktop sessions it works on (``DESKTOP_KINDS``); empty for no desktop needed.
+    #: The desktop sessions it works on; empty for no desktop needed.
     #: With it set, it is unavailable on a computer whose own desktop is not listed or
     #: cannot be reached (``connectors/desktop_availability.py``).
     desktop: tuple[str, ...] = ()

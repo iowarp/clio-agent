@@ -267,12 +267,6 @@ def _workflow_state_from_outputs(
     return state
 
 
-def _workflow_state_payload(state: Mapping[str, Any]) -> str:
-    """Return a parseable workflow-state payload for prompts and compact rows."""
-
-    return json.dumps({"workflow_state": state}, sort_keys=True, default=str)
-
-
 def _workflow_state_from_handoff_rows(
     rows: list[dict[str, Any]], *, schema: "WorkflowStateSchema"
 ) -> dict[str, Any]:

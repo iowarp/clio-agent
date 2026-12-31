@@ -345,7 +345,7 @@ clio_reuse() {
 
 
 def source() -> str:
-    """This file's text, shipped to targets as :data:`SHIPPED_NAME`."""
+    """This file's text, shipped to targets beside the supervisor."""
 
     return Path(__file__).read_text(encoding="utf-8")
 

@@ -44,9 +44,7 @@ if TYPE_CHECKING:
 #: (L1 slice, #1339 follow-on). Four REAL states instead of one bit:
 #:
 #: * ``not_started`` -- the default. The prologue callable never began running
-#:   (a cancel landed while it was still queued on the executor -- see
-#:   ``turn_start_offloop.DEFERRED_JOB_ORPHANED`` for the matching proof on the
-#:   deferred transcript job).
+#:   (a cancel landed while it was still queued on the executor).
 #: * ``running`` -- set as the FIRST statement inside ``prepare_turn_off_loop``.
 #:   Stays ``running`` (never reaches ``completed``/``failed``) ONLY when a
 #:   ``TurnCancelledDuringPrologue`` escapes the

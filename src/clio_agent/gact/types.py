@@ -613,7 +613,7 @@ class AgentDef(BaseModel):
 
 #: A tool's server-declared functional grouping (#1350 desktop Tools view), never
 #: guessed from the tool NAME. Declared once at construction (``tool_instrumentation.
-#: native_tool`` / ``boundary_observed_tool``, or a static gateway ``ToolCatalogEntry``).
+#: native_tool``, or a static gateway ``ToolCatalogEntry``).
 ToolDomain = Literal[
     "workspace",
     "shell",

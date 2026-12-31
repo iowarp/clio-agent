@@ -13,7 +13,7 @@ render those pixels, so the browser supplies them, as it does for an app view (C
   :data:`FILE_VIEW_LOOK_EVENT` asks the holding surface for a snapshot, posted to
   ``POST .../file-views/{view_id}/looks/{call_id}`` (:mod:`clio_agent.gact.file_view_routes`).
 * A region comment on a file view is a ``comment_session`` attachment of kind
-  :data:`FILE_VIEW_KIND`, rendered by :mod:`clio_agent.gact.documents.file_view_comments`.
+  ``file_view``, rendered by :mod:`clio_agent.gact.documents.file_view_comments`.
 * A tab of a plugin is a page in the browser as well, and is reported the same way: with
   ``view`` (``<plugin>/<view>``) in place of a path, ``name`` its title and ``kind`` whose it
   is. The agent reads its state and looks at it as at a file view.

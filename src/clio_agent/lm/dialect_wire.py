@@ -290,7 +290,7 @@ def thinking_wire(
     vLLM).
 
     Covers EVERY dialect the request builder configures an LM for --
-    llama.cpp/vLLM/Ollama/LM Studio/OpenRouter (:data:`HTTP_DIALECTS`) and
+    llama.cpp/vLLM/Ollama/LM Studio/OpenRouter and
     codex/claude_code/anthropic/openai (real cloud APIs and CLI/SDK
     transports, still driven by their own real per-model ``ThinkingSpec``
     now, never a second, provider-name-keyed mapping table).

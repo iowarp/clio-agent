@@ -558,7 +558,7 @@ def transition_playbook_to_execution(
 ) -> Playbook | None:
     """Carry the active PLAN-phase playbook into an EXECUTION record on plan-exit APPROVE (P1.6d).
 
-    Replaces the bare :func:`clear_playbook` the approve path used to call: an active playbook is
+    An active playbook is
     re-recorded under :data:`PLAYBOOK_EXECUTION_METADATA_KEY` (``active_step`` reset to 0) so its
     per-step ``tools_allowed`` keeps narrowing during execution, and the plan-phase key is cleared.
     The exact Question decision is recorded with both keys in one SessionStore write.

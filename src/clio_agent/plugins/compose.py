@@ -29,8 +29,6 @@ from typing import Any
 from clio_agent.plugins.records import FragmentRecord
 
 SECTIONS = ("identity", "guidelines", "rendering", "capabilities", "domain")
-#: Who a fragment reaches: a root session (a person reads it), a delegated one, or both.
-SESSIONS = ("root", "delegated")
 #: For authors who add to the prompt. The fragments of CLIO's own plugins are the product's
 #: prompt, judged by each agent's whole prompt.
 FRAGMENT_TOKEN_BUDGET = 150

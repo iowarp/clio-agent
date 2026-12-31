@@ -443,7 +443,7 @@ def _agent_tool_owner(app: "FastAPI", tool_name: str) -> tuple[str, str]:
 
 
 def _make_tool_observer(app: "FastAPI"):
-    """Build a callable suitable for MCPToolBridge.tool_observer.
+    """Build the tool observer the executors call.
 
     Events attach to the active session when present and fall back to recency
     only for out-of-band calls; completions also enter the per-turn ledger.

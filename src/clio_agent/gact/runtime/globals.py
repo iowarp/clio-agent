@@ -17,10 +17,9 @@ It owns, as the single source of truth:
   60+-callsite choke point through which EVERY semantic event enters ARC, the
   source of the highway.
 * **The internal exceptions** used to settle turns / signal terminal workflow
-  states, plus ``_not_implemented`` / ``_coerce_error_info``.
+  states, plus ``_coerce_error_info``.
 * **ID / timestamp generators + the SSE wire formatter** (``_format_sse``).
-* **The ``_ctx`` boundary shims** (the ``_CompatVar`` proxies, the tool/app
-  context managers). The resolve-once expert caches formerly here are now
+* **The ``_ctx`` boundary shims** (the tool/app context managers). The resolve-once expert caches formerly here are now
   per-app on ``app.state`` (``gact.runtime.app_state.per_app_dict``, #770).
 
 It imports ONLY gact *leaves* (``gact.context``, ``gact.semantic_events``,
@@ -62,21 +61,6 @@ from clio_agent.tools.mcp_runtime import wire_value
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
-
-
-# --------------------------------------------------------------------------- #
-# Runtime context (#714 seam)                                                   #
-#                                                                               #
-# The 11 module-level ContextVars that formerly lived in app.py are replaced by #
-# a single object on ONE ContextVar in ``clio_agent.gact.context`` (imported as #
-# ``_ctx``). Core call sites use the granular ``_ctx.*`` accessors / mutators.  #
-#                                                                               #
-# The five legacy names below are kept importable as ``_CompatVar`` proxies so  #
-# (a) ``test_import_seams`` getattr checks, (b) cross-module lazy importers,    #
-# and (c) any stray ``.get()/.set()/.reset()`` caller keep working with the     #
-# CORRECT types -- a proxy ``.get()`` returns the field value (e.g. an app or a #
-# session-id str), NOT the whole RuntimeContext. They delegate to ``_ctx``.     #
-# --------------------------------------------------------------------------- #
 
 
 # The resolve-once expert caches (declared child ids for the spawn-tool routing

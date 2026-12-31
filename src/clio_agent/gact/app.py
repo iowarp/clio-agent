@@ -1019,7 +1019,7 @@ def build_app(
     app.state.cancel_events = {}
     # per-session context files. Keyed by
     # session_id, each value is an ordered dict of
-    # path -> ContextFile dict.
+    # path -> its record.
     app.state.context_files_path = session_store_path.parent / "context_files.json"
     app.state.context_files = _load_context_files(app.state.context_files_path)
     # The system prompt in force per agent scope, which a compaction record names.
@@ -1045,7 +1045,7 @@ def build_app(
     #  action, resolved_at}.
     app.state.permissions = {}
     # iowarp/clio-agent#7: per-permission threading.Event so the
-    # MCPToolBridge gate (running in a worker thread) can block on
+    # tool permission gate (running in a worker thread) can block on
     # the user's response without polling.
     app.state.permission_events = {}
     # iowarp/clio-agent#333: structured ask-user protocol. The
@@ -1101,7 +1101,7 @@ def build_app(
     app.state.live_tool_inputs = LiveToolInputs()  # the calls the models are writing now
 
     # iowarp/clio-agent#7 + #2: install process-global hooks on the
-    # MCPToolBridge so EVERY expert's tool call routes through our
+    # tool executors so EVERY expert's tool call routes through our
     # permission gate + telemetry observer.
     #
     # When an agent is already in hand we install eagerly — that's

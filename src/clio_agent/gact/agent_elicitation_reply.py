@@ -23,8 +23,7 @@ produced it, so the reasoning prose concatenates directly onto the JSON with
 no separator — exactly what a live, genuinely-streamed CoT turn produced.
 This is a READER defect, not a render one: the render/transcript pipeline
 classifying CoT ``reasoning`` as visible ``text`` is itself correct and
-pinned (never touched here) — :func:`answer_field_text` instead reads ONLY
-the ``answer``-tagged part(s), and :func:`parse_agent_reply` hardens the
+pinned (never touched here) — :func:`parse_agent_reply` hardens the
 strict JSON contract with a structural (never prose-scraping) balanced-block
 extraction as defense in depth.
 """
@@ -102,7 +101,7 @@ def parse_agent_reply(text: str) -> dict[str, Any] | None:
     with exactly one JSON object; this either parses that declared contract or
     it does not. Tolerates two structural (never semantic) shapes: a ```json
     fenced block, and -- since the caller now reads the answer turn's own
-    ``answer``-field text specifically (:func:`answer_field_text`), which
+    ``answer``-field text specifically, which
     SHOULD already be bare JSON, but a model can still preface it with a
     stray word or two despite the explicit instruction not to -- the first
     balanced top-level ``{...}`` block anywhere in the text

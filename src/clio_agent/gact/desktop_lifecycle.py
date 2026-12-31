@@ -17,7 +17,8 @@ rather than a bare terminal is driving uvicorn's lifetime:
   discovery, and schedules uvicorn's exit) -- it never releases the shared
   clio-core runtime itself. Releasing from the request/response cycle risked
   releasing it while an in-flight turn could still reacquire it.
-* :func:`release_runtime_after_drain` -- the ONE deterministic place the shared
+* :func:`prepare_runtime_release_after_drain` and
+  :func:`stop_owned_runtime_client` -- the ONE deterministic place the shared
   clio-core runtime is released from the gact lifespan, right after the turn
   drain has settled and before any later executor join can block on a
   provider/tool worker. ``atexit`` (``arc/storage.py``) remains a crash/legacy
@@ -122,7 +123,7 @@ def request_managed_shutdown(app: "FastAPI", owner: ShutdownOwner) -> ShutdownRe
     immediately reacquire (respawn) the runtime it had just released. The
     single release now happens later, in the app lifespan, once the turn
     drain has made that reacquisition impossible (see
-    :func:`release_runtime_after_drain`).
+    :func:`prepare_runtime_release_after_drain`).
 
     Args:
         app: The FastAPI app instance driving this owner-managed process.
@@ -152,7 +153,7 @@ def request_managed_shutdown(app: "FastAPI", owner: ShutdownOwner) -> ShutdownRe
         deferred_routes.signal_shutdown()
     # This synchronous flag write closes late-reacquisition races immediately;
     # the potentially slower last-client daemon stop stays off the event loop
-    # (it happens later, in release_runtime_after_drain).
+    # (it happens later, in stop_owned_runtime_client).
     storage.prepare_runtime_shutdown()
     request_discovery_shutdown()
     cancelled_handshakes = request_handshake_shutdown()
@@ -352,7 +353,7 @@ def serve_foreground(app: "FastAPI", *, host: str, port: int) -> None:
     runs BEFORE the ASGI lifespan shutdown to :data:`_DESKTOP_GRACEFUL_TIMEOUT_S`
     -- left at uvicorn's default of "wait forever", the desktop WebView's
     always-open SSE stream would keep that wait from ever ending, so the
-    lifespan teardown (turn drain, ``release_runtime_after_drain``, atexit)
+    lifespan teardown (turn drain, the runtime release, atexit)
     would never run before the desktop supervisor force-kills the process.
 
     Args:

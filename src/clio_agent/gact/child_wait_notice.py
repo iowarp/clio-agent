@@ -19,8 +19,7 @@ A subagent's tool call that gets no reply is carried up the same way
 subagent knows what it is waiting behind.
 
 A task of the agent's own can do the same after its call has returned a handle (a run
-held for the person's approval): :func:`asking_task` finds it and the agent that holds
-the handle is told the same way.
+held for the person's approval): the agent that holds the handle is told the same way.
 
 Nothing here reads a model's prose or decides for the agent. It carries a state the
 harness itself created (a pending question) to the agent that depends on it.

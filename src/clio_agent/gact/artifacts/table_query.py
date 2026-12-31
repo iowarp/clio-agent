@@ -118,8 +118,7 @@ def _source_columns_needed(request: TableQueryRequest, available: list[str]) -> 
 
     if request.aggregate is not None:
         # With aggregate set, ``columns`` selects OUTPUT columns (checked
-        # against the aggregate's real output names AFTER it runs, in
-        # run_table_query) -- e.g. "value_mean" never exists in the SOURCE
+        # against the aggregate's real output names AFTER it runs) -- e.g. "value_mean" never exists in the SOURCE
         # table, so it must never be requested as a source projection.
         # Only the aggregate's own inputs need reading from the source.
         for key in request.aggregate.group_by:
