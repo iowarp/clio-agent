@@ -498,6 +498,8 @@ def _joined(
     )
     from clio_agent.gact.agents.resolution import session_resolution  # noqa: PLC0415
     from clio_agent.gact.connector_offer import join_running_turn  # noqa: PLC0415
+    from clio_agent.plugin_host._declared import declaration_of  # noqa: PLC0415
+    from clio_agent.plugins.sign_ins import asked_later  # noqa: PLC0415
 
     resolution = session_resolution(app, session_id)
     servers = sorted(
@@ -537,6 +539,7 @@ def _joined(
         )
     if app.state.plugin_service.store.only_when_picked(record.marketplace, record.id):
         parts.append("it is used in the conversations it was added to, not in all of theirs")
+    lacks = asked_later(record.marketplace, declaration_of(record))
     joined_turn = bool(turn and (turn.get("joined") or turn.get("pending")))
     new = [name for name in tools if name not in set((turn or {}).get("joined") or ())]
     if new:  # the server tools the turn's own join did not bring, and where they are
@@ -572,6 +575,8 @@ def _joined(
     # The server tools the turn's own join did not bring: their deferred servers
     # (the turn's own are in joined_message).
     result["message"] = with_joined_entry(result["message"], [n for n in new if n in found])
+    if lacks:
+        result["message"] += f" {lacks}"
     if found:
         result["tools_found_with_search"] = sorted(found)
     return result

@@ -212,7 +212,9 @@ await view.enlarge(true);                      // over the conversation; false g
 - The voice waits for whole sentences of `added`, and stops when the person talks.
 - An answer that was `ended` when the page opened is an old one: show it, do not read it aloud.
 - A key of the service stays in the vault: a `SignIn` on the class, and a `@view_data` function that
-  makes the short session token with `host.web`. It sends `GET`; a `POST` is asked about.
+  makes the short session token with `host.web`. It sends `GET`; a `POST` is asked about. CLIO asks
+  for a key that is not there above the page, and the page's `view.data` waits: show that you wait,
+  then the result, or the error's message. Never write where to give a key (`references/access.md`).
 - The Linux desktop app has no live connections. Check `'RTCPeerConnection' in window`, and say it.
 - `try_plugin_page` has no microphone and no answer: it shows the page as it is before both.
 

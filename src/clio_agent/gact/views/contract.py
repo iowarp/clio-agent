@@ -34,6 +34,7 @@ from clio_agent.gact.views.protocol import (
     read_model,
 )
 from clio_agent.plugins.network_hosts import HostPlace, check_host
+from clio_agent.plugins.sign_ins import SignInRow
 
 __all__ = [
     "VIEW_ACCESS_REQUESTED",
@@ -425,8 +426,12 @@ class ViewAccessRequested(_Row):
     is to read it. With a ``capability``, its page wants to use that, and the plugin does not list
     it. Without either the plugin has to start where nothing can confine it: with the
     person's yes its code can read and change anything they can, and go online anywhere.
+    With a ``sign_in``, a data function needs that and it is not there: the person gives a secret
+    to ``PUT /v1/plugins/{marketplace}/{plugin}/sign-ins/{name}``, which answers the question, or
+    signs in to the connection and then allows.
 
-    Sent for a view with no conversation; in one it is a permission request. The answer goes to
+    Sent for a view with no conversation; in one it is a permission request, except for a sign-in,
+    which is asked for above the view that needs it. The answer goes to
     ``POST .../views/openings/{opening}/access``. One question is open above a view at a time.
     """
 
@@ -438,6 +443,9 @@ class ViewAccessRequested(_Row):
     #: The path of the file it is to read, on the computer the agent runs on.
     file: str = ""
     capability: PageCapability | Literal[""] = ""
+    #: Where the plugin is from, which names its sign-ins and its page with ``plugin``.
+    marketplace: str = ""
+    sign_in: SignInRow | None = None
 
 
 class ViewAccessSettled(_Row):
@@ -454,6 +462,8 @@ class ViewAccessAnswer(_Strict):
     #: As in the question.
     file: str = ""
     capability: PageCapability | Literal[""] = ""
+    #: The sign-in's name. Never its value: the plugin's sign-in route takes that.
+    sign_in: str = ""
 
 
 class ViewReload(_Row):

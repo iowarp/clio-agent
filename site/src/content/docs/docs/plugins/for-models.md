@@ -445,7 +445,9 @@ await view.enlarge(true);                      // over the conversation; false g
 - The voice waits for whole sentences of `added`, and stops when the person talks.
 - An answer that was `ended` when the page opened is an old one: show it, do not read it aloud.
 - A key of the service stays in the vault: a `SignIn` on the class, and a `@view_data` function that
-  makes the short session token with `host.web`. It sends `GET`; a `POST` is asked about.
+  makes the short session token with `host.web`. It sends `GET`; a `POST` is asked about. CLIO asks
+  for a key that is not there above the page, and the page's `view.data` waits: show that you wait,
+  then the result, or the error's message. Never write where to give a key ([What a plugin reaches, and its card](#what-a-plugin-reaches-and-its-card)).
 - The Linux desktop app has no live connections. Check `'RTCPeerConnection' in window`, and say it.
 - `try_plugin_page` has no microphone and no answer: it shows the page as it is before both.
 
@@ -587,9 +589,16 @@ capability of a page.
 
 ### A service with a key
 
-The code names a sign-in and never has the key. CLIO adds
-it on the way out and asks the person for it on the card. Never ask for a key in the
-conversation and never write one in a file.
+The code names a sign-in and never has the key: CLIO adds it
+on the way out. Never ask for a key in the conversation and never write one in a file.
+
+**CLIO asks the person for the key, not your plugin.** The card has a field for it, which they may
+leave empty. When `host.web` first needs a key that is not there, CLIO asks above the view, or in
+the conversation for a tool, and your request waits and goes on with it. So write no text that
+sends the person to a settings page or to the plugin's page, and no field for a key. When they
+choose "Not now" the request raises `HostError` with `HostReason.sign_in_missing`: show its
+message, which says "no key was given". A line above the view lets them give it after all. Say in
+`description` where they get the key.
 
 ```text
 SignIn("tracker", title="Tracker API key", description="From your profile page",

@@ -222,7 +222,7 @@ async def _opened(app: Any, session_id: str, asked: _Asked, kept: Path) -> tuple
             ViewScope.conversation, placement, edits=source.edits, file_writable=writable
         ),
     )
-    return OpenView(opening, source, file), accepted
+    return OpenView(opening, source, file, on_screen=False), accepted
 
 
 def _in_workspace(app: Any, workspace_id: str, file: str) -> str:

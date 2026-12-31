@@ -860,7 +860,7 @@ What every failed call raises, from `clio.host`. `reason` is one of these:
 | `HostReason.too_large` | More of a file than one read gives. Read it in parts. |
 | `HostReason.host_not_allowed` | The plugin does not declare the host and the person did not add it, or it is CLIO itself. |
 | `HostReason.sign_in_unknown` | The plugin's class lists no sign-in with this name, or not for this host. |
-| `HostReason.sign_in_missing` | The person has no such connection saved, or did not give the plugin's secret. |
+| `HostReason.sign_in_missing` | The person was asked for the sign-in and did not give it, or nobody was there to ask. |
 | `HostReason.request_failed` | Request failed. |
 
 ## Lines of the card

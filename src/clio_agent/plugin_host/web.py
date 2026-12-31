@@ -7,10 +7,11 @@ plugin's code names it, and never has it. What is attached is
 * a secret the person gave this one plugin (:mod:`clio_agent.plugins.plugin_secrets`).
 
 It goes only to the hosts the plugin's card lists for it, over TLS unless that is this computer,
-and is taken out of the answer should the host say it back. A host nobody declared, another
-method than ``GET`` or ``HEAD`` from code that only reads, and an NDP endpoint the person did not
-neither connected nor read on the plugin's card are asked about at once (:mod:`~clio_agent.plugin_host.reach`). Two things are closed and
-never asked about: CLIO's own service, and a sign-in at a host that is not its own.
+and is taken out of the answer should the host say it back. A sign-in that is not there is asked
+for (:mod:`~clio_agent.plugin_host.key_question`). A host nobody declared, another method than
+``GET`` or ``HEAD`` from code that only reads, and an NDP endpoint the person neither connected nor
+read on the plugin's card are asked about at once (:mod:`~clio_agent.plugin_host.reach`). Two
+things are closed and never asked about: CLIO's own service, and a sign-in at a host that is not its own.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import socket
 import threading
+import time
 from collections.abc import Mapping
 from typing import Any
 from urllib.parse import urljoin, urlsplit
@@ -25,7 +27,7 @@ from urllib.parse import urljoin, urlsplit
 from clio._host_rules import HostAccess
 from clio.host import HostError, HostReason, WebResponse
 from clio_agent.gact.off_loop import run_off_loop
-from clio_agent.plugin_host import reach
+from clio_agent.plugin_host import key_question, reach
 from clio_agent.plugin_host._scope import HostScope
 from clio_agent.plugins.declaration import SignInPart
 
@@ -71,14 +73,12 @@ class HostWeb:
             )
         if part is not None and part.connection is not None:
             _own_host(part, _entry(url))
-        secret = await run_off_loop(self._secret, part) if part is not None else ""
+        withdrawn = threading.Event()
         try:
-            async with asyncio.timeout(timeout):
-                return await self._sent(method, url, given, data, part, secret)
-        except TimeoutError as exc:
-            raise HostError(
-                HostReason.request_failed, f"{_entry(url)} did not answer in {timeout:g} seconds"
-            ) from exc
+            secret = await run_off_loop(self._secret, part, withdrawn) if part is not None else ""
+        finally:
+            withdrawn.set()  # the run that waited was stopped: its question goes
+        return await self._sent(method, url, given, data, part, secret, timeout)
 
     async def _sent(
         self,
@@ -88,9 +88,14 @@ class HostWeb:
         body: bytes,
         part: SignInPart | None,
         secret: str,
+        timeout: float | None,
     ) -> WebResponse:
+        """The answer, after redirects. ``timeout`` is for the hosts: how long a person takes to
+        answer a question does not count."""
+
         import httpx  # noqa: PLC0415
 
+        left, first = timeout, _entry(url)
         async with httpx.AsyncClient(follow_redirects=False, timeout=None) as client:
             for _ in range(_MAX_HOPS + 1):
                 signed = part if part is not None and _entry(url) in part.hosts else None
@@ -104,15 +109,25 @@ class HostWeb:
                             HostReason.invalid, f"{part.name} is sent over https:// only"
                         )
                     sent[part.header] = f"{part.scheme} {secret}".strip()
+                began = time.monotonic()
                 try:
-                    async with client.stream(method, url, headers=sent, content=body) as answer:
+                    async with (
+                        asyncio.timeout(left),
+                        client.stream(method, url, headers=sent, content=body) as answer,
+                    ):
                         status, said = answer.status_code, dict(answer.headers)
                         data = await _read(answer)
+                except TimeoutError as exc:
+                    raise HostError(
+                        HostReason.request_failed, f"{first} did not answer in {timeout:g} seconds"
+                    ) from exc
                 except httpx.HTTPError as exc:
                     # The message of some errors has the address, never a header.
                     raise HostError(
                         HostReason.request_failed, f"{_entry(url)}: {type(exc).__name__}: {exc}"
                     ) from exc
+                if left is not None:
+                    left = max(0.0, left - (time.monotonic() - began))
                 self._note(method, url, status, part)
                 to = said.get("location") if status in _REDIRECTS else None
                 if not to:
@@ -227,7 +242,18 @@ class HostWeb:
         rows = storage.ndp_endpoints.connections(self._scope.workspace_id, include_hidden=True)
         return {_entry(row.url) for row in rows if row.authentication == "ndp"}
 
-    def _secret(self, part: SignInPart) -> str:
+    def _secret(self, part: SignInPart, withdrawn: threading.Event) -> str:
+        """The sign-in's value. The person is asked for one that is not there, and waited for."""
+
+        try:
+            return self._saved(part)
+        except HostError as missing:
+            if missing.reason is not HostReason.sign_in_missing:
+                raise
+            key_question.ask(self._scope, part, missing, withdrawn)
+        return self._saved(part)
+
+    def _saved(self, part: SignInPart) -> str:
         from clio_schemas.vault import ApiKey, Bearer, VaultError  # noqa: PLC0415
 
         from clio_agent.plugins.plugin_secrets import plugin_secret  # noqa: PLC0415
@@ -237,11 +263,7 @@ class HostWeb:
         if part.connection is None:
             value = plugin_secret(scope.marketplace, scope.plugin, part.name)
             if not value:
-                raise HostError(
-                    HostReason.sign_in_missing,
-                    f"the person has not given {scope.plugin} its {part.title}: they give it "
-                    "where CLIO shows the plugin",
-                )
+                raise key_question.not_given(scope, part)
             return value
         try:
             found = get_vault().get(part.connection)

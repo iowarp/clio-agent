@@ -360,7 +360,8 @@ denies.
 plugin files do not join a script's agent, also on `accept`. The tools and behaviors the script
 itself defines run on every value; a plugin class it imports from a file is a question like any
 other plugin (`plugin` above). A value only a person has, such as a key a connector needs, is refused with
-`unattended_no_person`. Before a session exists nobody can be asked, so without `accept` an
+`unattended_no_person`; a plugin's request that needs a key nobody gave fails with `sign_in_missing`
+(on `ask` it waits for one, and on `bypass` the person is asked). Before a session exists nobody can be asked, so without `accept` an
 agent or a flow that needs a plugin nobody trusted does not start, and the error names it.
 
 The rule is one function, `gact/unattended_trust.py::answer_alone`. A new place that asks a

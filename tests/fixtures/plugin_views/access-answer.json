@@ -3,22 +3,32 @@
     {
       "allow": true,
       "file": "",
-      "capability": ""
+      "capability": "",
+      "sign_in": ""
     },
     {
       "allow": false,
       "file": "",
-      "capability": ""
+      "capability": "",
+      "sign_in": ""
     },
     {
       "allow": true,
       "file": "/data/shared/raw.h5",
-      "capability": ""
+      "capability": "",
+      "sign_in": ""
     },
     {
       "allow": true,
       "file": "",
-      "capability": "live_connections"
+      "capability": "live_connections",
+      "sign_in": ""
+    },
+    {
+      "allow": false,
+      "file": "",
+      "capability": "",
+      "sign_in": "tracker"
     }
   ],
   "refused": [
@@ -37,6 +47,14 @@
       "row": {
         "allow": true,
         "always": true
+      }
+    },
+    {
+      "why": "a value, which the plugin's sign-in route takes",
+      "row": {
+        "allow": true,
+        "sign_in": "tracker",
+        "secret": "k3y"
       }
     }
   ]

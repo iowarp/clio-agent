@@ -99,6 +99,24 @@ def sign_in_rows(marketplace: str, declaration: PluginDeclaration) -> tuple[Sign
     return tuple(rows)
 
 
+def asked_later(marketplace: str, declaration: PluginDeclaration) -> str:
+    """What the model reads of the sign-ins the plugin's code needs and the person has not given:
+    CLIO asks for them itself (:mod:`clio_agent.plugin_host.key_question`). Empty: none lacks."""
+
+    own = {part.name for part in declaration.of(SignInPart)}
+    lacks = [
+        row.title or f"{row.connection_title} sign-in"
+        for row in sign_in_rows(marketplace, declaration)
+        if row.name in own and row.state is not SignInState.ready
+    ]
+    if not lacks:
+        return ""
+    return (
+        f"The person has not given its {', '.join(lacks)} yet. CLIO asks them for it by itself when "
+        "the plugin first needs it: do not ask for it in the conversation, and send them to no page."
+    )
+
+
 #: What of a plugin is given a secret's value: a server, or a program that is a peer. An A2A
 #: peer's address and token are the person's to set for that peer.
 type _Holder = McpServerPart | PeerPart
@@ -154,4 +172,4 @@ def _moment(text: str) -> datetime:
     return datetime.fromisoformat(text)
 
 
-__all__ = ["SignInRow", "SignInState", "secret_names", "sign_in_rows"]
+__all__ = ["SignInRow", "SignInState", "asked_later", "secret_names", "sign_in_rows"]
