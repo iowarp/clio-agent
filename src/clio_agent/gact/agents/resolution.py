@@ -21,7 +21,7 @@ A session whose agent cannot resolve fails with the typed resolution errors.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -237,8 +237,13 @@ def pin_session_agent(
     ref: str | None = None,
     delta: Delta | None = None,
     conversation_mode: str | None = None,
+    basis: Callable[[Resolution], dict[str, Any]] | None = None,
 ) -> Resolution:
-    """Rerun stage 2 for a session and pin the result to it."""
+    """Rerun stage 2 for a session and pin the result to it.
+
+    ``basis`` gives, for the new resolution, what becomes of the prompt basis
+    (:mod:`~clio_agent.gact.agents.prompt_basis`), written together with the pin.
+    """
 
     metadata = _session_metadata(app, session_id)
     if metadata.get(SUBAGENT_KEY):
@@ -269,6 +274,8 @@ def pin_session_agent(
         new=[added for added in applied.add if added not in had],
     )
     patch = resolution_metadata(resolution, ref=chosen, delta=applied)
+    if basis is not None:
+        patch |= basis(resolution)
     app.state.sessions.update(
         session_id,
         metadata_patch=patch,

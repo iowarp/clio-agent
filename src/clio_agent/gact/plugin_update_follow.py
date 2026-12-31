@@ -387,8 +387,20 @@ def follow_session(
         updated.append(changed_agent)
     if not updated and not files_differ:
         return []
+
+    def basis(resolution: Any) -> dict[str, Any]:
+        if resolution.digest == previous:
+            return {}
+        moved = _moved(pinned, resolution)
+        only_joined = bool(moved.joined) and not (changes or changed_agent or moved.left)
+        if only_joined and _has_answered(app, session_id):
+            return prompt_basis.held_patch(app, session_id, previous)
+        # In-place plugin/blueprint reloads replace existing prompt fragments or agent role,
+        # so holding the pre-reload prompt basis would keep feeding stale v1 instructions.
+        return prompt_basis.settled_patch(app, session_id)
+
     try:
-        resolution = pin_session_agent(app, session_id)
+        resolution = pin_session_agent(app, session_id, basis=basis)
     except SessionAgentUnavailable as exc:
         trace.event(
             "PLUGINS",
@@ -407,13 +419,6 @@ def follow_session(
     restarted_now = "unchanged"
     if any(executable for _plugin, executable in changes):
         restarted_now = _restart_fleet(app, session_id, store.every_installed_record(), restarted)
-    only_joined = bool(moved.joined) and not (changes or changed_agent or moved.left)
-    if only_joined and _has_answered(app, session_id):
-        prompt_basis.hold_basis(app, session_id, previous)
-    else:
-        # In-place plugin/blueprint reloads replace existing prompt fragments or agent role,
-        # so holding the pre-reload prompt basis would keep feeding stale v1 instructions.
-        prompt_basis.settle_basis(app, session_id)
     session_warmup.start_session_warmup(app, session_id, trigger=PLUGIN_UPDATED)
     plugin_tabs.session_agent_changed(app, session_id)
     _publish_session(app, session_id, updated, moved.rows(app, session_id))
