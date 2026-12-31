@@ -5,9 +5,11 @@ Landlock is the Linux rung BELOW srt — the answer to bwrap being broken by the
 AppArmor ``kernel.apparmor_restrict_unprivileged_userns`` restriction: an unprivileged,
 userns-free kernel LSM write-fence. What a child reads it can only allow, never deny, so a
 read rule is applied as an allow list of everything beside the protected folders
-(:func:`clio_agent.runtime.landlock_exec.readable_beside`). It is **fs-fence only** — Landlock
-has no network control at the ABIs we target, so the net policy on this rung is reported ``env-cooperative``
-(the chokepoint env is cooperation, never enforcement — B4 labels every edge honestly).
+(:func:`clio_agent.runtime.landlock_exec.readable_beside`). Landlock itself
+knows TCP ports and no addresses, so the network is held by a seccomp filter beside it
+(:mod:`clio_agent.runtime.landlock_net`) where :func:`probe_landlock_net` saw that work; elsewhere
+the net policy on this rung is reported ``env-cooperative`` (the chokepoint env is cooperation,
+never enforcement).
 
 Landlock restricts the CALLING thread before ``exec``, so a subprocess must apply the
 ruleset from INSIDE itself: the ladder composes a tiny python launcher shim
@@ -25,12 +27,14 @@ from __future__ import annotations
 
 import ctypes
 import logging
+import socket
+import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional, Sequence
 
-from clio_agent.runtime import landlock_exec
+from clio_agent.runtime import landlock_exec, landlock_net
 
 logger = logging.getLogger(__name__)
 
@@ -42,9 +46,11 @@ _LANDLOCK_CREATE_RULESET_VERSION = 1
 #: Typed reasons this rung reports onto the ladder (no silent fallback).
 REASON_LANDLOCK_UNAVAILABLE = "landlock_unavailable"
 REASON_KERNEL_TOO_OLD = "kernel_too_old"
-#: The kernel's Landlock ABI is below 4, so a fenced child can still connect to CLIO's own
-#: server port: the rung fences writes only.
+#: This computer cannot hold a child's connections (a kernel before 5.9, or a container whose
+#: own rules forbid it), so on this rung a child that ignores the proxy goes around it.
 REASON_NET_UNSUPPORTED = "landlock_net_unsupported"
+REASON_NET_HELD = "landlock_net_held"
+_NET_PROBE_TIMEOUT_S = 20
 
 #: The Landlock ABI at which the REFER access right (cross-dir rename/link) appears (5.19).
 _ABI_REFER = 2
@@ -181,7 +187,7 @@ def landlock_shim_prefix(
     write_roots: Sequence[Path] | Sequence[str],
     *,
     python_exe: Optional[str] = None,
-    refuse_connect_ports: Sequence[int] = (),
+    network: Optional[landlock_net.Policy] = None,
     reads: Optional[landlock_exec.Reads] = None,
 ) -> list[str]:
     """Compose the Landlock launcher-shim argv PREFIX (the ladder appends the real argv).
@@ -190,16 +196,15 @@ def landlock_shim_prefix(
     concatenates ``<command> <args...>`` after the ``--``. The shim
     (:mod:`clio_agent.runtime.landlock_exec`) applies the fs write-fence to the roots then
     ``execvp``s the real argv, so the fence lands on the child, not the clio server.
-    ``refuse_connect_ports`` leads as ``--refuse-connect=<ports>``: the shim refuses TCP
-    connect to them where the kernel can (ABI >= 4). ``reads`` follows as ``--reads=<json>``:
-    what the child may read; without it reads stay open. The shim runs by its path and in
+    ``network`` leads as ``--hold-network=<json>``: the child then reaches no other computer but
+    through its proxy (:mod:`clio_agent.runtime.landlock_net`). ``reads`` follows as
+    ``--reads=<json>``: what the child may read; without it reads stay open. The shim runs by its path and in
     isolated mode, so the child's environment cannot change what it does before the fence.
     """
     interpreter = python_exe or sys.executable
     prefix = [interpreter, "-I", "-S", "-B", str(Path(landlock_exec.__file__).resolve())]
-    if refuse_connect_ports:
-        listed = ",".join(str(port) for port in sorted(set(refuse_connect_ports)))
-        prefix.append(f"{landlock_exec.REFUSE_CONNECT_OPTION}{listed}")
+    if network is not None:
+        prefix.append(network.option())
     if reads is not None:
         prefix.append(reads.option())
     prefix.extend(str(Path(r)) for r in write_roots)
@@ -207,31 +212,82 @@ def landlock_shim_prefix(
     return prefix
 
 
-def clio_server_ports() -> set[int]:
-    """The TCP ports a fenced child must not connect to: CLIO's own, but not its proxy's.
+def network_policy(
+    write_roots: Sequence[Path] | Sequence[str],
+    closed: Sequence[Path] | Sequence[str] = (),
+    opened: Sequence[Path] | Sequence[str] = (),
+) -> landlock_net.Policy:
+    """What a child on this rung connects to beside loopback, and what it may not.
 
-    That is every port this process listens on, plus the API port it claimed (a spawn can
-    come before the server binds), less the chokepoint's listeners, which a child on this
-    rung reaches through ``HTTP(S)_PROXY``. Raises ``OSError`` when the listening sockets
-    cannot be read, so the spawn fails rather than running without the rule.
+    ``closed`` are the folders its read rules close, ``opened`` what they reopen in those: a
+    socket is closed with its folder. The person's
+    declared endpoints (``sandbox.forward_tcp``) are reached directly here, since this rung
+    cannot give a child a name of its own for one.
     """
-    from clio_agent.runtime.net_chokepoint import chokepoint_listener_ports  # noqa: PLC0415
-    from clio_agent.runtime.net_targets import clio_listening_ports  # noqa: PLC0415
-    from clio_agent.server_port import claimed_port  # noqa: PLC0415
+    from clio_agent.runtime.fence_forward import configured_endpoints  # noqa: PLC0415
+    from clio_agent.runtime.sandbox_codex_profile import (  # noqa: PLC0415
+        linux_control_socket_masks,
+    )
 
-    ports = clio_listening_ports()
-    claimed = claimed_port()
-    if claimed is not None:
-        ports.add(claimed)
-    return ports - chokepoint_listener_ports()
+    allowed: list[tuple[str, int]] = []
+    for host, port in configured_endpoints():
+        try:
+            infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+        except OSError as exc:
+            logger.warning(
+                "sandbox.forward_tcp entry skipped reason=forward_tcp_unresolved host=%s: %s",
+                *(host, exc),
+            )
+            continue
+        allowed += [(str(info[4][0]).split("%", 1)[0], port) for info in infos]
+    masks = linux_control_socket_masks([str(root) for root in write_roots])
+    return landlock_net.Policy(
+        tuple(dict.fromkeys((*masks, *map(str, closed)))),
+        tuple(dict.fromkeys(allowed)),
+        tuple(map(str, opened)),
+    )
+
+
+def probe_landlock_net() -> tuple[bool, str, str]:
+    """``(held, reason, detail)``: start a child on this rung and have it try to get out.
+
+    Its connection to an address reserved for documentation has to be refused by the fence.
+    """
+    witness = (
+        "import socket, sys\n"
+        "try:\n"
+        "    socket.create_connection(('192.0.2.1', 9), 3).close()\n"
+        "except PermissionError:\n"
+        "    sys.exit(42)\n"
+    )
+    argv = [*landlock_shim_prefix([], network=landlock_net.Policy()), sys.executable]
+    try:
+        done = subprocess.run(  # noqa: S603 - fixed argv
+            [*argv, "-I", "-S", "-c", witness],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=_NET_PROBE_TIMEOUT_S,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        detail = f"the check could not run: {exc!r}"
+    else:
+        if done.returncode == 42:
+            return True, REASON_NET_HELD, ""
+        detail = f"exit {done.returncode}: {done.stderr.strip()[-300:]}"
+    logger.warning("landlock network not held reason=%s detail=%s", REASON_NET_UNSUPPORTED, detail)
+    return False, REASON_NET_UNSUPPORTED, detail
 
 
 __all__ = [
     "REASON_KERNEL_TOO_OLD",
+    "REASON_NET_HELD",
     "REASON_NET_UNSUPPORTED",
-    "clio_server_ports",
+    "network_policy",
     "REASON_LANDLOCK_UNAVAILABLE",
     "LandlockProbe",
     "landlock_shim_prefix",
     "probe_landlock",
+    "probe_landlock_net",
 ]

@@ -73,6 +73,11 @@ def open_child_egress(
     and the ``used web:domain@time`` join scope by workspace without a timing heuristic. The
     first write root is often a session scratch folder, which belongs to no workspace.
     """
+    from clio_agent.runtime.sandbox import (  # noqa: PLC0415
+        MECHANISM_LANDLOCK,
+        no_way_around_proxy,
+    )
+
     child_id = f"child_{uuid.uuid4().hex[:12]}"
     if workspace_root:
         workspace_root = str(workspace_root)
@@ -80,7 +85,10 @@ def open_child_egress(
         workspace_root = str(write_roots[0]) if write_roots else ""
     port: Optional[int] = None
     try:
-        from clio_agent.runtime.net_chokepoint import open_child_channel  # noqa: PLC0415
+        from clio_agent.runtime.net_chokepoint import (  # noqa: PLC0415
+            channel_url,
+            open_child_channel,
+        )
 
         port = open_child_channel(
             child_id, mechanism=net_mechanism_label(state), workspace_root=workspace_root
@@ -98,7 +106,10 @@ def open_child_egress(
 
     # The conversation whose turn launches the child hears its network questions.
     egress_origin.opened(child_id, *active_caller())
-    overlay = _proxy_overlay(f"http://{_LOOPBACK_HOST}:{port}")
+    overlay = _proxy_overlay(channel_url(child_id, port))
+    if state.mechanism == MECHANISM_LANDLOCK and no_way_around_proxy(state):
+        # Such a child shares this computer's loopback and reaches it directly.
+        overlay["NO_PROXY"] = overlay["no_proxy"] = _LOOPBACK_NO_PROXY
     from clio_agent.runtime import net_udp_client  # noqa: PLC0415
 
     # UDP leaves through the same proxy, in a tunnel the chokepoint answers (see net_udp).

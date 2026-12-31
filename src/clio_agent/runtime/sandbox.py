@@ -69,11 +69,11 @@ REASON_FENCE_ACTIVE = "fence_active"
 NET_ENFORCEMENT_PROXY = "proxy"
 #: The same, except that a child reaches this computer's own loopback ports directly: Windows'
 #: native MXC, whose qualification saw a direct connection refused
-#: (:mod:`~clio_agent.runtime.sandbox_codex_mxc`), and macOS once its probe saw the same
-#: (:func:`~clio_agent.runtime.sandbox_codex_probe.probe_codex_macos_net`).
+#: (:mod:`~clio_agent.runtime.sandbox_codex_mxc`), and macOS and Linux's Landlock rung once
+#: their probes saw the same (:func:`~clio_agent.runtime.sandbox_codex_probe.probe_codex_macos_net`,
+#: :func:`~clio_agent.runtime.sandbox_landlock.probe_landlock_net`).
 NET_ENFORCEMENT_PROXY_EXTERNAL = "proxy-external"
-#: On the Landlock/floor tier, and where a Codex probe proved nothing, egress is proxy-ENV
-#: cooperation only (raw sockets bypass) — the record says so, per-edge.
+#: On the floor, and where a probe proved nothing, egress is proxy-ENV cooperation only (raw sockets bypass) — the record says so, per-edge.
 NET_ENFORCEMENT_ENV_COOPERATIVE = "env-cooperative"
 #: The enforcements under which a child reaches no other computer except through CLIO's proxy.
 NET_NO_WAY_AROUND: frozenset[str] = frozenset(
@@ -328,39 +328,41 @@ def _resolve_backend(
 
     # Linux fallback: the native Landlock rung → floor. (win32/darwin have no fallback rung.)
     if platform.startswith("linux"):
-        from clio_agent.runtime.sandbox_landlock import (  # noqa: PLC0415
-            REASON_NET_UNSUPPORTED as REASON_LANDLOCK_NET_UNSUPPORTED,
+        probe = (
+            landlock if landlock is not None else sandbox_landlock.probe_landlock(platform=platform)
         )
-        from clio_agent.runtime.sandbox_landlock import probe_landlock  # noqa: PLC0415
-
-        probe = landlock if landlock is not None else probe_landlock(platform=platform)
         base_details["landlock"] = {
             "available": probe.available,
             "abi": probe.abi,
             "reason": probe.reason,
         }
         if probe.available:
-            return SandboxResult(
-                mechanism=MECHANISM_LANDLOCK,
-                active=True,
-                reason=REASON_FENCE_ACTIVE,
-                details={
-                    **base_details,
-                    "net_enforcement": NET_ENFORCEMENT_ENV_COOPERATIVE,
-                    "landlock_abi": probe.abi,
-                    # Whether the kernel refuses a child's connect to CLIO's own server.
-                    "clio_port_fence": (
-                        "kernel"
-                        if probe.abi >= landlock_exec.ABI_NET
-                        else REASON_LANDLOCK_NET_UNSUPPORTED
-                    ),
-                },
-            )
+            return landlock_state(probe, base_details)
         if codex_probe_failure:
             return floor(codex_skip)
         return floor(probe.reason or codex_skip)
 
     return floor(codex_skip)
+
+
+def landlock_state(
+    probe: sandbox_landlock.LandlockProbe, base_details: Mapping[str, Any]
+) -> SandboxResult:
+    """The ACTIVE Landlock fence, saying what a probe child could do about the network."""
+    held, reason, detail = sandbox_landlock.probe_landlock_net()
+    return SandboxResult(
+        mechanism=MECHANISM_LANDLOCK,
+        active=True,
+        reason=REASON_FENCE_ACTIVE,
+        details={
+            **base_details,
+            "net_enforcement": (
+                NET_ENFORCEMENT_PROXY_EXTERNAL if held else NET_ENFORCEMENT_ENV_COOPERATIVE
+            ),
+            "landlock_abi": probe.abi,
+            "landlock_net": {"held": held, "reason": reason, "detail": detail},
+        },
+    )
 
 
 def _activate_codex(det: Any, base_details: dict[str, Any]) -> SandboxResult:
@@ -749,15 +751,14 @@ def _compose_fence_prefix(
             )
             return *fenced, enforced
         if mechanism == MECHANISM_LANDLOCK:
-            refused = sorted(
-                sandbox_landlock.clio_server_ports()
-                if int(state.details.get("landlock_abi", 0)) >= landlock_exec.ABI_NET
-                else set()
-            )
             allowed = _landlock_reads(reads, roots, own=own_reads)
-            prefix = sandbox_landlock.landlock_shim_prefix(
-                roots, refuse_connect_ports=refused, reads=allowed
+            held = no_way_around_proxy(state)
+            network = (
+                sandbox_landlock.network_policy(roots, reads.denied, reads.reopened)
+                if held
+                else None
             )
+            prefix = sandbox_landlock.landlock_shim_prefix(roots, network=network, reads=allowed)
             return prefix[0], [*prefix[1:], command, *args], allowed is not None
     except Exception as exc:  # noqa: BLE001 — re-raised typed; a fence hole must never be silent
         raise SandboxCompositionError(
@@ -886,7 +887,9 @@ def wrap_confined(
         from clio_agent.runtime.fence_forward import wrap_forwarding  # noqa: PLC0415
 
         # UDP_PROXY: an in-fence SOCKS5 UDP endpoint. Linux fence: declared raw TCP via the relay.
-        cmd, arg_list = sandbox_net.wrap_udp_proxy(cmd, arg_list, net_env)
+        # The Landlock rung lets a held child make no UDP socket, so it is given none.
+        if resolved_state.mechanism == MECHANISM_CODEX or not no_way_around_proxy(resolved_state):
+            cmd, arg_list = sandbox_net.wrap_udp_proxy(cmd, arg_list, net_env)
         cmd, arg_list, forward_env = wrap_forwarding(cmd, arg_list, net_env, forward, asks)
         env_overlay.update(forward_env)
         container_env = _mxc_container_env(

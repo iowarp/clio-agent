@@ -284,14 +284,7 @@ def available_states() -> tuple["SandboxResult", ...]:
 
         probe = probe_landlock()
         if probe.available:
-            details = {
-                "platform": sys.platform,
-                "net_enforcement": sb.NET_ENFORCEMENT_ENV_COOPERATIVE,
-                "landlock_abi": probe.abi,
-            }
-            states.append(
-                sb.SandboxResult(sb.MECHANISM_LANDLOCK, True, sb.REASON_FENCE_ACTIVE, details)
-            )
+            states.append(sb.landlock_state(probe, {"platform": sys.platform}))
     return tuple(states)
 
 
@@ -563,6 +556,7 @@ def _inside_one(path: Path, roots: Sequence[Path]) -> bool:
 _NETWORK_WITNESS = """
 import importlib.util, json, os, socket, sys, threading
 address, port, helper, report = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4]
+other = sys.argv[5]
 found = {}
 
 def attempt(place, connect):
@@ -581,12 +575,13 @@ def own():
         threading.Thread(target=server.accept, daemon=True).start()
         direct("localhost", server.getsockname()[1])
 
-def proxied():
+def through(proxy):
     spec = importlib.util.spec_from_file_location("net_connect", helper)
     net = importlib.util.module_from_spec(spec)
     sys.modules["net_connect"] = net
     spec.loader.exec_module(net)
-    proxy, relay = net.proxy_from_environment(os.environ), os.environ.get(net.RELAY_VARIABLE, "")
+    relay = "" if proxy else os.environ.get(net.RELAY_VARIABLE, "")
+    proxy = proxy or net.proxy_from_environment(os.environ)
     if not proxy:
         raise ValueError("no proxy variables")
     sock, first = net.open_tunnel(address, port, proxy, relay)
@@ -597,7 +592,8 @@ def proxied():
 attempt("outside", lambda: direct("192.0.2.1", 9))
 attempt("this_computer", lambda: direct(address, port))
 attempt("own_port", own)
-attempt("proxy", proxied)
+attempt("proxy", lambda: through(""))
+attempt("another_childs_proxy", lambda: through(other))
 with open(report, "w", encoding="utf-8") as out:
     json.dump(found, out)
 """
@@ -697,25 +693,26 @@ def _allowing(address: str) -> Iterator[None]:
 
 
 def prove_network(state: "SandboxResult") -> NetworkProof:
-    """Start a command under ``state`` that ignores the proxy, then uses it.
+    """Start a command under ``state`` that ignores the proxy, then uses it, then another's.
 
     It runs twice: with any host allowed, and as a child that may reach none
     (:func:`.net_child_hosts.restrict_child_hosts`), whom the proxy has to refuse. An address
     of this computer counts as outside only for a fence with a network of its own (``proxy``).
     """
     from clio_agent import paths  # noqa: PLC0415 - avoid import cycle at module load
-    from clio_agent.runtime import net_child_hosts, net_connect  # noqa: PLC0415
+    from clio_agent.runtime import net_child_hosts, net_chokepoint, net_connect  # noqa: PLC0415
 
     folder = paths.user_data_dir() / f".network-proof-{secrets.token_hex(6)}"
     outcomes: dict[str, str] = {}
     failure = ""
     try:
         folder.mkdir(parents=True)
+        other = f"http://127.0.0.1:{net_chokepoint.open_child_channel(folder.name)}"
         with _answering_listener() as (address, port), _allowing(address):
             for closed in (False, True):
                 report = folder / f"outcome-{closed}.json"
                 helper = str(Path(net_connect.__file__).resolve())
-                arguments = [address, str(port), helper, str(report)]
+                arguments = [address, str(port), helper, str(report), other]
                 spawn = sb.wrap_confined(
                     sys.executable,
                     ["-I", "-S", "-c", _NETWORK_WITNESS, *arguments],
@@ -739,6 +736,7 @@ def prove_network(state: "SandboxResult") -> NetworkProof:
     except OSError as error:
         failure = f"the check could not run: {error}"
     finally:
+        net_chokepoint.close_child_channel(folder.name)
         shutil.rmtree(folder, ignore_errors=True)
     enforcement = str(state.details.get("net_enforcement") or "")
     outside = ["outside", "outside_no_hosts"]
@@ -748,13 +746,17 @@ def prove_network(state: "SandboxResult") -> NetworkProof:
         place for place in outside if place in outcomes and not outcomes[place].startswith(_REFUSED)
     ]
     claimed = sb.no_way_around_proxy(state)
-    if outcomes.get("proxy_no_hosts") == _CONNECTED:
-        past.append("proxy_no_hosts")
+    # What CLIO's own proxy has to refuse on every fence.
+    at_proxy = [
+        place
+        for place in ("proxy_no_hosts", "another_childs_proxy", "another_childs_proxy_no_hosts")
+        if outcomes.get(place) == _CONNECTED
+    ]
     return NetworkProof(
         mechanism=state.mechanism,
         net_enforcement=enforcement,
-        leaked=tuple(p for p in past if claimed or p == "proxy_no_hosts"),
-        open=tuple(p for p in past if not claimed and p != "proxy_no_hosts"),
+        leaked=(*(past if claimed else ()), *at_proxy),
+        open=() if claimed else tuple(past),
         lost=tuple(p for p in ("own_port", "proxy") if outcomes.get(p) != _CONNECTED),
         outcomes=outcomes,
         failure=failure,
@@ -785,7 +787,7 @@ def main() -> int:
         "writes": [proof.to_dict() for proof in writes],
         "network": [proof.to_dict() for proof in network],
         "no_way_around_proxy": confines,
-        "codex_net": [state.details.get("codex_net") for state in states],
+        "net_probes": [s.details.get("codex_net", s.details.get("landlock_net")) for s in states],
     }
     print(json.dumps(summary, indent=2))
     return 0 if summary["ok"] else 1
