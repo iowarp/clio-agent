@@ -1,9 +1,8 @@
 """Host and Origin policy for requests that arrive without a bearer token.
 
-A request can reach CLIO without a valid bearer token in two ways: its peer is
-loopback (:class:`clio_agent.gact.auth.BearerAuthMiddleware` trusts the local
-machine), or no token is configured at all. Two browser attacks target exactly
-those requests:
+A request can reach CLIO without a valid bearer token in two ways: its route is open
+(:func:`clio_agent.gact.auth._open_without_key`), or the app has no token because it
+serves no port. Two browser attacks target exactly those requests:
 
 * **Cross-site state changes.** Any web page the user visits can make the
   browser send a "simple" cross-origin request: a ``POST`` with a

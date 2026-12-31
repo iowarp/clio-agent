@@ -189,6 +189,7 @@ from clio_agent.gact import (  # noqa: E402
 )
 from clio_agent.gact.routes.deps import GactDeps  # noqa: E402
 from clio_agent.gact.routes.lifecycle import register_lifecycle_routes  # noqa: E402
+from clio_agent.gact.routes.sign_in import register_sign_in_routes  # noqa: E402
 
 # Capability + metrics catalogs (the stream-fallback reason catalog, the
 # capability-gap rows, and the latency-stat percentile helper) moved to
@@ -964,8 +965,8 @@ def build_app(
 
     configure_bearer_auth(app)
 
-    # Browser/WebView origins are explicit: trust_socket must not grant arbitrary
-    # sites access. Configure gact.cors.origins; CLIO_GACT_CORS_ORIGINS remains the
+    # Browser/WebView origins are explicit, so an app without a key
+    # answers no arbitrary site. Configure gact.cors.origins; CLIO_GACT_CORS_ORIGINS remains the
     # compatibility fallback.
     # Must precede CORSMiddleware; see install_error_envelope for why.
     install_error_envelope(app)
@@ -1506,6 +1507,7 @@ def build_app(
     # (LazyRoutesMiddleware) or right after BOOT mark=serving.
     lazy_routes.register_boot_health_route(app)
     register_lifecycle_routes(app)
+    register_sign_in_routes(app)
 
     lazy_routes.install_lazy_routes(app, deps, session_store_path)
 

@@ -56,7 +56,6 @@ class Lab:
     def __init__(self, tmp_path: Path) -> None:
         self.app = build_app(sessions_path=tmp_path / "sessions.json")
         self.app.state.peer_address_getter = lambda _scope: "127.0.0.1"
-        self.app.state.peer_user_check = lambda _scope: True
         self.http = TestClient(self.app, base_url="http://127.0.0.1:17800")
         self.file = tmp_path / "work" / ".clio-agent" / "shared" / "plugins" / "bench.py"
         write(self.file, BENCH.format(says="Weigh twice."))

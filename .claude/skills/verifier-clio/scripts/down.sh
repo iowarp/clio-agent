@@ -6,6 +6,7 @@
 # in the run directory as the evidence; delete them yourself once reported.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)"
+. "$ROOT/scripts/cloud/access_key.sh"
 RUN="${VERIFY_DIR:-$ROOT/.cloud-run/verify/current}"
 RUN="$(cd "$RUN" && pwd -P)"
 case "$RUN" in "$ROOT"/.cloud-run/verify/*) ;; *) echo "refusing: $RUN is not a verify run"; exit 2 ;; esac

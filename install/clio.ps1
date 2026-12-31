@@ -140,6 +140,18 @@ function Test-ServingWeb {
     }
 }
 
+# Get-WebLink returns an address that opens the web UI signed in, once; the plain address
+# when the server gives none. Only this account can read the server's access key.
+function Get-WebLink {
+    $py = Join-Path $Prefix 'clio-agent\.venv\Scripts\python.exe'
+    $link = $null
+    if (Test-Path $py) {
+        try { $link = & $py -I -m clio_agent.local_api link --port $Port 2>$null | Select-Object -Last 1 } catch {}
+    }
+    if ($link) { return $link }
+    return "http://127.0.0.1:$Port/"
+}
+
 # Open-Url launches the default browser (best-effort, non-blocking).
 function Open-Url ($url) {
     try { Start-Process $url | Out-Null } catch { Warn "open $url in your browser" }
@@ -394,7 +406,9 @@ switch ($Command) {
         if (-not (Start-Server -RequireWeb)) { exit 1 }
         $url = "http://127.0.0.1:$Port/"
         Say "CLIO web UI: $url"
-        Open-Url $url
+        # The server answers only with its access key: the browser gets it by a one-use link.
+        Open-Url (Get-WebLink)
+        Say "For another browser, open this once in the next 5 minutes: $(Get-WebLink)"
         exit 0
     }
     "start"   { if (Start-Server) { exit 0 } else { exit 1 } }

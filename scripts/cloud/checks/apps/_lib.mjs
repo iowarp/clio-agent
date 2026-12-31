@@ -4,6 +4,7 @@
 // Steps open a fresh conversation in a workspace folder under .cloud-run/apps-work/,
 // send plain requests through the real composer, answer permission prompts as a
 // person allowing them for the session would, and wait for the turn to settle.
+import "../../access_key.mjs";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 

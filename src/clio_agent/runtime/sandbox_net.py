@@ -91,7 +91,10 @@ def open_child_egress(
         )
 
         port = open_child_channel(
-            child_id, mechanism=net_mechanism_label(state), workspace_root=workspace_root
+            child_id,
+            mechanism=net_mechanism_label(state),
+            workspace_root=workspace_root,
+            own_network=_linux_proxy_fence(state),
         )
     except Exception as exc:  # noqa: BLE001 — recording wiring must never break a spawn
         logger.warning(

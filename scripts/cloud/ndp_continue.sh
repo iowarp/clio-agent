@@ -8,6 +8,7 @@
 # same conversation (ndp_study.mjs, STUDY_FOLLOWUPS) and captured at 1440x900; then the
 # conversation is captured at 390x844 and its export (JSON and HTML transcript,
 # gzipped, refused if a credential-like string appears) is written again.
+. "$(dirname "${BASH_SOURCE[0]}")/access_key.sh"
 set -u
 cd "$(dirname "$0")/../.."
 key=$1 ws=$2 sid=$3

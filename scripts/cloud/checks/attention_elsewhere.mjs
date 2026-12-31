@@ -6,6 +6,7 @@
 // (tool-directed prompt, mechanism only), answers the command's own approval, and captures
 // the toast when it shows (it closes after a few seconds), printing whether the toast and the
 // bell show the card.
+import "../access_key.mjs";
 import path from "node:path";
 
 const AGENT = process.env.AGENT_URL || "http://127.0.0.1:8787";

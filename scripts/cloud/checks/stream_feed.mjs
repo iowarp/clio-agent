@@ -9,6 +9,7 @@
 // first turn (from the conversation's artifacts), captured live and after each later turn.
 // FEED_SESSION and FEED_WORKSPACE continue an existing conversation. It prints the calls
 // the agent made, the stream requests per wait and the session id.
+import "../access_key.mjs";
 import path from "node:path";
 
 const AGENT = process.env.AGENT_URL || "http://127.0.0.1:8787";

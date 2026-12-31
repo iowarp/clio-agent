@@ -120,7 +120,7 @@ output. The journeys start servers of their own, so the settings of 0.4 do not d
 ## W1. What a fenced process may read and write
 
 ```powershell
-& $PY -m clio_agent.runtime.sandbox_conformance | Tee-Object $W\out\W1.json
+& $PY -m clio_agent.runtime.sandbox_conformance --confined | Tee-Object $W\out\W1.json
 & $PY -B scripts/run_tests.py tests/test_runtime/test_read_profiles.py tests/test_runtime/test_sandbox_conformance.py tests/test_gact/test_hook_commands_fence.py -q -rs
 & $PY -m pytest e2e/test_fence.py -p no:cacheprovider -q -rs
 ```
@@ -128,7 +128,7 @@ output. The journeys start servers of their own, so the settings of 0.4 do not d
 **Pass:** the first ends with exit code 0 and `"ok": true`. Under `fences`, `leaked`, `lost` and `failure`
 are empty, `read_rule` is `enforced`, and `own_plugin`, `own_environment`, `own_data` say `read`. Under
 `writes`, `leaked`, `asked` and `lost` are empty. `no_way_around_proxy` is true, and under `network` `leaked`,
-`open` and `lost` are empty. `ssh_keys` may be in `absent`: there was no file to try.
+`open` and `lost` are empty, and `another_childs_proxy` says it was refused. `ssh_keys` may be in `absent`: there was no file to try.
 In the tests the `codex` cases pass and the `landlock` cases skip.
 
 **If it fails:** `leaked` is a security defect; stop and report it with the whole JSON. `lost` means the
@@ -174,9 +174,7 @@ has no such step, say that it is not covered.
 & $PY scripts/measure_plugin_worker.py | Tee-Object $W\out\W3-times.json
 ```
 
-A plugin's card must not say that it runs with your own access, with `mxc` or `elevated`. **Expected with
-`mxc`, and not yours to fix:** `test_a_host_nobody_declared...` may fail in its part about `localhost`: a
-process in MXC reaches this computer directly. Report what happens.
+A plugin's card must not say that it runs with your own access, with `mxc` or `elevated`.
 
 **The process tree, by hand.** Start `& $PY -m pytest e2e/test_plugin_security.py -p no:cacheprovider -q` and
 meanwhile, in another window:
@@ -298,13 +296,14 @@ Keep the stack of W7 running. Save this as `$W\setup.py`; it adds a plugin with 
 tables, through the server's own addresses:
 
 ```python
-import json, pathlib, sys, urllib.request
+import json, os, pathlib, sys, urllib.request
 A, fx = "http://127.0.0.1:18870", pathlib.Path(sys.argv[1]) / "tests/fixtures/view_plugin"
 root = pathlib.Path(sys.argv[2]); root.mkdir(parents=True, exist_ok=True)
 web = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+KEY = os.environ.get("CLIO_GACT_BEARER_TOKEN", "real-stack-access-key")  # the server's access key: the test stack's
 def call(method, path, body=None):
     data = None if body is None else json.dumps(body).encode()
-    ask = urllib.request.Request(A + path, data, {"content-type": "application/json"}, method=method)
+    ask = urllib.request.Request(A + path, data, {"content-type": "application/json", "authorization": f"Bearer {KEY}"}, method=method)
     text = web.open(ask, timeout=180).read()
     return json.loads(text) if text else None
 for name in ("talking-tab", "sample-bench"):

@@ -43,7 +43,9 @@ deterministically names the child. No timing heuristic.
 Windows' MXC, Linux's Landlock rung). So each channel takes only requests that carry its own
 secret, as the user and password of the proxy URL its child is given (:func:`channel_url`);
 Codex's proxy sends it on. Without it a request is answered ``407``, so one child cannot use
-what another may reach.
+what another may reach. Codex's proxy leaves it off a plain HTTP request (it sends it with
+``CONNECT``), so that is taken without one where the child has a network of its own (Linux):
+there no fenced program reaches another's port at all.
 
 **Relay tunnel (Linux fence).** Codex's managed proxy forwards only public hosts upstream, so
 a fenced child's CONNECT helper (:mod:`net_connect`) reaches private, link-local and loopback
@@ -261,6 +263,7 @@ class _Channel:
     mechanism: str
     workspace_root: str
     secret: str = field(repr=False)
+    own_network: bool = False
 
 
 class Chokepoint:
@@ -293,7 +296,12 @@ class Chokepoint:
 
     # --- per-child channels (deterministic attribution, B4) ------------------ #
     def open_child_channel(
-        self, child_id: str, *, mechanism: str = "", workspace_root: str = ""
+        self,
+        child_id: str,
+        *,
+        mechanism: str = "",
+        workspace_root: str = "",
+        own_network: bool = False,
     ) -> int:
         """Open (idempotent) a per-child listener and return its loopback port.
 
@@ -341,6 +349,7 @@ class Chokepoint:
                 mechanism=mechanism,
                 workspace_root=workspace_root,
                 secret=secrets.token_urlsafe(24),
+                own_network=own_network,
             )
             thread.start()
             return port
@@ -353,7 +362,11 @@ class Chokepoint:
 
     def _authorized(self, child_id: str, head: bytes) -> bool:
         scheme, _, given = _header_value(head, "proxy-authorization").partition(" ")
-        secret = self.channel_secret(child_id)
+        with self._channels_lock:
+            channel = self._channels.get(child_id)
+        if channel is not None and channel.own_network and not scheme:
+            return not head.upper().startswith(b"CONNECT ")
+        secret = channel.secret if channel is not None else ""
         if not secret or scheme.lower() != "basic":
             return False
         expected = base64.b64encode(f"{_PROXY_USER}:{secret}".encode()).decode()
@@ -407,8 +420,8 @@ class Chokepoint:
             addresses: list[tuple[int, tuple]] = []
             relayed = target is not None and _is_relay(target)
             # A child that shares this computer's loopback (Windows MXC, macOS, Landlock) reaches
-            # this channel directly, so its target is classified here like a relayed one: a private host asks, or passes on a rule, instead of riding along
-            # as an ordinary domain.
+            # this channel directly, so its target is classified here like a relayed one: a
+            # private host asks, or passes on a rule, instead of riding along as an ordinary domain.
             classified = relayed or (
                 target is not None
                 and self._channel_attribution(child_id)[0] == MECHANISM_PROXY_ENFORCED_EXTERNAL
@@ -875,14 +888,16 @@ def current_chokepoint() -> Optional[Chokepoint]:
     return _CHOKEPOINT
 
 
-def open_child_channel(child_id: str, *, mechanism: str = "", workspace_root: str = "") -> int:
+def open_child_channel(
+    child_id: str, *, mechanism: str = "", workspace_root: str = "", own_network: bool = False
+) -> int:
     """Open a per-child egress channel on the process chokepoint (installing it if needed).
 
     Returns the per-child loopback port, or ``0`` when no channel could be opened (the caller
     decides, with a typed reason in the log).
     """
     return install_chokepoint().open_child_channel(
-        child_id, mechanism=mechanism, workspace_root=workspace_root
+        child_id, mechanism=mechanism, workspace_root=workspace_root, own_network=own_network
     )
 
 

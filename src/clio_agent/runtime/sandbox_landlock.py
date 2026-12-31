@@ -224,6 +224,7 @@ def network_policy(
     declared endpoints (``sandbox.forward_tcp``) are reached directly here, since this rung
     cannot give a child a name of its own for one.
     """
+    from clio_agent.runtime.clear_secrets import server_records  # noqa: PLC0415
     from clio_agent.runtime.fence_forward import configured_endpoints  # noqa: PLC0415
     from clio_agent.runtime.sandbox_codex_profile import (  # noqa: PLC0415
         linux_control_socket_masks,
@@ -245,6 +246,7 @@ def network_policy(
         tuple(dict.fromkeys((*masks, *map(str, closed)))),
         tuple(dict.fromkeys(allowed)),
         tuple(map(str, opened)),
+        tuple(map(str, server_records())),
     )
 
 

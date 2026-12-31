@@ -8,12 +8,17 @@ server was started with (``CLIO_GACT_BEARER_TOKEN``); pass it with
 from __future__ import annotations
 
 import json
+import sys
 import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlencode
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+import access_key  # noqa: E402, F401 - signs what this asks CLIO
 
 Transport = Callable[[str, str, dict[str, str], bytes | None, float], tuple[int, bytes]]
 

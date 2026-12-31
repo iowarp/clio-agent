@@ -100,7 +100,7 @@ def register_lifecycle_routes(app: FastAPI) -> None:
     async def desktop_attach_check(request: Request) -> Response:
         """Tell an attaching desktop whether what it presents opens the bearer-only surfaces.
 
-        HTTP from loopback needs no token, so an ordinary request cannot reveal
+        An ordinary refusal does not say which server it came from, so it cannot reveal
         whether this server enforces one. The Desktop SSH transport socket and
         desktop shutdown do require it (loopback included). A desktop that
         attaches to a server it did not spawn, and finds no credential record

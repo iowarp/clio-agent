@@ -4,6 +4,7 @@
 # scripts/cloud/checks/apps/fileview_whistle.py as whistle_assembly.step), printed
 # as "<workspace id>/<session id>" for more_conn_answer.mjs (MC_SESSION).
 #   sl_new.sh [name]     (needs AGENT_PORT and CLAUDE_PROJECT_DIR, as the stack's env sets)
+. "$(dirname "${BASH_SOURCE[0]}")/../../access_key.sh"
 set -euo pipefail
 name="${1:-print-lab}"
 root="$CLAUDE_PROJECT_DIR/.cloud-run/apps-work/$name"

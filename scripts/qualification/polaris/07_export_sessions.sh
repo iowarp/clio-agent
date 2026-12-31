@@ -1,6 +1,7 @@
 #!/bin/bash
 # Step 07: export this job's showcase sessions (OPAL chains, broad, the smoke turns) and each
 # one's SPOTTER watcher session through CLIO's export API, into $EVIDENCE/sessions/<job>/.
+. "$(dirname "${BASH_SOURCE[0]}")/../../cloud/access_key.sh"
 set -uo pipefail
 # shellcheck source=common.sh
 . "$(dirname "${BASH_SOURCE[0]}")/common.sh"

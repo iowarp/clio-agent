@@ -32,6 +32,7 @@
 //   XM_OPEN_IN_SESSION=1  send XM_OPEN in the XM_SESSION conversation too
 //   XM_PHONE=1  phone layout: no hero shots, the tab is the docked sheet
 //   XM_OUT      a file that receives the JSON result (also printed as XM_RESULT)
+import "../../access_key.mjs";
 import { copyFileSync, writeFileSync } from "node:fs";
 import { execSync } from "node:child_process";
 import path from "node:path";

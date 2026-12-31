@@ -8,6 +8,7 @@
 // until a message is refused. Shoots the conversation after the refusal and prints one
 // JSON line: the turns sent, the refusal's HTTP status and typed error, the alert and
 // notice texts the page shows, and /v1/health's write row.
+import "../../access_key.mjs";
 import { AGENT, api, openConversation, waitIdle } from "./_lib.mjs";
 
 const sleep = (page, ms) => page.waitForTimeout(ms);

@@ -444,7 +444,10 @@ def run_boot_smoke(
             with httpx.Client(timeout=2.0, trust_env=False) as client:
                 while (time.monotonic() - started) < budget_s and proc.poll() is None:
                     try:
-                        resp = client.get(f"http://127.0.0.1:{http_port}/v1/capabilities")
+                        resp = client.get(
+                            f"http://127.0.0.1:{http_port}/v1/capabilities",
+                            headers={"Authorization": f"Bearer {token}"},
+                        )
                         if resp.status_code == 200:
                             boot_ok = True
                             break

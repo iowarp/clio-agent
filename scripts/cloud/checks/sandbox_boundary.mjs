@@ -8,6 +8,7 @@
 // calls (with any access_paths), whether a result carried a boundary diagnosis, and
 // whether the copy exists. With BOUNDARY_UI_GRANT=1 it does not answer folder requests:
 // it clicks the "Allow <folder>" control on the blocked call instead, then asks again.
+import "../access_key.mjs";
 import fs from "node:fs";
 import path from "node:path";
 

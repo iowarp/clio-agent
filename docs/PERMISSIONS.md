@@ -834,19 +834,51 @@ clio-owned CONNECT-only proxy (`runtime/net_chokepoint.py`), and each connection
 recorded as a trace-only `net.egress` event and joined into provenance as a
 `used web:<domain>@<time>` ingest edge. On the legacy Codex tier (Windows) CLIO
 labels egress `proxy-enforced`; native MXC records external proxy enforcement and
-direct host loopback separately, as the macOS fence does; on Landlock/floor tiers egress is
-proxy-ENV cooperation only (`env-cooperative`, raw sockets bypass) — the per-edge
-label never claims enforcement the tier can't provide.
+direct host loopback separately, as the macOS fence and Linux's Landlock rung do; on the floor,
+and where a startup probe proved nothing, egress is proxy-ENV cooperation only
+(`env-cooperative`, raw sockets bypass) — the per-edge label never claims enforcement the
+tier can't provide.
 
-A fenced child must not reach CLIO's own server, where it could answer its own
-permission requests. The chokepoint refuses those ports for proxied traffic. On the
-Landlock tier the kernel also refuses them to raw sockets when its Landlock ABI is 4
-or later (Linux 6.7): the ruleset allows TCP connect on every port except the ones
-this CLIO process listens on, less the chokepoint's own. The rule names ports, not
-hosts, so those port numbers are refused on remote hosts too, and building it adds
-roughly 90 ms to each fenced spawn. The sandbox state reports
-`details.clio_port_fence`: `kernel`, or `landlock_net_unsupported` on an older ABI,
-where raw sockets still reach the server.
+**A fenced child cannot use CLIO itself.** CLIO's API answers every caller only with its
+access key, one on this computer too, because a fenced child shares the computer's loopback on
+some systems and could otherwise answer its own permission requests. The key is the configured
+`gact.auth.bearer_token`, else one CLIO makes for its home and keeps in the vault. The running
+server publishes it in `gact-servers/<port>.json`, readable by its account and closed to every
+fence like the other stored secrets (`runtime/clear_secrets.py`). The desktop app, the `clio`
+launcher, the SDK and the CLI read it there. A browser gets it from a one-use link
+(`clio web`, `clio-agent web-link`): the link carries a code for five minutes, not the key, since
+an address is an argument of the browser's process, which others may list. Without the key these
+answer and nothing else does (`gact/auth.py`; `tests/test_gact/test_access_key.py` holds the
+list):
+
+| Route | Why |
+| --- | --- |
+| The web app's own files (outside `/v1`) | The same for everybody; the app then asks for the key |
+| `GET /v1/health`, on this computer | Says only `{"status": "answering"}`; launchers wait for it |
+| `POST /v1/sign-in` | Gives the key for a one-use code |
+| An MCP App's sandbox document and service, a plugin page's files (`/v1/views/{opening}/frame`, `/page/...`, `/report`), a linked file's byte ranges (`/v1/sessions/{sid}/source-ranges/{handle}`, on this computer) | The address carries an unguessable, short-lived secret; a frame or a data library cannot send a header |
+| A session export just prepared | One download by its one-use address |
+
+A hub's own routes also take the ingest and enrollment tokens the hub issued. WebSocket routes
+check the key themselves. An app in a script's own process serves no port and has no key.
+
+**Nor another child's proxy.** Each child's chokepoint port takes only requests with that
+child's secret, which is the password in the proxy URL the child is given
+(`http://clio:<secret>@127.0.0.1:<port>`); Codex's own proxy sends it on with `CONNECT`.
+Anything else is answered `407`. Codex leaves it off plain HTTP requests: those are taken
+without it only on Linux's Codex fence, where no fenced program reaches another's port. The chokepoint also refuses, with `403`, whatever would land on a port CLIO
+itself listens on.
+
+**Landlock.** Landlock knows TCP ports and no addresses. On that rung a seccomp filter beside it
+(`runtime/landlock_net.py`) makes every `connect` wait for a helper outside the fence, which
+copies the address once, decides, and makes the connection itself on the program's socket. It
+lets through loopback, except the name service (port 53) and any CLIO server, the endpoints
+declared in `sandbox.forward_tcp`, and Unix sockets other than the host's control sockets and
+abstract ones from outside the fence. UDP, raw sockets, TCP fast open and io_uring are refused,
+so there is no `UDP_PROXY`. It needs Linux 5.9 on x86_64 or arm64. At startup a probe child must
+be refused; otherwise `details.landlock_net` says `landlock_net_unsupported` with what happened,
+and egress is labelled `env-cooperative`. An `sbatch` that dials a controller on another machine
+needs that endpoint declared, as in the Codex fence; here it is dialed directly and not recorded.
 
 On Linux the Codex fence runs each child in its own network namespace whose only
 route out is Codex's managed proxy (`[features] network_proxy`, SOCKS and local
@@ -935,8 +967,8 @@ dies, its tunnels close with `reason=net_pump_exited` (logged, and on the stream
 and the next tunnel starts a new one. If a pump can't be used at all, the tunnel is
 copied inside CLIO and the log says `reason=net_pump_in_process`.
 
-**UDP.** Except for Landlock, no fence has a direct UDP route out: MXC drops it, Seatbelt
-refuses it, the Linux fence's namespace bridges only TCP to the proxy, and Codex's own SOCKS5 UDP relay (`enable_socks5_udp`)
+**UDP.** No fence has a direct UDP route out: MXC drops it, Seatbelt and the Landlock rung
+refuse it, the Linux fence's namespace bridges only TCP to the proxy, and Codex's own SOCKS5 UDP relay (`enable_socks5_udp`)
 sends from the Codex process with no upstream, so it would bypass the chokepoint and
 stays off. UDP instead crosses the chokepoint like TCP, on every OS through one code
 path. A fenced child opens `CONNECT [2001:db8::c111]:443` through its proxy (inside the
@@ -1001,8 +1033,7 @@ or run the helper's proxy explicitly (`python -I "$CLIO_UDP_HELPER" socks5 -- PR
 ARGS`; `CONNECT` there takes the same route as SSH).
 `python -I "$CLIO_UDP_HELPER" stun HOST:PORT` checks the route and prints the address
 the STUN server saw. A program that sends raw UDP without one of these still has no
-route out under an enforcing fence; under Landlock raw UDP stays unrecorded, as raw TCP
-does there (`env-cooperative`).
+route out under an enforcing fence.
 
 The Linux fence allows Unix-domain sockets, because `ssh -o ControlMaster`, munge and
 other local IPC need them and they carry no route off the machine (abstract sockets
@@ -1185,22 +1216,18 @@ confined where a child has no way to another computer but CLIO's proxy:
 | Windows, restricted accounts | `proxy` | Codex's firewall rules for its accounts |
 | Windows, MXC | `proxy-external` | the container; its qualification saw a direct connection refused |
 | macOS, Seatbelt | `proxy-external` | the profile; the startup probe saw a direct connection refused |
-| Linux, Landlock | `env-cooperative` | none: Landlock knows ports, not addresses, and not UDP |
+| Linux, Landlock | `proxy-external` | the seccomp filter and its helper; the startup probe saw a direct connection refused |
 
 `python -m clio_agent.runtime.sandbox_conformance` proves it under `network`, on every
 fence of the computer: a child that ignores the variables does not get out, does through
-the proxy, and does not through the proxy when it may reach no host. With `--confined` it
-fails where no fence holds the network; CI runs it so on macOS and Windows, and without it
-on Linux, where Landlock lists what stays `open`. In MXC Codex's
+the proxy, does not through the proxy when it may reach no host, and never through another
+child's. With `--confined` it
+fails where no fence holds the network; CI runs it so on every system. In MXC Codex's
 SOCKS proxy is off for the same reason: Codex dials what a SOCKS client asks for itself,
 past CLIO.
 
-**Known gap: this computer's own ports.** With `proxy-external` the child shares the
-computer's loopback, so a program that ignores the variables can speak to anything that
-listens there. That includes CLIO's own server, which asks a caller on the same computer for
-no token and so would take an approval from it, and the proxy ports of other fenced
-children. The chokepoint refuses CLIO's ports for what goes through it; a direct connection
-does not. Linux's Codex fence has no such gap.
+With `proxy-external` the child reaches programs that listen on this computer's loopback: its
+own local servers, and any other that asks a local caller for nothing.
 
 On Windows, the system's own clients (WinHTTP, WinINet, and so CryptoAPI's revocation
 fetches, .NET Framework and many installers) do not read those variables. They take

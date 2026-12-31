@@ -10,7 +10,9 @@ Landlock knows TCP ports and no addresses, and nothing of UDP or Unix sockets. S
   and socket families other than IPv4, IPv6, Unix and netlink.
 
 The helper lets through this computer's loopback, where the program's proxy listens, except the
-name service (port 53), which would carry data out in the names it is asked; the endpoints the
+name service (port 53), which would carry data out in the names it is asked, and a CLIO server
+(one has a record named for its port): Landlock cannot close the folder with a server's access
+key where the program may write around it, so the key alone would not do; the endpoints the
 person declared (``sandbox.forward_tcp``); and Unix sockets, except those that control something
 outside the fence (:func:`clio_agent.runtime.sandbox_codex_profile.linux_control_socket_masks`)
 and abstract ones that no process of this fence listens on.
@@ -41,7 +43,7 @@ import socket
 import struct
 import threading
 from collections.abc import Callable
-from typing import NamedTuple
+from typing import NamedTuple, TextIO
 
 #: The launcher's option, first in its argv: a :class:`Policy` as JSON.
 OPTION = "--hold-network="
@@ -92,6 +94,8 @@ class Policy(NamedTuple):
     allowed: tuple[tuple[str, int], ...] = ()
     #: What stays open inside ``closed``; of two that hold a socket the longer decides.
     opened: tuple[str, ...] = ()
+    #: The folders where running CLIO servers keep a record named ``<port>.json``.
+    servers: tuple[str, ...] = ()
 
     def closes(self, path: str) -> bool:
         """Whether the socket at the real ``path`` is closed to the program."""
@@ -112,7 +116,7 @@ class Policy(NamedTuple):
         try:
             raw = json.loads(argument[len(OPTION) :])
             allowed = tuple((str(ip), int(port)) for ip, port in raw["allowed"])
-            return cls(tuple(raw["closed"]), allowed, tuple(raw["opened"]))
+            return cls(tuple(raw["closed"]), allowed, tuple(raw["opened"]), tuple(raw["servers"]))
         except (KeyError, TypeError, ValueError) as exc:
             raise ValueError(f"{OPTION} is not a network policy") from exc
 
@@ -304,6 +308,8 @@ class _Helper:
             return
         if not (ip.is_loopback or ip.is_unspecified) or port == _DNS_PORT:
             raise PermissionError(errno.EACCES, "past the proxy")
+        if any(os.path.exists(os.path.join(f, f"{port}.json")) for f in self._policy.servers):
+            raise PermissionError(errno.EACCES, "a CLIO server")
 
     def _unix(self, task: int, address: bytes) -> tuple[bytes, int]:
         """The address to connect to, and what to close afterwards.
@@ -444,7 +450,7 @@ def _start_program(libc: ctypes.CDLL, policy: Policy, report: int, run: Callable
     os._exit(0)
 
 
-def _stderr() -> object:
+def _stderr() -> TextIO:
     import sys
 
     return sys.stderr

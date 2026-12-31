@@ -7,6 +7,7 @@
 // nothing about folders, and captures: the conversation with the card and the notice, the
 // opened terminal block, the dialog from the notice's Allow, and the state after allowing.
 // It prints the pending folder cards before and after, and whether the folder was granted.
+import "../access_key.mjs";
 import path from "node:path";
 
 const AGENT = process.env.AGENT_URL || "http://127.0.0.1:8787";

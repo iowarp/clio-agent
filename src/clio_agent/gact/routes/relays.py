@@ -40,7 +40,7 @@ def register_relay_routes(app: FastAPI) -> None:
         request: Request, body: RelayShutdownRequest | None = None
     ) -> dict[str, Any]:
         token = getattr(app.state, "bearer_token", None)
-        # An agent started without a token serves only its own user on loopback (serve
+        # Only an app that serves no port has no token (serve
         # refuses a wider bind without one, BearerAuthMiddleware checks the peer and
         # OriginGuard turns cross-site pages away), the same principal /v1/desktop/attach
         # admits. The Desktop attached to it may close its relays on quit like any other.

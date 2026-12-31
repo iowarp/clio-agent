@@ -362,10 +362,11 @@ def serve_foreground(app: "FastAPI", *, host: str, port: int) -> None:
     """
     import uvicorn
 
-    from clio_agent.gact.auth import refuse_open_bind  # noqa: PLC0415
+    from clio_agent.gact.auth import refuse_open_bind, serving_bearer_token  # noqa: PLC0415
     from clio_agent.runtime import windows_accept_guard  # noqa: PLC0415
 
     refuse_open_bind(host)
+    app.state.bearer_token = app.state.bearer_token or serving_bearer_token()
     # A Windows client that aborts mid-accept must not close the listener
     # (python/cpython#93821).
     guard = windows_accept_guard.install()
@@ -393,7 +394,7 @@ def serve_foreground(app: "FastAPI", *, host: str, port: int) -> None:
     # The Desktop attaches to an already-running server with this record's
     # token (#1478); without it the Desktop reports it cannot authenticate.
     try:
-        publish_server_credentials(port, getattr(app.state, "bearer_token", None))
+        publish_server_credentials(port, app.state.bearer_token)
     except OSError as exc:
         logger.warning("gact_credential_record_unpublished port=%s error=%r", port, exc)
     try:

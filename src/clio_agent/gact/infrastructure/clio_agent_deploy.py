@@ -542,6 +542,34 @@ def status_command(root: str, port: int) -> CommandSpec:
     )
 
 
+_TOKEN = (
+    "# clio-deploy:token\n"
+    + LAUNCHER_PRELUDE
+    + r"""
+python="$root/clio-agent/.venv/bin/python"
+[ -x "$python" ] || exit 0
+# A release that asked for no key has no such command, and needs none.
+key="$(cd / && "$python" -I -m clio_agent.local_api token --port "$2" 2>/dev/null)" || exit 0
+printf 'clio-key %s\n' "$key"
+"""
+)
+
+
+def token_command(root: str, port: int) -> CommandSpec:
+    """Read the access key of the CLIO on ``port``, as the account that runs it."""
+
+    return CommandSpec(
+        program="bash", args=["-lc", _TOKEN, "clio", root, str(port)], timeout_seconds=30
+    )
+
+
+def parse_token(stdout: str) -> str | None:
+    """The key :func:`token_command` printed, or ``None`` when that CLIO asks for none."""
+
+    found = re.search(r"^clio-key (\S+)$", stdout, re.MULTILINE)
+    return found.group(1) if found else None
+
+
 def parse_claim(stdout: str) -> ClaimResult | None:
     """Read the claim step's result line, or None when it has none."""
 

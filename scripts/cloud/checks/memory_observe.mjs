@@ -11,6 +11,7 @@
 // STOP_ON_IDLE=1 stops at the first idle sample after minute 5. Measure the production
 // build (scripts/cloud/serve_web_build.mjs) when judging a release: the development
 // server's memory grows on its own during a live run.
+import "../access_key.mjs";
 import fs from "node:fs";
 const OUT = process.env.MEMORY_OUT || "";
 const TAG = process.env.MEMORY_TAG || "memory";

@@ -41,10 +41,5 @@ before you start: each file says how.
 Read from the code on Linux at clio-agent `851ebcc33` and gact-tui `0e9f34cc5`. The files say where
 each one shows.
 
-1. **On a Mac, and on Windows with MXC, a fenced process reaches this computer's own ports.** Both
-   refuse every connection to another computer that does not go through CLIO's proxy
-   (`net_enforcement` `proxy-external`), so a plugin is confined there. But they share the computer's
-   loopback, so a hostile plugin can still speak to a program that listens there: CLIO's own server,
-   which asks a local caller for no token, or the proxy of another fenced program.
-2. **The camera on a Mac.** The app declares it (`NSCameraUsageDescription`, the camera entitlement),
+1. **The camera on a Mac.** The app declares it (`NSCameraUsageDescription`, the camera entitlement),
    added without a Mac to try it on. `macos.md` M8 checks that macOS asks once and the page gets it.

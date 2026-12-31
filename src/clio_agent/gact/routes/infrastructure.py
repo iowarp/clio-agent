@@ -136,6 +136,34 @@ def register_infrastructure_routes(app: FastAPI, state_root: Path) -> None:
             return
         await app.state.infrastructure_transports.serve(target_id, websocket)
 
+    @app.post("/v1/infrastructure/targets/{target_id}/sign-in")
+    async def agent_sign_in(target_id: str) -> dict[str, object]:
+        """The access key of the CLIO this one manages on a computer, for the app to use there.
+
+        ``null`` when that CLIO is of a release that asks for none. Read as the account it runs
+        under, over the connection the person made to that computer.
+        """
+
+        from clio_agent.gact.infrastructure.clio_agent_deploy import (  # noqa: PLC0415
+            parse_token,
+            token_command,
+        )
+        from clio_agent.gact.infrastructure.drivers import (  # noqa: PLC0415
+            service_connection_port,
+        )
+
+        target, record = store().target(target_id), store().service(target_id, "clio_agent")
+        if target is None or record is None:
+            raise HTTPException(status_code=404, detail="No CLIO is managed on this computer")
+        port = service_connection_port("clio_agent", record.configuration)
+        assert port is not None
+        root = (record.resolved_root or target.install_root).strip()
+        try:
+            done = await runtime().execute_on_target(target_id, token_command(root, port))
+        except (OSError, RuntimeError, ValueError) as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        return {"bearer_token": parse_token(done.stdout)}
+
     @app.delete("/v1/infrastructure/targets/{target_id}/transport", status_code=204)
     async def detach_transport(target_id: str) -> None:
         await app.state.infrastructure_transports.detach(target_id)

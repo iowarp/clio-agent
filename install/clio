@@ -224,6 +224,17 @@ update_check() {
   fi
 }
 
+# local_api calls the running server with its access key, which only this account can read.
+local_api() {
+  (cd / && "$CLIO_VENV/bin/python" -I -m clio_agent.local_api "$@" --port "$CLIO_PORT")
+}
+
+# web_link echoes an address that opens the web UI signed in, once; the plain address when
+# the server gives none.
+web_link() {
+  local_api link 2>/dev/null || printf 'http://127.0.0.1:%s/\n' "$CLIO_PORT"
+}
+
 # open_url launches the default browser cross-platform (best-effort, backgrounded).
 open_url() {
   local url="$1"
@@ -406,12 +417,11 @@ stop_server() {
 # CLIO_ACCEPT_UNSANDBOXED=1 to acknowledge without the prompt. Declining stops a
 # server this invocation started and returns 1.
 sandbox_ack() {
-  local py="$CLIO_VENV/bin/python" body verdict state="" reason="" warning="" next=""
+  local py="$CLIO_VENV/bin/python" verdict state="" reason="" warning="" next=""
   [[ -x "$py" ]] || return 0
   # The verdict exists once boot resolves the backend, a few seconds after /v1/health answers.
   for _ in $(seq 1 120); do
-    body="$(curl --noproxy '*' -sS -m 2 "http://127.0.0.1:$CLIO_PORT/v1/system/sandbox" 2>/dev/null || true)"
-    verdict="$(printf '%s' "$body" | "$py" -I -B -c '
+    verdict="$({ local_api get /v1/system/sandbox 2>/dev/null || true; } | "$py" -I -B -c '
 import json, sys
 try:
     row = json.loads(sys.stdin.read() or "null")
@@ -610,7 +620,9 @@ main() {
       sandbox_ack || return 1
       url="http://127.0.0.1:$CLIO_PORT/"
       say "CLIO web UI: $url"
-      open_url "$url"
+      # The server answers only with its access key: the browser gets it by a one-use link.
+      open_url "$(web_link)"
+      say "For another browser, open this once in the next 5 minutes: $(web_link)"
       ;;
     desktop|--desktop)
       shift || true

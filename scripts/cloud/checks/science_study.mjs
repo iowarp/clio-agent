@@ -6,6 +6,7 @@
 // session, waits for the turn to finish, then opens the Science log from the canvas menu
 // and captures its list and, when the study has views, its Views mode. It prints the
 // calls the agent made, the study's entries by type and its views.
+import "../access_key.mjs";
 import path from "node:path";
 
 const AGENT = process.env.AGENT_URL || "http://127.0.0.1:8787";
