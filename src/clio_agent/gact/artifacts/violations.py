@@ -353,11 +353,17 @@ def _diagnose_served(
 def _effective_roots(app: "FastAPI", workspace_id: str) -> tuple[Path, ...]:
     """The effective write territory for this call (the same boundary the fence enforces)."""
     from clio_agent.gact.artifacts.minting import _workspace_root  # noqa: PLC0415
+    from clio_agent.runtime.clear_secrets import plugin_data_root  # noqa: PLC0415
     from clio_agent.runtime.sandbox import PROFILE_FLEET, effective_write_roots  # noqa: PLC0415
 
     root = _workspace_root(app, workspace_id)
-    return effective_write_roots(
-        PROFILE_FLEET, workspace_root=str(root) if root is not None else None
+    # Which plugin's server took the call is not known here, so a write to the data any of them
+    # keeps is not held against it.
+    return (
+        *effective_write_roots(
+            PROFILE_FLEET, workspace_root=str(root) if root is not None else None
+        ),
+        plugin_data_root(),
     )
 
 

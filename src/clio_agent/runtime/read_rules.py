@@ -562,8 +562,8 @@ def _split_glob(pattern: str) -> tuple[str, str]:
 
 def runtime_read_roots() -> tuple[Path, ...]:
     """What every tool reads to run, whatever the rules: CLIO's interpreter, package and
-    caches (MCP environments, the ParaView client, fleet venvs), the plugin store,
-    installed services and connected-source copies."""
+    caches (MCP environments, the ParaView client, fleet venvs), the plugin store and
+    connected-source copies."""
     from clio_agent import paths  # noqa: PLC0415 - avoid import cycle at module load
 
     keep = [Path(sys.prefix), Path(sys.base_prefix), Path(__file__).resolve().parents[1]]
@@ -590,7 +590,6 @@ def runtime_read_roots() -> tuple[Path, ...]:
             paths.shared_uv_cache_dir(provision=False),
             paths.plugin_store_dir(provision=False),
             paths.kit_data_dir(),
-            paths.service_data_root(provision=False) / "services",
             default_sources,
             *([] if resolved_sources == default_sources else [resolved_sources]),
         ]
@@ -668,17 +667,17 @@ def caller_permitted(profile: str) -> tuple[Path, ...]:
     return (*policy.allowed_roots, *policy.write_roots)
 
 
-def _handed(
-    rules: Sequence[ReadRule], handed: Sequence[Path | str], profile: str
-) -> tuple[Path, ...]:
-    """The stored secrets given to one child: ``handed``, less what a rule of the person's
-    blocks beside the stored secrets. A path that is no stored secret opens nothing."""
-    from clio_agent.runtime.clear_secrets import plugin_sign_in_folders  # noqa: PLC0415
+def _handed(rules: Sequence[ReadRule], handed: Sequence[Path | str]) -> tuple[Path, ...]:
+    """The closed folders given to one child: ``handed`` and the sign-ins kept inside them, less
+    what a rule of the person's blocks beside the stored secrets. A path that is in no stored
+    secret and in no :func:`.clear_secrets.program_folders` opens nothing."""
+    from clio_agent.runtime import clear_secrets  # noqa: PLC0415
 
-    # The servers of plugins share the folder their data is in, as a territory they write.
-    shared = plugin_sign_in_folders() if profile == "fleet" else ()
-    given = dict.fromkeys(_resolve(path) for path in (*handed, *shared))
-    secret = [_key(root) for root in secret_roots()]
+    kept = secret_roots()
+    own = [_resolve(path) for path in handed]
+    inside = (path for path in kept if any(_within(_key(path), _key(root)) for root in own))
+    given = dict.fromkeys((*own, *inside))
+    secret = [_key(root) for root in (*kept, *map(_resolve, clear_secrets.program_folders()))]
     return tuple(
         path
         for path in given
@@ -703,15 +702,26 @@ def fence_read_spec(
 ) -> FenceReadSpec:
     """The read side of a fenced spawn, from the rules in force.
 
-    ``handed`` are the folders of stored secrets this child may read and no other.
+    ``handed`` are the closed folders this child may read and no other. A server reads no other
+    plugin's data and no service's, whatever the rules say: they are about the agent.
     """
+    from clio_agent.runtime.clear_secrets import program_folders  # noqa: PLC0415
+
+    programs = tuple(_resolve(path) for path in program_folders() if path.is_dir())
     rules = current_rules()
     if profile == "fleet":
         # A server is shared by every conversation of its workspace.
         rules = tuple(rule for rule in rules if not rule.session)
     _, unfenced = _expand(r for r in rules if _blocks(r))
     denied, opened = closed_paths(rules)
-    given = _handed(rules, handed, profile)
+    if profile == "fleet":
+        denied = tuple(dict.fromkeys((*denied, *programs)))
+        opened = tuple(
+            path
+            for path in opened
+            if not any(_within(_key(path), _key(program)) for program in programs)
+        )
+    given = _handed(rules, handed)
     denied = tuple(path for path in denied if path not in given)
     opened += tuple(
         path for path in given if any(_within(_key(path), _key(shut)) for shut in denied)
@@ -772,7 +782,7 @@ def profile_read_spec(
     )
     blocked = [path for path in blocked if path not in kept_by_it]
     denied = [_resolve(path) for path in (*blocked, *profile.denied)]
-    denied = [path for path in dict.fromkeys(denied) if path.exists()]
+    denied = [p for p in dict.fromkeys(denied) if p.exists() and p not in kept_by_it]
     roots = [
         *profile.roots,
         *write_roots,

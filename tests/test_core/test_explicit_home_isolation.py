@@ -397,7 +397,7 @@ def test_clio_kit_data_dir_defaults_and_legacy_fallback_contract(
     monkeypatch.setenv("CLIO_AGENT_HOME", str(fresh_home))
     assert not paths.kit_data_dir().exists()
     write_roots = effective_write_roots(PROFILE_FLEET, workspace_root=str(workspace))
-    assert paths.user_data_dir().resolve() in write_roots
+    assert paths.kit_data_dir() in write_roots
     assert paths.kit_data_dir().is_dir()
 
     # 5. Bundled desktop launcher parity: prepare_desktop_stdio preserves raw command & overrides.

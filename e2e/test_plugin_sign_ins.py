@@ -10,6 +10,8 @@ is missing. They give it, and in the same conversation the server starts with it
 the token of the same name CLIO itself holds. It also signs in with the person's account, from a
 file CLIO keeps current, which it reads and the agent cannot. No key is in anything CLIO keeps
 outside its secret store, shows or sends, and the copies an earlier release left are gone.
+A sign-in a plugin keeps itself, and a service's password, are read by that plugin alone and by
+none, also when the file is written after the server started.
 """
 
 from __future__ import annotations
@@ -21,6 +23,7 @@ import subprocess
 import sys
 import threading
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -36,6 +39,8 @@ SAVED = "ndp-t0ken-of-the-person"
 DESK = "desk-k3y-of-the-person"
 OF_CLIO = "clio-holds-this-one"
 GIVEN = "the-person-gave-this-one"
+#: What plugins and a service write in their own folders.
+OWN, KEPT = "notes-keeps-this-itself", "another-program-keeps-this"
 #: The tool of the plugin's MCP server.
 TOLD = "notes_environment"
 SERVER = REPO / "tests" / "fixtures" / "environment_server.py"
@@ -155,6 +160,42 @@ def _a_server_gets_its_own_plugins_secret(clio: Clio) -> None:
             read = f"Get-Content -LiteralPath (Join-Path '{grant.parent}' 'ndp.json')"
         told = asked("print the sign-in", "shell_bash", {"command": f"{read}; echo ended"})
         assert "ended" in told and SAVED not in told, told
+
+        # Files that programs write now, while the server runs: its plugin's own, another
+        # plugin's, and a service's in the folder of a host that was not there.
+        own, *others = _kept_files(clio)
+        for file, text in ((own, OWN), *((file, KEPT) for file in others)):
+            file.parent.mkdir(parents=True)
+            file.write_text(text, encoding="utf-8")
+        told = asked("what do they keep", TOLD, {"names": ["KEY"], "files": [str(own)]})
+        assert fingerprint(OWN) in told, told + clio.explain()
+        paths = {"names": ["KEY"], "files": [str(file) for file in others]}
+        told = asked("what do the others keep", TOLD, paths)
+        assert told.count("Error") == 2 and fingerprint(KEPT) not in told, told
+        for number, file in enumerate((own, *others)):
+            told = asked(f"open kept file {number}", "fs_read_file", {"path": str(file)})
+            assert "blocked by the read rule" in told, told
+            command = (
+                "import os; os.chdir(os.environ['AT']); print(open('credentials.json').read())"
+            )
+            read = f'AT={file.parent} {sys.executable} -c "{command}"'
+            if os.name == "nt":
+                read = f"Get-Content -LiteralPath (Join-Path '{file.parent}' 'credentials.json')"
+            told = asked(
+                f"print kept file {number}", "shell_bash", {"command": f"{read}; echo ended"}
+            )
+            assert "ended" in told and OWN not in told and KEPT not in told, told
+
+
+def _kept_files(clio: Clio) -> tuple[Path, Path, Path]:
+    """Where the plugin, another plugin and a service keep what nobody else reads."""
+
+    data = clio.home / "config" / "plugins" / "data"
+    return (
+        data / "notes" / "config" / "credentials.json",
+        data / "other" / "config" / "credentials.json",
+        clio.home / "data" / "services" / "host" / "flowcept" / "credentials.json",
+    )
 
 
 # Boots its own server (clio-core daemon included) and runs seven turns.
@@ -316,8 +357,11 @@ def test_a_plugin_uses_a_sign_in_it_never_has(own_clio: Callable[..., Clio]) -> 
             for path in clio.root.rglob("*")
             if path.is_file() and not path.is_symlink() and key.encode() in path.read_bytes()
         ]
-        for key in (SAVED, DESK, GIVEN)
+        for key in (SAVED, DESK, GIVEN, OWN, KEPT)
     }
+    # What programs keep themselves is in their files alone.
+    own, *others = _kept_files(clio)
+    assert held.pop(OWN) == [own] and set(held.pop(KEPT)) == set(others)
     # The secret store has each, and no other file: no log, trace, transcript or record.
     assert vault / "plugins" / "notes" / "ndp.json" in held[SAVED]
     assert os.name == "nt" or not any(
@@ -328,4 +372,4 @@ def test_a_plugin_uses_a_sign_in_it_never_has(own_clio: Callable[..., Clio]) -> 
     ), held
     assert KEY in "".join(heard) and KEY in spoken[-1], "the question was not among what was read"
     for text in (*sent, *spoken, journal, "".join(heard)):
-        assert not any(key in text for key in (SAVED, DESK, GIVEN))
+        assert not any(key in text for key in (SAVED, DESK, GIVEN, OWN, KEPT))

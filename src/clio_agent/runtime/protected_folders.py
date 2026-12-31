@@ -6,8 +6,9 @@ Three lists, each answered as paths on this computer:
   installed plugins and their data, caches), for this home and for the person's own home
   when this one was moved. A plugin's worker reads none of them but its own parts.
 * :func:`clio_closed`: the part of those an ordinary command or file tool reads only when the
-  person says so (settings, trust records, conversations, logs). What such a tool runs from
-  or is handed stays readable: the plugin store, caches, a workspace's state, scratch.
+  person says so (settings, trust records, conversations, logs, and what plugins and services
+  keep, :func:`clio_agent.runtime.clear_secrets.program_folders`). What such a tool runs from
+  or is handed stays readable: installed plugins, caches, a workspace's state, scratch.
 * :func:`person_folders`: the person's keys and sign-ins: SSH, GnuPG, cloud, Git, package
   registries, password stores and browser profiles.
 
@@ -23,7 +24,8 @@ from collections.abc import Iterable
 from pathlib import Path
 
 #: In CLIO's config folder: what an ordinary tool may read, which is what the person wrote for
-#: their agents (a skill's or a hook's script runs from there) and installed plugins. Everything
+#: their agents (a skill's or a hook's script runs from there) and installed plugins, but not
+#: the data plugins keep. Everything
 #: else there is settings, trust records and sign-ins. (The legacy one-folder layout keeps the
 #: other roles inside it.)
 CONFIG_READABLE = frozenset(
@@ -187,7 +189,7 @@ _MOVED_BY = (
 _ROLES = ("config", "data", "state", "cache")
 #: The role folders last worked out, and the environment they came from. A file search
 #: asks about every file it opens, and resolving them again each time is measurable.
-_ROOTS: tuple[tuple[tuple[str, str], ...], list[dict[str, Path]]] | None = None
+_ROOTS: tuple[tuple[tuple[str, str], ...], list[dict[str, Path]], tuple[Path, ...]] | None = None
 
 
 def _real(path: Path | str) -> Path:
@@ -255,6 +257,23 @@ def person_folders() -> tuple[Path, ...]:
 
 def _role_roots() -> list[dict[str, Path]]:
     """CLIO's folders by role: this home's, then the person's own home's when this one moved."""
+    return _worked_out()[0]
+
+
+def _program_folders() -> tuple[Path, ...]:
+    """Where plugins and services keep their files: this home's, and what the person's own home
+    has when this one moved."""
+    from clio_agent.runtime.clear_secrets import (  # noqa: PLC0415
+        recorded_service_folders,
+        service_roots,
+    )
+
+    # Windows moves the services of a deep home when the first one is set up.
+    moving = service_roots() if sys.platform == "win32" else ()
+    return (*_worked_out()[1], *map(_real, (*moving, *recorded_service_folders())))
+
+
+def _worked_out() -> tuple[list[dict[str, Path]], tuple[Path, ...]]:
     global _ROOTS
     named = ("HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA")
     key = tuple(
@@ -263,8 +282,22 @@ def _role_roots() -> list[dict[str, Path]]:
         if name in named or name.startswith(("XDG_", "CLIO_"))
     )
     if _ROOTS is None or _ROOTS[0] != key:
-        _ROOTS = (key, _resolved_role_roots())
-    return _ROOTS[1]
+        homes = _resolved_role_roots()
+        _ROOTS = (key, homes, _resolved_program_folders(homes))
+    return _ROOTS[1], _ROOTS[2]
+
+
+def _resolved_program_folders(homes: list[dict[str, Path]]) -> tuple[Path, ...]:
+    from clio_agent import paths  # noqa: PLC0415 - avoid import cycle at module load
+    from clio_agent.runtime.clear_secrets import plugin_data_root, service_roots  # noqa: PLC0415
+
+    found = [home["config"] / "plugins" / "data" for home in homes if "config" in home]
+    found += [home["data"] / "services" for home in homes if "data" in home]
+    try:
+        found += [plugin_data_root(), *service_roots()]
+    except (paths.HomeDirectoryUnavailable, ValueError):
+        pass  # an account with no home folder keeps neither
+    return _unique(found)
 
 
 def _resolved_role_roots() -> list[dict[str, Path]]:
@@ -344,6 +377,8 @@ def is_clio_private(path: Path | str) -> bool:
     one is asked about like a file in it.
     """
     target = _real(path)
+    if any(_within(target, folder) for folder in _program_folders()):
+        return True
     for home in _role_roots():
         holding = [(role, root) for role, root in home.items() if _within(target, root)]
         if not holding:
@@ -360,7 +395,7 @@ def clio_closed() -> tuple[tuple[Path, ...], tuple[Path, ...]]:
     A folder is closed whole, not entry by entry: CLIO saves a file by putting a new one in
     its place, and a rule about the old file would not cover the new one.
     """
-    closed: list[Path] = []
+    closed: list[Path] = [*_program_folders()]
     readable: list[Path] = []
     for home in _role_roots():
         for role, root in home.items():
@@ -381,7 +416,8 @@ def clio_closed() -> tuple[tuple[Path, ...], tuple[Path, ...]]:
 def in_clio_folder(path: Path | str) -> bool:
     """Whether ``path`` is one of CLIO's own folders or inside one."""
     target = _real(path)
-    return any(_within(target, root) for home in _role_roots() for root in home.values())
+    own = (*_program_folders(), *(root for home in _role_roots() for root in home.values()))
+    return any(_within(target, root) for root in own)
 
 
 __all__ = [
