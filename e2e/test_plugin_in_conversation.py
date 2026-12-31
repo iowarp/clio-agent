@@ -228,7 +228,8 @@ def test_clio_makes_a_tab_and_the_person_accepts_it_on_its_card(clio: Clio) -> N
 
     def tabs() -> list[str]:
         rows = clio.get(f"/v1/sessions/{talk.id}/plugin-tabs", timeout=120)["tabs"]
-        return [row["id"] for row in rows if row.get("content") == "page"]
+        # The default agent's own plugins may have tabs: this journey is about the one it makes.
+        return [row["id"] for row in rows if row["plugin"] == "bench"]
 
     def told(talk: Talk) -> str:
         """What the last make_plugin told the model."""
