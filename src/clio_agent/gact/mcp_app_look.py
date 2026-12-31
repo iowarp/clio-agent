@@ -90,7 +90,7 @@ _SKIP_WORDS = {
     "not_drawable": "an element the browser could not draw",
     "wrapped_text_not_drawn": "text that wraps over several lines",
     "canvas_not_readable": "a canvas the browser would not read",
-    "html_overlay_not_drawn": "the labels and panels over the view",
+    "html_not_drawn": "the labels and panels over the view",
 }
 
 
