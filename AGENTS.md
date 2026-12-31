@@ -41,7 +41,7 @@ code, examples and checks required before calling a new tool complete.
 `src/clio_agent/` contains production code, organized by responsibility:
 
 - `gact/` for the GACT server — the shipped API surface gact-tui talks to (FastAPI app, turn orchestration, SSE streaming, sessions/messages, `routes/`, `agents/`, `runtime/`, `workflow_state/`, `providers/`)
-- `agent.py`, `harness.py`, `errors.py` for the Tier-1 planner loop and run tracing
+- `agent.py`, `errors.py` for the runtime host (provider identity, tool fleet, ARC, registry) and structured errors
 - `conf.py`, `config.py`, `paths.py`, `prompts.py` for runtime/LM configuration, canonical paths, and the editable prompt system
 - `experts/`, `registry/` for generic expert support and the agent registry
 - `injections/` for what CLIO adds to an agent's context: declarations (core's in the core plugin, a plugin's in its `ai.iowarp.clio/injections`), events, sandboxed Jinja templates

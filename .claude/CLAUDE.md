@@ -158,7 +158,7 @@ Optional extras: `optimizers` (scipy/numpy), `adios` (non-Windows), `argonne`
 
 ### RULE 4: Know Where Data Actually Lives (honest topology)
 - **ARC** owns the prompt working set (the live context plane the ReAct loop
-  reads each iteration — `arc/live.py`, `arc/prompt_recorder.py`) and the
+  reads each iteration — `arc/live.py`) and the
   semantic event log (`arc/schema.py`, `arc/segments.py`), plus invocations
   and metrics
 - **gact** stores its own sessions and messages (`gact/session_store.py`,
@@ -334,7 +334,6 @@ src/clio_agent/
 ├── conf.py / config.py       # Runtime config + multi-provider LM configuration
 ├── paths.py                  # Canonical config/data/cache locations
 ├── prompts.py                # External editable prompt system
-├── harness.py                # RunTrace, RouteDecision, tool-result normalization
 ├── conversation_manager.py   # Session conversation state
 ├── errors.py                 # Structured error types
 ├── experts/                  # native_tools.py — native expert tool surface

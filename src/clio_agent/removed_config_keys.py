@@ -14,6 +14,16 @@ from __future__ import annotations
 #: (:data:`clio_agent.tools.mcp_server_progress.REMOVED_DEADLINE_KEYS`).
 REMOVED_CONFIG_KEYS: tuple[tuple[str, str, str], ...] = (
     (
+        "arc.clio_core.daemon_recycle_enabled",
+        "CLIO_ARC_CLIO_CORE_DAEMON_RECYCLE_ENABLED",
+        "The setting was read nowhere: the clio-core daemon is never recycled on a schedule",
+    ),
+    (
+        "limits.transient_provider_retry_delays",
+        "CLIO_LIMITS_TRANSIENT_PROVIDER_RETRY_DELAYS",
+        "The setting was read nowhere: a provider's retries follow the provider's own answer",
+    ),
+    (
         "lm.codex_variant",
         "CLIO_CODEX_VARIANT",
         "The Codex SDK path was removed (Codex now always connects directly)",
