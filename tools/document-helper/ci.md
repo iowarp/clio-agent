@@ -28,7 +28,10 @@ Behind a proxy set `NODE_USE_ENV_PROXY=1`. It needs no Office suite.
    node build.mjs
    ```
 
-3. **The checksum.** A second build has to give the same file as `document-helper.json` names.
+3. **The checksum.** A second build has to give the same file as `document-helper.json` names. When
+   it does not, look for a module that esbuild learns about in two ways: what it knows of a file
+   (`sideEffects`, `type`) comes from the first import that reaches it. A plugin that answers for
+   a path esbuild also finds itself does that; `librarySource` in `build.mjs` uses aliases.
 
 4. **The artifact** `document-helper`: `dist/` as it is.
 
