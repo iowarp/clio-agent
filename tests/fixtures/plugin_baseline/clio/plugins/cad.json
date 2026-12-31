@@ -1,10 +1,10 @@
 {
  "id": "cad",
- "version": "0.2.0",
+ "version": "0.3.0",
  "marketplace": "clio",
  "kind": "plugin",
  "format": "agent-plugins",
- "description": "Parametric CAD with CadQuery: model a part (a wing section, a duct, a body, a bracket) as a script, run it on CLIO's own uv and Python with a CadQuery release that has wheels for that Python, and export STEP and a checked, watertight STL, for example as geometry for a simulation. A viewer opens 3D files (STEP, STL, 3MF, OBJ, PLY, glTF) for the person: the parts, measuring, sections and an exploded view.",
+ "description": "Parametric CAD with CadQuery: model a part (a wing section, a duct, a body, a bracket) as a script, build it with a tool that has CadQuery, and get a STEP, an STL and a checked list of its parts, for example as geometry for a simulation. A viewer opens 3D files (STEP, STL, 3MF, OBJ, PLY, glTF) for the person: the parts, measuring, sections and an exploded view, and the dimensions of a part a script made, to change and save.",
  "keywords": [
   "cad",
   "cadquery",
@@ -30,9 +30,16 @@
  "python_pending": false,
  "viewers": [
   {
-   "companions": [],
+   "companions": [
+    "*.py",
+    "*.parts.json",
+    "*.step",
+    "*.stp",
+    "*.stl",
+    "*.3mf"
+   ],
    "default": true,
-   "edits": false,
+   "edits": true,
    "files": [
     "*.step",
     "*.stp",
@@ -54,10 +61,51 @@
    }
   }
  ],
+ "data": [
+  {
+   "attr": "part_dimensions",
+   "description": "The named numbers of the script that made the open part, read without running it.",
+   "id": "dimensions",
+   "module": "plugin.py"
+  },
+  {
+   "attr": "build",
+   "description": "Run the script with `values` for some of its dimensions. Nothing of the person's changes: `built` gives the files it made, and those to save are named with what each one is.",
+   "id": "build",
+   "module": "plugin.py"
+  },
+  {
+   "attr": "built",
+   "description": "The file `name` of the build `id`.",
+   "id": "built",
+   "module": "plugin.py"
+  }
+ ],
  "pages": [
   "views/model.html"
  ],
- "tools": [],
+ "capabilities": [
+  "session",
+  "paths"
+ ],
+ "requirements": [
+  "cadquery>=2.8",
+  "trimesh>=4.5"
+ ],
+ "tools": [
+  {
+   "name": "cad_build",
+   "kind": "python",
+   "title": "Build 3D part",
+   "description": "Run a CadQuery script of the workspace and write the part it makes beside it: a STEP, an\nSTL and a list of its parts with their sizes, volumes and whether each is a closed solid.\n\nThe part is what the script names `result`, gives to `show_object(part, name=\"...\")`, or\nexports itself; an Assembly keeps the names of its parts. The script runs in a copy of its\nfolder, and files are written only when it ran to its end. A failure names the line of the\nscript. CadQuery, NumPy, SciPy and trimesh are there; the first use on a computer downloads\nthem, which can take some minutes.\n\nThe person can change the script's dimensions in the 3D view: numbers named once at the top\nlevel, with a comment that may say unit, limits and meaning, as in\n`WALL = 2.0  # mm, 1 to 10, thickness of the wall`.\n\nArgs:\n    path: The script's path in the workspace, such as `models/bracket.py`.\n    values: Other numbers for some of those dimensions, for this build only, such as\n        `{\"WALL\": 3}`. The script keeps its own: edit it to change the design.\n    output: Another name for the files, without an ending, to keep a variant beside the part,\n        such as `bracket-3mm`.",
+   "read_only": false,
+   "defer": null,
+   "callers": null,
+   "permission": null,
+   "timeout_s": null,
+   "input_schema": null
+  }
+ ],
  "hooks": [],
  "fragments": [],
  "subagents": [],
@@ -65,8 +113,8 @@
  "skills": [
   {
    "id": "cadquery",
-   "description": "Use when a part should be modeled in CAD with CadQuery, such as a wing section, a duct, a vehicle body or a bracket, and exported as STEP or STL, for example as geometry for a simulation. Gives the run command that works on CLIO's own Python the first time, and the export checks.",
-   "content": "e2048f5c50f3e795"
+   "description": "Use when a part should be modeled in CAD with CadQuery, such as a wing section, a duct, a vehicle body or a bracket, and exported as STEP or STL, for example as geometry for a simulation. Gives the tool that builds the script, the comments that make its dimensions changeable in the 3D view, and the export checks.",
+   "content": "5f779a7716312bf9"
   }
  ],
  "commands": [],
@@ -126,6 +174,7 @@
    "deploy_remote_clio",
    "run_remote_clio_turn",
    "stop_remote_clio",
+   "cad_build",
    "list_models",
    "usage",
    "refresh_provider_models",

@@ -792,8 +792,10 @@ Two folders of the plugin's own. Both exist when they are returned.
 
 | Call, with `await` | What it does |
 |---|---|
-| `scratch()` | For files that are only needed for a while. They go with the conversation. |
+| `scratch()` | For files that are only needed for a while. They go with the conversation. A data function of a view opened outside one has a folder of the workspace's. |
 | `data()` | For files that stay, for every conversation of the person. |
+
+A data function can call `scratch`.
 
 ### `host.web`
 
