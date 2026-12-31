@@ -45,7 +45,6 @@ logger = logging.getLogger(__name__)
 
 JARVIS_REPO_ROOT = Path(__file__).resolve().parent / "jarvis_repo" / "clio_remote"
 JARVIS_PACKAGE_NAME = "clio_remote.clio_agent"
-RELAY_PLUGIN_ID = "clio-relay"
 DEFAULT_WALLTIME_S = 1200
 DEFAULT_TURN_TIMEOUT_S = 180.0
 
@@ -513,10 +512,6 @@ class RemoteDeployManager:
     def __init__(self) -> None:
         self._lock = threading.RLock()
         self._deployments: dict[str, RemoteClioDeployment] = {}
-
-    def list_deployments(self) -> list[dict[str, Any]]:
-        with self._lock:
-            return [d.public_summary() for d in self._deployments.values()]
 
     def get(self, deployment_id: str) -> RemoteClioDeployment | None:
         with self._lock:

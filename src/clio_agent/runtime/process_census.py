@@ -34,7 +34,6 @@ from clio_agent.errors import PROCESS_CENSUS_ORPHAN_REAPED
 from clio_agent.runtime.preparation_workers import is_worker
 from clio_agent.runtime.process_snapshot import (
     ProcessNode,
-    belongs_to_runtime,
     snapshot_process_nodes,
 )
 from clio_agent.runtime.process_snapshot import (
@@ -253,12 +252,6 @@ def _has_clio_product_evidence(node: ProcessNode) -> bool:
 
 
 _process_cmdline = _default_process_cmdline
-
-
-def _belongs_to_runtime(node: ProcessNode, owner_roots: Sequence[str]) -> bool:
-    """Preserve the process-census ownership seam for callers and tests."""
-
-    return belongs_to_runtime(node, owner_roots)
 
 
 def _snapshot_process_nodes(

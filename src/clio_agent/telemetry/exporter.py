@@ -146,14 +146,6 @@ class TelemetryService:
                     include_traces="traces" in cfg.signals,
                 )
 
-    def emit_lifecycle_log(self, event_name: str, attributes: dict[str, Any] | None = None) -> None:
-        """Emit an allow-listed out-of-session daemon/policy lifecycle OTel log."""
-        cfg = load_telemetry_config()
-        if not cfg.enabled or "logs" not in cfg.signals:
-            return
-        with self._lock:
-            self._accumulator.record_lifecycle_log(event_name, dict(attributes or {}))
-
     def record_runtime_health(self, subsystem: str, posture: str) -> None:
         """Record a host subsystem posture gauge locally and for OTLP export."""
         cfg = load_telemetry_config()

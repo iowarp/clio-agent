@@ -21,12 +21,11 @@ Usage:
 import threading
 import time
 from contextlib import contextmanager
-from typing import Any, Callable, Dict, List
+from typing import Any, Callable, Dict
 
 from clio_agent import conf, paths
 from clio_agent.arc import history_mode
 from clio_agent.arc.memory import ARCMemory
-from clio_agent.arc.schema import Conversation
 from clio_agent.arc.storage import make_arc_store
 from clio_agent.config import (
     LMProviderConfig,
@@ -611,11 +610,6 @@ class ClioAgent:
     def get_arc_stats(self) -> Dict[str, Any]:
         """Get ARC memory statistics (typed ``history_mode_unsupported`` in History mode)."""
         return history_mode.require_arc(self.arc, "ARC statistics").get_cache_stats()
-
-    def get_session_history(self, session_id: str, limit: int = 10) -> List[Conversation]:
-        """Get conversation history for session from ARC Memory."""
-        arc = history_mode.require_arc(self.arc, "ARC conversation history")
-        return arc.get_conversation_history(session_id, limit=limit)
 
     def shutdown(self) -> None:
         """Close persistent MCP tool executors, stop the namespace-discovery

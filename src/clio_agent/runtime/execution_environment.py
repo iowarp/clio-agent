@@ -181,18 +181,6 @@ def _bundled_git(environment: dict[str, str]) -> None:
     )
 
 
-#: The variables naming CLIO's own interpreter, uv, and host theme file in every shell and kernel.
-CLIO_TOOL_VARIABLES = (
-    "CLIO_PYTHON",
-    "CLIO_UV",
-    "CLIO_THEME_FILE",
-    "UV_CACHE_DIR",
-    "UV_PYTHON_INSTALL_DIR",
-    "UV_PYTHON_INSTALL_BIN",
-    "UV_PYTHON_INSTALL_REGISTRY",
-)
-
-
 def _clio_tools(
     environment: dict[str, str], workspace: Path | None = None, *, read_only: bool | None = None
 ) -> dict[str, str]:

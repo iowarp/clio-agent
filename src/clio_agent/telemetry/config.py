@@ -66,12 +66,6 @@ def _parse_otel_kv(raw: str) -> tuple[tuple[str, str], ...]:
 
 _SALT_LOCK = threading.Lock()
 _CACHED_SALT: str | None = None
-_OIDC_SECRET_PREFIXES: tuple[str, ...] = (
-    "telemetry/oidc_token",
-    "storage-oauth/ndp/",
-    "storage-oauth/oidc/",
-    "provider-oauth/argonne/",
-)
 
 
 def _decode_jwt_claims(token: str) -> dict[str, Any] | None:
