@@ -1,0 +1,26 @@
+#page,
+.bench {
+  height: 100%;
+}
+.bench {
+  display: flex;
+  flex-direction: column;
+}
+.bar {
+  align-items: center;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+}
+.depth {
+  align-items: center;
+  display: flex;
+  flex: 1 1 14rem;
+  gap: var(--space-3);
+}
+.rows {
+  flex: 1;
+  min-height: 0;
+}

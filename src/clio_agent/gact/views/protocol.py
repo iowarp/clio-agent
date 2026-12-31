@@ -319,7 +319,7 @@ class FileFacts(_FromClio):
 
 
 class Theme(_FromClio):
-    """CLIO's look: the MCP Apps style variables, resolved."""
+    """CLIO's look: the MCP Apps style variables, and its own tokens as ``--clio-<token>``."""
 
     mode: Literal["light", "dark"]
     variables: dict[Annotated[str, Field(pattern=r"^--")], str]

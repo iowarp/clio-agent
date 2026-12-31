@@ -91,15 +91,19 @@ def _reason(reply: Any) -> tuple[int, str]:
 
 def test_a_page_loads_the_kit_from_its_own_address(lab: _Lab) -> None:
     page = f"/v1/views/{lab.open().rpartition('/')[2]}/page"
-    script = lab.client.get(f"{page}/@clio/view-kit.js", headers={"Origin": "null"})
-    assert (script.status_code, script.headers["content-type"][:15]) == (200, "text/javascript")
-    assert script.headers["access-control-allow-origin"] == "*"
-    # The kit is under the same policy as the page's own files, and widens nothing.
     own = lab.client.get(f"{page}/track.js")
     policy = "content-security-policy"
-    assert script.headers[policy] == own.headers[policy]
-    style = lab.client.get(f"{page}/@clio/view-kit.css")
-    assert (style.status_code, style.headers["content-type"][:8]) == (200, "text/css")
+    for name, kind in (
+        ("view-kit.js", "text/javascript"),
+        ("view-kit.css", "text/css"),
+        ("view-kit-react.js", "text/javascript"),
+        ("view-kit-react.css", "text/css"),
+    ):
+        kit = lab.client.get(f"{page}/@clio/{name}", headers={"Origin": "null"})
+        assert (kit.status_code, kit.headers["content-type"].split(";")[0]) == (200, kind), name
+        assert kit.headers["access-control-allow-origin"] == "*"
+        # The kit is under the same policy as the page's own files, and widens nothing.
+        assert kit.headers[policy] == own.headers[policy]
     for path in ("@clio/kit_files.py", "@clio/../track.js", "@clio/"):
         assert lab.client.get(f"{page}/{path.replace('..', '%2e%2e')}").status_code == 404, path
 

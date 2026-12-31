@@ -43,4 +43,7 @@ def theme_of(mode: Literal["light", "dark"]) -> Theme:
     held = read_theme_snapshot()["variants"][mode]
     found = {name: held["tokens"].get(token, "") for name, token in _TOKENS.items()}
     found |= {name: held["fonts"].get(font, "") for name, font in _FONTS.items()}
+    # The theme's own tokens, for the view kit's React parts (``view-kit-react.css``).
+    for group in ("tokens", "fonts", "length"):
+        found |= {f"--clio-{token}": value for token, value in held[group].items()}
     return Theme(mode=mode, variables={name: value for name, value in found.items() if value})
