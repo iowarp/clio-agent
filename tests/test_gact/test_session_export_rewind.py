@@ -276,6 +276,9 @@ def _write_trace(app: Any, sid: str, events: list[dict[str, Any]]) -> Path:
     assert roots, "semantic_trace_backend has no durable replay root"
     root = Path(roots[0])
     path = root / f"{sid}.semantic.jsonl"
+    # The server appends to this file from a thread of its own: what it has recorded of the
+    # session so far is written first, or its end stays behind in the file as half a line.
+    backend.flush()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join(json.dumps(ev) for ev in events) + "\n", encoding="utf-8")
     return path
@@ -2281,9 +2284,11 @@ def test_pending_interactions_skips_full_history_and_export_reads_each_trace_onc
         event_reads: list[str] = []
         real_events = session_export_mod._events
 
-        def _counting_events(target_app: Any, target_sid: str) -> tuple[list[dict[str, Any]], str]:
+        def _counting_events(
+            target_app: Any, target_sid: str, *issues: Any
+        ) -> tuple[list[dict[str, Any]], str]:
             event_reads.append(target_sid)
-            return real_events(target_app, target_sid)
+            return real_events(target_app, target_sid, *issues)
 
         monkeypatch.setattr(session_export_mod, "_events", _counting_events)
 
@@ -2344,6 +2349,26 @@ def test_pending_interactions_skips_full_history_and_export_reads_each_trace_onc
         omissions_resp = client.get(f"/v1/sessions/{sid}/export-document-omissions?mode=effects")
         assert omissions_resp.status_code == 200
         assert sorted(event_reads) == sorted([sid, child_sid])
+
+        # 5. A line cut off in the middle costs that line, and the export says which.
+        backend = app.state.semantic_trace_backend
+        root = Path([*getattr(backend, "replay_paths", ()), getattr(backend, "path", "")][0])
+        whole = len(client.get(f"/v1/sessions/{sid}/export").json()["semantic_events"])
+        with (root / f"{sid}.semantic.jsonl").open("a", encoding="utf-8") as trace:
+            trace.write('31T14:00:05Z", "turn_id": "p_u1"}\n')
+        torn = client.get(f"/v1/sessions/{sid}/export")
+        assert torn.status_code == 200, torn.text
+        assert len(torn.json()["semantic_events"]) == whole
+        assert "semantic_trace_line_unreadable" in {
+            issue["reason"] for issue in torn.json()["recording"]["issues"]
+        }
+        assert client.post(
+            f"/v1/sessions/{sid}/export-download",
+            json={
+                "mode": "effects",
+                "visual_review": {"javascript": "/**/", "stylesheet": "", "snapshot": {}},
+            },
+        ).is_success
 
 
 def _record_question_snapshot(
