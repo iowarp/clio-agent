@@ -3,7 +3,8 @@
 :mod:`clio_agent.tools.mcp_prepare` provisions a server's environment before it starts. For
 these launchers it needs the interpreter a ``uv tool install`` console script runs
 (:func:`launcher_interpreter`) and, where builds run outside the fence, the argv that builds
-a ``uvx`` server's ephemeral environment without starting the server (:func:`uvx_warm_argv`).
+a ``uvx`` server's ephemeral environment without starting the server (:func:`uvx_warm_argv`),
+or the environment of a script that names its own packages (:func:`uv_script_sync_argv`).
 """
 
 from __future__ import annotations
@@ -95,3 +96,37 @@ def uvx_warm_argv(command: str, args: Sequence[str], resolved: str) -> tuple[str
     if not has_source:
         options.extend(["--from", tokens[index]])
     return (*prefix, *options, "python", "-c", "pass")
+
+
+def uv_script_sync_argv(command: str, args: Sequence[str], resolved: str) -> tuple[str, ...] | None:
+    """The argv that builds the environment of ``uv run --script server.py``, and no more.
+
+    ``uv sync --script`` makes the environment ``uv run`` then finds: uv keys it on the
+    script's path. ``None`` when ``command`` is not that launcher, or has an option before the
+    script that ``uv sync`` is not known to take alike.
+    """
+
+    from clio_agent.tools.mcp_prepare import (  # noqa: PLC0415 - it imports this module
+        _SYNC_BOOL_FLAGS,
+        _SYNC_VALUE_FLAGS,
+    )
+    from clio_agent.tools.uv_launcher import _is_uv  # noqa: PLC0415
+
+    tokens = [str(arg) for arg in args]
+    if not _is_uv(command) or tokens[:1] != ["run"]:
+        return None
+    options: list[str] = []
+    is_script, index = False, 1
+    while index < len(tokens) and tokens[index].startswith("-"):
+        flag, _, inline = tokens[index].partition("=")
+        width = 2 if flag in _SYNC_VALUE_FLAGS and not inline else 1
+        if flag in ("--script", "-s"):
+            is_script = True
+        elif flag in _SYNC_VALUE_FLAGS or flag in _SYNC_BOOL_FLAGS or flag in ("--quiet", "-q"):
+            options.extend(tokens[index : index + width])
+        else:
+            return None
+        index += width
+    if not is_script or index >= len(tokens):
+        return None
+    return (resolved, "sync", *options, "--script", tokens[index])

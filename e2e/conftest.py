@@ -17,6 +17,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import re
 import secrets
 import shutil
 import signal
@@ -182,6 +183,43 @@ class Model:
         self.server.server_close()
 
 
+#: The log of every server of this run, and how far it was read for what opening reads took.
+_LOGS: dict[Path, int] = {}
+#: What that was for each journey: ``[milliseconds, access entries, children]``.
+_READS: dict[str, list[float]] = {}
+_READS_LINE = re.compile(rb"sandbox reads (opened|closed) entries=(\d+) ms=([\d.]+)")
+
+
+@pytest.fixture(autouse=True)
+def _what_opening_reads_took(request: pytest.FixtureRequest) -> Iterator[None]:
+    """On Windows, add up the time a journey's servers spent on access lists for their children."""
+    yield
+    row = _READS.setdefault(request.node.nodeid, [0.0, 0, 0])
+    for path, read in list(_LOGS.items()):
+        with contextlib.suppress(OSError), path.open("rb") as log:
+            log.seek(read)
+            new = log.read()
+            _LOGS[path] = read + len(new)
+            for kind, entries, ms in _READS_LINE.findall(new):
+                row[0] += float(ms)
+                row[1] += int(entries)
+                row[2] += kind == b"opened"
+
+
+def pytest_terminal_summary(terminalreporter: Any) -> None:
+    """Say what the fence's read grants cost, most first (nothing where the fence needs none)."""
+    rows = sorted((row, name) for name, row in _READS.items() if row[2])[::-1]
+    if not rows:
+        return
+    terminalreporter.section("time spent opening reads to fenced children")
+    total = sum(row[0] for row, _ in rows) / 1000
+    terminalreporter.write_line(f"{total:.1f} s in all")
+    for (ms, entries, children), name in rows:
+        terminalreporter.write_line(
+            f"{ms / 1000:7.1f} s  {entries:4.0f} entries  {children:4.0f} children  {name}"
+        )
+
+
 class Clio:
     """One CLIO server on a private home; started, killed and restarted on the same store."""
 
@@ -258,6 +296,7 @@ class Clio:
         """Start ``clio-agent serve`` and wait until its task runtime is ready."""
         assert self.process is None, "already running"
         self.starts += 1
+        _LOGS.setdefault(self.log_path(), 0)
         with self.log_path().open("wb") as log:
             process = subprocess.Popen(  # noqa: S603 - fixed argv
                 [

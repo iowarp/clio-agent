@@ -29,6 +29,8 @@ second spawn when the session later connected. This module splits that work:
     by the same command with the server replaced by ``python -c pass``
     (:func:`uvx_warm_argv`): it builds the ephemeral environment, a git source's clone
     included, into the cache the server's start then reuses.
+  - So is a script that names its own packages (``uv run --script server.py``), by
+    ``uv sync --script`` (:func:`uv_script_sync_argv`).
   - Any other launcher has nothing to provision (:data:`PROVISION_NOT_APPLICABLE`).
 
   On Windows the provisioning command runs outside the sandbox: the AppContainer denies
@@ -68,7 +70,11 @@ from clio_agent.tools.mcp_kit_build_shim import (
     _KIT_BUILD_SHIM,
     _KIT_SHIM_UNSUPPORTED,
 )
-from clio_agent.tools.uv_tool_launch import launcher_interpreter, uvx_warm_argv
+from clio_agent.tools.uv_tool_launch import (
+    launcher_interpreter,
+    uv_script_sync_argv,
+    uvx_warm_argv,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -383,6 +389,7 @@ def provision_plan(spec: Any, resolved_command: str) -> ProvisionPlan | str:
     command, args = str(spec.command), [str(arg) for arg in spec.args]
     if builds_outside_fence():
         warm = uvx_warm_argv(command, args, resolved_command)
+        warm = warm or uv_script_sync_argv(command, args, resolved_command)
         if warm is not None:
             return ProvisionPlan(argv=warm)
     launcher = _uv_run(command, args)

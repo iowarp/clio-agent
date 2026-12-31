@@ -56,6 +56,7 @@ _PROTECTED = 0x1000
 _AUTO_INHERITED = 0x0400
 _AUTO_INHERIT_REQ = 0x0100
 _INHERITED_ACE = 0x10
+_INHERIT_ONLY = 0x08
 _GRANT_ACCESS = 1
 _SUB_CONTAINERS_AND_OBJECTS_INHERIT = 0x3
 _TRUSTEE_IS_NAME = 1
@@ -154,6 +155,22 @@ def grant_inherited_read_execute(
         "intermediates": sum(len(level) for level in intermediates),
         "frontier": len(frontier),
     }
+
+
+def allows_read_execute(path: str, users: Sequence[str], *, own: bool) -> bool:
+    """Whether the access list of ``path`` lets each of ``users`` read and run it.
+
+    It counts an entry for the account itself, before any entry that denies something to
+    anybody. For a folder the entry must pass on to what is in it. ``own`` counts only entries
+    made on ``path``, not those it inherits. No process is started for it.
+
+    Raises:
+        One of :data:`FALLBACK_ERRORS`: The list could not be read.
+    """
+    if sys.platform != "win32":
+        raise ParallelGrantUnavailable("not Windows")
+    api = _Api()
+    return api.allows(path, {api.sid(user) for user in users}, own=own)
 
 
 def plan_split(root: str, workers: int) -> tuple[list[list[tuple[str, str]]], list[str]]:
@@ -263,6 +280,7 @@ class _Api:  # pragma: no cover - live win32 only
         adv.InitializeSecurityDescriptor.argtypes = [v, wt.DWORD]
         adv.InitializeAcl.argtypes = [v, wt.DWORD, wt.DWORD]
         adv.GetAce.argtypes = [v, wt.DWORD, v]
+        adv.LookupAccountNameW.argtypes = [wt.LPCWSTR, wt.LPCWSTR, v, v, v, v, v]
         adv.AddAce.argtypes = [v, wt.DWORD, wt.DWORD, v, wt.DWORD]
         adv.SetKernelObjectSecurity.argtypes = [v, wt.DWORD, v]
         adv.GetFileSecurityW.argtypes = [wt.LPCWSTR, wt.DWORD, v, wt.DWORD, v]
@@ -329,6 +347,42 @@ class _Api:  # pragma: no cover - live win32 only
             if not self.adv.AddAce(acl, 2, 0xFFFFFFFF, raw, len(raw)):
                 raise self._fail()
         return acl
+
+    def sid(self, user: str) -> bytes:
+        """The security identifier of a local account."""
+        ct = self.ct
+        size, length, use = self.wt.DWORD(68), self.wt.DWORD(256), self.wt.DWORD()
+        found, domain = ct.create_string_buffer(68), ct.create_unicode_buffer(256)
+        if not self.adv.LookupAccountNameW(
+            None, user, found, ct.byref(size), domain, ct.byref(length), ct.byref(use)
+        ):
+            raise self._fail()
+        return found.raw[: 8 + 4 * found.raw[1]]
+
+    def allows(self, path: str, sids: set[bytes], *, own: bool) -> bool:
+        """See :func:`allows_read_execute`."""
+        ct, waiting = self.ct, set(sids)
+        passes_on = _SUB_CONTAINERS_AND_OBJECTS_INHERIT if os.path.isdir(path) else 0
+        sd = self.named_sd(path)
+        try:
+            dacl = self._dacl(sd)
+            for index in range(ct.c_ushort.from_address(dacl.value + 4).value):
+                ace = ct.c_void_p()
+                if not self.adv.GetAce(dacl, index, ct.byref(ace)):
+                    raise self._fail()
+                raw = ct.string_at(ace.value, ct.c_ushort.from_address(ace.value + 2).value)
+                kind, flags, mask = raw[0], raw[1], int.from_bytes(raw[4:8], "little")
+                if flags & _INHERIT_ONLY:
+                    continue
+                if kind != 0 or (own and flags & _INHERITED_ACE):
+                    return False
+                if mask & READ_EXECUTE == READ_EXECUTE and flags & passes_on == passes_on:
+                    waiting.discard(raw[8 : 16 + 4 * raw[9]])
+                if not waiting:
+                    return True
+            return False
+        finally:
+            self.free(sd)
 
     def explicit_acl(self, path: str) -> Any:
         """The explicit ACEs of an unprotected object, or ``None`` for a protected one."""
