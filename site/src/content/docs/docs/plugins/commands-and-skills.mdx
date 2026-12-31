@@ -58,6 +58,8 @@ Keep the prompt short and name the skill that does the work. The procedure is th
 
 If two plugins have a command of the same name, type `/lab-checks:check-run`.
 
+The function works between turns too: it can read the conversation, ask the person and keep records. When it fails, the person reads the exception's text and the line it came from.
+
 A command that is only a text for the agent needs no function. Put it in `commands/check-run.md` beside `plugin.py`, with `$ARGUMENTS` where the rest of the line goes.
 
 ## Skills

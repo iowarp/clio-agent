@@ -1067,6 +1067,23 @@ data = await run_part(data_host, PartKind.data, "study", {"request": {...}})  # 
   reason `plugin_unconfined`, unless the person's own settings allow them. A plugin trusted before the fence was lost is asked about
   once more. `sandbox.unconfined_plugins` turned off forbids it.
 
+## A command that runs a function
+
+`gact/plugin_commands.py`: `function_row` gives the command table its row, `run_function` calls
+`run_part`. The row of `GET /v1/commands` is like a command file's (`kind: command`, `source: plugin`,
+`argument_hint` from `arguments=`). `POST /v1/sessions/{sid}/commands/{name}` takes `{"input": "..."}`, gives
+the function that text, and answers with one of these in `result`:
+
+| The function returned | `result` | Kept |
+| --- | --- | --- |
+| `command.note(text)` | `{"type": "system_message", "text"}` | A message of the conversation, which the model never reads |
+| `command.draft(text)` | `{"type": "draft", "text"}` | Nothing: the app puts it in the message box |
+| `command.prompt(text)` | `{"type": "turn", "message_id", ...}` | A turn: the person's message shows what they typed |
+| Nothing | `{"type": "done"}` | Nothing |
+
+A failure is 502 with `command_failed`, or with a `WorkerProblem` or finding code when the function
+could not be run; `details.at` is the plugin's line. The card has an `adds` line for each command.
+
 ## The question about a plugin
 
 | Module (`src/clio_agent/gact/`) | Holds |

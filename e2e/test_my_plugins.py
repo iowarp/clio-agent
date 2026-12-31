@@ -5,12 +5,16 @@ of it runs; accepted, the agent has its tool; an edit to its code waits with wha
 while the version from before goes on; and Undo has the agent run the first version again, with
 the person's file as they left it.
 
+A command of a plugin runs its function: it tells the person what it lacks, or starts a turn.
+
 A plugin file that lists a program (acceptance 14) has CLIO prepare it as soon as a conversation
 has the plugin, and not before.
 """
 
 from __future__ import annotations
 
+import json
+import shutil
 import sys
 import time
 from collections.abc import Callable
@@ -19,7 +23,7 @@ from typing import Any
 
 import httpx
 import pytest
-from conftest import Clio, tool_turn, wait_for
+from conftest import REPO, Clio, part_text, tool_turn, wait_for, walk_parts
 
 from clio import Runtime
 
@@ -50,6 +54,49 @@ class LabNotes(Plugin):
     tools = [count_notes]
 '''
 REF = "private-local/lab-notes"
+#: One of the plugins the builder shows the model how to write.
+LAB_CHECKS = REPO / "src/clio_agent/plugins/builtin/builder/skills/capture/examples/lab-checks"
+
+
+# Boots its own server (clio-core daemon included), makes the plugin's process and runs a turn.
+@pytest.mark.timeout(900)
+def test_a_command_of_a_plugin_starts_the_work_or_says_what_it_lacks(
+    own_clio: Callable[..., Clio],
+) -> None:
+    clio = own_clio()
+    folder = clio.home / "config" / "my-plugins" / "lab-checks"
+    shutil.copytree(LAB_CHECKS, folder, ignore=shutil.ignore_patterns("__pycache__"))
+    clio.start()
+    clio.model.play([{"when": {"user": "check-a-run"}, "reply": {"text": "It has 1800 frames."}}])
+    (row,) = clio.get("/v1/plugins/mine", timeout=120)["plugins"]
+    assert {"kind": "adds", "part": "command", "name": "check-run", "title": "Check a run"} in (
+        row["waiting"]["card"]["lines"]
+    )
+    accepted = {"ref": row["ref"], "version": row["waiting"]["version"]}
+    clio.post("/v1/plugins/mine/accept", accepted, timeout=120)
+    sid = clio.post("/v1/sessions", {"workspace_id": "ws_default"})["id"]
+    commands = clio.get(f"/v1/commands?session_id={sid}", timeout=120)["commands"]
+    listed = next(command for command in commands if command["name"] == "/check-run")
+    assert (listed["argument_hint"], listed["enabled"]) == ("<run file>", True)
+
+    def typed(after: str) -> dict[str, Any]:
+        path = f"/v1/sessions/{sid}/commands/check-run"
+        return clio.post(path, {"input": after}, timeout=300)["result"]
+
+    says = "Say which run: /check-run run42.h5"
+    assert typed("") == {"type": "system_message", "text": says}
+    assert clio.model.requests() == [], "a note is for the person"
+    assert typed("run42.h5")["type"] == "turn"
+    with clio.client() as client:
+
+        def answered() -> bool:
+            texts = [part_text(p) for p in walk_parts(client.messages.list(sid))]
+            return "It has 1800 frames." in texts and "/check-run run42.h5" in texts
+
+        wait_for(answered, 300, "the turn the command started")
+    read = json.dumps(clio.model.requests()[-1]["messages"])
+    assert "check run42.h5. Expect 1800 frames." in read, clio.explain()
+    assert "Say which run" not in read, "the model read a note"
 
 
 # Boots its own server (clio-core daemon included) and runs four turns.

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import functools
+import json
 import os
 import socket
 import subprocess
@@ -325,6 +326,37 @@ async def test_a_process_is_kept_for_its_conversation_and_ends_with_the_plugin(
     assert [worker.alive for worker in running].count(True) == 1, "not ended with the plugin"
     world.client.delete(f"/v1/sessions/{branch}", headers=HEADERS)
     assert not any(worker.alive for worker in running)
+
+
+def test_a_command_runs_its_function_and_does_what_that_returned(world: World) -> None:
+    listed = world.client.get(f"/v1/commands?session_id={world.main}", headers=HEADERS)
+    row = next(row for row in listed.json()["commands"] if row["name"] == "/probe")
+    shown = (row["title"], row["description"], row["argument_hint"], row["enabled"])
+    assert shown == ("Say something", "Answers with a note.", "[words]", True)
+    assert row["qualified_id"] == "/probe:probe"
+
+    def run(typed: str) -> Any:
+        path = f"/v1/sessions/{world.main}/commands/probe:probe"
+        return world.client.post(path, json={"input": typed}, headers=HEADERS)
+
+    def said() -> list[str]:
+        path = f"/v1/sessions/{world.main}/messages"
+        return [
+            json.dumps(row) for row in world.client.get(path, headers=HEADERS).json()["messages"]
+        ]
+
+    before = len(said())
+    assert run("draft").json()["result"] == {"type": "draft", "text": "Look at the bench."}
+    assert run("nothing").json()["result"] == {"type": "done"}
+    failed = run("fail")
+    error = failed.json()["error"]
+    assert (failed.status_code, error["error"]) == (502, "command_failed")
+    assert "the bench is gone" in error["message"]
+    assert error["details"]["at"].startswith("plugin.py:")
+    assert len(said()) == before, "only a note is kept in the conversation"
+    told = run("hello").json()["result"]
+    assert told == {"type": "system_message", "text": "hello in bench"}
+    assert len(said()) == before + 1 and "hello in bench" in said()[-1] + said()[0]
 
 
 async def test_a_call_that_does_not_end_is_ended_with_its_process(world: World) -> None:

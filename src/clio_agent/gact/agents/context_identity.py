@@ -47,6 +47,7 @@ def restore_context(
     from clio_agent.gact import context
     from clio_agent.gact.agents.clio_react_record import fold_steps
     from clio_agent.gact.agents.context_reader import model_context_segments
+    from clio_agent.gact.command_presentation import is_command_result
     from clio_agent.gact.conversation_projection import _get, transcript_segments
     from clio_agent.gact.view_call_transcript import of_a_view
 
@@ -83,6 +84,7 @@ def restore_context(
             for row in ledger
             if not (turn_id and turn_id in {_get(row, "id"), _get(row, "turn_id")})
             and not of_a_view(row)
+            and not is_command_result(row)
         ]
         if not turn_id and rows and _get(rows[-1], "role") == "user":
             rows.pop()

@@ -4,7 +4,9 @@
   one, the workspace's built-ins and command files).
 * ``POST /v1/sessions/{sid}/commands/{cmd}`` looks ``cmd`` up in the same table.
   A built-in runs its handler and leaves a result message; a command file becomes
-  the person's message through :func:`submit_user_command`. An ambiguous bare name
+  the person's message through :func:`submit_user_command`; a plugin's ``@command``
+  function says which of the two it is, or gives a draft
+  (:mod:`clio_agent.gact.plugin_commands`). An ambiguous bare name
   is refused with ``command_ambiguous`` and the qualified names that run each row.
 """
 
@@ -18,10 +20,12 @@ from typing import TYPE_CHECKING, Any, NoReturn, Optional
 
 from fastapi import FastAPI, HTTPException, Request
 
+from clio.commands import CommandDraft, CommandNote, CommandPrompt
 from clio_agent.gact.events import Event
 from clio_agent.gact.message_submission import _apply_a2ui_client_metadata_guards
 from clio_agent.gact.messaging import raise_on_reserved_metadata
 from clio_agent.gact.off_loop import emit_semantic_event_async, join_cleanup, run_off_loop
+from clio_agent.gact.plugin_commands import CommandFailed, run_function
 from clio_agent.gact.routes._body import json_body
 from clio_agent.gact.routes.transcript_change import transcript_change
 from clio_agent.gact.runtime.command_handlers import HANDLERS
@@ -143,6 +147,8 @@ def register_command_routes(app: FastAPI, deps: "GactDeps") -> None:
             )
         if row["kind"] == "mcp_prompt":
             return await _run_prompt(sid, row, user_input, client_metadata)
+        if row["function"]:
+            return await _run_function(sid, row, user_input, client_metadata)
         required = required_arguments(row)
         missing = required[len(split_words(user_input)) :]
         if missing:
@@ -201,6 +207,43 @@ def register_command_routes(app: FastAPI, deps: "GactDeps") -> None:
             },
             client_metadata=client_metadata,
         )
+
+    async def _run_function(
+        sid: str, row: dict[str, Any], user_input: str, client_metadata: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Run a plugin's function, and do with its answer what it says."""
+
+        cmd_id = row["name"]
+        try:
+            answer = await run_function(app, sid, row, user_input)
+        except CommandFailed as failed:
+            _refuse(
+                502,
+                failed.reason,
+                f"{cmd_id} of the plugin {row['plugin']} did not finish: {failed}",
+                command=cmd_id,
+                plugin=row["plugin"],
+                **({"at": failed.where} if failed.where else {}),
+            )
+        if isinstance(answer, CommandPrompt):
+            return await submit_user_command(
+                app,
+                deps,
+                sid,
+                cmd_id=cmd_id,
+                user_input=user_input,
+                rendered=answer.text,
+                command_meta=row,
+                client_metadata=client_metadata,
+            )
+        result: dict[str, Any] = {"type": "done"}
+        if isinstance(answer, CommandDraft):
+            result = {"type": "draft", "text": answer.text}
+        elif isinstance(answer, CommandNote):
+            async with transcript_change(app, sid, require_idle=False):
+                await join_cleanup(_record_result(sid, row, answer.text))
+            result = {"type": "system_message", "text": answer.text}
+        return {"command": cmd_id, "session_id": sid, "result": result}
 
     async def _run_builtin(
         sid: str,
@@ -302,7 +345,7 @@ def register_command_routes(app: FastAPI, deps: "GactDeps") -> None:
             sid,
             "command.invocation.completed",
             status="completed",
-            summary=f"Built-in command {cmd_id} completed.",
+            summary=f"Command {cmd_id} completed.",
             actor={"caller_type": "user"},
             subject={"command": cmd_id, "message_id": message.id},
             payload={"command": cmd_id, "result": text, "handler": row["handler"]},

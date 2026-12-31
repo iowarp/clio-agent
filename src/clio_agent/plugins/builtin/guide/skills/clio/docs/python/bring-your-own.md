@@ -8,7 +8,7 @@ source: https://clio.iowarp.ai/docs/python/bring-your-own/
 
 Give an agent instructions, skills, MCP servers and subagents of its own from a Python script.
 
-A script can give its agent more than CLIO's plugins: text for its prompt, skill folders, MCP servers and subagents. You write them in the class, next to `plugins`. There is no plugin folder to make and nothing to install. Functions of your script are the subject of the next page, [Tools and hooks](docs/python/tools-and-hooks.md).
+A script can give its agent more than CLIO's plugins: text for its prompt, skill folders, MCP servers and subagents. You write them in the class, next to `plugins`. There is no plugin folder to make and nothing to install. Functions of your script are the subject of the next page, [Tools and hooks](docs/python/tools-and-hooks.md). `plugins` also takes a `Plugin` class that you import from its file: see [Try it from a script](docs/plugins/check-and-test.md#try-it-from-a-script).
 
 Needs CLIO newer than 0.9.7.8.
 
