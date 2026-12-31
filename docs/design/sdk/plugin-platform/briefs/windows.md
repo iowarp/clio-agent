@@ -142,7 +142,9 @@ of the agent ran there. You must still be able to change that folder yourself.
 
 **With `elevated`, look at one more thing.** Every fenced process runs under the same two accounts, so what is
 opened to one can be read by another that runs at that time. After two plugins ran, write down what `icacls` says
-of their folders in `$W\home\data\pe` and `$W\home\config\plugins\data`.
+of their folders in `$W\home\data\pe` and `$W\home\config\plugins\data`. Then look at `icacls` of the person's
+`.ssh` for a `(DENY)` entry: say whether it stays after CLIO stopped, and whether `git push` over SSH works in the
+agent's shell after a plugin with code ran.
 
 ## W2. Stored sign-ins, and each plugin's own data (K2)
 

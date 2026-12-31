@@ -218,6 +218,7 @@ class PluginFence:
                     cwd=folder,
                     egress_root=root,
                     read_profile=self._reads(environment, reads),
+                    runs_from=[f for f in (self._scope.root, environment, *reads) if f is not None],
                     forward=self.near(),
                     asks=True,
                     cache=self.own_folders()[0] / ".cache" if reads_only else None,

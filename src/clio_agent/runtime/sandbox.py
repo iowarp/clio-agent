@@ -810,6 +810,8 @@ def wrap_confined(
         if read_profile is not None
         else read_rules.fence_read_spec(profile, roots, command, args, handed=handed)
     )
+    if resolved_state.active and windows_read_access.used_by(resolved_state.details):
+        reads = windows_read_access.same_for_all(reads)
     reads_enforced = False
 
     from clio_agent.runtime.storage_access import require_storage_fence  # noqa: PLC0415

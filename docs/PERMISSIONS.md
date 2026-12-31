@@ -196,6 +196,15 @@ The gate decides in this order:
    it on such a computer. The file tools still refuse the file. With MXC, and on
    Linux and macOS, only the server reads it.
 
+   For the same reason nothing can be closed to one process alone there. What
+   CLIO closes is closed to all: its settings and records, stored sign-ins and
+   what services keep. A plugin's worker can read CLIO's caches and the
+   code of other plugins, as a command can, and a sign-in a plugin keeps in its
+   own data folder is readable to commands. A plugin's worker is also denied the
+   person's keys (`.ssh`, cloud sign-ins, browser profiles). Windows keeps that
+   for every fenced process, so after a plugin with code ran, a fenced
+   command of the agent, such as `git push` over SSH, may not reach them either.
+
    **Limit: a command can read the token of the agent's `gh`.** `gh` runs in the
    agent's shell and signs in with a file, so whatever the agent runs there can
    read that file and send the token out. The token is the access token of the
