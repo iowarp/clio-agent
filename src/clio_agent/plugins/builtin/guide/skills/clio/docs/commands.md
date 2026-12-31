@@ -96,29 +96,32 @@ Write a three-line standup: yesterday, today, blockers. Yesterday: $ARGUMENTS
 
 1. Type `@`. Your workspace's files are listed; **Agents** (the subagents this agent can
    start), **Workflows** (with the inputs they take), **Flows** and **Tools** (its tool
-   servers) are collapsed, each with its count. Open one to browse it.
+   servers) are collapsed, each with its count. Open one to browse it. A plugin can add a
+   group of its own ([What @ can name](docs/plugins/mentions.md)).
 
 2. Keep typing: every category shows what matches. Press Enter, and the name becomes a
    chip in your message. You can add several.
 
 3. Send the message.
 
-- **A subagent, workflow or flow** you name is what you ask the agent to use for this
+- **A subagent or workflow** you name is what you ask the agent to use for this
   message. Nothing starts before the agent reads it: the agent writes the brief from
   the whole conversation (so "the folder we talked about" becomes the folder's path),
-  sets what the work needs (a model, a workflow's inputs, a flow's options), and
+  sets what the work needs (a model, a workflow's inputs), and
   starts it. Under your message you see **You asked for explore on this message**;
   under the answer, **Started explore as you asked**, and the work appears with its
   progress like any other, started by you. If the agent did not start it, the answer
   says so: **explore was not started**, with the reason when a call was refused. The agent keeps every tool
   while it works.
+- **A flow** you name is described to the agent with your message: what it is for, its
+  steps, and how it is run with what you wrote.
 - **A tool server** you name has its tools loaded for this message, so the agent can use
   them straight away. Under your message: **You pointed this message at the hdf5
   tools**.
 
 - Typing the full name also works: `@explore` as its own word becomes a chip when you
   send. An address such as `bob@example.org` stays text.
-- A name the agent has no subagent or server for never becomes a chip; it is sent as
+- A name nothing in the menu has never becomes a chip; it is sent as
   ordinary text.
 
 ## Plugins written for Claude Code

@@ -770,6 +770,9 @@ def _parts(declaration: PluginDeclaration) -> Iterable[CardLine]:
     """What each part does and brings, in the order they were listed."""
 
     yield from sign_in_lines(declaration)
+    for_mentions = {
+        name for part in declaration.of(MentionPart) for name in (part.find, part.describe)
+    }
     for part in declaration.parts:
         match part:
             case HookPart():
@@ -823,6 +826,8 @@ def _parts(declaration: PluginDeclaration) -> Iterable[CardLine]:
                 yield NamesLine(
                     name=part.name, title=part.title, titles=part.titles, files=part.files
                 )
+            case DataPart(name=name) if name in for_mentions:
+                continue  # what it is for is the mention's line
             case SignInPart():
                 continue  # its line is above
             case _:

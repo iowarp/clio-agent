@@ -29,12 +29,10 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 from clio_agent.gact.context_reference_domain import ContextReferenceError
 from clio_agent.gact.context_reference_file_io import file_media_type
 from clio_agent.gact.context_reference_result import reference_result
-from clio_agent.gact.views.catalog import applied_plugins, carried_plugins, plugin_title
-from clio_agent.gact.views.data import DataRun, plugin_declaration
-from clio_agent.gact.views.selection import matches_file_pattern
 from clio_agent.tools.request_locale import localized
 
 if TYPE_CHECKING:
+    from clio_agent.gact.views.data import DataRun
     from clio_agent.plugin_host import ServerHost
     from clio_agent.plugins.records import MentionRecord, PluginRecord
 
@@ -141,8 +139,15 @@ class _Mention:
     def title(self) -> str:
         return localized(self.part.titles, self.part.title)
 
+    @property
+    def plugin_title(self) -> str:
+        from clio_agent.gact.views.catalog import plugin_title  # noqa: PLC0415 - loads with a view
+
+        return plugin_title(self.record)
+
     def host(self, function: str, file: Path | None) -> ServerHost:
         """The host its function runs with. It reads stores."""
+        from clio_agent.gact.views.data import plugin_declaration  # noqa: PLC0415
         from clio_agent.plugin_host import HostAccess, OpenedFile, host_for  # noqa: PLC0415
 
         root = Path(self.record.root)
@@ -166,6 +171,8 @@ class _Mention:
     def run(
         self, function: str, request: Mapping[str, Any], seconds: float, file: Path | None
     ) -> DataRun:
+        from clio_agent.gact.views.data import DataRun  # noqa: PLC0415
+
         return DataRun(lambda: self.host(function, file), function, request, seconds)
 
     def failed(self, function: str, exc: Exception) -> _Failed:
@@ -195,6 +202,8 @@ def split_place(root: Path, ref_id: str) -> tuple[str, str]:
 def _all(app: Any, workspace_id: str, session_id: str) -> list[_Mention]:
     """Those of files, then the kinds of the conversation's own plugins."""
 
+    from clio_agent.gact.views.catalog import applied_plugins, carried_plugins  # noqa: PLC0415
+
     files = applied_plugins(app, workspace_id, session_id)
     carried = carried_plugins(app, session_id) if session_id else []
     return [
@@ -213,7 +222,7 @@ def mention_rows(app: Any, workspace_id: str, session_id: str) -> list[MentionRo
         MentionRow(
             id=found.id,
             plugin=found.record.id,
-            plugin_title=plugin_title(found.record),
+            plugin_title=found.plugin_title,
             title=found.title,
             titles=dict(found.part.titles),
             icon=found.part.icon,
@@ -226,20 +235,17 @@ def mention_rows(app: Any, workspace_id: str, session_id: str) -> list[MentionRo
 def _of_file(app: Any, workspace_id: str, session_id: str, name: str) -> _Mention | None:
     """The mention that looks into files of this name: CLIO's own plugins come first."""
 
-    for record in applied_plugins(app, workspace_id, session_id):
-        for part in record.mentions:
-            if any(matches_file_pattern(pattern, name) for pattern in part.files):
-                return _Mention(app, workspace_id, session_id, record, part)
+    from clio_agent.gact.views.selection import matches_file_pattern  # noqa: PLC0415
+
+    for found in _all(app, workspace_id, session_id):
+        if any(matches_file_pattern(pattern, name) for pattern in found.part.files):
+            return found
     return None
 
 
 def _of_id(app: Any, workspace_id: str, session_id: str, wanted: str) -> _Mention | None:
-    carried = carried_plugins(app, session_id) if session_id else []
-    for record in carried:
-        for part in record.mentions:
-            if not part.files and f"{record.id}/{part.id}" == wanted:
-                return _Mention(app, workspace_id, session_id, record, part)
-    return None
+    rows = _all(app, workspace_id, session_id)
+    return next((found for found in rows if not found.part.files and found.id == wanted), None)
 
 
 # -- while the person types -----------------------------------------------------------------
@@ -261,7 +267,7 @@ async def _found(
             "workspace_id": mention.workspace_id,
             "detail": str(failed),
             "mention": mention.id,
-            "plugin_title": plugin_title(mention.record),
+            "plugin_title": mention.plugin_title,
         }
         return {"references": [], "degradations": [problem]}
     return {"references": [row(item) for item in found[:MAX_FOUND]], "degradations": []}
@@ -379,7 +385,7 @@ def _describe(
             ) from exc
     except Exception as exc:
         failed = mention.failed(function, exc)
-        raise refuse(f"{plugin_title(mention.record)} could not describe it: {failed}") from exc
+        raise refuse(f"{mention.plugin_title} could not describe it: {failed}") from exc
     if len(said.text) > MAX_DESCRIBED:
         said = said.model_copy(update={"text": f"{said.text[: MAX_DESCRIBED - 1]}…"})
     return said
@@ -444,7 +450,7 @@ def describe_item(app: Any, workspace_id: str, session_id: str, ref_id: str) -> 
     return DescribedItem(
         mention=mention.id,
         plugin=plugin,
-        plugin_title=plugin_title(mention.record),
+        plugin_title=mention.plugin_title,
         group=mention.part.title,
         icon=mention.part.icon,
         item=item,

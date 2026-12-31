@@ -1,6 +1,9 @@
 # HDF5 deep references: `@run.h5::/entry/data`
 
-Status: implemented (Oct 30): clio-agent `gact/context_reference_hdf5.py` and gact-tui `composer-hdf5-references.ts`.
+Status: implemented, and since moved: the `hdf5` plugin lists and describes the objects
+(`mentions`), CLIO's side is `gact/mentions.py` and gact-tui's `composer-place-references.ts`.
+"What `@` can name" in `docs/design/sdk/plugin-platform/contracts.md` is the contract now; the rest
+of this page is how it was first built.
 
 ## Goal
 

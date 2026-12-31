@@ -13,6 +13,7 @@ class LabChecks(Plugin):          # its id is lab-checks
 | List | Holds | Reference |
 | --- | --- | --- |
 | `tabs`, `viewers`, `data` | `Tab`, `Viewer`, `@view_data` functions | `view.md` |
+| `mentions` | `Mention(...)`: what `@` can name | `mention.md` |
 | `tools` | `@tool` functions | `tool.md` |
 | `hooks` | `@hook` functions: behaviors | `hook.md` |
 | `commands` | `@command` functions | `command.md` |

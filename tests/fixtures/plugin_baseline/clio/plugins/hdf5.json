@@ -4,7 +4,7 @@
  "marketplace": "clio",
  "kind": "plugin",
  "format": "agent-plugins",
- "description": "Open and inspect HDF5 files through clio-kit's hdf5 MCP server, with the HDF5 team's `hdf5` skill: how to use the tools with bounded reads, and reference guides on layout, chunking, filters, cloud and parallel access, drivers and clio-core ingest. A viewer opens the files for the person: the tree, tables, plots, images, slices and attributes.",
+ "description": "Open and inspect HDF5 files through clio-kit's hdf5 MCP server, with the HDF5 team's `hdf5` skill: how to use the tools with bounded reads, and reference guides on layout, chunking, filters, cloud and parallel access, drivers and clio-core ingest. A viewer opens the files for the person: the tree, tables, plots, images, slices and attributes. `@` names an object inside a file, as in `@run.h5::/entry/data`.",
  "keywords": [
   "hdf5",
   "scientific-data"
@@ -78,6 +78,40 @@
    "description": "Follow the link at `path`, asking the person for a file elsewhere. True: it leads to an object that can be shown now.",
    "id": "link",
    "module": "plugin.py"
+  },
+  {
+   "attr": "places",
+   "description": "What is in the group of the typed path, for `@run.h5::/entry/da`. It asks nothing.",
+   "id": "places",
+   "module": "plugin.py"
+  },
+  {
+   "attr": "place",
+   "description": "What the object at a path is, for the agent: no values.",
+   "id": "place",
+   "module": "plugin.py"
+  }
+ ],
+ "mentions": [
+  {
+   "describe": "place",
+   "files": [
+    "*.h5",
+    "*.hdf5",
+    "*.he5",
+    "*.nxs",
+    "*.nc",
+    "*.nc4"
+   ],
+   "find": "places",
+   "icon": "table",
+   "id": "object",
+   "title": "HDF5 objects",
+   "titles": {
+    "el": "Αντικείμενα HDF5",
+    "es": "Objetos HDF5",
+    "ja": "HDF5 オブジェクト"
+   }
   }
  ],
  "pages": [

@@ -1,7 +1,7 @@
 """CLIO's default marketplace: its agents, plugins and packs, by name.
 
 Do not edit: ``scripts/generate_marketplace_module.py`` writes this file from commit
-``c82684ce76f3a8853a2bdcece9ee816997244041``
+``19ff219978970dbf53f35ca98d3aa84bd6cfa090``
 of the ``clio`` marketplace (``external/clio-agent-marketplace``) and from CLIO's
 built-in plugins. CI fails when it is stale.
 
@@ -721,7 +721,8 @@ hdf5 = MarketplacePlugin(
         "team's `hdf5` skill: how to use the tools with bounded reads, and reference "
         "guides on layout, chunking, filters, cloud and parallel access, drivers and "
         "clio-core ingest. A viewer opens the files for the person: the tree, tables, "
-        "plots, images, slices and attributes."
+        "plots, images, slices and attributes. `@` names an object inside a file, as in "
+        "`@run.h5::/entry/data`."
     ),
     tool_names=(
         "hdf5_analyze_dataset_structure",

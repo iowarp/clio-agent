@@ -125,18 +125,6 @@
     },
     {
       "kind": "adds",
-      "part": "data",
-      "name": "find-atoms",
-      "title": ""
-    },
-    {
-      "kind": "adds",
-      "part": "data",
-      "name": "describe-atom",
-      "title": ""
-    },
-    {
-      "kind": "adds",
       "part": "mcp_server",
       "name": "docs",
       "title": ""
