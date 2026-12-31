@@ -207,6 +207,10 @@ def test_nothing_already_sent_changes(
     assert {body["model"] for body in sent} == {OPUS, SONNET}
     assert all(block["signature"].startswith("sig-") for block in thoughts(whole))
 
+    # Every tool sends its arguments as they are written, wherever it is defined.
+    defined = [block["tool"].get("definition") for block in told(whole, "tool_addition")]
+    assert all(tool["eager_input_streaming"] for tool in [*whole["tools"], *filter(None, defined)])
+
     # Tools are offered where they were loaded: by name, and by definition when they are new.
     offered = [block["tool"] for block in told(whole, "tool_addition")]
     assert [t["name"] for t in offered if "name" in t] == ["make_plugin", "plugin_files"]

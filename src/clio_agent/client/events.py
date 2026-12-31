@@ -156,6 +156,32 @@ class MessagePartCompleted(StreamEvent):
         return str(self.payload.get("final_text", ""))
 
 
+class ToolInputDelta(StreamEvent):
+    """``tool.input.delta`` — what the model wrote of a call's arguments, before the call runs.
+
+    Display-only: the call runs on the finished arguments and then has the same
+    :attr:`call_id`. Each of :attr:`fields` is one argument, or one member of it, with
+    ``path``, ``form`` (``text`` or ``json``), the new ``text`` and its ``offset`` in the
+    argument, ``lines`` so far and ``done``.
+    """
+
+    @property
+    def call_id(self) -> str:
+        return str(self.payload.get("call_id", ""))
+
+    @property
+    def tool(self) -> str:
+        return str(self.payload.get("tool", ""))
+
+    @property
+    def state(self) -> str:
+        return str(self.payload.get("state", ""))
+
+    @property
+    def fields(self) -> list[dict[str, Any]]:
+        return [dict(row) for row in self.payload.get("fields") or ()]
+
+
 class MessageCanvas(StreamEvent):
     """``message.canvas`` — one diffusion step's WHOLE answer text (replace, never append).
 
@@ -450,6 +476,7 @@ _EVENT_TYPES: dict[str, type[StreamEvent]] = {
     "message.canvas": MessageCanvas,
     "message.completed": MessageCompleted,
     "message.deleted": MessageDeleted,
+    "tool.input.delta": ToolInputDelta,
     "tool.call.started": ToolCallStarted,
     "tool.call.completed": ToolCallCompleted,
     "permission.requested": PermissionRequested,

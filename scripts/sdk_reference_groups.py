@@ -95,8 +95,8 @@ SECTIONS: tuple[Section, ...] = (
             (
                 "MessagePartDelta MessagePartCompleted MessagePartAdded MessagePartUpdated "
                 "MessageCreated MessageCompleted MessageDeleted MessageCanvas "
-                "ToolCallStarted ToolCallProgress ToolCallCompleted TaskStarted TaskSettled "
-                "TaskUpdated FileDiffApplied FileDiffReverted UserQuestionCreated "
+                "ToolInputDelta ToolCallStarted ToolCallProgress ToolCallCompleted TaskStarted "
+                "TaskSettled TaskUpdated FileDiffApplied FileDiffReverted UserQuestionCreated "
                 "UserQuestionUpdated UserQuestionAnswered UserQuestionCancelled "
                 "UserQuestionExpired PermissionRequested PermissionResolved SessionStatusChanged "
                 "SessionUpdated SessionSnapshot SessionCleared TurnRetryRequested McpServerError "
@@ -289,6 +289,7 @@ SAYS: dict[str, str] = {
     "MessageCompleted": "The agent's message is finished",
     "MessageDeleted": "A message was removed",
     "MessageCanvas": "A diffusion model shows its whole answer so far, in place of the one before",
+    "ToolInputDelta": "The agent writes what it will give a tool; shown before the call runs",
     "ToolCallStarted": "The agent calls a tool",
     "ToolCallProgress": "A running call reports progress or writes output",
     "ToolCallCompleted": "A call ended; `ok` says whether it worked",

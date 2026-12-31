@@ -5,8 +5,9 @@ Each table names the first version of a family that has a trait; later ones keep
 is no Claude model has none of them.
 
 Sources, read 2026-12-30: https://platform.claude.com/docs/en/build-with-claude/ (``thinking``,
-``preserved-thinking/prefix-checks``, ``mid-conversation-system-messages``) and the migration
-guides of the models.
+``preserved-thinking/prefix-checks``, ``mid-conversation-system-messages``), the migration
+guides of the models, and
+https://platform.claude.com/docs/en/agents-and-tools/tool-use/fine-grained-tool-streaming.
 """
 
 from __future__ import annotations
@@ -67,6 +68,15 @@ def effort_levels(model: str) -> tuple[str, ...]:
     return ("low", "medium", "high", *(("xhigh",) if _since(model, _XHIGH) else ()), "max")
 
 
+def streams_arguments(model: str) -> bool:
+    """Whether ``model`` sends a tool's arguments while it writes them, when the tool asks.
+
+    Every Claude model does. Another model behind the same API may refuse the field.
+    """
+
+    return _version(model) is not None
+
+
 def thinking_off(model: str) -> str | None:
     """The ``thinking.type`` that has ``model`` not think.
 
@@ -80,4 +90,10 @@ def thinking_off(model: str) -> str | None:
     return _OFF.get(version) if version is not None else None
 
 
-__all__ = ["appends_changes", "checks_history", "effort_levels", "thinking_off"]
+__all__ = [
+    "appends_changes",
+    "checks_history",
+    "effort_levels",
+    "streams_arguments",
+    "thinking_off",
+]

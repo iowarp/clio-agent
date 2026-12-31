@@ -33,6 +33,7 @@ from typing import TYPE_CHECKING, Any, Optional
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 
+from clio_agent.gact import tool_input_stream
 from clio_agent.gact.events import GLOBAL_EVENT_STREAM, Event, heartbeat_event
 from clio_agent.gact.mcp_app_tools import republish_pending_calls
 from clio_agent.gact.protocol.v3.event import format_sse_v3
@@ -550,6 +551,8 @@ def register_misc_routes(app: FastAPI, deps: "GactDeps") -> None:
                 # App-tool calls are live-only: resend the waiting ones once this stream's
                 # queue exists (it is made by the first step of the loop below).
                 asyncio.get_running_loop().call_soon(republish_pending_calls, app, sid)
+                # So is a call that is being written: a client that comes late gets it whole.
+                asyncio.get_running_loop().call_soon(tool_input_stream.republish, app, sid)
                 async for event in sub:
                     _frame = _format_event(event, app.state.sessions.get(sid))
                     _sse_wire_tap(sid, _frame, event)

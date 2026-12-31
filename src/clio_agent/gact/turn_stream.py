@@ -271,6 +271,30 @@ async def emit_canvas(
     )
 
 
+async def emit_tool_input(state: "TurnState", payload: dict[str, Any]) -> None:
+    """Publish what the model wrote of a call's arguments as ``tool.input.delta``.
+
+    ``transient`` like :func:`emit_canvas`: never in the ledger, the replay history or a
+    store. The finished call is recorded when it runs.
+    """
+
+    from clio_agent.gact.events import Event  # noqa: PLC0415
+    from clio_agent.gact.tool_input_stream import EVENT  # noqa: PLC0415
+
+    transcript = state.transcript
+    if transcript.frozen:
+        transcript._audit_late_op("emit_tool_input", agent_id=payload["agent_id"])
+        return
+    # What the agent said before the call is a finished part, as when the call's row lands:
+    # a page that is opened meanwhile reads it from the record.
+    await begin_model_call(state, payload["agent_id"] or None)
+    payload = {**payload, "message_id": transcript.ensure_message()}
+    _mirror_transcript_state(state.app, state.sid, transcript)
+    state.app.state.bus.publish(
+        Event(type=EVENT, session_id=state.sid, payload=payload, transient=True)
+    )
+
+
 def bind_live_emitter(state: "TurnState", loop: "asyncio.AbstractEventLoop") -> None:
     """Bind this turn's loop + chat publisher onto the unified LM token highway (#693).
 
@@ -289,6 +313,7 @@ def bind_live_emitter(state: "TurnState", loop: "asyncio.AbstractEventLoop") -> 
         from clio_agent.runtime.lm_activity import (  # noqa: PLC0415
             set_live_canvas_emitter,
             set_live_chunk_emitter,
+            set_live_tool_input_emitter,
         )
 
         # Pass the transcript's SYNCHRONOUS tap-dedup recorder alongside the async
@@ -306,6 +331,7 @@ def bind_live_emitter(state: "TurnState", loop: "asyncio.AbstractEventLoop") -> 
         )
         # The replace lane for snapshot-shaped (diffusion) streams.
         set_live_canvas_emitter(partial(emit_canvas, state))
+        set_live_tool_input_emitter(partial(emit_tool_input, state))
     except Exception:  # noqa: BLE001,S110 - live-stream wiring is best-effort
         pass
 

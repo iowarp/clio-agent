@@ -510,6 +510,7 @@ def _make_tool_observer(app: "FastAPI"):
             # Concurrent coroutines must retain their own call identity and clock.
             _OBSERVER_CALL_IDS.set(call_id)
             report_observer_call(call_id)
+            app.state.live_tool_inputs.started(sid, call_id)  # from here on it has its row
             page_progress.began(app, call_id)
             started_at = time.time()
             _OBSERVER_CALL_T0.set(started_at)

@@ -16,6 +16,11 @@ On top of that every request to a model that runs the check asks the API to leav
 that fails it instead of refusing the request, and :func:`note_transformations` records what
 was left out as a typed reason, once for each block.
 
+Every tool of CLIO also asks for its arguments as the model writes them (:data:`EAGER_KEY`), so
+that the conversation can show them (:mod:`clio_agent.gact.tool_input_stream`). The API then
+checks them no longer: the engine reads the finished text strictly, and a call whose text is no
+JSON object is refused before the tool runs.
+
 The engine builds the request and reads the reply; :func:`install` puts this module between it
 and the wire. Who decides what the head and the changes are is the agent loop
 (:mod:`clio_agent.gact.agents.append_only`).
@@ -37,6 +42,7 @@ from clio_agent.providers.anthropic_models import (
     appends_changes,
     checks_history,
     effort_levels,
+    streams_arguments,
     thinking_off,
 )
 
@@ -44,6 +50,9 @@ from clio_agent.providers.anthropic_models import (
 HEAD_KEY = "clio_request_head"
 #: The provider and kind of the continuation state that makes a message a change.
 _OWNER, _CHANGE = "clio", "context_change"
+
+#: The field of a tool that has its arguments sent as they are written.
+EAGER_KEY = "eager_input_streaming"
 
 BINDING_BETA = "thinking-binding-controls-2026-08-01"
 TOOLS_BETA = "inline-tools-2026-09-15"
@@ -141,8 +150,33 @@ def shape(request: Any, payload: dict[str, Any]) -> dict[str, Any]:
     if head is not None:
         _put_head(payload, head)
     payload["messages"] = _messages(request, payload["messages"])
+    if streams_arguments(request.model):
+        _stream_arguments(payload)
     _put_thinking(request, payload)
     return payload
+
+
+def _stream_arguments(payload: dict[str, Any]) -> None:
+    """Have the arguments of every tool sent as they are written.
+
+    It is said of every tool in every request, the ones that are not streamed too: the tools of
+    a conversation may not change. A tool the API runs itself has a ``type`` and no such field.
+    """
+
+    if tools := payload.get("tools"):
+        payload["tools"] = [_eager(tool) for tool in tools]
+    for message in payload["messages"]:
+        if message["role"] != "system" or not isinstance(message["content"], list):
+            continue
+        for block in message["content"]:
+            tool = block.get("tool") or {}
+            if block["type"] == "tool_addition" and "definition" in tool:
+                block["tool"] = {**tool, "definition": _eager(tool["definition"])}
+
+
+def _eager(tool: Mapping[str, Any]) -> dict[str, Any]:
+    ours = tool.get("type", "custom") == "custom"
+    return {**tool, EAGER_KEY: True} if ours else dict(tool)
 
 
 def _put_thinking(request: Any, payload: dict[str, Any]) -> None:
@@ -370,6 +404,7 @@ __all__ = [
     "BINDING_BETA",
     "CLEAR_BETA",
     "DROPPED_REASONS",
+    "EAGER_KEY",
     "HEAD_KEY",
     "TOOLS_BETA",
     "betas_for",
