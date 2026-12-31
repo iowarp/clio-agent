@@ -998,6 +998,26 @@ or leaves hears `session.updated` with `reason: plugin_updated`.
 `only_when_picked`, `set_only_when_picked`. They last through updates and go with the plugin.
 `store.changing()` is the one way to change the state; `store.view()` reads it.
 
+## Who may write where plugins live
+
+`runtime/plugin_places.py` is the one list: CLIO's configuration folder (My plugins, the plugin store,
+approvals, hook trust, settings) but `plugins/data`, `plugins/handoff` and the person's own `agents`,
+`commands`, `hooks`, `prompts` and `skills`; and `.clio-agent/shared/plugins` of the workspace and of
+every project whose plugins the store knows. `place_of(path, roots)` says which one a path is in.
+
+| What tries | What holds it |
+| --- | --- |
+| A connector's server | Its territory no longer has the configuration folder, on every fence |
+| A command, `run_code`, a worker, a hook's program | The same. Codex's fence also closes a place inside a writable folder: a project's plugins, or CLIO's folder when the home folder is the workspace |
+| The same under Landlock, or with no fence | That cannot be closed, so a call that names the place waits for the person (`plugin_places.holds`) |
+| A file tool | It runs in the server: the person is asked about that one write, on every approval mode |
+
+The question is `gact/plugin_place_question.py`; a refusal is `plugin_place_protected`, in the sandbox's
+own diagnosis too, and names `make_plugin`. In a script's run `trust.unattended` answers it
+(`TrustAbout.file`). A folder given as the workspace itself, such as My plugins, is open. A project's
+plugin folder that does not exist yet is not closed: what appears there waits for its card.
+`sandbox_conformance.prove_writes` tries all of it.
+
 ## Whose a plugin is
 
 The marketplace names `clio-builtin` and `clio` (`records.PRODUCT_MARKETPLACES`) mean CLIO's own, so

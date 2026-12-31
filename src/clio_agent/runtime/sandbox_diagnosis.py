@@ -42,6 +42,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 from typing import Any, Literal
 
+from clio_agent.runtime import plugin_places
 from clio_agent.runtime import sandbox_read_denial as rd
 from clio_agent.runtime.console_wrap import unwrapped
 
@@ -56,6 +57,9 @@ KIND_PRIVILEGE_DENIED = "privilege_denied"
 #: (MSIX or Store) app, such as winget, starts only outside the sandbox, so no folder
 #: grant helps; the command may run outside the sandbox with the person's allow.
 KIND_LAUNCH_BLOCKED = "launch_blocked"
+#: A write where plugins and the records of trust live, which no folder grant opens
+#: (:mod:`.plugin_places`).
+KIND_PLUGIN_PLACE = "plugin_place_protected"
 CONFIRMED = "confirmed"
 POSSIBLE = "possible"
 
@@ -261,6 +265,15 @@ def diagnose_boundary(
             signature=signature,
         )
     resolved = _dedupe(_resolve(c, cwd, flavor) for c in candidates)
+    if closed := _plugin_places(resolved, write_roots, flavor):
+        return BoundaryDiagnosis(
+            kind=KIND_PLUGIN_PLACE,
+            confidence=CONFIRMED,
+            mechanism=mechanism,
+            paths=tuple(closed),
+            message=_plugin_place_message(closed, seam),
+            signature=signature,
+        )
     outside = [p for p in resolved if not within_roots(p, write_roots, platform=platform)]
     blocked = [p for p in outside if _person_could_write(p, flavor) and _grantable(p, flavor)]
     unread = rd.unreadable(outside, write_roots) if flavor.native else []
@@ -451,7 +464,16 @@ def _grantable(path: str, flavor: _Flavor) -> bool:
     except PermissionError:
         return True  # an unreadable source ledger: the grant path refuses it on its own
     target = _resolved(Path(path))
+    if plugin_places.place_of(target) is not None:
+        return False  # a plugin is changed with make_plugin, not by opening its folder
     return not rd.blocked(target) and not any(target.is_relative_to(r) for r in private)
+
+
+def _plugin_places(paths: Sequence[str], roots: Sequence[Path | str], flavor: _Flavor) -> list[str]:
+    """Those of ``paths`` where plugins and trust live."""
+    if not flavor.native:
+        return []
+    return [path for path in paths if plugin_places.place_of(path, roots) is not None]
 
 
 def _resolved(path: Path) -> Path:
@@ -691,6 +713,17 @@ def write_denied_message(roots: Sequence[str], *, seam: Seam = "shell") -> str:
         f"CLIO's sandbox blocked this write. {_folders(roots)}. {retry}; CLIO will ask the "
         "person to approve the folder first. Check whether the command partly ran before "
         "retrying."
+    )
+
+
+def _plugin_place_message(paths: Sequence[str], seam: Seam) -> str:
+    """What the model reads when it tried to write where plugins and trust live."""
+    retry = "Run this command again" if seam == "shell" else "Run it as a shell_bash call"
+    return (
+        f"CLIO's sandbox keeps commands from changing {', '.join(paths)}: plugins, CLIO's settings "
+        "and the records of what the person trusted are there. Change a plugin with make_plugin, "
+        f"which shows the person the change. {retry} with outside_sandbox and an access_reason "
+        "only if the request cannot be done that way: the person is asked about that command."
     )
 
 

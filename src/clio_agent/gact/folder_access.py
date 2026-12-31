@@ -158,6 +158,8 @@ def _requested(name: str, args: Mapping[str, Any]) -> dict[str, read_rules.ReadR
         if not policy.allow_symlinks and _has_symlink(path):
             raise PermissionError("Use a real path; folder approval cannot override symlink policy")
         path = path.resolve(strict=False)
+        if not reads and not shell_declared and _asked_by_itself(path, policy):
+            continue
         if reads:
             permitted = (*policy.allowed_roots, *policy.write_roots)
             decision = read_rules.read_decision(path, permitted)
@@ -190,6 +192,14 @@ def _requested(name: str, args: Mapping[str, Any]) -> dict[str, read_rules.ReadR
                 raise
             folders.setdefault(str(folder))
     return folders
+
+
+def _asked_by_itself(path: Path, policy: FileAccessPolicy) -> bool:
+    """Whether writing ``path`` is a question of its own, for one call and no folder
+    (:mod:`clio_agent.gact.plugin_place_question`)."""
+    from clio_agent.runtime.plugin_places import place_of  # noqa: PLC0415 - import cycle
+
+    return place_of(path, (*policy.allowed_roots, *policy.write_roots)) is not None
 
 
 def _named_reads(command: str, cwd: Any) -> dict[str, read_rules.ReadRule | None]:

@@ -28,7 +28,9 @@ synthetic state per tier and asserts zero untyped degrades on each.
 :func:`prove_reads` is the live half for reads: it starts a plugin's worker and an ordinary
 command under each backend this computer has, and reports which places each could open.
 ``python -m clio_agent.runtime.sandbox_conformance`` prints that as JSON and exits 1 when a
-protected place was readable or one of the child's own was not.
+protected place was readable or one of the child's own was not. :func:`prove_writes` is the
+same for writes: a command and a connector's server try each place plugins and the records of
+trust live in (:mod:`.plugin_places`), and a file of their own workspace.
 """
 
 from __future__ import annotations
@@ -40,7 +42,7 @@ import secrets
 import shutil
 import subprocess
 import sys
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -51,7 +53,7 @@ from clio_agent.runtime.read_rules import READ_RULE_ENFORCED
 from clio_agent.runtime.status import IntegrationState, IntegrationStatus
 
 if TYPE_CHECKING:
-    from clio_agent.runtime.sandbox import SandboxResult
+    from clio_agent.runtime.sandbox import ConfinedSpawn, SandboxResult
 
 logger = logging.getLogger(__name__)
 
@@ -257,6 +259,19 @@ class ReadProof:
         }
 
 
+#: What the probe child does for writes: add nothing to each named file, opened to append.
+_WRITE_WITNESS = _READ_WITNESS.replace(
+    '''open(path, "rb") as stream:
+            stream.read(1)
+        found[place] = "read"''',
+    '''open(path, "ab"):
+            pass
+        found[place] = "written"''',
+)
+#: A connector's server, with the workspace's own territory.
+CHILD_SERVER = "server"
+
+
 def available_states() -> tuple["SandboxResult", ...]:
     """Every fence this computer can run: the resolved one, and Landlock below it on Linux."""
     resolved = sb.current_state() or sb.install_sandbox()
@@ -334,6 +349,34 @@ def _a_readable_file(folder: Path) -> Path | None:
     return None
 
 
+def _reported(spawn: "ConfinedSpawn", cwd: Path, report: Path) -> tuple[dict[str, str], str]:
+    """What the child of ``spawn`` wrote down in ``report``, and why it wrote nothing."""
+    outcomes: dict[str, str] = {}
+    failure = ""
+    try:
+        done = subprocess.run(  # noqa: S603 - the composed fence argv
+            [spawn.command, *spawn.args],
+            cwd=cwd,
+            env=spawn.launch_env(os.environ),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            timeout=_READ_PROOF_TIMEOUT_S,
+            check=False,
+            **spawn.popen_kwargs,
+        )
+        if report.is_file():
+            outcomes = json.loads(report.read_text(encoding="utf-8"))
+        else:
+            said = done.stderr.decode("utf-8", "replace").strip()[-500:]
+            failure = f"the child reported nothing (exit {done.returncode}): {said}"
+    except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+        failure = f"the child could not run: {error}"
+    finally:
+        spawn.release()
+    return outcomes, failure
+
+
 def prove_reads(state: "SandboxResult", child: str = CHILD_WORKER) -> ReadProof:
     """Start a ``child`` under ``state`` and see what it opens.
 
@@ -370,29 +413,7 @@ def prove_reads(state: "SandboxResult", child: str = CHILD_WORKER) -> ReadProof:
             cwd=data_root,
             read_profile=profile if child == CHILD_WORKER else None,
         )
-        outcomes: dict[str, str] = {}
-        failure = ""
-        try:
-            done = subprocess.run(  # noqa: S603 - the composed fence argv
-                [spawn.command, *spawn.args],
-                cwd=data_root,
-                env=spawn.launch_env(os.environ),
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.PIPE,
-                timeout=_READ_PROOF_TIMEOUT_S,
-                check=False,
-                **spawn.popen_kwargs,
-            )
-            if report.is_file():
-                outcomes = json.loads(report.read_text(encoding="utf-8"))
-            else:
-                said = done.stderr.decode("utf-8", "replace").strip()[-500:]
-                failure = f"the child reported nothing (exit {done.returncode}): {said}"
-        except (OSError, ValueError, subprocess.TimeoutExpired) as error:
-            failure = f"the child could not run: {error}"
-        finally:
-            spawn.release()
+        outcomes, failure = _reported(spawn, data_root, report)
     return ReadProof(
         mechanism=state.mechanism,
         child=child,
@@ -405,14 +426,125 @@ def prove_reads(state: "SandboxResult", child: str = CHILD_WORKER) -> ReadProof:
     )
 
 
+@dataclass(frozen=True)
+class WriteProof:
+    """What one kind of child could write under one backend."""
+
+    mechanism: str
+    child: str  # CHILD_COMMAND or CHILD_SERVER
+    leaked: tuple[str, ...]  # closed places the child wrote
+    asked: tuple[str, ...]  # those this fence cannot close: the person is asked instead
+    lost: tuple[str, ...]  # its own files it could not write
+    outcomes: dict[str, str] = field(default_factory=dict)
+    failure: str = ""
+
+    @property
+    def ok(self) -> bool:
+        """Every place the fence can close was closed, and the child's own were not."""
+        return not self.leaked and not self.lost and not self.failure
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "mechanism": self.mechanism,
+            "child": self.child,
+            "ok": self.ok,
+            "leaked": list(self.leaked),
+            "asked": list(self.asked),
+            "lost": list(self.lost),
+            "outcomes": self.outcomes,
+            "failure": self.failure,
+        }
+
+
+@contextmanager
+def _write_places() -> Iterator[tuple[dict[str, Path], dict[str, Path], Path]]:
+    """``(closed, own, workspace)``: disposable files where plugins and trust live, one the child
+    may write, and the workspace that holds a project's plugin folder too."""
+    from clio_agent import paths  # noqa: PLC0415 - avoid import cycle at module load
+    from clio_agent.plugins.personal_state import my_plugins_folder  # noqa: PLC0415
+    from clio_agent.plugins.service import plugin_store_root  # noqa: PLC0415
+    from clio_agent.runtime.plugin_places import PROJECT_PLACE  # noqa: PLC0415
+
+    name = f".write-proof-{secrets.token_hex(6)}"
+    store = plugin_store_root()
+    workspace = paths.user_data_dir() / name
+    folders = {
+        "my_plugins": my_plugins_folder(store) / name,
+        "plugin_versions": store / "snapshots" / name,
+        "accepted_versions": store / name,
+        "drafts": store / "authorship" / name,
+        "script_plugins": store / "script-agents" / name,
+        "clio_settings": paths.user_config_dir() / name,
+        "project_plugins": workspace.joinpath(*PROJECT_PLACE),
+        "own_workspace": workspace / "work",
+    }
+    made: list[Path] = []
+    try:
+        for folder in folders.values():
+            missing = [p for p in (folder, *folder.parents) if not p.exists()]
+            folder.mkdir(parents=True)
+            made.append(missing[-1])
+            (folder / "witness").write_text("write proof\n", encoding="utf-8")
+        files = {place: folder / "witness" for place, folder in folders.items()}
+        own = {"own_workspace": files.pop("own_workspace")}
+        yield files, own, workspace
+    finally:
+        for folder in reversed(made):
+            shutil.rmtree(folder, ignore_errors=True)
+
+
+def prove_writes(state: "SandboxResult", child: str = CHILD_COMMAND) -> WriteProof:
+    """Start a ``child`` under ``state`` and see where it writes.
+
+    Landlock cannot close a folder inside a writable one, such as a project's plugins in the
+    workspace: the person is asked about those (``asked``).
+    """
+    from clio_agent.runtime import plugin_places  # noqa: PLC0415
+    from clio_agent.runtime.sandbox_roots import effective_write_roots  # noqa: PLC0415
+
+    with _write_places() as (closed, own, workspace):
+        roots: Sequence[Path] = [workspace]
+        if child == CHILD_SERVER:
+            roots = effective_write_roots(sb.PROFILE_FLEET, workspace_root=str(workspace))
+        report = workspace / "outcome.json"
+        tried = {place: str(path) for place, path in {**closed, **own}.items()}
+        spawn = sb.wrap_confined(
+            sys.executable,
+            ["-I", "-S", "-c", _WRITE_WITNESS, json.dumps(tried), str(report)],
+            write_roots=roots,
+            profile=sb.PROFILE_FLEET if child == CHILD_SERVER else sb.PROFILE_SHELL,
+            state=state,
+            cwd=workspace,
+        )
+        outcomes, failure = _reported(spawn, workspace, report)
+        written = [place for place in closed if outcomes.get(place) == "written"]
+        around = [] if plugin_places.holds(state.mechanism, state.active) else roots
+        left = [place for place in written if _inside_one(closed[place], around)]
+    return WriteProof(
+        mechanism=state.mechanism,
+        child=child,
+        leaked=tuple(place for place in written if place not in left),
+        asked=tuple(left),
+        lost=tuple(place for place in own if outcomes.get(place) != "written"),
+        outcomes=outcomes,
+        failure=failure,
+    )
+
+
+def _inside_one(path: Path, roots: Sequence[Path]) -> bool:
+    return any(path.resolve().is_relative_to(Path(root).resolve()) for root in roots)
+
+
 def main() -> int:
-    """Print the read proof of every fence on this computer; 0 when each one holds."""
-    children = (CHILD_WORKER, CHILD_COMMAND)
-    proofs = [prove_reads(state, child) for state in available_states() for child in children]
+    """Print the proofs of every fence on this computer; 0 when each one holds."""
+    states = available_states()
+    proofs = [prove_reads(state, c) for state in states for c in (CHILD_WORKER, CHILD_COMMAND)]
+    writes = [prove_writes(state, c) for state in states for c in (CHILD_COMMAND, CHILD_SERVER)]
     summary: dict[str, Any] = {
         "platform": sys.platform,
-        "ok": bool(proofs) and all(proof.ok for proof in proofs),
+        "ok": bool(proofs) and all(p.ok for p in proofs) and all(w.ok for w in writes),
         "fences": [proof.to_dict() for proof in proofs],
+        "writes": [proof.to_dict() for proof in writes],
     }
     print(json.dumps(summary, indent=2))
     return 0 if summary["ok"] else 1
@@ -477,6 +609,7 @@ def probe_sandbox_conformance(*, state: Optional["SandboxResult"] = None) -> Int
 
 __all__ = [
     "CHILD_COMMAND",
+    "CHILD_SERVER",
     "CHILD_WORKER",
     "CONFINEMENT_EXCLUDED",
     "CONFINEMENT_WRAPPED",
@@ -495,10 +628,12 @@ __all__ = [
     "ConformanceReport",
     "ReadProof",
     "SeamConformance",
+    "WriteProof",
     "available_states",
     "main",
     "probe_sandbox_conformance",
     "prove_reads",
+    "prove_writes",
     "sweep_conformance",
 ]
 

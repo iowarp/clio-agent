@@ -350,3 +350,19 @@ def test_the_sweep_proves_the_profile_on_every_fence_of_this_host(home: Home) ->
     workers = [p for p in proofs if p.child == sandbox_conformance.CHILD_WORKER]
     assert all("ssh_keys" in proof.outcomes for proof in workers)
     assert not list(home.root.rglob(".read-proof-*")), "the sweep left its files behind"
+
+
+def test_the_sweep_proves_that_no_child_writes_where_plugins_live(home: Home) -> None:
+    children = (sandbox_conformance.CHILD_COMMAND, sandbox_conformance.CHILD_SERVER)
+    proofs = [
+        sandbox_conformance.prove_writes(state, child)
+        for state in _fences().values()
+        for child in children
+    ]
+    if not proofs:
+        pytest.skip("this host has no fence")
+    assert [proof.to_dict() for proof in proofs if not proof.ok] == []
+    # Landlock cannot close a folder inside a writable one: there the person is asked.
+    asked = {proof.mechanism for proof in proofs if proof.asked}
+    assert asked <= {sandbox.MECHANISM_LANDLOCK}
+    assert not list(home.root.rglob(".write-proof-*")), "the sweep left its files behind"

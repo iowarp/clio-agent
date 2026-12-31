@@ -117,6 +117,7 @@ def synthesize_codex_profile(
         filesystem = _with_reads(
             filesystem, read_spec, writes, linux=platform.startswith("linux") and not mxc
         )
+    _close_plugin_places(filesystem, writes, linux=platform.startswith("linux") and not mxc)
     if platform.startswith("linux") and not mxc:
         for socket_root in linux_control_socket_masks(writes):
             filesystem.setdefault(socket_root, "deny")
@@ -179,6 +180,40 @@ def _with_reads(
         else:
             result.setdefault(path, "read")
     return result
+
+
+def _close_plugin_places(filesystem: dict[str, str], writes: Sequence[str], *, linux: bool) -> None:
+    """Close the places plugins and trust live in to writes, where ``writes`` holds one
+    (:mod:`clio_agent.runtime.plugin_places`), and keep open what is open inside them.
+
+    A place the read rules hide is closed already. On Linux the plugin store is reopened inside
+    it, which binds it writable (:func:`_with_reads`). Only its folders with files a command
+    reads or a plugin keeps are then there, each installed snapshot closed to writes; its
+    records stay hidden.
+    """
+    from clio_agent.runtime import plugin_places  # noqa: PLC0415 - avoid import cycle
+    from clio_agent.runtime.landlock_exec import _under  # noqa: PLC0415
+
+    def access(path: Path) -> str:
+        covers = [entry for entry in filesystem if not entry.startswith(":")]
+        around = [entry for entry in covers if _under(str(path), entry)]
+        return filesystem[max(around, key=len)] if around else ""
+
+    for place, opened in plugin_places.closed_in(writes):
+        given = [path for path in opened if path.is_dir()]
+        if access(place) == "write":
+            filesystem[str(place)] = "read"
+            for path in given:
+                filesystem[str(path)] = "write"
+        elif linux:
+            for reopened in [Path(entry) for entry in filesystem if _under(entry, str(place))]:
+                if (reopened / "snapshots").is_dir() and filesystem[str(reopened)] == "write":
+                    del filesystem[str(reopened)]
+                    for path in (reopened / "snapshots", *given):
+                        if _under(str(path), str(reopened)):
+                            filesystem[str(path)] = "write"
+                    for market in (reopened / "snapshots").iterdir():
+                        filesystem[str(market)] = "read"
 
 
 #: Non-public IPv4 ranges a child may name as an address (loopback stays direct under MXC).
