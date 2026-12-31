@@ -176,11 +176,25 @@ def watched_exit(code: int) -> None:
 
 
 def end_with_home(folder: Path, *, leave: Callable[[int], None] = watched_exit) -> None:
-    """End this worker when ``folder`` of its home is removed, so it does not write it again."""
+    """End this worker when ``folder`` of its home is removed, so it does not write it again.
+
+    A folder made again under the same name is another one: this worker's is gone.
+    """
+
+    if sys.platform != "win32":
+        # While it is open, no new folder gets its number.
+        os.open(folder, os.O_RDONLY | os.O_CLOEXEC)
+    mine = folder.stat()
+
+    def is_there() -> bool:
+        try:
+            return os.path.samestat(mine, folder.stat())
+        except (FileNotFoundError, NotADirectoryError):
+            return False
 
     def watch() -> None:
-        while folder.is_dir():
-            time.sleep(1.0)
+        while is_there():
+            time.sleep(0.25)
         print(f"ended: {folder} was removed reason=home_removed", file=sys.stderr, flush=True)
         leave(0)
 
