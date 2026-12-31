@@ -33,7 +33,7 @@ from clio_agent.runtime.fresh_loop import run_in_new_loop
 if TYPE_CHECKING:
     from clio_agent.gact.views.openings import OpenView
 
-__all__ = ["Seen", "Target", "look", "target_of", "workspace_file"]
+__all__ = ["Seen", "Target", "look", "starts_next_message", "target_of", "workspace_file"]
 
 
 @dataclass(frozen=True)
@@ -123,6 +123,31 @@ def _of_tab(app: Any, session_id: str, name: str) -> Target | None:
 
     rows = [row for row in page_tabs(app, session_id) if means(row)] if wanted else []
     return Target(rows[0].id, rows[0].title) if len(rows) == 1 else None
+
+
+def starts_next_message(app: Any, session_id: str, name: str) -> str:
+    """The plugin file ``name`` means that this conversation uses from its next message, and that
+    the turn that runs has not: the person accepted it while the turn ran. Empty: there is none.
+    """
+
+    from clio_agent.gact import plugin_scope  # noqa: PLC0415
+    from clio_agent.gact.agents.resolution import session_resolution  # noqa: PLC0415
+    from clio_agent.gact.project_plugins import session_plugins  # noqa: PLC0415
+    from clio_agent.plugins.applies_to import AppliesTo  # noqa: PLC0415
+
+    wanted = "-".join(name.partition("/")[0].lower().split())
+    files = session_plugins(app, session_id)
+    rows = [row for row in files.listed() if row.plugin == wanted and row.running is not None]
+    if not rows:
+        return ""
+    had = {(it["marketplace"], it["id"]) for it in session_resolution(app, session_id).plugins}
+    used = plugin_scope.used(app, session_id, files)
+    joins = any(
+        (row.applies_to is not AppliesTo.here or row.ref in used)
+        and (row.ref.partition("/")[0], row.plugin) not in had
+        for row in rows
+    )
+    return wanted if joins else ""
 
 
 def look(app: Any, session_id: str, target: Target) -> Seen:

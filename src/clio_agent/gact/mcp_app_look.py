@@ -27,7 +27,8 @@ The image reaches the model as the call's native image part: the result is a
 ``view_image`` descriptor (:mod:`clio_agent.gact.view_image_tool`) whose ``model_text`` is
 the readable identity, context and coverage (:mod:`clio_agent.gact.agents.recorded_media`).
 Every gap is typed: a view not shown (``mcp_app_view_not_shown``), several views and no
-choice (``mcp_app_view_ambiguous``), no view (``mcp_app_view_none``), a snapshot the
+choice (``mcp_app_view_ambiguous``), no view (``mcp_app_view_none``), a tab that is there
+from the next message (``plugin_view_next_message``), a snapshot the
 sandbox refused (its own reason), and the parts of the view the snapshot could not paint.
 
 The pending looks and the holders are runtime state that mirrors which views are on
@@ -78,6 +79,7 @@ MAX_SNAPSHOT_BASE64 = 16 * 1024 * 1024
 #: Typed outcomes.
 VIEW_NOT_SHOWN = "mcp_app_view_not_shown"
 VIEW_NONE = "mcp_app_view_none"
+VIEW_NEXT_MESSAGE = "plugin_view_next_message"
 VIEW_AMBIGUOUS = "mcp_app_view_ambiguous"
 VIEW_CLOSED = "mcp_app_view_closed"
 #: The files only the app can draw.
@@ -837,7 +839,10 @@ def look_at_view(view: str = "") -> dict[str, Any]:
     answer says so when they do not.
     """
     from clio_agent.gact.mcp_app_tools import _cancelled, _session  # noqa: PLC0415
-    from clio_agent.gact.views.background_look import workspace_file  # noqa: PLC0415
+    from clio_agent.gact.views.background_look import (  # noqa: PLC0415
+        starts_next_message,
+        workspace_file,
+    )
 
     app, sid = _session()
     if app is None or not sid:
@@ -853,6 +858,15 @@ def look_at_view(view: str = "") -> dict[str, Any]:
         if (seen := _behind(app, sid, view, chosen, file)) is not None:
             return seen
     if chosen is None:
+        if reason == VIEW_NONE and not file and (late := starts_next_message(app, sid, view)):
+            return _refusal(
+                VIEW_NEXT_MESSAGE,
+                f"The person accepted {late} while this turn ran, so it has no tab yet: its tabs "
+                "are there from the next message, and nothing is wrong with them. "
+                "try_plugin_page shows its page now, with data you give it.",
+                plugin=late,
+                views=[_identity_fields(item) for item in views],
+            )
         listing = "; ".join(item.describe() for item in views)
         text = (
             f"No plugin's viewer opens {file}, and it is no 3D model. Read it with the tool for "
