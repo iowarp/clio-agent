@@ -173,7 +173,7 @@ class SkillCatalog:
         plugin_skills: Sequence[tuple[str, str]] = (),
     ) -> None:
         self._home = home or Path.home()
-        # ``(plugin id, skills folder)`` for every resolved plugin carrying skills.
+        # ``(plugin id, SKILL.md)`` of every skill the resolved plugins give.
         self._plugin_skills = tuple(plugin_skills)
         self._cwd = cwd or Path(os.getcwd())
         self._root_cache: dict[str, list[SkillRef]] = {}
@@ -272,11 +272,12 @@ class SkillCatalog:
         return self._catalog_cache
 
     def discover_plugins(self) -> list[SkillRef]:
-        """Skills shipped by the agent's resolved plugins."""
+        """The skills the agent's plugins resolved to: these files, and no other copy of one that
+        lies beside them, such as in the plugin's source or in an example."""
 
         refs: list[SkillRef] = []
-        for plugin_id, folder in self._plugin_skills:
-            refs.extend(self._scan_root(Path(folder), scope="plugin", source=plugin_id))
+        for plugin_id, file in self._plugin_skills:
+            refs.extend(self._read([Path(file)], None, scope="plugin", source=plugin_id))
         return refs
 
     # ---- resolution ----------------------------------------------------
@@ -357,82 +358,92 @@ class SkillCatalog:
         return list(matches.values())
 
     def _scan_root(self, root: Path, *, scope: SkillScope, source: str) -> list[SkillRef]:
-        cache_key = f"{scope}|{source}|{root}"
+        cached = self._root_cache.get(f"{scope}|{source}|{root}")
+        if cached is not None:
+            return cached
+        files = _skill_markdown_files(root) if root.is_dir() else []
+        return self._read(files, root, scope=scope, source=source)
+
+    def _read(
+        self, files: list[Path], root: Path | None, *, scope: SkillScope, source: str
+    ) -> list[SkillRef]:
+        """The skills in ``files``, each read once by this catalog; ``root``: their skills folder."""
+
+        cache_key = f"{scope}|{source}|{root or files}"
         cached = self._root_cache.get(cache_key)
         if cached is not None:
             return cached
         refs: list[SkillRef] = []
-        if root.exists() and root.is_dir():
-            for md in _skill_markdown_files(root):
-                layout = "skill_md" if md.name.upper() == "SKILL.MD" else "flat_md"
-                skill_dir = str(md.parent if layout == "skill_md" else root)
-                # ONE read per file: frontmatter, body, and checksum all come
-                # from the same bytes, so a ref can never be internally
-                # inconsistent under concurrent edits.
-                try:
-                    raw = md.read_bytes()
-                    text = raw.decode("utf-8")
-                except (OSError, UnicodeDecodeError) as exc:
-                    # Surfaced, never silent: an unreadable file still yields a
-                    # ref (layout="unreadable") so resolution of its id reports
-                    # `unreadable` instead of `missing`, and the scan error is
-                    # queryable on the catalog instance.
-                    self.scan_errors.append({"path": str(md), "scope": scope, "error": str(exc)})
-                    refs.append(
-                        SkillRef(
-                            id=_default_skill_id(md),
-                            title=_default_skill_id(md),
-                            description="",
-                            path=str(md),
-                            dir=skill_dir,
-                            scope=scope,
-                            source=source,
-                            layout="unreadable",
-                            meta={},
-                        )
-                    )
-                    continue
-                meta, body = _parse_skill_frontmatter(text)
-                raw_name = meta.get("name")
-                if raw_name is not None and not isinstance(raw_name, str):
-                    # A list/mapping `name:` is a typed scan error, not a
-                    # str()-coerced garbage id.
-                    self.scan_errors.append(
-                        {
-                            "path": str(md),
-                            "scope": scope,
-                            "error": f"non-string frontmatter name: {raw_name!r}",
-                        }
-                    )
-                    continue
-                sid = str(raw_name or _default_skill_id(md)).strip()
-                if not sid:
-                    self.scan_errors.append(
-                        {"path": str(md), "scope": scope, "error": "empty skill id"}
-                    )
-                    continue
-                description = str(meta.get("description") or "").strip()
-                if not description and body:
-                    for line in body.splitlines():
-                        line = line.strip()
-                        if line:
-                            description = line[:240]
-                            break
+        for md in files:
+            layout = "skill_md" if md.name.upper() == "SKILL.MD" else "flat_md"
+            skill_dir = str(md.parent if layout == "skill_md" else root or md.parent)
+            # ONE read per file: frontmatter, body, and checksum all come
+            # from the same bytes, so a ref can never be internally
+            # inconsistent under concurrent edits.
+            try:
+                raw = md.read_bytes()
+                text = raw.decode("utf-8")
+            except (OSError, UnicodeDecodeError) as exc:
+                # Surfaced, never silent: an unreadable file still yields a
+                # ref (layout="unreadable") so resolution of its id reports
+                # `unreadable` instead of `missing`, and the scan error is
+                # queryable on the catalog instance.
+                self.scan_errors.append({"path": str(md), "scope": scope, "error": str(exc)})
                 refs.append(
                     SkillRef(
-                        id=sid,
-                        title=str(meta.get("title") or sid).strip(),
-                        description=description,
+                        id=_default_skill_id(md),
+                        title=_default_skill_id(md),
+                        description="",
                         path=str(md),
                         dir=skill_dir,
                         scope=scope,
                         source=source,
-                        layout=layout,
-                        meta=meta,
-                        body=body,
-                        checksum=hashlib.sha256(raw).hexdigest(),
+                        layout="unreadable",
+                        meta={},
                     )
                 )
+                continue
+            meta, body = _parse_skill_frontmatter(text)
+            raw_name = meta.get("name")
+            if raw_name is not None and not isinstance(raw_name, str):
+                # A list/mapping `name:` is a typed scan error, not a
+                # str()-coerced garbage id.
+                self.scan_errors.append(
+                    {
+                        "path": str(md),
+                        "scope": scope,
+                        "error": f"non-string frontmatter name: {raw_name!r}",
+                    }
+                )
+                continue
+            sid = str(raw_name or _default_skill_id(md)).strip()
+            if not sid:
+                self.scan_errors.append(
+                    {"path": str(md), "scope": scope, "error": "empty skill id"}
+                )
+                continue
+            description = str(meta.get("description") or "").strip()
+            if not description and body:
+                for line in body.splitlines():
+                    line = line.strip()
+                    if line:
+                        description = line[:240]
+                        break
+            refs.append(
+                SkillRef(
+                    id=sid,
+                    title=str(meta.get("title") or sid).strip(),
+                    description=description,
+                    path=str(md),
+                    dir=skill_dir,
+                    scope=scope,
+                    source=source,
+                    layout=layout,
+                    meta=meta,
+                    body=body,
+                    checksum=hashlib.sha256(raw).hexdigest(),
+                )
+            )
         self._root_cache[cache_key] = refs
         return refs
 

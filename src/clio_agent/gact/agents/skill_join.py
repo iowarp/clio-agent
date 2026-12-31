@@ -11,7 +11,6 @@ adds it to the turn's runtime, typed ``skill_joined_turn``.
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Any
 
 from clio_agent.gact import context as _ctx
@@ -34,12 +33,11 @@ def joined_skill(runtime: Any, skill_id: str) -> Any | None:
     row = next((r for r in pinned.skills if r.get("id") == skill_id), None)
     if row is None:
         return None
-    folder = str(Path(row["path"]).parent.parent)
     catalog = SkillCatalog(
         cwd=_resolution._runtime_workspace_catalog_cwd(app, session_id=session_id),
         app=app,
         session_id=session_id,
-        plugin_skills=[(str(row["plugin"]), folder)],
+        plugin_skills=[(str(row["plugin"]), str(row["path"]))],
     )
     resolved = catalog.resolve(skill_id)
     if resolved.status != "resolved" or resolved.skill is None:

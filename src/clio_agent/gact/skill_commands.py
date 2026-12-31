@@ -58,11 +58,11 @@ def draft_skill_rows(
 
     from clio_agent.gact.agents.skill_runtime import (  # noqa: PLC0415
         SkillRuntime,
-        plugin_skill_folders,
+        plugin_skill_files,
     )
     from clio_agent.gact.skills import SkillCatalog  # noqa: PLC0415
 
-    catalog = SkillCatalog(cwd=cwd, app=app, plugin_skills=plugin_skill_folders(agent_def))
+    catalog = SkillCatalog(cwd=cwd, app=app, plugin_skills=plugin_skill_files(agent_def))
     declared = [str(skill) for skill in agent_def.skills]
     return _rows(SkillRuntime(resolutions=catalog.resolve_declared(declared)).resolved)
 
