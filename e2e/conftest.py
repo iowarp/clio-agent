@@ -119,7 +119,8 @@ def wait_for(predicate: Callable[[], Any], timeout: float, what: str, step: floa
         if value:
             return value
         if time.monotonic() > deadline:
-            pytest.fail(f"timed out after {timeout:.0f}s waiting for {what}")
+            now = "".join(server.explain() for server in _RUNNING)  # ``what`` is from before
+            pytest.fail(f"timed out after {timeout:.0f}s waiting for {what}\n=== now ==={now}")
         time.sleep(step)
 
 
@@ -183,6 +184,8 @@ class Model:
         self.server.server_close()
 
 
+#: The servers that run now.
+_RUNNING: list[Clio] = []
 #: The log of every server of this run, and how far it was read for what opening reads took.
 _LOGS: dict[Path, int] = {}
 #: What that was for each journey: ``[milliseconds, access entries, children]``.
@@ -326,6 +329,7 @@ class Clio:
                 start_new_session=os.name != "nt",
             )
         self.process = process
+        _RUNNING.append(self)
         self._remember(process.pid)
         deadline = time.monotonic() + READY_TIMEOUT_S
         boot: Any = None
@@ -408,6 +412,7 @@ class Clio:
             self.process.kill()
             self.process.wait()
         self.process = None
+        _RUNNING.remove(self)
         self._end_leftovers(grace_s=30.0)
 
     def kill(self) -> None:
@@ -417,6 +422,7 @@ class Clio:
         self.process.kill()
         self.process.wait()
         self.process = None
+        _RUNNING.remove(self)
         self._end_leftovers(grace_s=0.0)
 
     def close(self) -> None:

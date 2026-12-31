@@ -407,7 +407,11 @@ def test_on_windows_what_a_child_reads_in_a_closed_folder_is_opened_to_its_accou
     assert plugin_store_root().resolve() not in worker.denied
     runs_from = [home.plugin.parent, home.environment.parent]
     writes = [*_writes(home), home.root]  # CLIO's home may be in a folder a child writes
-    windows_read_access.open_for_child(worker, writes, runs_from=runs_from, run=icacls)
+    child = windows_read_access.open_for_child(worker, writes, runs_from=runs_from, run=icacls)
+    # What it writes in a closed folder it can also read, while it runs.
+    assert "(OI)(CI)(RX)" in listed[str(home.data.parent)]
+    child.release()
+    assert str(home.data.parent) not in listed
     # Git looks at every folder on the way to a file: those can be listed, and pass nothing on.
     way = {name: listed.pop(name) for name in set(listed) - of_worker}
     assert str(plugin_store_root()) in way and str(plugin_store_root() / "data") not in way
