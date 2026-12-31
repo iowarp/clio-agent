@@ -11,8 +11,9 @@
     found = await host.web.request("https://catalog.example.org/v1/sets", sign_in="ndp")
 
 The first uses a connection the person has saved in CLIO. The second is a secret of the
-plugin's own, which the person gives CLIO once, on the plugin's page. The plugin's card names
-the connection and the hosts before the person trusts the plugin.
+plugin's own, which the person gives CLIO once: on the plugin's card, or when a request first needs
+it, which then waits. The card names the connection and the hosts before the person trusts the
+plugin.
 """
 
 from __future__ import annotations

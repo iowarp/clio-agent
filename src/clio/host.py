@@ -181,7 +181,7 @@ class HostReason(StrEnum):
     host_not_allowed = "host_not_allowed"
     #: The plugin's class lists no sign-in with this name, or not for this host.
     sign_in_unknown = "sign_in_unknown"
-    #: The person has no such connection saved, or did not give the plugin's secret.
+    #: The person was asked for the sign-in and did not give it, or nobody was there to ask.
     sign_in_missing = "sign_in_missing"
     request_failed = "request_failed"
 

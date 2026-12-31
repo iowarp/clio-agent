@@ -69,10 +69,10 @@ async def open_issues(host: PluginHost) -> list[dict]:
     capabilities = [Capability.web, Capability.models]
 ```
 
-- The person enters the key on the plugin's card. `description` tells them where to find it.
+- The card has a field for the key, which the person may leave empty. `description` tells them where to find it.
+- When a request first needs a key that is not there, CLIO asks for it above the view or in the conversation, and the request waits. If they choose **Not now**, or nobody is there, it fails with `sign_in_missing` and the message "no key was given": show that message on your page.
 - CLIO sends it to the hosts in `hosts` and to no other.
 - It goes in the header `Authorization: Bearer ...`. For another, write `header="X-Api-Key", scheme=""`.
-- Until the key is there, the request fails with `sign_in_missing`. Show the error's message on your page: it says what to do.
 
 If the person already has a connection to the service in CLIO, use that instead of asking for a key:
 

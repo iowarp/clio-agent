@@ -21,9 +21,16 @@ capability of a page.
 
 ## A service with a key
 
-Load `examples/tracker-tab/plugin.py`. The code names a sign-in and never has the key. CLIO adds
-it on the way out and asks the person for it on the card. Never ask for a key in the
-conversation and never write one in a file.
+Load `examples/tracker-tab/plugin.py`. The code names a sign-in and never has the key: CLIO adds it
+on the way out. Never ask for a key in the conversation and never write one in a file.
+
+**CLIO asks the person for the key, not your plugin.** The card has a field for it, which they may
+leave empty. When `host.web` first needs a key that is not there, CLIO asks above the view, or in
+the conversation for a tool, and your request waits and goes on with it. So write no text that
+sends the person to a settings page or to the plugin's page, and no field for a key. When they
+choose "Not now" the request raises `HostError` with `HostReason.sign_in_missing`: show its
+message, which says "no key was given". A line above the view lets them give it after all. Say in
+`description` where they get the key.
 
 ```text
 SignIn("tracker", title="Tracker API key", description="From your profile page",

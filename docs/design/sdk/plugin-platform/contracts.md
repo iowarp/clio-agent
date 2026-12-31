@@ -554,7 +554,8 @@ ndp.example.org`) beside `approved_hosts`: in the rows of `GET /v1/plugins/mine`
 with `DELETE /v1/plugins/approved-hosts?ref=&host=&method=` or `&sign_in=`, which answers the three
 lists.
 
-**What a plugin may reach on this computer.** Two things are asked about: a plugin nothing can
+**What a plugin may reach on this computer.** `view.access.requested` also asks for a sign-in (see
+"Which host, and what it holds"). Two things are asked about: a plugin nothing can
 confine any more (the person trusted it where a sandbox held its process, and there is none now),
 and a file outside the workspace that the open one names (below). In a conversation each is a
 permission request, `plugin_own_access` or `plugin_view_file`. For a view with no conversation it
@@ -562,7 +563,7 @@ is an event on `GET /v1/events`, with `file` empty for the first:
 
 | Event | Payload | The app |
 | --- | --- | --- |
-| `view.access.requested` | `{opening, plugin, plugin_title, title, file, capability}` | Asks above the view, and posts `{allow, file, capability}` to `/v1/workspaces/{workspace}/views/openings/{opening}/access` (204; 404 `not_found` when that is not asked) |
+| `view.access.requested` | `{opening, plugin, plugin_title, title, file, capability, marketplace, sign_in}` | Asks above the view, and posts `{allow, file, capability, sign_in}` to `/v1/workspaces/{workspace}/views/openings/{opening}/access` (204; 404 `not_found` when that is not asked) |
 | `view.access.settled` | `{opening}` | Takes the question away |
 
 The question about its own access says what the permission request says: this computer has no sandbox that can
@@ -940,6 +941,17 @@ a turn is said in it by a notice: `hook_prompt_changed`, `hook_prompt_answered`,
   {marketplace}/{plugin}/sign-ins` gives each with its `SignInState`; `PUT .../{name}` with
   `{"secret"}` keeps one. A script's `check` lists what is missing. The review of a plugin has
   its `cards`, each with its sign-ins.
+- *A sign-in that is not there* (`plugin_host/key_question.py`) is asked for once, and the request
+  waits. A data function of a view on screen asks above it, in a conversation too:
+  `view.access.requested` with `marketplace` and `sign_in`, a row of `.../sign-ins`. Other code
+  asks with a permission request, tool `plugin_sign_in`, whose input is `{marketplace, plugin,
+  plugin_title, view, sign_in}`. The key goes to the `PUT` above and nowhere else, which answers
+  every question that waits for it: no question, answer, event, record or log has the value. A
+  saved connection is answered with `allow` once the person signed in. Without one it is
+  `sign_in_missing`, "no key was given". A no holds for the rest of the turn, or while the view is
+  open; the app then keeps a line above the view with the same field. In a script's run it fails at
+  once, unless `trust.unattended` is `ask`.
+- The `timeout` of `host.web.request` is for the hosts: what a person takes to answer is not in it.
 - A manifest that states other `sign_ins`, `network` or `capabilities` changes the digest a
   person trusted, so it is asked about again.
 
@@ -1417,7 +1429,7 @@ it by `tool_call.input.trust_kind` (`add_plugin`, or `run_flow` with `flow` and 
 | `files`, `changes_url`, `review_url` | The files changed, by path; the text of the change; what each part does, read from the files |
 | `packages`, `packages_bytes` | What it installs, once looked up; accepting looks it up |
 | `approved_hosts`, `approved_methods`, `approved_sign_ins`, `approved_capabilities` | What the person let it do before, apart from the card's: hosts, methods of code that only reads (`POST api.example.org`) and sign-ins at an address (`ndp ndp.example.org`), and what its pages may use (`microphone`). The review's `cards` have the four too |
-| `sign_ins`, `sign_in_states` | The card's lines of its sign-ins, and what each lacks |
+| `sign_ins`, `sign_in_states` | The card's lines of its sign-ins, and what each lacks. The app has a field for each secret, and saves what was typed before it sends the yes |
 | `can_confine` | This computer can confine its code |
 | `has_page`, `containment` | It has a page; how well the app's engine keeps it in (below) |
 | `answers` | The buttons in order: `accept`, `keep_applying` where it can be offered, `decline`, each with the body to post |
