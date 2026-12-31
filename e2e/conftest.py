@@ -446,6 +446,16 @@ class Clio:
         return (
             f"\n--- model journal ---\n{self.model.journal()}"
             f"\n--- server log (start {self.starts}) ---\n{self.log_tail()}"
+            f"\n--- what the MCP servers printed ---\n{self.printed()}"
+        )
+
+    def printed(self) -> str:
+        """The end of what each MCP server that started last wrote to its error output."""
+        logs = (self.home / "state" / "logs" / "mcp").glob("*.log")
+        latest = sorted(logs, key=lambda path: path.stat().st_mtime)[-4:]
+        return "\n".join(
+            f"{path.name}: {path.read_text(encoding='utf-8', errors='replace')[-1500:]}"
+            for path in latest
         )
 
 
@@ -493,7 +503,8 @@ def folder_for() -> Iterator[Callable[[Path], Path]]:
                 return path
             folder = Path(tempfile.gettempdir()) / f"clio-e2e-{secrets.token_hex(12)}"
             folder.mkdir()
-            cleanup.callback(shutil.rmtree, folder, ignore_errors=True)
+            if not os.environ.get("CI"):  # that computer is thrown away; removing takes minutes
+                cleanup.callback(shutil.rmtree, folder, ignore_errors=True)
             return folder
 
         yield make

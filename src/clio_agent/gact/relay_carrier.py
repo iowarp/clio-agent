@@ -41,7 +41,7 @@ from clio_schemas.vault import (
 )
 
 from clio_agent import paths as clio_paths
-from clio_agent.runtime.clear_secrets import plugin_folder, private_folder
+from clio_agent.runtime.clear_secrets import plugin_folder, private_file, private_folder
 from clio_agent.vault import Vault
 from clio_agent.vault.store.windows_acl import restrict_to_current_user
 
@@ -95,7 +95,7 @@ def _write_handoff_file(bundle_json: str) -> Path:
                 pass
         restrict_to_current_user(tmp_path)
         os.replace(tmp_path, target)
-        restrict_to_current_user(target)
+        private_file(target)
         return target
     except BaseException:
         tmp_path.unlink(missing_ok=True)

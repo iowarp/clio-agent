@@ -390,7 +390,7 @@ def test_on_windows_what_a_child_reads_in_a_closed_folder_is_opened_to_its_accou
             rights = [part for part in argv if part.startswith("CodexSandbox")]
             listed[argv[1]] = " ".join(f"PC\\{right}" for right in rights)
         elif "/remove:g" in argv:
-            del listed[argv[1]]
+            listed.pop(argv[1], None)
         return 0, f"{argv[1]} {listed.get(argv[1], '')}"
 
     def opened(spec: read_rules.FenceReadSpec) -> windows_read_access.OpenedReads:
@@ -413,12 +413,29 @@ def test_on_windows_what_a_child_reads_in_a_closed_folder_is_opened_to_its_accou
     command.release()
     assert str(home.settings) not in listed and of_worker < set(listed)
 
-    # A sign-in is for one child, and the account is every child's: it stays closed, and is told.
+    # A plugin's server runs from the plugin's folder: opened by itself, not only the store.
+    listed.clear()
+    monkeypatch.setattr(windows_read_access, "_KEPT", {})
+    spec = read_rules.fence_read_spec(sandbox.PROFILE_FLEET, _writes(home))
+    runs_from = [home.plugin.parent]
+    windows_read_access.open_for_child(spec, _writes(home), runs_from=runs_from, run=icacls)
+    store = plugin_store_root()
+    assert {str(home.plugin.parent), str(store / "snapshots")} <= set(listed)
+    assert str(store) not in listed and str(store / "data") not in listed
+
+    # A sign-in is for one child, and the account is every child's: the server gets it while it
+    # runs, a renewed one too, and the spawn says who else can read it.
     grant = write_grant("mine", "ndp", [{"access_token": "a-token"}])
     assert grant is not None
     spec = read_rules.fence_read_spec(sandbox.PROFILE_FLEET, _writes(home), handed=[grant.parent])
-    assert opened(spec).failed == (str(grant.parent),)
-    assert str(grant.parent) not in listed
+    server = opened(spec)
+    assert server.shared == (str(grant.parent),) and not server.failed
+    assert {str(grant), str(grant.parent)} <= set(listed)
+    del listed[str(grant)]
+    windows_read_access.restored(grant, run=icacls)
+    assert str(grant) in listed
+    server.release()
+    assert not {str(grant), str(grant.parent)} & set(listed)
 
 
 def test_without_a_fence_the_caller_is_told(home: Home) -> None:
