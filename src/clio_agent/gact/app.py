@@ -383,6 +383,7 @@ def _lazy_install_tool_runtime_hooks(app: FastAPI) -> None:
     _install_tool_runtime_hooks(app)
 
 
+from clio_agent.gact.tool_input_stream import LiveToolInputs
 from clio_agent.gact.transcript import TurnTranscriptRegistry
 from clio_agent.gact.transcript_file import boot_transcript_store
 from clio_agent.gact.types import (
@@ -1117,6 +1118,7 @@ def build_app(
     # but the tool-observer/delegation append helpers already shim into any
     # open ledger, falling back to the legacy dicts above when none is open.
     app.state.turn_transcripts = TurnTranscriptRegistry()
+    app.state.live_tool_inputs = LiveToolInputs()  # the calls the models are writing now
 
     # iowarp/clio-agent#7 + #2: install process-global hooks on the
     # MCPToolBridge so EVERY expert's tool call routes through our

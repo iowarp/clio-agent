@@ -54,6 +54,11 @@ inside each call's ``arguments``:
 
 ``delay_s`` holds the reply, which keeps a turn in flight for interrupt and restart journeys.
 
+``typing_s`` has a streamed reply write the arguments of its calls over that many seconds, in
+small pieces cut anywhere, as a model writes a long file; without it they come at once. A
+call's ``arguments`` given as text are sent as that text, whatever it is, for a call whose
+JSON is broken.
+
 ``POST /v1/messages`` answers the Anthropic Messages API by the same rules: each reply opens
 with a signed ``thinking`` block, and a call may name only a tool the request offers, in
 ``tools`` without ``defer_loading`` or by a ``tool_addition`` block. A reply's
@@ -68,11 +73,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import re
 import sys
 import threading
 import time
 import uuid
+from collections.abc import Iterable, Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, cast
@@ -181,6 +188,18 @@ def _as_chat(body: dict[str, Any]) -> dict[str, Any]:
         rows.append(rows.pop(last))
     tools = [{"type": "function", "function": {"name": name}} for name in offered]
     return {**body, "messages": rows, "tools": tools}
+
+
+def _defined_tools(body: dict[str, Any]) -> list[dict[str, Any]]:
+    """Every tool an Anthropic Messages request defines, in ``tools`` and in its messages."""
+    blocks = [
+        block
+        for message in body.get("messages") or []
+        if isinstance(message.get("content"), list)
+        for block in message["content"]
+    ]
+    added = [(block.get("tool") or {}).get("definition") for block in blocks]
+    return [*(body.get("tools") or []), *filter(None, added)]
 
 
 class Conversation:
@@ -408,6 +427,25 @@ def _expand_value(value: Any, convo: Conversation) -> Any:
     return value
 
 
+def _raw_arguments(call: dict[str, Any]) -> str:
+    """A call's arguments as they are sent: text as it is, anything else as JSON."""
+    arguments = call["arguments"]
+    return arguments if isinstance(arguments, str) else json.dumps(arguments)
+
+
+def _typed(text: str, reply: dict[str, Any], calls: int) -> Iterator[str]:
+    """``text`` in the pieces it is streamed in: at once, or over the reply's ``typing_s``."""
+    seconds = float(reply.get("typing_s") or 0) / max(calls, 1)
+    if not seconds:
+        yield text
+        return
+    beat = 0.02
+    size = max(1, math.ceil(len(text) * beat / seconds))
+    for start in range(0, len(text), size):
+        yield text[start : start + size]
+        time.sleep(beat)
+
+
 def _tokens(value: Any) -> int:
     return max(1, len(json.dumps(value, ensure_ascii=False)) // 4)
 
@@ -561,12 +599,12 @@ class Handler(BaseHTTPRequestHandler):
         return reply, text, calls
 
     def _complete(self, body: dict[str, Any]) -> None:
-        _reply, text, calls = self._answer(body)
-        tool_calls = [
+        reply, text, calls = self._answer(body)
+        tool_calls: list[dict[str, Any]] = [
             {
                 "id": f"call_{uuid.uuid4().hex[:12]}",
                 "type": "function",
-                "function": {"name": c["name"], "arguments": json.dumps(c["arguments"])},
+                "function": {"name": c["name"], "arguments": _raw_arguments(c)},
             }
             for c in calls
         ]
@@ -619,7 +657,14 @@ class Handler(BaseHTTPRequestHandler):
         for start in range(0, len(text), 24):
             chunk({"content": text[start : start + 24]})
         for index, call in enumerate(tool_calls):
-            chunk({"tool_calls": [{"index": index, **call}]})
+            function = call["function"]
+            if not reply.get("typing_s"):
+                chunk({"tool_calls": [{"index": index, **call}]})
+                continue
+            named = {**call, "function": {**function, "arguments": ""}}
+            chunk({"tool_calls": [{"index": index, **named}]})
+            for piece in _typed(function["arguments"], reply, len(tool_calls)):
+                chunk({"tool_calls": [{"index": index, "function": {"arguments": piece}}]})
         chunk({}, finish)
         if (body.get("stream_options") or {}).get("include_usage"):
             tail = {
@@ -676,20 +721,29 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(f"event: {kind}\ndata: {payload}\n\n".encode())
             self.wfile.flush()
 
+        # The API sends a tool's arguments as they are written only when the tool asks for it.
+        eagerly = {
+            tool["name"] for tool in _defined_tools(body) if tool.get("eager_input_streaming")
+        }
         event("message_start", message={**message, "content": [], "stop_reason": None})
         for index, block in enumerate(content):
+            deltas: Iterable[dict[str, Any]]
             if block["type"] == "thinking":
                 start = {**block, "signature": ""}
-                delta = {"type": "signature_delta", "signature": block["signature"]}
+                deltas = [{"type": "signature_delta", "signature": block["signature"]}]
             elif block["type"] == "text":
                 start = {"type": "text", "text": ""}
-                delta = {"type": "text_delta", "text": text}
+                deltas = [{"type": "text_delta", "text": text}]
             else:
                 start = {**block, "input": {}}
-                partial = json.dumps(block["input"])
-                delta = {"type": "input_json_delta", "partial_json": partial}
+                raw = _raw_arguments({"arguments": block["input"]})
+                pieces = _typed(raw, reply, len(calls))
+                if block["name"] not in eagerly:
+                    pieces = iter(["".join(pieces)])
+                deltas = ({"type": "input_json_delta", "partial_json": p} for p in pieces)
             event("content_block_start", index=index, content_block=start)
-            event("content_block_delta", index=index, delta=delta)
+            for delta in deltas:
+                event("content_block_delta", index=index, delta=delta)
             event("content_block_stop", index=index)
         event("message_delta", delta={"stop_reason": message["stop_reason"]}, usage=usage)
         event("message_stop")

@@ -163,6 +163,36 @@ def note_lm_answer_canvas(text: str, step: int, shape: str = "snapshot") -> bool
     return True
 
 
+#: The turn's async publisher of a call that is being written
+#: (``emit_tool_input(payload)``), bound beside the canvas publisher.
+_LIVE_TOOL_INPUT_EMITTER: ContextVar[Any] = ContextVar("clio_live_tool_input_emitter", default=None)
+
+
+def set_live_tool_input_emitter(emit_tool_input: Any) -> None:
+    """Bind the turn's async publisher of tool arguments (dies with the turn's context)."""
+    _LIVE_TOOL_INPUT_EMITTER.set(emit_tool_input)
+
+
+def shows_tool_inputs() -> bool:
+    """Whether a call that is being written has a place to be shown: not off-turn, and not
+    while deltas are redirected to a variant's own lane."""
+    chunks = _LIVE_CHUNK_EMITTER.get()
+    return (
+        chunks is not None and chunks[3] is not None and _LIVE_TOOL_INPUT_EMITTER.get() is not None
+    )
+
+
+def note_tool_input(payload: dict[str, Any]) -> None:
+    """Show ``payload`` of a call that is being written, in order with the streamed text.
+
+    Display-only, like the canvas (:mod:`clio_agent.gact.tool_input_stream`).
+    """
+    if shows_tool_inputs():
+        chunks = _LIVE_CHUNK_EMITTER.get()
+        assert chunks is not None
+        asyncio.run_coroutine_threadsafe(_LIVE_TOOL_INPUT_EMITTER.get()(payload), chunks[0])
+
+
 def redirect_live_chunks(emit_coro: Any) -> Token[tuple[Any, Any, Any, Any] | None] | None:
     """Send this context's streamed deltas to ``emit_coro`` instead of the turn's lane.
 

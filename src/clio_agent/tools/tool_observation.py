@@ -75,21 +75,37 @@ _CALL_IDENTITY: ContextVar[dict[str, Any] | None] = ContextVar("clio_call_identi
 
 
 @contextmanager
-def call_identity_scope() -> Iterator[None]:
+def call_identity_scope(identity: str = "") -> Iterator[None]:
     """Give the tool call made inside this scope one identity from gate to result.
 
     A permission request raised before the call starts names the identity the call's
     row will carry, so a client can show the waiting call beside its question. Each
     scope is fresh, so a nested call (a script's call, an MCP call under a native one)
-    gets its own identity.
+    gets its own identity. ``identity`` is the one the call already has, when a person saw
+    it being written (:mod:`clio_agent.gact.tool_input_stream`).
     """
 
-    token = _CALL_IDENTITY.set({"id": "", "taken": False})
+    token = _CALL_IDENTITY.set({"id": identity, "taken": False, "shown": bool(identity)})
     try:
         with net_refusals.watching():  # the egress the call's channels are refused
             yield
     finally:
         _CALL_IDENTITY.reset(token)
+
+
+def hand_on_identity() -> str:
+    """The identity this scope's call was shown under, for the scope that will run it.
+
+    An MCP tool's own path opens a scope of its own under the agent loop's. ``""`` when the
+    call was not shown while it was written, or already has its row: the inner call is then
+    another one.
+    """
+
+    holder = _CALL_IDENTITY.get()
+    if holder is None or holder["taken"] or not holder["shown"]:
+        return ""
+    holder["taken"] = True
+    return str(holder["id"])
 
 
 def noted(outcome: Any) -> Any:

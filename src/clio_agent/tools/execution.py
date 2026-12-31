@@ -74,6 +74,7 @@ from clio_agent.tools.tool_observation import (
     LegacyToolObserver,
     ToolObserver,
     call_identity_scope,
+    hand_on_identity,
     notify_refused_call,
     notify_tool_observer,
     observer_progress_handler,
@@ -554,7 +555,11 @@ class SyncMCPToolExecutor(SyncNamespacePreparationMixin):
             self._inflight += 1
             self._last_activity = time.monotonic()
         try:
-            with call_identity_scope(), stall_watch.watch("tool_call_before_started", name):
+            shown_as = hand_on_identity()
+            with (
+                call_identity_scope(shown_as),
+                stall_watch.watch("tool_call_before_started", name),
+            ):
                 return self._call_tool_inner(name, args, return_raw=False)
         finally:
             with self._inflight_lock:

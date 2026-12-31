@@ -178,7 +178,7 @@ _HOMES: dict[str, str] = {
         "SessionSnapshot SessionStatusChanged SessionUpdated SessionsAPI SettingRefused "
         "SshUnavailable SteeringRefused StoredPeerCard StreamEvent TaskSettled TaskStarted "
         "TaskUpdated Telemetry Tokens Tool ToolCallCompleted ToolCallProgress ToolCallStarted "
-        "TraceEvent TurnRetryRequested UnsupportedError UploadFailed Usage UserQuestion "
+        "ToolInputDelta TraceEvent TurnRetryRequested UnsupportedError UploadFailed Usage UserQuestion "
         "UserQuestionAnswered UserQuestionCancelled UserQuestionCreated UserQuestionExpired "
         "UserQuestionOption UserQuestionUpdated VersionMismatch Workspace WorkspacesAPI connect "
         "use"

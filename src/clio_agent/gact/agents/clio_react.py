@@ -67,6 +67,7 @@ from dspy.utils.exceptions import AdapterParseError, ContextWindowExceededError
 from clio_agent import injections
 from clio_agent.errors import ClioError, MCPProtocolError
 from clio_agent.flows.call_metadata import active_workflow_step
+from clio_agent.gact import tool_input_stream
 from clio_agent.gact.agents import append_only, typed_output
 from clio_agent.gact.agents import clio_react_extract as extract
 from clio_agent.gact.agents import clio_react_record as record
@@ -399,9 +400,14 @@ class _Loop:
                 self.step = step
                 self.span = uuid.uuid4().hex[:16]
                 step_token = _ctx.set_parent_span(self.span)
+                ended: BaseException | None = None
                 try:
                     done = self._one_step()
+                except BaseException as exc:
+                    ended = exc
+                    raise
                 finally:
+                    tool_input_stream.end_step(ended)
                     _ctx.reset(step_token)
                 if done is not None:
                     return done
@@ -702,7 +708,9 @@ class _Loop:
         from clio_agent.tools import tool_observation as calls  # noqa: PLC0415
         from clio_agent.tools.tool_hooks import CALL_ORIGIN  # noqa: PLC0415
 
+        shown_as = tool_input_stream.reserved_call_id(str(call.id or ""))
         slot: dict[str, str] = {"model_call_id": str(call.id or "")}  # links started work
+        problem = "" if call.name == "submit" else tool_input_stream.unreadable(call.input, tool)
         carried: list[Any] = []
         media: list[dict[str, Any]] = []
         slot_token = MODEL_CALL_SLOT.set(slot)
@@ -711,8 +719,14 @@ class _Loop:
         script_token = SCRIPT_MEDIA.set(None)  # this call is direct, whatever ran it
         origin_token = CALL_ORIGIN.set(CallOrigin.agent)  # also in a subagent a flow started
         try:
+            if problem:  # nobody is asked about it, and the tool never sees it
+                with calls.call_identity_scope(shown_as):
+                    raw = str(call.input["partial_json"])
+                    return _CallOutcome(
+                        tool_input_stream.refuse_unreadable(call.name, raw, problem), True
+                    )
             with (
-                calls.call_identity_scope(),
+                calls.call_identity_scope(shown_as),
                 injections.collect() as told,
                 native_gate(tool, call.name, call.input) as decision,
             ):

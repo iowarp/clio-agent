@@ -9,13 +9,14 @@ from typing import Any
 
 import anyio
 import dspy
-from dspy.lm15 import LM15Error, Request, Response
+from dspy.lm15 import LM15Error, Request, Response, ToolCallPart
 from dspy.utils.exceptions import LMUnexpectedError
 
 from clio_agent.gact.agents import clio_react_stream as stream
 from clio_agent.gact.agents.clio_react_canvas import SnapshotStream
 from clio_agent.gact.agents.clio_react_recovery import StreamProgress, interrupted_stream
 from clio_agent.gact.agents.clio_react_reply import ShownReply, nothing_shown
+from clio_agent.gact.tool_input_stream import INTERVAL_S, ToolInputWriter
 from clio_agent.lm.diffusion import diffusion_requested
 from clio_agent.lm.engines.lm_loop import run_on_lm_loop
 from clio_agent.lm.model_points import AskAgain, HookDeniedModelCall, asking_of
@@ -55,6 +56,8 @@ def call_lm(lm: Any, request: Request) -> Response:
     note_lm_call_start()
     asking = asking_of(lm)
     shown = ShownReply(lm, rewrites=snapshots is not None)
+    # A call shows while it is written, unless a hook may still change or refuse the reply.
+    inputs = None if shown.held or snapshots is not None else ToolInputWriter()
 
     async def run() -> Response:
         send, receive = anyio.create_memory_object_stream[Any](math.inf)
@@ -76,6 +79,8 @@ def call_lm(lm: Any, request: Request) -> Response:
                 async for chunk in receive:
                     progress.emitted = True
                     progress.saw(chunk)
+                    if inputs is not None and inputs.feed(chunk):
+                        group.start_soon(beat, inputs)
                     if snapshots is None:
                         await show(router.feed(chunk))
                         continue
@@ -86,6 +91,13 @@ def call_lm(lm: Any, request: Request) -> Response:
             if snapshots is None:
                 await show(router.finish(), unclosed=router.incomplete)
             consumed.set()
+
+        async def beat(inputs: ToolInputWriter) -> None:
+            # From the first call on: what came since the last beat is shown on this one.
+            while not consumed.is_set():
+                with anyio.move_on_after(INTERVAL_S):
+                    await consumed.wait()
+                inputs.flush()
 
         async def last_canvas(reply: Response) -> Response:
             # What such a model streamed last is its reply: hooks are given that.
@@ -161,6 +173,8 @@ def call_lm(lm: Any, request: Request) -> Response:
         if response is None and handle is not None and handle.aborted:
             raise _turn_cancelled()  # the session cancel closed the stream (abort handle)
         assert response is not None
+        if inputs is not None and response.finish_reason != "length":
+            inputs.settle(p for p in response.message.parts if isinstance(p, ToolCallPart))
         if snapshots is not None and not amended:
             return await last_canvas(response)
         return response
