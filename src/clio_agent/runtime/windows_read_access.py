@@ -108,7 +108,10 @@ def paths_to_open(
     write_roots: Sequence[Path] | Sequence[str],
     runs_from: Sequence[Path] = (),
 ) -> tuple[Path, ...]:
-    """The paths a child reads, and may not write, inside a folder that is closed to it.
+    """The paths a child reads inside a folder that is closed to it.
+
+    Those it writes are among them: Codex lets it write there and leaves the reads closed, so a
+    program could make a file in its own folder and not open it again.
 
     ``runs_from`` are the folders its program is in, a plugin's own for its server. They are
     opened wherever they are: one that was moved into place may still be its owner's alone.
@@ -122,9 +125,10 @@ def paths_to_open(
     listed = [part for root in reads.reopened for part in _parts(Path(root).resolve(), reads)]
     return tuple(
         path
-        for path in dict.fromkeys((*listed, *own))
-        if path not in writes
-        and (path in own or nearest(path, writes) < nearest(path, reads.denied))
+        for path in dict.fromkeys((*listed, *own, *writes))
+        if (path in own and path not in writes)
+        or (path in writes and nearest(path, reads.denied))
+        or nearest(path, writes) < nearest(path, reads.denied)
     )
 
 
@@ -216,6 +220,7 @@ def open_for_child(
     from clio_agent.runtime.sandbox_cli import _run_icacls  # noqa: PLC0415 - import cycle
 
     started, entries = time.perf_counter(), 0
+    writes = {Path(root).resolve() for root in write_roots}
     execute = run or _run_icacls
     held: list[Path] = []
     failed: list[Path] = []
@@ -238,14 +243,16 @@ def open_for_child(
                 continue  # it is gone; there is nothing to read
             identity = (stat.st_dev, stat.st_ino)
             handed = any(path.is_relative_to(folder) for folder in reads.handed)
-            private = handed or is_clio_private(path)
+            written = path in writes
+            private = handed or written or is_clio_private(path)
             if _KEPT.get(path) == identity and not private:
                 continue
             if _REFUSED.get(path) == identity:
                 failed.append(path)
                 continue
-            if not private and _open_from_above(path, reads):
-                _KEPT[path] = identity
+            if (written or not private) and _open_from_above(path, reads):
+                if not private:
+                    _KEPT[path] = identity
                 continue
             if not _is_open(path, execute):
                 entries += 1

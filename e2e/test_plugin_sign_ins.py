@@ -139,8 +139,12 @@ def _a_server_gets_its_own_plugins_secret(clio: Clio, github: GitHub) -> None:
         said = "carry on"
         turn(said, "none", [{"when": {"user": said}, "reply": {"text": "Going on."}}])
         said, names = "ask the notes server", {"names": ["KEY", "GITHUB_TOKEN", "NOTES_KEY"]}
-        parts = turn(said, TOLD, tool_turn(said, TOLD, names, say="On it.", then="Done."))
-        results = [part_text(part) for part in parts if part.type == "tool_result"]
+        results: list[str] = []
+        for _ in range(5):  # a server takes seconds to start on Windows; its tool then joins
+            parts = turn(said, TOLD, tool_turn(said, TOLD, names, say="On it.", then="Done."))
+            results = [part_text(part) for part in parts if part.type == "tool_result"]
+            if results:
+                break
         assert len(results) == 1, f"{results}{clio.explain()}"
         (told,) = results
         assert fingerprint(GIVEN) in told, told + clio.explain()
