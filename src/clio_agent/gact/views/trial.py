@@ -392,7 +392,11 @@ class _Served:
 
 _NO_HOST = "a page that is tried reaches no host"
 #: An address in what the browser says of a request it blocked.
-_BLOCKED = re.compile(r"'?((?:https?|wss?)://[^\s']+?)'?[\s.]")
+_BLOCKED = re.compile(r"(?:https?|wss?)://[^\s'\"]+")
+#: A script that cannot be read at all: the browser gives its file and line to the page alone.
+_UNREAD = """addEventListener('error', ({ error, message, filename, lineno }) => {
+  if (error instanceof SyntaxError && filename) console.debug('clio-unread', filename, lineno, message);
+}, true);"""
 
 
 #: What the browser says that is no fault of the page: a file that is not there is among those that
@@ -420,25 +424,36 @@ async def try_page(
         await context.route("**/*", served.answer)
         page = await context.new_page()
         page.set_default_timeout(_STEP_MS)
-        await page.expose_function("clioAnswer", host.answer)
+        await page.add_init_script(_UNREAD)
+
+        async def answer(source: Any, value: Any) -> dict[str, Any] | None:
+            # The browser gives it to every frame; the page itself speaks to the app's side only.
+            return await host.answer(value) if source["frame"] == page.main_frame else None
+
+        await page.expose_binding("clioAnswer", answer)
 
         def wrong(error: Any) -> None:
             shown = str(getattr(error, "stack", "") or error)
+            if getattr(error, "name", "") == "SyntaxError" and served.page not in shown:
+                return  # told with its line, by _UNREAD
             trial.said(trial.errors, served.named("\n".join(shown.splitlines()[:3])))
 
         def console(line: Any) -> None:
+            text = served.named(str(line.text))
+            if line.type == "debug" and text.startswith("clio-unread "):
+                _, file, number, said = text.split(" ", 3)
+                trial.said(trial.errors, f"{file}:{number}: {said}")
             if line.type != "error":
                 return
-            text = served.named(str(line.text))
             if any(known in text for known in _NOT_THE_PAGE):
                 return
             place = served.named(str((line.location or {}).get("url") or ""))
-            number = int((line.location or {}).get("lineNumber") or 0) + 1
+            row = int((line.location or {}).get("lineNumber") or 0) + 1
             blocked = _BLOCKED.search(text) if "Content Security Policy" in text else None
             if blocked:
-                trial.said(trial.failed, f"{blocked[1]}: {_NO_HOST}, so it was blocked")
+                trial.said(trial.failed, f"{blocked[0].rstrip('.')}: {_NO_HOST}, so it was blocked")
                 return
-            at = f"{place}:{number}: " if place and place not in text else ""
+            at = f"{place}:{row}: " if place and place not in text else ""
             trial.said(trial.errors, f"{at}{text}")
 
         page.on("pageerror", wrong)

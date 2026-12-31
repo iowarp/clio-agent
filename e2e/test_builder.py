@@ -3,7 +3,8 @@
 The model loads the skill, writes the notes tab once, and gets two mistakes back with their
 lines. It corrects them with changes, tries the page in CLIO's own browser, which shows a third one,
 and corrects that. Only then is the person asked, on one card, and a last fix after their yes, which
-changes nothing of what the card says, asks no second time. The tab is there: its page is served, and its data function answers with the notes the agent kept. The
+changes nothing of what the card says, asks no second time. One that would reach a host does, and
+they say no to that. The tab is there: its page is served, and its data function answers with the notes the agent kept. The
 page's button keeps a note too, and the agent reads what the tab shows with the next message. It
 is in that conversation alone, until the person asks for it in another or has it in all of theirs.
 """
@@ -101,6 +102,7 @@ def _rules(tries: bool) -> list[dict[str, Any]]:
     unhook = _edit("views/notes.html", ' onclick="pick()"', "")
     found = _edit("views/notes.js", "value.map(line)", "value.map(row)")
     after = _edit("views/notes.js", "No notes yet.", "There are no notes yet.")
+    online = _edit("plugin.py", LISTED, f'    network = ["api.example.org"]\n{LISTED}')
     looks = [tried(), makes(changes=[found]), tried()] if tries else [makes(changes=[found])]
     replies: list[dict[str, Any]] = [
         {"text": "One moment.", "calls": [{"name": "load_skill", "arguments": skill}]},
@@ -116,6 +118,7 @@ def _rules(tries: bool) -> list[dict[str, Any]]:
         *looks,
         makes(ask=True),
         makes(changes=[after]),
+        makes(changes=[online], ask=True),
         {"text": "{{tool_json:state}}: {{tool_json:message}}"},
     ]
     return [
@@ -187,11 +190,14 @@ def test_a_tab_asked_for_is_made_from_the_references(own_clio: Callable[..., Cli
     assert [(it["plugin"], bool(it["running"])) for it in mine] == [("notes-tab", False)], mine
 
     talk.answer(row, action="allow")
+    # The fix after the yes is taken under it: its card says the same. The next one's does not.
+    more = talk.question()
+    taken = json.dumps(results("make_plugin")[-1])
+    assert "accepted_with_version" in taken, taken
+    added = more["tool_call"]["input"]["difference"]["added"]
+    assert [line["kind"] for line in added] == ["online"], added
+    talk.answer(more, action="deny")
     talk.ended()
-    # The fix after the yes is taken under it: its card says the same, and nobody is asked again.
-    assert talk.questions() == []
-    last = json.dumps(results("make_plugin")[-1])
-    assert "accepted_with_version" in last, last
 
     def tab() -> bool:
         rows = clio.get(f"/v1/sessions/{talk.id}/plugin-tabs", timeout=120)["tabs"]
