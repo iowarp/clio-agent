@@ -209,7 +209,9 @@ def changed_components(
             before, after = _apply(component, given)
         except (_ChangeError, ExactReplaceError) as exc:
             return refusal("a2ui_change_invalid", detail=f"changes[{index}]: {exc}")
-        diffs.append(unified_file_diff(before, after, f"{component_id}{given['path']}"))
+        # The place is a line of both sides, so the diff view shows it over the change.
+        place = f"{component_id} {given['path']}\n"
+        diffs.append(unified_file_diff(place + before, place + after, f"{component_id}.json"))
     if not touched:
         return refusal("a2ui_change_invalid", detail="changes is empty")
     return Changed(list(touched.values()), "".join(diffs))
