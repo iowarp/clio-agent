@@ -64,7 +64,8 @@ and the agent's `gh` all ask it for the token and get it, or a typed reason.
 - A CLIO GitHub App link (`ghu_` token) reaches only the repositories the app is
   installed on, within its permissions (Contents read/write, Metadata read).
   Code the agent runs in a shell or a kernel can read the file, so it can use that
-  access directly; the file tools and MCP servers cannot read it. The
+  access directly; the file tools and MCP servers cannot read it.
+  [Permissions](PERMISSIONS.md) says what would close that. The
   link is short-lived (8 hours) and bounded by the app installation.
 - An OAuth-app link (custom `CLIO_STORAGE_GITHUB_CLIENT_ID`) is given to `gh`
   only when GitHub granted `repo` and `read:org` (`gh`'s minimum); otherwise the

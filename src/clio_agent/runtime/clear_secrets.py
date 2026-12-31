@@ -16,11 +16,15 @@ their folders: the passwords of the databases CLIO set up, the sign-ins a plugin
 where there is no keyring, and the access token of a running CLIO server.
 
 A folder is closed, never a file: CLIO saves a file by putting a new one in its place, which a
-fence's rule about the old one would not cover.
+fence's rule about the old one would not cover. For the same reason a fence closes
+:func:`program_folders` whole, the folders plugins and services keep their files in: a sign-in
+written there later is closed to the children that already run. A plugin's own server, worker or
+hook gets its own folder in it (``handed`` again).
 """
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import shutil
@@ -75,12 +79,84 @@ def private_folder(path: Path) -> Path:
     return path
 
 
-def plugin_sign_in_folders() -> tuple[Path, ...]:
-    """The folders in which plugins keep sign-ins of their own, in their data folders."""
+def plugin_data_root() -> Path:
+    """The folder that holds one folder for the data of each plugin (it may not exist)."""
 
     from clio_agent.plugins.service import plugin_store_root  # noqa: PLC0415 - import cycle
 
-    data = plugin_store_root(provision=False) / "data"
+    return plugin_store_root(provision=False) / "data"
+
+
+def service_roots() -> tuple[Path, ...]:
+    """The folders CLIO sets services up in, by default (they may not exist)."""
+
+    from clio_agent import paths  # noqa: PLC0415 - avoid import cycle at module load
+
+    roots = (paths.user_data_dir(), paths.service_data_root(provision=False))
+    return tuple(dict.fromkeys(root / "services" for root in roots))
+
+
+#: The service folders last read from the infrastructure record, and which file they came from.
+_RECORDED: tuple[tuple[str, int, int], tuple[Path, ...]] | None = None
+
+
+def recorded_service_folders() -> tuple[Path, ...]:
+    """The folders of the services the person put somewhere else on this computer."""
+
+    from clio_agent import paths  # noqa: PLC0415 - avoid import cycle at module load
+
+    global _RECORDED  # noqa: PLW0603 - one for the process
+    record = paths.server_state_dir() / "infrastructure.json"
+    try:
+        stat = record.stat()
+        key = (str(record), stat.st_mtime_ns, stat.st_size)
+        if _RECORDED is None or _RECORDED[0] != key:
+            services = json.loads(record.read_text(encoding="utf-8")).get("services") or {}
+            named = [
+                (service.get("configuration") or {}).get("storage.service_directory")
+                for service in services.values()
+                if service.get("target_id") == "local"
+            ]
+            _RECORDED = (key, tuple(Path(str(folder)) for folder in named if folder))
+    except FileNotFoundError:
+        return ()
+    except (OSError, ValueError, AttributeError) as exc:
+        logger.warning(
+            "reason=service_record_unreadable path=%s error=%s", record, type(exc).__name__
+        )
+        return ()
+    return _RECORDED[1]
+
+
+def program_folders() -> tuple[Path, ...]:
+    """The folders a fence closes whole, whatever is in them when a child starts.
+
+    A fence rules only on a folder that is there, so a missing one of CLIO's own is made. Not the one for services on Windows, where its place depends on whether it is
+    there (:func:`clio_agent.paths.service_data_root`).
+    """
+
+    from clio_agent import paths  # noqa: PLC0415 - avoid import cycle at module load
+
+    try:
+        own = (plugin_data_root(), *service_roots())
+    except (paths.HomeDirectoryUnavailable, ValueError):
+        return ()  # an account with no home folder has none of these
+    for folder in own:
+        if folder.is_dir() or (os.name == "nt" and folder.name == "services"):
+            continue
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:  # then no child of this account makes it either
+            logger.warning(
+                "reason=program_folder_not_made path=%s error=%s", folder, type(exc).__name__
+            )
+    return (*own, *recorded_service_folders())
+
+
+def plugin_sign_in_folders() -> tuple[Path, ...]:
+    """The folders in which plugins keep sign-ins of their own, in their data folders."""
+
+    data = plugin_data_root()
     found = (*data.glob(f"*/{CREDENTIALS_FILE}"), *data.glob(f"*/*/{CREDENTIALS_FILE}"))
     return tuple(file.parent for file in found)
 
@@ -88,13 +164,9 @@ def plugin_sign_in_folders() -> tuple[Path, ...]:
 def service_password_folders() -> tuple[Path, ...]:
     """The folders of the services CLIO set up that hold a password."""
 
-    from clio_agent import paths  # noqa: PLC0415 - avoid import cycle at module load
-
-    roots = dict.fromkeys((paths.user_data_dir(), paths.service_data_root(provision=False)))
-    return tuple(
-        file.parent
-        for root in roots
-        for file in (root / "services").glob(f"*/*/{CREDENTIALS_FILE}")
+    return (
+        *(file.parent for root in service_roots() for file in root.glob(f"*/*/{CREDENTIALS_FILE}")),
+        *(folder for folder in recorded_service_folders() if (folder / CREDENTIALS_FILE).is_file()),
     )
 
 
@@ -158,10 +230,14 @@ def retire_old_places() -> None:
 __all__ = [
     "gh_folder",
     "outside_the_store",
+    "plugin_data_root",
     "plugin_folder",
     "plugin_folders_root",
     "plugin_sign_in_folders",
     "private_folder",
+    "program_folders",
+    "recorded_service_folders",
     "retire_old_places",
     "service_password_folders",
+    "service_roots",
 ]

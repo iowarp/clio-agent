@@ -35,8 +35,8 @@ def confine_stdio_server(
     with the existing ``pdeathsig=False`` lifetime. ``source`` is where the server is
     declared (``plugin:<id>``, ``user``, ``workspace``), which decides which launches are
     the same server for its loopback listeners (``fence_ownership.server_identity``).
-    ``handed`` are the folders of stored secrets only this server reads
-    (:mod:`clio_agent.runtime.clear_secrets`).
+    ``handed`` are the closed folders only this server reads
+    (:mod:`clio_agent.runtime.clear_secrets`); the data folder of its plugin it also writes.
 
     A ``connector`` whose person allowed its server outside the sandbox
     (:mod:`clio_agent.connectors.outside_sandbox`) spawns unconfined instead.
@@ -57,22 +57,27 @@ def confine_stdio_server(
 
             unconfined = sandbox_outside.spawn(command, args, outside_sandbox.REASON_ALLOWED)
             return unconfined, dict(env)
+    from clio_agent.runtime.clear_secrets import plugin_data_root  # noqa: PLC0415
     from clio_agent.runtime.fence_ssh import fence_ssh_environment  # noqa: PLC0415
     from clio_agent.runtime.session_scratch import socket_safe_temp  # noqa: PLC0415
 
     env = {**env, **fence_ssh_environment(env), **socket_safe_temp(env)}
     lineage, identity = _lineage(name, connector, cwd, source)
     command, args, loopback_token = _publishing(lineage, identity, command, args, env)
+    own = [Path(folder) for folder in handed]
     confined = sandbox.wrap_confined(
         command,
         args,
-        write_roots=sandbox.effective_write_roots(sandbox.PROFILE_FLEET, workspace_root=cwd),
+        write_roots=(
+            *sandbox.effective_write_roots(sandbox.PROFILE_FLEET, workspace_root=cwd),
+            *(folder for folder in own if folder.is_relative_to(plugin_data_root())),
+        ),
         net_policy=sandbox.NET_ALLOW_RECORD,
         profile=sandbox.PROFILE_FLEET,
         pdeathsig=False,
         cwd=cwd if cwd is not None else os.getcwd(),
         egress_root=cwd,
-        handed=[Path(folder) for folder in handed],
+        handed=own,
     )
     confined, loopback_token = _publishing_outside(lineage, identity, confined, env, loopback_token)
     _label(loopback_token, confined, identity)

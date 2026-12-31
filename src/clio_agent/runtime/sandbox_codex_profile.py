@@ -202,7 +202,8 @@ def _close_plugin_places(filesystem: dict[str, str], writes: Sequence[str], *, l
         return filesystem[max(around, key=len)] if around else ""
 
     for place, opened in plugin_places.closed_in(writes):
-        given = [path for path in opened if path.is_dir()]
+        # What the read rules closed inside it stays closed, such as the data plugins keep.
+        given = [p for p in opened if p.is_dir() and filesystem.get(str(p)) != "deny"]
         if access(place) == "write":
             filesystem[str(place)] = "read"
             for path in given:

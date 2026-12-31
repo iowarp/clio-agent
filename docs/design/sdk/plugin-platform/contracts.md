@@ -1339,7 +1339,7 @@ every project whose plugins the store knows. `place_of(path, roots)` says which 
 
 | What tries | What holds it |
 | --- | --- |
-| A connector's server | Its territory no longer has the configuration folder, on every fence |
+| A connector's server | Its territory no longer has the configuration folder, on every fence, and of `plugins/data` only its own plugin's |
 | A command, `run_code`, a worker, a hook's program | The same. Codex's fence also closes a place inside a writable folder: a project's plugins, or CLIO's folder when the home folder is the workspace |
 | The same under Landlock, or with no fence | That cannot be closed, so a call that names the place waits for the person (`plugin_places.holds`) |
 | A file tool | It runs in the server: the person is asked about that one write, on every approval mode |

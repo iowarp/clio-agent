@@ -95,8 +95,9 @@ _SETS: dict[str, dict[str, dict[str, dict[str, Any]]]] = {}
 #: (:mod:`.server_variables`).
 OWNER_KEY = "plugin_variables"
 
-#: The key of a gateway declaration that lists the folders of stored secrets its server reads
-#: (:mod:`clio_agent.runtime.clear_secrets`). CLIO alone writes it: one in a file is dropped.
+#: The key of a gateway declaration that lists the closed folders its server reads: its plugin's
+#: data, which it also writes, and stored secrets (:mod:`clio_agent.runtime.clear_secrets`).
+#: CLIO alone writes it: one in a file is dropped.
 HANDED_KEY = "handed_folders"
 
 #: The marker between a server set's hash and its connector-values variant.
@@ -180,10 +181,14 @@ def _account_files(plugin: str, host: Mapping[str, Any]) -> dict[str, str]:
 
 
 def _handed(
-    plugin: str, accounts: Mapping[str, str], spec: Mapping[str, Any], supplied: Mapping[str, str]
+    plugin: str,
+    data: str,
+    accounts: Mapping[str, str],
+    spec: Mapping[str, Any],
+    supplied: Mapping[str, str],
 ) -> list[str]:
-    """The folders of stored secrets one server reads: its plugin's accounts, which must be
-    there when it starts for its fence to open it, and the settings of the provenance
+    """The closed folders one server reads: its plugin's ``data``, its plugin's accounts, which
+    must be there when it starts for its fence to open it, and the settings of the provenance
     databases, for a server that is given CLIO's provenance configuration."""
 
     from clio_agent.runtime.clear_secrets import (  # noqa: PLC0415
@@ -192,7 +197,7 @@ def _handed(
         private_folder,
     )
 
-    folders: list[str] = []
+    folders = [data]
     if accounts:
         private_folder(plugin_folders_root())
         folders.append(str(private_folder(plugin_folder(plugin))))
@@ -258,8 +263,7 @@ def server_declarations(
             }
             env.update({"PLUGIN_ROOT": root, "PLUGIN_DATA": data})
             env.update(accounts)
-            if handed := _handed(str(row["plugin"]), accounts, spec, values):
-                extra[HANDED_KEY] = handed
+            extra[HANDED_KEY] = _handed(str(row["plugin"]), data, accounts, spec, values)
             env.update(
                 {key: value for key, value in values.items() if references_variable(spec, key)}
             )

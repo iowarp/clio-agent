@@ -103,8 +103,8 @@ The gate decides in this order:
      `:clio_folders`): the person is asked before CLIO's settings, trust
      records, conversations or logs are read
      (`runtime/protected_folders.py` has the list). What tools run from or are
-     handed stays readable: the plugin store, caches, installed services,
-     connected copies, a workspace's own state, plans and scratch.
+     handed stays readable: installed plugins, caches, connected copies, a
+     workspace's own state, plans and scratch.
 
    A read is decided in order: a Block rule that names the path refuses it with
    the typed code `read_blocked` (never a card: no grant opens it); an Ask
@@ -113,8 +113,7 @@ The gate decides in this order:
    caller's permitted folders (its workspace, the workspace's state and cache,
    its scratch and grants, a fleet server's write roots) and what tools run
    from (CLIO's interpreter, the cache tree with `mcp-runtime`, the ParaView
-   client and fleet environments, the plugin store, installed services,
-   connected-source copies) are readable; then an Allow rule allows it without
+   client and fleet environments, installed plugins, connected-source copies) are readable; then an Allow rule allows it without
    asking; otherwise the read asks for the folder. A Block rule with path `*`
    turns reading anywhere off.
 
@@ -162,15 +161,60 @@ The gate decides in this order:
    | An account a plugin declares (`accounts`): the access token, renewed while the server runs | `storage-auth/plugins/<plugin>/<provider>.json` | That plugin's own MCP servers |
    | The credentials relay takes to a site, deleted on delivery | `storage-auth/plugins/clio-relay/` | Relay's server |
    | The linked GitHub account of the agent's `gh` | `storage-auth/gh/account` (in memory on a site) | The agent's shell and kernels, so also what the agent runs there |
-   | Passwords of the monitoring databases CLIO set up | `services/<host>/<name>/` with a `credentials.json` | The service, and a server given `${CLIO_PROVENANCE_CONFIG}` |
-   | Sign-ins a plugin keeps itself, such as relay with no keyring | A plugin's data folder, or a folder in it, with a `credentials.json` | That plugin, and the other plugins' servers |
+   | Passwords of the monitoring databases CLIO set up | `services/<host>/<name>/credentials.json` | The service, and a server given `${CLIO_PROVENANCE_CONFIG}` |
+   | Sign-ins a plugin keeps itself, such as relay with no keyring | A `credentials.json` in the plugin's data folder, or in a folder in it | That plugin's servers, worker and hooks |
    | The access token of a running CLIO server | `gact-servers/` in the machine's state folder | The desktop app and `clio` |
 
-   The servers of plugins share `plugins/data` as a folder they may write, so
-   the fence does not close one plugin's data to another's server. A plugin's
-   worker reads its own data only. Where no fence is active nothing can keep a
-   command from these files; the file tools still refuse them. Folders with a
-   `credentials.json` are closed to what starts after the file is there.
+   **What plugins and services keep** is closed by folder, whatever is in it when
+   a child starts, so a sign-in written later is closed to the shells, kernels
+   and servers that already run (`program_folders`). `plugins/data` and
+   `services` are closed whole, and so is the folder of a service the person put
+   elsewhere on this computer. A plugin's server, worker and hook command gets
+   `plugins/data/<its plugin>` to read and write, and no other plugin's. The
+   agent is asked about such a folder like CLIO's own (`read-clio-folders`), and
+   a yes opens it to shells but to no other plugin's server. A folder with a
+   `credentials.json` is blocked and never asked about.
+
+   Every fence applies this. Two cases remain. Landlock cannot close a folder
+   inside one the child may write, so with CLIO's home inside the workspace or
+   the system's temporary folder its record says `read_rule_unenforced`. On
+   Windows `services` cannot be closed before the first service makes it; a
+   child from before then reads it until it is started again. Where no fence is
+   active nothing can keep a command from these files; the file tools still
+   refuse them.
+
+   **Limit: a command can read the token of the agent's `gh`.** `gh` runs in the
+   agent's shell and signs in with a file, so whatever the agent runs there can
+   read that file and send the token out. The token is the access token of the
+   person's GitHub link and works for at most 8 hours; the refresh token is never
+   there. With CLIO's GitHub App it reads and writes the code of the
+   repositories the app is installed on, and no other repository. With an app of
+   the person's own (`CLIO_STORAGE_GITHUB_CLIENT_ID`) it has what GitHub granted
+   (`repo` and `read:org` at least), which is every repository they can reach,
+   and it lasts as long as that app's tokens do. Unlinking GitHub, or removing
+   the app from a repository on GitHub, ends the access.
+
+   Closing it needs the header added outside the fence, for `gh` and for Git:
+
+   - `gh` alone could do this: its `http_unix_socket` setting sends its requests
+     unencrypted to a socket, where CLIO could add the header for
+     `api.github.com` and `uploads.github.com`. `hosts.yml` would hold a
+     placeholder. A Linux fence reaches such a socket; whether the macOS and
+     Windows ones do is not known.
+   - `gh repo clone`, `gh pr checkout` and `gh pr create` run Git, which asks
+     `gh auth git-credential` for the token and sends it itself, over TLS. It
+     would send the placeholder. CLIO's network chokepoint carries that
+     connection unopened. To change the header it would have to end TLS for
+     `github.com` with a certificate of its own, trusted by Git alone
+     (`http.https://github.com/.proxy` and `.sslCAInfo`).
+   - Rewriting `https://github.com/` to a local address for Git is no way out: the
+     person's own Git sign-in is kept by that address and would stop working.
+   - Running `gh` outside the fence is none either: it runs the workspace's Git
+     configuration, hooks and extensions, which could then read the token.
+
+   Until both halves exist, taking the token away would break the agent's `gh`,
+   so it stays.
+
    Releases up to 0.9.7.9 kept the first three in `plugins/grants`,
    `plugins/handoff` and the cache. Those copies are deleted when the server
    starts (`old_sign_in_copy_removed` in the log), and the current sign-in is

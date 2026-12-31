@@ -227,7 +227,7 @@ class ReadProof:
     """What one kind of child could open under one backend."""
 
     mechanism: str
-    child: str  # CHILD_WORKER or CHILD_COMMAND
+    child: str  # CHILD_WORKER, CHILD_SERVER or CHILD_COMMAND
     read_rule: str  # "enforced", or read_rule_unenforced: the backend says it cannot
     leaked: tuple[str, ...]  # protected places the child opened
     lost: tuple[str, ...]  # places of its own it could not open
@@ -301,6 +301,7 @@ def _read_places() -> Iterator[tuple[dict[str, Path], dict[str, Path], list[str]
     """
     from clio_agent import paths  # noqa: PLC0415 - avoid import cycle at module load
     from clio_agent.plugins.service import plugin_store_root  # noqa: PLC0415
+    from clio_agent.runtime.clear_secrets import service_roots  # noqa: PLC0415
 
     name = f".read-proof-{secrets.token_hex(6)}"
     store = plugin_store_root()
@@ -310,6 +311,7 @@ def _read_places() -> Iterator[tuple[dict[str, Path], dict[str, Path], list[str]
         "clio_settings": paths.user_config_dir() / name,
         "clio_state": paths.server_state_dir() / name,
         "other_plugin_data": store / "data" / f"{name}-other",
+        "service_files": service_roots()[0] / name,
         "own_plugin": store / "snapshots" / name,
         "own_environment": paths.user_cache_dir() / name,
         "own_data": store / "data" / name,
@@ -380,8 +382,9 @@ def _reported(spawn: "ConfinedSpawn", cwd: Path, report: Path) -> tuple[dict[str
 def prove_reads(state: "SandboxResult", child: str = CHILD_WORKER) -> ReadProof:
     """Start a ``child`` under ``state`` and see what it opens.
 
-    An ordinary command is held to the person's read rules as they are now, so a place they
-    opened to it is not counted as protected.
+    A plugin's server and an ordinary command (here a plugin's hook) are held to the person's
+    read rules as they are now, so a place they opened to it is not counted as protected. The
+    data of another plugin is closed to a server whatever the rules say.
     """
     from clio_agent.runtime import read_rules  # noqa: PLC0415
     from clio_agent.runtime.read_profiles import plugin_worker_profile  # noqa: PLC0415
@@ -393,14 +396,16 @@ def prove_reads(state: "SandboxResult", child: str = CHILD_WORKER) -> ReadProof:
             ),
             strict=False,
         )
-        if child == CHILD_COMMAND:
+        if child != CHILD_WORKER:
             rules = {
                 place: read_rules.read_decision(path).action for place, path in protected.items()
             }
             protected = {
                 place: path
                 for place, path in protected.items()
-                if rules[place] != read_rules.ACTION_ALLOW or place == "server_environment"
+                if rules[place] != read_rules.ACTION_ALLOW
+                or place == "server_environment"
+                or (child == CHILD_SERVER and place in ("other_plugin_data", "service_files"))
             }
         tried = {place: str(path) for place, path in {**protected, **own}.items()}
         report = data_root / "outcome.json"
@@ -408,10 +413,11 @@ def prove_reads(state: "SandboxResult", child: str = CHILD_WORKER) -> ReadProof:
             sys.executable,
             ["-I", "-S", "-c", _READ_WITNESS, json.dumps(tried), str(report)],
             write_roots=[data_root],
-            profile=sb.PROFILE_SHELL,
+            profile=sb.PROFILE_FLEET if child == CHILD_SERVER else sb.PROFILE_SHELL,
             state=state,
             cwd=data_root,
             read_profile=profile if child == CHILD_WORKER else None,
+            handed=[data_root],
         )
         outcomes, failure = _reported(spawn, data_root, report)
     return ReadProof(
@@ -538,7 +544,8 @@ def _inside_one(path: Path, roots: Sequence[Path]) -> bool:
 def main() -> int:
     """Print the proofs of every fence on this computer; 0 when each one holds."""
     states = available_states()
-    proofs = [prove_reads(state, c) for state in states for c in (CHILD_WORKER, CHILD_COMMAND)]
+    children = (CHILD_WORKER, CHILD_SERVER, CHILD_COMMAND)
+    proofs = [prove_reads(state, c) for state in states for c in children]
     writes = [prove_writes(state, c) for state in states for c in (CHILD_COMMAND, CHILD_SERVER)]
     summary: dict[str, Any] = {
         "platform": sys.platform,

@@ -139,6 +139,9 @@ def _platform_tool_cache_dirs() -> list[Path]:
     per-user tool caches/data dirs (present or not — they are writable territory, not a
     precondition).
 
+    Of CLIO's own data folder only clio-kit's part: the rest holds conversations, records and
+    the passwords of services, and a territory around those is one Landlock cannot close them in.
+
     Includes the uv/clio-kit **data** dirs, not just caches: the shipped fleet launcher is
     ``clio-kit`` (``uv tool install clio-kit`` — install/install.sh), and launching an MCP
     server BUILDS that server's package **in-place inside the uv tool install tree**
@@ -153,7 +156,7 @@ def _platform_tool_cache_dirs() -> list[Path]:
 
     from clio_agent import paths  # noqa: PLC0415 - avoid import cycle at module load
 
-    dirs: list[Path] = [paths.user_cache_dir(), paths.user_data_dir()]
+    dirs: list[Path] = [paths.user_cache_dir(), paths.kit_data_dir()]
     home = Path.home()
     # The uv + clio-kit cache AND data dirs (the fleet launcher's whole toolchain writes
     # here at spawn — see the docstring). platformdirs is per-OS + XDG-aware.
@@ -397,18 +400,14 @@ def effective_write_roots(
         _add(paths.shared_uv_python_dir())
     if profile == PROFILE_FLEET:
         # Not CLIO's configuration folder: My plugins, the plugin store and the records of
-        # trust are there (:mod:`.plugin_places`). What a server needs of it is added below.
+        # trust are there (:mod:`.plugin_places`), and the data of every plugin. A plugin's
+        # server gets its own data folder where it is started (:mod:`clio_agent.tools.mcp_confine`).
         _add(paths.user_cache_dir())
         from clio_agent.tools.mcp_config import _mcp_uv_cache_dir  # noqa: PLC0415 - avoid cycle
 
         _add(_mcp_uv_cache_dir())
         # A deep home's MCP builds sit under a short root outside the cache (WinError 206).
         _add(paths.mcp_build_cache_dir())
-        from clio_agent.plugins.service import plugin_store_root  # noqa: PLC0415 - avoid cycle
-
-        # Plugin servers keep PLUGIN_DATA in the store, which a deep home puts outside
-        # user_data_dir.
-        _add(plugin_store_root() / "data")
         home_drive = paths.user_data_dir().drive.lower() if sys.platform == "win32" else ""
         from clio_agent.runtime import session_scratch as _session_scratch  # noqa: PLC0415
 
@@ -423,6 +422,11 @@ def effective_write_roots(
         _add(machine_scratch)
         for cache in _platform_tool_cache_dirs():
             _add(cache)
+        # Nor by a folder the person permitted the agent, which is theirs and not a server's.
+        from clio_agent.runtime.clear_secrets import plugin_data_root  # noqa: PLC0415
+
+        kept = [plugin_data_root()]
+        roots = [root for root in roots if not _within_any(root, kept)]
 
     return tuple(roots)
 

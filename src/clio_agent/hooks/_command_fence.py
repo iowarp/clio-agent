@@ -166,22 +166,27 @@ def confine(
             The hook then does not run, as a shell command would not.
     """
 
+    from clio_agent.plugins.servers import plugin_data_dir  # noqa: PLC0415
     from clio_agent.runtime import egress_origin, sandbox  # noqa: PLC0415
     from clio_agent.runtime.fence_loopback_resolve import shell_identity  # noqa: PLC0415
+    from clio_agent.tools.write_scope import active_tool_read_only  # noqa: PLC0415
 
     root = Path(event.cwd) if event.cwd else cwd
     try:
+        own = (plugin_data_dir(hook.plugin),) if hook.plugin else ()
         with _conversation(event):
             confined = sandbox.wrap_confined(
                 argv[0],
                 argv[1:],
-                write_roots=sandbox.effective_write_roots(
-                    sandbox.PROFILE_SHELL, workspace_root=str(root)
+                write_roots=(
+                    *sandbox.effective_write_roots(sandbox.PROFILE_SHELL, workspace_root=str(root)),
+                    *(() if active_tool_read_only() else own),
                 ),
                 net_policy=sandbox.NET_ALLOW_RECORD,
                 profile=sandbox.PROFILE_SHELL,
                 cwd=cwd,
                 egress_root=root,
+                handed=own,  # of what plugins keep, only its own
             )
     except (sandbox.SandboxCompositionError, OSError) as exc:
         raise HookFailed(

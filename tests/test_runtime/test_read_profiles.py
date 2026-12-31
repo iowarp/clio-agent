@@ -223,10 +223,13 @@ def test_the_documents_helper_reads_one_document(fence: sandbox.SandboxResult, h
 def test_an_ordinary_command_reads_anything_but_sign_ins_and_clio_records(
     fence: sandbox.SandboxResult, home: Home
 ) -> None:
-    """Its skills and other plugins' files, and the person's own keys, stay as they were."""
-    closed = {home.vault, home.settings, home.conversation}
+    """Its skills and other plugins' files, and the person's own keys, stay as they were. What
+    a plugin keeps is closed to it like CLIO's own files."""
+    closed = {home.vault, home.settings, home.conversation, home.other_data, home.data}
     tried = [*home.protected, *home.own, home.science]
-    assert _readable(fence, tried, _writes(home), None) == set(tried) - closed
+    writes = [home.workspace.parent]
+    assert _readable(fence, tried, writes, None) == set(tried) - closed
+    assert read_rules.read_decision(home.data).asked_for
 
 
 def test_a_yes_opens_what_it_was_given_for_and_no_more(
@@ -258,30 +261,28 @@ def test_a_sign_in_kept_in_a_file_is_read_by_the_child_it_is_for(
     grant = write_grant("mine", "ndp", token)
     others = write_grant("other", "ndp", token)
     assert grant is not None and others is not None
-    kept = plugin_store_root() / "data" / "other" / "config" / "credentials.json"
+    kept = home.data.parent / "config" / "credentials.json"
+    another = plugin_store_root() / "data" / "other" / "config" / "credentials.json"
     service = paths.user_data_dir() / "services" / "host" / "flowcept" / "credentials.json"
     server = credential_record_path(4321)
     github_cli_account.write_account("ghu_" + "a" * 20)
     account = github_cli_account.account_config_dir() / github_cli_account.HOSTS_FILE
-    for file in (kept, service):
+    for file in (kept, another, service):
         file.parent.mkdir(parents=True)
         file.write_text("a password")
     publish_server_credentials(4321, "a-token")
-    files = [grant, others, kept, service, server, account]
+    files = [grant, others, kept, another, service, server, account]
     assert {read_rules.read_decision(file).action for file in files} == {"block"}
     if os.name != "nt":
         assert {oct(p.stat().st_mode & 0o777) for p in (grant, grant.parent)} == {"0o600", "0o700"}
 
     writes = [home.workspace.parent]
-    assert not _readable(fence, files, writes, _worker(home))
-    # Each in turn, as its server and a shell are started. (A plugin's servers share the
-    # folder the plugins' data is in.)
-    assert _readable(fence, files, writes, None) == {kept}
-    assert _readable(fence, files, writes, None, [grant.parent]) == {grant, kept}
-    assert _readable(fence, files, writes, None, github_cli_account.handed_folders()) == {
-        account,
-        kept,
-    }
+    data = home.data.parent
+    assert _readable(fence, files, writes, _worker(home)) == {kept}
+    # Each in turn, as its server and a shell are started.
+    assert not _readable(fence, files, writes, None)
+    assert _readable(fence, files, [*writes, data], None, [data, grant.parent]) == {grant, kept}
+    assert _readable(fence, files, writes, None, github_cli_account.handed_folders()) == {account}
 
 
 def test_what_a_command_reads_in_clio_folders_it_cannot_change(
@@ -315,14 +316,20 @@ def test_a_worker_whose_folder_is_the_home_folder_still_reads_no_key(
     assert _readable(fence, tried, [home.root], _worker(home)) == set(home.own)
 
 
-@pytest.mark.parametrize("child", ["worker", "command"])
-def test_a_file_clio_replaces_while_a_child_runs_stays_closed(
+@pytest.mark.parametrize("child", ["worker", "server"])
+def test_a_file_written_while_a_child_runs_stays_closed(
     fence: sandbox.SandboxResult, home: Home, child: str
 ) -> None:
-    """CLIO saves by writing a new file over the old one, which removes a mask on the file.
-
-    A ``run_code`` kernel is an ordinary child that outlives many saves.
+    """CLIO saves by writing a new file over the old one, which removes a mask on the file. Other
+    programs write a sign-in for the first time. A server is a child that outlives many of both.
     """
+    data = home.data.parent
+    fresh = [
+        data.with_name("later") / "credentials.json",
+        home.other_data.with_name("credentials.json"),
+        paths.user_data_dir() / "services" / "host" / "flowcept" / "credentials.json",
+    ]
+    own = data / "credentials.json"
     started = home.data.parent / "started"
     go = home.data.parent / "go"
     code = textwrap.dedent(f"""
@@ -330,13 +337,17 @@ def test_a_file_clio_replaces_while_a_child_runs_stays_closed(
         pathlib.Path({str(started)!r}).write_text("")
         while not pathlib.Path({str(go)!r}).exists():
             time.sleep(0.05)
-        try:
-            print(pathlib.Path({str(home.settings)!r}).read_text())
-        except OSError:
-            print("closed")
+        for path in {[str(path) for path in (home.settings, *fresh, own)]!r}:
+            try:
+                print(pathlib.Path(path).read_text())
+            except OSError:
+                print("closed")
     """)
-    profile = _worker(home) if child == "worker" else None
-    spawn = _confine(fence, [sys.executable, "-I", "-S", "-c", code], _writes(home), profile)
+    argv = [sys.executable, "-I", "-S", "-c", code]
+    if child == "worker":
+        spawn = _confine(fence, argv, _writes(home), _worker(home))
+    else:
+        spawn = _confine(fence, argv, _writes(home), None, [data])
     process = subprocess.Popen(
         [spawn.command, *spawn.args],
         cwd=home.workspace.parent,
@@ -351,11 +362,14 @@ def test_a_file_clio_replaces_while_a_child_runs_stays_closed(
         while not started.exists():
             assert process.poll() is None and time.monotonic() < deadline
             time.sleep(0.05)
-        fresh = home.settings.with_name("config.new")
-        fresh.write_text("replaced")
-        os.replace(fresh, home.settings)
+        saved = home.settings.with_name("config.new")
+        saved.write_text("replaced")
+        os.replace(saved, home.settings)
+        for file in (*fresh, own):
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_text("written")
         go.write_text("")
-        assert process.communicate(timeout=30)[0].split() == ["closed"]
+        assert process.communicate(timeout=30)[0].split() == ["closed"] * 4 + ["written"]
     finally:
         process.kill()
         process.wait()
@@ -384,7 +398,11 @@ def test_codex_on_a_kernel_without_landlock_tells_the_caller(
 
 
 def test_the_sweep_proves_the_profile_on_every_fence_of_this_host(home: Home) -> None:
-    children = (sandbox_conformance.CHILD_WORKER, sandbox_conformance.CHILD_COMMAND)
+    children = (
+        sandbox_conformance.CHILD_WORKER,
+        sandbox_conformance.CHILD_SERVER,
+        sandbox_conformance.CHILD_COMMAND,
+    )
     proofs = [
         sandbox_conformance.prove_reads(state, child)
         for state in _fences().values()

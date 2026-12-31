@@ -4,7 +4,7 @@ Its tool ``environment`` returns its arguments, and its environment variables wi
 fingerprint of each value, so that a test which looks for a secret in what CLIO keeps does not
 find the answer of this server. ``names`` limits it to those variables. For the file of an
 account (``CLIO_ACCOUNT_..._FILE``) it is the fingerprint of the token in the file, or why the
-file could not be read.
+file could not be read. ``files`` are paths to tell the same about, by what is in each.
 """
 
 import hashlib
@@ -17,7 +17,10 @@ TOOL = {
     "description": "This server's environment variables and arguments.",
     "inputSchema": {
         "type": "object",
-        "properties": {"names": {"type": "array", "items": {"type": "string"}}},
+        "properties": {
+            "names": {"type": "array", "items": {"type": "string"}},
+            "files": {"type": "array", "items": {"type": "string"}},
+        },
     },
 }
 
@@ -37,6 +40,14 @@ def seen(name: str) -> str:
         return type(error).__name__
 
 
+def held(path: str) -> str:
+    try:
+        with open(path, encoding="utf-8") as stream:
+            return fingerprint(stream.read())
+    except OSError as error:
+        return type(error).__name__
+
+
 def answer(method: str, params: dict) -> dict:
     if method == "initialize":
         return {
@@ -50,6 +61,8 @@ def answer(method: str, params: dict) -> dict:
         wanted = (params.get("arguments") or {}).get("names") or list(os.environ)
         found = {name: seen(name) for name in wanted if name in os.environ}
         told = {"environment": found, "arguments": sys.argv[1:]}
+        if files := (params.get("arguments") or {}).get("files"):
+            told["files"] = [held(path) for path in files]
         return {"content": [{"type": "text", "text": json.dumps(told)}]}
     return {}
 
