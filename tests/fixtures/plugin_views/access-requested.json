@@ -44,9 +44,7 @@
         "description": "From your profile page in the tracker",
         "connection": null,
         "connection_title": "",
-        "hosts": [
-          "tracker.example.org"
-        ],
+        "hosts": ["tracker.example.org"],
         "servers": [],
         "optional": false,
         "views": true,
@@ -97,9 +95,7 @@
           "description": "From your profile page in the tracker",
           "connection": null,
           "connection_title": "",
-          "hosts": [
-            "tracker.example.org"
-          ],
+          "hosts": ["tracker.example.org"],
           "servers": [],
           "optional": false,
           "views": true
