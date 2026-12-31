@@ -345,6 +345,29 @@ So the kit has the version of the server, not of the app. What the two must shar
 protocol version in `ui/initialize`: a new app shows a page of an older remote agent while it
 speaks that version, and otherwise answers `protocol_version_unsupported`.
 
+| File, under `@clio/` | What a page gets |
+| --- | --- |
+| `view-kit.js`, `view-kit.css` | `connect` and the client, the theme, a picture of the page; the look of plain HTML |
+| `view-kit-react.js` | React, and the parts the app draws itself with (`packages/view-kit/src/react`): button, icon button, toggle group, slider, checkbox, menus, select, table (`DenseGrid`), tabs, tooltip, badge, states (`StateView`), frame bar |
+| `view-kit-react.css` | The parts' styles and the theme's tokens (`--primary`, `--border`...). A page links it instead of `view-kit.css`, which it contains |
+| `view-kit-mesh.js`, `draco/` | three.js, and CLIO's 3D viewport with its readers (`packages/view-kit/src/mesh`) |
+
+`view-kit-shared.js` and `rolldown-runtime.js` are loaded by the last two scripts, not by a page.
+
+- The app imports the same sources (`@clio/view-kit/react/button`), so there is one copy of each part.
+- **One React.** `view-kit-react.js` is the only file of the kit with React in it, and it exports
+  everything `react`, `react/jsx-runtime`, `react-dom` and `react-dom/client` do. A page without a
+  build step imports from it; one with a build step points those four names at it. Its version is
+  the kit's: neither the app's nor the plugin's. `three` is in `view-kit-mesh.js` the same way.
+- `ViewKitProvider` goes around a page's parts, rendered after `connect`: hover names, and the
+  parts' own words in the person's language.
+- The app sends the theme's tokens beside the MCP Apps variables, as `--clio-<token>`, so the names
+  without the prefix stay the page's own. An app that does not send them still gives a page its
+  colours: the nearest MCP Apps variable is used.
+- What a part cannot know comes from outside: the app's shortcuts (`provideShortcuts`), a surface
+  whose menus do not block the page (`MenusBlockPage`), and for a mesh the STEP reader, the
+  address of Draco's decoder and how a count is written.
+
 ### Rows and the opening
 
 `PageTabRow` stands beside today's A2UI tab rows and is told from them by

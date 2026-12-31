@@ -168,5 +168,8 @@ def test_the_app_reads_the_same_golden_files() -> None:
 def test_the_kit_is_the_apps_build() -> None:
     if not KIT_BUILD.is_dir():
         pytest.skip("the pinned gact-tui is not checked out, or is older than the view kit")
-    ours = {path.name: path.read_bytes() for path in KIT.iterdir()}
-    assert {path.name: path.read_bytes() for path in KIT_BUILD.iterdir()} == ours
+    ours, build = (
+        {path.relative_to(kit): path.read_bytes() for path in kit.rglob("*") if path.is_file()}
+        for kit in (KIT, KIT_BUILD)
+    )
+    assert build == ours

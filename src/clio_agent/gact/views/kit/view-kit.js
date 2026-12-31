@@ -493,25 +493,26 @@ async function Y(e, { maxSide: t, scale: n }) {
 	};
 }
 // src/theme.ts
+var Ee = 0;
 function X({ theme: e, locale: t }) {
 	let n = document.documentElement;
 	for (let [t, r] of Object.entries(e.variables)) n.style.setProperty(t, r);
-	n.dataset.theme = e.mode, n.style.colorScheme = e.mode, n.lang = t;
+	n.dataset.theme = e.mode, n.dataset.look = String(Ee += 1), n.style.colorScheme = e.mode, n.lang = t;
 }
-function Ee(e) {
+function De(e) {
 	return getComputedStyle(document.documentElement).getPropertyValue(e).trim();
 }
-function De() {
+function Oe() {
 	return matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 // src/client.ts
-var Oe = "1", Z = class extends Error {
+var ke = "1", Z = class extends Error {
 	reason;
 	constructor(e, t) {
 		super(t), this.reason = e, this.name = "ViewRequestError";
 	}
-}, Q = 8388608, $ = (e) => e instanceof ArrayBuffer ? [e] : Array.isArray(e) ? e.flatMap($) : e && typeof e == "object" ? Object.values(e).flatMap($) : [], ke = (e) => e === "unknown_method" ? -32601 : e === "invalid_request" ? -32602 : -32e3;
-async function Ae(e = {}) {
+}, Q = 8388608, $ = (e) => e instanceof ArrayBuffer ? [e] : Array.isArray(e) ? e.flatMap($) : e && typeof e == "object" ? Object.values(e).flatMap($) : [], Ae = (e) => e === "unknown_method" ? -32601 : e === "invalid_request" ? -32602 : -32e3;
+async function je(e = {}) {
 	let t = window.parent;
 	if (t === window) throw new Z("unavailable", "Open this page as a view of its plugin in CLIO.");
 	let n = /* @__PURE__ */ new Map(), r = /* @__PURE__ */ new Map(), i = /* @__PURE__ */ new Map(), a = 1, o, s, c = [], l = /* @__PURE__ */ new Set(), u = [], d = (e) => t.postMessage({
@@ -599,7 +600,7 @@ async function Ae(e = {}) {
 			d({
 				id: e,
 				error: {
-					code: ke(n),
+					code: Ae(n),
 					message: r,
 					data: { reason: n }
 				}
@@ -705,4 +706,4 @@ async function Ae(e = {}) {
 		request: (e, t, n) => p(e, t, n).answer
 	};
 }
-export { Oe as PROTOCOL_VERSION, Z as ViewRequestError, X as applyTheme, Ae as connect, Y as drawView, De as prefersReducedMotion, Ee as themeValue };
+export { ke as PROTOCOL_VERSION, Z as ViewRequestError, X as applyTheme, je as connect, Y as drawView, Oe as prefersReducedMotion, De as themeValue };
