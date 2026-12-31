@@ -56,6 +56,9 @@ __all__ = [
 LOCK_FILE = "pylock.toml"
 #: Finding versions is a few requests for metadata; a hanging index must not hold a card.
 _RESOLVE_S = 180.0
+#: Seconds ``uv`` waits for an index that says nothing, each time it tries, unless the person set
+#: another time. Its own 30 leaves a person without a network two minutes with an empty view.
+_SILENT_INDEX_S = "10"
 
 
 class LockPlatform(StrEnum):
@@ -128,8 +131,14 @@ class LockedPackage:
     name: str
     version: str
     wheel: str
+    #: Where the index has it.
+    url: str
+    #: Its SHA-256.
+    sha256: str
     #: Bytes to download, or ``None`` where the index does not say.
     size: int | None
+    #: The SHA-256 of each wheel of the package the lock accepts, for any computer.
+    hashes: frozenset[str]
 
 
 @dataclass(frozen=True)
@@ -193,6 +202,26 @@ class Lock:
             str(Requirement(text)) for text in requirements
         }
 
+    def outdated(self) -> str | None:
+        """Why this CLIO cannot run a plugin with it: it was made for another Python or pydantic.
+        ``None`` when it can."""
+
+        if self.python != running_python():
+            return (
+                f"The plugin's packages were accepted for Python {self.python}, and CLIO now "
+                f"runs Python {running_python()}."
+            )
+        if not self.requirements:
+            return None
+        has = {str(package.name): str(package.version) for package in self._content.packages}
+        for need in authoring_requirements():
+            if has.get(need.name, "") not in need.specifier:
+                return (
+                    f"The plugin's packages were accepted for another version of CLIO: this one "
+                    f"needs {need}, and they have {has.get(need.name) or 'none'}."
+                )
+        return None
+
     def packages(self, platform: LockPlatform | None = None) -> tuple[LockedPackage, ...]:
         """What a computer of the kind ``platform`` (this one) installs.
 
@@ -217,7 +246,15 @@ class Lock:
                 missing.append(f"{package.name} {package.version}")
                 continue
             found.append(
-                LockedPackage(package.name, str(package.version), wheel.filename, wheel.size)
+                LockedPackage(
+                    package.name,
+                    str(package.version),
+                    wheel.filename,
+                    str(wheel.url),
+                    _sha256(wheel),
+                    wheel.size,
+                    frozenset(map(_sha256, wheels)),
+                )
             )
         if missing or wanted not in self.platforms:
             which = ", ".join(missing) or ", ".join(self.requirements)
@@ -428,7 +465,11 @@ class _Request:
         return (self.folder / LOCK_FILE).read_text(encoding="utf-8")
 
     def _run(self, *arguments: str) -> None:
-        env = {**uv_process_env(), "UV_CACHE_DIR": str(self.folder / "cache")}
+        env = {
+            "UV_HTTP_TIMEOUT": _SILENT_INDEX_S,
+            **uv_process_env(),
+            "UV_CACHE_DIR": str(self.folder / "cache"),
+        }
         try:
             ran = own_downloads.run(
                 [self.uv, *arguments],

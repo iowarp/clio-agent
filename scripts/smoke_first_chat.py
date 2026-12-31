@@ -13,15 +13,20 @@ person does in the app, the smoke saves the model's server under Settings > Prov
 
     model = ScriptedModel()
     receipt = first_chat(url, token, model)  # once the backend is ready
+
+:func:`open_hdf5` opens an HDF5 file as the app does. Its plugin's Python packages come with the
+bundle, so it must work in a backend started with :func:`no_network`.
 """
 
 from __future__ import annotations
 
+import base64
 import importlib.util
 import json
 import secrets
 import threading
 import time
+import zlib
 from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
@@ -198,3 +203,61 @@ def first_chat(
         "first_chat_seconds": round(time.perf_counter() - started, 3),
         "first_chat_tools": tools,
     }
+
+
+#: An HDF5 file with one dataset, ``energy``: the 32-bit integers 1, 2 and 3.
+_HDF5 = (
+    "eNrr9HBx4+WS4mIAAQ4OBhYGAQZk8B8KWlhR+TD5BCjNCKU7oPQKJpg4I1hOAiouCDUfXV1IkKsrSPV/NACzx4YF"
+    "QnMwjIKRCDxcHQNAdASUD0ulJ5hQ1aXmpRalVyLSoweF9jIysELMYoTxISmZkREiwAxVh6AFwEoFgAkVkmQVwCQr"
+    "MOWCxJmYmBgh6RhiDjOjATRl86DZPGFQxgPYD1D/Bvv5u4ByNyxPKjCPplNyAADKFC6r"
+)
+
+
+def no_network() -> dict[str, str]:
+    """Environment of a backend that reaches this computer only: its proxy is not there."""
+    dead = dict.fromkeys(("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"), "http://127.0.0.1:9")
+    local = {"NO_PROXY": "127.0.0.1,localhost"}
+    return {key: value for name, value in (dead | local).items() for key in (name, name.lower())}
+
+
+def open_hdf5(base: str, token: str) -> dict[str, Any]:
+    """Open an HDF5 file in its viewer and require its tree and values.
+
+    The first use installs the packages of the viewer's plugin.
+    """
+    started = time.perf_counter()
+    deadline = time.monotonic() + 120
+    workspace = _call_when_up(f"{base}/v1/workspaces/ws_default", token, "GET", None, deadline)
+    path = Path(str(workspace["root_path"])) / "run.h5"
+    path.write_bytes(zlib.decompress(base64.b64decode(_HDF5)))
+    openings = f"{base}/v1/workspaces/ws_default/views/openings"
+    opening = _call(
+        openings,
+        token,
+        "POST",
+        {
+            "engine": {"name": "chromium", "version": "158.0.0.0"},
+            "view": "hdf5/arrays",
+            "placement": "viewer",
+            "session_id": None,
+            "file": {"kind": "workspace_file", "path": path.name},
+        },
+    )
+    data = f"{openings}/{opening['id']}/data"
+    tree = json.loads(_data(f"{data}/objects", token, {"paths": ["/"]}))
+    asked = {"path": "/energy", "form": "json", "start": 0}
+    values = json.loads(_data(f"{data}/values", token, asked))
+    if "energy" not in json.dumps(tree) or values != [1, 2, 3]:
+        raise RuntimeError(f"The packaged HDF5 viewer read {tree} and {values}")
+    return {"hdf5_file": "passed", "hdf5_file_seconds": round(time.perf_counter() - started, 3)}
+
+
+def _data(url: str, token: str, args: dict[str, Any]) -> bytes:
+    """What a data function of the opened view answers; its own words when it fails."""
+    headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+    request = Request(url, json.dumps({"args": args}).encode(), headers, method="POST")
+    try:
+        with urlopen(request, timeout=180) as reply:
+            return bytes(reply.read())
+    except HTTPError as error:
+        raise RuntimeError(f"{url} answered {error.code}: {error.read().decode()}") from error

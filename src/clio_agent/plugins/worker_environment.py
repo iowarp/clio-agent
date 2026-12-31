@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from clio_agent.plugins import trusted_packages
+from clio_agent.plugins import bundled_packages, trusted_packages
 from clio_agent.plugins.environment_errors import PluginPackagesError
 from clio_agent.plugins.environment_lock import LOCK_FILE, Lock
 from clio_agent.plugins.environments import Environment, PluginEnvironments
@@ -24,7 +24,9 @@ def lock_for(
     A plugin file's are kept with the version the person accepted
     (:mod:`clio_agent.plugins.personal_versions`), a package may bring them (``pylock.toml``),
     and any other plugin's are kept with the trust in it
-    (:mod:`clio_agent.plugins.trusted_packages`).
+    (:mod:`clio_agent.plugins.trusted_packages`). Where none are kept, those the installation
+    carries are used (:mod:`clio_agent.plugins.bundled_packages`) before the index is asked. They
+    are not kept: an updated app brings the wheels of its own list.
 
     Raises:
         PluginPackagesError: They cannot be had.
@@ -47,7 +49,8 @@ def _known_lock(
         lock = Lock.parse(brought.read_text(encoding="utf-8"))
         if lock.covers(requirements):
             return lock
-    return trusted_packages.known(store, marketplace, plugin, requirements)
+    kept = trusted_packages.known(store, marketplace, plugin, requirements)
+    return kept or bundled_packages.lock_for(requirements)
 
 
 def environment_for(

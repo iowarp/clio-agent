@@ -27,10 +27,11 @@ import psutil
 import pytest
 from packaging.tags import sys_tags
 
+from clio_agent.plugins.bundled_packages import FOLDER, MANIFEST, lock_for
 from clio_agent.plugins.environment_authoring import pydantic_versions
 from clio_agent.plugins.environment_errors import PackageProblem, PluginPackagesError
 from clio_agent.plugins.environment_gc import collect_unused_environments
-from clio_agent.plugins.environment_lock import Lock, LockPlatform, this_platform
+from clio_agent.plugins.environment_lock import LOCK_FILE, Lock, LockPlatform, this_platform
 from clio_agent.plugins.environments import Environment, PluginEnvironments
 
 pytestmark = pytest.mark.timeout(300)  # installs with uv, in processes of their own
@@ -361,8 +362,11 @@ def test_a_download_that_changed_is_refused_and_the_reason_reaches_who_waits(
     assert told.value.finding == refused.value.finding
 
 
-def test_without_the_index_an_accepted_plugin_says_so(
-    index: Index, environments: PluginEnvironments
+def test_without_the_index_only_what_the_installation_carries_can_be_installed(
+    index: Index,
+    environments: PluginEnvironments,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     lock = environments.lock(["tiny-a"])
     index.server.shutdown()
@@ -375,6 +379,28 @@ def test_without_the_index_an_accepted_plugin_says_so(
             ask()
         assert refused.value.reason is PackageProblem.packages_no_network
         assert "sekret" not in refused.value.message
+
+    # A desktop bundle, as install/build_plugin_wheels.py lays it out. One wheel is a macOS
+    # release's: signing changed its bytes, and its manifest says which download it was.
+    wheels = tmp_path / "runtime" / FOLDER
+    wheels.mkdir(parents=True)
+    (wheels.parent / "runtime.json").write_text("{}", encoding="utf-8")
+    (wheels / f"tiny.{LOCK_FILE}").write_text(lock.text, encoding="utf-8")
+    entries = []
+    for package in lock.packages():
+        data = index.files[package.name][package.wheel]
+        entry = {"name": package.name, "version": package.version, "filename": package.wheel}
+        if package.name == "tiny-b":
+            data = _wheel("tiny_b", ("signed ; extra == 'x'",))[package.wheel]
+            entry["codesigned_from"] = package.sha256
+        (wheels / package.wheel).write_bytes(data)
+        entries.append(entry | {"sha256": hashlib.sha256(data).hexdigest()})
+    manifest = {"schema": 1, "packages": entries}
+    (wheels / MANIFEST).write_text(json.dumps(manifest), encoding="utf-8")
+    monkeypatch.setenv("GACT_BUNDLED_RUNTIME_DIR", str(wheels.parent))
+    assert lock_for(["tiny-a"]) == lock and lock_for(["tiny-a>=1"]) is None
+    environment = environments.install(PLUGIN, "v1", lock)
+    assert _run(environment, PLUGIN_CODE, tmp_path) == "42 ['one', 'two'] None"
 
 
 def test_a_package_for_this_computer_alone_is_accepted_for_it_alone(

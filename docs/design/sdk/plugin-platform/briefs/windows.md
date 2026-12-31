@@ -374,7 +374,18 @@ its own (a company's), say so, and whether a web search in CLIO works there with
 
 ## W12. The desktop app: install, no network, update, uninstall
 
-**12.1 Build the setup.** The setup that CI keeps lacks its runtime archive, so build one:
+**12.1 Get the setup.** The workflow "Linux and Windows packaged startup" keeps one for seven days, with the
+runtime archive it installs. If the last run on the branch is of the commit you test, take it, and put
+the two files where the steps below look for them:
+
+```powershell
+gh run download <number> --repo iowarp/clio-agent --name development-desktop-windows-latest --dir $W\ci
+New-Item -ItemType Directory -Force "$AGENT\external\gact-tui\desktop\src-tauri\target\release\bundle\nsis" | Out-Null
+Get-ChildItem $W\ci -Recurse -Filter *.exe | Move-Item -Destination "$AGENT\external\gact-tui\desktop\src-tauri\target\release\bundle\nsis"
+Get-ChildItem $W\ci -Recurse -Filter *.tar.zst | Move-Item -Destination $W\dl
+```
+
+Then set `$TAURI` as in the first line below and go to 12.2. Otherwise build one:
 
 ```powershell
 $TAURI = "$AGENT\external\gact-tui\desktop\src-tauri"

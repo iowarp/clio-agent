@@ -59,7 +59,8 @@ _FIXES: Mapping[PackageProblem, str] = {
     ),
     PackageProblem.packages_not_found: "Correct the plugin's `requirements`.",
     PackageProblem.packages_no_network: (
-        "Connect this computer to the internet, or set its package index, and try again."
+        "Connect this computer to the internet once, or set its package index, and try again. "
+        "CLIO keeps the packages, so later uses need no network."
     ),
     PackageProblem.package_hash_mismatch: (
         "Select Update packages to accept the present files, if you trust where they come from."

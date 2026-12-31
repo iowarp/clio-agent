@@ -52,6 +52,7 @@ _PRUNE_FILENAMES: frozenset[str] = frozenset({"py.typed"})
 # Top-level directories in site-packages whose .md/.txt/source assets are runtime data.
 _PROTECTED_TOP_DIRS: frozenset[str] = frozenset(
     {
+        "clio",
         "clio_agent",
         "clio_schemas",
         "clio_skills",

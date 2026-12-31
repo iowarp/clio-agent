@@ -11,7 +11,8 @@ its role needs (``install/macos/*.entitlements``). Executables that embed V8
 (found by content) need ``allow-jit``, including Node.js inside a wheel.
 
 Signing a wheel member changes the wheel's bytes, so ``sign`` rewrites the
-wheel's ``RECORD`` and the ``document-wheels/manifest.json`` digest, and keeps
+wheel's ``RECORD`` and its digest in the ``manifest.json`` beside it
+(``document-wheels``, ``plugin-wheels``), and keeps
 the locked download's digest as ``codesigned_from`` for provenance.
 
     python scripts/macos_sign_runtime.py sign --runtime DIR --identity "$APPLE_SIGNING_IDENTITY"
@@ -365,12 +366,20 @@ def _sha256(path: Path) -> str:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def update_wheel_manifest(runtime: Path, resigned: Iterable[Path]) -> None:
-    """Point the document-wheel manifest at the signed wheels' digests."""
-    manifest_path = runtime / "document-wheels" / "manifest.json"
-    names = {path.name: path for path in resigned if path.parent == manifest_path.parent}
-    if not names:
-        return
+#: The runtime's folders of wheels, each with a ``manifest.json`` of their digests.
+WHEEL_FOLDERS = ("document-wheels", "plugin-wheels")
+
+
+def update_wheel_manifests(runtime: Path, resigned: Iterable[Path]) -> None:
+    """Point the wheels' manifests at the signed wheels' digests."""
+    signed = tuple(resigned)
+    for folder in WHEEL_FOLDERS:
+        names = {path.name: path for path in signed if path.parent == runtime / folder}
+        if names:
+            _update_wheel_manifest(runtime / folder / "manifest.json", names)
+
+
+def _update_wheel_manifest(manifest_path: Path, names: dict[str, Path]) -> None:
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     for entry in manifest["packages"]:
         wheel = names.pop(entry["filename"], None)
@@ -392,7 +401,7 @@ def sign_runtime(runtime: Path, signer: Signer, jobs: int = 4) -> Inventory:
     signer.run(["xattr", "-cr", str(runtime)])
     found = inventory(runtime)
     _parallel(jobs, lambda path: resign_archive(path, signer), found.archives)
-    update_wheel_manifest(runtime, found.archives)
+    update_wheel_manifests(runtime, found.archives)
     libraries = [target for target in found.files if not target.executable]
     executables = [target for target in found.files if target.executable]
     for group in (libraries, executables):
@@ -477,8 +486,9 @@ def verify_runtime(
                             problems.append(f"{archive_path.name}!{info.name}: {problem}")
     for bundle in found.bundles:
         problems.extend(check_signature(bundle, team_id, None, run))
-    manifest = runtime / "document-wheels" / "manifest.json"
-    if manifest.is_file():
+    for manifest in (runtime / folder / "manifest.json" for folder in WHEEL_FOLDERS):
+        if not manifest.is_file():
+            continue
         for entry in json.loads(manifest.read_text(encoding="utf-8"))["packages"]:
             wheel = manifest.parent / entry["filename"]
             if _sha256(wheel) != entry["sha256"]:

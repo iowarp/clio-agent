@@ -3,7 +3,8 @@
 The installer/extractor must run first. No development server or replacement
 runtime is supplied: Desktop owns runtime extraction, launch and authentication.
 It checks startup and a first chat answered by the scripted model
-(``smoke_first_chat.py``), not visual rendering or an updater installation.
+(``smoke_first_chat.py``) and, with ``--offline``, an HDF5 file opened without a network,
+not visual rendering or an updater installation.
 """
 
 from __future__ import annotations
@@ -26,7 +27,7 @@ from urllib.request import Request, urlopen
 import psutil
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from smoke_first_chat import ScriptedModel, first_chat  # noqa: E402
+from smoke_first_chat import ScriptedModel, first_chat, no_network, open_hdf5  # noqa: E402
 
 
 def private_core_port() -> int:
@@ -202,8 +203,12 @@ def smoke(
     boot_log: Path | None = None,
     agent_home: Path | None = None,
     quit: bool = False,
+    offline: bool = False,
 ) -> dict[str, Any]:
-    """Require a real child backend, authenticated capabilities and surviving Desktop."""
+    """Require a real child backend, authenticated capabilities and surviving Desktop.
+
+    ``offline`` starts it without a network, and opens an HDF5 file as well.
+    """
     desktop = desktop.resolve(strict=True)
     evidence.mkdir(parents=True, exist_ok=False)
     state_dir = (evidence / "core-supervision").resolve()
@@ -227,6 +232,8 @@ def smoke(
         # Prevent attach-first from finding any unrelated CLIO on the test host.
         CLIO_GACT_URL="http://127.0.0.1:9",
     )
+    if offline:
+        env.update(no_network())
     model = ScriptedModel()
     tokens: set[str] = set()
     observed: dict[int, psutil.Process] = {}
@@ -307,6 +314,8 @@ def smoke(
                         continue
                     health_seconds = time.perf_counter() - launched_at
                     chat = first_chat(url, token, model)
+                    if offline:
+                        chat.update(open_hdf5(url, token))
                     # Readiness alone can precede an immediate native WebView crash.
                     try:
                         status = child.wait(timeout=10)
@@ -375,6 +384,11 @@ def main() -> None:
         action="store_true",
         help="After readiness, quit the Desktop with SIGTERM and record how it shut down",
     )
+    parser.add_argument(
+        "--offline",
+        action="store_true",
+        help="Start the Desktop without a network, and open an HDF5 file too",
+    )
     args = parser.parse_args()
     if args.timeout <= 0:
         parser.error("--timeout must be positive")
@@ -386,6 +400,7 @@ def main() -> None:
             boot_log=args.boot_log,
             agent_home=args.agent_home,
             quit=args.quit,
+            offline=args.offline,
         )
     except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as error:
         if args.evidence_dir.is_dir():

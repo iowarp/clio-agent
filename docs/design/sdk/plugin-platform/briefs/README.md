@@ -49,7 +49,3 @@ each one shows.
    not the network. A program that ignores the proxy variables is not stopped and not recorded.
 3. **The camera on a Mac.** The app declares it (`NSCameraUsageDescription`, the camera entitlement),
    added without a Mac to try it on. `macos.md` M8 checks that macOS asks once and the page gets it.
-4. **CI's Windows setup cannot be installed from its artifact.** The setup carries a manifest only,
-   and the runtime archive it needs is not uploaded. `windows.md` builds the setup instead.
-5. **`pnpm --filter @clio/desktop tauri:build:bundled:windows-pack` cannot build.** It takes the
-   source with `git archive`, which leaves out the built documents helper that the wheel must carry.

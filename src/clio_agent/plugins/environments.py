@@ -19,7 +19,8 @@ On disk, under CLIO's data folder::
 
 ``<plugin>`` and ``<lock>`` are short digests (Windows limits a path's length). An environment
 is built in a staging folder and renamed when it is complete and its Python has imported what
-every plugin needs, so one that exists is whole. The downloads are kept in the staging folder
+every plugin needs, so one that exists is whole. A desktop bundle carries the packages of some
+plugins (:mod:`clio_agent.plugins.bundled_packages`): those need no index. The downloads are kept in the staging folder
 too and their files moved from there: two plugins never share a file, and nothing is written
 to a cache an agent's shell can write.
 
@@ -48,6 +49,7 @@ from filelock import Timeout
 
 from clio_agent import paths
 from clio_agent.platform_paths import atomic_write_text, remove_tree, rename_extended
+from clio_agent.plugins import bundled_packages
 from clio_agent.plugins.environment_authoring import (
     authoring_digest,
     copy_clio,
@@ -59,7 +61,6 @@ from clio_agent.plugins.environment_lock import (
     LOCK_FILE,
     Lock,
     LockPlatform,
-    authoring_requirements,
     problem_of,
     required_uv,
     resolve,
@@ -355,22 +356,8 @@ class PluginEnvironments:
     def _usable(self, lock: Lock) -> None:
         """Refuse a lock made for a Python or a pydantic this CLIO does not run plugins with."""
 
-        if lock.python != running_python():
-            raise PluginPackagesError(
-                PackageProblem.package_lock_outdated,
-                f"The plugin's packages were accepted for Python {lock.python}, and CLIO now "
-                f"runs Python {running_python()}.",
-            )
-        if not lock.requirements:
-            return
-        has = {package.name: package.version for package in lock.packages()}
-        for need in authoring_requirements():
-            if has.get(need.name, "") not in need.specifier:
-                raise PluginPackagesError(
-                    PackageProblem.package_lock_outdated,
-                    f"The plugin's packages were accepted for another version of CLIO: this one "
-                    f"needs {need}, and they have {has.get(need.name) or 'none'}.",
-                )
+        if (why := lock.outdated()) is not None:
+            raise PluginPackagesError(PackageProblem.package_lock_outdated, why)
 
     def _reused(self, plugin_id: str, version_digest: str, lock: Lock) -> Environment | None:
         """The installed environment, which ``version_digest`` now uses too."""
@@ -419,18 +406,28 @@ class PluginEnvironments:
         if size:
             about += f", {max(1, round(size / 1_000_000))} MB"
         self._uv(venv_command(uv, home, "--relocatable"), staging, lambda line: None)
-        if packages:
-            pinned = staging.folder / LOCK_FILE
-            pinned.write_text(lock.text, encoding="utf-8", newline="\n")
-            flags = ("--preview-features", "pylock", "--compile-bytecode")
-            report(f"Installing {about}")
-            self._uv(
-                pinned_install_command(uv, home, pinned, *flags),
-                staging,
-                lambda line: report(f"Installing {about}: {line}"),
-            )
+        carried = (
+            bundled_packages.pins(lock)
+            if packages
+            else bundled_packages.pydantic_pins(pydantic_versions())
+        )
+        if carried is not None:
+            pinned, text = staging.folder / "requirements.txt", carried.requirements
+            flags = ["--no-index", "--find-links", str(carried.folder)]
+        elif packages:
+            pinned, text = staging.folder / LOCK_FILE, lock.text
+            flags = ["--preview-features", "pylock"]
         else:
             copy_pydantic(_site_packages(home))
+            self._probe(home, staging)
+            return
+        pinned.write_text(text, encoding="utf-8", newline="\n")
+        report(f"Installing {about}")
+        self._uv(
+            pinned_install_command(uv, home, pinned, *flags, "--compile-bytecode"),
+            staging,
+            lambda line: report(f"Installing {about}: {line}"),
+        )
         self._probe(home, staging)
 
     def _repaired(self, home: Path, staging: Staging) -> bool:

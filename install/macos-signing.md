@@ -21,10 +21,10 @@ the same list as the `gact-runtime-macho-<os>` artifact. Sign inside-out
 `codesign --force --options runtime --timestamp --sign "$IDENTITY"`. Do not
 rely on `--deep`.
 
-`archived` lists Mach-O members of wheels in `document-wheels/`. `codesign`
-cannot reach them, and the notary service may inspect archives. If
-notarization rejects them, sign the members before the wheels are packed in
-`install/build_document_wheels.py`, which also regenerates the hashes that
+`archived` lists Mach-O members of wheels in `plugin-wheels/`. `codesign`
+cannot reach them, and the notary service inspects archives, so
+`scripts/macos_sign_runtime.py` signs the members, packs the wheels again and
+writes their new hashes to the `manifest.json` beside them, which
 `uv pip sync --require-hashes` checks.
 
 ## Hardened-runtime entitlements

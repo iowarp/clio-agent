@@ -18,7 +18,8 @@ seal must verify, nothing in the bundle may change, and no ``__pycache__/*.pyc``
 may be newer than ``Info.plist`` (#1979).
 
 A bundled smoke also has the packaged backend answer a first chat from the scripted
-model (``smoke_first_chat.py``): a file question answered through its file tool.
+model (``smoke_first_chat.py``), a file question answered through its file tool, and open an
+HDF5 file. That backend has no network: a new installation must do both without one.
 """
 
 from __future__ import annotations
@@ -40,7 +41,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from smoke_first_chat import ScriptedModel, first_chat  # noqa: E402
+from smoke_first_chat import ScriptedModel, first_chat, no_network, open_hdf5  # noqa: E402
 
 
 def verify(app: Path) -> None:
@@ -425,7 +426,7 @@ def smoke(app: Path, *, bundled: bool, exercise: bool = False) -> None:
             with (root / "backend.log").open("wb") as log:
                 backend = subprocess.Popen(
                     [str(app / "Contents/MacOS/clio-agent"), "--port", str(port), "--token", token],
-                    env=env,
+                    env={**env, **no_network()},
                     stdout=log,
                     stderr=subprocess.STDOUT,
                     start_new_session=True,
@@ -456,6 +457,7 @@ def smoke(app: Path, *, bundled: bool, exercise: bool = False) -> None:
                         f"Packaged first chat: {first_chat(f'http://127.0.0.1:{port}', token, model)}",
                         flush=True,
                     )
+                    print(f"HDF5 file: {open_hdf5(f'http://127.0.0.1:{port}', token)}", flush=True)
                     if exercise:
                         document_env = {**env, "GACT_BUNDLED_RUNTIME_DIR": str(runtime)}
                         use_web_search(port, token)

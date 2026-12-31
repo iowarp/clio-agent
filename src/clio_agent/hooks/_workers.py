@@ -28,7 +28,7 @@ import concurrent.futures
 import logging
 import threading
 import time
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -202,11 +202,26 @@ def _started(
         except (PluginPackagesError, OSError) as exc:
             raise WorkerUnavailable(
                 WorkerProblem.plugin_worker_packages,
-                f"the Python packages of {scope.plugin} are not there: {exc}",
+                f"{_needed(scope.plugin, needs)}: {exc}",
             ) from exc
         worker = PluginWorker.start(host, environment, folder=shape.folder, writes=shape.writes)
         worker.until_ready(start_timeout_s(), stopped)
     return worker
+
+
+def _needed(plugin: str, requirements: Sequence[str]) -> str:
+    """What is missing, by the names of the packages the plugin states."""
+
+    from packaging.requirements import InvalidRequirement, Requirement  # noqa: PLC0415
+
+    try:
+        names = [Requirement(text).name for text in requirements]
+    except InvalidRequirement:
+        names = []
+    if not names:
+        return f"the Python environment of {plugin} is not there"
+    said = " and ".join(filter(None, [", ".join(names[:-1]), names[-1]]))
+    return f"{plugin} needs Python packages that are not ready on this computer ({said})"
 
 
 # --------------------------------------------------------------------------- #
