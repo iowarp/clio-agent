@@ -7,6 +7,10 @@ changes nothing of what the card says, asks no second time. One that would reach
 they say no to that. The tab is there: its page is served, and its data function answers with the notes the agent kept. The
 page's button keeps a note too, and the agent reads what the tab shows with the next message. It
 is in that conversation alone, until the person asks for it in another or has it in all of theirs.
+
+A viewer for a kind of file is tried and handed over from the folder it was written to. After the yes
+the model looks at another file while the person reads one: nothing on their screen changes, and
+its last fix shows them no second card.
 """
 
 from __future__ import annotations
@@ -23,7 +27,7 @@ from conftest import Clio, tool_turn, wait_for
 from test_plugin_in_conversation import Talk
 
 from clio_agent.gact.browser import install
-from clio_agent.plugins.examples import Example, example_files
+from clio_agent.plugins.examples import Example, example_files, started, write_started
 
 pytestmark = pytest.mark.e2e
 
@@ -279,3 +283,75 @@ def test_a_tab_asked_for_is_made_from_the_references(own_clio: Callable[..., Cli
     )
     assert answer.json()["applies_to"] == "every_conversation", answer.text
     assert "take_note" in third.tools()
+
+    if tries:
+        _a_viewer_from_a_folder(clio)
+
+
+def _a_viewer_from_a_folder(clio: Clio) -> None:
+    """The second half: a viewer, whose files the agent has in a folder."""
+
+    folder = write_started(
+        started("scan-view", Example.viewer, ".scan"), clio.workspace, "scan-view"
+    )
+    (folder / "__pycache__").mkdir()
+    (folder / "__pycache__" / "left.pyc").write_bytes(b"\xff")
+    (clio.workspace / "one.scan").write_text("angle,counts\n1,5\n")
+    (clio.workspace / "two.scan").write_text("angle,counts\n1,5\n2,9\n3,4\n")
+    loads = [
+        {"name": "search_tools", "arguments": {"query": f"+{name}"}}
+        for name in ("make_plugin", "try_plugin_page", "look_at_view")
+    ]
+    tried = {"from_folder": "scan-view", "file": "one.scan", "theme": "dark"}
+    hands = {"name": "scan-view", "from_folder": str(folder)}
+    fix = _edit("views/table.js", "'File order'", "'As in the file'")
+    replies: list[dict[str, Any]] = [
+        {"calls": loads},
+        {"calls": [{"name": "try_plugin_page", "arguments": tried}]},
+        {"calls": [{"name": "make_plugin", "arguments": hands}]},
+        {"calls": [{"name": "make_plugin", "arguments": {**hands, "ask": True}}]},
+        {"calls": [{"name": "look_at_view", "arguments": {"view": "two.scan"}}]},
+        {"calls": [{"name": "make_plugin", "arguments": {"name": "scan-view", "changes": [fix]}}]},
+        {"text": "Your .scan files open as tables now."},
+    ]
+    counts = [
+        sum(len(it.get("calls", [])) for it in replies[:step]) for step in range(len(replies))
+    ]
+    clio.model.play(
+        [{"when": {"tool_count": n}, "reply": it} for n, it in zip(counts, replies, strict=True)]
+    )
+    talk = Talk(clio)
+    with talk.watched(of='"type"') as events:
+        talk.say("Show my .scan files as tables.")
+        card = talk.question()
+        # The person reads the first file while they answer, and after.
+        held = {
+            "holder": "window",
+            "shown": True,
+            "file": {"workspace_id": "ws_default", "path": "one.scan", "name": "one.scan"},
+        }
+        address = f"{clio.url}/v1/sessions/{talk.id}/file-views/file_1"
+        httpx.put(address, json=held, headers=clio._headers(), timeout=60).raise_for_status()
+        talk.answer(card, action="allow")
+        talk.ended()
+    rows = clio.get(f"/v1/sessions/{talk.id}/messages")["messages"]
+    parts = [part for row in rows for part in row["parts"] if part["type"] == "tool_result"]
+    said = {name: [json.dumps(p) for p in parts if p.get("tool_name") == name] for name in (
+        "try_plugin_page", "make_plugin", "look_at_view"
+    )}  # fmt: skip
+    (shown,) = said["try_plugin_page"]
+    assert "one.scan: 1 rows, 2 columns" in shown and "no errors" in shown, shown
+    # The folder was the plugin, and handing it over again wrote nothing new.
+    wrote, asked, fixed = said["make_plugin"]
+    assert "views/table.js" in wrote and "left.pyc" not in wrote, wrote
+    assert "accepted" in asked and "views/table.js" not in asked, asked
+    # The look was the agent's alone: no window was asked for anything, or to open anything.
+    (look,) = said["look_at_view"]
+    assert "in_background" in look and "two.scan: 3 rows, 2 columns" in look, look
+    kinds = {event["type"] for event in events}
+    assert "tool.call.completed" in kinds or len(kinds) > 3, kinds
+    assert not kinds & {"workbench.reveal", "file_view_look", "mcp_app_look"}, kinds
+    # One card for the request, and the fix is on record as taken under its yes.
+    assert "accepted_with_version" in fixed, fixed
+    every = clio.get(f"/v1/permissions?session_id={talk.id}")["permissions"]
+    assert len([it for it in every if it["tool_call"]["input"].get("trust_kind")]) == 1, every

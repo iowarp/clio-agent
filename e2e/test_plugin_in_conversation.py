@@ -124,8 +124,9 @@ class Talk:
         return [said for role, said in read if role == "tool" and starts in said]
 
     @contextmanager
-    def watched(self) -> Iterator[list[dict[str, Any]]]:
-        """Have the conversation open, as an app does; what its events said of its plugins."""
+    def watched(self, of: str = '"plugin_updated"') -> Iterator[list[dict[str, Any]]]:
+        """Have the conversation open, as an app does; its events that hold ``of``, those that
+        said something of its plugins unless told otherwise."""
 
         address = f"{self.clio.url}/v1/sessions/{self.id}/events"
         heard: list[dict[str, Any]] = []
@@ -133,7 +134,7 @@ class Talk:
         def listen(stream: httpx.Response) -> None:
             with contextlib.suppress(httpx.HTTPError):  # closed below
                 for line in stream.iter_lines():
-                    if line.startswith("data:") and '"plugin_updated"' in line:
+                    if line.startswith("data:") and of in line:
                         heard.append(json.loads(line.removeprefix("data:")))
 
         with httpx.stream("GET", address, headers=self.clio._headers(), timeout=None) as stream:

@@ -1277,7 +1277,7 @@
    "name": "look_at_view",
    "kind": "native",
    "title": "Look At View",
-   "description": "Look at a view the person has open in this conversation, as they see it.\n\nA view is an app view, a plugin's tab, or a file drawn in the person's browser (a 3D\nmodel: STEP, STL, 3MF, OBJ, PLY, glTF; or one in a plugin's viewer). Returns an image of what the view shows\nright now, with the context or view state it reports (its time step, camera,\nsection, selection, measurements and the like) and its identity. Use it to see a 3D\nscene, a model, a structure, a plot or any other view before you describe it or act\non it. ``view`` names the view by its title, file name or path, server, tool or id;\nleave it empty when only one view is open. A view that is not on screen cannot be\nlooked at; the answer says how to show it.\n",
+   "description": "Look at a view of this conversation, without changing anything on the person's screen.\n\nA view is an app view, a plugin's tab, or a file drawn in the person's browser (a 3D\nmodel: STEP, STL, 3MF, OBJ, PLY, glTF; or one in a plugin's viewer). Returns an image of\nthe view, with the context or view state it reports (its time step, camera,\nsection, selection, measurements and the like) and its identity. Use it to see a 3D\nscene, a model, a structure, a plot or any other view before you describe it or act\non it. ``view`` names the view by its title, file name or path, server, tool or id;\nleave it empty when only one view is open.\n\nA view on the person's screen is read as they see it. A 3D model, a file a plugin's viewer\nopens and a plugin's tab are seen without being open: name the file by its path, and it is\nshown to you alone. No tab opens or comes forward for a look, so never open something for the\nperson in order to look at it. An app view is seen only while the person has it on screen; the\nanswer says so when they do not.\n",
    "read_only": false,
    "defer": true,
    "callers": null,
@@ -1288,7 +1288,7 @@
     "properties": {
      "view": {
       "type": "string",
-      "description": "The view's title, file name or path, server, tool or id; empty when one view is open."
+      "description": "The view's title, file name or path, server, tool or id; empty when one view is open. A file of the workspace need not be open."
      }
     },
     "required": []
@@ -1298,7 +1298,7 @@
    "name": "show_in_workbench",
    "kind": "native",
    "title": "Show In Workbench",
-   "description": "Bring a browser tab, workspace file/folder, or artifact on screen in the workbench.\n\nUse this whenever the person asks to see a web page, document, file, or artifact.\nPass ``page_id`` (or ``kind=\"browser\"`` for the latest open browser tab), ``path``\nfor a workspace file or folder (optionally with ``line`` or ``find``), or\n``artifact_id`` for an existing artifact.",
+   "description": "Open a browser tab, workspace file/folder, or artifact in the workbench, for the person.\n\nUse this when the person asks to see one, or for the result they asked for, once, at the\nend. Never to look at something yourself: look_at_view, view_image and the browser tools\nchange nothing on their screen. While they use the panel the tab opens behind theirs, marked\nas opened by CLIO: do not say that it is in front of them.\nPass ``page_id`` (or ``kind=\"browser\"`` for the latest open browser tab), ``path``\nfor a workspace file or folder (optionally with ``line`` or ``find``), or\n``artifact_id`` for an existing artifact.",
    "read_only": false,
    "defer": false,
    "callers": null,

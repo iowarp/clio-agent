@@ -87,7 +87,7 @@ sort = view.context.memory ?? {};
 
 ## Tell the agent what you see
 
-With a file open beside the conversation, the agent can look at it with you. It gets a picture of the page, and the lines you give:
+With a file open beside the conversation, the agent can look at it with you. It gets a picture of the page, and the lines you give. A file that is not open it looks at by itself, in the background: your page runs there as in the app, but reaches no host. These are the lines:
 
 ```js title="table-viewer/views/table.js"
   view.state([

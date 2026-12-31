@@ -24,6 +24,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from clio_agent.gact.routes.shown_files import shown_file_path
+
 
 def _active_workspace_id() -> str:
     """The observing session's workspace id, or ``""`` outside a live session."""
@@ -36,6 +38,14 @@ def _active_workspace_id() -> str:
     if app is None or not session_id:
         return ""
     return _session_workspace_id(app, session_id)
+
+
+def _active_session_id() -> str:
+    """The session whose call viewed the file, which keeps its copy (:mod:`~..viewed_media`)."""
+
+    from clio_agent.tools.servers.shell_spill_store import active_session_id
+
+    return active_session_id()
 
 
 def _resolved_pages(row: Mapping[str, Any]) -> list[int]:
@@ -83,7 +93,7 @@ _SEEN_SUMMARY = {SEEN_BY_MODEL: "Shown to the model"}
 
 def viewed_file_block(row: Mapping[str, Any], block_id: str) -> dict[str, Any] | None:
     """One viewed image/PDF as a ``workspace_file`` block (a text block for a scratch
-    file), with ``status``/``detail`` saying whether and when the model saw it."""
+    file, with where the copy the model saw is read), with ``status``/``detail`` saying whether and when the model saw it."""
 
     path = str(row.get("path") or "")
     media_type = str(row.get("media_type") or "")
@@ -100,7 +110,15 @@ def viewed_file_block(row: Mapping[str, Any], block_id: str) -> dict[str, Any] |
         seen = {"status": SEEN_BY_MODEL, "detail": f"Shown to the model on its next step, {via}."}
     if path.startswith("/") or ":" in path[:3]:  # the conversation's scratch, not the workspace
         scratch_id = "scratch-file" if block_id == "workspace-file" else block_id
-        return {"id": scratch_id, "type": "text", "label": "Viewed", "text": path, **seen}
+        kept: dict[str, Any] = {}
+        if session_id := _active_session_id():
+            # The app cannot read the scratch folder: it reads the copy the model was shown.
+            kept = {
+                "media_type": media_type,
+                "sha256": sha256,
+                "uri": shown_file_path(session_id, sha256),
+            }
+        return {"id": scratch_id, "type": "text", "label": "Viewed", "text": path, **kept, **seen}
     block: dict[str, Any] = {
         "id": block_id,
         "type": "workspace_file",

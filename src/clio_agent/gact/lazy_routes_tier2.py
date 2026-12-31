@@ -114,6 +114,7 @@ _WORKSPACE_SUBPATH_GROUPS: dict[str, str] = {
 _SESSION_SUBPATH_GROUPS: tuple[tuple[tuple[str, ...], str], ...] = (
     (("/source-ranges/", "/source-range-stats/"), "connected_storage"),
     (("/file-views/",), "mcp"),
+    (("/shown/",), "plugins"),
     (
         ("/comment-sessions", "/plugin-assets/", "/references/", "/transforms", "/export/bundle"),
         "artifacts",

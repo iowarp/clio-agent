@@ -29,7 +29,7 @@ import difflib
 import hashlib
 import json
 import shutil
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -267,12 +267,13 @@ def write(
     taken_elsewhere: str = "",
     where: Path | None = None,
     market: str = PRIVATE_MARKETPLACE,
+    others: Mapping[str, bytes] | None = None,
     checked: Callable[[Path], None] | None = None,
 ) -> tuple[Path, dict[str, Any]]:
     """Write ``name`` among the person's plugins, or where its file is.
 
     The plugin is replaced as a whole, so a new version leaves no stale file behind; only files
-    that are not text, which no caller can give, stay. What the person themselves had there is
+    that are not text, which a model cannot send, stay unless ``others`` has them. What the person themselves had there is
     kept until they answered (:func:`put_back`).
 
     Args:
@@ -286,6 +287,7 @@ def write(
         where: The file or folder the plugin is in now, when it is there under another name, or
             in a project.
         market: The marketplace of the place ``where`` is in.
+        others: Files that are not text, by their paths.
         checked: Given the folder of the new version before anything of the person's is touched;
             what it raises leaves everything as it was.
 
@@ -322,7 +324,8 @@ def write(
             "person to put the files themselves there",
         )
     folder = old
-    if old.is_file() and set(files) != {CLASS_FILE}:
+    pictures = {_relative(path): content for path, content in (others or {}).items()}
+    if old.is_file() and (pictures or set(files) != {CLASS_FILE}):
         folder = old.parent / name  # it has other files now
     recorded = record_name(market, name)
     record = history(store_root, recorded)
@@ -339,6 +342,10 @@ def write(
         target = staging / Path(*relative.parts)
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(text, encoding="utf-8")
+    for relative, content in pictures.items():
+        target = staging / Path(*relative.parts)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(content)
     if checked is not None:
         try:
             checked(staging)

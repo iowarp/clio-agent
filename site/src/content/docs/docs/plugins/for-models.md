@@ -11,7 +11,7 @@ A **plugin file** is what you write: one Python file, or a small folder with `pl
 ## How to work
 
 1. Choose the part from the table below, and start from the complete plugin at the end of this page that is closest.
-2. Write the file or the folder. In CLIO, give it to the tool `make_plugin(name, files)`, and after that only the changes: `make_plugin(name, changes)`. Outside CLIO, save it in the folder `my-plugins/` of CLIO's configuration folder, or in `.clio-agent/shared/plugins/` of a project.
+2. Write the file or the folder. In CLIO, give it to the tool `make_plugin(name, files)`, or `make_plugin(name, from_folder)` when its files are on disk already, and after that only the changes: `make_plugin(name, changes)`. Outside CLIO, save it in the folder `my-plugins/` of CLIO's configuration folder, or in `.clio-agent/shared/plugins/` of a project.
 3. Check it. `make_plugin` answers with findings, and `try_plugin_page` shows a tab or a viewer with what went wrong in it. Outside CLIO, run `clio-agent plugin check PATH`, which prints the plugin's card and every mistake, with its line and what to write instead. Nothing of the plugin runs. Correct the file until there is no finding.
 4. CLIO shows the person a card of what the plugin can see, change, stop and reach, and runs none of it before they accept. Do not tell them that it runs before they have.
 
@@ -297,7 +297,7 @@ view.ready();                                 // it has drawn: takes the loading
 | `view.follow('name', {args}, ({ value }) => {...}, (error) => {...})` | The result now, and again when a record, call, task, artifact or file the function read has changed |
 | `const { isError, content, structuredContent } = await view.callTool('name', {args})` | Runs a tool of the plugin: see below |
 | `await view.readAll()`, `await view.read(start, length)` | The open file: an `ArrayBuffer`; `{bytes, size, version}`. `{target: {kind: 'companion', name}}` for one beside it |
-| `view.controls({ buttons, modes, menu, facts, exports, contents })` | The controls in CLIO's frame, the whole set each time. A button is `{id, label, icon}`, with `pressed` or `disabled`; a fact `{text}`; an export `{id, label}` |
+| `view.controls({ buttons, modes, menu, facts, exports, contents })` | The page's controls, drawn by CLIO, the whole set each time. Buttons are a row above the page, each with its label: two or three plain words that say what it does ("Mark peaks"). A button is `{id, label, icon}`, with `pressed` or `disabled`; modes, menu, facts and exports are in the frame's bar; a fact `{text}`; an export `{id, label}` |
 | `view.selection({ label, locator, text })` | What the person picked, offered as **Add to message** |
 | `view.state(['line', ...])` | What is on screen, in lines. The agent reads them with the person's next message, and when it looks |
 | `view.remember(value)` | Comes back as `view.context.memory` after a reload |

@@ -51,18 +51,16 @@ from clio_agent.gact.agents.resolution import (
 )
 from clio_agent.gact.agents.tool_instrumentation import native_tool
 from clio_agent.gact.authored_trust import PluginState
+from clio_agent.gact.builder.checked import finding, no_mistake
+from clio_agent.gact.builder.source_folder import SourceFolder, read_folder
 from clio_agent.gact.off_loop import schedule_off_loop
 from clio_agent.gact.views import made_viewers
 from clio_agent.plugins import authored, authored_changes
 from clio_agent.plugins.applies_to import AppliesTo
 from clio_agent.plugins.authored_changes import PluginChange
-from clio_agent.plugins.check import check
 from clio_agent.plugins.personal import PersonalPlugins, PluginFileRow
 from clio_agent.plugins.personal_state import Place
-from clio_agent.plugins.records import Diagnostic
 from clio_agent.plugins.resolve import Delta
-from clio_agent.plugins.service import PluginService
-from clio_agent.plugins.source import CLASS_FILE
 from clio_agent.plugins.store import BUILTIN_MARKETPLACE, Approved, StoreError
 from clio_agent.tools.tool_settings import self_gated
 
@@ -401,6 +399,17 @@ def _taken_elsewhere(store: Any, name: str) -> str:
     return ""
 
 
+#: What the model does about a mistake, by where the files came from.
+_CORRECT = (
+    "Nothing was saved, but CLIO holds what you sent. Correct each finding with changes in "
+    "make_plugin: do not send the files again."
+)
+_CORRECT_FOLDER = (
+    "Nothing was saved. Correct each finding in the folder's files and give from_folder again, or "
+    "send changes: CLIO holds the files as they were."
+)
+
+
 class _Written(NamedTuple):
     """What a call wrote: where it is, the version's record, and how much of it was there."""
 
@@ -419,9 +428,11 @@ def _write(
     session_id: str,
     variation_of: str,
     checked: Callable[[Path], None],
+    others: dict[str, bytes] | None = None,
 ) -> _Written | None:
-    """Write a version: ``texts`` whole, or ``changes`` made to what CLIO holds. ``None``: neither
-    was given, and the version written last stands."""
+    """Write a version: ``texts`` whole, or ``changes`` made to what CLIO holds. ``others``, beside
+    ``texts`` read from a folder: its files that are not text; none otherwise. ``None``: nothing
+    new was given, and the version written last stands."""
 
     store = files.store
     files.refresh()  # what the person has there now
@@ -441,6 +452,8 @@ def _write(
             )
         if not texts and not changes and before and not held.draft:
             return None
+        if others == {} and texts == before and not held.draft:
+            return None  # the folder it was made from, handed over once more
         if not texts and not before:
             raise authored.AuthoredError(
                 "plugin_not_written",
@@ -457,6 +470,7 @@ def _write(
                 taken_elsewhere=_taken_elsewhere(store, name),
                 where=saved,
                 market=market,
+                others=others or {},
                 checked=checked,
             )
         except authored.AuthoredError as exc:
@@ -466,51 +480,10 @@ def _write(
                 )
             raise
         authored_changes.drop_draft(store.root, recorded)
-        if not texts or not before:
+        if not texts or not before or others is not None:
             return _Written(folder, version)
         same = authored_changes.unchanged_characters(before, texts)
         return _Written(folder, version, sum(map(len, texts.values())), same)
-
-
-def _finding(row: Diagnostic) -> dict[str, Any]:
-    """A mistake as the model reads it: where, what, and what to write instead."""
-
-    shown = {"file": row.file, "line": row.line, "problem": row.message, "fix": row.fix}
-    return {key: value for key, value in shown.items() if value} | {"code": row.code}
-
-
-def _no_mistake(folder: Path, name: str, service: PluginService) -> list[dict[str, Any]]:
-    """Check the new version in ``folder``. It is read, and nothing of it runs.
-
-    Returns:
-        What deserves a look and stops nothing.
-
-    Raises:
-        authored.AuthoredError: ``check_failed``, with every mistake in ``findings``.
-    """
-
-    report = check(folder, service=service)
-    rows = [*report.diagnostics, *(row for target in report.targets for row in target.diagnostics)]
-    mistakes = [_finding(row) for row in rows if row.severity == "error"]
-    ids = [target.id.partition("@")[0] for target in report.targets]
-    if ids and ids != [name]:
-        mistakes.append(
-            {
-                "file": CLASS_FILE,
-                "problem": f"The plugin's id is {ids[0]!r}, and name is {name!r}.",
-                "fix": f"Call make_plugin with name {ids[0]!r}, or rename the class: the id is the "
-                f"class name in lowercase with hyphens, unless the class states id = {name!r}.",
-                "code": "plugin_name_differs",
-            }
-        )
-    if mistakes:
-        raise authored.AuthoredError(
-            "check_failed",
-            "Nothing was saved, but CLIO holds what you sent. Correct each finding with changes in "
-            "make_plugin: do not send the files again.",
-            findings=mistakes,
-        )
-    return [_finding(row) for row in rows if row.severity == "warning"]
 
 
 def _row_of(files: PersonalPlugins, name: str) -> PluginFileRow | None:
@@ -584,6 +557,7 @@ async def make_plugin(
     name: str,
     files: dict[str, str] | None = None,
     changes: list[dict[str, Any]] | None = None,
+    from_folder: str = "",
     ask: bool = False,
     variation_of: str = "",
 ) -> dict[str, Any]:
@@ -602,18 +576,27 @@ async def make_plugin(
     remarks: list[dict[str, Any]] = []
 
     def checked(folder: Path) -> None:
-        remarks.extend(_no_mistake(folder, name, service))
+        remarks.extend(no_mistake(folder, name, service, _CORRECT_FOLDER if source else _CORRECT))
 
+    source: SourceFolder | None = None
     try:
+        if from_folder.strip():
+            if files or changes:
+                raise authored.AuthoredError(
+                    "files_and_changes",
+                    "Give from_folder alone: every file of the plugin is taken from it.",
+                )
+            source = await asyncio.to_thread(read_folder, from_folder)
         written = await asyncio.to_thread(
             _write,
             there,
             name,
-            files or {},
+            source.texts if source else files or {},
             authored_changes.read_changes(changes or []),
             caller.session_id,
             variation_of.strip(),
             checked,
+            source.others if source else None,
         )
     except (authored.AuthoredError, StoreError, OSError) as exc:
         return _refused(exc)
@@ -637,7 +620,7 @@ async def make_plugin(
     if row is None or record is None:
         market = row.ref.partition("/")[0] if row else authored.PRIVATE_MARKETPLACE
         await asyncio.to_thread(authored.put_back, store.root, name, market, folder.parent)
-        problems = [_finding(problem) for problem in row.diagnostics] if row else []
+        problems = [finding(problem) for problem in row.diagnostics] if row else []
         return {
             "installed": False,
             "reason": str(problems[0]["code"]) if problems else "plugin_not_read",
@@ -693,7 +676,7 @@ async def _asked_again(
     if row is not None:
         record = await asyncio.to_thread(authored_trust.find_record, app, row.ref, session_id)
     if row is None or record is None:
-        problems = [_finding(problem) for problem in row.diagnostics] if row else []
+        problems = [finding(problem) for problem in row.diagnostics] if row else []
         return {
             "installed": False,
             "reason": "plugin_not_read",
@@ -880,9 +863,11 @@ behavior that asks or refuses, a command, a skill. A plugin is one plugin.py wit
 that lists what it brings, and beside it the files the class names (views/*.html with their scripts \
 and styles, skills/<name>/SKILL.md, Python modules). Load the capture skill first: it says how the \
 class is written, and has a whole plugin for each kind to start from.
-1. Write it once: name and files. It is read, never run. A mistake comes back in findings with its \
-file, line and fix.
-2. After that send changes, never the files again, for a finding too: CLIO holds what you sent.
+1. Write it once: name and files, or from_folder when its files are on disk already, in your \
+scratch folder or the workspace: never send as an argument what you wrote to disk. It is read, \
+never run. A mistake comes back in findings with its file, line and fix.
+2. After that send changes, never the files again, for a finding too: CLIO holds what you sent. Or \
+edit the folder and give from_folder again.
 3. Try a tab or a viewer with try_plugin_page, and correct what is wrong.
 4. Then ask the person, once: ask: true, with the last changes or with name alone. They read a \
 card that says what the plugin can do, and choose where it is used: in this conversation unless \
@@ -933,6 +918,12 @@ def build_make_plugin_tool() -> Any:
                         },
                         "required": ["path"],
                     },
+                },
+                "from_folder": {
+                    "type": "string",
+                    "default": "",
+                    "description": "In place of files: the folder you wrote them to, which holds "
+                    "plugin.py and nothing that is not the plugin's.",
                 },
                 "ask": {
                     "type": "boolean",

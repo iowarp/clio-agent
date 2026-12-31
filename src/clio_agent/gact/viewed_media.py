@@ -19,7 +19,13 @@ from pathlib import Path
 
 from clio_agent.platform_paths import win_extended_path
 
-__all__ = ["MANAGED_REFERENCE", "ViewedMediaUnavailable", "read_snapshot", "snapshot"]
+__all__ = [
+    "MANAGED_REFERENCE",
+    "ViewedMediaUnavailable",
+    "kept_copy",
+    "read_snapshot",
+    "snapshot",
+]
 MANAGED_REFERENCE = "clio-tool-output:"
 
 
@@ -68,6 +74,17 @@ def snapshot(data: bytes, suffix: str) -> tuple[str, str]:
     # Canonical state lives outside the authored workspace. Bind the reference
     # to this workspace's managed tool-output tree rather than an absolute path.
     return MANAGED_REFERENCE + path.relative_to(spill_directory(root)).as_posix(), digest
+
+
+def kept_copy(root: Path, session_id: str, sha256: str) -> Path | None:
+    """Where a session keeps what it viewed with this content, if it does. The caller verifies it."""
+    from clio_agent.tools.servers.shell_spill_store import spill_directory  # noqa: PLC0415
+
+    base = spill_directory(root)
+    folder = spill_directory(root, session_id=session_id)
+    if folder == base:  # no name of a session: the folder of all of them
+        return None
+    return next((path for path in folder.glob(f"viewed-{sha256[:24]}.*") if path.is_file()), None)
 
 
 def read_snapshot(relative: str, sha256: str) -> bytes:

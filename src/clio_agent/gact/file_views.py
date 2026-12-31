@@ -227,8 +227,12 @@ def file_view_looks(app: Any) -> Any:
     return table
 
 
-def publish_file_view_look(app: Any, look: Any) -> None:
-    """Ask the surface holding the file view for a snapshot of it."""
+def publish_file_view_look(app: Any, look: Any, *, path: str = "", workspace_id: str = "") -> None:
+    """Ask the surface holding the file view for a snapshot of it.
+
+    With ``path``, a file no surface holds: a window draws it once, off screen, and answers with
+    that (``background-file-look.ts`` of gact-tui).
+    """
     from clio_agent.gact.events import Event  # noqa: PLC0415
     from clio_agent.gact.mcp_app_look import LOOK_MAX_SIDE  # noqa: PLC0415
 
@@ -243,6 +247,7 @@ def publish_file_view_look(app: Any, look: Any) -> None:
                     "view_id": look.app_instance_id,
                     "call_id": look.call_id,
                     "max_side": LOOK_MAX_SIDE,
+                    **({"path": path, "workspace_id": workspace_id} if path else {}),
                 },
                 transient=True,
             )

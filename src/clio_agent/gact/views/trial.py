@@ -1,4 +1,4 @@
-"""One page of a plugin, tried out: shown by CLIO's own browser before a person sees it.
+"""One page of a plugin, shown by CLIO's own browser: before a person sees it, or behind them.
 
 The page runs as it does in the app: in the two frames of :mod:`.frame_document`, with the headers
 of :mod:`.policy`, and speaking :mod:`.protocol`, which refuses here what it refuses there. Where the
@@ -156,6 +156,7 @@ class TrialHost:
         answers: Mapping[str, Any],
         *,
         runs: bool,
+        looking: bool = False,
     ) -> None:
         """Answer the page of ``view``.
 
@@ -165,9 +166,11 @@ class TrialHost:
             theme: The look.
             answers: What its data functions and tools give, by name.
             runs: The version was accepted, so a data function without an answer is run.
+            looking: The caller only looks at it, and has nothing to answer with.
         """
 
         self._app, self._view, self._answers, self._runs = app, view, answers, runs
+        self._looking = looking
         self.trial = Trial(theme)
         self._theme = theme_of(theme)
         #: The requests it waits for.
@@ -288,10 +291,11 @@ class TrialHost:
 
     def _tool(self, asked: ToolCallParams) -> ToolCallResult:
         if asked.name not in self._answers:
+            give = f" Give its answer in data, as {{{asked.name!r}: ...}}."
             raise ViewProtocolError(
                 ViewErrorReason.unavailable,
-                f"{asked.name} was not run: a page that is tried changes nothing. Give its answer "
-                f"in data, as {{{asked.name!r}: ...}}.",
+                f"{asked.name} was not run: a page that is only looked at changes nothing."
+                f"{'' if self._looking else give}",
             )
         given = self._answers[asked.name]
         self.trial.said(
@@ -392,7 +396,7 @@ class _Served:
         await route.fulfill(body=content, headers={**headers, "Content-Type": media_type(found)})
 
 
-_NO_HOST = "a page that is tried reaches no host"
+_NO_HOST = "a page CLIO shows itself reaches no host"
 #: An address in what the browser says of a request it blocked.
 _BLOCKED = re.compile(r"(?:https?|wss?)://[^\s'\"]+")
 #: A script that cannot be read at all: the browser gives its file and line to the page alone.

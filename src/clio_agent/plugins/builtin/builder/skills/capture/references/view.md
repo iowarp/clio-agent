@@ -68,7 +68,7 @@ view.ready();                                 // it has drawn: takes the loading
 | `view.follow('name', {args}, ({ value }) => {...}, (error) => {...})` | The result now, and again when a record, call, task, artifact or file the function read has changed |
 | `const { isError, content, structuredContent } = await view.callTool('name', {args})` | Runs a tool of the plugin: see below |
 | `await view.readAll()`, `await view.read(start, length)` | The open file: an `ArrayBuffer`; `{bytes, size, version}`. `{target: {kind: 'companion', name}}` for one beside it |
-| `view.controls({ buttons, modes, menu, facts, exports, contents })` | The controls in CLIO's frame, the whole set each time. A button is `{id, label, icon}`, with `pressed` or `disabled`; a fact `{text}`; an export `{id, label}` |
+| `view.controls({ buttons, modes, menu, facts, exports, contents })` | The page's controls, drawn by CLIO, the whole set each time. Buttons are a row above the page, each with its label: two or three plain words that say what it does ("Mark peaks"). A button is `{id, label, icon}`, with `pressed` or `disabled`; modes, menu, facts and exports are in the frame's bar; a fact `{text}`; an export `{id, label}` |
 | `view.selection({ label, locator, text })` | What the person picked, offered as **Add to message** |
 | `view.state(['line', ...])` | What is on screen, in lines. The agent reads them with the person's next message, and when it looks |
 | `view.remember(value)` | Comes back as `view.context.memory` after a reload |
@@ -175,9 +175,11 @@ Name the axes with their units. A log scale, a second curve or a zoom comes on t
 
 ## Trying it
 
-Before the person is asked: `try_plugin_page`, as "Write, try, ask" of the skill says.
+Before the person is asked: `try_plugin_page`, as "Write, try, ask" of the skill says. After their yes:
+`look_at_view` with the name of a file or of the tab. Both show it to you alone, in the background, so
+nothing the person has open changes. Never open their files to look at them.
 
 A tab is there once the person accepted it and this turn ended. A viewer is there at once: the types
 in `opens` of the result open with it, and a file that is open already changes to it. For another
 type of its files it is under **Open with…** in the file's **Open options**. When they have it on
-screen, `look_at_view` in a later message shows you what they see, with their own data.
+screen, `look_at_view` shows you what they see, with what they picked and turned.

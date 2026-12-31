@@ -1,6 +1,7 @@
 """How ``look_at_view`` reads in the transcript (CM1; file views FV-D3).
 
-The row is "Look at view" on the view's title. Expansion shows the image the agent saw
+The row is "Look at view" on the view's title, and says "in the background" of one that is not on
+the person's screen. Expansion shows the image the agent saw
 (a link to the kept image), what the view last reported, and what the snapshot could not
 paint. A look that did not happen (no such view, a view not on screen, a refused
 snapshot) is a failed row that says why. Exact arguments stay in Technical details.
@@ -96,16 +97,23 @@ def present(args: Mapping[str, Any], result: Any, structured: Any) -> dict[str, 
         report = "\n".join(str(x) for x in context)
         label = "View state" if view.get("kind") in ("file", "page") else "Last reported"
         blocks.append({"id": "context", "type": "code", "label": label, "text": report})
+    if wrong := [str(x) for key in ("errors", "failed_requests") for x in row.get(key) or ()]:
+        text = "\n".join(wrong)
+        blocks.append(
+            {"id": "errors", "type": "code", "label": "Errors", "text": text, "severity": "error"}
+        )
     coverage = told if isinstance(told := row.get("coverage"), Mapping) else {}
-    gaps = [line for line in coverage_lines(coverage) if line.startswith("Not in the image")]
+    listed = coverage_lines(coverage) if coverage else []
+    gaps = [line for line in listed if line.startswith("Not in the image")]
     if gaps:
         blocks.append(_text("gaps", "Snapshot gaps", "\n".join(gaps), severity="warning"))
     pixels = row.get("pixels")
     size = f"{pixels[0]}×{pixels[1]} image" if isinstance(pixels, list) and len(pixels) == 2 else ""
+    behind = "in the background" if row.get("in_background") else ""
     seen = "shown to the model" if row.get("attached_to_model") else ""
     return {
         "action": "Look at view",
         "subject": title,
         "blocks": blocks,
-        "summary": ", ".join(item for item in (size, seen) if item) or "Looked",
+        "summary": ", ".join(item for item in (size, behind, seen) if item) or "Looked",
     }

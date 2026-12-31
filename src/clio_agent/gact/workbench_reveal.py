@@ -1,10 +1,13 @@
-"""Bring a browser tab, workspace file/folder, or artifact on screen in the workbench.
+"""Open a browser tab, workspace file/folder, or artifact in the workbench for the person.
 
 When the person asks to *see* a web page, document, file, or artifact while the agent
 works, the agent calls :func:`show_in_workbench` (or passes ``show=True`` to
 ``browser_open``). The server validates that the target actually exists in this
 conversation or workspace and publishes a ``workbench.reveal`` event on the session
-stream; the UI opens the workbench and focuses that tab or viewer.
+stream. The app opens a tab, marked as opened by CLIO, and decides where: in front while the
+person is not using the panel, and behind the tab they are using otherwise
+(``use-open-for-person.ts`` of gact-tui states the rule). It is no way for the agent to look at
+something: ``look_at_view`` and the browser tools see it with nothing changed on screen.
 """
 
 from __future__ import annotations
@@ -190,9 +193,12 @@ def show_in_workbench(
     line: int | None = None,
     find: str | None = None,
 ) -> dict[str, Any]:
-    """Bring a browser tab, workspace file/folder, or artifact on screen in the workbench.
+    """Open a browser tab, workspace file/folder, or artifact in the workbench, for the person.
 
-    Use this whenever the person asks to see a web page, document, file, or artifact.
+    Use this when the person asks to see one, or for the result they asked for, once, at the
+    end. Never to look at something yourself: look_at_view, view_image and the browser tools
+    change nothing on their screen. While they use the panel the tab opens behind theirs, marked
+    as opened by CLIO: do not say that it is in front of them.
     Pass ``page_id`` (or ``kind="browser"`` for the latest open browser tab), ``path``
     for a workspace file or folder (optionally with ``line`` or ``find``), or
     ``artifact_id`` for an existing artifact.
@@ -236,7 +242,7 @@ def show_in_workbench(
     published = publish_workbench_reveal(app, session_id, payload)
     target = str(payload.get("path") or payload.get("artifact_id") or payload.get("page_id") or "")
     return {
-        "shown": published,
+        "opened": published,
         "kind": payload["kind"],
         "target": target,
         "label": str(payload.get("label") or target),
@@ -256,51 +262,42 @@ def _subject(args: Mapping[str, Any], row: Mapping[str, Any]) -> str:
 
 
 def _starting_show_in_workbench(args: Mapping[str, Any]) -> dict[str, Any]:
-    return {"action": "Show in workbench", "subject": _subject(args, {})}
+    return {"action": "Opening", "subject": _subject(args, {})}
 
 
 def _present_show_in_workbench(
     args: Mapping[str, Any], result: Any, structured: Any
 ) -> dict[str, Any]:
+    """Opened <what> for you: the subject opens it again, in front."""
+
     row = (
         structured
         if isinstance(structured, Mapping)
         else (result if isinstance(result, Mapping) else {})
     )
-    subject = _subject(args, row)
-    kind = str(row.get("kind") or args.get("kind") or "")
-    target = str(row.get("target") or "")
-    blocks: list[dict[str, Any]] = []
-    if kind == "artifact" and target:
-        blocks.append(
-            {
-                "id": "shown-artifact",
-                "type": "link",
-                "target": "artifact",
-                "uri": target,
-                "label": f"Opened {subject} in workbench",
-            }
-        )
-    elif kind == "browser" and row.get("url"):
-        blocks.append(
-            {
-                "id": "shown-browser",
-                "type": "link",
-                "target": "url",
-                "uri": str(row["url"]),
-                "label": f"Brought browser tab {subject} on screen",
-            }
-        )
-    else:
-        blocks.append(
-            {
-                "id": "shown-target",
-                "type": "text",
-                "severity": "info",
-                "text": f"Brought {subject} on screen in the workbench.",
-            }
-        )
-    return {"action": "Show in workbench", "subject": subject, "blocks": blocks}
+    name, kind = _subject(args, row), str(row.get("kind") or "")
+    target = str(row.get("url") or row.get("target") or "")
+    if not row.get("opened"):
+        why = str(row.get("message") or "No window shows this conversation.")
+        return {
+            "action": "Open",
+            "subject": name,
+            "status": "failed",
+            "summary": "Not opened",
+            "blocks": [{"id": "refusal", "type": "text", "text": why, "severity": "error"}],
+        }
+    linked = {"artifact": "artifact", "browser": "url", "workspace-file": "file"}.get(kind)
+    block: dict[str, Any] = {"id": "opened", "type": "text", "text": name}
+    if linked and target:
+        block = {"id": "opened", "type": "link", "target": linked, "uri": target, "label": name}
+    where = {
+        "id": "where",
+        "type": "text",
+        "text": "In the workbench, in a tab marked as opened by CLIO. It never takes the place of "
+        "a tab you are using.",
+    }
+    blocks = [block, where]
+    return {"action": "Opened", "subject": "opened", "summary": "for you", "blocks": blocks}
 
 
 def build_show_in_workbench_tool() -> Any:
