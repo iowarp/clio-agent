@@ -16,7 +16,6 @@ their points and apply what came of them.
 
 from clio.hooks.words import HookMode
 from clio_agent.hooks._outcome import (
-    HookDispatcher,
     HookFailure,
     HookOutcome,
     HookRecord,
@@ -26,7 +25,6 @@ from clio_agent.hooks._points import POINTS, HookPoint, accepts, point_of
 
 __all__ = [
     "POINTS",
-    "HookDispatcher",
     "HookFailure",
     "HookMode",
     "HookOutcome",

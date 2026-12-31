@@ -37,9 +37,6 @@ logger = logging.getLogger(__name__)
 #: ``permission`` row ``kind`` for a PreToolUse defer parked on the executor thread.
 PRETOOL_DEFER_KIND = "pretool_defer"
 
-#: ``permission`` row ``kind`` for a turn-ending defer (Stop / UserPromptSubmit) that
-#: suspended the session (no held thread) and resumes as a new turn on resolve.
-TURN_DEFER_KIND = "turn_defer"
 
 #: The audit ``reason`` stamped on a pending defer row so the ledger attributes the ask
 #: to the defer path (never a silent default), mirroring ``REASON_AI_REVIEW_*``.
