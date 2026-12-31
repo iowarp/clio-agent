@@ -102,8 +102,16 @@ def hold_basis(app: Any, session_id: str, previous_digest: str) -> None:
     holds the prompt from before both.
     """
 
+    if patch := held_patch(app, session_id, previous_digest):
+        app.state.sessions.update(session_id, metadata_patch=patch)
+
+
+def held_patch(app: Any, session_id: str, previous_digest: str) -> dict[str, Any]:
+    """What :func:`hold_basis` writes, for who pins the new resolution in the same write."""
+
     if previous_digest and not _metadata(app, session_id).get(PROMPT_BASIS_KEY):
-        app.state.sessions.update(session_id, metadata_patch={PROMPT_BASIS_KEY: previous_digest})
+        return {PROMPT_BASIS_KEY: previous_digest}
+    return {}
 
 
 def settle_basis(app: Any, session_id: str, *, promote_loaded: bool = True) -> None:
@@ -116,16 +124,24 @@ def settle_basis(app: Any, session_id: str, *, promote_loaded: bool = True) -> N
     callable and named among the deferred tools either way.
     """
 
+    if patch := settled_patch(app, session_id, promote_loaded=promote_loaded):
+        app.state.sessions.update(session_id, metadata_patch=patch)
+
+
+def settled_patch(app: Any, session_id: str, *, promote_loaded: bool = True) -> dict[str, Any]:
+    """What lets go of a held basis, for who pins the new resolution in the same write: between
+    two, a turn would start on the new plugins with the text of the old. What else the rebuilt
+    prompt takes up is written here."""
+
     from clio_agent.gact.search_tools import promote_loaded_tools  # noqa: PLC0415
     from clio_agent.hooks.turn_start import prompt_rebuilt  # noqa: PLC0415
 
     prompt_rebuilt(app, session_id)  # what hooks want of the prompt goes in it too
     if promote_loaded:
         promote_loaded_tools(app, session_id)
-    if _metadata(app, session_id).get(PROMPT_BASIS_KEY):
-        app.state.sessions.update(session_id, metadata_patch={PROMPT_BASIS_KEY: ""})
-    if _metadata(app, session_id).get(DEFERRED_ADDED_KEY):
-        app.state.sessions.update(session_id, metadata_patch={DEFERRED_ADDED_KEY: []})
+    held = _metadata(app, session_id)
+    cleared: dict[str, Any] = {PROMPT_BASIS_KEY: "", DEFERRED_ADDED_KEY: []}
+    return {key: empty for key, empty in cleared.items() if held.get(key)}
 
 
 def note_deferred_added_in_turn(session_id: str, names: Iterable[str]) -> None:
@@ -383,12 +399,14 @@ __all__ = [
     "basis_resolution",
     "basis_view",
     "build_basis",
+    "held_patch",
     "hold_basis",
     "listed_resolution",
     "mounted_servers",
     "pending_change",
     "plugin_change_note",
     "settle_basis",
+    "settled_patch",
     "turn_agent_def",
     "unlisted_tool_names",
     "with_tool_introductions",
