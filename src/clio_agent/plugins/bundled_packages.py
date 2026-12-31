@@ -6,27 +6,28 @@ whose first use must not need the network, a lock for each of those plugins
 which has each wheel's SHA-256. ``install/build_plugin_wheels.py`` makes it.
 
 Whose plugin asks does not matter. :func:`lock_for` answers for the requirements a lock was made
-from, and :func:`pins` for any lock whose packages are all here. A source installation has no such
+from, :func:`pins` for any lock whose packages are all here, and :func:`pydantic_pins` for a
+plugin that requires nothing. A source installation has no such
 folder and asks the package index.
 """
 
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
 from packaging import tags
-from packaging.utils import InvalidWheelFilename, parse_wheel_filename
+from packaging.utils import InvalidWheelFilename, canonicalize_name, parse_wheel_filename
 
 from clio_agent.plugins.environment_errors import PackageProblem, PluginPackagesError
-from clio_agent.plugins.environment_lock import LOCK_FILE, Lock
+from clio_agent.plugins.environment_lock import LOCK_FILE, Lock, LockedPackage
 from clio_agent.runtime import trace
 
-__all__ = ["FOLDER", "MANIFEST", "Pins", "bundled_folder", "lock_for", "pins"]
+__all__ = ["FOLDER", "MANIFEST", "Pins", "bundled_folder", "lock_for", "pins", "pydantic_pins"]
 
 #: Its folder in the runtime.
 FOLDER = "plugin-wheels"
@@ -91,10 +92,30 @@ def pins(lock: Lock) -> Pins | None:
     """
 
     folder = bundled_folder()
-    if folder is None:
+    return None if folder is None else _pinned(folder, lock.packages())
+
+
+def pydantic_pins(names: Collection[str]) -> Pins | None:
+    """What installs pydantic for a plugin that requires nothing; ``None``: use CLIO's own copy.
+
+    Every lock has it, because ``clio`` needs it. A bundled runtime packs its own pydantic into
+    archives, so there it is not a set of files to copy.
+
+    Args:
+        names: pydantic and what it needs.
+    """
+
+    folder = bundled_folder()
+    lock = next((lock for lock in _locks(folder) if not lock.outdated()), None) if folder else None
+    if folder is None or lock is None:
         return None
+    wanted = set(map(canonicalize_name, names))
+    return _pinned(folder, [package for package in lock.packages() if package.name in wanted])
+
+
+def _pinned(folder: Path, packages: Iterable[LockedPackage]) -> Pins | None:
     entries, lines, missing = _wheels(folder), [], []
-    for package in lock.packages():
+    for package in packages:
         entry = entries.get((package.name, package.version))
         if entry is None or _accepted(entry) not in package.hashes or not _fits(entry):
             missing.append(package.name)

@@ -35,6 +35,7 @@ KEEP = {
     "babel",
     "botocore",
     "certifi",
+    "clio",  # CLIO copies it whole for each plugin's own process.
     "clio_agent",
     "clio_schemas",
     "litellm",
@@ -50,6 +51,7 @@ KEEP = {
 KEEP_MIXED = {
     "babel",
     "certifi",
+    "clio",  # CLIO copies it whole for each plugin's own process.
     "clio_agent",
     "clio_schemas",
     "litellm",  # Moving its leaves loses implicit namespace parents such as litellm.types.

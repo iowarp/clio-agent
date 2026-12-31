@@ -236,7 +236,7 @@ def open_hdf5(base: str, token: str) -> dict[str, Any]:
         token,
         "POST",
         {
-            "engine": "chromium",
+            "engine": {"name": "chromium", "version": "158.0.0.0"},
             "view": "hdf5/arrays",
             "placement": "viewer",
             "session_id": None,

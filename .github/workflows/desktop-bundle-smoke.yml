@@ -278,12 +278,15 @@ jobs:
               Copy-Item -LiteralPath $entry.Value -Destination (Join-Path $evidenceDir $entry.Key)
             }
           }
+      # The Windows setup reads its runtime archive from CLIO_INSTALL_DOWNLOADS, so the
+      # archive is kept with it: install with that variable naming the archive's folder.
       - name: Retain the qualified installable development Desktop
         uses: actions/upload-artifact@v4
         with:
           name: development-desktop-${{ matrix.os }}
           path: |
             external/gact-tui/desktop/src-tauri/target/release/bundle/${{ matrix.bundles }}/*
+            ${{ env.CLIO_SMOKE_DOWNLOADS && format('{0}/*', env.CLIO_SMOKE_DOWNLOADS) || '' }}
             ${{ runner.temp }}/desktop-source.json
             ${{ runner.temp }}/installer-timing.json
             ${{ runner.temp }}/startup-evidence-repeat/receipt.json

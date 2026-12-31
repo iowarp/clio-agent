@@ -406,22 +406,28 @@ class PluginEnvironments:
         if size:
             about += f", {max(1, round(size / 1_000_000))} MB"
         self._uv(venv_command(uv, home, "--relocatable"), staging, lambda line: None)
-        if packages:
-            carried = bundled_packages.pins(lock)
-            pinned = staging.folder / (LOCK_FILE if carried is None else "requirements.txt")
-            text = lock.text if carried is None else carried.requirements
-            pinned.write_text(text, encoding="utf-8", newline="\n")
+        carried = (
+            bundled_packages.pins(lock)
+            if packages
+            else bundled_packages.pydantic_pins(pydantic_versions())
+        )
+        if carried is not None:
+            pinned, text = staging.folder / "requirements.txt", carried.requirements
+            flags = ["--no-index", "--find-links", str(carried.folder)]
+        elif packages:
+            pinned, text = staging.folder / LOCK_FILE, lock.text
             flags = ["--preview-features", "pylock"]
-            if carried is not None:
-                flags = ["--no-index", "--find-links", str(carried.folder)]
-            report(f"Installing {about}")
-            self._uv(
-                pinned_install_command(uv, home, pinned, *flags, "--compile-bytecode"),
-                staging,
-                lambda line: report(f"Installing {about}: {line}"),
-            )
         else:
             copy_pydantic(_site_packages(home))
+            self._probe(home, staging)
+            return
+        pinned.write_text(text, encoding="utf-8", newline="\n")
+        report(f"Installing {about}")
+        self._uv(
+            pinned_install_command(uv, home, pinned, *flags, "--compile-bytecode"),
+            staging,
+            lambda line: report(f"Installing {about}: {line}"),
+        )
         self._probe(home, staging)
 
     def _repaired(self, home: Path, staging: Staging) -> bool:
