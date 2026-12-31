@@ -197,6 +197,9 @@ def test_a_desktop_server_gets_only_the_variables_it_lacks(monkeypatch: pytest.M
     load_folder(FIXTURES, catalog)
     monkeypatch.setattr(desktop_session.state, "all_entries", lambda: dict(catalog.entries))
     monkeypatch.setattr(desktop_session, "local_desktop", lambda: _Session())
+    # The server's own session comes first: this test is about what the probe adds.
+    for key in desktop_session.SESSION_VARIABLES:
+        monkeypatch.delenv(key, raising=False)
     env = {"DISPLAY": ":7"}
     desktop_session.with_desktop_session("fixture-desktop-any", env)
     assert env == {
