@@ -328,6 +328,7 @@ def _try(
 ) -> dict[str, Any]:
     """One call: read it, try the page, and say what came of it."""
 
+    from clio_agent.gact.browser.settings import page_errors  # noqa: PLC0415
     from clio_agent.gact.builder.tools import _active  # noqa: PLC0415
     from clio_agent.gact.documents.html_render import HtmlRenderError  # noqa: PLC0415
     from clio_agent.runtime import managed_runtimes  # noqa: PLC0415
@@ -358,6 +359,12 @@ def _try(
         return _failure(exc.reason, str(exc))
     except HtmlRenderError as exc:
         return _failure(exc.code, str(exc))
+    except (*page_errors(), TimeoutError) as exc:
+        why = (str(exc) or "it did not answer").splitlines()[0].rstrip(".")
+        return _failure(
+            "page_not_shown",
+            f"The browser could not show the page: {why}. Does a script never end?",
+        )
     return _shown(app, session_id, opened, trials, asked, pictures)
 
 

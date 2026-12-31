@@ -71,6 +71,8 @@ _SERVICE = "https://page.clio.invalid"
 #: How long a page may take to say it has drawn, and one step to find what it names.
 READY_S = 15.0
 _STEP_MS = 5_000
+#: After an error the page has this long to be ready all the same.
+_AFTER_ERROR_S = 2.0
 #: The page has this long to draw after it was ready, and after the last step.
 _SETTLE_S = 0.6
 #: The most of the page's text, and of its errors, that is told.
@@ -440,9 +442,9 @@ async def try_page(
 
         def console(line: Any) -> None:
             text = served.named(str(line.text))
-            if line.type == "debug" and text.startswith("clio-unread "):
-                _, file, number, said = text.split(" ", 3)
-                trial.said(trial.errors, f"{file}:{number}: {said}")
+            unread = text.split(" ", 3) if text.startswith("clio-unread ") else []
+            if line.type == "debug" and len(unread) == 4:
+                trial.said(trial.errors, f"{unread[1]}:{unread[2]}: {unread[3]}")
             if line.type != "error":
                 return
             if any(known in text for known in _NOT_THE_PAGE):
@@ -459,11 +461,7 @@ async def try_page(
         page.on("pageerror", wrong)
         page.on("console", console)
         await page.goto(f"{_SERVICE}/", wait_until="load", timeout=READY_S * 1000)
-        try:
-            await asyncio.wait_for(host.ready.wait(), READY_S if not trial.errors else 2.0)
-            trial.ready = True
-        except TimeoutError:
-            pass
+        trial.ready = await _ready(host)
         await _quiet(host)
         frame = next((f for f in page.frames if f.url.startswith(served.page)), None)
         for number, step in enumerate(steps if frame is not None else (), start=1):
@@ -478,11 +476,24 @@ async def try_page(
             await _quiet(host)
         trial.png = bytes(await page.screenshot(type="png"))
         if frame is not None:
-            text = str(await frame.evaluate("document.body ? document.body.innerText : ''"))
+            words = frame.evaluate("document.body ? document.body.innerText : ''")
+            text = str(await asyncio.wait_for(words, _STEP_MS / 1000))
             trial.text = text.strip()[:_TEXT_CHARS]
         return trial
     finally:
         await context.close()
+
+
+async def _ready(host: TrialHost) -> bool:
+    """Wait until the page said that it has drawn. One with an error is not waited for long."""
+
+    now = asyncio.get_running_loop().time
+    until, wrong = now() + READY_S, False
+    while not host.ready.is_set() and now() < until:
+        if host.trial.errors and not wrong:
+            wrong, until = True, min(until, now() + _AFTER_ERROR_S)
+        await asyncio.sleep(0.05)
+    return host.ready.is_set()
 
 
 async def _quiet(host: TrialHost) -> None:
