@@ -40,6 +40,8 @@ from clio_agent.gact.views.protocol import (
     ControlsParams,
     DataParams,
     DataResult,
+    EnlargeParams,
+    EnlargeResult,
     FileFacts,
     FileReadParams,
     FileReadResult,
@@ -231,6 +233,12 @@ class TrialHost:
                     trial.said(trial.asked, _CONTROLS + ", ".join(shown))
             case UnsupportedParams():
                 trial.said(trial.errors, f"It says it cannot show this file: {params.message}")
+            case EnlargeParams():
+                trial.said(
+                    trial.asked,
+                    "Covers the conversation" if params.enlarged else "Goes back beside it",
+                )
+                return EnlargeResult(enlarged=params.enlarged)
             case AllowParams():
                 may = params.capability in self._view.opening.allowed
                 if not may:

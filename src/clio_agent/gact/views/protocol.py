@@ -372,6 +372,8 @@ class ViewContext(_FromClio):
     settings: JsonSetting = None
     #: What the page may use beyond sound and video. The person may turn one off.
     allowed: list[PageCapability] = []
+    #: The view covers the conversation too, by ``clio/enlarge`` or the person's own control.
+    enlarged: bool = False
 
 
 class HostInfo(_FromClio):
@@ -660,6 +662,17 @@ class LinkResult(_FromClio):
     opened: bool
 
 
+class EnlargeParams(_FromPage):
+    """Cover the conversation with the view, or go back beside it: the canvas's own control,
+    which the person undoes with the same button or Escape."""
+
+    enlarged: bool
+
+
+class EnlargeResult(_FromClio):
+    enlarged: bool
+
+
 class AllowParams(_FromPage):
     """Something the page needs. The person is asked when nobody said that it may. A yes to
     ``live_connections`` loads the page again."""
@@ -718,6 +731,7 @@ class HostContextChangedParams(_FromClio):
     locale: Annotated[str, Field(min_length=2)] | None = None
     time_zone: Text | None = None
     allowed: list[PageCapability] | None = None
+    enlarged: bool | None = None
 
 
 class ProgressParams(_FromClio):
@@ -875,6 +889,7 @@ VIEW_METHODS: Mapping[str, ViewMethod] = {
     "clio/open": ViewMethod(_PAGE, OpenParams, Nothing),
     "clio/draft": ViewMethod(_PAGE, DraftParams, Nothing),
     "clio/link": ViewMethod(_PAGE, LinkParams, LinkResult),
+    "clio/enlarge": ViewMethod(_PAGE, EnlargeParams, EnlargeResult),
     "clio/allow": ViewMethod(_PAGE, AllowParams, AllowResult),
     "clio/media": ViewMethod(_PAGE, MediaParams, MediaResult),
     "clio/a2ui/action": ViewMethod(_PAGE, A2UIActionParams, A2UIActionResult),

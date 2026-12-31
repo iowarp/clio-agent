@@ -27,7 +27,8 @@
       "jsonrpc": "2.0",
       "method": "ui/notifications/host-context-changed",
       "params": {
-        "allowed": ["live_connections"]
+        "allowed": ["live_connections"],
+        "enlarged": true
       }
     }
   ],

@@ -1,0 +1,54 @@
+{
+  "method": "clio/enlarge",
+  "from": "page",
+  "messages": [
+    {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "clio/enlarge",
+      "params": {
+        "enlarged": true
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "clio/enlarge",
+      "params": {
+        "enlarged": false
+      }
+    }
+  ],
+  "results": [
+    {
+      "enlarged": true
+    },
+    {
+      "enlarged": false
+    }
+  ],
+  "refused": [
+    {
+      "why": "a word for yes",
+      "reason": "invalid_request",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "clio/enlarge",
+        "params": {
+          "enlarged": "yes"
+        }
+      }
+    },
+    {
+      "why": "neither",
+      "reason": "invalid_request",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "clio/enlarge",
+        "params": {}
+      }
+    }
+  ]
+}

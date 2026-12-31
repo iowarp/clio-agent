@@ -55,7 +55,8 @@
         "settings": {
           "edges": true
         },
-        "allowed": ["microphone"]
+        "allowed": ["microphone"],
+        "enlarged": false
       },
       "off": [
         {
@@ -87,7 +88,8 @@
           "placement": "tab"
         },
         "companions": [],
-        "allowed": []
+        "allowed": [],
+        "enlarged": true
       },
       "off": [
         {
