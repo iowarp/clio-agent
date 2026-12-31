@@ -75,7 +75,7 @@ Where each fires, and what its payload carries beyond the obvious:
 - **`tool_call`** and **`tool_result`** fire once per call in one place that the loop, `run_code` scripts, flows, views and MCP tools all go through.
 - **`step_end`** carries the reply's text and thinking, each call with its arguments, result, status and call reference, and the context's size and limit in tokens.
 - **`pre_compact`** carries the messages to be summarized, the previous summary, the token count and the reason (`asked`, `threshold` or `overflow`). A compaction for `overflow` can be shaped but not refused.
-- **`session_fork`** carries the id of the message it starts from, the same id `turn_start` gave.
+- **`session_fork`** carries the id of the message it starts from, the same id `turn_start` gave, and how much of that turn stays: `whole`, `part` or `none`.
 
 ## Actions
 

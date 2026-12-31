@@ -83,7 +83,8 @@ and the event classes in `src/clio/hooks/events.py`). Change those, then run
 
 A hook fails when its code raises, passes its time limit, or returns something the point does not
 take or its `may` does not list. It has then said nothing: the work goes on, and the failure is
-[recorded](#what-is-recorded). With `fail_closed=True` (`"failClosed": true` in `hooks.json`) a
+[recorded](#what-is-recorded). `clio-agent plugin check` asks the author of a hook that may refuse to
+say `fail_closed=True` or `fail_closed=False`. With `fail_closed=True` (`"failClosed": true` in `hooks.json`) a
 failure counts:
 
 <!-- hooks: failing -->
@@ -274,7 +275,7 @@ An answer without an effect at a point is recorded as a failure, and not dropped
 | event | beside the keys of every event | answers with an effect |
 |---|---|---|
 | `SessionStart` | `payload.workspace_id`, `payload.parent_session_id`, `payload.agent`, `payload.mode` | `additionalContext` |
-| `SessionFork` | `payload.kind`, `payload.message_id` | `deny`, `ask` |
+| `SessionFork` | `payload.kind`, `payload.message_id`, `payload.keeps` | `deny`, `ask` |
 | `SessionEnd` | `payload.workspace_id` | it only looks |
 | `UserPromptSubmit` | `prompt`, `payload.source`, `payload.during_turn` | `deny`, `ask`, `defer`, `additionalContext` |
 | `UserPromptExpansion` | `prompt`, `payload.command_name`, `payload.command_args` | `deny`, `ask`, `additionalContext` |
@@ -389,6 +390,7 @@ Every event has `session_id`, `turn_id` and `cwd`, the folder the conversation w
 |---|---|
 | `ev.kind` | Which of the two it is. An undo is a rewind. |
 | `ev.message_id` | The message that began the turn it goes back to: the `message_id` of its `turn_start`. |
+| `ev.keeps` | How much of that turn stays: `TurnKept.whole`, `TurnKept.part` (what began it, and not all that came of it) or `TurnKept.none` (it is the first turn left out). |
 
 **`session_end`**: once, after it was removed.
 

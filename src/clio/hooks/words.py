@@ -154,6 +154,17 @@ class ForkKind(StrEnum):
     rewind = "rewind"
 
 
+class TurnKept(StrEnum):
+    """How much stays of the turn a conversation is forked or rewound to."""
+
+    #: The whole turn, the answer included.
+    whole = "whole"
+    #: What began it, and not all that came of it.
+    part = "part"
+    #: Nothing: it is the first turn left out.
+    none = "none"
+
+
 class TurnStatus(StrEnum):
     """How a turn, or a subagent, ended."""
 

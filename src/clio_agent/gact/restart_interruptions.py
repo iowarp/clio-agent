@@ -1,8 +1,9 @@
 """Turns a restart interrupted: marked at startup from the records, closed per conversation.
 
 A user message is durable before its assistant turn starts, so a process that stops
-mid-turn leaves the conversation recorded ``running`` with no executor, and a
-transcript that ends in the user's message. Two things follow, at different costs:
+mid-turn leaves the conversation recorded ``running`` (or ``waiting_user``, where a
+plugin's question held the turn) with no executor, and a transcript that ends in the
+user's message. Two things follow, at different costs:
 
 * **The mark** -- the record says ``error`` with ``metadata.restart_interruption``. It
   is read from the session records alone, so startup does it for every such
@@ -42,6 +43,7 @@ from clio_agent.runtime import trace
 if TYPE_CHECKING:
     from fastapi import FastAPI
 
+    from clio_agent.gact.sessions import Session
     from clio_agent.gact.types import Message
 
 logger = logging.getLogger(__name__)
@@ -109,11 +111,19 @@ def _mark(*, pending: bool) -> dict[str, dict[str, str]]:
     return {"restart_interruption": info}
 
 
-def mark_restart_interrupted(app: "FastAPI") -> None:
-    """Startup: mark every conversation still recorded ``running`` as interrupted.
+def _held_by_question(session: "Session") -> bool:
+    """Whether a question held a turn that ran, not one that ended to wait for the person."""
 
-    Reads only the records the status index names (``running``, and ``error`` for the
-    conversations an earlier start marked but never closed) -- no transcript. Installs
+    ended = ("execution_gate", "pending_user_question_id")
+    return session.status == "waiting_user" and not any(map(session.metadata.get, ended))
+
+
+def mark_restart_interrupted(app: "FastAPI") -> None:
+    """Startup: mark every conversation whose turn was running as interrupted.
+
+    Reads only the records the status index names (``running``; ``waiting_user``, where a
+    question held a turn that ran; and ``error`` for the conversations an earlier start marked
+    but never closed) -- no transcript. Installs
     the owner on ``app.state.restart_interruptions`` (oldest first).
     """
 
@@ -123,11 +133,11 @@ def mark_restart_interrupted(app: "FastAPI") -> None:
     sessions = getattr(app.state, "sessions", None)
     if sessions is None or not has_durable_transcript_store(app):
         return
-    query = PageQuery(archived=None, statuses=frozenset({"running", "error"}))
+    query = PageQuery(archived=None, statuses=frozenset({"running", "waiting_user", "error"}))
     pending: list[str] = []
     for session in reversed(sessions.select(query)):  # newest created first -> oldest first
         info = session.metadata.get("restart_interruption")
-        if session.status == "running":
+        if session.status == "running" or _held_by_question(session):
             sessions.update(session.id, status="error", metadata_patch=_mark(pending=True))
             trace.event("SESSION", "restart_interrupted session=%s transcript=pending", session.id)
         elif not (isinstance(info, dict) and info.get("transcript") == TRANSCRIPT_PENDING):

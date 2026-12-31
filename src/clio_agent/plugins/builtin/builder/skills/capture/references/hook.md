@@ -18,7 +18,7 @@ def confirm_delete(ev):
   over the whole name (`r"fs_(write|edit)_file"`). Make it exactly as wide as the rule: one that
   asks too often gets in the way every day.
 - `fail_closed=True` when a mistake in the code must count, at the points below, rather than let
-  the work go on. `timeout=5` is the most seconds one run may take; without it there is no limit.
+  the work go on. One that may `deny` says `True` or `False`. `timeout=5` is the most seconds one run may take; without it there is no limit.
 - It may be `async`, and take `host: PluginHost`. `None` lets things be.
 
 It returns `hook.ask(question)`, `hook.ask(question, options=["Once", "No"], approves=["Once"])`,
@@ -32,7 +32,7 @@ It returns `hook.ask(question)`, `hook.ask(question, options=["Once", "No"], app
 | `On.` | When | Powers | `hook.change` | In `ev` |
 |---|---|---|---|---|
 | `session_start` | A conversation is created | `add` |  | `workspace_id`, `parent_session_id`, `agent`, `mode` |
-| `session_fork` | Before a fork or rewind | `deny`, `ask` |  | `kind`, `message_id` |
+| `session_fork` | Before a fork or rewind | `deny`, `ask` |  | `kind`, `message_id`, `keeps` |
 | `session_end` | A conversation is closed | it only looks |  | `workspace_id` |
 | `prompt_submit` | A message is accepted, before anything is added to it | `deny`, `ask`, `change`, `answer`, `add` | `text` | `text`, `source`, `during_turn` |
 | `prompt_expansion` | A command became its prompt | `deny`, `ask`, `change`, `add` | `text` | `text`, `command_name`, `command_args` |

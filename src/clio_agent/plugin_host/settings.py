@@ -13,7 +13,7 @@ from typing import Any
 from clio.host import HostError, HostReason
 from clio_agent.gact.off_loop import run_off_loop
 from clio_agent.plugin_host._scope import HostScope
-from clio_agent.plugins.declaration import SettingPart
+from clio_agent.plugins.declaration import RolePart, SettingPart
 
 _SETTINGS = "settings"
 _MODELS = "models"
@@ -116,6 +116,26 @@ def role_model(plugin: str, role: str) -> dict[str, str] | None:
     return {key: str(value) for key, value in found.items()} if isinstance(found, Mapping) else None
 
 
+def role_rows(plugin: str, parts: Iterable[RolePart]) -> list[dict[str, Any]]:
+    """What the plugin's page shows of its roles, in the order its class lists them.
+
+    A row has ``name``, ``title``, ``description``, ``kind``, ``prefers`` (what the plugin
+    suggests) and ``model``: the person's choice, or ``None``.
+    """
+
+    return [
+        {
+            "name": part.name,
+            "title": part.title or part.name,
+            "description": part.description,
+            "kind": part.role.value,
+            "prefers": dict(part.prefers),
+            "model": role_model(plugin, part.name),
+        }
+        for part in parts
+    ]
+
+
 def set_role_model(plugin: str, role: str, model: Mapping[str, str] | None) -> None:
     """Keep the model the person gave a role; ``None`` goes back to the plugin's suggestion."""
 
@@ -143,6 +163,7 @@ __all__ = [
     "HostSettings",
     "fits",
     "role_model",
+    "role_rows",
     "set_role_model",
     "set_setting",
     "setting_rows",

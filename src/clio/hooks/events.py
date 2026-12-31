@@ -29,6 +29,7 @@ from clio.hooks.words import (
     ForkKind,
     PromptSource,
     Purpose,
+    TurnKept,
     TurnStatus,
 )
 
@@ -128,6 +129,9 @@ class SessionForkEvent(_PointEvent):
     kind: ForkKind = ForkKind.fork
     #: The message that began the turn it goes back to: the ``message_id`` of its ``turn_start``.
     message_id: str = ""
+    #: How much of that turn stays: `TurnKept.whole`, `TurnKept.part` (what began it, and not all
+    #: that came of it) or `TurnKept.none` (it is the first turn left out).
+    keeps: TurnKept = TurnKept.whole
 
 
 @dataclass(frozen=True)

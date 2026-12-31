@@ -89,10 +89,27 @@ class HostQuestions:
         *,
         keep: bool,
     ) -> Answer:
+        from clio_agent.gact.turn_settle_status import (  # noqa: PLC0415 - app layer
+            turn_has_answer,
+            turn_waits_for_person,
+        )
+
+        app, history, sid = self._scope.app, self._scope.history, self._scope.session_id
+        caller = await history.io.run(self._scope.state.conversations.caller, sid)
+        answered = await history.io.run(self._post, caller, question, offered, about, handle)
+        if answered or not self._scope.turn:  # no turn waits for it
+            return await self._answer(handle, yes, keep=keep)
+        try:
+            await history.io.run(turn_waits_for_person, app, sid, handle)
+            return await self._answer(handle, yes, keep=keep)
+        finally:
+            await asyncio.shield(history.io.run(turn_has_answer, app, sid, handle))
+
+    async def _answer(self, handle: str, yes: tuple[str, ...], *, keep: bool) -> Answer:
+        """Wait for the answer of a question that was posted."""
+
         history = self._scope.history
         sid = self._scope.session_id
-        caller = await history.io.run(self._scope.state.conversations.caller, sid)
-        await history.io.run(self._post, caller, question, offered, about, handle)
         waiter = await history.io.run(self._scope.waiter)
         try:
             waited = await self._scope.state.task_operations.wait(waiter, handle, "all")
@@ -113,12 +130,14 @@ class HostQuestions:
         offered: tuple[str, ...],
         about: tuple[str, ...],
         handle: str,
-    ) -> None:
+    ) -> bool:
+        """Post the question if it is not there yet; whether it is answered already."""
+
         from clio_agent.arc.task_types import QuestionDefinition, TaskOwner  # noqa: PLC0415
         from clio_agent.gact.assignment_anchor import anchor_assignment  # noqa: PLC0415
 
-        if self._scope.history.task_snapshot(handle) is not None:
-            return
+        if (known := self._scope.history.task_snapshot(handle)) is not None:
+            return known.terminal_at is not None
         sid = self._scope.session_id
         owner = anchor_assignment(self._scope.app, sid, question)
         call = self._scope.call.rpartition("/")[2]
@@ -136,7 +155,7 @@ class HostQuestions:
                 },
             }
         )
-        self._scope.state.questions.create(
+        posted = self._scope.state.questions.create(
             TaskOwner(
                 human_id=caller.human_id,
                 session_id=sid,
@@ -147,6 +166,7 @@ class HostQuestions:
             invocation_id=f"plugin-question:{handle}",
             handle=handle,
         )
+        return posted.terminal_at is not None
 
     def _withdraw(self, handle: str) -> None:
         """Take a question back that nobody waits on any more."""

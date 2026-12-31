@@ -16,6 +16,7 @@ from typing import Any
 from pydantic import Field
 
 from clio_agent.client.api._base import LONG_REQUEST_S, Namespace, Row, given, segment
+from clio_agent.client.api.models import model_choice, model_name
 from clio_agent.client.types import AgentInfo
 
 
@@ -50,6 +51,40 @@ class PluginFiles(Row):
     #: Not every file is here; ``reason`` says why.
     incomplete: bool = False
     reason: str = ""
+
+
+class PluginSetting(Row):
+    """A value the person can set for a plugin."""
+
+    name: str
+    title: str = ""
+    description: str = ""
+    default: bool | int | float | str = ""
+    value: bool | int | float | str = ""
+    #: The person set it; else ``value`` is the default.
+    set: bool = False
+
+
+class PluginRole(Row):
+    """A job a plugin has a model for."""
+
+    name: str
+    title: str = ""
+    description: str = ""
+    #: ``classifier`` for one that answers with a label, else ``text``.
+    kind: str = ""
+    #: What the plugin suggests.
+    prefers: dict[str, Any] = Field(default_factory=dict)
+    #: The model the person chose, as ``<account>/<model>``. ``None``: the one the plugin
+    #: suggests, else the conversation's.
+    model: str | None = None
+
+
+class PluginSettings(Row):
+    """What the person can choose for a plugin, and what it is now."""
+
+    settings: list[PluginSetting] = Field(default_factory=list)
+    roles: list[PluginRole] = Field(default_factory=list)
 
 
 class Marketplace(Row):
@@ -235,6 +270,39 @@ class Plugins(Namespace):
         body = given(path=os.fspath(path) if path is not None else None, installed=installed)
         return dict(self._send("POST", "/v1/plugins/check", body, timeout=LONG_REQUEST_S))
 
+    def settings(self, ref: str) -> PluginSettings:
+        """What the person can choose for a plugin (``<marketplace>/<id>``), and what it is
+        now: its settings, and the models of its roles."""
+
+        return _settings(self._get(f"{_plugin(ref)}/settings"))
+
+    def set(self, ref: str, setting: str, value: bool | int | float | str | None) -> PluginSettings:
+        """Set a setting of a plugin; ``None`` goes back to its default. The plugin reads it
+        the next time it asks. A secret is no setting.
+
+        Raises:
+            NotFoundError: The plugin, or its setting, is not there.
+            InvalidRequestError: The value is of another kind than the default.
+        """
+
+        path = f"{_plugin(ref)}/settings/{segment(setting)}"
+        return self._chosen(path, None if value is None else {"value": value})
+
+    def set_role(self, ref: str, role: str, model: str | None) -> PluginSettings:
+        """Choose the model of one of a plugin's roles, as ``<account>/<model>``; ``None``
+        goes back to what the plugin suggests, else to the conversation's model.
+
+        Raises:
+            NotFoundError: The plugin, or its role, is not there.
+            InvalidRequestError: The account is unknown.
+        """
+
+        chosen = None if model is None else {"model": model_choice(model)}
+        return self._chosen(f"{_plugin(ref)}/roles/{segment(role)}", chosen)
+
+    def _chosen(self, path: str, body: dict[str, Any] | None) -> PluginSettings:
+        return _settings(self._send("DELETE" if body is None else "PUT", path, body))
+
     def install(
         self,
         source: str | os.PathLike[str],
@@ -322,6 +390,18 @@ class Agents(Namespace):
         self._send("DELETE", f"/v1/agents/user/{segment(id.removeprefix('user/'))}")
 
 
+def _settings(body: dict[str, Any]) -> PluginSettings:
+    roles = [{**row, "model": model_name(row.get("model"))} for row in body.get("roles") or []]
+    return PluginSettings.model_validate({**body, "roles": roles})
+
+
+def _plugin(ref: str) -> str:
+    marketplace, _, plugin = ref.partition("/")
+    if not marketplace or not plugin:
+        raise ValueError(f"name a plugin as <marketplace>/<id>, not {ref!r}")
+    return f"/v1/plugins/{segment(marketplace)}/{segment(plugin)}"
+
+
 def _market(name: str) -> str:
     return f"/v1/plugins/marketplaces/{segment(name)}"
 
@@ -334,6 +414,9 @@ __all__ = [
     "Marketplaces",
     "PluginFiles",
     "PluginInfo",
+    "PluginRole",
+    "PluginSetting",
+    "PluginSettings",
     "Plugins",
     "Resolution",
 ]

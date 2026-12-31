@@ -193,7 +193,7 @@ def confirm_delete(ev):
   over the whole name (`r"fs_(write|edit)_file"`). Make it exactly as wide as the rule: one that
   asks too often gets in the way every day.
 - `fail_closed=True` when a mistake in the code must count, at the points below, rather than let
-  the work go on. `timeout=5` is the most seconds one run may take; without it there is no limit.
+  the work go on. One that may `deny` says `True` or `False`. `timeout=5` is the most seconds one run may take; without it there is no limit.
 - It may be `async`, and take `host: PluginHost`. `None` lets things be.
 
 It returns `hook.ask(question)`, `hook.ask(question, options=["Once", "No"], approves=["Once"])`,
@@ -205,7 +205,7 @@ It returns `hook.ask(question)`, `hook.ask(question, options=["Once", "No"], app
 | `On.` | When | Powers | `hook.change` | In `ev` |
 |---|---|---|---|---|
 | `session_start` | A conversation is created | `add` |  | `workspace_id`, `parent_session_id`, `agent`, `mode` |
-| `session_fork` | Before a fork or rewind | `deny`, `ask` |  | `kind`, `message_id` |
+| `session_fork` | Before a fork or rewind | `deny`, `ask` |  | `kind`, `message_id`, `keeps` |
 | `session_end` | A conversation is closed | it only looks |  | `workspace_id` |
 | `prompt_submit` | A message is accepted, before anything is added to it | `deny`, `ask`, `change`, `answer`, `add` | `text` | `text`, `source`, `during_turn` |
 | `prompt_expansion` | A command became its prompt | `deny`, `ask`, `change`, `add` | `text` | `text`, `command_name`, `command_args` |
@@ -1222,6 +1222,8 @@ await load();
 | `part_needs_own_module` | A flow, launcher or `@host_call` function shares a module with other parts, or its module imports the plugin's packages. | Move the flow, launcher or `host_call` function to a module of its own beside `plugin.py`, without the plugin's packages. |
 | `part_needs_installing` | A script listed a part that cannot run in a script. | Install the plugin in CLIO, or leave this part out of the script. |
 | `plugin_variable_undeclared` | A server's configuration has a `${NAME}` that is no secret or setting of the plugin's. | Write a secret as `Secret.env("NAME")` in `env` or `headers`. For another value, list a `Setting` called `NAME`. |
+| `hook_failure_unsaid` | A behavior may refuse, and does not say what its own failure does. | Write `fail_closed=True` or `fail_closed=False`: [what each does](/docs/plugins/behaviors/#when-the-behavior-fails). |
+| `hook_failure_stops_nothing` | A behavior has `fail_closed=True` where there is nothing to stop. | Leave `fail_closed` out. |
 | `manifest_key_unknown` | `plugin.json` has a key this CLIO does not know. | Correct the key, or update CLIO when it is from a newer version. |
 | `manifest_invalid` | `plugin.json` has a value that is not valid. | Correct the value the message names in `plugin.json`, `mcp.json` or `hooks/hooks.json`. |
 | `page_script_inline` | A script is inside the page, or an element has `onclick`. Neither ever runs. | Put the code in a file: `<script type="module" src="page.js">`. |

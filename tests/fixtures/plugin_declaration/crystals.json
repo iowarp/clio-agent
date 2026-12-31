@@ -180,7 +180,7 @@
         "summary"
       ],
       "shows": "after",
-      "fail_closed": false,
+      "fail_closed": null,
       "timeout_s": 30.0,
       "before": [],
       "after": [
@@ -207,7 +207,7 @@
       "tool_pattern": "cad_.*",
       "purposes": [],
       "shows": null,
-      "fail_closed": false,
+      "fail_closed": null,
       "timeout_s": null,
       "before": [],
       "after": [],

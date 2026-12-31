@@ -56,6 +56,10 @@ class FindingCode(StrEnum):
     part_needs_installing = "part_needs_installing"
     #: A server's configuration has a ``${NAME}`` that is no secret or setting of the plugin's.
     plugin_variable_undeclared = "plugin_variable_undeclared"
+    #: A behavior may refuse, and does not say what its own failure does.
+    hook_failure_unsaid = "hook_failure_unsaid"
+    #: A behavior has ``fail_closed=True`` where there is nothing to stop.
+    hook_failure_stops_nothing = "hook_failure_stops_nothing"
     #: ``plugin.json`` has a key this CLIO does not know.
     manifest_key_unknown = "manifest_key_unknown"
     #: ``plugin.json`` has a value that is not valid.

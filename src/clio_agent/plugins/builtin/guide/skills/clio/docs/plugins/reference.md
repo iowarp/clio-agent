@@ -179,7 +179,7 @@ The first argument of `@hook`. `may` lists the powers the behavior uses, and it 
 | Moment | When | Powers | What `hook.change` takes | With `fail_closed`, when it fails | In the event, beside the rest |
 |---|---|---|---|---|---|
 | `On.session_start` | Once, when the conversation is created | `add` |  | Nothing: it goes on | `workspace_id`, `parent_session_id`, `agent`, `mode` |
-| `On.session_fork` | Before anything is copied or taken back; no turn runs | `deny`, `ask` |  | It does not happen | `kind`, `message_id` |
+| `On.session_fork` | Before anything is copied or taken back; no turn runs | `deny`, `ask` |  | It does not happen | `kind`, `message_id`, `keeps` |
 | `On.session_end` | Once, after it was removed | it only looks |  |  | `workspace_id` |
 | `On.prompt_submit` | When the message is admitted, also while a turn runs, on the text as typed | `deny`, `ask`, `change`, `answer`, `add` | `text` | It does not happen | `text`, `source`, `during_turn` |
 | `On.prompt_expansion` | When a typed command is admitted, on the prompt it became | `deny`, `ask`, `change`, `add` | `text` | It does not happen | `text`, `command_name`, `command_args` |
@@ -926,6 +926,8 @@ In the order the card has them. `clio-agent plugin check --json` gives each with
 | `part_needs_own_module` | A flow, launcher or `@host_call` function shares a module with other parts, or its module imports the plugin's packages. | Move the flow, launcher or `host_call` function to a module of its own beside `plugin.py`, without the plugin's packages. |
 | `part_needs_installing` | A script listed a part that cannot run in a script. | Install the plugin in CLIO, or leave this part out of the script. |
 | `plugin_variable_undeclared` | A server's configuration has a `${NAME}` that is no secret or setting of the plugin's. | Write a secret as `Secret.env("NAME")` in `env` or `headers`. For another value, list a `Setting` called `NAME`. |
+| `hook_failure_unsaid` | A behavior may refuse, and does not say what its own failure does. | Write `fail_closed=True` or `fail_closed=False`: [what each does](docs/plugins/behaviors.md#when-the-behavior-fails). |
+| `hook_failure_stops_nothing` | A behavior has `fail_closed=True` where there is nothing to stop. | Leave `fail_closed` out. |
 | `manifest_key_unknown` | `plugin.json` has a key this CLIO does not know. | Correct the key, or update CLIO when it is from a newer version. |
 | `manifest_invalid` | `plugin.json` has a value that is not valid. | Correct the value the message names in `plugin.json`, `mcp.json` or `hooks/hooks.json`. |
 | `page_script_inline` | A script is inside the page, or an element has `onclick`. Neither ever runs. | Put the code in a file: `<script type="module" src="page.js">`. |

@@ -627,7 +627,7 @@ class PartMaker:
                     )
         names, pattern = self._hook_tools(given)
         shows = given.word("shows", Shows)
-        closed = given.flag("fail_closed")
+        closed = given.choice("fail_closed")
         if shows is Shows.live and closed:
             given.refuse(
                 "shows",

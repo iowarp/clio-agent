@@ -25,8 +25,14 @@ clio-agent plugin check examples/pi-ports/plan_mode.py
 ```
 
 To use one, copy it into `my-plugins/` of CLIO's configuration folder and accept its card in a
-conversation. The settings of `jev_router.py` name OpenAI Codex models; change them on the plugin's
-page to models you have.
+conversation. Two choose models, on the plugin's page in Settings: the settings of `jev_router.py`
+name OpenAI Codex models, so change them to models you have, and `custom_compaction.py` has a role,
+**Summary**, that runs on the conversation's model until you choose another.
+
+`/plan` as the first act of a conversation takes the editing tools off the agent's list. Later in a
+conversation they stay listed, so that the provider's cache stays valid, and calls to them are
+refused. `git_checkpoint.py` offers the files as they are at the point you go back to: after the turn
+you fork from, or before the turn you rewind away.
 
 `e2e/test_pi_ports.py` runs all nine on one server with a scripted model. That shows the mechanism.
 The runs with a real model, beside the same prompt in pi, are described in

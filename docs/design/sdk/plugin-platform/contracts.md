@@ -1306,7 +1306,10 @@ like any other; `DELETE /v1/plugins/mine?ref=&workspace_id=` deletes it. A row h
 plugin file whose file holds another version than the one that runs: `waiting` is
 `{version, set_aside}` there. `GET /v1/plugins/{marketplace}/{plugin}/settings` answers the rows
 `{name, title, description, default, value, set}`; `PUT .../settings/{name}` `{value}` and `DELETE`
-answer the same. A value of another kind than the default is 422 `invalid_request`.
+answer the same. A value of another kind than the default is 422 `invalid_request`. The same answer
+has `roles`, the rows `{name, title, description, kind, prefers, model}`; `PUT .../roles/{role}`
+`{model: {provider_id, model_id}}` and `DELETE` choose the model of one. An unknown role is 404
+`role_not_found`, an unknown provider 422.
 
 **Where CLIO proposes it.** `make_plugin(ask=true, use_in="workspace")` puts `proposed` on the
 question, one of its `applies_to_choices`: the app selects it and says that CLIO proposes it.

@@ -10,6 +10,7 @@ so this port keeps the states in a repository of its own, in the plugin's folder
 from pathlib import Path
 
 from clio import Capability, On, Plugin, PluginHost, hook
+from clio.hooks import TurnKept
 
 RESTORE = "Yes, restore the code to that point"
 KEEP = "No, keep the current code"
@@ -40,12 +41,15 @@ async def keep(ev, host: PluginHost):
 
 @hook(On.session_fork, title="Offer the code of that turn", may=[])
 async def offer(ev, host: PluginHost):
-    """Asks whether to put the files back as they were when the turn started."""
+    """Asks whether to put the files back as they were at the point you go back to."""
     kept = await host.records.query("checkpoint", where={"message": ev.message_id})
+    if kept and ev.keeps is TurnKept.whole:
+        # What that turn did stays: the state after it is the one the next turn began with.
+        kept = await host.records.query("checkpoint", after=kept.records[-1].id, limit=1)
     if not kept:
         return
     answer = await host.questions.ask(
-        "Restore the files as they were when that message was sent?", options=[RESTORE, KEEP]
+        "Restore the files as they were at that point?", options=[RESTORE, KEEP]
     )
     if answer.choice == RESTORE:
         await git(host, "add", "--all")  # what was made since is known too, and goes

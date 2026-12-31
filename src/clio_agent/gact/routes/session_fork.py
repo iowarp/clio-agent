@@ -20,11 +20,17 @@ from clio_agent.hooks.lifecycle import before_fork
 
 
 async def require_fork(
-    app: FastAPI, session: Any, message: str | Callable[[Sequence[Any]], str], kind: ForkKind
+    app: FastAPI,
+    session: Any,
+    message: str | Callable[[Sequence[Any]], str],
+    kind: ForkKind,
+    *,
+    leaves_out: bool = False,
 ) -> None:
     """Ask the ``session_fork`` hooks, and the person they ask, before anything changes.
 
-    The conversation is not held meanwhile: the person may take their time.
+    ``leaves_out``: the message named is the first to go, not the last to stay. The conversation
+    is not held meanwhile: the person may take their time.
 
     Raises:
         HTTPException: 403 ``hook_denied``: one of them refused.
@@ -32,7 +38,7 @@ async def require_fork(
     from clio_agent.gact.off_loop import run_off_loop  # noqa: PLC0415
 
     try:
-        await run_off_loop(before_fork, app, session, message, kind)
+        await run_off_loop(before_fork, app, session, message, kind, leaves_out=leaves_out)
     except HookRefused as refused:
         raise http_refusal(session.id, refused) from refused
 

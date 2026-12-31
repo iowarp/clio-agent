@@ -871,7 +871,7 @@ def _behavior(hook: HookPart) -> Iterable[CardLine]:
         tool_pattern=hook.tool_pattern,
         purposes=hook.purposes,
         shows=hook.shows,
-        fail_closed=hook.fail_closed,
+        fail_closed=bool(hook.fail_closed),
     )
 
 

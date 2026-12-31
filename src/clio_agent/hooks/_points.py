@@ -51,7 +51,8 @@ class WhenItFails(StrEnum):
     refuse = "refuse"
     #: It has happened: the agent reads that the content was withheld, and why.
     withhold = "withhold"
-    #: There is nothing to stop. ``plugin check`` reports ``fail_closed=True`` here.
+    #: There is nothing to stop: ``plugin check`` reports ``fail_closed=True`` here
+    #: (:mod:`clio_agent.plugins.hook_check`).
     nothing = "nothing"
 
 
