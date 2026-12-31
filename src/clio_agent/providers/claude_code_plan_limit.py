@@ -25,7 +25,6 @@ from typing import Any
 from clio_agent.providers.terminal_signal import (
     TerminalProviderSignal,
     find_terminal_signal,
-    is_terminal_provider_error,
     recover_message,
 )
 
@@ -35,7 +34,6 @@ __all__ = [
     "PLAN_LIMIT_SIGNAL",
     "ClaudeCodePlanLimitError",
     "claude_code_plan_limit_message",
-    "contains_claude_code_plan_limit",
     "find_claude_code_plan_limit",
     "plan_limit_message_model",
     "plan_limit_from_rate_limit_event",
@@ -208,16 +206,6 @@ def find_claude_code_plan_limit(value: Any) -> ClaudeCodePlanLimitError | None:
         return None
     _signal, node = found
     return node if isinstance(node, ClaudeCodePlanLimitError) else None
-
-
-def contains_claude_code_plan_limit(value: Any) -> bool:
-    """Whether an exception (or group, or message) carries a Claude plan-limit hit.
-
-    Matches CLIO's own :data:`PLAN_LIMIT_MESSAGE_MARKER`, never the provider's
-    or LiteLLM's prose -- the marker text is CLIO's, so it survives LiteLLM
-    re-wrapping the exception as text (see the marker's docstring).
-    """
-    return is_terminal_provider_error(value, _SIGNALS)
 
 
 def claude_code_plan_limit_message(value: Any) -> str | None:

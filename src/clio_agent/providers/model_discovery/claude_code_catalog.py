@@ -197,23 +197,6 @@ def _raise_unavailable(exc: FetchedCatalogUnavailable) -> ClaudeCodeCatalogError
     return ClaudeCodeCatalogError(f"Could not fetch Claude Code model catalog: {exc}")
 
 
-def load_claude_code_catalog() -> ClaudeCodeCatalog:
-    """Return the current catalog, using the disk cache/network per TTL policy.
-
-    Unlike before the fetched_catalog migration, a transient fetch failure no
-    longer fails this call outright when a previously-good copy is cached on
-    disk -- it is served instead, with the degradation logged as a typed
-    ``stale_reason`` (see :mod:`clio_agent.providers.fetched_catalog`). This
-    only raises :class:`ClaudeCodeCatalogError` on a true total miss: no cache,
-    no network (there is no bundled fallback for this catalog).
-    """
-
-    try:
-        return _CATALOG.get().data
-    except FetchedCatalogUnavailable as exc:
-        raise _raise_unavailable(exc) from exc
-
-
 def refresh_claude_code_catalog() -> ClaudeCodeCatalog:
     """Force a live re-fetch (bypassing TTL freshness), keeping last-good on failure.
 
@@ -241,16 +224,6 @@ def cached_claude_code_catalog() -> tuple[ClaudeCodeCatalog | None, str]:
         return None, str(exc)
 
 
-def load_claude_code_candidates() -> list[dict[str, Any]]:
-    """Back-compat: fetch the catalog and return its model rows alone.
-
-    Existing callers read each row's ``id``/``name``; rows now also carry
-    ``capabilities``/``capability_evidence``.
-    """
-
-    return load_claude_code_catalog().models
-
-
 def refresh_claude_code_candidates() -> list[dict[str, Any]]:
     """Back-compat: refresh the catalog and return its model rows alone."""
 
@@ -270,8 +243,6 @@ __all__ = [
     "ClaudeCodeCatalogError",
     "cached_claude_code_candidates",
     "cached_claude_code_catalog",
-    "load_claude_code_candidates",
-    "load_claude_code_catalog",
     "refresh_claude_code_candidates",
     "refresh_claude_code_catalog",
 ]

@@ -452,18 +452,6 @@ def thinking_wire(
     return {}
 
 
-#: The HTTP dialects (a real JSON request body) among the set
-#: :func:`thinking_wire` covers -- codex/claude_code/anthropic/openai are ALSO
-#: covered by :func:`thinking_wire` (see its docstring) but are not HTTP
-#: dialects in this sense, so this set exists only for callers that
-#: specifically need to distinguish "has a request body at all" (there are
-#: none left in this package; kept for that future distinction rather than
-#: deleted, since it is still an accurate, meaningful partition).
-HTTP_DIALECTS: frozenset[str] = frozenset(
-    {"llama_cpp", "vllm", "ollama", "lm_studio", "openrouter"}
-)
-
-
 def apply_thinking_wire(extras: dict[str, Any], dialect: str, wire: dict[str, Any]) -> None:
     """Merge one dialect's thinking kwargs (:func:`thinking_wire`) into ``extras``.
 
@@ -496,7 +484,6 @@ def apply_thinking_wire(extras: dict[str, Any], dialect: str, wire: dict[str, An
 
 
 __all__ = [
-    "HTTP_DIALECTS",
     "PARAM_SPELLING_BY_DIALECT",
     "REASONING_LEVELS_UNKNOWN",
     "REASONING_OFF_NOT_EVIDENCED",

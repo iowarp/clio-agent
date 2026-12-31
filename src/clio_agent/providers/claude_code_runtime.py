@@ -33,20 +33,13 @@ constant rather than leaving the tight default in place.
 
 from __future__ import annotations
 
-from typing import Any
-
 from clio_agent.providers.components.client_binary import (
-    VERSION_PROBE_TIMEOUT_S,
     claude_client,
-    reset_client_cache,
 )
 
 __all__ = [
-    "CLI_VERSION_PROBE_TIMEOUT_S",
     "MAX_BUFFER_SIZE",
     "QUIET_ENV",
-    "claude_code_runtime_info",
-    "reset_runtime_cache_for_tests",
     "resolve_cli_path",
 ]
 
@@ -63,25 +56,7 @@ QUIET_ENV: dict[str, str] = {
 #: still bounding a genuinely runaway line. The SDK's own default is 1 MiB.
 MAX_BUFFER_SIZE = 16 * 1024 * 1024
 
-#: Bound on one ``--version`` probe (shared with the client selection).
-CLI_VERSION_PROBE_TIMEOUT_S = VERSION_PROBE_TIMEOUT_S
-
 
 def resolve_cli_path() -> str | None:
     """Return the ``claude`` CLI every ``claude_code`` session runs (cached selection)."""
     return claude_client().path
-
-
-def reset_runtime_cache_for_tests() -> None:
-    """Drop the cached CLI selection (test isolation)."""
-    reset_client_cache()
-
-
-def claude_code_runtime_info() -> dict[str, Any]:
-    """The selected CLI (path, version, installed vs bundled, typed reason) for status surfaces."""
-    selection = claude_client()
-    return {
-        "cli_path": selection.path,
-        "cli_version": selection.client.version if selection.client else "",
-        **selection.to_wire(),
-    }

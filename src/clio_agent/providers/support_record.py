@@ -201,12 +201,6 @@ def last_record_failure() -> list[RecordOutcome]:
         return list(_LAST_FAILURE.values())
 
 
-def reset_record_failures() -> None:
-    """Forget remembered record failures (test isolation)."""
-    with _FAILURE_LOCK:
-        _LAST_FAILURE.clear()
-
-
 __all__ = [
     "PROVIDER_SUPPORT_NOT_RECORDED",
     "PROVIDER_SUPPORT_RECORD_UNREADABLE",
@@ -216,5 +210,4 @@ __all__ = [
     "last_record_failure",
     "read_recorded_support",
     "record_support",
-    "reset_record_failures",
 ]

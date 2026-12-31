@@ -673,11 +673,6 @@ class CopilotSessionPool:
         with self._guard:
             self._construct_count += 1
 
-    @property
-    def construction_count(self) -> int:
-        with self._guard:
-            return self._construct_count
-
     def reap_idle(self, ttl_s: float | None = None) -> list[str]:
         """Close every entry idle for ``ttl_s`` whose session has no turn running."""
         from clio_agent.providers import turn_activity  # noqa: PLC0415

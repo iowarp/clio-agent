@@ -69,7 +69,6 @@ from clio_agent.providers.model_discovery.modality_evidence import (
     MODALITY_SOURCES,
     UnknownModalityReasonError,
     modality_evidence,
-    reported_modalities,
 )
 from clio_agent.providers.model_discovery.overlay import (
     CLAUDE_CODE_SOURCE,
@@ -136,6 +135,5 @@ __all__ = [
     "record_refresh",
     "refresh_all",
     "refresh_all_sync",
-    "reported_modalities",
     "resolve_cloud_api_key",
 ]

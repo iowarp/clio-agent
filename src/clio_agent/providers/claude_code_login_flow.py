@@ -25,7 +25,7 @@ import threading
 import uuid
 from dataclasses import dataclass, field
 
-__all__ = ["ClaudeLoginError", "ClaudeLoginFlow", "drop_flow", "get_flow", "start_login"]
+__all__ = ["ClaudeLoginError", "ClaudeLoginFlow", "get_flow", "start_login"]
 
 #: The authorize URL the CLI prints, once complete (OSC 8 escapes are stripped first).
 _URL_RE = re.compile(r"https://\S+/oauth/authorize\?\S+(?=\s)")
@@ -178,12 +178,3 @@ def get_flow(flow_id: str) -> ClaudeLoginFlow | None:
 
     with _FLOWS_LOCK:
         return _FLOWS.get(flow_id)
-
-
-def drop_flow(flow_id: str) -> None:
-    """Forget (and stop) a finished flow."""
-
-    with _FLOWS_LOCK:
-        flow = _FLOWS.pop(flow_id, None)
-    if flow is not None:
-        flow.cancel()

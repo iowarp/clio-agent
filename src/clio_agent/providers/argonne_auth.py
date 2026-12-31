@@ -106,8 +106,6 @@ _pending_authentications: dict[str, _PendingAuthenticationState] = {}
 _finished_authentications: dict[str, float] = {}
 _pending_authentications_lock = threading.Lock()
 
-FLOW_NOT_FOUND_REASON = "This ALCF sign-in is no longer open. Start sign-in again."
-
 
 def _require_globus() -> Any:
     try:
@@ -180,44 +178,6 @@ def tokens_exist() -> bool:
     if vault.list(provider="argonne"):
         return True
     return bool(env_token_var())
-
-
-def is_signed_in() -> bool:
-    """Whether a usable ALCF access token is currently available in the Vault."""
-    return check_auth_status()
-
-
-def get_token_status() -> dict[str, Any]:
-    """Return non-secret status metadata for the stored ALCF credential."""
-    vault = get_vault()
-    entries = vault.list(provider="argonne")
-    if entries:
-        info = entries[0]
-        signed_in = check_auth_status()
-        state = "ready" if signed_in else ("rejected" if info.rejected_at else "expired")
-        return {
-            "signed_in": signed_in,
-            "state": state,
-            "account": info.account,
-            "expires_at": info.expires_at,
-            "upkeep": str(info.upkeep),
-        }
-    env_var = env_token_var()
-    if env_var:
-        return {
-            "signed_in": True,
-            "state": "ready",
-            "account": f"env:{env_var}",
-            "expires_at": None,
-            "upkeep": "nothing",
-        }
-    return {
-        "signed_in": False,
-        "state": "missing",
-        "account": None,
-        "expires_at": None,
-        "upkeep": None,
-    }
 
 
 def credential_location(*, signed_in: bool = True) -> CredentialLocationInfo:
@@ -367,20 +327,6 @@ def begin_authentication(*, force_login: bool = False) -> PendingAuthentication:
         force_login,
     )
     return PendingAuthentication(flow_id=flow_id, authorization_url=authorization_url)
-
-
-def flow_status(flow_id: str) -> tuple[str, str]:
-    """``(state, reason)`` of one :func:`begin_authentication` flow."""
-    key = flow_id.strip()
-    now = time.monotonic()
-    with _pending_authentications_lock:
-        state = _pending_authentications.get(key)
-        finished_until = _finished_authentications.get(key, 0.0)
-    if state is not None and state.expires_at > now:
-        return "pending", ""
-    if finished_until > now:
-        return "complete", ""
-    return "failed", FLOW_NOT_FOUND_REASON
 
 
 def _store_token_response_in_vault(response: Any) -> None:
