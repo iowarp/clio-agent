@@ -425,6 +425,8 @@ def build_shell_tool_description(facts: ShellEnvFacts, limits: ShellLimits | Non
         "A foreground command returns when everything it started has exited; a program "
         "meant to stay open (an application, a server, a watcher) is started with "
         "background=true, which returns a Shell task handle as soon as the command starts. "
+        "A script you may correct and run again costs least as a file: write it once, change "
+        "the lines that are wrong with fs_edit_file, and run it by its path. "
         f"{moves}The task-protocol skill covers handles, Stop and cancellation. "
     )
     tools = ", ".join(_POSIX_TEXT_TOOLS)

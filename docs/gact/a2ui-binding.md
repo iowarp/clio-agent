@@ -364,6 +364,14 @@ the one caller of `select_catalog`:
 `delete_a2ui_surface` never take a `catalog_id` argument at all — they
 always resolve it from the addressed surface's own record.
 
+`update_a2ui_components` takes `changes` (`[{"id": "map", "path":
+"/layers/0/gridUri", "value": ...}]`; `path` is a JSON Pointer inside the
+component, and `old_string`/`new_string` or `delete` may stand for `value`), so
+a small change does not send the component again. `components` still adds or
+replaces whole components. A definition `create_a2ui_surface` refused is kept
+with its `surface_id` until the server stops, and the same `changes` create
+the surface from it.
+
 ## Routes
 
 - `GET /v1/capabilities` — gains `capabilities.a2ui_capabilities`, the

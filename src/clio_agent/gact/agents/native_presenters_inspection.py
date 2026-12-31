@@ -531,6 +531,8 @@ def source_written(args: Mapping[str, Any], row: Mapping[str, Any]) -> dict[str,
             "Original source" if propagated else "Workspace staging; publication is still required",
         )
     )
+    if row.get("unified_diff"):
+        blocks.append({"id": "diff", "type": "diff", "text": str(row["unified_diff"])})
     return _view(
         "Source updated" if propagated else "Changes staged", blocks, row, subject="source-path"
     )

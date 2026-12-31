@@ -1,4 +1,4 @@
-"""Durable semantic trace read route over ARC's canonical ``_events`` log."""
+"""What a session's record says about its run: the trace of ARC's ``_events`` log and the timeline."""
 
 from __future__ import annotations
 
@@ -6,7 +6,10 @@ from typing import TYPE_CHECKING, Annotated, Any
 
 from fastapi import FastAPI, HTTPException, Query
 
+from clio_agent.gact.off_loop import run_off_loop
 from clio_agent.gact.semantic_events import semantic_event_from_events_content
+from clio_agent.gact.transcript_reads import live_assistant_message, session_messages
+from clio_agent.gact.turn_timeline import build_timeline
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
 
 if TYPE_CHECKING:
@@ -71,8 +74,22 @@ def _in_scope(event_type: str, scope: str) -> bool:
     return not normalized or event_type == normalized or event_type.startswith(f"{normalized}.")
 
 
+def _model_call_events(app: FastAPI, sid: str) -> list[dict[str, Any]] | None:
+    """The session's ``lm.call`` events, or ``None`` when no trace is kept."""
+    from clio_agent.gact.task_event_merge import session_log_segments  # noqa: PLC0415
+
+    live = getattr(getattr(app.state, "arc", None), "_live", None)
+    if not callable(getattr(live, "iter_session_event_segments", None)):
+        return None
+    return [
+        {**segment.content, "turn_id": str(segment.turn_id or "")}
+        for segment in session_log_segments(app.state.arc, sid)
+        if segment.content.get("event_type") == "lm.call"
+    ]
+
+
 def register_trace_routes(app: FastAPI, deps: "GactDeps") -> None:
-    """Register the ARC-derived semantic trace route.
+    """Register the semantic trace route and the timeline route.
 
     Args:
         app: GACT FastAPI application receiving the route.
@@ -117,3 +134,46 @@ def register_trace_routes(app: FastAPI, deps: "GactDeps") -> None:
             if _in_scope(event.event_type, scope):
                 events.append(event.to_dict())
         return {"events": events[-limit:]}
+
+    @app.get("/v1/sessions/{sid}/timeline")
+    async def get_session_timeline(sid: str) -> dict[str, Any]:
+        """Where the time of each turn went, and what the model wrote twice.
+
+        Built from the session's messages and the model calls of its trace
+        (:func:`clio_agent.gact.turn_timeline.build_timeline`), a running turn included.
+        ``model_calls`` is ``"unavailable"`` when this server keeps no trace: the model's
+        time is then the gap in front of each step. ``children`` names the sessions of its
+        subagents, each with a timeline of its own.
+
+        Args:
+            sid: Session to lay out.
+        """
+        sessions = app.state.sessions
+        if sessions.get(sid) is None:
+            raise _session_not_found(sid)
+        messages = await session_messages(app, sid)
+        live = live_assistant_message(app, sid)
+        if live is not None:
+            messages = [*(row for row in messages if row.id != live.id), live]
+
+        def read() -> dict[str, Any]:
+            events = _model_call_events(app, sid)
+            timeline = build_timeline([row.model_dump() for row in messages], events or ())
+            rows = (sessions.get(child) for child in sessions.child_ids_by_parent().get(sid, []))
+            return {
+                "session_id": sid,
+                "model_calls": "unavailable" if events is None else "recorded",
+                **timeline,
+                "children": [
+                    {
+                        "session_id": row.id,
+                        "title": row.title,
+                        "status": row.status,
+                        "started_at": row.created_at,
+                    }
+                    for row in rows
+                    if row is not None
+                ],
+            }
+
+        return await run_off_loop(read)

@@ -1,0 +1,157 @@
+{
+ "turns": [
+  {
+   "message_id": "msg_asst_19f413b4895a",
+   "turn_id": "msg_user_b4bfb476179f",
+   "started_at": "2026-12-31T00:42:21.569645+00:00",
+   "state": "end_turn",
+   "summary": {
+    "elapsed_s": 14.2,
+    "model_s": 3.3,
+    "tools_s": 1.0,
+    "person_s": 4.2,
+    "agents_s": 0,
+    "other_s": 5.7,
+    "model_time": "recorded",
+    "steps": 5,
+    "tool_calls": 4,
+    "argument_chars": 2430,
+    "output_tokens": 764,
+    "largest_arguments": [
+     {
+      "tool": "fs_write_file",
+      "label": "scan.py",
+      "call_id": "call_65fa0033bac5",
+      "chars": 1196
+     },
+     {
+      "tool": "fs_write_file",
+      "label": "scan.py",
+      "call_id": "call_82c916a1c3af",
+      "chars": 1196
+     }
+    ],
+    "repeated_arguments": [
+     {
+      "at_s": 12.0,
+      "tool": "fs_write_file",
+      "label": "scan.py",
+      "call_id": "call_82c916a1c3af",
+      "chars": 1196,
+      "repeats_call_id": "call_65fa0033bac5",
+      "repeats_tool": "fs_write_file",
+      "repeats_at_s": 5.6,
+      "share": 1.0,
+      "compared_chars": 1196,
+      "step_model_s": 1.6
+     }
+    ],
+    "called_again": [
+     {
+      "at_s": 10.0,
+      "after_s": 0.5,
+      "tool": "fs_read_file",
+      "label": "scan.py",
+      "call_id": "call_d782cbb6199a",
+      "repeats_call_id": "call_585e6c111fca",
+      "alike": 1.0
+     }
+    ]
+   },
+   "steps": [
+    {
+     "at_s": 3.6,
+     "model_s": 1.6,
+     "first_token_s": 1.5,
+     "output_chars": 1207,
+     "output_tokens": 343,
+     "calls": [
+      {
+       "call_id": "call_65fa0033bac5",
+       "tool": "fs_write_file",
+       "label": "scan.py",
+       "at_s": 5.6,
+       "run_s": 0.4,
+       "waited_s": 2.6,
+       "argument_chars": 1196,
+       "argument_chars_at_least": false,
+       "result_chars": 256,
+       "state": "completed"
+      }
+     ]
+    },
+    {
+     "at_s": 9.1,
+     "model_s": 0.0,
+     "first_token_s": 0.0,
+     "output_chars": 30,
+     "output_tokens": 36,
+     "calls": [
+      {
+       "call_id": "call_585e6c111fca",
+       "tool": "fs_read_file",
+       "label": "scan.py",
+       "at_s": 9.3,
+       "run_s": 0.2,
+       "waited_s": 0,
+       "argument_chars": 19,
+       "argument_chars_at_least": false,
+       "result_chars": 1655,
+       "state": "completed"
+      }
+     ]
+    },
+    {
+     "at_s": 9.9,
+     "model_s": 0.0,
+     "first_token_s": 0.0,
+     "output_chars": 29,
+     "output_tokens": 35,
+     "calls": [
+      {
+       "call_id": "call_d782cbb6199a",
+       "tool": "fs_read_file",
+       "label": "scan.py",
+       "at_s": 10.0,
+       "run_s": 0.1,
+       "waited_s": 0,
+       "argument_chars": 19,
+       "argument_chars_at_least": false,
+       "result_chars": 1655,
+       "state": "completed"
+      }
+     ]
+    },
+    {
+     "at_s": 10.3,
+     "model_s": 1.6,
+     "first_token_s": 1.5,
+     "output_chars": 1207,
+     "output_tokens": 343,
+     "calls": [
+      {
+       "call_id": "call_82c916a1c3af",
+       "tool": "fs_write_file",
+       "label": "scan.py",
+       "at_s": 12.0,
+       "run_s": 0.2,
+       "waited_s": 1.6,
+       "argument_chars": 1196,
+       "argument_chars_at_least": false,
+       "result_chars": 625,
+       "state": "completed"
+      }
+     ]
+    },
+    {
+     "at_s": 14.0,
+     "model_s": 0.0,
+     "first_token_s": 0.0,
+     "output_chars": 22,
+     "output_tokens": 7,
+     "calls": []
+    }
+   ]
+  }
+ ]
+}

@@ -21,6 +21,7 @@ of the cache. These helpers read the stored records instead:
 from __future__ import annotations
 
 from collections.abc import Sequence
+from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 
 from clio_agent.arc.lane_chunking import chunk_scope
@@ -33,7 +34,12 @@ if TYPE_CHECKING:
 
     from clio_agent.gact.types import Message
 
-__all__ = ["read_transcript", "session_messages", "transcript_may_contain"]
+__all__ = [
+    "live_assistant_message",
+    "read_transcript",
+    "session_messages",
+    "transcript_may_contain",
+]
 
 
 async def session_messages(app: "FastAPI", session_id: str) -> list["Message"]:
@@ -49,6 +55,42 @@ async def session_messages(app: "FastAPI", session_id: str) -> list["Message"]:
         if rows is not None:
             return list(rows)
     return await run_off_loop(lambda: list(messages.get(session_id, [])))
+
+
+def live_assistant_message(app: "FastAPI", sid: str) -> "Message | None":
+    """The reply being written now, as the transcript would show it; ``None`` when none is."""
+    from clio_agent.gact.types import Message  # noqa: PLC0415
+
+    live_ids = getattr(app.state, "live_assistant_message_ids", {}) or {}
+    msg_id = str(live_ids.get(sid) or "")
+    if not msg_id:
+        return None
+    live_parts = list((getattr(app.state, "live_assistant_parts", {}) or {}).get(sid, []))
+    if not live_parts:
+        return None
+    # #737 S7: overlay the coalesced live-edge text onto the still-open part so a
+    # mid-stream reload reflects the growing edge (else its text is empty until the
+    # part closes). A no-op unless the live edge is engaged (flag + atoms regime).
+    from clio_agent.gact.live_edge import overlay_in_flight_part  # noqa: PLC0415
+
+    live_parts = overlay_in_flight_part(app, sid, live_parts)
+    now = datetime.now(timezone.utc).isoformat()
+    registry = getattr(app.state, "turn_transcripts", None)
+    transcript = registry.get(sid) if registry is not None else None
+    live = transcript if transcript is not None and transcript.message_id == msg_id else None
+    return Message(
+        id=msg_id,
+        turn_id=(
+            live.turn_id if live is not None else str(getattr(live_parts[0], "turn_id", "") or "")
+        ),
+        session_id=sid,
+        role="assistant",
+        # The reply's start, not this reload's instant (stable across reloads).
+        created_at=live.created_at_iso if live is not None else now,
+        updated_at=now,
+        parts=live_parts,
+        metadata={"live": True, "status": "running"},
+    )
 
 
 def read_transcript(app: "FastAPI", session_id: str) -> list["Message"]:

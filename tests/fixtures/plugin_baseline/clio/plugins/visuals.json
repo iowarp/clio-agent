@@ -32,7 +32,7 @@
    "name": "create_a2ui_surface",
    "kind": "native",
    "title": "Create A2Ui Surface",
-   "description": "Create or update an inline interactive view or widget in this conversation.\n\nUse focused views for evidence and drafts; retain units and identifiers.\nFind ``session_surface_ids``, call ``inspect_a2ui_surface``, then revise it in place.\nPass exactly one of ``components`` or ``components_path``.\nLoad ``a2ui-catalog-<slug>`` and inspect ``catalog.json#/components/<ExactComponentId>``.\nConnect every component to ``id=root``; use a layout for several views.\nThe renderer supplies selection, zoom and export; controls do not create questions.\nRequest decisions with ``ask_user(surface_id=..., answer_action=...)``.\nQuestions link back here without moving tabs or controls.\n",
+   "description": "Create or update an inline interactive view or widget in this conversation.\n\nUse focused views for evidence and drafts; retain units and identifiers.\nTo change part of one that exists, use ``update_a2ui_components`` with ``changes``.\nPass exactly one of ``components`` or ``components_path``.\nLoad ``a2ui-catalog-<slug>`` and inspect ``catalog.json#/components/<ExactComponentId>``.\nConnect every component to ``id=root``; use a layout for several views.\nThe renderer supplies selection, zoom and export; controls do not create questions.\nRequest decisions with ``ask_user(surface_id=..., answer_action=...)``.\nQuestions link back here without moving tabs or controls.\n",
    "read_only": false,
    "defer": false,
    "callers": null,
@@ -43,7 +43,7 @@
     "properties": {
      "surface_id": {
       "type": "string",
-      "description": "Stable surface id. Reuse an id from a previous result's session_surface_ids to revise that surface; any other id creates a new one."
+      "description": "Stable surface id. An id from a previous result's session_surface_ids replaces components of that surface; any other id creates a new one."
      },
      "components": {
       "anyOf": [
@@ -88,7 +88,7 @@
    "name": "update_a2ui_components",
    "kind": "native",
    "title": "Update A2Ui Components",
-   "description": "Replace one or more components on an existing inline view or widget.\n\nInspect first and pass expected_revision to reject concurrent changes.\nPass exactly one of components or components_path.\nEach entry replaces the complete component: include unchanged required\nproperties such as data or dataUri. Omitted properties are removed.\nLoad a2ui-catalog-<slug>; read the exact component schema as needed.\nPreserve source measurements when changing layout, encodings or labels.\nUse capture_a2ui_surface to inspect actual rendered pixels afterward.\n",
+   "description": "Change an existing inline view or widget, or fix one create refused.\n\nPass exactly one of changes, components or components_path.\nchanges names only what differs: {\"id\": \"map\", \"path\": \"/title\",\n\"value\": \"Burned area\"}. Everything else stays as it is.\ncomponents adds new components or replaces whole ones: a property\nleft out of a replaced one is removed.\ninspect_a2ui_surface shows the live definition; pass its revision as\nexpected_revision to reject concurrent changes.\nLoad a2ui-catalog-<slug>; read the exact component schema as needed.\nPreserve source measurements when changing layout, encodings or labels.\nUse capture_a2ui_surface to inspect actual rendered pixels afterward.\n",
    "read_only": false,
    "defer": false,
    "callers": null,
@@ -112,6 +112,49 @@
       ],
       "description": "Inspected revision; a concurrent change rejects this update."
      },
+     "changes": {
+      "anyOf": [
+       {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string",
+           "description": "The component's id."
+          },
+          "path": {
+           "type": "string",
+           "description": "JSON Pointer inside it: /title, /layers/0/gridUri; /layers/- adds to a list."
+          },
+          "value": {
+           "description": "The new value there."
+          },
+          "old_string": {
+           "type": "string",
+           "description": "Instead of value: a passage that occurs once in the text there."
+          },
+          "new_string": {
+           "type": "string",
+           "description": "What replaces old_string."
+          },
+          "delete": {
+           "type": "boolean",
+           "description": "Remove what is there."
+          }
+         },
+         "required": [
+          "id",
+          "path"
+         ]
+        }
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Parts to change; everything not named stays as it is."
+     },
      "components": {
       "anyOf": [
        {
@@ -124,7 +167,7 @@
         "type": "null"
        }
       ],
-      "description": "Component definitions to upsert on this surface. Exactly one of components or components_path is required. A file or media field (dataUri, url, uri, a compare's before/after) may be a plain path inside this session's workspace; it is exported to artifact:// automatically before validation."
+      "description": "Whole component definitions to add or replace. A file or media field (dataUri, url, uri, a compare's before/after) may be a plain path inside this session's workspace; it is exported to artifact:// automatically before validation."
      },
      "components_path": {
       "type": "string",

@@ -191,7 +191,9 @@ def tier2_groups_for_path(path: str) -> tuple[str, ...]:
         )
     ):
         return ("session_extras",)
-    if any(m in path for m in ("/diffs", "/trace", "/provenance", "/context", "/memory")):
+    if any(
+        m in path for m in ("/diffs", "/timeline", "/trace", "/provenance", "/context", "/memory")
+    ):
         return ("memory_context",)
     if any(m in path for m in ("/permissions", "/interactions")):
         return ("interactions",)

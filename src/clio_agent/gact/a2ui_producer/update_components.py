@@ -1,11 +1,18 @@
-"""``update_a2ui_components`` — upsert components on an existing surface (S4)."""
+"""``update_a2ui_components`` — change components of an existing surface (S4).
+
+``changes`` names the parts to change (:mod:`._changes`); ``components`` replaces whole
+components or adds new ones.
+"""
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any, Optional
 
+from clio_agent.gact.a2ui_component_fold import upsert_components_by_id
 from clio_agent.gact.a2ui_producer import (
     _bound_files,
+    _changes,
     _chart_spec,
     _common,
     _data_reference,
@@ -15,8 +22,41 @@ from clio_agent.gact.a2ui_producer import (
 )
 from clio_agent.gact.a2ui_producer._presentation import surface_presentation
 from clio_agent.gact.a2ui_producer._refusal import refusal
-from clio_agent.gact.agents.tool_instrumentation import native_tool
+from clio_agent.gact.a2ui_producer.create import create_or_keep
+from clio_agent.gact.agents.tool_instrumentation import (
+    declare_structured_content,
+    native_tool,
+)
 from clio_agent.gact.protocol_v3 import A2UI_V091_WIRE
+
+
+def _fix_refused(
+    app: Any,
+    session_id: str,
+    surface_id: str,
+    refused: _changes.RefusedDefinition,
+    changes: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Create a surface from its refused definition with ``changes`` made to it."""
+
+    changed = _changes.changed_components(refused.components, changes)
+    if isinstance(changed, dict):
+        return changed
+    components = upsert_components_by_id(refused.components, changed.components)
+    fixed = replace(refused, components=components)
+    result = create_or_keep(app, session_id, surface_id, fixed)
+    if result.get("ok") is not False:
+        _declare_change(result, replace(changed, components=components))
+    return result
+
+
+def _declare_change(result: dict[str, Any], changed: _changes.Changed) -> None:
+    """Give the person's row the difference; the model, which wrote it, reads the result."""
+
+    kinds = [{"id": c.get("id"), "component": c.get("component")} for c in changed.components]
+    declare_structured_content(
+        {**result, "changed_components": kinds, "unified_diff": changed.diff}
+    )
 
 
 def build_update_a2ui_components_tool() -> Any:
@@ -24,16 +64,20 @@ def build_update_a2ui_components_tool() -> Any:
 
     def update_a2ui_components(
         surface_id: str,
+        changes: Optional[list[dict[str, Any]]] = None,
         components: Optional[list[dict[str, Any]]] = None,
         components_path: str = "",
         expected_revision: int | None = None,
     ) -> dict[str, Any]:
-        """Replace one or more components on an existing inline view or widget.
+        """Change an existing inline view or widget, or fix one create refused.
 
-        Inspect first and pass expected_revision to reject concurrent changes.
-        Pass exactly one of components or components_path.
-        Each entry replaces the complete component: include unchanged required
-        properties such as data or dataUri. Omitted properties are removed.
+        Pass exactly one of changes, components or components_path.
+        changes names only what differs: {"id": "map", "path": "/title",
+        "value": "Burned area"}. Everything else stays as it is.
+        components adds new components or replaces whole ones: a property
+        left out of a replaced one is removed.
+        inspect_a2ui_surface shows the live definition; pass its revision as
+        expected_revision to reject concurrent changes.
         Load a2ui-catalog-<slug>; read the exact component schema as needed.
         Preserve source measurements when changing layout, encodings or labels.
         Use capture_a2ui_surface to inspect actual rendered pixels afterward.
@@ -47,6 +91,9 @@ def build_update_a2ui_components_tool() -> Any:
         view = _common.active_surface_view(app, session_id)
         existing = view.existing(app, session_id, surface_id)
         if existing is None or existing.state == "deleted":
+            refused = _changes.refused_definition(app, session_id, surface_id)
+            if refused is not None and changes is not None:
+                return _fix_refused(app, session_id, surface_id, refused, changes)
             return refusal("a2ui_surface_not_found", detail=f"A2UI surface not found: {surface_id}")
         stale_error = view.check_expected_revision(
             surface_id, existing=existing, expected_revision=expected_revision
@@ -54,12 +101,25 @@ def build_update_a2ui_components_tool() -> Any:
         if stale_error is not None:
             return stale_error
 
-        components_resolved = _common.resolve_components(
-            app, session_id, components, components_path
-        )
-        if isinstance(components_resolved, dict):
-            return components_resolved
-        components = components_resolved
+        if not changes and (components is not None or components_path.strip()):
+            changes = None  # a model that fills every argument leaves it empty
+        live_components = _common.current_surface_components(existing)
+        if changes is None:
+            given = _common.resolve_components(app, session_id, components, components_path)
+            if isinstance(given, dict):
+                return given
+            changed = _changes.replaced_components(live_components, given)
+        elif components is not None or components_path.strip():
+            return refusal(
+                "a2ui_components_source_conflict",
+                detail="pass exactly one of changes, components or components_path",
+            )
+        else:
+            made = _changes.changed_components(live_components, changes)
+            if isinstance(made, dict):
+                return made
+            changed = made
+        components = changed.components
 
         exported = _export.export_workspace_paths(app, session_id, components)
         if isinstance(exported, dict):
@@ -108,14 +168,12 @@ def build_update_a2ui_components_tool() -> Any:
             # A refused batch is never minted/overwritten (#1533 adversarial
             # review): nothing was applied, so the surface's definition
             # artifact keeps whatever it already recorded.
-            if outcome.get("reason") == "a2ui_validation_failed":
+            if changes is None and outcome.get("reason") == "a2ui_validation_failed":
                 outcome = {
                     **outcome,
                     "hint": (
-                        "Each updated entry replaces the complete component. Inspect the current "
-                        "component and retain all required properties, including its unchanged "
-                        "data or dataUri. Omitted properties are removed. "
-                        + str(outcome.get("hint") or "")
+                        "Each entry of components replaces the complete component; changes "
+                        "alters only the parts it names. " + str(outcome.get("hint") or "")
                     ),
                 }
             return outcome
@@ -152,6 +210,7 @@ def build_update_a2ui_components_tool() -> Any:
             result["data_bindings"] = data_bindings
         result.update(view.registry_fields(outcome))
         result.update(definition)
+        _declare_change(result, changed)
         return result
 
     return native_tool(
@@ -168,13 +227,12 @@ def build_update_a2ui_components_tool() -> Any:
                 "type": "integer",
                 "description": "Inspected revision; a concurrent change rejects this update.",
             },
+            "changes": _changes.CHANGES_ARG,
             "components": {
                 "type": "array",
                 "items": {"type": "object"},
                 "description": (
-                    "Component definitions to upsert on this surface. Exactly "
-                    "one of components or components_path is required. A file "
-                    "or media field (dataUri, url, uri, a compare's before/after) "
+                    "Whole component definitions to add or replace. A file or media field (dataUri, url, uri, a compare's before/after) "
                     "may be a plain path inside this "
                     "session's workspace; it is exported to artifact:// "
                     "automatically before validation."

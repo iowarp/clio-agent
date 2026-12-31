@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
+from collections.abc import Callable
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from clio_schemas.knowledge import KnowledgeNote
@@ -16,6 +17,7 @@ from clio_agent.gact.storage.obsidian import ObsidianSource
 from clio_agent.gact.storage.references import source_resource
 from clio_agent.gact.storage.service import StorageService
 from clio_agent.gact.storage.vault_parser import parse_note
+from clio_agent.tools.file_diff import unified_file_diff
 
 
 class KnowledgeService:
@@ -129,9 +131,18 @@ class KnowledgeService:
         }
 
     def edit(
-        self, workspace_id: str, source_id: str, path: str, content: str, revision: str
+        self,
+        workspace_id: str,
+        source_id: str,
+        path: str,
+        change: Callable[[str], str],
+        revision: str,
     ) -> dict[str, Any]:
-        """Reuse staged/direct edits after checking the current note content revision."""
+        """Reuse staged/direct edits after checking the current note content revision.
+
+        ``change`` is given the note as it stands and returns it as it becomes. The result's
+        ``unified_diff`` is the difference.
+        """
         record = self.record(workspace_id, source_id)
         if record.linked_access == "read_only" or not record.source.capabilities.note_write:
             raise PermissionError("This knowledge source is read only")
@@ -143,11 +154,15 @@ class KnowledgeService:
         fs = SourceFileSystem(
             self.storage, workspace_id, source_id, self.resources, revision=opened["link_revision"]
         )
+        with fs.open(path, "rb") as reader:
+            before = reader.read().decode("utf-8")
+        content = change(before)
         with fs.open(path, "wb") as writer:
             writer.write(content.encode("utf-8"))
         return {
             "source_id": source_id,
             "path": path,
             "revision": fs.revision,
+            "unified_diff": unified_file_diff(before, content, PurePosixPath(path).name),
             "writes_propagate": record.linked_access == "write_through",
         }

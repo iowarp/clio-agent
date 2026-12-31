@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from pathlib import PurePosixPath
 from typing import Any
 
 from clio_agent.gact import context
 from clio_agent.gact.agents.tool_instrumentation import native_tool
+from clio_agent.gact.storage.text_change import CHANGE_ARGS, text_change, with_diff
+from clio_agent.tools.file_diff import unified_file_diff
 
 
 def connected_data_status() -> dict[str, Any]:
@@ -408,9 +411,19 @@ def build_connected_data_open_tool() -> Any:
     )
 
 
-def connected_data_write(source_id: str, path: str, content: str, revision: str) -> dict[str, Any]:
+def connected_data_write(
+    source_id: str,
+    path: str,
+    revision: str,
+    old_string: str = "",
+    new_string: str = "",
+    content: str | None = None,
+    content_path: str = "",
+) -> dict[str, Any]:
     """Save UTF-8 text through a user-approved editable folder link.
 
+    To change part of a file, give old_string and new_string: the rest stays as it is.
+    content or content_path writes the whole file.
     Check access from connected_data_open: publish_later stages edits in CLIO until
     the user reviews and publishes them; write_through changes the originals on save.
     Originals are retained for provenance. Use the current returned revision for the
@@ -435,15 +448,25 @@ def connected_data_write(source_id: str, path: str, content: str, revision: str)
         app.state.resource_store,
         revision=revision,
     )
+    change = text_change(path, old_string, new_string, content, content_path)
+    before = after = ""
+    if old_string:
+        with fs.open(path, "rb") as reader:
+            before = reader.read().decode("utf-8")
+    after = change(before)
     with fs.open(path, "wb") as writer:
-        writer.write(content.encode("utf-8"))
-    return {
+        writer.write(after.encode("utf-8"))
+    row = {
         "source_id": source_id,
         "path": path,
         "revision": fs.revision,
         "operation_id": fs.last_operation,
         "writes_propagate": fs._record().linked_access == "write_through",
     }
+    if not old_string:
+        return row  # a whole text is in the call; what it replaced was not read
+    name = PurePosixPath(path).name
+    return with_diff({**row, "unified_diff": unified_file_diff(before, after, name)})
 
 
 def build_connected_data_write_tool() -> Any:
@@ -455,8 +478,8 @@ def build_connected_data_write_tool() -> Any:
         args={
             "source_id": {"type": "string", "description": "Approved writable linked source."},
             "path": {"type": "string", "description": "Path relative to the linked source root."},
-            "content": {"type": "string", "description": "Complete replacement UTF-8 text."},
             "revision": {"type": "string", "description": "Current linked folder revision."},
+            **CHANGE_ARGS,
         },
         presentation="source_written",
         representation="row",

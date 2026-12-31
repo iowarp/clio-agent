@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from clio_agent.tools.exact_replace import ExactReplaceError, replace_exact
 from clio_agent.tools.file_diff import unified_file_diff
 from clio_agent.tools.file_policy import (
     FilePolicyError,
@@ -126,27 +127,16 @@ def edit_file(
         text = before.decode("utf-8")
     except UnicodeDecodeError:
         return _error("file_not_text", f"{target} is not UTF-8 text", str(target))
-    if not old_string:
-        return _error("old_string_empty", "old_string must not be empty", str(target))
-    if old_string == new_string:
-        return _error("no_change", "old_string and new_string are identical", str(target))
-    count = text.count(old_string)
-    if count == 0:
-        return _error("old_string_not_found", f"old_string was not found in {target}", str(target))
-    if count > 1 and not replace_all:
-        return _error(
-            "old_string_not_unique",
-            f"old_string occurs {count} times in {target}; include more surrounding text to "
-            "make it unique, or set replace_all to replace every occurrence",
-            str(target),
-            occurrences=count,
+    try:
+        after, replaced = replace_exact(
+            text, old_string, new_string, where=str(target), replace_all=replace_all
         )
-    after = (
-        text.replace(old_string, new_string)
-        if replace_all
-        else text.replace(old_string, new_string, 1)
-    )
-    return {**_write_change(target, before, after), "replacements": count if replace_all else 1}
+    except ExactReplaceError as exc:
+        if exc.code != "old_string_not_unique":
+            return _error(exc.code, str(exc), str(target))
+        message = f"{exc}, or set replace_all to replace every occurrence"
+        return _error(exc.code, message, str(target), occurrences=exc.occurrences)
+    return {**_write_change(target, before, after), "replacements": replaced}
 
 
 @dataclass(frozen=True)

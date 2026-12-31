@@ -2900,7 +2900,7 @@ def _is_audit_trace_snapshot_key(key: str) -> bool:
         _, _, query = target.partition("?")
         return "scope=active" not in query.split("&")
     return (
-        sub == "/trace"
+        sub in {"/timeline", "/trace"}
         or sub.startswith("/trace/")
         or sub == "/attention"
         or sub.startswith("/attention/")

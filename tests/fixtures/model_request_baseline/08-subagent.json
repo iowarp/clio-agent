@@ -1177,7 +1177,7 @@
    "type": "function",
    "function": {
     "name": "run_python",
-    "description": "Run Python in a persistent kernel that can call your tools: `await tools.<group>.<tool>(arg=...)` returns the tool's structured result (a dict, list or text), and `asyncio.gather` runs calls at once. Use it when a task needs many calls whose results you filter, join or count (paging through a listing, reading many files, querying several servers) and print only what matters: you see the printed output, the value of a final expression and the call count, not the tools' results. The kernel is ordinary Python that can read your workspace, so a script can also open and parse many files itself (pathlib, ast, json, csv) in one process. One call or a short dependent chain is cheaper as direct calls. Its variables persist into the next script, and tasks it started stop when it ends. `tools.search('words')` finds tools; `help(tools.<group>.<tool>)` shows arguments; a failed call raises ToolError; call a tool it finds with `await tools.call(name, arg=...)`. The script is approved before it runs.\n\nTools in scripts:\n- tools.{browser_act, browser_close, browser_evaluate, browser_navigate, browser_open, browser_pages, browser_read, browser_screenshot, browser_snapshot, browser_wait, connected_data_connect, connected_data_download, connected_data_index, connected_data_open, connected_data_release, +51 more}\n- tools.fs.{edit_file, git_commit, glob, list_directory, read_file, search_text, write_file}\n- tools.literature.{lookup, search}\n- tools.shell.{bash}\n- tools.web.{fetch, search}\nOnly in scripts (not in your tool list): tools.browser_act, tools.browser_close, tools.browser_evaluate, tools.browser_navigate, tools.browser_open, tools.browser_pages, tools.browser_read, tools.browser_screenshot, tools.browser_snapshot, tools.browser_wait",
+    "description": "Run Python in a persistent kernel that can call your tools: `await tools.<group>.<tool>(arg=...)` returns the tool's structured result (a dict, list or text), and `asyncio.gather` runs calls at once. Use it when a task needs many calls whose results you filter, join or count (paging through a listing, reading many files, querying several servers) and print only what matters: you see the printed output, the value of a final expression and the call count, not the tools' results. The kernel is ordinary Python that can read your workspace, so a script can also open and parse many files itself (pathlib, ast, json, csv) in one process. One call or a short dependent chain is cheaper as direct calls. Its imports, functions and variables persist into the next script, so define a helper once and send only what is new; tasks it started stop when it ends. `tools.search('words')` finds tools; `help(tools.<group>.<tool>)` shows arguments; a failed call raises ToolError; call a tool it finds with `await tools.call(name, arg=...)`. The script is approved before it runs.\n\nTools in scripts:\n- tools.{browser_act, browser_close, browser_evaluate, browser_navigate, browser_open, browser_pages, browser_read, browser_screenshot, browser_snapshot, browser_wait, connected_data_connect, connected_data_download, connected_data_index, connected_data_open, connected_data_release, +51 more}\n- tools.fs.{edit_file, git_commit, glob, list_directory, read_file, search_text, write_file}\n- tools.literature.{lookup, search}\n- tools.shell.{bash}\n- tools.web.{fetch, search}\nOnly in scripts (not in your tool list): tools.browser_act, tools.browser_close, tools.browser_evaluate, tools.browser_navigate, tools.browser_open, tools.browser_pages, tools.browser_read, tools.browser_screenshot, tools.browser_snapshot, tools.browser_wait",
     "parameters": {
      "type": "object",
      "properties": {
@@ -1321,7 +1321,7 @@
         },
         {
          "type": "string",
-         "description": "A declared workflow's id (or plugin/id); see below."
+         "description": "A declared workflow's id (or plugin/id); see below. Or the path of a workspace .json file that holds the workflow: fix or rerun a long one from its file."
         }
        ]
       },
@@ -1560,18 +1560,58 @@
    "type": "function",
    "function": {
     "name": "write_todos",
-    "description": "Keep the conversation's todos: the steps of a multi-step job and their progress.\n\nThis is where step lists and progress go, including the work stages of an approved\nplan; the plan document (plan_update) is not a checklist.\nEach call replaces the whole list; each todo is\n``{\"content\": <str>, \"status\": \"pending\"|\"in_progress\"|\"completed\"}``. It helps on\nwork with three or more steps; a simple task does not need it. Mark an item\nin_progress while you work it and completed when it is actually done: blocked or\npartly done work is not completed, so keep the blocker in its text, and keep the\nrequested outcome when you revise an item. Because a call replaces the list, a\nsecond call in the same step would be ambiguous and is rejected.\n\nNot available in Plan mode (plan mode authors the plan file instead).",
+    "description": "Keep the conversation's todos: the steps of a multi-step job and their progress.\n\nThis is where step lists and progress go, including the work stages of an approved\nplan; the plan document (plan_update) is not a checklist.\n``todos`` writes the whole list; each todo is\n``{\"content\": <str>, \"status\": \"pending\"|\"in_progress\"|\"completed\"}``. After that,\nsend only what moved: ``changes=[{\"item\": 2, \"status\": \"completed\"}]``. It helps on\nwork with three or more steps; a simple task does not need it. Mark an item\nin_progress while you work it and completed when it is actually done: blocked or\npartly done work is not completed, so keep the blocker in its text, and keep the\nrequested outcome when you revise an item. Make one call per step.\n\nNot available in Plan mode (plan mode authors the plan file instead).",
     "parameters": {
      "type": "object",
      "properties": {
       "todos": {
-       "type": "array",
-       "description": "The COMPLETE checklist (whole-list replacement). Each item is {\"content\": str, \"status\": \"pending\"|\"in_progress\"|\"completed\"}."
+       "anyOf": [
+        {
+         "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "The COMPLETE checklist, replacing the list. Each item is {\"content\": str, \"status\": \"pending\"|\"in_progress\"|\"completed\"}."
+      },
+      "changes": {
+       "anyOf": [
+        {
+         "type": "array",
+         "items": {
+          "type": "object",
+          "properties": {
+           "item": {
+            "type": "integer",
+            "description": "Its number in the current list, from 1; one more than the last adds a todo."
+           },
+           "status": {
+            "type": "string",
+            "enum": [
+             "pending",
+             "in_progress",
+             "completed"
+            ]
+           },
+           "content": {
+            "type": "string",
+            "description": "New text, if it changed."
+           }
+          },
+          "required": [
+           "item"
+          ]
+         }
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "Instead of todos: only the items that changed."
       }
      },
-     "required": [
-      "todos"
-     ]
+     "required": []
     }
    }
   },
@@ -1764,7 +1804,7 @@
    "type": "function",
    "function": {
     "name": "fs_write_file",
-    "description": "Create a file, or replace its whole content, with ``content``.\n\nMissing parent folders are created. The bytes on disk are exactly ``content``.\nThe result says whether the file was ``created``, its line counts and the sha256 of\nthe file before and after; replacing a file also carries the ``unified_diff`` of\nthe change (a new file's content is what was written).\nThe change is listed in the person's diff panel, where they can undo it.",
+    "description": "Create a file, or replace its whole content, with ``content``.\n\nTo change part of a file that exists, use ``fs_edit_file``: it takes only the passage.\n\nMissing parent folders are created. The bytes on disk are exactly ``content``.\nThe result says whether the file was ``created``, its line counts and the sha256 of\nthe file before and after; replacing a file also carries the ``unified_diff`` of\nthe change (a new file's content is what was written).\nThe change is listed in the person's diff panel, where they can undo it.",
     "parameters": {
      "type": "object",
      "additionalProperties": false,
@@ -1894,7 +1934,7 @@
    "type": "function",
    "function": {
     "name": "shell_bash",
-    "description": "Run one local shell command per call on a Linux host and return stdout, stderr, and exit code. Commands execute under bash. POSIX text tools (cut, sed, awk, grep) are available on this host's PATH. Paths use POSIX conventions (forward slashes). A foreground command returns when everything it started has exited; a program meant to stay open (an application, a server, a watcher) is started with background=true, which returns a Shell task handle as soon as the command starts. A foreground command still running after 60 s becomes a background task by itself: the call returns its handle and the output so far, and nothing is stopped. The task-protocol skill covers handles, Stop and cancellation. stdout and stderr each return inline up to max_output_bytes (default 32768, at most 131072) within the room one result has in your context window; the complete stream of a longer output is saved to a file the result names. CLIO accepts up to 16000 command characters; native shells and launchers can impose smaller limits.",
+    "description": "Run one local shell command per call on a Linux host and return stdout, stderr, and exit code. Commands execute under bash. POSIX text tools (cut, sed, awk, grep) are available on this host's PATH. Paths use POSIX conventions (forward slashes). A foreground command returns when everything it started has exited; a program meant to stay open (an application, a server, a watcher) is started with background=true, which returns a Shell task handle as soon as the command starts. A script you may correct and run again costs least as a file: write it once, change the lines that are wrong with fs_edit_file, and run it by its path. A foreground command still running after 60 s becomes a background task by itself: the call returns its handle and the output so far, and nothing is stopped. The task-protocol skill covers handles, Stop and cancellation. stdout and stderr each return inline up to max_output_bytes (default 32768, at most 131072) within the room one result has in your context window; the complete stream of a longer output is saved to a file the result names. CLIO accepts up to 16000 command characters; native shells and launchers can impose smaller limits.",
     "parameters": {
      "type": "object",
      "additionalProperties": false,

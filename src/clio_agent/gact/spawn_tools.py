@@ -156,7 +156,8 @@ def build_spawn_runtime_tools(
             summon.started(claimed, {"error": str(error)})
             raise
         summon.started(claimed, result)
-        return result
+        # The task is the caller's own words: the receipt does not send them back.
+        return {key: value for key, value in result.items() if key != "assignment"}
 
     async def spawn_agent_task(
         task: str,
@@ -216,7 +217,7 @@ def build_spawn_runtime_tools(
             await asyncio.gather(*(one(i, assignment) for i, assignment in enumerate(spawns)))
         )
         if not wait:
-            return {"spawned": outcomes, "outcomes": outcomes}
+            return {"outcomes": outcomes}
         from clio_agent.gact.spawn_batch_wait import wait_for_batch  # noqa: PLC0415
 
         return await wait_for_batch(outcomes)

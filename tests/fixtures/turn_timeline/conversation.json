@@ -1,0 +1,429 @@
+{
+ "messages": [
+  {
+   "id": "msg_asst_19f413b4895a",
+   "session_id": "sess_dccaef3d59d4",
+   "turn_id": "msg_user_b4bfb476179f",
+   "role": "assistant",
+   "created_at": "2026-12-31T00:42:22.258147+00:00",
+   "updated_at": "2026-12-31T00:42:35.787652+00:00",
+   "tokens": {
+    "input": 59190,
+    "output": 764,
+    "cache_read": 0,
+    "cache_write": 0
+   },
+   "stop_reason": "end_turn",
+   "metadata": {},
+   "parts": [
+    {
+     "id": "part_d01cea498743",
+     "type": "text",
+     "metadata": {},
+     "agent_id": "standard",
+     "sequence": 2,
+     "text": "Writing it."
+    },
+    {
+     "id": "live_call_65fa0033bac5_call",
+     "type": "tool_call",
+     "metadata": {
+      "started_at": "2026-12-31T00:42:29.729534+00:00",
+      "thought_step_id": "f65bd7297177455b"
+     },
+     "agent_id": "standard",
+     "sequence": 3,
+     "call_id": "call_65fa0033bac5",
+     "tool_name": "fs_write_file",
+     "tool_title": "Write file",
+     "input": {
+      "path": "scan.py",
+      "content": "def row_0(scan):\n    return scan.values[0] * scan.step + scan.start\n\ndef row_1(scan):\n    return scan.values[1] * scan.step + scan.start\n\ndef row_2(scan):\n    return scan.values[2] * scan.step + scan.start\n\ndef row_3(scan):\n    return scan.values[3] * scan.step + scan.start\n\ndef row_4(scan):\n    return scan.values[4] * scan.step + scan.start\n\ndef row_5(scan):\n    return scan.values[5] * scan.step + scan.start\n\ndef row_6(scan):\n    return scan.values[6] * scan.step + scan.start\n\ndef row_7(scan):\n    return scan.values[7] * scan.step + scan.start\n\ndef row_8(scan):\n    return scan.values[8] * scan.step + scan.start\n\ndef row_9(scan):\n    return scan.values[9] * scan.step + scan.start\n\ndef row_10(scan):\n    return scan.values[10] * scan.step + scan.start\n\ndef row_11(scan):\n    return scan.values[11] * scan.step + scan.start\n\ndef row_12(scan):\n    return scan.values[12] * scan.step + scan.start\n\ndef row_13(scan):\n    return scan.values[13] * scan.step + scan.start\n\ndef row_14(scan):\n    return scan.values[14] * scan.step + scan.start\n\ndef row_15(scan):\n    return scan.values[15] * scan.step + scan.start\n"
+     }
+    },
+    {
+     "id": "live_call_65fa0033bac5_result",
+     "type": "tool_result",
+     "metadata": {
+      "completed_at": "2026-12-31T00:42:30.178984+00:00"
+     },
+     "agent_id": "standard",
+     "sequence": 4,
+     "call_id": "call_65fa0033bac5",
+     "tool_name": "fs_write_file",
+     "duration_ms": 449.4502544403076,
+     "run_duration_ms": 449.4502544403076,
+     "wait_duration_ms": 2553.710699081421,
+     "approval_waits": [
+      {
+       "permission_id": "perm_20ebc927d683",
+       "opened_at": "2026-12-31T00:42:27.157254+00:00",
+       "answered_at": "2026-12-31T00:42:29.728191+00:00",
+       "wait_ms": 2553.711,
+       "grant": "allow",
+       "kind": "fs_write_file"
+      }
+     ],
+     "structured_content": {
+      "path": "/workspace/scan.py",
+      "written_path": "/workspace/scan.py",
+      "size_bytes": 1115,
+      "sha256": "7dc91e8b3c8c196143635ae2bb1b4de86ebe46a4c71abcfdfc3dc33f4578ff27",
+      "ok": true,
+      "created": true,
+      "sha256_before": "",
+      "unified_diff": "",
+      "lines_added": 47,
+      "lines_removed": 0
+     },
+     "content": [
+      {
+       "id": "live_call_65fa0033bac5_result_final_text",
+       "type": "text",
+       "text": "{\"path\":\"/workspace/scan.py\",\"written_path\":\"/workspace/scan.py\",\"size_bytes\":1115,\"sha256\":\"7dc91e8b3c8c196143635ae2bb1b4de86ebe46a4c71abcfdfc3dc33f4578ff27\",\"ok\":true,\"created\":true,\"sha256_before\":\"\",\"unified_diff\":\"\",\"lines_added\":47,\"lines_removed\":0}",
+       "agent_id": ""
+      }
+     ],
+     "presentation_truncated": true
+    },
+    {
+     "id": "live_call_65fa0033bac5_diff",
+     "type": "file_diff",
+     "metadata": {},
+     "agent_id": "standard",
+     "sequence": 5,
+     "path": "/workspace/scan.py",
+     "unified_diff": "--- a/scan.py\n+++ b/scan.py\n@@ -0,0 +1,47 @@\n+def row_0(scan):\n+    return scan.values[0] * scan.step + scan.start\n+\n+def row_1(scan):\n+    return scan.values[1] * scan.step + scan.start\n+\n+def row_2(scan):\n+    return scan.values[2] * scan.step + scan.start\n+\n+def row_3(scan):\n+    return scan.values[3] * scan.step + scan.start\n+\n+def row_4(scan):\n+    return scan.values[4] * scan.step + scan.start\n+\n+def row_5(scan):\n+    return scan.values[5] * scan.step + scan.start\n+\n+def row_6(scan):\n+    return scan.values[6] * scan.step + scan.start\n+\n+def row_7(scan):\n+    return scan.values[7] * scan.step + scan.start\n+\n+def row_8(scan):\n+    return scan.values[8] * scan.step + scan.start\n+\n+def row_9(scan):\n+    return scan.values[9] * scan.step + scan.start\n+\n+def row_10(scan):\n+    return scan.values[10] * scan.step + scan.start\n+\n+def row_11(scan):\n+    return scan.values[11] * scan.step + scan.start\n+\n+def row_12(scan):\n+    return scan.values[12] * scan.step + scan.start\n+\n+def row_13(scan):\n+    return scan.values[13] * scan.step + scan.start\n+\n+def row_14(scan):\n+    return scan.values[14] * scan.step + scan.start\n+\n+def row_15(scan):\n+    return scan.values[15] * scan.step + scan.start\n",
+     "status": "applied",
+     "lines_added": 47
+    },
+    {
+     "id": "part_068befe7e058",
+     "type": "text",
+     "metadata": {},
+     "agent_id": "standard",
+     "sequence": 6,
+     "text": "Reading it."
+    },
+    {
+     "id": "live_call_585e6c111fca_call",
+     "type": "tool_call",
+     "metadata": {
+      "started_at": "2026-12-31T00:42:30.892157+00:00",
+      "thought_step_id": "8dbfb5f7b7a94411"
+     },
+     "agent_id": "standard",
+     "sequence": 7,
+     "call_id": "call_585e6c111fca",
+     "tool_name": "fs_read_file",
+     "tool_title": "Read file",
+     "input": {
+      "path": "scan.py"
+     }
+    },
+    {
+     "id": "live_call_585e6c111fca_result",
+     "type": "tool_result",
+     "metadata": {
+      "completed_at": "2026-12-31T00:42:31.126498+00:00"
+     },
+     "agent_id": "standard",
+     "sequence": 8,
+     "call_id": "call_585e6c111fca",
+     "tool_name": "fs_read_file",
+     "duration_ms": 234.34090614318848,
+     "run_duration_ms": 234.34090614318848,
+     "structured_content": {
+      "path": "/workspace/scan.py",
+      "size_bytes": 1115,
+      "start_line": 1,
+      "end_line": 47,
+      "total_lines": 47,
+      "truncated": false,
+      "next_offset": null
+     },
+     "content_blocks": [
+      {
+       "type": "text",
+       "text": "/workspace/scan.py  lines 1-47 of 47  (1,115 bytes)\n     1\tdef row_0(scan):\n     2\t    return scan.values[0] * scan.step + scan.start\n     3\t\n     4\tdef row_1(scan):\n     5\t    return scan.values[1] * scan.step + scan.start\n     6\t\n     7\tdef row_2(scan):\n     8\t    return scan.values[2] * scan.step + scan.start\n     9\t\n    10\tdef row_3(scan):\n    11\t    return scan.values[3] * scan.step + scan.start\n    12\t\n    13\tdef row_4(scan):\n    14\t    return scan.values[4] * scan.step + scan.start\n    15\t\n    16\tdef row_5(scan):\n    17\t    return scan.values[5] * scan.step + scan.start\n    18\t\n    19\tdef row_6(scan):\n    20\t    return scan.values[6] * scan.step + scan.start\n    21\t\n    22\tdef row_7(scan):\n    23\t    return scan.values[7] * scan.step + scan.start\n    24\t\n    25\tdef row_8(scan):\n    26\t    return scan.values[8] * scan.step + scan.start\n    27\t\n    28\tdef row_9(scan):\n    29\t    return scan.values[9] * scan.step + scan.start\n    30\t\n    31\tdef row_10(scan):\n    32\t    return scan.values[10] * scan.step + scan.start\n    33\t\n    34\tdef row_11(scan):\n    35\t    return scan.values[11] * scan.step + scan.start\n    36\t\n    37\tdef row_12(scan):\n    38\t    return scan.values[12] * scan.step + scan.start\n    39\t\n    40\tdef row_13(scan):\n    41\t    return scan.values[13] * scan.step + scan.start\n    42\t\n    43\tdef row_14(scan):\n    44\t    return scan.values[14] * scan.step + scan.start\n    45\t\n    46\tdef row_15(scan):\n    47\t    return scan.values[15] * scan.step + scan.start"
+      }
+     ],
+     "wait_duration_ms": 0.0,
+     "content": [
+      {
+       "id": "live_call_585e6c111fca_result_final_text",
+       "type": "text",
+       "text": "/workspace/scan.py  lines 1-47 of 47  (1,115 bytes)\n     1\tdef row_0(scan):\n     2\t    return scan.values[0] * scan.step + scan.start\n     3\t\n     4\tdef row_1(scan):\n     5\t    return scan.values[1] * scan.step + scan.start\n     6\t\n     7\tdef row_2(scan):\n     8\t    return scan.values[2] * scan.step + scan.start\n     9\t\n    10\tdef row_3(scan):\n    11\t    return scan.values[3] * scan.step + scan.start\n    12\t\n    13\tdef row_4(scan):\n    14\t    return scan.values[4] * scan.step + scan.start\n    15\t\n    16\tdef row_5(scan):\n    17\t    return scan.values[5] * scan.step + scan.start\n    18\t\n    19\tdef row_6(scan):\n    20\t    return scan.values[6] * scan.step + scan.start\n    21\t\n    22\tdef row_7(scan):\n    23\t    return scan.values[7] * scan.step + scan.start\n    24\t\n    25\tdef row_8(scan):\n    26\t    return scan.values[8] * scan.step + scan.start\n    27\t\n    28\tdef row_9(scan):\n    29\t    return scan.values[9] * scan.step + scan.start\n    30\t\n   ",
+       "agent_id": ""
+      }
+     ],
+     "truncated": true,
+     "full_chars": 1655,
+     "presentation_truncated": true,
+     "metadata_truncated": true
+    },
+    {
+     "id": "part_f25581bccb50",
+     "type": "text",
+     "metadata": {},
+     "agent_id": "standard",
+     "sequence": 9,
+     "text": "Once more."
+    },
+    {
+     "id": "live_call_d782cbb6199a_call",
+     "type": "tool_call",
+     "metadata": {
+      "started_at": "2026-12-31T00:42:31.585703+00:00",
+      "thought_step_id": "ede9eb441cdf442d"
+     },
+     "agent_id": "standard",
+     "sequence": 10,
+     "call_id": "call_d782cbb6199a",
+     "tool_name": "fs_read_file",
+     "tool_title": "Read file",
+     "input": {
+      "path": "scan.py"
+     }
+    },
+    {
+     "id": "live_call_d782cbb6199a_result",
+     "type": "tool_result",
+     "metadata": {
+      "completed_at": "2026-12-31T00:42:31.687640+00:00"
+     },
+     "agent_id": "standard",
+     "sequence": 11,
+     "call_id": "call_d782cbb6199a",
+     "tool_name": "fs_read_file",
+     "duration_ms": 101.93681716918945,
+     "run_duration_ms": 101.93681716918945,
+     "structured_content": {
+      "path": "/workspace/scan.py",
+      "size_bytes": 1115,
+      "start_line": 1,
+      "end_line": 47,
+      "total_lines": 47,
+      "truncated": false,
+      "next_offset": null
+     },
+     "content_blocks": [
+      {
+       "type": "text",
+       "text": "/workspace/scan.py  lines 1-47 of 47  (1,115 bytes)\n     1\tdef row_0(scan):\n     2\t    return scan.values[0] * scan.step + scan.start\n     3\t\n     4\tdef row_1(scan):\n     5\t    return scan.values[1] * scan.step + scan.start\n     6\t\n     7\tdef row_2(scan):\n     8\t    return scan.values[2] * scan.step + scan.start\n     9\t\n    10\tdef row_3(scan):\n    11\t    return scan.values[3] * scan.step + scan.start\n    12\t\n    13\tdef row_4(scan):\n    14\t    return scan.values[4] * scan.step + scan.start\n    15\t\n    16\tdef row_5(scan):\n    17\t    return scan.values[5] * scan.step + scan.start\n    18\t\n    19\tdef row_6(scan):\n    20\t    return scan.values[6] * scan.step + scan.start\n    21\t\n    22\tdef row_7(scan):\n    23\t    return scan.values[7] * scan.step + scan.start\n    24\t\n    25\tdef row_8(scan):\n    26\t    return scan.values[8] * scan.step + scan.start\n    27\t\n    28\tdef row_9(scan):\n    29\t    return scan.values[9] * scan.step + scan.start\n    30\t\n    31\tdef row_10(scan):\n    32\t    return scan.values[10] * scan.step + scan.start\n    33\t\n    34\tdef row_11(scan):\n    35\t    return scan.values[11] * scan.step + scan.start\n    36\t\n    37\tdef row_12(scan):\n    38\t    return scan.values[12] * scan.step + scan.start\n    39\t\n    40\tdef row_13(scan):\n    41\t    return scan.values[13] * scan.step + scan.start\n    42\t\n    43\tdef row_14(scan):\n    44\t    return scan.values[14] * scan.step + scan.start\n    45\t\n    46\tdef row_15(scan):\n    47\t    return scan.values[15] * scan.step + scan.start"
+      }
+     ],
+     "wait_duration_ms": 0.0,
+     "content": [
+      {
+       "id": "live_call_d782cbb6199a_result_final_text",
+       "type": "text",
+       "text": "/workspace/scan.py  lines 1-47 of 47  (1,115 bytes)\n     1\tdef row_0(scan):\n     2\t    return scan.values[0] * scan.step + scan.start\n     3\t\n     4\tdef row_1(scan):\n     5\t    return scan.values[1] * scan.step + scan.start\n     6\t\n     7\tdef row_2(scan):\n     8\t    return scan.values[2] * scan.step + scan.start\n     9\t\n    10\tdef row_3(scan):\n    11\t    return scan.values[3] * scan.step + scan.start\n    12\t\n    13\tdef row_4(scan):\n    14\t    return scan.values[4] * scan.step + scan.start\n    15\t\n    16\tdef row_5(scan):\n    17\t    return scan.values[5] * scan.step + scan.start\n    18\t\n    19\tdef row_6(scan):\n    20\t    return scan.values[6] * scan.step + scan.start\n    21\t\n    22\tdef row_7(scan):\n    23\t    return scan.values[7] * scan.step + scan.start\n    24\t\n    25\tdef row_8(scan):\n    26\t    return scan.values[8] * scan.step + scan.start\n    27\t\n    28\tdef row_9(scan):\n    29\t    return scan.values[9] * scan.step + scan.start\n    30\t\n   ",
+       "agent_id": ""
+      }
+     ],
+     "truncated": true,
+     "full_chars": 1655,
+     "presentation_truncated": true,
+     "metadata_truncated": true
+    },
+    {
+     "id": "part_18ad8e0f27b3",
+     "type": "text",
+     "metadata": {},
+     "agent_id": "standard",
+     "sequence": 12,
+     "text": "Writing it."
+    },
+    {
+     "id": "live_call_82c916a1c3af_call",
+     "type": "tool_call",
+     "metadata": {
+      "started_at": "2026-12-31T00:42:35.228774+00:00",
+      "thought_step_id": "a56e0c7eb5e645f9"
+     },
+     "agent_id": "standard",
+     "sequence": 13,
+     "call_id": "call_82c916a1c3af",
+     "tool_name": "fs_write_file",
+     "tool_title": "Write file",
+     "input": {
+      "path": "scan.py",
+      "content": "def row_0(scan):\n    return scan.values[0] * scan.step + scan.start\n\ndef row_1(scan):\n    return scan.values[1] * scan.step + scan.start\n\ndef row_2(scan):\n    return scan.values[2] * scan.step + scan.start\n\ndef row_3(scan):\n    return scan.values[3] * scan.step + scan.start\n\ndef row_4(scan):\n    return scan.values[4] * scan.step + scan.start\n\ndef row_5(scan):\n    return scan.values[5] * scan.step + scan.start\n\ndef row_6(scan):\n    return scan.values[6] * scan.step + scan.start\n\ndef row_7(scan):\n    return scan.values[8] * scan.step + scan.start\n\ndef row_8(scan):\n    return scan.values[8] * scan.step + scan.start\n\ndef row_9(scan):\n    return scan.values[9] * scan.step + scan.start\n\ndef row_10(scan):\n    return scan.values[10] * scan.step + scan.start\n\ndef row_11(scan):\n    return scan.values[11] * scan.step + scan.start\n\ndef row_12(scan):\n    return scan.values[12] * scan.step + scan.start\n\ndef row_13(scan):\n    return scan.values[13] * scan.step + scan.start\n\ndef row_14(scan):\n    return scan.values[14] * scan.step + scan.start\n\ndef row_15(scan):\n    return scan.values[15] * scan.step + scan.start\n"
+     }
+    },
+    {
+     "id": "live_call_82c916a1c3af_result",
+     "type": "tool_result",
+     "metadata": {
+      "completed_at": "2026-12-31T00:42:35.417117+00:00"
+     },
+     "agent_id": "standard",
+     "sequence": 14,
+     "call_id": "call_82c916a1c3af",
+     "tool_name": "fs_write_file",
+     "duration_ms": 188.34304809570312,
+     "run_duration_ms": 188.34304809570312,
+     "wait_duration_ms": 1640.3734683990479,
+     "approval_waits": [
+      {
+       "permission_id": "perm_edd492f70217",
+       "opened_at": "2026-12-31T00:42:33.586950+00:00",
+       "answered_at": "2026-12-31T00:42:35.227694+00:00",
+       "wait_ms": 1640.373,
+       "grant": "allow",
+       "kind": "fs_write_file"
+      }
+     ],
+     "structured_content": {
+      "path": "/workspace/scan.py",
+      "written_path": "/workspace/scan.py",
+      "size_bytes": 1115,
+      "sha256": "77fe2327b8596291ab4f3105dd05dc493649077c6fa6a5e4115ae5232c8a515d",
+      "ok": true,
+      "created": false,
+      "sha256_before": "7dc91e8b3c8c196143635ae2bb1b4de86ebe46a4c71abcfdfc3dc33f4578ff27",
+      "unified_diff": "--- a/scan.py\n+++ b/scan.py\n@@ -20,7 +20,7 @@\n     return scan.values[6] * scan.step + scan.start\n \n def row_7(scan):\n-    return scan.values[7] * scan.step + scan.start\n+    return scan.values[8] * scan.step + scan.start\n \n def row_8(scan):\n     return scan.values[8] * scan.step + scan.start\n",
+      "lines_added": 1,
+      "lines_removed": 1
+     },
+     "content": [
+      {
+       "id": "live_call_82c916a1c3af_result_final_text",
+       "type": "text",
+       "text": "{\"path\":\"/workspace/scan.py\",\"written_path\":\"/workspace/scan.py\",\"size_bytes\":1115,\"sha256\":\"77fe2327b8596291ab4f3105dd05dc493649077c6fa6a5e4115ae5232c8a515d\",\"ok\":true,\"created\":false,\"sha256_before\":\"7dc91e8b3c8c196143635ae2bb1b4de86ebe46a4c71abcfdfc3dc33f4578ff27\",\"unified_diff\":\"--- a/scan.py\\n+++ b/scan.py\\n@@ -20,7 +20,7 @@\\n     return scan.values[6] * scan.step + scan.start\\n \\n def row_7(scan):\\n-    return scan.values[7] * scan.step + scan.start\\n+    return scan.values[8] * scan.step + scan.start\\n \\n def row_8(scan):\\n     return scan.values[8] * scan.step + scan.start\\n\",\"lines_added\":1,\"lines_removed\":1}",
+       "agent_id": ""
+      }
+     ]
+    },
+    {
+     "id": "live_call_82c916a1c3af_diff",
+     "type": "file_diff",
+     "metadata": {},
+     "agent_id": "standard",
+     "sequence": 15,
+     "path": "/workspace/scan.py",
+     "unified_diff": "--- a/scan.py\n+++ b/scan.py\n@@ -20,7 +20,7 @@\n     return scan.values[6] * scan.step + scan.start\n \n def row_7(scan):\n-    return scan.values[7] * scan.step + scan.start\n+    return scan.values[8] * scan.step + scan.start\n \n def row_8(scan):\n     return scan.values[8] * scan.step + scan.start\n",
+     "status": "applied",
+     "lines_added": 1,
+     "lines_removed": 1
+    },
+    {
+     "id": "part_76cbcbe6050b",
+     "type": "text",
+     "metadata": {},
+     "agent_id": "standard",
+     "sequence": 16,
+     "text": "The script is written."
+    }
+   ]
+  },
+  {
+   "id": "msg_user_b4bfb476179f",
+   "session_id": "sess_dccaef3d59d4",
+   "turn_id": "msg_user_b4bfb476179f",
+   "role": "user",
+   "created_at": "2026-12-31T00:42:21.569645+00:00",
+   "updated_at": "2026-12-31T00:42:21.569645+00:00",
+   "tokens": {
+    "input": 0,
+    "output": 0,
+    "cache_read": 0,
+    "cache_write": 0
+   },
+   "stop_reason": "",
+   "metadata": {},
+   "parts": [
+    {
+     "id": "part_6822f9ad3f1e",
+     "type": "text",
+     "text": "Please write the script.",
+     "agent_id": "",
+     "metadata": {}
+    }
+   ]
+  }
+ ],
+ "semantic_events": [
+  {
+   "event_type": "lm.call",
+   "turn_id": "msg_user_b4bfb476179f",
+   "payload": {
+    "started_at": "2026-12-31T00:42:25.127687+00:00",
+    "duration_ms": 1642,
+    "ttft_ms": 1516,
+    "usage": {
+     "input_tokens": 10839,
+     "output_tokens": 343
+    },
+    "content_len": 11,
+    "reasoning_len": 0,
+    "finish_reason": "tool_call"
+   }
+  },
+  {
+   "event_type": "lm.call",
+   "turn_id": "msg_user_b4bfb476179f",
+   "payload": {
+    "started_at": "2026-12-31T00:42:30.655585+00:00",
+    "duration_ms": 31,
+    "ttft_ms": 21,
+    "usage": {
+     "input_tokens": 11328,
+     "output_tokens": 36
+    },
+    "content_len": 11,
+    "reasoning_len": 0,
+    "finish_reason": "tool_call"
+   }
+  },
+  {
+   "event_type": "lm.call",
+   "turn_id": "msg_user_b4bfb476179f",
+   "payload": {
+    "started_at": "2026-12-31T00:42:31.510615+00:00",
+    "duration_ms": 31,
+    "ttft_ms": 15,
+    "usage": {
+     "input_tokens": 11819,
+     "output_tokens": 35
+    },
+    "content_len": 10,
+    "reasoning_len": 0,
+    "finish_reason": "tool_call"
+   }
+  },
+  {
+   "event_type": "lm.call",
+   "turn_id": "msg_user_b4bfb476179f",
+   "payload": {
+    "started_at": "2026-12-31T00:42:31.908127+00:00",
+    "duration_ms": 1556,
+    "ttft_ms": 1524,
+    "usage": {
+     "input_tokens": 12310,
+     "output_tokens": 343
+    },
+    "content_len": 11,
+    "reasoning_len": 0,
+    "finish_reason": "tool_call"
+   }
+  },
+  {
+   "event_type": "lm.call",
+   "turn_id": "msg_user_b4bfb476179f",
+   "payload": {
+    "started_at": "2026-12-31T00:42:35.604062+00:00",
+    "duration_ms": 26,
+    "ttft_ms": 16,
+    "usage": {
+     "input_tokens": 12894,
+     "output_tokens": 7
+    },
+    "content_len": 22,
+    "reasoning_len": 0,
+    "finish_reason": "stop"
+   }
+  }
+ ]
+}

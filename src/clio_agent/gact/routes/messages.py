@@ -29,7 +29,6 @@ unsupported-override error, and the agent-not-available error) travel on
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Literal, cast
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request, Response
@@ -44,7 +43,7 @@ from clio_agent.gact.off_loop import join_cleanup, join_off_loop, run_off_loop
 from clio_agent.gact.protocol_v3 import project_for_request, transcript_entities
 from clio_agent.gact.routes.response_feedback import register_response_feedback_routes
 from clio_agent.gact.routes.transcript_change import transcript_change
-from clio_agent.gact.transcript_reads import session_messages
+from clio_agent.gact.transcript_reads import live_assistant_message, session_messages
 from clio_agent.gact.types import (
     ErrorEnvelope,
     ErrorInfo,
@@ -205,42 +204,6 @@ def register_messages_routes(app: FastAPI, deps: "GactDeps") -> None:
             )
         )
 
-    def _live_assistant_message(sid: str) -> Message | None:
-        """Return the in-flight assistant projection for reload parity."""
-
-        live_ids = getattr(app.state, "live_assistant_message_ids", {}) or {}
-        msg_id = str(live_ids.get(sid) or "")
-        if not msg_id:
-            return None
-        live_parts = list((getattr(app.state, "live_assistant_parts", {}) or {}).get(sid, []))
-        if not live_parts:
-            return None
-        # #737 S7: overlay the coalesced live-edge text onto the still-open part so a
-        # mid-stream reload reflects the growing edge (else its text is empty until the
-        # part closes). A no-op unless the live edge is engaged (flag + atoms regime).
-        from clio_agent.gact.live_edge import overlay_in_flight_part  # noqa: PLC0415
-
-        live_parts = overlay_in_flight_part(app, sid, live_parts)
-        now = datetime.now(timezone.utc).isoformat()
-        registry = getattr(app.state, "turn_transcripts", None)
-        transcript = registry.get(sid) if registry is not None else None
-        live = transcript if transcript is not None and transcript.message_id == msg_id else None
-        return Message(
-            id=msg_id,
-            turn_id=(
-                live.turn_id
-                if live is not None
-                else str(getattr(live_parts[0], "turn_id", "") or "")
-            ),
-            session_id=sid,
-            role="assistant",
-            # The reply's start, not this reload's instant (stable across reloads).
-            created_at=live.created_at_iso if live is not None else now,
-            updated_at=now,
-            parts=live_parts,
-            metadata={"live": True, "status": "running"},
-        )
-
     # ---- GET /v1/sessions/{sid}/messages/search (BBB27) ---------------
 
     @app.get("/v1/sessions/{sid}/tools/{call_id}/presentation/{block_id}")
@@ -298,7 +261,7 @@ def register_messages_routes(app: FastAPI, deps: "GactDeps") -> None:
                     )
                 ).model_dump(exclude_none=True),
             )
-        live = _live_assistant_message(sid)
+        live = live_assistant_message(app, sid)
         return await run_off_loop(
             lambda: injection_bodies(app, sid, part_ids, message_id=message_id, live=live)
         )
@@ -330,7 +293,7 @@ def register_messages_routes(app: FastAPI, deps: "GactDeps") -> None:
                     )
                 ).model_dump(exclude_none=True),
             )
-        live = _live_assistant_message(sid)
+        live = live_assistant_message(app, sid)
         active_ids = _active_message_ids(sid, sess)
         return await run_off_loop(
             lambda: tool_bodies(
@@ -358,7 +321,7 @@ def register_messages_routes(app: FastAPI, deps: "GactDeps") -> None:
 
         if app.state.sessions.get(sid) is None:
             raise _session_not_found(sid)
-        live = _live_assistant_message(sid)
+        live = live_assistant_message(app, sid)
         try:
             data, media_type = await run_off_loop(
                 lambda: tool_media(
@@ -704,7 +667,7 @@ def register_messages_routes(app: FastAPI, deps: "GactDeps") -> None:
             # The live assistant message is the NEWEST message and only belongs
             # on the newest page (``before`` unset). Paginating into the past
             # never appends it.
-            live_assistant = _live_assistant_message(sid)
+            live_assistant = live_assistant_message(app, sid)
             if live_assistant is not None:
                 stored_ids = {m.id for m in chronological_rows}
                 if live_assistant.id not in stored_ids:
