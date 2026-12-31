@@ -162,7 +162,7 @@ class ViewOffReason(StrEnum):
     no_file = "no_file"
     #: The viewer does not declare ``edits``.
     edits_not_declared = "edits_not_declared"
-    #: An earlier version, or a file CLIO may not write.
+    #: A file CLIO may not write.
     file_read_only = "file_read_only"
 
 
@@ -410,12 +410,18 @@ class CancelledParams(_FromPage):
     request_id: RequestId
 
 
+class CallMeta(_FromPage):
+    progress_token: RequestId
+
+
 class DataParams(_FromPage):
-    """One of the plugin's data functions; with ``follow``, its later results too."""
+    """One of the plugin's data functions; with ``follow``, its later results too. With a token,
+    it is told how far CLIO is with what the function waits for, such as its plugin's packages."""
 
     name: Annotated[str, Field(pattern=r"^[A-Za-z_][A-Za-z0-9_-]{0,63}$")]
     args: JsonObject = {}
     follow: bool = False
+    meta: Annotated[CallMeta | None, Field(alias="_meta")] = None
 
 
 class _DataFields(_FromClio):
@@ -490,10 +496,6 @@ class ProposeParams(_FromPage):
 
 class ProposeResult(_FromClio):
     proposal: Text
-
-
-class CallMeta(_FromPage):
-    progress_token: RequestId
 
 
 class ToolCallParams(_FromPage):
@@ -573,6 +575,8 @@ class ControlsParams(_FromPage):
     #: Whether Copy offers the contents; CLIO asks for them with ``clio/contents``.
     contents: bool = False
     title: Label | None = None
+    #: The person's edits are not saved: CLIO says so, and asks before the view is closed.
+    unsaved: bool = False
 
     @model_validator(mode="after")
     def _unique(self) -> ControlsParams:

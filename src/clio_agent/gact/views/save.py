@@ -5,11 +5,16 @@ of them and of the change in the conversation's record. The page and its plugin 
 sentence. A save replaces every file of the proposal or none (:mod:`clio_agent.tools.fs_replace`),
 keeps what was there as an earlier version, and is told to the conversation's agent before its
 next step. Without a conversation there is nobody to tell, and the rest is the same.
+
+A view on a version of an artifact saves the file that version is of, as its next version. What is
+in no file of the workspace, such as an attached file, is saved as a new one in the workspace's
+folder, and never over another.
 """
 
 from __future__ import annotations
 
 import hashlib
+import mimetypes
 import os
 import shutil
 import tempfile
@@ -21,17 +26,21 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 from clio_agent.gact.views.contract import (
+    ArtifactSource,
     ConflictKeep,
     OpenedFile,
     ProposalReview,
     ProposedChange,
+    ResourceSource,
     SaveOutcome,
     SaveRequest,
+    WorkspaceFileSource,
 )
 from clio_agent.gact.views.protocol import (
     ArtifactFile,
     CompanionFile,
     FileTarget,
+    OpenFile,
     ProposalState,
     ViewErrorReason,
     ViewProtocolError,
@@ -77,19 +86,27 @@ def _now(path: Path) -> OpenedFile | None:
         return None
 
 
-def _artifact_place(app: Any, view: OpenView, target: ArtifactFile) -> Place:
-    """The file an artifact is of. Its edits began from that version of it."""
+def _new_place(app: Any, view: OpenView, name: str, artifact: str = "") -> Place:
+    """A new file in the workspace's folder, for what is in none of its files."""
+    path = Path(_root(app, view.opening.workspace_id)) / Path(name.replace("\\", "/")).name
+    return Place(_free_name(path) if path.exists() else path, "", artifact)
+
+
+def _artifact_place(app: Any, view: OpenView, name: str) -> Place:
+    """The file the artifact ``name`` is of. Its edits began from that version of it."""
     from clio_agent.gact.artifacts.registry import get_registry  # noqa: PLC0415
     from clio_agent.gact.views.file_reads import still_holds  # noqa: PLC0415
 
-    name = target.uri.removeprefix("artifact:")
     found = get_registry(app).get_by_artifact_id(name)
-    if found is None or found[0].workspace_id != view.opening.workspace_id or not found[1].path:
+    if found is None or found[0].workspace_id != view.opening.workspace_id:
         raise ViewProtocolError(
-            ViewErrorReason.not_found, f"{target.uri} is no artifact with a file in this workspace."
+            ViewErrorReason.not_found, f"artifact:{name} is no artifact of this workspace."
         )
-    version = found[1]
+    record, version = found
     path = Path(version.path)
+    root = Path(_root(app, view.opening.workspace_id)).resolve()
+    if not version.path or not path.resolve().is_relative_to(root):
+        return _new_place(app, view, record.name, version.artifact_id)
     now = _now(path)
     same = now is not None and still_holds(path, version.evidence.sha256 or "")
     return Place(path, now.version if now and same else version.artifact_id, version.artifact_id)
@@ -108,13 +125,18 @@ def place_of(app: Any, view: OpenView, target: FileTarget, version: str | None) 
         ViewProtocolError: ``not_found`` or ``not_declared`` for a file the page may not name,
             ``refused`` for one CLIO does not write, with why.
     """
-    from clio_agent.gact.views.file_reads import file_path, opened_paths  # noqa: PLC0415
+    from clio_agent.gact.views.file_reads import opened_paths  # noqa: PLC0415
     from clio_agent.gact.views.selection import matches_file_pattern  # noqa: PLC0415
 
     if isinstance(target, ArtifactFile):
-        place = _artifact_place(app, view, target)
+        place = _artifact_place(app, view, target.uri.removeprefix("artifact:"))
+    elif isinstance(target, OpenFile) and isinstance(view.file, ArtifactSource):
+        place = _artifact_place(app, view, view.file.id)
+    elif isinstance(target, OpenFile) and isinstance(view.file, ResourceSource):
+        assert view.opening.file is not None
+        place = _new_place(app, view, view.opening.file.name)
     else:
-        path = file_path(app, view)
+        path = _in_folder(app, view)
         if isinstance(target, CompanionFile):
             patterns = view.source.companions
             if target.name == path.name or not any(
@@ -129,6 +151,20 @@ def place_of(app: Any, view: OpenView, target: FileTarget, version: str | None) 
         place = Place(path, version or "")
     _refuse_unless_writable(app, view, place.path)
     return place
+
+
+def _in_folder(app: Any, view: OpenView) -> Path:
+    """The open file in the folder its companions are in."""
+    from clio_agent.gact.views.file_reads import file_path, folder_file  # noqa: PLC0415
+
+    if view.file is None or isinstance(view.file, WorkspaceFileSource):
+        return file_path(app, view)
+    if not (path := folder_file(app, view)):
+        raise ViewProtocolError(
+            ViewErrorReason.not_found,
+            "This version is in no folder of the workspace, so nothing is beside it.",
+        )
+    return Path(_root(app, view.opening.workspace_id)) / path
 
 
 def _refuse_unless_writable(app: Any, view: OpenView, path: Path) -> None:
@@ -168,10 +204,13 @@ def _root(app: Any, workspace_id: str) -> str:
 
 
 def _diff(place: Place, now: OpenedFile | None, source: Path, size: int) -> str:
-    """The lines that change; empty for a large file and for what is not text."""
+    """The lines that change; empty for a large file, for what is not text, and for a 3D model,
+    whose text no person reads."""
     from clio_agent.tools.file_diff import unified_file_diff  # noqa: PLC0415
 
     if max(size, now.size if now else 0) > MAX_DIFF_BYTES:
+        return ""
+    if (mimetypes.guess_type(place.path.name)[0] or "").startswith("model/"):
         return ""
     try:
         before = place.path.read_bytes().decode("utf-8") if now else ""

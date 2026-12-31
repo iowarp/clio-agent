@@ -36,6 +36,7 @@ from typing import TYPE_CHECKING, Any
 from clio_agent import conf
 from clio_agent.hooks._worker import (
     MARK,
+    PartFailed,
     PluginWorker,
     Serving,
     WorkerProblem,
@@ -168,13 +169,18 @@ def _shape(scope: HostScope) -> _Shape:
     return _Shape(scope.root, fence.folder(), fence.writes(), opened, fence.near())
 
 
-def _started(host: ServerHost, shape: _Shape, stopped: threading.Event | None) -> PluginWorker:
+def _started(
+    host: ServerHost, shape: _Shape, stopped: threading.Event | None, *, bare: bool = False
+) -> PluginWorker:
+    """A new process for ``host``; ``bare`` without the packages of its plugin."""
+
     from clio_agent.gact.agents.resolution import plugin_service  # noqa: PLC0415
     from clio_agent.gact.approval_wait_timing import track_startup  # noqa: PLC0415
     from clio_agent.gact.code_mode.kernels import start_timeout_s  # noqa: PLC0415
     from clio_agent.plugins.own_access import NotAllowedError, allow_start  # noqa: PLC0415
     from clio_agent.plugins.worker_environment import (  # noqa: PLC0415
         PluginPackagesError,
+        bare_environment,
         environment_for,
     )
 
@@ -189,7 +195,10 @@ def _started(host: ServerHost, shape: _Shape, stopped: threading.Event | None) -
     with track_startup("plugin_worker", label=f"{scope.plugin} plugin"):
         try:
             store = plugin_service(scope.app).store
-            environment = environment_for(store, scope.marketplace, scope.plugin, shape.root, needs)
+            whose = (scope.marketplace, scope.plugin, shape.root)
+            environment = (
+                bare_environment(*whose) if bare else environment_for(store, *whose, needs)
+            )
         except (PluginPackagesError, OSError) as exc:
             raise WorkerUnavailable(
                 WorkerProblem.plugin_worker_packages,
@@ -239,6 +248,38 @@ async def run_in_worker(
     except asyncio.CancelledError:
         worker.cancel(serving)
         raise
+
+
+def takes_now(host: ServerHost, name: str, *, module: str, attr: str) -> Any:
+    """What a tool takes, and its time limit. It does not wait for the plugin's packages when
+    they are not installed yet: a file that imports them inside its functions answers without.
+
+    Raises:
+        PartFailed: Its file cannot be imported.
+        WorkerUnavailable: Its process is not there.
+    """
+
+    from clio_agent.gact.agents.resolution import plugin_service  # noqa: PLC0415
+    from clio_agent.plugins.worker_environment import packages_installed  # noqa: PLC0415
+
+    scope = host.scope
+    needs = scope.declaration.requirements if scope.declaration is not None else ()
+    if scope.root is not None and needs:
+        store = plugin_service(scope.app).store
+        if not packages_installed(store, scope.marketplace, scope.plugin, scope.root, needs):
+            # A process for this one question: the plugin's own has its packages.
+            worker = _started(host, _shape(scope), None, bare=True)
+            try:
+                asked = worker.call(host, PartKind.schema, name, {}, module=module, attr=attr)
+                return asked.answer.result()
+            except PartFailed as failed:
+                logger.info(
+                    "plugin schema waits for packages reason=%s plugin=%s tool=%s: %s",
+                    *(failed.code or failed.reason, scope.plugin, name, failed),
+                )
+            finally:
+                worker.end("answered")
+    return run_in_worker_now(host, PartKind.schema, name, {}, module=module, attr=attr)
 
 
 def _view(serving: Serving) -> concurrent.futures.Future[Any]:
@@ -411,6 +452,7 @@ __all__ = [
     "idle_minutes",
     "run_in_worker",
     "run_in_worker_now",
+    "takes_now",
     "worker_for",
     "workers",
 ]

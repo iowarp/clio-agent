@@ -25,7 +25,10 @@
           "path": "/entry/data",
           "index": [0, null, null]
         },
-        "follow": false
+        "follow": false,
+        "_meta": {
+          "progressToken": 7
+        }
       }
     }
   ],

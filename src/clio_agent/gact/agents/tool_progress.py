@@ -1,10 +1,14 @@
-"""A running native tool's progress row, and the scope that keeps its document jobs stoppable."""
+"""A running native tool's progress row, and the scope that keeps its document jobs stoppable.
+
+Work that is no tool, such as a page's data function, hears the same reports through
+:func:`progress_to`.
+"""
 
 from __future__ import annotations
 
 import contextlib
 import logging
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextvars import ContextVar
 from typing import Any
 
@@ -14,6 +18,22 @@ _ACTIVE_NATIVE_TOOL: ContextVar[tuple[str, Mapping[str, Any], Any] | None] = Con
     "clio_active_native_tool", default=None
 )
 
+#: Who hears of progress where no tool runs.
+_LISTENER: ContextVar[Callable[[str], None] | None] = ContextVar(
+    "clio_progress_listener", default=None
+)
+
+
+@contextlib.contextmanager
+def progress_to(told: Callable[[str], None]) -> Iterator[None]:
+    """Have ``told`` hear what is reported in this block, which no tool's row shows."""
+
+    token = _LISTENER.set(told)
+    try:
+        yield
+    finally:
+        _LISTENER.reset(token)
+
 
 def _elapsed(seconds: float) -> str:
     minutes, rest = divmod(int(seconds), 60)
@@ -21,9 +41,13 @@ def _elapsed(seconds: float) -> str:
 
 
 def report_tool_progress(message: str, *, progress: float | None = None) -> bool:
-    """Show ``message`` on the running native tool's row; ``False`` outside one."""
+    """Show ``message`` on the running native tool's row, or tell :func:`progress_to`'s
+    listener; ``False`` where there is neither."""
 
-    active = _ACTIVE_NATIVE_TOOL.get()
+    active, told = _ACTIVE_NATIVE_TOOL.get(), _LISTENER.get()
+    if message and active is None and told is not None:
+        told(message)
+        return True
     if active is None or not message:
         return False
     from clio_agent.tools import execution as _execution  # noqa: PLC0415

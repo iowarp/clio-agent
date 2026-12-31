@@ -666,7 +666,11 @@ async function Be(t = {}) {
 				});
 			})
 		};
-	}, v = new i((e, t) => _("clio/media", { kind: e }, t), (e) => g("notifications/cancelled", { requestId: e })), y = /* @__PURE__ */ new Map(), b = (e, t) => _(e, t).answer.then(() => void 0), x = {
+	}, v = ({ progress: e, ...t }, n) => {
+		if (!e) return n({}, t).answer;
+		let r = l++;
+		return c.set(r, e), n({ _meta: { progressToken: r } }, t).answer.finally(() => c.delete(r));
+	}, y = new i((e, t) => _("clio/media", { kind: e }, t), (e) => g("notifications/cancelled", { requestId: e })), b = /* @__PURE__ */ new Map(), x = (e, t) => _(e, t).answer.then(() => void 0), S = {
 		"clio/focus": async ({ locator: e }) => ({ found: await t.focus?.(e) ?? !1 }),
 		"clio/look": async (e) => {
 			let { image: n, width: r, height: i, scale: a, skipped: o = [] } = await (t.look ? t.look(e) : J(document.body, e));
@@ -692,15 +696,15 @@ async function Be(t = {}) {
 			if (!t.contents) throw new Z("not_found", "This view has no contents to copy.");
 			return { text: await t.contents() };
 		}
-	}, S = {
+	}, C = {
 		"clio/control": (e) => void t.control?.(e),
 		"clio/data/changed": ({ request: e, ...t }) => {
 			let n = a.get(e);
 			n && ("error" in t ? (a.delete(e), n.failed?.(new Z(t.error.reason, t.error.message))) : n.changed(t));
 		},
-		"clio/answer/changed": ({ request: e, ...t }) => y.get(e)?.take(t),
-		"clio/media/data": ({ request: e, bytes: t }) => v.data(e, t),
-		"clio/media/ended": ({ request: e }) => v.ended(e),
+		"clio/answer/changed": ({ request: e, ...t }) => b.get(e)?.take(t),
+		"clio/media/data": ({ request: e, bytes: t }) => y.data(e, t),
+		"clio/media/ended": ({ request: e }) => y.ended(e),
 		"clio/file/changed": (e) => {
 			({file: d, companions: f} = e), t.fileChanged?.(e.file, e.companions);
 		},
@@ -714,9 +718,9 @@ async function Be(t = {}) {
 				...e
 			}, Y(u), t.context?.(u);
 		}
-	}, C = async (e, t, n) => {
+	}, w = async (e, t, n) => {
 		try {
-			let r = x[t];
+			let r = S[t];
 			if (!r) throw new Z("unknown_method", `This kit has no ${t}.`);
 			h({
 				id: e,
@@ -738,7 +742,7 @@ async function Be(t = {}) {
 		if (e !== n || t?.jsonrpc !== "2.0") return;
 		let { id: i, method: a, params: o, result: s, error: c } = t;
 		if (a !== void 0) {
-			i === void 0 ? S[a]?.(o ?? {}) : C(i, a, o ?? {});
+			i === void 0 ? C[a]?.(o ?? {}) : w(i, a, o ?? {});
 			return;
 		}
 		let l = i === void 0 ? void 0 : r.get(i);
@@ -746,13 +750,13 @@ async function Be(t = {}) {
 	}), window.addEventListener("keydown", (e) => {
 		e.key === "Escape" && !e.defaultPrevented && !e.isComposing && g("clio/leave");
 	});
-	let w = await _("ui/initialize", { protocolVersion: "1" }).answer;
-	u = w.hostContext, d = u.file, f = u.companions ?? [], p = new Set(w.off.map((e) => e.request)), Y(u);
-	let T = async (e, t) => u.allowed.includes(e) || (await _("clio/allow", { capability: e }, t).answer).allowed;
-	v.offer(), s(() => {
-		u.allowed.includes("live_connections") || T("live_connections").catch((e) => console.warn(e));
+	let T = await _("ui/initialize", { protocolVersion: "1" }).answer;
+	u = T.hostContext, d = u.file, f = u.companions ?? [], p = new Set(T.off.map((e) => e.request)), Y(u);
+	let E = async (e, t) => u.allowed.includes(e) || (await _("clio/allow", { capability: e }, t).answer).allowed;
+	y.offer(), s(() => {
+		u.allowed.includes("live_connections") || E("live_connections").catch((e) => console.warn(e));
 	});
-	let E = (e, t, { signal: n, ...r } = {}) => {
+	let D = (e, t, { signal: n, ...r } = {}) => {
 		let { target: i = { kind: "open" }, version: a } = r, o = {
 			target: i,
 			start: e,
@@ -773,11 +777,12 @@ async function Be(t = {}) {
 		},
 		offers: (e) => !p.has(e),
 		ready: () => g("ui/notifications/initialized"),
-		data: (e, t = {}, n) => _("clio/data", {
+		data: (e, t = {}, n = {}) => v(n, (n, r) => _("clio/data", {
 			name: e,
 			args: t,
-			follow: !1
-		}, n).answer,
+			follow: !1,
+			...n
+		}, r)),
 		follow: (e, t, n, r) => {
 			let { id: i, answer: o } = _("clio/data", {
 				name: e,
@@ -795,14 +800,14 @@ async function Be(t = {}) {
 				a.delete(i) && g("notifications/cancelled", { requestId: i });
 			};
 		},
-		read: E,
+		read: D,
 		readAll: async (e = {}) => {
-			let t = await E(0, Q, e), { size: n, version: r } = t;
+			let t = await D(0, Q, e), { size: n, version: r } = t;
 			if (t.bytes.byteLength >= n) return t.bytes;
 			let i = new Uint8Array(n);
 			i.set(new Uint8Array(t.bytes));
 			for (let a = t.bytes.byteLength; a < n;) {
-				let { bytes: t } = await E(a, Q, {
+				let { bytes: t } = await D(a, Q, {
 					...e,
 					version: r
 				});
@@ -828,41 +833,38 @@ async function Be(t = {}) {
 				});
 			});
 		},
-		callTool: (e, t = {}, { progress: n, ...r } = {}) => {
-			let i = n ? l++ : void 0;
-			return n && c.set(i, n), _("tools/call", {
-				name: e,
-				arguments: t,
-				...n ? { _meta: { progressToken: i } } : {}
-			}, r).answer.finally(() => c.delete(i));
-		},
-		controls: (e) => b("clio/controls", e),
-		state: (e) => (m = e, p.has("clio/state") ? Promise.resolve() : b("clio/state", { lines: e })),
-		selection: (e) => p.has("clio/selection") ? Promise.resolve() : b("clio/selection", { selection: e }),
-		remember: (e, { everywhere: t = !1 } = {}) => b("clio/memory", {
+		callTool: (e, t = {}, n = {}) => v(n, (n, r) => _("tools/call", {
+			name: e,
+			arguments: t,
+			...n
+		}, r)),
+		controls: (e) => x("clio/controls", e),
+		state: (e) => (m = e, p.has("clio/state") ? Promise.resolve() : x("clio/state", { lines: e })),
+		selection: (e) => p.has("clio/selection") ? Promise.resolve() : x("clio/selection", { selection: e }),
+		remember: (e, { everywhere: t = !1 } = {}) => x("clio/memory", {
 			value: e,
 			everywhere: t
 		}),
-		open: (e) => b("clio/open", { target: e }),
-		allow: T,
+		open: (e) => x("clio/open", { target: e }),
+		allow: E,
 		enlarge: async (e) => (await _("clio/enlarge", { enlarged: e }).answer).enlarged,
 		followAnswer: (t, { thinking: n = !1, failed: r } = {}) => {
 			let { id: i, answer: a } = _("clio/answer", { thinking: n }), o = new e(t);
-			return y.set(i, o), a.then(({ answer: e }) => e && y.has(i) && o.take(e), (e) => {
-				y.delete(i) && r?.(e);
+			return b.set(i, o), a.then(({ answer: e }) => e && b.has(i) && o.take(e), (e) => {
+				b.delete(i) && r?.(e);
 			}), () => {
-				y.delete(i) && g("notifications/cancelled", { requestId: i });
+				b.delete(i) && g("notifications/cancelled", { requestId: i });
 			};
 		},
 		listen: async ({ untilPause: e = !0, ...t } = {}) => (await _("clio/listen", {
 			action: "start",
 			untilPause: e
 		}, t).answer).outcome,
-		stopListening: ({ discard: e = !1 } = {}) => b("clio/listen", { action: e ? "discard" : "finish" }),
-		media: (e, t) => v.open(e, t),
-		draft: (e) => b("clio/draft", { text: e }),
+		stopListening: ({ discard: e = !1 } = {}) => x("clio/listen", { action: e ? "discard" : "finish" }),
+		media: (e, t) => y.open(e, t),
+		draft: (e) => x("clio/draft", { text: e }),
 		link: async (e) => (await _("clio/link", { url: e }).answer).opened,
-		unsupported: (e) => b("clio/unsupported", { message: e }),
+		unsupported: (e) => x("clio/unsupported", { message: e }),
 		request: (e, t, n) => _(e, t, n).answer
 	};
 }

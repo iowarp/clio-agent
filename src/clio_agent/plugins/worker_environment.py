@@ -30,13 +30,24 @@ def lock_for(
         PluginPackagesError: They cannot be had.
     """
 
+    known = _known_lock(store, marketplace, plugin, root, requirements)
+    if known is not None:
+        return known
+    return trusted_packages.looked_up(store, marketplace, plugin, tuple(requirements))
+
+
+def _known_lock(
+    store: PluginStore, marketplace: str, plugin: str, root: Path, requirements: Sequence[str]
+) -> Lock | None:
+    """The packages when they are known already, without the package index."""
+
     if (accepted := lock_of(root)) is not None:
         return accepted
     if (brought := root / LOCK_FILE).is_file():
         lock = Lock.parse(brought.read_text(encoding="utf-8"))
         if lock.covers(requirements):
             return lock
-    return trusted_packages.looked_up(store, marketplace, plugin, tuple(requirements))
+    return trusted_packages.known(store, marketplace, plugin, requirements)
 
 
 def environment_for(
@@ -52,4 +63,33 @@ def environment_for(
     return PluginEnvironments().prepare(f"{marketplace}/{plugin}", version_id(root), lock)
 
 
-__all__ = ["PluginPackagesError", "environment_for", "lock_for"]
+def packages_installed(
+    store: PluginStore, marketplace: str, plugin: str, root: Path, requirements: Sequence[str]
+) -> bool:
+    """Whether a plugin's packages can be used now. It asks no package index: packages that were
+    never looked up are not installed."""
+
+    lock = _known_lock(store, marketplace, plugin, root, requirements)
+    return (
+        lock is not None and PluginEnvironments().find(f"{marketplace}/{plugin}", lock) is not None
+    )
+
+
+def bare_environment(marketplace: str, plugin: str, root: Path) -> Environment:
+    """An environment of the plugin without its packages, which needs no package index.
+
+    Raises:
+        PluginPackagesError: It cannot be made.
+    """
+
+    environments = PluginEnvironments()
+    return environments.prepare(f"{marketplace}/{plugin}", version_id(root), environments.lock(()))
+
+
+__all__ = [
+    "PluginPackagesError",
+    "bare_environment",
+    "environment_for",
+    "lock_for",
+    "packages_installed",
+]

@@ -27,7 +27,7 @@ from typing import Any
 from clio._host_rules import HostAccess
 from clio.host import HostError, HostReason
 from clio_agent.plugin_host._scope import HostScope
-from clio_agent.plugin_host.paths import scratch_folder
+from clio_agent.plugin_host.paths import scratch_of
 
 logger = logging.getLogger(__name__)
 
@@ -114,13 +114,7 @@ class PluginFence:
 
         from clio_agent.plugins.servers import plugin_data_dir  # noqa: PLC0415
 
-        data = plugin_data_dir(self._scope.plugin)
-        if self._scope.session_id:
-            return scratch_folder(self._scope.session_id, self._scope.plugin), data
-        # A view opened outside a conversation: there is no conversation's scratch folder.
-        scratch = data / ".scratch" / self._scope.workspace_id
-        scratch.mkdir(parents=True, exist_ok=True)
-        return scratch, data
+        return scratch_of(self._scope), plugin_data_dir(self._scope.plugin)
 
     def writes(self) -> tuple[Path, ...]:
         """The folders it may write."""

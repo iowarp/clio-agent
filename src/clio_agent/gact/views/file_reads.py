@@ -35,7 +35,14 @@ from clio_agent.gact.views.protocol import (
 if TYPE_CHECKING:
     from clio_agent.gact.views.openings import OpenView
 
-__all__ = ["file_path", "opened_paths", "read_file", "still_holds"]
+__all__ = [
+    "artifact_file",
+    "file_path",
+    "folder_file",
+    "opened_paths",
+    "read_file",
+    "still_holds",
+]
 
 _RANGE = re.compile(r"bytes=(\d{1,18})-(\d{1,18})")
 
@@ -56,14 +63,38 @@ def _gone(what: str) -> ViewProtocolError:
     return ViewProtocolError(ViewErrorReason.not_found, f"There is no {what} here.")
 
 
+def artifact_file(app: Any, workspace_id: str, artifact: str) -> str:
+    """The workspace path of the file a version of an artifact is of, while the file still holds
+    that version; empty when it does not, or there is none."""
+    from clio_agent.gact.artifacts.registry import get_registry  # noqa: PLC0415
+
+    found = get_registry(app).get_by_artifact_id(artifact)
+    if found is None or found[0].workspace_id != workspace_id or not found[1].path:
+        return ""
+    root = Path(str(app.state.workspaces.get(workspace_id).root_path)).resolve()
+    path = Path(found[1].path).resolve()
+    if not path.is_relative_to(root) or not path.is_file():
+        return ""
+    return path.relative_to(root).as_posix() if still_holds(path, found[1].sha256 or "") else ""
+
+
+def folder_file(app: Any, view: OpenView) -> str:
+    """The workspace path of the open file, whose companions are beside it; empty for a file that
+    is in no folder of the workspace, such as an earlier version of one."""
+    if isinstance(view.file, WorkspaceFileSource):
+        return view.file.path
+    if isinstance(view.file, ArtifactSource):
+        return artifact_file(app, view.opening.workspace_id, view.file.id)
+    return ""
+
+
 def _beside(app: Any, view: OpenView, name: str) -> Path:
     """A file of the open file's folder, as CLIO shows it to the person."""
     from clio_agent.gact.routes.workspace_file_read import (  # noqa: PLC0415
         readable_workspace_file,
     )
 
-    assert isinstance(view.file, WorkspaceFileSource)
-    folder = view.file.path.rpartition("/")[0]
+    folder = folder_file(app, view).rpartition("/")[0]
     path = f"{folder}/{name}" if folder else name
     try:
         return readable_workspace_file(app, view.opening.workspace_id, path, whole_file=False)
@@ -97,10 +128,11 @@ def opened_paths(app: Any, view: OpenView) -> Mapping[str, Path]:
 
     if view.opening.file is None:
         return {}
-    if not isinstance(view.file, WorkspaceFileSource):
+    if not folder_file(app, view):
         return {view.opening.file.name: file_path(app, view)}
     opened, companions = file_facts(app, view)
-    return {row.name: _beside(app, view, row.name) for row in (opened, *companions)}
+    beside = {row.name: _beside(app, view, row.name) for row in companions}
+    return {opened.name: file_path(app, view), **beside}
 
 
 @lru_cache(maxsize=512)

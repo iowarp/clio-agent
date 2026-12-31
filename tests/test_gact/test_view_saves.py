@@ -45,14 +45,19 @@ class _Bench:
         body = {"workspace_id": self.workspace, **more}
         return self.client.post("/v1/sessions", json=body).json()["id"]
 
-    def open(self, session: str | None = None, path: str = "run.cells") -> str:
+    def open(
+        self,
+        session: str | None = None,
+        path: str = "run.cells",
+        file: dict[str, Any] | None = None,
+    ) -> str:
         openings = f"/v1/workspaces/{self.workspace}/views/openings"
         body = {
             "engine": {"name": "chromium", "version": "158"},
             "view": "sample-bench/cells",
             "placement": "viewer",
             "session_id": session,
-            "file": {"kind": "workspace_file", "path": path},
+            "file": file or {"kind": "workspace_file", "path": path},
         }
         reply = self.client.post(openings, json=body)
         assert reply.status_code == 201, reply.text
@@ -192,6 +197,53 @@ def test_files_are_saved_together_or_not_at_all(
     review = bench.client.get(f"{opening}/proposals/{review['proposal']}").json()
     assert bench.save(opening, review, "mine").json()["state"] == "saved"
     assert (bench.root / "run.log").read_bytes() == b"\0\1"
+
+
+def test_a_version_and_an_attached_file_are_saved_as_the_next(bench: _Bench) -> None:
+    log = {"kind": "companion", "name": "run.log"}
+    first = bench.open()
+    assert bench.save(first, bench.propose(first, (OPEN, EDITED, None)).json(), "mine").is_success
+    registry = get_registry(bench.app)
+    record, _ = registry.find_version_by_path(bench.workspace, str(bench.file))
+    old, newest = sorted(record.versions, key=lambda row: row.version)
+
+    # The version that is in its file has what lies beside it, and a save makes the next one.
+    (bench.root / "run.log").write_bytes(b"kept")
+    opening = bench.open(
+        file={"kind": "artifact", "id": newest.artifact_id, "version": newest.version}
+    )
+    assert bench.version(opening, log)
+    review = bench.propose(opening, (OPEN, b"depth,site\n4,Dune\n", None)).json()
+    assert not review["changes"][0]["changed_since"]
+    (saved,) = bench.save(opening, review).json()["files"]
+    third, version = registry.get_by_artifact_id(saved["version"])
+    assert (third.name, version.version) == (record.name, newest.version + 1)
+    assert bench.file.read_bytes() == b"depth,site\n4,Dune\n"
+
+    # An earlier one is behind: the person decides, and nothing is beside it any more.
+    behind = bench.open(file={"kind": "artifact", "id": old.artifact_id, "version": old.version})
+    assert _reason(bench.propose(behind, (log, b"x", None))) == (404, "not_found")
+    review = bench.propose(behind, (OPEN, b"depth,site\n9,Dune\n", None)).json()
+    assert review["changes"][0]["changed_since"]
+    assert bench.save(behind, review).json()["state"] == "conflict"
+
+    # What was attached is no file of the workspace. It becomes one, and replaces none.
+    resources = f"/v1/workspaces/{bench.workspace}/resources"
+    row = {"name": "run.cells", "size": len(FILE), "media_type": "text/csv"}
+    made = bench.client.post(resources, json=row).json()
+    sent = bench.client.patch(
+        f"{resources}/{made['id']}/content", content=FILE, headers={"Upload-Offset": "0"}
+    )
+    assert sent.is_success, sent.text
+    attached = bench.open(file={"kind": "resource", "id": made["id"]})
+    review = bench.propose(attached, (OPEN, EDITED, None)).json()
+    assert (review["changes"][0]["name"], review["changes"][0]["size_now"]) == (
+        "run (2).cells",
+        None,
+    )
+    assert bench.save(attached, review).json()["files"][0]["name"] == "run (2).cells"
+    assert (bench.root / "run (2).cells").read_bytes() == EDITED
+    assert bench.file.read_bytes() == b"depth,site\n4,Dune\n"
 
 
 def test_what_a_page_may_not_save_says_why(bench: _Bench, tmp_path: Path) -> None:

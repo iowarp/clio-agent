@@ -230,11 +230,11 @@ show first, the remembered settings, and the requests that are `off`.
 | `ui/initialize {protocolVersion}` | `{protocolVersion, hostInfo, hostContext, off}` |
 | `ui/notifications/initialized` | None: the page has drawn |
 | `notifications/cancelled {requestId}` | None. Ends what a request began: a call, a follow, an unsaved proposal |
-| `clio/data {name, args, follow}` | `{revision, value}` or `{revision, bytes, mimeType, start?, size?}`, then `clio/data/changed`. `start` and `size` say which part of something larger the bytes are |
+| `clio/data {name, args, follow, _meta?}` | `{revision, value}` or `{revision, bytes, mimeType, start?, size?}`, then `clio/data/changed`. `start` and `size` say which part of something larger the bytes are |
 | `clio/file/read {target, start, length, version?}` | `{bytes, size, version, mimeType}` |
 | `clio/file/propose {files: [{target, bytes, version?}], summary}` | `{proposal}`, then `clio/file/proposal`: see [Saving](#saving) |
 | `tools/call {name, arguments, _meta?}` | The MCP tool result, with `notifications/progress` |
-| `clio/controls {buttons, modes, menu, facts, exports, contents, title?}` | `{}`, then `clio/control` on a click |
+| `clio/controls {buttons, modes, menu, facts, exports, contents, title?, unsaved}` | `{}`, then `clio/control` on a click. With `unsaved` the frame says "Not saved", the tab stays mounted, and closing it or the window asks the person first; so does a proposal that waits |
 | `clio/state {lines}`, `clio/selection {selection}` | `{}` |
 | `clio/memory {value, everywhere}` | `{}`. Comes back in `hostContext.memory` after a reload, for this file or tab while the app runs. With `everywhere` it is the person's settings of the view on this device, for every file, and comes back in `hostContext.settings` |
 | `clio/open {target}`, `clio/draft {text}` | `{}` |
@@ -284,7 +284,7 @@ each. Size, version and revision go in headers. JSON never carries them.
 | Route under `/v1/workspaces/{workspace}/views/openings/{opening}` | What it carries |
 | --- | --- |
 | `GET /file?kind=open`, `?kind=companion&name=`, `?kind=artifact&uri=` | A range (`Range: bytes=<first>-<last>`, required, at most 64 MiB) as a 206. `Content-Range` has the size, `ETag` the version, `X-Clio-Media-Type` the type. `If-Match` refuses another version with 412 `file_changed` |
-| `POST /data/{name}` with `{args, follow}` | A data function's result: JSON or bytes, `X-Clio-Data: value` or `bytes` saying which, `X-Clio-Media-Type` what the bytes are, `X-Clio-Part: <start>/<size>` which part. `ETag` is of the content; `If-None-Match` answers 304 when it is the same. With `follow`, `X-Clio-Follow` is the key it is followed under. Closing the request stops the function where it runs |
+| `POST /data/{name}` with `{args, follow, progress?}` | A data function's result: JSON or bytes, `X-Clio-Data: value` or `bytes` saying which, `X-Clio-Media-Type` what the bytes are, `X-Clio-Part: <start>/<size>` which part. `ETag` is of the content; `If-None-Match` answers 304 when it is the same. With `follow`, `X-Clio-Follow` is the key it is followed under. Closing the request stops the function where it runs. `progress` is an id, as for a tool: `view.tool.progress` says under it what CLIO gets ready before the function runs, which is the plugin's packages at its first use. The function's own time begins after that |
 | `POST /tools/{name}` with `{arguments, progress?}` | A tool the page calls: the MCP tool result. Closing the request stops the call. `progress` is an id: `view.tool.progress {opening, call, progress, total, message}` on `GET /v1/events` has it as `call` |
 | `POST /proposals` with `{summary, files: [{target, size, version}]}` | A new proposal: `{proposal}`. A file that cannot be saved is refused here, with why |
 | `PUT /proposals/{proposal}/files/{n}` | The bytes of its file `n`, as the body |
@@ -328,11 +328,14 @@ before the person's Save, on every approval mode. One proposal of a view waits a
 kept in the server's temporary folder and ends with the view.
 
 **Which files.** The open file, a file beside it that the viewer's `companions` names (which need
-not exist yet), and the file an artifact of the workspace is of. Refused at the proposal, with the
+not exist yet), and the file an artifact of the workspace is of. A viewer on a version of an
+artifact saves that version's file as the next version, and the tab goes to it; its companions are
+those beside the file, while the file still holds that version. An attached file, or an artifact
+with no file in the workspace, is saved as a new file in the workspace's folder, under a free name. Refused at the proposal, with the
 reason in the message: a name the viewer does not declare (`not_declared`); a file outside what
 work in the workspace may write, one where plugins and trust live, one of CLIO's own folders, a
 read-only one, one a permission rule closes (`refused`). The agent's mode, such as plan mode, is
-no reason: the person saves. A viewer on an artifact or an attached file has the request off.
+no reason: the person saves.
 
 **What a save does.** Every file of the proposal is replaced or none, each by a move into place, and
 keeps its permissions. What a file held is kept as an earlier version up to
@@ -676,8 +679,8 @@ person presses it.
 Without a conversation the agent does not look at the view and region comments are not
 offered. Records and data functions then have the workspace as their scope.
 
-**What a data function may read.** Its plugin's own records and the file its viewer has open
-(`clio.host.FREE_FOR_DATA`), and of the other capabilities those its class lists, of each the
+**What a data function may read.** Its plugin's own records, the file its viewer has open and the
+plugin's scratch folder, which it may write too (`clio.host.FREE_FOR_DATA`), and of the other capabilities those its class lists, of each the
 methods of `READ_ONLY`. A use of one that is not listed is `capability_not_listed`. So the card says
 "Can see" only for what a class lists: a plugin with `Capability.records` alone keeps records of its
 own and reads nothing of the conversation.
@@ -1320,6 +1323,10 @@ data = await run_part(data_host, PartKind.data, "study", {"request": {...}})  # 
   service never is. In the Linux fence the process gets a proxy of its own for that
   (`net_connect.py forward --proxy`), because Codex's refuses such hosts unseen; a client that
   reads no proxy variable reaches a nearby host at its own address once the plugin may.
+- **What a tool takes** is asked of the process (`takes_now`). When the plugin's packages are not
+  installed, a process without them is asked first, so that a turn does not wait for a download: a
+  file that imports them inside its functions answers. The first call waits, and its row says how
+  far the installation is.
 - **Packages.** What `requirements` stand for is looked up at trust and kept with it
   (`plugins/trusted_packages.py`; a plugin file's with its version, a package may bring its own).
 - **Where nothing can confine it** (`can_confine()` is `CardSetting.can_confine`) the card says so

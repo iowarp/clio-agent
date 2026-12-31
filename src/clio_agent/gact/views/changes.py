@@ -22,8 +22,8 @@ from clio_agent.gact.session_records import PageQuery
 from clio_agent.gact.views.contract import (
     VIEW_CHANGED,
     OpenedFile,
+    ResourceSource,
     ViewChanged,
-    WorkspaceFileSource,
 )
 from clio_agent.gact.views.data import data_host
 from clio_agent.gact.views.follows import Followed, followed
@@ -85,7 +85,7 @@ class _Watch:
         opening = view.opening
         file: OpenedFile | None = None
         companions: Sequence[OpenedFile] = ()
-        if isinstance(view.file, WorkspaceFileSource) and opening.file is not None:
+        if opening.file is not None and not isinstance(view.file, ResourceSource):
             known = self._files.get(opening.id, (opening.file, opening.companions))
             try:
                 now = file_facts(self._app, view)

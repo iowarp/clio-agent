@@ -33,7 +33,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["Found", "find", "kept", "looked_up"]
+__all__ = ["Found", "find", "kept", "known", "looked_up"]
 
 #: Where they are in the record: by plugin, and by the requirements they stand for.
 _KEY = "packages"
@@ -118,6 +118,12 @@ def kept(entry: Mapping[str, Any], plugin: str, requirements: Iterable[str]) -> 
     return Lock.parse(text) if text else None
 
 
+def known(store: PluginStore, market: str, plugin: str, requirements: Iterable[str]) -> Lock | None:
+    """The packages kept with the trust in a plugin; ``None``: they were never looked up."""
+
+    return kept(_holder(store.view(), market), plugin, requirements)
+
+
 def looked_up(store: PluginStore, market: str, plugin: str, requirements: tuple[str, ...]) -> Lock:
     """The packages of a plugin that is used and brings none: those kept with the trust in it,
     else the present ones, kept from then on.
@@ -126,7 +132,7 @@ def looked_up(store: PluginStore, market: str, plugin: str, requirements: tuple[
         PluginPackagesError: They cannot be had.
     """
 
-    if (there := kept(_holder(store.view(), market), plugin, requirements)) is not None:
+    if (there := known(store, market, plugin, requirements)) is not None:
         return there
     lock = PluginEnvironments().lock(requirements)
     if requirements:
