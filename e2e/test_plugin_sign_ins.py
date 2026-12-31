@@ -71,7 +71,8 @@ def _marketplace(clio: Clio) -> str:
     }
     entry = {
         "type": "stdio",
-        "command": "python3",
+        # On Windows "python3" is, where it is there at all, not the Python CLIO was given.
+        "command": "python" if os.name == "nt" else "python3",
         "args": ["${PLUGIN_ROOT}/server.py"],
         "env": {"KEY": "${NOTES_KEY}"},
     }
@@ -135,7 +136,9 @@ def _a_server_gets_its_own_plugins_secret(clio: Clio) -> None:
         turn(said, "none", [{"when": {"user": said}, "reply": {"text": "Going on."}}])
         said, names = "ask the notes server", {"names": ["KEY", "GITHUB_TOKEN", "NOTES_KEY"]}
         parts = turn(said, TOLD, tool_turn(said, TOLD, names, say="On it.", then="Done."))
-        (told,) = [part_text(part) for part in parts if part.type == "tool_result"]
+        results = [part_text(part) for part in parts if part.type == "tool_result"]
+        assert len(results) == 1, f"{results}{clio.explain()}"
+        (told,) = results
         assert fingerprint(GIVEN) in told, told + clio.explain()
         assert "GITHUB_TOKEN" not in told and "NOTES_KEY" not in told, told
 

@@ -246,9 +246,9 @@ jobs:
     # disk and over HTTP/SSE, never internals.
     name: e2e (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    # Windows has 75 for now: the fence's read grants made its journeys slower than 45 minutes,
-    # and a cancelled job tells nothing. It goes back to 45 with the fix for that.
-    timeout-minutes: ${{ matrix.os == 'windows-latest' && 75 || 45 }}
+    # The same journeys take a slow Windows runner 1.4 times as long as a fast one: 33 to 46
+    # minutes for the job. A cancelled job tells nothing, so Windows has 60.
+    timeout-minutes: ${{ matrix.os == 'windows-latest' && 60 || 45 }}
     strategy:
       fail-fast: false
       matrix:

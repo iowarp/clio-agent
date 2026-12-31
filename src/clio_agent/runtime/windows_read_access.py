@@ -16,6 +16,10 @@ accounts, so an entry made for one of them is there for the others that run at t
 is so for a stored sign-in handed to one child too: the agent's commands can read it as long as
 that child holds it. The spawn records :data:`REASON_READ_SHARED`, and the sandbox's status row
 says it on every computer with such accounts.
+
+An entry is made once for a folder while the server runs. Windows carries it to what is in the
+folder and to what is made there later, so nothing in a folder that is open is opened again. Each
+spawn records what this took (``reads_opened_ms`` and ``reads_opened``).
 """
 
 from __future__ import annotations
@@ -25,10 +29,12 @@ import logging
 import os
 import re
 import threading
+import time
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from clio_agent.runtime.acl_parallel import FALLBACK_ERRORS, allows_read_execute
 from clio_agent.runtime.fleet_runtime_paths import CODEX_SANDBOX_USERS, FleetGrant
 from clio_agent.runtime.read_rules import FenceReadSpec, secret_roots
 
@@ -105,9 +111,18 @@ class OpenedReads:
     """What was opened for one child, until it ends."""
 
     def __init__(
-        self, held: Sequence[Path], failed: Sequence[Path], shared: Sequence[Path], run: Run
+        self,
+        held: Sequence[Path],
+        failed: Sequence[Path],
+        shared: Sequence[Path],
+        run: Run,
+        *,
+        entries: int = 0,
+        ms: float = 0.0,
     ) -> None:
         self._held, self._run = list(held), run
+        #: How many entries were made for this child, and the milliseconds spent on its reads.
+        self.entries, self.ms = entries, round(ms, 1)
         #: The stored sign-ins this child was given, which the agent's commands can read too.
         self.shared = tuple(str(path) for path in shared)
         #: The paths that could not be opened.
@@ -116,13 +131,17 @@ class OpenedReads:
     def release(self) -> None:
         """Close again what no other running child reads (idempotent)."""
 
+        started = time.perf_counter()
         with _LOCK:
             held, self._held = self._held, []
+            if not held:
+                return
             for path in held:
                 _HELD[path] = _HELD.get(path, 1) - 1
                 if _HELD[path] <= 0:
                     del _HELD[path]
                     _close(path, self._run)
+        _tell("closed", 0, started)
 
 
 def open_for_child(
@@ -137,6 +156,7 @@ def open_for_child(
     from clio_agent.runtime.protected_folders import is_clio_private  # noqa: PLC0415
     from clio_agent.runtime.sandbox_cli import _run_icacls  # noqa: PLC0415 - import cycle
 
+    started, entries = time.perf_counter(), 0
     execute = run or _run_icacls
     held: list[Path] = []
     failed: list[Path] = []
@@ -155,14 +175,21 @@ def open_for_child(
             if _REFUSED.get(path) == identity:
                 failed.append(path)
                 continue
-            if not (_is_open(path, execute) or _open(path, run)):
-                _REFUSED[path] = identity
-                failed.append(path)
+            if not private and _open_from_above(path, reads):
+                _KEPT[path] = identity
                 continue
+            if not _is_open(path, execute):
+                entries += 1
+                if not _open(path, run):
+                    _REFUSED[path] = identity
+                    failed.append(path)
+                    continue
             if handed:
                 if path not in _HELD:
                     _HANDED.add(path)
-                    failed += [file for file in _files(path) if not _open(file, run)]
+                    files = _files(path)
+                    entries += len(files)
+                    failed += [file for file in files if not _open(file, run)]
                 if any(path.is_relative_to(secret) for secret in secret_roots()):
                     shared.append(path)
             if private:
@@ -172,7 +199,40 @@ def open_for_child(
                 _KEPT[path] = identity
     for path in shared:
         logger.warning("sandbox read shared reason=%s path=%s", REASON_READ_SHARED, path)
-    return OpenedReads(held, failed, shared, execute)
+    ms = _tell("opened", entries, started)
+    return OpenedReads(held, failed, shared, execute, entries=entries, ms=ms)
+
+
+def _tell(what: str, entries: int, started: float) -> float:
+    """Log what one child's reads took, for whoever reads the log for time; the milliseconds."""
+
+    ms = (time.perf_counter() - started) * 1000
+    logger.info("sandbox reads %s entries=%d ms=%.1f", what, entries, ms)
+    return ms
+
+
+def _open_from_above(path: Path, reads: FenceReadSpec) -> bool:
+    """Whether ``path`` has the entry of a folder around it that was opened for good.
+
+    Not where a folder in between is closed, nor where ``path`` was moved in from elsewhere and
+    kept the access list it had there.
+    """
+
+    above = [
+        folder
+        for folder in _KEPT
+        if folder != path
+        and path.is_relative_to(folder)
+        and not any(
+            shut.is_relative_to(folder) and path.is_relative_to(shut) for shut in reads.denied
+        )
+    ]
+    if not above or os.name != "nt":
+        return False
+    try:
+        return allows_read_execute(str(path), CODEX_SANDBOX_USERS, own=False)
+    except FALLBACK_ERRORS:
+        return False
 
 
 def _files(folder: Path) -> list[Path]:
@@ -199,6 +259,7 @@ def open_new_store(store: Path) -> None:
 
     from clio_agent.runtime.sandbox_cli import _run_icacls  # noqa: PLC0415 - import cycle
 
+    started, entries = time.perf_counter(), 0
     for folder in (store / "snapshots", store / "sources"):
         try:
             folder.mkdir(parents=True, exist_ok=True)
@@ -209,13 +270,20 @@ def open_new_store(store: Path) -> None:
         if not empty:
             continue
         with _LOCK:
+            entries += 1
             if _is_open(folder, _run_icacls) or _open(folder, None):
                 _KEPT[folder.resolve()] = (stat.st_dev, stat.st_ino)
+    _tell("opened", entries, started)
 
 
 def _is_open(path: Path, run: Run) -> bool:
     """Whether ``path`` has an entry of its own for each account, not one it inherits."""
 
+    if os.name == "nt":
+        try:
+            return allows_read_execute(str(path), CODEX_SANDBOX_USERS, own=True)
+        except FALLBACK_ERRORS as exc:
+            logger.info("access list not read path=%s, using icacls: %s", path, exc)
     code, listed = run(["icacls", str(path)])
     inherit = r"\(OI\)\(CI\)" if path.is_dir() else ""
     return code == 0 and all(

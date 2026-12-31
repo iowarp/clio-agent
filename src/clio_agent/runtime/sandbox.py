@@ -904,6 +904,12 @@ def wrap_confined(
             # B4: the per-child egress channel id (empty on the floor) — so a caller can close it.
             "net_child_id": net_child_id,
             **read_rules.fence_detail(reads, enforced=reads_enforced),
+            # What opening its reads took on Windows, and how many access entries were made.
+            **(
+                {"reads_opened_ms": opened.ms, "reads_opened": opened.entries}
+                if opened is not None
+                else {}
+            ),
             **(
                 {windows_read_access.REASON_READ_NOT_OPENED: list(opened.failed)}
                 if opened is not None and opened.failed
