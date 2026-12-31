@@ -1321,7 +1321,7 @@
         },
         {
          "type": "string",
-         "description": "A declared workflow's id (or plugin/id); see below."
+         "description": "A declared workflow's id (or plugin/id); see below. Or the path of a workspace .json file that holds the workflow: fix or rerun a long one from its file."
         }
        ]
       },
@@ -1804,7 +1804,7 @@
    "type": "function",
    "function": {
     "name": "fs_write_file",
-    "description": "Create a file, or replace its whole content, with ``content``.\n\nTo change part of a file that exists, use ``edit_file``: it takes only the passage.\n\nMissing parent folders are created. The bytes on disk are exactly ``content``.\nThe result says whether the file was ``created``, its line counts and the sha256 of\nthe file before and after; replacing a file also carries the ``unified_diff`` of\nthe change (a new file's content is what was written).\nThe change is listed in the person's diff panel, where they can undo it.",
+    "description": "Create a file, or replace its whole content, with ``content``.\n\nTo change part of a file that exists, use ``fs_edit_file``: it takes only the passage.\n\nMissing parent folders are created. The bytes on disk are exactly ``content``.\nThe result says whether the file was ``created``, its line counts and the sha256 of\nthe file before and after; replacing a file also carries the ``unified_diff`` of\nthe change (a new file's content is what was written).\nThe change is listed in the person's diff panel, where they can undo it.",
     "parameters": {
      "type": "object",
      "additionalProperties": false,
@@ -1934,7 +1934,7 @@
    "type": "function",
    "function": {
     "name": "shell_bash",
-    "description": "Run one local shell command per call on a Linux host and return stdout, stderr, and exit code. Commands execute under bash. POSIX text tools (cut, sed, awk, grep) are available on this host's PATH. Paths use POSIX conventions (forward slashes). A foreground command returns when everything it started has exited; a program meant to stay open (an application, a server, a watcher) is started with background=true, which returns a Shell task handle as soon as the command starts. A script you may correct and run again costs least as a file: write it once, change the lines that are wrong with edit_file, and run it by its path. A foreground command still running after 60 s becomes a background task by itself: the call returns its handle and the output so far, and nothing is stopped. The task-protocol skill covers handles, Stop and cancellation. stdout and stderr each return inline up to max_output_bytes (default 32768, at most 131072) within the room one result has in your context window; the complete stream of a longer output is saved to a file the result names. CLIO accepts up to 16000 command characters; native shells and launchers can impose smaller limits.",
+    "description": "Run one local shell command per call on a Linux host and return stdout, stderr, and exit code. Commands execute under bash. POSIX text tools (cut, sed, awk, grep) are available on this host's PATH. Paths use POSIX conventions (forward slashes). A foreground command returns when everything it started has exited; a program meant to stay open (an application, a server, a watcher) is started with background=true, which returns a Shell task handle as soon as the command starts. A script you may correct and run again costs least as a file: write it once, change the lines that are wrong with fs_edit_file, and run it by its path. A foreground command still running after 60 s becomes a background task by itself: the call returns its handle and the output so far, and nothing is stopped. The task-protocol skill covers handles, Stop and cancellation. stdout and stderr each return inline up to max_output_bytes (default 32768, at most 131072) within the room one result has in your context window; the complete stream of a longer output is saved to a file the result names. CLIO accepts up to 16000 command characters; native shells and launchers can impose smaller limits.",
     "parameters": {
      "type": "object",
      "additionalProperties": false,
