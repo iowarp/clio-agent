@@ -152,8 +152,7 @@ def recorded_service_folders() -> tuple[Path, ...]:
 def program_folders() -> tuple[Path, ...]:
     """The folders a fence closes whole, whatever is in them when a child starts.
 
-    A fence rules only on a folder that is there, so a missing one of CLIO's own is made. Not the one for services on Windows, where its place depends on whether it is
-    there (:func:`clio_agent.paths.service_data_root`).
+    A fence rules only on a folder that is there, so a missing one of CLIO's own is made.
     """
 
     from clio_agent import paths  # noqa: PLC0415 - avoid import cycle at module load
@@ -163,7 +162,7 @@ def program_folders() -> tuple[Path, ...]:
     except (paths.HomeDirectoryUnavailable, ValueError):
         return ()  # an account with no home folder has none of these
     for folder in own:
-        if folder.is_dir() or (os.name == "nt" and folder.name == "services"):
+        if folder.is_dir():
             continue
         try:
             folder.mkdir(parents=True, exist_ok=True)

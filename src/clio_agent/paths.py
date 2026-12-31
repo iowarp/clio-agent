@@ -435,19 +435,28 @@ WINDOWS_SERVICE_DATA_ROOT_MAX = 72
 _WINDOWS_SERVICE_DATA_DIR = "clio-s"
 
 
+def _holds_any(folder: Path) -> bool:
+    """Whether there is anything in ``folder``, as far as this process may see."""
+    try:
+        return folder.is_dir() and any(folder.iterdir())
+    except PermissionError:  # the fence closed it to this process, which installs nothing there
+        return True
+
+
 def service_data_root(env: Mapping[str, str] | None = None, *, provision: bool = True) -> Path:
     """Return the root this machine's managed services install under (``services\\...``).
 
     This is :func:`user_data_dir` except on Windows when that root is longer than
     :data:`WINDOWS_SERVICE_DATA_ROOT_MAX` (their environments pass MAX_PATH there): a
     first install then goes to ``%LOCALAPPDATA%\\clio-s\\<hash>``, whose ``owner.txt``
-    names the data root. Services already installed under the data root stay there.
+    names the data root. Services already installed under the data root stay there; an
+    empty ``services`` folder has none (CLIO makes it so that the fence can close it).
     """
     data = _root("data", env=env) if env is not None else user_data_dir()
     if _platform() != "windows" or len(str(data)) <= WINDOWS_SERVICE_DATA_ROOT_MAX:
         return data
     short = _windows_short_path(data, _WINDOWS_SERVICE_DATA_DIR, env)
-    if not (short / "services").is_dir() and (data / "services").is_dir():
+    if not _holds_any(short / "services") and _holds_any(data / "services"):
         return data
     return _windows_short_root(data, _WINDOWS_SERVICE_DATA_DIR, env, provision=provision) or data
 
