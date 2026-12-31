@@ -223,6 +223,8 @@ type Text = Annotated[str, Field(min_length=1)]
 type StateLines = Annotated[
     list[Annotated[str, Field(max_length=MAX_STATE_LINE_CHARS)]], Field(max_length=MAX_STATE_LINES)
 ]
+#: What a proposal changes, in one sentence.
+type Summary = Annotated[str, Field(min_length=1, max_length=MAX_STATE_LINE_CHARS)]
 type Count = Annotated[int, Field(ge=0)]
 type Positive = Annotated[int, Field(gt=0)]
 
@@ -437,6 +439,8 @@ class FileReadResult(_FromClio):
 
 class ProposedFile(_FromPage):
     target: FileTarget
+    #: The version that was edited; without it, the one the page read last.
+    version: Annotated[str, Field(min_length=1, max_length=200)] | None = None
     data: Annotated[ProposalBytes, Field(alias="bytes")]
 
 
@@ -445,7 +449,7 @@ class ProposeParams(_FromPage):
 
     files: Annotated[list[ProposedFile], Field(min_length=1, max_length=MAX_PROPOSAL_FILES)]
     #: One sentence for the person and the agent: what changed.
-    summary: Annotated[str, Field(min_length=1, max_length=MAX_STATE_LINE_CHARS)]
+    summary: Summary
 
     @model_validator(mode="after")
     def _together(self) -> ProposeParams:

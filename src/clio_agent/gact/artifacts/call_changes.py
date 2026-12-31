@@ -20,6 +20,7 @@ from clio_agent.gact.artifacts.change_tracking import (
     finish_turn,
     learn_edges,
     note_versions,
+    person_saved,
     register_versions,
 )
 from clio_agent.gact.artifacts.records import ArtifactVersion
@@ -28,6 +29,9 @@ if TYPE_CHECKING:
     from fastapi import FastAPI
 
 logger = logging.getLogger(__name__)
+
+#: The activity name of a save the person made from a view.
+PERSON_SAVE = "view.save"
 
 
 @dataclass
@@ -147,4 +151,63 @@ def record_turn_end_changes(app: FastAPI, sid: str, turn_id: str, trace_id: str)
         )
 
 
-__all__ = ["ObservedChanges", "observe_changes", "record_turn_end_changes"]
+def record_person_save(
+    app: FastAPI,
+    sid: str,
+    workspace_id: str,
+    changes: list[FileChange],
+    save_id: str,
+    said: Mapping[str, Any],
+) -> list[dict[str, Any]]:
+    """Record what the person saved from a view: the versions before and after, by them.
+
+    Args:
+        app: The app.
+        sid: The conversation the view is in; empty for none.
+        workspace_id: The workspace the files are of.
+        changes: The changes, whose ``after`` gets the id of the version it was registered as.
+        save_id: Names the save, as a call's id names a call.
+        said: What is kept with it: the view, its plugin and the sentence.
+
+    Returns:
+        The notes of what could not be recorded; empty when all of it was.
+    """
+
+    from clio_agent.gact.artifacts.transforms import record_transform  # noqa: PLC0415
+
+    observed = ObservedChanges(save_id, "")
+    try:
+        observed.minted = register_versions(app, sid, changes, workspace_id=workspace_id)
+        observed.changes = changes
+        if any(change.after is None or not change.after.artifact_id for change in changes):
+            raise LookupError("a saved file changed again before its version was registered")
+    except Exception as exc:  # noqa: BLE001 - the files are saved; the caller says what is not
+        observed.failed(exc)
+    if sid:
+        person_saved(app, sid, changes)
+    try:
+        record_transform(
+            app,
+            sid,
+            tool_name=PERSON_SAVE,
+            args=dict(said),
+            call_id=save_id,
+            ok=True,
+            result=None,
+            minted=observed.minted,
+            workspace_id=workspace_id,
+            used_edges=[],
+            change_notes=observed.notes(app, sid, []),
+        )
+    except Exception as exc:  # noqa: BLE001 - as above
+        observed.failed(exc)
+    return observed.failures
+
+
+__all__ = [
+    "PERSON_SAVE",
+    "ObservedChanges",
+    "observe_changes",
+    "record_person_save",
+    "record_turn_end_changes",
+]

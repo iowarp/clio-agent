@@ -1,0 +1,83 @@
+{
+  "rows": [
+    {
+      "proposal": "prop_1",
+      "review": "9f2c1a7be0d45c33",
+      "summary": "3 cells changed",
+      "changes": [
+        {
+          "name": "run.csv",
+          "size": 18,
+          "size_now": 18,
+          "diff": "--- a/run.csv\n+++ b/run.csv\n@@ -1 +1 @@\n-1\n+3\n",
+          "same": false,
+          "changed_since": false,
+          "keeps_earlier": true
+        }
+      ]
+    },
+    {
+      "proposal": "prop_1",
+      "review": "9f2c1a7be0d45c33",
+      "summary": "3 cells changed",
+      "changes": [
+        {
+          "name": "run.csv",
+          "size": 18,
+          "size_now": 18,
+          "diff": "--- a/run.csv\n+++ b/run.csv\n@@ -1 +1 @@\n-1\n+3\n",
+          "same": false,
+          "changed_since": false,
+          "keeps_earlier": true
+        },
+        {
+          "name": "run.log",
+          "size": 2,
+          "size_now": null,
+          "diff": "",
+          "same": false,
+          "changed_since": false,
+          "keeps_earlier": true
+        },
+        {
+          "name": "scan.vol",
+          "size": 734003200,
+          "size_now": 734003200,
+          "diff": "",
+          "same": false,
+          "changed_since": true,
+          "keeps_earlier": false
+        }
+      ]
+    }
+  ],
+  "refused": [
+    {
+      "why": "no file",
+      "row": {
+        "proposal": "prop_1",
+        "review": "9f2c1a7be0d45c33",
+        "summary": "3 cells changed",
+        "changes": []
+      }
+    },
+    {
+      "why": "a change without what is there now",
+      "row": {
+        "proposal": "prop_1",
+        "review": "9f2c1a7be0d45c33",
+        "summary": "3 cells changed",
+        "changes": [
+          {
+            "name": "run.csv",
+            "size": 18,
+            "diff": "--- a/run.csv\n+++ b/run.csv\n@@ -1 +1 @@\n-1\n+3\n",
+            "same": false,
+            "changed_since": false,
+            "keeps_earlier": true
+          }
+        ]
+      }
+    }
+  ]
+}

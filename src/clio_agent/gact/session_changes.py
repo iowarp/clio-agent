@@ -9,8 +9,8 @@ Undo needs. A file the session registered some other way (``create_artifact``, a
 workspace write) is listed from its artifact version.
 
 A row says how the change was found (``detected_by``: ``content_hash`` or
-``metadata_hash``), who made it (``made_by``: ``agent``, or ``unknown`` when a file the
-session knew changed while none of its calls ran) and whether Undo can take it back, which
+``metadata_hash``), who made it (``made_by``: ``agent``, ``person`` for a save from a view, or
+``unknown`` when a file the session knew changed while none of its calls ran) and whether Undo can take it back, which
 needs the earlier bytes in the artifact store.
 """
 
@@ -27,6 +27,7 @@ from clio_agent.gact.artifacts.change_tracking import (
     BY_METADATA,
     FILE_CHANGE_NOTE,
     FileVersion,
+    MadeBy,
     read_version,
     session_files,
 )
@@ -80,7 +81,7 @@ def session_changes(app: FastAPI, session: Any) -> list[dict[str, Any]]:
     for note in notes:
         row = _note_row(app, session, note)
         key = (row["call_id"], row["path"])
-        if row["made_by"] == "agent":
+        if row["made_by"] != MadeBy.unknown:
             live = ledger.pop(key, None)
             if live is not None:
                 row.pop("undo_unavailable_reason", None)  # the ledger may hold the text
@@ -177,7 +178,7 @@ def _kept(app: FastAPI, session: Any, version: Any) -> Path | None:
 def _undo_reason(
     app: FastAPI, session: Any, kind: str, made_by: str, before: Mapping[str, Any] | None
 ) -> str:
-    if made_by != "agent":
+    if made_by == MadeBy.unknown:
         return UNDO_NOT_THIS_SESSIONS
     if kind == "created" or _kept(app, session, before) is not None:
         return ""

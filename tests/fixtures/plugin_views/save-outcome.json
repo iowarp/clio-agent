@@ -1,0 +1,89 @@
+{
+  "rows": [
+    {
+      "state": "saved",
+      "files": [
+        {
+          "name": "run.csv",
+          "media_type": "text/csv",
+          "size": 18,
+          "version": "18f3b-12"
+        }
+      ],
+      "conflict": null,
+      "message": ""
+    },
+    {
+      "state": "conflict",
+      "files": [],
+      "conflict": {
+        "proposal": "prop_1",
+        "review": "9f2c1a7be0d45c33",
+        "summary": "3 cells changed",
+        "changes": [
+          {
+            "name": "run.csv",
+            "size": 18,
+            "size_now": 18,
+            "diff": "--- a/run.csv\n+++ b/run.csv\n@@ -1 +1 @@\n-1\n+3\n",
+            "same": false,
+            "changed_since": true,
+            "keeps_earlier": true
+          }
+        ]
+      },
+      "message": ""
+    }
+  ],
+  "refused": [
+    {
+      "why": "a conflict with nothing to decide",
+      "row": {
+        "state": "conflict",
+        "files": [],
+        "conflict": null,
+        "message": ""
+      }
+    },
+    {
+      "why": "saved, and a conflict",
+      "row": {
+        "state": "saved",
+        "files": [
+          {
+            "name": "run.csv",
+            "media_type": "text/csv",
+            "size": 18,
+            "version": "18f3b-12"
+          }
+        ],
+        "conflict": {
+          "proposal": "prop_1",
+          "review": "9f2c1a7be0d45c33",
+          "summary": "3 cells changed",
+          "changes": [
+            {
+              "name": "run.csv",
+              "size": 18,
+              "size_now": 18,
+              "diff": "--- a/run.csv\n+++ b/run.csv\n@@ -1 +1 @@\n-1\n+3\n",
+              "same": false,
+              "changed_since": false,
+              "keeps_earlier": true
+            }
+          ]
+        },
+        "message": ""
+      }
+    },
+    {
+      "why": "a state that is no outcome of Save",
+      "row": {
+        "state": "discarded",
+        "files": [],
+        "conflict": null,
+        "message": ""
+      }
+    }
+  ]
+}

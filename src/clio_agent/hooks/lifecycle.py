@@ -85,9 +85,10 @@ def keep_context(sessions: Any, session_id: str, text: str) -> None:
 
 
 def waiting_context(app: Any, session_id: str) -> list[tuple[str, str]]:
-    """What the conversation's start hooks added, for the turn that starts now."""
+    """What was added for the agent and waits: what the conversation's start hooks gave, and what
+    the person saved from a view. A turn takes it as it starts and before each of its steps."""
 
-    return _waiting.as_injection(_waiting.take_context(app.state.sessions, session_id))
+    return _waiting.take_context(app.state.sessions, session_id)
 
 
 def before_fork(

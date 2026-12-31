@@ -20,8 +20,13 @@ from pydantic import (
 from pydantic_core import PydanticCustomError
 
 from clio_agent.gact.views.protocol import (
+    MAX_PROPOSAL_BYTES,
+    MAX_PROPOSAL_FILES,
     FileName,
+    FileTarget,
     OffRequest,
+    ProposalState,
+    Summary,
     ViewOffReason,
     ViewPlacement,
     WorkspacePath,
@@ -36,10 +41,15 @@ __all__ = [
     "VIEW_HOST_SETTLED",
     "VIEW_RELOAD",
     "Containment",
+    "ConflictKeep",
     "EngineName",
     "NetworkHost",
     "OpenedFile",
     "PageTabRow",
+    "ProposalReview",
+    "ProposedChange",
+    "SaveOutcome",
+    "SaveRequest",
     "TabPlacement",
     "ViewEngine",
     "ViewAccessAnswer",
@@ -51,6 +61,7 @@ __all__ = [
     "ViewOpening",
     "ViewOpeningRefusal",
     "ViewOpeningRequest",
+    "ViewProposalRequest",
     "ViewReload",
     "ViewToolProgress",
     "ViewScope",
@@ -460,6 +471,87 @@ class ViewToolProgress(_Row):
     progress: float
     total: float | None = None
     message: str | None = None
+
+
+class ProposalFile(_Strict):
+    """One file of a proposal, whose bytes come in a request of their own."""
+
+    target: FileTarget
+    size: Annotated[int, Field(ge=0, le=MAX_PROPOSAL_BYTES)]
+    #: The version the page edited; ``null`` for a file it did not find.
+    version: Text | None
+
+
+class ViewProposalRequest(_Strict):
+    """A page offers edited files. Nothing is written: the person is shown what would change."""
+
+    summary: Summary
+    files: Annotated[list[ProposalFile], Field(min_length=1, max_length=MAX_PROPOSAL_FILES)]
+
+
+class ProposedChange(_Row):
+    """What saving would do to one file."""
+
+    name: FileName
+    #: The bytes it would hold.
+    size: Annotated[int, Field(ge=0)]
+    #: What it holds now; ``null``: there is no such file, and Save makes it.
+    size_now: Annotated[int, Field(ge=0)] | None
+    #: From the file as it is now to the proposed one, for small text; empty for anything else.
+    diff: str
+    #: Its contents are those already.
+    same: bool
+    #: It is not the version the page edited any more: the person says which to keep.
+    changed_since: bool
+    #: What it holds now stays, as an earlier version. A file over the limit of kept versions
+    #: is replaced for good.
+    keeps_earlier: bool
+
+
+class ProposalReview(_Row):
+    """What the app shows beside Save, about the files as they are at that moment."""
+
+    proposal: Text
+    #: Names what was shown. A save of anything else is refused and shown again.
+    review: Text
+    summary: Text
+    changes: Annotated[list[ProposedChange], Field(min_length=1)]
+
+
+class ConflictKeep(StrEnum):
+    """What the person keeps of a file that changed after the page read it. To keep the file as
+    it is, the proposal is dropped."""
+
+    #: The edited version takes the place of the file, which stays as an earlier version.
+    mine = "mine"
+    #: The file stays, and the edited version goes beside it under a name of its own.
+    both = "both"
+
+
+class SaveRequest(_Strict):
+    """The person pressed Save."""
+
+    review: Text
+    keep: ConflictKeep | None
+
+
+class SaveOutcome(_Row):
+    """``saved``, or a ``conflict`` that is for the person."""
+
+    state: Literal[ProposalState.saved, ProposalState.conflict]
+    #: The files written, with their new versions.
+    files: list[OpenedFile]
+    #: What there is to decide, with a ``conflict``.
+    conflict: ProposalReview | None
+    #: What the person should know although it was saved, such as that no earlier version was
+    #: kept.
+    message: str
+
+    @model_validator(mode="after")
+    def _one_outcome(self) -> Self:
+        if (self.state is ProposalState.conflict) != (self.conflict is not None):
+            raise PydanticCustomError("save_outcome", "a conflict, and nothing else, has a review")
+        return self
 
 
 class ViewOpeningRefusal(StrEnum):

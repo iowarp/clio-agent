@@ -95,41 +95,41 @@ function y(e, n, r, i) {
 	let c = document.createElement("style");
 	c.appendChild(v(s, r, a, i)), n.appendChild(c);
 }
-function ee(e, t, n) {
+function b(e, t, n) {
 	y(e, t, ":before", n), y(e, t, ":after", n);
 }
 // ../../node_modules/.pnpm/html-to-image@1.11.13/node_modules/html-to-image/es/mimes.js
-var b = "application/font-woff", x = "image/jpeg", S = {
-	woff: b,
-	woff2: b,
+var x = "application/font-woff", S = "image/jpeg", C = {
+	woff: x,
+	woff2: x,
 	ttf: "application/font-truetype",
 	eot: "application/vnd.ms-fontobject",
 	png: "image/png",
-	jpg: x,
-	jpeg: x,
+	jpg: S,
+	jpeg: S,
 	gif: "image/gif",
 	tiff: "image/tiff",
 	svg: "image/svg+xml",
 	webp: "image/webp"
 };
-function te(e) {
+function ee(e) {
 	let t = /\.([^./]*?)$/g.exec(e);
 	return t ? t[1] : "";
 }
-function C(e) {
-	return S[te(e).toLowerCase()] || "";
+function w(e) {
+	return C[ee(e).toLowerCase()] || "";
 }
 // ../../node_modules/.pnpm/html-to-image@1.11.13/node_modules/html-to-image/es/dataurl.js
-function ne(e) {
+function te(e) {
 	return e.split(/,/)[1];
 }
-function w(e) {
+function T(e) {
 	return e.search(/^(data:)/) !== -1;
 }
-function T(e, t) {
+function E(e, t) {
 	return `data:${t};base64,${e}`;
 }
-async function E(e, t, n) {
+async function D(e, t, n) {
 	let r = await fetch(e, t);
 	if (r.status === 404) throw Error(`Resource "${r.url}" not found`);
 	let i = await r.blob();
@@ -147,56 +147,56 @@ async function E(e, t, n) {
 		}, a.readAsDataURL(i);
 	});
 }
-var D = {};
-function O(e, t, n) {
+var O = {};
+function ne(e, t, n) {
 	let r = e.replace(/\?.*/, "");
 	return n && (r = e), /ttf|otf|eot|woff2?/i.test(r) && (r = r.replace(/.*\//, "")), t ? `[${t}]${r}` : r;
 }
 async function k(e, t, n) {
-	let r = O(e, t, n.includeQueryParams);
-	if (D[r] != null) return D[r];
+	let r = ne(e, t, n.includeQueryParams);
+	if (O[r] != null) return O[r];
 	n.cacheBust && (e += (/\?/.test(e) ? "&" : "?") + (/* @__PURE__ */ new Date()).getTime());
 	let i;
 	try {
-		i = T(await E(e, n.fetchRequestInit, ({ res: e, result: n }) => (t ||= e.headers.get("Content-Type") || "", ne(n))), t);
+		i = E(await D(e, n.fetchRequestInit, ({ res: e, result: n }) => (t ||= e.headers.get("Content-Type") || "", te(n))), t);
 	} catch (t) {
 		i = n.imagePlaceholder || "";
 		let r = `Failed to fetch resource: ${e}`;
 		t && (r = typeof t == "string" ? t : t.message), r && console.warn(r);
 	}
-	return D[r] = i, i;
+	return O[r] = i, i;
 }
 // ../../node_modules/.pnpm/html-to-image@1.11.13/node_modules/html-to-image/es/clone-node.js
-async function re(e) {
+async function A(e) {
 	let t = e.toDataURL();
 	return t === "data:," ? e.cloneNode(!1) : f(t);
 }
-async function ie(e, t) {
+async function re(e, t) {
 	if (e.currentSrc) {
 		let t = document.createElement("canvas"), n = t.getContext("2d");
 		return t.width = e.clientWidth, t.height = e.clientHeight, n?.drawImage(e, 0, 0, t.width, t.height), f(t.toDataURL());
 	}
 	let n = e.poster;
-	return f(await k(n, C(n), t));
+	return f(await k(n, w(n), t));
 }
-async function ae(e, t) {
+async function ie(e, t) {
 	try {
-		if (e?.contentDocument?.body) return await j(e.contentDocument.body, t, !0);
+		if (e?.contentDocument?.body) return await M(e.contentDocument.body, t, !0);
 	} catch {}
 	return e.cloneNode(!1);
 }
-async function oe(e, t) {
-	return h(e, HTMLCanvasElement) ? re(e) : h(e, HTMLVideoElement) ? ie(e, t) : h(e, HTMLIFrameElement) ? ae(e, t) : e.cloneNode(A(e));
+async function ae(e, t) {
+	return h(e, HTMLCanvasElement) ? A(e) : h(e, HTMLVideoElement) ? re(e, t) : h(e, HTMLIFrameElement) ? ie(e, t) : e.cloneNode(j(e));
 }
-var se = (e) => e.tagName != null && e.tagName.toUpperCase() === "SLOT", A = (e) => e.tagName != null && e.tagName.toUpperCase() === "SVG";
-async function ce(e, t, r) {
-	if (A(t)) return t;
+var oe = (e) => e.tagName != null && e.tagName.toUpperCase() === "SLOT", j = (e) => e.tagName != null && e.tagName.toUpperCase() === "SVG";
+async function se(e, t, r) {
+	if (j(t)) return t;
 	let i = [];
-	return i = se(e) && e.assignedNodes ? n(e.assignedNodes()) : h(e, HTMLIFrameElement) && e.contentDocument?.body ? n(e.contentDocument.body.childNodes) : n((e.shadowRoot ?? e).childNodes), i.length === 0 || h(e, HTMLVideoElement) || await i.reduce((e, n) => e.then(() => j(n, r)).then((e) => {
+	return i = oe(e) && e.assignedNodes ? n(e.assignedNodes()) : h(e, HTMLIFrameElement) && e.contentDocument?.body ? n(e.contentDocument.body.childNodes) : n((e.shadowRoot ?? e).childNodes), i.length === 0 || h(e, HTMLVideoElement) || await i.reduce((e, n) => e.then(() => M(n, r)).then((e) => {
 		e && t.appendChild(e);
 	}), Promise.resolve()), t;
 }
-function le(e, t, n) {
+function ce(e, t, n) {
 	let r = t.style;
 	if (!r) return;
 	let a = window.getComputedStyle(e);
@@ -205,19 +205,19 @@ function le(e, t, n) {
 		n === "font-size" && i.endsWith("px") && (i = `${Math.floor(parseFloat(i.substring(0, i.length - 2))) - .1}px`), h(e, HTMLIFrameElement) && n === "display" && i === "inline" && (i = "block"), n === "d" && t.getAttribute("d") && (i = `path(${t.getAttribute("d")})`), r.setProperty(n, i, a.getPropertyPriority(n));
 	});
 }
-function ue(e, t) {
+function le(e, t) {
 	h(e, HTMLTextAreaElement) && (t.innerHTML = e.value), h(e, HTMLInputElement) && t.setAttribute("value", e.value);
 }
-function de(e, t) {
+function ue(e, t) {
 	if (h(e, HTMLSelectElement)) {
 		let n = t, r = Array.from(n.children).find((t) => e.value === t.getAttribute("value"));
 		r && r.setAttribute("selected", "");
 	}
 }
-function fe(e, t, n) {
-	return h(t, Element) && (le(e, t, n), ee(e, t, n), ue(e, t), de(e, t)), t;
+function de(e, t, n) {
+	return h(t, Element) && (ce(e, t, n), b(e, t, n), le(e, t), ue(e, t)), t;
 }
-async function pe(e, t) {
+async function fe(e, t) {
 	let n = e.querySelectorAll ? e.querySelectorAll("use") : [];
 	if (n.length === 0) return e;
 	let r = {};
@@ -225,7 +225,7 @@ async function pe(e, t) {
 		let a = n[i].getAttribute("xlink:href");
 		if (a) {
 			let n = e.querySelector(a), i = document.querySelector(a);
-			!n && i && !r[a] && (r[a] = await j(i, t, !0));
+			!n && i && !r[a] && (r[a] = await M(i, t, !0));
 		}
 	}
 	let i = Object.values(r);
@@ -239,59 +239,59 @@ async function pe(e, t) {
 	}
 	return e;
 }
-async function j(e, t, n) {
-	return !n && t.filter && !t.filter(e) ? null : Promise.resolve(e).then((e) => oe(e, t)).then((n) => ce(e, n, t)).then((n) => fe(e, n, t)).then((e) => pe(e, t));
+async function M(e, t, n) {
+	return !n && t.filter && !t.filter(e) ? null : Promise.resolve(e).then((e) => ae(e, t)).then((n) => se(e, n, t)).then((n) => de(e, n, t)).then((e) => fe(e, t));
 }
 // ../../node_modules/.pnpm/html-to-image@1.11.13/node_modules/html-to-image/es/embed-resources.js
-var M = /url\((['"]?)([^'"]+?)\1\)/g, N = /url\([^)]+\)\s*format\((["']?)([^"']+)\1\)/g, P = /src:\s*(?:url\([^)]+\)\s*format\([^)]+\)[,;]\s*)+/g;
-function F(e) {
+var N = /url\((['"]?)([^'"]+?)\1\)/g, pe = /url\([^)]+\)\s*format\((["']?)([^"']+)\1\)/g, me = /src:\s*(?:url\([^)]+\)\s*format\([^)]+\)[,;]\s*)+/g;
+function P(e) {
 	let t = e.replace(/([.*+?^${}()|\[\]\/\\])/g, "\\$1");
 	return RegExp(`(url\\(['"]?)(${t})(['"]?\\))`, "g");
 }
-function I(e) {
+function F(e) {
 	let t = [];
-	return e.replace(M, (e, n, r) => (t.push(r), e)), t.filter((e) => !w(e));
+	return e.replace(N, (e, n, r) => (t.push(r), e)), t.filter((e) => !T(e));
 }
-async function L(t, n, r, i, a) {
+async function I(t, n, r, i, a) {
 	try {
-		let o = r ? e(n, r) : n, s = C(n), c;
-		return c = a ? T(await a(o), s) : await k(o, s, i), t.replace(F(n), `$1${c}$3`);
+		let o = r ? e(n, r) : n, s = w(n), c;
+		return c = a ? E(await a(o), s) : await k(o, s, i), t.replace(P(n), `$1${c}$3`);
 	} catch {}
 	return t;
 }
-function R(e, { preferredFontFormat: t }) {
-	return t ? e.replace(P, (e) => {
+function L(e, { preferredFontFormat: t }) {
+	return t ? e.replace(me, (e) => {
 		for (;;) {
-			let [n, , r] = N.exec(e) || [];
+			let [n, , r] = pe.exec(e) || [];
 			if (!r) return "";
 			if (r === t) return `src: ${n};`;
 		}
 	}) : e;
 }
-function z(e) {
-	return e.search(M) !== -1;
+function R(e) {
+	return e.search(N) !== -1;
 }
-async function B(e, t, n) {
-	if (!z(e)) return e;
-	let r = R(e, n);
-	return I(r).reduce((e, r) => e.then((e) => L(e, r, t, n)), Promise.resolve(r));
+async function z(e, t, n) {
+	if (!R(e)) return e;
+	let r = L(e, n);
+	return F(r).reduce((e, r) => e.then((e) => I(e, r, t, n)), Promise.resolve(r));
 }
 // ../../node_modules/.pnpm/html-to-image@1.11.13/node_modules/html-to-image/es/embed-images.js
-async function V(e, t, n) {
+async function B(e, t, n) {
 	let r = t.style?.getPropertyValue(e);
 	if (r) {
-		let i = await B(r, null, n);
+		let i = await z(r, null, n);
 		return t.style.setProperty(e, i, t.style.getPropertyPriority(e)), !0;
 	}
 	return !1;
 }
-async function me(e, t) {
-	await V("background", e, t) || await V("background-image", e, t), await V("mask", e, t) || await V("-webkit-mask", e, t) || await V("mask-image", e, t) || await V("-webkit-mask-image", e, t);
-}
 async function he(e, t) {
+	await B("background", e, t) || await B("background-image", e, t), await B("mask", e, t) || await B("-webkit-mask", e, t) || await B("mask-image", e, t) || await B("-webkit-mask-image", e, t);
+}
+async function ge(e, t) {
 	let n = h(e, HTMLImageElement);
-	if ((!n || w(e.src)) && (!h(e, SVGImageElement) || w(e.href.baseVal))) return;
-	let r = n ? e.src : e.href.baseVal, i = await k(r, C(r), t);
+	if ((!n || T(e.src)) && (!h(e, SVGImageElement) || T(e.href.baseVal))) return;
+	let r = n ? e.src : e.href.baseVal, i = await k(r, w(r), t);
 	await new Promise((r, a) => {
 		e.onload = r, e.onerror = t.onImageErrorHandler ? (...e) => {
 			try {
@@ -304,15 +304,15 @@ async function he(e, t) {
 		o.decode &&= r, o.loading === "lazy" && (o.loading = "eager"), n ? (e.srcset = "", e.src = i) : e.href.baseVal = i;
 	});
 }
-async function ge(e, t) {
-	let r = n(e.childNodes).map((e) => H(e, t));
+async function _e(e, t) {
+	let r = n(e.childNodes).map((e) => V(e, t));
 	await Promise.all(r).then(() => e);
 }
-async function H(e, t) {
-	h(e, Element) && (await me(e, t), await he(e, t), await ge(e, t));
+async function V(e, t) {
+	h(e, Element) && (await he(e, t), await ge(e, t), await _e(e, t));
 }
 // ../../node_modules/.pnpm/html-to-image@1.11.13/node_modules/html-to-image/es/apply-style.js
-function _e(e, t) {
+function ve(e, t) {
 	let { style: n } = e;
 	t.backgroundColor && (n.backgroundColor = t.backgroundColor), t.width && (n.width = `${t.width}px`), t.height && (n.height = `${t.height}px`);
 	let r = t.style;
@@ -321,22 +321,22 @@ function _e(e, t) {
 	}), e;
 }
 // ../../node_modules/.pnpm/html-to-image@1.11.13/node_modules/html-to-image/es/embed-webfonts.js
-var U = {};
-async function W(e) {
-	let t = U[e];
+var H = {};
+async function U(e) {
+	let t = H[e];
 	return t ?? (t = {
 		url: e,
 		cssText: await (await fetch(e)).text()
-	}, U[e] = t), t;
+	}, H[e] = t), t;
 }
-async function G(e, t) {
+async function W(e, t) {
 	let n = e.cssText, r = /url\(["']?([^"')]+)["']?\)/g, i = (n.match(/url\([^)]+\)/g) || []).map(async (i) => {
 		let a = i.replace(r, "$1");
-		return a.startsWith("https://") || (a = new URL(a, e.url).href), E(a, t.fetchRequestInit, ({ result: e }) => (n = n.replace(i, `url(${e})`), [i, e]));
+		return a.startsWith("https://") || (a = new URL(a, e.url).href), D(a, t.fetchRequestInit, ({ result: e }) => (n = n.replace(i, `url(${e})`), [i, e]));
 	});
 	return Promise.all(i).then(() => n);
 }
-function K(e) {
+function G(e) {
 	if (e == null) return [];
 	let t = [], n = e.replace(/(\/\*[\s\S]*?\*\/)/gi, ""), r = /* @__PURE__ */ RegExp("((@.*?keyframes [\\s\\S]*?){([\\s\\S]*?}\\s*?)})", "gi");
 	for (;;) {
@@ -356,13 +356,13 @@ function K(e) {
 	}
 	return t;
 }
-async function ve(e, t) {
+async function ye(e, t) {
 	let r = [], i = [];
 	return e.forEach((r) => {
 		if ("cssRules" in r) try {
 			n(r.cssRules || []).forEach((e, n) => {
 				if (e.type === CSSRule.IMPORT_RULE) {
-					let a = n + 1, o = e.href, s = W(o).then((e) => G(e, t)).then((e) => K(e).forEach((e) => {
+					let a = n + 1, o = e.href, s = U(o).then((e) => W(e, t)).then((e) => G(e).forEach((e) => {
 						try {
 							r.insertRule(e, e.startsWith("@import") ? a += 1 : r.cssRules.length);
 						} catch (t) {
@@ -379,7 +379,7 @@ async function ve(e, t) {
 			});
 		} catch (n) {
 			let a = e.find((e) => e.href == null) || document.styleSheets[0];
-			r.href != null && i.push(W(r.href).then((e) => G(e, t)).then((e) => K(e).forEach((e) => {
+			r.href != null && i.push(U(r.href).then((e) => W(e, t)).then((e) => G(e).forEach((e) => {
 				a.insertRule(e, a.cssRules.length);
 			})).catch((e) => {
 				console.error("Error loading remote stylesheet", e);
@@ -395,59 +395,59 @@ async function ve(e, t) {
 		}
 	}), r));
 }
-function ye(e) {
-	return e.filter((e) => e.type === CSSRule.FONT_FACE_RULE).filter((e) => z(e.style.getPropertyValue("src")));
+function be(e) {
+	return e.filter((e) => e.type === CSSRule.FONT_FACE_RULE).filter((e) => R(e.style.getPropertyValue("src")));
 }
-async function be(e, t) {
+async function xe(e, t) {
 	if (e.ownerDocument == null) throw Error("Provided element is not within a Document");
-	return ye(await ve(n(e.ownerDocument.styleSheets), t));
+	return be(await ye(n(e.ownerDocument.styleSheets), t));
 }
-function q(e) {
+function K(e) {
 	return e.trim().replace(/["']/g, "");
 }
-function xe(e) {
+function Se(e) {
 	let t = /* @__PURE__ */ new Set();
 	function n(e) {
 		(e.style.fontFamily || getComputedStyle(e).fontFamily).split(",").forEach((e) => {
-			t.add(q(e));
+			t.add(K(e));
 		}), Array.from(e.children).forEach((e) => {
 			e instanceof HTMLElement && n(e);
 		});
 	}
 	return n(e), t;
 }
-async function Se(e, t) {
-	let n = await be(e, t), r = xe(e);
-	return (await Promise.all(n.filter((e) => r.has(q(e.style.fontFamily))).map((e) => {
+async function Ce(e, t) {
+	let n = await xe(e, t), r = Se(e);
+	return (await Promise.all(n.filter((e) => r.has(K(e.style.fontFamily))).map((e) => {
 		let n = e.parentStyleSheet ? e.parentStyleSheet.href : null;
-		return B(e.cssText, n, t);
+		return z(e.cssText, n, t);
 	}))).join("\n");
 }
-async function Ce(e, t) {
-	let n = t.fontEmbedCSS == null ? t.skipFonts ? null : await Se(e, t) : t.fontEmbedCSS;
+async function we(e, t) {
+	let n = t.fontEmbedCSS == null ? t.skipFonts ? null : await Ce(e, t) : t.fontEmbedCSS;
 	if (n) {
 		let t = document.createElement("style"), r = document.createTextNode(n);
 		t.appendChild(r), e.firstChild ? e.insertBefore(t, e.firstChild) : e.appendChild(t);
 	}
 }
 // ../../node_modules/.pnpm/html-to-image@1.11.13/node_modules/html-to-image/es/index.js
-async function we(e, t = {}) {
-	let { width: n, height: r } = c(e, t), i = await j(e, t, !0);
-	return await Ce(i, t), await H(i, t), _e(i, t), await m(i, n, r);
-}
 async function Te(e, t = {}) {
-	let { width: n, height: r } = c(e, t), i = await f(await we(e, t)), a = document.createElement("canvas"), o = a.getContext("2d"), s = t.pixelRatio || l(), u = t.canvasWidth || n, p = t.canvasHeight || r;
+	let { width: n, height: r } = c(e, t), i = await M(e, t, !0);
+	return await we(i, t), await V(i, t), ve(i, t), await m(i, n, r);
+}
+async function Ee(e, t = {}) {
+	let { width: n, height: r } = c(e, t), i = await f(await Te(e, t)), a = document.createElement("canvas"), o = a.getContext("2d"), s = t.pixelRatio || l(), u = t.canvasWidth || n, p = t.canvasHeight || r;
 	return a.width = u * s, a.height = p * s, t.skipAutoScale || d(a), a.style.width = `${u}`, a.style.height = `${p}`, t.backgroundColor && (o.fillStyle = t.backgroundColor, o.fillRect(0, 0, a.width, a.height)), o.drawImage(i, 0, 0, a.width, a.height), a;
 }
 // src/picture.ts
-function J(e) {
+function q(e) {
 	for (let t = e; t; t = t.parentElement) {
 		let e = getComputedStyle(t).backgroundColor;
 		if (e && e !== "transparent" && !/,\s*0\)$|\/\s*0\)$/u.test(e)) return e;
 	}
 	return getComputedStyle(document.documentElement).colorScheme === "dark" ? "#000" : "#fff";
 }
-async function Y(e, { maxSide: t, scale: n }) {
+async function J(e, { maxSide: t, scale: n }) {
 	let r = e.getBoundingClientRect(), i = Math.min(r.width, innerWidth), a = Math.min(r.height, innerHeight);
 	if (!i || !a) throw Error("The view has no size on screen.");
 	let o = Math.min(n, t / Math.max(i, a)), s = document.createElement("canvas");
@@ -455,7 +455,7 @@ async function Y(e, { maxSide: t, scale: n }) {
 	let c = s.getContext("2d");
 	if (!c) throw Error("The browser could not make an image.");
 	let l = [];
-	c.fillStyle = J(e), c.fillRect(0, 0, s.width, s.height), c.scale(o, o);
+	c.fillStyle = q(e), c.fillRect(0, 0, s.width, s.height), c.scale(o, o);
 	for (let t of e.querySelectorAll("canvas")) {
 		let e = t.getBoundingClientRect();
 		if (e.width && e.height && t.width && t.height) try {
@@ -469,7 +469,7 @@ async function Y(e, { maxSide: t, scale: n }) {
 		}
 	}
 	try {
-		let t = await Te(e, {
+		let t = await Ee(e, {
 			pixelRatio: o,
 			skipFonts: !0,
 			style: { background: "transparent" }
@@ -493,41 +493,46 @@ async function Y(e, { maxSide: t, scale: n }) {
 	};
 }
 // src/theme.ts
-var Ee = 0;
-function X({ theme: e, locale: t }) {
+var De = 0;
+function Y({ theme: e, locale: t }) {
 	let n = document.documentElement;
 	for (let [t, r] of Object.entries(e.variables)) n.style.setProperty(t, r);
-	n.dataset.theme = e.mode, n.dataset.look = String(Ee += 1), n.style.colorScheme = e.mode, n.lang = t;
+	n.dataset.theme = e.mode, n.dataset.look = String(De += 1), n.style.colorScheme = e.mode, n.lang = t;
 }
-function De(e) {
+function Oe(e) {
 	return getComputedStyle(document.documentElement).getPropertyValue(e).trim();
 }
-function Oe() {
+function ke() {
 	return matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 // src/client.ts
-var ke = "1", Z = class extends Error {
+var Ae = "1", X = {
+	conflict: "conflict",
+	saved: "saved",
+	discarded: "discarded",
+	failed: "failed"
+}, Z = class extends Error {
 	reason;
 	constructor(e, t) {
 		super(t), this.reason = e, this.name = "ViewRequestError";
 	}
-}, Q = 8388608, $ = (e) => e instanceof ArrayBuffer ? [e] : Array.isArray(e) ? e.flatMap($) : e && typeof e == "object" ? Object.values(e).flatMap($) : [], Ae = (e) => e === "unknown_method" ? -32601 : e === "invalid_request" ? -32602 : -32e3;
-async function je(e = {}) {
+}, Q = 8388608, $ = (e) => e instanceof ArrayBuffer ? [e] : Array.isArray(e) ? e.flatMap($) : e && typeof e == "object" ? Object.values(e).flatMap($) : [], je = (e) => e === "unknown_method" ? -32601 : e === "invalid_request" ? -32602 : -32e3;
+async function Me(e = {}) {
 	let t = window.parent;
 	if (t === window) throw new Z("unavailable", "Open this page as a view of its plugin in CLIO.");
-	let n = /* @__PURE__ */ new Map(), r = /* @__PURE__ */ new Map(), i = /* @__PURE__ */ new Map(), a = 1, o, s, c = [], l = /* @__PURE__ */ new Set(), u = [], d = (e) => t.postMessage({
+	let n = /* @__PURE__ */ new Map(), r = /* @__PURE__ */ new Map(), i = /* @__PURE__ */ new Map(), a = /* @__PURE__ */ new Map(), o = 1, s, c, l = [], u = /* @__PURE__ */ new Set(), d = [], f = (e) => t.postMessage({
 		jsonrpc: "2.0",
 		...e
-	}, "*", $(e)), f = (e, t = {}) => d({
+	}, "*", $(e)), p = (e, t = {}) => f({
 		method: e,
 		params: t
-	}), p = (e, t, { signal: r } = {}) => {
-		let i = a++;
+	}), m = (e, t, { signal: r } = {}) => {
+		let i = o++;
 		return {
 			id: i,
 			answer: new Promise((a, o) => {
 				let s = () => {
-					n.delete(i) && (f("notifications/cancelled", { requestId: i }), o(new Z("cancelled", `${e} was cancelled.`)));
+					n.delete(i) && (p("notifications/cancelled", { requestId: i }), o(new Z("cancelled", `${e} was cancelled.`)));
 				};
 				if (r?.aborted) {
 					o(new Z("cancelled", `${e} was cancelled.`));
@@ -537,24 +542,24 @@ async function je(e = {}) {
 				r?.addEventListener("abort", s, { once: !0 }), n.set(i, {
 					resolve: (e) => (c(), a(e)),
 					reject: (e) => (c(), o(e))
-				}), d({
+				}), f({
 					id: i,
 					method: e,
 					params: t
 				});
 			})
 		};
-	}, m = (e, t) => p(e, t).answer.then(() => void 0), h = {
+	}, h = (e, t) => m(e, t).answer.then(() => void 0), g = {
 		"clio/focus": async ({ locator: t }) => ({ found: await e.focus?.(t) ?? !1 }),
 		"clio/look": async (t) => {
-			let { image: n, width: r, height: i, scale: a, skipped: o = [] } = await (e.look ? e.look(t) : Y(document.body, t));
+			let { image: n, width: r, height: i, scale: a, skipped: o = [] } = await (e.look ? e.look(t) : J(document.body, t));
 			return {
 				image: n,
 				width: r,
 				height: i,
 				scale: a,
 				skipped: o,
-				lines: u
+				lines: d
 			};
 		},
 		"clio/export": async ({ id: t }) => {
@@ -570,37 +575,39 @@ async function je(e = {}) {
 			if (!e.contents) throw new Z("not_found", "This view has no contents to copy.");
 			return { text: await e.contents() };
 		}
-	}, g = {
+	}, _ = {
 		"clio/control": (t) => void e.control?.(t),
 		"clio/data/changed": ({ request: e, ...t }) => {
 			let n = r.get(e);
 			n && ("error" in t ? (r.delete(e), n.failed?.(new Z(t.error.reason, t.error.message))) : n.changed(t));
 		},
 		"clio/file/changed": (t) => {
-			({file: s, companions: c} = t), e.fileChanged?.(t.file, t.companions);
+			({file: c, companions: l} = t), e.fileChanged?.(t.file, t.companions);
 		},
-		"clio/file/proposal": (t) => e.proposal?.(t),
-		"notifications/progress": (e) => i.get(e.progressToken)?.(e),
+		"clio/file/proposal": (t) => {
+			e.proposal?.(t), t.state !== X.conflict && (i.get(t.proposal)?.(t), i.delete(t.proposal));
+		},
+		"notifications/progress": (e) => a.get(e.progressToken)?.(e),
 		"ui/notifications/host-context-changed": (t) => {
-			o = {
-				...o,
+			s = {
+				...s,
 				...t
-			}, X(o), e.context?.(o);
+			}, Y(s), e.context?.(s);
 		}
-	}, _ = async (e, t, n) => {
+	}, v = async (e, t, n) => {
 		try {
-			let r = h[t];
+			let r = g[t];
 			if (!r) throw new Z("unknown_method", `This kit has no ${t}.`);
-			d({
+			f({
 				id: e,
 				result: await r(n)
 			});
 		} catch (t) {
 			let n = t instanceof Z ? t.reason : "plugin_failed", r = t instanceof Error ? t.message : String(t);
-			d({
+			f({
 				id: e,
 				error: {
-					code: Ae(n),
+					code: je(n),
 					message: r,
 					data: { reason: n }
 				}
@@ -611,44 +618,44 @@ async function je(e = {}) {
 		if (e !== t || r?.jsonrpc !== "2.0") return;
 		let { id: i, method: a, params: o, result: s, error: c } = r;
 		if (a !== void 0) {
-			i === void 0 ? g[a]?.(o ?? {}) : _(i, a, o ?? {});
+			i === void 0 ? _[a]?.(o ?? {}) : v(i, a, o ?? {});
 			return;
 		}
 		let l = i === void 0 ? void 0 : n.get(i);
 		l && (n.delete(i), c ? l.reject(new Z(c.data?.reason ?? "plugin_failed", c.message)) : l.resolve(s));
 	}), window.addEventListener("keydown", (e) => {
-		e.key === "Escape" && !e.defaultPrevented && !e.isComposing && f("clio/leave");
+		e.key === "Escape" && !e.defaultPrevented && !e.isComposing && p("clio/leave");
 	});
-	let v = await p("ui/initialize", { protocolVersion: "1" }).answer;
-	o = v.hostContext, s = o.file, c = o.companions ?? [], l = new Set(v.off.map((e) => e.request)), X(o);
-	let y = (e, t, { signal: n, ...r } = {}) => {
+	let y = await m("ui/initialize", { protocolVersion: "1" }).answer;
+	s = y.hostContext, c = s.file, l = s.companions ?? [], u = new Set(y.off.map((e) => e.request)), Y(s);
+	let b = (e, t, { signal: n, ...r } = {}) => {
 		let { target: i = { kind: "open" }, version: a } = r, o = {
 			target: i,
 			start: e,
 			length: t,
 			...a === void 0 ? {} : { version: a }
 		};
-		return p("clio/file/read", o, { signal: n }).answer;
+		return m("clio/file/read", o, { signal: n }).answer;
 	};
 	return {
 		get context() {
-			return o;
-		},
-		get file() {
 			return s;
 		},
-		get companions() {
+		get file() {
 			return c;
 		},
-		offers: (e) => !l.has(e),
-		ready: () => f("ui/notifications/initialized"),
-		data: (e, t = {}, n) => p("clio/data", {
+		get companions() {
+			return l;
+		},
+		offers: (e) => !u.has(e),
+		ready: () => p("ui/notifications/initialized"),
+		data: (e, t = {}, n) => m("clio/data", {
 			name: e,
 			args: t,
 			follow: !1
 		}, n).answer,
 		follow: (e, t, n, i) => {
-			let { id: a, answer: o } = p("clio/data", {
+			let { id: a, answer: o } = m("clio/data", {
 				name: e,
 				args: t,
 				follow: !0
@@ -661,17 +668,17 @@ async function je(e = {}) {
 			}, (e) => {
 				r.delete(a) && i?.(e);
 			}), () => {
-				r.delete(a) && f("notifications/cancelled", { requestId: a });
+				r.delete(a) && p("notifications/cancelled", { requestId: a });
 			};
 		},
-		read: y,
+		read: b,
 		readAll: async (e = {}) => {
-			let t = await y(0, Q, e), { size: n, version: r } = t;
+			let t = await b(0, Q, e), { size: n, version: r } = t;
 			if (t.bytes.byteLength >= n) return t.bytes;
 			let i = new Uint8Array(n);
 			i.set(new Uint8Array(t.bytes));
 			for (let a = t.bytes.byteLength; a < n;) {
-				let { bytes: t } = await y(a, Q, {
+				let { bytes: t } = await b(a, Q, {
 					...e,
 					version: r
 				});
@@ -680,30 +687,43 @@ async function je(e = {}) {
 			}
 			return i.buffer;
 		},
-		propose: async (e, t, n) => (await p("clio/file/propose", {
-			files: e,
-			summary: t
-		}, n).answer).proposal,
+		propose: async (e, t, n = {}) => {
+			let { signal: r } = n, { id: a, answer: o } = m("clio/file/propose", {
+				files: e.map((e) => ({
+					target: { kind: "open" },
+					...e
+				})),
+				summary: t
+			}, n), { proposal: s } = await o;
+			return new Promise((e, t) => {
+				let n = () => {
+					i.delete(s) && (p("notifications/cancelled", { requestId: a }), t(new Z("cancelled", "The proposal was withdrawn.")));
+				};
+				r?.addEventListener("abort", n, { once: !0 }), i.set(s, (t) => {
+					r?.removeEventListener("abort", n), e(t);
+				});
+			});
+		},
 		callTool: (e, t = {}, { progress: n, ...r } = {}) => {
-			let o = n ? a++ : void 0;
-			return n && i.set(o, n), p("tools/call", {
+			let i = n ? o++ : void 0;
+			return n && a.set(i, n), m("tools/call", {
 				name: e,
 				arguments: t,
-				...n ? { _meta: { progressToken: o } } : {}
-			}, r).answer.finally(() => i.delete(o));
+				...n ? { _meta: { progressToken: i } } : {}
+			}, r).answer.finally(() => a.delete(i));
 		},
-		controls: (e) => m("clio/controls", e),
-		state: (e) => (u = e, l.has("clio/state") ? Promise.resolve() : m("clio/state", { lines: e })),
-		selection: (e) => l.has("clio/selection") ? Promise.resolve() : m("clio/selection", { selection: e }),
-		remember: (e, { everywhere: t = !1 } = {}) => m("clio/memory", {
+		controls: (e) => h("clio/controls", e),
+		state: (e) => (d = e, u.has("clio/state") ? Promise.resolve() : h("clio/state", { lines: e })),
+		selection: (e) => u.has("clio/selection") ? Promise.resolve() : h("clio/selection", { selection: e }),
+		remember: (e, { everywhere: t = !1 } = {}) => h("clio/memory", {
 			value: e,
 			everywhere: t
 		}),
-		open: (e) => m("clio/open", { target: e }),
-		draft: (e) => m("clio/draft", { text: e }),
-		link: async (e) => (await p("clio/link", { url: e }).answer).opened,
-		unsupported: (e) => m("clio/unsupported", { message: e }),
-		request: (e, t, n) => p(e, t, n).answer
+		open: (e) => h("clio/open", { target: e }),
+		draft: (e) => h("clio/draft", { text: e }),
+		link: async (e) => (await m("clio/link", { url: e }).answer).opened,
+		unsupported: (e) => h("clio/unsupported", { message: e }),
+		request: (e, t, n) => m(e, t, n).answer
 	};
 }
-export { ke as PROTOCOL_VERSION, Z as ViewRequestError, X as applyTheme, je as connect, Y as drawView, Oe as prefersReducedMotion, De as themeValue };
+export { Ae as PROTOCOL_VERSION, X as ProposalState, Z as ViewRequestError, Y as applyTheme, Me as connect, J as drawView, ke as prefersReducedMotion, Oe as themeValue };

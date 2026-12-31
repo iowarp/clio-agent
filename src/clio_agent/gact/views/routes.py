@@ -44,6 +44,7 @@ from clio_agent.gact.views.policy import (
     report_address,
     service_address,
 )
+from clio_agent.gact.views.proposals import proposals, register_proposal_routes
 from clio_agent.gact.views.protocol import ViewErrorReason, ViewProtocolError
 from clio_agent.gact.views.viewer_routes import register_viewer_routes
 from clio_agent.plugin_host.reach import Reach
@@ -237,6 +238,8 @@ def register_view_routes(app: FastAPI) -> None:
         except ViewProtocolError as exc:
             raise _unread(exc) from exc
 
+    register_proposal_routes(app, of_workspace, _json, _unread)
+
     @app.post("/v1/workspaces/{workspace}/views/openings/{opening}/renew")
     async def renew_view_opening(workspace: str, opening: str) -> dict[str, Any]:
         await of_workspace(workspace, opening)
@@ -251,6 +254,7 @@ def register_view_routes(app: FastAPI) -> None:
         if view is not None and view.opening.workspace_id != workspace:
             raise _closed()
         view_openings(app).close(opening)
+        proposals(app).close(opening)
         host_questions(app).close(app, opening)
         return Response(status_code=204)
 

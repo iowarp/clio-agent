@@ -1,0 +1,113 @@
+{
+  "rows": [
+    {
+      "summary": "3 cells changed",
+      "files": [
+        {
+          "target": {
+            "kind": "open"
+          },
+          "size": 18,
+          "version": "18f3a-12"
+        }
+      ]
+    },
+    {
+      "summary": "Wall from 2 mm to 3 mm.",
+      "files": [
+        {
+          "target": {
+            "kind": "open"
+          },
+          "size": 18,
+          "version": "18f3a-12"
+        },
+        {
+          "target": {
+            "kind": "companion",
+            "name": "run.log"
+          },
+          "size": 0,
+          "version": null
+        },
+        {
+          "target": {
+            "kind": "artifact",
+            "uri": "artifact:art_script"
+          },
+          "size": 9,
+          "version": "art_script"
+        }
+      ]
+    }
+  ],
+  "refused": [
+    {
+      "why": "no file",
+      "row": {
+        "summary": "Nothing.",
+        "files": []
+      }
+    },
+    {
+      "why": "no sentence",
+      "row": {
+        "summary": "",
+        "files": [
+          {
+            "target": {
+              "kind": "open"
+            },
+            "size": 18,
+            "version": "18f3a-12"
+          }
+        ]
+      }
+    },
+    {
+      "why": "a path",
+      "row": {
+        "summary": "No.",
+        "files": [
+          {
+            "target": {
+              "kind": "companion",
+              "name": "/etc/passwd"
+            },
+            "size": 18,
+            "version": "18f3a-12"
+          }
+        ]
+      }
+    },
+    {
+      "why": "a file over the limit",
+      "row": {
+        "summary": "Big.",
+        "files": [
+          {
+            "target": {
+              "kind": "open"
+            },
+            "size": 268435457,
+            "version": "18f3a-12"
+          }
+        ]
+      }
+    },
+    {
+      "why": "a file that does not say which version was edited",
+      "row": {
+        "summary": "Which?",
+        "files": [
+          {
+            "target": {
+              "kind": "open"
+            },
+            "size": 18
+          }
+        ]
+      }
+    }
+  ]
+}
