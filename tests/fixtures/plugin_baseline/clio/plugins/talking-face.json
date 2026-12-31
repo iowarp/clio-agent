@@ -1,0 +1,337 @@
+{
+ "id": "talking-face",
+ "version": "0.1.0",
+ "marketplace": "clio",
+ "kind": "plugin",
+ "format": "agent-plugins",
+ "description": "A voice and a face for CLIO: a tab reads the agent's answers aloud as they are written, and you can talk to it with CLIO's own dictation. The face is a service of Anam (anam.ai) and needs your own key; a free one has 30 minutes. What is read aloud goes to Anam.",
+ "keywords": [
+  "voice",
+  "avatar",
+  "speech",
+  "accessibility"
+ ],
+ "category": "",
+ "platforms": [],
+ "requires": [],
+ "members": [],
+ "follows": "",
+ "model": {},
+ "prefers": {},
+ "disclosure": {},
+ "host": {
+  "title": "Talking face"
+ },
+ "external_agent": {},
+ "peers": [],
+ "workflow_state": null,
+ "python_pending": false,
+ "settings": [
+  {
+   "default": "071b0286-4cce-4808-bee2-e642f1062de3",
+   "description": "The id of an avatar, from lab.anam.ai.",
+   "id": "avatar",
+   "title": "Face"
+  },
+  {
+   "default": "cara-4.1-express",
+   "description": "The Anam model that draws it. Leave it empty for the avatar's own.",
+   "id": "avatar_model",
+   "title": "Model of the face"
+  },
+  {
+   "default": "de23e340-1416-4dd8-977d-065a7ca11697",
+   "description": "The id of a voice, from lab.anam.ai.",
+   "id": "voice",
+   "title": "Voice"
+  },
+  {
+   "default": 5,
+   "description": "Anam counts the minutes of a session, also the silent ones.",
+   "id": "minutes",
+   "title": "Longest session, in minutes"
+  },
+  {
+   "default": 60,
+   "description": "A session ends by itself when nobody has said anything for this long.",
+   "id": "idle_seconds",
+   "title": "Stop after this silence, in seconds"
+  }
+ ],
+ "tabs": [
+  {
+   "icon": "audio-lines",
+   "id": "face",
+   "navigation": false,
+   "page": "views/face.html",
+   "title": "Face",
+   "titles": {
+    "el": "Πρόσωπο",
+    "es": "Cara",
+    "ja": "顔"
+   }
+  }
+ ],
+ "data": [
+  {
+   "attr": "limits",
+   "description": "How long a session and a silence may be.",
+   "id": "limits",
+   "module": "plugin.py"
+  },
+  {
+   "attr": "session",
+   "description": "A token for one session with the face, or why there is none.",
+   "id": "session",
+   "module": "plugin.py"
+  },
+  {
+   "attr": "turn",
+   "description": "The turn the person began last, and how many seconds ago: the face then falls silent.",
+   "id": "turn",
+   "module": "plugin.py"
+  }
+ ],
+ "pages": [
+  "views/face.html"
+ ],
+ "network": [
+  "api.anam.ai",
+  "connect.anam.ai"
+ ],
+ "capabilities": [
+  "live_connections",
+  "answer",
+  "thinking",
+  "send_messages",
+  "session",
+  "settings",
+  "web"
+ ],
+ "tools": [],
+ "hooks": [],
+ "fragments": [],
+ "subagents": [],
+ "flows": [],
+ "skills": [],
+ "commands": [],
+ "workflows": [],
+ "catalogs": [],
+ "kernel_bindings": [],
+ "diagnostics": [],
+ "injections": [],
+ "mcp_servers": [],
+ "beside_core": {
+  "plugins": [
+   "clio-builtin/core",
+   "clio/talking-face",
+   "clio-builtin/fleet",
+   "clio-builtin/streaming"
+  ],
+  "tools": [
+   "query_tasks",
+   "observe_tasks",
+   "wait_tasks",
+   "cancel_tasks",
+   "get_task_result",
+   "send_agent_message",
+   "pause_agent",
+   "resume_agent",
+   "restart_agent",
+   "ask_user",
+   "plan_enter",
+   "plan_update",
+   "plan_exit",
+   "write_todos",
+   "create_artifact",
+   "raise_alert_card",
+   "recall_context",
+   "load_skill",
+   "search_tools",
+   "set_connector_value",
+   "offer_plugin",
+   "look_at_view",
+   "show_in_workbench",
+   "run_python",
+   "manage_runtime_package",
+   "set_goal",
+   "wait_for",
+   "goal_status",
+   "set_loop",
+   "loop_wakeup",
+   "cron_create",
+   "cron_list",
+   "cron_delete",
+   "workspace_resource_list",
+   "workspace_resource_inspect",
+   "workspace_resource_wait",
+   "workspace_resource_read",
+   "workspace_resource_search",
+   "workspace_resource_structure",
+   "deploy_remote_clio",
+   "run_remote_clio_turn",
+   "stop_remote_clio",
+   "list_models",
+   "usage",
+   "refresh_provider_models",
+   "open_stream",
+   "read_stream",
+   "stop_stream"
+  ],
+  "mcp_servers": [],
+  "skills": [
+   "planning",
+   "task-protocol",
+   "update-models",
+   "live-status"
+  ],
+  "hooks": [],
+  "subagents": [],
+  "flows": [
+   "react",
+   "workflow"
+  ],
+  "catalogs": [
+   "clio-workspace"
+  ],
+  "commands": [
+   "cache-stats",
+   "clear",
+   "cron",
+   "dump-trace",
+   "goal",
+   "loop"
+  ],
+  "kernel_bindings": [
+   "stream"
+  ],
+  "prompt": [
+   {
+    "id": "baseline.identity",
+    "section": "identity",
+    "reaches": {},
+    "text": "ebdc9991bba5ecf9"
+   },
+   {
+    "id": "core.finish_opus",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-opus-*"
+     ]
+    },
+    "text": "902fee7291c62974"
+   },
+   {
+    "id": "core.finish_sonnet",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "models": [
+      "claude-sonnet-*"
+     ]
+    },
+    "text": "ff81faeb93bd7ca4"
+   },
+   {
+    "id": "core.finish",
+    "section": "guidelines",
+    "reaches": {
+     "when_tools": [
+      "ask_user"
+     ],
+     "session": "root",
+     "providers": [
+      "claude_code",
+      "anthropic"
+     ]
+    },
+    "text": "ab583251ec52bbcc"
+   },
+   {
+    "id": "core.guidelines",
+    "section": "guidelines",
+    "reaches": {},
+    "text": "bf6bca8c3b128648"
+   },
+   {
+    "id": "core.rendering",
+    "section": "rendering",
+    "reaches": {
+     "session": "root"
+    },
+    "text": "a8a8886c60072990"
+   },
+   {
+    "id": "core.code",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "run_python"
+     ]
+    },
+    "text": "ef1662eb0c6c96f2"
+   },
+   {
+    "id": "core.deliverables",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "create_artifact"
+     ],
+     "session": "root"
+    },
+    "text": "a64c491eb5078960"
+   },
+   {
+    "id": "core.plan",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "plan_update"
+     ]
+    },
+    "text": "22d1cdd9990dab74"
+   },
+   {
+    "id": "core.tasks",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "query_tasks",
+      "wait_tasks"
+     ]
+    },
+    "text": "5102b383496d8108"
+   },
+   {
+    "id": "fleet.models",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "list_models"
+     ]
+    },
+    "text": "9b34d612ddc74034"
+   },
+   {
+    "id": "streaming.streams",
+    "section": "capabilities",
+    "reaches": {
+     "when_tools": [
+      "open_stream"
+     ]
+    },
+    "text": "17c38eb72c45a271"
+   }
+  ],
+  "diagnostics": []
+ }
+}

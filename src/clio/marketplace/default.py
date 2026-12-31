@@ -1,7 +1,7 @@
 """CLIO's default marketplace: its agents, plugins and packs, by name.
 
 Do not edit: ``scripts/generate_marketplace_module.py`` writes this file from commit
-``40b453ffe5e8a7e9a88cec7b574f7e225dda641c``
+``ac7c7d1bbe422a3ba9491ba5d00110a73179423d``
 of the ``clio`` marketplace (``external/clio-agent-marketplace``) and from CLIO's
 built-in plugins. CI fails when it is stale.
 
@@ -1330,6 +1330,17 @@ streaming = MarketplacePlugin(
         "stop_stream",
     ),
 )
+talking_face = MarketplacePlugin(
+    id="talking-face",
+    marketplace="clio",
+    title="Talking face",
+    description=(
+        "A voice and a face for CLIO: a tab reads the agent's answers aloud as they are "
+        "written, and you can talk to it with CLIO's own dictation. The face is a service "
+        "of Anam (anam.ai) and needs your own key; a free one has 30 minutes. What is "
+        "read aloud goes to Anam."
+    ),
+)
 teardown = MarketplacePlugin(
     id="teardown",
     marketplace="clio",
@@ -1887,6 +1898,7 @@ __all__ = [
     "spice",
     "spotter",
     "streaming",
+    "talking_face",
     "teardown",
     "visuals",
     "weather",
