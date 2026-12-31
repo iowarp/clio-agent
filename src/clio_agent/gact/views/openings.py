@@ -2,8 +2,9 @@
 
 An opening is one showing of one view. Its id is a capability: whoever holds it can load the
 page and the plugin's files, and nothing else, so a frame, which cannot send a bearer token,
-can load them. It ends when the app closes it, when the plugin is turned off, or when the app
-stops renewing its lease. Openings live with the server and are not kept across a restart.
+can load them. It ends when the app closes it or stops renewing its lease, and
+answers nothing while its plugin is turned off. Openings live with the server and are not kept
+across a restart.
 """
 
 from __future__ import annotations
@@ -35,7 +36,13 @@ from clio_agent.gact.views.contract import (
     WorkspaceFileSource,
     requests_off,
 )
-from clio_agent.gact.views.page_source import PageSource, PageSourceError, is_on, page_source
+from clio_agent.gact.views.page_source import (
+    PageSource,
+    PageSourceError,
+    is_current,
+    is_on,
+    page_source,
+)
 from clio_agent.gact.views.protocol import PageCapability
 from clio_agent.gact.views.selection import matches_file_pattern
 from clio_agent.plugin_host._caller import CallingPage
@@ -45,6 +52,7 @@ __all__ = [
     "OpenView",
     "ViewOpenings",
     "file_facts",
+    "older_open",
     "on_disk",
     "open_file",
     "open_view",
@@ -96,15 +104,19 @@ class ViewOpenings:
             self._open[view.opening.id] = (view, now + LEASE_SECONDS)
 
     def get(self, app: Any, opening: str) -> OpenView | None:
-        """The opening while it lasts, or ``None``. One whose plugin is off ends here."""
+        """The opening while it lasts, or ``None``.
+
+        One whose plugin is off is none, but keeps its lease: a new version waits for the person's
+        trust, and with it the view goes on, with the edits that are not saved in it.
+        """
         with self._lock:
             view, until = self._open.get(opening, (None, 0.0))
         if view is None:
             return None
-        if until <= self._clock() or not is_on(app, view.source):
+        if until <= self._clock():
             self.close(opening)
             return None
-        return view
+        return view if is_on(app, view.source) else None
 
     def renew(self, app: Any, opening: str) -> OpenView | None:
         """Give an opening another lease; ``None`` when it has ended."""
@@ -143,6 +155,32 @@ def view_openings(app: Any) -> ViewOpenings:
     if openings is None:
         openings = app.state.view_openings = ViewOpenings()
     return openings
+
+
+def older_open(app: Any, workspace_id: str, *, path: str, tab: tuple[str, str]) -> bool:
+    """Whether a window still has the version of a view from before its plugin changed.
+
+    The app takes the new version by itself, and waits where the person has edits in the view that
+    are not saved.
+
+    Args:
+        app: The app.
+        workspace_id: The workspace.
+        path: Views of this file of it.
+        tab: Without a path, this tab (``<plugin>/<view>``) of this conversation.
+    """
+    return any(
+        not is_current(app, view.source)
+        for view in view_openings(app).lasting()
+        if view.on_screen
+        and view.loaded is None
+        and view.opening.workspace_id == workspace_id
+        and (
+            isinstance(view.file, WorkspaceFileSource) and view.file.path == path
+            if path
+            else (view.opening.view, view.opening.session_id) == tab
+        )
+    )
 
 
 def _scope(app: Any, workspace_id: str, session_id: str | None) -> ViewScope:
