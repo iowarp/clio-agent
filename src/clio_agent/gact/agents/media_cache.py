@@ -24,7 +24,7 @@ from typing import Any, TypeVar
 
 from clio_agent import conf
 
-__all__ = ["cached_media", "clear_media_cache"]
+__all__ = ["cached_media"]
 
 _PartT = TypeVar("_PartT")
 
@@ -106,10 +106,3 @@ def cached_media(
                 _old, (_part, old_size) = _ENTRIES.popitem(last=False)
                 _HELD[0] -= old_size
     return part
-
-
-def clear_media_cache() -> None:
-    """Forget every cached part."""
-    with _LOCK:
-        _ENTRIES.clear()
-        _HELD[0] = 0

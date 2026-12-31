@@ -36,49 +36,6 @@ from collections.abc import Mapping
 from typing import Any
 
 
-def answer_field_text(app: Any, session_id: str, message_ref: str) -> str:
-    """The answer child's own ``answer``-field text, read directly off its
-    final message — untruncated and never mixed with its ``reasoning`` prose.
-
-    Reads directly off ``app.state.messages`` (RULE 4: no new store) by the
-    exact ``message_ref`` the generic spawn-completion hook already resolved
-    (:mod:`clio_agent.gact.turn_spawn`'s ``result["message_ref"]``) rather
-    than through the generic ``answer_excerpt`` (that module's 2000-char,
-    all-text-fields cap built for OTHER spawn/wait consumers), so a long
-    ``reasoning`` block can never truncate a legitimately long JSON answer
-    before it is even read (the #1309 fix's truncation-interaction
-    disposition).
-    """
-
-    if not message_ref:
-        return ""
-    messages = getattr(app.state, "messages", {})
-    rows = messages.get(session_id, []) if hasattr(messages, "get") else []
-    msg = next((m for m in rows if str(getattr(m, "id", "") or "") == message_ref), None)
-    if msg is None:
-        return ""
-    parts = getattr(msg, "parts", None) or []
-    out: list[str] = []
-    for part in parts:
-        part_type = getattr(part, "type", None) or (
-            part.get("type") if isinstance(part, Mapping) else None
-        )
-        if part_type != "text":
-            continue
-        metadata = getattr(part, "metadata", None) or (
-            part.get("metadata") if isinstance(part, Mapping) else None
-        )
-        field = metadata.get("signature_field_name") if isinstance(metadata, Mapping) else None
-        if field != "answer":
-            continue
-        text = getattr(part, "text", None)
-        if text is None and isinstance(part, Mapping):
-            text = part.get("text")
-        if text:
-            out.append(str(text))
-    return "".join(out).strip()
-
-
 def _contract_object_from_candidate(candidate: str) -> dict[str, Any] | None:
     """Strict ``json.loads`` + the declared answer/decline Mapping contract on
     ONE candidate string. No prose interpretation: a candidate that fails to

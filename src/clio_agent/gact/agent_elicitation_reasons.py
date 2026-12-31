@@ -39,14 +39,6 @@ ROUTED_REASON = "elicitation_routed_to_agent"
 ROUTED_UNHINTED_REASON = "elicitation_routed_to_agent_unhinted"
 FALLBACK_REASON = "agent_elicitation_fallback_to_human"
 
-AGENT_ELICITATION_REASONS: dict[str, str] = {
-    ROUTED_REASON: "audience=agent and policy allows; the session's agent is answering",
-    ROUTED_UNHINTED_REASON: (
-        "no surviving audience tag (fastmcp drops InputRequiredResult _meta); routed to "
-        "the agent by the negotiated agent-driven-elicitation contract, policy allowing"
-    ),
-    FALLBACK_REASON: "an agent-audience elicitation question fell back to the human path",
-}
 
 #: Sub-reasons carried alongside :data:`FALLBACK_REASON` on
 #: ``UserQuestion.agent_elicitation_fallback_detail`` -- WHY the fallback
