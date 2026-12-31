@@ -68,7 +68,9 @@ Hosts, keys, Python packages and what the card says are in `references/access.md
 
 **Write** it once: `make_plugin(name, files)` with every file. Name it for the person's field, in
 lowercase with hyphens, and the class for that name: `BeamNotes` is `beam-notes`. Nobody is asked
-yet, and nothing of it runs.
+yet, and nothing of it runs. If you wrote the files to disk to try something in them, hand over the
+folder: `make_plugin(name, from_folder="<your scratch folder>/beam-notes")`. Never send as an argument
+what is on disk already. The folder holds the plugin's files and nothing else.
 
 **Correct** it with changes, never by sending the files again. CLIO holds what you sent, also when a
 finding kept it from being saved:
@@ -81,8 +83,9 @@ make_plugin(name="beam-notes", changes=[
 ```
 
 **Try** each tab and viewer before you ask: `try_plugin_page(plugin, file=..., data=...)` shows the page
-in CLIO's own browser, in both looks, and says what went wrong in it. Never build a page, a stand-in
-for the page library or a browser script for that.
+in CLIO's own browser, in both looks, and says what went wrong in it. It takes `from_folder` too, for
+files you have on disk and not given yet. Never build a page, a stand-in for the page library or a
+browser script for that.
 
 - A viewer: a real file of theirs, and once a file it cannot read, when they may have such files.
 - A tab: what its data function returns, in `data`; and once with nothing, `{"notes": []}`.
@@ -133,6 +136,11 @@ where it is used only as `applies_to` has it:
 They change that later on its page under **Plugins**, or by asking in another conversation: "use my
 notes tab here" is `offer_plugin(plugin="notes-tab", asked_for=true)`, which adds it with no card
 because they asked for it by name. When it is your idea, leave `asked_for` out: they are asked.
+
+**Look** at the rest behind them, not on their screen. After their yes `look_at_view("run_2.scan")` shows
+you any file the viewer opens, and `look_at_view("beam-notes/notes")` its tab, with the plugin's own
+functions. CLIO shows it to itself: no tab opens and none comes forward. `show_in_workbench` is for
+showing the person something: at the end, once, and only when that is what they asked to see.
 
 If you find a mistake after their yes, in the same turn, send the change: it is taken under that yes
 as long as the card would say the same, and `message` says so. Where the card would say more, they

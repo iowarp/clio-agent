@@ -15,8 +15,13 @@ sandbox document for a snapshot of the view
 ``POST .../mcp-apps/{app_id}/looks/{call_id}``. The call waits with no timeout (rule 6);
 cancelling the turn releases it, and so does the view no longer being held
 (:func:`clio_agent.gact.mcp_app_held.view_held`, the one answer view tools share). A
-surface says it holds a view through ``PUT .../mcp-apps/{app_id}/shown``; a view no
-surface holds is answered at once, naming how to show it.
+surface says it holds a view through ``PUT .../mcp-apps/{app_id}/shown``.
+
+A look never changes what the person has open or in front of them. A page of a plugin nobody has
+on screen (a file its viewer opens, or its tab) is shown to CLIO alone
+(:mod:`clio_agent.gact.views.background_look`), and a 3D model is drawn off screen by a window of
+the conversation, which alone can draw it. An app view no surface holds is answered at once,
+naming how the person can show it.
 
 The image reaches the model as the call's native image part: the result is a
 ``view_image`` descriptor (:mod:`clio_agent.gact.view_image_tool`) whose ``model_text`` is
@@ -41,11 +46,15 @@ import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import Any
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 from clio_agent.gact.mcp_app_held import view_held, watched
 from clio_agent.runtime import trace
 from clio_agent.tools.result_errors import ToolFailure
+
+if TYPE_CHECKING:
+    from clio_agent.gact.views.background_look import Seen, Target
 
 __all__ = [
     "HOLDER_LEASE_SECONDS",
@@ -71,6 +80,11 @@ VIEW_NOT_SHOWN = "mcp_app_view_not_shown"
 VIEW_NONE = "mcp_app_view_none"
 VIEW_AMBIGUOUS = "mcp_app_view_ambiguous"
 VIEW_CLOSED = "mcp_app_view_closed"
+#: The files only the app can draw.
+MODEL_FILES = frozenset({".step", ".stp", ".stl", ".3mf", ".obj", ".ply", ".gltf", ".glb"})
+#: A window draws one within a minute, or says that it could not; none that knows how is open when
+#: nothing has come by then.
+_DRAWN_WITHIN_S = 75.0
 #: How much of a view's context the agent reads with one look or one comment.
 CONTEXT_CHARS = 4000
 
@@ -372,6 +386,26 @@ class ViewIdentity:
         )
 
 
+def _drawn(view: str, target: Target, seen: Seen, workspace_id: str) -> ViewIdentity:
+    """A plugin's view as the agent names it, shown to CLIO alone."""
+    whose = (
+        f"{seen.title} (from the plugin {seen.plugin_title})"
+        if target.path
+        else f"tab of the plugin {seen.plugin_title}"
+    )
+    return ViewIdentity(
+        app_instance_id=view,
+        server="",
+        tool="",
+        title=target.title,
+        resource_uri=target.path or target.view,
+        shown=False,
+        kind="file" if target.path else "page",
+        renderer=whose,
+        workspace_id=workspace_id,
+    )
+
+
 def _views(app: Any, sid: str) -> list[ViewIdentity]:
     from clio_agent.gact.mcp_app_calls import saved_call  # noqa: PLC0415
     from clio_agent.gact.mcp_apps import _registry  # noqa: PLC0415
@@ -623,34 +657,208 @@ def _look_route(app: Any, view: ViewIdentity) -> tuple[ViewLooks, Any]:
     return look_table(app), publish_look
 
 
-def look_at_view(view: str = "") -> dict[str, Any]:
-    """Look at a view the person has open in this conversation, as they see it.
-
-    A view is an app view, a plugin's tab, or a file drawn in the person's browser (a 3D
-    model: STEP, STL, 3MF, OBJ, PLY, glTF; or one in a plugin's viewer). Returns an image of what the view shows
-    right now, with the context or view state it reports (its time step, camera,
-    section, selection, measurements and the like) and its identity. Use it to see a 3D
-    scene, a model, a structure, a plot or any other view before you describe it or act
-    on it. ``view`` names the view by its title, file name or path, server, tool or id;
-    leave it empty when only one view is open. A view that is not on screen cannot be
-    looked at; the answer says how to show it.
-    """
+def _pictured(
+    app: Any,
+    sid: str,
+    view: ViewIdentity,
+    png: bytes,
+    pixels: tuple[int, int],
+    call_id: str,
+    context: tuple[list[str], str],
+    model_text: str,
+    **facts: Any,
+) -> dict[str, Any]:
+    """The look as the call's image, kept, with what the view says of itself."""
     from clio_agent.gact.agents.tool_instrumentation import (  # noqa: PLC0415
         declare_structured_content,
     )
-    from clio_agent.gact.mcp_app_tools import _cancelled, _session  # noqa: PLC0415
     from clio_agent.gact.model_media import deliver  # noqa: PLC0415
     from clio_agent.gact.view_image_tool import VIEW_IMAGE_DESCRIPTOR_TYPE  # noqa: PLC0415
+
+    saved = keep_picture(app, sid, png, call_id)
+    descriptor = {
+        "type": VIEW_IMAGE_DESCRIPTOR_TYPE,
+        "path": saved["path"],
+        "media_type": "image/png",
+        "size_bytes": len(png),
+        "sha256": hashlib.sha256(png).hexdigest(),
+        "snapshot": saved["snapshot"],
+        "snapshot_sha256": saved["snapshot_sha256"],
+        **({"artifact_id": saved["artifact_id"]} if "artifact_id" in saved else {}),
+        "view": _identity_fields(view),
+        "pixels": list(pixels),
+        "context_lines": context[0],
+        "context_sha256": context[1],
+        "model_text": model_text,
+        **facts,
+    }
+    delivered = deliver(descriptor, tool="look_at_view")
+    declare_structured_content(delivered)
+    return delivered
+
+
+def _off_screen(app: Any, sid: str, file: str, workspace_id: str) -> dict[str, Any]:
+    """Look at a 3D model no tab shows: a window of the conversation draws it off screen."""
+    from clio_agent.gact.file_views import (  # noqa: PLC0415
+        file_view_looks,
+        publish_file_view_look,
+    )
+    from clio_agent.gact.mcp_app_tools import _cancelled  # noqa: PLC0415
+
+    table, name = file_view_looks(app), Path(file).name
+    view = ViewIdentity(
+        app_instance_id=f"fv_{secrets.token_hex(8)}",
+        server="",
+        tool="",
+        title=name,
+        resource_uri=file,
+        shown=False,
+        kind="file",
+        renderer="3D model",
+        workspace_id=workspace_id,
+    )
+    look = table.begin(sid, view.app_instance_id)
+    publish_file_view_look(app, look, path=file, workspace_id=workspace_id)
+    ends = time.monotonic() + _DRAWN_WITHIN_S
+    try:
+        while not look.done.wait(0.25):
+            if _cancelled(app):
+                from clio_agent.gact.agents.clio_react import _turn_cancelled  # noqa: PLC0415
+
+                raise _turn_cancelled()
+            if time.monotonic() > ends or not watched(app, sid):
+                break
+    finally:
+        table.forget(look)
+    answer = look.answer or {}
+    error = found if isinstance(found := answer.get("error"), Mapping) else {}
+    if not answer.get("image"):
+        why = str(error.get("message") or "No window of the conversation drew it.")
+        return _refusal(
+            str(error.get("reason") or "view_not_drawn"),
+            f"{name} could not be looked at: {why}",
+            view=_identity_fields(view),
+        )
+    png, width, height = decode_snapshot_png(str(answer["image"]))
+    context = _context_for(app, sid, view, answer)
+    text = [
+        f"This image is {name} as CLIO's 3D view opens it, {width}x{height} pixels. It was drawn "
+        "off screen: the person does not see it, and nothing they have open changed.",
+        *(["The view state:", *(f"  {line}" for line in context[0])] if context[0] else []),
+    ]
+    return _pictured(
+        app,
+        sid,
+        view,
+        png,
+        (width, height),
+        look.call_id,
+        context,
+        "\n".join(text),
+        in_background=True,
+    )
+
+
+def _behind(
+    app: Any, sid: str, name: str, chosen: ViewIdentity | None, file: str
+) -> dict[str, Any] | None:
+    """Look at a page of a plugin, or a 3D model, that the person has not on screen.
+
+    ``None``: neither draws what is meant.
+    """
+    from clio_agent.gact.views import background_look  # noqa: PLC0415
+    from clio_agent.gact.views.trial_run import NotShown  # noqa: PLC0415
+
+    if chosen is not None and chosen.kind == "app":
+        return None
+    session = app.state.sessions.get(sid)
+    workspace_id = str(getattr(session, "workspace_id", "") or "")
+    if chosen is not None and chosen.kind == "file":
+        file = chosen.resource_uri if chosen.workspace_id == workspace_id else ""
+    elif chosen is not None:
+        name = chosen.resource_uri
+    target = background_look.target_of(app, sid, name, file)
+    if target is None:
+        if Path(file).suffix.lower() not in MODEL_FILES:
+            return None
+        if watched(app, sid):
+            return _off_screen(app, sid, file, workspace_id)
+        return _refusal(
+            VIEW_NOT_SHOWN,
+            f"{file} could not be looked at: CLIO's app draws a 3D model, and no window of it "
+            "shows this conversation.",
+        )
+    call_id = f"look_{secrets.token_urlsafe(12)}"
+    try:
+        seen = background_look.look(app, sid, target)
+    except NotShown as exc:
+        return _refusal(exc.reason, f"{target.title} could not be looked at: {exc}")
+    view = _drawn(call_id, target, seen, workspace_id)
+    state = list(seen.facts["state"])
+    digest = hashlib.sha256("\n".join(state).encode("utf-8")).hexdigest() if state else ""
+    _raw, width, height = decode_snapshot_png(base64.b64encode(seen.png).decode("ascii"))
+    text = [
+        f"This image is what {target.title} looks like in the {view.renderer}, {width}x{height} "
+        "pixels. CLIO showed it to itself: it is not on the person's screen, and nothing they have "
+        "open changed.",
+        *seen.lines(),
+    ]
+    trace.event("APPS", "background_look view=%s ready=%s", target.view, seen.facts["ready"])
+    return _pictured(
+        app,
+        sid,
+        view,
+        seen.png,
+        (width, height),
+        call_id,
+        (state, digest),
+        "\n".join(text),
+        in_background=True,
+        errors=list(seen.facts["errors"]),
+        failed_requests=list(seen.facts["failed_requests"]),
+    )
+
+
+def look_at_view(view: str = "") -> dict[str, Any]:
+    """Look at a view of this conversation, without changing anything on the person's screen.
+
+    A view is an app view, a plugin's tab, or a file drawn in the person's browser (a 3D
+    model: STEP, STL, 3MF, OBJ, PLY, glTF; or one in a plugin's viewer). Returns an image of
+    the view, with the context or view state it reports (its time step, camera,
+    section, selection, measurements and the like) and its identity. Use it to see a 3D
+    scene, a model, a structure, a plot or any other view before you describe it or act
+    on it. ``view`` names the view by its title, file name or path, server, tool or id;
+    leave it empty when only one view is open.
+
+    A view on the person's screen is read as they see it. A 3D model, a file a plugin's viewer
+    opens and a plugin's tab are seen without being open: name the file by its path, and it is
+    shown to you alone. No tab opens or comes forward for a look, so never open something for the
+    person in order to look at it. An app view is seen only while the person has it on screen; the
+    answer says so when they do not.
+    """
+    from clio_agent.gact.mcp_app_tools import _cancelled, _session  # noqa: PLC0415
+    from clio_agent.gact.views.background_look import workspace_file  # noqa: PLC0415
 
     app, sid = _session()
     if app is None or not sid:
         raise RuntimeError("look_at_view can only run inside a session")
     views = _views(app, sid)
     chosen, reason = _choose(views, view)
+    file = workspace_file(app, sid, view)
+    if file and (chosen is None or chosen.kind == "file"):
+        # A file is meant by its path, not by one that contains it.
+        chosen = next((it for it in views if it.kind == "file" and it.resource_uri == file), None)
+        reason = VIEW_NONE if chosen is None else ""
+    if chosen is None or not chosen.shown or not watched(app, sid):
+        if (seen := _behind(app, sid, view, chosen, file)) is not None:
+            return seen
     if chosen is None:
         listing = "; ".join(item.describe() for item in views)
         text = (
-            "No app view, file view or plugin tab is open in this conversation."
+            f"No plugin's viewer opens {file}, and it is no 3D model. Read it with the tool for "
+            "its kind of file: view_image, view_pdf, the document tools or a script."
+            if file
+            else "No app view, file view or plugin tab is open in this conversation."
             if reason == VIEW_NONE and not views
             else f"No open view matches “{view}”. Open views: {listing}."
             if reason == VIEW_NONE
@@ -683,6 +891,9 @@ def look_at_view(view: str = "") -> dict[str, Any]:
         gone = replace(chosen, shown=False)
         if unwatched:
             table.set_shown(sid, chosen.app_instance_id, "", False)
+            # The person went on to something else: a plugin's page is seen without them.
+            if (seen := _behind(app, sid, view, gone, file)) is not None:
+                return seen
             return _refusal(VIEW_NOT_SHOWN, _not_shown_text(gone), view=identity)
         return _refusal(VIEW_CLOSED, _not_shown_text(gone), view=identity)
     answer = look.answer or {}
@@ -698,38 +909,26 @@ def look_at_view(view: str = "") -> dict[str, Any]:
         )
     png, width_px, height_px = decode_snapshot_png(str(answer["image"]))
     context, context_sha = _context_for(app, sid, chosen, answer)
-    saved = keep_picture(app, sid, png, look.call_id)
-    model_text = _model_text(chosen, context, answer)
-    descriptor = {
-        "type": VIEW_IMAGE_DESCRIPTOR_TYPE,
-        "path": saved["path"],
-        "media_type": "image/png",
-        "size_bytes": len(png),
-        "sha256": hashlib.sha256(png).hexdigest(),
-        "snapshot": saved["snapshot"],
-        "snapshot_sha256": saved["snapshot_sha256"],
-        **({"artifact_id": saved["artifact_id"]} if "artifact_id" in saved else {}),
-        "view": identity,
-        "pixels": [width_px, height_px],
-        "context_lines": context,
-        "context_sha256": context_sha,
-        "coverage": {
-            "painted": answer.get("painted") or {},
-            "skipped": answer.get("skipped") or [],
-        },
-        "model_text": model_text,
-    }
+    skipped = answer.get("skipped") or []
     trace.event(
         "APPS",
         "mcp_app_look app=%s pixels=%sx%s skipped=%d",
         chosen.app_instance_id,
         width_px,
         height_px,
-        len(descriptor["coverage"]["skipped"]),
+        len(skipped),
     )
-    delivered = deliver(descriptor, tool="look_at_view")
-    declare_structured_content(delivered)
-    return delivered
+    return _pictured(
+        app,
+        sid,
+        chosen,
+        png,
+        (width_px, height_px),
+        look.call_id,
+        (context, context_sha),
+        _model_text(chosen, context, answer),
+        coverage={"painted": answer.get("painted") or {}, "skipped": skipped},
+    )
 
 
 def build_look_at_view_tool() -> Any:
@@ -749,7 +948,7 @@ def build_look_at_view_tool() -> Any:
                 "type": "string",
                 "description": (
                     "The view's title, file name or path, server, tool or id; empty when "
-                    "one view is open."
+                    "one view is open. A file of the workspace need not be open."
                 ),
             }
         },

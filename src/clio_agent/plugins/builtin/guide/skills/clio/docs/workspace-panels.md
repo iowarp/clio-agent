@@ -36,6 +36,18 @@ panel, or **Open Work view** for the full work inventory. Opening a larger panel
 can temporarily make room by hiding the compact column. Closing it restores the
 previous column layout and disclosure choices.
 
+## What CLIO opens for you
+
+When you ask to see a file, a page or a result, CLIO opens it in a tab marked
+**by CLIO**, and the conversation says **Opened**, its name and **for you**.
+While you are using the workbench, the tab opens behind the one you are in: click
+it, or its name in the conversation, when you are ready. With the workbench closed
+it opens in front.
+
+CLIO also looks at files, 3D models and plugin tabs to check its own work. It does
+that in the background, so your open tab stays where it is. The conversation shows
+**Look at view** with the name and **in the background**.
+
 ## The full detail views
 
 The **Observability** tab contains four views:

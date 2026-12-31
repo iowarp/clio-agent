@@ -135,10 +135,11 @@ def try_plugin_page(args: Mapping[str, Any], result: Any, structured: Any) -> di
     """Try <the page>: the picture, what the page told of itself, and what went wrong in it."""
 
     row = _row(result, structured)
-    title = str(row.get("title") or args.get("plugin") or "")
+    title = str(row.get("title") or args.get("plugin") or args.get("from_folder") or "")
     blocks: list[dict[str, Any]] = [{"id": "page", "type": "text", "text": title}]
     if not row.get("sha256"):
-        return {**_failed("Try page", row, blocks), "subject": "page"}
+        wrong_there = _findings(row.get("findings"), "failed", "error")
+        return {**_failed("Try page", row, [*blocks, *wrong_there]), "subject": "page"}
     if row.get("artifact_id"):
         blocks.append(
             {

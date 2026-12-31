@@ -149,8 +149,8 @@ def browser_open(
 ) -> dict[str, Any]:
     """Open a page for this conversation, loading ``url`` when given; returns its id.
 
-    Pass ``show=True`` when the person asked to see the page so the UI brings the
-    shared Browser tab on screen in the workbench. ``presentation`` is how the tab draws
+    Pass ``show=True`` when the person asked to see the page: its tab opens in the workbench, in
+    front unless they are using another one there. You see the page without it. ``presentation`` is how the tab draws
     the page: ``browser`` with the address row, or ``app`` for content the person reads
     and operates, drawn under its label with no address row. Left out, a web address
     opens as ``browser`` and a local file as ``app``.

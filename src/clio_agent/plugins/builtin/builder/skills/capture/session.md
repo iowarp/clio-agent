@@ -94,8 +94,8 @@ this conversation is, and once without the plugin:
 - `{"task": ..., "name": "without <plugin>", "plugins": {"remove": ["private-local/<plugin>"]}}`
 
 Show the two answers side by side (a `Tabs` or two columns) and ask which is right. If the plugin
-loses, ask why, correct it and offer the trial again. A tab or a viewer is tried on screen: say
-where it is, look at it with `look_at_view` once it is open, and ask. Without spawn tools in this agent, say the trial needs the `delegation`
+loses, ask why, correct it and offer the trial again. For a tab or a viewer, look at it
+with `look_at_view`, which changes nothing on their screen, say where it is, and ask. Without spawn tools in this agent, say the trial needs the `delegation`
 plugin and skip it.
 
 ## 8. Hand over

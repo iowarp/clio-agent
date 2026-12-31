@@ -1253,12 +1253,14 @@ documents have none, so their line has a null size.
 | `plugins/builtin/builder/skills/capture/examples/` | Whole plugins: what the references name and `plugin new` starts from |
 | `plugins/authored_changes.py` | `PluginChange`, `applied`: changes to the files CLIO holds; the version a mistake kept from being saved |
 | `gact/plugin_follow_up.py` | `take`: CLIO's fix under the yes the person gave in the same turn |
-| `gact/views/trial.py`, `gact/builder/try_page.py` | `TrialHost`, `try_page`, and the tool `try_plugin_page` |
+| `gact/views/trial.py`, `gact/views/trial_run.py`, `gact/builder/try_page.py` | `TrialHost`, `try_page`; `show_page`, which runs it for a tool; and the tool `try_plugin_page` |
+| `gact/views/background_look.py` | `target_of`, `look`: `look_at_view` for a page nobody has on screen |
+| `gact/builder/source_folder.py`, `gact/builder/checked.py` | `read_folder`, the files of `from_folder`; `no_mistake`, the check of what the agent wrote |
 | `plugins/examples.py` | `Example`, `example_files`, `started`, `write_started` |
 | `plugins/page_check.py` | `page_diagnostics(record)`: what keeps a page from starting |
 | `plugins/export_text.py` | `export_text(report)`: an export in English, for the command line |
 
-`make_plugin(name, files, changes, ask, variation_of)` takes `plugin.py` and the files it names. `name` is the
+`make_plugin(name, files, changes, from_folder, ask, variation_of)` takes `plugin.py` and the files it names. `name` is the
 plugin's id. After a first version it takes `changes`, made in order to the version CLIO holds: each
 has a `path`, and `old_string` with `new_string` (and `replace_all`), or `content` (a new file, or
 one written anew), or `remove: true`. One that does not fit gives `reason: "change_not_applied"`
@@ -1273,6 +1275,13 @@ has the same rows. Beside the reader's codes there are `plugin_name_differs`, an
 `page_script_inline`, `page_file_missing`, `page_import_unresolved` and, as a warning,
 `page_host_not_listed`.
 
+**From a folder.** `from_folder`, in place of `files`, is a folder in the conversation's scratch folder or
+its workspace. It is read under the read rules, pictures too; hidden files, `__pycache__` and
+`node_modules` stay out. The same check follows. Typed reasons: `folder_not_found`, `folder_outside`,
+`folder_too_large`, `folder_unreadable`, `plugin_class_missing`, or the file policy's own
+(`symlink_denied`, `read_blocked`). Handed over again unchanged, it writes no version.
+`try_plugin_page` takes it too and saves nothing.
+
 **Asked once.** Without `ask` the person is not asked: `state` is `written`. With it, or with `name`
 and `ask` alone, they are. A version nobody was asked about when the turn ends is asked about then.
 A card that is open is brought to each newer version (`permission.updated` with `{permission_id,
@@ -1286,12 +1295,26 @@ of the version before is dropped.
 its pages and text changed. The result has `accepted_with_version`, and the version's record
 `accepted: {at, turn, session_id, content, with_version}`. Anything else asks, with the difference.
 
-`try_plugin_page(plugin, view, file, data, steps, theme, width, height)` shows a tab or a viewer of the
+`try_plugin_page(plugin, from_folder, view, file, data, steps, theme, width, height)` shows a tab or a viewer of the
 version written last, accepted or not, in a Chromium of its own that reaches nothing, in the two
 frames and with the headers the app's page has. `data` answers the page's data functions and tools by
 name. A tool is never run; a data function without an answer runs only when that version was
 accepted. The result is a picture (light and dark side by side) with `ready`, `state`, `errors`
 (file and line), `failed_requests`, `asked` and `text`; a model without images gets the words.
+
+**What the agent looks at and opens leaves the person's screen alone.** `look_at_view` reads a view that
+is on screen from the window that has it. Of a plugin's page that is not, it shows the accepted
+version in the same Chromium, with its data functions run and the real file, in the look the app has
+now, and the result has `in_background: true` with `errors` and `failed_requests`. A 3D model no tab
+shows is drawn off screen by a window of the conversation (`file_view_look` with `path` and
+`workspace_id`). An app view of an MCP server is seen on screen only (`mcp_app_view_not_shown`).
+`show_in_workbench` (`workbench.reveal`) opens a tab for the person, marked as the agent's. The app
+puts it in front when the panel was closed, when it shows one of its lists and had no input for 10
+seconds, or when it shows a tab the agent put there that they have not touched since; else behind.
+
+A picture or PDF of the scratch folder that was shown to the model has its block carry `media_type`,
+`sha256` and `uri`, `/v1/sessions/{session}/shown/{sha256}`: the copy kept when the model saw it
+(`gact/routes/shown_files.py`). Nothing else of the folder is served.
 
 `plugin_files(plugin, file, line)` fits the room one result has, and `more` names the file and line to
 ask for next.

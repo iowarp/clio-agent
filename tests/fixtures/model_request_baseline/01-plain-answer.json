@@ -1500,7 +1500,7 @@
    "type": "function",
    "function": {
     "name": "show_in_workbench",
-    "description": "Bring a browser tab, workspace file/folder, or artifact on screen in the workbench.\n\nUse this whenever the person asks to see a web page, document, file, or artifact.\nPass ``page_id`` (or ``kind=\"browser\"`` for the latest open browser tab), ``path``\nfor a workspace file or folder (optionally with ``line`` or ``find``), or\n``artifact_id`` for an existing artifact.",
+    "description": "Open a browser tab, workspace file/folder, or artifact in the workbench, for the person.\n\nUse this when the person asks to see one, or for the result they asked for, once, at the\nend. Never to look at something yourself: look_at_view, view_image and the browser tools\nchange nothing on their screen. While they use the panel the tab opens behind theirs, marked\nas opened by CLIO: do not say that it is in front of them.\nPass ``page_id`` (or ``kind=\"browser\"`` for the latest open browser tab), ``path``\nfor a workspace file or folder (optionally with ``line`` or ``find``), or\n``artifact_id`` for an existing artifact.",
     "parameters": {
      "type": "object",
      "properties": {
