@@ -1,0 +1,1 @@
+import"./theme-values-DX5PpsYD.js";function e(e){return e===`mac`?{primary:`⌘`,primaryShift:`⇧⌘`,alt:`⌥`}:{primary:`Ctrl`,primaryShift:`Ctrl+Shift`,alt:`Alt`}}export{e as t};

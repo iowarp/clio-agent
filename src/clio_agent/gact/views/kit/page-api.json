@@ -269,7 +269,7 @@
     },
     {
       "name": "ViewOpenTarget",
-      "type": "{ kind: 'file', path, page?: number, locator?, line?: number } | { kind: 'folder', path } | { kind: 'artifact' | 'conversation', id } | { kind: 'call' | 'run' | 'task' | 'question', id, conversation? }"
+      "type": "{ kind: 'file', path, page?: number, locator?, line?: number } | { kind: 'folder', path } | { kind: 'artifact', id } | { kind: 'call' | 'run' | 'task' | 'question', id, conversation? } | { kind: 'conversation', id, call? }"
     },
     {
       "name": "Answer",

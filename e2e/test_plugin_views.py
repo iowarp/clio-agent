@@ -50,7 +50,9 @@ def test_a_plugins_pages_are_listed_opened_and_served(clio: Clio) -> None:
         engine = {"name": "chromium", "version": "158.0.8127.88"}
         return clio.post(f"{views}/openings", {"engine": engine, **request}, timeout=120.0)
 
-    assert tabs() == []
+    # The default agent's own plugins may have tabs: this journey is about the one it adds.
+    before = tabs()
+    assert "crystal-lab/structures" not in before
     reply = httpx.patch(
         f"{clio.url}/v1/sessions/{session}/agent",
         json={"add": ["crystal-lab"]},
@@ -58,7 +60,9 @@ def test_a_plugins_pages_are_listed_opened_and_served(clio: Clio) -> None:
         timeout=120.0,
     )
     assert reply.status_code == 200, reply.text
-    assert tabs() == ["crystal-lab/structures"], clio.explain()
+    assert [tab for tab in tabs() if tab not in before] == ["crystal-lab/structures"], (
+        clio.explain()
+    )
     pages = {row["id"]: row for row in clio.get("/v1/plugin-pages", timeout=120.0)["pages"]}
     assert pages["crystal-lab/page"]["title"] == "Library"
 

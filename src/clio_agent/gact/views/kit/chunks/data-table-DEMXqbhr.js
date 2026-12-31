@@ -1,0 +1,1 @@
+export{t as ClioDataTable}from"./data-table-DUSgl-XF.js";
