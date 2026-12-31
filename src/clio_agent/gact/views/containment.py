@@ -19,7 +19,7 @@ PROVEN: dict[EngineName, tuple[int, ...]] = {
     # Honours ``Connection-Allowlist`` without a flag.
     EngineName.chromium: (158,),
     # Has no peer connections; the desktop app turns off LinkPreconnect and LinkDNSPrefetch.
-    EngineName.webkitgtk: (2, 52, 6),
+    EngineName.webkitgtk: (2, 50, 4),
 }
 
 

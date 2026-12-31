@@ -256,8 +256,8 @@ def test_what_cannot_be_opened_says_why(views: _Views) -> None:
     [
         (CHROMIUM, "contained"),
         ({"name": "chromium", "version": "157.0.9999.99"}, "requests_only"),
-        ({"name": "webkitgtk", "version": "2.52.6"}, "contained"),
-        ({"name": "webkitgtk", "version": "2.52.5"}, "requests_only"),
+        ({"name": "webkitgtk", "version": "2.50.4"}, "contained"),
+        ({"name": "webkitgtk", "version": "2.50.3"}, "requests_only"),
         ({"name": "webkitgtk", "version": ""}, "requests_only"),
         ({"name": "firefox", "version": "999.0"}, "requests_only"),
         ({"name": "other", "version": ""}, "requests_only"),
