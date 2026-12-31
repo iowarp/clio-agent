@@ -406,6 +406,10 @@ side of the protocol and CLIO's look for plain HTML. They need no framework and 
 server serves them under the page's own address, so no policy is wider for them
 (`gact/views/kit_files.py`); `@clio/` in a plugin's folder of pages is CLIO's name.
 
+A page's files, the kit's among them, are sent compressed (`gact/views/page_files.py`). They are sent
+again at each opening: Chromium's cache keeps nothing for a document without an origin, whatever the
+headers and the address say, and WebKitGTK's keeps scripts alone.
+
 They are built in gact-tui (`packages/view-kit`, its `served/` folder) and copied to
 `gact/views/kit/`, byte for byte: `test_view_contract.py` compares them at the pinned gact-tui.
 So the kit has the version of the server, not of the app. What the two must share is the
@@ -604,6 +608,45 @@ question says so: `needs_https` in the event and in the permission's arguments. 
 not affected: it reaches a remote agent through a forward on this computer. Chromium may also
 ask, or refuse, before a page from another computer reaches this one (local network access);
 that is not proven here.
+
+### A view in an exported conversation
+
+An export keeps each page tab of the conversation, and each file a plugin's viewer shows: the
+artifacts the conversation made or used, and the files a viewer showed in it since the app started.
+
+| Contract | Where |
+| --- | --- |
+| `for_export` of `ViewOpeningRequest`, `ViewOffReason.saved_copy`, `OpenView.loaded` | `gact/views/contract.py`, `protocol.py`, `openings.py` |
+| `with_saved_views` | `gact/session_export_views.py` |
+| `SavedView`, `UnsavedView`, `ViewKeeper` | gact-tui `packages/core/src/v3/session-export-snapshot.ts` |
+| `viewKeeper`, which has the pages draw | gact-tui `web/src/lib/session-export/view-keeper.ts` |
+| `savedPageStart`, `saved-page-frame.js`, `SavedViewTransport` | the same folder: a page without CLIO |
+
+- **Making it.** The app opens each view once more with `for_export` and draws it where nobody sees
+  it, from the settings the person's own showing kept. The answers of its data functions and its
+  file reads are written down until it is quiet. In such an opening `tools/call`, `clio/state`,
+  `clio/selection`, `clio/draft`, `clio/answer`, `clio/listen`, `clio/a2ui/action`,
+  `clio/file/propose` and `clio/media` are off with `saved_copy`, there as in the export, so a page
+  that asks `view.offers(...)` draws the same in both. Nobody is asked about a host it tries.
+- **What is in it.** The files the page loaded, and no more of the plugin or the kit; views of one
+  plugin share them. The reads are in the snapshot like all others, so what is rewound, omitted or
+  redacted there is in them too. With documents omitted, no view of one is kept.
+- **Limits.** 32 MiB for what one view reads, 128 MiB and 40 views for an export. A view that is not
+  kept says why where it would be. A page that reads nothing until the person says so, such as the 3D
+  viewer above 8 MB, gets the whole file, up to the same 32 MiB.
+- **Showing it.** The page runs again, so a part can be turned and a table scrolled, over the
+  recorded answers. A line above it says that it is a saved copy and from when. What was not asked
+  for then is answered with `not_found` and a sentence for the person.
+- **The frame.** An export opens from `file://`, where a frame can load no file beside it. The page
+  is a `srcdoc` frame with `sandbox="allow-scripts"`. It inherits the export's own policy, which has
+  no address in it, plus a nonce for the frame's first script and `blob:` for the page's modules,
+  only in an export that has views. Its files come in one message and become `blob:` addresses; an
+  import map joins the modules. A page reads its files by address as ever: relative ones,
+  `import.meta.url`, `fetch`, `importScripts` in a worker it starts from a blob.
+- **What holds it.** Proven from `file://` in Chromium and WebKitGTK: no request, script, image,
+  frame, navigation or `file:` read leaves it, and it reads nothing of the export around it.
+  Chromium has no policy for a peer connection in a file, so there a page that is made to can open
+  one, as in a `requests_only` view.
 
 ### Sound, live connections, the microphone and the answer
 

@@ -164,6 +164,8 @@ class ViewOffReason(StrEnum):
     edits_not_declared = "edits_not_declared"
     #: An earlier version, or a file CLIO may not write.
     file_read_only = "file_read_only"
+    #: The page is shown in an exported conversation, or for one: it is a saved copy.
+    saved_copy = "saved_copy"
 
 
 class ViewProtocolError(ValueError):

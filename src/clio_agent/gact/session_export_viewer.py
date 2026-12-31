@@ -6,6 +6,7 @@ import base64
 import hashlib
 import json
 import re
+import secrets
 import zipfile
 from collections.abc import Iterable
 from typing import Any
@@ -31,6 +32,7 @@ def _iter_page_parts(
     *,
     stylesheet: str = "",
     scripts: tuple[str, ...] = (),
+    plugin_pages: bool = False,
 ) -> Iterable[str]:
     # Fallback prose rules must not override the native viewer's layered CSS,
     # including dialogs portalled outside its root (for example img height:auto).
@@ -46,6 +48,12 @@ def _iter_page_parts(
     # Contained glTF buffers and worker-produced media use fetch(data:/blob:).
     # Permit those embedded bytes while retaining the ban on network requests.
     connect_policy = "blob: data:" if scripts else "'none'"
+    if plugin_pages:
+        # A plugin's page runs in a sandboxed frame without an origin, whose document is made
+        # here and so has this policy too: its first script is under the nonce, and the page's
+        # modules, which are in the export, are blobs of the frame's own.
+        script_policy += f" 'nonce-{secrets.token_urlsafe(18)}' blob:"
+        connect_policy += "; webrtc 'block'"
     policy = (
         f"default-src 'none'; script-src {script_policy}; style-src 'unsafe-inline'; "
         "img-src 'self' blob: data:; media-src 'self' blob: data:; font-src data:; "
@@ -199,7 +207,13 @@ def write_archive_review(
 
     write_parts(
         "index.html",
-        _iter_page_parts(title, _enhanced_body(), stylesheet=stylesheet, scripts=(loader,)),
+        _iter_page_parts(
+            title,
+            _enhanced_body(),
+            stylesheet=stylesheet,
+            scripts=(loader,),
+            plugin_pages=bool(snapshot.get("views")),
+        ),
     )
 
 

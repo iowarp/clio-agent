@@ -78,6 +78,25 @@
         ["clio/file/propose", "no_file"],
         ["clio/unsupported", "no_file"]
       ]
+    },
+    {
+      "why": "a tab drawn for an exported conversation",
+      "scope": "conversation",
+      "placement": "tab",
+      "edits": false,
+      "file_writable": false,
+      "for_export": true,
+      "off": [
+        ["tools/call", "saved_copy"],
+        ["clio/state", "saved_copy"],
+        ["clio/selection", "saved_copy"],
+        ["clio/draft", "saved_copy"],
+        ["clio/answer", "saved_copy"],
+        ["clio/listen", "saved_copy"],
+        ["clio/a2ui/action", "saved_copy"],
+        ["clio/file/propose", "saved_copy"],
+        ["clio/media", "saved_copy"]
+      ]
     }
   ]
 }

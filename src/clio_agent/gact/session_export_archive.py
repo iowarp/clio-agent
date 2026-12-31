@@ -1410,6 +1410,7 @@ def build_archive_with_summary(
                     filter_session_interactions,
                     filter_snapshot_for_active_branch,
                 )
+                from clio_agent.gact.session_export_views import with_saved_views  # noqa: PLC0415
 
                 snapshot = review_payload["snapshot"]
                 excluded_by_sid: dict[str, frozenset[str]] = {}
@@ -1444,7 +1445,10 @@ def build_archive_with_summary(
                 )
                 if render_index is not None:
                     snapshot = scrub_snapshot_document_renders(snapshot, render_index, manifest)
-                review_payload = {**review_payload, "snapshot": redact_export_urls(snapshot)}
+                snapshot = with_saved_views(
+                    app, redact_export_urls(snapshot), omit_documents=render_index is not None
+                )
+                review_payload = {**review_payload, "snapshot": snapshot}
             summary = (
                 render_index.document_omission_summary()
                 if render_index is not None

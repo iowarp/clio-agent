@@ -11,7 +11,8 @@
       "file": {
         "kind": "workspace_file",
         "path": "models/bracket.step"
-      }
+      },
+      "for_export": false
     },
     {
       "engine": {
@@ -25,7 +26,8 @@
         "kind": "artifact",
         "id": "art_1",
         "version": 2
-      }
+      },
+      "for_export": false
     },
     {
       "engine": {
@@ -38,7 +40,8 @@
       "file": {
         "kind": "resource",
         "id": "res_1"
-      }
+      },
+      "for_export": false
     },
     {
       "engine": {
@@ -48,7 +51,8 @@
       "view": "science-log/log",
       "placement": "tab",
       "session_id": "sess_1",
-      "file": null
+      "file": null,
+      "for_export": true
     }
   ],
   "refused": [
@@ -108,7 +112,9 @@
           "kind": "workspace_file",
           "path": "models/bracket.step"
         },
-        "network": ["evil.example"]
+        "network": [
+          "evil.example"
+        ]
       }
     },
     {
