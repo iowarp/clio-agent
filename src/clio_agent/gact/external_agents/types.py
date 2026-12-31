@@ -417,6 +417,9 @@ class ExternalAgentDeclaration:
     client_capabilities: dict[str, Any] = field(default_factory=dict)
     plugin_root: str = ""
     trusted: bool = False
+    #: The folder of the project whose plugin brings it; empty for a peer every
+    #: conversation can have.
+    project: str = ""
     #: The one session it is for, when that session's script defined the peer.
     session_id: str = ""
     #: The :mod:`~clio_agent.run_secrets` token of that session's run.
@@ -424,9 +427,11 @@ class ExternalAgentDeclaration:
 
     @property
     def key(self) -> str:
-        """What the manager knows the peer by: its id, or its id in the session it is for."""
+        """What the manager knows the peer by: its id, or its id in the session or the project
+        it is for."""
 
-        return f"{self.id}@{self.session_id}" if self.session_id else self.id
+        only_in = self.session_id or (self.project and self.marketplace)
+        return f"{self.id}@{only_in}" if only_in else self.id
 
     def to_dict(self) -> dict[str, Any]:
         return {

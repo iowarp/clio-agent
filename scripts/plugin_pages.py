@@ -102,6 +102,7 @@ FIXES: Mapping[str, str] = {
     "plugin_class_missing": "Write one class that inherits from `Plugin`, in `plugin.py` or the one file.",
     "plugin_class_several": "Keep one `Plugin` class. The other needs a file of its own.",
     "plugin_id_taken": "Rename the class, or give it another `id`.",
+    "peer_id_taken": "Give the peer another `id`, or uninstall the plugin that had it first.",
     "plugin_import_failed": "Correct the line the message names: the file raised an error when it was loaded.",
     "plugin_part_missing": "Define the function, or put the file, where the class says it is.",
     "plugin_names_credential": "Take the file out of the plugin. Use `SignIn`, or `Secret.env` for a server.",

@@ -208,7 +208,25 @@ class Lab(Plugin):
 """
 
 
-@pytest.mark.timeout(600)  # one real server, three turns and two peers
+ONE = """from clio import A2aExternalAgent, Plugin
+
+
+class Weather(A2aExternalAgent):
+    'Knows the forecast.'
+
+    title = 'Weather'
+    card = {card!r}
+
+
+class {name}(Plugin):
+    'One agent.'
+
+    title = {name!r}
+    peers = [Weather]
+"""
+
+
+@pytest.mark.timeout(600)  # one real server, four turns and four peers
 def test_each_peer_of_a_plugin_is_a_peer_of_its_own(
     own_clio: Callable[..., Clio],
     station: Station,
@@ -298,6 +316,45 @@ def test_each_peer_of_a_plugin_is_a_peer_of_its_own(
     assert "- weather: Knows the forecast." in offered
     assert "- notebook: Keeps the notes." in offered
 
-    # Without the plugin there is none of them.
+    # A second plugin brings a peer with the id of one: both are listed, and it says why not.
+    folder = tmp_path / "field"
+    folder.mkdir()
+    (folder / "plugin.py").write_text(ONE.format(name="Field", card=station.url), encoding="utf-8")
+    second = clio.post("/v1/plugins/marketplaces", {"source": str(folder)})
+    owner, other = f"{market}/lab", f"{second['marketplace']}/field"
+    (said,) = [row for row in second["diagnostics"] if row["code"] == "peer_id_taken"]
+    assert owner in said["message"] and other in said["message"]
+    clio.post(f"/v1/plugins/marketplaces/{second['marketplace']}/trust")
+
+    def weathers() -> dict[str, Any]:
+        rows = clio.get("/v1/external-agents")["agents"]
+        return {row["plugin_id"]: row for row in rows if row["id"] == "weather"}
+
+    both = weathers()
+    assert both["lab"]["available"] and not both["field"]["available"]
+    assert both["field"]["unavailable"]["reason"] == "peer_id_taken"
+    assert owner in both["field"]["unavailable"]["message"]
+    (field,) = [row for row in clio.get("/v1/plugins")["plugins"] if row["id"] == "field"]
+    assert [row["code"] for row in field["diagnostics"]] == ["peer_id_taken"]
+    assert field["unavailable"]["reason"] == "peer_id_taken"
+
+    # A plugin file of the project brings one too: it is of that project's conversations alone.
+    file = clio.workspace / ".clio-agent" / "shared" / "plugins" / "shore.py"
+    file.parent.mkdir(parents=True)
+    file.write_text(ONE.format(name="Shore", card=station.url), encoding="utf-8")
+    place = clio.get(f"/v1/sessions/{sid}")["workspace_id"]
+    files = clio.get(f"/v1/plugins/mine?workspace_id={place}")["plugins"]
+    (shore,) = [row for row in files if row["plugin"] == "shore"]
+    accepted = {"ref": shore["ref"], "version": shore["waiting"]["version"]}
+    _call(clio, "POST", "/v1/plugins/mine/accept", {**accepted, "workspace_id": place})
+    assert set(weathers()) == {"lab", "field"}
+    sid = clio.post("/v1/sessions", {"title": "Shore", "approval_mode": "bypass"})["id"]
+    _call(clio, "PATCH", f"/v1/sessions/{sid}/agent", {"add": [shore["ref"]]})
+    heard = len(station.messages)
+    assert ask("weather", "Oslo forecast")["plugin_id"] == "shore"
+    assert len(station.messages) == heard + 1
+
+    # Without the plugin there is none of them, and the second one has the id.
     _call(clio, "DELETE", f"/v1/plugins/marketplaces/{market}")
     assert of_the_lab() == {}
+    assert [(key, row["available"]) for key, row in weathers().items()] == [("field", True)]

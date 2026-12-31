@@ -337,7 +337,7 @@ def register_external_agent_routes(app: FastAPI, deps: "GactDeps") -> None:
         mgr = _manager(app)
         try:
             state, bound_sid = await mgr.get_agent_settings(agent_id, session_id=session_id.strip())
-            avail = await mgr.check_availability(agent_id)
+            avail = await mgr.check_availability(agent_id, session_id=bound_sid)
         except ExternalAgentError as exc:
             raise _http_error(exc) from exc
         return {
@@ -529,7 +529,7 @@ def register_external_agent_routes(app: FastAPI, deps: "GactDeps") -> None:
         mgr = _manager(app)
         try:
             state = await mgr.list_settings(sid)
-            avail = await mgr.check_availability(state.agent_id)
+            avail = await mgr.check_availability(state.agent_id, session_id=sid)
         except ExternalAgentError as exc:
             raise _http_error(exc) from exc
         return {

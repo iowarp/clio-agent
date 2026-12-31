@@ -5,7 +5,9 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from clio_agent.gact.agents.resolution import plugin_service
 from clio_agent.gact.external_agents import script_peers
+from clio_agent.gact.external_agents.availability import id_taken
 from clio_agent.gact.external_agents.types import ExternalAgentError
 from clio_agent.plugins.records import SCRIPT_MARKETPLACE
 from clio_agent.plugins.resolve import Resolution
@@ -142,24 +144,31 @@ def peer_binding(
     manager = getattr(app.state, "external_agents", None)
     if manager is None:
         raise ValueError("External agents are unavailable on this server")
-    decl = manager.get_declaration(peer_id)
-    if len(selected) != 1 or decl is None or not decl.trusted:
+    if len(selected) != 1:
         raise ValueError(f"Peer {peer_id!r} needs one trusted plugin in this conversation")
     ((plugin, peer),) = selected
-    if (plugin["marketplace"], plugin["id"]) != (decl.marketplace, decl.plugin_id):
-        raise PeerUnavailable(
-            peer_id,
-            "peer_id_taken",
-            f"the installed plugin {decl.marketplace}/{decl.plugin_id} has a peer with the same "
-            f"id, and is the one CLIO uses. Uninstall it, or give one of the two another id",
-        )
+    store = plugin_service(app).store
+    if owner := store.peer_owner(f"{plugin['marketplace']}/{plugin['id']}", peer_id):
+        taken = id_taken(peer_id, owner)
+        raise PeerUnavailable(peer_id, taken.reason, taken.message)
+    # A project's plugin has its peers in the conversations of that project alone.
+    of_project = (
+        {"origin": script_peers.PROJECT_ORIGIN, "marketplace": plugin["marketplace"]}
+        if store.project_of(plugin["marketplace"])
+        else {}
+    )
+    key = script_peers.binding_key("", {"id": peer_id, **of_project})
+    decl = manager.get_declaration(key)
+    if decl is None or not decl.trusted:
+        raise ValueError(f"Peer {peer_id!r} needs one trusted plugin in this conversation")
     if (
-        plugin["root"] != decl.plugin_root
+        (plugin["marketplace"], plugin["id"]) != (decl.marketplace, decl.plugin_id)
+        or plugin["root"] != decl.plugin_root
         or peer["protocol"] != decl.protocol
         or (alias and alias != decl.subagent_id)
     ):
         raise ValueError(f"The plugin that owns peer {peer_id!r} changed")
-    available = manager.check_availability_sync(peer_id)
+    available = manager.check_availability_sync(key)
     if not available.available:
         raise PeerUnavailable(peer_id, available.reason, available.message)
     bound = {
@@ -168,6 +177,7 @@ def peer_binding(
         "protocol": decl.protocol,
         "title": decl.title,
         "workspace_mode": decl.workspace_mode,
+        **of_project,
     }
     return _in_folder(app, bound, workspace_id, alias=alias, cwd=cwd)
 
