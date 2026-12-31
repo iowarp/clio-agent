@@ -739,7 +739,7 @@ class Handler(BaseHTTPRequestHandler):
                 raw = _raw_arguments({"arguments": block["input"]})
                 pieces = _typed(raw, reply, len(calls))
                 if block["name"] not in eagerly:
-                    pieces = iter(["".join(pieces)])
+                    pieces = ("".join(all_of_it) for all_of_it in [pieces])  # after the start
                 deltas = ({"type": "input_json_delta", "partial_json": p} for p in pieces)
             event("content_block_start", index=index, content_block=start)
             for delta in deltas:

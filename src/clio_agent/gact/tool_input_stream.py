@@ -98,18 +98,19 @@ class _Draft:
     def _payload(self, whole: bool, reason: str) -> dict[str, Any]:
         rows = []
         for row in self.reader.fields:
+            if not whole and not row.news:
+                continue
             offset, text = (0, row.text) if whole else row.take()
-            if whole or text or not offset:
-                rows.append(
-                    {
-                        "path": list(row.path),
-                        "form": row.form.value,
-                        "offset": offset,
-                        "text": text,
-                        "lines": row.lines,
-                        "done": row.done,
-                    }
-                )
+            rows.append(
+                {
+                    "path": list(row.path),
+                    "form": row.form.value,
+                    "offset": offset,
+                    "text": text,
+                    "lines": row.lines,
+                    "done": row.done,
+                }
+            )
         return {
             "call_id": self.call_id,
             "block_id": f"live_{self.call_id}_call",

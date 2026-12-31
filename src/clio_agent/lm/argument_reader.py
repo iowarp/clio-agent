@@ -45,6 +45,7 @@ class ArgumentText:
     length: int = 0
     taken: int = 0
     breaks: int = 0
+    _told: bool = False
     _parts: list[str] = field(default_factory=list)
     _fresh: list[str] = field(default_factory=list)
 
@@ -63,12 +64,18 @@ class ArgumentText:
         ends = bool(self.length) and not (self._parts and self._parts[-1].endswith("\n"))
         return self.breaks + ends
 
+    @property
+    def news(self) -> bool:
+        """Whether there is anything :meth:`take` has not handed out: a text, or its end."""
+
+        return bool(self._fresh) or self.done is not self._told
+
     def take(self) -> tuple[int, str]:
         """What came since the last time, and the character it starts at."""
 
         start, fresh = self.taken, "".join(self._fresh)
         self._fresh.clear()
-        self.taken = self.length
+        self.taken, self._told = self.length, self.done
         return start, fresh
 
     def _add(self, text: str) -> None:
