@@ -793,6 +793,7 @@ What a stream yields. Each is a `StreamEvent`, with its own attributes beside `t
 | `MessageCompleted` | The agent's message is finished | `message_id`, `stop_reason`, `error_info` |
 | `MessageDeleted` | A message was removed | `message_id` |
 | `MessageCanvas` | A diffusion model shows its whole answer so far, in place of the one before | `message_id`, `step`, `shape`, `text` |
+| `ToolInputDelta` | The agent writes what it will give a tool; shown before the call runs | `call_id`, `tool`, `state`, `fields` |
 | `ToolCallStarted` | The agent calls a tool | `tool`, `call_id` |
 | `ToolCallProgress` | A running call reports progress or writes output | `tool`, `call_id`, `progress`, `total`, `message`, `output_append` |
 | `ToolCallCompleted` | A call ended; `ok` says whether it worked | `tool`, `call_id`, `ok` |
