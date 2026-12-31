@@ -818,20 +818,23 @@ async def test_a_lab_notebook_is_built_on_the_host_alone(world: World) -> None:
 async def test_what_the_science_log_wrote_is_read_as_records_of_its_plugin(
     world: ServerWorld,
 ) -> None:
-    from clio_agent.gact.science_log.store import science_log
+    from tests._science_events import science_entry
 
-    log = science_log(world.app)
     call = world.call(world.main, "log_entry", {})
     name = call.rpartition("/")[2]
-    question = log.write(world.main, "question", {"statement": "Why?"}, None, name)
-    idea = log.write(
+    question = science_entry(world.app, world.main, "question", {"statement": "Why?"}, name)
+    study_id = question["id"]
+    idea = science_entry(
+        world.app,
         world.main,
         "hypothesis",
         {"claim": "Because", "refuting_prediction": "Not"},
-        {"question": question["id"]},
         "call_idea",
+        links={"question": study_id},
+        study=study_id,
     )
-    log.set_status(world.main, idea["id"], "refuted", "It did not", "call_status")
+    refuted = {"entry": idea["id"], "status": "refuted", "reason": "It did not"}
+    science_entry(world.app, world.main, "status", refuted, "call_status", study=study_id)
 
     host = await world.host(world.branch(world.main), plugin="science-log")
     (study,) = await host.records.groups("question")

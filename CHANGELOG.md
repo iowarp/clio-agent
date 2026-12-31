@@ -6,8 +6,20 @@ TUI/HTTP surface aren't tracked here.
 
 ## Unreleased
 
+### Changed
+
+- The Science log is the `science-log` plugin of CLIO's marketplace, on the public plugin API.
+  Studies people already have are read as before; nothing is rewritten. Removed:
+  `GET /v1/sessions/{sid}/science-log`, `POST .../science-log/report`,
+  `POST /v1/studies/{study}/table-query`, the events `science.entry`, `science.record` and
+  `science.view`, and the tool `write_study_report` (the plugin has `write_report`). A study is in
+  `GET /v1/sessions/{sid}/export` as `science_log`.
+
 ### Added
 
+- `POST /v1/data-sources/table-query {uri, session_id, ...}`: the rows a plugin gives behind an
+  address of its own, for charts, tables and maps. `call.view_rows` says that a call gave new ones.
+- A plugin's tab row carries `links`, the schemes of links that open it.
 - `GET /v1/workspaces/{wid}/references?q=run.h5::/entry/da` lists the objects of a group inside
   an HDF5 file, for a mention that is being typed.
 - A viewer's data function gets the path of a file that the open one names

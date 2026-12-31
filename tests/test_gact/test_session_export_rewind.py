@@ -958,10 +958,12 @@ def test_peer_recovery_is_not_parent_export_history(
                     "json": {"dataUri": shared, "source": retained}
                 },
                 f"GET /v1/sessions/{erased.id}/dashboards/artifact_old": {"json": {"dataUri": old}},
-                'POST /v1/studies/study_one/table-query {"source":"records/old"}': {
+                'POST /v1/data-sources/table-query {"uri":"study://study_one/records/old"}': {
                     "json": [REMOVED_MARKER]
                 },
-                'POST /v1/studies/study_one/table-query {"source":"entries"}': {"json": [1]},
+                'POST /v1/data-sources/table-query {"uri":"study://study_one/entries"}': {
+                    "json": [1]
+                },
                 lookup(nested.id, "res_old"): {"json": {"fetch_path": resource}},
                 f"GET {resource}": {"bytes": "QUJD"},
                 lookup(erased.id, image): {"json": {"artifact_id": "artifact_image"}},
@@ -1019,7 +1021,7 @@ def test_peer_recovery_is_not_parent_export_history(
                 assert saved["tables"] == {shared: {"rows": [1]}, "artifact_shared": {"rows": [2]}}
                 assert saved["failures"] == [retained_warning]
                 assert (
-                    'POST /v1/studies/study_one/table-query {"source":"entries"}'
+                    'POST /v1/data-sources/table-query {"uri":"study://study_one/entries"}'
                     in saved["responses"]
                 )
                 assert "POST /v1/artifacts/artifact_shared/table-query {}" in saved["responses"]
@@ -1136,7 +1138,7 @@ def test_visual_capture_before_rewind_and_clear_uses_export_time_surfaces(
                     "json": {"uri": stale_uri, "artifact_id": "artifact_old"}
                 },
                 "POST /v1/artifacts/artifact_old/table-query {}": {"json": [REMOVED_MARKER]},
-                'POST /v1/studies/study_one/table-query {"source":"measurements"}': {
+                'POST /v1/data-sources/table-query {"uri":"study://study_one/measurements"}': {
                     "json": [REMOVED_MARKER]
                 },
                 "GET /v1/artifacts/artifact_old/bytes": {"bytes": "QUJD"},
@@ -1590,133 +1592,6 @@ def _record_task_snapshot(
     )
     history.record_snapshot(snap, observation_id=uuid4().hex)
     return snap
-
-
-def test_rewind_recovers_only_verified_sibling_science_log_aliases(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A reader disappears, but an independent writer and a nonmember remain in the family."""
-    from io import BytesIO
-
-    from clio_agent.arc.clock import utcnow_iso
-    from clio_agent.gact.agents.resolution import pin_session_agent
-    from clio_agent.gact.runtime.globals import _emit_semantic_event
-    from clio_agent.gact.science_log.store import science_log
-
-    monkeypatch.setenv("CLIO_AGENT_HOME", str(tmp_path / "home"))
-    monkeypatch.setenv("CLIO_RUNTIME_STATE_DIR", str(tmp_path / "state"))
-    app = build_app(sessions_path=tmp_path / "sessions.json", agent=None)
-    with TestClient(app) as client:
-        sessions = app.state.sessions
-        root = sessions.create(workspace_id="ws_default", title="Parent").id
-        reader = sessions.create(
-            workspace_id="ws_default", title=REMOVED_MARKER, parent_session_id=root
-        ).id
-        writer = sessions.create(
-            workspace_id="ws_default", title="Writer", parent_session_id=root
-        ).id
-        other = sessions.create(workspace_id="ws_default", title="Other", parent_session_id=root).id
-        # A conversation that has run is pinned to its agent before anything is captured.
-        for sid in (root, reader, writer, other):
-            pin_session_agent(app, sid)
-        log = science_log(app)
-        question = log.write(writer, "question", {"statement": KEPT_AFTER_MARKER}, [], "q")
-        sessions.update(reader, metadata_patch={"side_session": {"study": question["study"]}})
-        _record_task_snapshot(app, handle="root", sid=root, kind="Session")
-        # Every turn records its start before it can delegate; a rewind reads that trace.
-        for turn in ("keep", "drop"):
-            _emit_semantic_event(
-                app,
-                root,
-                "turn.started",
-                turn_id=turn,
-                status="running",
-                actor={"role": "user"},
-                subject={"message_id": turn},
-                payload={"text": turn},
-            )
-        _record_task_snapshot(
-            app,
-            handle="reader",
-            sid=reader,
-            kind="Subagent",
-            parent_handle="root",
-            parent_turn_id="drop",
-        )
-        app.state.gact_deps.replace_session_messages(
-            app,
-            root,
-            [
-                _msg(root, mid, "user", mid, turn_id=mid, created_at=utcnow_iso())
-                for mid in ("keep", "drop")
-            ],
-        )
-
-        def key(sid: str) -> str:
-            return f"GET /v1/sessions/{sid}/science-log"
-
-        captured = client.get(key(reader).removeprefix("GET ")).json()
-        assert writer in {row["session_id"] for row in captured["branches"]}
-        assert REMOVED_MARKER in json.dumps(captured)
-        # Even a captured roster claiming membership is not authority to read a study.
-        captured["branches"].append({"session_id": other})
-        responses = {
-            key(reader): {"json": captured},
-            key(writer): {"same_as": key(reader)},
-            key(other): {"same_as": key(reader)},
-        }
-        snapshot = {
-            "sessions": {sid: [] for sid in (root, reader, writer, other)},
-            "responses": responses,
-        }
-        review = {"javascript": "/*v*/", "stylesheet": "", "snapshot": snapshot}
-        prefix = f"/v1/sessions/{root}"
-        rewind = client.post(
-            f"{prefix}/rewind", json={"message_id": "drop", "include_target": True}
-        )
-        assert rewind.status_code == 200
-        expected = client.get(key(writer).removeprefix("GET ")).json()
-        assert expected["session_id"] == writer and expected["study"] == question["study"]
-
-        def export_snapshot(mode: str) -> dict[str, Any]:
-            ticket = client.post(
-                f"{prefix}/export-download", json={"mode": mode, "visual_review": review}
-            )
-            assert ticket.status_code == 200
-            download = client.get(ticket.json()["download_path"])
-            assert download.status_code == 200
-            if mode == "transcript":
-                html = download.text
-            else:
-                with zipfile.ZipFile(BytesIO(download.content)) as archive:
-                    html = archive.read("index.html").decode()
-            pieces = parse_pieces_from_html(html)
-            return json.loads(pieces["archive-index"])["snapshot"]
-
-        for mode in ("transcript", "effects"):
-            saved = export_snapshot(mode)
-            assert key(reader) not in saved["responses"]
-            assert saved["responses"][key(writer)] == {"json": expected}
-            assert saved["responses"][key(other)]["error"]["code"] == "archive_content_unavailable"
-            assert [failure["path"] for failure in saved["failures"]] == [
-                key(other).removeprefix("GET ")
-            ]
-            assert REMOVED_MARKER not in json.dumps(saved)
-        # The reader's branch was removed, so a live read no longer places it in the study.
-        assert not client.get(key(reader).removeprefix("GET ")).json()["in_study"]
-
-        source = responses.pop(key(reader))
-        unverified = export_snapshot("transcript")["responses"][key(writer)]
-        assert unverified["error"]["code"] == "archive_content_unavailable"
-        responses[key(reader)] = source
-
-        # What the removed reader writes afterwards stays out of the writer's view,
-        # live and exported.
-        log.write(reader, "question", {"statement": REMOVED_MARKER}, [], "q2")
-        assert client.get(key(writer).removeprefix("GET ")).json() == expected
-        saved = export_snapshot("transcript")
-        assert saved["responses"][key(writer)] == {"json": expected}
-        assert REMOVED_MARKER not in json.dumps(saved)
 
 
 def test_retained_assignment_result_and_wait_follow_child_rewind(
@@ -5002,11 +4877,14 @@ def test_unreferenced_pre_edit_spill_excluded_with_safe_omission_diagnostic_dist
                 assert "audit_only_unreferenced_6633.txt" not in decoded, pid
 
 
-def test_rewind_excludes_discarded_science_log_entries_from_live_reads_capture_and_export(
+@pytest.mark.marketplace
+def test_rewound_entries_of_a_study_leave_its_capture_and_export(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Rewound science-log entries and excluded children vanish from live reads, /capture, and export."""
-    from clio_agent.gact.science_log.store import science_log
+    """What a rewind took of a study, and a child it took, is in no capture and no export."""
+    from clio_agent.gact import data_sources
+    from tests._marketplace import MARKETPLACE_ROOT
+    from tests._science_events import science_entry
 
     monkeypatch.setenv("CLIO_AGENT_HOME", str(tmp_path / "home"))
     monkeypatch.setenv("CLIO_RUNTIME_STATE_DIR", str(tmp_path / "state"))
@@ -5037,35 +4915,20 @@ def test_rewind_excludes_discarded_science_log_entries_from_live_reads_capture_a
             parent_turn_id="u_drop",
         )
 
-        log = science_log(app)
-        q = log.write(
-            sid,
-            "question",
-            {"statement": f"Compare retained metrics {KEPT_BEFORE_MARKER}"},
-            [],
-            "call_q_keep",
+        plugin = SimpleNamespace(
+            id="science-log",
+            root=str(MARKETPLACE_ROOT / "plugins" / "science-log"),
+            marketplace="clio",
         )
-        h_drop = log.write(
-            sid,
-            "hypothesis",
-            {
-                "claim": f"Speculative drift {REMOVED_MARKER}",
-                "refuting_prediction": "Reference calibration rules it out.",
-            },
-            [{"relation": "question", "to": q["id"]}],
-            "call_h_drop",
-        )
-        log.set_status(sid, h_drop["id"], "refuted", f"Note on {REMOVED_MARKER}", "call_s_drop")
-        log.write(
-            child_sid,
-            "hypothesis",
-            {
-                "claim": f"Discarded child claim {REMOVED_MARKER}",
-                "refuting_prediction": "Child refutation.",
-            },
-            [{"relation": "question", "to": q["id"]}],
-            "call_child_h",
-        )
+        monkeypatch.setattr(data_sources, "plugin_giving", lambda *_: (plugin, "rows"))
+        statement = {"statement": f"Compare retained metrics {KEPT_BEFORE_MARKER}"}
+        study = science_entry(app, sid, "question", statement, "call_q_keep")["id"]
+        claim = {"claim": f"Drift {REMOVED_MARKER}", "refuting_prediction": "It is ruled out."}
+        under = {"links": {"question": study}, "study": study}
+        dropped = science_entry(app, sid, "hypothesis", claim, "call_h_drop", **under)["id"]
+        refuted = {"entry": dropped, "status": "refuted", "reason": REMOVED_MARKER}
+        science_entry(app, sid, "status", refuted, "call_s_drop", study=study)
+        science_entry(app, child_sid, "hypothesis", claim, "call_child_h", **under)
 
         app.state.gact_deps.replace_session_messages(
             app,
@@ -5110,25 +4973,15 @@ def test_rewind_excludes_discarded_science_log_entries_from_live_reads_capture_a
             ],
         )
 
-        # Capture a pre-rewind visual-review snapshot containing the dropped hypothesis.
-        pre_rewind_log = client.get(f"/v1/sessions/{sid}/science-log").json()
-        assert REMOVED_MARKER in json.dumps(pre_rewind_log)
+        before = client.get(f"/v1/sessions/{sid}/export").json()["science_log"]
+        assert dropped in {entry["id"] for entry in before["entries"]}
 
         rewind = client.post(
             f"/v1/sessions/{sid}/rewind", json={"message_id": "u_drop", "include_target": True}
         )
         assert rewind.status_code == 200
 
-        # 1. Live GET /science-log and ScienceLog.study_entries drop the rewound hypothesis
-        #    and its dependent status change while keeping the retained question.
-        live_log = client.get(f"/v1/sessions/{sid}/science-log").json()
-        assert live_log["in_study"] is True
-        live_ids = {entry["id"] for entry in live_log["entries"]}
-        assert q["id"] in live_ids
-        assert h_drop["id"] not in live_ids
-        assert all(e["id"] != h_drop["id"] for e in log.study_entries(q["study"]))
-
-        # 2. /capture write_records excludes both the rewound entry and the discarded child branch.
+        # The capture leaves out both the rewound entry and the discarded child branch.
         written = write_records(app, sid, [sid])
         assert written["written"] is True
         rec_path = Path(written["records"][0]["path"])
@@ -5136,21 +4989,19 @@ def test_rewind_excludes_discarded_science_log_entries_from_live_reads_capture_a
         assert KEPT_BEFORE_MARKER in rec_text
         assert REMOVED_MARKER not in rec_text
         rec_data = json.loads(rec_text)
-        assert [e["id"] for e in rec_data["science_log"]["entries"]] == [q["id"]]
+        assert [e["id"] for e in rec_data["science_log"]["entries"]] == [study]
         assert [b["session_id"] for b in rec_data["science_log"]["branches"]] == [sid]
 
-        # 3. HTML export refreshes direct /science-log snapshots against the active branch.
-        review = {
-            "javascript": "/*v*/",
-            "stylesheet": "",
-            "snapshot": {
-                "schema": "clio.visual-review-snapshot.v1",
-                "responses": {f"GET /v1/sessions/{sid}/science-log": {"json": pre_rewind_log}},
-            },
-        }
         html_resp = client.post(
             f"/v1/sessions/{sid}/export",
-            json={"mode": "transcript", "visual_review": review},
+            json={
+                "mode": "transcript",
+                "visual_review": {
+                    "javascript": "/*v*/",
+                    "stylesheet": "",
+                    "snapshot": {"schema": "clio.visual-review-snapshot.v1", "responses": {}},
+                },
+            },
         )
         assert html_resp.status_code == 200, html_resp.text
         assert REMOVED_MARKER not in html_resp.text

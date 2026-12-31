@@ -44,7 +44,7 @@ from clio_agent.gact.child_wait_notice import (
 )
 from clio_agent.gact.legacy_transcript_bound import legacy_spill_dir
 from clio_agent.gact.session_descendants import AGENT_TASK_ATTRIBUTION, SessionDescendant
-from clio_agent.gact.session_export_review import SharedVisualReads, retained_science_log_response
+from clio_agent.gact.session_export_review import SharedVisualReads
 from clio_agent.gact.session_export_tool_outputs import (
     ReferencedToolOutputs,
     referenced_tool_outputs,
@@ -626,7 +626,7 @@ def _event_call_ids(ev: Mapping[str, Any]) -> set[str]:
     return ids
 
 
-def _entry_id(ev: Mapping[str, Any]) -> str:
+def _record_id(ev: Mapping[str, Any]) -> str:
     payload = ev.get("payload")
     record = payload.get("record") if isinstance(payload, Mapping) else None
     return str(record.get("id") or "") if isinstance(record, Mapping) else ""
@@ -1866,13 +1866,11 @@ def resolve_active_branch(
             active_pids.add(pid)
 
     from clio_agent.gact.assignment_wakes import without_discarded_wakes  # noqa: PLC0415
-    from clio_agent.gact.science_log.active_branch import (  # noqa: PLC0415
-        discarded_science_entry_ids,
-    )
+    from clio_agent.gact.session_export_records import rewound_records  # noqa: PLC0415
 
     raw_events = without_discarded_wakes(raw_events, discarded_mids)
-    discarded_entries = discarded_science_entry_ids(
-        sid, raw_events, discarded_calls=discarded_cids, retained_calls=active_cids
+    discarded_records = rewound_records(
+        raw_events, calls=discarded_cids - active_cids, turns=discarded_turns
     )
 
     # Filter semantic events into active vs discarded; surface genuinely ambiguous un-turned events.
@@ -1940,7 +1938,7 @@ def resolve_active_branch(
         cids = _event_call_ids(ev)
         pid = _event_permission_id(ev)
 
-        if discarded_entries and etype == "science.entry" and _entry_id(ev) in discarded_entries:
+        if discarded_records and _record_id(ev) in discarded_records:
             dropped_events.append(ev)
             continue
 
@@ -5210,46 +5208,13 @@ def filter_snapshot_for_active_branch(
             changed = True
             continue
         alias = entry.get("same_as")
-        if (
-            isinstance(alias, str)
-            and (source_sid := _snapshot_url_session_id(alias)) in excluded_session_ids
-        ):
+        if isinstance(alias, str) and _snapshot_url_session_id(alias) in excluded_session_ids:
             changed = True
-            if url_sid in scopes and key == f"GET /v1/sessions/{url_sid}/science-log":
-                source_key = f"GET /v1/sessions/{source_sid}/science-log"
-                response = retained_science_log_response(
-                    app,
-                    url_sid,
-                    source_sid,
-                    raw_responses.get(alias) if alias == source_key else None,
-                    scopes,
-                )
-                updated_responses[key] = response
-                if "error" in response:
-                    missing_logs.append(
-                        {"path": key.removeprefix("GET "), "message": response["error"]["message"]}
-                    )
             continue
         payload = entry.get("json")
         if not isinstance(payload, Mapping):
             updated_responses[key] = entry
             continue
-        if (
-            url_sid in scopes
-            and key == f"GET /v1/sessions/{url_sid}/science-log"
-            and (rewound_scopes or excluded_session_ids)
-        ):
-            from clio_agent.gact.science_log.active_branch import (  # noqa: PLC0415
-                active_science_log_view,
-            )
-
-            refreshed_log, _ = active_science_log_view(
-                app, url_sid, scopes, excluded_sessions=excluded_session_ids
-            )
-            if refreshed_log != payload:
-                changed = True
-                updated_responses[key] = {**entry, "json": refreshed_log}
-                continue
         updated_payload, entry_changed = _strip_private_metadata_from_snapshot_payload(
             payload, excluded_session_ids
         )

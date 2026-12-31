@@ -162,7 +162,7 @@ export default async function (page, shot) {
     await shot(`followup-${index + 1}`);
   }
 
-  const study = await api("GET", `/v1/sessions/${session.id}/science-log`);
+  const { science_log: study = {} } = await api("GET", `/v1/sessions/${session.id}/export`);
   const openCanvas = page.getByRole("button", { name: "Open workspace canvas" });
   const canvasMenu = page.getByTitle("Open a canvas tab");
   if (await openCanvas.count()) await openCanvas.first().click();

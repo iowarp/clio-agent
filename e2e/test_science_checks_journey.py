@@ -6,7 +6,7 @@ Drives a real ``clio-agent serve`` over HTTP with the scripted model:
 2. Run 1 via ``run_python`` returns a failing verdict (``{"ok": False, "error": 0.18}``);
    log the observation, then try to close the plan and log a standing conclusion. Both are
    refused (``plan_checks_open`` and ``objective_unmet``), both stops are persisted, and
-   ``GET /v1/sessions/{sid}/science-log`` plus ``study://<study>/checks`` show ``fail``.
+   the exported study and ``study://<study>/checks`` show ``fail``.
 3. Run 2 via ``run_python`` returns a passing verdict (``{"ok": True, "error": 0.02}``);
    log the passing observation, settle the experiment/hypothesis/question, log the
    conclusion (accepted), and close the plan (accepted, checklist item 1 carries the
@@ -337,9 +337,9 @@ def test_science_check_refuses_until_passing_run_and_closes_plan(clio: Clio) -> 
         _wait_settled(clio, client, sid, "Baseline failed check")
 
         # --- Mid-study assertions: Run 1 failed, both plan close and conclusion refused --- #
-        log1 = clio.get(f"/v1/sessions/{sid}/science-log")
+        log1 = clio.get(f"/v1/sessions/{sid}/export")["science_log"]
         assert log1["in_study"] is True, f"study not opened{clio.explain()}"
-        study_id = str(log1["study"])
+        checks = {"uri": f"study://{log1['study']}/checks", "session_id": sid}
         by_type1: dict[str, list[dict[str, Any]]] = {}
         for entry in log1["entries"]:
             by_type1.setdefault(str(entry["type"]), []).append(entry)
@@ -374,7 +374,7 @@ def test_science_check_refuses_until_passing_run_and_closes_plan(clio: Clio) -> 
         ], f"unexpected stops after run 1: {stops1}{clio.explain()}"
         assert all(s["checks"] == [check_id] for s in stops1)
 
-        table1 = clio.post(f"/v1/studies/{study_id}/table-query", {"source": "checks"})
+        table1 = clio.post("/v1/data-sources/table-query", checks)
         assert table1["totalRows"] == 1
         row1 = _first_row(table1)
         assert row1["id"] == check_id
@@ -390,7 +390,7 @@ def test_science_check_refuses_until_passing_run_and_closes_plan(clio: Clio) -> 
         client.messages.post(sid, "Run the improved solver and conclude the study.")
         _wait_settled(clio, client, sid, "recorded and plan closed")
 
-        log2 = clio.get(f"/v1/sessions/{sid}/science-log")
+        log2 = clio.get(f"/v1/sessions/{sid}/export")["science_log"]
         entries2 = {str(entry["id"]): entry for entry in log2["entries"]}
         by_type2: dict[str, list[dict[str, Any]]] = {}
         for entry in log2["entries"]:
@@ -423,7 +423,7 @@ def test_science_check_refuses_until_passing_run_and_closes_plan(clio: Clio) -> 
         ]
         assert len(log2["stops"]) == 2, f"unexpected extra stops in turn 2: {log2['stops']}"
 
-        table2 = clio.post(f"/v1/studies/{study_id}/table-query", {"source": "checks"})
+        table2 = clio.post("/v1/data-sources/table-query", checks)
         assert table2["totalRows"] == 1
         row2 = _first_row(table2)
         assert row2["id"] == check_id

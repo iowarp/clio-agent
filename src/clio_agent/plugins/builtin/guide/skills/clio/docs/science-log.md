@@ -12,7 +12,7 @@ Some questions are answered by experiment: running code, taking measurements, co
 
 ## Ask for a study
 
-Start a conversation with the **CLIO Science** agent, or with an agent built on it. See [Pick an agent for a conversation](https://clio.iowarp.ai/docs/agents-and-plugins/#pick-an-agent-for-a-conversation). To give another agent a science log, [add the `science-log` plugin](https://clio.iowarp.ai/docs/agents-and-plugins/#add-or-remove-plugins). It needs the `delegation` and `orchestration` plugins.
+Start a conversation with the **CLIO Science** agent, or with an agent built on it. See [Pick an agent for a conversation](https://clio.iowarp.ai/docs/agents-and-plugins/#pick-an-agent-for-a-conversation). To give another agent a science log, [add the `science-log` plugin](https://clio.iowarp.ai/docs/agents-and-plugins/#add-or-remove-plugins). It comes with CLIO's own marketplace and needs the `delegation` and `orchestration` plugins. An agent without it has no Science log: the tab is not offered, links to entries in a conversation are plain text, and what a study already holds is kept for when the plugin is back.
 
 Then ask your question in your own words. This study started from a plain request:
 
@@ -78,7 +78,7 @@ A failed evidence check **informs** the study and never blocks an honest conclus
 
 2. Choose **Open workspace canvas** at the right of the session header.
 
-3. Choose the **Science log** tab. If you closed it, choose **+** in the canvas, labeled "Open a canvas tab", then **Science log**.
+3. Choose **Science log** in the bar at the canvas's side. A link to an entry, in a message or a report, opens the tab at that entry. Before the first question is written the tab says **No study yet**.
 
 Below the research question, the header summarizes the study in one line: its status (**Concluded**, **Needs you**, or **In progress**), targets met, evidence checks passed, items **not checked**, and open conflicts, with **Write report** (or **Open report**) on the right.
 
@@ -114,11 +114,11 @@ Choose **Checks** to inspect every check across every result. Check names and st
 
 ## Write and comment on a study report
 
-Choose **Write report** in the Science log header to have a read-only side agent write `studies/<study>/report.md` in the workspace without adding turns to your conversation or entries to the log. The report explains what was asked, the answer, what was tried, the checks, and what was not checked in plain reader language:
+Choose **Write report** in the Science log header to have a model write `studies/<study>/report.md` from the log, without adding turns to your conversation or entries to the log. The report explains what was asked, the answer, what was tried, the checks, and what was not checked in plain reader language:
 
 - Every result sentence carries clickable citation chips (such as **Answer**, **Idea 2**, **Result 3**, **Evidence 1**) that focus that entry in the **Science log** tab.
-- The **Checks** table at the foot of the report is compiled by the server directly from `study://<study>/checks`, never hand-typed by the model.
-- The report opens in CLIO's ordinary Markdown viewer, so you can select any sentence and send comments back to the agent. When new runs or entries are added to the study afterward, both the header and the file show **Out of date** with the count of newer entries and offer **Write again** to save a new version.
+- The **Checks** table at the foot of the report is compiled directly from `study://<study>/checks`, never hand-typed by the model.
+- The report opens in CLIO's ordinary Markdown viewer, so you can select any sentence and send comments back to the agent. When entries are added to the study afterward, the tab's header shows **Out of date** and offers **Write again** to save a new version.
 
 ![CLIO at 50% split view showing the conversation on the left and the generated study report.md in the workbench on the right](plugin-asset://guide/captures/porosity-ti64-report-50.webp)
 *The generated study report opened in the workbench at 50% split view with clickable entry citations.*

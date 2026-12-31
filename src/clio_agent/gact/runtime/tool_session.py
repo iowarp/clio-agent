@@ -150,7 +150,6 @@ def _tool_session_context(
     from clio_agent.gact.node_folders import session_node_folder  # noqa: PLC0415
     from clio_agent.gact.side_sessions import (  # noqa: PLC0415
         is_read_only_side_session,
-        is_report_writer_side_session,
     )
     from clio_agent.tools.execution import (  # noqa: PLC0415
         tool_server_set_context,
@@ -167,7 +166,7 @@ def _tool_session_context(
     node_folder = session_node_folder(app, sid)
     sessions = getattr(getattr(app, "state", None), "sessions", None)
     sess = sessions.get(sid) if sessions is not None else None
-    read_only = is_read_only_side_session(sess) or is_report_writer_side_session(sess)
+    read_only = is_read_only_side_session(sess)
     from clio_agent.tools.caller_scope import tool_caller_context  # noqa: PLC0415
 
     caller = tool_caller_context(sid, _tree_root(app, sid))

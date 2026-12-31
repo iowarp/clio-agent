@@ -138,7 +138,7 @@ view.follow(
 | `view.remember(value)` | Keeps a choice, such as a sort order. It is in `view.context.memory` after a reload |
 | `view.remember(value, { everywhere: true })` | Keeps a setting, such as a color map, for every file and conversation on this device. It is in `view.context.settings` the next time the view opens |
 | `view.link(url)` | Opens an address after the person's click |
-| `view.open({kind: 'file', path})` | Opens a file in CLIO |
+| `view.open({kind: 'file', path})` | Opens a file in CLIO. `{kind: 'conversation', id, call}` opens a conversation where it made a call |
 
 `themeValue('--color-text-primary')`, imported beside `connect`, gives a color as text, for a canvas or a chart library. `connect({context: draw})` calls `draw` again when the theme changes.
 
@@ -194,6 +194,44 @@ A data function only reads. What a page changes, it changes with a tool of the p
 - A page calls the tools of its own plugin. It can call the conversation's other tools only when the class lists `Capability.tools`, which the card shows.
 
 For something the agent has to think about, `view.draft('Summarize the open issues')` writes the request in the message box, and the agent does it when you send it.
+
+## Links that open the tab
+
+A tab can have link schemes of its own. A link with one opens the tab at the place it names,
+from a message, a file or another tab:
+
+```py
+from clio import Tab
+
+notes = Tab("notes", title="Notes", icon="list", page="views/notes.html", links=["note"])
+```
+
+`[the second note](note://n-2)` in a message then opens Notes, and the page gets `n-2`: as
+`view.context.locator` when it loads, and in the `focus` handler when it is already open. A
+scheme is lowercase letters, digits and `-`. Those with a meaning of their own, such as `https`
+or `artifact`, are refused.
+
+## Rows for charts and tables
+
+A chart, table or map of the agent's can read rows your plugin gives, as they are now:
+
+```py
+from clio import PluginHost, Tab, view_data
+
+
+@view_data("all_notes")
+async def all_notes(request: dict, host: PluginHost) -> list[dict]:
+    """The rows behind an address, such as notes://open."""
+
+    return [{"text": note.body["text"]} for note in await host.records.query("note")]
+
+
+notes = Tab("notes", title="Notes", icon="list", page="views/notes.html", sources={"notes": all_notes})
+```
+
+The agent writes `"dataUri": "notes://open"` in a component. The function gets the address
+as `request["uri"]` and gives a list of rows. It is asked each time, and a view reads again when your plugin writes a
+record.
 
 ## The agent sees the tab
 

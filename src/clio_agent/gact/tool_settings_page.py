@@ -141,7 +141,6 @@ def _native_tool_facts() -> dict[str, dict[str, Any]]:
         callable_title,
     )
     from clio_agent.gact.agents.variant_drafts import build_draft_alternatives_tool  # noqa: PLC0415
-    from clio_agent.gact.science_log.report import build_write_study_report_tool  # noqa: PLC0415
     from clio_agent.gact.spawn_tools import build_spawn_runtime_tools  # noqa: PLC0415
     from clio_agent.tools.tool_settings import CALLERS_ATTR, SELF_GATED_ATTR  # noqa: PLC0415
 
@@ -161,7 +160,6 @@ def _native_tool_facts() -> dict[str, dict[str, Any]]:
         build_load_skill_tool(dummy, dummy_skill_runtime),
         build_spawn_skill_task_tool(dummy, dummy_skill_runtime),
         build_draft_alternatives_tool(),
-        build_write_study_report_tool(),
         *build_spawn_runtime_tools(None, dummy),
     ]
     for tool in runtime_tools:

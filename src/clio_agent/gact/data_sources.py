@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import tempfile
 import threading
+from collections.abc import Coroutine
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -53,7 +54,7 @@ def scheme_of(uri: str) -> str:
     return scheme if separator and rest and not scheme_problem(scheme) else ""
 
 
-def _giver(app: Any, session_id: str, scheme: str) -> tuple[PluginRecord, str]:
+def plugin_giving(app: Any, session_id: str, scheme: str) -> tuple[PluginRecord, str]:
     """The plugin that gives the rows of ``scheme``, and its data function: one the conversation
     has, else one that applies in the workspace."""
 
@@ -73,11 +74,13 @@ def _giver(app: Any, session_id: str, scheme: str) -> tuple[PluginRecord, str]:
     )
 
 
-async def read_rows(app: Any, session_id: str, uri: str) -> list[dict[str, Any]]:
-    """The rows ``uri`` names, as its plugin has them now.
+async def read_data(
+    app: Any, session_id: str, record: PluginRecord, name: str, request: dict[str, Any]
+) -> Any:
+    """What the data function ``name`` of a plugin answers for a conversation, now.
 
     Raises:
-        DataSourceError: No plugin gives them, or it could not.
+        DataSourceError: It could not.
     """
 
     from clio.host import HostError  # noqa: PLC0415
@@ -91,11 +94,10 @@ async def read_rows(app: Any, session_id: str, uri: str) -> list[dict[str, Any]]
         run_part,
     )
 
-    def prepared() -> tuple[Any, str]:
-        record, name = _giver(app, session_id, scheme_of(uri))
+    def prepared() -> Any:
         root = Path(record.root)
         declared = plugin_declaration(root)
-        host = host_for(
+        return host_for(
             record.id,
             declared.capabilities,
             session_id,
@@ -109,29 +111,52 @@ async def read_rows(app: Any, session_id: str, uri: str) -> list[dict[str, Any]]
             root=root,
             asks=False,
         )
-        return host, name
 
     try:
-        host, name = await asyncio.to_thread(prepared)
+        host = await asyncio.to_thread(prepared)
         await ready_to_run(host)
         async with asyncio.timeout(READ_SECONDS):
-            rows = await run_part(host, PartKind.data, name, {"request": {"uri": uri}})
+            return await run_part(host, PartKind.data, name, {"request": request})
     except TimeoutError as exc:
-        raise DataSourceError("data_source_failed", f"reading {uri} took too long", 502) from exc
+        message = f"{record.id} took too long to answer {name}"
+        raise DataSourceError("data_source_failed", message, 502) from exc
     except (HostError, PartFailed, WorkerUnavailable, ValueError) as exc:
-        if isinstance(exc, DataSourceError):
-            raise
         raise DataSourceError("data_source_failed", str(exc), 502) from exc
+
+
+async def read_rows(app: Any, session_id: str, uri: str) -> list[dict[str, Any]]:
+    """The rows ``uri`` names, as its plugin has them now.
+
+    Raises:
+        DataSourceError: No plugin gives them, or it could not.
+    """
+
+    record, name = await asyncio.to_thread(plugin_giving, app, session_id, scheme_of(uri))
+    rows = await read_data(app, session_id, record, name, {"uri": uri})
     if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
         raise DataSourceError("data_source_failed", f"{name} gives a list of rows", 502)
     return rows
 
 
-def read_rows_now(app: Any, session_id: str, uri: str) -> list[dict[str, Any]]:
-    """:func:`read_rows` for a caller that cannot wait, on a loop of its own."""
+def _now(reading: Coroutine[Any, Any, Any]) -> Any:
+    """What ``reading`` gives, for a caller that cannot wait: on a loop of its own."""
 
     with ThreadPoolExecutor(1) as pool:
-        return pool.submit(lambda: asyncio.run(read_rows(app, session_id, uri))).result()
+        return pool.submit(asyncio.run, reading).result()
+
+
+def read_rows_now(app: Any, session_id: str, uri: str) -> list[dict[str, Any]]:
+    """:func:`read_rows` for a caller that cannot wait."""
+
+    return _now(read_rows(app, session_id, uri))
+
+
+def data_now(
+    app: Any, session_id: str, record: PluginRecord, name: str, request: dict[str, Any]
+) -> Any:
+    """:func:`read_data` for a caller that cannot wait."""
+
+    return _now(read_data(app, session_id, record, name, request))
 
 
 def rows_table(rows: list[dict[str, Any]]) -> Any:
@@ -150,8 +175,7 @@ def rows_table(rows: list[dict[str, Any]]) -> Any:
         if present and numbers:
             values = [None if value is None else float(value) for value in values]
         elif present and not flags:
-            values = [value if value is None or isinstance(value, str) else str(value)
-                      for value in values]  # fmt: skip
+            values = [value if isinstance(value, str | None) else str(value) for value in values]
         data[name] = values
     return pa.table(data)
 
@@ -220,6 +244,9 @@ def register_data_source_routes(app: "FastAPI") -> None:
 __all__ = [
     "DataSourceError",
     "DataSourceQuery",
+    "data_now",
+    "plugin_giving",
+    "read_data",
     "read_rows",
     "read_rows_now",
     "register_data_source_routes",

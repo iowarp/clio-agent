@@ -118,7 +118,6 @@ def _conversation(event: HookEvent) -> Iterator[None]:
     from clio_agent.gact.runtime.tool_session import _tree_root  # noqa: PLC0415
     from clio_agent.gact.side_sessions import (  # noqa: PLC0415
         is_read_only_side_session,
-        is_report_writer_side_session,
     )
     from clio_agent.tools.caller_scope import tool_caller_context  # noqa: PLC0415
     from clio_agent.tools.execution import tool_workspace_context  # noqa: PLC0415
@@ -139,11 +138,7 @@ def _conversation(event: HookEvent) -> Iterator[None]:
             # Its questions about the network go to the person in this conversation.
             bound.enter_context(tool_caller_context(sid, _tree_root(app, sid)))
             bound.enter_context(tool_write_root_context(session_node_folder(app, sid)))
-            bound.enter_context(
-                tool_read_only_context(
-                    is_read_only_side_session(session) or is_report_writer_side_session(session)
-                )
-            )
+            bound.enter_context(tool_read_only_context(is_read_only_side_session(session)))
         yield
 
 

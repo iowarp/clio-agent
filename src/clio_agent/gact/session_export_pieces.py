@@ -21,6 +21,7 @@ import zipfile
 from collections import deque
 from collections.abc import Iterator, Mapping
 from typing import Any
+from urllib.parse import quote
 
 from clio_agent.gact.protocol.v3.tool_reference import (
     TOOL_INLINE_CHARS,
@@ -588,19 +589,11 @@ def iter_archive_piece_elements(
         yield from blobs.drain_pieces()
 
     science_log_resp_key = f"GET /v1/sessions/{root_sid}/science-log"
-    snapshot_in_study = False
     processed_responses: dict[str, Any] = {}
     resp_n = 0
     raw_responses = snapshot.get("responses")
     if isinstance(raw_responses, Mapping):
         for key, entry in raw_responses.items():
-            if (
-                key == science_log_resp_key
-                and isinstance(entry, Mapping)
-                and isinstance(entry.get("json"), Mapping)
-                and entry["json"].get("in_study")
-            ):
-                snapshot_in_study = True
             if (
                 isinstance(entry, Mapping)
                 and isinstance(entry.get("bytes"), str)
@@ -642,7 +635,7 @@ def iter_archive_piece_elements(
             else:
                 processed_responses[key] = entry
 
-    if isinstance(science_log, dict) and science_log_resp_key not in processed_responses:
+    if isinstance(science_log, dict):
         if approximate_chars(science_log, SNAPSHOT_JSON_INLINE_CHARS) <= SNAPSHOT_JSON_INLINE_CHARS:
             processed_responses[science_log_resp_key] = {"status": 200, "json": science_log}
         else:
@@ -650,6 +643,14 @@ def iter_archive_piece_elements(
                 "status": 200,
                 "piece_json": science_log_piece_id,
             }
+        # The study is one for all of its conversations.
+        for branch in science_log.get("branches") or ():
+            if (name := branch["session_id"]) != root_sid:
+                same = {"status": 200, "same_as": science_log_resp_key}
+                processed_responses[f"GET /v1/sessions/{name}/science-log"] = same
+        for name, record in (science_log.get("calls") or {}).items():
+            key = f"GET /v1/transforms/{quote(name, safe='')}"
+            processed_responses[key] = {"status": 200, "json": {"transform": record}}
 
     processed_tables: dict[str, Any] = {}
     table_n = 0
@@ -677,10 +678,7 @@ def iter_archive_piece_elements(
         "mode": str(manifest.get("mode", transcript.get("mode", "transcript"))),
         "exported_at": transcript.get("exported_at"),
         "transforms": transcript.get("transforms", []),
-        "in_study": bool(
-            (science_log.get("in_study") if isinstance(science_log, dict) else False)
-            or snapshot_in_study
-        ),
+        "in_study": isinstance(science_log, dict),
         "science_log_piece": science_log_piece_id,
         "manifest": manifest,
         "totals": {

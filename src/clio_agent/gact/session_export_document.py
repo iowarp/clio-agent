@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import html
 import json
-import re
 from types import MethodType
 from typing import Any
 from urllib.parse import quote, urlsplit
 
 from markdown_it import MarkdownIt
 from markdown_it.renderer import RendererHTML
+
+from clio_agent.gact.session_export_study import study_section
 
 CSS = """
 *{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:#f5f7f8;color:#233238;font:16px/1.65 system-ui,sans-serif}
@@ -245,310 +246,6 @@ class DocumentRenderer:
         return escape(json.dumps(value, ensure_ascii=False))
 
 
-def _format_criterion(fields: dict[str, Any]) -> str:
-    parts: list[str] = []
-    basis = str(fields.get("basis") or "").strip()
-    if basis:
-        parts.append(basis)
-    criterion = fields.get("criterion")
-    if isinstance(criterion, dict):
-        field = str(criterion.get("field") or "").strip()
-        op = str(criterion.get("operator") or "").strip()
-        if "min" in criterion or "max" in criterion:
-            bounds = f"{criterion.get('min', '')}..{criterion.get('max', '')}".strip(".")
-            spec = f"{field} {op} {bounds}".strip()
-        elif "expected" in criterion:
-            spec = f"{field} {op} {criterion.get('expected')}".strip()
-        else:
-            spec = f"{field} {op}".strip()
-        if spec:
-            parts.append(spec)
-    return " — ".join(parts)
-
-
-def _science_log_counts(entries: list[dict[str, Any]], stops: int) -> str:
-    """The Science log header's counts, each with its singular or plural noun."""
-    from clio_agent.gact.science_log.experiment_status import run_count  # noqa: PLC0415
-
-    def kind(name: str) -> int:
-        return sum(1 for e in entries if e.get("type") == name)
-
-    counts = [
-        (kind("hypothesis"), "idea", "ideas"),
-        (run_count(entries), "run", "runs"),
-        (kind("observation"), "result", "results"),
-        (kind("check"), "check", "checks"),
-        (kind("conclusion"), "conclusion", "conclusions"),
-    ]
-    if stops:
-        counts.append((stops, "stop", "stops"))
-    return ", ".join(f"{n} {one if n == 1 else many}" for n, one, many in counts)
-
-
-def _science_log_section(science_log: dict[str, Any] | None) -> str:
-    """Render the Science log archive section (CQ20) using SL1 plain-language vocabulary."""
-
-    if not isinstance(science_log, dict) or not science_log.get("in_study"):
-        return ""
-    from clio_agent.gact.science_log import checks as _checks  # noqa: PLC0415
-    from clio_agent.gact.science_log.report import (  # noqa: PLC0415
-        active_target_ids,
-        check_kind_label,
-        check_result_label,
-        human_entry_labels,
-    )
-
-    entries = [e for e in science_log.get("entries") or () if isinstance(e, dict)]
-    stops = [s for s in science_log.get("stops") or () if isinstance(s, dict)]
-    labels = human_entry_labels(entries)
-    by_id = {str(e.get("id") or ""): e for e in entries}
-    prose_id_re = re.compile(
-        r"(?i)\b(?:(?:question|hypothesis|experiment|observation|evidence|"
-        r"conclusion|check|reframe|conflict)\s+)?(e_[0-9a-f]{6,})\b"
-    )
-
-    def _clean(raw: Any, *, as_status_reason: bool = False) -> str:
-        text_val = str(raw or "").strip()
-        if not text_val:
-            return ""
-        if as_status_reason and text_val in labels:
-            return f"Replaced by {labels[text_val]}"
-        return prose_id_re.sub(
-            lambda m: labels.get(m.group(1).lower(), m.group(0)),
-            text_val,
-        )
-
-    questions = [e for e in entries if e.get("type") == "question"]
-    active_questions = [
-        q for q in questions if str(q.get("status") or "") not in {"superseded", "reframed"}
-    ]
-    title_entry = (
-        active_questions[-1] if active_questions else (questions[-1] if questions else None)
-    )
-    study_title = (
-        _clean((title_entry.get("fields") or {}).get("statement") or "Study")
-        if title_entry is not None
-        else "Study"
-    )
-
-    ideas = [e for e in entries if e.get("type") == "hypothesis"]
-    results = [e for e in entries if e.get("type") == "observation"]
-    checks = [e for e in entries if e.get("type") == "check"]
-    conclusions = [e for e in entries if e.get("type") == "conclusion"]
-    reframes = [e for e in entries if e.get("type") == "reframe"]
-
-    blocks: list[str] = [
-        '<section id="science-log" class="export-section">',
-        "<h2>Science log</h2>",
-        f"<h3>{escape(study_title)}</h3>",
-        f'<p class="meta">{_science_log_counts(entries, len(stops))}</p>',
-    ]
-
-    if conclusions:
-        blocks.append("<h3>Answer</h3>")
-        for conclusion in reversed(conclusions):
-            fields = conclusion.get("fields") or {}
-            status = str(conclusion.get("status") or "")
-            label = labels.get(str(conclusion.get("id") or ""), "Answer")
-            badge = (
-                f'<span class="science-badge">{escape(status)}</span>'
-                if status and status not in {"active", "open", "recorded"}
-                else ""
-            )
-            answer_text = _clean(fields.get("answer"))
-            claims = [c for c in fields.get("claims") or () if isinstance(c, dict)]
-            unvalidated = [_clean(u) for u in fields.get("unvalidated") or () if _clean(u)]
-            derived_raw = conclusion.get("derived")
-            derived: dict[str, Any] = derived_raw if isinstance(derived_raw, dict) else {}
-            for item in derived.get("open_items") or ():
-                if not isinstance(item, dict) or item.get("type") != "experiment":
-                    continue
-                mname = str(item.get("name") or labels.get(str(item.get("id") or ""), "Method"))
-                meta = [str(item.get("status") or "planned")]
-                if item.get("detail"):
-                    meta.append(str(item["detail"]))
-                if item.get("from_branch"):
-                    meta.append(f"from {item['from_branch']}")
-                mlabel = _clean(item.get("label"))
-                note = f"Unclosed method: {mname} ({'; '.join(meta)})" + (
-                    f": {mlabel}" if mlabel else ""
-                )
-                if note not in unvalidated:
-                    unvalidated.append(note)
-            in_scope_checks = [
-                labels.get(str(item.get("id") or ""), "")
-                for item in (derived.get("checks") or ())
-                if isinstance(item, dict) and item.get("id")
-            ]
-            in_scope_checks = [c for c in in_scope_checks if c]
-
-            card: list[str] = [f'<div class="science-card"><h4>{escape(label)}{badge}</h4>']
-            if answer_text:
-                card.append(f"<p><strong>{escape(answer_text)}</strong></p>")
-            if claims:
-                card.append("<ul>")
-                for claim in claims:
-                    text = _clean(claim.get("text"))
-                    cites = [
-                        labels.get(str(cid), "")
-                        for cid in claim.get("cites") or ()
-                        if labels.get(str(cid), "")
-                    ]
-                    cite_note = (
-                        f' <span class="meta">({escape(", ".join(cites))})</span>' if cites else ""
-                    )
-                    card.append(f"<li>{escape(text)}{cite_note}</li>")
-                card.append("</ul>")
-            if in_scope_checks:
-                card.append(
-                    f'<p class="meta">Checks in scope: {escape(", ".join(in_scope_checks))}</p>'
-                )
-            if unvalidated:
-                card.append("<h5>Not checked</h5><ul>")
-                for line in unvalidated:
-                    card.append(f"<li>{escape(line)}</li>")
-                card.append("</ul>")
-            card.append("</div>")
-            blocks.append("".join(card))
-
-    blocks.append("<h3>Checks</h3>")
-    if checks:
-        study_idx = _checks.Study(entries)
-        current_targets = active_target_ids(entries)
-        standing_targets: dict[str, dict[str, Any]] = {}
-        if conclusions:
-            active_c = [
-                c
-                for c in conclusions
-                if str(c.get("status") or "") not in {"superseded", "withdrawn"}
-            ]
-            standing_c = active_c[-1] if active_c else conclusions[-1]
-            c_derived_raw = standing_c.get("derived")
-            c_derived: dict[str, Any] = (
-                c_derived_raw
-                if isinstance(c_derived_raw, dict)
-                else _checks.conclusion_facts(study_idx, standing_c)
-            )
-            for item in c_derived.get("targets") or ():
-                if isinstance(item, dict) and item.get("check"):
-                    standing_targets[str(item["check"])] = item
-        rows_html: list[str] = [
-            '<table class="science-table"><thead><tr>'
-            "<th>Check</th><th>Kind</th><th>Results</th><th>Result</th><th>Basis</th>"
-            "</tr></thead><tbody>"
-        ]
-        for check in checks:
-            fields = check.get("fields") or {}
-            derived = (
-                dict(check["derived"])
-                if isinstance(check.get("derived"), dict)
-                else _checks.check_facts(study_idx, check)
-            )
-            statement = _clean(fields.get("statement"))
-            kind_text = check_kind_label(check, current_targets=current_targets)
-            results_count = int(derived.get("results") or 0)
-            result_text = _clean(
-                check_result_label(
-                    entries,
-                    check,
-                    derived=derived,
-                    standing_targets=standing_targets,
-                )
-            )
-            basis_text = _clean(_format_criterion(fields))
-            rows_html.append(
-                "<tr>"
-                f"<td>{escape(statement)}</td>"
-                f"<td>{escape(kind_text)}</td>"
-                f"<td>{results_count}</td>"
-                f"<td>{escape(result_text)}</td>"
-                f"<td>{escape(basis_text)}</td>"
-                "</tr>"
-            )
-        rows_html.append("</tbody></table>")
-        blocks.append("".join(rows_html))
-    else:
-        blocks.append('<p class="meta">No checks were declared in this study.</p>')
-
-    blocks.append("<h3>What was tried</h3>")
-    if len(questions) > 1 or reframes:
-        blocks.append("<h4>Questions</h4><ul>")
-        for q in questions:
-            qlabel = labels.get(str(q.get("id") or ""), "Study question")
-            stmt = _clean((q.get("fields") or {}).get("statement"))
-            status = str(q.get("status") or "")
-            status_note = f" ({status})" if status and status not in {"open", "active"} else ""
-            blocks.append(
-                f"<li><strong>{escape(qlabel)}</strong>{escape(status_note)}: {escape(stmt)}</li>"
-            )
-        for rf in reframes:
-            rationale = _clean((rf.get("fields") or {}).get("rationale"))
-            blocks.append(f"<li><strong>Question changed</strong>: {escape(rationale)}</li>")
-        blocks.append("</ul>")
-
-    if ideas:
-        blocks.append("<h4>Ideas</h4><ul>")
-        for idea in ideas:
-            ilabel = labels.get(str(idea.get("id") or ""), "Idea")
-            idea_claim = _clean((idea.get("fields") or {}).get("claim"))
-            status = str(idea.get("status") or "")
-            reason = _clean(idea.get("status_reason"), as_status_reason=True)
-            status_meta = f" — {status}" + (f": {reason}" if reason else "") if status else ""
-            blocks.append(
-                f'<li><strong>{escape(ilabel)}</strong>: {escape(idea_claim)}<span class="meta">{escape(status_meta)}</span></li>'
-            )
-        blocks.append("</ul>")
-
-    if results:
-        blocks.append("<h4>Results</h4><ul>")
-        for result_entry in results:
-            rlabel = labels.get(str(result_entry.get("id") or ""), "Result")
-            fields = result_entry.get("fields") or {}
-            result = _clean(fields.get("result"))
-            outcome = fields.get("outcome")
-            verdict = (
-                str(outcome.get("value") or "") if isinstance(outcome, dict) else str(outcome or "")
-            )
-            check_names = [
-                labels.get(str(lk.get("to") or ""), "")
-                for lk in result_entry.get("links") or ()
-                if lk.get("relation") == "check" and str(lk.get("to") or "") in by_id
-            ]
-            check_names = [c for c in check_names if c]
-            tag = f" [{verdict}]" if verdict else ""
-            for_check = f" ({', '.join(check_names)})" if check_names else ""
-            result_status = str(result_entry.get("status") or "")
-            result_reason = _clean(result_entry.get("status_reason"), as_status_reason=True)
-            status_meta = (
-                f" — {result_status}" + (f": {result_reason}" if result_reason else "")
-                if result_status and result_status != "recorded"
-                else ""
-            )
-            blocks.append(
-                f"<li><strong>{escape(rlabel)}</strong>{escape(tag)}{escape(for_check)}: "
-                f'{escape(result)}<span class="meta">{escape(status_meta)}</span></li>'
-            )
-        blocks.append("</ul>")
-
-    if stops:
-        from clio_agent.gact.science_log.report import _format_actor  # noqa: PLC0415
-
-        blocks.append("<h4>Stops and decisions</h4><ul>")
-        for stop in stops:
-            kind = str(stop.get("kind") or "stop")
-            heading = "Decision" if kind == "decision" else "Stopped here"
-            reason = _clean(stop.get("message") or stop.get("reason"))
-            by = _format_actor(stop.get("answered_by"))
-            by_note = f" (by {by})" if by else ""
-            blocks.append(
-                f"<li><strong>{escape(heading)}</strong>{escape(by_note)}: {escape(reason)}</li>"
-            )
-        blocks.append("</ul>")
-
-    blocks.append("</section>")
-    return "".join(blocks)
-
-
 def document_body(
     transcript: dict[str, Any], manifest: dict[str, Any], snapshot: dict[str, Any] | None = None
 ) -> str:
@@ -652,7 +349,7 @@ def document_body(
             + "".join(parts)
             + "</section>"
         )
-    science_html = _science_log_section(transcript.get("science_log"))
+    science_html = study_section(transcript.get("science_log"))
     science_nav = '<a href="#science-log">Science log</a>' if science_html else ""
     body = (
         '<main><header><p class="eyebrow">CLIO session archive</p>'
@@ -741,69 +438,6 @@ def embedded_evidence(
 
 _FALLBACK_MAX_MESSAGES = 20
 _FALLBACK_MAX_PART_CHARS = 4_000
-_FALLBACK_FULL_SCIENCE_LOG_ENTRIES = 40
-_FALLBACK_MAX_CONCLUSIONS = 5
-
-
-def _bounded_science_log_summary(science_log: dict[str, Any]) -> str:
-    """Render a compact Science log summary when a study has too many entries for static DOM."""
-    from clio_agent.gact.science_log.report import human_entry_labels  # noqa: PLC0415
-
-    entries = [e for e in science_log.get("entries") or () if isinstance(e, dict)]
-    stops = [s for s in science_log.get("stops") or () if isinstance(s, dict)]
-    labels = human_entry_labels(entries)
-    prose_id_re = re.compile(
-        r"(?i)\b(?:(?:question|hypothesis|experiment|observation|evidence|"
-        r"conclusion|check|reframe|conflict)\s+)?(e_[0-9a-f]{6,})\b"
-    )
-
-    def _clean(raw: Any) -> str:
-        text_val = str(raw or "").strip()
-        if not text_val:
-            return ""
-        return prose_id_re.sub(
-            lambda m: labels.get(m.group(1).lower(), m.group(0)),
-            text_val,
-        )
-
-    questions = [e for e in entries if e.get("type") == "question"]
-    active_questions = [
-        q for q in questions if str(q.get("status") or "") not in {"superseded", "reframed"}
-    ]
-    title_entry = (
-        active_questions[-1] if active_questions else (questions[-1] if questions else None)
-    )
-    study_title = (
-        _clean((title_entry.get("fields") or {}).get("statement") or "Study")
-        if title_entry is not None
-        else "Study"
-    )
-    conclusions = [e for e in entries if e.get("type") == "conclusion"]
-
-    blocks: list[str] = [
-        '<section id="science-log" class="export-section">',
-        "<h2>Science log</h2>",
-        f"<h3>{escape(study_title)}</h3>",
-        f'<p class="meta">{_science_log_counts(entries, len(stops))}</p>',
-    ]
-    if conclusions:
-        blocks.append("<h3>Answer</h3>")
-        for conclusion in reversed(conclusions[-_FALLBACK_MAX_CONCLUSIONS:]):
-            fields = conclusion.get("fields") or {}
-            label = labels.get(str(conclusion.get("id") or ""), "Answer")
-            answer_text = _clean(fields.get("answer"))
-            if len(answer_text) > _FALLBACK_MAX_PART_CHARS:
-                answer_text = answer_text[:_FALLBACK_MAX_PART_CHARS] + "\n\n..."
-            blocks.append(
-                f'<div class="science-card"><h4>{escape(label)}</h4>'
-                + (f"<p><strong>{escape(answer_text)}</strong></p>" if answer_text else "")
-                + "</div>"
-            )
-    blocks.append(
-        f'<p class="meta">Complete study log ({len(entries)} entries) is stored in compressed '
-        "archive pieces inside this HTML file and opens in the interactive viewer.</p></section>"
-    )
-    return "".join(blocks)
 
 
 def enhanced_fallback_body(transcript: dict[str, Any], manifest: dict[str, Any]) -> str:
@@ -877,15 +511,7 @@ def enhanced_fallback_body(transcript: dict[str, Any], manifest: dict[str, Any])
         else ""
     )
 
-    science_log = transcript.get("science_log")
-    science_html = ""
-    if isinstance(science_log, dict) and science_log.get("in_study"):
-        entries = [e for e in science_log.get("entries") or () if isinstance(e, dict)]
-        science_html = (
-            _science_log_section(science_log)
-            if len(entries) <= _FALLBACK_FULL_SCIENCE_LOG_ENTRIES
-            else _bounded_science_log_summary(science_log)
-        )
+    science_html = study_section(transcript.get("science_log"), whole=False)
 
     return (
         '<main><header><p class="eyebrow">CLIO session archive</p>'

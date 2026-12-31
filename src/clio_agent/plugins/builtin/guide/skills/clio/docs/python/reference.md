@@ -458,6 +458,7 @@ tool(
     description: str = "",
     title: str = "",
     read_only: bool | None = None,
+    bookkeeping: bool = False,
     defer: bool | None = None,
     callers: Callers | None = None,
     permission: Action | None = None,
