@@ -302,6 +302,7 @@ view.ready();                                 // it has drawn: takes the loading
 | `view.state(['line', ...])` | What is on screen, in lines. The agent reads them with the person's next message, and when it looks |
 | `view.remember(value)` | Comes back as `view.context.memory` after a reload |
 | `view.draft(text)`, `view.link(url)`, `view.open({ kind: 'file', path })` | A text in the message box, which the person sends; an address, after their click; something in CLIO |
+| `await view.propose([{ bytes }], '3 cells changed')` | Offers the edited file to the person's Save: see below |
 | `await view.unsupported('why')` | This file cannot be shown: the next viewer opens it |
 
 Handlers of `connect`, all optional: `control({ id, value })`, `focus(locator)`,
@@ -349,8 +350,34 @@ button.onclick = async () => {
   have the plugin: leave the button out.
 
 For something the agent has to think about, `view.draft('Summarize the open issues')` puts the
-request in the message box, and the person sends it. A page cannot save a file yet: say so when
-they ask for an editor.
+request in the message box, and the person sends it.
+
+### An editor
+
+Give the viewer `edits=True`. The page offers the whole edited file, CLIO shows what would change above
+the page, and the person's **Save** writes it. Nothing else of a page writes a file.
+
+```text
+import { ProposalState, connect } from './@clio/view-kit.js';
+
+async function save() {
+  const bytes = new TextEncoder().encode(text()).buffer;
+  const { state, message } = await view.propose([{ bytes }], '3 cells changed');
+  if (state === ProposalState.saved) { changed = false; await load(); }
+  else reading.textContent = message || 'Not saved.';
+}
+```
+
+- Call it from a button ("Save the table") when the person is done, never on each keystroke. The sentence
+  says what changed: the person reads it beside Save, and the agent before its next step.
+- Keep the edits in the page until `saved`. `discarded` is the person's no. When `fileChanged` runs while
+  there are edits, do not load the file again: `propose` then has the person choose a version.
+- `view.offers('clio/file/propose')` is false for a read-only file: leave the button out. A file that cannot
+  be saved is thrown, with the reason as the message.
+- A file beside the open one: `{ target: { kind: 'companion', name: 'run.meta' }, bytes }`, when
+  `companions` names it. Files offered together are saved together.
+- Write the format as you read it: the same separators, line ends and order, so that only the edit differs.
+- When Python writes the format, use a data function that returns the new file as `bytes`, and offer those.
 
 ### A chart
 

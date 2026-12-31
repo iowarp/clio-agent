@@ -3812,6 +3812,27 @@
    "tool": "",
    "trigger": "after `after` calls in one turn of a root session with no view created, changed or captured, when the agent can create and capture views; at most once per turn",
    "variables": []
+  },
+  {
+   "active": true,
+   "description": "Tells the agent which files the person changed and saved in a plugin's view, before its next step.",
+   "event": "view_save",
+   "name": "view_save",
+   "params": {},
+   "plugin": "core",
+   "required": "",
+   "text": "The person saved {{files}} from the {{view}} view: {{summary}} (in the words of the plugin {{plugin}}).{% if over %} They chose it over the changes made to {{over}} since the view read it, which are its earlier version.{% endif %}{% if beside %} {{beside}} had changed since the view read it and stays as it is; what they edited is beside it.{% endif %}",
+   "title": "A file the person saved from a view",
+   "tool": "",
+   "trigger": "at the agent's next step after the person presses Save in a view of a plugin",
+   "variables": [
+    "files",
+    "view",
+    "plugin",
+    "summary",
+    "over",
+    "beside"
+   ]
   }
  ],
  "mcp_servers": [],
