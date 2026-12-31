@@ -103,7 +103,6 @@ class _PendingAuthenticationState:
 
 _AUTH_FLOW_TTL_SECONDS = 15 * 60
 _pending_authentications: dict[str, _PendingAuthenticationState] = {}
-_finished_authentications: dict[str, float] = {}
 _pending_authentications_lock = threading.Lock()
 
 
@@ -412,8 +411,6 @@ def complete_authentication(flow_id: str, authorization_code: str) -> None:
                 "Start sign-in over to get a fresh code."
             ) from exc
         raise GlobusAuthError(f"Could not complete ALCF sign-in: {exc}") from exc
-    with _pending_authentications_lock:
-        _finished_authentications[normalized_flow_id] = time.monotonic() + _AUTH_FLOW_TTL_SECONDS
     by_server = getattr(response, "by_resource_server", None) or {}
     logger.info(
         "alcf sign-in: reason=argonne_auth_flow_completed flow=%s resource_servers=%s scopes=%s",

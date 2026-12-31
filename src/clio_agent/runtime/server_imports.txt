@@ -787,7 +787,6 @@ clio_agent/gact/compaction_session.py
 clio_agent/gact/compaction_summarizer.py
 clio_agent/gact/composer_runtime.py
 clio_agent/gact/context.py
-clio_agent/gact/context_frame_types.py
 clio_agent/gact/context_preferences_types.py
 clio_agent/gact/context_reference_delivery.py
 clio_agent/gact/context_reference_domain.py
@@ -1696,7 +1695,6 @@ clio_agent/search/web_sources.py
 clio_agent/serve.py
 clio_agent/server_port.py
 clio_agent/tools/__init__.py
-clio_agent/tools/atomic_json_store.py
 clio_agent/tools/builtin_annotations.py
 clio_agent/tools/builtin_gateway.py
 clio_agent/tools/caller_scope.py

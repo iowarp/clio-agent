@@ -61,7 +61,6 @@ branch) then records.
 from __future__ import annotations
 
 import logging
-from collections import deque
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -212,14 +211,10 @@ class NamespaceRouteDecision:
     reason: str | None
 
 
-#: Bounded, queryable ring of route decisions -- mirrors ``mcp_connection_
-#: era``'s ``_DOWNGRADES`` audit-sink pattern (#775 no-silent-fallback: every
-#: routing branch is observable, not merely logged). Written ONLY by
-#: :func:`record_namespace_route_decision` -- the decision ACTUALLY TAKEN,
-#: never the unreachable intent (#1281 F4).
-_ROUTE_DECISIONS: "deque[tuple[str, NamespaceRouteDecision]]" = deque(maxlen=256)
-_ROUTE_DECISIONS_LOCK = Lock()
+#: The last route reported per namespace: every routing branch is logged and audited
+#: once when it changes, not on every call.
 _LAST_REPORTED_ROUTE: dict[str, NamespaceRouteDecision] = {}
+_LAST_REPORTED_ROUTE_LOCK = Lock()
 
 
 def resolve_namespace_route(namespace: str) -> NamespaceRouteDecision:
@@ -307,9 +302,8 @@ def resolve_and_build_direct_client(
 def record_namespace_route_decision(namespace: str, decision: NamespaceRouteDecision) -> None:
     """Record the route decision ACTUALLY TAKEN for one namespace connect.
 
-    Mirrors ``mcp_connection_era._record_downgrade`` (#1281 F6): appends to
-    the bounded queryable ring on every call, and -- for every REASONED
-    branch (``decision.reason is not None``) -- logs and ``stream_audit``s,
+    Mirrors ``mcp_connection_era._record_downgrade`` (#1281 F6): every REASONED
+    branch (``decision.reason is not None``) is logged and ``stream_audit``ed,
     so no branch is silent (#775). The capability-unknown branch logs at
     INFO (an expected, self-healing transient at boot, not yet a problem);
     every other reasoned branch (direct-route-selected, factory-missing,
@@ -319,8 +313,7 @@ def record_namespace_route_decision(namespace: str, decision: NamespaceRouteDeci
     (per #6/#1274: this is the fix engaging for real).
     """
 
-    with _ROUTE_DECISIONS_LOCK:
-        _ROUTE_DECISIONS.append((namespace, decision))
+    with _LAST_REPORTED_ROUTE_LOCK:
         unchanged = _LAST_REPORTED_ROUTE.get(namespace) == decision
         _LAST_REPORTED_ROUTE[namespace] = decision
     if decision.reason is None or unchanged:
@@ -343,15 +336,6 @@ def record_namespace_route_decision(namespace: str, decision: NamespaceRouteDeci
     )
 
 
-#: Bounded, queryable ring of namespace-heal events -- mirrors the route-
-#: decision ring, so a caller/test can assert "zero heals actually
-#: happened" (#1281 F12 regression: a permanently missing/failing direct
-#: factory must never be reported as a heal that never actually landed
-#: direct -- see the mixin's success-gated call site).
-_HEAL_EVENTS: "deque[str]" = deque(maxlen=256)
-_HEAL_EVENTS_LOCK = Lock()
-
-
 def record_route_healed(namespace: str) -> None:
     """Typed + audited (#1281 F2, F6): a namespace's cached client was
     evicted and reconnected direct because capability discovery landed True
@@ -363,8 +347,6 @@ def record_route_healed(namespace: str) -> None:
     factory-missing/construction-failed reconnect as a successful heal).
     """
 
-    with _HEAL_EVENTS_LOCK:
-        _HEAL_EVENTS.append(namespace)
     from clio_agent.runtime.stream_audit import stream_audit  # noqa: PLC0415
 
     logger.warning(

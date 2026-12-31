@@ -10,7 +10,6 @@ import json
 import logging
 import threading
 import time
-from collections import deque
 from collections.abc import Callable, Mapping
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
@@ -207,23 +206,17 @@ _TOOL_RUNTIME_REASON_DEFINITIONS: dict[str, dict[str, Any]] = {
     },
 }
 
-_TOOL_RUNTIME_REASONS: "deque[dict[str, Any]]" = deque(maxlen=256)
-_TOOL_RUNTIME_REASONS_LOCK = threading.Lock()
-
 
 def _emit_tool_runtime_reason(reason: str, **fields: Any) -> dict[str, Any]:
     """Record a typed tool-runtime resolve reason to the low-layer audit sink.
 
-    Appends to the bounded, queryable in-process ring (``recorded_tool_runtime_reasons``)
-    and to the ``stream_audit`` JSONL. Does NOT import gact.
+    Does NOT import gact.
     """
 
     definition = _TOOL_RUNTIME_REASON_DEFINITIONS.get(reason)
     if definition is None:
         raise ValueError(f"Unknown tool-runtime reason: {reason}")
     payload: dict[str, Any] = {"reason": reason, **definition, **fields}
-    with _TOOL_RUNTIME_REASONS_LOCK:
-        _TOOL_RUNTIME_REASONS.append(payload)
     stream_audit("tool_runtime_fallback", **payload)
     logger.debug(
         "tool-runtime resolve degraded reason=%s detail=%s",

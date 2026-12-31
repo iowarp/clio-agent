@@ -35,7 +35,6 @@ T = TypeVar("T")
 _lock = threading.Lock()
 _ready = threading.Condition(_lock)
 _queue: list[tuple[Callable[[], object], Future[object]]] = []
-_workers = 0
 _idle = 0
 _persistent = threading.local()
 
@@ -91,7 +90,6 @@ def run_on_native_thread(fn: Callable[[], T]) -> T:
     Runs ``fn`` in a copy of the caller's context. Its exception, if any, is re-raised in
     the caller unchanged.
     """
-    global _workers
     if _is_native_thread():
         return fn()
     context = contextvars.copy_context()
@@ -101,7 +99,6 @@ def run_on_native_thread(fn: Callable[[], T]) -> T:
         if _idle < len(_queue):
             # Daemon: a worker parked in a hung native call must not block interpreter
             # exit (the same reason the stall-watch pool is not a ThreadPoolExecutor).
-            _workers += 1
             threading.Thread(target=_worker, name="arc-native", daemon=True).start()
         _ready.notify()
     return future.result()  # type: ignore[return-value]

@@ -69,8 +69,6 @@ class _BundleState:
 
 
 _BUNDLE_STATES: dict[str, _BundleState] = {}
-_EXTRACTION_STARTED = False
-_EXTRACTION_DONE = False
 
 
 def runtime_root_for_archives(runtime: Path | None = None) -> Path | None:
@@ -351,17 +349,11 @@ def list_bundled_archives(runtime: Path | None = None) -> list[str]:
 
 def extract_all_bundled_archives(runtime: Path | None = None) -> dict[str, Any]:
     """Extract all bundled optional archives in priority order (never raises)."""
-    global _EXTRACTION_STARTED, _EXTRACTION_DONE
     names = list_bundled_archives(runtime)
     if not names:
-        with _STATE_GUARD:
-            _EXTRACTION_STARTED = True
-            _EXTRACTION_DONE = True
         return bundled_archives_status(runtime)
 
     with _STATE_GUARD:
-        _EXTRACTION_STARTED = True
-        _EXTRACTION_DONE = False
         root = runtime_root_for_archives(runtime)
         for name in names:
             if name not in _BUNDLE_STATES:
@@ -378,8 +370,6 @@ def extract_all_bundled_archives(runtime: Path | None = None) -> dict[str, Any]:
         except Exception:  # noqa: BLE001 - recorded per bundle in _BUNDLE_STATES
             continue
 
-    with _STATE_GUARD:
-        _EXTRACTION_DONE = True
     return bundled_archives_status(runtime)
 
 
