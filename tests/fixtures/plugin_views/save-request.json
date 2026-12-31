@@ -1,0 +1,31 @@
+{
+  "rows": [
+    {
+      "review": "9f2c1a7be0d45c33",
+      "keep": null
+    },
+    {
+      "review": "9f2c1a7be0d45c33",
+      "keep": "mine"
+    },
+    {
+      "review": "9f2c1a7be0d45c33",
+      "keep": "both"
+    }
+  ],
+  "refused": [
+    {
+      "why": "theirs is no save",
+      "row": {
+        "review": "9f2c1a7be0d45c33",
+        "keep": "theirs"
+      }
+    },
+    {
+      "why": "what was not looked at",
+      "row": {
+        "keep": "mine"
+      }
+    }
+  ]
+}

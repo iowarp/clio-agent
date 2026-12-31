@@ -198,6 +198,7 @@ code is no difference, and neither is the plugin's own title, author, descriptio
 | --- | --- |
 | `src/clio_agent/gact/views/protocol.py` | The messages between a page and CLIO, their limits and errors |
 | `src/clio_agent/gact/views/contract.py` | The rows the server lists, the opening, `requests_off` |
+| `src/clio_agent/gact/views/proposals.py`, `save.py` | Edited files a page offers, and what the person's Save does |
 | `src/clio_agent/gact/views/selection.py` | `select_viewer`, `file_type_key`, `matches_file_pattern` |
 | gact-tui `packages/core/src/v3/view-protocol.ts` | The same messages, with bytes as `ArrayBuffer` |
 | gact-tui `packages/core/src/v3/plugin-view-contract.ts` | The same rows, opening and `selectViewer` |
@@ -225,7 +226,7 @@ show first, the remembered settings, and the requests that are `off`.
 | `notifications/cancelled {requestId}` | None. Ends what a request began: a call, a follow, an unsaved proposal |
 | `clio/data {name, args, follow}` | `{revision, value}` or `{revision, bytes, mimeType, start?, size?}`, then `clio/data/changed`. `start` and `size` say which part of something larger the bytes are |
 | `clio/file/read {target, start, length, version?}` | `{bytes, size, version, mimeType}` |
-| `clio/file/propose {files: [{target, bytes}], summary}` | `{proposal}`, then `clio/file/proposal` |
+| `clio/file/propose {files: [{target, bytes, version?}], summary}` | `{proposal}`, then `clio/file/proposal`: see [Saving](#saving) |
 | `tools/call {name, arguments, _meta?}` | The MCP tool result, with `notifications/progress` |
 | `clio/controls {buttons, modes, menu, facts, exports, contents, title?}` | `{}`, then `clio/control` on a click |
 | `clio/state {lines}`, `clio/selection {selection}` | `{}` |
@@ -271,6 +272,11 @@ each. Size, version and revision go in headers. JSON never carries them.
 | `GET /file?kind=open`, `?kind=companion&name=`, `?kind=artifact&uri=` | A range (`Range: bytes=<first>-<last>`, required, at most 64 MiB) as a 206. `Content-Range` has the size, `ETag` the version, `X-Clio-Media-Type` the type. `If-Match` refuses another version with 412 `file_changed` |
 | `POST /data/{name}` with `{args, follow}` | A data function's result: JSON or bytes, `X-Clio-Data: value` or `bytes` saying which, `X-Clio-Media-Type` what the bytes are, `X-Clio-Part: <start>/<size>` which part. `ETag` is of the content; `If-None-Match` answers 304 when it is the same. With `follow`, `X-Clio-Follow` is the key it is followed under. Closing the request stops the function where it runs |
 | `POST /tools/{name}` with `{arguments, progress?}` | A tool the page calls: the MCP tool result. Closing the request stops the call. `progress` is an id: `view.tool.progress {opening, call, progress, total, message}` on `GET /v1/events` has it as `call` |
+| `POST /proposals` with `{summary, files: [{target, size, version}]}` | A new proposal: `{proposal}`. A file that cannot be saved is refused here, with why |
+| `PUT /proposals/{proposal}/files/{n}` | The bytes of its file `n`, as the body |
+| `GET /proposals/{proposal}` | `ProposalReview`: what saving would change in each file as it is now, and `review`, which names that |
+| `POST /proposals/{proposal}/save` with `{review, keep}` | The person pressed Save. `SaveOutcome`: `saved` with the files, or `conflict` with a new review. `keep` is `null`, `mine` or `both` |
+| `DELETE /proposals/{proposal}` | The person does not save it, or the page withdraws it |
 | `POST /action` with `{catalogId, message}` | An A2UI action: `{status: "delivered", destination: "server", tool, outcome, result}` when its name is a tool the page may call, which gets the action's context as arguments; else `{status: "accepted", destination: "agent", state: "drafted", text}`, and the app puts `text` in the message box |
 
 Errors are the page's own reasons (`ViewErrorReason`) as the error code. Beside the plugin's own
@@ -291,6 +297,53 @@ The event is not kept for replay; an app that was away reads again when it is ba
 **Bytes.** A function returns `bytes`, or `clio.ViewBytes(content, media_type, start=, size=)`. One
 result and one `host.file.read` hold at most 64 MiB (`too_large`): of a larger file the page asks
 for a part, and the function reads it with `host.file.path()` and a library that reads parts.
+
+### Saving
+
+| Contract | Where |
+| --- | --- |
+| `Proposals`, the routes | `gact/views/proposals.py` |
+| `place_of`, `review`, `save` | `gact/views/save.py` |
+| `replace_files` | `tools/fs_replace.py` |
+| `MadeBy`, `person_saved`, `record_person_save` | `gact/artifacts/change_tracking.py`, `call_changes.py` |
+| `view.propose`, `ProposalState` | the kit's `client.ts` |
+
+A page offers whole files, at most 16 and 256 MiB together. The app shows what would change above
+the page, as lines for text up to 256 KiB and by size for anything else, and nothing is written
+before the person's Save, on every approval mode. One proposal of a view waits at a time; it is
+kept in the server's temporary folder and ends with the view.
+
+**Which files.** The open file, a file beside it that the viewer's `companions` names (which need
+not exist yet), and the file an artifact of the workspace is of. Refused at the proposal, with the
+reason in the message: a name the viewer does not declare (`not_declared`); a file outside what
+work in the workspace may write, one where plugins and trust live, one of CLIO's own folders, a
+read-only one, one a permission rule closes (`refused`). The agent's mode, such as plan mode, is
+no reason: the person saves. A viewer on an artifact or an attached file has the request off.
+
+**What a save does.** Every file of the proposal is replaced or none, each by a move into place, and
+keeps its permissions. What a file held is kept as an earlier version up to
+`artifacts.cas_max_file_bytes`; for a larger one the app says before the click that it is lost. The
+new version has `made_by: person` and the mechanism `harness`, whatever the type of the file. In a
+conversation the change is a row of `GET /v1/sessions/{sid}/diffs` that Undo can take back.
+
+**Conflict.** A file has changed when it is not the version the page edited: `version` of the
+proposed file, else the one the page read last through `clio/file/read`, else the one it was opened
+with. It has also changed when it is not what `review` names, so that a click never saves what was
+not shown. The person keeps the file as it is (`discarded`), theirs (`keep: mine`, the other
+is an earlier version), or both: the edited one goes beside it as `run (2).csv`, and `saved` names
+that file. Closing the dialog decides nothing.
+
+| `clio/file/proposal` | When |
+| --- | --- |
+| `conflict` | A file changed, and the person is choosing. One of the others follows |
+| `saved` | Written. `files` are in the order of the proposal, with their new versions; that of an artifact is the new artifact's id. `message` says what was not kept |
+| `discarded` | The person did not save it, or a newer proposal took its place |
+| `failed` | CLIO has it no more. A disk that is full does not end it: the app says so and Save can be pressed again |
+
+**The agent** reads one sentence before its next step, in a turn that runs or the next one:
+`The person saved run.csv from the Table view: 3 cells changed (in the words of the plugin ...)`.
+It is the reminder `view_save`, given through what hooks add for a turn (`hooks/_waiting.py`,
+`add_context`), and it says so when the person chose theirs over a newer version or kept both.
 
 ### A page's tool call
 

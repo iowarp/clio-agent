@@ -532,12 +532,12 @@ and at the files the session already knows, before and after each call. A row ha
 |---|---|
 | `kind` | `created`, `modified` or `deleted` |
 | `detected_by` | `content_hash`, or `metadata_hash` (size and modification time) for a file over `artifacts.hash_max_file_bytes` (64 MiB) |
-| `made_by` | `agent`, or `unknown` when a known file changed while no call of the session ran, or while another session was working in the same workspace |
+| `made_by` | `agent`; `person` for a file they saved from a plugin's view; or `unknown` when a known file changed while no call of the session ran, or while another session was working in the same workspace |
 | `before`, `after` | The file's versions: `sha256` or `metadata_hash`, `size_bytes`, `mtime`, and `artifact_id` when the version is registered. `null` when there was no file |
 
 Undo takes the `id` of either list. It can undo a command's change, a deletion included,
 and works after a restart, when the earlier bytes are in the artifact store: the file was
-an artifact, or is of an artifact type and was at most 256 KiB. Otherwise the row has
+an artifact, or is of an artifact type and was at most 256 KiB, or the person saved it from a view. Otherwise the row has
 `undo_available: false` and says why: `previous_content_too_large`,
 `previous_content_not_captured`, `earlier_version_unknown` (registered after the fact) or
 `not_made_by_this_session`.

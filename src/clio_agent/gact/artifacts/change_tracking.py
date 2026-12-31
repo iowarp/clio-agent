@@ -20,7 +20,9 @@ enough to keep.
 
 A known file that changed while no call of the session ran is recorded too, with
 ``made_by: "unknown"``: the person, another program or another session did it. A command
-that went on as a background task is checked again once its task has ended.
+that went on as a background task is checked again once its task has ended. A file the person
+saved from a view of a plugin comes from the save itself, with ``made_by: "person"``
+(:func:`person_saved`).
 
 The state here is a cache of the registry's own records, rebuilt after a restart.
 """
@@ -33,6 +35,7 @@ import threading
 import time
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
+from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -69,6 +72,8 @@ COMMAND_OUTPUT = "command-output"
 #: The ``designation`` of the version a file had before a call changed it. The ``used-``
 #: prefix is how every reader tells an observed input from something the session wrote.
 BEFORE_CHANGE = "used-before-change"
+#: The ``designation`` of a version the person saved from a view.
+SAVED_BY_PERSON = "saved-by-person"
 #: The activity name of the check at the end of a turn.
 TURN_END_CHECK = "file_change_check"
 
@@ -78,6 +83,16 @@ BY_METADATA = "metadata_hash"
 _CODE_TOOLS = frozenset({"run_code", "run_python"})
 _MAX_KNOWN = 2000
 _MAX_SESSIONS = 256
+
+
+class MadeBy(StrEnum):
+    """Who made a change, as its note says it."""
+
+    agent = "agent"
+    #: The person saved it from a view.
+    person = "person"
+    #: A file the session knew changed while none of its calls ran.
+    unknown = "unknown"
 
 
 @dataclass(frozen=True)
@@ -91,6 +106,8 @@ class FileVersion:
     artifact_id: str = ""
     #: The bytes, held only between the start and the end of one call.
     content: bytes | None = field(default=None, repr=False, compare=False)
+    #: A copy of the file, held only while its save is recorded.
+    copy: Path | None = field(default=None, repr=False, compare=False)
 
     def same_as(self, other: FileVersion | None) -> bool:
         """Whether both are the same version, by the strongest identity both have."""
@@ -150,7 +167,7 @@ class FileChange:
     after: FileVersion | None
     call_id: str
     tool: str
-    made_by: str = "agent"
+    made_by: MadeBy = MadeBy.agent
 
     @property
     def kind(self) -> str:
@@ -170,7 +187,7 @@ class FileChange:
             "path": str(self.path),
             "kind": self.kind,
             "detected_by": BY_CONTENT if all(v.sha256 for v in versions) else BY_METADATA,
-            "made_by": self.made_by,
+            "made_by": self.made_by.value,
             "before": self.before.to_note() if self.before else None,
             "after": self.after.to_note() if self.after else None,
             "call_id": self.call_id,
@@ -216,7 +233,7 @@ class SessionFiles:
         """Keep ``version`` as the last one seen; new files stop at the bound."""
 
         if path in self.known or len(self.known) < _MAX_KNOWN:
-            self.known[path] = replace(version, content=None) if version else None
+            self.known[path] = replace(version, content=None, copy=None) if version else None
         else:
             logger.info("file not followed reason=too_many_known_files path=%s", path)
 
@@ -269,13 +286,13 @@ def _version_of(version: ArtifactVersion) -> FileVersion:
 # --------------------------------------------------------------------------- #
 
 
-def _workspace(app: FastAPI, sid: str) -> tuple[str, Path | None]:
+def _workspace(app: FastAPI, sid: str, workspace_id: str = "") -> tuple[str, Path | None]:
     from clio_agent.gact.artifacts.minting import (  # noqa: PLC0415
         _session_workspace_id,
         _workspace_root,
     )
 
-    workspace_id = _session_workspace_id(app, sid)
+    workspace_id = workspace_id or _session_workspace_id(app, sid)
     return workspace_id, _workspace_root(app, workspace_id)
 
 
@@ -369,7 +386,7 @@ def begin_call(app: FastAPI, sid: str, tool: str, args: Mapping[str, Any], call_
             outside: list[FileChange] = []
             if not files.calls:
                 for path, before, after in _moved(files):
-                    outside.append(FileChange(path, before, after, call_id, tool, "unknown"))
+                    outside.append(FileChange(path, before, after, call_id, tool, MadeBy.unknown))
                     files.learn(path, after)
             started = time.time()
             before_call = {
@@ -416,7 +433,7 @@ def finish_call(
         if _may_write_unnamed(tool):
             for path, before, after in _moved(files, named):
                 in_call = after is None or before is None or after.mtime >= window
-                made_by = "agent" if in_call and not contended else "unknown"
+                made_by = MadeBy.agent if in_call and not contended else MadeBy.unknown
                 changes.append(FileChange(path, before, after, call_id, tool, made_by))
                 files.learn(path, after)
         return changes
@@ -433,9 +450,27 @@ def finish_turn(app: FastAPI, sid: str, check_id: str) -> list[FileChange]:
             changes += [*call.outside, *_compare(files, call.before, call_id, call.tool)]
         files.calls.clear()
         for path, before, after in _moved(files):
-            changes.append(FileChange(path, before, after, check_id, TURN_END_CHECK, "unknown"))
+            changes.append(
+                FileChange(path, before, after, check_id, TURN_END_CHECK, MadeBy.unknown)
+            )
             files.learn(path, after)
     return changes
+
+
+def person_saved(app: FastAPI, sid: str, changes: Iterable[FileChange]) -> None:
+    """The person saved these files from a view: the session knows them as they are now, and a
+    call that runs meanwhile is not taken for the one that changed them."""
+
+    files = session_files(app, sid)
+    with files.lock:
+        for change in changes:
+            files.learn(change.path, change.after)
+            for before in [
+                *(call.before for call in files.calls.values()),
+                *(work.before for work in files.background),
+            ]:
+                if change.path in before:
+                    before[change.path] = change.after
 
 
 def _compare(
@@ -513,16 +548,18 @@ def register_versions(
     declared: Iterable[Path] = (),
     turn_id: str = "",
     trace_id: str = "",
+    workspace_id: str = "",
 ) -> list[ArtifactVersion]:
     """Register the version before and after each change of a file that is an artifact.
 
     A file is one when the session already registered it, or when its type is one of
-    ``ARTIFACT_SUFFIXES``. Any other changed file is on the call's record only. The version
+    ``ARTIFACT_SUFFIXES``, or when the person saved it. Any other changed file is on the call's
+    record only. ``workspace_id`` is for a save outside any conversation. The version
     after a change to a ``declared`` path is left to the seam that registers a tool's
     declared outputs. Returns the versions the changes produced.
     """
 
-    workspace_id, root = _workspace(app, sid)
+    workspace_id, root = _workspace(app, sid, workspace_id)
     if root is None:
         return []
     own = set(declared)
@@ -530,7 +567,8 @@ def register_versions(
     for change in changes:
         path, before = change.path, change.before
         tracked = bool(before and before.artifact_id)
-        if not tracked and path.suffix.lower() not in ARTIFACT_SUFFIXES:
+        kept = tracked or change.made_by is MadeBy.person
+        if not kept and path.suffix.lower() not in ARTIFACT_SUFFIXES:
             continue
         context = {"workspace_id": workspace_id, "turn_id": turn_id, "trace_id": trace_id}
         if before is not None and not tracked:
@@ -551,6 +589,8 @@ def note_versions(
 ) -> None:
     """Name the registered version of each change's current state, here and in the cache."""
 
+    if not sid:
+        return
     by_path = {Path(version.path).resolve(strict=False): version for version in minted}
     files = session_files(app, sid)
     with files.lock:
@@ -603,7 +643,8 @@ def _register(
     from clio_agent.gact.artifacts.storage import ingest_artifact_identity  # noqa: PLC0415
 
     observed = designation == BEFORE_CHANGE
-    by_agent = change.made_by == "agent"
+    by_agent = change.made_by is MadeBy.agent
+    by_person = change.made_by is MadeBy.person
     ingested = None
     if not observed:
         ingested = ingest_artifact_identity(app, change.path, workspace_root=root)
@@ -612,6 +653,8 @@ def _register(
             copy = Path(folder) / change.path.name
             copy.write_bytes(version.content)
             ingested = ingest_artifact_identity(app, copy, workspace_root=root)
+    elif version.copy is not None:
+        ingested = ingest_artifact_identity(app, version.copy, workspace_root=root)
     evidence = (
         IdentityEvidence.hashed_at_use(
             sha256=version.sha256, size_bytes=version.size_bytes, mtime=version.mtime
@@ -623,6 +666,13 @@ def _register(
         logger.info("artifact mint skipped reason=changed_since_checked path=%s", change.path)
         return None
     name = artifact_name_for_path(change.path)
+    if by_person:
+        # A path is one artifact, whoever named it first; two files may share a base name.
+        known = get_registry(app).find_version_by_path(workspace_id, str(change.path))
+        if known is not None:
+            name = known[0].name
+        elif change.path.is_relative_to(root):
+            name = change.path.relative_to(root).as_posix()
     if change.before is not None and change.before.artifact_id:
         found = get_registry(app).get_by_artifact_id(change.before.artifact_id)
         if found is not None:
@@ -638,12 +688,18 @@ def _register(
         workspace_id=workspace_id,
         evidence=evidence,
         kind=kind_for_path(change.path),
-        mechanism=Mechanism.CHANGE_FEED,
+        # CLIO wrote what the person saved, so the write itself is the evidence.
+        mechanism=Mechanism.HARNESS if by_person and not observed else Mechanism.CHANGE_FEED,
         producer={
-            "designation": designation if by_agent or observed else "reconcile-observed",
+            "designation": designation
+            if by_agent or observed
+            else SAVED_BY_PERSON
+            if by_person
+            else "reconcile-observed",
             "session_id": sid,
             "turn_id": turn_id,
-            **({"call_id": change.call_id, "tool": change.tool} if by_agent else {}),
+            **({"made_by": MadeBy.person.value} if by_person and not observed else {}),
+            **({"call_id": change.call_id, "tool": change.tool} if by_agent or by_person else {}),
         },
         path=str(change.path),
         turn_id=turn_id,
@@ -665,15 +721,18 @@ __all__ = [
     "CHANGE_CHECK_FAILED",
     "COMMAND_OUTPUT",
     "FILE_CHANGE_NOTE",
+    "SAVED_BY_PERSON",
     "TURN_END_CHECK",
     "FileChange",
     "FileVersion",
+    "MadeBy",
     "begin_call",
     "finish_call",
     "finish_turn",
     "forget_session",
     "learn_edges",
     "note_versions",
+    "person_saved",
     "read_version",
     "register_versions",
     "session_files",

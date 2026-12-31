@@ -14,7 +14,8 @@
             },
             "bytes": {
               "$bytes": "SVNPLTEwMzAzLTIxOw=="
-            }
+            },
+            "version": "18f3a-1400"
           },
           {
             "target": {

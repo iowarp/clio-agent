@@ -29,6 +29,7 @@ from clio_agent.gact.views.data import data_host
 from clio_agent.gact.views.follows import Followed, followed
 from clio_agent.gact.views.openings import OpenView, file_facts, view_openings
 from clio_agent.gact.views.page_source import PageSourceError
+from clio_agent.gact.views.proposals import proposals
 from clio_agent.plugin_host._reads import another_now
 from clio_agent.plugin_host._scope import OpenedView
 
@@ -67,6 +68,7 @@ class _Watch:
         for gone in self._files.keys() - ids:
             del self._files[gone]
         followed(self._app).keep_only(ids)
+        proposals(self._app).keep_only(ids)
         return changed
 
     def _last_event(self, workspace: str) -> float:
@@ -139,6 +141,7 @@ async def _run(app: Any) -> None:
         except Exception:
             logger.exception("looking at the open views failed")
         await asyncio.sleep(_SECONDS)
+    await asyncio.to_thread(proposals(app).keep_only, ())
 
 
 def watch_views(app: Any) -> None:

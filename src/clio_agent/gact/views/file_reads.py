@@ -35,7 +35,7 @@ from clio_agent.gact.views.protocol import (
 if TYPE_CHECKING:
     from clio_agent.gact.views.openings import OpenView
 
-__all__ = ["file_path", "opened_paths", "read_file"]
+__all__ = ["file_path", "opened_paths", "read_file", "still_holds"]
 
 _RANGE = re.compile(r"bytes=(\d{1,18})-(\d{1,18})")
 
@@ -111,6 +111,12 @@ def _kept(path: Path, changed: int, size: int, digest: str) -> bool:
         return hashlib.file_digest(stream, "sha256").hexdigest() == digest
 
 
+def still_holds(path: Path, digest: str) -> bool:
+    """Whether a file has the content of ``digest``, a sha256."""
+    held = path.stat()
+    return bool(digest) and _kept(path, held.st_mtime_ns, held.st_size, digest)
+
+
 def _artifact(app: Any, view: OpenView, artifact: str) -> _Found:
     """One version of an artifact of the opening's workspace, checked against its hash."""
     from clio_agent.gact.artifacts.registry import get_registry  # noqa: PLC0415
@@ -127,7 +133,7 @@ def _artifact(app: Any, view: OpenView, artifact: str) -> _Found:
     except HTTPException as exc:
         raise _gone(f"copy of {record.name} that can be read") from exc
     held = path.stat()
-    if version.sha256 and not _kept(path, held.st_mtime_ns, held.st_size, version.sha256):
+    if version.sha256 and not still_holds(path, version.sha256):
         raise ViewProtocolError(
             ViewErrorReason.file_changed, f"{record.name} changed since this version was kept."
         )

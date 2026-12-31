@@ -1,6 +1,6 @@
 ---
 title: Add a viewer
-description: Open a type of file in a page of your own. Which files it opens, how the page reads them, what the agent sees, and when CLIO opens your viewer by itself.
+description: Open a type of file in a page of your own. Which files it opens, how the page reads them, how a change is saved, what the agent sees, and when CLIO opens your viewer by itself.
 ---
 
 A viewer opens a type of file, with or without a conversation. If what you want to see is a file, write a viewer, not a tab with a file picker.
@@ -93,6 +93,35 @@ sort = view.context.memory ?? {};
 - `focus` shows a place in the file again. The place is the `locator` your page gave with a selection.
 - `view.context.memory` is what `view.remember(...)` kept.
 - In an HDF5 file, a selection whose `locator` is the path of an object (`/entry/data`) goes into the message as `run.h5::/entry/data`, and the agent reads what that object is.
+
+## Save a change
+
+A viewer with `edits=True` can offer an edited file. The person sees what would change above your page, and their **Save** writes it. A page never writes by itself.
+
+```py
+Viewer("table", title="Sortable table", files=["*.csv"], page="views/table.html", edits=True)
+```
+
+```mjs
+import { ProposalState, connect } from './@clio/view-kit.js';
+
+async function save() {
+  const bytes = new TextEncoder().encode(toCsv(rows)).buffer;
+  const { state, message } = await view.propose([{ bytes }], '3 cells changed');
+  if (state === ProposalState.saved) await load();
+  else status.textContent = message || 'Not saved.';
+}
+```
+
+Call it when the person is done with an edit, from a button of your page or of `view.controls`. The sentence says what changed, in a few words: the person reads it beside **Save**, and the agent before its next step.
+
+- `bytes` is the whole file. `{ target: { kind: 'companion', name: 'run.meta' }, bytes }` saves a file that `companions` names, which may be a new one. Up to 16 files, 256 MiB together, are saved together or not at all.
+- `propose` answers when it is over. `ProposalState.saved` has the `files` with their new versions; `discarded` means that the person did not save, or that you proposed something newer; `failed` that CLIO does not have it any more. Your page still has the edits: keep them until they are saved.
+- When the file changed after your page read it, the person chooses which version to keep, or both. The handler `proposal` hears `ProposalState.conflict` at that moment. With both, `files` has the name of the new file, and the open one is as it was. A page that reads the file in a data function says which version it edited: `{ bytes, version }`, with the `version` of `view.file` at the time.
+- `view.offers('clio/file/propose')` is false when the file is read-only. Leave the button out then.
+- A file CLIO does not write is thrown as `refused`, with the reason as the message.
+
+The earlier version of the file is kept, and the change is the person's in the conversation's list of changes, where it can be undone.
 
 ## Tell the agent what you see
 

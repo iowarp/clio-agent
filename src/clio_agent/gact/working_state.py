@@ -226,9 +226,11 @@ def record_turn_injections(recorder: Any, added: list[tuple[str, str]]) -> None:
 
 
 def offer_person_edit(recorder: Any) -> None:
-    """Before a step: deliver any person plan edit and retire ended plan mode mid-turn."""
+    """Before a step: deliver any person plan edit and retire ended plan mode mid-turn, and
+    deliver what was added for the agent since its last step (a file the person saved)."""
     from clio_agent.gact import context as _ctx  # noqa: PLC0415
     from clio_agent.gact.session_plan import PLAN_SOURCE, take_person_edit  # noqa: PLC0415
+    from clio_agent.hooks.lifecycle import waiting_context  # noqa: PLC0415
 
     app, session_id = _ctx.active_app(), _ctx.active_session_id() or ""
     if app is None or not session_id:
@@ -242,6 +244,9 @@ def offer_person_edit(recorder: Any) -> None:
     text = take_person_edit(app, session_id)
     if text or retire:
         recorder.injections([(PLAN_SOURCE, text)] if text else (), retire=retire)
+    # One of several drafts of a step is not the agent: what waits stays for the step itself.
+    if _ctx.active_react_run() < 0 and (waiting := waiting_context(app, session_id)):
+        recorder.injections(waiting)
 
 
 def reinject_after_compaction(recorder: Any) -> None:

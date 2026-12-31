@@ -19,7 +19,7 @@ from clio_agent.tools.file_policy import (
 
 #: Opens that refuse to follow a symlink relative to a directory descriptor. Windows
 #: has neither, and keeps the path-based write.
-_DESCRIPTOR_WRITES = hasattr(os, "O_NOFOLLOW") and os.open in os.supports_dir_fd
+DESCRIPTOR_WRITES = hasattr(os, "O_NOFOLLOW") and os.open in os.supports_dir_fd
 #: ``O_PATH`` walks a directory the account may search but not list; elsewhere a
 #: directory is opened for reading.
 _WALK_FLAGS = (
@@ -70,7 +70,7 @@ def write_bytes_with_policy(path: str, data: bytes) -> dict[str, Any]:
         # The policy checked the link's folder, not where the link points.
         target = policy.validate_write(str(target.resolve()), field="path")
     plugin_places.used(target)  # a person's yes to writing a plugin's file is for one write
-    if _DESCRIPTOR_WRITES:
+    if DESCRIPTOR_WRITES:
         on_disk = _write_no_follow(target, data)
     else:
         # A validated parent directory can still be short enough to pass policy
@@ -109,12 +109,8 @@ def _write_no_follow(target: Path, data: bytes) -> bytes:
     changed after the check, and then it refuses.
     """
 
-    parent_fd = os.open(target.anchor, _WALK_FLAGS & ~getattr(os, "O_NOFOLLOW", 0))
+    parent_fd = open_parent(target)
     try:
-        for part in target.parent.parts[1:]:
-            next_fd = _open_step(part, _WALK_FLAGS, parent_fd, target)
-            os.close(parent_fd)
-            parent_fd = next_fd
         flags = os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
         fd = _open_step(target.name, flags, parent_fd, target, mode=0o666)
     finally:
@@ -128,6 +124,27 @@ def _write_no_follow(target: Path, data: bytes) -> bytes:
         handle.flush()
         handle.seek(0)
         return handle.read()
+
+
+def open_parent(target: Path) -> int:
+    """A descriptor of the folder of the checked ``target``, reached without following a link.
+
+    The caller closes it.
+
+    Raises:
+        FilePolicyError: ``symlink_denied``: a part of the path changed since the check.
+    """
+
+    folder = os.open(target.anchor, _WALK_FLAGS & ~getattr(os, "O_NOFOLLOW", 0))
+    try:
+        for part in target.parent.parts[1:]:
+            inner = _open_step(part, _WALK_FLAGS, folder, target)
+            os.close(folder)
+            folder = inner
+    except BaseException:
+        os.close(folder)
+        raise
+    return folder
 
 
 def _open_step(name: str, flags: int, dir_fd: int, target: Path, *, mode: int = 0o777) -> int:
