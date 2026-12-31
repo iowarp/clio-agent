@@ -293,15 +293,19 @@ def available_states() -> tuple["SandboxResult", ...]:
 
 
 @contextmanager
-def _read_places() -> Iterator[tuple[dict[str, Path], dict[str, Path], list[str], Path]]:
+def _read_places(
+    mechanism: str,
+) -> Iterator[tuple[dict[str, Path], dict[str, Path], list[str], Path]]:
     """``(protected, own, absent, folder)``: real files to try, and the child's own folders.
 
-    CLIO's folders get a disposable file each, removed afterwards. In the person's folders
-    nothing is created: a file already there is tried, or the place counts as absent.
+    CLIO's folders and the Codex home get a disposable file each, removed afterwards. In the
+    person's other folders nothing is created: a file already there is tried, or the place
+    counts as absent.
     """
     from clio_agent import paths  # noqa: PLC0415 - avoid import cycle at module load
     from clio_agent.plugins.service import plugin_store_root  # noqa: PLC0415
     from clio_agent.runtime.clear_secrets import service_roots  # noqa: PLC0415
+    from clio_agent.runtime.sandbox_codex_probe import codex_home_dir  # noqa: PLC0415
 
     name = f".read-proof-{secrets.token_hex(6)}"
     store = plugin_store_root()
@@ -316,6 +320,16 @@ def _read_places() -> Iterator[tuple[dict[str, Path], dict[str, Path], list[str]
         "own_environment": paths.user_cache_dir() / name,
         "own_data": store / "data" / name,
     }
+    codex_home = codex_home_dir()
+    if mechanism == sb.MECHANISM_CODEX:
+        # The spawn puts its layer there anyway. Made here, it is not removed afterwards.
+        codex_home.mkdir(parents=True, exist_ok=True)
+    if codex_home.is_dir():
+        folders["codex_sign_in"] = codex_home / name
+    if mechanism == sb.MECHANISM_CODEX and sys.platform.startswith("linux"):
+        # Codex starts a child with a program in its home (``codex_helper_folders``). Whether the
+        # fence here runs it from there depends on the computer's bubblewrap, so it is read.
+        folders["own_fence_helper"] = codex_home / "tmp" / "arg0-linux" / name
     made: list[Path] = []
     try:
         for folder in folders.values():
@@ -389,7 +403,7 @@ def prove_reads(state: "SandboxResult", child: str = CHILD_WORKER) -> ReadProof:
     from clio_agent.runtime import read_rules  # noqa: PLC0415
     from clio_agent.runtime.read_profiles import plugin_worker_profile  # noqa: PLC0415
 
-    with _read_places() as (protected, own, absent, data_root):
+    with _read_places(state.mechanism) as (protected, own, absent, data_root):
         profile = replace(
             plugin_worker_profile(
                 own["own_plugin"].parent, own["own_environment"].parent, data_root

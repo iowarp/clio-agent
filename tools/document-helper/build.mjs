@@ -21,34 +21,39 @@ const PACKAGE = JSON.parse(readFileSync(join(HERE, 'package.json'), 'utf8'));
 /** Where a package has a choice of licences, the one CLIO takes. */
 const CHOSEN = { jszip: 'MIT', '(MIT OR GPL-3.0-or-later)': 'MIT' };
 
-/** `ooxml-core/area` and the library's own `#name` imports, as files of its source. */
+/**
+ * `ooxml-core/area` and the library's own `#name` imports, as files of its source, and its
+ * dependencies, as this folder's locked ones wherever the source is.
+ *
+ * They are aliases and not a plugin's answers. esbuild keeps what it was told about a file (its
+ * package's `sideEffects` and `type`) by the first import that reaches it, and a plugin's answer
+ * says less than esbuild finds itself: with both, the program depended on which came first.
+ */
 function librarySource(root) {
 	const names = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).imports;
 	return {
-		name: 'library-source',
-		setup(setup) {
-			setup.onResolve({ filter: /^ooxml-core\// }, ({ path }) => {
-				const area = join(root, path.slice('ooxml-core/'.length));
-				return { path: existsSync(`${area}.ts`) ? `${area}.ts` : join(area, 'index.ts') };
-			});
-			// `package.json` names the compiled file; its types name the source it comes from.
-			setup.onResolve({ filter: /^#/ }, ({ path }) => ({
-				path: join(root, names[path].types.replace('./dist/', '').replace(/\.d\.ts$/u, '.ts')),
-			}));
-			// Its dependencies are this folder's locked ones, wherever the source is.
-			setup.onResolve({ filter: /^[^.#/]/ }, ({ path, importer, kind, pluginData }) =>
-				pluginData?.ours || !importer.startsWith(root) || path.startsWith('ooxml-core/')
-					? undefined
-					: setup.resolve(path, { resolveDir: HERE, kind, pluginData: { ours: true } }),
-			);
-			// Only draws SVG pictures into a saved .ppt, which the helper never writes.
-			setup.onResolve({ filter: /^@napi-rs\/canvas$/ }, () => ({ path: 'canvas', namespace: 'absent' }));
-			setup.onLoad({ filter: /^canvas$/, namespace: 'absent' }, () => ({
-				contents: 'throw new Error("There is no canvas in the documents helper.");',
-			}));
-		},
+		...Object.fromEntries(Object.keys(PACKAGE.devDependencies).map((name) => [name, name])),
+		// `package.json` names the compiled file; its types name the source it comes from.
+		...Object.fromEntries(
+			Object.entries(names).map(([name, { types }]) => [
+				name,
+				join(root, types.replace('./dist/', '').replace(/\.d\.ts$/u, '.ts')),
+			]),
+		),
+		[UPSTREAM.name]: root,
 	};
 }
+
+/** Only draws SVG pictures into a saved .ppt, which the helper never writes. */
+const noCanvas = {
+	name: 'no-canvas',
+	setup(setup) {
+		setup.onResolve({ filter: /^@napi-rs\/canvas$/ }, () => ({ path: 'canvas', namespace: 'absent' }));
+		setup.onLoad({ filter: /^canvas$/, namespace: 'absent' }, () => ({
+			contents: 'throw new Error("There is no canvas in the documents helper.");',
+		}));
+	},
+};
 
 /** The edits of `patches/dependencies.json`, made while their files are read. */
 function dependencyPatches(without) {
@@ -150,7 +155,8 @@ export async function buildHelper({ output, source, without }) {
 		},
 		// Not the source's own tsconfig.json, which esbuild reads for a file or not by who asks first.
 		tsconfigRaw: { compilerOptions: { strict: true, useDefineForClassFields: true } },
-		plugins: [librarySource(root), dependencyPatches(without), shapingEngine],
+		alias: librarySource(root),
+		plugins: [noCanvas, dependencyPatches(without), shapingEngine],
 		loader: { '.wasm': 'binary' },
 	});
 	writeLicences(join(output, 'licenses'), root, Object.keys(metafile.inputs));
