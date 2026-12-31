@@ -76,11 +76,26 @@ class Capability(StrEnum):
     microphone = "microphone"
     #: In a page: the person's camera.
     camera = "camera"
+    #: In a page: the agent's answer in the conversation, as it is written.
+    answer = "answer"
+    #: In a page: the agent's visible thinking, beside its answer.
+    thinking = "thinking"
+    #: In a page: send what the person said to CLIO as their message, when they stop talking.
+    send_messages = "send_messages"
 
 
 #: What a plugin's pages use, and not its code. A page that needs one its plugin does not list
 #: has the person asked.
-FOR_PAGES = frozenset({Capability.live_connections, Capability.microphone, Capability.camera})
+FOR_PAGES = frozenset(
+    {
+        Capability.live_connections,
+        Capability.microphone,
+        Capability.camera,
+        Capability.answer,
+        Capability.thinking,
+        Capability.send_messages,
+    }
+)
 
 #: What a data function may call, by capability. It changes nothing.
 READ_ONLY: Mapping[Capability, frozenset[str]] = {

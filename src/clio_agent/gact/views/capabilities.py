@@ -1,6 +1,6 @@
 """What a plugin's pages may use beyond playing sound and video, which every page may.
 
-``live_connections``, ``microphone`` and ``camera`` (:data:`clio.host.FOR_PAGES`) are stated on
+The capabilities of :data:`clio.host.FOR_PAGES` are stated on
 the plugin's class, beside its hosts, and the person reads them on its card. A page that needs one
 its plugin does not list is not refused: the person is asked, as for a host it does not list. What
 they allow is kept with the plugin's trust. A no holds for that plugin in that conversation or
@@ -48,6 +48,18 @@ _WORDS = {
     Capability.camera: (
         "use your camera",
         "CLIO opens it, shows while it is on, and lets you turn it off.",
+    ),
+    Capability.answer: (
+        "read the agent's answers as they are written",
+        "The page can pass them on to the hosts its plugin may reach.",
+    ),
+    Capability.thinking: (
+        "read the agent's visible thinking as it is written",
+        "The page can pass it on to the hosts its plugin may reach.",
+    ),
+    Capability.send_messages: (
+        "send what you say as your message",
+        "Without it, what CLIO heard waits in the message box until you send it.",
     ),
 }
 

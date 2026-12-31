@@ -62,7 +62,7 @@ __all__ = [
 ]
 
 #: Requests that act on a conversation or speak to its agent.
-_AGENT_REQUESTS = ("clio/state", "clio/selection", "clio/draft")
+_AGENT_REQUESTS = ("clio/state", "clio/selection", "clio/draft", "clio/answer", "clio/listen")
 #: Requests about the file a viewer was opened on.
 _FILE_REQUESTS = ("clio/file/propose", "clio/unsupported")
 

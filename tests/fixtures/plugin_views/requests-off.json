@@ -35,6 +35,8 @@
         ["clio/state", "no_conversation"],
         ["clio/selection", "no_conversation"],
         ["clio/draft", "no_conversation"],
+        ["clio/answer", "no_conversation"],
+        ["clio/listen", "no_conversation"],
         ["clio/a2ui/action", "no_conversation"]
       ]
     },
@@ -71,6 +73,8 @@
         ["clio/state", "no_conversation"],
         ["clio/selection", "no_conversation"],
         ["clio/draft", "no_conversation"],
+        ["clio/answer", "no_conversation"],
+        ["clio/listen", "no_conversation"],
         ["clio/file/propose", "no_file"],
         ["clio/unsupported", "no_file"]
       ]

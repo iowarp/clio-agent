@@ -25,6 +25,30 @@
       "params": {
         "capability": "camera"
       }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "clio/allow",
+      "params": {
+        "capability": "answer"
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "clio/allow",
+      "params": {
+        "capability": "thinking"
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "clio/allow",
+      "params": {
+        "capability": "send_messages"
+      }
     }
   ],
   "results": [

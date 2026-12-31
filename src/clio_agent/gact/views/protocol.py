@@ -131,6 +131,9 @@ class PageCapability(StrEnum):
     live_connections = "live_connections"
     microphone = "microphone"
     camera = "camera"
+    answer = "answer"
+    thinking = "thinking"
+    send_messages = "send_messages"
 
 
 class MediaKind(StrEnum):
@@ -684,6 +687,75 @@ class AllowResult(_FromClio):
     allowed: bool
 
 
+class AnswerParams(_FromPage):
+    """The agent's answer in the view's conversation, as it is written, and with ``thinking`` its
+    visible thinking. Never what it asks of its tools, or what they return."""
+
+    thinking: bool = False
+
+
+class AnswerPart(_FromClio):
+    """Text the agent wrote: all of a part after ``start``. One that starts before the end of
+    what the page has takes its place, as when a behavior revised the answer."""
+
+    id: Text
+    kind: Literal["text", "thinking"]
+    start: Count
+    text: str
+
+
+class AnswerNow(_FromClio):
+    """The newest answer. ``ended``: it is whole, or was stopped."""
+
+    id: Text
+    parts: list[AnswerPart]
+    ended: bool
+
+
+class AnswerResult(_FromClio):
+    """The newest answer as it is now; ``None``: the agent has not answered yet."""
+
+    answer: AnswerNow | None = None
+
+
+class ListenAction(StrEnum):
+    """What a page asks of CLIO's own dictation."""
+
+    #: Listen. Answered once it is over.
+    start = "start"
+    #: The person has said it: take the words.
+    finish = "finish"
+    #: Stop, and take nothing.
+    discard = "discard"
+
+
+class ListenParams(_FromPage):
+    """CLIO's own dictation, for the person to talk in place of typing. The page never has the
+    microphone or the words: they go in the message box, and are sent when the page may
+    (``send_messages``). With ``until_pause``, it is over once they stop talking."""
+
+    action: ListenAction = ListenAction.start
+    until_pause: bool = True
+
+
+class ListenOutcome(StrEnum):
+    """What became of what the person said."""
+
+    sent = "sent"
+    #: It waits in the message box.
+    drafted = "drafted"
+    #: Nothing was heard.
+    nothing = "nothing"
+    #: The person or the page stopped it.
+    discarded = "discarded"
+
+
+class ListenResult(_FromClio):
+    """``None`` for ``finish`` and ``discard``: the ``start`` request has the outcome."""
+
+    outcome: ListenOutcome | None = None
+
+
 class MediaParams(_FromPage):
     """The person's microphone or camera, which CLIO opens. What it gives follows as
     ``clio/media/data`` until the page cancels the request or ``clio/media/ended`` comes."""
@@ -760,6 +832,12 @@ class DataChangedParams(_DataFields):
         if not (result and self.error is None) and not (nothing and self.error is not None):
             raise PydanticCustomError("data_changed", "needs a result with a revision, or an error")
         return self
+
+
+class AnswerChangedParams(AnswerNow):
+    """What was written since. Another ``id`` is a new answer."""
+
+    request: RequestId
 
 
 class MediaDataParams(_FromClio):
@@ -891,6 +969,8 @@ VIEW_METHODS: Mapping[str, ViewMethod] = {
     "clio/link": ViewMethod(_PAGE, LinkParams, LinkResult),
     "clio/enlarge": ViewMethod(_PAGE, EnlargeParams, EnlargeResult),
     "clio/allow": ViewMethod(_PAGE, AllowParams, AllowResult),
+    "clio/answer": ViewMethod(_PAGE, AnswerParams, AnswerResult),
+    "clio/listen": ViewMethod(_PAGE, ListenParams, ListenResult),
     "clio/media": ViewMethod(_PAGE, MediaParams, MediaResult),
     "clio/a2ui/action": ViewMethod(_PAGE, A2UIActionParams, A2UIActionResult),
     "clio/unsupported": ViewMethod(_PAGE, UnsupportedParams, Nothing),
@@ -899,6 +979,7 @@ VIEW_METHODS: Mapping[str, ViewMethod] = {
     "ui/notifications/host-context-changed": ViewMethod(_CLIO, HostContextChangedParams),
     "notifications/progress": ViewMethod(_CLIO, ProgressParams),
     "clio/data/changed": ViewMethod(_CLIO, DataChangedParams),
+    "clio/answer/changed": ViewMethod(_CLIO, AnswerChangedParams),
     "clio/media/data": ViewMethod(_CLIO, MediaDataParams),
     "clio/media/ended": ViewMethod(_CLIO, MediaEndedParams),
     "clio/file/changed": ViewMethod(_CLIO, FileChangedParams),

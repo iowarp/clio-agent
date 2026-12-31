@@ -36,6 +36,8 @@ from clio_agent.gact.views.protocol import (
     VIEW_PROTOCOL_VERSION,
     AllowParams,
     AllowResult,
+    AnswerParams,
+    AnswerResult,
     ContentBlock,
     ControlsParams,
     DataParams,
@@ -49,6 +51,10 @@ from clio_agent.gact.views.protocol import (
     InitializeParams,
     InitializeResult,
     LinkResult,
+    ListenAction,
+    ListenOutcome,
+    ListenParams,
+    ListenResult,
     MediaParams,
     Nothing,
     OffRequest,
@@ -249,6 +255,13 @@ class TrialHost:
                         f"Capability.{word} in capabilities on the class to have it on the card",
                     )
                 return AllowResult(allowed=may)
+            case AnswerParams():
+                return AnswerResult()
+            case ListenParams():
+                trial.said(trial.asked, f"CLIO's dictation: {params.action.value}")
+                return ListenResult(
+                    outcome=ListenOutcome.nothing if params.action is ListenAction.start else None
+                )
             case MediaParams():
                 raise ViewProtocolError(
                     ViewErrorReason.unavailable,

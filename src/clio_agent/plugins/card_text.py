@@ -226,6 +226,12 @@ def _line(line: CardLine) -> str:
             )
         case UsesLine(capability=Capability.microphone | Capability.camera):
             return f"Its pages can use your {line.capability.value}"
+        case UsesLine(capability=Capability.answer):
+            return "Its pages can read the agent's answers as they are written"
+        case UsesLine(capability=Capability.thinking):
+            return "Its pages can read the agent's visible thinking as it is written"
+        case UsesLine(capability=Capability.send_messages):
+            return "Its pages can send what you say to CLIO as your message, when you stop talking"
         case UsesLine(capability=Capability.records):
             return "Keeps records of its own"
         case UsesLine():

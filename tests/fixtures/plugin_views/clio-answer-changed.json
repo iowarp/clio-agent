@@ -1,0 +1,86 @@
+{
+  "method": "clio/answer/changed",
+  "from": "clio",
+  "messages": [
+    {
+      "jsonrpc": "2.0",
+      "method": "clio/answer/changed",
+      "params": {
+        "id": "msg_1",
+        "parts": [
+          {
+            "id": "b1",
+            "kind": "text",
+            "start": 11,
+            "text": " 4 m high."
+          }
+        ],
+        "ended": false,
+        "request": 1
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "method": "clio/answer/changed",
+      "params": {
+        "id": "msg_1",
+        "parts": [
+          {
+            "id": "b0",
+            "kind": "thinking",
+            "start": 0,
+            "text": "Its slope"
+          }
+        ],
+        "ended": false,
+        "request": 1
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "method": "clio/answer/changed",
+      "params": {
+        "id": "msg_1",
+        "parts": [],
+        "ended": true,
+        "request": 1
+      }
+    }
+  ],
+  "refused": [
+    {
+      "why": "no request",
+      "reason": "invalid_request",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "clio/answer/changed",
+        "params": {
+          "id": "msg_1",
+          "parts": [],
+          "ended": true
+        }
+      }
+    },
+    {
+      "why": "a place before the start",
+      "reason": "invalid_request",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "clio/answer/changed",
+        "params": {
+          "id": "msg_1",
+          "parts": [
+            {
+              "id": "b1",
+              "kind": "text",
+              "start": -1,
+              "text": "x"
+            }
+          ],
+          "ended": false,
+          "request": 1
+        }
+      }
+    }
+  ]
+}
