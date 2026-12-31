@@ -743,6 +743,18 @@ An answer that came while the call ran (a script's approval) is on the `tool_res
   hooks see it and cannot change it. A stopped call has no result.
 - `tool_batch` has the calls' whole records.
 
+**Who gave a text.** A text a behavior gave the agent is an `injection` part with the source `hook`.
+Its `metadata.behaviors` names who gave it, in order: `{id, title, plugin}`, since several hooks can
+be joined in one text (clio-schemas `InjectionMetadata.behaviors`). In the server a text carries
+them itself: `HookOutcome.added()` and `injections.marks.said_by` mark it, and `emit_injection`
+reads the mark.
+
+**Plugin activity.** `GET /v1/sessions/{sid}/plugin-activity?limit=` answers `{session_id, rows,
+total, runs}`, read from the `hook.invoked` and `permission.resolved` events of the conversation
+and its subagents (`gact/plugin_activity.py`). A row is the hook's record with `did`, `would` and
+`answer` (`{by, action, choice, at}` or null); `runs` counts the runs of each hook by its id. A
+record's `message` is the failure, else the reason of a refusal, the question or the text given.
+
 ### A tool in the place of another
 
 - The row of the replacement has the original's `name` and place in `tools`, `own_name`, and the
@@ -980,6 +992,15 @@ folder as `project`. A script's agent and one with no plugins have none. One the
 resolve with is left out: a `removed` row with `plugin_does_not_fit`, and a warning.
 `store.records(project)`, `installed_records(project)` and `pending(project)` have a project's
 plugins only when it is named; `every_installed_record()` has all, for following a pin.
+
+**Starting, removing, setting up.** `GET /v1/plugins/examples` lists what a plugin can start as;
+`POST /v1/plugins/mine` `{name, example, file_type?, workspace_id?}` writes the file, which waits
+like any other; `DELETE /v1/plugins/mine?ref=&workspace_id=` deletes it. A row has
+`can_keep_applying`: "Accept future edits too" can be set. `GET /v1/plugins` has one row for a
+plugin file whose file holds another version than the one that runs: `waiting` is
+`{version, set_aside}` there. `GET /v1/plugins/{marketplace}/{plugin}/settings` answers the rows
+`{name, title, description, default, value, set}`; `PUT .../settings/{name}` `{value}` and `DELETE`
+answer the same. A value of another kind than the default is 422 `invalid_request`.
 
 **Older callers.** `store.trust("private-local", plugins=...)` trusts a plugin where it was asked for:
 the first time it is `here`. `accept` is what gives it another.

@@ -16,6 +16,7 @@ import uuid
 from typing import Any
 
 from clio_agent.gact.parts import Part
+from clio_agent.injections.marks import behaviors_of
 
 logger = logging.getLogger(__name__)
 
@@ -26,19 +27,25 @@ INJECTION_TRANSCRIPT_FROZEN = "injection_transcript_frozen"
 
 
 def injection_part(source: str, text: str, *, call_id: str = "", agent_id: str = "") -> Part:
-    """Build one ``injection`` part (``call_id``: the tool call it is about, if any)."""
+    """Build one ``injection`` part (``call_id``: the tool call it is about, if any).
+
+    Text marked with the behaviors that gave it (:func:`~clio_agent.injections.marks.said_by`)
+    names them in ``metadata.behaviors``.
+    """
     from clio_agent.gact import context as _ctx  # noqa: PLC0415
 
     # Inside a variant try the part belongs to the try's tab (its variants_id / try_index).
     metadata: dict[str, Any] = _ctx.stamp_active_try({"actor": "algorithm"})
     if call_id:
         metadata["call_id"] = call_id
+    if behaviors := behaviors_of(text):
+        metadata["behaviors"] = [dict(row) for row in behaviors]
     return Part(
         id=f"live_injection_{uuid.uuid4().hex[:12]}",
         type="injection",
         agent_id=agent_id,
         source=source,
-        text=text,
+        text=str(text),
         metadata=metadata,
     )
 

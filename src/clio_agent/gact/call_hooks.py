@@ -18,7 +18,7 @@ trusting code are still asked.
 from __future__ import annotations
 
 import contextlib
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
@@ -306,6 +306,7 @@ def _answered_alone(call: GatedCall, hooked: HookedCall, asked: list[Taken]) -> 
             action=action,
             reason=unattended_trust.REASON_REFUSED if refused else reason,
             summary=f"a hook asked: {texts}. {who} said {'no' if refused else 'yes'}",
+            behaviors=[item.hook for item in settled],
         )
         hooked.answers.append(call_ledger.automatic_answer(rows, action, reason))
     return None if refused else got[UnattendedTrust.ask]
@@ -526,7 +527,15 @@ def _refuse(
     return GateDecision.deny(message, "a hook blocked it", reason=reason)
 
 
-def _record(call: GatedCall, hooked: HookedCall, *, action: str, reason: str, summary: str) -> None:
+def _record(
+    call: GatedCall,
+    hooked: HookedCall,
+    *,
+    action: str,
+    reason: str,
+    summary: str,
+    behaviors: Sequence[str] = (),
+) -> None:
     from clio_agent.gact.permission_delivery import record_resolved_permission  # noqa: PLC0415
 
     record_resolved_permission(
@@ -538,4 +547,5 @@ def _record(call: GatedCall, hooked: HookedCall, *, action: str, reason: str, su
         action=action,
         summary=summary,
         reason=reason,
+        behaviors=behaviors,
     )

@@ -1,4 +1,5 @@
-"""What a session's record says about its run: the trace of ARC's ``_events`` log and the timeline."""
+"""What a session's record says about its run: the trace of ARC's ``_events`` log, the timeline,
+and what the behaviors of its plugins did."""
 
 from __future__ import annotations
 
@@ -7,6 +8,7 @@ from typing import TYPE_CHECKING, Annotated, Any
 from fastapi import FastAPI, HTTPException, Query
 
 from clio_agent.gact.off_loop import run_off_loop
+from clio_agent.gact.plugin_activity import READ_EVENTS, build_activity
 from clio_agent.gact.semantic_events import semantic_event_from_events_content
 from clio_agent.gact.transcript_reads import live_assistant_message, session_messages
 from clio_agent.gact.turn_timeline import build_timeline
@@ -88,6 +90,24 @@ def _model_call_events(app: FastAPI, sid: str) -> list[dict[str, Any]] | None:
     ]
 
 
+def _activity_events(app: FastAPI, sid: str) -> list[dict[str, Any]]:
+    """The events Plugin activity is read from, of ``sid`` and every subagent below it."""
+    children = app.state.sessions.child_ids_by_parent()
+    found: list[dict[str, Any]] = []
+    waiting, seen = [sid], set()
+    while waiting:
+        current = waiting.pop()
+        if current in seen:
+            continue
+        seen.add(current)
+        waiting += children.get(current, [])
+        for segment in app.state.arc._live.iter_session_event_segments(current):
+            if segment.content.get("event_type") in READ_EVENTS:
+                row = {"event_id": str(getattr(segment, "id", "") or ""), **segment.content}
+                found.append({**row, "session_id": current})
+    return found
+
+
 def register_trace_routes(app: FastAPI, deps: "GactDeps") -> None:
     """Register the semantic trace route and the timeline route.
 
@@ -134,6 +154,31 @@ def register_trace_routes(app: FastAPI, deps: "GactDeps") -> None:
             if _in_scope(event.event_type, scope):
                 events.append(event.to_dict())
         return {"events": events[-limit:]}
+
+    @app.get("/v1/sessions/{sid}/plugin-activity")
+    async def get_plugin_activity(
+        sid: str, limit: Annotated[int, Query(ge=1, le=1000)] = 200
+    ) -> dict[str, Any]:
+        """What the behaviors of the conversation's plugins did in it, the newest first.
+
+        Its subagents are among it, each row with its own ``session_id``
+        (:func:`clio_agent.gact.plugin_activity.build_activity`). The behaviors themselves and
+        their modes are ``GET /v1/hooks?session_id=``.
+
+        Args:
+            sid: The conversation.
+            limit: The most rows; ``total`` says how many there are.
+        """
+        if app.state.sessions.get(sid) is None:
+            raise _session_not_found(sid)
+        live = getattr(getattr(app.state, "arc", None), "_live", None)
+        if not callable(getattr(live, "iter_session_event_segments", None)):
+            raise _arc_unavailable(sid)
+
+        def read() -> dict[str, Any]:
+            return {"session_id": sid, **build_activity(_activity_events(app, sid), limit=limit)}
+
+        return await run_off_loop(read)
 
     @app.get("/v1/sessions/{sid}/timeline")
     async def get_session_timeline(sid: str) -> dict[str, Any]:

@@ -15,6 +15,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from clio_agent.injections import fired
+from clio_agent.injections.marks import behaviors_of, said_by
 
 WAITING_KEY = "hook_waiting"
 
@@ -24,7 +25,8 @@ def add_context(sessions: Any, session_id: str, text: str) -> None:
 
     if text:
         waiting = _waiting(sessions, session_id)
-        _keep(sessions, session_id, {**waiting, "context": [*waiting.get("context", []), text]})
+        row = {"text": str(text), "by": [dict(by) for by in behaviors_of(text)]}
+        _keep(sessions, session_id, {**waiting, "context": [*waiting.get("context", []), row]})
 
 
 def hold(sessions: Any, session_id: str, input_id: str, made: Mapping[str, Any]) -> None:
@@ -35,14 +37,16 @@ def hold(sessions: Any, session_id: str, input_id: str, made: Mapping[str, Any])
 
 
 def take_context(sessions: Any, session_id: str) -> str:
-    """The context that waits for a turn. It is forgotten here."""
+    """The context that waits for a turn, marked with who gave it. It is forgotten here."""
 
     waiting = _waiting(sessions, session_id)
     if "context" not in waiting:
         return ""
     found = waiting.pop("context")
     _keep(sessions, session_id, waiting or None)
-    return "\n".join(found)
+    # A row an earlier CLIO kept is the text alone.
+    rows = [row if isinstance(row, Mapping) else {"text": row, "by": []} for row in found]
+    return said_by("\n".join(row["text"] for row in rows), [by for row in rows for by in row["by"]])
 
 
 def take_held(sessions: Any, session_id: str, input_id: str) -> Mapping[str, Any]:

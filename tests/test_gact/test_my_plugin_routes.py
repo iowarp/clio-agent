@@ -99,3 +99,52 @@ def test_a_person_takes_the_approval_of_a_host_back(server: TestClient) -> None:
     }
     again = server.delete("/v1/plugins/approved-hosts", params=asked)
     assert _refused(again) == (404, "host_not_approved")
+
+
+def test_a_plugin_is_started_from_an_example_undone_as_one_row_and_removed(
+    server: TestClient,
+) -> None:
+    examples = server.get("/v1/plugins/examples").json()["examples"]
+    assert {row["id"] for row in examples} == {"tab", "viewer", "tool", "behavior"}
+    assert all(row["description"] for row in examples)
+    body = {"name": "lab-guard", "example": "behavior"}
+    row = server.post("/v1/plugins/mine", json=body).json()
+    assert row["running"] is None and row["waiting"]["card"], row
+    assert _refused(server.post("/v1/plugins/mine", json=body)) == (409, "plugin_file_taken")
+
+    def accept() -> None:
+        (now,) = server.get("/v1/plugins/mine").json()["plugins"]
+        asked = {"ref": now["ref"], "version": now["waiting"]["version"]}
+        assert server.post("/v1/plugins/mine/accept", json=asked).status_code == 200
+
+    accept()
+    file = Path(row["path"])
+    file.write_text(file.read_text(encoding="utf-8") + "\nLATER = 1\n", encoding="utf-8")
+    accept()
+    assert server.post("/v1/plugins/mine/undo", json={"ref": row["ref"]}).status_code == 200
+    listed = server.get("/v1/plugins").json()["plugins"]
+    (one,) = [entry for entry in listed if entry["ref"] == row["ref"]]
+    assert one["trusted"] and one["waiting"]["set_aside"]
+
+    removed = server.delete("/v1/plugins/mine", params={"ref": row["ref"]})
+    assert removed.json() == {"removed": str(file)} and not file.exists()
+    assert server.get("/v1/plugins/mine").json()["plugins"] == []
+
+
+def test_a_plugins_setting_is_set_by_kind_and_cleared(server: TestClient) -> None:
+    text = PLUGIN.replace("from clio import Plugin", "from clio import Plugin, Setting")
+    text += '        settings = [Setting("limit", "Most rows", 20)]\n'
+    write(
+        plugin_service(server.app).store.my_plugins / "scale.py",
+        text.format(name="Scale", says="Weigh."),
+    )
+    server.get("/v1/plugins/mine")
+    at = "/v1/plugins/private-local/scale/settings"
+    (row,) = server.get(at).json()["settings"]
+    assert (row["title"], row["value"], row["set"]) == ("Most rows", 20, False)
+    (row,) = server.put(f"{at}/limit", json={"value": 5}).json()["settings"]
+    assert (row["value"], row["set"]) == (5, True)
+    assert _refused(server.put(f"{at}/limit", json={"value": "many"})) == (422, "invalid_request")
+    assert _refused(server.put(f"{at}/other", json={"value": 1})) == (404, "setting_not_found")
+    (row,) = server.delete(f"{at}/limit").json()["settings"]
+    assert (row["value"], row["set"]) == (20, False)

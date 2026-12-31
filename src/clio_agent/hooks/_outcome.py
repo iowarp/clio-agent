@@ -6,12 +6,15 @@ import threading
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from clio.hooks.actions import Action, Add, Ask, Deny, StandIn
 from clio.hooks.events import HookEvent
 from clio.hooks.points import On
 from clio.hooks.words import HookMode, Power
+
+if TYPE_CHECKING:
+    from clio_agent.injections.marks import SaidText
 
 
 class HookFailure(StrEnum):
@@ -70,7 +73,8 @@ class HookRecord:
         returned: The words of the actions it returned (``ask``, ``change``, ...).
         applied: Those that counted.
         failure: Why it, or one of its actions, did not count.
-        message: The failure in words, or the reason of a refusal.
+        message: The failure in words; else the reason of a refusal, the question it asked or the
+            text it added.
         before: The values a change replaced, by field; of a view, nothing.
         after: The values it gave; of a view, its operations.
         replaced_by: The hook whose ``route`` or ``revise`` took the place of this one's.
@@ -93,6 +97,12 @@ class HookRecord:
     started_at: str = ""
     duration_ms: float = 0.0
 
+    @property
+    def name(self) -> dict[str, str]:
+        """The hook as the transcript names it."""
+
+        return {"id": self.hook, "title": self.title, "plugin": self.plugin}
+
 
 @dataclass(frozen=True)
 class Taken:
@@ -102,6 +112,12 @@ class Taken:
     action: Action
     plugin: str = ""
     title: str = ""
+
+    @property
+    def name(self) -> dict[str, str]:
+        """The hook as the transcript names it."""
+
+        return {"id": self.hook, "title": self.title, "plugin": self.plugin}
 
 
 @dataclass(frozen=True)
@@ -147,11 +163,17 @@ class HookOutcome:
 
         return tuple(item for item in self.taken if isinstance(item.action, Ask))
 
-    def added(self, *, objections: bool = False) -> str:
-        """The texts hooks added for the agent, one after the other."""
+    def added(self, *, objections: bool = False) -> SaidText:
+        """The texts hooks added for the agent, one after the other, marked with those hooks."""
 
-        texts = [item.action for item in self.taken if isinstance(item.action, Add)]
-        return "\n".join(item.text for item in texts if item.objection is objections)
+        from clio_agent.injections.marks import said_by  # noqa: PLC0415 - import cycle
+
+        found = [
+            (item, item.action.text)
+            for item in self.taken
+            if isinstance(item.action, Add) and item.action.objection is objections
+        ]
+        return said_by("\n".join(text for _item, text in found), [it.name for it, _text in found])
 
     def of(self, power: Power) -> tuple[Taken, ...]:
         """The actions of one power among :attr:`taken`."""

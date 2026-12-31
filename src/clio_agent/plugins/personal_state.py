@@ -299,6 +299,17 @@ def is_aside(entry: Mapping[str, Any], plugin: str, root: str) -> bool:
     return root in ((entry.get("set_aside") or {}).get(plugin) or ())
 
 
+def waits(state: Mapping[str, Any], record: PluginRecord) -> dict[str, Any] | None:
+    """How the version ``record`` of a plugin file waits: ``{version, set_aside}``. ``None`` for
+    a plugin of a marketplace, whose update is trusted with its source."""
+
+    entry = state["marketplaces"].get(record.marketplace) or {}
+    if not entry.get("place"):
+        return None
+    aside = is_aside(entry, record.id, record.root)
+    return {"version": record.version, "set_aside": aside}
+
+
 def wait(state: dict[str, Any], entry: dict[str, Any], record: PluginRecord) -> None:
     """Have a version wait for the person. The one that runs goes on."""
 
@@ -472,4 +483,5 @@ __all__ = [
     "summary",
     "versions",
     "wait",
+    "waits",
 ]

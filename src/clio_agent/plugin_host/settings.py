@@ -7,7 +7,7 @@ a plugin may have dots.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 from clio.host import HostError, HostReason
@@ -74,6 +74,27 @@ def setting_value(
     return chosen if chosen is not None and _alike(default, chosen) else default
 
 
+def setting_rows(plugin: str, parts: Iterable[SettingPart]) -> list[dict[str, Any]]:
+    """What the plugin's page shows of its settings, in the order its class lists them.
+
+    A row has ``name``, ``title``, ``description``, ``default``, ``value`` (the person's, else
+    the default) and ``set``: the person gave it.
+    """
+
+    chosen = _chosen(_SETTINGS, plugin)
+    return [
+        {
+            "name": part.name,
+            "title": part.title or part.name,
+            "description": part.description,
+            "default": part.default,
+            "value": setting_value(plugin, part.name, part.default),
+            "set": part.name in chosen and _alike(part.default, chosen[part.name]),
+        }
+        for part in parts
+    ]
+
+
 def set_setting(part: SettingPart, plugin: str, value: bool | int | float | str | None) -> None:
     """Keep what the person chose for one setting; ``None`` goes back to its default.
 
@@ -118,4 +139,12 @@ class HostSettings:
         return await run_off_loop(setting_value, self._scope.plugin, key, part.default)
 
 
-__all__ = ["HostSettings", "fits", "role_model", "set_role_model", "set_setting", "setting_value"]
+__all__ = [
+    "HostSettings",
+    "fits",
+    "role_model",
+    "set_role_model",
+    "set_setting",
+    "setting_rows",
+    "setting_value",
+]

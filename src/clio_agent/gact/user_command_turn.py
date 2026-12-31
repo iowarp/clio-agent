@@ -27,7 +27,8 @@ from clio_agent.gact.runtime.command_table import command_cwd_for_request
 from clio_agent.gact.types import PostMessageRequest
 from clio_agent.hooks import HookOutcome, engine
 from clio_agent.hooks._conversation import HOOK_DENIED, HookRefused, in_conversation, name_of
-from clio_agent.hooks.user_prompt import PROMPT_KEY, Judged, expanded
+from clio_agent.hooks.prompt_source import PROMPT_KEY
+from clio_agent.hooks.user_prompt import Judged, expanded
 
 if TYPE_CHECKING:
     from fastapi import FastAPI

@@ -66,7 +66,7 @@ def row_of(record: HookRecord, hook: Hook, event: HookEvent) -> dict[str, Any]:
         "returned": list(record.returned),
         "applied": list(record.applied),
         "failure": str(record.failure) if record.failure else "",
-        "message": record.message,
+        "message": data_of(record.message),
         "before": data_of(record.before),
         "after": data_of(record.after),
         "replaced_by": record.replaced_by,

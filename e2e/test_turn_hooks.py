@@ -259,6 +259,10 @@ def test_a_plugin_file_guides_turns(
     assert "The lab's own summary" in json.dumps(sent[0]["messages"])
     assert "Compacted with no error." in json.dumps(sent[0]["messages"])
     assert "Lab book started this turn." in notices(rows)
+    (told,) = [part for part in walk_parts(rows) if "Compacted with" in part_text(part)]
+    assert told.metadata["behaviors"] == [
+        {"id": "lab-guide.compacted", "title": "After it", "plugin": "lab-guide"}
+    ]
     said = {row.text() for row in rows if row.role == "assistant"}
     assert said == {"Follow me.", "This does."}, said
     wait_for(lambda: kept("turn")[-1][0] == "This does.", 60, "the last record")

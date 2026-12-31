@@ -38,7 +38,8 @@ from clio_agent.hooks._conversation import HookRefused, in_conversation, name_of
 from clio_agent.hooks._outcome import HookOutcome
 from clio_agent.hooks.defer import suspend_turn_defer
 from clio_agent.hooks.lifecycle import waiting_context
-from clio_agent.hooks.prompt_source import FOLLOW_UP_KEY, source_of, typed_text
+from clio_agent.hooks.prompt_source import FOLLOW_UP_KEY, PROMPT_KEY, source_of, typed_text
+from clio_agent.injections.marks import said_by
 from clio_agent.lm.model_said import notice
 
 if TYPE_CHECKING:
@@ -46,8 +47,6 @@ if TYPE_CHECKING:
     from clio_agent.gact.turn_state import TurnState
 
 _EVENT = HOOK_EVENTS[On.prompt_submit]
-#: The metadata of a message that says what hooks made of it. Only the server writes it.
-PROMPT_KEY = "hook_prompt"
 #: The reply a hook gave for the turn that runs: its loop records it and asks no model.
 HOOK_ANSWER: ContextVar[str | None] = ContextVar("clio_hook_answer", default=None)
 
@@ -63,6 +62,7 @@ class Judged:
         question: What the person has to answer before it goes on.
         answer: The reply a hook gave in the agent's place; ``None``: there is none.
         by: The behaviors that changed it, answered it or ask about it, by name.
+        context_by: Those that gave the context, as the transcript names them.
     """
 
     typed: str
@@ -71,11 +71,17 @@ class Judged:
     question: str = ""
     answer: str | None = None
     by: tuple[str, ...] = ()
+    context_by: tuple[Mapping[str, str], ...] = ()
 
     def to_json(self) -> dict[str, Any]:
         """For the message's metadata: what there is of it."""
 
-        said = {"context": self.context, "question": self.question, "by": list(self.by)}
+        said = {
+            "context": self.context,
+            "context_by": [dict(row) for row in self.context_by],
+            "question": self.question,
+            "by": list(self.by),
+        }
         found: dict[str, Any] = {key: value for key, value in said.items() if value}
         if self.text != self.typed:
             found["typed"] = self.typed
@@ -97,6 +103,7 @@ class Judged:
             question=str(found.get("question") or ""),
             answer=str(found["answer"]) if "answer" in found else None,
             by=tuple(map(str, found.get("by") or ())),
+            context_by=tuple(found.get("context_by") or ()),
         )
 
     def request(self, request: PostMessageRequest) -> PostMessageRequest:
@@ -241,13 +248,15 @@ def _judged(typed: str, outcome: HookOutcome, question: str) -> Judged:
         if {"change", "answer", "ask", "defer"} & set(record.applied)
     ]
     answer = outcome.answered.value if outcome.answered is not None else None
+    added = outcome.added()
     return Judged(
         typed=typed,
         text=outcome.event.prompt or typed,
-        context=outcome.added(),
+        context=str(added),
         question=question,
         answer=None if answer is None else str(answer),
         by=tuple(dict.fromkeys(acted)),
+        context_by=added.behaviors,
     )
 
 
@@ -273,7 +282,7 @@ def run_user_prompt_submit(
     sessions = state.app.state.sessions
     state.injections += waiting_context(state.app, state.sid)
     if name := (state.user_msg.metadata or {}).get(FOLLOW_UP_KEY):
-        notice("hook_follow_up", f"{name} started this turn.")
+        notice("hook_follow_up", f"{name} started this turn.", by=[str(name)])
     held = _waiting.take_held(sessions, state.sid, input_id)
     typed = typed_text(state)
     judged = Judged.of(state.user_msg.metadata, typed)
@@ -342,11 +351,13 @@ def _apply(state: TurnState, judged: Judged) -> None:
             "hook_prompt_changed",
             f"{names} changed this message before it was sent. It was: {judged.typed}\n"
             f"It is now: {judged.text}",
+            by=list(judged.by),
         )
     if judged.answer is not None:
         state.hook_answer = judged.answer
-        notice("hook_prompt_answered", f"{names} answered this message. No model was asked.")
-    state.injections += _waiting.as_injection(judged.context)
+        said = f"{names} answered this message. No model was asked."
+        notice("hook_prompt_answered", said, by=list(judged.by))
+    state.injections += _waiting.as_injection(said_by(judged.context, judged.context_by))
 
 
 def _question(app: Any, session_id: str, outcome: HookOutcome) -> str | None:

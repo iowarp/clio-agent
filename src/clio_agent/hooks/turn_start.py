@@ -39,6 +39,7 @@ from clio_agent.hooks._conversation import HOOK_DENIED, name_of
 from clio_agent.hooks._outcome import HookOutcome
 from clio_agent.hooks.prompt_source import source_of, typed_text
 from clio_agent.injections import fired
+from clio_agent.injections.marks import said_by
 
 if TYPE_CHECKING:
     from clio_agent.gact.turn_state import TurnState
@@ -153,11 +154,14 @@ def begin(state: TurnState, module: Any) -> None:
     program = _program(module)
     names = tuple(name for name in getattr(program, "tools", {}) or {} if name != "submit")
     wanted, added = Shape(), ""
+    adders: list[dict[str, str]] = []
     if due:
         outcome = _fire(state, names, narrows=program is not None)
         wanted = _wanted(names, outcome)
-        plain = [t.action for t in outcome.taken if isinstance(t.action, Add)]
-        added = "\n".join(action.text for action in plain if not action.section)
+        adds = [(t.name, t.action) for t in outcome.taken if isinstance(t.action, Add)]
+        # An agent with a flow of its own reads the sections beside the message too.
+        adders = [name for name, add in adds if program is None or not add.section]
+        added = "\n".join(add.text for _name, add in adds if not add.section)
     if program is None:
         # The agent has a flow of its own: what hooks say is read beside the message.
         added = "\n\n".join(filter(None, (wanted.text(), added)))
@@ -165,7 +169,7 @@ def begin(state: TurnState, module: Any) -> None:
     kept, note = _deliver(app, sid, told, wanted)
     if added and (digest := _digest(added)) != kept.get("added"):
         kept["added"] = digest
-        state.injections += _waiting.as_injection(added)
+        state.injections += _waiting.as_injection(said_by(added, adders))
     if note:
         state.injections.append(("hook", _again(note, kept)))
     if program is not None:

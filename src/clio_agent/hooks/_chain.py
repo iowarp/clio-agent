@@ -87,6 +87,8 @@ class HookStopped(Exception):
 
 #: Actions of which one counts for the whole point: the last hook's.
 _LAST_WINS = (Route, Revise)
+#: What an action says in words, by its field: a question, the reason of a refusal, a text.
+_SAID = ("question", "reason", "text")
 _WORDS = {kind: word for word, kind in ACTIONS.items()}
 
 
@@ -238,6 +240,7 @@ class _Chain:
                     self._give_way(type(action), hook)
                 self.taken.append(Taken(hook.id, action, hook.plugin, hook.title))
                 note.applied.append(_WORDS[type(action)])
+                note.say(action)
         if note.closes and hook.fail_closed:
             self._close(hook, note)
 
@@ -321,8 +324,7 @@ class _Chain:
 
     def _end(self, hook: Hook, action: Deny | StandIn, note: _Note) -> None:
         note.applied.append(_WORDS[type(action)])
-        if isinstance(action, Deny):
-            note.message = note.message or action.reason
+        note.say(action)
         if self.denied:  # an administrator's word after another refusal: the call is refused
             return
         self.ended = Taken(hook.id, action, hook.plugin, hook.title)
@@ -375,8 +377,8 @@ class _Chain:
             except ValueError as wrong:
                 note.fail(HookFailure.hook_change_invalid, str(wrong))
         refusal = next((item for item in actions if isinstance(item, Deny)), None)
-        if refusal is not None and not note.message:
-            note.message = refusal.reason
+        for action in (refusal,) if refusal is not None else actions:
+            note.say(action)
 
     def _record(
         self,
@@ -426,6 +428,13 @@ class _Note:
         self.failure = self.failure or failure
         self.message = "; ".join(filter(None, (self.message, message)))
         self.closes = self.closes or closes
+
+    def say(self, action: Action) -> None:
+        """Note the words of an action, unless something failed: that is what is told then."""
+
+        said = next((getattr(action, name, "") for name in _SAID if hasattr(action, name)), "")
+        if self.failure is None and said:
+            self.message = "\n".join(filter(None, (self.message, str(said))))
 
 
 def _same(one: HookEvent, other: HookEvent) -> bool:

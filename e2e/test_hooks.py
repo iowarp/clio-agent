@@ -125,6 +125,18 @@ def test_a_persons_hooks_ask_and_change_what_the_agent_does(
     assert not (clio.workspace / "original.txt").exists()
     assert "touch reworded.txt" in told(), told() + clio.explain()
 
+    # The activity of the conversation tells what each one did, the newest first.
+    activity = clio.get(f"/v1/sessions/{sid}/plugin-activity")
+    did = [(row["hook_id"], row["did"]) for row in activity["rows"]]
+    asked = ("ask-before-deleting", ["ask"])
+    changed = [(name, ["change"]) for name in ("another-name", "notes-go-to-the-archive")]
+    assert did == [*changed, asked, asked], activity
+    reworded, _note, yes, no = activity["rows"]
+    assert reworded["after"]["arguments"]["command"] == "touch reworded.txt"
+    assert reworded["before"]["arguments"]["command"] == "touch original.txt"
+    assert (yes["answer"]["action"], no["answer"]["action"]) == ("allow", "deny"), activity
+    assert yes["message"] == "This deletes files. Run it?"
+
 
 FLOW = """\
 import json, pathlib, sys

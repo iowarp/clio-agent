@@ -82,6 +82,7 @@ def emit_permission_resolution(app: Any, row: Mapping[str, Any]) -> None:
     Failure to record is reported and never changes an authorization decision.
     Missing historical attribution stays missing; current policy is not history.
     """
+    from clio_agent.gact.hook_question import choices_of  # noqa: PLC0415 - import cycle
     from clio_agent.gact.off_loop import schedule_off_loop  # noqa: PLC0415
     from clio_agent.gact.runtime.globals import _emit_semantic_event  # noqa: PLC0415
 
@@ -92,6 +93,9 @@ def emit_permission_resolution(app: Any, row: Mapping[str, Any]) -> None:
     reason = str(row.get("reason") or "")
     turn_id = str(row.get("turn_id") or "")
     call_id = str(tool.get("call_id") or row.get("call_id") or "")
+    # The answers a behavior offered; its question is in its own record (``hook.invoked``).
+    choices = [{"hook": q["hook"], "choice": q["choice"]} for q in choices_of(row)]
+    choices += [{"hook": hook, "choice": ""} for hook in row.get("answers_hooks") or ()]
     payload = {
         "permission_id": str(row.get("id") or ""),
         "assignment_id": str(row.get("assignment_id") or ""),
@@ -111,6 +115,7 @@ def emit_permission_resolution(app: Any, row: Mapping[str, Any]) -> None:
         ),
         "policy_scope_id": str(policy.get("scope_id") or ""),
         "resource_restricted": bool(policy.get("path_pattern") or policy.get("host_pattern")),
+        **({"choices": choices} if choices else {}),
     }
     subject: dict[str, Any] = {
         "permission_id": payload["permission_id"],

@@ -64,7 +64,14 @@ COMPACTION_SKIPPED_SOURCE = "compaction_skipped"
 #: The agent-callable tool that returns what a summary replaced.
 RECALL_TOOL = "recall_context"
 #: The record metadata the v3 wire carries (clio-schemas ``InjectionMetadata``).
-WIRE_METADATA_KEYS = ("derived_from", "compacted_message_ids", "kept_message_ids", "system_prompt")
+WIRE_METADATA_KEYS = (
+    "derived_from",
+    "compacted_message_ids",
+    "kept_message_ids",
+    "system_prompt",
+    # Of text that behaviors of plugins gave: who they are (``gact.injection_parts``).
+    "behaviors",
+)
 
 
 @dataclass(frozen=True)
