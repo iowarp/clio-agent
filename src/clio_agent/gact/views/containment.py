@@ -4,7 +4,7 @@ The one table the server answers from. A row is there because the containment pr
 that engine (gact-tui ``web/e2e/view-containment.spec.ts`` and
 ``desktop/tests/view-containment.test.mjs``), and its version is the lowest one it passed on.
 An engine without a row, an older version and an unknown one are ``requests_only``. Add a row
-only with a passing run; ``docs/design/sdk/plugin-platform/briefs/containment.md`` says how
+only with a passing run; ``docs/design/sdk/plugin-platform/briefs/README.md`` says how
 to make one.
 """
 
