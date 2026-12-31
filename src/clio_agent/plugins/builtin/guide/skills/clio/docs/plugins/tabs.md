@@ -177,6 +177,7 @@ view.follow('dives', {}, ({ value }) => {
 - Return the whole list of messages each time. The surface changes where they differ, and what you typed in it stays.
 - A button's action runs the plugin's tool of the same name, with the action's `context` as its arguments. An action with another name becomes a draft in the message box.
 - Give a chart or a table its rows in the message. A `dataUri` that names an artifact is read in the page: CSV, text, pictures and meshes. For Parquet, a grid or a table to group, let the data function do it.
+- A map in a page draws the outlines of the land, without streets.
 - The page's surfaces have no **Download**. Offer the formats with `view.controls({ exports })`.
 
 ## A button that does something

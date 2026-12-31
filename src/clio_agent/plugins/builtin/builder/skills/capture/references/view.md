@@ -127,7 +127,7 @@ view.follow('study', {}, ({ value }) => {
   `createSurface` with the catalog `https://iowarp.ai/a2ui/catalogs/clio-workspace/v1`, then
   `updateComponents` and `updateDataModel`. Give the whole list each time: what the person typed stays.
 - Put the rows in the components (`data`, `rows`). A `dataUri` reads an artifact's file in the page:
-  CSV, text, pictures and meshes. Grids, Parquet and grouped tables are for the data function.
+  CSV, text, pictures and meshes. Grids, Parquet and grouped tables are for the data function. A map draws the land's outlines, no streets.
 - An action whose event has the name of a tool of the plugin runs it, with the event's `context` as
   arguments. Any other is put in the message box as a draft.
 

@@ -364,11 +364,11 @@ has such a component. A page never names a file in it: the names change with eac
 | A page that imports | Loads at once | gzip |
 | --- | --- | --- |
 | `view-kit.js` | 25 kB | 9 kB |
-| `view-kit-react.js` | 681 kB | 212 kB |
+| `view-kit-react.js` | 683 kB | 216 kB |
 | `view-kit-mesh.js` | 1.1 MB | 308 kB |
-| `view-kit-a2ui.js` | 2.6 MB, with React and the parts | 759 kB |
+| `view-kit-a2ui.js` | 2.6 MB, with React and the parts | 763 kB |
 
-A chart then loads 0.8 MB, a map 1.1 MB, a mesh 1 MB, a diagram Mermaid's part for its kind, a code
+A chart then loads 0.8 MB, a map 1.7 MB with its worker, a mesh 1 MB, a diagram Mermaid's part for its kind, a code
 block its language. The kit colors 26 languages (`scripts/languages.ts`); all of shiki's are 9 MB.
 
 - The app imports the same sources (`@clio/view-kit/react/button`), so there is one copy of each part.
@@ -394,7 +394,9 @@ block its language. The kit colors 26 languages (`scripts/languages.ts`); all of
 - In a page an artifact is read by its bytes (`clio/file/read` with `{kind: "artifact"}`): text,
   pictures, meshes, and CSV tables, which the page filters and sorts itself (`src/page/a2ui-tables.ts`).
   What the server computes for the app, a grid, a section, a study, Parquet, a grouping, is refused
-  with the words to let a data function do it. There is no Download on a surface: a page declares
+  with the words to let a data function do it. A map draws the land's outlines, for
+  a page has no network, and starts its worker from a `blob:` address (`src/page/maplibre.ts`).
+  There is no Download on a surface: a page declares
   `exports`.
 - `A2uiView` takes the whole list of messages each time and applies those that differ, so what the
   person typed stays. An action goes out as `clio/a2ui/action`.
