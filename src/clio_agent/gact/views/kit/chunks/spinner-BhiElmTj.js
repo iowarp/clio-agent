@@ -1,0 +1,1 @@
+import{a as e}from"./createLucideIcon-BB2Q1qIj.js";import{t}from"./loader-circle-BS-65P5Q.js";import{l as n,u as r}from"./theme-values-DHC8yLTB.js";var i=r();function a({className:r,...a}){return/* @__PURE__ */ (0,i.jsx)(t,{"data-slot":`spinner`,role:`status`,"aria-label":n._({id:`yQE2r9`,message:`Loading`}),className:e(`size-4 animate-spin`,r),...a})}export{a as t};
