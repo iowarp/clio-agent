@@ -10,6 +10,9 @@ from clio.hooks.words import PromptSource
 if TYPE_CHECKING:
     from clio_agent.gact.turn_state import TurnState
 
+#: The metadata of a message that says what hooks made of it (``user_prompt.Judged``). Only the
+#: server writes it.
+PROMPT_KEY = "hook_prompt"
 #: The metadata of a turn that a plugin's ``hook.follow_up`` started: the behavior's name.
 FOLLOW_UP_KEY = "plugin_follow_up"
 #: How many turns in a row plugins have started, that one included.
@@ -76,4 +79,4 @@ def typed_text(state: TurnState) -> str:
     return ""
 
 
-__all__ = ["FOLLOW_UP_KEY", "PLUGIN_TURNS_KEY", "source_of", "typed_text"]
+__all__ = ["FOLLOW_UP_KEY", "PLUGIN_TURNS_KEY", "PROMPT_KEY", "source_of", "typed_text"]

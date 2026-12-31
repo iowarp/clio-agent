@@ -28,6 +28,7 @@ from clio_agent.gact.protocol.v3.tool_reference import tool_reference
 from clio_agent.gact.reasoning_timing import reasoning_timing
 from clio_agent.gact.summarization_record import WIRE_METADATA_KEYS, legacy_compaction_block
 from clio_agent.gact.tool_result_presentation import project_presentation, recorded_presentation
+from clio_agent.hooks.prompt_source import PROMPT_KEY
 
 if TYPE_CHECKING:
     from clio_agent.gact.a2ui_catalogs.registry import CatalogResolver
@@ -74,10 +75,10 @@ def _mapping(value: Any) -> Mapping[str, Any]:
     return value if isinstance(value, Mapping) else {}
 
 
-def _metadata_wire_value(value: Any) -> str | list[str]:
-    """A record metadata value as the wire types it: a list of ids, or text."""
+def _metadata_wire_value(value: Any) -> str | list[str | dict[str, str]]:
+    """A record metadata value as the wire types it: a list of ids or of names, or text."""
     if isinstance(value, (list, tuple)):
-        return [str(item) for item in value]
+        return [dict(item) if isinstance(item, Mapping) else str(item) for item in value]
     return str(value)
 
 
@@ -147,6 +148,10 @@ def _message_presentation_metadata(metadata: Mapping[str, Any]) -> dict[str, Any
                 "app_instance_id": app_instance_id,
                 "state": "pending" if metadata.get("pending_steer") is True else "delivered",
             }
+    changed = _mapping(metadata.get(PROMPT_KEY))
+    if "typed" in changed:  # behaviors of plugins changed the message before it was sent
+        by = [str(name) for name in _list(changed.get("by"))]
+        projected[PROMPT_KEY] = {"typed": str(changed["typed"]), "by": by}
     if used := memory_used_projection(metadata):
         projected["memory_used"] = used
     resumes = metadata.get("resumes_turn")  # the turn a restart's recovery continued (CC-O1)

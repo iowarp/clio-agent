@@ -1,7 +1,7 @@
 """What the behaviors of a conversation's plugins did in it: Plugin activity.
 
 Every run of a hook is a ``hook.invoked`` event of the conversation's trace
-(:mod:`clio_agent.hooks._records`), and the person's answer to a question of one is on
+(:mod:`clio_agent.hooks._records`), and the answer to a question of one is on
 ``permission.resolved``. :func:`build_activity` reads both for a conversation and its subagents
 and keeps the runs that did something, would have done something, or failed. It stores nothing.
 """
@@ -80,7 +80,7 @@ def build_activity(events: Iterable[Mapping[str, Any]], *, limit: int) -> dict[s
     """
 
     events = list(events)
-    answers = _answers(row for row in events if row.get("event_type") == _RESOLVED)
+    answers = _answers(row for row in events if row.get("event_type") != INVOKED)
     runs: Counter[str] = Counter()
     rows: list[dict[str, Any]] = []
     for event in events:

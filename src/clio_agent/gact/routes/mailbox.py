@@ -28,7 +28,8 @@ from clio_agent.gact.types import (
     PostMessageResponse,
     Session,
 )
-from clio_agent.hooks.user_prompt import PROMPT_KEY, Judged
+from clio_agent.hooks.prompt_source import PROMPT_KEY
+from clio_agent.hooks.user_prompt import Judged
 
 
 class PromoteRequest(BaseModel):

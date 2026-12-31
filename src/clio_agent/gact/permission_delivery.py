@@ -8,7 +8,7 @@ mirroring request and resolution boundaries onto the root session stream.
 from __future__ import annotations
 
 import uuid
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -253,8 +253,12 @@ def record_resolved_permission(
     action: str,
     summary: str,
     reason: str,
+    behaviors: Sequence[str] = (),
 ) -> str:
-    """Record and deliver an already resolved tool permission decision."""
+    """Record and deliver an already resolved tool permission decision.
+
+    ``behaviors`` are the ids of the hooks whose questions it answers, nobody having been asked.
+    """
     from clio_agent.tools.tool_observation import peek_call_identity  # noqa: PLC0415
 
     pid = f"perm_{uuid.uuid4().hex[:12]}"
@@ -275,6 +279,7 @@ def record_resolved_permission(
         "action": action,
         "resolved_at": now_iso,
         "reason": reason,
+        **({"answers_hooks": list(behaviors)} if behaviors else {}),
     }
     if hasattr(app.state, "permissions"):
         app.state.permissions[pid] = row

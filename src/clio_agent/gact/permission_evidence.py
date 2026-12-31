@@ -95,6 +95,7 @@ def emit_permission_resolution(app: Any, row: Mapping[str, Any]) -> None:
     call_id = str(tool.get("call_id") or row.get("call_id") or "")
     # The answers a behavior offered; its question is in its own record (``hook.invoked``).
     choices = [{"hook": q["hook"], "choice": q["choice"]} for q in choices_of(row)]
+    choices += [{"hook": hook, "choice": ""} for hook in row.get("answers_hooks") or ()]
     payload = {
         "permission_id": str(row.get("id") or ""),
         "assignment_id": str(row.get("assignment_id") or ""),

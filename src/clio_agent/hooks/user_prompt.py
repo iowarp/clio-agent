@@ -38,7 +38,7 @@ from clio_agent.hooks._conversation import HookRefused, in_conversation, name_of
 from clio_agent.hooks._outcome import HookOutcome
 from clio_agent.hooks.defer import suspend_turn_defer
 from clio_agent.hooks.lifecycle import waiting_context
-from clio_agent.hooks.prompt_source import FOLLOW_UP_KEY, source_of, typed_text
+from clio_agent.hooks.prompt_source import FOLLOW_UP_KEY, PROMPT_KEY, source_of, typed_text
 from clio_agent.injections.marks import said_by
 from clio_agent.lm.model_said import notice
 
@@ -47,8 +47,6 @@ if TYPE_CHECKING:
     from clio_agent.gact.turn_state import TurnState
 
 _EVENT = HOOK_EVENTS[On.prompt_submit]
-#: The metadata of a message that says what hooks made of it. Only the server writes it.
-PROMPT_KEY = "hook_prompt"
 #: The reply a hook gave for the turn that runs: its loop records it and asks no model.
 HOOK_ANSWER: ContextVar[str | None] = ContextVar("clio_hook_answer", default=None)
 
