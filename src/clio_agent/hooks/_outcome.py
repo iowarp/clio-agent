@@ -70,7 +70,8 @@ class HookRecord:
         returned: The words of the actions it returned (``ask``, ``change``, ...).
         applied: Those that counted.
         failure: Why it, or one of its actions, did not count.
-        message: The failure in words, or the reason of a refusal.
+        message: The failure in words; else the reason of a refusal, the question it asked or the
+            text it added.
         before: The values a change replaced, by field; of a view, nothing.
         after: The values it gave; of a view, its operations.
         replaced_by: The hook whose ``route`` or ``revise`` took the place of this one's.
