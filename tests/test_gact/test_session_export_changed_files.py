@@ -32,6 +32,7 @@ def _write_trace(app: Any, sid: str, events: list[dict[str, Any]]) -> None:
     assert roots, "semantic_trace_backend has no durable replay root"
     path = Path(roots[0]) / f"{sid}.semantic.jsonl"
     path.parent.mkdir(parents=True, exist_ok=True)
+    backend.flush()  # what the server's own thread still has to write to this file
     path.write_text("\n".join(json.dumps(ev) for ev in events) + "\n", encoding="utf-8")
 
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import Callable, Iterator
 from dataclasses import asdict, replace
 from datetime import datetime, timezone
@@ -21,8 +22,29 @@ if TYPE_CHECKING:
     from clio_agent.gact.assignment_rewind import ExcludedFollowUps
     from clio_agent.gact.session_export_active import ActiveBranchScope
 
+logger = logging.getLogger(__name__)
 
-def _events(app: FastAPI, sid: str) -> tuple[list[dict[str, Any]], str]:
+
+def _trace_event(line: bytes) -> dict[str, Any]:
+    """One recorded event of a trace file.
+
+    Raises:
+        ValueError: The line is not one: it was cut off, or is still being written.
+    """
+    event = json.loads(line)
+    if not isinstance(event, dict) or not event.get("event_id"):
+        raise ValueError("it is not a recorded event")
+    return event
+
+
+def _events(
+    app: FastAPI, sid: str, issues: list[dict[str, Any]] | None = None
+) -> tuple[list[dict[str, Any]], str]:
+    """A session's recorded events, and where they were read from.
+
+    A damaged line does not cost the others: it is left out and logged, and an export passes
+    ``issues`` to say in its place which line it lacks.
+    """
     backend = getattr(app.state, "semantic_trace_backend", None)
     flush = getattr(backend, "flush", None)
     if callable(flush):
@@ -40,11 +62,26 @@ def _events(app: FastAPI, sid: str) -> tuple[list[dict[str, Any]], str]:
         )
         if not path.exists():
             continue
-        with path.open(encoding="utf-8") as stream:
-            for line in stream:
+        with path.open("rb") as stream:
+            for number, line in enumerate(stream, 1):
                 if not line.strip():
                     continue
-                event = json.loads(line)  # A damaged trace must not silently disappear.
+                try:
+                    event = _trace_event(line)
+                except ValueError as exc:
+                    logger.warning(
+                        "trace line unreadable file=%s line=%d reason=%s", path, number, exc
+                    )
+                    if issues is not None:
+                        issues.append(
+                            {
+                                "reason": "semantic_trace_line_unreadable",
+                                "file": path.name,
+                                "line": number,
+                                "detail": str(exc),
+                            }
+                        )
+                    continue
                 if event.get("session_id") == sid:
                     events[str(event["event_id"])] = event
     if events:
@@ -301,7 +338,8 @@ def _session_transcript(
         for m in message_rows
         if not excluded or m.turn_id not in excluded.turn_ids
     ]
-    raw_events, source = _events(app, sid)
+    trace_issues: list[dict[str, Any]] = []
+    raw_events, source = _events(app, sid, trace_issues)
     from clio_agent.gact.session_export_active import (  # noqa: PLC0415
         _event_permission_id,
         filter_session_interactions,
@@ -335,7 +373,7 @@ def _session_transcript(
         ]
     tools = _tool_records(messages, events)
     skills = recorded_skills(events, tools)
-    issues = message_issues + [
+    issues = [*message_issues, *trace_issues] + [
         {"reason": "historical_tool_record_only", "call_id": row["call_id"]}
         for row in tools
         if row["source"] != "semantic_trace"
