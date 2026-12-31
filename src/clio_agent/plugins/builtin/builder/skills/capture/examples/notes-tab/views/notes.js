@@ -4,6 +4,8 @@ const [status, list, text, add] = ['status', 'notes', 'text', 'add'].map((id) =>
   document.getElementById(id),
 );
 const view = await connect();
+// A new conversation has no message yet, and its tab calls no tools.
+if (!view.offers('tools/call')) document.querySelector('.new').remove();
 
 /** The button runs the plugin's tool, as the agent's calls run: CLIO may ask the person first. */
 async function keep() {

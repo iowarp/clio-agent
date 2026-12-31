@@ -840,6 +840,7 @@ What every failed call raises, from `clio.host`. `reason` is one of these:
 |---|---|
 | `HostReason.capability_not_granted` | Capability not granted. |
 | `HostReason.read_only` | A data function or a read-only tool asked for something that changes state. |
+| `HostReason.method_not_allowed` | Code that only reads sent something other than `GET` or `HEAD`, and the person did not allow it. |
 | `HostReason.no_conversation` | There is no conversation, as in a view opened outside one. |
 | `HostReason.stopped` | The turn, or the conversation, was stopped. |
 | `HostReason.invalid` | A value given is not one the method takes. The message says which. |

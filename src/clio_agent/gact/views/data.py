@@ -40,6 +40,7 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import Response
 
+from clio.host import HostReason
 from clio.views import ViewBytes
 from clio_agent.gact.views.file_reads import opened_paths
 from clio_agent.gact.views.follows import followed
@@ -235,9 +236,20 @@ class DataRun:
             raise
 
 
+#: What the person did not allow is said in their words. By the host's reason: what the plugin's
+#: author reads beside it.
+_NOT_ALLOWED: dict[str, str] = {
+    HostReason.method_not_allowed: "A data function sends GET and HEAD by itself, and the person "
+    "is asked about another method. Give the plugin a tool for it, and call that from the page.",
+    HostReason.host_not_allowed: "The person is asked about a host the plugin does not list. "
+    "The hosts in network on its class are on the card they accept.",
+    HostReason.stopped: "The request needed the person's answer, and went without it.",
+}
+
+
 def _refusal(view: OpenView, name: str, exc: Exception) -> ViewProtocolError:
     """What the page reads of a function that gave nothing."""
-    from clio.host import HostError, HostReason  # noqa: PLC0415
+    from clio.host import HostError  # noqa: PLC0415
     from clio_agent.hooks._worker import WorkerProblem  # noqa: PLC0415
     from clio_agent.hooks._worker_messages import ErrorReason  # noqa: PLC0415
     from clio_agent.plugins.code import PluginCodeError  # noqa: PLC0415
@@ -262,6 +274,10 @@ def _refusal(view: OpenView, name: str, exc: Exception) -> ViewProtocolError:
         )
     host = exc.code if isinstance(exc, PartFailed) and exc.reason is ErrorReason.host else ""
     host = str(exc.reason) if isinstance(exc, HostError) else host
+    if host in _NOT_ALLOWED:
+        return ViewProtocolError(
+            reasons.refused, f"{str(exc).rstrip('.')}.", f"{name}: {_NOT_ALLOWED[host]}"
+        )
     if host == HostReason.read_only:
         return ViewProtocolError(
             reasons.read_only,
@@ -288,7 +304,8 @@ async def read_data(app: Any, view: OpenView, name: str, body: Any, *, known: st
 
     Raises:
         ViewProtocolError: ``invalid_request``, ``not_declared``, ``timed_out``, ``too_large``,
-            ``read_only`` (it tried to change something), ``plugin_stopped`` (its process
+            ``read_only`` (it tried to change something), ``refused`` (the person did not allow
+            a request of it), ``plugin_stopped`` (its process
             ended) or ``plugin_failed``, with a message for a person.
     """
     from clio_agent.gact.views import tool_progress  # noqa: PLC0415

@@ -69,7 +69,13 @@ class _Server:
         ViewerList.decode(reply.json())
         return reply.json()
 
-    def open(self, view: str, placement: str, session: str) -> Any:
+    def draft_tabs(self, **query: Any) -> dict[str, bool]:
+        """Which tabs a new conversation will have, and whether each waits for it to begin."""
+        reply = self.client.get("/v1/plugin-tabs", params={"workspace_id": self.workspace, **query})
+        assert reply.status_code == 200, reply.text
+        return {row["id"]: row.pop("needs_conversation") for row in reply.json()["tabs"]}
+
+    def open(self, view: str, placement: str, session: str | None) -> Any:
         body = {"engine": ENGINE, "view": view, "placement": placement, "session_id": session}
         return self.client.post(f"{self.views}/openings", json=body)
 
@@ -122,6 +128,25 @@ def test_a_tab_is_listed_and_opened_where_the_agent_has_the_plugin(server: _Serv
     server.client.patch(f"/v1/sessions/{session}/agent", json={"add": []})
     assert server.tabs(session) == []
     assert server.client.get(frame).status_code == 404
+
+
+def test_a_new_conversation_has_its_tabs_before_the_first_message(server: _Server) -> None:
+    before = server.draft_tabs()
+    server.install(CRYSTAL_LAB)
+    server.install(CRYSTAL_LAB.with_name("field-lab"))
+
+    # The agent chosen for it has the plugins, as it will in the conversation.
+    chosen = server.draft_tabs(add=["crystal-lab", "field-lab"])
+    added = {"crystal-lab/structures": False, "field-lab/notes": True}
+    assert chosen == {**before, **added}
+    assert server.draft_tabs() == before
+
+    opened = server.open("crystal-lab/structures", "tab", None)
+    assert opened.status_code == 201, opened.text
+    assert opened.json()["scope"] == "workspace"
+    assert "tools/call" in [row["request"] for row in opened.json()["off"]]
+    waits = server.open("field-lab/notes", "tab", None)
+    assert (waits.status_code, waits.json()["error"]["error"]) == (409, "view_needs_conversation")
 
 
 def test_the_left_bar_page_opens_in_its_own_context(server: _Server) -> None:

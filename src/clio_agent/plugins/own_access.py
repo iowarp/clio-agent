@@ -230,6 +230,7 @@ def _ask(scope: HostScope, title: str) -> None:
         "answers": ["allow", "deny"],
         "consent": {"scope": "plugin_own_access", "plugin": title, "lasting": True},
         "trust_question": True,
+        **({"asked_by": scope.opened.view.page.wire()} if scope.opened is not None else {}),
     }
     session = scope.state.sessions.get(scope.session_id)
     answer = gate._ask_person(

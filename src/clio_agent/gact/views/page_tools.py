@@ -196,17 +196,9 @@ def _as_page(view: OpenView, tools: _PageTools) -> Iterator[None]:
     from clio_agent.plugin_host._caller import (  # noqa: PLC0415
         CALLING_PAGE,
         PAGE_TOOLS,
-        CallingPage,
     )
 
-    opening = view.opening
-    page = CallingPage(
-        view=opening.view,
-        title=opening.title,
-        plugin=view.source.plugin[1],
-        plugin_title=opening.plugin_title,
-    )
-    asked, given = CALLING_PAGE.set(page), PAGE_TOOLS.set(tools)
+    asked, given = CALLING_PAGE.set(view.page), PAGE_TOOLS.set(tools)
     try:
         yield
     finally:

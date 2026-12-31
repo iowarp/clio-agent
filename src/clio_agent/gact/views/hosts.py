@@ -457,6 +457,7 @@ class HostQuestions:
             # Kept for the plugin, not used once: the card words it so.
             "consent": {"scope": "plugin_host", "plugin": title, "host": host, "lasting": True},
             "trust_question": True,
+            "asked_by": question.view.page.wire(),
         }
         try:
             asked = f"Let {title} connect to {host}?"

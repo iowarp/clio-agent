@@ -200,7 +200,8 @@ class TrialHost:
             message = decode_message(ViewSide.page, value)
             result = await self._result(message)
         except ViewProtocolError as exc:
-            self.trial.said(self.trial.errors, f"{method or 'a message'} was refused: {exc}")
+            said = f"{exc} {exc.detail}".rstrip()
+            self.trial.said(self.trial.errors, f"{method or 'a message'} was refused: {said}")
             if not isinstance(number, str | int):
                 return None
             error = ViewError(reason=exc.reason, message=exc.message)

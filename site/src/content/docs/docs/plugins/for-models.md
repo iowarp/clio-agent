@@ -244,8 +244,11 @@ First choose where it shows:
 | To look at a kind of file ("when I open a .scan file I only get text") | **A viewer** |
 | Another system's own screen, served by that system | An MCP App, which its MCP server shows |
 
-A viewer opens files with or without a conversation. A tab belongs to a conversation. When the
-thing to see is a file, make a viewer, not a tab with a file picker.
+A viewer opens files with or without a conversation. A tab belongs to a conversation, and opens in
+a new one before its first message too, where it reads what the plugin kept in the workspace. When
+the class lists `session`, `calls`, `tasks`, `answer`, `thinking` or `send_messages`, it says that
+it starts with that message, so list those only when the plugin uses them. When the thing to see is
+a file, make a viewer, not a tab with a file picker.
 
 A viewer you made opens its files once the person accepted the card, in the place of plain text, and
 the card says so: "Opens your .scan files, in place of plain text." Name the types themselves in
@@ -462,8 +465,8 @@ button.onclick = async () => {
 - Only the plugin's own tools, by the function's name, or `<server>_<tool>` for its MCP server. A
   tool of CLIO or of another plugin needs `Capability.tools` on the class, which its card shows.
 - Never call a tool while the page loads or from `follow`: a call is something the person does.
-- `view.offers('tools/call')` is false for a viewer outside a conversation, or in one that does not
-  have the plugin: leave the button out.
+- `view.offers('tools/call')` is false for a viewer or a tab outside a conversation (a new one has
+  no message yet), or in one that does not have the plugin: leave the button out.
 
 For something the agent has to think about, `view.draft('Summarize the open issues')` puts the
 request in the message box, and the person sends it.
@@ -539,7 +542,7 @@ await view.enlarge(true);                      // over the conversation; false g
 - A key of the service stays in the vault: a `SignIn` on the class, and a `@view_data` function that
   makes the short session token with `host.web`. It sends `GET`; a `POST` is asked about. CLIO asks
   for a key that is not there above the page, and the page's `view.data` waits: show that you wait,
-  then the result, or the error's message. Never write where to give a key ([What a plugin reaches, and its card](#what-a-plugin-reaches-and-its-card)).
+  then the result, or the error's message, which is for the person (`detail` is for you). Never write where to give a key ([What a plugin reaches, and its card](#what-a-plugin-reaches-and-its-card)).
 - The Linux desktop app has no live connections. Check `'RTCPeerConnection' in window`, and say it.
 - `try_plugin_page` has no microphone and no answer: it shows the page as it is before both.
 
@@ -964,6 +967,8 @@ const [status, list, text, add] = ['status', 'notes', 'text', 'add'].map((id) =>
   document.getElementById(id),
 );
 const view = await connect();
+// A new conversation has no message yet, and its tab calls no tools.
+if (!view.offers('tools/call')) document.querySelector('.new').remove();
 
 /** The button runs the plugin's tool, as the agent's calls run: CLIO may ask the person first. */
 async function keep() {

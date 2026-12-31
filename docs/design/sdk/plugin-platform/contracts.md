@@ -295,8 +295,10 @@ each. Size, version and revision go in headers. JSON never carries them.
 
 Errors are the page's own reasons (`ViewErrorReason`) as the error code. Beside the plugin's own
 failure (`plugin_failed`) a data function has `read_only` (it tried to change something),
-`plugin_stopped` (its process ended; the next request starts another), `timed_out` and
-`too_large`.
+`refused` (the person did not allow a request of it, or did not answer), `plugin_stopped` (its
+process ended; the next request starts another), `timed_out` and `too_large`. The message can be
+shown to the person. `details.detail`, when there is one, is for the plugin's author; the page has
+it as `detail` of the `ViewRequestError`.
 
 **What a followed function depends on.** The server keeps each question the function asked its
 `host` and a digest of the answer (`plugin_host/_reads.py`): records, calls, tasks, artifacts,
@@ -384,7 +386,7 @@ It is the reminder `view_save`, given through what hooks add for a turn (`hooks/
 - A viewer in a conversation that does not have the plugin has `tools/call` off
   (`plugin_not_in_conversation`): that conversation has neither its tools nor its behaviors.
 - Where no conversation shows the question, the app shows it above the page: for a left-bar page,
-  and for a tab on a phone.
+  and for a tab on a phone. A question about a host is above the view in every case.
 
 ### What the agent sees of a view
 
@@ -482,14 +484,17 @@ person's `choices`.
 | Where the rows are | What they hold |
 | --- | --- |
 | `GET /v1/sessions/{session}/plugin-tabs` | A `PageTabRow` for each page tab of the plugins the conversation's agent carries, after the A2UI tabs. Its `links` are the schemes of links that open it: `science-entry://<place>` in a message, a file or a chart opens the tab, which gets `<place>` as its `locator`, or as `clio/focus` when it is open |
+| `GET /v1/plugin-tabs?workspace_id=&agent_ref=&add=&remove=` | The same for a new conversation, by the agent chosen for it, as `GET /v1/commands` lists its commands. `needs_conversation` says that the tab starts with the first message: one an MCP server fills, and one of a plugin whose class lists a capability of `clio.host.IN_CONVERSATION` |
 | `GET /v1/plugin-pages` | A `PageTabRow` with `placement: "primary"`, and `page`, `plugin_ref` and `context_session_id` as in every row there. `POST .../open` answers it with its context and no surfaces; the view is then opened in that context |
 | `GET /v1/workspaces/{workspace}/views/viewers` | The `ViewerList`: every viewer of the installed and trusted plugins |
 | The same with one of `path`, `artifact` and `version`, or `resource` | The viewers that fit that file, in the order of **Open with**, and `file_type`, `viewer`, `why` and `open_with`. The app says with `clio_viewer=true` that it has a viewer of its own, and with `declined`, once for each, which viewers answered `clio/unsupported` |
 | `PUT /v1/workspaces/{workspace}/views/viewers/choice` | Takes `{file_type, viewer}`; `viewer: null` clears the choice. Answers the new `ViewerList` |
 | `POST /v1/data-sources/table-query` | The rows behind an address of a plugin's own (`study://…/measurements`), for a chart, table or map. The body is that of an artifact's table query with `uri` and `session_id`. The plugin's tab names the data function in `sources`; it is asked each time, and views read again on `plugin.record` and `call.view_rows`. Refusals: `data_source_unknown`, `data_source_failed`. No rows yet: `empty: "data_source_empty"` |
 
-A tab or page opens only in a conversation whose agent carries the plugin, and ends when it is
-taken out. A plugin's id names its views, so one plugin has each id for viewers: CLIO's own
+A tab or page opens in a conversation whose agent carries the plugin, and ends when it is taken
+out. Before the first message a tab opens without one (`session_id: null`), for the workspace, of
+any installed and trusted plugin; `view_needs_conversation` refuses one that needs it. The app
+gives the tabs open in a new conversation to the one the first message makes. A plugin's id names its views, so one plugin has each id for viewers: CLIO's own
 comes before one from another marketplace.
 
 `POST /v1/workspaces/{workspace}/views/openings` takes a `ViewOpeningRequest`
@@ -523,7 +528,8 @@ table of proven engines is `gact/views/containment.py`; an engine it does not ha
 **A host the plugin did not declare.** The engine blocks it and reports it to
 `POST /v1/views/{opening}/report`. The server reads the host from the report and asks the
 person. In a conversation, or a left-bar page's context session, that is a permission request
-(tool `plugin_view_host`, answers `allow` and `deny`, `consent.scope` `plugin_host`). Without
+(tool `plugin_view_host`, answers `allow` and `deny`, `consent.scope` `plugin_host`), whose
+`asked_by` names the view: the app shows it above that view too, and one answer is enough. Without
 one, it is an event on `GET /v1/events`:
 
 | Event | Payload | The app |

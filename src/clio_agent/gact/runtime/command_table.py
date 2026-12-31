@@ -353,7 +353,7 @@ def command_table(
         if session_id:
             plugin_rows = list(session_resolution(app, session_id).commands)
         else:
-            chosen = _draft_resolution(app, draft or DraftAgent(), workspace_id)
+            chosen = draft_resolution(app, draft or DraftAgent(), workspace_id)
             plugin_rows = list(chosen.commands)
     except SessionAgentUnavailable as exc:
         logger.warning("agent commands not listed reason=%s agent=%s", exc.reason, exc.ref)
@@ -378,7 +378,7 @@ def command_table(
     return place(rows)
 
 
-def _draft_resolution(app: "FastAPI", draft: DraftAgent, workspace_id: str) -> Resolution:
+def draft_resolution(app: "FastAPI", draft: DraftAgent, workspace_id: str) -> Resolution:
     """What the agent of a conversation that is not there yet would have."""
 
     return resolve_for_session(
@@ -437,6 +437,7 @@ __all__ = [
     "command_row",
     "DraftAgent",
     "command_table",
+    "draft_resolution",
     "file_roots",
     "file_row",
     "place",

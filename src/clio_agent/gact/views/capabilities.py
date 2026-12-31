@@ -187,6 +187,7 @@ def _in_conversation(
                 **{"capability": capability.value, "lasting": True},
             },
             "trust_question": True,
+            "asked_by": view.page.wire(),
         },
         capability.value,
         gate.script_grants.approval_mode(app.state.sessions.get(session_id)),

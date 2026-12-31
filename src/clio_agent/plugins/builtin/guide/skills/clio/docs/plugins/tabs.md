@@ -80,6 +80,8 @@ const [status, list, text, add] = ['status', 'notes', 'text', 'add'].map((id) =>
   document.getElementById(id),
 );
 const view = await connect();
+// A new conversation has no message yet, and its tab calls no tools.
+if (!view.offers('tools/call')) document.querySelector('.new').remove();
 
 /** The button runs the plugin's tool, as the agent's calls run: CLIO may ask the person first. */
 async function keep() {
@@ -191,6 +193,7 @@ A data function only reads. What a page changes, it changes with a tool of the p
 - The call goes where the agent's calls go. The same rules and behaviors apply, and where the tool asks, the question says which page asked. `take_note` has `permission=Action.allow`, so it runs without one.
 - The call is in the conversation, as one you made on this page.
 - `structuredContent` is what a tool that returns a `dict` gave, and `content[0].text` is its text. A tool that failed has `isError`. When you or a rule refuse the call, `callTool` throws, with the reason as the message.
+- A new conversation has no message yet, and its tab calls no tools: `view.offers('tools/call')` is `false` there. A tab whose class lists `session`, `calls`, `tasks`, `answer`, `thinking` or `send_messages` starts with the first message, and says so.
 - A page calls the tools of its own plugin. It can call the conversation's other tools only when the class lists `Capability.tools`, which the card shows.
 
 For something the agent has to think about, `view.draft('Summarize the open issues')` writes the request in the message box, and the agent does it when you send it.

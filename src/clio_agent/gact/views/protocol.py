@@ -169,12 +169,17 @@ class ViewOffReason(StrEnum):
 
 
 class ViewProtocolError(ValueError):
-    """A message this protocol refuses, with its typed reason."""
+    """A message this protocol refuses, with its typed reason.
 
-    def __init__(self, reason: ViewErrorReason, message: str) -> None:
+    The message is for a person, whom the page may show it. ``detail`` is for the plugin's author:
+    what in the plugin led to it, and what to do there.
+    """
+
+    def __init__(self, reason: ViewErrorReason, message: str, detail: str = "") -> None:
         super().__init__(message)
         self.reason = reason
         self.message = message
+        self.detail = detail
 
 
 def error_code(reason: ViewErrorReason) -> int:

@@ -10,12 +10,13 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Collection
+from collections.abc import Collection, Iterable
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any
 
 from pydantic import Field
 
+from clio.host import IN_CONVERSATION
 from clio_agent.gact.views.contract import (
     FileSource,
     PageTabRow,
@@ -36,6 +37,7 @@ from clio_agent.tools.request_locale import localized
 
 if TYPE_CHECKING:
     from clio_agent.plugins.records import PluginRecord
+    from clio_agent.plugins.resolve import Resolution
 
 __all__ = [
     "PLUGIN_NOT_TRUSTED",
@@ -43,8 +45,11 @@ __all__ = [
     "applied_plugins",
     "carried_plugins",
     "navigation_row",
+    "needs_conversation",
     "page_tabs",
+    "plugin_page_tabs",
     "plugin_title",
+    "plugins_of",
     "viewer_list",
     "viewer_plugins",
     "viewers_for",
@@ -77,6 +82,12 @@ def plugin_title(record: PluginRecord) -> str:
     """What the frame around a page calls the plugin: its title, or its id without one."""
 
     return str((record.host or {}).get("title") or record.id)
+
+
+def needs_conversation(record: PluginRecord) -> bool:
+    """Whether a plugin's tabs open in a conversation alone (:class:`clio.views.Tab`)."""
+
+    return not IN_CONVERSATION.isdisjoint(record.capabilities)
 
 
 def _views(record: PluginRecord) -> ManifestParts:
@@ -143,6 +154,12 @@ def carried_plugins(app: Any, session_id: str, *, pinned: bool = False) -> list[
             resolution = session_resolution(app, session_id)
     except SessionAgentUnavailable:
         return []
+    return plugins_of(app, resolution)
+
+
+def plugins_of(app: Any, resolution: Resolution) -> list[PluginRecord]:
+    """The installed and trusted plugins of a resolved agent, in its order."""
+
     store = _store(app)
     # By marketplace and id, so a project's plugin is found as well as any other.
     everything = [*store.records(), *store.every_installed_record()]
@@ -180,9 +197,22 @@ def _row(app: Any, record: PluginRecord, part: TabPart | ViewerPart) -> dict[str
 def page_tabs(app: Any, session_id: str) -> list[PageTabRow]:
     """The tabs with a page of their own that the conversation's agent carries."""
 
+    return [row for _, row in plugin_page_tabs(app, carried_plugins(app, session_id))]
+
+
+def plugin_page_tabs(
+    app: Any, plugins: Iterable[PluginRecord]
+) -> list[tuple[PluginRecord, PageTabRow]]:
+    """The tabs of ``plugins`` with a page of their own, each with its plugin."""
+
     return [
-        PageTabRow(**_row(app, record, part), placement=TabPlacement.tab, links=list(part.links))
-        for record in carried_plugins(app, session_id)
+        (
+            record,
+            PageTabRow(
+                **_row(app, record, part), placement=TabPlacement.tab, links=list(part.links)
+            ),
+        )
+        for record in plugins
         for part in _views(record).tabs
         if part.page and not part.navigation
     ]

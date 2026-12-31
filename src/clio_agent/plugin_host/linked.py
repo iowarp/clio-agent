@@ -167,6 +167,7 @@ def _answer(
         # Kept beyond the call: the card says Allow, and not once.
         "consent": {"scope": "plugin_file", "plugin": title, "path": str(found), "lasting": True},
         "trust_question": True,
+        "asked_by": view.page.wire(),
     }
     answer = gate._ask_person(  # noqa: SLF001 - CLIO's one way to ask a person
         scope.app,

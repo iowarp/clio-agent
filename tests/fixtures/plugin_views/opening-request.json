@@ -86,14 +86,14 @@
       }
     },
     {
-      "why": "a tab outside a conversation",
+      "why": "a left-bar page without its context",
       "row": {
         "engine": {
           "name": "chromium",
           "version": "158"
         },
         "view": "science-log/log",
-        "placement": "tab",
+        "placement": "page",
         "session_id": null,
         "file": null
       }
