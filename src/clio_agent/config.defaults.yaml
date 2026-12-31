@@ -459,11 +459,6 @@ limits.tool_structured_bytes: 32768
 # bodies and media are read on demand; nothing is cut.
 limits.transcript_page_chars: 1048576
 
-# CLIO_TRANSIENT_PROVIDER_RETRY_DELAYS  (list)  <- src/clio_agent/agent.py
-# Comma-separated backoff delays (seconds) between retries of a transient
-# provider error; set empty to disable these retries.
-# limits.transient_provider_retry_delays:  # default unset; resolved in code
-
 # CLIO_GACT_TURN_TIMEOUT_S  (float)  <- src/clio_agent/gact/_params.py
 # Seconds a turn may run with no progress before it is timed out; raise for
 # long-running turns, lower to fail stuck turns faster.

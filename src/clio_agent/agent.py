@@ -19,11 +19,10 @@ Usage:
 """
 
 import threading
-import time
 from contextlib import contextmanager
-from typing import Any, Callable, Dict
+from typing import Any, Dict
 
-from clio_agent import conf, paths
+from clio_agent import paths
 from clio_agent.arc import history_mode
 from clio_agent.arc.memory import ARCMemory
 from clio_agent.arc.storage import make_arc_store
@@ -463,92 +462,6 @@ class ClioAgent:
         from clio_agent.tools.reaper import restart_every_fleet_at  # noqa: PLC0415
 
         return restart_every_fleet_at(self, reaper, root)  # CV-D3: one fleet per value set
-
-    def _call_with_transient_provider_retries(
-        self,
-        label: str,
-        call: Callable[[], Any],
-    ) -> Any:
-        """Call a provider-backed function with bounded transient-error backoff."""
-        delays = self._transient_provider_retry_delays()
-        attempt = 0
-        while True:
-            try:
-                return call()
-            except CancellationError:
-                raise
-            except Exception as exc:
-                if not self._is_transient_provider_error(exc) or attempt >= len(delays):
-                    raise
-                delay_s = delays[attempt]
-                attempt += 1
-                if self.verbose:
-                    print(
-                        f"[Provider] {label} transient failure; "
-                        f"retry {attempt}/{len(delays)} after {delay_s:g}s: {exc}"
-                    )
-                if delay_s > 0:
-                    time.sleep(delay_s)
-
-    @staticmethod
-    def _is_transient_provider_error(exc: Exception) -> bool:
-        """Return whether an exception looks like a retryable provider throttle/outage."""
-        text = str(exc).lower()
-        return any(
-            marker in text
-            for marker in (
-                "ratelimit",
-                "rate limit",
-                "tokens/minute",
-                "429",
-                "too many requests",
-                "temporarily unavailable",
-                "service unavailable",
-            )
-        )
-
-    @staticmethod
-    def _transient_provider_retry_delays() -> tuple[float, ...]:
-        """Return configured transient provider retry delays in seconds."""
-        items: list[str] | None = conf.resolve(
-            "limits.transient_provider_retry_delays",
-            env="CLIO_TRANSIENT_PROVIDER_RETRY_DELAYS",
-            default=None,
-            cast=conf.as_csv,
-        )
-        if items is None:
-            # conf treats a set-but-empty env var as "unset" (it falls through
-            # to the default), but this knob's documented disable contract is
-            # that CLIO_TRANSIENT_PROVIDER_RETRY_DELAYS="" (set, empty) turns
-            # retries OFF. Preserve it: only a truly absent variable falls back
-            # to the 5s/15s default. A file-layer value still wins when present
-            # (resolve returned it above before we ever got here).
-            import os  # noqa: PLC0415 - only needed on this fallthrough
-
-            raw_env = os.environ.get("CLIO_TRANSIENT_PROVIDER_RETRY_DELAYS")
-            if raw_env is not None and raw_env.strip() == "":
-                return ()
-            items = ["5", "15"]
-        # Explicit disable sentinel (a lone false/off/none/disabled token) -> no
-        # retries.
-        if len(items) == 1 and str(items[0]).strip().lower() in {
-            "false",
-            "off",
-            "none",
-            "disabled",
-        }:
-            return ()
-        delays: list[float] = []
-        for item in items:
-            token = str(item).strip()
-            if not token:
-                continue
-            try:
-                delay = float(token)
-            except ValueError:
-                continue
-            delays.append(max(0.0, min(delay, 60.0)))
-        return tuple(delays)
 
     @staticmethod
     def _raise_if_cancelled(stage: str) -> None:

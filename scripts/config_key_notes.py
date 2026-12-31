@@ -969,10 +969,6 @@ KEY_NOTES: dict[str, str] = {
         "messages join it newest first until it is spent, at least one always does, and older "
         "ones page in by cursor. Larger tool bodies and media are read on demand; nothing is cut."
     ),
-    "limits.transient_provider_retry_delays": (
-        "Comma-separated backoff delays (seconds) between retries of a transient provider error; "
-        "set empty to disable these retries."
-    ),
     "limits.turn_timeout_s": (
         "Seconds a turn may run with no progress before it is timed out; raise for long-running "
         "turns, lower to fail stuck turns faster."
