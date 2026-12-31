@@ -148,6 +148,7 @@ def _ruled(app: Any, session_id: str, host: str) -> str:
         return "allow"
     if app is None:
         return ""
+    from clio_agent.gact.runtime.conversation_rules import rules_for  # noqa: PLC0415
     from clio_agent.gact.runtime.grant_resolver import KIND_BROWSER_HOST, resolve  # noqa: PLC0415
     from clio_agent.gact.runtime.permission_actions import POLICY_ALLOWING  # noqa: PLC0415
 
@@ -155,7 +156,7 @@ def _ruled(app: Any, session_id: str, host: str) -> str:
     action = resolve(
         KIND_BROWSER_HOST,
         host,
-        policies=getattr(app.state, "permission_policies", None),
+        policies=rules_for(app, session_id),
         session_id=session_id,
         workspace_id=str(getattr(session, "workspace_id", "") or ""),
     )
@@ -281,6 +282,7 @@ def _remember(record: "PageRecord", host: str) -> None:
 
 def grant(app: Any, session_id: str, host: str, *, grantor: str) -> None:
     """Grant ``host`` (scoped to its registrable site domain) to this conversation."""
+    from clio_agent.gact.runtime.conversation_rules import conversation_for  # noqa: PLC0415
     from clio_agent.gact.runtime.grant_resolver import KIND_BROWSER_HOST  # noqa: PLC0415
     from clio_agent.gact.runtime.permission_policies import (  # noqa: PLC0415
         _appended,
@@ -302,7 +304,7 @@ def grant(app: Any, session_id: str, host: str, *, grantor: str) -> None:
         {
             "kind": KIND_BROWSER_HOST,
             "scope": "session",
-            "scope_id": session_id,
+            "scope_id": conversation_for(app, session_id),
             "host_pattern": site,
             "action": "allow",
             "grantor": grantor,

@@ -21,6 +21,7 @@ same table, so listing and running cannot disagree.
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 import shlex
@@ -29,7 +30,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from clio_agent.gact.agents.resolution import SessionAgentUnavailable, session_resolution
+from clio_agent.gact.agents.resolution import (
+    SessionAgentUnavailable,
+    default_agent_ref,
+    default_conversation_mode,
+    resolution_agent_def,
+    resolve_for_session,
+    session_resolution,
+)
 from clio_agent.gact.plugin_commands import function_row
 from clio_agent.plugins.command_text import expand_plugin_text
 from clio_agent.plugins.commands import (
@@ -39,9 +47,14 @@ from clio_agent.plugins.commands import (
     read_command_meta,
     read_commands,
 )
+from clio_agent.plugins.resolve import Delta
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
+
+    from clio_agent.plugins.resolve import Resolution
+
+logger = logging.getLogger(__name__)
 
 #: Frontmatter a command file may carry that CLIO lists but does not act on.
 UNSUPPORTED_FIELDS = ("model", "allowed-tools", "allowed_tools", "disable-model-invocation")
@@ -56,6 +69,17 @@ FILE_QUALIFIER = {
 }
 #: Fields a row carries for the server only; the wire row leaves them out.
 _INTERNAL = ("prompt_template", "root", "function")
+
+
+@dataclass(frozen=True)
+class DraftAgent:
+    """The agent chosen for a conversation before its first message."""
+
+    #: ``marketplace/plugin/agent``; empty: the agent new conversations have.
+    ref: str = ""
+    #: The plugins added to it, and those taken out.
+    add: tuple[str, ...] = ()
+    remove: tuple[str, ...] = ()
 
 
 def _slash(name: str) -> str:
@@ -313,17 +337,26 @@ def command_table(
     session_id: str = "",
     workspace_id: str = "",
     *,
+    draft: DraftAgent | None = None,
     home: Path | None = None,
 ) -> CommandTable:
-    """Every command ``session_id`` can run (or, without a session, the workspace's files)."""
+    """Every command ``session_id`` can run.
+
+    Without a session it is a new conversation's: the commands and skills of the agent chosen for
+    it (``draft``, by default the agent new conversations have) and the workspace's files.
+    """
 
     cwd = command_cwd_for_request(app, session_id, workspace_id)
     plugin_rows: list[Mapping[str, Any]] = []
-    if session_id:
-        try:
+    chosen: Resolution | None = None
+    try:
+        if session_id:
             plugin_rows = list(session_resolution(app, session_id).commands)
-        except SessionAgentUnavailable:
-            plugin_rows = []
+        else:
+            chosen = _draft_resolution(app, draft or DraftAgent(), workspace_id)
+            plugin_rows = list(chosen.commands)
+    except SessionAgentUnavailable as exc:
+        logger.warning("agent commands not listed reason=%s agent=%s", exc.reason, exc.ref)
     rows = _builtin_rows(plugin_rows)
     if session_id:
         from clio_agent.gact.external_agents.commands import command_rows  # noqa: PLC0415
@@ -338,7 +371,23 @@ def command_table(
 
         rows += skill_rows(app, session_id)
         rows += prompt_rows(app, session_id)
+    elif chosen is not None:
+        from clio_agent.gact.skill_commands import draft_skill_rows  # noqa: PLC0415 - owner
+
+        rows += draft_skill_rows(app, resolution_agent_def(chosen), cwd)
     return place(rows)
+
+
+def _draft_resolution(app: "FastAPI", draft: DraftAgent, workspace_id: str) -> Resolution:
+    """What the agent of a conversation that is not there yet would have."""
+
+    return resolve_for_session(
+        app,
+        draft.ref or default_agent_ref(app),
+        Delta(draft.add, draft.remove),
+        mode=default_conversation_mode(app),
+        workspace_id=workspace_id,
+    )
 
 
 # ---- arguments ------------------------------------------------------------
@@ -386,6 +435,7 @@ __all__ = [
     "CommandTable",
     "command_cwd_for_request",
     "command_row",
+    "DraftAgent",
     "command_table",
     "file_roots",
     "file_row",

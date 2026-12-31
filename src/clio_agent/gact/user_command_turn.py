@@ -50,10 +50,15 @@ def _expanded(app: "FastAPI", event: PromptExpansionEvent) -> tuple[HookOutcome,
     return outcome, expanded(app, event.session_id, outcome)
 
 
-def _refused(cmd_id: str, sid: str, reason: str) -> dict[str, Any]:
+def _refused(cmd_id: str, sid: str, refused: HookRefused) -> dict[str, Any]:
     """The answer of a command that a behavior stopped."""
 
-    result = {"type": "refused", "reason": HOOK_DENIED, "message": reason}
+    result = {
+        "type": "refused",
+        "reason": HOOK_DENIED,
+        "message": refused.reason,
+        "behavior": refused.by,
+    }
     return {"command": cmd_id, "session_id": sid, "result": result}
 
 
@@ -100,7 +105,7 @@ async def submit_user_command(
             ),
         )
     except HookRefused as refused:
-        return _refused(cmd_id, sid, refused.reason)
+        return _refused(cmd_id, sid, refused)
     rendered = expansion.event.prompt or rendered
     if added := expansion.added():
         rendered = f"{rendered}\n\n{added}"
@@ -132,7 +137,7 @@ async def submit_user_command(
         )
     except HTTPException as error:
         if isinstance(error.__cause__, HookRefused):
-            return _refused(cmd_id, sid, error.__cause__.reason)
+            return _refused(cmd_id, sid, error.__cause__)
         raise
     return {
         "command": cmd_id,

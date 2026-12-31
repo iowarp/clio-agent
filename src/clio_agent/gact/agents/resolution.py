@@ -448,9 +448,7 @@ def resolution_agent_def(resolution: Resolution) -> AgentDef:
         "plugins": [row["id"] for row in resolution.plugins],
         "mcp_namespaces": sorted(resolution.mcp_servers),
         "prefers": dict(resolution.model.get("prefers") or {}),
-        "skill_folders": sorted(
-            {(row["plugin"], str(Path(row["path"]).parent.parent)) for row in resolution.skills}
-        ),
+        "skill_files": sorted({(row["plugin"], str(row["path"])) for row in resolution.skills}),
     }
     structured = dict(agent.get("structured_outputs") or {})
     if resolution.workflow_state is not None:

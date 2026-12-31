@@ -37,7 +37,6 @@ from __future__ import annotations
 
 import dataclasses
 from collections.abc import Iterable, Mapping
-from pathlib import Path
 from typing import Any
 
 from clio_agent.gact.types import AgentDef
@@ -200,11 +199,11 @@ def turn_agent_def(app: Any, session_id: str, current: Resolution) -> tuple[Agen
         plugins=[*current.plugins, *(r for r in basis.plugins if r["id"] not in here)],
     )
     agent_def = resolution_agent_def(basis)
-    folders = {(row["plugin"], str(Path(row["path"]).parent.parent)) for row in merged.skills}
+    files = {(row["plugin"], str(row["path"])) for row in merged.skills}
     metadata = {
         **agent_def.metadata,
         "mcp_namespaces": sorted(merged.mcp_servers),
-        "skill_folders": sorted(folders),
+        "skill_files": sorted(files),
         # The system prompt lists the basis skills only; load_skill takes them all.
         "prompt_skills": [*agent_def.skills, *_catalog_skills(app, basis)],
         "prompt_basis": basis.digest,

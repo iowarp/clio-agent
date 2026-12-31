@@ -16,6 +16,7 @@ __all__ = ["present"]
 
 _FAILED = {
     "mcp_app_view_none": "No such view",
+    "plugin_view_next_message": "Its tab is there from the next message",
     "mcp_app_view_ambiguous": "Several views are open",
     "mcp_app_view_not_shown": "The view is not on screen",
     "mcp_app_view_closed": "The view closed",

@@ -385,6 +385,7 @@ REFERENCES: Mapping[str, tuple[str, ...]] = {
     "tool": (),
     "hook": (),
     "view": ("Trying it",),
+    "records": (),
     "access": ("Afterwards",),
     "command": (),
     "instructions": (),
@@ -419,6 +420,7 @@ A **plugin file** is what you write: one Python file, or a small folder with `pl
 | What is wanted | Part | Read |
 |---|---|---|
 | Something that stays beside a conversation, or a page of its own | `Tab` | [Views](#views-a-tab-a-page-or-a-viewer) |
+| Something several agents write to while the person watches | `Tab`, `@tool` | [Records several agents share](#records-several-agents-share) |
 | Seeing a kind of file | `Viewer` | [Views](#views-a-tab-a-page-or-a-viewer) |
 | A rule that must hold: ask first, refuse, hide | `@hook` | [Behavior](#behavior) |
 | The same computation each time, for the agent to call | `@tool` | [Tool](#tool) |

@@ -1241,6 +1241,11 @@ plugin file whose file holds another version than the one that runs: `waiting` i
 `{name, title, description, default, value, set}`; `PUT .../settings/{name}` `{value}` and `DELETE`
 answer the same. A value of another kind than the default is 422 `invalid_request`.
 
+**Where CLIO proposes it.** `make_plugin(ask=true, use_in="workspace")` puts `proposed` on the
+question, one of its `applies_to_choices`: the app selects it and says that CLIO proposes it.
+`applies_to` stays `here`, which is what a yes without a place, and one nobody was there to give,
+is for: only the person's answer (`input.applies_to`) uses it more widely.
+
 **Older callers.** `store.trust("private-local", plugins=...)` trusts a plugin where it was asked for:
 the first time it is `here`. `accept` is what gives it another.
 

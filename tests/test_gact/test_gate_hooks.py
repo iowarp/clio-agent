@@ -351,3 +351,45 @@ def test_a_call_runs_as_decided_and_a_refused_one_waits_for_nothing(
         assert waited == []
     finally:
         executor.close()
+
+
+def test_an_answer_for_the_conversation_covers_the_agents_it_starts(talk: Conversation) -> None:
+    sessions, call = talk.app.state.sessions, {"command": "touch made"}
+    work = sessions.get(talk.sid).workspace_id
+    tmp = talk.tmp_path / "other"
+    tmp.mkdir()
+    other = talk.app.state.workspaces.create(name="other", root_path=str(tmp)).id
+
+    def agent(workspace: str) -> str:
+        made = sessions.create(
+            workspace_id=workspace,
+            parent_session_id=talk.sid,
+            metadata={"session_type": "agent_task"},
+        )
+        return str(made.id)
+
+    def runs(sid: str, *answers: str) -> list[str]:
+        """What a shell call of the session's agent became, and who was asked before it."""
+        talk.asked.clear()
+        person = talk.answering(*({"action": answer} for answer in answers))
+        tokens = [context.set_session_id(sid), context.set_tool_session_id(sid)]
+        try:
+            decision = talk.gate("shell_bash", dict(call))
+        finally:
+            for token in reversed(tokens):
+                context.reset(token)
+        if answers:
+            person.join(30)
+        return [str(decision), *(row["session_id"] for row in talk.asked)]
+
+    first, second, away = agent(work), agent(work), agent(other)
+    assert runs(first, "allow") == ["allow", first]
+    # Answered on the card of one agent, for the conversation: the others are in it.
+    assert runs(first, "allow_session") == ["allow", first]
+    assert runs(second) == ["allow"] and runs(talk.sid) == ["allow"]
+    # Not where the work is in another folder.
+    assert runs(away, "deny") == ["deny", away]
+    # What the person set for the conversation holds there too.
+    rule = {"scope": "session", "scope_id": talk.sid, "tool_name_pattern": "shell_bash"}
+    talk.app.state.permission_policies.insert(0, {**rule, "action": "deny", "priority": 999})
+    assert [runs(sid) for sid in (second, away)] == [["deny"], ["deny"]]

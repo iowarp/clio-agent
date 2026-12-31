@@ -114,6 +114,7 @@ from clio_agent.gact.permission_outside_sandbox import (
 )
 from clio_agent.gact.planning import active_playbook_allowed_tools
 from clio_agent.gact.runtime import tool_permission_layers as layers
+from clio_agent.gact.runtime.conversation_rules import rules_for
 from clio_agent.gact.runtime.globals import _resolve_tool_session
 from clio_agent.gact.runtime.grant_resolver import (
     EXTERNAL_MCP_CONTEXT_KIND,
@@ -241,7 +242,7 @@ def _policy_action_for_tool(
     return resolve(
         "tool",
         tool_name,
-        policies=getattr(app.state, "permission_policies", []),
+        policies=rules_for(app, session_id),
         session_id=session_id,
         workspace_id=workspace_id,
         path=path,
@@ -274,7 +275,7 @@ def _policy_detail_for_tool(
     return resolve_detail(
         "tool",
         tool_name,
-        policies=getattr(app.state, "permission_policies", []),
+        policies=rules_for(app, session_id),
         session_id=session_id,
         workspace_id=workspace_id,
         path=path,

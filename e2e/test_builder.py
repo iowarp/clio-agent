@@ -120,7 +120,7 @@ def _rules(tries: bool) -> list[dict[str, Any]]:
         makes(files=WRONG),
         makes(changes=[listed, unhook]),
         *looks,
-        makes(ask=True),
+        makes(ask=True, use_in="every_conversation"),
         makes(changes=[after]),
         makes(changes=[online], ask=True),
         {"text": "{{tool_json:state}}: {{tool_json:message}}"},
@@ -166,7 +166,10 @@ def test_a_tab_asked_for_is_made_from_the_references(own_clio: Callable[..., Cli
 
     talk.say(f"I need {ASKED} beside the chat.")
     row = talk.question()
-    card = row["tool_call"]["input"]["card"]
+    asked = row["tool_call"]["input"]
+    # CLIO proposes where it is used; a yes that states no place goes no further than this one.
+    assert (asked["proposed"], asked["applies_to"]) == ("every_conversation", "here"), asked
+    card = asked["card"]
     lines = {(line["kind"], line.get("name")) for line in card["lines"]}
     assert ("view", "notes") in lines and card["title"] == "Notes", card
 

@@ -603,8 +603,7 @@ def queued_user_input(
     text = payload.get("model_text", payload.get("text", ""))
     if not isinstance(text, str):
         raise ValueError("Queued model text must be a string")
-    if any(part.type == "context_ref" for part in parts):
-        text = enrich_with_context_references(app, session_id, payload.get("text", ""), message)
+    text = enrich_with_context_references(app, session_id, text, message)
     text = enrich_with_workspace_resources(app, session_id, text, message)
     peers = getattr(app.state, "external_agents", None)
     if joins_turn or (peers is not None and peers.is_external_session(session_id)):

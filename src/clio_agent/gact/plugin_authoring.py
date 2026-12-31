@@ -559,6 +559,7 @@ async def make_plugin(
     changes: list[dict[str, Any]] | None = None,
     from_folder: str = "",
     ask: bool = False,
+    use_in: str = AppliesTo.here,
     variation_of: str = "",
 ) -> dict[str, Any]:
     from clio_agent.gact.flow_tools import _runtime  # noqa: PLC0415
@@ -567,6 +568,13 @@ async def make_plugin(
     app, caller = _runtime()
     service = plugin_service(app)
     store = service.store
+    if use_in not in AppliesTo:
+        return {
+            "installed": False,
+            "reason": "use_in_unknown",
+            "error": f"use_in={use_in!r} is none of {', '.join(AppliesTo)}. Nothing was written.",
+        }
+    propose = AppliesTo(use_in)
     refusal = await asyncio.to_thread(authored_trust.policy_refusal, Place.personal, name)
     if refusal is not None:
         return {"installed": False, **refusal}
@@ -601,7 +609,7 @@ async def make_plugin(
     except (authored.AuthoredError, StoreError, OSError) as exc:
         return _refused(exc)
     if written is None:
-        return await _asked_again(app, caller.session_id, there, name, ask)
+        return await _asked_again(app, caller.session_id, there, name, ask, propose)
     folder, version = written.folder, written.version
 
     def noticed() -> PluginFileRow | None:
@@ -631,7 +639,7 @@ async def make_plugin(
     recorded = authored.record_name(record.marketplace, name)
     await asyncio.to_thread(authored.note_installed, store.root, recorded, record.executable_digest)
     review = await asyncio.to_thread(authored.review, folder)
-    standing = await _standing(app, caller.session_id, there, record, row, name, ask)
+    standing = await _standing(app, caller.session_id, there, record, row, name, ask, propose)
     now = await asyncio.to_thread(there.find, name)  # in the project's folder by now, maybe
     return {
         "installed": True,
@@ -665,7 +673,12 @@ def _sent_again(written: _Written) -> dict[str, Any]:
 
 
 async def _asked_again(
-    app: Any, session_id: str, files: PersonalPlugins, name: str, ask: bool
+    app: Any,
+    session_id: str,
+    files: PersonalPlugins,
+    name: str,
+    ask: bool,
+    propose: AppliesTo,
 ) -> dict[str, Any]:
     """The version written last, with nothing new of it: ask about it now, or say how it stands."""
 
@@ -683,7 +696,7 @@ async def _asked_again(
             "error": f"{name} could not be read",
             "findings": problems,
         }
-    standing = await _standing(app, session_id, files, record, row, name, ask)
+    standing = await _standing(app, session_id, files, record, row, name, ask, propose)
     return {
         "installed": True,
         "plugin": record.id,
@@ -741,6 +754,11 @@ _WHERE = {
     ),
     AppliesTo.every_conversation: "here and in all the person's other conversations",
 }
+#: It is used in another place than CLIO proposed: the person chose, or there was no choice.
+_NOT_AS_PROPOSED = (
+    " You proposed use_in {proposed}, and it is not used there: {offered} on the card. "
+    "Tell the person where it is used. They can change it on its page under Plugins."
+)
 #: What an accepted plugin cannot do where it was to be used.
 _NOT_ADDED = (
     "{plugin} is accepted, but this conversation cannot use it: {why}. Correct that and call "
@@ -762,6 +780,7 @@ async def _standing(
     row: PluginFileRow,
     name: str,
     ask: bool,
+    propose: AppliesTo,
 ) -> dict[str, Any]:
     """Ask the person about the version just written, when it is time, and say what became of it:
     ``state`` (:class:`~.authored_trust.PluginState`), ``trusted``, ``message`` and their
@@ -798,6 +817,7 @@ async def _standing(
             tool="make_plugin",
             call={"name": name},
             where="this conversation",
+            propose=propose if propose is not AppliesTo.here else None,
         )
         if permit.get("state") == PluginState.accepted:
             await asyncio.to_thread(_note_yes, app, files, str(permit["ref"]), session_id)
@@ -821,6 +841,9 @@ async def _standing(
         # Accepting it added it: this says why when it could not.
         if why := await asyncio.to_thread(plugin_scope.use_in, app, session_id, permit["ref"]):
             message = _NOT_ADDED.format(plugin=record.id, why=why.rstrip("."))
+    if permit.get("trusted") and applies_to is not propose is not AppliesTo.here:
+        offered = "it was a choice" if permit.get("proposal_shown") else "it was no choice"
+        message += _NOT_AS_PROPOSED.format(proposed=propose.value, offered=offered)
     if permit.get("trusted"):
         opens = await asyncio.to_thread(made_viewers.opened_by, store, str(permit["ref"]))
         said["opens"] = opens
@@ -870,8 +893,8 @@ never run. A mistake comes back in findings with its file, line and fix.
 edit the folder and give from_folder again.
 3. Try a tab or a viewer with try_plugin_page, and correct what is wrong.
 4. Then ask the person, once: ask: true, with the last changes or with name alone. They read a \
-card that says what the plugin can do, and choose where it is used: in this conversation unless \
-they choose more. A plugin without a page can be written and asked about in one call.
+card that says what the plugin can do, and choose where it is used. Say with use_in where they \
+asked for it: the card proposes that, and they decide. A plugin without a page can be written and asked about in one call.
 state says what became of it, applies_to where it is used, from the next message. A fix after \
 their yes, in the same turn, asks again only if the card would say something else.
 A plugin of a marketplace is never edited: write a variation under a new name, with variation_of."""
@@ -930,6 +953,15 @@ def build_make_plugin_tool() -> Any:
                     "default": False,
                     "description": "Ask the person now whether to use it, and wait for their "
                     "answer. Leave it out while you still try and correct it.",
+                },
+                "use_in": {
+                    "type": "string",
+                    "enum": [place.value for place in AppliesTo],
+                    "default": AppliesTo.here.value,
+                    "description": "With ask: where the card proposes the plugin is used, as the "
+                    "person put it. here: this conversation, also when they did not say. "
+                    "workspace: they want it in any conversation of this workspace or project. "
+                    "every_conversation: they want it always, everywhere. They choose on the card.",
                 },
                 "variation_of": {
                     "type": "string",

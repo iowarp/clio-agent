@@ -23,7 +23,7 @@ explicit and per-expert, so the cost is opted into (declaration-only, §3.6).
 
 An agent's skills are exactly the skills its resolved plugins ship
 (``AgentDef.skills``, with each plugin's ``skills/`` folder in
-``metadata["skill_folders"]``), plus the generated A2UI catalog skills when the
+``metadata["skill_files"]``), plus the generated A2UI catalog skills when the
 agent can produce surfaces. Nothing else is declared implicitly.
 """
 
@@ -115,11 +115,11 @@ def skill_runtime_spawns_subagents(runtime: SkillRuntime) -> bool:
     return False
 
 
-def plugin_skill_folders(agent_def: "AgentDef") -> list[tuple[str, str]]:
-    """``(plugin id, skills folder)`` pairs recorded on a resolved agent."""
+def plugin_skill_files(agent_def: "AgentDef") -> list[tuple[str, str]]:
+    """``(plugin id, SKILL.md)`` of each skill of a resolved agent."""
 
     meta = agent_def.metadata if isinstance(agent_def.metadata, dict) else {}
-    return [(str(plugin), str(folder)) for plugin, folder in meta.get("skill_folders") or []]
+    return [(str(plugin), str(file)) for plugin, file in meta.get("skill_files") or []]
 
 
 def _declares_a2ui_producer_tool(agent_def: "AgentDef") -> bool:
@@ -194,7 +194,7 @@ def skill_runtime_for_agent(
         cwd=cwd,
         app=catalog_app,
         session_id=catalog_session_id,
-        plugin_skills=plugin_skill_folders(agent_def),
+        plugin_skills=plugin_skill_files(agent_def),
     )
     declared = effective_declared_skills(
         agent_def, catalog, app=catalog_app, session_id=catalog_session_id

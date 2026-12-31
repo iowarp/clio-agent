@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>Task board</title>
+    <link rel="stylesheet" href="@clio/view-kit.css" />
+    <script type="module" src="board.js"></script>
+    <style>
+      main { padding: var(--space-4); }
+      li { overflow-wrap: anywhere; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <p id="status" role="status"></p>
+      <div id="shown" hidden>
+        <h2 id="title"></h2>
+        <ul id="tasks"></ul>
+        <h3>Posts</h3>
+        <ul id="posts"></ul>
+      </div>
+    </main>
+  </body>
+</html>

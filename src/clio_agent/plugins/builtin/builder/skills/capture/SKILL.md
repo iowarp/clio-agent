@@ -31,6 +31,7 @@ One row is enough, the closest to what they asked for: what another example show
 | --- | --- | --- |
 | Something that stays on screen beside the conversation, or a page of its own | Tab, page | `references/view.md`, `examples/notes-tab/plugin.py`, `examples/notes-tab/views/notes.html`, `examples/notes-tab/views/notes.js` |
 | A chart that fills as the work goes on | Tab | `references/view.md`, `examples/live-plot/plugin.py`, `examples/live-plot/views/plot.html`, `examples/live-plot/views/plot.js`, `examples/live-plot/views/plot.css` |
+| Something several agents write to while the person watches: a board, a shared list, claims | Tab, tools | `references/records.md`, `references/view.md`, `examples/task-board/plugin.py`, `examples/task-board/views/board.html`, `examples/task-board/views/board.js` |
 | Seeing or editing a kind of file | Viewer | `references/view.md`, `examples/table-viewer/plugin.py`, `examples/table-viewer/views/table.html`, `examples/table-viewer/views/table.js` |
 | A service that needs a key, or a tool that asks a model | Tab, tool | `references/view.md`, `references/access.md`, `examples/tracker-tab/plugin.py`, `examples/tracker-tab/views/issues.html`, `examples/tracker-tab/views/issues.js` |
 | The same drawing of a file each time | Skill that draws a view | `references/view.md`, `examples/training-curves/plugin.py`, `examples/training-curves/skills/training-curves/SKILL.md` |
@@ -96,6 +97,15 @@ browser script for that.
 
 **Ask** once, when it is right: the last changes with `ask: true`, or only the name and `ask: true`. A
 plugin without a page (a behavior, a tool, a command) has nothing to try: write it with `ask: true`.
+Say with `use_in` where the person asked for it. The card proposes that place, and they choose:
+
+| They said | `use_in` |
+|---|---|
+| Nothing of where, or "here", "for this" | leave it out: this conversation |
+| "In this workspace", "in this project", "for everyone who works on this" | `workspace` |
+| "Always", "from now on, everywhere", "in all my conversations" | `every_conversation` |
+
+"From now on" alone names no place: leave it out, and say that the card lets them choose more.
 
 - `check_failed`: nothing was saved. Each finding has the file, the line and the fix. Correct them
   yourself with changes; do not show the person a finding.

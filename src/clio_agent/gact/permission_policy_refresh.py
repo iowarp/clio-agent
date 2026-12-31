@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from clio_agent.gact.runtime.conversation_rules import rules_for
 from clio_agent.gact.runtime.grant_resolver import EXTERNAL_MCP_CONTEXT_KIND, resolve
 from clio_agent.gact.runtime.permission_policies import _permission_path_from_args
 from clio_agent.gact.side_sessions import policy_mode
@@ -46,7 +47,7 @@ def settle_pending_tool_grants(app: Any, source: Mapping[str, Any]) -> None:
         covered = resolve(
             "tool",
             name,
-            policies=granted,
+            policies=rules_for(app, sid, granted),
             session_id=sid,
             workspace_id=session.workspace_id,
             path=_permission_path_from_args(args),

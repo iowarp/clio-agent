@@ -12,6 +12,7 @@
   "workspace_id": "",
   "applies_to": "here",
   "applies_to_choices": [],
+  "proposed": null,
   "where": "this conversation",
   "author": "market",
   "authored_by_clio": false,

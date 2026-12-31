@@ -141,7 +141,7 @@
    "name": "make_plugin",
    "kind": "native",
    "title": "Make Plugin",
-   "description": "Make a plugin of the person's own, or change one: a tab, a viewer for a file type, a tool, a behavior that asks or refuses, a command, a skill. A plugin is one plugin.py with a Plugin class that lists what it brings, and beside it the files the class names (views/*.html with their scripts and styles, skills/<name>/SKILL.md, Python modules). Load the capture skill first: it says how the class is written, and has a whole plugin for each kind to start from.\n1. Write it once: name and files, or from_folder when its files are on disk already, in your scratch folder or the workspace: never send as an argument what you wrote to disk. It is read, never run. A mistake comes back in findings with its file, line and fix.\n2. After that send changes, never the files again, for a finding too: CLIO holds what you sent. Or edit the folder and give from_folder again.\n3. Try a tab or a viewer with try_plugin_page, and correct what is wrong.\n4. Then ask the person, once: ask: true, with the last changes or with name alone. They read a card that says what the plugin can do, and choose where it is used: in this conversation unless they choose more. A plugin without a page can be written and asked about in one call.\nstate says what became of it, applies_to where it is used, from the next message. A fix after their yes, in the same turn, asks again only if the card would say something else.\nA plugin of a marketplace is never edited: write a variation under a new name, with variation_of.",
+   "description": "Make a plugin of the person's own, or change one: a tab, a viewer for a file type, a tool, a behavior that asks or refuses, a command, a skill. A plugin is one plugin.py with a Plugin class that lists what it brings, and beside it the files the class names (views/*.html with their scripts and styles, skills/<name>/SKILL.md, Python modules). Load the capture skill first: it says how the class is written, and has a whole plugin for each kind to start from.\n1. Write it once: name and files, or from_folder when its files are on disk already, in your scratch folder or the workspace: never send as an argument what you wrote to disk. It is read, never run. A mistake comes back in findings with its file, line and fix.\n2. After that send changes, never the files again, for a finding too: CLIO holds what you sent. Or edit the folder and give from_folder again.\n3. Try a tab or a viewer with try_plugin_page, and correct what is wrong.\n4. Then ask the person, once: ask: true, with the last changes or with name alone. They read a card that says what the plugin can do, and choose where it is used. Say with use_in where they asked for it: the card proposes that, and they decide. A plugin without a page can be written and asked about in one call.\nstate says what became of it, applies_to where it is used, from the next message. A fix after their yes, in the same turn, asks again only if the card would say something else.\nA plugin of a marketplace is never edited: write a variation under a new name, with variation_of.",
    "read_only": false,
    "defer": null,
    "callers": null,
@@ -216,6 +216,16 @@
       "type": "boolean",
       "default": false,
       "description": "Ask the person now whether to use it, and wait for their answer. Leave it out while you still try and correct it."
+     },
+     "use_in": {
+      "type": "string",
+      "enum": [
+       "here",
+       "workspace",
+       "every_conversation"
+      ],
+      "default": "here",
+      "description": "With ask: where the card proposes the plugin is used, as the person put it. here: this conversation, also when they did not say. workspace: they want it in any conversation of this workspace or project. every_conversation: they want it always, everywhere. They choose on the card."
      },
      "variation_of": {
       "type": "string",
@@ -429,7 +439,7 @@
   {
    "id": "capture",
    "description": "Make a plugin for the person, or change one - a new tab or page in CLIO, a viewer for a file type, a rule CLIO must keep, a command, a tool, a skill. Use when they ask for a part of CLIO that is not there (\"make me a tab for my notes\", \"show my .cif files in 3D\", \"plot the loss live beside the chat\", \"ask me before you delete anything\", \"add a button that...\", \"never write to raw/\"), for /capture and /optimize, and when work of a session should be reusable - \"make this reusable\", \"I want to do this again next week\", \"teach CLIO this\", \"save this as a tool\", \"next time do it this way\".",
-   "content": "9ad053b426e24ac9"
+   "content": "8ac2c5c51f6968e1"
   }
  ],
  "commands": [
