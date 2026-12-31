@@ -9,7 +9,6 @@ the record of the turn says what was asked, what ran and who changed it.
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -90,13 +89,10 @@ def _plugin(root: Path, of_clio: Path) -> Path:
     return folder
 
 
-# Boots its own server (clio-core daemon included) and runs five turns.
+# Runs five turns.
 @pytest.mark.timeout(900)
-def test_a_plugins_tool_reads_in_the_place_of_clios(own_clio: Callable[..., Clio]) -> None:
-    clio = own_clio()
-    clio.extra_env["CLIO_ALLOWED_ROOTS"] = str(clio.workspace)
-    clio.start()
-    of_clio = clio.root / "home" / "config" / "of_clio.txt"
+def test_a_plugins_tool_reads_in_the_place_of_clios(clio: Clio) -> None:
+    of_clio = clio.home / "config" / "of_clio.txt"
     of_clio.write_text("not yours", encoding="utf-8")
     market = clio.post(
         "/v1/plugins/marketplaces", {"source": str(_plugin(clio.root, of_clio))}, timeout=120.0

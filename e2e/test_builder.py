@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -59,10 +58,8 @@ def _chromium(clio: Clio) -> bool:
     if folder is None:
         return False
     browsers = clio.home / "cache" / "browser" / install.browsers_root().name
-    browsers.mkdir(parents=True)
+    browsers.mkdir(parents=True, exist_ok=True)
     (browsers / f"chromium-{install.chromium_revision()}").symlink_to(folder)
-    # Chromium's own sandbox does not start for root, or where a container refuses namespaces.
-    clio.extra_env["CLIO_BROWSER_ALLOW_UNSANDBOXED"] = "1"
     return True
 
 
@@ -155,12 +152,10 @@ def _rules(tries: bool) -> list[dict[str, Any]]:
     ]
 
 
-# Boots its own server (clio-core daemon included) and runs two turns.
 @pytest.mark.timeout(900)
-def test_a_tab_asked_for_is_made_from_the_references(own_clio: Callable[..., Clio]) -> None:
-    clio = own_clio()
+@pytest.mark.usefixtures("my_plugins")
+def test_a_tab_asked_for_is_made_from_the_references(clio: Clio) -> None:
     tries = _chromium(clio)
-    clio.start()
     clio.model.play(_rules(tries))
     talk = Talk(clio)
 

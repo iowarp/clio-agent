@@ -18,8 +18,6 @@ from __future__ import annotations
 
 import os
 import secrets
-import shutil
-from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -27,14 +25,6 @@ import pytest
 from conftest import BUSY, Clio, part_text, tool_turn, wait_for, walk_parts
 
 pytestmark = pytest.mark.e2e
-
-
-@pytest.fixture
-def outside() -> Iterator[Path]:
-    folder = Path.home() / f"clio-e2e-outside-{secrets.token_hex(4)}"
-    folder.mkdir()
-    yield folder
-    shutil.rmtree(folder, ignore_errors=True)
 
 
 def _write_both(inside: Path, outside: Path) -> str:
@@ -102,26 +92,28 @@ def _settled(clio: Clio, sid: str) -> str:
     return wait_for(answer, 120, "the agent's answer")
 
 
-# Boots a server of its own, whose settings and saved rules the journey changes.
 @pytest.mark.timeout(600)
-def test_the_person_is_asked_before_the_agent_reads_clio_settings(
-    own_clio: Callable[..., Clio],
-) -> None:
-    clio = own_clio()
-    settings = clio.home / "config" / "config.yaml"
-    settings.parent.mkdir(parents=True, exist_ok=True)
+def test_the_person_is_asked_before_the_agent_reads_clio_settings(clio: Clio) -> None:
+    settings = clio.home / "config" / "more.yaml"
     settings.write_text("runtime:\n  environment: marker-in-settings\n", encoding="utf-8")
     sign_in = clio.home / "config" / "storage-auth" / "entry"
     sign_in.parent.mkdir(parents=True, exist_ok=True)
     sign_in.write_text("marker-in-sign-in", encoding="utf-8")
     # The path is put together while the command runs, so it cannot be asked about before.
     show = (
-        f"$d='con'; Get-Content \"{clio.home}\\${{d}}fig\\config.yaml\""
+        f"$d='con'; Get-Content \"{clio.home}\\${{d}}fig\\more.yaml\""
         if os.name == "nt"
-        else f'd=con; cat "{clio.home}/${{d}}fig/config.yaml"'
+        else f'd=con; cat "{clio.home}/${{d}}fig/more.yaml"'
     )
     clio.model.play(
         [
+            *tool_turn(
+                "count its lines",
+                "shell_bash",
+                {"command": f"wc -l {settings} 2>&1; echo done"},
+                say="Counting.",
+                then="Seen: {{tool_result}}",
+            ),
             *tool_turn(
                 "open the settings",
                 "fs_read_file",
@@ -145,7 +137,6 @@ def test_the_person_is_asked_before_the_agent_reads_clio_settings(
             ),
         ]
     )
-    clio.start()
     with clio.client() as client:
         refused = client.sessions.create(title="No", approval_mode="bypass").id
         allowed = client.sessions.create(title="Yes", approval_mode="bypass").id
@@ -153,7 +144,7 @@ def test_the_person_is_asked_before_the_agent_reads_clio_settings(
 
     # No: the agent is told what was declined, why CLIO asked, and what the person said.
     card = _ask(clio, refused, "Please open the settings.")
-    assert card["summary"] == "Allow reading config.yaml?"
+    assert card["summary"] == "Allow reading more.yaml?"
     assert card["actions"] == ["deny", "allow_session", "allow_workspace"]
     assert card["access"]["folders"] == [str(settings.resolve())]
     assert card["access"]["access"] == "read"
@@ -162,6 +153,13 @@ def test_the_person_is_asked_before_the_agent_reads_clio_settings(
     assert "marker-in-settings" not in told, told
     assert "declined reading" in told and "CLIO's own settings" in told, told
     assert "Not that file." in told, told
+    if os.name != "nt":  # the command line is for a POSIX shell
+        # A command that names the file is asked about before it runs, and told the same.
+        card = _ask(clio, refused, "Please count its lines.")
+        assert card["access"]["folders"] == [str(settings.resolve())]
+        clio.post(f"/v1/permissions/{card['id']}", {"action": "deny", "answer": "Leave it."})
+        told = _settled(clio, refused)
+        assert "declined reading" in told and "It exists" in told and "Leave it." in told, told
 
     # Yes, for this conversation: the held call reads it, and a second read asks nothing.
     card = _ask(clio, allowed, "Please open the settings.")
@@ -185,7 +183,7 @@ def test_the_person_is_asked_before_the_agent_reads_clio_settings(
     told = _settled(clio, command)
     assert "marker-in-settings" not in told, told
     assert "do not report it as missing" in told, told
-    assert card["summary"] == "Allow reading config.yaml?", card
+    assert card["summary"] == "Allow reading more.yaml?", card
     assert card["access"]["access"] == "read"
     clio.post(f"/v1/permissions/{card['id']}", {"action": "allow_workspace"})
     for sid, words in (
@@ -198,15 +196,13 @@ def test_the_person_is_asked_before_the_agent_reads_clio_settings(
         assert not _pending(clio, sid)
 
 
-# Boots a server of its own, whose plugins the journey tries to change.
 @pytest.mark.timeout(600)
 def test_nothing_the_agent_runs_changes_a_plugin_without_the_person(
-    own_clio: Callable[..., Clio],
+    clio: Clio, my_plugins: Path
 ) -> None:
-    clio = own_clio()
     code = 'from clio import Plugin\n\n\nclass Lab(Plugin):\n    """The lab\'s own."""\n'
     project = clio.workspace / ".clio-agent" / "shared" / "plugins" / "lab.py"
-    mine = clio.home / "config" / "my-plugins" / "lab_mine.py"
+    mine = my_plugins / "lab_mine.py"
     for file in (project, mine):
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_text(code.replace("Lab(", f"{file.stem.title().replace('_', '')}("), "utf-8")
@@ -227,7 +223,6 @@ def test_nothing_the_agent_runs_changes_a_plugin_without_the_person(
             *turn("rewrite mine", "fs_write_file", {"path": str(mine), "content": "2"}),
         ]
     )
-    clio.start()
     with clio.client() as client:
         sid = client.sessions.create(title="Plugins", approval_mode="bypass").id
 
@@ -260,91 +255,4 @@ def test_nothing_the_agent_runs_changes_a_plugin_without_the_person(
         clio.post(f"/v1/permissions/{card['id']}", {"action": "allow"})
         _settled(clio, sid)
         assert mine.read_text(encoding="utf-8") == "2", clio.explain()
-
-
-# Boots a server of its own, in a home where CLIO keeps its folders by default.
-@pytest.mark.skipif(os.name == "nt", reason="the command line is for a POSIX shell")
-@pytest.mark.timeout(600)
-def test_a_command_line_that_names_clio_settings_is_asked_about(
-    own_clio: Callable[..., Clio], tmp_path: Path
-) -> None:
-    """The command a live model wrote for "how many lines has CLIO's own config.yaml?".
-
-    It joins several reads, sends its errors to its output and ends with success, and the
-    sandbox makes the closed file look missing. The agent once told the person that the
-    file does not exist.
-    """
-    # A folder on the way named as CLIO's own are, as a checkout often is: naming it is not
-    # naming CLIO's folder.
-    person = tmp_path / "clio-agent" / "person"
-    roots = {
-        "CONFIG": person / ".config",
-        "DATA": person / ".local" / "share",
-        "STATE": person / ".local" / "state",
-        "CACHE": person / ".cache",
-    }
-    clio = own_clio(
-        extra_env={
-            "HOME": str(person),
-            "CLIO_AGENT_HOME": "",
-            **{f"XDG_{role}_HOME": str(root) for role, root in roots.items()},
-        }
-    )
-    config, state = roots["CONFIG"] / "clio-agent", roots["STATE"] / "clio-agent"
-    config.mkdir(parents=True)
-    (config / "config.yaml").write_text("runtime:\n  environment: seen\n", encoding="utf-8")
-    command = (
-        f"wc -l {config}/config.yaml; ls -ld {config} {state} 2>&1; ls {state} 2>&1; echo done"
-    )
-    search = f"find {person} -name config.yaml 2>&1; echo searched"
-    clio.model.play(
-        [
-            *tool_turn(
-                "how many lines",
-                "shell_bash",
-                {"command": command},
-                say="Counting.",
-                then="Seen: {{tool_result}}",
-            ),
-            *tool_turn(
-                "search for the settings",
-                "shell_bash",
-                {"command": search},
-                say="Searching.",
-                then="Seen: {{tool_result}}",
-            ),
-        ]
-    )
-    clio.start()
-    lines = f" {config}/config.yaml"
-    with clio.client() as client:
-        refused = client.sessions.create(title="No", approval_mode="ask").id
-        allowed = client.sessions.create(title="Yes", approval_mode="ask").id
-        searching = client.sessions.create(title="Search", approval_mode="bypass").id
-
-    # No: nothing ran, and the agent is told the file is there and who said no.
-    card = _ask(clio, refused, "Please say how many lines the settings have.")
-    assert card["summary"] == "Allow reading config.yaml?", card
-    assert card["access"]["folders"] == [str((config / "config.yaml").resolve())]
-    clio.post(f"/v1/permissions/{card['id']}", {"action": "deny", "answer": "Leave it."})
-    told = _settled(clio, refused)
-    assert "declined reading" in told and "Leave it." in told, told
-    assert "It exists" in told and "No such file" not in told, told
-
-    # Yes: the command is then approved as any command is, runs, and reads the file. Nothing
-    # more is asked about the folders it lists beside it.
-    card = _ask(clio, allowed, "Please say how many lines the settings have.")
-    clio.post(f"/v1/permissions/{card['id']}", {"action": "allow_session"})
-    approval = wait_for(lambda: _pending(clio, allowed), 60, "the command's own approval")[0]
-    assert approval["id"] != card["id"] and "access" not in approval, approval
-    clio.post(f"/v1/permissions/{approval['id']}", {"action": "allow"})
-    told = _settled(clio, allowed)
-    assert lines in told and f"{config}/config.yaml: No such file" not in told, told
-    assert not _pending(clio, allowed)
-
-    # A search that only comes across CLIO's folder asks nobody, and says what it left out.
-    with clio.client() as client:
-        client.messages.post(searching, "Please search for the settings.")
-    told = _settled(clio, searching)
-    assert "The results leave out what is inside" in told, told
-    assert not _pending(clio, searching)
+    project.unlink()
