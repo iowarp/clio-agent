@@ -579,7 +579,7 @@ def probe_clio_core_daemon_memory(
     * DEGRADED with ``clio_core_daemon_rss_elevated`` when RSS is >= the warn threshold
       (default 1 GiB);
     * DEGRADED with ``clio_core_daemon_rss_critical`` when RSS is >= the critical
-      threshold (default 4 GiB), naming the opt-in recycle policy in the remediation.
+      threshold (default 4 GiB).
 
     Emitted only when a daemon is actually located (a down daemon is surfaced by the #892
     liveness row instead). The typed ``ok`` | ``elevated`` | ``critical`` status rides in
@@ -657,9 +657,7 @@ def probe_clio_core_daemon_memory(
     next_action = replay_note + (
         "The shared clio-core daemon has grown daemon-internally (upstream-filed; the "
         "#890 data-tier cap does not bound it). Restart it with no live clients (clio "
-        "restart / clio-run stop), or enable the opt-in bounded recycle "
-        "(CLIO_ARC_CLIO_CORE_DAEMON_RECYCLE=1 / arc.clio_core.daemon_recycle_enabled) to "
-        "auto-recycle it when critical AND idle."
+        "restart / clio-run stop)."
     )
     return [
         IntegrationStatus(

@@ -341,12 +341,8 @@ KEY_NOTES: dict[str, str] = {
         "Max entries in ARC's in-process LRU cache; raise to cut store re-reads on a low-RAM host, "
         "lower to shrink resident memory."
     ),
-    "arc.clio_core.daemon_recycle_enabled": (
-        "Opt-in: auto-stops the shared clio-core daemon when RSS-critical with zero live clients; "
-        "enable on long-lived hosts to reclaim leaked memory."
-    ),
     "arc.clio_core.daemon_rss_critical_bytes": (
-        "RSS bytes marking the shared clio-core daemon critical (recycle-eligible if idle); raise "
+        "RSS bytes marking the shared clio-core daemon critical; raise "
         "on a box with more RAM headroom."
     ),
     "arc.clio_core.daemon_rss_warn_bytes": (

@@ -1,4 +1,4 @@
-"""Shared clio-core runtime *daemon* memory surfacing + bounded recycle (owner module, #891).
+"""Shared clio-core runtime *daemon* memory surfacing (owner module, #891).
 
 The shared clio-core runtime (``clio_run``, RPC port 9413) is a host-global singleton
 that outlives any single client. It can grow *daemon-internally* — heap/arena/thread
@@ -6,11 +6,7 @@ growth the ARC data-tier ram cap (#890) does not bound — and today NOTHING in 
 surfaces that growth: it was found only when the user opened Task Manager (12.3 GiB
 resident / 20.2 GiB committed after hours of session churn). Per the no-silent-
 degradation ground rule, this module makes daemon memory **visible** (a doctor row via
-:func:`clio_agent.runtime.clio_core_health.probe_clio_core_daemon_memory`) and
-**bounded-by-policy** (an opt-in recycle seam).
-
-Two capabilities, both owned here so ``arc.storage`` stays a thin call site under its
-size ratchet:
+:func:`clio_agent.runtime.clio_core_health.probe_clio_core_daemon_memory`).
 
 * **Snapshot** (:func:`collect_daemon_memory_snapshot`): find the daemon PID via the
   pidfile seam (``storage._daemon_pidfile``), falling back to the process listening on
@@ -18,18 +14,6 @@ size ratchet:
   + registered-client counts (live vs stale, via ``storage._live_client_pids``).
   :func:`classify_daemon_rss` maps RSS to a typed ``ok`` | ``elevated`` (>1 GiB) |
   ``critical`` (>4 GiB) status; the thresholds are config-resolvable.
-
-* **Recycle** (:func:`maybe_recycle_idle_daemon`): opt-in (default OFF). When the probe
-  is ``critical`` AND there are **zero LIVE registered clients**, it stops the daemon
-  via the existing clean-stop-with-pidfile-fallback teardown
-  (``storage._stop_runtime_daemon``) and prunes stale registrations; the next
-  ``make_arc_store`` spawns a fresh, capped daemon. It **NEVER** recycles while a live
-  client is attached, and every recycle emits a typed reason
-  (:data:`CLIO_CORE_DAEMON_RECYCLED` with the before-RSS), mirroring the #897 init-
-  degradation record — a loud, queryable action, not a silent restart.
-
-This is process-external state (a shared daemon), but the recorded recycle reason is
-process-local (like #897): the process that performed the recycle surfaces it.
 """
 
 from __future__ import annotations
@@ -54,7 +38,7 @@ class _DaemonProcess(Protocol):
 
 
 # Default RSS thresholds (bytes). A daemon above the warn line is ``elevated``; above
-# the critical line it is ``critical`` (recycle-eligible when idle). Config-resolvable
+# the critical line it is ``critical``. Config-resolvable
 # via ``arc.clio_core.daemon_rss_warn_bytes`` / env ``CLIO_ARC_CLIO_CORE_DAEMON_RSS_WARN``
 # and the ``_critical_bytes`` / ``_CRITICAL`` pair.
 _DEFAULT_DAEMON_RSS_WARN_BYTES = 1 * 1024**3  # 1 GiB
@@ -361,8 +345,3 @@ def _live_client_pids_safe() -> list[int]:
     from clio_agent.arc import storage  # noqa: PLC0415
 
     return storage._live_client_pids()
-
-
-# --------------------------------------------------------------------------- #
-# Recycle (opt-in, default OFF) + typed reason record
-# --------------------------------------------------------------------------- #

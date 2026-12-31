@@ -1108,14 +1108,9 @@ arc.cache_capacity: 1000
 # Applies on restart.
 arc.clio_core.blob_calls: "async"
 
-# CLIO_ARC_CLIO_CORE_DAEMON_RECYCLE  (bool)  <- src/clio_agent/arc/clio_core_daemon.py
-# Opt-in: auto-stops the shared clio-core daemon when RSS-critical with zero
-# live clients; enable on long-lived hosts to reclaim leaked memory.
-arc.clio_core.daemon_recycle_enabled: false
-
 # CLIO_ARC_CLIO_CORE_DAEMON_RSS_CRITICAL  (int)  <- src/clio_agent/arc/clio_core_daemon.py
-# RSS bytes marking the shared clio-core daemon critical (recycle-eligible
-# if idle); raise on a box with more RAM headroom.
+# RSS bytes marking the shared clio-core daemon critical; raise on a box
+# with more RAM headroom.
 arc.clio_core.daemon_rss_critical_bytes: 4294967296
 
 # CLIO_ARC_CLIO_CORE_DAEMON_RSS_WARN  (int)  <- src/clio_agent/arc/clio_core_daemon.py
