@@ -10,6 +10,8 @@ returned it.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from clio_agent.gact import context as gact_context
@@ -17,6 +19,8 @@ from clio_agent.gact.agents.resolution import SessionAgentUnavailable, session_a
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
+
+    from clio_agent.gact.types import AgentDef
 
 #: Generated catalog skills describe A2UI components for the agent; they are not commands.
 _NOT_COMMANDS = frozenset({"catalog"})
@@ -43,8 +47,29 @@ def skill_rows(app: "FastAPI", sid: str) -> list[dict[str, Any]]:
         _agent_def, runtime = _runtime(app, sid)
     except SessionAgentUnavailable:
         return []
+    return _rows(runtime.resolved)
+
+
+def draft_skill_rows(
+    app: "FastAPI", agent_def: "AgentDef", cwd: Path | None
+) -> list[dict[str, Any]]:
+    """The rows of an agent chosen for a conversation that is not there yet, in the folder
+    ``cwd`` of its workspace."""
+
+    from clio_agent.gact.agents.skill_runtime import (  # noqa: PLC0415
+        SkillRuntime,
+        plugin_skill_folders,
+    )
+    from clio_agent.gact.skills import SkillCatalog  # noqa: PLC0415
+
+    catalog = SkillCatalog(cwd=cwd, app=app, plugin_skills=plugin_skill_folders(agent_def))
+    declared = [str(skill) for skill in agent_def.skills]
+    return _rows(SkillRuntime(resolutions=catalog.resolve_declared(declared)).resolved)
+
+
+def _rows(resolved: Mapping[str, Any]) -> list[dict[str, Any]]:
     rows = []
-    for skill_id, resolution in sorted(runtime.resolved.items()):
+    for skill_id, resolution in sorted(resolved.items()):
         ref = resolution.skill
         if ref is None or ref.scope in _NOT_COMMANDS or not _user_invocable(ref.meta):
             continue
@@ -130,4 +155,10 @@ def load_skill_for_agent(app: "FastAPI", sid: str, skill_id: str) -> str:
             gact_context.reset(token)
 
 
-__all__ = ["load_skill_for_agent", "load_skill_for_person", "plugin_skills", "skill_rows"]
+__all__ = [
+    "draft_skill_rows",
+    "load_skill_for_agent",
+    "load_skill_for_person",
+    "plugin_skills",
+    "skill_rows",
+]

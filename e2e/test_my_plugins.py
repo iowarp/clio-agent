@@ -74,6 +74,9 @@ def test_a_command_of_a_plugin_starts_the_work_or_says_what_it_lacks(
     )
     accepted = {"ref": row["ref"], "version": row["waiting"]["version"]}
     clio.post("/v1/plugins/mine/accept", accepted, timeout=120)
+    # A new conversation lists what its agent will have, before there is a session.
+    drafted = clio.get("/v1/commands?workspace_id=ws_default", timeout=120)["commands"]
+    assert {"/check-run", "/check-a-run"} <= {command["name"] for command in drafted}, drafted
     sid = clio.post("/v1/sessions", {"workspace_id": "ws_default"})["id"]
     commands = clio.get(f"/v1/commands?session_id={sid}", timeout=120)["commands"]
     listed = next(command for command in commands if command["name"] == "/check-run")

@@ -16,9 +16,9 @@ import uuid
 from collections.abc import Mapping
 from datetime import datetime, timezone
 from functools import partial
-from typing import TYPE_CHECKING, Any, NoReturn, Optional
+from typing import TYPE_CHECKING, Annotated, Any, NoReturn, Optional
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 
 from clio.commands import CommandDraft, CommandNote, CommandPrompt
 from clio_agent.gact.events import Event
@@ -30,6 +30,7 @@ from clio_agent.gact.routes._body import json_body
 from clio_agent.gact.routes.transcript_change import transcript_change
 from clio_agent.gact.runtime.command_handlers import HANDLERS
 from clio_agent.gact.runtime.command_table import (
+    DraftAgent,
     command_table,
     render_command,
     required_arguments,
@@ -78,11 +79,20 @@ def register_command_routes(app: FastAPI, deps: "GactDeps") -> None:
 
     @app.get("/v1/commands")
     def list_commands(
-        session_id: Optional[str] = None, workspace_id: Optional[str] = None
+        session_id: Optional[str] = None,
+        workspace_id: Optional[str] = None,
+        agent_ref: str = "",
+        add: Annotated[list[str], Query()] = [],  # noqa: B006 - FastAPI reads the default
+        remove: Annotated[list[str], Query()] = [],  # noqa: B006
     ) -> dict[str, Any]:
-        """The command table, in FastAPI's worker pool (command files are read from disk)."""
+        """The command table, in FastAPI's worker pool (command files are read from disk).
 
-        table = command_table(app, session_id or "", workspace_id or "")
+        For a new conversation, without ``session_id``, ``agent_ref`` is the agent chosen for
+        it, and ``add`` and ``remove`` the plugins the person changed on it.
+        """
+
+        draft = DraftAgent(agent_ref, tuple(add), tuple(remove))
+        table = command_table(app, session_id or "", workspace_id or "", draft=draft)
         return {"commands": table.wire(), "ambiguous": table.ambiguous}
 
     @app.get("/v1/sessions/{sid}/summon-targets")
