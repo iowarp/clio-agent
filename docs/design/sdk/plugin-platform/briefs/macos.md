@@ -100,8 +100,9 @@ cd "$AGENT"
 uv run --no-sync clio-agent sandbox status --json | tee "$W/out/0-status.json"
 ```
 
-`active` must be true and `mechanism` `codex`. `net_enforcement` says `env-cooperative`: the fence restricts files, not
-the network. This is known.
+`active` must be true, `mechanism` `codex` and `net_enforcement` `proxy-external`: a program leaves the computer only
+through CLIO's proxy. With `env-cooperative`, `details.codex_net` says why the start-up check did not see that. It is
+a failure: send the whole output.
 
 Every test below runs from `$AGENT` unless it says otherwise. Keep the output of each with
 `2>&1 | tee "$W/out/<case>.log"`. The journeys start servers of their own, so the settings of 0.4 do not disturb
@@ -116,7 +117,8 @@ them.
 "$PY" -m pytest e2e/test_fence.py -p no:cacheprovider -q -rs
 ```
 
-**Pass:** the first says `"ok": true`. Under `fences`, `leaked`, `lost` and `failure` are empty, `read_rule` is
+**Pass:** the first says `"ok": true`, and `no_way_around_proxy` is true. Under `network`, `leaked`, `open` and `lost`
+are empty, and `outside` starts with `PermissionError`. Write down what `this_computer` says. Under `fences`, `leaked`, `lost` and `failure` are empty, `read_rule` is
 `enforced`, and `own_plugin`, `own_environment`, `own_data` say `read`. Under `writes`, `leaked`, `asked` and `lost` are
 empty; look at `project_plugins`, a folder closed inside a writable one. `ssh_keys` may be in `absent`: there was no
 file to try. In the tests the `codex` cases pass and the `landlock` cases skip.
@@ -152,10 +154,9 @@ and `gh` still works, or the page states that limit. If the test has no such ste
 "$PY" scripts/measure_plugin_worker.py 2>/dev/null | tee "$W/out/M3-times.json"
 ```
 
-**Expected, and not yours to fix:** `test_a_computer_that_lost_its_fence_asks_once_more` fails at its first line,
-because CLIO does not count a Mac as able to confine a plugin: its fence does not close the network. For the same reason a
-plugin's card says it runs with your own access, and its tools ask at each call. The tests about hosts use clients that
-honour the proxy, so they should pass; report what happens. Then show the limit itself, once, in the fence:
+A plugin's card must not say that it runs with your own access. **Expected, and not yours to fix:**
+`test_a_host_nobody_declared...` may fail in its part about `localhost`, because a fenced process on a Mac reaches this
+computer's own ports directly. Report what happens. Then see once that a program cannot leave past the proxy:
 
 ```sh
 "$PY" - <<'PYTHON'
@@ -170,7 +171,8 @@ child.release()
 PYTHON
 ```
 
-"connected without the proxy" is what is known; a refusal would be news.
+**Pass:** a refusal, `PermissionError` or a name that does not resolve (`gaierror`). "connected without the proxy" is a
+security defect.
 
 **The process tree, by hand.** Start `"$PY" -m pytest e2e/test_plugin_security.py -p no:cacheprovider -q` and meanwhile, in
 another window, `ps -axo pid,ppid,pgid,command | grep '[w]orker_main'`. Note the worker and its server (follow the

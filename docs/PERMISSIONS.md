@@ -834,7 +834,7 @@ clio-owned CONNECT-only proxy (`runtime/net_chokepoint.py`), and each connection
 recorded as a trace-only `net.egress` event and joined into provenance as a
 `used web:<domain>@<time>` ingest edge. On the legacy Codex tier (Windows) CLIO
 labels egress `proxy-enforced`; native MXC records external proxy enforcement and
-direct host loopback separately; on macOS Codex and on Landlock/floor tiers egress is
+direct host loopback separately, as the macOS fence does; on Landlock/floor tiers egress is
 proxy-ENV cooperation only (`env-cooperative`, raw sockets bypass) — the per-edge
 label never claims enforcement the tier can't provide.
 
@@ -935,8 +935,8 @@ dies, its tunnels close with `reason=net_pump_exited` (logged, and on the stream
 and the next tunnel starts a new one. If a pump can't be used at all, the tunnel is
 copied inside CLIO and the log says `reason=net_pump_in_process`.
 
-**UDP.** No fence has a direct UDP route out: MXC drops it, the Linux fence's namespace
-bridges only TCP to the proxy, and Codex's own SOCKS5 UDP relay (`enable_socks5_udp`)
+**UDP.** Except for Landlock, no fence has a direct UDP route out: MXC drops it, Seatbelt
+refuses it, the Linux fence's namespace bridges only TCP to the proxy, and Codex's own SOCKS5 UDP relay (`enable_socks5_udp`)
 sends from the Codex process with no upstream, so it would bypass the chokepoint and
 stays off. UDP instead crosses the chokepoint like TCP, on every OS through one code
 path. A fenced child opens `CONNECT [2001:db8::c111]:443` through its proxy (inside the
@@ -1001,8 +1001,8 @@ or run the helper's proxy explicitly (`python -I "$CLIO_UDP_HELPER" socks5 -- PR
 ARGS`; `CONNECT` there takes the same route as SSH).
 `python -I "$CLIO_UDP_HELPER" stun HOST:PORT` checks the route and prints the address
 the STUN server saw. A program that sends raw UDP without one of these still has no
-route out under an enforcing fence; on macOS, whose fence records only what uses its
-proxy, raw UDP stays unrecorded, as raw TCP does there (`env-cooperative`).
+route out under an enforcing fence; under Landlock raw UDP stays unrecorded, as raw TCP
+does there (`env-cooperative`).
 
 The Linux fence allows Unix-domain sockets, because `ssh -o ControlMaster`, munge and
 other local IPC need them and they carry no route off the machine (abstract sockets
@@ -1159,11 +1159,48 @@ Known limits:
 - A page that checks `Origin` against the port it bound sees the new port and may refuse
   its form posts. Relay's ask page (2.0.0a103 and later) accepts its own loopback `Host`.
 
-On macOS the Codex write fence does not restrict network routes. Tools that honor
-`HTTP(S)_PROXY`/`ALL_PROXY` (curl, Python, pip/uv, git over HTTPS) and the shell's
-`ssh`/`scp`/`sftp` shims go through CLIO's proxy and are recorded. A client that
-ignores those variables (an `ssh` called by absolute path, raw sockets, some Node
-`fetch` clients) connects directly: that connection works but is not recorded.
+**macOS.** Codex's managed proxy is switched on in the profile for what it does to Seatbelt:
+a fenced child then connects to this computer's own loopback and nowhere else, over TCP or
+UDP. A client that ignores the proxy variables (an `ssh` called by absolute path, raw
+sockets, some Node `fetch` clients) is refused with `Operation not permitted`. Codex's proxy
+itself passes nothing on there: no domain is allowed and SOCKS is off. CLIO sets the child's
+proxy variables inside the fence to the child's own chokepoint port, which is on loopback, so
+tools that honor them (curl, Python, pip/uv, git over HTTPS) and the shell's
+`ssh`/`scp`/`sftp` shims are recorded, held to the child's hosts and asked about, a private
+address included, as on Windows. If that port cannot be opened the child stays offline.
+At startup a probe has a fenced child connect directly to an address reserved for
+documentation; only a refusal by the system earns the label `proxy-external`. Otherwise the
+write fence is kept, egress is labelled `env-cooperative` and `details["codex_net"]` says
+`codex_macos_net_unproven` with what happened.
+Unix sockets work only in the folders the child writes, and for the person's ssh agent
+unless `~/.ssh` is closed to the child. The system resolver's socket is closed, so a program
+cannot look a name up by itself, and so is Docker's.
+
+**What "enforced" means, by fence** (`sandbox.NET_NO_WAY_AROUND`). A plugin counts as
+confined where a child has no way to another computer but CLIO's proxy:
+
+| Fence | `net_enforcement` | Where the guarantee comes from |
+| --- | --- | --- |
+| Linux, Codex | `proxy` | a network namespace of the child's own, seen by the startup probe |
+| Windows, restricted accounts | `proxy` | Codex's firewall rules for its accounts |
+| Windows, MXC | `proxy-external` | the container; its qualification saw a direct connection refused |
+| macOS, Seatbelt | `proxy-external` | the profile; the startup probe saw a direct connection refused |
+| Linux, Landlock | `env-cooperative` | none: Landlock knows ports, not addresses, and not UDP |
+
+`python -m clio_agent.runtime.sandbox_conformance` proves it under `network`, on every
+fence of the computer: a child that ignores the variables does not get out, does through
+the proxy, and does not through the proxy when it may reach no host. With `--confined` it
+fails where no fence holds the network; CI runs it so on macOS and Windows, and without it
+on Linux, where Landlock lists what stays `open`. In MXC Codex's
+SOCKS proxy is off for the same reason: Codex dials what a SOCKS client asks for itself,
+past CLIO.
+
+**Known gap: this computer's own ports.** With `proxy-external` the child shares the
+computer's loopback, so a program that ignores the variables can speak to anything that
+listens there. That includes CLIO's own server, which asks a caller on the same computer for
+no token and so would take an approval from it, and the proxy ports of other fenced
+children. The chokepoint refuses CLIO's ports for what goes through it; a direct connection
+does not. Linux's Codex fence has no such gap.
 
 On Windows, the system's own clients (WinHTTP, WinINet, and so CryptoAPI's revocation
 fetches, .NET Framework and many installers) do not read those variables. They take
@@ -1201,10 +1238,10 @@ and CryptoAPI's own fetches still use the system settings above.
 **Deny-by-default** is an opt-in per-workspace mode: egress is refused unless the
 domain is granted, and the first connection to a new domain raises a
 `network_egress` permission request (grant-on-first-domain). The `host_pattern`
-vocabulary scopes a domain grant. Deny mode is decided at CLIO's proxy, so on macOS
-(and other `env-cooperative` tiers) it cannot stop a client that ignores the proxy
+vocabulary scopes a domain grant. Deny mode is decided at CLIO's proxy, so on an
+`env-cooperative` tier it cannot stop a client that ignores the proxy
 variables; treat it as a policy for cooperating tools, not a network barrier there.
-On Linux, when the fence probe proves isolation, deny mode is a real barrier.
+Where the fence leaves no way around the proxy, deny mode is a real barrier.
 
 **Network rules: ports, every workspace, and the rules CLIO ships.** A domain rule's
 `host_pattern` may name a port: `github.com:22` matches only connections to port 22,

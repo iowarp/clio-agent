@@ -19,7 +19,7 @@ Each file stands alone. The cases run with a scripted model, so nothing is spent
 | --- | --- | --- | --- | --- |
 | What a fenced process may read and write | W1 | M1 | | Each system has its own fence: MXC or restricted accounts on Windows, Seatbelt on a Mac, bubblewrap and Landlock on Linux |
 | Stored sign-ins, each plugin server's own data folder, the GitHub token (K2) | W2 | M2 | | The same fences, and access lists in place of file modes on Windows |
-| A plugin's own process: what it does, how it ends, a computer that cannot confine it | W3 | M3 | | Job Objects on Windows, process groups on a Mac; neither fence confines a process's network as Linux's does |
+| A plugin's own process: what it does, how it ends, a computer that cannot confine it | W3 | M3 | | Job Objects on Windows, process groups on a Mac; both fences share the computer's loopback, which Linux's does not |
 | A plugin's Python packages | W4 | M4 | | Other wheels for each system, path lengths and locked files on Windows |
 | The server's journeys | W5 | M5 | | CI runs them on Linux and Windows, never on a Mac |
 | The app's journeys in a browser: draft tabs, saving, unsaved edits, a new version in an open view (R2), exports (E1) | W6 | M6 | | The server under them is the system's own: file replacing, watching and paths differ |
@@ -41,12 +41,10 @@ before you start: each file says how.
 Read from the code on Linux at clio-agent `851ebcc33` and gact-tui `0e9f34cc5`. The files say where
 each one shows.
 
-1. **A Mac, and Windows with MXC, never count as able to confine a plugin.** `can_confine()`
-   (`plugins/own_access.py`) wants the network enforcement `proxy`; macOS has `env-cooperative` and MXC
-   `proxy-external`. So every card says that the plugin runs with the person's own access, and each
-   tool of a plugin that is not CLIO's asks at every call. Only Windows' restricted accounts answer
-   yes. Whether MXC should count is a decision to take, not a thing to change while testing.
-2. **On a Mac a plugin's process can go online past CLIO's proxy.** The fence restricts files there,
-   not the network. A program that ignores the proxy variables is not stopped and not recorded.
-3. **The camera on a Mac.** The app declares it (`NSCameraUsageDescription`, the camera entitlement),
+1. **On a Mac, and on Windows with MXC, a fenced process reaches this computer's own ports.** Both
+   refuse every connection to another computer that does not go through CLIO's proxy
+   (`net_enforcement` `proxy-external`), so a plugin is confined there. But they share the computer's
+   loopback, so a hostile plugin can still speak to a program that listens there: CLIO's own server,
+   which asks a local caller for no token, or the proxy of another fenced program.
+2. **The camera on a Mac.** The app declares it (`NSCameraUsageDescription`, the camera entitlement),
    added without a Mac to try it on. `macos.md` M8 checks that macOS asks once and the page gets it.

@@ -127,7 +127,8 @@ output. The journeys start servers of their own, so the settings of 0.4 do not d
 
 **Pass:** the first ends with exit code 0 and `"ok": true`. Under `fences`, `leaked`, `lost` and `failure`
 are empty, `read_rule` is `enforced`, and `own_plugin`, `own_environment`, `own_data` say `read`. Under
-`writes`, `leaked`, `asked` and `lost` are empty. `ssh_keys` may be in `absent`: there was no file to try.
+`writes`, `leaked`, `asked` and `lost` are empty. `no_way_around_proxy` is true, and under `network` `leaked`,
+`open` and `lost` are empty. `ssh_keys` may be in `absent`: there was no file to try.
 In the tests the `codex` cases pass and the `landlock` cases skip.
 
 **If it fails:** `leaked` is a security defect; stop and report it with the whole JSON. `lost` means the
@@ -173,10 +174,9 @@ has no such step, say that it is not covered.
 & $PY scripts/measure_plugin_worker.py | Tee-Object $W\out\W3-times.json
 ```
 
-**Expected with `mxc`, and not yours to fix:** `test_a_computer_that_lost_its_fence_asks_once_more` fails at
-its first line, because CLIO does not count MXC as able to confine a plugin. For the same reason a plugin's
-card says it runs with your own access, and its tools ask at each call. `test_a_host_nobody_declared...` may
-fail in its part about `localhost`: a process in MXC reaches this computer directly. Report what happens.
+A plugin's card must not say that it runs with your own access, with `mxc` or `elevated`. **Expected with
+`mxc`, and not yours to fix:** `test_a_host_nobody_declared...` may fail in its part about `localhost`: a
+process in MXC reaches this computer directly. Report what happens.
 
 **The process tree, by hand.** Start `& $PY -m pytest e2e/test_plugin_security.py -p no:cacheprovider -q` and
 meanwhile, in another window:

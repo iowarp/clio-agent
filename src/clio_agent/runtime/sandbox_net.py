@@ -36,14 +36,17 @@ def net_mechanism_label(state: "SandboxResult") -> str:
         MECHANISM_PROXY_ENFORCED,
         MECHANISM_PROXY_ENFORCED_EXTERNAL,
     )
-    from clio_agent.runtime.sandbox import NET_ENFORCEMENT_PROXY  # noqa: PLC0415
+    from clio_agent.runtime.sandbox import (  # noqa: PLC0415
+        NET_ENFORCEMENT_PROXY,
+        NET_ENFORCEMENT_PROXY_EXTERNAL,
+    )
 
     enforcement = (
         state.details.get("net_enforcement", "") if isinstance(state.details, dict) else ""
     )
-    if enforcement == "proxy-external":
-        # MXC forces non-loopback egress through the managed proxy, but permits
-        # direct host loopback. Do not claim complete loopback observation.
+    if enforcement == NET_ENFORCEMENT_PROXY_EXTERNAL:
+        # MXC and Seatbelt refuse what leaves the computer, but permit direct host
+        # loopback. Do not claim complete loopback observation.
         return MECHANISM_PROXY_ENFORCED_EXTERNAL
     return (
         MECHANISM_PROXY_ENFORCED
@@ -61,9 +64,8 @@ def open_child_egress(
     """Open a per-child chokepoint channel for a confined child (B4). Guarded, typed.
 
     Returns ``(child_id, port, env_overlay)``. ``port`` is ``None`` when no channel could be
-    opened — the fence still composes; egress falls back to the shared unattributed listener
-    (a typed reason, never a silent hole), and ``env_overlay`` is empty, except on an enforcing
-    Linux fence, where it names a closed upstream so the child stays offline. Otherwise the overlay
+    opened — the fence still composes, and ``env_overlay`` is empty, except where the fence
+    leaves no way around the proxy: there it names a closed one, so the child stays offline. Otherwise the overlay
     points ``HTTP(S)_PROXY``/``ALL_PROXY`` at the per-child channel (the child's route to the
     chokepoint on the floor/Landlock tier; srt overrides it inside the sandbox but the port
     identity is the per-child one). The channel carries the tier's honest net mechanism and
@@ -146,15 +148,17 @@ def _linux_proxy_fence(state: "SandboxResult") -> bool:
 
 
 def _closed_upstream(state: "SandboxResult") -> dict[str, str]:
-    """Without a channel, keep an enforcing Linux fence closed instead of letting Codex dial out.
+    """Without a channel, keep an enforcing fence closed instead of letting Codex dial out.
 
     Codex's managed proxy connects directly when it has no upstream, which would turn a
     chokepoint failure into unrecorded egress. Pointing it at a port nobody listens on makes
     every tunnel fail instead. Other tiers keep the old behavior (no overlay).
     """
-    if not _linux_proxy_fence(state):
+    from clio_agent.runtime.sandbox import no_way_around_proxy  # noqa: PLC0415
+
+    if not no_way_around_proxy(state):
         return {}
-    logger.warning("egress channel unavailable: the Linux fence keeps the child offline")
+    logger.warning("egress channel unavailable: the fence keeps the child offline")
     return _proxy_overlay(f"http://{_LOOPBACK_HOST}:{_CLOSED_PORT}")
 
 
@@ -210,6 +214,26 @@ def container_proxy_env(net_env: Mapping[str, str]) -> dict[str, str]:
     return environment
 
 
+def with_channel_env(
+    command: str, args: Sequence[str], net_env: Mapping[str, str]
+) -> tuple[str, list[str]]:
+    """``(command, args)`` started on a Mac with the proxy variables naming its CLIO channel.
+
+    Codex gives the child its own proxy, which passes nothing on there
+    (``sandbox_codex_profile``), so they are set again inside the fence, as on Windows.
+    Unchanged without a channel: the child stays offline.
+    """
+
+    environment = container_proxy_env(net_env)
+    if not environment:
+        return command, list(args)
+    environment |= {key.lower(): value for key, value in environment.items()}
+    argv = [command, *args]
+    if "=" in command:  # env would take a path with one for another variable
+        argv = ["/bin/sh", "-c", 'exec "$@"', "sh", *argv]
+    return "/usr/bin/env", [*(f"{key}={value}" for key, value in environment.items()), *argv]
+
+
 def _proxy_overlay(proxy_url: str) -> dict[str, str]:
     overlay: dict[str, str] = {}
     for key in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"):
@@ -222,5 +246,6 @@ __all__ = [
     "container_proxy_env",
     "net_mechanism_label",
     "open_child_egress",
+    "with_channel_env",
     "wrap_udp_proxy",
 ]

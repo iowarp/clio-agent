@@ -67,9 +67,18 @@ REASON_FENCE_ACTIVE = "fence_active"
 #: On a proxy-forcing tier the OS fence FORCES children through the clio proxy → real enforcement
 #: (Linux Codex once its probe proves the child's network namespace routes only to the proxy).
 NET_ENFORCEMENT_PROXY = "proxy"
-#: On the Codex/Landlock/floor tier egress is proxy-ENV cooperation only (raw sockets bypass) —
-#: the record says so, per-edge (never claim proxy enforcement off a forcing tier).
+#: The same, except that a child reaches this computer's own loopback ports directly: Windows'
+#: native MXC, whose qualification saw a direct connection refused
+#: (:mod:`~clio_agent.runtime.sandbox_codex_mxc`), and macOS once its probe saw the same
+#: (:func:`~clio_agent.runtime.sandbox_codex_probe.probe_codex_macos_net`).
+NET_ENFORCEMENT_PROXY_EXTERNAL = "proxy-external"
+#: On the Landlock/floor tier, and where a Codex probe proved nothing, egress is proxy-ENV
+#: cooperation only (raw sockets bypass) — the record says so, per-edge.
 NET_ENFORCEMENT_ENV_COOPERATIVE = "env-cooperative"
+#: The enforcements under which a child reaches no other computer except through CLIO's proxy.
+NET_NO_WAY_AROUND: frozenset[str] = frozenset(
+    {NET_ENFORCEMENT_PROXY, NET_ENFORCEMENT_PROXY_EXTERNAL}
+)
 
 # Profiles live in the sandbox_roots sibling (the shared-boundary owner); re-exported here.
 from clio_agent.runtime.sandbox_roots import (  # noqa: E402
@@ -181,6 +190,16 @@ class ConfinedSpawn:
             close_child_channel(child)
 
 
+def no_way_around_proxy(state: SandboxResult | None) -> bool:
+    """Whether a child of this fence reaches other computers only through CLIO's proxy, whatever
+    it does with the proxy variables."""
+    return (
+        state is not None
+        and state.active
+        and state.details.get("net_enforcement") in NET_NO_WAY_AROUND
+    )
+
+
 def _sandbox_enabled(env: Optional[Mapping[str, str]] = None) -> bool:
     """Whether confinement resolution is enabled (config ``sandbox.enabled``).
 
@@ -234,7 +253,9 @@ def _resolve_backend(
     :func:`~clio_agent.runtime.sandbox_codex_probe.probe_codex_linux_fence` when detection is
     real): bubblewrap needs unprivileged user namespaces, which containers and hardened hosts
     often refuse. A refusal is ``codex_linux_fence_unavailable`` with codex's own explanation in
-    ``details["codex_probe"]``, and the ladder continues to Landlock.
+    ``details["codex_probe"]``, and the ladder continues to Landlock. On macOS the probe
+    (:func:`~clio_agent.runtime.sandbox_codex_probe.probe_codex_macos_net`) only decides what is
+    said about the network.
     """
     from clio_agent.runtime import sandbox_codex as scx  # noqa: PLC0415
 
@@ -279,13 +300,16 @@ def _resolve_backend(
                 return _activate_codex(cdet, base_details)
             return floor(creason)  # codex_windows_unprovisioned / codex_enforcement_unverified
         fence_probe = codex_linux_probe
-        if fence_probe is None and codex_detection is None and platform.startswith("linux"):
-            from clio_agent.runtime.sandbox_codex_probe import (  # noqa: PLC0415
-                probe_codex_linux_fence as fence_probe,
-            )
+        if fence_probe is None and codex_detection is None:
+            from clio_agent.runtime import sandbox_codex_probe as probes  # noqa: PLC0415
+
+            if platform.startswith("linux"):
+                fence_probe = probes.probe_codex_linux_fence
+            elif platform == "darwin":
+                fence_probe = probes.probe_codex_macos_net
         verdict = fence_probe(cdet.binary_path) if fence_probe is not None else (True, "")
         if verdict[0]:
-            # Only the real Linux probe reports a network verdict.
+            # Only the real probes report a network verdict.
             if isinstance(isolated := getattr(verdict, "net_isolated", None), bool):
                 base_details["codex_net"] = {"isolated": isolated, "reason": verdict[1]}
             return _activate_codex(cdet, base_details)
@@ -348,18 +372,17 @@ def _activate_codex(det: Any, base_details: dict[str, Any]) -> SandboxResult:
     external-egress guarantee is recorded separately rather than claiming all
     local connections are observed.
 
-    The macOS layer does not enable codex's managed proxy, so a child reaches CLIO's
-    chokepoint only through the proxy environment variables; a client that ignores them
-    connects directly, unrecorded and outside deny mode. That tier is therefore reported
-    ``env-cooperative``, never ``proxy``. Linux claims ``proxy`` only when the probe proved
-    the child's network namespace has no route but the managed proxy.
+    On macOS Seatbelt refuses every connection that leaves the computer, and the child shares
+    its loopback, so that tier is ``proxy-external`` too once the probe saw the refusal. Linux
+    claims ``proxy`` only when the probe proved the child's network namespace has no route but
+    the managed proxy. Without that proof either is ``env-cooperative``.
     """
     mxc = base_details.get("codex", {}).get("implementation") == "mxc"
-    if mxc:
-        net_enforcement = "proxy-external"
-    elif base_details.get("platform") == "darwin" or not base_details.get("codex_net", {}).get(
-        "isolated", True
-    ):
+    macos = base_details.get("platform") == "darwin"
+    isolated = base_details.get("codex_net", {}).get("isolated", not macos)
+    if mxc or (macos and isolated):
+        net_enforcement = NET_ENFORCEMENT_PROXY_EXTERNAL
+    elif not isolated:
         net_enforcement = NET_ENFORCEMENT_ENV_COOPERATIVE
     else:
         net_enforcement = NET_ENFORCEMENT_PROXY
@@ -873,6 +896,8 @@ def wrap_confined(
             container_env = {**container_env, **sandbox_net.container_proxy_env(net_env)}
         if container_env:
             cmd, arg_list = _with_container_env(cmd, arg_list, container_env)
+        if resolved_state.mechanism == MECHANISM_CODEX and sys.platform == "darwin":
+            cmd, arg_list = sandbox_net.with_channel_env(cmd, arg_list, net_env)
         cmd, arg_list, reads_enforced = _compose_fence_prefix(
             resolved_state,
             profile,
@@ -1063,7 +1088,10 @@ __all__ = [
     "REASON_NOT_INSTALLED",
     "REASON_FENCE_ACTIVE",
     "NET_ENFORCEMENT_PROXY",
+    "NET_ENFORCEMENT_PROXY_EXTERNAL",
     "NET_ENFORCEMENT_ENV_COOPERATIVE",
+    "NET_NO_WAY_AROUND",
+    "no_way_around_proxy",
     "CHILD_CACHE_DIRNAME",
     "CHILD_CACHE_DIR_ENV_KEYS",
     "PROFILE_FLEET",

@@ -2,7 +2,7 @@ name: macOS packaged startup
 
 on:
   # Every PR to main proves the packaged first chat; develop runs it when a change
-  # touches packaging.
+  # touches packaging or the fence, which no other job runs on a Mac.
   pull_request:
     branches: [main]
   push:
@@ -12,6 +12,7 @@ on:
       - 'branding/clio/tauri.clio.conf.json'
       - 'uv.lock'
       - 'tools/document-helper/**'
+      - 'src/clio_agent/runtime/sandbox*.py'
       - 'scripts/smoke_macos_bundle.py'
       - 'scripts/smoke_first_chat.py'
       - 'scripts/scripted_model_server.py'
@@ -103,3 +104,9 @@ jobs:
           hdiutil detach "$RUNNER_TEMP/clio-image"
           uv run --no-project --python 3.14 scripts/smoke_macos_bundle.py "$RUNNER_TEMP/CLIO Desktop.app" --bundled \
             --exercise --quarantine --macho-list "$RUNNER_TEMP/gact-runtime-macho.json"
+      - name: Prove what the fence keeps a program from, with the packaged runtime
+        env:
+          CLIO_AGENT_HOME: ${{ runner.temp }}/clio-fence
+        run: >-
+          "$RUNNER_TEMP/CLIO Desktop.app/Contents/Resources/gact-runtime/python/bin/python3.14"
+          -I -B -X utf8 -m clio_agent.runtime.sandbox_conformance --confined

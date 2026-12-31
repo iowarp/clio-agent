@@ -306,6 +306,11 @@ jobs:
           # Keep the journeys' separate stores on the work drive. The system drive
           # can run out of space before the older release checks its file tier.
           echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - name: Prove what every fence here keeps a program from
+        # A Linux runner may allow Landlock only, which does not hold the network and says so.
+        run: >-
+          uv run --no-sync python -m clio_agent.runtime.sandbox_conformance
+          ${{ runner.os == 'Windows' && '--confined' || '' }}
       - uses: pnpm/action-setup@v4
         if: runner.os == 'Linux'
         with:

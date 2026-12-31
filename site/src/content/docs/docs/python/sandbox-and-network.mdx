@@ -84,8 +84,8 @@ CLIO's own tools always keep to the list. For commands, `result.settings["sandbo
 | `mechanism` | `enforced` | Meaning |
 |---|---|---|
 | `proxy` | `True` | The fence leaves a command no other way out (Linux with the Codex sandbox) |
-| `proxy-external` | `True` | The same, except for ports on this machine (Windows) |
-| `env-cooperative` | `False` | A program that ignores the proxy variables goes around the list (macOS, and Linux with Landlock) |
+| `proxy-external` | `True` | The same, except for ports on this machine (Windows and macOS) |
+| `env-cooperative` | `False` | A program that ignores the proxy variables goes around the list (Linux with Landlock) |
 | `none` | `False` | There is no fence, and commands are not held to the list at all |
 
 The start-up banner says so too when the list is not enforced.

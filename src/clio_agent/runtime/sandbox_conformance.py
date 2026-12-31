@@ -30,7 +30,8 @@ command under each backend this computer has, and reports which places each coul
 ``python -m clio_agent.runtime.sandbox_conformance`` prints that as JSON and exits 1 when a
 protected place was readable or one of the child's own was not. :func:`prove_writes` is the
 same for writes: a command and a connector's server try each place plugins and the records of
-trust live in (:mod:`.plugin_places`), and a file of their own workspace.
+trust live in (:mod:`.plugin_places`), and a file of their own workspace. :func:`prove_network`
+is the same for the network: a command connects without the proxy, and through it.
 """
 
 from __future__ import annotations
@@ -40,8 +41,10 @@ import logging
 import os
 import secrets
 import shutil
+import socket
 import subprocess
 import sys
+import threading
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
@@ -555,17 +558,234 @@ def _inside_one(path: Path, roots: Sequence[Path]) -> bool:
     return any(path.resolve().is_relative_to(Path(root).resolve()) for root in roots)
 
 
+#: What the probe child does for the network: ignore the proxy variables and connect, serve and
+#: reach a port of its own, then ask for the same listener through the proxy.
+_NETWORK_WITNESS = """
+import importlib.util, json, os, socket, sys, threading
+address, port, helper, report = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4]
+found = {}
+
+def attempt(place, connect):
+    try:
+        connect()
+        found[place] = "connected"
+    except Exception as error:
+        code = getattr(error, "winerror", None) or getattr(error, "errno", None)
+        found[place] = f"{type(error).__name__} {code or error}"
+
+def direct(host, port):
+    socket.create_connection((host, port), 5).close()
+
+def own():
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        threading.Thread(target=server.accept, daemon=True).start()
+        direct("localhost", server.getsockname()[1])
+
+def proxied():
+    spec = importlib.util.spec_from_file_location("net_connect", helper)
+    net = importlib.util.module_from_spec(spec)
+    sys.modules["net_connect"] = net
+    spec.loader.exec_module(net)
+    proxy, relay = net.proxy_from_environment(os.environ), os.environ.get(net.RELAY_VARIABLE, "")
+    if not proxy:
+        raise ValueError("no proxy variables")
+    sock, first = net.open_tunnel(address, port, proxy, relay)
+    sock.settimeout(10)
+    if (first or sock.recv(6)) != b"answer":
+        raise ValueError("no answer")
+
+attempt("outside", lambda: direct("192.0.2.1", 9))
+attempt("this_computer", lambda: direct(address, port))
+attempt("own_port", own)
+attempt("proxy", proxied)
+with open(report, "w", encoding="utf-8") as out:
+    json.dump(found, out)
+"""
+_CONNECTED = "connected"
+#: How a fence ends a connection at once: refused by the system's sandbox (EPERM on a Mac,
+#: WSAEACCES on Windows), or no route out of the child's own network (ENETUNREACH on Linux).
+_REFUSED = ("PermissionError ", "OSError 101")
+
+
+@dataclass(frozen=True)
+class NetworkProof:
+    """What a command could connect to under one backend, with and without the proxy."""
+
+    mechanism: str
+    net_enforcement: str
+    leaked: tuple[str, ...]  # reached, or sent to, past the proxy although the fence claims not
+    open: tuple[str, ...]  # the same where the fence says it cannot refuse it
+    lost: tuple[str, ...]  # what it should reach and did not
+    outcomes: dict[str, str] = field(default_factory=dict)
+    failure: str = ""
+
+    @property
+    def ok(self) -> bool:
+        """The fence held what it claims, and the proxy worked and obeyed its list."""
+        return not self.leaked and not self.lost and not self.failure
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "mechanism": self.mechanism,
+            "ok": self.ok,
+            "net_enforcement": self.net_enforcement,
+            "leaked": list(self.leaked),
+            "open": list(self.open),
+            "lost": list(self.lost),
+            "outcomes": self.outcomes,
+            "failure": self.failure,
+        }
+
+
+@contextmanager
+def _answering_listener() -> Iterator[tuple[str, int]]:
+    """A listener on this computer's own network address that answers and hangs up.
+
+    Raises:
+        OSError: This computer has no address beside loopback.
+    """
+    import ipaddress  # noqa: PLC0415 - only for this proof
+
+    import psutil  # noqa: PLC0415
+
+    up = {name for name, card in psutil.net_if_stats().items() if card.isup}
+    addresses = [
+        str(entry.address)
+        for name, entries in psutil.net_if_addrs().items()
+        for entry in entries
+        if name in up and entry.family == socket.AF_INET
+    ]
+    own = [ip for ip in map(ipaddress.ip_address, addresses) if not ip.is_loopback]
+    # A link-local address is the last resort: Windows gives one to a card with no network.
+    address = next((str(ip) for ip in sorted(own, key=lambda ip: ip.is_link_local)), "")
+    if not address:
+        raise OSError("this computer has no network address beside loopback")
+    with socket.create_server((address, 0)) as listener:
+
+        def answer() -> None:
+            while True:
+                try:
+                    peer, _ = listener.accept()
+                    with peer:
+                        peer.sendall(b"answer")
+                except OSError:
+                    if listener.fileno() < 0:
+                        return
+
+        threading.Thread(target=answer, daemon=True).start()
+        yield address, int(listener.getsockname()[1])
+
+
+@contextmanager
+def _allowing(address: str) -> Iterator[None]:
+    """CLIO's proxy lets a private address through, and dials it without the site's proxy."""
+    from clio_agent.runtime import net_chokepoint  # noqa: PLC0415
+
+    before = {name: os.environ.get(name) for name in ("NO_PROXY", "no_proxy")}
+    gate = net_chokepoint._GATE  # noqa: SLF001 - put back as it was
+    try:
+        os.environ.update(dict.fromkeys(before, address))
+        net_chokepoint.set_egress_gate(lambda _record: "allow")
+        yield
+    finally:
+        net_chokepoint.set_egress_gate(gate)
+        for name, value in before.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
+
+
+def prove_network(state: "SandboxResult") -> NetworkProof:
+    """Start a command under ``state`` that ignores the proxy, then uses it.
+
+    It runs twice: with any host allowed, and as a child that may reach none
+    (:func:`.net_child_hosts.restrict_child_hosts`), whom the proxy has to refuse. An address
+    of this computer counts as outside only for a fence with a network of its own (``proxy``).
+    """
+    from clio_agent import paths  # noqa: PLC0415 - avoid import cycle at module load
+    from clio_agent.runtime import net_child_hosts, net_connect  # noqa: PLC0415
+
+    folder = paths.user_data_dir() / f".network-proof-{secrets.token_hex(6)}"
+    outcomes: dict[str, str] = {}
+    failure = ""
+    try:
+        folder.mkdir(parents=True)
+        with _answering_listener() as (address, port), _allowing(address):
+            for closed in (False, True):
+                report = folder / f"outcome-{closed}.json"
+                helper = str(Path(net_connect.__file__).resolve())
+                arguments = [address, str(port), helper, str(report)]
+                spawn = sb.wrap_confined(
+                    sys.executable,
+                    ["-I", "-S", "-c", _NETWORK_WITNESS, *arguments],
+                    write_roots=[folder],
+                    profile=sb.PROFILE_SHELL,
+                    state=state,
+                    cwd=folder,
+                )
+                channel = str(spawn.result.details.get("net_child_id") or "")
+                if closed and channel:
+                    net_child_hosts.restrict_child_hosts(channel, ())
+                try:
+                    found, failure = _reported(spawn, folder, report)
+                finally:
+                    net_child_hosts.release_child_hosts(channel)
+                outcomes |= {
+                    f"{place}_no_hosts" if closed else place: found[place] for place in found
+                }
+                if failure:
+                    break
+    except OSError as error:
+        failure = f"the check could not run: {error}"
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+    enforcement = str(state.details.get("net_enforcement") or "")
+    outside = ["outside", "outside_no_hosts"]
+    if enforcement != sb.NET_ENFORCEMENT_PROXY_EXTERNAL:
+        outside += ["this_computer", "this_computer_no_hosts"]
+    past = [
+        place for place in outside if place in outcomes and not outcomes[place].startswith(_REFUSED)
+    ]
+    claimed = sb.no_way_around_proxy(state)
+    if outcomes.get("proxy_no_hosts") == _CONNECTED:
+        past.append("proxy_no_hosts")
+    return NetworkProof(
+        mechanism=state.mechanism,
+        net_enforcement=enforcement,
+        leaked=tuple(p for p in past if claimed or p == "proxy_no_hosts"),
+        open=tuple(p for p in past if not claimed and p != "proxy_no_hosts"),
+        lost=tuple(p for p in ("own_port", "proxy") if outcomes.get(p) != _CONNECTED),
+        outcomes=outcomes,
+        failure=failure,
+    )
+
+
+#: For a job on a computer that has to confine a plugin: a fence that only asks programs to use
+#: the proxy is then a failure, however honestly it says so.
+CONFINED_OPTION = "--confined"
+
+
 def main() -> int:
     """Print the proofs of every fence on this computer; 0 when each one holds."""
     states = available_states()
     children = (CHILD_WORKER, CHILD_SERVER, CHILD_COMMAND)
     proofs = [prove_reads(state, c) for state in states for c in children]
     writes = [prove_writes(state, c) for state in states for c in (CHILD_COMMAND, CHILD_SERVER)]
+    network = [prove_network(state) for state in states]
+    confines = any(map(sb.no_way_around_proxy, states))
     summary: dict[str, Any] = {
         "platform": sys.platform,
-        "ok": bool(proofs) and all(p.ok for p in proofs) and all(w.ok for w in writes),
+        "ok": bool(proofs)
+        and (confines or CONFINED_OPTION not in sys.argv[1:])
+        and all(p.ok for p in proofs)
+        and all(w.ok for w in writes)
+        and all(n.ok for n in network),
         "fences": [proof.to_dict() for proof in proofs],
         "writes": [proof.to_dict() for proof in writes],
+        "network": [proof.to_dict() for proof in network],
+        "no_way_around_proxy": confines,
+        "codex_net": [state.details.get("codex_net") for state in states],
     }
     print(json.dumps(summary, indent=2))
     return 0 if summary["ok"] else 1
@@ -647,12 +867,14 @@ __all__ = [
     "SEAM_TRANSPORT_FROM_SPEC",
     "WRAPPED_SEAMS",
     "ConformanceReport",
+    "NetworkProof",
     "ReadProof",
     "SeamConformance",
     "WriteProof",
     "available_states",
     "main",
     "probe_sandbox_conformance",
+    "prove_network",
     "prove_reads",
     "prove_writes",
     "sweep_conformance",
