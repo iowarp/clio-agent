@@ -76,13 +76,15 @@ def _workspace_image(path: str) -> tuple[Path, Path, bytes, str]:
     root = _workspace_root()
     requested = Path(path)
     candidate = requested if requested.is_absolute() else root / requested
+    scratch = _scratch_root()
+    if scratch is not None and (named := candidate.resolve()).is_relative_to(scratch):
+        candidate = named  # a script's TMPDIR may be a short link to the scratch folder
     resolved = FileAccessPolicy.from_env().validate_read(
         str(candidate), field="path", loads_whole_file=True
     )
     try:
         relative = resolved.relative_to(root)
     except ValueError as exc:
-        scratch = _scratch_root()
         if scratch is None or not resolved.is_relative_to(scratch):
             raise ViewImageError(
                 "view_image_outside_workspace",
