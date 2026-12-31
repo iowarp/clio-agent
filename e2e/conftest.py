@@ -571,8 +571,11 @@ def clio(
     """One server for the journeys that neither restart it nor change its release."""
     root = folder_for(tmp_path_factory.mktemp("clio"))
     # Chromium's own sandbox does not start for root, or where a container refuses namespaces.
-    browser = {"CLIO_BROWSER_ALLOW_UNSANDBOXED": "1"}
-    server = Clio(root, model, workspace=workspace_for(root), extra_env=browser)
+    env = {"CLIO_BROWSER_ALLOW_UNSANDBOXED": "1"}
+    # A conversation that rested for 30 minutes is read for memories. All the journeys take longer,
+    # so one would find the request about an earlier one's conversation among its own.
+    env["CLIO_MEMORY_IDLE_MINUTES"] = "1440"
+    server = Clio(root, model, workspace=workspace_for(root), extra_env=env)
     try:
         server.start()
         yield server
