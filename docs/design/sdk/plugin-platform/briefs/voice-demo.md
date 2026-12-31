@@ -77,6 +77,31 @@ Conversation 2, a new conversation in the same workspace:
 
 Keep the whole film under four minutes of playing time.
 
+## What the cloud session's own run showed (2026-12-31)
+
+A plain request, the real model through the API, no hints. Use it to know what to
+expect, not as a script: CLIO designs the tab anew each time.
+
+- CLIO looked for an existing plugin, found none, read the service's documentation and
+  wrote the plugin itself in about eight minutes: one Python file, the page's files, and
+  the service's browser library bundled with its licence. It tried its own page three
+  times before showing the card.
+- One card: the two hosts of the service, a line about live connections, that it reads
+  the answers as they are written and sends what you say, the tab, "Your sign-ins" with
+  the key's field behind "Show the field", and "This workspace" already proposed.
+- In the second conversation the tab was there. Pressing its start control brought one
+  question, "Let <the plugin> send data to <the service's host>", with Approve; it now
+  shows above the view as well as in the conversation.
+- From there the session token came back, the library connected inside the page and the
+  tracks were live. The picture and sound never arrived: that machine's network passes
+  HTTPS only. Everything after that point is unverified, and is what you are recording.
+- Buttons a recording program must be ready to press, by their names: Accept, Approve,
+  Approve for this conversation (behind an arrow), Approve once, Allow, Allow these web
+  search sources, Add, Give it, Save. A program that misses one makes the take hang and
+  looks like a fault of CLIO's; it is not.
+- A view that is open takes a plugin's new version by itself when a change is accepted.
+  If CLIO changes the plugin after the card, the open tab reloads and says so.
+
 ## Recording, properly
 
 The recorder that made the earlier videos is in `demo/` beside this brief: `film.mjs` (a Playwright
