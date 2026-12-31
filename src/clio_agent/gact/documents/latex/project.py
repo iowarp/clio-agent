@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import hashlib
 import os
-import re
 import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -20,7 +19,6 @@ __all__ = [
     "MAX_TOTAL_BYTES",
     "ProjectError",
     "StagedProject",
-    "find_entry",
     "stage_project",
 ]
 
@@ -60,8 +58,6 @@ _SOURCE_SUFFIXES = frozenset(
 _SKIP_DIRS = frozenset(
     {".git", ".hg", ".svn", "node_modules", "__pycache__", ".venv", "venv", "artifacts", ".clio"}
 )
-_DOCUMENTCLASS = re.compile(r"^[^%]*\\documentclass\b", re.MULTILINE)
-_HEAD_BYTES = 64 * 1024
 
 
 class ProjectError(ValueError):
@@ -90,35 +86,6 @@ class StagedProject:
                 except OSError:
                     continue
         return out
-
-
-def _is_entry(path: Path) -> bool:
-    try:
-        with path.open("rb") as handle:
-            head = handle.read(_HEAD_BYTES).decode("utf-8", errors="replace")
-    except OSError:
-        return False
-    return bool(_DOCUMENTCLASS.search(head))
-
-
-def find_entry(folder: Path) -> Path:
-    """The folder's one ``.tex`` file with ``\\documentclass``.
-
-    Raises:
-        ProjectError: ``latex_entry_missing`` when there is none, ``latex_entry_ambiguous`` when
-            there are several (the caller names one).
-    """
-    candidates = sorted(path for path in folder.glob("*.tex") if path.is_file() and _is_entry(path))
-    if not candidates:
-        raise ProjectError(
-            "latex_entry_missing", f"{folder.name} has no .tex file with \\documentclass"
-        )
-    if len(candidates) > 1:
-        names = ", ".join(path.name for path in candidates)
-        raise ProjectError(
-            "latex_entry_ambiguous", f"{folder.name} has several entry files ({names}); name one"
-        )
-    return candidates[0]
 
 
 def _sha256(path: Path) -> str:

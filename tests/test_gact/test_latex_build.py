@@ -16,29 +16,11 @@ from clio_agent.gact.documents.latex.diagnostics import build_failed, parse_diag
 from clio_agent.gact.documents.latex.project import (
     ProjectError,
     StagedProject,
-    find_entry,
     stage_project,
 )
 from tests._tectonic import live_tectonic
 
 # --- entry and staging -------------------------------------------------------------------
-
-
-def test_the_one_file_with_documentclass_is_the_entry(tmp_path: Path) -> None:
-    (tmp_path / "main.tex").write_text(
-        "\\documentclass{article}\n\\begin{document}x\\end{document}"
-    )
-    (tmp_path / "intro.tex").write_text("\\section{Intro}\n% \\documentclass{commented}\n")
-    assert find_entry(tmp_path).name == "main.tex"
-    (tmp_path / "other.tex").write_text("\\documentclass{article}\n")
-    with pytest.raises(ProjectError) as caught:
-        find_entry(tmp_path)
-    assert caught.value.reason == "latex_entry_ambiguous"
-    empty = tmp_path / "empty"
-    empty.mkdir()
-    with pytest.raises(ProjectError) as missing:
-        find_entry(empty)
-    assert missing.value.reason == "latex_entry_missing"
 
 
 def test_staging_copies_the_projects_sources_with_their_paths(tmp_path: Path) -> None:
