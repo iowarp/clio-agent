@@ -46,7 +46,6 @@ from clio_agent.gact.artifacts.registry_events import (
 from clio_agent.gact.artifacts.registry_index import (
     build_session_index,
     patch_session_index,
-    rehydrate_session_index,
 )
 from clio_agent.gact.artifacts.versions import VersionAction, decide_version
 
@@ -823,5 +822,4 @@ __all__ = [
     "build_session_index",
     "get_registry",
     "patch_session_index",
-    "rehydrate_session_index",
 ]

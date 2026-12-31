@@ -558,10 +558,6 @@ class FlowceptProvenanceProvider:
         """Delegate liveness checks to Flowcept."""
         return dict(self._flowcept_class.services_status())
 
-    def spool_health(self) -> dict[str, Any]:
-        """Return write-ahead spool size, confirmation status, and note."""
-        return self._spool.health()
-
     def flush(self) -> None:
         """Reconcile the write-ahead spool against Flowcept DB confirmation."""
         self._spool.reconcile_once()

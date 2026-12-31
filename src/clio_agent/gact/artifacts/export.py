@@ -773,15 +773,9 @@ def register_export_gc_roots(app: "FastAPI", workspace_id: str, shas: set[str]) 
     existing.update(shas)
 
 
-def registry_snapshot(app: "FastAPI") -> ArtifactRegistry:
-    """Convenience accessor used by the routes/tests (the app's registry)."""
-    return get_registry(app)
-
-
 __all__ = [
     "ExportBundle",
     "build_artifact_bundle",
     "build_session_bundle",
     "register_export_gc_roots",
-    "registry_snapshot",
 ]
