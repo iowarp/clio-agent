@@ -273,7 +273,7 @@ def register_view_routes(app: FastAPI) -> None:
     async def answer_view_access(workspace: str, opening: str, request: Request) -> Response:
         await of_workspace(workspace, opening)
         body = await _decoded(ViewAccessAnswer, request)
-        if not access_questions(app).answer(opening, allow=body.allow):
+        if not access_questions(app).answer(opening, allow=body.allow, file=body.file):
             raise _error(404, "not_found", "Nobody is asking about this view's plugin.")
         return Response(status_code=204)
 

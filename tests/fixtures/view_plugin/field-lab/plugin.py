@@ -43,6 +43,12 @@ async def broken(request: dict, host: PluginHost):
     raise ValueError("the scale is not connected")
 
 
+@view_data("beside")
+async def beside(request: dict, host: PluginHost):
+    """The size of a file the open one names."""
+    return (await host.file.linked(request["file"], ask=request.get("ask", True))).stat().st_size
+
+
 class FieldLab(Plugin):
     """Field notes of a conversation, and a viewer for recorded tracks."""
 
@@ -62,6 +68,6 @@ class FieldLab(Plugin):
             page="views/track.html",
         )
     ]
-    data = [notes, reversed_track, broken]
+    data = [notes, reversed_track, broken, beside]
     tools = [note_down, sign_off]
     capabilities = [Capability.calls]

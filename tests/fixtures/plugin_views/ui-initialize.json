@@ -51,6 +51,9 @@
         "locator": "part/bolt",
         "memory": {
           "section": 0.4
+        },
+        "settings": {
+          "edges": true
         }
       },
       "off": [

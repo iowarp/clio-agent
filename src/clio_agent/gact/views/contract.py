@@ -393,11 +393,14 @@ class ViewHostAnswer(_Strict):
 
 
 class ViewAccessRequested(_Row):
-    """The plugin of a view has to start where nothing can confine it, and the app is to ask.
+    """The plugin of a view needs the person's word for what it may reach on this computer.
 
-    With the person's yes its code can read and change anything they can, and go online
-    anywhere. Sent for a view with no conversation; in one it is a permission request. The
-    answer goes to ``POST .../views/openings/{opening}/access``.
+    With a ``file``, the open one names that file, which is outside the workspace, and the plugin
+    is to read it. Without one the plugin has to start where nothing can confine it: with the
+    person's yes its code can read and change anything they can, and go online anywhere.
+
+    Sent for a view with no conversation; in one it is a permission request. The answer goes to
+    ``POST .../views/openings/{opening}/access``. One question is open above a view at a time.
     """
 
     opening: Text
@@ -405,6 +408,8 @@ class ViewAccessRequested(_Row):
     plugin_title: str
     #: The view's title.
     title: Text
+    #: The path of the file it is to read, on the computer the agent runs on.
+    file: str = ""
 
 
 class ViewAccessSettled(_Row):
@@ -414,9 +419,12 @@ class ViewAccessSettled(_Row):
 
 
 class ViewAccessAnswer(_Strict):
-    """What the person answered. A yes is kept with their trust of the plugin."""
+    """What the person answered. A yes to a plugin's own access is kept with their trust of it; one
+    to a file holds in the workspace while the server runs."""
 
     allow: bool
+    #: As in the question.
+    file: str = ""
 
 
 class ViewReload(_Row):

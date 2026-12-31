@@ -4,7 +4,15 @@
       "opening": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
       "plugin": "crystals",
       "plugin_title": "Crystals",
-      "title": "Structures"
+      "title": "Structures",
+      "file": ""
+    },
+    {
+      "opening": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
+      "plugin": "crystals",
+      "plugin_title": "Crystals",
+      "title": "Structures",
+      "file": "/data/shared/raw.h5"
     }
   ],
   "refused": [

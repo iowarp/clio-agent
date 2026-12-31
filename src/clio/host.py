@@ -93,7 +93,7 @@ READ_ONLY: Mapping[Capability, frozenset[str]] = {
     Capability.calls: frozenset({"resolve", "field", "turn_calls", "query", "view_rows"}),
     Capability.tasks: frozenset({"query", "observe"}),
     Capability.artifacts: frozenset({"get", "query", "read"}),
-    Capability.file: frozenset({"info", "companions", "read", "path"}),
+    Capability.file: frozenset({"info", "companions", "read", "path", "linked"}),
     Capability.web: frozenset({"request"}),
 }
 #: Those of them a data function has without listing them: the plugin's own records, and the file
@@ -1156,6 +1156,24 @@ class OpenFile(Protocol):
 
     async def path(self, name: str = "") -> Path:
         """A path this function can open for reading, on the machine it runs on."""
+
+    async def linked(self, target: str, *, beside: Path | None = None, ask: bool = True) -> Path:
+        """The path of a file that an open one names, such as an HDF5 external link's.
+
+        A file of the workspace, or of the folder the open file is in, is given at once. For one
+        elsewhere the person is asked, and their answer holds for the plugin in this
+        conversation, or workspace, while CLIO runs. CLIO's own files and the person's keys stay
+        closed.
+
+        Args:
+            target: The file as the other names it, relative to that one's folder or absolute.
+            beside: The file that names it, when that is a linked one itself; else the open file.
+            ask: ``False``: do not ask, so that a list of links raises no questions.
+
+        Raises:
+            HostError: ``path_outside`` when it may not be read, ``file_unavailable`` when it is
+                not there, ``stopped`` when the question went without an answer.
+        """
 
 
 # --------------------------------------------------------------------------- #

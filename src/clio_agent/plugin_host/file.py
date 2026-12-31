@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import mimetypes
+import threading
 from pathlib import Path
 
 from clio.host import FileInfo, HostError, HostReason
@@ -17,7 +19,7 @@ class HostFile:
     """:class:`clio.host.OpenFile` over :class:`~clio_agent.plugin_host.OpenedFile`."""
 
     def __init__(self, scope: HostScope) -> None:
-        self._opened = scope.file
+        self._scope, self._opened = scope, scope.file
 
     def _named(self, name: str = "") -> tuple[str, Path]:
         if self._opened is None or not self._opened.files:
@@ -80,6 +82,19 @@ class HostFile:
         """:meth:`clio.host.OpenFile.path`."""
 
         return self._named(name)[1]
+
+    async def linked(self, target: str, *, beside: Path | None = None, ask: bool = True) -> Path:
+        """:meth:`clio.host.OpenFile.linked`."""
+
+        from clio_agent.plugin_host.linked import linked_file  # noqa: PLC0415
+
+        withdrawn = threading.Event()
+        holder = None if beside is None else Path(beside)
+        try:
+            return await run_off_loop(linked_file, self._scope, target, holder, ask, withdrawn)
+        except asyncio.CancelledError:
+            withdrawn.set()
+            raise
 
 
 __all__ = ["HostFile"]

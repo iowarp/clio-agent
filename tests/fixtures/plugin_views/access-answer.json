@@ -1,10 +1,16 @@
 {
   "rows": [
     {
-      "allow": true
+      "allow": true,
+      "file": ""
     },
     {
-      "allow": false
+      "allow": false,
+      "file": ""
+    },
+    {
+      "allow": true,
+      "file": "/data/shared/raw.h5"
     }
   ],
   "refused": [

@@ -12,9 +12,20 @@
           "mapping": [0, "y", "x", null]
         }
       }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 2,
+      "method": "clio/memory",
+      "params": {
+        "value": {
+          "colorMap": "Viridis"
+        },
+        "everywhere": true
+      }
     }
   ],
-  "results": [{}],
+  "results": [{}, {}],
   "refused": [
     {
       "why": "no value",

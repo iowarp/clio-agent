@@ -348,6 +348,8 @@ class ViewContext(_FromClio):
     locator: Reference | None = None
     #: What the page last gave ``clio/memory``, after a reload.
     memory: JsonSetting = None
+    #: What it last gave with ``everywhere``: the person's settings of this view on this device.
+    settings: JsonSetting = None
 
 
 class HostInfo(_FromClio):
@@ -574,6 +576,9 @@ class MemoryParams(_FromPage):
     """View settings CLIO hands back after a reload."""
 
     value: JsonSetting
+    #: For every file and conversation the view is opened with on this device, and kept there. It
+    #: comes back as ``settings``. Else for this file or tab, while the app runs.
+    everywhere: bool = False
 
 
 type EntityId = Annotated[str, Field(min_length=1, max_length=400)]
