@@ -87,9 +87,8 @@ class CodexResponseError(CodexError):
 #: full mechanism, BerriAI/litellm#4201). The backend's OWN words are not
 #: stable (they vary by account/plan), so without this marker a plan-limit hit
 #: could not be told apart from any other wrapped failure once re-wrapped --
-#: :func:`contains_codex_plan_limit` / :func:`codex_plan_limit_message`
-#: recover it by locating this marker, never by re-interpreting the backend's
-#: prose.
+#: the shared catalog recovers it by locating this marker, never by re-interpreting
+#: the backend's prose.
 CODEX_PLAN_LIMIT_MESSAGE_MARKER = "Codex account usage limit reached"
 
 
@@ -180,10 +179,7 @@ def _codex_plan_limit_extra_details(node: object) -> dict[str, object]:
 
 
 #: This signal's registry entry (see
-#: :mod:`clio_agent.providers.terminal_signal_catalog`) -- the SAME table
-#: entry :func:`contains_codex_plan_limit` / :func:`codex_plan_limit_message`
-#: below use, kept as this module's own thin wrappers around the shared
-#: mechanism for backward-compatible names.
+#: :mod:`clio_agent.providers.terminal_signal_catalog`).
 CODEX_PLAN_LIMIT_SIGNAL = TerminalProviderSignal(
     reason="codex_plan_limit",
     marker=CODEX_PLAN_LIMIT_MESSAGE_MARKER,

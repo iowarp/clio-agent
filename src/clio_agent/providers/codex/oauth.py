@@ -1,4 +1,4 @@
-"""Codex ChatGPT plan usage OAuth helpers: PKCE, loopback/paste, exchange, refresh, revoke.
+"""Codex ChatGPT plan usage OAuth helpers: the pasted redirect and the token refresh.
 
 All credentials are stored and renewed in :mod:`clio_agent.vault`. This module
 provides ``direct_signed_in()`` backed strictly by ``get_vault()``, plus
@@ -9,9 +9,7 @@ sign-in and the issued ``client_id`` thereafter, strictly on ``127.0.0.1``).
 from __future__ import annotations
 
 import logging
-import threading
 from dataclasses import dataclass
-from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
@@ -33,7 +31,6 @@ __all__ = [
     "direct_signed_in",
     "parse_paste_redirect",
     "refresh_token",
-    "revoke_token",
 ]
 
 
@@ -55,96 +52,6 @@ def direct_signed_in() -> bool:
         return bool(get_vault().list(provider=c.PROVIDER_ID))
     except VaultError:
         return False
-
-
-# ---------------------------------------------------------------------------
-# PKCE + authorize URL
-# ---------------------------------------------------------------------------
-
-
-# ---------------------------------------------------------------------------
-# Loopback listener on 127.0.0.1
-# ---------------------------------------------------------------------------
-
-_CLOSE_PAGE = (
-    "<html><head><title>Codex sign-in</title></head>"
-    "<body><p>Signed in. You can close this window and return to CLIO.</p></body></html>"
-)
-_ERROR_PAGE = (
-    "<html><head><title>Codex sign-in</title></head>"
-    "<body><p>Sign-in failed: {reason}. Return to CLIO and try again, or paste the "
-    "redirect URL directly.</p></body></html>"
-)
-
-
-@dataclass
-class _LoopbackResult:
-    code: str = ""
-    state: str = ""
-    client_id: str = ""
-    error: str = ""
-
-
-class _CallbackHandler(BaseHTTPRequestHandler):
-    """Handles ONLY ``/auth/callback``; anything else is a 404."""
-
-    server: _CallbackServer
-
-    def log_message(self, format: str, *args: Any) -> None:  # noqa: A002 - stdlib signature
-        # Never log query strings (they carry the authorization code).
-        logger.debug("codex loopback callback: %s", self.command)
-
-    def do_GET(self) -> None:  # noqa: N802 - stdlib handler name
-        parsed = urlparse(self.path)
-        if parsed.path != c.LOOPBACK_PATH:
-            self.send_response(404)
-            self.end_headers()
-            return
-        query = parse_qs(parsed.query)
-        code = (query.get("code") or [""])[0]
-        state = (query.get("state") or [""])[0]
-        callback_client_id = (query.get("client_id") or [""])[0]
-        error = (query.get("error") or [""])[0]
-        if error:
-            self.send_response(400)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.end_headers()
-            self.wfile.write(_ERROR_PAGE.format(reason=error).encode("utf-8"))
-            self.server.result.error = error
-            self.server.done.set()
-            return
-        if state != self.server.expected_state:
-            self.send_response(400)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.end_headers()
-            self.wfile.write(_ERROR_PAGE.format(reason="state mismatch").encode("utf-8"))
-            self.server.result.error = "state_mismatch"
-            self.server.done.set()
-            return
-        if not code:
-            self.send_response(400)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.end_headers()
-            self.wfile.write(_ERROR_PAGE.format(reason="missing code").encode("utf-8"))
-            self.server.result.error = "missing_code"
-            self.server.done.set()
-            return
-        self.send_response(200)
-        self.send_header("Content-Type", "text/html; charset=utf-8")
-        self.end_headers()
-        self.wfile.write(_CLOSE_PAGE.encode("utf-8"))
-        self.server.result.code = code
-        self.server.result.state = state
-        self.server.result.client_id = callback_client_id
-        self.server.done.set()
-
-
-class _CallbackServer(HTTPServer):
-    def __init__(self, expected_state: str, *, port: int = c.LOOPBACK_PORT) -> None:
-        super().__init__((c.LOOPBACK_HOST, port), _CallbackHandler)
-        self.expected_state = expected_state
-        self.result = _LoopbackResult()
-        self.done = threading.Event()
 
 
 # ---------------------------------------------------------------------------
@@ -296,35 +203,3 @@ def refresh_token(
         raise TokenExchangeError(f"token refresh returned a non-JSON body: {exc}") from exc
     payload.setdefault("refresh_token", refresh)
     return _validate_token_payload(payload, context="token refresh", client_id=client_id)
-
-
-def revoke_token(
-    token: str,
-    *,
-    client_id: str = "",
-    token_type_hint: str | None = None,
-    client: httpx.Client | None = None,
-) -> bool:
-    """Best-effort RFC 7009 token revocation against ``REVOKE_URL``."""
-    if not token:
-        return False
-    form: dict[str, str] = {"token": token}
-    if client_id:
-        form["client_id"] = client_id
-    if token_type_hint:
-        form["token_type_hint"] = token_type_hint
-    owns_client = client is None
-    http = client or httpx.Client(timeout=15.0, verify=tls_context())
-    try:
-        response = http.post(
-            c.REVOKE_URL,
-            data=form,
-            headers={"Content-Type": "application/x-www-form-urlencoded"},
-        )
-        return response.status_code < 400
-    except httpx.HTTPError:
-        logger.debug("codex oauth token revocation failed", exc_info=True)
-        return False
-    finally:
-        if owns_client:
-            http.close()

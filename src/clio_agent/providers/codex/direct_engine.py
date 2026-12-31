@@ -56,7 +56,6 @@ from clio_agent.providers.codex.file_inputs import (
     is_file_preparation_refusal,
     report_file_recovery,
 )
-from clio_agent.providers.codex.request_options import PreparedRequest, prepare_request
 from clio_agent.providers.codex.sse_wire import CodexSSEWire
 from clio_agent.providers.codex.stream_errors import CallOutcome, RetryLog
 from clio_agent.providers.codex.stream_tool_calls import ToolCallAssembler
@@ -75,9 +74,7 @@ from clio_agent.vault import get_vault
 __all__ = [
     "AsyncCodexDirectEngine",
     "CodexDirectEngine",
-    "PreparedRequest",
     "close_all",
-    "prepare_request",
 ]
 
 _END = object()

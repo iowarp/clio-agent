@@ -19,14 +19,10 @@ LITELLM_PROVIDER = "codex"
 # OpenAI ChatGPT plan usage OAuth endpoints and parameters
 # ---------------------------------------------------------------------------
 TOKEN_URL = "https://auth.openai.com/api/accounts/oauth/token"
-REVOKE_URL = "https://auth.openai.com/api/accounts/oauth/revoke"
 
 OAUTH_RESOURCE = "https://api.openai.com/v1"
-SCOPE = "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct"
 
-LOOPBACK_HOST = "127.0.0.1"
 LOOPBACK_PORT = 1455
-LOOPBACK_PATH = "/auth/callback"
 REDIRECT_URI = "http://127.0.0.1:1455/auth/callback"
 
 
@@ -37,12 +33,7 @@ OPENAI_API_BASE = "https://api.openai.com/v1"
 CODEX_MODELS_URL = "https://api.openai.com/v1/models"
 
 # ---------------------------------------------------------------------------
-# Credential refresh
-# ---------------------------------------------------------------------------
-#: Proactive refresh window: refresh when fewer than this many ms remain.
-
-# ---------------------------------------------------------------------------
-# Retry / error handling
+# Error handling
 # ---------------------------------------------------------------------------
 
 #: Backend error codes (``error.code`` or ``error.type``) that name the account's
@@ -62,16 +53,12 @@ REASON_LOOPBACK_BIND_FAILED = "codex_loopback_bind_failed"
 __all__ = [
     "CODEX_MODELS_URL",
     "LITELLM_PROVIDER",
-    "LOOPBACK_HOST",
-    "LOOPBACK_PATH",
     "LOOPBACK_PORT",
     "OAUTH_RESOURCE",
     "OPENAI_API_BASE",
     "PROVIDER_ID",
     "REASON_LOOPBACK_BIND_FAILED",
     "REDIRECT_URI",
-    "REVOKE_URL",
-    "SCOPE",
     "TOKEN_URL",
     "USAGE_LIMIT_CODES",
 ]
