@@ -1042,6 +1042,26 @@ or leaves hears `session.updated` with `reason: plugin_updated`.
 `only_when_picked`, `set_only_when_picked`. They last through updates and go with the plugin.
 `store.changing()` is the one way to change the state; `store.view()` reads it.
 
+## Who may write where plugins live
+
+`runtime/plugin_places.py` is the one list: CLIO's configuration folder (My plugins, the plugin store,
+approvals, hook trust, settings) but `plugins/data`, `plugins/handoff` and the person's own `agents`,
+`commands`, `hooks`, `prompts` and `skills`; and `.clio-agent/shared/plugins` of the workspace and of
+every project whose plugins the store knows. `place_of(path, roots)` says which one a path is in.
+
+| What tries | What holds it |
+| --- | --- |
+| A connector's server | Its territory no longer has the configuration folder, on every fence |
+| A command, `run_code`, a worker, a hook's program | The same. Codex's fence also closes a place inside a writable folder: a project's plugins, or CLIO's folder when the home folder is the workspace |
+| The same under Landlock, or with no fence | That cannot be closed, so a call that names the place waits for the person (`plugin_places.holds`) |
+| A file tool | It runs in the server: the person is asked about that one write, on every approval mode |
+
+The question is `gact/plugin_place_question.py`; a refusal is `plugin_place_protected`, in the sandbox's
+own diagnosis too, and names `make_plugin`. In a script's run `trust.unattended` answers it
+(`TrustAbout.file`). A folder given as the workspace itself, such as My plugins, is open. A project's
+plugin folder that does not exist yet is not closed: what appears there waits for its card.
+`sandbox_conformance.prove_writes` tries all of it.
+
 ## Whose a plugin is
 
 The marketplace names `clio-builtin` and `clio` (`records.PRODUCT_MARKETPLACES`) mean CLIO's own, so
@@ -1090,6 +1110,23 @@ data = await run_part(data_host, PartKind.data, "study", {"request": {...}})  # 
   and the person's trust covers it. Its tools then ask at each call, `read_only` ones too, with the
   reason `plugin_unconfined`, unless the person's own settings allow them. A plugin trusted before the fence was lost is asked about
   once more. `sandbox.unconfined_plugins` turned off forbids it.
+
+## A command that runs a function
+
+`gact/plugin_commands.py`: `function_row` gives the command table its row, `run_function` calls
+`run_part`. The row of `GET /v1/commands` is like a command file's (`kind: command`, `source: plugin`,
+`argument_hint` from `arguments=`). `POST /v1/sessions/{sid}/commands/{name}` takes `{"input": "..."}`, gives
+the function that text, and answers with one of these in `result`:
+
+| The function returned | `result` | Kept |
+| --- | --- | --- |
+| `command.note(text)` | `{"type": "system_message", "text"}` | A message of the conversation, which the model never reads |
+| `command.draft(text)` | `{"type": "draft", "text"}` | Nothing: the app puts it in the message box |
+| `command.prompt(text)` | `{"type": "turn", "message_id", ...}` | A turn: the person's message shows what they typed |
+| Nothing | `{"type": "done"}` | Nothing |
+
+A failure is 502 with `command_failed`, or with a `WorkerProblem` or finding code when the function
+could not be run; `details.at` is the plugin's line. The card has an `adds` line for each command.
 
 ## The question about a plugin
 
@@ -1175,7 +1212,7 @@ or that is unattended, has no plugin files.
 
 | Contract | Where |
 | --- | --- |
-| One module per attribute, for `Agent` and `Plugin`: `ATTRIBUTES`, `APPLIES_TO`, `HOLDS`, `check`, `declare`, `content`, `record`, `describe` | `src/clio/definition/__init__.py` |
+| One module per attribute, for `Agent` and `Plugin`: `ATTRIBUTES`, `APPLIES_TO`, `HOLDS`, `check`, `declare`, `record`, `describe` | `src/clio/definition/__init__.py` |
 | `declaration(plugin)`: what a class that is here already declares, as the JSON of `PluginDeclaration` | `src/clio/plugin.py` |
 | `Skill.text`, `Reminder`, `Role`, `Setting`, `Tab`, `Viewer`, `view_data`, `Runtime`, `Platform` | `src/clio/` |
 
@@ -1190,6 +1227,36 @@ or that is unattended, has no plugin files.
 - A mistake in a value is a `PluginDefinitionError` at the `class` statement. Its `problem` is the
   finding code, where the mistake has one. What a class cannot know while it is defined (a
   skill's folder that is missing, a decorated function in no list) is in `findings`.
+
+## What a script brings
+
+| Module | Holds |
+| --- | --- |
+| `src/clio/script_content.py` | What an agent's record carries as `content`: `record(cls)`, `plugin_classes(cls)`, `functions(cls)` |
+| `src/clio/script_secrets.py` | The secrets its servers and peers take, and what is installed before an agent is sent |
+| `plugins/script_content.py` | The server's side: parsing, the snapshot, the stored record and its trust |
+| `plugins/script_declarations.py` | `ai.iowarp.clio/script.json`: the parts whose functions stay in the script |
+
+`content` is `{"files": {...}, "plugins": {"<id>": {"files": {...}}}}`: the agent's own parts, and one
+entry for each `Plugin` class in `plugins` of the agent or of its subagents. A class is named
+`script/<id>` (`Plugin.ref`), and takes the place of the installed plugin of that id wherever it is named.
+
+- **A class in a file of its own** is read by `PluginClassReader` and packed by `packager.pack`. On the
+  server it is a package like any other, in the marketplace `script`: its code in a process of its own,
+  `host_for` and `run_part` with nothing special. It is a question of trust (`TrustAbout.plugin`):
+  recorded in `unattended_answers` when `trust.unattended` accepts, else the session is refused with
+  `plugin_untrusted`. A mistake in the file is a `PluginDefinitionError` with its line, before anything
+  is sent. A flow, a launcher, a built-in tool and a sign-in with a secret of the person's are
+  `part_needs_installing`.
+- **What the script itself defines**, that is the lists of an agent class and a `Plugin` class in the
+  script's own file (`__main__`, or inside a function), is sent as a `PluginDeclaration` with the
+  schemas of its tools. Its functions are answered by the script (`gact/script_calls.py`), so they have
+  no `PluginHost`. It is no question of trust.
+- The rows of a record come from the declaration in both (`record_parts.py`). A field added to a part
+  reaches a script's too.
+- Peers of both are the script's (`external_agents/script_peers.py`), with the token of the run.
+- What the person approves for such a plugin (hosts, its packages' lock) is kept in `state.json` under
+  `script` (`personal_state.holder_of`).
 
 ## The package of a plugin
 

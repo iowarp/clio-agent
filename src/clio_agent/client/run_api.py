@@ -696,7 +696,7 @@ class RunAPI:
         )
         workspace_id, root = self._workspace(chosen.workspace_path())
         from clio.run_inputs import wire  # noqa: PLC0415 - imports nothing heavy
-        from clio.script_plugin import secrets_with_session  # noqa: PLC0415 - with the class
+        from clio.script_secrets import secrets_with_session  # noqa: PLC0415 - with the class
 
         with secrets_with_session():
             agent_ref = self._agent_ref(chosen.agent)
@@ -826,7 +826,7 @@ class RunAPI:
 
         if not (isinstance(agent, type) and issubclass(agent, Agent)):
             raise TypeError(f"agent must be an agent id or an Agent class; got {agent!r}")
-        from clio.script_plugin import before_sending  # noqa: PLC0415 - with the class
+        from clio.script_secrets import before_sending  # noqa: PLC0415 - with the class
 
         client: ClioClient = self  # type: ignore[assignment]
         before_sending(client, agent)

@@ -306,8 +306,7 @@ def _settings(app: Any, plugin: str, marketplace: str, root: str = "") -> list[d
 
     store = plugin_service(app).store
     if marketplace == SCRIPT_MARKETPLACE:
-        brought = script_content.current(store.root, plugin)
-        records = [brought] if brought is not None else []
+        records = script_content.named(store.root, plugin)[:1]
     else:
         records = [
             record
@@ -329,6 +328,16 @@ def _digest(app: Any, plugin: str, marketplace: str) -> str:
 
     entry = plugin_service(app).store.marketplaces().get(marketplace) or {}
     return str((entry.get("trusted_digests") or {}).get(plugin) or "")
+
+
+def _is_question(app: Any, plugin: str) -> bool:
+    """Whether trust in a plugin a script brought is a question: not in what it itself defines."""
+
+    from clio_agent.gact.agents.resolution import plugin_service  # noqa: PLC0415
+    from clio_agent.plugins import script_content  # noqa: PLC0415
+
+    found = script_content.named(plugin_service(app).store.root, plugin)
+    return bool(found) and not script_content.runs_in_script(found[0])
 
 
 def record_trusted(app: Any, session_id: str, plugin: str, *, marketplace: str = "") -> None:
@@ -358,7 +367,7 @@ def record_trusted(app: Any, session_id: str, plugin: str, *, marketplace: str =
     from clio_agent.gact import unattended_trust  # noqa: PLC0415
     from clio_agent.plugins.records import SCRIPT_MARKETPLACE  # noqa: PLC0415
 
-    if marketplace != SCRIPT_MARKETPLACE:  # what the script itself brings is no question
+    if marketplace != SCRIPT_MARKETPLACE or _is_question(app, plugin):
         about = unattended_trust.TrustQuestion(
             unattended_trust.TrustAbout.plugin,
             subject=f"{marketplace or plugin}/{plugin}",

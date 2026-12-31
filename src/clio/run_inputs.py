@@ -14,7 +14,7 @@ import os
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
-from clio.script_plugin import server_secrets
+from clio.script_secrets import server_secrets
 from clio.secret import Secret
 from clio.versions import PluginRef
 
@@ -55,6 +55,8 @@ def plugin_inputs(cls: type[Agent], configure: PluginInputs | None = None) -> Pl
         if "__shipped__" in klass.__dict__ or klass.__module__ == "clio.agent":
             continue
         for entry in klass.__dict__.get("plugins") or ():
+            if isinstance(entry, type):
+                continue  # a plugin class of the script, which takes no inputs
             plugin_id = PluginRef.parse(entry if isinstance(entry, str) else entry.ref).id
             if plugin_id in kept:
                 given = dict(getattr(entry, "given", ()))

@@ -19,6 +19,7 @@ from dspy.lm15 import Message, Request, TextPart
 from clio_agent.arc.memory import ARCMemory
 from clio_agent.gact import context as ctx
 from clio_agent.gact.agents.clio_react_record import fold_steps, read_steps
+from clio_agent.gact.tool_input_stream import LiveToolInputs
 
 
 @pytest.fixture(autouse=True)
@@ -63,6 +64,7 @@ def live_plane_context(
     )
     fake_app = types.SimpleNamespace(
         state=types.SimpleNamespace(
+            live_tool_inputs=LiveToolInputs(),
             arc=arc_memory,
             sessions={session: fake_session},
             bus=types.SimpleNamespace(publish=lambda event: None),

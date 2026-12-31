@@ -51,6 +51,13 @@ def command_result_part(app: Any, sid: str, command: str, body: str) -> Part:
     )
 
 
+def is_command_result(row: Any) -> bool:
+    """Whether a message of the transcript is what a command told the person: the agent has
+    not read it, so its context is restored without it."""
+    metadata = row.get("metadata") if isinstance(row, Mapping) else row.metadata
+    return (metadata or {}).get("synthetic") == "command_result"
+
+
 def legacy_goal_receipt(part: Mapping[str, Any]) -> Mapping[str, Any]:
     """Project old typed command receipts without rewriting stored history.
 

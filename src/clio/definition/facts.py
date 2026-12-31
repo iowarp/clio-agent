@@ -77,7 +77,8 @@ def check(owner: type, name: str, value: Any) -> None:
 
 def _reference(owner: type, where: str, entry: Any) -> PluginRef:
     text = entry if isinstance(entry, str) else getattr(entry, "ref", None)
-    if not isinstance(text, str):
+    # A class is no installed plugin, so nothing could be required by it.
+    if not isinstance(text, str) or isinstance(entry, type):
         raise refuse(
             owner,
             f"{where} holds {entry!r}; name a plugin by id or import it from "

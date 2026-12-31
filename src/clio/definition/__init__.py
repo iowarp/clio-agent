@@ -12,7 +12,6 @@ consult them. A module is plain constants and functions::
 
     def check(owner, name, value): ...            # raise at the class statement
     def declare(owner, name): ...                 # what a plugin's declaration says of it
-    def content(owner, sink): ...                 # the files a script sends for it
     def record(owner): ...                        # fields added to an agent's record
     def describe(owner): ...                      # "1 command", for the banner; or ""
 
@@ -28,11 +27,8 @@ is the class, of either kind.
     attribute gives: its own, or rows of ``parts``, ``findings`` and ``requires``, to which
     every attribute may add. A field left out has its
     default. :func:`clio.plugin.declaration` puts them together, and the server's class reader
-    gives the same from the file alone.
-``content(owner, sink)``
-    Puts files into the plugin that travels with a script (:class:`Sink`). A part CLIO calls
-    the script for goes as data, its function staying there. A part that a script cannot bring
-    is refused here.
+    gives the same from the file alone. The parts an agent lists itself travel in the same form
+    (:mod:`clio.script_content`).
 ``record(owner)``
     Fields added to the record of an agent before its checksum is taken, whichever form it
     has (a whole spec, or a shipped agent plus changes); ``{}`` for none. It cannot replace
@@ -55,15 +51,14 @@ import difflib
 from collections.abc import Iterable
 from enum import StrEnum
 from functools import cache
-from pathlib import Path
 from types import ModuleType
-from typing import Any, Protocol
+from typing import Any
 
 from clio import _skill_imports
 from clio._discovery import load_modules
 from clio.errors import AgentDefinitionError, PluginDefinitionError, PluginProblem
 
-HOOKS = frozenset({"check", "content", "declare", "describe", "record"})
+HOOKS = frozenset({"check", "declare", "describe", "record"})
 
 _skill_imports.install()
 
@@ -78,21 +73,6 @@ class Owner(StrEnum):
 AGENT = frozenset({Owner.agent})
 PLUGIN = frozenset({Owner.plugin})
 BOTH = AGENT | PLUGIN
-
-
-class Sink(Protocol):
-    """The files that travel with a script (:class:`clio.script_plugin.ScriptPlugin`)."""
-
-    #: The id of the agent or plugin they are of.
-    agent_id: str
-    #: What the manifest says about each MCP server.
-    servers: dict[str, dict[str, Any]]
-
-    def add(self, path: str, data: str | bytes, *, executable: bool = False) -> None:
-        """Add one file at ``path``."""
-
-    def add_tree(self, source: Path, to: str) -> None:
-        """Add a file, or a folder with everything in it."""
 
 
 def owner_of(cls: type) -> Owner:
@@ -189,9 +169,9 @@ def check_names(cls: type, names: Iterable[str], known: Iterable[str]) -> None:
 def added(cls: type) -> dict[str, Any]:
     """The fields the modules here add to the record of the agent ``cls``."""
 
-    from clio import script_plugin  # noqa: PLC0415 - it packs what these modules give it
+    from clio import script_content  # noqa: PLC0415 - it packs what these modules give it
 
-    content = script_plugin.record(cls)
+    content = script_content.record(cls)  # type: ignore[arg-type]
     fields: dict[str, Any] = {"content": content} if content else {}
     for module in modules(Owner.agent):
         if hasattr(module, "record"):
@@ -222,7 +202,6 @@ __all__ = [
     "HOOKS",
     "PLUGIN",
     "Owner",
-    "Sink",
     "added",
     "attributes",
     "check",

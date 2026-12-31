@@ -97,6 +97,32 @@ Run it with `pytest`, in an environment that has the `clio-agent` package.
 
 A program your code starts with `host.processes` really runs, in the test's folder and without a sandbox.
 
+## Try it from a script
+
+List the class in the `plugins` of an agent. Nothing is installed, and an edit is in the next run:
+
+```py title="report.py"
+from read_only_folder import ReadOnlyFolder
+
+from clio.marketplace.default import StandardAgent
+
+class Reporter(StandardAgent):
+    """Writes up instrument runs."""
+
+    plugins = [ReadOnlyFolder]
+
+if __name__ == "__main__":
+    print(Reporter.run("Write up the newest run."))
+```
+
+- CLIO reads the plugin's file as it does in **My plugins**, and runs its code in a process of its own with the same limits. What works here works once it is installed.
+- A class with the id of an installed plugin takes its place in that run. You can try a changed copy of a plugin this way.
+- The run accepts the plugin by itself and lists that in `result.unattended_answers`. With `unattended_trust=UnattendedTrust.refuse` it does not start.
+- `Secret.env("DOCS_TOKEN")` of an MCP server reads the script's environment.
+- A plugin with a flow, or with a secret a person gives in CLIO, has to be installed.
+
+A class written in the script's own file is for first attempts. The script runs its tools and behaviors itself, so they can use its objects, and they have no `PluginHost`. Commands, tabs and viewers need the class in a file of its own.
+
 ## Try it in a conversation
 
 1. Save the plugin in **My plugins** or in the project's folder, and accept its card.

@@ -69,21 +69,20 @@ def _how(decl: ExternalAgentDeclaration, *, card: str, command: bool) -> dict[st
     return program if command else {}
 
 
-def script_defined(app: Any) -> list[tuple[str, dict[str, Any]]]:
-    """Every peer the scripts of this server's agents define, with the id of the agent that
-    brings it. One that is an agent itself, run directly, comes before the ones listed by
-    other agents."""
+def script_defined(app: Any) -> list[tuple[str, str, dict[str, Any]]]:
+    """Every peer the scripts of this server's agents define, with the ids of the agent and of
+    the plugin that bring it. One that is an agent itself, run directly, comes before the ones
+    listed by other agents."""
 
     from clio_agent.gact.agents.resolution import plugin_service  # noqa: PLC0415 - cycle
 
     root = plugin_service(app).store.root
     found = [
-        (path.stem, peer)
-        for path in script_content.stored_files(root)
-        if (record := script_content.current(root, path.stem)) is not None
+        (agent_id, record.id, peer)
+        for agent_id, record in script_content.every(root)
         for peer in record.peers
     ]
-    return sorted(found, key=lambda row: (row[0] != row[1]["id"], row[0], row[1]["id"]))
+    return sorted(found, key=lambda row: (row[0] != row[2]["id"], row[0], row[2]["id"]))
 
 
 def script_rows(app: Any) -> list[dict[str, Any]]:
@@ -93,8 +92,8 @@ def script_rows(app: Any) -> list[dict[str, Any]]:
     """
 
     rows: list[dict[str, Any]] = []
-    for agent_id, peer in script_defined(app):
-        decl = script_peers.declaration(agent_id, peer)
+    for agent_id, plugin_id, peer in script_defined(app):
+        decl = script_peers.declaration(plugin_id, peer)
         agent = script_content.script_ref(agent_id)
         rows.append(
             {

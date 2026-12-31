@@ -38,7 +38,12 @@ from clio_agent import paths
 from clio_agent.plugins import run_holds
 from clio_agent.plugins.loader import PluginLoadError
 from clio_agent.plugins.personal_versions import load_version
-from clio_agent.plugins.records import Diagnostic, PluginRecord
+from clio_agent.plugins.records import (
+    BUILTIN_MARKETPLACE,
+    SCRIPT_MARKETPLACE,
+    Diagnostic,
+    PluginRecord,
+)
 
 #: The marketplace of the person's own plugins, in the store and in every reference.
 MY_PLUGINS = "private-local"
@@ -129,13 +134,23 @@ def is_there(entry: Mapping[str, Any] | None, plugin: str, project: str | Path |
 # ------------------------------------------------------------- what the person set
 
 
-def settings_of(state: Mapping[str, Any], market: str, name: str, plugin: str) -> Any:
+def holder_of(state: dict[str, Any], market: str) -> dict[str, Any] | None:
+    """Where what the person set for the plugins of ``market`` is kept: its record, or
+    ``None``. CLIO's own plugins and what scripts bring have none, and cannot be removed:
+    theirs is beside those."""
+
+    if market == BUILTIN_MARKETPLACE:
+        return state
+    if market == SCRIPT_MARKETPLACE:
+        kept: dict[str, Any] = state.setdefault("script", {})
+        return kept
+    return state["marketplaces"].get(market)
+
+
+def settings_of(state: dict[str, Any], market: str, name: str, plugin: str) -> Any:
     """What the person set under ``name`` for a plugin; empty when they did not."""
 
-    from clio_agent.plugins.builtin_records import BUILTIN_MARKETPLACE  # noqa: PLC0415
-
-    holder = state if market == BUILTIN_MARKETPLACE else state["marketplaces"].get(market) or {}
-    return (holder.get(name) or {}).get(plugin) or ()
+    return ((holder_of(state, market) or {}).get(name) or {}).get(plugin) or ()
 
 
 #: What a place's record has of each plugin that is not its versions.

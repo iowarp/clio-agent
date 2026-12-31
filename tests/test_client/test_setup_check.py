@@ -12,7 +12,7 @@ from clio import Anthropic, McpServer, Secret, data
 from clio.data import attach
 from clio.marketplace import Marketplace
 from clio.marketplace.default import ClioCoder, StandardAgent
-from clio.script_plugin import secrets_with_session
+from clio.script_secrets import secrets_with_session
 from clio.settings import SettingValue
 from clio.setup_check import (
     MissingSetting,

@@ -32,6 +32,7 @@ from clio_agent.gact import session_changes
 from clio_agent.gact.events import Event
 from clio_agent.gact.file_changes import file_change_rows, file_change_to_wire
 from clio_agent.gact.runtime.retention import ledger_guard
+from clio_agent.runtime import plugin_places
 from clio_agent.tools.execution import tool_workspace_context
 from clio_agent.tools.file_policy import FilePolicyError, validate_write_path
 from clio_agent.tools.fs_edit import UNDO_PREVIOUS_UNREADABLE
@@ -82,6 +83,7 @@ def _bounded_target(app: "FastAPI", session: Any, path: str) -> tuple[Path, str 
                 403,
                 {"path": str(target)},
             ) from exc
+    plugin_places.open_once(target)  # the person asks for this one change to be undone
     try:
         with tool_workspace_context(workspace_root):
             return Path(validate_write_path(str(target), field="path")), workspace_root

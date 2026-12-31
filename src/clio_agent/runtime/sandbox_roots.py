@@ -153,7 +153,7 @@ def _platform_tool_cache_dirs() -> list[Path]:
 
     from clio_agent import paths  # noqa: PLC0415 - avoid import cycle at module load
 
-    dirs: list[Path] = [paths.user_cache_dir(), paths.user_config_dir(), paths.user_data_dir()]
+    dirs: list[Path] = [paths.user_cache_dir(), paths.user_data_dir()]
     home = Path.home()
     # The uv + clio-kit cache AND data dirs (the fleet launcher's whole toolchain writes
     # here at spawn — see the docstring). platformdirs is per-OS + XDG-aware.
@@ -396,8 +396,9 @@ def effective_write_roots(
         _add(short_root_path(uv_cache, UV_CACHE_ROLE))
         _add(paths.shared_uv_python_dir())
     if profile == PROFILE_FLEET:
+        # Not CLIO's configuration folder: My plugins, the plugin store and the records of
+        # trust are there (:mod:`.plugin_places`). What a server needs of it is added below.
         _add(paths.user_cache_dir())
-        _add(paths.user_config_dir())
         from clio_agent.tools.mcp_config import _mcp_uv_cache_dir  # noqa: PLC0415 - avoid cycle
 
         _add(_mcp_uv_cache_dir())

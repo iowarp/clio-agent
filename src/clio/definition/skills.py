@@ -9,8 +9,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
-from clio._skill_imports import SKILL_FILE
-from clio.definition import BOTH, Owner, Sink, declared, owner_of, refuse
+from clio.definition import BOTH, Owner, declared, owner_of, refuse
 from clio.definition._lists import a_list, at, counted, folder, wrong
 from clio.errors import PluginDefinitionError, PluginProblem
 from clio.skill import Skill
@@ -38,18 +37,6 @@ def check(owner: type, name: str, value: Any) -> None:
         if own in seen:
             raise refuse(owner, f"{where} has two skills named {own!r}: {seen[own]} and {skill}")
         seen[own] = skill
-
-
-def content(owner: type, sink: Sink) -> None:
-    """Each skill's whole folder, under the skill's own name."""
-
-    root = _root(owner)
-    for name, skill in _skills(owner).items():
-        if skill.body:
-            sink.add(f"skills/{name}/{SKILL_FILE}", skill.file())
-        else:
-            source = skill.folder if root is None else root / skill.path_in(root)
-            sink.add_tree(source, f"skills/{name}")
 
 
 def declare(owner: type, name: str) -> dict[str, Any]:

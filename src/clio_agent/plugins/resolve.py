@@ -87,9 +87,12 @@ class Catalog:
     native_tools: frozenset[str]
     default_marketplace: str = ""
     generators: Mapping[str, Callable[["Resolution"], str]] = field(default_factory=dict)
-    #: The plugin a script sent with its agent, by the agent's id. It is not in
-    #: ``records``: only a ``script/<id>`` reference reaches it.
-    script_plugin: Callable[[str], PluginRecord | None] = lambda _agent_id: None
+    #: A plugin the agent's script brought, by its id. It is not in ``records``: only a
+    #: ``script/<id>`` reference reaches it.
+    script_plugin: Callable[[str], PluginRecord | None] = lambda _plugin_id: None
+    #: The ids of the plugin classes that script lists. Each stands in for the installed plugin
+    #: of its id, wherever that is named.
+    stand_ins: frozenset[str] = frozenset()
 
     def candidates(self, plugin_id: str) -> list[PluginRecord]:
         return [record for record in self.records if record.id == plugin_id]
@@ -255,6 +258,8 @@ class _Builder:
         return None
 
     def add(self, ref: PluginRef, source: str, via: str, depth: int, *, wanted_by: str) -> None:
+        if ref.id in self.catalog.stand_ins:
+            ref = PluginRef(ref.id, marketplace=SCRIPT_MARKETPLACE)
         if ref.id in self.entries:
             existing = self.entries[ref.id]
             markets = {ref.marketplace, existing.record.marketplace}

@@ -309,7 +309,7 @@ These questions go by it. Each is asked where a person is there.
 | `host` | A host a plugin's code or page tries and its card does not name |
 | `method` | Another request than `GET` and `HEAD` from a data function or a read-only tool |
 | `sign_in` | The person's sign-in at an endpoint they did not connect, used by a plugin whose card nobody has read. Accepting a card approves the endpoints it names |
-| `file` | In a script's run: reading a path a read rule asks about, CLIO's own files included |
+| `file` | In a script's run: reading a path a read rule asks about, CLIO's own files included, and a file tool's write where plugins and CLIO's settings are |
 
 **A behavior's own word.** The setting is the default for a question that says nothing. A
 behavior can make the answer stricter, never looser: `always=True` asks wherever a person can be
@@ -349,8 +349,9 @@ denies.
 | Delegated work on another model account | Asks once in a conversation | Refused (`model_spending_not_allowed`) |
 
 **Not a question of trust.** What an agent is made of is its script's to say: the person's
-plugin files do not join a script's agent, also on `accept`. A script's own plugins and tools
-run on every value. A value only a person has, such as a key a connector needs, is refused with
+plugin files do not join a script's agent, also on `accept`. The tools and behaviors the script
+itself defines run on every value; a plugin class it imports from a file is a question like any
+other plugin (`plugin` above). A value only a person has, such as a key a connector needs, is refused with
 `unattended_no_person`. Before a session exists nobody can be asked, so without `accept` an
 agent or a flow that needs a plugin nobody trusted does not start, and the error names it.
 
@@ -1220,7 +1221,16 @@ workspace, granted roots, its scratch and temp, and the workspace's state and ca
 folders, where its tool caches are redirected. CLIO's cache and config folders (the
 servers' environments, settings, hook trust, credentials, the plugin store) are the
 servers' only, so a shell command cannot break a running server, widen its own limits or
-replace a credential (`runtime/sandbox_roots.py`; KiCad ledger FN-3).
+replace a credential (`runtime/sandbox_roots.py`; KiCad ledger FN-3). A connector's
+server writes the cache, and of the config folder only what plugins keep and hand over.
+
+**Nothing the agent starts writes where plugins live** (`runtime/plugin_places.py`): My
+plugins, a project's `.clio-agent/shared/plugins`, and the store's versions, approvals and
+drafts. Where one is inside a writable folder, Codex's fence closes it. Landlock and a
+computer without a fence cannot, so a command that names it waits for the person. A file tool
+runs in the server and always waits: a yes is for that one write, on every approval mode. A
+refusal is `plugin_place_protected` and points to `make_plugin`, which shows the person the
+change. `python -m clio_agent.runtime.sandbox_conformance` tries each place under each fence.
 
 **Server launchers' homes exist before the fence starts.** A fence rules only on
 folders that exist, and the launchers that start MCP servers create theirs on first

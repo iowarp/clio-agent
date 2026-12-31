@@ -3,7 +3,8 @@
 Rows come from four kinds of source:
 
 * ``builtin``: the core plugin's handlers and the bound external agent's commands.
-* ``command``: a resolved plugin's ``commands/`` files, and the workspace and user
+* ``command``: a resolved plugin's ``commands/`` files and ``@command`` functions
+  (:mod:`clio_agent.gact.plugin_commands`), and the workspace and user
   command files (``.clio``/``.claude`` in the workspace, then the user's).
 * ``skill``: every skill the session's agent resolves (:mod:`clio_agent.gact.skill_commands`).
 * ``mcp_prompt``: every prompt the agent's MCP servers offer
@@ -29,6 +30,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from clio_agent.gact.agents.resolution import SessionAgentUnavailable, session_resolution
+from clio_agent.gact.plugin_commands import function_row
 from clio_agent.plugins.command_text import expand_plugin_text
 from clio_agent.plugins.commands import (
     CORE_COMMANDS,
@@ -53,7 +55,7 @@ FILE_QUALIFIER = {
     "claude_user": "user",
 }
 #: Fields a row carries for the server only; the wire row leaves them out.
-_INTERNAL = ("prompt_template", "root")
+_INTERNAL = ("prompt_template", "root", "function")
 
 
 def _slash(name: str) -> str:
@@ -105,7 +107,10 @@ def command_row(name: str, qualifier: str = "", **fields: Any) -> dict[str, Any]
         "title": ident,
         "qualified_id": _slash(f"{qualifier}:{ident[1:]}") if qualifier else ident,
         **dict.fromkeys(
-            ("plugin", "label", "agent", "workflow", "handler", "path", "root", "prompt_template"),
+            (
+                *("plugin", "label", "agent", "workflow", "handler", "path"),
+                *("root", "prompt_template", "function"),
+            ),
             "",
         ),
         **{key: [] for key in ("arguments", "aliases", "unsupported_fields")},
@@ -201,6 +206,9 @@ def _plugin_command_rows(plugin_rows: list[Mapping[str, Any]]) -> list[dict[str,
     rows = []
     for record in plugin_rows:
         if record.get("handler") and record.get("plugin") == "core":
+            continue
+        if record.get("attr"):
+            rows.append(function_row(record))
             continue
         row = file_row(
             Path(record["path"]),

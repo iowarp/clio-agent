@@ -3,22 +3,27 @@
 from __future__ import annotations
 
 import base64
+import importlib
 import json
+import sys
 from pathlib import Path
 from typing import Any
 
 import httpx
 import pytest
 
-from clio import AgentDefinitionError, Secret, Subagent
+from clio import AgentDefinitionError, Plugin, PluginDefinitionError, Secret, Subagent, command
 from clio.marketplace import Marketplace, MarketplaceNotInstalled
 from clio.marketplace.default import StandardAgent
 from clio.mcp_server import McpServer, PluginRoot
-from clio.script_plugin import SecretNotDelivered
+from clio.script_functions import host
+from clio.script_secrets import SecretNotDelivered
 from clio.skill import Skill
 from clio_agent.client import ClioClient
+from clio_agent.client.errors import ClioAPIError
 from clio_agent.client.run_api import AgentNotAvailable
 from clio_agent.gact.app import build_app
+from clio_agent.plugins.loader import load_plugin
 from tests._plugin_fixtures import custom_marketplace
 from tests.test_client.conftest import StubAgent, _fresh_arc
 from tests.test_plugins.helpers import plugin, write
@@ -209,6 +214,133 @@ def test_a_subagent_of_the_script_runs_with_its_plugins_and_its_own_prompt(
     assert child.prompt_text.startswith("Review the fix.")
     assert "Reproduce before you fix." not in child.prompt_text
     assert "read-logs" in {row["id"] for row in child.skills}
+
+
+RUNS = """
+from clio import On, Plugin, Power, command, hook, tool
+
+
+@tool(read_only=True)
+def list_runs(folder: str) -> list[str]:
+    "Lists the runs in a folder."
+    return []
+
+
+@hook(On.tool_call, title="Keep raw/", tools="fs_write_file", may=[Power.deny])
+def keep_raw(ev):
+    return hook.deny("raw/ is never written")
+
+
+@command("runs", title="Show the runs")
+def runs(args: str):
+    return command.note(args)
+
+
+class LabRuns(Plugin):
+    "Lists instrument runs."
+
+    id = "{id}"
+    instructions = "Raw data is in raw/."
+    tools = [list_runs]
+    hooks = [keep_raw]
+    commands = [runs]
+"""
+
+
+def plugin_file(folder: Path, monkeypatch: pytest.MonkeyPatch, plugin_id: str) -> Any:
+    """The class of a plugin file, imported as a script would."""
+
+    name = plugin_id.replace("-", "_")
+    (folder / f"{name}.py").write_text(RUNS.replace("{id}", plugin_id), encoding="utf-8")
+    monkeypatch.syspath_prepend(folder)
+    monkeypatch.delitem(sys.modules, name, raising=False)
+    return importlib.import_module(name).LabRuns
+
+
+def test_a_plugin_class_of_a_file_is_the_plugin_it_will_be_once_installed(
+    client: ClioClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lab_runs = plugin_file(tmp_path, monkeypatch, "lab-runs")
+
+    class Reporter(StandardAgent):
+        """Writes up runs."""
+
+        plugins = [lab_runs]
+
+    ref = client._agent_ref(Reporter)
+    resolution, session_id = session_agent(client, ref)
+    assert resolution["plugins"][-1]["marketplace"] == "script"
+    rows = {row["name"]: row for row in resolution["tools"]}
+    root = Path(resolution["plugins"][-1]["root"])
+    installed = load_plugin(root, marketplace="acme", trusted=True)
+    assert (rows["list_runs"]["kind"], rows["list_runs"]["read_only"]) == ("python", True)
+    assert [row["id"] for row in resolution["hooks"] if row["plugin"] == "lab-runs"] == [
+        hook.id for hook in installed.hooks
+    ]
+    assert "runs" in {row["id"] for row in resolution["commands"]}
+    assert "Raw data is in raw/." in resolution["prompt"]["text"]
+    (answer,) = client.sessions.get(session_id).metadata["unattended_answers"]
+    assert (answer["about"], answer["plugin"], answer["answer"]) == ("plugin", "lab-runs", "accept")
+    # The script answers for none of its functions.
+    assert host(client, session_id, Reporter) is None
+
+    # What nobody accepted does not run where the run accepts nothing by itself, now either.
+    with pytest.raises(ClioAPIError) as refused:
+        session_agent(client, ref, fields={"settings": {"trust.unattended": "refuse"}})
+    (row,) = refused.value.details["errors"]
+    assert (row["code"], row["plugin"]) == ("plugin_untrusted", "lab-runs")
+    assert "unattended_trust_refused" in row["message"]
+
+
+def test_a_plugin_class_stands_in_for_the_installed_plugin_of_its_id(
+    client: ClioClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    theirs = plugin_file(tmp_path, monkeypatch, "ndp")
+
+    class Reporter(StandardAgent):
+        """Writes up runs."""
+
+        plugins = ["ndp"]
+
+    class Trying(Reporter):
+        """The same, with the class in place of the installed plugin."""
+
+        plugins = [theirs]
+
+    def ndp(cls: type[StandardAgent]) -> dict[str, Any]:
+        resolution, _sid = session_agent(client, client._agent_ref(cls) or "")
+        return next(row for row in resolution["plugins"] if row["id"] == "ndp")
+
+    assert ndp(Reporter)["marketplace"] != "script"
+    assert ndp(Trying)["marketplace"] == "script"
+    assert ndp(Reporter)["marketplace"] != "script"
+
+
+def test_a_plugin_class_that_a_script_cannot_bring_says_why(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    @command("look")
+    def look(args: str) -> None: ...
+
+    class InTheScript(Plugin):
+        """A class with no file of its own."""
+
+        commands = [look]
+
+    lab_runs = plugin_file(tmp_path, monkeypatch, "lab-runs")
+    (tmp_path / "lab_runs.py").write_text("x = [", encoding="utf-8")
+    for listed, says in (
+        (InTheScript, "in a file of their own, such as in_the_script.py"),
+        (lab_runs, "lab_runs.py, line 1"),
+    ):
+
+        class Reporter(StandardAgent):
+            """Writes up runs."""
+
+            plugins = [listed]
+
+        with pytest.raises(PluginDefinitionError, match=says):
+            Reporter.wire()
 
 
 def test_a_marketplace_folder_is_checked_at_once_and_installed_with_the_agent(

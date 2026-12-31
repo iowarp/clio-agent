@@ -93,7 +93,7 @@ if TYPE_CHECKING:
     from clio.running import AgentSession, SessionAttended
     from clio.runtime import Platform, Runtime
     from clio.sandbox import Host, Network, Sandbox
-    from clio.script_plugin import SecretNotDelivered
+    from clio.script_secrets import SecretNotDelivered
     from clio.secret import Secret, SecretUnavailable
     from clio.setting import Setting
     from clio.settings import Approval, Effort, Mode, SettingValue, UnattendedTrust
@@ -142,7 +142,7 @@ _HOMES: dict[str, str] = {
     "clio.running": "AgentSession SessionAttended",
     "clio.runtime": "Platform Runtime",
     "clio.sandbox": "Host Network Sandbox",
-    "clio.script_plugin": "SecretNotDelivered",
+    "clio.script_secrets": "SecretNotDelivered",
     "clio.secret": "Secret SecretUnavailable",
     "clio.setting": "Setting",
     "clio.settings": "Approval Effort Mode SettingValue UnattendedTrust",

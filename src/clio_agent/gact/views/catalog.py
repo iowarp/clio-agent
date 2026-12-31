@@ -28,6 +28,7 @@ from clio_agent.gact.views.contract import (
 )
 from clio_agent.gact.views.made_viewers import with_made
 from clio_agent.gact.views.selection import SelectionReason, file_type_key, select_viewer
+from clio_agent.plugins import script_content
 from clio_agent.plugins.declaration import TabPart, ViewerPart
 from clio_agent.plugins.manifest_parts import ManifestParts
 from clio_agent.plugins.view_pages import declared_views, page_file
@@ -145,6 +146,9 @@ def carried_plugins(app: Any, session_id: str, *, pinned: bool = False) -> list[
     # By marketplace and id, so a project's plugin is found as well as any other.
     everything = [*store.records(), *store.every_installed_record()]
     installed = {(row.marketplace, row.id): row for row in everything}
+    # What a script brought is no installed plugin: it is its agent's.
+    brought = script_content.current(store.root, str(resolution.agent.get("id") or ""))
+    installed |= {(row.marketplace, row.id): row for row in brought.values()}
     held = (installed.get((row.get("marketplace"), row["id"])) for row in resolution.plugins)
     return [row for row in held if row is not None and row.valid and store.trusted(row)]
 

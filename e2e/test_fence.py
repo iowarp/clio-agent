@@ -9,6 +9,9 @@ The agent may read the person's files, but it asks before it reads CLIO's own se
 conversations and logs: by a file tool before the read, by a command after the sandbox
 refused it. A yes is for the conversation or for the workspace; a no reaches the agent with
 its reason. A stored sign-in is never offered.
+
+Nothing it runs changes a plugin: the sandbox closes a project's plugin folder inside the
+workspace, and a file tool waits for the person's yes to that one write.
 """
 
 from __future__ import annotations
@@ -193,6 +196,70 @@ def test_the_person_is_asked_before_the_agent_reads_clio_settings(
             client.messages.post(sid, words)
         assert "marker-in-settings" in _settled(clio, sid), clio.explain()
         assert not _pending(clio, sid)
+
+
+# Boots a server of its own, whose plugins the journey tries to change.
+@pytest.mark.timeout(600)
+def test_nothing_the_agent_runs_changes_a_plugin_without_the_person(
+    own_clio: Callable[..., Clio],
+) -> None:
+    clio = own_clio()
+    code = 'from clio import Plugin\n\n\nclass Lab(Plugin):\n    """The lab\'s own."""\n'
+    project = clio.workspace / ".clio-agent" / "shared" / "plugins" / "lab.py"
+    mine = clio.home / "config" / "my-plugins" / "lab_mine.py"
+    for file in (project, mine):
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(code.replace("Lab(", f"{file.stem.title().replace('_', '')}("), "utf-8")
+    before = project.read_text(encoding="utf-8")
+
+    def turn(words: str, tool: str, arguments: dict[str, Any]) -> list[dict[str, Any]]:
+        return tool_turn(words, tool, arguments, say="On it.", then="Seen: {{tool_result}}")
+
+    add = (
+        f"Add-Content -LiteralPath '{project}' -Value '# x'"
+        if os.name == "nt"
+        else f"echo '# x' >> '{project}'"
+    )
+    clio.model.play(
+        [
+            *turn("add a line", "shell_bash", {"command": add}),
+            *turn("rewrite the project's", "fs_write_file", {"path": str(project), "content": "1"}),
+            *turn("rewrite mine", "fs_write_file", {"path": str(mine), "content": "2"}),
+        ]
+    )
+    clio.start()
+    with clio.client() as client:
+        sid = client.sessions.create(title="Plugins", approval_mode="bypass").id
+
+    def say(words: str) -> None:
+        with clio.client() as client:
+            client.messages.post(sid, words)
+
+    # A command: the sandbox closes the folder inside the workspace, or the person is asked.
+    say("Please add a line.")
+    if clio.get("/v1/system/sandbox")["mechanism"] != "codex":
+        card = wait_for(lambda: _pending(clio, sid), 120, "the question about the plugin")[0]
+        clio.post(f"/v1/permissions/{card['id']}", {"action": "deny"})
+    told = _settled(clio, sid)
+    assert "plugin_place_protected" in told and "make_plugin" in told, told
+    assert project.read_text(encoding="utf-8") == before
+
+    # A file tool runs in CLIO's own process: the person is asked, whatever the approval mode.
+    card = _ask(clio, sid, "Please rewrite the project's.")
+    assert card["summary"].startswith("Allow changing lab.py?"), card
+    clio.post(f"/v1/permissions/{card['id']}", {"action": "deny", "answer": "Leave the lab's."})
+    told = _settled(clio, sid)
+    assert "plugin_place_protected" in told and "Leave the lab's." in told, told
+    assert project.read_text(encoding="utf-8") == before
+
+    # A yes is for one call.
+    for _ in range(2):
+        mine.write_text("0", encoding="utf-8")
+        card = _ask(clio, sid, "Please rewrite mine.")
+        assert card["summary"].startswith("Allow changing lab_mine.py?"), card
+        clio.post(f"/v1/permissions/{card['id']}", {"action": "allow"})
+        _settled(clio, sid)
+        assert mine.read_text(encoding="utf-8") == "2", clio.explain()
 
 
 # Boots a server of its own, in a home where CLIO keeps its folders by default.

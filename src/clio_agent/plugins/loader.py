@@ -58,7 +58,7 @@ from clio_agent.plugins.records import (
     Severity,
     SkillRecord,
 )
-from clio_agent.plugins.script_declarations import read_script_declarations
+from clio_agent.plugins.script_declarations import peer_record, script_declaration
 from clio_agent.plugins.source import (
     CLASS_FILE,
     PYTHON_FOLDERS,
@@ -477,7 +477,9 @@ def loading_once(immutable: Path) -> Iterator[None]:
             _READINGS.reset(token)
 
 
-def _read_once(source: PluginSource) -> _Reading:
+def _read_once(source: PluginSource, marketplace: str) -> _Reading:
+    if marketplace == SCRIPT_MARKETPLACE:  # only a script has functions to answer with
+        return _read(source, scripted=True)
     memo = _READINGS.get()
     key = str(source.path)
     if memo is not None and key.startswith(memo[0]):
@@ -505,11 +507,15 @@ def _manifest(source: PluginSource) -> tuple[dict[str, Any], dict[str, Any], lis
         raise PluginLoadError(str(exc)) from exc
 
 
-def _read(source: PluginSource) -> _Reading:
+def _read(source: PluginSource, *, scripted: bool = False) -> _Reading:
     from clio_agent.plugins import kernel_bindings  # noqa: PLC0415
 
     manifest, ext, diagnostics = _manifest(source)
-    declaration = PluginClassReader().read(source)
+    try:
+        own = script_declaration(source) if scripted else None
+    except ValueError as exc:
+        raise PluginLoadError(str(exc)) from exc
+    declaration = own.declaration if own else PluginClassReader().read(source)
     plugin = declaration.id
     released = source.form is SourceForm.released
     diagnostics += [
@@ -525,7 +531,9 @@ def _read(source: PluginSource) -> _Reading:
     library = ext if is_library_manifest(ext) else None
     if library is not None:
         ext = {}
-    fields, problems = record_parts(source, declaration, ext)
+    fields, problems = record_parts(
+        source, declaration, ext, schemas=own.schemas if own is not None else None
+    )
     diagnostics += problems
     bindings, problems = kernel_bindings.load(source.root, ext.get("kernel_bindings"), plugin)
     diagnostics += problems
@@ -589,6 +597,8 @@ def _read(source: PluginSource) -> _Reading:
         "platforms": declaration.platforms,
         "pages": tuple(row.page for row in (*fields["tabs"], *fields["viewers"])),
     }
+    if own is not None:
+        fields["peers"] = own.peers
     clio_dir = source.root / NAMESPACE
     has_python = not released or any(
         path.name != "__init__.py"
@@ -647,17 +657,18 @@ def load_plugin(root: Path, *, marketplace: str = "", trusted: bool) -> PluginRe
         source = PluginSource.at(root)
     except SourceProblem as exc:
         raise PluginLoadError(str(exc)) from exc
-    reading = _read_once(source)
+    reading = _read_once(source, marketplace)
     plugin = reading.declaration.id
     # Each record owns its tables: a record's consumers may adjust them in place.
     fields = copy.deepcopy(reading.fields)
     diagnostics = list(reading.diagnostics)
-    if marketplace == SCRIPT_MARKETPLACE:  # only a script has functions to answer with
-        tools, hooks, peers, problems = read_script_declarations(source.root / NAMESPACE, plugin)
-        fields["tools"] = (*fields["tools"], *tools)
-        fields["hooks"] = (*fields["hooks"], *hooks)
-        fields["peers"] = peers
-        diagnostics += problems
+    if marketplace == SCRIPT_MARKETPLACE and (peer := fields["external_agent"]):
+        # A peer of a script says itself where it is, and is the script's for each run.
+        try:
+            fields |= {"peers": (peer_record(peer),), "external_agent": {}}
+        except ValueError as exc:
+            message = f"peer {peer['id']!r}: {exc}"
+            diagnostics.append(Diagnostic("error", "script_peer_invalid", message, plugin))
     pending = reading.has_python and not trusted
     if pending:
         diagnostics.append(

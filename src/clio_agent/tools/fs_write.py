@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from clio_agent.platform_paths import win_extended_path
+from clio_agent.runtime import plugin_places
 from clio_agent.tools.file_policy import (
     FileAccessPolicy,
     FilePolicyError,
@@ -68,6 +69,7 @@ def write_bytes_with_policy(path: str, data: bytes) -> dict[str, Any]:
     if policy.allow_symlinks and target.is_symlink():
         # The policy checked the link's folder, not where the link points.
         target = policy.validate_write(str(target.resolve()), field="path")
+    plugin_places.used(target)  # a person's yes to writing a plugin's file is for one write
     if _DESCRIPTOR_WRITES:
         on_disk = _write_no_follow(target, data)
     else:

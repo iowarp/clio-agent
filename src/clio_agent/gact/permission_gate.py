@@ -68,6 +68,7 @@ from clio_agent.gact import (
     hook_question,
     mcp_app_view_grants,
     permission_timeout,
+    plugin_place_question,
     unattended,
 )
 from clio_agent.gact.call_ledger import answer_of
@@ -787,6 +788,19 @@ def _judge(
         return _layered_deny(
             app, sid, name, args, subject, layered, judged.mode, judged.plan_deny_message
         )
+    places = [] if hooked.answered else plugin_place_question.written_places(name, args)
+    if places:
+        answer = plugin_place_question.ask(
+            app,
+            sid,
+            name,
+            places,
+            lambda card: _ask_person(
+                app, sid, name, args, card, subject, approval_mode, "ask", cancelled
+            ),
+        )
+        if answer != "allow" or not folders:
+            return answer
     if folders:
         only_reads = set(folders) <= set(requested_reads(name, args))
         answer = request_folder_access(app, sid, current, name, args, folders)

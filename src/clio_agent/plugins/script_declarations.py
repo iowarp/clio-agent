@@ -1,81 +1,38 @@
-"""A script's own tools, hooks and peers, declared as data in its script plugin.
+"""The parts a script itself defines, declared as data in the plugin it sends.
 
 The functions stay in the script, which answers the server's calls to them
-(:mod:`clio_agent.gact.script_calls`). What the server needs to know of each is one file::
+(:mod:`clio_agent.gact.script_calls`). What the server needs to know of them is one file,
+``ai.iowarp.clio/script.json``, which :mod:`clio.script_content` writes::
 
-    ai.iowarp.clio/tools/<name>.json
-        {"name", "title", "description", "input_schema", "read_only", "timeout_s",
-         "defer", "callers", "permission"}
-    ai.iowarp.clio/hooks/<position>-<id>.json
-        {"id", "event", "tools", "before", "after", "fail_closed", "offline",
-         "title", "may", "timeout", "purposes", "shows"}
-    ai.iowarp.clio/peers/<id>.json
-        {"id", "protocol", "title", "description", "subagent", "profile", "workspace_mode",
-         "surfaces", "model_proxy", "mcp_bridge", "client_capabilities"}
-        and {"card", "auth", "skills"} for a2a, {"command", "args"} for acp
+    {"declaration": {...},                a PluginDeclaration: what a class reader would give
+     "schemas": {"find_customer": {...}},  the JSON schema of each tool's arguments
+     "peers": [{...}]}                     clio.ExternalAgent.script_declaration() of each
 
-``input_schema`` is the JSON schema of the arguments object, without ``$ref``: each
-argument's schema is offered to the model and checked on its own. ``event`` is one of
-:data:`clio.hooks.HOOK_EVENTS`. ``offline`` says what the hook does when the script is not
-running: ``refuse`` what it was asked about, or ``skip``. Hooks run in the order of their
-files' names, then as ``before`` and ``after`` say. A peer's ``auth`` says that it takes a
-token; the value comes with each session (:mod:`clio_agent.gact.session_inputs`). Only a script plugin is read this
-way: a marketplace's plugin has no script behind it.
+So a tool, a hook, a skill or a subagent of a script has the fields it has in any other plugin
+(:mod:`.declaration`), and becomes a row of the record in the same place (:mod:`.record_parts`).
+A schema holds no ``$ref``: each argument's schema is offered to the model and checked on its
+own. A peer's ``auth`` says that it takes a token; the value comes with each session
+(:mod:`clio_agent.gact.session_inputs`). Only a script's plugin is read this way: a
+marketplace's plugin has no script behind it.
 """
 
 from __future__ import annotations
 
 import json
 import re
-from collections.abc import Callable, Mapping
-from pathlib import Path
+from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Any
 
-from clio._rules import (
-    OWN_EVENTS,
-    TOOL_NAME,
-    check_callers,
-    check_permission,
-    check_timeout,
-)
+from pydantic import ValidationError
+
+from clio._rules import OWN_EVENTS, SCRIPT_FILE, TOOL_NAME, check_timeout
 from clio.external import PeerWorkspace, card_problem
-from clio.hooks import HOOK_EVENTS, Power, Shows
-from clio.hooks.words import name_of
 from clio.versions import valid_plugin_id
-from clio_agent.plugins.records import Diagnostic, HookRecord, ToolRecord
+from clio_agent.plugins.declaration import HookPart, PluginDeclaration, ToolPart
+from clio_agent.plugins.source import PluginSource, SourceForm
 from clio_agent.runtime.command_environment import check_name
 
-OFFLINE = ("refuse", "skip")
-
-_TOOL_KEYS = frozenset(
-    {
-        "name",
-        "title",
-        "description",
-        "input_schema",
-        "read_only",
-        "timeout_s",
-        "defer",
-        "callers",
-        "permission",
-    }
-)
-_HOOK_KEYS = frozenset(
-    {
-        "id",
-        "event",
-        "tools",
-        "before",
-        "after",
-        "fail_closed",
-        "offline",
-        "title",
-        "may",
-        "timeout",
-        "purposes",
-        "shows",
-    }
-)
 #: What a peer says whichever way CLIO talks to it. A launcher is Python the server would
 #: import, so a script sends none.
 _PEER_KEYS = frozenset(
@@ -96,6 +53,48 @@ _PEER_KEYS = frozenset(
 _PROTOCOL_KEYS = {"a2a": {"card", "auth", "skills"}, "acp": {"command", "args", "env"}}
 
 
+@dataclass(frozen=True)
+class ScriptDeclaration:
+    """What a script says of the parts it defines, checked."""
+
+    declaration: PluginDeclaration
+    #: By the tool's name.
+    schemas: Mapping[str, Any]
+    peers: tuple[dict[str, Any], ...]
+
+
+def script_declaration(source: PluginSource) -> ScriptDeclaration | None:
+    """What the plugin at ``source`` says its script defines; ``None`` when it is one with a
+    class of its own.
+
+    Raises:
+        ValueError: It is not what a script sends.
+    """
+
+    path = source.root / SCRIPT_FILE
+    if source.form is not SourceForm.released or not path.is_file():
+        return None
+    body = _checked(json.loads(path.read_text(encoding="utf-8")), _BODY_KEYS)
+    try:
+        stated = PluginDeclaration.model_validate(body.get("declaration"))
+    except ValidationError as exc:
+        rows = exc.errors(include_url=False, include_input=False, include_context=False)
+        problems = "; ".join(f"{'.'.join(map(str, row['loc']))}: {row['msg']}" for row in rows)
+        raise ValueError(problems) from exc
+    schemas = body.get("schemas") or {}
+    for tool in stated.of(ToolPart):
+        _check_tool(tool, schemas.get(tool.name))
+    for hook in stated.of(HookPart):
+        _check_hook(hook)
+    peers = tuple(peer_record(row) for row in body.get("peers") or ())
+    if len({row["id"] for row in peers}) != len(peers):
+        raise ValueError("two peers have the same id")
+    return ScriptDeclaration(stated, schemas, peers)
+
+
+_BODY_KEYS = frozenset({"declaration", "schemas", "peers"})
+
+
 def _checked(data: Any, keys: frozenset[str]) -> dict[str, Any]:
     if not isinstance(data, Mapping):
         raise ValueError("it must hold an object")
@@ -104,100 +103,37 @@ def _checked(data: Any, keys: frozenset[str]) -> dict[str, Any]:
     return dict(data)
 
 
-def _flag(row: Mapping[str, Any], key: str) -> bool:
-    value = row.get(key, False)
-    if not isinstance(value, bool):
-        raise ValueError(f"{key} must be true or false")
-    return value
-
-
-def tool_record(data: Any) -> ToolRecord:
-    """The tool a file's ``data`` declares.
-
-    Raises:
-        ValueError: It is not what a script sends.
-    """
-
-    row = _checked(data, _TOOL_KEYS)
-    name = str(row.get("name") or "")
-    if not TOOL_NAME.fullmatch(name):
-        raise ValueError(f"{name!r} is not a tool name: letters, digits, _ and -, at most 64")
-    schema = row.get("input_schema")
+def _check_tool(tool: ToolPart, schema: Any) -> None:
+    if tool.native:
+        raise ValueError(f"tool {tool.name!r} is CLIO's own, which a script cannot bring")
+    if not TOOL_NAME.fullmatch(tool.name):
+        raise ValueError(f"{tool.name!r} is not a tool name: letters, digits, _ and -, at most 64")
     if (
         not isinstance(schema, dict)
         or schema.get("type") != "object"
         or not isinstance(schema.get("properties", {}), dict)
     ):
-        raise ValueError("input_schema must be the JSON schema of an object")
+        raise ValueError(f"tool {tool.name!r}: its schema must be the JSON schema of an object")
     if '"$ref"' in json.dumps(schema):
-        raise ValueError("input_schema must hold no $ref")
-    check_callers(row.get("callers"), f"tool {name!r}")
-    check_permission(row.get("permission"), f"tool {name!r}")
-    return ToolRecord(
-        name=name,
-        kind="script",
-        description=str(row.get("description") or ""),
-        title=str(row.get("title") or ""),
-        read_only=_flag(row, "read_only"),
-        # Listed unless the script says otherwise: it named the tool for this very agent.
-        defer=_flag(row, "defer"),
-        callers=row.get("callers"),
-        permission=row.get("permission"),
-        input_schema=schema,
-        timeout_s=check_timeout(row.get("timeout_s"), f"tool {name!r}: timeout_s"),
-    )
+        raise ValueError(f"tool {tool.name!r}: its schema must hold no $ref")
+    check_timeout(tool.timeout_s, f"tool {tool.name!r}: timeout_s")
 
 
-def hook_record(data: Any, plugin: str) -> HookRecord:
-    """The hook a file's ``data`` declares; its id is qualified with ``plugin``.
-
-    Raises:
-        ValueError: It is not what a script sends.
-    """
-
-    row = _checked(data, _HOOK_KEYS)
-    own, event = str(row.get("id") or ""), str(row.get("event") or "")
-    if not own:
-        raise ValueError("a hook has an id")
-    if event not in HOOK_EVENTS or event in OWN_EVENTS:
-        raise ValueError(f"{event!r} is not an event a script's hook can have")
-    if row.get("offline") not in OFFLINE:
-        raise ValueError(f"offline must be one of: {', '.join(OFFLINE)}")
-    tools = str(row.get("tools") or "")
+def _check_hook(hook: HookPart) -> None:
+    if hook.point.value in OWN_EVENTS or hook.command:
+        raise ValueError(f"hook {hook.name!r} is not one a script can have")
     try:
-        re.compile(tools)
+        re.compile(hook.tool_pattern)
     except re.error as exc:
-        raise ValueError(f"tools is not a regular expression: {exc}") from exc
-    return HookRecord(
-        id=f"{plugin}.{own}",
-        event=HOOK_EVENTS[event],
-        kind="script",
-        tools=tools,
-        before=_qualified(row, "before", plugin),
-        after=_qualified(row, "after", plugin),
-        fail_closed=_flag(row, "fail_closed"),
-        offline=str(row["offline"]),
-        title=str(row.get("title") or ""),
-        may=_may(row),
-        timeout=check_timeout(row.get("timeout"), f"hook {own!r}: timeout"),
-        purposes=tuple(_words(row, "purposes")),
-        shows=str(name_of(row["shows"], Shows, "shows")) if row.get("shows") else "",
-    )
+        raise ValueError(f"hook {hook.name!r}: not a regular expression: {exc}") from exc
+    check_timeout(hook.timeout_s, f"hook {hook.name!r}: timeout_s")
 
 
-def _may(row: Mapping[str, Any]) -> tuple[str, ...] | None:
-    """What the hook may do; ``None`` when its author did not say."""
-
-    if row.get("may") is None:
-        return None
-    return tuple(str(name_of(word, Power, "may")) for word in _words(row, "may"))
-
-
-def _qualified(row: Mapping[str, Any], key: str, plugin: str) -> tuple[str, ...]:
-    names = row.get(key) or []
-    if not isinstance(names, list) or not all(isinstance(name, str) for name in names):
-        raise ValueError(f"{key} must be a list of hook ids")
-    return tuple(name if "." in name else f"{plugin}.{name}" for name in names)
+def _flag(row: Mapping[str, Any], key: str) -> bool:
+    value = row.get(key, False)
+    if not isinstance(value, bool):
+        raise ValueError(f"{key} must be true or false")
+    return value
 
 
 def _words(row: Mapping[str, Any], key: str) -> list[str]:
@@ -208,7 +144,7 @@ def _words(row: Mapping[str, Any], key: str) -> list[str]:
 
 
 def peer_record(data: Any) -> dict[str, Any]:
-    """The peer a file's ``data`` declares.
+    """The peer ``data`` declares (``clio.ExternalAgent.script_declaration``).
 
     Raises:
         ValueError: It is not what a script sends.
@@ -250,39 +186,4 @@ def peer_record(data: Any) -> dict[str, Any]:
     return {**record, "command": row["command"], "args": _words(row, "args"), **named}
 
 
-def read_script_declarations(
-    clio_dir: Path, plugin: str
-) -> tuple[
-    tuple[ToolRecord, ...], tuple[HookRecord, ...], tuple[dict[str, Any], ...], list[Diagnostic]
-]:
-    """Every tool, hook and peer a script plugin declares, and what is wrong with the others."""
-
-    diagnostics: list[Diagnostic] = []
-
-    def read[T](folder: str, build: Callable[[Any], T]) -> tuple[T, ...]:
-        found = []
-        for path in sorted((clio_dir / folder).glob("*.json")):
-            try:
-                found.append(build(json.loads(path.read_text(encoding="utf-8"))))
-            except (OSError, ValueError, TypeError) as exc:
-                message = f"{folder}/{path.name}: {exc}"
-                diagnostics.append(
-                    Diagnostic("error", "script_declaration_invalid", message, plugin)
-                )
-        return tuple(found)
-
-    tools = read("tools", tool_record)
-    hooks = read("hooks", lambda data: hook_record(data, plugin))
-    peers = read("peers", peer_record)
-    if len({row["id"] for row in peers}) != len(peers):
-        message = "two peers have the same id"
-        diagnostics.append(Diagnostic("error", "script_declaration_invalid", message, plugin))
-    return tools, hooks, peers, diagnostics
-
-
-__all__ = [
-    "hook_record",
-    "peer_record",
-    "read_script_declarations",
-    "tool_record",
-]
+__all__ = ["ScriptDeclaration", "peer_record", "script_declaration"]

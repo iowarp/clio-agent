@@ -19,6 +19,10 @@ from clio.versions import valid_plugin_id
 
 #: The extension namespace of CLIO's own keys in a package's ``plugin.json``.
 NAMESPACE = "ai.iowarp.clio"
+#: The marketplace name of what scripts define: their agents, and the plugins those bring.
+SCRIPT_MARKETPLACE = "script"
+#: Where the plugin of a script's own parts says what they are: the functions stay there.
+SCRIPT_FILE = f"{NAMESPACE}/script.json"
 PLUGIN_SCHEMA = "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"
 MCP_SCHEMA = "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json"
 
@@ -223,6 +227,8 @@ __all__ = [
     "OWN_EVENTS",
     "PERMISSIONS",
     "PLUGIN_SCHEMA",
+    "SCRIPT_FILE",
+    "SCRIPT_MARKETPLACE",
     "SKILL_FILE",
     "TOOL_NAME",
     "check_callers",

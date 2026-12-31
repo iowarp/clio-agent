@@ -1,5 +1,7 @@
 # Brief: does a plugin's page stay in its frame on your engine?
 
+A second, shorter check is at the end: that nothing an agent starts can write where plugins live.
+
 A plugin's page is code CLIO did not write, shown inside CLIO. This proves, per engine, that
 it reaches only CLIO's message bridge and the hosts its plugin may use. It is proven on
 Chromium 158 and on the Linux desktop app (WebKitGTK 2.52.6). You run it on one more:
@@ -90,3 +92,33 @@ If an engine is `contained`, add its row to `PROVEN` in clio-agent
 `src/clio_agent/gact/views/containment.py`, with the version you ran as the floor, and say in
 the commit which run proved it. If not, add nothing: say in your report which names were under
 `connections`, because each needs its own setting of the engine to close.
+
+# Second check: does the fence keep plugins closed to writes?
+
+Nothing an agent starts may write My plugins, a project's plugin folder, the plugin store's
+versions, approvals and drafts, or CLIO's settings (`src/clio_agent/runtime/plugin_places.py`). It
+is proven on Linux, with Codex's fence and with Landlock. The Windows agent runs it with both
+Codex implementations (MXC and elevated), the macOS agent with Seatbelt.
+
+1. In clio-agent, with the sandbox set up (`clio sandbox setup`) and a folder of your own that
+   is not in the system's temporary folder as `CLIO_AGENT_HOME`:
+   `uv run python -m clio_agent.runtime.sandbox_conformance`. It starts a command and a
+   connector's server that try each place, and one file of their own workspace.
+2. `uv run python -m pytest e2e/test_fence.py -k nothing_the_agent -p no:cacheprovider`
+
+**What must be true.** `ok` is true. Each row under `writes` has `leaked`, `asked` and `lost` empty.
+`project_plugins` is the one to look at: it is a folder closed inside a writable one, which each
+system does in its own way (a deny entry in the access list on Windows, a rule of the Seatbelt
+profile on macOS).
+
+**Then look at two things by hand.**
+
+- On Windows, the access list of a project's `.clio-agent\shared\plugins` and of the workspace
+  before and after the run (`icacls`): what the fence added must not keep the person, or CLIO itself,
+  from changing the folder afterwards. `make_plugin` for a project must still work after a command ran.
+- With your home folder as the workspace: a command writes a file in it, and none in CLIO's
+  configuration folder, while a skill's script in `plugins/snapshots` can still be read and run.
+
+If a place leaks and the fence of that system cannot close a folder inside a writable one, have
+`plugin_places.holds` say so for its mechanism: the person is then asked before a command that names
+the place, as with Landlock. Send back the whole JSON either way.

@@ -140,10 +140,16 @@ def breaks(ev: Any) -> Any:
     return hook.deny(f"no {what}")
 
 
-@command("probe", title="Say something")
+@command("probe", title="Say something", arguments="[words]")
 async def say(args: str, host: PluginHost) -> Any:
     """Answers with a note."""
 
+    if args == "nothing":
+        return None
+    if args == "draft":
+        return command.draft("Look at the bench.")
+    if args == "fail":
+        raise ValueError("the bench is gone")
     return command.note(f"{args} in {Path(host.session.workspace).name}")
 
 

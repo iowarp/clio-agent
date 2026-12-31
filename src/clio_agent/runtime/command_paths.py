@@ -67,6 +67,11 @@ def _candidates(command: str, cwd: Path | str) -> list[tuple[str, Path]]:
     return found
 
 
+def placed_paths(command: str, cwd: Path | str) -> tuple[Path, ...]:
+    """Every path ``command`` names, whether or not something is there."""
+    return tuple(dict.fromkeys(path for _, path in _candidates(command, cwd)))
+
+
 def named_paths(command: str, cwd: Path | str) -> tuple[Path, ...]:
     """Every existing path ``command`` names, resolved from ``cwd`` and each ``cd`` in it."""
     paths = dict.fromkeys(path for _, path in _candidates(command, cwd))
@@ -87,4 +92,4 @@ def unplaced_names(command: str, cwd: Path | str) -> frozenset[str]:
     )
 
 
-__all__ = ["named_paths", "unplaced_names"]
+__all__ = ["named_paths", "placed_paths", "unplaced_names"]

@@ -18,10 +18,9 @@ Where one of its own is, the person who installs it may say.
 
 from __future__ import annotations
 
-import json
 from typing import TYPE_CHECKING, Any, cast
 
-from clio.definition import BOTH, Owner, Sink, declared, owner_of, refuse
+from clio.definition import BOTH, Owner, declared, owner_of, refuse
 from clio.definition._lists import a_list, class_at, counted, merged, unique, wrong
 
 if TYPE_CHECKING:
@@ -118,18 +117,6 @@ def check(owner: type, name: str, value: Any) -> None:
         raise refuse(owner, problem)
     if len(plugins) > len(owner.__dict__.get("plugins") or ()):
         agent.plugins = plugins
-
-
-def content(owner: type, sink: Sink) -> None:
-    """Each peer the script defines, as data. It says that a token is needed, never which."""
-
-    from clio.peer import own_peers  # noqa: PLC0415 - as in check
-
-    for peer in own_peers(owner):
-        sink.add(
-            f"ai.iowarp.clio/peers/{peer.id}.json",
-            json.dumps(peer.script_declaration(), indent=2, sort_keys=True),
-        )
 
 
 def _id(peer: type[ExternalAgent]) -> str:

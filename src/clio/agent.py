@@ -198,7 +198,8 @@ def _first_sentence(doc: str) -> str:
 def _refs(klass: type, attribute: str) -> list[PluginRef]:
     """The parsed references of ``klass``'s own ``plugins`` or ``without``.
 
-    An entry is a string reference or a plugin object, which carries its own as ``ref``.
+    An entry is a string reference, or a plugin object or ``Plugin`` class, which carries its
+    own as ``ref``.
     """
 
     where = f"{klass.__name__}.{attribute}"
@@ -210,10 +211,10 @@ def _refs(klass: type, attribute: str) -> list[PluginRef]:
     refs: dict[str, PluginRef] = {}
     for entry in declared:
         text = entry if isinstance(entry, str) else getattr(entry, "ref", None)
-        if not isinstance(text, str):
+        if not isinstance(text, str) or not text:
             raise AgentDefinitionError(
-                f"{where} holds {entry!r}; name a plugin by id or import it from "
-                "clio.marketplace.default"
+                f"{where} holds {entry!r}; name a plugin by id, import it from "
+                "clio.marketplace.default, or list a Plugin class. Of a Pack, list the members"
             )
         try:
             ref = PluginRef.parse(text)

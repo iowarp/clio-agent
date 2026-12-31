@@ -6,10 +6,9 @@ subagents too; one with the id of a parent's replaces it.
 
 from __future__ import annotations
 
-import json
 from typing import Any
 
-from clio.definition import BOTH, Owner, Sink, declared, owner_of, refuse
+from clio.definition import BOTH, Owner, declared, owner_of, refuse
 from clio.definition._lists import a_list, at, counted, inside, wrong
 from clio.subagent import PromptFile, Subagent
 from clio.versions import VersionRangeError, valid_plugin_id
@@ -35,16 +34,6 @@ def check(owner: type, name: str, value: Any) -> None:
         if entry.id in seen:
             raise refuse(owner, f"{where} has two subagents with the id {entry.id!r}")
         seen.add(entry.id)
-
-
-def content(owner: type, sink: Sink) -> None:
-    """Each subagent as data, which the server reads without running anything."""
-
-    for subagent in _subagents(owner).values():
-        sink.add(
-            f"ai.iowarp.clio/subagents/{subagent.id}.json",
-            json.dumps(subagent.describe(), indent=2, sort_keys=True),
-        )
 
 
 def declare(owner: type, name: str) -> dict[str, Any]:

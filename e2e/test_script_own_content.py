@@ -7,7 +7,9 @@ The model is told what to call, so this shows the mechanism, not the agent's jud
 
 from __future__ import annotations
 
+import importlib
 import json
+import os
 import re
 import sys
 from collections.abc import Iterator
@@ -103,6 +105,88 @@ def test_an_agent_uses_the_skill_and_the_server_its_script_brings(
 
     banner = capfd.readouterr().err
     assert "instructions, 1 MCP server, 1 skill, 1 subagent from the script" in banner
+
+
+LAB_RUNS = '''\
+"""Counts instrument runs, and keeps raw/ as it is."""
+
+import os
+from pathlib import Path
+
+from clio import Capability, On, Plugin, Power, hook, tool
+from clio.host import PluginHost
+from clio.marketplace.default import workspace
+
+
+@tool(read_only=True)
+async def count_runs(folder: str, host: PluginHost) -> dict:
+    """Count the runs in a folder of the workspace."""
+    found = sorted(path.name for path in (Path(host.session.workspace) / folder).glob("*.csv"))
+    return {"runs": found, "process": os.getpid(), "alone": host.session.is_unattended}
+
+
+@hook(On.tool_call, tools=[workspace.tools.fs_write_file], may=[Power.deny], fail_closed=True)
+def keep_raw(ev):
+    """Refuses to write in raw/."""
+    if "raw" in Path(ev.arguments["path"]).parts:
+        return hook.deny("raw/ holds the instrument's own files.")
+
+
+class LabRuns(Plugin):
+    """Counts instrument runs, and keeps raw/ as it is."""
+
+    tools = [count_runs]
+    hooks = [keep_raw]
+    capabilities = [Capability.session]
+'''
+
+
+@pytest.mark.timeout(600)
+def test_a_script_tries_a_plugin_file_as_it_will_run_once_installed(
+    clio: Clio, target: Remote, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "lab_runs.py").write_text(LAB_RUNS, encoding="utf-8")
+    monkeypatch.syspath_prepend(tmp_path)
+    lab_runs = importlib.import_module("lab_runs")
+    folder = tmp_path / "lab"
+    (folder / "raw").mkdir(parents=True)
+    (folder / "raw" / "a.csv").write_text("1\n", encoding="utf-8")
+
+    class Reporter(StandardAgent):
+        """Writes up instrument runs."""
+
+        plugins = [lab_runs.LabRuns]
+
+    clio.model.play(
+        [
+            *tool_turn(
+                "count the raw runs",
+                "count_runs",
+                {"folder": "raw"},
+                say="Counting.",
+                then="There is one run.",
+            ),
+            {
+                "when": {"user": "add a run", "step": 0},
+                "reply": call("fs_write_file", {"path": "raw/b.csv", "content": "2"}, "Adding."),
+            },
+            {"when": {"user": "add a run"}, "reply": {"text": "It was refused."}},
+        ]
+    )
+    with Reporter(on=target, model=LMStudio(MODEL_ID), workspace=folder).session() as chat:
+        chat.run("Please count the raw runs.")
+        result = chat.run("Please add a run.")
+    assert result.status == "completed", f"{result.error}{clio.explain()}"
+    messages = shared_client(target).messages.list(result.session_id)
+    (counted,) = [row for row in tool_parts(messages, "count_runs") if row.type == "tool_result"]
+    said = json.loads(part_text(counted))
+    assert (said["runs"], said["alone"]) == (["a.csv"], True), clio.explain()
+    assert said["process"] != os.getpid()
+    (kept,) = [row for row in tool_parts(messages, "write_file") if row.type == "tool_result"]
+    assert "the instrument's own files" in part_text(kept), clio.explain()
+    assert not (folder / "raw" / "b.csv").exists()
+    listed = [(row["about"], row["plugin"], row["answer"]) for row in result.unattended_answers]
+    assert listed == [("plugin", "lab-runs", "accept")], clio.explain()
 
 
 @pytest.mark.timeout(600)

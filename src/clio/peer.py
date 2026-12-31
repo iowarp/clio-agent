@@ -71,18 +71,30 @@ def own_peers(cls: type) -> list[type[ExternalAgent]]:
     return [peer for peer in peers_of(cls) if defined_by_script(peer)]
 
 
+def _script_peers(cls: type[Agent]) -> Iterator[tuple[str, type[ExternalAgent]]]:
+    """The peers the script brings with ``cls``: its own and those of the plugin classes it
+    lists, each with the id of the one that brings it."""
+
+    from clio.script_content import plugin_classes  # noqa: PLC0415 - it reads this module
+
+    yield from ((str(cls.id), peer) for peer in own_peers(cls))
+    for plugin in plugin_classes(cls).values():
+        for _klass, entries in declared(plugin, "peers"):
+            yield from ((plugin.id, peer) for peer in entries if defined_by_script(peer))
+
+
 def tokens(cls: type[Agent]) -> Iterator[tuple[type[ExternalAgent], str, Secret]]:
     """Each token the script's own peers of ``cls`` take, with the variable it travels as."""
 
-    for peer in own_peers(cls):
+    for brought_by, peer in _script_peers(cls):
         if issubclass(peer, A2aExternalAgent) and peer.auth is not None:
-            yield peer, token_variable(str(cls.id), str(peer.id)), peer.auth
+            yield peer, token_variable(brought_by, str(peer.id)), peer.auth
 
 
 def variables(cls: type[Agent]) -> Iterator[tuple[type[ExternalAgent], str]]:
     """Each variable of the script's environment that an own peer of ``cls`` is given."""
 
-    for peer in own_peers(cls):
+    for _brought_by, peer in _script_peers(cls):
         if issubclass(peer, AcpExternalAgent):
             yield from ((peer, name) for name in peer.env)
 

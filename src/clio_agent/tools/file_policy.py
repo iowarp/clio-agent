@@ -384,7 +384,8 @@ class FileAccessPolicy:
         """Validate an existing folder that an operation will write inside."""
         resolved = self.validate_read_directory(path, field=field)
         self._refuse_git_metadata(resolved, field=field)
-        self._ensure_writable(resolved, field=field)
+        if not self._allowed_plugin_place(resolved, field):
+            self._ensure_writable(resolved, field=field)
         return resolved
 
     def _validate_read_location(self, path: str, *, field: str) -> Path:
@@ -418,10 +419,14 @@ class FileAccessPolicy:
         # The person's read rules (runtime.read_rules) decide, as the OS fence does for a
         # shell command, so a tool and a command get one answer. Blocked paths were
         # refused above; a path no rule allows asks for its folder.
-        from clio_agent.runtime import read_rules  # noqa: PLC0415 - avoid import cycle
+        from clio_agent.runtime import plugin_places, read_rules  # noqa: PLC0415 - import cycle
 
         decision = read_rules.read_decision(resolved, (*self.allowed_roots, *self.write_roots))
-        if decision.action == read_rules.ACTION_ASK and not self.allows_source_read(resolved):
+        if (
+            decision.action == read_rules.ACTION_ASK
+            and not self.allows_source_read(resolved)
+            and not plugin_places.opened(resolved)  # the person allowed this call to change it
+        ):
             raise self._error(
                 code="outside_allowed_roots",
                 message=f"The person is asked before this is read ({decision.reason}): {resolved}"
@@ -480,12 +485,14 @@ class FileAccessPolicy:
                 path=str(raw_path),
                 next_action="Use a real output path or set CLIO_ALLOW_SYMLINKS=true.",
             )
+        allowed = self._allowed_plugin_place(parent.resolve(strict=False) / raw_path.name, field)
         try:
             resolved_parent = parent.resolve(strict=True)
         except FileNotFoundError as exc:
             if create_parent:
                 resolved_parent = parent.resolve(strict=False)
-                self._ensure_writable(resolved_parent, field=field)
+                if not allowed:
+                    self._ensure_writable(resolved_parent, field=field)
                 self._refuse_git_metadata(resolved_parent / raw_path.name, field=field)
                 parent.mkdir(parents=True, exist_ok=True)
                 resolved_parent = parent.resolve(strict=True)
@@ -497,9 +504,31 @@ class FileAccessPolicy:
                 path=str(raw_path),
                 next_action="Create the output directory inside an allowed root.",
             ) from exc
-        self._ensure_writable(resolved_parent, field=field)
+        if not allowed:
+            self._ensure_writable(resolved_parent, field=field)
         self._refuse_git_metadata(resolved_parent / raw_path.name, field=field)
         return resolved_parent / raw_path.name
+
+    def _allowed_plugin_place(self, path: Path, field: str) -> bool:
+        """Whether ``path`` is where plugins and trust live and the person allowed this one
+        write (:mod:`clio_agent.runtime.plugin_places`); ``False`` for any other path.
+
+        Raises:
+            FilePolicyError: ``plugin_place_protected``: nobody allowed it.
+        """
+        from clio_agent.runtime import plugin_places  # noqa: PLC0415 - avoid import cycle
+
+        if plugin_places.place_of(path, (*self.allowed_roots, *self.write_roots)) is None:
+            return False
+        if plugin_places.opened(path):
+            return True
+        raise self._error(
+            code=plugin_places.REASON,
+            message=f"Plugins, CLIO's settings and records of trust are kept here: {path}",
+            field=field,
+            path=str(path),
+            next_action="Change a plugin with make_plugin, which shows the person the change.",
+        )
 
     def _refuse_git_metadata(self, path: Path, *, field: str) -> None:
         """Refuse a write to a repository's ``.git``, as the sandbox does for commands.

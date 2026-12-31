@@ -9,7 +9,7 @@ from typing import Any
 
 from clio._paths import Place, place_of
 from clio._rules import path_problem
-from clio.definition import attributes, declared, owner_of, refuse
+from clio.definition import Owner, attributes, declared, owner_of, refuse
 from clio.errors import PluginProblem
 
 # --------------------------------------------------------------------------- #
@@ -103,14 +103,19 @@ def merged(owner: type, name: str, key: Callable[[Any], str]) -> list[Any]:
 def folder(owner: type) -> Path:
     """The folder of the plugin ``owner``: the one of the file its class is in."""
 
-    file = owner.__definition_place__.file  # type: ignore[attr-defined]
+    file = getattr(owner, "__definition_place__", Place()).file
     return Path(file).parent if file else Path.cwd()
 
 
 def at(owner: type, place: Place) -> dict[str, Any]:
-    """``file`` and ``line`` of a part, from the plugin's folder; empty when it is elsewhere."""
+    """``file`` and ``line`` of a part, from the plugin's folder; empty when it is elsewhere,
+    and for an agent, whose parts are in no plugin's folder."""
 
-    if not place.file or not Path(place.file).is_relative_to(folder(owner)):
+    if (
+        owner_of(owner) is Owner.agent
+        or not place.file
+        or not Path(place.file).is_relative_to(folder(owner))
+    ):
         return {}
     return {
         "file": Path(place.file).relative_to(folder(owner)).as_posix(),

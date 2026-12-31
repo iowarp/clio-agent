@@ -7,8 +7,8 @@ starts. The same list of requirements keeps its packages through an update of th
 
 A plugin file's packages are kept with its version instead
 (:mod:`clio_agent.plugins.personal_packages`), and a package that brings a ``pylock.toml`` has said
-which they are. CLIO's own plugins are not trusted by a person: theirs are looked up at the first
-use, and then kept here too.
+which they are. CLIO's own plugins, and those a script brings, are not trusted in that step:
+theirs are looked up at the first use, and then kept here too.
 """
 
 from __future__ import annotations
@@ -24,8 +24,9 @@ from typing import TYPE_CHECKING, Any
 from clio_agent.plugins.environment_errors import PluginPackagesError
 from clio_agent.plugins.environment_lock import LOCK_FILE, Lock, running_python
 from clio_agent.plugins.environments import PluginEnvironments
+from clio_agent.plugins.personal_state import holder_of
 from clio_agent.plugins.personal_versions import version_id
-from clio_agent.plugins.records import BUILTIN_MARKETPLACE, PluginRecord
+from clio_agent.plugins.records import PluginRecord
 
 if TYPE_CHECKING:
     from clio_agent.plugins.store import PluginStore
@@ -138,11 +139,7 @@ def looked_up(store: PluginStore, market: str, plugin: str, requirements: tuple[
 
 
 def _holder(state: dict[str, Any], market: str) -> dict[str, Any]:
-    """The marketplace's record. CLIO's built-in plugins have none: theirs is beside those."""
-
-    if market == BUILTIN_MARKETPLACE:
-        return state
-    return state["marketplaces"].get(market) or {}
+    return holder_of(state, market) or {}
 
 
 def _put(entry: dict[str, Any], plugin: str, lock: Lock) -> None:

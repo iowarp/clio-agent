@@ -172,6 +172,7 @@ class _Moved:
         from clio_agent.plugin_host._declared import declared_by  # noqa: PLC0415
         from clio_agent.plugins.card import ViewLine, card  # noqa: PLC0415
         from clio_agent.plugins.findings import ManifestError  # noqa: PLC0415
+        from clio_agent.plugins.source import SourceProblem  # noqa: PLC0415
 
         new, old = self.after.get(ref), self.before.get(ref)
         if new is None or not new.get("root"):
@@ -179,7 +180,8 @@ class _Moved:
         try:
             now = declared_by(new)
             had = card(declared_by(old)).lines if old and old.get("root") else ()
-        except (ManifestError, OSError) as exc:  # another host's, or its copy is gone by now
+        # Another host's, a connector with no declaration to read, or its copy is gone by now.
+        except (ManifestError, SourceProblem, OSError) as exc:
             logger.warning("plugin views not told reason=declaration_unread ref=%s: %r", ref, exc)
             return [], ""
         known = {line.key() for line in had if isinstance(line, ViewLine)}

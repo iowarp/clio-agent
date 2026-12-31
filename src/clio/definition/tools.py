@@ -10,13 +10,11 @@ with the name of a parent's replaces it.
 from __future__ import annotations
 
 import inspect
-import json
 from typing import Any
 
 from clio._rules import TOOL_NAME
-from clio.definition import BOTH, Owner, Sink, declared, owner_of, refuse
+from clio.definition import BOTH, Owner, declared, owner_of, refuse
 from clio.definition._lists import a_list, at, counted, function_at, wrong
-from clio.errors import PluginProblem
 from clio.host import host_parameter
 from clio.tool_schema import SignatureError, input_schema
 from clio.tools import NativeToolRef, ToolSpec
@@ -56,33 +54,6 @@ def check(owner: type, name: str, value: Any) -> None:
                 f"{where}: {entry.name!r} {needs}, which a tool on an agent class cannot.",
                 fix="List it on a Plugin class.",
             )
-
-
-def content(owner: type, sink: Sink) -> None:
-    """Each tool as data; its function stays here."""
-
-    for tool in _all(owner).values():
-        if isinstance(tool, NativeToolRef):
-            raise refuse(
-                owner,
-                f"{owner.__name__}.tools has {tool.name!r}, a tool of CLIO itself, which a script "
-                "cannot bring.",
-                problem=PluginProblem.part_needs_installing,
-                fix="Install the plugin, and name it in the agent's plugins.",
-            )
-        row = {
-            "name": tool.name,
-            "title": tool.title,
-            "description": inspect.cleandoc(tool.description),
-            "input_schema": input_schema(tool.function),
-            "read_only": bool(tool.read_only),
-            "timeout_s": tool.timeout,
-            "defer": bool(tool.defer),
-            "callers": tool.callers,
-            "permission": tool.permission,
-            **({"replaces": tool.replaces} if tool.replaces else {}),
-        }
-        sink.add(f"ai.iowarp.clio/tools/{tool.name}.json", json.dumps(row, indent=2))
 
 
 def declare(owner: type, name: str) -> dict[str, Any]:
